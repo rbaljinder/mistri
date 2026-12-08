@@ -21,6 +21,10 @@ export interface TestTenantAccount {
   roles: readonly string[];
   email?: string;
   name?: string;
+  /** Automatically renew the tenant lease and retry once on transient `409 tenant_lease_stale` (default `true`). */
+  autoRenewLease?: boolean;
+  /** Reuse a cached member client for the same `(tenantId, roles)` pair on this host (default `false`). */
+  cache?: boolean;
 }
 /** The lease a tenant test client holds, as the server granted it. */
 export interface TestTenantLease {
@@ -37,6 +41,8 @@ export type TestTenantClient = TestClient & {
   /** The member's account, made for this client: a test signs it in again with these. */
   account: { accountId: string; email: string; password: string };
   lease: TestTenantLease;
+  /** Re-open and replace this client's active lease on the same tenant/realm. */
+  renew(): Promise<TestResult<TestTenantLease>>;
   /**
    * Asks for another tenant's lease (or the platform's, `@platform`) under this same session, as a person who
    * changed the address would: what the server answers, and the lease when it grants one. This client keeps the
@@ -143,33 +149,64 @@ function leased(
   origin: string,
   appId: string,
   account: { accountId: string; email: string; password: string },
-  lease: TestTenantLease,
+  initialLease: TestTenantLease,
+  options: { readonly autoRenewLease?: boolean } = {},
 ): TestTenantClient {
-  /** One request as the tenant transport sends it under the lease. */
-  async function request(path: string, options: TestRequest = {}) {
+  let currentLease: TestTenantLease = initialLease;
+  const autoRenewLease = options.autoRenewLease ?? true;
+
+  async function renew(): Promise<TestResult<TestTenantLease>> {
+    if (currentLease.realm === 'support') {
+      return { ok: false, status: 400, code: 'support_lease_not_renewable', message: 'Support visit leases cannot be renewed.', body: {} };
+    }
+    const reopened = await open(session, appId, account.accountId, currentLease.tenantId);
+    if (reopened.ok) currentLease = reopened.value;
+    return reopened;
+  }
+
+  /** Send one leased HTTP request with the current lease headers. */
+  async function sendOnce(path: string, reqOptions: TestRequest = {}): Promise<Response> {
     const url = new URL(path, origin);
-    if (unleased(url.pathname)) return session.request(path, options);
+    if (unleased(url.pathname)) return session.request(path, reqOptions);
     url.searchParams.delete('app');
     url.searchParams.set('app', appId);
     const isAssistant = url.pathname === '/api/assistant' || url.pathname.startsWith('/api/assistant/');
     if (!isAssistant) {
       // A visit names both the realm it acts in and the tenant it entered, as the dealer bar's requests do.
       const selected: Record<string, string> =
-        lease.realm === 'support' ? { realm: 'support', tenant: lease.tenantId } : selector(lease.tenantId);
+        currentLease.realm === 'support' ? { realm: 'support', tenant: currentLease.tenantId } : selector(currentLease.tenantId);
       for (const [key, value] of Object.entries(selected)) url.searchParams.set(key, value);
     }
     const json =
-      !isAssistant && options.json && typeof options.json === 'object' && !Array.isArray(options.json)
-        ? Object.fromEntries(Object.entries(options.json).filter(([key]) => key !== 'app'))
-        : options.json;
-    const headers = new Headers(options.headers);
-    headers.set(TENANT_HTTP_HEADERS.account, lease.accountId);
-    headers.set(TENANT_HTTP_HEADERS.app, lease.appId);
-    headers.set(TENANT_HTTP_HEADERS.tab, lease.tabId);
-    headers.set(TENANT_HTTP_HEADERS.context, lease.context);
-    headers.set(TENANT_HTTP_HEADERS.revision, String(lease.revision));
-    return session.request(url.pathname + url.search, { ...options, headers, ...(json === undefined ? {} : { json }) });
+      !isAssistant && reqOptions.json && typeof reqOptions.json === 'object' && !Array.isArray(reqOptions.json)
+        ? Object.fromEntries(Object.entries(reqOptions.json).filter(([key]) => key !== 'app'))
+        : reqOptions.json;
+    const headers = new Headers(reqOptions.headers);
+    headers.set(TENANT_HTTP_HEADERS.account, currentLease.accountId);
+    headers.set(TENANT_HTTP_HEADERS.app, currentLease.appId);
+    headers.set(TENANT_HTTP_HEADERS.tab, currentLease.tabId);
+    headers.set(TENANT_HTTP_HEADERS.context, currentLease.context);
+    headers.set(TENANT_HTTP_HEADERS.revision, String(currentLease.revision));
+    return session.request(url.pathname + url.search, { ...reqOptions, headers, ...(json === undefined ? {} : { json }) });
   }
+
+  /** One request as the tenant transport sends it under the lease, auto-renewing once on transient `409 tenant_lease_stale`. */
+  async function request(path: string, reqOptions: TestRequest = {}): Promise<Response> {
+    const first = await sendOnce(path, reqOptions);
+    if (!autoRenewLease || first.status !== 409 || currentLease.realm === 'support') return first;
+    let isStale = false;
+    try {
+      const cloned = (await first.clone().json()) as { code?: unknown };
+      isStale = cloned?.code === 'tenant_lease_stale' || cloned?.code === 'lease_expired';
+    } catch {
+      /* Not JSON; leave original response untouched. */
+    }
+    if (!isStale) return first;
+    const renewed = await renew();
+    if (!renewed.ok) return first;
+    return sendOnce(path, reqOptions);
+  }
+
   /** The account's own request to a tenant route that names no lease (support, administration): the login's. */
   const own = (path: string, json: unknown) =>
     session.request(`${path}?${new URLSearchParams({ app: appId })}`, {
@@ -183,7 +220,10 @@ function leased(
     ...app,
     request,
     account,
-    lease,
+    get lease() {
+      return currentLease;
+    },
+    renew,
     enter: (other: string) => open(session, appId, account.accountId, other),
     record: async (table: string, key: Record<string, string | number>) => {
       const reached = await answered<unknown>(await request('/api/references', { method: 'POST', json: { table, key } }));
@@ -209,15 +249,22 @@ function leased(
       if (!context || typeof context.context !== 'string' || typeof context.tabId !== 'string')
         return { ok: false, status: opened.status, message: 'The visit opened, but its lease did not.', body: opened.value };
       const { supportId, version, dealerRole, reason } = opened.value.receipt.session;
-      const client = leased(session, origin, appId, account, {
+      const client = leased(
+        session,
+        origin,
         appId,
-        accountId: account.accountId,
-        tenantId,
-        realm: 'support',
-        tabId: context.tabId,
-        context: context.context,
-        revision: Number(context.revision),
-      });
+        account,
+        {
+          appId,
+          accountId: account.accountId,
+          tenantId,
+          realm: 'support',
+          tabId: context.tabId,
+          context: context.context,
+          revision: Number(context.revision),
+        },
+        { autoRenewLease: false },
+      );
       return {
         ok: true,
         status: opened.status,
@@ -246,6 +293,7 @@ export async function tenantTestClient(
   appId: string,
   account: { accountId: string; email: string; password: string },
   tenantId: string,
+  options: { readonly autoRenewLease?: boolean } = {},
 ): Promise<TestTenantClient> {
   const session = createTestClient(origin, { app: appId });
   await session.signIn(account.email, account.password);
@@ -254,5 +302,5 @@ export async function tenantTestClient(
     throw new Error(
       `Opening ${tenantId === PLATFORM_TENANT_ID ? 'the platform realm' : `tenant "${tenantId}"`} answered ${opened.status}: ${opened.message}`,
     );
-  return leased(session, origin, appId, account, opened.value);
+  return leased(session, origin, appId, account, opened.value, options);
 }

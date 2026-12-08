@@ -56,13 +56,47 @@ export interface CsvImportResult {
   mapping: Record<string, string>;
 }
 
+/** Staged import decision for one row in `CsvImportWizard`'s preview/re-plan/apply mode. */
+export type CsvPlannedRowAction = 'create' | 'update' | 'skip' | 'error';
+
+/** Per-row plan diagnostic returned by `onPlanImport`. */
+export interface CsvPlannedRow {
+  rowNumber: number;
+  action: CsvPlannedRowAction;
+  /** Idempotency key shown as a badge on the row (e.g., external ID). */
+  externalRef?: string;
+  skipReason?: string;
+  errorReason?: string;
+}
+
+/** Staged import plan returned by `onPlanImport` before applying. */
+export interface CsvImportPlan {
+  planId?: string;
+  rows: ReadonlyArray<CsvPlannedRow>;
+  summary?: {
+    create?: number;
+    update?: number;
+    skip?: number;
+    error?: number;
+  };
+}
+
 /** Props for the `CsvImportWizard` component. */
 export interface CsvImportWizardProps {
   schemaFields?: ReadonlyArray<CsvSchemaField>;
   sampleCsv?: string;
   initialCsv?: string;
   onCommitImport?: (result: CsvImportResult) => void;
+  /** Optional staged planner: turns validated rows into a per-row create/update/skip/error plan before apply. */
+  onPlanImport?: (result: CsvImportResult) => CsvImportPlan | Promise<CsvImportPlan>;
+  /** Optional apply handler invoked after staging a plan via `onPlanImport`. */
+  onApplyPlan?: (plan: CsvImportPlan, result: CsvImportResult) => void | Promise<unknown>;
+  /** Optional schema field key whose value is rendered as an `externalRef` idempotency badge on each preview row. */
+  externalRefField?: string;
   commitLabel?: string;
+  planLabel?: string;
+  replanLabel?: string;
+  applyLabel?: string;
   className?: string;
   ref?: Ref<HTMLDivElement>;
 }
@@ -266,7 +300,13 @@ export function CsvImportWizard({
   sampleCsv,
   initialCsv = '',
   onCommitImport,
+  onPlanImport,
+  onApplyPlan,
+  externalRefField,
   commitLabel = 'Commit import',
+  planLabel = 'Preview plan',
+  replanLabel = 'Re-plan',
+  applyLabel = 'Apply plan',
   className,
   ref,
 }: CsvImportWizardProps) {
@@ -282,6 +322,10 @@ export function CsvImportWizard({
   const [showIssuesOnly, setShowIssuesOnly] = useState(false);
   const [skipInvalidRows, setSkipInvalidRows] = useState(true);
   const [committedResult, setCommittedResult] = useState<CsvImportResult | null>(null);
+  const [stagedPlan, setStagedPlan] = useState<CsvImportPlan | null>(null);
+  const [planBusy, setPlanBusy] = useState(false);
+  const [applyBusy, setApplyBusy] = useState(false);
+  const [stageError, setStageError] = useState<string | null>(null);
 
   /* The text is parsed once, here, and behind the typing: a large paste used to be parsed twice on every keystroke
      (once to draw, once more to match its columns) before the box could show the character typed. */
@@ -428,7 +472,15 @@ export function CsvImportWizard({
   const matchingPreviewRows = showIssuesOnly ? issueRows : validatedRows;
   const displayedPreviewRows = useMemo(() => matchingPreviewRows.slice(0, PREVIEW_ROW_CAP), [matchingPreviewRows]);
 
-  const handleCommit = () => {
+  const plannedByRow = useMemo(() => {
+    const map = new Map<number, CsvPlannedRow>();
+    if (stagedPlan) {
+      for (const row of stagedPlan.rows) map.set(row.rowNumber, row);
+    }
+    return map;
+  }, [stagedPlan]);
+
+  const buildImportResult = (): CsvImportResult => {
     const rowsToImport = skipInvalidRows ? validRows : validatedRows;
     const headerToFieldMap: Record<string, string> = {};
     parsed.headers.forEach((h, idx) => {
@@ -438,14 +490,47 @@ export function CsvImportWizard({
       }
     });
 
-    const result: CsvImportResult = {
+    return {
       records: rowsToImport.map((r) => r.record),
       validCount: validRows.length,
       issueRowCount: issueRows.length,
       skippedCount: skipInvalidRows ? issueRows.length : 0,
       mapping: headerToFieldMap,
     };
+  };
 
+  const handlePlan = async () => {
+    if (!onPlanImport) return;
+    setPlanBusy(true);
+    setStageError(null);
+    try {
+      const plan = await onPlanImport(buildImportResult());
+      setStagedPlan(plan);
+    } catch (err) {
+      setStageError(err instanceof Error ? err.message : 'Unable to build import plan.');
+    } finally {
+      setPlanBusy(false);
+    }
+  };
+
+  const handleApplyPlan = async () => {
+    if (!stagedPlan) return;
+    setApplyBusy(true);
+    setStageError(null);
+    try {
+      const result = buildImportResult();
+      await onApplyPlan?.(stagedPlan, result);
+      setCommittedResult(result);
+      onCommitImport?.(result);
+    } catch (err) {
+      setStageError(err instanceof Error ? err.message : 'Unable to apply import plan.');
+    } finally {
+      setApplyBusy(false);
+    }
+  };
+
+  const handleCommit = () => {
+    const result = buildImportResult();
     setCommittedResult(result);
     onCommitImport?.(result);
   };
@@ -456,6 +541,8 @@ export function CsvImportWizard({
     setMapping({});
     setShowIssuesOnly(false);
     setCommittedResult(null);
+    setStagedPlan(null);
+    setStageError(null);
     setStep(0);
   };
 
@@ -819,6 +906,8 @@ export function CsvImportWizard({
                 )}
               </div>
 
+              {stageError ? <Alert tone="critical" title="Import plan error" description={stageError} /> : null}
+
               {/* Preview Table Highlighting Invalid / Warning Cells */}
               <div className="nx-csv-preview-wrap">
                 <table className="nx-csv-preview-table">
@@ -838,24 +927,67 @@ export function CsvImportWizard({
                     {displayedPreviewRows.map((row) => {
                       const issueList = Object.values(row.issues);
                       const hasCritical = issueList.some((iss) => iss.severity === 'critical');
+                      const planned = plannedByRow.get(row.rowNumber);
+                      const extRef =
+                        planned?.externalRef ??
+                        (externalRefField && row.displayValues[externalRefField] ? row.displayValues[externalRefField] : undefined);
 
                       return (
-                        <tr key={row.rowNumber} data-invalid={!row.valid ? '' : undefined}>
-                          <td className="nx-csv-row-num">#{row.rowNumber}</td>
+                        <tr key={row.rowNumber} data-invalid={!row.valid ? '' : undefined} data-plan-action={planned?.action}>
+                          <td className="nx-csv-row-num">
+                            <span>#{row.rowNumber}</span>
+                            {extRef ? (
+                              <span className="nx-csv-ext-ref" data-external-ref={extRef}>
+                                <Badge tone="info">{extRef}</Badge>
+                              </span>
+                            ) : null}
+                          </td>
                           <td>
-                            {row.valid ? (
-                              <Badge tone="good" icon={<Icon name="check" size={10.5} weight="bold" />}>
-                                Valid
-                              </Badge>
-                            ) : hasCritical ? (
-                              <Badge tone="critical" icon={<Icon name="warning" size={11} weight="bold" />}>
-                                Type error
-                              </Badge>
-                            ) : (
-                              <Badge tone="warning" icon={<Icon name="warning" size={11} weight="bold" />}>
-                                Warning
-                              </Badge>
-                            )}
+                            <div className="nx-csv-status-cell">
+                              {planned ? (
+                                <Badge
+                                  tone={
+                                    planned.action === 'error'
+                                      ? 'critical'
+                                      : planned.action === 'skip'
+                                        ? 'warning'
+                                        : planned.action === 'update'
+                                          ? 'info'
+                                          : 'good'
+                                  }
+                                >
+                                  {planned.action === 'create'
+                                    ? 'Create'
+                                    : planned.action === 'update'
+                                      ? 'Update'
+                                      : planned.action === 'skip'
+                                        ? 'Skip'
+                                        : 'Error'}
+                                </Badge>
+                              ) : row.valid ? (
+                                <Badge tone="good" icon={<Icon name="check" size={10.5} weight="bold" />}>
+                                  Valid
+                                </Badge>
+                              ) : hasCritical ? (
+                                <Badge tone="critical" icon={<Icon name="warning" size={11} weight="bold" />}>
+                                  Type error
+                                </Badge>
+                              ) : (
+                                <Badge tone="warning" icon={<Icon name="warning" size={11} weight="bold" />}>
+                                  Warning
+                                </Badge>
+                              )}
+                              {planned?.skipReason ? (
+                                <span className="nx-csv-plan-reason" data-reason-kind="skip">
+                                  {planned.skipReason}
+                                </span>
+                              ) : null}
+                              {planned?.errorReason ? (
+                                <span className="nx-csv-plan-reason" data-reason-kind="error">
+                                  {planned.errorReason}
+                                </span>
+                              ) : null}
+                            </div>
                           </td>
                           {activeMappedSchemaFields.map((field) => {
                             const cellIssue = row.issues[field.key];
@@ -895,15 +1027,37 @@ export function CsvImportWizard({
                   Back to Mapping
                 </Button>
 
-                <Button
-                  variant="primary"
-                  leadingIcon={<Icon name="check" size={14} weight="bold" />}
-                  disabled={skipInvalidRows && validRows.length === 0}
-                  onClick={handleCommit}
-                >
-                  {commitLabel} ({skipInvalidRows ? validRows.length : validatedRows.length}{' '}
-                  {(skipInvalidRows ? validRows.length : validatedRows.length) === 1 ? 'row' : 'rows'})
-                </Button>
+                {onPlanImport ? (
+                  <div className="nx-csv-footer-end">
+                    <Button
+                      variant={stagedPlan ? 'secondary' : 'primary'}
+                      disabled={planBusy || (skipInvalidRows && validRows.length === 0)}
+                      onClick={() => void handlePlan()}
+                    >
+                      {stagedPlan ? replanLabel : planLabel}
+                    </Button>
+                    {stagedPlan ? (
+                      <Button
+                        variant="primary"
+                        leadingIcon={<Icon name="check" size={14} weight="bold" />}
+                        disabled={applyBusy}
+                        onClick={() => void handleApplyPlan()}
+                      >
+                        {applyLabel}
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : (
+                  <Button
+                    variant="primary"
+                    leadingIcon={<Icon name="check" size={14} weight="bold" />}
+                    disabled={skipInvalidRows && validRows.length === 0}
+                    onClick={handleCommit}
+                  >
+                    {commitLabel} ({skipInvalidRows ? validRows.length : validatedRows.length}{' '}
+                    {(skipInvalidRows ? validRows.length : validatedRows.length) === 1 ? 'row' : 'rows'})
+                  </Button>
+                )}
               </div>
             </>
           )}

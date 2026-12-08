@@ -261,6 +261,10 @@ export interface AppDisplayRule {
   face?: 'data' | 'ui' | 'code';
   /** With format "date" or "datetime": the IANA zone a moment is said in, over the App's `ui.timezone`. */
   timezone?: string;
+  /** With format "datetime": whether to include seconds in display (default false). */
+  seconds?: boolean;
+  /** For numeric/money/percent columns: `'blank'` hides zero values as empty; `'text'` renders them normally. */
+  zero?: 'blank' | 'text';
   /** With format "rating": how many stars the scale has, 3 to 10 (5 when unsaid). */
   outOf?: number;
   /** With format "percent": the value as a small ring, filled against 100, beside the figure. */
@@ -525,9 +529,14 @@ export interface AppShell {
   new?: AppShellNew[];
 }
 
-/** One entry of the header's New menu: a view, or the command a signed-in form runs, and the heading of the group it
+/** One entry of the header's New menu: a view, the command a signed-in form runs, or a free-form page path, and the heading of the group it
     was written under (`{ label, children }`), which parsing flattens onto each of its entries. */
-export type AppShellNew = ({ view: string } | { command: string }) & { label?: string; icon?: AppIconName; group?: string; when?: string };
+export type AppShellNew = ({ view: string } | { command: string } | { page: string }) & {
+  label?: string;
+  icon?: AppIconName;
+  group?: string;
+  when?: string;
+};
 
 /** Optional presentation for a roomier side menu and its fixed workspace identity. */
 export interface AppSidebar {
@@ -541,10 +550,11 @@ export const PLACEMENTS = ['side', 'top'] as const;
 /** Where a side-placed App's bar stands (`ui.shell.header`). */
 export const SHELL_HEADERS = ['bar', 'sidebar'] as const;
 
-/** An entry as served: the view it opens, the command that view runs when it is a form, and its words. */
+/** An entry as served: the view it opens, the command that view runs when it is a form, or the page path, and its words. */
 export interface ServedShellNew {
   view: string;
   command?: string;
+  page?: string;
   label?: string;
   icon?: AppIconName;
   /** The heading of the group it was written under. */
@@ -564,16 +574,18 @@ export interface NewMenuEntry {
   view: string;
   label: string;
   icon?: AppIconName;
-  /** The list whose New form it opens; absent, the view is a form. */
+  /** The list whose New form it opens; absent, the view is a form or page. */
   table?: string;
+  /** The free-form page path it opens, when this entry targets `{ page }`. */
+  page?: string;
   /** The heading it is drawn under; absent, none. */
   group?: string;
 }
 
 /**
  * The entries this reader may use, in the App's order. Its words are the
- * entry's own, else a list's noun ("Ticket", its resource's singular) or the
- * form's heading.
+ * entry's own, else a list's noun ("Ticket", its resource's singular), the
+ * form's heading, or the page's label.
  */
 export function newMenuEntries(
   served: readonly ServedShellNew[] | undefined,
@@ -582,13 +594,16 @@ export function newMenuEntries(
   noun: (view: string, table: string) => string,
 ): NewMenuEntry[] {
   return (served ?? []).flatMap((entry): NewMenuEntry[] => {
-    const view = views[entry.view] as (object & { label?: string; table?: string; error?: string }) | undefined;
+    const view = views[entry.view] as (object & { label?: string; table?: string; error?: string; kind?: string }) | undefined;
     if (!view || view.error) return [];
     /* Its mark and its group's heading, where it has them. */
     const dress = {
       ...(entry.icon === undefined ? {} : { icon: entry.icon }),
       ...(entry.group === undefined ? {} : { group: entry.group }),
     };
+    if (entry.page !== undefined) {
+      return [{ view: entry.view, page: entry.page, label: entry.label ?? view.label ?? entry.page, ...dress }];
+    }
     if (isServedForm(view)) {
       if (!reader.grantedCommands?.includes(view.command.id)) return [];
       return [{ view: entry.view, label: entry.label ?? view.label, ...dress }];

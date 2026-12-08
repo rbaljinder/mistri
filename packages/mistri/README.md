@@ -198,6 +198,8 @@ mistri messages extract [--app <dir>] [--locale <tag>]
                               an App's words for a translator: a catalog's missing
                               keys appended as comments, or its literal captions
 mistri migrate <command>      change the schema with versioned SQL files (below)
+mistri data copy              copy rows from SQLite to PostgreSQL in FK-topological order (below)
+mistri perf <url>             check Server-Timing flights=N round-trip budgets (below)
 mistri seed [--app <dir>]     believable rows in an App's writable database (below)
 mistri dev [--app <dir>]        serve an App with a dev secret and a sign-in per role (below)
 mistri test init [--app <dir>]
@@ -501,6 +503,7 @@ mistri check [--app <dir>] [--app-entry <file>]
                 [--commands <file>] [--jobs <file>] [--policy <file>] [--bump <command>]
                 [--routes [--mount <app>=<path>] [--base-path <path>]]
                 [--design] [--fix] [--defaults] [--fail-on-design-warning] [--max-warnings <n>] [--warnings]
+                [--baseline <file>] [--update-baseline] [--security] [--indexes]
                 [--no-index-check] [--no-query-check]
                 [--pending [--pending-on <url>] [--migrations <dir>] [--history-table <name>]]
                 [--schema-file [<schema.sql>] [--dev-url <url>]]
@@ -571,7 +574,7 @@ mistri explain <check-code>
 
 mistri migrate new <name> [--repeatable | --number <n>]
 mistri migrate status | up | validate | baseline | repair
-mistri migrate diff <name> | check | squash
+mistri migrate diff <name> | check [--against <config>] [--dir <path>] [--against-dir <path>] | squash
                 [--app <dir>] [<db> | --db <target> | --config <path>]
                 [--connection <name>] [--schema <name>] [--migrations <dir>]
                 [--history-table <name>] [--dry-run] [--no-check] [--tool flyway]
@@ -678,9 +681,11 @@ Exit codes: 1 could not run.
 
 mistri audit reads [--app <dir>] [--resource <name>] [--record <id>] [--actor <who>]
                 [--tenant <id>] [--since <instant | 30m | 24h | 7d>] [--until <instant | age>]
-                [--before <row id> | --after <row id>] [--limit <n> | --all] [<db> | --db <target> | --config <path>]
+                [--before <row id> | --after <row id>] [--limit <n> | --all]
+                [--human] [--resolve-actors] [<db> | --db <target> | --config <path>]
 Prints the reads recorded for the App's resources with audit: { reads: true },
-newest first (or oldest first when --after is set), one JSON object a line: id,
+newest first (or oldest first when --after is set), one JSON object a line (or a
+human-readable report with --human and account names resolved with --resolve-actors): id,
 when, the actor, the roles it read under and, on a tenant App, its membership,
 the tenant, the resource, the route (page, api, mcp, assistant, export, picker,
 custom-page, related, link, or command with the command's id) and the one record
@@ -693,6 +698,15 @@ order, --limit at most n rows (default 1000) or --all for every matching row.
 Read from the database, no server started; the store is made by mistri migrate
 stores up, never here.
 Exit codes: 1 could not run.
+
+mistri data copy --from <sqlite> --to <pg|sqlite> [--batch-size <n>] [--truncate] [--json]
+Copies every table in parent-before-child FK order, orders self-referencing rows
+parents-first, syncs PostgreSQL sequences, and runs ANALYZE.
+Exit codes: 0 copied, 1 failed.
+
+mistri perf [--budget <n>] [--header <Name: Value>] [--json] <url> [<url> ...]
+Fetches each URL and verifies Server-Timing flights=N stays within --budget
+(default 3). Exit codes: 0 within budget, 1 over budget or failed.
 
 mistri secrets rotate [--app <dir>] [--dry-run] [--store <path|url>]
                       [--provider <name>...] [--operator <name>] [--json]
@@ -1031,7 +1045,8 @@ mistri upgrade [--app <dir>] [--check]
       --check                 with upgrade: write nothing; exit 1 when a run would change a
                               file or refuse something, for CI
 
-mistri dev [--app <dir>]        serve the App as --app <dir> --dev does, with a
+mistri dev [--app <dir>] [--init-env]
+                              serve the App as --app <dir> --dev does, with a
                               throwaway session secret and an account per
                               declared role, each sign-in printed; kept in
                               <dir>/.mistri/, local and dev only

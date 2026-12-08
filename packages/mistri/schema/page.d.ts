@@ -491,7 +491,10 @@ export interface PageDefinition<
       the loader returns. Each has its own query, loading state and refetch, and is read again after a command the page runs commits.
       `{ enabled: false }` asks nothing yet: a page that settles a parameter after its first reads holds the loader until it has,
       so it runs once with the place the page settled on (`page.useLoader('asap', { enabled: office !== undefined })`). */
-  useLoader<const N extends L | LS>(name: N, options?: { enabled?: boolean }): UiQuery<LoaderData<N>>;
+  useLoader<const N extends L | LS>(
+    name: N,
+    options?: { enabled?: boolean; pollInterval?: number | false; keepPreviousData?: boolean },
+  ): UiQuery<LoaderData<N>>;
   /** Rows of one of the page's reads, each typed by what `show` names (and any `include` parent/child joins):
       `page.useRows('pick_list', { show: ['id', 'reference'], include: { owner_id: ['name'] }, where: { status: 'to_pick' }, sort: 'reference' })`.
       One of its `optionalReads` is read with `optional: true` alone, and says `refused` for a reader not granted it. */
@@ -764,6 +767,8 @@ export declare function definePage<
   nav?: false | { group?: string | readonly string[]; position?: number };
   roles?: readonly string[];
   public?: true;
+  /** True when this page is opened via a capability link (`resources.<r>.links.<name>.page`). */
+  capability?: true;
   favorite?: boolean;
   /** The head's form: `'compact'` is the title alone on one line with its verbs, no intro; `false` is a page that draws
       its own head, its title kept for a screen reader (the page's one h1) and the label still the tab's, the crumb's
@@ -941,14 +946,24 @@ export declare function useHref(): {
   home(): string;
   /** A list or dashboard by its view key: `view('leads', { tab: 'working', search: 'stone' })` is `/leads?tab=working&search=stone`. */
   view(view: ViewKeyName, params?: Readonly<Record<string, string>>): string;
+  /** Like `view()`, returning `null` instead of throwing when the view is not served to this reader. */
+  maybeView(view: ViewKeyName, params?: Readonly<Record<string, string>>): string | null;
   /** A record by its key or row under a list view or `definePage({ record })` page: `record('item', row)` is `/item/1-leica-m3` when `slug: true`, or `/leads/127`; `{ tab: 'map' }` adds a tab word. */
   record<V extends ViewKeyName | PagePathName>(
     view: V,
     key: Readonly<Record<string, unknown>>,
     options?: { tab?: RecordTabName<V>; slug?: string },
   ): string;
+  /** Like `record()`, returning `null` instead of throwing when the view is not served to this reader. */
+  maybeRecord<V extends ViewKeyName | PagePathName>(
+    view: V,
+    key: Readonly<Record<string, unknown>>,
+    options?: { tab?: RecordTabName<V>; slug?: string },
+  ): string | null;
   /** A free-form page by its path, with its address parameters (a `definePage({ record })` page folds its record param into a clean path segment). */
   page(path: PagePathName, params?: Readonly<Record<string, string | number>>, options?: { slug?: string }): string;
+  /** Like `page()`, returning `null` instead of throwing when the page is not served to this reader. */
+  maybePage(path: PagePathName, params?: Readonly<Record<string, string | number>>, options?: { slug?: string }): string | null;
 };
 
 /** Rows of one of the page's reads, typed by what `show` names; `page.useRows` is this hook held to the page's `reads`. */
@@ -1104,6 +1119,8 @@ export declare function CommandButton<const N extends CommandName>(props: {
   onDone?: (outcome: CommandOutcome) => void;
   /** A verb the row's state does not allow: `'disable'` draws it held (the default), `'hide'` draws nothing. */
   unavailable?: 'disable' | 'hide';
+  /** `'eager'` (default) checks per-row availability before click; `'optimistic'` skips pre-checks on large lists. */
+  availability?: 'eager' | 'optimistic';
   className?: string;
 }): ReactTypes.ReactElement | null;
 /** One of the page's fixed actions on one row, as `CommandButton` draws a command: `<ActionButton action="startVisit" row={visit} />`. */
@@ -1117,6 +1134,8 @@ export declare function ActionButton(props: {
   onDone?: (outcome: CommandOutcome) => void;
   /** A verb the row's state does not allow: `'disable'` draws it held (the default), `'hide'` draws nothing. */
   unavailable?: 'disable' | 'hide';
+  /** `'eager'` (default) checks per-row availability before click; `'optimistic'` skips pre-checks on large lists. */
+  availability?: 'eager' | 'optimistic';
   className?: string;
 }): ReactTypes.ReactElement | null;
 

@@ -157,6 +157,13 @@ function projected<Payload>(
   const finish = (body: unknown): Payload => {
     // A send that returned nothing: no event is recorded for it (businessEvents.ts skips a null payload).
     if (captured.skips && (body === null || body === undefined)) return null as Payload;
+    if (captured.skips && Array.isArray(body)) {
+      const wrapped = body.map((item) => {
+        boundBody(captured.destination, item);
+        return wrap(item as EffectPayload);
+      });
+      return wrapped as unknown as Payload;
+    }
     boundBody(captured.destination, body);
     return wrap(body as EffectPayload);
   };
@@ -260,25 +267,36 @@ const CHANNEL_NAME = /^[a-z][a-z0-9-]{0,31}$/;
  */
 export function send<Output>(
   channel: string,
-  project: (output: BusinessEventOutput<Output>) => ChannelMessageProjection | null | undefined,
+  project: (
+    output: BusinessEventOutput<Output>,
+  ) => ChannelMessageProjection | readonly (ChannelMessageProjection | null | undefined)[] | null | undefined,
 ): CommandEffect<Output> {
   if (typeof channel !== 'string' || !CHANNEL_NAME.test(channel) || channel === 'email')
     throw new TypeError(
       "send() names an integration's channel in lowercase letters, digits and hyphens: send('sms', …). Email is notify's.",
     );
   if (typeof project !== 'function' || isProxy(project))
-    throw new TypeError('send() takes a function from the output to { to, text, consent }, or to null for no message.');
+    throw new TypeError('send() takes a function from the output to { to, text, consent }, an array of messages, or null for no message.');
   const destination = `${CHANNEL_DESTINATION_PREFIX}${channel}`;
   const effect = Object.freeze({ destination });
+  const normalizeOne = (message: unknown): EffectPayload => {
+    const body = channelBody(message);
+    // A message that names no zone is held through its tenant's night, where the tenant has a zone of its own.
+    const own = body.timezone === undefined ? chainZone() : undefined;
+    return own === undefined ? body : { ...body, timezone: own };
+  };
   declared.set(effect, {
     destination,
     project: (output) => {
-      const message: unknown = Reflect.apply(project, undefined, [output]);
-      if (message === null || message === undefined) return null;
-      const body = channelBody(message);
-      // A message that names no zone is held through its tenant's night, where the tenant has a zone of its own.
-      const own = body.timezone === undefined ? chainZone() : undefined;
-      return own === undefined ? body : { ...body, timezone: own };
+      const raw: unknown = Reflect.apply(project, undefined, [output]);
+      if (raw === null || raw === undefined) return null;
+      if (Array.isArray(raw)) {
+        const list = raw.filter((item) => item !== null && item !== undefined);
+        if (!list.length) return null;
+        if (list.length > 32) throw new TypeError('send() may emit at most 32 messages per command.');
+        return list.map(normalizeOne);
+      }
+      return normalizeOne(raw);
     },
     skips: true,
   });

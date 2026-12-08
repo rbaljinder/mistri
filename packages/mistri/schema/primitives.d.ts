@@ -1,9 +1,9 @@
 /** `@mistriwork/mistri/primitives`: generated self-contained declarations (`scripts/sync-ui-sdk.mjs`). @preview */
 import * as React from 'react';
 import type { CSSProperties, ComponentProps, HTMLAttributes, KeyboardEventHandler, MouseEvent, ReactNode, Ref, RefObject } from 'react';
-import { Avatar, type AvatarSize, type AvatarStatus, Button, type ButtonProps, type ButtonVariant, Checkbox, type CheckboxProps, type CleanElementProps, type ControlSize, type EmptyStateSpec, type FieldFrameProps, Input, Modal, type Slot, type SpaceScale, type Tone } from './kit.js';
+import { Avatar, type AvatarSize, type AvatarStatus, Button, type ButtonProps, type ButtonVariant, Checkbox, type CheckboxProps, type CleanElementProps, type ControlSize, type EmptyStateSpec, type FieldFrameProps, Input, Modal, SegmentedControl, Select, type Slot, type SpaceScale, type Tone } from './kit.js';
 
-export { ActionBar, type ActionBarProps, AiBadge, type AiBadgeProps, type AnswerKind, Avatar, type AvatarProps, type AvatarSize, type AvatarStatus, Badge, type BadgeProps, Beside, type BesideProps, Button, ButtonLink, type ButtonLinkProps, type ButtonProps, type ButtonSize, type ButtonVariant, Card, CardBody, type CardBodyProps, CardDescription, type CardDescriptionProps, CardFooter, type CardFooterProps, CardHeader, type CardHeaderProps, type CardProps, CardTitle, type CardTitleProps, type CardVariant, Carousel, type CarouselProps, type CarouselSlide, type ChangeDetails, Checkbox, type CheckboxProps, type CheckCard, CheckCards, type CheckCardsProps, Chip, type ChipProps, ChoiceCards, type ChoiceCardsProps, type ChoiceOption, Cluster, type ClusterProps, Consent, type ConsentProps, type ControlSize, DateField, type DateFieldOpenReason, type DateFieldProps, type DateFieldWords, type DescriptionField, DescriptionList, type DescriptionListItem, type DescriptionListItemsProps, type DescriptionListProps, type DescriptionListRecordProps, Drawer, type DrawerProps, type DrawerSide, Dropdown, type DropdownAction, type DropdownChange, type DropdownItem, type DropdownProps, DropGroup, type DropGroupProps, DropItem, type DropItemProps, DropMenu, type DropMenuProps, DropSeparator, type DropSeparatorProps, EmptyState, type EmptyStateProps, type EmptyStateSpec, Eyebrow, type EyebrowProps, Field, type FieldControlProps, type FieldFrameProps, type FieldProps, Figure, type FigureProps, FileField, type FileFieldProps, FormattedValue, type FormattedValueProps, Grid, type GridProps, Heading, type HeadingLevel, type HeadingProps, type HeadingSize, HelpTip, type HelpTipProps, IconRows, type IconRowsProps, Input, type ItemGroup, ItemList, type ItemListProps, ItemRow, type ItemRowProps, Label, type LabelProps, type LayoutGap, type LineItemColumn, type LineItemColumnKind, type LineItemRow, type LineItemsAdjustment, LineItemsEditor, type LineItemsEditorProps, type LineItemSelectOption, MaskedField, type MaskedFieldProps, type MediaAspect, MediaCard, type MediaCardProps, Meter, type MeterProps, Modal, type ModalHandle, type ModalProps, MoneyField, type MoneyFieldProps, MultiDropdown, type MultiDropdownProps, MultiSelect, type MultiSelectProps, Pagination, type PaginationProps, Person, type PersonProps, type PhotoTile, PhotoTiles, type PhotoTilesProps, Popover, type PopoverProps, ProgressBar, type ProgressBarProps, Resizable, type ResizablePanel, type ResizableProps, ReviewList, type ReviewListProps, Row, type RowProps, ScrollArea, type ScrollAreaProps, SegmentedControl, type SegmentedControlOption, type SegmentedControlProps, type SegmentOption, Select, type SelectOption, type SelectProps, SensitiveField, type SensitiveFieldProps, Skeleton, type SkeletonProps, Slider, type SliderProps, type SpaceScale, SplitLayout, type SplitLayoutProps, Stack, type StackProps, StatCard, type StatCardDelta, type StatCardProps, StatusDot, type StatusDotProps, StepHeader, type StepHeaderProps, Switch, type SwitchProps, type TabItem, type TabItemDefinition, Tabs, type TabsProps, type TabsVariant, Text, TextArea, type TextAreaProps, TextField, type TextFieldProps, type TextHierarchy, type TextInputProps, type TextProps, type TextSize, type TextWeight, type Tone, Tooltip, type TooltipProps, Typeahead, type TypeaheadProps, type TypeaheadReason, ValidMark, type ValidMarkProps, type ValueFormat, VisuallyHidden, type VisuallyHiddenProps, YesNo, type YesNoProps } from './kit.js';
+export { ActionBar, type ActionBarProps, AiBadge, type AiBadgeProps, type AnswerKind, Avatar, type AvatarProps, type AvatarSize, type AvatarStatus, Badge, type BadgeProps, Beside, type BesideProps, Button, ButtonLink, type ButtonLinkProps, type ButtonProps, type ButtonSize, type ButtonVariant, Card, CardBody, type CardBodyProps, CardDescription, type CardDescriptionProps, CardFooter, type CardFooterProps, CardHeader, type CardHeaderProps, type CardProps, CardTitle, type CardTitleProps, type CardVariant, Carousel, type CarouselProps, type CarouselSlide, type ChangeDetails, Checkbox, type CheckboxProps, type CheckCard, CheckCards, type CheckCardsProps, Chip, type ChipProps, ChoiceCards, type ChoiceCardsProps, type ChoiceOption, Cluster, type ClusterProps, Consent, type ConsentProps, type ControlSize, DateField, type DateFieldOpenReason, type DateFieldProps, type DateFieldWords, type DescriptionField, DescriptionList, type DescriptionListItem, type DescriptionListItemsProps, type DescriptionListProps, type DescriptionListRecordProps, Drawer, type DrawerProps, type DrawerSide, Dropdown, type DropdownAction, type DropdownChange, type DropdownItem, type DropdownProps, DropGroup, type DropGroupProps, DropItem, type DropItemProps, DropMenu, type DropMenuProps, DropSeparator, type DropSeparatorProps, EmptyState, type EmptyStateProps, type EmptyStateSpec, Eyebrow, type EyebrowProps, Field, type FieldControlProps, type FieldFrameProps, type FieldProps, Figure, type FigureProps, FileField, type FileFieldProps, FormattedValue, type FormattedValueProps, Grid, type GridProps, Heading, type HeadingLevel, type HeadingProps, type HeadingSize, HelpTip, type HelpTipProps, IconRows, type IconRowsProps, Input, type ItemGroup, ItemList, type ItemListProps, ItemRow, type ItemRowProps, Label, type LabelProps, type LayoutGap, type LineItemColumn, type LineItemColumnKind, type LineItemRow, type LineItemsAdjustment, LineItemsEditor, type LineItemsEditorProps, type LineItemSelectOption, MaskedField, type MaskedFieldProps, type MediaAspect, MediaCard, type MediaCardProps, Meter, type MeterProps, Modal, type ModalHandle, type ModalProps, type ModalSize, MoneyField, type MoneyFieldProps, MultiDropdown, type MultiDropdownProps, MultiSelect, type MultiSelectProps, Pagination, type PaginationProps, Person, type PersonProps, type PhotoTile, PhotoTiles, type PhotoTilesProps, Popover, type PopoverProps, ProgressBar, type ProgressBarProps, Resizable, type ResizablePanel, type ResizableProps, ReviewList, type ReviewListProps, Row, type RowProps, ScrollArea, type ScrollAreaProps, SegmentedControl, type SegmentedControlOption, type SegmentedControlProps, type SegmentOption, Select, type SelectOption, type SelectProps, SensitiveField, type SensitiveFieldProps, Skeleton, type SkeletonProps, Slider, type SliderProps, type SpaceScale, SplitLayout, type SplitLayoutProps, Stack, type StackProps, StatCard, type StatCardDelta, type StatCardProps, StatusDot, type StatusDotProps, StepHeader, type StepHeaderProps, Switch, type SwitchProps, type TabItem, type TabItemDefinition, Tabs, type TabsProps, type TabsVariant, Text, TextArea, type TextAreaProps, TextField, type TextFieldProps, type TextHierarchy, type TextInputProps, type TextProps, type TextSize, type TextWeight, type Tone, Tooltip, type TooltipProps, Typeahead, type TypeaheadProps, type TypeaheadReason, ValidMark, type ValidMarkProps, type ValueFormat, VisuallyHidden, type VisuallyHiddenProps, YesNo, type YesNoProps } from './kit.js';
 /** Props for the `IconButton` square icon-only action button. */
 export interface IconButtonProps extends Omit<ButtonProps, 'leadingIcon' | 'trailingIcon' | 'shortcut' | 'loadingLabel' | 'block' | 'children' | 'data-icon-only' | 'iconOnly' | 'ariaLabel'> {
     /** Required accessible name for the icon-only button. */
@@ -2041,3 +2041,123 @@ export interface PreferencesPanelProps extends Omit<React.ComponentProps<'div'>,
 }
 /** Reader accessibility and ergonomics preferences card for motion, contrast, and shortcut hints. */
 export declare function PreferencesPanel({ title, description, ariaLabel, reducedMotion: controlledReducedMotion, onReducedMotionChange, highContrast: controlledHighContrast, onHighContrastChange, showKeyboardHints: controlledShowHints, onShowKeyboardHintsChange, extraToggles, showReset, onReset, className, ...rest }: PreferencesPanelProps): React.JSX.Element;
+/** Props for the `PageHead` page header primitive. */
+export interface PageHeadProps {
+    title: ReactNode;
+    eyebrow?: ReactNode;
+    subtitle?: ReactNode;
+    meta?: ReactNode;
+    actions?: ReactNode;
+    headingLevel?: 1 | 2 | 3;
+    className?: string;
+    style?: CSSProperties;
+    ref?: Ref<HTMLElement>;
+}
+/** Page header pairing a dynamic title, optional eyebrow/subtitle/metadata, and a stable action slot. */
+export declare function PageHead({ title, eyebrow, subtitle, meta, actions, headingLevel, className, style, ref }: PageHeadProps): React.JSX.Element;
+/** Props for the `Waiting` accessible loading placeholder. */
+export interface WaitingProps {
+    /** Polite screen-reader status announcement while content loads. */
+    label?: string;
+    /** Number of skeleton rows to draw. */
+    lines?: number;
+    /** Visual placeholder layout variant. */
+    variant?: 'lines' | 'card' | 'table';
+    className?: string;
+    style?: CSSProperties;
+    ref?: Ref<HTMLDivElement>;
+}
+/** Accessible loading placeholder combining an `aria-hidden` `Skeleton` with a polite `role="status"` announcement. */
+export declare function Waiting({ label, lines, variant, className, style, ref }: WaitingProps): React.JSX.Element;
+/** Props for the `WhyNot` disabled-control explanation wrapper. */
+export interface WhyNotProps {
+    /** Human-readable explanation of why the wrapped control is unavailable. */
+    reason?: ReactNode;
+    /** Whether the explanation should be shown and linked via `aria-describedby`. Defaults to true when `reason` is set. */
+    disabled?: boolean;
+    /** Placement of the explanation relative to the control. */
+    placement?: 'below' | 'inline';
+    children: ReactNode;
+    className?: string;
+    style?: CSSProperties;
+    ref?: Ref<HTMLSpanElement>;
+}
+/** Touch-friendly disabled explanation that links a visible reason to its control via `aria-describedby`. */
+export declare function WhyNot({ reason, disabled, placement, children, className, style, ref }: WhyNotProps): React.JSX.Element;
+/** Geometric shape drawn by `ToneMark` so status is distinguishable without color alone. */
+export type ToneMarkShape = 'diamond' | 'square' | 'circle' | 'triangle';
+/** Props for the `ToneMark` non-color-only status indicator. */
+export interface ToneMarkProps {
+    tone: Tone;
+    /** Optional explicit shape override; defaults by tone (critical=diamond, warning=triangle, info=square, good/neutral=circle). */
+    shape?: ToneMarkShape;
+    /** Optional visible label drawn beside the shape. */
+    label?: ReactNode;
+    /** Screen-reader label when `label` is omitted. */
+    ariaLabel?: string;
+    size?: 'sm' | 'md' | 'lg';
+    className?: string;
+    style?: CSSProperties;
+    ref?: Ref<HTMLSpanElement>;
+}
+/** WCAG 1.4.1 status indicator combining semantic color with a distinct geometric shape. */
+export declare function ToneMark({ tone, shape, label, ariaLabel, size, className, style, ref }: ToneMarkProps): React.JSX.Element;
+/** Props for the `CountedLabel` primitive. */
+export interface CountedLabelProps {
+    label: ReactNode;
+    count: number;
+    /** Optional cap above which the badge displays `<max>+`. */
+    max?: number;
+    tone?: Tone;
+    /** Hide the count pill when `count === 0`. */
+    hideZero?: boolean;
+    className?: string;
+    style?: CSSProperties;
+    ref?: Ref<HTMLSpanElement>;
+}
+/** Inline label paired with a `tabular-nums` count badge for tabs, queues, and section headings. */
+export declare function CountedLabel({ label, count, max, tone, hideZero, className, style, ref }: CountedLabelProps): React.JSX.Element;
+/** Reason a capability or shared link is no longer active. */
+export type LinkEndedReason = 'expired' | 'revoked' | 'locked' | 'used' | 'invalid';
+/** Props for the `LinkEndedCard` recovery surface. */
+export interface LinkEndedCardProps {
+    title: ReactNode;
+    description?: ReactNode;
+    reason?: LinkEndedReason;
+    action?: ReactNode;
+    supportHint?: ReactNode;
+    tone?: Tone;
+    className?: string;
+    style?: CSSProperties;
+    ref?: Ref<HTMLElement>;
+}
+/** Accessible `role="alert"` recovery card shown when an external or capability link has expired, been revoked, or locked. */
+export declare function LinkEndedCard({ title, description, reason, action, supportHint, tone, className, style, ref, }: LinkEndedCardProps): React.JSX.Element;
+/** Props for `GhostTrigger`, an unstyled accessible `<button type="button">` reset for popover/menu triggers. */
+export interface GhostTriggerProps extends CleanElementProps<'button'> {
+    children?: ReactNode;
+}
+/** Accessible unstyled `<button type="button">` reset for custom `<Popover trigger>` and menu anchors. */
+export declare function GhostTrigger({ ariaLabel, className, type, ref, children, ...rest }: GhostTriggerProps): React.JSX.Element;
+/** Option descriptor for `ScopeChoice`. */
+export interface ScopeChoiceOption<T extends string = string> {
+    value: T;
+    label: string;
+    disabled?: boolean;
+}
+/** Props for `ScopeChoice`. */
+export interface ScopeChoiceProps<T extends string = string> {
+    options: ReadonlyArray<ScopeChoiceOption<T>>;
+    value: T;
+    onValueChange: (value: T) => void;
+    ariaLabel: string;
+    size?: ControlSize;
+    /** Maximum number of options rendered as a `SegmentedControl` before switching to `Select` (default 5). */
+    maxSegmented?: number;
+    disabled?: boolean;
+    className?: string;
+    style?: CSSProperties;
+    ref?: Ref<HTMLDivElement>;
+}
+/** Adaptive scope selector: hidden for <2 options, `SegmentedControl` for 2–5 options, and `Select` for >5 options. */
+export declare function ScopeChoice<T extends string = string>({ options, value, onValueChange, ariaLabel, size, maxSegmented, disabled, className, style, ref, }: ScopeChoiceProps<T>): React.JSX.Element | null;

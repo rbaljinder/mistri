@@ -15,7 +15,14 @@ import {
 } from '../../shared/app.js';
 import { appCommandOccurrences } from '../../shared/appCommandOccurrences.js';
 import type { AppLinkDef } from '../../shared/appLinks.js';
-import { FILE_MAX_BYTES_DEFAULT, frozenCondition, isTenantApp, readAuditPolicyOf, type AppFileDef } from '../../shared/appModel.js';
+import {
+  FILE_MAX_BYTES_DEFAULT,
+  frozenCondition,
+  frozenExcept,
+  isTenantApp,
+  readAuditPolicyOf,
+  type AppFileDef,
+} from '../../shared/appModel.js';
 import { withMachineStates } from '../../shared/appRollups.js';
 import { humanName } from '@mistriwork/engine/shared/model.js';
 import { recordNoun } from '@mistriwork/engine/shared/appNoun.js';
@@ -287,6 +294,7 @@ function commandMachine(
     const resource = app.resources?.[logical(local)];
     const frozenText = frozenCondition(resource?.frozen);
     if (frozenText === undefined) continue;
+    if (frozenExcept(resource?.frozen).includes(id)) continue;
     frozenWhen.set(local, {
       text: frozenText,
       said: frozenWhenWords(resource!, schema.tables.find((table) => table.id === logical(local))?.name ?? logical(local)),
@@ -880,9 +888,13 @@ export function createBusinessCommandAuthorizer(input: BusinessCommandAuthorizat
          refused now rather than on the first request. */
       const found = peopleIn(app, schema, catalog).people;
       const someone: QueryPerson = { email: 'someone@example.invalid', ...(found ? { person: { table: found.id, key: 0 } } : {}) };
+      const tenancy = app.auth?.tenancy;
+      const shared = new Set(tenancy?.shared ?? []);
+      const member: QueryPerson =
+        tenancy?.profile === undefined ? someone : { ...someone, tenant: Object.fromEntries([...shared].map((column) => [column, null])) };
       if (command.when !== undefined) {
         try {
-          compileWhen(target, command.when, new Date(), someone);
+          compileWhen(target, command.when, new Date(), command.realm === 'platform' ? someone : member);
         } catch (error) {
           // A `me` on a reference is the actor's row only where the command reads the people table, as a handler's `me` is.
           const hint =
@@ -895,10 +907,6 @@ export function createBusinessCommandAuthorizer(input: BusinessCommandAuthorizat
       /* An input's `when` and its default may read the tenant's shared profile (`tenant.<column>`) and follow the
          target's references (`record.<ref>.<column>`, commandWhen.ts recordPathEnd): each column a listed one, each
          reference one to a table the command reads, judged now. A member reads its tenant's columns as nulls here. */
-      const tenancy = app.auth?.tenancy;
-      const shared = new Set(tenancy?.shared ?? []);
-      const member: QueryPerson =
-        tenancy?.profile === undefined ? someone : { ...someone, tenant: Object.fromEntries([...shared].map((column) => [column, null])) };
       const tenantProblem = (column: string): string | undefined =>
         tenancy?.profile === undefined
           ? `reads "tenant.${column}", and the App has no auth.tenancy.profile [tenant-shared-column].`

@@ -26,3 +26,22 @@ export { refuse } from './commands/commandErrors.js';
 /* The shapes an action's input and output and an event's payload are written with. */
 export { bool, date, id, int, list, literal, nullable, number, oneOf, optional, shape, text } from './commands/commandShapes.js';
 export type { Shape, ShapeOf } from './commands/commandShapes.js';
+/* Standardized SSRF-safe outbound HTTP, HMAC signature verification, and fail-closed compliance helpers. */
+export {
+  createComplianceGuard,
+  signHmacPayload,
+  vendorCall,
+  vendorCallOrRefuse,
+  VendorHttpError,
+  verifyHmacSignature,
+} from './integrations/vendorHelpers.js';
+export type {
+  ComplianceGuard,
+  ComplianceGuardOptions,
+  ComplianceMode,
+  ComplianceStatus,
+  HmacSignOptions,
+  HmacVerifyOptions,
+  VendorCallOptions,
+  VendorCallResponse,
+} from './integrations/vendorHelpers.js';

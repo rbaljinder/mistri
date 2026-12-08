@@ -46,6 +46,10 @@ export interface DisplayRule {
   format?: 'money' | 'percent' | 'number' | 'relative' | 'date' | 'datetime' | string;
   /** With format "date" or "datetime": the IANA zone a moment is said in, over the App's `ui.timezone`. */
   timezone?: string;
+  /** With format "datetime": whether to show seconds (default false). */
+  seconds?: boolean;
+  /** Numeric zero display: `'blank'` renders 0 as empty; `'text'` renders normally. */
+  zero?: 'blank' | 'text';
   /** A due date's row is still open (dueOpen.ts), set by whoever draws it from the row, as a row's currency is:
       a `relative` date that has passed is then overdue. Never authored. */
   open?: boolean;
@@ -338,7 +342,8 @@ export type Dress =
   /* `html` is the stored value, drawn through the allowlist (RichText.tsx); `text` its words in one line. */
   | { kind: 'richText'; html: string; text: string }
   /* `text` is the placeholder, never the value: a caller that says a dress as text says the mask. */
-  | { kind: 'masked'; text: string };
+  | { kind: 'masked'; text: string }
+  | { kind: 'empty'; text: string };
 
 /**
  * The placeholder a rule draws instead of this value — `masked: true`, or a
@@ -529,8 +534,9 @@ export function dressFor(rule: DisplayRule | null | undefined, value: unknown): 
   if (named !== undefined) return { kind: 'word', text, label: named };
   /* To the currency's minor digits, always: "5294" is $5,294.00, "1999" cents $19.99. */
   if (rule.format === 'money' && safe) {
-    const parts = unitParts(moneyText(rule, typeof value === 'string' ? text : n), rule.unit, rule.unitPosition);
     const isZero = Number.isFinite(n) ? n === 0 : /^[+-]?0+(?:\.0+)?$/.test(text.trim());
+    if (isZero && rule.zero === 'blank') return { kind: 'empty', text: '' };
+    const parts = unitParts(moneyText(rule, typeof value === 'string' ? text : n), rule.unit, rule.unitPosition);
     return {
       kind: 'money',
       ...parts,
@@ -539,6 +545,7 @@ export function dressFor(rule: DisplayRule | null | undefined, value: unknown): 
     };
   }
   if (rule.format === 'percent' && safe) {
+    if (n === 0 && rule.zero === 'blank') return { kind: 'empty', text: '' };
     const said = formatPercent(n);
     const fill = Math.max(0, Math.min(100, n));
     return rule.bar
@@ -548,8 +555,10 @@ export function dressFor(rule: DisplayRule | null | undefined, value: unknown): 
         : { kind: 'percent', text: said };
   }
   /* A unit with no format is a number's: a numeric value says "85,780 mi", and a text one stays itself. */
-  if ((rule.format === 'number' || (rule.format === undefined && rule.unit)) && safe && text.trim() !== '')
+  if ((rule.format === 'number' || (rule.format === undefined && rule.unit)) && safe && text.trim() !== '') {
+    if (n === 0 && rule.zero === 'blank') return { kind: 'empty', text: '' };
     return { kind: 'number', ...unitParts(formatNumber(n), rule.unit, rule.unitPosition), title: text };
+  }
   /* A duration is a figure too: tabular, and the stored seconds in the title.
      An interval the database hands back as text is not a number, and stays itself. */
   if (rule.format === 'duration' && safe) return { kind: 'number', text: sayDuration(n, formatLocale()), title: `${text} s` };
@@ -674,7 +683,12 @@ function ownDrawing(rule: DisplayRule, value: unknown, text: string): Dress | nu
     case 'date':
     case 'datetime': {
       if (typeof value !== 'string' || !text.trim()) return null;
-      const said = formatAbsolute(text, { time: rule.format === 'datetime', zone: rule.timezone, reader: true });
+      const said = formatAbsolute(text, {
+        time: rule.format === 'datetime',
+        zone: rule.timezone,
+        reader: true,
+        ...(rule.format === 'datetime' ? { seconds: rule.seconds ?? false } : {}),
+      });
       if (said === text) return null;
       /* A day that satisfies a comparison ("<= today": overdue) wears its tone; the date is still said as itself. */
       const tone = rule.tone ? toneFor(rule, value, text) : null;

@@ -17,7 +17,7 @@ import { denyTenant } from '@mistriwork/engine/server/evidence.js';
 import type { TenantEnrollmentHook, TenantStartupCheck } from './tenantFeatureContract.js';
 import { TenantStartupError } from './tenantStartupError.js';
 import { assertSqliteSupportAudit } from './tenantSupportAudit.js';
-import { SUPPORT_AUDIT_KEY_VARIABLE, supportAuditKey } from './tenantSupportAuditContract.js';
+import { SUPPORT_AUDIT_KEY_PREVIOUS_VARIABLE, SUPPORT_AUDIT_KEY_VARIABLE, supportAuditKey } from './tenantSupportAuditContract.js';
 import { assertPostgresSupportAudit } from './tenantSupportAuditPostgres.js';
 
 /** Platform roles open a session; the dealer roles it may hold are tenant
@@ -70,7 +70,7 @@ export const SUPPORT_STARTUP_CHECKS: readonly TenantStartupCheck[] = Object.free
     run: ({ policy, environment = process.env }) => {
       if (policy.support === undefined) return;
       try {
-        supportAuditKey(environment[SUPPORT_AUDIT_KEY_VARIABLE] ?? '');
+        supportAuditKey(environment[SUPPORT_AUDIT_KEY_VARIABLE] ?? '', environment[SUPPORT_AUDIT_KEY_PREVIOUS_VARIABLE]);
       } catch {
         throw new TenantStartupError();
       }

@@ -1,6 +1,10 @@
 /** Public server-side test toolkit: authored Apps and isolated HTTP services. Explicit names (not `export *`), so a helper added under testing/ is not public by accident. */
-export { createTestWorkspace } from './testing/workspace.js';
+export { createTestWorkspace, interpolateConfigEnv } from './testing/workspace.js';
 export type { TestWorkspace } from './testing/workspace.js';
+export { createPostgresTemplateDb, postgresUrlForDatabase } from './testing/postgresTemplate.js';
+export type { ClonedPostgresDb, PostgresTemplateOptions } from './testing/postgresTemplate.js';
+export { assertQueryUsesIndex } from './testing/indexCheck.js';
+export type { AssertQueryUsesIndexOptions, IndexCheckResult, QueryPlanRow } from './testing/indexCheck.js';
 export { createTestClient, assertAuthorizationMatrix } from './testing/client.js';
 export type { TestClient, TestRequest, AuthorizationCase } from './testing/client.js';
 export type {
@@ -22,6 +26,8 @@ export type {
   TestSuiteOptions,
   TestAssistantScript,
   TestDecisionScript,
+  TestIssueApiTokenOptions,
+  TestIssuedApiToken,
   TestJobRun,
   TestServiceActor,
   TestServiceRunOptions,

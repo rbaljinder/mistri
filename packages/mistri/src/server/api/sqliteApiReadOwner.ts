@@ -29,7 +29,7 @@ import { resolveAutoApi } from './apiAutoExposure.js';
 import { narrowApiReadOpenApi } from './apiNarrowedReadOpenApi.js';
 import { previewApiMcpReadTools } from './apiMcpReadTools.js';
 import { eventFeedAudience, eventFeedSource, parseEventFeedQuery, readSqliteEventFeed } from './apiEventFeed.js';
-import { checkApiReadCatalog } from './apiReadCatalog.js';
+import { checkApiReadCatalog, narrowReadCatalogForRoles } from './apiReadCatalog.js';
 import { apiReadLaneConnections, apiReadLaneOf, laneResources } from './apiSourceLanes.js';
 import { apiCatalogOn } from './apiValueCodec.js';
 import type { RuntimeResources } from '../app/appRuntimeResources.js';
@@ -427,6 +427,7 @@ export async function createSqliteApiReadOwner(
           const chosen = Object.keys(asked).length
             ? await resolveApiChosen(frozenApp, laneSchema, scopedReads().adapter, asked)
             : undefined;
+          const roleCatalog = narrowReadCatalogForRoles(laneCatalog, before.roles);
           const cursor =
             'query' in input
               ? createApiCursorReadView(
@@ -442,13 +443,13 @@ export async function createSqliteApiReadOwner(
                     ttlMs: 15 * 60 * 1000,
                   },
                   new Date(),
-                  laneCatalog,
+                  roleCatalog,
                   chosen,
                 )
               : undefined;
           const checked =
             'key' in input
-              ? createApiReadView(frozenApp, laneSchema, { operationId, query: '', key: input.key }, { integers }, new Date(), laneCatalog)
+              ? createApiReadView(frozenApp, laneSchema, { operationId, query: '', key: input.key }, { integers }, new Date(), roleCatalog)
               : {
                   stage: 'checked-read-view' as const,
                   authorization: 'pending' as const,

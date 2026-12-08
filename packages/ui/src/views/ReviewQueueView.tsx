@@ -7,12 +7,78 @@ import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, us
 import { type Change, Turns, TurnsName, TurnsSkip, type TurnsReason } from '@mistriwork/ui/behaviors/index.js';
 import { Button } from '../primitives/actions.js';
 import { type AvatarStatus, Badge, Kbd, Person, StatusDot } from '../primitives/display.js';
+import { CountedLabel, ToneMark } from '../primitives/ergonomics.js';
 import { EmptyState } from '../primitives/feedback.js';
+import { Popover } from '../Popover.js';
 import { TextArea } from '../TextArea.js';
 import { cx, isEmptyStateSpec, type EmptyStateSpec, type Tone } from '../internal/cx.js';
 
 /** Triage decision outcome recorded in `ReviewQueueView`. */
-export type ReviewQueueDecision = 'approved' | 'changes-requested';
+export type ReviewQueueDecision = 'approved' | 'changes-requested' | 'discarded';
+
+/** Queue tab descriptor for multi-queue `ReviewQueueView`. */
+export interface ReviewQueueTab {
+  id: string;
+  label: string;
+  /** Optional explicit pending count (defaults to the number of unhandled items matching `queueId`). */
+  count?: number;
+  tone?: Tone;
+}
+
+/** Provenance metadata rendered by `ProvenanceBar` ("Based on / Approves / State"). */
+export interface ReviewQueueProvenance {
+  basedOn?: ReactNode;
+  approves?: ReactNode;
+  state?: ReactNode;
+  tone?: Tone;
+}
+
+/** Props for the `ProvenanceBar` component. */
+export interface ProvenanceBarProps extends ReviewQueueProvenance {
+  labels?: {
+    basedOn?: string;
+    approves?: string;
+    state?: string;
+  };
+  className?: string;
+}
+
+/** Compact provenance summary strip showing "Based on / Approves / State" for reviewable items. */
+export function ProvenanceBar({ basedOn, approves, state, tone, labels, className }: ProvenanceBarProps) {
+  if (basedOn === undefined && approves === undefined && state === undefined) return null;
+  return (
+    <dl className={cx('nx-provenance-bar', className)}>
+      {basedOn !== undefined && basedOn !== null ? (
+        <div className="nx-provenance-cell">
+          <dt className="nx-provenance-label">{labels?.basedOn ?? 'Based on'}</dt>
+          <dd className="nx-provenance-value">{basedOn}</dd>
+        </div>
+      ) : null}
+      {approves !== undefined && approves !== null ? (
+        <div className="nx-provenance-cell">
+          <dt className="nx-provenance-label">{labels?.approves ?? 'Approves'}</dt>
+          <dd className="nx-provenance-value">{approves}</dd>
+        </div>
+      ) : null}
+      {state !== undefined && state !== null ? (
+        <div className="nx-provenance-cell">
+          <dt className="nx-provenance-label">{labels?.state ?? 'State'}</dt>
+          <dd className="nx-provenance-value nx-provenance-state">
+            {tone ? <ToneMark tone={tone} size="sm" /> : null}
+            <span>{state}</span>
+          </dd>
+        </div>
+      ) : null}
+    </dl>
+  );
+}
+
+/** Structured discard reason shown inside the one-tap discard popover. */
+export interface ReviewQueueDiscardReason {
+  id: string;
+  label: string;
+  detail?: string;
+}
 
 /** Requester identity summary for a `ReviewQueueItem`. */
 export interface ReviewQueueRequester {
@@ -40,6 +106,8 @@ export interface ReviewQueueMetaItem {
 /** Queued approval or triage item rendered in `ReviewQueueView`. */
 export interface ReviewQueueItem<T = unknown> {
   id: string;
+  /** Optional queue identifier matching a `ReviewQueueTab.id` when `queues` is provided. */
+  queueId?: string;
   code?: string;
   title: string;
   category?: string;
@@ -48,6 +116,7 @@ export interface ReviewQueueItem<T = unknown> {
   submittedAt?: string;
   requester: ReviewQueueRequester;
   summary: ReactNode;
+  provenance?: ReviewQueueProvenance;
   diffs?: ReviewQueueDiff[];
   metadata?: ReviewQueueMetaItem[];
   data?: T;
@@ -59,12 +128,18 @@ export interface ReviewQueueDecisionRecord<T = unknown> {
   item: ReviewQueueItem<T>;
   decision: ReviewQueueDecision;
   note: string;
+  reasonId?: string;
   decidedAt: string;
 }
 
 /** Props for the `ReviewQueueView` component. */
 export interface ReviewQueueViewProps<T = unknown> {
   items: Array<ReviewQueueItem<T>>;
+  /** Optional multi-queue tabs with per-queue counts and an aggregate pending total. */
+  queues?: ReadonlyArray<ReviewQueueTab>;
+  activeQueue?: string;
+  defaultQueue?: string;
+  onQueueChange?: (queueId: string) => void;
   /* Controlled or uncontrolled handled item IDs */
   value?: string[];
   defaultValue?: string[];
@@ -72,6 +147,10 @@ export interface ReviewQueueViewProps<T = unknown> {
   /* Triage callbacks */
   onApprove?: (item: ReviewQueueItem<T>, note: string) => void;
   onRequestChanges?: (item: ReviewQueueItem<T>, note: string) => void;
+  /** Structured one-tap discard callback paired with `discardReasons`. */
+  onDiscard?: (item: ReviewQueueItem<T>, reasonId: string, note: string) => void;
+  discardReasons?: ReadonlyArray<ReviewQueueDiscardReason>;
+  discardLabel?: ReactNode;
   onDecision?: (record: ReviewQueueDecisionRecord<T>) => void;
   onReset?: () => void;
   /* Customization */
@@ -99,6 +178,12 @@ export interface ReviewQueueWords {
   shortcutsLabel?: string;
   progressLabel?: string;
   overviewLabel?: string;
+  queuesLabel?: string;
+  pendingTotalLabel?: string;
+  discardReasonsLabel?: string;
+  provenanceBasedOn?: string;
+  provenanceApproves?: string;
+  provenanceState?: string;
 }
 
 function priorityTone(priority?: ReviewQueueItem['priority']): Tone {
@@ -125,11 +210,18 @@ function isEditableElement(target: EventTarget | null): boolean {
 /** Split-pane approval triage queue pairing a filterable request list with field-by-field before/after diffs. */
 export function ReviewQueueView<T = unknown>({
   items,
+  queues,
+  activeQueue,
+  defaultQueue,
+  onQueueChange,
   value: controlledHandled,
   defaultValue = [],
   onValueChange,
   onApprove,
   onRequestChanges,
+  onDiscard,
+  discardReasons,
+  discardLabel = 'Discard',
   onDecision,
   onReset,
   title = 'Approval and triage queue',
@@ -150,24 +242,62 @@ export function ReviewQueueView<T = unknown>({
 }: ReviewQueueViewProps<T>) {
   const shellRef = useRef<HTMLDivElement>(null);
 
-  const canonicalIds = useMemo(() => items.map((i) => i.id), [items]);
-  const [orderedKeys, setOrderedKeys] = useState<string[]>(canonicalIds);
-
-  useEffect(() => {
-    setOrderedKeys((prev) => {
-      const nextSet = new Set(canonicalIds);
-      const kept = prev.filter((k) => nextSet.has(k));
-      const keptSet = new Set(kept);
-      const added = canonicalIds.filter((k) => !keptSet.has(k));
-      return [...kept, ...added];
-    });
-  }, [canonicalIds]);
+  const [internalQueue, setInternalQueue] = useState<string>(() => defaultQueue ?? queues?.[0]?.id ?? '');
+  const resolvedQueue = activeQueue !== undefined ? activeQueue : internalQueue || queues?.[0]?.id || '';
+  const selectQueue = useCallback(
+    (queueId: string) => {
+      if (activeQueue === undefined) setInternalQueue(queueId);
+      onQueueChange?.(queueId);
+    },
+    [activeQueue, onQueueChange],
+  );
 
   const [internalHandled, setInternalHandled] = useState<string[]>(defaultValue);
   const handledIds = controlledHandled !== undefined ? controlledHandled : internalHandled;
 
+  const hasQueueTaggedItems = useMemo(() => Boolean(queues?.length) && items.some((i) => i.queueId !== undefined), [queues, items]);
+  const scopedItems = useMemo(() => {
+    if (!hasQueueTaggedItems || !resolvedQueue) return items;
+    return items.filter((i) => i.queueId === resolvedQueue);
+  }, [hasQueueTaggedItems, items, resolvedQueue]);
+
+  const queueCounts = useMemo(() => {
+    if (!queues || queues.length === 0) return { tabs: [] as Array<ReviewQueueTab & { resolvedCount: number }>, totalPending: 0 };
+    const handledSet = new Set(handledIds);
+    const tabs = queues.map((tab) => {
+      const derived = items.filter((i) => i.queueId === tab.id && !handledSet.has(i.id)).length;
+      const resolvedCount = tab.count !== undefined ? tab.count : derived;
+      return { ...tab, resolvedCount };
+    });
+    const totalPending = tabs.reduce((sum, tab) => sum + tab.resolvedCount, 0);
+    return { tabs, totalPending };
+  }, [queues, items, handledIds]);
+
+  const canonicalIds = useMemo(() => scopedItems.map((i) => i.id), [scopedItems]);
+  const canonicalIdSet = useMemo(() => new Set(canonicalIds), [canonicalIds]);
+  const [orderedKeys, setOrderedKeys] = useState<string[]>(canonicalIds);
+
+  useEffect(() => {
+    setOrderedKeys((prev) => {
+      const kept = prev.filter((k) => canonicalIdSet.has(k));
+      const keptSet = new Set(kept);
+      const added = canonicalIds.filter((k) => !keptSet.has(k));
+      return [...kept, ...added];
+    });
+  }, [canonicalIds, canonicalIdSet]);
+
+  const effectiveOrderedKeys = useMemo(() => {
+    const kept = orderedKeys.filter((k) => canonicalIdSet.has(k));
+    const keptSet = new Set(kept);
+    const added = canonicalIds.filter((k) => !keptSet.has(k));
+    return [...kept, ...added];
+  }, [orderedKeys, canonicalIds, canonicalIdSet]);
+
+  const scopedHandledIds = useMemo(() => handledIds.filter((id) => canonicalIdSet.has(id)), [handledIds, canonicalIdSet]);
+
   const [decisions, setDecisions] = useState<Record<string, ReviewQueueDecisionRecord<T>>>({});
   const [notesById, setNotesById] = useState<Record<string, string>>({});
+  const [discardOpen, setDiscardOpen] = useState(false);
 
   const itemMap = useMemo(() => {
     const map = new Map<string, ReviewQueueItem<T>>();
@@ -196,7 +326,7 @@ export function ReviewQueueView<T = unknown>({
   );
 
   const recordDecision = useCallback(
-    (itemId: string, decision: ReviewQueueDecision) => {
+    (itemId: string, decision: ReviewQueueDecision, reasonId?: string) => {
       const item = itemMap.get(itemId);
       if (!item || handledIds.includes(itemId)) return;
 
@@ -208,6 +338,7 @@ export function ReviewQueueView<T = unknown>({
         item,
         decision,
         note,
+        ...(reasonId !== undefined ? { reasonId } : {}),
         decidedAt: new Date().toLocaleTimeString(resolvedTag, {
           hour: '2-digit',
           minute: '2-digit',
@@ -215,8 +346,11 @@ export function ReviewQueueView<T = unknown>({
       };
 
       setDecisions((prev) => ({ ...prev, [itemId]: record }));
+      setDiscardOpen(false);
       if (decision === 'approved') {
         onApprove?.(item, note);
+      } else if (decision === 'discarded') {
+        onDiscard?.(item, reasonId ?? '', note);
       } else {
         onRequestChanges?.(item, note);
       }
@@ -226,7 +360,7 @@ export function ReviewQueueView<T = unknown>({
       commitHandled(nextHandled);
       focusTurnsName();
     },
-    [commitHandled, focusTurnsName, handledIds, itemMap, locale, notesById, onApprove, onDecision, onRequestChanges],
+    [commitHandled, focusTurnsName, handledIds, itemMap, locale, notesById, onApprove, onDecision, onDiscard, onRequestChanges],
   );
 
   const jumpToPendingItem = useCallback(
@@ -291,9 +425,13 @@ export function ReviewQueueView<T = unknown>({
       data-framed={framed ? undefined : 'false'}
     >
       <Turns
-        keys={orderedKeys}
-        value={handledIds}
-        onValueChange={(next, details) => commitHandled(next, details)}
+        key={resolvedQueue || 'default'}
+        keys={effectiveOrderedKeys}
+        value={scopedHandledIds}
+        onValueChange={(next, details) => {
+          const outsideQueue = handledIds.filter((id) => !canonicalIdSet.has(id));
+          commitHandled([...outsideQueue, ...next], details);
+        }}
         className="nx-review-queue"
       >
         {({ current, at, handled, left, total }) => {
@@ -332,6 +470,32 @@ export function ReviewQueueView<T = unknown>({
             <div className="nx-review-queue-inner" onKeyDown={handleKeyDown}>
               {/* Top Progress & Shortcut Legend Header */}
               <header className="nx-review-header">
+                {queueCounts.tabs.length > 0 ? (
+                  <div className="nx-review-queue-tabs-row">
+                    <div role="tablist" aria-label={words?.queuesLabel ?? 'Review queues'} className="nx-review-queue-tabs">
+                      {queueCounts.tabs.map((tab) => {
+                        const selected = tab.id === resolvedQueue;
+                        return (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            role="tab"
+                            aria-selected={selected}
+                            data-active={selected ? '' : undefined}
+                            onClick={() => selectQueue(tab.id)}
+                            className="nx-review-queue-tab nx-focusable"
+                          >
+                            <CountedLabel label={tab.label} count={tab.resolvedCount} tone={tab.tone} />
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <Badge tone={queueCounts.totalPending === 0 ? 'good' : 'accent'} pill>
+                      {queueCounts.totalPending} {words?.pendingTotalLabel ?? 'total pending'}
+                    </Badge>
+                  </div>
+                ) : null}
+
                 <div className="nx-review-header-top">
                   <div className="nx-review-header-status">
                     <span className="nx-review-header-title">{title}</span>
@@ -394,7 +558,7 @@ export function ReviewQueueView<T = unknown>({
                   </div>
 
                   <ol className="nx-review-queue-list">
-                    {items.map((qItem, idx) => {
+                    {scopedItems.map((qItem, idx) => {
                       const isCurrent = activeItem?.id === qItem.id;
                       const isHandled = handled.includes(qItem.id);
                       const decision = decisions[qItem.id]?.decision;
@@ -484,6 +648,16 @@ export function ReviewQueueView<T = unknown>({
 
                       {/* Card Body */}
                       <div className="nx-review-card-body">
+                        {activeItem.provenance ? (
+                          <ProvenanceBar
+                            {...activeItem.provenance}
+                            labels={{
+                              basedOn: words?.provenanceBasedOn,
+                              approves: words?.provenanceApproves,
+                              state: words?.provenanceState,
+                            }}
+                          />
+                        ) : null}
                         <div className="nx-review-summary">{activeItem.summary}</div>
 
                         {/* Proposed Field Diffs */}
@@ -592,6 +766,37 @@ export function ReviewQueueView<T = unknown>({
                           >
                             {requestChangesLabel}
                           </Button>
+                          {discardReasons && discardReasons.length > 0 ? (
+                            <Popover
+                              open={discardOpen}
+                              onOpenChange={setDiscardOpen}
+                              ariaLabel={words?.discardReasonsLabel ?? 'Discard reasons'}
+                              trigger={
+                                <Button variant="outline" leadingIcon={<Icon name="x" size={14} weight="bold" />}>
+                                  {discardLabel}
+                                </Button>
+                              }
+                            >
+                              <div
+                                className="nx-review-discard-menu"
+                                role="menu"
+                                aria-label={words?.discardReasonsLabel ?? 'Discard reasons'}
+                              >
+                                {discardReasons.map((reason) => (
+                                  <button
+                                    key={reason.id}
+                                    type="button"
+                                    role="menuitem"
+                                    className="nx-review-discard-option nx-focusable"
+                                    onClick={() => recordDecision(activeItem.id, 'discarded', reason.id)}
+                                  >
+                                    <span className="nx-review-discard-label">{reason.label}</span>
+                                    {reason.detail ? <span className="nx-review-discard-detail">{reason.detail}</span> : null}
+                                  </button>
+                                ))}
+                              </div>
+                            </Popover>
+                          ) : null}
                         </div>
 
                         <TurnsSkip data-variant="quiet" data-size="md" className="nx-button nx-review-skip-btn nx-focusable">

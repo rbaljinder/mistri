@@ -339,7 +339,13 @@ export function projectCommandEvents<Output>(
       if (!effect) continue;
       const payload = effects ? effects.get(slot) : project(output);
       bodies.set(slot, payload);
-      if (payload !== null && payload !== undefined) posts.push(effect.bytes(payload));
+      if (Array.isArray(payload)) {
+        for (const item of payload) {
+          if (item !== null && item !== undefined) posts.push(effect.bytes(item));
+        }
+      } else if (payload !== null && payload !== undefined) {
+        posts.push(effect.bytes(payload));
+      }
     }
     boundPosts(posts);
     // Plain events and effects are counted apart: a post's body does not spend the log's 64 KiB.
@@ -353,13 +359,17 @@ export function projectCommandEvents<Output>(
       // Enforce the allowlist before and after the validator: stripping a raw
       // row or secretly appending fields cannot pass as a bounded projection.
       const effect = isEffectEvent(event.name);
-      const selected = payloadJson(payload, event.fields, effect);
-      const parsed = event.parse(detached(JSON.parse(selected), effect ? EFFECT_PAYLOAD_MAX : COMMAND_EVENT_LIMITS.payloadBytes));
-      const json = payloadJson(parsed, event.fields, effect);
-      if (effect) effectBytes += Buffer.byteLength(json, 'utf8');
-      else bytes += Buffer.byteLength(json, 'utf8');
-      if (bytes > COMMAND_EVENT_LIMITS.batchPayloadBytes || effectBytes > EFFECT_BATCH_PAYLOAD_MAX) return projectionError();
-      projected.push(Object.freeze({ name: event.name, version: event.version, payloadJson: json }));
+      const items = effect && Array.isArray(payload) ? payload : [payload];
+      for (const one of items) {
+        if (one === null || one === undefined) continue;
+        const selected = payloadJson(one, event.fields, effect);
+        const parsed = event.parse(detached(JSON.parse(selected), effect ? EFFECT_PAYLOAD_MAX : COMMAND_EVENT_LIMITS.payloadBytes));
+        const json = payloadJson(parsed, event.fields, effect);
+        if (effect) effectBytes += Buffer.byteLength(json, 'utf8');
+        else bytes += Buffer.byteLength(json, 'utf8');
+        if (bytes > COMMAND_EVENT_LIMITS.batchPayloadBytes || effectBytes > EFFECT_BATCH_PAYLOAD_MAX) return projectionError();
+        projected.push(Object.freeze({ name: event.name, version: event.version, payloadJson: json }));
+      }
     }
     const result = Object.freeze(projected);
     canonicalCommandJson(result, effectBytes ? EFFECT_BATCH_MAX : COMMAND_EVENT_LIMITS.batchBytes);

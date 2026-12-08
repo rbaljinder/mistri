@@ -36,6 +36,8 @@ The first line of the help says it: *mistri — the App framework: a few lines o
 | `mistri explain <check-code|runtime-code>` | what a check code or runtime refusal code (e.g. invalid_result, ineligible_state) means, with a fix example |
 | `mistri messages extract [--app <dir>] [--locale <tag>]` | an App's words for a translator: a catalog's missing keys appended as comments, or its literal captions |
 | `mistri migrate <command>` | change the schema with versioned SQL files (see below) |
+| `mistri data copy` | copy rows from SQLite to PostgreSQL in FK-topological order (see below) |
+| `mistri perf <url>` | check Server-Timing flights=N round-trip budgets (see below) |
 | `mistri seed [--app <dir>]` | believable rows in an App's writable database (see below) |
 | `mistri dev [--app <dir>]` | serve an App with a dev secret and a sign-in per role (see below) |
 | `mistri test init [--app <dir>]` | a starter suite: a journey per role, a permissions matrix (see below) |
@@ -126,6 +128,7 @@ mistri check [--app <dir>] [--app-entry <file>]
                 [--commands <file>] [--jobs <file>] [--policy <file>] [--bump <command>]
                 [--routes [--mount <app>=<path>] [--base-path <path>]]
                 [--design] [--fix] [--defaults] [--fail-on-design-warning] [--warnings] [--max-warnings <n>]
+                [--baseline <file>] [--update-baseline] [--security] [--indexes]
                 [--no-index-check] [--no-query-check]
                 [--pending [--pending-on <url>] [--migrations <dir>] [--history-table <name>]]
                 [--schema-file [<schema.sql>] [--dev-url <url>]]
@@ -421,7 +424,7 @@ Versioned SQL files in Flyway's format, forward only.
 ```text
 mistri migrate new <name> [--repeatable | --number <n>]
 mistri migrate status | up | validate | baseline | repair
-mistri migrate diff <name> | check | squash
+mistri migrate diff <name> | check [--against <config>] [--dir <path>] [--against-dir <path>] | squash
                 [--app <dir>] [<db> | --db <target> | --config <path>]
                 [--connection <name>] [--schema <name>] [--migrations <dir>]
                 [--history-table <name>] [--dry-run] [--no-check] [--tool flyway]
@@ -577,10 +580,13 @@ Who read an audited resource's rows, and by which route.
 ```text
 mistri audit reads [--app <dir>] [--resource <name>] [--record <id>] [--actor <who>]
                 [--tenant <id>] [--since <instant | 30m | 24h | 7d>] [--until <instant | age>]
-                [--before <row id> | --after <row id>] [--limit <n> | --all] [<db> | --db <target> | --config <path>]
+                [--before <row id> | --after <row id>] [--limit <n> | --all]
+                [--human] [--resolve-actors] [<db> | --db <target> | --config <path>]
 Prints the reads recorded for the App's resources with audit: { reads: true },
-newest first (or oldest first with --after), one JSON object a line: when, the
-actor, the roles it read under and, on a tenant App, its membership, a
+newest first (or oldest first with --after), one JSON object a line (or a
+human-readable report with --human, and account names resolved from the auth
+store with --resolve-actors): when, the actor, the roles it read under and, on a
+tenant App, its membership, a
 row-scoped token's scope (name:key), the tenant, the resource, the route (page,
 api, mcp, assistant, export, picker, custom-page, related, link, or command
 with the command's id) and the one record read or the query with the count and
@@ -594,6 +600,25 @@ beginning), --limit at most n rows (default 1000) or --all for every matching
 row. Read from the database, no server started; the store is made by mistri
 migrate stores up, never here.
 Exit codes: 1 could not run.
+```
+
+## Copying data between SQLite and PostgreSQL
+
+FK-topological batched transfer.
+
+```text
+mistri data copy --from <sqlite> --to <pg|sqlite> [--batch-size <n>] [--truncate] [--json]
+Copies every table in parent-before-child FK order, orders self-referencing
+rows parents-first, syncs PostgreSQL sequences, and runs ANALYZE.
+Exit codes: 0 copied, 1 failed.
+```
+
+## Checking database round-trip budgets (Server-Timing flights=N)
+
+```text
+mistri perf [--budget <n>] [--header <Name: Value>] [--json] <url> [<url> ...]
+Fetches each URL and verifies Server-Timing flights=N stays within --budget
+(default 3). Exit codes: 0 within budget, 1 over budget or failed.
 ```
 
 ## Rotating sealing keys
@@ -953,7 +978,7 @@ as file:line, for you to change; a second run finds nothing to rewrite.
 ## Running an App on this machine, and testing it
 
 ```text
-mistri dev [--app <dir>] [<db> | --db <target> | --config <path>] [options]
+mistri dev [--app <dir>] [--init-env] [<db> | --db <target> | --config <path>] [options]
 
 Serves the App (default: the current directory) as --app <dir> --dev does,
 with a throwaway session secret and an account per declared role, each
@@ -1060,6 +1085,8 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--account` | [A tenant App's first boot](#a-tenant-apps-first-boot) |
 | `--actor` | [Reading the read audit](#reading-the-read-audit) |
 | `--after` | [Reading the read audit](#reading-the-read-audit) |
+| `--against` | [Changing the schema](#changing-the-schema) |
+| `--against-dir` | [Changing the schema](#changing-the-schema) |
 | `--ahead` | [A tenant App's sandboxes](#a-tenant-apps-sandboxes) |
 | `--all` | [Reading the read audit](#reading-the-read-audit) |
 | `--allow-contract` | [Deploying an App](#deploying-an-app) |
@@ -1079,10 +1106,13 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--auth-proxy-header` | [Options](#options) |
 | `--backup-check` | [Deploying an App](#deploying-an-app) |
 | `--base-path` | [Options](#options), [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Watching what a --dev server did](#watching-what-a---dev-server-did) |
+| `--baseline` | [Checking an App while authoring it](#checking-an-app-while-authoring-it) |
+| `--batch-size` | [Copying data between SQLite and PostgreSQL](#copying-data-between-sqlite-and-postgresql) |
 | `--before` | [Reading the read audit](#reading-the-read-audit) |
 | `--both` | [Looking at an App](#looking-at-an-app) |
 | `--brief` | [Commands](#commands), [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Reading the reference offline](#reading-the-reference-offline) |
 | `--browser` | [Looking at an App](#looking-at-an-app), [Grading an App](#grading-an-app) |
+| `--budget` | [Checking database round-trip budgets (Server-Timing flights=N)](#checking-database-round-trip-budgets-server-timing-flightsn) |
 | `--bump` | [Options](#options), [Checking an App while authoring it](#checking-an-app-while-authoring-it) |
 | `--check` | [Commands](#commands), [Bringing an App's source up to date](#bringing-an-apps-source-up-to-date) |
 | `--click` | [Looking at an App](#looking-at-an-app) |
@@ -1107,7 +1137,7 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--dev` | [Options](#options), [Running an App on this machine, and testing it](#running-an-app-on-this-machine-and-testing-it) |
 | `--dev-url` | [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Changing the schema](#changing-the-schema) |
 | `--diff` | [A theme as it is worn](#a-theme-as-it-is-worn) |
-| `--dir` | [Deploying an App](#deploying-an-app), [Giving a coding agent the App skill](#giving-a-coding-agent-the-app-skill) |
+| `--dir` | [Changing the schema](#changing-the-schema), [Deploying an App](#deploying-an-app), [Giving a coding agent the App skill](#giving-a-coding-agent-the-app-skill) |
 | `--dockerfile` | [Building an App for production](#building-an-app-for-production) |
 | `--drain-delay` | [Options](#options) |
 | `--dry-run` | [Changing the schema](#changing-the-schema), [Starting flows on records already there](#starting-flows-on-records-already-there), [Rotating sealing keys](#rotating-sealing-keys), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies), [Deploying an App](#deploying-an-app) |
@@ -1120,16 +1150,20 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--fix` | [Checking an App while authoring it](#checking-an-app-while-authoring-it) |
 | `--flow` | [Starting flows on records already there](#starting-flows-on-records-already-there) |
 | `--force` | [Deploying an App](#deploying-an-app), [Giving a coding agent the App skill](#giving-a-coding-agent-the-app-skill), [Running an App on this machine, and testing it](#running-an-app-on-this-machine-and-testing-it) |
-| `--from` | [A tenant App's first boot](#a-tenant-apps-first-boot) |
+| `--from` | [Copying data between SQLite and PostgreSQL](#copying-data-between-sqlite-and-postgresql), [A tenant App's first boot](#a-tenant-apps-first-boot) |
 | `--from-openapi` | [Options](#options) |
 | `--full` | [Looking at an App](#looking-at-an-app) |
+| `--header` | [Checking database round-trip budgets (Server-Timing flights=N)](#checking-database-round-trip-budgets-server-timing-flightsn) |
 | `--help` | [Options](#options), [Commands](#commands) |
 | `--history-table` | [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Changing the schema](#changing-the-schema) |
 | `--hooks` | [Commands](#commands), [Writing a client from an exported App API document](#writing-a-client-from-an-exported-app-api-document) |
 | `--host` | [Options](#options), [A tenant's addresses](#a-tenants-addresses) |
+| `--human` | [Reading the read audit](#reading-the-read-audit) |
+| `--indexes` | [Checking an App while authoring it](#checking-an-app-while-authoring-it) |
+| `--init-env` | [Running an App on this machine, and testing it](#running-an-app-on-this-machine-and-testing-it) |
 | `--insecure-http-sign-in` | [Options](#options) |
 | `--jobs` | [Options](#options), [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Looking at an App](#looking-at-an-app), [Grading an App](#grading-an-app), [Changing the schema](#changing-the-schema), [Starting flows on records already there](#starting-flows-on-records-already-there), [Running a job now](#running-a-job-now), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies), [A tenant App's sandboxes](#a-tenant-apps-sandboxes), [Building an App for production](#building-an-app-for-production), [Deploying an App](#deploying-an-app) |
-| `--json` | [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Grading an App](#grading-an-app), [A theme as it is worn](#a-theme-as-it-is-worn), [Changing the schema](#changing-the-schema), [Rotating sealing keys](#rotating-sealing-keys), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies), [Checking deployment and environment readiness](#checking-deployment-and-environment-readiness), [Explaining access policy offline](#explaining-access-policy-offline), [Comparing two App manifests](#comparing-two-app-manifests), [The project profile names an App and its modules once](#the-project-profile-names-an-app-and-its-modules-once), [Watching what a --dev server did](#watching-what-a---dev-server-did) |
+| `--json` | [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Grading an App](#grading-an-app), [A theme as it is worn](#a-theme-as-it-is-worn), [Changing the schema](#changing-the-schema), [Copying data between SQLite and PostgreSQL](#copying-data-between-sqlite-and-postgresql), [Checking database round-trip budgets (Server-Timing flights=N)](#checking-database-round-trip-budgets-server-timing-flightsn), [Rotating sealing keys](#rotating-sealing-keys), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies), [Checking deployment and environment readiness](#checking-deployment-and-environment-readiness), [Explaining access policy offline](#explaining-access-policy-offline), [Comparing two App manifests](#comparing-two-app-manifests), [The project profile names an App and its modules once](#the-project-profile-names-an-app-and-its-modules-once), [Watching what a --dev server did](#watching-what-a---dev-server-did) |
 | `--light` | [Looking at an App](#looking-at-an-app) |
 | `--limit` | [Reading the read audit](#reading-the-read-audit), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies) |
 | `--live` | [Looking at an App](#looking-at-an-app), [Checking deployment and environment readiness](#checking-deployment-and-environment-readiness) |
@@ -1176,6 +1210,7 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--reindex` | [Options](#options) |
 | `--repeatable` | [Changing the schema](#changing-the-schema) |
 | `--replicas` | [Options](#options), [Checking an App while authoring it](#checking-an-app-while-authoring-it) |
+| `--resolve-actors` | [Reading the read audit](#reading-the-read-audit) |
 | `--resource` | [Reading the read audit](#reading-the-read-audit) |
 | `--role` | [Commands](#commands), [Scaffolding an App API declaration from an existing App](#scaffolding-an-app-api-declaration-from-an-existing-app), [Explaining access policy offline](#explaining-access-policy-offline) |
 | `--roles` | [A tenant App's first boot](#a-tenant-apps-first-boot) |
@@ -1190,6 +1225,7 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--schema` | [Options](#options), [Changing the schema](#changing-the-schema) |
 | `--schema-file` | [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Changing the schema](#changing-the-schema) |
 | `--search` | [Reading the reference offline](#reading-the-reference-offline) |
+| `--security` | [Checking an App while authoring it](#checking-an-app-while-authoring-it) |
 | `--seed` | [Rows to look at](#rows-to-look-at) |
 | `--shutdown-grace` | [Options](#options) |
 | `--since` | [Reading the read audit](#reading-the-read-audit) |
@@ -1204,13 +1240,16 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--tenant` | [Looking at an App](#looking-at-an-app), [Grading an App](#grading-an-app), [Starting flows on records already there](#starting-flows-on-records-already-there), [Reading the read audit](#reading-the-read-audit), [Running a job now](#running-a-job-now), [A tenant App's first boot](#a-tenant-apps-first-boot) |
 | `--text` | [Looking at an App](#looking-at-an-app) |
 | `--theme` | [Looking at an App](#looking-at-an-app), [Grading an App](#grading-an-app) |
+| `--to` | [Copying data between SQLite and PostgreSQL](#copying-data-between-sqlite-and-postgresql) |
 | `--tool` | [Changing the schema](#changing-the-schema), [Giving a coding agent the App skill](#giving-a-coding-agent-the-app-skill) |
+| `--truncate` | [Copying data between SQLite and PostgreSQL](#copying-data-between-sqlite-and-postgresql) |
 | `--trust-proxy` | [Options](#options) |
 | `--trust-proxy-cloudflare` | [Options](#options) |
 | `--trust-proxy-hops` | [Options](#options) |
 | `--truth` | [Measuring a decision before it applies](#measuring-a-decision-before-it-applies) |
 | `--type` | [Looking at an App](#looking-at-an-app) |
 | `--until` | [Reading the read audit](#reading-the-read-audit) |
+| `--update-baseline` | [Checking an App while authoring it](#checking-an-app-while-authoring-it) |
 | `--url` | [Watching what a --dev server did](#watching-what-a---dev-server-did) |
 | `--verbose` | [Deploying an App](#deploying-an-app) |
 | `--version` | [Options](#options) |

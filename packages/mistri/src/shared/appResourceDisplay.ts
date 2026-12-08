@@ -53,6 +53,8 @@ export function parseDisplayRule(value: unknown, at: string): AppDisplayRule {
     'signature',
     'face',
     'timezone',
+    'seconds',
+    'zero',
     'copy',
     'empty',
   ];
@@ -356,7 +358,7 @@ function parseOwnDrawing(
         );
     }
   }
-  const out: Pick<AppDisplayRule, 'outOf' | 'ring' | 'slider' | 'scan' | 'signature' | 'timezone'> = {};
+  const out: Pick<AppDisplayRule, 'outOf' | 'ring' | 'slider' | 'scan' | 'signature' | 'timezone' | 'seconds' | 'zero'> = {};
   /* Two inputs of their own for a plain column: a code read by the camera into a text, and a signature drawn and
      kept as a picture in a file resource the column points at. Each is the whole of how the value is entered, so
      neither takes a format or a dressing. */
@@ -383,6 +385,15 @@ function parseOwnDrawing(
     }
     if (!known) throw new Error(`${at} has a "timezone" of ${JSON.stringify(r.timezone)}, which is no IANA zone, like "America/New_York".`);
     out.timezone = r.timezone as string;
+  }
+  if (r.seconds !== undefined) {
+    if (format !== 'datetime') throw new Error(`${at} has "seconds", which applies to format: 'datetime'.`);
+    if (typeof r.seconds !== 'boolean') throw new Error(`${at} has a "seconds" that is not true or false.`);
+    out.seconds = r.seconds;
+  }
+  if (r.zero !== undefined) {
+    if (r.zero !== 'blank' && r.zero !== 'text') throw new Error(`${at} has a "zero" of ${JSON.stringify(r.zero)}. Use "blank" or "text".`);
+    out.zero = r.zero;
   }
   if (r.outOf !== undefined) {
     if (format !== 'rating') throw new Error(`${at} has "outOf", the stars of a rating: add format: 'rating'.`);

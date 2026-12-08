@@ -44,6 +44,8 @@ over your own database.
                                   an App's words for a translator: a catalog's missing
                                   keys appended as comments, or its literal captions
   mistri migrate <command>        change the schema with versioned SQL files (see below)
+  mistri data copy                copy rows from SQLite to PostgreSQL in FK-topological order (see below)
+  mistri perf <url>               check Server-Timing flights=N round-trip budgets (see below)
   mistri seed [--app <dir>]       believable rows in an App's writable database (see below)
   mistri dev [--app <dir>]        serve an App with a dev secret and a sign-in per role (see below)
   mistri test init [--app <dir>]  a starter suite: a journey per role, a permissions matrix (see below)
@@ -342,6 +344,7 @@ Checking an App while authoring it — the one command of the loop:
                   [--commands <file>] [--jobs <file>] [--policy <file>] [--bump <command>]
                   [--routes [--mount <app>=<path>] [--base-path <path>]]
                   [--design] [--fix] [--defaults] [--fail-on-design-warning] [--warnings] [--max-warnings <n>]
+                  [--baseline <file>] [--update-baseline] [--security] [--indexes]
                   [--no-index-check] [--no-query-check]
                   [--pending [--pending-on <url>] [--migrations <dir>] [--history-table <name>]]
                   [--schema-file [<schema.sql>] [--dev-url <url>]]
@@ -617,7 +620,7 @@ Changing the schema — versioned SQL files in Flyway's format, forward only:
 
   mistri migrate new <name> [--repeatable | --number <n>]
   mistri migrate status | up | validate | baseline | repair
-  mistri migrate diff <name> | check | squash
+  mistri migrate diff <name> | check [--against <config>] [--dir <path>] [--against-dir <path>] | squash
                   [--app <dir>] [<db> | --db <target> | --config <path>]
                   [--connection <name>] [--schema <name>] [--migrations <dir>]
                   [--history-table <name>] [--dry-run] [--no-check] [--tool flyway]
@@ -763,10 +766,13 @@ Starting flows on records already there — a backfill, run once beside the serv
 Reading the read audit — who read an audited resource's rows, and by which route:
   mistri audit reads [--app <dir>] [--resource <name>] [--record <id>] [--actor <who>]
                   [--tenant <id>] [--since <instant | 30m | 24h | 7d>] [--until <instant | age>]
-                  [--before <row id> | --after <row id>] [--limit <n> | --all] [<db> | --db <target> | --config <path>]
+                  [--before <row id> | --after <row id>] [--limit <n> | --all]
+                  [--human] [--resolve-actors] [<db> | --db <target> | --config <path>]
   Prints the reads recorded for the App's resources with audit: { reads: true },
-  newest first (or oldest first with --after), one JSON object a line: when, the
-  actor, the roles it read under and, on a tenant App, its membership, a
+  newest first (or oldest first with --after), one JSON object a line (or a
+  human-readable report with --human, and account names resolved from the auth
+  store with --resolve-actors): when, the actor, the roles it read under and, on a
+  tenant App, its membership, a
   row-scoped token's scope (name:key), the tenant, the resource, the route (page,
   api, mcp, assistant, export, picker, custom-page, related, link, or command
   with the command's id) and the one record read or the query with the count and
@@ -780,6 +786,17 @@ Reading the read audit — who read an audited resource's rows, and by which rou
   row. Read from the database, no server started; the store is made by mistri
   migrate stores up, never here.
   Exit codes: 1 could not run.
+
+Copying data between SQLite and PostgreSQL — FK-topological batched transfer:
+  mistri data copy --from <sqlite> --to <pg|sqlite> [--batch-size <n>] [--truncate] [--json]
+  Copies every table in parent-before-child FK order, orders self-referencing
+  rows parents-first, syncs PostgreSQL sequences, and runs ANALYZE.
+  Exit codes: 0 copied, 1 failed.
+
+Checking database round-trip budgets (Server-Timing flights=N):
+  mistri perf [--budget <n>] [--header <Name: Value>] [--json] <url> [<url> ...]
+  Fetches each URL and verifies Server-Timing flights=N stays within --budget
+  (default 3). Exit codes: 0 within budget, 1 over budget or failed.
 
 Rotating sealing keys — re-sealing stored secrets under a new primary MISTRI_SECRETS_KEY:
   mistri secrets rotate [--app <dir>] [--dry-run] [--store <path|url>]
@@ -1081,7 +1098,7 @@ Bringing an App's source up to date:
 
 Running an App on this machine, and testing it:
 
-  mistri dev [--app <dir>] [<db> | --db <target> | --config <path>] [options]
+  mistri dev [--app <dir>] [--init-env] [<db> | --db <target> | --config <path>] [options]
 
   Serves the App (default: the current directory) as --app <dir> --dev does,
   with a throwaway session secret and an account per declared role, each
@@ -1220,7 +1237,7 @@ over your own database.
                                   what a check code or runtime refusal code means, with a fix
   and: new, deploy, suite, virtual, flags, experiments, analytics, theme, schema, messages,
        flows, jobs, audit, secrets, decide, tenant, agent, acp, mcp, upgrade, observe, compare-openapi, api client, api-token, mail-dns,
-       doctor, policy, diff
+       doctor, policy, diff, data, perf
 
 Common options:
   -d, --db <target>   SQLite file path or postgres:// URL (or set DATABASE_URL)

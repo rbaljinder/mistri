@@ -588,6 +588,10 @@ export interface AppDisplayRule {
   /** With format "date" or "datetime": the IANA zone a moment is said in, over the App's `ui.timezone`:
       `paid_at: { format: 'datetime', timezone: 'America/New_York' }`. A stored date alone never shifts. */
   timezone?: string;
+  /** With format "datetime": whether seconds are included in the formatted timestamp (default false). */
+  seconds?: boolean;
+  /** How numeric zero is drawn: `'blank'` renders the empty dash instead of `0`, `'text'` renders `0` (default). */
+  zero?: 'blank' | 'text';
   /** With format "rating": the stars of its scale, 3 to 10 (5 when unsaid). The value is a whole number of
       them, edited by picking a star. */
   outOf?: number;
@@ -834,6 +838,10 @@ export interface AppResourceLink<Column extends string = string> {
   /** A one-time code sent to a column of the record and typed back before anything is shown: an email column, or
       `{ sms: 'mobile' }` for a phone column and a channel an integration declares. */
   stepUp?: Column | Readonly<Record<string, Column>>;
+  /** How many wrong confirmations permanently lock and revoke this link (1 to 20). */
+  maxAttempts?: number;
+  /** Custom `definePage({ capability: true })` page path opened once gates pass. */
+  page?: string;
   /** Read-only lists of the rows that point at the record, by the child resource's name: one hop, at most four
       lists, each read with its foreign key equal to the record's key and nothing from the request. Only beside a
       `stepUp` or a `confirm`. In a tenant App the child is `owner: 'tenant'`. */
@@ -914,7 +922,7 @@ export interface AppResource<Column extends string = string, Page extends string
       `{ when, message? }` with custom refusal wording, judged against the stored row. A row it matches is
       refused every update, delete and command on every door (409 `frozen`) and drawn read-only; creating rows is
       unaffected, and a condition that names no column of the table is a definition error. */
-  frozen?: string | { readonly when: string; readonly message?: string | AppMessageRef };
+  frozen?: string | { readonly when: string; readonly message?: string | AppMessageRef; readonly except?: readonly string[] };
   /** A settings record: the resource holds one row (a company profile, payroll settings), opened from the
       reader's settings — the account menu — under these words, 1 to 60 characters: `settings: 'Company profile'`.
       Its page and its grants are the resource's own; the first row by key is the one opened. */
@@ -2598,6 +2606,10 @@ export interface AppFormView<Field extends string = string> {
   realm?: 'tenant' | 'platform';
   /** A signed-in form's: the roles that may open it, within those granted its command. Never on a public form. */
   roles?: readonly string[];
+  /** Optional tone register for public form copy (`'formal'` or `'informal'`). */
+  register?: 'formal' | 'informal';
+  /** Placement of the public form locale switcher (`'top'`, `'bottom'`, or `false` to hide). */
+  localeSwitcher?: 'top' | 'bottom' | false;
 }
 
 export type AppView = AppListView | AppDashboardView | AppLandingView | AppFormView;
@@ -3613,7 +3625,8 @@ export interface AppShell {
     it, as a nav entry's `when` does (`'tenant.plan = pro'`): arrangement only, never access. */
 export type AppShellNew =
   | { readonly view: string; readonly label?: string | AppMessageRef; readonly icon?: AppIcon; readonly when?: string }
-  | { readonly command: string; readonly label?: string | AppMessageRef; readonly icon?: AppIcon; readonly when?: string };
+  | { readonly command: string; readonly label?: string | AppMessageRef; readonly icon?: AppIcon; readonly when?: string }
+  | { readonly page: string; readonly label?: string | AppMessageRef; readonly icon?: AppIcon; readonly when?: string };
 /** A run of New menu lines under a heading, written as a nav group is: `{ label: 'Service desk', children: [{ view:
     'tickets' }, ...] }`. A long menu reads by its groups; a line outside every group is drawn where it is written,
     with no heading. */
@@ -4481,9 +4494,13 @@ export declare function defineMessages<const Locale extends string, const Entrie
   locale: Locale, entries: Entries,
 ): AppMessageCatalog<Locale, FlatMessages<Entries>>;
 /** A translation, typed against the source: `defineMessages<typeof en>('es', { lead: { title: 'Prospecto' } })` or flat
-    `'lead.title': 'Prospecto'` — every key optional (a missing one says the source text), none new. */
+    `'lead.title': 'Prospecto'` — every key optional (a missing one says the source text), plus optional `mistri.*` framework overrides. */
 export declare function defineMessages<Source extends AppMessageCatalog>(
-  locale: string, entries: NestedTranslation<Extract<keyof Source['entries'], string>>,
+  locale: string,
+  entries: NestedTranslation<Extract<keyof Source['entries'], string>> & {
+    readonly mistri?: MessageEntries;
+    readonly [K: `mistri.${string}`]: string | undefined;
+  },
 ): AppMessageCatalog<string, { readonly [K in keyof Source['entries']]?: string }>;
 /** Name a message where a caption goes. `args` binds an ICU argument to a column path (`{ title: 'thread_id.title' }`);
     a bare `{status}` reads the record's own column, and `{count}`, `{message}` and `{to}` are the framework's. */
@@ -5591,3 +5608,19 @@ export interface TypedFeature<S extends SchemaShape, R extends SchemaReferences 
   views?: Record<string, TypedView<S, R>>;
   pages?: Record<string, TypedPage<S, R>>;
 }
+
+/** Result of `classifyColumns`: frozen column-to-bucket map plus typed bucket selectors. */
+export interface ClassifiedColumns<Col extends string, Bucket extends string> {
+  readonly columns: Readonly<Record<Col, Bucket>>;
+  in(...buckets: readonly Bucket[]): readonly Col[];
+  except(...buckets: readonly Bucket[]): readonly Col[];
+}
+
+/**
+ * Compile-time exhaustive column classifier: ensures every column of a table (including hidden columns)
+ * is explicitly mapped to a sensitivity/visibility bucket so new schema columns cannot slip past policy.
+ */
+export declare function classifyColumns<
+  Col extends string,
+  Bucket extends string,
+>(classification: Readonly<Record<Col, Bucket>>): ClassifiedColumns<Col, Bucket>;

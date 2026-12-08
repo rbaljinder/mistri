@@ -27,6 +27,7 @@
 import { createHmac, hkdfSync, timingSafeEqual } from 'node:crypto';
 import { Refusal } from '@mistriwork/engine/adapters/adapter.js';
 import { canonicalCommandJson } from '@mistriwork/engine/adapters/commands/canonicalJson.js';
+import { keyringSecrets } from '../keyring.js';
 import { binding, identifier, json } from './tenantAdministrationJournalValidation.js';
 import { captureTenantData, denyTenant, tenantRecord } from '@mistriwork/engine/server/evidence.js';
 import { parseTenantSelector } from './tenantMembership.js';
@@ -50,6 +51,7 @@ export const SUPPORT_NAME_BYTES = 256;
 /* ---------- the audit key ---------- */
 
 export const SUPPORT_AUDIT_KEY_VARIABLE = 'MISTRI_AUDIT_KEY';
+export const SUPPORT_AUDIT_KEY_PREVIOUS_VARIABLE = 'MISTRI_AUDIT_KEY_PREVIOUS';
 
 export class SupportAuditKeyMissing extends Refusal {
   constructor() {
@@ -63,20 +65,48 @@ export class SupportAuditKeyMissing extends Refusal {
 
 /** The derived MAC key, held where no caller can read it. The handle only
  * names the key: `id` is recorded in the store's meta row, so a store written
- * under another key refuses instead of failing every chain. */
+ * under another key refuses instead of failing every chain. Retired rotation
+ * keys from `MISTRI_AUDIT_KEY_PREVIOUS` ride privately on the same handle for
+ * zero-downtime verification while new sessions always sign with the primary. */
 export interface SupportAuditKey {
   readonly id: string;
 }
+interface DerivedAuditKey {
+  readonly id: string;
+  readonly secret: Buffer;
+}
 const secrets = new WeakMap<SupportAuditKey, Buffer>();
+const keyrings = new WeakMap<SupportAuditKey, readonly DerivedAuditKey[]>();
 
-/** Derive the audit key from `MISTRI_AUDIT_KEY` (or the given secret). */
-export function supportAuditKey(secret: string | undefined = process.env[SUPPORT_AUDIT_KEY_VARIABLE]): SupportAuditKey {
-  if (typeof secret !== 'string' || Buffer.byteLength(secret, 'utf8') < 32) throw new SupportAuditKeyMissing();
+function deriveAuditKey(secret: string): DerivedAuditKey {
   const derived = Buffer.from(hkdfSync('sha256', Buffer.from(secret, 'utf8'), 'mistri.support-audit', 'mac.v1', 32));
   const id = createHmac('sha256', derived).update('mistri.support-audit.key-id').digest('hex').slice(0, 16);
-  const key: SupportAuditKey = Object.freeze({ id });
-  secrets.set(key, derived);
+  return Object.freeze({ id, secret: derived });
+}
+
+/** Derive the audit key (and optional retired rotation keys) from `MISTRI_AUDIT_KEY` and `MISTRI_AUDIT_KEY_PREVIOUS`. */
+export function supportAuditKey(
+  secret: string | undefined = process.env[SUPPORT_AUDIT_KEY_VARIABLE],
+  previous: string | undefined = process.env[SUPPORT_AUDIT_KEY_PREVIOUS_VARIABLE],
+): SupportAuditKey {
+  const all = keyringSecrets(secret, previous, SUPPORT_AUDIT_KEY_PREVIOUS_VARIABLE, () => new SupportAuditKeyMissing()).map(deriveAuditKey);
+  const primary = all[0]!;
+  const key: SupportAuditKey = Object.freeze({ id: primary.id });
+  secrets.set(key, primary.secret);
+  keyrings.set(key, Object.freeze(all));
   return key;
+}
+/** Whether a stored `key_id` matches the primary key or any retired rotation key on `key`. */
+export function auditKeyMatches(key: SupportAuditKey, storedKeyId: unknown): boolean {
+  const ring = keyrings.get(key);
+  if (!ring) return denyTenant();
+  return typeof storedKeyId === 'string' && ring.some((entry) => entry.id === storedKeyId);
+}
+/** Stable list of key IDs on `key` (primary + retired) for attestation cache keys. */
+export function auditKeyRingIds(key: SupportAuditKey): readonly string[] {
+  const ring = keyrings.get(key);
+  if (!ring) return denyTenant();
+  return ring.map((entry) => entry.id);
 }
 /**
  * A store's meta row bound to this App, source and store, at this version,
@@ -86,8 +116,8 @@ export function supportAuditKey(secret: string | undefined = process.env[SUPPORT
  * context could not be verified."
  */
 export const SUPPORT_AUDIT_KEY_DIFFERS =
-  'MISTRI_AUDIT_KEY is not the key this support audit store was set up with. Start with the key it was set up with: ' +
-  'its sessions are signed with that key and are verified only with it. A new key needs a new support audit store.';
+  'MISTRI_AUDIT_KEY is not the key this support audit store was set up with. Start with the key it was set up with ' +
+  '(or list it in MISTRI_AUDIT_KEY_PREVIOUS during rotation): its sessions are signed with that key and are verified only with it.';
 export function auditKeyDiffers(
   row: Readonly<Record<string, unknown>> | undefined,
   owner: { readonly appId: string; readonly source: { readonly id: string }; readonly storeId: string },
@@ -102,17 +132,20 @@ export function auditKeyDiffers(
     row.source_id === owner.source.id &&
     row.store_id === owner.storeId &&
     typeof row.key_id === 'string' &&
-    row.key_id !== keyId(key)
+    !auditKeyMatches(key, row.key_id)
   );
 }
 export function keyId(key: SupportAuditKey): string {
   if (!secrets.has(key)) return denyTenant();
   return key.id;
 }
+function macWithSecret(secret: Buffer, value: readonly unknown[]): string {
+  return createHmac('sha256', secret).update(canonicalCommandJson(value, 1_048_576)).digest('hex');
+}
 function mac(key: SupportAuditKey, value: readonly unknown[]): string {
   const secret = secrets.get(key);
   if (!secret) return denyTenant();
-  return createHmac('sha256', secret).update(canonicalCommandJson(value, 1_048_576)).digest('hex');
+  return macWithSecret(secret, value);
 }
 /** What a redacted column keeps instead of its value: a hash under the audit
  * key. Keyed, not a bare digest, so someone holding the log but not the key
@@ -387,8 +420,8 @@ export function validateEntry(value: SupportEntry): void {
 
 /* ---------- the chain ---------- */
 
-function genesis(key: SupportAuditKey, owner: TenantStoreBinding, session: SupportSession): string {
-  return mac(key, [
+function genesisWithSecret(secret: Buffer, owner: TenantStoreBinding, session: SupportSession): string {
+  return macWithSecret(secret, [
     'mistri.support-audit.genesis.v2',
     owner.appId,
     owner.source.id,
@@ -396,8 +429,8 @@ function genesis(key: SupportAuditKey, owner: TenantStoreBinding, session: Suppo
     ...SESSION_FIELDS.map((field) => session[field]),
   ]);
 }
-function entryMac(key: SupportAuditKey, row: Omit<SupportEntryRow, 'mac'>): string {
-  return mac(key, [
+function entryMacWithSecret(secret: Buffer, row: Omit<SupportEntryRow, 'mac'>): string {
+  return macWithSecret(secret, [
     'mistri.support-audit.entry.v1',
     row.sessionId,
     row.seq,
@@ -424,35 +457,47 @@ function entryMac(key: SupportAuditKey, row: Omit<SupportEntryRow, 'mac'>): stri
    the tip back to an earlier one would verify. A tip value exists only in the
    session row, until the next append replaces it; rewinding now needs a tip
    captured while it was live. It also covers the end columns. */
-function headMac(
-  key: SupportAuditKey,
+function headMacWithSecret(
+  secret: Buffer,
   sessionId: string,
   seq: number,
   last: string,
   endedAt: string | null,
   endReason: string | null,
 ): string {
-  return mac(key, ['mistri.support-audit.head.v1', sessionId, seq, last, endedAt, endReason]);
+  return macWithSecret(secret, ['mistri.support-audit.head.v1', sessionId, seq, last, endedAt, endReason]);
 }
 const fixed = (row: SupportSessionRow): SupportSession =>
   Object.fromEntries(SESSION_FIELDS.map((field) => [field, row[field]])) as unknown as SupportSession;
 const supplied = (row: SupportEntryRow): SupportEntry =>
   Object.fromEntries(ENTRY_FIELDS.map((field) => [field, row[field]])) as unknown as SupportEntry;
 
-/** Whether one session's rows are exactly what this key and store wrote, in
- * order and complete. Never throws: a false is what a dealer's log shows as
- * "integrity check failed". Entries must be ordered by seq. */
-export function verifySupportSession(
+function verifyWithSecret(
+  secret: Buffer,
+  owner: TenantStoreBinding,
+  session: SupportSessionRow,
+  entries: readonly SupportEntryRow[],
+): boolean {
+  let previous = genesisWithSecret(secret, owner, fixed(session));
+  for (const row of entries) {
+    if (!same(row.prevMac, previous) || !same(row.mac, entryMacWithSecret(secret, row))) return false;
+    previous = row.mac;
+  }
+  return same(session.headMac, headMacWithSecret(secret, session.id, session.headSeq, previous, session.endedAt, session.endReason));
+}
+
+function matchingSessionSecret(
   key: SupportAuditKey,
   input: TenantStoreBinding,
   session: SupportSessionRow,
   entries: readonly SupportEntryRow[],
-): boolean {
+): Buffer | null {
   try {
+    const ring = keyrings.get(key);
+    if (!ring) return null;
     const owner = binding(input);
     validateSupportSession(fixed(session));
-    if (!entries.length || !Number.isSafeInteger(session.headSeq) || session.headSeq !== entries.length - 1) return false;
-    let previous = genesis(key, owner, fixed(session));
+    if (!entries.length || !Number.isSafeInteger(session.headSeq) || session.headSeq !== entries.length - 1) return null;
     for (const [index, row] of entries.entries()) {
       validateEntry(supplied(row));
       if (
@@ -463,32 +508,50 @@ export function verifySupportSession(
         (row.kind === 'open') !== (index === 0) ||
         (row.kind === 'exit' && index !== entries.length - 1)
       )
-        return false;
-      if (!same(row.prevMac, previous) || !same(row.mac, entryMac(key, row))) return false;
-      previous = row.mac;
+        return null;
     }
-    if (!same(session.headMac, headMac(key, session.id, session.headSeq, previous, session.endedAt, session.endReason))) return false;
     // A closed session's end is its exit entry, so the end columns are covered too.
     const last = entries[entries.length - 1];
-    if (session.endedAt === null || session.endReason === null) return session.endedAt === session.endReason && last.kind !== 'exit';
-    return (
-      last.kind === 'exit' &&
-      last.at === session.endedAt &&
-      (JSON.parse(last.detailJson) as { endReason: string }).endReason === session.endReason
-    );
+    if (session.endedAt === null || session.endReason === null) {
+      if (session.endedAt !== session.endReason || last.kind === 'exit') return null;
+    } else if (
+      last.kind !== 'exit' ||
+      last.at !== session.endedAt ||
+      (JSON.parse(last.detailJson) as { endReason: string }).endReason !== session.endReason
+    ) {
+      return null;
+    }
+    for (const candidate of ring) {
+      if (verifyWithSecret(candidate.secret, owner, session, entries)) return candidate.secret;
+    }
+    return null;
   } catch {
-    return false;
+    return null;
   }
 }
 
+/** Whether one session's rows are exactly what this key (or a retired key in `MISTRI_AUDIT_KEY_PREVIOUS`)
+ * and store wrote, in order and complete. Never throws: a false is what a dealer's log shows as
+ * "integrity check failed". Entries must be ordered by seq. */
+export function verifySupportSession(
+  key: SupportAuditKey,
+  input: TenantStoreBinding,
+  session: SupportSessionRow,
+  entries: readonly SupportEntryRow[],
+): boolean {
+  return matchingSessionSecret(key, input, session, entries) !== null;
+}
+
 /** The two rows that open a session: the session (its tip already the open
- * entry's MAC) and that entry at seq 0, chained from the genesis. */
+ * entry's MAC) and that entry at seq 0, chained from the genesis. Always signed with the primary key. */
 export function planSupportOpen(
   key: SupportAuditKey,
   input: TenantStoreBinding,
   sessionInput: SupportSession,
   openInput: SupportEntry,
 ): { session: SupportSessionRow; entry: SupportEntryRow } {
+  const secret = secrets.get(key);
+  if (!secret) return denyTenant();
   const owner = binding(input);
   const session = captureTenantData(sessionInput),
     open = captureTenantData(openInput);
@@ -501,11 +564,17 @@ export function planSupportOpen(
     seq: 0,
     tenantId: session.tenantId,
     realm: 'tenant',
-    prevMac: genesis(key, owner, session),
+    prevMac: genesisWithSecret(secret, owner, session),
   };
-  const entry = { ...body, mac: entryMac(key, body) };
+  const entry = { ...body, mac: entryMacWithSecret(secret, body) };
   return {
-    session: { ...session, endedAt: null, endReason: null, headSeq: 0, headMac: headMac(key, session.id, 0, entry.mac, null, null) },
+    session: {
+      ...session,
+      endedAt: null,
+      endReason: null,
+      headSeq: 0,
+      headMac: headMacWithSecret(secret, session.id, 0, entry.mac, null, null),
+    },
     entry,
   };
 }
@@ -521,7 +590,8 @@ export function planSupportAppend(
 ): { entry: SupportEntryRow; headSeq: number; headMac: string; end: { endedAt: string; endReason: string } | null } {
   const next = captureTenantData(entryInput);
   validateEntry(next);
-  if (next.kind === 'open' || session.endedAt !== null || !verifySupportSession(key, input, session, entries)) return denyTenant();
+  const signingSecret = next.kind === 'open' || session.endedAt !== null ? null : matchingSessionSecret(key, input, session, entries);
+  if (!signingSecret) return denyTenant();
   const seq = session.headSeq + 1;
   const body = {
     ...next,
@@ -531,10 +601,15 @@ export function planSupportAppend(
     realm: 'tenant',
     prevMac: entries[entries.length - 1].mac,
   };
-  const entry = { ...body, mac: entryMac(key, body) };
+  const entry = { ...body, mac: entryMacWithSecret(signingSecret, body) };
   const end =
     next.kind === 'exit' ? { endedAt: next.at, endReason: (JSON.parse(next.detailJson) as { endReason: string }).endReason } : null;
-  return { entry, headSeq: seq, headMac: headMac(key, session.id, seq, entry.mac, end?.endedAt ?? null, end?.endReason ?? null), end };
+  return {
+    entry,
+    headSeq: seq,
+    headMac: headMacWithSecret(signingSecret, session.id, seq, entry.mac, end?.endedAt ?? null, end?.endReason ?? null),
+    end,
+  };
 }
 
 export const sessionValues = (row: SupportSessionRow) => [

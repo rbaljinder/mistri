@@ -45,6 +45,8 @@ export interface ReadOperation {
   readonly primaryKey: readonly string[];
   readonly dependencies: readonly Dependency[];
   readonly eligibleRoles: readonly string[];
+  /** Per-role projected field subset for roles granted the primary key and a subset of exposed own columns. */
+  readonly roleFields?: Readonly<Record<string, readonly string[]>>;
   readonly source: string | null;
   readonly standing?: StandingView;
   /** A resource list's segments (`?segment=`): those that read only its own exposed fields, so naming one widens nothing. */
@@ -223,9 +225,11 @@ export function scopedReadCatalog(
     validateResourceView(schema, ceiling, shape);
     checks.forEach((check) => validateResourceView(schema, ceiling, check));
     /* A view that names its roles is read through the API by those roles alone, as the browser serves it (appViewRoles.ts). */
+    const roleFields: Record<string, readonly string[]> = {};
+    const hasJoinExposure = exposure.fields.some((field) => field.includes('.'));
     const eligibleRoles = [...grants]
       .filter(([role]) => !list || opensTo(list, [role], app.auth))
-      .filter(([, access]) => {
+      .filter(([role, access]) => {
         try {
           // All parameter-only dependencies matter as well as the default query.
           for (const [resource, fields] of dependencies)
@@ -239,7 +243,30 @@ export function scopedReadCatalog(
           checks.forEach((check) => validateResourceView(schema, access, check));
           return true;
         } catch {
-          return false;
+          // Per-role column projection: if a role can read the base resource's primary key and a subset of exposed
+          // own columns (with no unreadable join exposures), allow it to read its projected column subset rather than
+          // hiding the entire resource.
+          if (hasJoinExposure || !access.readable.has(base)) return false;
+          const readable = exposure.fields.filter((field) => {
+            try {
+              validateResourceView(schema, access, { id: name, name, base, columns: [{ path: field }] });
+              return true;
+            } catch {
+              return false;
+            }
+          });
+          if (!readable.length || key.some((col) => !readable.includes(col))) return false;
+          // For standing views, every column referenced by standing filters/sorts must still be readable by the role.
+          if (list) {
+            try {
+              const projectedCols = readable.map((field) => ({ path: field }));
+              for (const check of checks) validateResourceView(schema, access, { ...check, columns: projectedCols });
+            } catch {
+              return false;
+            }
+          }
+          roleFields[role] = Object.freeze(readable);
+          return true;
         }
       })
       .map(([role]) => role)
@@ -296,6 +323,7 @@ export function scopedReadCatalog(
         filters: Object.freeze([...(list.filters ?? [])]),
       });
     }
+    const frozenRoleFields = Object.keys(roleFields).length ? Object.freeze(roleFields) : undefined;
     operations.push(
       Object.freeze({
         id: `${kind}:${name}`,
@@ -311,6 +339,7 @@ export function scopedReadCatalog(
             .map(([resource, fields]) => Object.freeze({ resource, fields: Object.freeze([...fields].sort()) })),
         ),
         eligibleRoles: Object.freeze(eligibleRoles),
+        ...(frozenRoleFields ? { roleFields: frozenRoleFields } : {}),
         source: app.resources![base].source ?? defaultSourceOf(app) ?? null,
         ...(standing ? { standing } : {}),
         ...(segments.length ? { segments: Object.freeze(segments) } : {}),
@@ -332,4 +361,37 @@ export function scopedReadCatalog(
   }
   judged.done();
   return Object.freeze({ stage: 'read-validation-foundation', operations: Object.freeze(operations) });
+}
+
+const narrowedCatalogCache = new WeakMap<ReadCatalog, Map<string, ReadCatalog>>();
+
+/** Narrow a checked read catalog's exposed fields/filters/sorts to the union readable by `roles`. Returns `catalog` unchanged when every role reads the full shape. */
+export function narrowReadCatalogForRoles(catalog: ReadCatalog, roles: readonly string[]): ReadCatalog {
+  if (!roles.length || !catalog.operations.some((op) => op.roleFields)) return catalog;
+  const key = [...new Set(roles)].sort().join('\0');
+  let byRole = narrowedCatalogCache.get(catalog);
+  if (!byRole) narrowedCatalogCache.set(catalog, (byRole = new Map()));
+  const cached = byRole.get(key);
+  if (cached) return cached;
+  let changed = false;
+  const operations = catalog.operations.map((op) => {
+    if (!op.roleFields) return op;
+    const held = roles.filter((role) => op.eligibleRoles.includes(role));
+    if (!held.length || held.some((role) => !Object.hasOwn(op.roleFields!, role))) return op;
+    const allowed = new Set<string>();
+    for (const role of held) for (const field of op.roleFields[role]!) allowed.add(field);
+    const fields = op.fields.filter((field) => allowed.has(field));
+    if (fields.length === op.fields.length) return op;
+    changed = true;
+    return Object.freeze({
+      ...op,
+      fields: Object.freeze(fields),
+      filters: Object.freeze(op.filters.filter((field) => allowed.has(field))),
+      sorts: Object.freeze(op.sorts.filter((field) => allowed.has(field))),
+    });
+  });
+  const result = changed ? Object.freeze({ stage: catalog.stage, operations: Object.freeze(operations) }) : catalog;
+  if (byRole.size >= 64) byRole.delete(byRole.keys().next().value!);
+  byRole.set(key, result);
+  return result;
 }

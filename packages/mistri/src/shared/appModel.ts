@@ -528,6 +528,10 @@ export interface AppFormView<Field extends string = string> extends ServedFormVi
   statusCheck?: import('./appSavedForms.js').AppStatusCheck;
   /** Linking a submitted application to an account on proven control (appSavedForms.ts, forms/formLink.ts). */
   link?: import('./appSavedForms.js').AppFormLink;
+  /** Address register for localized public form copy (`'formal'` | `'informal'`). */
+  register?: 'formal' | 'informal';
+  /** Placement of the public form locale switcher (`'top'` | `'bottom'` | `false`). */
+  localeSwitcher?: 'top' | 'bottom' | false;
 }
 
 /** A form view as served, carrying its reason when its reference inputs do not fit this catalog. */
@@ -889,6 +893,8 @@ interface AppPageManifest {
   /** The App's form views it opens (`page.useForm`); left out when it opens none. */
   forms?: string[];
   public?: true;
+  /** True when this page is opened via a capability link (`resources.<r>.links.<name>.page`). */
+  capability?: true;
   /** Optional ISR / CDN caching policy on a public free-form page (Preview). */
   cache?: import('./appPublicCache.js').AppPublicCache;
   /** Optional static SEO and JSON-LD overrides on a public free-form page (Preview). */
@@ -1094,8 +1100,8 @@ export interface AppChoice {
   required?: true;
 }
 
-/** A resource's `frozen` condition, optionally paired with a user-facing refusal message. */
-type AppFrozenRule = string | { readonly when: string; readonly message?: string };
+/** A resource's `frozen` condition, optionally paired with a user-facing refusal message and command exemptions. */
+type AppFrozenRule = string | { readonly when: string; readonly message?: string; readonly except?: readonly string[] };
 
 /** The query condition of a resource's `frozen` rule. */
 export const frozenCondition = (frozen: AppFrozenRule | undefined): string | undefined =>
@@ -1104,6 +1110,10 @@ export const frozenCondition = (frozen: AppFrozenRule | undefined): string | und
 /** The optional custom refusal sentence of a resource's `frozen` rule. */
 export const frozenMessage = (frozen: AppFrozenRule | undefined): string | undefined =>
   typeof frozen === 'object' ? frozen?.message : undefined;
+
+/** Named commands explicitly exempted from a resource's `frozen` condition. */
+export const frozenExcept = (frozen: AppFrozenRule | undefined): readonly string[] =>
+  typeof frozen === 'object' && frozen?.except ? frozen.except : [];
 
 export interface ResourceDef {
   /** The physical table in its source's catalog, when the name alone does not find it. */

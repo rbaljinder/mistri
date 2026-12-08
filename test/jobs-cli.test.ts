@@ -222,6 +222,7 @@ describe('@mistriwork/mistri/jobs', () => {
       'defineJob',
       'defineJobs',
       'hmac',
+      'runWithinBudget',
     ]);
   });
 });

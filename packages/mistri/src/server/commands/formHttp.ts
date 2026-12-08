@@ -194,6 +194,30 @@ export function publicMessage(result: unknown, declared?: readonly string[]): { 
   return declared === undefined || declared.includes(message.trim()) ? { message: message.trim() } : {};
 }
 
+/** Bounded integer scalar fields declared on a public command's output (excluding reserved reply keys). */
+export function publicScalars(result: unknown, output?: unknown): Record<string, number> {
+  if (!result || typeof result !== 'object' || Array.isArray(result)) return {};
+  const record = result as Record<string, unknown>;
+  const out: Record<string, number> = {};
+  if (output !== undefined) {
+    const described = describeShape(output);
+    if (described.kind !== 'object') return out;
+    for (const [name, member] of Object.entries(described.fields)) {
+      if (name === 'reference' || name === 'message' || name === 'link' || name === 'receipt') continue;
+      const inner = member.kind === 'optional' ? member.item : member;
+      if (inner.kind !== 'integer' || inner.min <= Number.MIN_SAFE_INTEGER || inner.max >= Number.MAX_SAFE_INTEGER) continue;
+      const val = record[name];
+      if (typeof val === 'number' && Number.isSafeInteger(val) && val >= inner.min && val <= inner.max) out[name] = val;
+    }
+    return out;
+  }
+  for (const [name, val] of Object.entries(record)) {
+    if (name === 'reference' || name === 'message' || name === 'link' || name === 'receipt') continue;
+    if (typeof val === 'number' && Number.isSafeInteger(val)) out[name] = val;
+  }
+  return out;
+}
+
 /** The thank-yous a command's output declares, as literals: the only words a door with a decoy says for it, so its
     filled honeypot is answered in words a real submission could have had. Empty when the output declares none. */
 export function declaredMessages(output: unknown): string[] {
@@ -285,6 +309,7 @@ export async function dispatchPublicFormHttp(options: {
       },
       ...(options.admit && servesLinks(app) && answersLink(commands[command.id]?.output) ? { decoyLink: () => decoyLinkUrl(app.id) } : {}),
       ...(options.admit ? { declaredMessages: () => declaredMessages(commands[command.id]?.output) } : {}),
+      output: commands[command.id]?.output,
     });
   } finally {
     for (const release of releases.reverse()) release();
@@ -321,6 +346,8 @@ export async function dispatchPublicFormSubmissionHttp(options: {
   /** The `message` literals the door's command declares, where the door has an admission check: the reply says the
       handler's message only if it is one of them, and a decoy says the first, so the two keep the same keys. */
   declaredMessages?: () => readonly string[];
+  /** Optional command output shape for extracting declared bounded integer scalars. */
+  output?: unknown;
 }): Promise<PublicSubmissionReply> {
   const { req, res, submit } = options;
   const controller = new AbortController();
@@ -351,6 +378,7 @@ export async function dispatchPublicFormSubmissionHttp(options: {
       receipt: { id: result.receiptId, status: result.status },
       ...publicMessage(result.result, declared),
       ...publicLink(result),
+      ...publicScalars(result.result, options.output),
     };
   } catch (error) {
     if (error instanceof CommandBodyTooLarge && options.tooLarge === 'thrown') throw error;

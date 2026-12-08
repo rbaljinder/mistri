@@ -52,6 +52,8 @@ import {
   SUPPORT_NAME_BYTES,
   SUPPORT_REASON_BYTES,
   auditKeyDiffers,
+  auditKeyMatches,
+  auditKeyRingIds,
   entryValues,
   keyId,
   SUPPORT_AUDIT_KEY_DIFFERS,
@@ -309,7 +311,7 @@ const bound = (owner: TenantStoreBinding, key: SupportAuditKey) => (row: Record<
   row.app_id === owner.appId &&
   row.source_id === owner.source.id &&
   row.store_id === owner.storeId &&
-  row.key_id === keyId(key);
+  auditKeyMatches(key, row.key_id);
 /* The layout is this version's and bound to this App, source and store, under another key (auditKeyDiffers). */
 async function keyDiffers(client: PgQuery, owner: TenantStoreBinding, key: SupportAuditKey): Promise<boolean> {
   if (canonical(await describePostgresRelations(client, SUPPORT_AUDIT_PREFIX)) !== canonical(layout)) return false;
@@ -331,7 +333,7 @@ async function attest(client: PgQuery, owner: TenantStoreBinding, key: SupportAu
   await attestOnce(
     client,
     SUPPORT_AUDIT_PREFIX,
-    canonical([owner, keyId(key)]),
+    canonical([owner, auditKeyRingIds(key)]),
     async () => {
       if (!(await isLayout(client, owner, key)))
         return denyLayout(

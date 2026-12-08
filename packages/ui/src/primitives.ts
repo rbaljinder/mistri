@@ -26,3 +26,4 @@ export * from './primitives/codeAndJsonEditors.js';
 export * from './primitives/structuredEditors.js';
 export * from './primitives/systemPrimitives.js';
 export * from './primitives/shortcutsAndPreferences.js';
+export * from './primitives/ergonomics.js';

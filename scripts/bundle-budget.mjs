@@ -220,11 +220,15 @@ export function localeSizes(client = CLIENTS.mistri) {
    Raised for @ui-sdk/core 0.1.0-beta.23's updated surface stylesheet plus @ui-sdk/react/segmented-control: primitives
    measured 223,691 / 25,377 and views 409,074 / 44,860; set about 3% above. Charts held.
    Raised for 1.1.0 storefront controls (`RangeSlider`, `Slider editable`, `Chip`, `SplitLayout`, `shape="pill"`,
-   reserved field error slots): primitives measured 230,900 / 26,200; set ~3% above. Charts and views held. */
+   reserved field error slots): primitives measured 230,900 / 26,200; set ~3% above. Charts and views held.
+   Raised for 1.7.0 on-demand composite views (`RecordQuickView`, `ResourceScheduleBoard`, `ProvenanceBar`, enriched
+   `ReviewQueueView`, `FileLightbox`, `CsvImportWizard`) and ergonomics primitives (`PageHead`, `Waiting`, `WhyNot`,
+   `ToneMark`, `CountedLabel`, `LinkEndedCard`, `GhostTrigger`, `ScopeChoice`): views measured 421,900 / 46,900;
+   set ~3% above. First-paint, embed, charts, and primitives targets held. */
 export const ON_DEMAND_STYLE_BUDGET = {
   charts: { raw: 32_200, br: 5_030 },
   primitives: { raw: 238_000, br: 27_000 },
-  views: { raw: 421_500, br: 46_200 },
+  views: { raw: 434_500, br: 48_300 },
 };
 
 /* A selector only one of the four surface sheets holds, in the order the sheets stand in the cascade. They tie on

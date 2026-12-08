@@ -60,6 +60,8 @@ export interface IntegrationRuntime {
   secrets(tenant: string, integration: string): Promise<Readonly<Record<string, string>> | undefined>;
   /** How a public link in a held message is said for its tenant; a message one does not say is not sent. */
   readonly publicLinks?: PublicLinkRender;
+  /** How a capability link (`mistri-link:<id>.<seal>`) in a channel message is rendered to its URL for its tenant. */
+  readonly links?: (id: string, tenant?: string) => Promise<string | undefined>;
 }
 
 /** The runtime over an opened store. The store is the caller's to close. */
@@ -70,6 +72,7 @@ export function createIntegrationRuntime(
     store: IntegrationStore;
     now?: () => number;
     publicLinks?: PublicLinkRender;
+    links?: (id: string, tenant?: string) => Promise<string | undefined>;
   }>,
 ): IntegrationRuntime {
   const { appId, declared, store } = options;
@@ -80,6 +83,7 @@ export function createIntegrationRuntime(
     store,
     now,
     ...(options.publicLinks ? { publicLinks: options.publicLinks } : {}),
+    ...(options.links ? { links: options.links } : {}),
     async secrets(tenant: string, integration: string) {
       const wanted = declared.use.get(integration)?.secrets;
       if (!wanted) return undefined;

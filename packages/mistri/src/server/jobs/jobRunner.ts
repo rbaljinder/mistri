@@ -200,6 +200,7 @@ export function createJobRunner(options: {
       now: () => appTime(now()).getTime(),
       grant,
       cancelRequested: () => store.cancelRequested(id, fence),
+      ...(process.env.MISTRI_PUBLIC_URL?.trim() ? { publicOrigin: process.env.MISTRI_PUBLIC_URL.trim().replace(/\/+$/, '') } : {}),
     });
     let settled = false;
     // The claim is committed and its store transaction is over.

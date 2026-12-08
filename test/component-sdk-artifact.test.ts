@@ -330,6 +330,7 @@ test('all six client schema barrels enforce one prop vocabulary, Tone, className
     'UiSurfaceSeamContext',
     'ComponentStyleScope',
     'DEFAULT_COLOR_SWATCHES',
+    'MISTRI_IDLE_WARNING_EVENT',
   ]);
   const lines = [
     `import type { ComponentProps, JSXElementConstructor } from 'react';`,

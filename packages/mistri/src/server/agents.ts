@@ -66,8 +66,70 @@ export type {
   PermissionRequest,
   PermissionRequestInput,
 } from './agents/permissionBroker.js';
-export { defineAgentEval, runAgentEval } from './agents/agentEval.js';
-export type { AgentEvalCase, AgentEvalCaseResult, AgentEvalExpectations, AgentEvalReport, AgentEvalSuite } from './agents/agentEval.js';
+export { checkPromptDiffGate, compareEvalSummaries, defineAgentEval, isDraftScenario, runAgentEval } from './agents/agentEval.js';
+export type {
+  AgentEvalCase,
+  AgentEvalCaseResult,
+  AgentEvalExpectations,
+  AgentEvalMode,
+  AgentEvalReport,
+  AgentEvalSuite,
+  EvalSummaryComparison,
+  PromptDiffGateOptions,
+  PromptDiffGateResult,
+} from './agents/agentEval.js';
+export { createAiUsageTracker, estimateModelCost, formatAiUsageLog, recordAiUsage, withAiUsageTracking } from './agents/aiUsage.js';
+export type {
+  AiUsageInput,
+  AiUsageRecord,
+  AiUsageSummary,
+  AiUsageTracker,
+  AiUsageTrackerOptions,
+  ModelPricingRate,
+} from './agents/aiUsage.js';
+export {
+  classifyReviewOutcome,
+  closeJsonSchema,
+  computeEditDistance,
+  createZeroPiiRouter,
+  verifyFactsSubset,
+  verifyVerbatimQuotes,
+} from './agents/guardrails.js';
+export type {
+  ClassifyReviewOutcomeOptions,
+  CloseJsonSchemaOptions,
+  EditDistanceOptions,
+  EditDistanceResult,
+  ReviewOutcomeClass,
+  ReviewOutcomeClassification,
+  VerifyFactsOptions,
+  VerifyFactsResult,
+  VerifyQuotesOptions,
+  VerifyQuotesResult,
+  ZeroPiiRouteEntry,
+  ZeroPiiRouter,
+  ZeroPiiRouterConfig,
+} from './agents/guardrails.js';
+export {
+  computeRealtimeGo,
+  createEncryptedSpool,
+  createMemoryRealtimePassStore,
+  issueRealtimePass,
+  trimToSpoken,
+  verifyRealtimeGo,
+  verifyRealtimePass,
+} from './agents/realtimeTicket.js';
+export type {
+  EncryptedSpool,
+  EncryptedSpoolEntry,
+  EncryptedSpoolOptions,
+  IssueRealtimePassOptions,
+  IssuedRealtimePass,
+  RealtimePassClaims,
+  RealtimePassStore,
+  TrimToSpokenOptions,
+  VerifyRealtimePassResult,
+} from './agents/realtimeTicket.js';
 export {
   geminiModel,
   getAssistantProvider,

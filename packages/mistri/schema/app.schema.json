@@ -7295,6 +7295,14 @@
             }
           }
         },
+        "register": {
+          "type": "boolean",
+          "description": "When true on a public form, lets the visitor create an account after submitting."
+        },
+        "localeSwitcher": {
+          "type": "boolean",
+          "description": "When true on a public form, renders a locale switcher when the App ships multiple catalogs."
+        },
         "realm": {
           "enum": [
             "tenant",

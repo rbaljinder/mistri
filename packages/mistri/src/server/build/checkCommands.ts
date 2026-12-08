@@ -32,6 +32,7 @@ export function commandElevations(app: AppDef, commands: BusinessCommandRegistry
         : [];
       return (
         `command "${id}" reads ${tables.map((table) => `"${table}"`).join(', ')} under its own authority` +
+        (command.elevate?.bypassScope ? ' (bypasses token row scope)' : '') +
         (blind.length ? `, for role${blind.length === 1 ? '' : 's'} ${blind.map((role) => `"${role}"`).join(', ')}` : '')
       );
     });

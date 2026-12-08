@@ -51,7 +51,7 @@ import { captureTenantOwnership } from './tenantOwnership.js';
 import { tenantClonePlan, type TenantClonePlan } from './tenantClonePlan.js';
 import { describeTenantPlatformSource, platformSourceDeclaration, withPlatformSources } from './tenantPlatformSource.js';
 import { TenantAuthoringStartupError, TenantCommandStartupError, TenantStartupError } from './tenantStartupError.js';
-import { SUPPORT_AUDIT_KEY_VARIABLE, supportAuditKey } from './tenantSupportAuditContract.js';
+import { SUPPORT_AUDIT_KEY_PREVIOUS_VARIABLE, SUPPORT_AUDIT_KEY_VARIABLE, supportAuditKey } from './tenantSupportAuditContract.js';
 import { appIndexWarnings } from '../../shared/appIndexWarnings.js';
 import { tenantDeleteWarnings } from './tenantAdvice.js';
 import { intakeColumnProblem } from './tenantIntakeModel.js';
@@ -508,7 +508,14 @@ export async function prepareTenantStartup(
     }
     const enrollment: Enrollment = Object.freeze({
       policy,
-      ...(policy.support === undefined ? {} : { supportAuditKey: supportAuditKey(capturedEnvironment[SUPPORT_AUDIT_KEY_VARIABLE] ?? '') }),
+      ...(policy.support === undefined
+        ? {}
+        : {
+            supportAuditKey: supportAuditKey(
+              capturedEnvironment[SUPPORT_AUDIT_KEY_VARIABLE] ?? '',
+              capturedEnvironment[SUPPORT_AUDIT_KEY_PREVIOUS_VARIABLE],
+            ),
+          }),
       source: enrollmentSource,
       deployment: randomUUID(),
       roles: Object.freeze(Object.keys(app.auth!.roles!)),

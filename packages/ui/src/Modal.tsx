@@ -37,6 +37,9 @@ export interface ModalHandle {
   close: () => void;
 }
 
+/** Named width preset for `Modal`. */
+export type ModalSize = 'sm' | 'md' | 'lg' | 'xl' | 'full';
+
 /** Props for the `Modal` dialog primitive. */
 export interface ModalProps {
   /** The classes the stylesheet knows the box by (`confirm`, `prefs`); the first also names the scrim (`[data-slot='dialog-backdrop'][data-for='confirm']`). Optional: a bare modal is centered and sized as a modal alone. */
@@ -61,6 +64,8 @@ export interface ModalProps {
   plain?: boolean;
   /** No scrim element: the box covers the screen itself. */
   backdrop?: boolean;
+  /** Width preset for the modal dialog box (`'sm'`, `'md'`, `'lg'`, `'xl'`, `'full'`). */
+  size?: ModalSize;
   /** `'mobile'` — the default — takes the whole screen under 640px, because a
       dialog that leaves a sliver of the page around it on a phone reads as a
       mistake rather than as a layer. `true` takes the whole screen at every
@@ -82,6 +87,7 @@ function DefaultModal({
   closeLabel,
   plain = false,
   backdrop = true,
+  size,
   fullscreen = 'mobile',
   ref,
 }: ModalProps) {
@@ -205,8 +211,9 @@ function DefaultModal({
         ref={popup}
         className={className || undefined}
         data-kind={kind}
+        data-size={size}
         data-component={componentScope}
-        data-fullscreen={fullscreen === true ? 'always' : fullscreen === 'mobile' ? 'mobile' : undefined}
+        data-fullscreen={size === 'full' || fullscreen === true ? 'always' : fullscreen === 'mobile' ? 'mobile' : undefined}
         aria-label={ariaLabel}
         aria-labelledby={ariaLabel ? undefined : labelledBy}
         aria-modal="true"

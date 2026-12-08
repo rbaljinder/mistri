@@ -46,6 +46,7 @@ import {
   judgeDraft,
   parseRegisteredInput,
   registeredAvailability,
+  registeredHandle,
   type BusinessCommandActor,
 } from './businessCommands.js';
 import { canonicalKey, createCommandDb, cteOf, keyFilter, normalizeRow, type UntypedRow } from './commandDb.js';
@@ -1585,7 +1586,8 @@ async function executeUntraced(
               });
               const output = await withoutRevealed(revealed, () =>
                 executeWithCommandFlags(flags, command.enabledBy, (executionFlags) =>
-                  command.handle(
+                  registeredHandle(
+                    command,
                     Object.freeze({
                       actor: authorized.actor,
                       door: options.entry ?? (options.door ? handlerDoorOf(options.door) : 'ui'),
@@ -1607,6 +1609,9 @@ async function executeUntraced(
                       link: links.link,
                       revokeLinks: links.revokeLinks,
                       publicLink: authorized.publicLink ?? noPublicLinks,
+                      ...(process.env.MISTRI_PUBLIC_URL?.trim()
+                        ? { publicOrigin: process.env.MISTRI_PUBLIC_URL.trim().replace(/\/+$/, '') }
+                        : {}),
                       ...named,
                       ...(hasLookup ? { lookup, prepared: lookup } : {}),
                       ...(intake ? { intake } : {}),

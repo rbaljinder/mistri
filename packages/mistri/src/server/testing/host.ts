@@ -2,14 +2,15 @@
 import { createServer } from 'node:net';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { copyFile, mkdir } from 'node:fs/promises';
+import { copyFile, mkdir, readFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { TestWorkspace } from './workspace.js';
+import { interpolateConfigEnv, type TestWorkspace } from './workspace.js';
+import type { PostgresTemplateOptions } from './postgresTemplate.js';
 import { createTestClient, type TestClient } from './client.js';
 import { runTestMaintenance } from './worker.js';
 import { readResult, type TestCommandResult, type TestRow } from './appRequests.js';
@@ -32,6 +33,8 @@ interface HostOptions {
   /** Run App logic as of this moment (MISTRI_AS_OF, http/clock.ts): a date alone is midnight in the App's zone, and
       the clock moves on in real time from it. Sign-in, sessions and receipts keep the real clock. */
   asOf?: string | Date;
+  /** Freeze App logic's clock (`MISTRI_CLOCK`) at an exact instant so every read/stamp observes the same timestamp. */
+  freezeClock?: string | Date;
 }
 export interface TestAppOptions extends HostOptions {
   directory: string;
@@ -59,6 +62,30 @@ export interface TestAppOptions extends HostOptions {
       in the middle of one; `host.runJob(name)` runs one now. Event jobs, workflows and effects run as they would. Unsaid,
       the schedule runs as a deployment's does. */
   jobs?: 'manual';
+  /** Cache `host.tenant(tenantId, { roles })` clients per `(tenantId, roles)` pair across calls on this host. */
+  cacheMembers?: boolean;
+  /** Clone a pre-migrated PostgreSQL template database for this test host and wire it into `database` / config. */
+  postgresTemplate?: PostgresTemplateOptions & { readonly envVar?: string };
+}
+/** Options for `host.issueApiToken(...)` across both SQLite and PostgreSQL test hosts. */
+export interface TestIssueApiTokenOptions {
+  readonly tenant?: string;
+  /** Existing tenant test client or subject account ID for whom the token is issued. */
+  readonly member?: TestTenantClient | string;
+  /** Single role convenience shorthand (or pass `roles`). */
+  readonly role?: string;
+  readonly roles?: readonly string[];
+  /** Optional row scope (`"name=value"` or `{ name, value }`). */
+  readonly scope?: string | { readonly name: string; readonly value: string };
+  readonly label?: string;
+  /** Token expiry as ISO timestamp, Date, or duration string (default `'24h'`). */
+  readonly expiresAt?: string | Date;
+  readonly operations?: readonly string[];
+}
+export interface TestIssuedApiToken {
+  readonly token: string;
+  readonly tokenId: string;
+  readonly expiresAt: number | string;
 }
 /** The turns a scripted assistant model replays (`startTestApp({ assistant })`). `$record` in a tool's input is the
     open record's key. */
@@ -171,6 +198,9 @@ async function startHost(options: HostOptions, argumentsFor: (port: number) => P
         ...(!built ? { MISTRI_TEST_REFUSAL_CAUSE: 'source' } : {}),
         ...options.environment,
         ...(options.asOf !== undefined ? { MISTRI_AS_OF: options.asOf instanceof Date ? options.asOf.toISOString() : options.asOf } : {}),
+        ...(options.freezeClock !== undefined
+          ? { MISTRI_CLOCK: options.freezeClock instanceof Date ? options.freezeClock.toISOString() : options.freezeClock }
+          : {}),
         XDG_CONFIG_HOME: options.workspace.path('config'),
         HOME: options.workspace.directory,
         MISTRI_TEST_ALLOWED_HOSTS: JSON.stringify(options.allowedHosts ?? []),
@@ -320,18 +350,58 @@ export async function startTestApp(options: TestAppOptions) {
     email: options.environment?.MISTRI_AUTH_ADMIN_EMAIL ?? 'admin@example.test',
     password: options.environment?.MISTRI_AUTH_ADMIN_PASSWORD ?? randomBytes(18).toString('base64url'),
   };
+  /* Clone a PostgreSQL template DB if requested and wire it into environment / database. */
+  let clonedPgUrl: string | undefined;
+  let templateEnv: Record<string, string> = {};
+  if (options.postgresTemplate) {
+    const cloned = await options.workspace.clonePostgresTemplate(options.postgresTemplate);
+    clonedPgUrl = cloned.url;
+    const varName = options.postgresTemplate.envVar ?? 'DATABASE_URL';
+    templateEnv = { [varName]: cloned.url };
+  }
+  /* Interpolate `${VAR}` placeholders in connection URLs of a provided config file into a workspace copy,
+     leaving secret env references (e.g. `links.secret: "${MAIL_SECRET}"`) intact for loadConfig to resolve. */
+  let resolvedConfig = options.config;
+  if (resolvedConfig) {
+    const cfgPath = resolve(options.workspace.directory, resolvedConfig);
+    if (existsSync(cfgPath)) {
+      const rawCfg = await readFile(cfgPath, 'utf8');
+      if (rawCfg.includes('${')) {
+        const parsed = JSON.parse(rawCfg) as { connections?: Array<Record<string, unknown> & { url?: unknown }> };
+        let changed = false;
+        const mergedEnv = { ...process.env, ...templateEnv, ...options.environment };
+        if (Array.isArray(parsed.connections)) {
+          parsed.connections = parsed.connections.map((conn) => {
+            if (typeof conn.url === 'string' && conn.url.includes('${')) {
+              const nextUrl = interpolateConfigEnv(conn.url, mergedEnv);
+              if (nextUrl !== conn.url) changed = true;
+              return { ...conn, url: nextUrl };
+            }
+            return conn;
+          });
+        }
+        if (changed) {
+          resolvedConfig = await options.workspace.write(`config-interpolated-${randomBytes(4).toString('hex')}.json`, parsed);
+        }
+      }
+    }
+  }
   /* A database given without a config is served writable when the App writes (cli/mistriMain.ts says when), so a SQLite file
      from outside the workspace is served as a copy in it: a test's writes never reach the file you develop on. One
      the test made in its workspace is served as it is, so the test can read back what was written. */
-  const database = options.database && !options.config ? await workspaceDatabase(options.workspace, options.database) : options.database;
+  const rawDb = options.database ?? (!resolvedConfig ? clonedPgUrl : undefined);
+  const database = rawDb && !resolvedConfig ? await workspaceDatabase(options.workspace, rawDb) : rawDb;
+  const resolvedArgs = appArgs(directory, options.args ?? []);
   options = {
     ...options,
+    config: resolvedConfig,
     database,
     ...(replayed?.hosts.length ? { allowedHosts: [...(options.allowedHosts ?? []), ...replayed.hosts] } : {}),
     environment: {
       MISTRI_AUTH_ADMIN_EMAIL: admin.email,
       MISTRI_AUTH_ADMIN_PASSWORD: admin.password,
-      ...(database && !options.config ? { MISTRI_TEST_DATABASE: 'app-writes' } : {}),
+      ...templateEnv,
+      ...(database && !resolvedConfig ? { MISTRI_TEST_DATABASE: 'app-writes' } : {}),
       ...(script ? { MISTRI_ASSISTANT_SCRIPT: script } : {}),
       ...replayed?.environment,
       ...(decide ? { MISTRI_DECIDE_SCRIPT: decide } : {}),
@@ -367,7 +437,7 @@ export async function startTestApp(options: TestAppOptions) {
     directory,
     ...(options.config ? ['--config', options.config] : ['--no-config']),
     ...(options.database ? ['--db', options.database] : []),
-    ...appArgs(directory, options.args ?? []),
+    ...resolvedArgs,
     '--host',
     '127.0.0.1',
     '--port',
@@ -376,7 +446,16 @@ export async function startTestApp(options: TestAppOptions) {
   /* A host that never became ready because the App binds a connection the host does not serve is said as that, with
      both names, before the log: the database is named after the App's connection only beside one App. */
   return host.then(
-    (started) => ({ ...started, as: roleSessions(started, admin), ...setup(started.url, control) }),
+    (started) => ({
+      ...started,
+      as: roleSessions(started, admin),
+      ...setup(started.url, control, {
+        directory,
+        config: options.config ? resolve(options.workspace.directory, options.config) : undefined,
+        args: resolvedArgs,
+        cacheMembers: Boolean(options.cacheMembers),
+      }),
+    }),
     (error: Error) => {
       const log = error.message;
       /* A --commands, --jobs or --policy module that did not load is said first, in its own words: the server's line
@@ -398,7 +477,18 @@ export async function startTestApp(options: TestAppOptions) {
   );
 }
 /** A test's own requests to its server: setup that no person's grant governs, said as setup. */
-function setup(url: string, control: string) {
+function setup(
+  url: string,
+  control: string,
+  hostMeta: {
+    readonly directory: string;
+    readonly config?: string;
+    readonly args: readonly string[];
+    readonly cacheMembers: boolean;
+  },
+) {
+  const memberCache = new Map<string, Promise<TestTenantClient>>();
+
   async function ask<T>(path: string, body: unknown, timeoutMs = 30000): Promise<T> {
     const answer = await fetch(new URL(path, url), {
       method: 'POST',
@@ -425,7 +515,7 @@ function setup(url: string, control: string) {
   /**
    * A tenant App's member: an account made for this test, given a membership of `tenantId` with `account.roles`
    * (the tenant made active if it is not there), signed in, and working in that tenant's lease. Each call is a new
-   * person. Setup, as `seed` is; what the member then reads and runs is asked through the App's own doors.
+   * person unless `cache: true` or `startTestApp({ cacheMembers: true })` is set.
    */
   async function tenant(tenantId: string, account: TestTenantAccount): Promise<TestTenantClient> {
     if (tenantId === PLATFORM_TENANT_ID) throw new Error('The platform realm is host.platform(account), not a tenant.');
@@ -438,21 +528,106 @@ function setup(url: string, control: string) {
   async function member(tenantId: string, account: TestTenantAccount): Promise<TestTenantClient> {
     if (!account || !Array.isArray(account.roles) || !account.roles.length)
       throw new Error(`A member of "${tenantId}" holds one or more roles: { roles: ['…'] }.`);
-    const { appId, ...made } = await ask<{ appId: string; accountId: string; email: string; password: string }>(
-      TEST_CONTROL_PATHS.membership,
-      {
-        tenant: tenantId,
-        roles: account.roles,
-        ...(account.email ? { email: account.email } : {}),
-        ...(account.name ? { name: account.name } : {}),
-      },
-    );
-    return tenantTestClient(url, appId, made, tenantId);
+    const shouldCache = (account.cache ?? hostMeta.cacheMembers) && !account.email && !account.name;
+    const cacheKey = `${tenantId}:${[...account.roles].sort().join(',')}`;
+    if (shouldCache) {
+      const hit = memberCache.get(cacheKey);
+      if (hit) return hit;
+    }
+    const created = (async () => {
+      const { appId, ...made } = await ask<{ appId: string; accountId: string; email: string; password: string }>(
+        TEST_CONTROL_PATHS.membership,
+        {
+          tenant: tenantId,
+          roles: account.roles,
+          ...(account.email ? { email: account.email } : {}),
+          ...(account.name ? { name: account.name } : {}),
+        },
+      );
+      return tenantTestClient(url, appId, made, tenantId, { autoRenewLease: account.autoRenewLease });
+    })();
+    if (shouldCache) {
+      memberCache.set(cacheKey, created);
+      created.catch(() => memberCache.delete(cacheKey));
+    }
+    return created;
   }
+
+  /**
+   * Issue a scoped API bearer token against this test host's SQLite or PostgreSQL token store,
+   * auto-provisioning the token store first if needed.
+   */
+  async function issueApiToken(opts: TestIssueApiTokenOptions): Promise<TestIssuedApiToken> {
+    if (!hostMeta.config) {
+      throw new Error('host.issueApiToken requires startTestApp({ config }) so the token store can be resolved.');
+    }
+    const { runApiTokenMaintenance } = await import('../cli/apiTokenMaintenance.js');
+    const flagVal = (flag: string): string | undefined => {
+      const idx = hostMeta.args.indexOf(flag);
+      return idx >= 0 ? hostMeta.args[idx + 1] : undefined;
+    };
+    const policyFile = flagVal('--policy');
+    const commandsFile = flagVal('--commands');
+    const roles = opts.roles ? [...opts.roles] : opts.role ? [opts.role] : [];
+    if (!roles.length) throw new Error('host.issueApiToken requires `role` or `roles`.');
+    const subjectId =
+      typeof opts.member === 'string'
+        ? opts.member
+        : opts.member
+          ? opts.member.account.accountId
+          : opts.tenant
+            ? (await tenant(opts.tenant, { roles })).account.accountId
+            : 'test-subject';
+
+    const baseFlags = ['--config', hostMeta.config, '--app', hostMeta.directory];
+    // Ensure token store is provisioned (idempotent).
+    await runApiTokenMaintenance(['provision', ...baseFlags]).catch(() => {});
+
+    const expiresIn =
+      opts.expiresAt instanceof Date
+        ? `${Math.max(60, Math.ceil((opts.expiresAt.getTime() - Date.now()) / 1000))}s`
+        : typeof opts.expiresAt === 'string'
+          ? opts.expiresAt
+          : '24h';
+
+    const issueArgs: string[] = [
+      'issue',
+      ...baseFlags,
+      '--subject',
+      subjectId,
+      '--actor',
+      'test-host',
+      '--label',
+      opts.label ?? 'test-token',
+      '--expires-in',
+      expiresIn,
+      ...roles.flatMap((r) => ['--role', r]),
+      ...(opts.tenant ? ['--tenant', opts.tenant] : []),
+      ...(opts.tenant && policyFile ? ['--policy', policyFile] : []),
+      ...(commandsFile ? ['--commands', commandsFile] : []),
+      ...(opts.operations?.length ? ['--operations', opts.operations.join(',')] : []),
+    ];
+    if (opts.scope) {
+      const scopeSpec = typeof opts.scope === 'string' ? opts.scope : `${opts.scope.name}=${opts.scope.value}`;
+      issueArgs.push('--scope', scopeSpec);
+    }
+
+    const reply = await runApiTokenMaintenance(issueArgs);
+    if (!('result' in reply) || !reply.result || typeof reply.result !== 'object') {
+      throw new Error(`host.issueApiToken failed: ${'error' in reply ? String((reply as { error?: unknown }).error) : 'unknown error'}`);
+    }
+    const res = reply.result as { token?: string; tokenId?: string; expiresAt?: number | string };
+    if (!res.token || !res.tokenId) {
+      throw new Error('host.issueApiToken did not return a token.');
+    }
+    return { token: res.token, tokenId: res.tokenId, expiresAt: res.expiresAt ?? expiresIn };
+  }
+
   return {
     seed,
     tenant,
     join,
+    issueApiToken,
     /** A platform member of a tenant App: as `tenant`, in the platform realm (`auth.tenancy.platform`). */
     platform: (account: TestTenantAccount): Promise<TestTenantClient> => member(PLATFORM_TENANT_ID, account),
     /**

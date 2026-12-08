@@ -206,7 +206,7 @@ export function useRows(
   options: UiRowsOptions & { enabled?: boolean; optional?: boolean } = {},
 ): UiRowsQuery & UiRefusable {
   const host = useUiHost();
-  const { enabled: wanted = true, optional = false, offset: _offset, ...rest } = options;
+  const { enabled: wanted = true, optional = false, offset: _offset, pollInterval, ...rest } = options;
   const pageCtx = useContext(UiPageContext);
   const declared = useDeclared(resource, optional);
   const closed = useClosed(resource, optional);
@@ -218,6 +218,10 @@ export function useRows(
   const limit = rest.limit ?? ROWS_LIMIT;
   const queryKey = ['mistri-ui', 'rows', ...host.scope, resource, asked] as const;
   host.ssrPrefetch?.(queryKey, () => host.rows(resource, hostAsked), enabled, true);
+  const refetchInterval =
+    typeof pollInterval === 'number' && pollInterval > 0
+      ? () => (typeof document !== 'undefined' && document.hidden ? false : pollInterval)
+      : false;
   const query = useInfiniteQuery({
     queryKey,
     queryFn: ({ pageParam, signal }) =>
@@ -226,6 +230,8 @@ export function useRows(
     /* The next page starts where the rows read so far end: a refresh re-reads every page from the first. */
     getNextPageParam: (last, pages) => (last.more ? pages.reduce((sum, one) => sum + one.rows.length, 0) : undefined),
     enabled,
+    refetchInterval,
+    refetchIntervalInBackground: false,
   });
   const pages = query.data?.pages;
   const data = useMemo(() => pages?.flatMap((one) => one.rows).map((row) => rowOf(resource, row)), [pages, resource]);
@@ -444,7 +450,10 @@ export const pageLoadKey = (scope: readonly unknown[], view: string, loader: str
  * `{ enabled: false }` asks nothing yet, for a page that settles a parameter after its first reads (which office, from
  * the list of them): the loader runs once, with the place the page settled on, not once before it and again after.
  */
-export function useLoader(name: string, options: { enabled?: boolean } = {}): UseQueryResult<unknown> & UiReadState {
+export function useLoader(
+  name: string,
+  options: { enabled?: boolean; pollInterval?: number | false; keepPreviousData?: boolean } = {},
+): UseQueryResult<unknown> & UiReadState {
   const host = useUiHost();
   const frame = useContext(UiPageContext);
   if (!frame) throw new Error(say('useloaderOutsideAPage'));
@@ -467,13 +476,20 @@ export function useLoader(name: string, options: { enabled?: boolean } = {}): Us
   }, [name, frame.loader]);
   const queryKey = pageLoadKey(host.scope, frame.view, name, place);
   const enabled = options.enabled ?? true;
+  const pollInterval = options.pollInterval;
+  const refetchInterval =
+    typeof pollInterval === 'number' && pollInterval > 0
+      ? () => (typeof document !== 'undefined' && document.hidden ? false : pollInterval)
+      : false;
   host.ssrPrefetch?.(queryKey, async () => (await host.load(frame.view, place, name)) ?? null, enabled);
   return withReadState(
     useQuery({
       queryKey,
       queryFn: async ({ signal }) => (await host.load(frame.view, place, name, signal)) ?? null,
-      placeholderData: keepPreviousData,
+      ...(options.keepPreviousData === false ? {} : { placeholderData: keepPreviousData }),
       enabled,
+      refetchInterval,
+      refetchIntervalInBackground: false,
     }),
   );
 }
@@ -611,8 +627,11 @@ export function useHref(): {
   signIn(options?: { then?: string }): string;
   home(): string;
   view(view: string, params?: Readonly<Record<string, string>>): string;
+  maybeView(view: string, params?: Readonly<Record<string, string>>): string | null;
   record(view: string, key: Readonly<Record<string, unknown>>, options?: { tab?: string; slug?: string }): string;
+  maybeRecord(view: string, key: Readonly<Record<string, unknown>>, options?: { tab?: string; slug?: string }): string | null;
   page(path: string, params?: Readonly<Record<string, string | number>>, options?: { slug?: string }): string;
+  maybePage(path: string, params?: Readonly<Record<string, string | number>>, options?: { slug?: string }): string | null;
 } {
   const host = useUiHost();
   return useMemo(() => {
@@ -621,6 +640,9 @@ export function useHref(): {
       if (address === undefined) throw new Error(say('noAddressFor', { what }));
       return address;
     };
+    const maybe = (to: UiAddress): string | null => host.href(to) ?? null;
+    const normalizeParams = (params?: Readonly<Record<string, string | number>>) =>
+      params ? Object.fromEntries(Object.entries(params).map(([k, v]) => [k, String(v)])) : undefined;
     return {
       signIn: (options) => {
         const address = said({ kind: 'signIn' }, 'the sign-in');
@@ -629,17 +651,35 @@ export function useHref(): {
       },
       home: () => said({ kind: 'home' }, say('addressHome')),
       view: (view, params) => said({ kind: 'view', view, ...(params ? { params } : {}) }, say('addressView', { view })),
+      maybeView: (view, params) => maybe({ kind: 'view', view, ...(params ? { params } : {}) }),
       record: (view, key, options) =>
         said(
           { kind: 'record', view, key, ...(options?.tab ? { tab: options.tab } : {}), ...(options?.slug ? { slug: options.slug } : {}) },
           say('addressRecord', { view }),
         ),
+      maybeRecord: (view, key, options) =>
+        maybe({
+          kind: 'record',
+          view,
+          key,
+          ...(options?.tab ? { tab: options.tab } : {}),
+          ...(options?.slug ? { slug: options.slug } : {}),
+        }),
       page: (path, params, options) => {
-        const normalized = params ? Object.fromEntries(Object.entries(params).map(([k, v]) => [k, String(v)])) : undefined;
+        const normalized = normalizeParams(params);
         return said(
           { kind: 'page', path, ...(normalized ? { params: normalized } : {}), ...(options?.slug ? { slug: options.slug } : {}) },
           say('addressPage', { path }),
         );
+      },
+      maybePage: (path, params, options) => {
+        const normalized = normalizeParams(params);
+        return maybe({
+          kind: 'page',
+          path,
+          ...(normalized ? { params: normalized } : {}),
+          ...(options?.slug ? { slug: options.slug } : {}),
+        });
       },
     };
   }, [host]);
@@ -927,44 +967,49 @@ function useHandle(handle: UiCommandHandle, viewer: UiViewer): UiCommand {
     });
   });
   /* Asked again after a run, keeping the last answers until the new ones arrive: a chip does not blink. */
-  const again = () => {
+  const again = useCallback(() => {
     generation.current += 1;
     asked.current.clear();
     setRound((n) => n + 1);
-  };
-  const track = (text: string, start: () => Promise<UiCommandOutcome>) => {
-    if (inFlight.current.has(text)) return Promise.resolve({ status: 'closed' as const });
-    const by = handle;
-    inFlight.current.add(text);
-    const dec = () => {
-      if (current.current === by) inFlight.current.delete(text);
-      if (!mounted.current) return;
+  }, []);
+  const track = useCallback(
+    (record: Readonly<Record<string, unknown>>, start: () => Promise<UiCommandOutcome>) => {
+      const keyed = Object.keys(record).length > 0;
+      const text = keyText(record);
+      if (keyed && inFlight.current.has(text)) return Promise.resolve({ status: 'closed' as const });
+      const by = handle;
+      if (keyed) inFlight.current.add(text);
+      const dec = () => {
+        if (keyed && current.current === by) inFlight.current.delete(text);
+        if (!mounted.current) return;
+        setRunning((before) => {
+          const next = new Map(before);
+          const count = (next.get(text) ?? 0) - 1;
+          if (count > 0) next.set(text, count);
+          else next.delete(text);
+          return next;
+        });
+      };
       setRunning((before) => {
         const next = new Map(before);
-        const count = (next.get(text) ?? 0) - 1;
-        if (count > 0) next.set(text, count);
-        else next.delete(text);
+        next.set(text, (next.get(text) ?? 0) + 1);
         return next;
       });
-    };
-    setRunning((before) => {
-      const next = new Map(before);
-      next.set(text, (next.get(text) ?? 0) + 1);
-      return next;
-    });
-    let work: Promise<UiCommandOutcome>;
-    try {
-      work = start();
-    } catch (error) {
-      dec();
-      throw error;
-    }
-    return work.finally(() => {
-      dec();
-      /* What a command changed may change what is available: asked again after it settles. */
-      if (mounted.current) again();
-    });
-  };
+      let work: Promise<UiCommandOutcome>;
+      try {
+        work = start();
+      } catch (error) {
+        dec();
+        throw error;
+      }
+      return work.finally(() => {
+        dec();
+        /* What a command changed may change what is available: asked again after it settles. */
+        if (mounted.current) again();
+      });
+    },
+    [handle, again],
+  );
   void round;
   /* The last review this component prepared, read from the tab's reviews so a live change to its record draws again. */
   const [review, setReview] = useState<string | undefined>(undefined);
@@ -973,38 +1018,67 @@ function useHandle(handle: UiCommandHandle, viewer: UiViewer): UiCommand {
     () => review === undefined || reviewFresh(review),
     () => true,
   );
-  const available = (record: Readonly<Record<string, unknown>>) => {
-    const text = keyText(record);
-    if (!asked.current.has(text)) wanted.current.set(text, record);
-    return answers.get(text);
-  };
-  return {
-    label: handle.label,
-    granted: handle.granted,
-    confirm: Boolean(handle.confirm),
-    resource: handle.resource,
-    available,
-    reason(record) {
+  const available = useCallback(
+    (record: Readonly<Record<string, unknown>>) => {
+      const text = keyText(record);
+      if (!asked.current.has(text)) wanted.current.set(text, record);
+      return answers.get(text);
+    },
+    [answers],
+  );
+  const reason = useCallback(
+    (record: Readonly<Record<string, unknown>>): CommandUnavailable | undefined => {
       // A public page's public command is everyone's: granted, signed in or not (publicPageCommand.ts).
       if (!viewer.signedIn && !handle.granted) return 'signed-out';
       if (!handle.granted) return 'not-granted';
       return available(record) === false ? 'unavailable' : undefined;
     },
-    isPending: (record) => {
+    [viewer.signedIn, handle.granted, available],
+  );
+  const isPending = useCallback(
+    (record: Readonly<Record<string, unknown>>) => {
       const text = keyText(record);
       return inFlight.current.has(text) || (running.get(text) ?? 0) > 0;
     },
-    run: (record, input, options) => track(keyText(record), () => handle.run(record, input, options)),
-    open: (record, input, options) => track(keyText(record), () => handle.open(record, input, options)),
-    prepare: async (record = {}, input) => {
-      if (!handle.prepare) return { status: 'refused', message: say('reviewNotOffered', { label: handle.label }) };
+    [running],
+  );
+  const run = useCallback(
+    (record: Readonly<Record<string, unknown>>, input?: Readonly<Record<string, unknown>>, options?: UiCommandOptions) =>
+      track(record, () => handle.run(record, input, options)),
+    [handle, track],
+  );
+  const open = useCallback(
+    (record: Readonly<Record<string, unknown>>, input?: Readonly<Record<string, unknown>>, options?: UiCommandOptions) =>
+      track(record, () => handle.open(record, input, options)),
+    [handle, track],
+  );
+  const prepare = useCallback(
+    async (record: Readonly<Record<string, unknown>> = {}, input?: Readonly<Record<string, unknown>>) => {
+      if (!handle.prepare) return { status: 'refused' as const, message: say('reviewNotOffered', { label: handle.label }) };
       const prepared = await handle.prepare(record, input);
       if (!('status' in prepared) && current.current === handle) setReview(prepared.token);
       return prepared;
     },
-    reviewFresh: fresh,
-    choices: (field) => handle.choices?.(field),
-  };
+    [handle],
+  );
+  const choices = useCallback((field: string) => handle.choices?.(field), [handle]);
+  return useMemo(
+    () => ({
+      label: handle.label,
+      granted: handle.granted,
+      confirm: Boolean(handle.confirm),
+      resource: handle.resource,
+      available,
+      reason,
+      isPending,
+      run,
+      open,
+      prepare,
+      reviewFresh: fresh,
+      choices,
+    }),
+    [handle, available, reason, isPending, run, open, prepare, fresh, choices],
+  );
 }
 
 /**
@@ -1134,11 +1208,12 @@ export function useFormat() {
      * A moment as the App's clock says it; with `timezone`, the instant said in that zone with its name ("2:30 PM
      * PDT"). `style: 'short'` says it in the fewest characters ("3/5/26, 2:30 PM"), for a cell or a card's line.
      */
-    dateTime: (value: string, options?: { timezone?: string; style?: 'short' }) => {
+    dateTime: (value: string, options?: { timezone?: string; style?: 'short'; seconds?: boolean }) => {
       const short = options?.style === 'short';
+      const seconds = options?.seconds === true;
       return options?.timezone
-        ? formatAbsolute(value, { time: true, zone: options.timezone, short })
-        : formatDateTime(value, short ? 'short' : undefined);
+        ? formatAbsolute(value, { time: true, zone: options.timezone, short, seconds })
+        : formatDateTime(value, { ...(short ? { style: 'short' as const } : {}), seconds });
     },
     /** "in 3 days", "yesterday"; undefined for a value that is not a date. */
     relative: (value: string) => formatRelativeDay(value) ?? undefined,

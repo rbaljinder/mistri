@@ -43,6 +43,8 @@ export const FORM_VIEW_KEYS = [
   'owner',
   'statusCheck',
   'link',
+  'register',
+  'localeSwitcher',
 ] as const;
 /* What only a form saved on every step takes. */
 const SAVED_KEYS = ['resume', 'draft', 'abandoned', 'owner', 'statusCheck', 'link'] as const;
@@ -265,6 +267,12 @@ export function parseFormView(e: Record<string, unknown>, at: string): AppFormVi
   const inputs = parseInputs(e.inputs, at, { paths: true });
   const stray = inputs && Object.keys(inputs).find((name) => !commandInputAt(command.input, name));
   if (stray) throw new Error(`${at} names an input component for "${stray}", which is not one of the command's inputs.`);
+  if (e.register !== undefined && e.register !== 'formal' && e.register !== 'informal') {
+    throw new Error(`${at} has a "register" of ${JSON.stringify(e.register)}. Use "formal" or "informal".`);
+  }
+  if (e.localeSwitcher !== undefined && e.localeSwitcher !== 'top' && e.localeSwitcher !== 'bottom' && e.localeSwitcher !== false) {
+    throw new Error(`${at} has a "localeSwitcher" of ${JSON.stringify(e.localeSwitcher)}. Use "top", "bottom", or false.`);
+  }
   return {
     label: e.label.trim(),
     command,
@@ -286,6 +294,8 @@ export function parseFormView(e: Record<string, unknown>, at: string): AppFormVi
     ...(save ? { save } : {}),
     ...(statusCheck ? { statusCheck } : {}),
     ...(link ? { link } : {}),
+    ...(e.register === undefined ? {} : { register: e.register as 'formal' | 'informal' }),
+    ...(e.localeSwitcher === undefined ? {} : { localeSwitcher: e.localeSwitcher as 'top' | 'bottom' | false }),
   };
 }
 

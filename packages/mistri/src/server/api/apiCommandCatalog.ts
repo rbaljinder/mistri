@@ -147,7 +147,11 @@ export function scopedCommandCatalog(
               if (error instanceof AppAccessDenied) return false;
               throw error;
             }
-            return !elevated.length || elevated.every((table) => resolveAppAccess(app, schema, [role]).readable.has(table));
+            return (
+              !elevated.length ||
+              command.elevate?.bypassScope === true ||
+              elevated.every((table) => resolveAppAccess(app, schema, [role]).readable.has(table))
+            );
           });
     if (form === undefined && !eligibleRoles.length)
       fail(id, 'no declared API role authorizes the whole command footprint [api-command-unheld]');

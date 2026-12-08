@@ -521,6 +521,7 @@ export declare function useRows(
     sort?: string;
     limit?: number;
     enabled?: boolean;
+    pollInterval?: number;
     optional: true;
   },
 ): UiRowsQuery & UiRefusable;
@@ -533,6 +534,7 @@ export declare function useRows(
     sort?: string;
     limit?: number;
     enabled?: boolean;
+    pollInterval?: number;
     optional?: false;
   },
 ): UiRowsQuery;
@@ -604,10 +606,16 @@ export declare function useHref(): {
   home(): string;
   /** A list or dashboard by its view key: `view('leads', { tab: 'working', search: 'stone' })` is `/leads?tab=working&search=stone`. */
   view(view: string, params?: Readonly<Record<string, string>>): string;
+  /** Like `view()`, returning `null` instead of throwing when the view is not served to this reader. */
+  maybeView(view: string, params?: Readonly<Record<string, string>>): string | null;
   /** A record by its key or row under a list view or `definePage({ record })` page: `record('item', row)` is `/item/1-leica-m3` when `slug: true`, or `/leads/127`; `{ tab: 'map' }` adds a tab word. */
   record(view: string, key: Readonly<Record<string, unknown>>, options?: { tab?: string; slug?: string }): string;
+  /** Like `record()`, returning `null` instead of throwing when the view is not served to this reader. */
+  maybeRecord(view: string, key: Readonly<Record<string, unknown>>, options?: { tab?: string; slug?: string }): string | null;
   /** A free-form page by its path, with its address parameters (a `definePage({ record })` page folds its record param into a clean path segment). */
   page(path: string, params?: Readonly<Record<string, string | number>>, options?: { slug?: string }): string;
+  /** Like `page()`, returning `null` instead of throwing when the page is not served to this reader. */
+  maybePage(path: string, params?: Readonly<Record<string, string | number>>, options?: { slug?: string }): string | null;
 };
 /** The page's timeline composer, from a custom section beside it: `fill` puts a template's words in the box (and chooses
     Reply or Internal note, where the page offers it) for the reader to edit and send. It never sends; it answers false
@@ -658,7 +666,7 @@ export declare function useDeployment(): {
     neither was answered (not a tenant's member, or the App says `auth.tenancy.team: false`). `account` is the id
     `useViewer().account` and a command's `actor.id` say, so it is what a pick is stored by. */
 export declare function useTeam(): {
-  members: readonly { id: string; account: string; name: string; initials: string; email: string; role: string; roles: readonly string[]; you: boolean }[];
+  members: readonly { id: string; account: string; name: string; initials: string; email: string; role: string; roles: readonly string[]; you: boolean; lastSignedInAt?: string | null }[];
   read: 'administration' | 'names' | 'none';
   invitations: readonly { id: string; email: string; role: string; expiresAt: number }[];
   roles: readonly string[];
@@ -964,8 +972,8 @@ export declare function useFormat(): {
   /** A percent in points, as a breakdown's share is: `percent(56)` is "56%", not "5,600%". */
   percent(value: number): string;
   date(value: string): string;
-  /** A moment as the App's clock says it; with `timezone` (an IANA zone), the instant said there with the zone's name. `style: 'short'` is the fewest characters ("3/5/26, 2:30 PM"), for a cell or a card's line. */
-  dateTime(value: string, options?: { timezone?: string; style?: 'short' }): string;
+  /** A moment as the App's clock says it; with `timezone` (an IANA zone), the instant said there with the zone's name. `style: 'short'` is the fewest characters ("3/5/26, 2:30 PM"), for a cell or a card's line. `seconds: true` includes seconds (default false). */
+  dateTime(value: string, options?: { timezone?: string; style?: 'short'; seconds?: boolean }): string;
   /** "in 3 days", "yesterday"; undefined for a value that is not a date. */
   relative(value: string): string | undefined;
   /** Format a column's value using its resource's display rule (minor units, currency, unit word, values, empty). */
@@ -1110,3 +1118,105 @@ export declare function useAccountProfile(): {
   save(name: string): Promise<AccountProfile>;
   changeEmail(newEmail: string): Promise<void>;
 };
+
+export interface BlockerOptions {
+  readonly message?: string;
+  readonly confirm?: (message?: string) => boolean | Promise<boolean>;
+  readonly onBlocked?: (info: { readonly kind: 'link' | 'popstate'; readonly href?: string }) => void;
+}
+export interface BlockerState {
+  readonly state: 'unblocked' | 'blocked';
+  readonly pendingHref: string | null;
+  proceed(): void;
+  reset(): void;
+}
+/** Guard unsaved work across `beforeunload`, SPA anchor clicks, and `popstate` (Back/Forward). */
+export declare function useBlocker(when: boolean | (() => boolean), options?: BlockerOptions): BlockerState;
+
+/** CustomEvent name dispatched on `window` when an idle session approaches expiry. */
+export declare const MISTRI_IDLE_WARNING_EVENT: 'mistri:idle-warning';
+export interface SessionKeepAliveOptions {
+  readonly intervalMs?: number;
+  readonly idleTimeoutMs?: number;
+  readonly warnBeforeMs?: number;
+  readonly onIdleWarning?: (detail: { readonly remainingMs: number }) => void;
+  readonly ping?: (signal: AbortSignal) => Promise<unknown>;
+  readonly background?: boolean;
+}
+/** Keep an active session alive periodically and emit advance idle-timeout warnings. */
+export declare function useSessionKeepAlive(active: boolean, options?: SessionKeepAliveOptions): void;
+
+export interface PageStore<T> {
+  readonly key: string;
+  get(): T;
+  set(next: T | ((previous: T) => T)): void;
+  reset(): void;
+  subscribe(listener: () => void): () => void;
+}
+/** Create or attach to a cross-bundle SPA store in the shared global registry. */
+export declare function createPageStore<T>(key: string, initial: T): PageStore<T>;
+/** Subscribe to a `PageStore<T>` (or create/attach by `(key, initial)`), returning `[value, setValue, reset]`. */
+export declare function usePageStore<T>(store: PageStore<T>): [T, (next: T | ((previous: T) => T)) => void, () => void];
+export declare function usePageStore<T>(key: string, initial: T): [T, (next: T | ((previous: T) => T)) => void, () => void];
+
+export interface PersistedParamOptions {
+  readonly storageKey: string;
+  readonly defaultValue?: string;
+  readonly omitDefault?: boolean;
+}
+/** Synchronize a URL parameter with `localStorage` so user scope picks persist across reloads. */
+export declare function usePersistedParam(
+  name: string,
+  options: PersistedParamOptions,
+): [string | undefined, (value: string | undefined, opts?: { push?: boolean }) => void];
+
+export interface ShortcutsOptions {
+  readonly scopeRef?: { readonly current: HTMLElement | null };
+  readonly enabled?: boolean;
+  readonly allowInDialog?: boolean;
+}
+/** WCAG 2.1.4 keyboard shortcuts ignoring form inputs, contenteditable elements, modal dialogs, and unintended modifiers. */
+export declare function useShortcuts(
+  bindings: Readonly<Record<string, (event: KeyboardEvent) => void>>,
+  options?: ShortcutsOptions,
+): void;
+
+export interface BulkCommandOptions {
+  readonly concurrency?: number;
+  readonly stopOnError?: boolean;
+}
+export interface BulkCommandItemResult<R> {
+  readonly row: R;
+  readonly outcome: CommandOutcome;
+}
+export interface BulkCommandSummary<R> {
+  readonly total: number;
+  readonly completed: number;
+  readonly succeeded: number;
+  readonly failed: number;
+  readonly cancelled: number;
+  readonly outcomes: readonly BulkCommandItemResult<R>[];
+}
+export interface UiBulkCommand<R extends Readonly<Record<string, unknown>> = Readonly<Record<string, unknown>>> {
+  readonly label: string;
+  readonly granted: boolean;
+  readonly running: boolean;
+  readonly total: number;
+  readonly completed: number;
+  readonly succeeded: number;
+  readonly failed: number;
+  readonly cancelled: number;
+  readonly progress: number;
+  readonly summary: BulkCommandSummary<R> | null;
+  run(
+    rows: readonly R[],
+    buildInput?: (row: R, index: number) => Readonly<Record<string, unknown>> | undefined,
+    options?: BulkCommandOptions,
+  ): Promise<BulkCommandSummary<R>>;
+  cancel(): void;
+  reset(): void;
+}
+/** Sequential/batched runner for executing one business command across a list of rows with progress and summary. */
+export declare function useBulkCommand<R extends Readonly<Record<string, unknown>> = Readonly<Record<string, unknown>>>(
+  ref: string,
+): UiBulkCommand<R>;

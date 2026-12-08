@@ -57,6 +57,7 @@ interface TenantAvailabilityBatch {
   readonly signal: AbortSignal;
   readonly requestId?: string;
   readonly captureFlags?: () => Promise<CommandFlags>;
+  readonly tenant?: Readonly<Record<string, import('@mistriwork/engine/shared/queryOperands.js').TenantValue>>;
 }
 
 const ME_REF = /\bme\b/;
@@ -85,7 +86,9 @@ export async function collectTenantAvailability(batch: TenantAvailabilityBatch):
           cmd.availability !== undefined ||
           auth.machine?.frozenWhen?.has(cmd.target) ||
           !table ||
-          (cmd.when !== undefined && (ME_REF.test(cmd.when) || compileWhen(table, cmd.when, now).derived.size > 0))
+          (cmd.when !== undefined &&
+            (ME_REF.test(cmd.when) ||
+              compileWhen(table, cmd.when, now, batch.tenant ? { email: null, tenant: batch.tenant } : undefined).derived.size > 0))
         )
           singleWave = false;
       }
@@ -143,6 +146,7 @@ export async function collectTenantAvailability(batch: TenantAvailabilityBatch):
                 actor: authorization.actor,
                 catalog: authorization.catalog,
                 ...(authorization.people ? { people: authorization.people } : {}),
+                ...(batch.tenant ? { tenant: batch.tenant } : {}),
                 machine: authorization.machine,
                 reader: tx.records,
                 signal,

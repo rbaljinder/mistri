@@ -92,9 +92,12 @@ test('references are unambiguous and unsafe/unsupported resolved connections nev
   for (const value of [
     'postgresql:///db',
     'postgresql://host:5432/db',
-    'postgresql://user:pw@host/db',
     'postgresql://user:pw@host:5432/',
     'postgresql://user:pw@host:5432/db?host=other',
+    'postgresql://user:pw@host:5432/db?host=/cloudsql/proj:reg:inst',
+    'postgresql://user:pw@/db?host=relative/path',
+    'postgresql://user:pw@/db?host=/cloudsql/a,/cloudsql/b',
+    'postgresql://user:pw@/db?host=/cloudsql/../etc',
     'postgresql://user:pw@host:5432/db?user=other',
     'postgresql://user:pw@host:5432/db?sslmode=require&sslmode=disable',
     'postgresql://user:pw@host:5432/db#ignored',
@@ -109,6 +112,23 @@ test('references are unambiguous and unsafe/unsupported resolved connections nev
   await assert.rejects(resolvePostgresTokenRevokeContext([], [f.first]), unavailable);
   await assert.rejects(resolvePostgresTokenRevokeContext([f.loaded, f.loaded], [f.first]), unavailable);
   await assert.rejects(f.resolve([f.first, f.connection('same-target', f.loaded.app.auth!.store!)]), unavailable);
+});
+test('Cloud SQL Unix-socket and default-port PostgreSQL URLs are accepted while preserving separation', async (t) => {
+  const f = fixture(t);
+  f.loaded.app.auth!.store = 'postgresql://auth:synthetic@/authdb?host=/cloudsql/proj:us-central1:inst';
+  const bizSocket = f.connection('primary', 'postgresql://biz:synthetic@/bizdb?host=/cloudsql/proj:us-central1:inst');
+  const defaultPort = f.connection('extra', 'postgresql://extra:synthetic@extra.invalid/extradb');
+  const result = await f.resolve([bizSocket, defaultPort]);
+  assert.equal(result.url, f.loaded.app.auth!.store);
+  assert.deepEqual(
+    result.excludeConnections.map((c) => c.url),
+    [bizSocket.url, defaultPort.url],
+  );
+  // Same Unix-socket database as auth store must still be rejected by auth-store separation.
+  await assert.rejects(
+    f.resolve([f.connection('primary', 'postgresql://other:synthetic@/authdb?host=/cloudsql/proj:us-central1:inst')]),
+    unavailable,
+  );
 });
 test('current authority lock is checked before and after asynchronous resolution', async (t) => {
   const f = fixture(t),

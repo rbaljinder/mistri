@@ -184,6 +184,7 @@ const FIELDS = [
   'loaders',
   'forms',
   'public',
+  'capability',
   'description',
   'favorite',
   'head',
@@ -418,6 +419,8 @@ interface RowButtonProps {
   onDone?: (outcome: UiCommandOutcome) => void;
   /** What a verb the row's state does not allow does: drawn held (`'disable'`, the default) or not drawn (`'hide'`). */
   unavailable?: 'disable' | 'hide';
+  /** `'eager'` (default) checks per-row availability before click; `'optimistic'` skips pre-checks on large lists and lets the server judge on click. */
+  availability?: 'eager' | 'optimistic';
   className?: string;
 }
 
@@ -431,6 +434,7 @@ function RowButton({
   variant = 'secondary',
   size = 'md',
   unavailable = 'disable',
+  availability = 'eager',
   className,
   run,
 }: Omit<RowButtonProps, 'done' | 'onDone'> & { handle: ReturnType<typeof useCommand>; run: () => void }) {
@@ -439,13 +443,14 @@ function RowButton({
   const listed = useContext(ListResource);
   const reasonId = useId();
   if (!handle.granted) return null;
+  const optimistic = availability === 'optimistic';
+  const available = optimistic ? undefined : handle.available(row);
   // A page that would otherwise re-state each verb's `when` to keep a dead button off the row says it here instead.
-  if (unavailable === 'hide' && handle.available(row) === false) return null;
+  if (unavailable === 'hide' && available === false) return null;
   const said = label ?? handle.label;
   const resource = handle.resource ?? resourceOfRow(row) ?? listed ?? scope?.from;
   const title = resource ? host.rowTitle(resource, row) : undefined;
   const loading = handle.isPending(row);
-  const available = handle.available(row);
   const unavailableNow = available === false;
   const why = unavailableNow ? handle.reason(row) : undefined;
   return (

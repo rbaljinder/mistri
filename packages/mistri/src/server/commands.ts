@@ -11,7 +11,10 @@ export type {
   BusinessCommandValidationContext,
   CommandDefinition,
   CommandFile,
+  CommandMiddleware,
+  CommandMiddlewareInfo,
   CommandOutput,
+  DefineCommandsOptions,
   StandardSchema,
 } from './commands/businessCommands.js';
 /* A command's input: `field.*` writes each field, the declaration is fields
@@ -39,7 +42,9 @@ export type {
   DbIncludeSpec,
   DbReadOptions,
   JoinedQuery,
+  LookupOrDbReadTable,
   Query,
+  ReadDb,
   ReadTable,
   RowOf,
   RowQuery,
@@ -47,6 +52,11 @@ export type {
   WriteOptions,
   WriteTable,
 } from './commands/commandDb.js';
+/* Bounded keyset cursor pagination, array batching, and DST-safe wall-clock helpers. */
+export { chunked, readAll } from './commands/commandHelpers.js';
+export type { ReadAllOptions } from './commands/commandHelpers.js';
+export { formatWallMinute, instantOfWall, shiftDays, wallParts } from './commands/wallClock.js';
+export type { WallClockInput, WallParts } from './commands/wallClock.js';
 /* Sums and groups on a query (`where(…).groupBy(…).aggregate({ posted: sum('amount') })`), a date's period as a
    group's key, and a page's boundary, which is plain data a caller keeps. */
 export { avg, count, max, min, period, sum } from './commands/commandDb.js';

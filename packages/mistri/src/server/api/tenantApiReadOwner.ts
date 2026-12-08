@@ -64,7 +64,7 @@ import { tenantAuthoringSchema } from '../tenant/tenantVisibleFields.js';
 import { tenantServiceLiveGrants, type TenantLiveGrants } from '../tenant/tenantLiveRoute.js';
 import { readApiApp } from './appApiValidation.js';
 import { checkApiTenantReadCatalog } from './apiTenantReadCatalog.js';
-import type { ReadOperation } from './apiReadCatalog.js';
+import { narrowReadCatalogForRoles, type ReadOperation } from './apiReadCatalog.js';
 import { checkApiTenantCommandCatalog, tenantCommandEvidence } from './apiTenantCommandCatalog.js';
 import { createApiReadView } from './apiReadView.js';
 import { createApiCursorReadView } from './apiCursorReadView.js';
@@ -299,10 +299,11 @@ export async function createTenantApiOwner(input: {
           // What the call picked (`chosen.<name>`): judged here, read again under this principal's own reach once its
           // reader exists, and planned a second time with the rows it proved (apiChosen.ts).
           let asked: ReturnType<typeof chosenAskOf> = {};
+          const roleCatalog = narrowReadCatalogForRoles(catalog, observed.roles);
           const plan = (chosen?: ApiChosen): typeof planned => {
             if ('key' in request)
               return {
-                checked: createApiReadView(app, schema, { operationId, query: '', key: request.key }, { integers }, now, catalog),
+                checked: createApiReadView(app, schema, { operationId, query: '', key: request.key }, { integers }, now, roleCatalog),
               };
             else if ('query' in request) {
               // A cursor is bound to this token's scope and to the one membership
@@ -320,7 +321,7 @@ export async function createTenantApiOwner(input: {
                   ttlMs: 15 * 60 * 1000,
                 },
                 now,
-                catalog,
+                roleCatalog,
                 chosen,
               );
               return {

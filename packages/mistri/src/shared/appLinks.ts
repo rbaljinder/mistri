@@ -41,6 +41,10 @@ export interface AppLinkDef {
    * bare column is email; `{ sms: 'mobile' }` a channel an integration declares (appStepUp.ts).
    */
   stepUp?: StepUpTarget;
+  /** How many wrong confirmations permanently lock and revoke this link (1 to 20). Absent: temporary 1-hour lock after 5 tries. */
+  maxAttempts?: number;
+  /** Custom `definePage({ capability: true })` page path opened once gates pass. */
+  page?: string;
   /**
    * Read-only lists of the rows that point at the record, by the child resource's logical name: one hop, one
    * foreign key, at most `most` rows, no paging. Only beside a `stepUp` or a `confirm`: more data behind one token
@@ -67,7 +71,7 @@ const LINK_EXPIRES_DEFAULT = 7 * 86_400_000;
 const LINK_EXPIRES_MAX = 90 * 86_400_000;
 const NAME = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 const COLUMN = /^[A-Za-z_][A-Za-z0-9_]{0,62}$/;
-const KEYS = ['show', 'says', 'commands', 'expires', 'uses', 'confirm', 'stepUp', 'related'] as const;
+const KEYS = ['show', 'says', 'commands', 'expires', 'uses', 'confirm', 'stepUp', 'maxAttempts', 'page', 'related'] as const;
 const RELATED_KEYS = ['by', 'show', 'sort', 'most', 'says'] as const;
 const RELATED_MAX = 4;
 const RELATED_MOST_MAX = 50;
@@ -216,6 +220,16 @@ export function parseResourceLinks(raw: unknown, at: string, resource: string): 
           throw new Error(`${where}, "confirm" asks for "${item.column}", which "show" names: a link never shows what it asks.`);
     }
     if (spec.stepUp !== undefined) link.stepUp = parseLinkStepUp(spec.stepUp, `${where}, "stepUp"`);
+    if (spec.maxAttempts !== undefined) {
+      if (!Number.isSafeInteger(spec.maxAttempts) || (spec.maxAttempts as number) < 1 || (spec.maxAttempts as number) > 20)
+        throw new Error(`${where}, "maxAttempts" is how many wrong confirmations permanently lock the link: a whole number from 1 to 20.`);
+      link.maxAttempts = spec.maxAttempts as number;
+    }
+    if (spec.page !== undefined) {
+      if (typeof spec.page !== 'string' || !spec.page.trim() || spec.page.length > 120 || !/^[A-Za-z0-9/_-]+$/.test(spec.page.trim()))
+        throw new Error(`${where}, "page" names a definePage({ capability: true }) page path.`);
+      link.page = spec.page.trim().replace(/^\/+/, '');
+    }
     if (spec.related !== undefined) {
       /* Lists of a record's children are more behind one token than the record: whoever holds it proves it twice. */
       if (!link.stepUp && !link.confirm)

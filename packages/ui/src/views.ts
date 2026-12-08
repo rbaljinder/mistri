@@ -20,6 +20,8 @@ export * from './views/KanbanBoard.js';
 export * from './views/MediaLightbox.js';
 export * from './views/MediaViews.js';
 export * from './views/OnboardingViews.js';
+export * from './views/RecordQuickView.js';
+export * from './views/ResourceScheduleBoard.js';
 export * from './views/ReviewQueueView.js';
 export * from './views/SplitView.js';
 export * from './views/TreeView.js';

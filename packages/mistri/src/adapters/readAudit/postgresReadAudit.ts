@@ -310,7 +310,7 @@ export async function readPostgresReadAudit(client: PgQuery, query: ReadAuditQue
   const result = await client.query(
     `SELECT id::text AS id, ${AT_ISO} AS at, app, tenant, actor, visit, resource, route, record_key, query_json, row_count, ids_json, command, roles_json, membership, scope
     FROM ${q(log)} ${clauses.length ? `WHERE ${clauses.join(' AND ')}` : ''}
-    ORDER BY id ${order} LIMIT $${params.length + 1}`,
+    ORDER BY ${q(log)}.id ${order} LIMIT $${params.length + 1}`,
     [...params, query.limit],
   );
   return (result.rows as Array<Record<string, unknown>>).map(storedReadAudit);

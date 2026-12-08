@@ -210,11 +210,12 @@ test('a send() whose projection returns nothing sends no message, and one that r
   const sent = projectCommandEvents(events, { id: 1, phone: '+15550001' });
   assert.equal(sent.length, 1);
   assert.deepEqual(JSON.parse(sent[0].payloadJson).body, { to: '+15550001', text: 'Shipped.', consent: true });
-  // undefined is nothing too; anything else that is not a message is still refused, a list among them.
+  // undefined and [] are nothing too; non-message values (including invalid array elements) are still refused.
   const of = (value: unknown) =>
     projectCommandEvents(captureCommandEvents(captureCommandEffects({ text: send('sms', () => value as never) }).slots), {});
   assert.deepEqual(of(undefined), []);
-  assert.throws(() => of([]));
+  assert.deepEqual(of([]), []);
+  assert.throws(() => of(['not-a-message']));
   assert.throws(() => of(false));
   // A post still returns its body: nothing is not one.
   assert.throws(() =>

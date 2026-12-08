@@ -861,7 +861,7 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
             told?: ReadsTold;
             onChecks?: (checks: Array<{ command: string; commandVersion: number; keys: unknown[] }>) => void;
           } = {},
-        ): Promise<{ status: number; body: unknown; headers?: Record<string, string> }> => {
+        ): Promise<{ status: number; body: unknown; headers?: Record<string, string>; raw?: string; contentType?: string }> => {
           if (path === '/api/schema') return { status: 200, body: schema };
           if (metadataGets.has(path) || metadataPosts.has(path)) {
             const reply = (body: unknown) => ({ status: 200, body });
@@ -1201,14 +1201,30 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
                 throw error;
               }
             }
-            if (path === '/api/reads') {
+            if (path === '/api/reads' || path === '/api/reads/export') {
+              const isExport = path === '/api/reads/export';
               if (readsRoute)
-                return await readsRoute.answer(input, context.principal, { platform, onSupport }, (parent, resolveOptions) =>
-                  together(context, () => resolveTenantParentAuditTargets(readAdapter(context), schema, parent, resolveOptions)),
+                return await readsRoute.answer(
+                  input,
+                  context.principal,
+                  { platform, onSupport },
+                  (parent, resolveOptions) =>
+                    together(context, () => resolveTenantParentAuditTargets(readAdapter(context), schema, parent, resolveOptions)),
+                  { export: isExport },
                 );
               /* Nothing is audited on this App: never fall through to a session-ending 403 tenant_context_unavailable. */
               if (platform || onSupport || typeof (context.principal as { tenantId?: unknown }).tenantId !== 'string')
                 return { status: 404, body: { error: 'Not found.', code: 'not_found' } };
+              if (isExport || input.format === 'csv' || input.format === 'ndjson') {
+                const fmt = input.format === 'ndjson' ? 'ndjson' : 'csv';
+                return {
+                  status: 200,
+                  body: undefined,
+                  raw: fmt === 'csv' ? 'id,at,actor,person,roles,membership,resource,route,command,kind,record,count\r\n' : '',
+                  contentType: fmt === 'csv' ? 'text/csv; charset=utf-8' : 'application/x-ndjson; charset=utf-8',
+                  headers: { 'content-disposition': `attachment; filename="read-audit.${fmt}"` },
+                };
+              }
               return reply({ reads: [], resources: [] });
             }
             if (path === '/api/team') {
@@ -1801,13 +1817,18 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
         if (!failure && result.value.status === 200 && (path === '/api/app' || path === '/api/pages' || path === '/api/schema')) {
           return sendWithEtag(req, res, 200, value, ownerHeaders(result.context));
         }
-        return send(
-          req,
-          res,
-          result.value.status,
-          value,
-          failure ? ((result.value as { headers?: Record<string, string> }).headers ?? {}) : ownerHeaders(result.context),
-        );
+        const rawReply = result.value as { raw?: string; contentType?: string; headers?: Record<string, string> };
+        if (!failure && typeof rawReply.raw === 'string') {
+          res.writeHead(result.value.status, {
+            'content-type': rawReply.contentType ?? 'text/plain; charset=utf-8',
+            'cache-control': 'no-store',
+            ...ownerHeaders(result.context),
+            ...(rawReply.headers ?? {}),
+          });
+          res.end(rawReply.raw);
+          return;
+        }
+        return send(req, res, result.value.status, value, failure ? (rawReply.headers ?? {}) : ownerHeaders(result.context));
       }
       /* Who a write is, for the record history its transaction keeps
          (tenantRecordHistoryStore.ts): the verified session's account, never a

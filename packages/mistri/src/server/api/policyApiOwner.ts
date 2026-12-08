@@ -53,7 +53,7 @@ import type { HttpAppPolicy } from '../policy/appPolicyHttp.js';
 import type { AppPolicyContext } from '../policy/appPolicyContext.js';
 import { createTenantApiRequest } from '../tenant/tenantApiRequest.js';
 import { readApiApp } from './appApiValidation.js';
-import { checkApiReadCatalog } from './apiReadCatalog.js';
+import { checkApiReadCatalog, narrowReadCatalogForRoles } from './apiReadCatalog.js';
 import { checkApiCommandCatalog } from './apiCommandCatalog.js';
 import { createApiReadView } from './apiReadView.js';
 import { createApiCursorReadView } from './apiCursorReadView.js';
@@ -270,10 +270,11 @@ export async function createPolicyApiOwner(input: {
           // What the call picked (`chosen.<name>`): judged here, read again under this principal's own reach once its
           // reader exists, and planned a second time with the rows it proved (apiChosen.ts).
           let asked: ReturnType<typeof chosenAskOf> = {};
+          const roleCatalog = narrowReadCatalogForRoles(catalog, observed.roles);
           const plan = (chosen?: ApiChosen): typeof planned => {
             if ('key' in request)
               return {
-                checked: createApiReadView(app, schema, { operationId, query: '', key: request.key }, { integers }, now, catalog),
+                checked: createApiReadView(app, schema, { operationId, query: '', key: request.key }, { integers }, now, roleCatalog),
               };
             else if ('query' in request) {
               // A cursor is bound to this token's scope: its rows are its
@@ -291,7 +292,7 @@ export async function createPolicyApiOwner(input: {
                   ttlMs: 15 * 60 * 1000,
                 },
                 now,
-                catalog,
+                roleCatalog,
                 chosen,
               );
               return {

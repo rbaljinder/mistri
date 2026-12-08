@@ -264,6 +264,8 @@ async function record(read: Read, sink: ReadAuditSink | undefined, policy?: Read
   const actor = door.actor ?? (door.route === 'assistant' ? `assistant:${sink.actor}` : sink.actor);
   /* Idle background service sweeps returning zero rows do not disclose any record and would flood the audit table. */
   if (read.rows.length === 0 && actor.startsWith('service:')) return;
+  /* Unreturned 404 item lookups on API/MCP doors disclose no record; skipping prevents foreign record IDs from polluting the caller's audit log. */
+  if (read.rows.length === 0 && named !== undefined && (door.route === 'api' || door.route === 'mcp')) return;
   const base = {
     at: new Date().toISOString(),
     app: sink.app,

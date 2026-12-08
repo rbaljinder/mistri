@@ -39,6 +39,8 @@ export async function openAppIntegrations(
     now?: () => number;
     /** How a public link in a held message is said. */
     publicLinks?: PublicLinkRender;
+    /** How a capability link (`mistri-link:<id>.<seal>`) in a channel message is rendered to its URL. */
+    links?: (id: string, tenant?: string) => Promise<string | undefined>;
     /** Where `integrations.settled`'s command runs: its version, the module's principals and the job binding. */
     settled?: Readonly<{
       version: number;
@@ -56,6 +58,7 @@ export async function openAppIntegrations(
     store,
     now,
     ...(options.publicLinks ? { publicLinks: options.publicLinks } : {}),
+    ...(options.links ? { links: options.links } : {}),
   });
   const withdraw = registerIntegrationRuntime(runtime);
   const sent = channelTransports(runtime);
