@@ -272,20 +272,26 @@ interface TicketEntry {
  * principal, App, tenant, and resource that requested it, preventing replay or
  * cross-tenant/cross-actor commits.
  */
+const SWEEP_INTERVAL_MS = 5_000;
+
 export class DirectUploadTicketStore {
   private readonly entries = new Map<string, TicketEntry>();
+  private lastSweep = 0;
 
   constructor(private readonly now: () => number = Date.now) {}
 
   issue(entry: Omit<TicketEntry, 'expiresMs'>): string {
-    this.sweep();
+    const t = this.now();
+    if (this.entries.size >= MAX_TICKETS || (this.entries.size > 0 && t - this.lastSweep >= SWEEP_INTERVAL_MS)) {
+      this.sweep(t);
+    }
     if (this.entries.size >= MAX_TICKETS) {
       const oldest = this.entries.keys().next().value;
       if (oldest !== undefined) this.entries.delete(oldest);
     }
     const ticket = randomBytes(24).toString('base64url');
     const expiresMs = Date.parse(entry.grant.expiresAt);
-    this.entries.set(ticket, { ...entry, expiresMs: Number.isFinite(expiresMs) ? expiresMs : this.now() + 300_000 });
+    this.entries.set(ticket, { ...entry, expiresMs: Number.isFinite(expiresMs) ? expiresMs : t + 300_000 });
     return ticket;
   }
 
@@ -293,7 +299,10 @@ export class DirectUploadTicketStore {
     ticket: unknown,
     expected: Readonly<{ app: string; tenant?: string; table: string; actorId?: string }>,
   ): TicketEntry | PresignRefusal {
-    this.sweep();
+    const t = this.now();
+    if (this.entries.size > 0 && t - this.lastSweep >= SWEEP_INTERVAL_MS) {
+      this.sweep(t);
+    }
     if (typeof ticket !== 'string' || !ticket) {
       return { status: 400, code: 'invalid_ticket', error: 'A valid presign ticket is required to commit an upload.' };
     }
@@ -301,7 +310,7 @@ export class DirectUploadTicketStore {
     if (!entry) {
       return { status: 404, code: 'ticket_not_found', error: 'Upload ticket is unknown, expired, or already committed.' };
     }
-    if (entry.expiresMs <= this.now()) {
+    if (entry.expiresMs <= t) {
       this.entries.delete(ticket);
       return { status: 410, code: 'ticket_expired', error: 'Upload ticket has expired.' };
     }
@@ -317,8 +326,8 @@ export class DirectUploadTicketStore {
     return entry;
   }
 
-  private sweep(): void {
-    const t = this.now();
+  private sweep(t: number): void {
+    this.lastSweep = t;
     for (const [k, v] of this.entries) {
       if (v.expiresMs <= t) this.entries.delete(k);
     }
@@ -326,6 +335,21 @@ export class DirectUploadTicketStore {
 }
 
 const defaultTicketStore = new DirectUploadTicketStore();
+const fileRulesCache = new WeakMap<object, WeakMap<object, ReturnType<typeof appFileRules>>>();
+
+function cachedAppFileRules(app: Parameters<typeof appFileRules>[0], schema: Parameters<typeof appFileRules>[1]) {
+  let bySchema = fileRulesCache.get(app);
+  if (bySchema) {
+    const hit = bySchema.get(schema);
+    if (hit) return hit;
+  } else {
+    bySchema = new WeakMap();
+    fileRulesCache.set(app, bySchema);
+  }
+  const computed = appFileRules(app, schema);
+  bySchema.set(schema, computed);
+  return computed;
+}
 
 /**
  * HTTP routes `POST /api/files/presign` and `POST /api/files/commit` for single-App
@@ -345,7 +369,7 @@ export async function presignedUploadRoutes(
     return true;
   }
   const host = appForConnection(post.appHosts ?? [], post.connection, post.registry.configOf(post.connection)?.name);
-  const rule = host && tableId ? appFileRules(host.app.app, post.schema).rules.get(tableId) : undefined;
+  const rule = host && tableId ? cachedAppFileRules(host.app.app, post.schema).rules.get(tableId) : undefined;
   const appId = host?.app.app.id;
   if (!host || !tableId || !rule || !appId) {
     send(post.res, 404, { code: 'not_file_resource', error: 'This resource does not hold files.' });

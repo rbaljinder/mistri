@@ -128,6 +128,10 @@ export interface CloseJsonSchemaOptions {
   readonly extraStripKeywords?: readonly string[];
 }
 
+const EMPTY_STRIP_SET: ReadonlySet<string> = new Set<string>();
+const MAX_SCHEMA_DEPTH = 64;
+const MAX_DP_CELLS = 4_000_000;
+
 /**
  * Recursively closes a JSON Schema for strict structured-output APIs:
  * sets `additionalProperties: false` on every object node, optionally fills `required`
@@ -139,52 +143,72 @@ export function closeJsonSchema<T extends Readonly<Record<string, unknown>>>(
 ): Record<string, unknown> {
   const strictRequired = options.strictRequired ?? true;
   const stripUnsupported = options.stripUnsupportedKeywords ?? true;
-  const stripSet = stripUnsupported ? new Set([...DEFAULT_STRIP_KEYWORDS, ...(options.extraStripKeywords ?? [])]) : new Set<string>();
+  const stripSet: ReadonlySet<string> = !stripUnsupported
+    ? EMPTY_STRIP_SET
+    : options.extraStripKeywords?.length
+      ? new Set([...DEFAULT_STRIP_KEYWORDS, ...options.extraStripKeywords])
+      : DEFAULT_STRIP_KEYWORDS;
+  const active = new WeakSet<object>();
 
-  const walk = (node: unknown): unknown => {
-    if (Array.isArray(node)) return node.map(walk);
+  const walk = (node: unknown, depth: number): unknown => {
+    if (depth > MAX_SCHEMA_DEPTH) return node;
+    if (Array.isArray(node)) {
+      if (active.has(node)) return [];
+      active.add(node);
+      try {
+        return node.map((item) => walk(item, depth + 1));
+      } finally {
+        active.delete(node);
+      }
+    }
     if (!node || typeof node !== 'object') return node;
-
-    const src = node as Record<string, unknown>;
-    const out: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(src)) {
-      if (stripSet.has(key)) continue;
-      if (key === 'properties' && value && typeof value === 'object' && !Array.isArray(value)) {
-        const closedProps: Record<string, unknown> = {};
-        for (const [propKey, propSchema] of Object.entries(value as Record<string, unknown>)) {
-          closedProps[propKey] = walk(propSchema);
-        }
-        out.properties = closedProps;
-      } else if (key === '$defs' || key === 'definitions') {
-        if (value && typeof value === 'object' && !Array.isArray(value)) {
-          const closedDefs: Record<string, unknown> = {};
-          for (const [defKey, defSchema] of Object.entries(value as Record<string, unknown>)) {
-            closedDefs[defKey] = walk(defSchema);
+    if (active.has(node)) return {};
+    active.add(node);
+    try {
+      const src = node as Record<string, unknown>;
+      const out: Record<string, unknown> = {};
+      for (const [key, value] of Object.entries(src)) {
+        if (stripSet.has(key)) continue;
+        if (key === 'properties' && value && typeof value === 'object' && !Array.isArray(value)) {
+          const closedProps: Record<string, unknown> = {};
+          for (const [propKey, propSchema] of Object.entries(value as Record<string, unknown>)) {
+            closedProps[propKey] = walk(propSchema, depth + 1);
           }
-          out[key] = closedDefs;
+          out.properties = closedProps;
+        } else if (key === '$defs' || key === 'definitions') {
+          if (value && typeof value === 'object' && !Array.isArray(value)) {
+            const closedDefs: Record<string, unknown> = {};
+            for (const [defKey, defSchema] of Object.entries(value as Record<string, unknown>)) {
+              closedDefs[defKey] = walk(defSchema, depth + 1);
+            }
+            out[key] = closedDefs;
+          }
+        } else if (key === 'items' || key === 'additionalProperties') {
+          out[key] = typeof value === 'boolean' ? value : walk(value, depth + 1);
+        } else if (key === 'anyOf' || key === 'oneOf' || key === 'allOf') {
+          out[key] = Array.isArray(value) ? value.map((item) => walk(item, depth + 1)) : walk(value, depth + 1);
+        } else {
+          out[key] = value;
         }
-      } else if (key === 'items' || key === 'additionalProperties') {
-        out[key] = typeof value === 'boolean' ? value : walk(value);
-      } else if (key === 'anyOf' || key === 'oneOf' || key === 'allOf') {
-        out[key] = Array.isArray(value) ? value.map(walk) : walk(value);
-      } else {
-        out[key] = value;
       }
-    }
 
-    const isObjectNode = out.type === 'object' || (Array.isArray(out.type) && out.type.includes('object')) || out.properties !== undefined;
+      const isObjectNode =
+        out.type === 'object' || (Array.isArray(out.type) && out.type.includes('object')) || out.properties !== undefined;
 
-    if (isObjectNode) {
-      out.additionalProperties = false;
-      if (strictRequired && out.properties && typeof out.properties === 'object') {
-        out.required = Object.keys(out.properties as Record<string, unknown>);
+      if (isObjectNode) {
+        out.additionalProperties = false;
+        if (strictRequired && out.properties && typeof out.properties === 'object') {
+          out.required = Object.keys(out.properties as Record<string, unknown>);
+        }
       }
-    }
 
-    return out;
+      return out;
+    } finally {
+      active.delete(node);
+    }
   };
 
-  return walk(schema) as Record<string, unknown>;
+  return walk(schema, 0) as Record<string, unknown>;
 }
 
 /* ---------- Edit distance & review outcome classification ---------- */
@@ -205,31 +229,16 @@ export interface EditDistanceResult {
   readonly similarity: number;
 }
 
-/** Compute Levenshtein edit distance and normalized change ratio between two strings. */
-export function computeEditDistance(a: string, b: string, options: EditDistanceOptions = {}): EditDistanceResult {
-  const norm = (s: string) => ((options.normalizeWhitespace ?? true) ? s.replace(/\s+/g, ' ').trim() : s);
-  const s1 = norm(a);
-  const s2 = norm(b);
-
-  const seq1 = options.unit === 'word' ? (s1 ? s1.split(' ') : []) : [...s1];
-  const seq2 = options.unit === 'word' ? (s2 ? s2.split(' ') : []) : [...s2];
-  const m = seq1.length;
-  const n = seq2.length;
-  const maxLength = Math.max(m, n);
-
-  if (maxLength === 0) return { distance: 0, maxLength: 0, normalized: 0, similarity: 1 };
-  if (m === 0) return { distance: n, maxLength, normalized: 1, similarity: 0 };
-  if (n === 0) return { distance: m, maxLength, normalized: 1, similarity: 0 };
-
+function levenshteinBounded(a: readonly string[], b: readonly string[], start: number, m: number, n: number): number {
   let prev = new Uint32Array(n + 1);
   let curr = new Uint32Array(n + 1);
   for (let j = 0; j <= n; j++) prev[j] = j;
 
   for (let i = 1; i <= m; i++) {
     curr[0] = i;
-    const tokenA = seq1[i - 1];
+    const tokenA = a[start + i - 1];
     for (let j = 1; j <= n; j++) {
-      const cost = tokenA === seq2[j - 1] ? 0 : 1;
+      const cost = tokenA === b[start + j - 1] ? 0 : 1;
       const del = prev[j]! + 1;
       const ins = curr[j - 1]! + 1;
       const sub = prev[j - 1]! + cost;
@@ -239,8 +248,76 @@ export function computeEditDistance(a: string, b: string, options: EditDistanceO
     prev = curr;
     curr = tmp;
   }
+  return prev[n]!;
+}
 
-  const distance = prev[n]!;
+/** Compute Levenshtein edit distance and normalized change ratio between two strings. */
+export function computeEditDistance(a: string, b: string, options: EditDistanceOptions = {}): EditDistanceResult {
+  const norm = (s: string) => ((options.normalizeWhitespace ?? true) ? s.replace(/\s+/g, ' ').trim() : s);
+  const s1 = norm(a);
+  const s2 = norm(b);
+
+  if (s1 === s2) {
+    const maxLength = options.unit === 'word' ? (s1 ? s1.split(' ').length : 0) : [...s1].length;
+    return { distance: 0, maxLength, normalized: 0, similarity: 1 };
+  }
+
+  let seq1 = options.unit === 'word' ? (s1 ? s1.split(' ') : []) : [...s1];
+  let seq2 = options.unit === 'word' ? (s2 ? s2.split(' ') : []) : [...s2];
+  let m = seq1.length;
+  let n = seq2.length;
+  const maxLength = Math.max(m, n);
+
+  if (maxLength === 0) return { distance: 0, maxLength: 0, normalized: 0, similarity: 1 };
+  if (m === 0) return { distance: n, maxLength, normalized: 1, similarity: 0 };
+  if (n === 0) return { distance: m, maxLength, normalized: 1, similarity: 0 };
+
+  // Trim identical prefix & suffix so lightly edited long drafts skip almost all DP work.
+  let start = 0;
+  while (start < m && start < n && seq1[start] === seq2[start]) start++;
+  let end1 = m;
+  let end2 = n;
+  while (end1 > start && end2 > start && seq1[end1 - 1] === seq2[end2 - 1]) {
+    end1--;
+    end2--;
+  }
+  m = end1 - start;
+  n = end2 - start;
+  if (m === 0 || n === 0) {
+    const distance = m + n;
+    const normalized = Number((distance / maxLength).toFixed(4));
+    return { distance, maxLength, normalized, similarity: Number((1 - normalized).toFixed(4)) };
+  }
+
+  // Ensure n <= m so the two Uint32Array rows allocate the smaller dimension.
+  if (n > m) {
+    const tmpSeq = seq1;
+    seq1 = seq2;
+    seq2 = tmpSeq;
+    const tmpLen = m;
+    m = n;
+    n = tmpLen;
+  }
+
+  let distance: number;
+  if (m * n <= MAX_DP_CELLS) {
+    distance = levenshteinBounded(seq1, seq2, start, m, n);
+  } else {
+    // Event-loop safety cap for huge dissimilar drafts: approximate via word-level ratio scaled to maxLength.
+    const w1 = s1 ? s1.split(' ') : [];
+    const w2 = s2 ? s2.split(' ') : [];
+    const wMax = Math.max(w1.length, w2.length);
+    if (options.unit !== 'word' && wMax > 0 && w1.length * w2.length <= MAX_DP_CELLS) {
+      const wDist = levenshteinBounded(w1, w2, 0, w1.length, w2.length);
+      distance = Math.round((wDist / wMax) * maxLength);
+    } else {
+      // Bounded position-wise Hamming + length diff fallback (O(n)) when even word product exceeds cap.
+      let diff = Math.abs(m - n);
+      for (let i = 0; i < n; i++) if (seq1[start + i] !== seq2[start + i]) diff++;
+      distance = diff;
+    }
+  }
+
   const normalized = Number((distance / maxLength).toFixed(4));
   const similarity = Number((1 - normalized).toFixed(4));
   return { distance, maxLength, normalized, similarity };

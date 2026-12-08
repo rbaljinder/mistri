@@ -140,6 +140,21 @@ interface WhoamiBuilderDeps {
 /** Shared `/api/whoami` and `/api/tenant/enter` payload builder. */
 export function createWhoamiAnswer(deps: WhoamiBuilderDeps) {
   const { loaded, browser, home, signIn } = deps;
+  const cachedLook = browser ? withIconGlyphs(appLook(loaded.app)) : undefined;
+  const cachedRoleLabels = roleLabelsOf(loaded.app.auth);
+  const cachedKeepsRoles = keepsRoles(loaded.app.auth);
+  const hasInbox = appKeepsInbox(loaded.app);
+  const publicSignIn = {
+    ...signIn,
+    ...(cachedLook ? { look: cachedLook } : {}),
+  };
+  const signedOutSignIn = {
+    ...signIn,
+    ...(cachedLook ? { look: cachedLook } : {}),
+    ...(deps.hasInvitationClaim && Array.isArray(signIn.providers) && signIn.providers.includes('email')
+      ? { invitationClaim: loaded.app.id }
+      : {}),
+  };
   return async (
     req: IncomingMessage,
     url: URL,
@@ -157,10 +172,7 @@ export function createWhoamiAnswer(deps: WhoamiBuilderDeps) {
           who: null,
           header: null,
           ...(signIn.suite ? { suite: signIn.suite } : {}),
-          signIn: {
-            ...signIn,
-            ...(browser ? { look: withIconGlyphs(appLook(loaded.app)) } : {}),
-          },
+          signIn: publicSignIn,
           public: true,
           tenantPublic: true,
           ...deps.hostSignInOffer(req),
@@ -189,13 +201,7 @@ export function createWhoamiAnswer(deps: WhoamiBuilderDeps) {
           who: null,
           header: null,
           ...(signIn.suite ? { suite: signIn.suite } : {}),
-          signIn: {
-            ...signIn,
-            ...(browser ? { look: withIconGlyphs(appLook(loaded.app)) } : {}),
-            ...(deps.hasInvitationClaim && Array.isArray(signIn.providers) && signIn.providers.includes('email')
-              ? { invitationClaim: loaded.app.id }
-              : {}),
-          },
+          signIn: signedOutSignIn,
           ...deps.hostSignInOffer(req),
           ...(browser
             ? {
@@ -221,20 +227,20 @@ export function createWhoamiAnswer(deps: WhoamiBuilderDeps) {
         who: proof.identity.who,
         header: null,
         accountProfile: true,
-        ...roleLabelsOf(loaded.app.auth),
-        ...keepsRoles(loaded.app.auth),
+        ...cachedRoleLabels,
+        ...cachedKeepsRoles,
         ...(signIn.suite ? { suite: signIn.suite } : {}),
         ...(pinned ? { pinned: true } : {}),
         ...(!pinned && deps.hasAdministrationPolicy ? { tenantAdministration: true } : {}),
         ...(!pinned && deps.hasInvitations ? { tenantInvitations: true } : {}),
         ...(!pinned && deps.hasSupport ? { tenantSupport: true } : {}),
-        ...(appKeepsInbox(loaded.app) ? { inbox: true } : {}),
+        ...(hasInbox ? { inbox: true } : {}),
         ...(browser
           ? {
               tenant: true,
               appName: loaded.app.name,
               ...(loaded.app.shortName ? { appShortName: loaded.app.shortName } : {}),
-              look: withIconGlyphs(appLook(loaded.app)),
+              look: cachedLook,
               ...(loaded.app.auth?.tenancy?.label ? { tenantLabel: loaded.app.auth.tenancy.label } : {}),
               ...(loaded.app.auth?.tenancy?.platform ? { platformLabel: loaded.app.auth.tenancy.platform.label } : {}),
             }

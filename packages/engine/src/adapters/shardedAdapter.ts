@@ -263,6 +263,13 @@ export function createShardedAdapter(options: ShardedAdapterOptions): ShardedAda
     },
     setRouter(nextRouter: ShardRouter) {
       router = nextRouter;
+      cachedSchema = undefined;
+      for (const [shardId, adapter] of opened) {
+        if (!nextRouter.node(shardId)) {
+          opened.delete(shardId);
+          void Promise.resolve(options.closeShard ? options.closeShard(shardId, adapter) : adapter.close()).catch(() => {});
+        }
+      }
     },
     forShard,
     openedShards: () => Object.freeze([...opened.keys()]),
@@ -349,7 +356,10 @@ export function createShardedAdapter(options: ShardedAdapterOptions): ShardedAda
       if (placement.kind === 'reference') {
         return (await anyReadableShard()).estimateCount?.(tableId);
       }
-      const estimates = await Promise.all(router.allShards().map(async (shardId) => (await forShard(shardId)).estimateCount?.(tableId)));
+      const all = router.allShards();
+      const cap = maxBoundedShards ?? 32;
+      if (all.length > cap) return undefined;
+      const estimates = await Promise.all(all.map(async (shardId) => (await forShard(shardId)).estimateCount?.(tableId)));
       if (estimates.some((n) => n === undefined)) return undefined;
       return estimates.reduce<number>((sum, n) => sum + (n ?? 0), 0);
     },
@@ -561,8 +571,12 @@ export function createShardedAdapter(options: ShardedAdapterOptions): ShardedAda
           if (!target.adapter.scopeReads) {
             return Promise.reject(new Refusal(`Shard "${target.shardId}" does not support row-scoped reads.`));
           }
-          existing = target.adapter.scopeReads(scope);
-          scopedCache.set(target.shardId, existing);
+          const created = target.adapter.scopeReads(scope).catch((err) => {
+            if (scopedCache.get(target.shardId) === created) scopedCache.delete(target.shardId);
+            throw err;
+          });
+          scopedCache.set(target.shardId, created);
+          existing = created;
         }
         return existing;
       };

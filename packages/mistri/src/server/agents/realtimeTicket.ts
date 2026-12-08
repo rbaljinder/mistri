@@ -85,16 +85,39 @@ export interface RealtimePassStore {
   consumeOnce(passId: string, expiresAt: number): boolean | Promise<boolean>;
 }
 
+const DEFAULT_MAX_PASS_ENTRIES = 65_536;
+const PASS_SWEEP_INTERVAL_MS = 5_000;
+
 /** Create an in-memory `RealtimePassStore` suitable for single-replica servers and unit tests. */
-export function createMemoryRealtimePassStore(): RealtimePassStore {
+export function createMemoryRealtimePassStore(options?: { readonly maxEntries?: number }): RealtimePassStore {
+  const maxEntries = Math.max(16, Math.floor(options?.maxEntries ?? DEFAULT_MAX_PASS_ENTRIES));
   const seen = new Map<string, number>();
+  let lastSweep = 0;
+
+  const sweep = (now: number): void => {
+    lastSweep = now;
+    for (const [key, exp] of seen) {
+      if (exp <= now) seen.delete(key);
+    }
+    // Bound memory under bursty traffic by evicting oldest consumed entries if still over cap.
+    while (seen.size >= maxEntries) {
+      const oldest = seen.keys().next().value;
+      if (oldest === undefined) break;
+      seen.delete(oldest);
+    }
+  };
+
   return {
     consumeOnce(passId: string, expiresAt: number): boolean {
       const now = Date.now();
-      for (const [key, exp] of seen) {
-        if (exp <= now) seen.delete(key);
+      const existingExp = seen.get(passId);
+      if (existingExp !== undefined) {
+        if (existingExp > now) return false;
+        seen.delete(passId);
       }
-      if (seen.has(passId)) return false;
+      if (seen.size >= maxEntries || (seen.size > 0 && now - lastSweep >= PASS_SWEEP_INTERVAL_MS)) {
+        sweep(now);
+      }
       seen.set(passId, expiresAt);
       return true;
     },
@@ -261,23 +284,45 @@ export function createEncryptedSpool<T = unknown>(options: EncryptedSpoolOptions
       .sort();
   };
 
+  // Lazy in-memory index of `keyHash -> filename` avoids scanning/sorting the directory on every enqueue.
+  let hashIndex: Map<string, string> | undefined;
+  const ensureHashIndex = (): Map<string, string> => {
+    if (!hashIndex) {
+      hashIndex = new Map<string, string>();
+      for (const name of spoolFiles()) {
+        const lastSep = name.lastIndexOf('_');
+        if (lastSep > 0 && name.endsWith('.spool')) {
+          const hash = name.slice(lastSep + 1, -'.spool'.length);
+          if (!hashIndex.has(hash)) hashIndex.set(hash, name);
+        }
+      }
+    }
+    return hashIndex;
+  };
+
   const enqueue = (idempotencyKey: string, payload: T): EncryptedSpoolEntry<T> => {
     if (!idempotencyKey?.trim()) throw new Error('createEncryptedSpool.enqueue: idempotencyKey is required.');
-    const suffix = `${keyHash(idempotencyKey)}.spool`;
-    const existingFile = spoolFiles().find((f) => f.endsWith(`_${suffix}`));
+    const hash = keyHash(idempotencyKey);
+    const index = ensureHashIndex();
+    const existingFile = index.get(hash);
     if (existingFile) {
-      return decryptBlob(readFileSync(join(options.dir, existingFile)));
+      const existingPath = join(options.dir, existingFile);
+      if (existsSync(existingPath)) {
+        return decryptBlob(readFileSync(existingPath));
+      }
+      index.delete(hash);
     }
 
     const stamp = `${String(Date.now()).padStart(15, '0')}_${String(++seq).padStart(6, '0')}`;
-    const id = `${stamp}_${keyHash(idempotencyKey)}`;
+    const id = `${stamp}_${hash}`;
+    const fileName = `${id}.spool`;
     const entry: EncryptedSpoolEntry<T> = {
       id,
       idempotencyKey,
       createdAt: new Date().toISOString(),
       payload,
     };
-    const finalPath = join(options.dir, `${id}.spool`);
+    const finalPath = join(options.dir, fileName);
     const tempPath = join(options.dir, `.${id}.${randomBytes(4).toString('hex')}.tmp`);
     const blob = encryptBlob(entry);
     writeFileSync(tempPath, blob, { mode: 0o600 });
@@ -287,24 +332,43 @@ export function createEncryptedSpool<T = unknown>(options: EncryptedSpoolOptions
       /* Ignore chmod errors on non-POSIX filesystems. */
     }
     renameSync(tempPath, finalPath);
+    index.set(hash, fileName);
     return entry;
   };
 
   const list = (): readonly EncryptedSpoolEntry<T>[] => spoolFiles().map((name) => decryptBlob(readFileSync(join(options.dir, name))));
 
   const ack = (id: string): boolean => {
-    const filePath = join(options.dir, `${id}.spool`);
+    const fileName = `${id}.spool`;
+    const filePath = join(options.dir, fileName);
     if (!existsSync(filePath)) return false;
     rmSync(filePath, { force: true });
+    if (hashIndex) {
+      const lastSep = id.lastIndexOf('_');
+      if (lastSep > 0) {
+        const hash = id.slice(lastSep + 1);
+        if (hashIndex.get(hash) === fileName) hashIndex.delete(hash);
+      }
+    }
     return true;
   };
 
   const replay = async (handler: (entry: EncryptedSpoolEntry<T>) => Promise<void> | void) => {
-    const pending = list();
+    const files = spoolFiles();
     let replayed = 0;
     let failed = 0;
     const errors: { readonly id: string; readonly message: string }[] = [];
-    for (const entry of pending) {
+    for (const name of files) {
+      const filePath = join(options.dir, name);
+      if (!existsSync(filePath)) continue;
+      let entry: EncryptedSpoolEntry<T>;
+      try {
+        entry = decryptBlob(readFileSync(filePath));
+      } catch (err) {
+        failed += 1;
+        errors.push({ id: name.slice(0, -'.spool'.length), message: err instanceof Error ? err.message : String(err) });
+        continue;
+      }
       try {
         await handler(entry);
         ack(entry.id);
@@ -321,6 +385,7 @@ export function createEncryptedSpool<T = unknown>(options: EncryptedSpoolOptions
     for (const name of spoolFiles()) {
       rmSync(join(options.dir, name), { force: true });
     }
+    hashIndex?.clear();
   };
 
   return { enqueue, list, replay, ack, purge };
