@@ -1754,9 +1754,9 @@ export class SqliteAdapter implements Adapter {
     const write = this.writeDb;
     this.writeDb = null;
     try {
-      this.db.close();
+      if (this.db.isOpen) this.db.close();
     } finally {
-      write?.close();
+      if (write?.isOpen) write.close();
     }
   }
 

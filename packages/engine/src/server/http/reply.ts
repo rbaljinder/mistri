@@ -644,6 +644,36 @@ const OVERSIZE_DRAIN_MOST = 16 * 1024 * 1024;
 const EMPTY_BUFFER = Buffer.alloc(0);
 
 export function readBounded(req: IncomingMessage, limit: number): Promise<Buffer | undefined> {
+  const hasCustomAsyncIter =
+    Object.hasOwn(req, Symbol.asyncIterator) ||
+    (!(req instanceof Readable) && typeof (req as unknown as AsyncIterable<unknown>)[Symbol.asyncIterator] === 'function');
+  if (typeof req.on !== 'function' || hasCustomAsyncIter) {
+    return (async () => {
+      const chunks: Buffer[] = [];
+      let size = 0;
+      let over = false;
+      for await (const part of req) {
+        const chunk = Buffer.isBuffer(part) ? part : typeof part === 'string' ? Buffer.from(part, 'utf8') : Buffer.from(part);
+        size += chunk.length;
+        if (size <= limit) chunks.push(chunk);
+        else if (size > limit + OVERSIZE_DRAIN_MOST) {
+          req.socket?.destroy();
+          return undefined;
+        } else {
+          over = true;
+          chunks.length = 0;
+        }
+      }
+      if (over || size > limit) return undefined;
+      return chunks.length === 1 ? chunks[0] : chunks.length === 0 ? EMPTY_BUFFER : Buffer.concat(chunks, size);
+    })();
+  }
+  if (req.destroyed && !req.complete && !req.readableEnded) {
+    return Promise.reject(new Error('Request aborted.'));
+  }
+  if (req.readableEnded) {
+    return Promise.resolve(EMPTY_BUFFER);
+  }
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;
@@ -654,6 +684,7 @@ export function readBounded(req: IncomingMessage, limit: number): Promise<Buffer
       req.removeListener('end', onEnd);
       req.removeListener('error', onError);
       req.removeListener('aborted', onAborted);
+      req.removeListener('close', onClose);
     };
     const done = (value: Buffer | undefined) => {
       if (settled) return;
@@ -688,10 +719,16 @@ export function readBounded(req: IncomingMessage, limit: number): Promise<Buffer
     const onAborted = () => {
       onError(new Error('Request aborted.'));
     };
+    const onClose = () => {
+      if (settled) return;
+      if (req.complete || req.readableEnded) onEnd();
+      else onError(new Error('Request aborted.'));
+    };
     req.on('data', onData);
     req.on('end', onEnd);
     req.on('error', onError);
     req.on('aborted', onAborted);
+    req.on('close', onClose);
   });
 }
 
