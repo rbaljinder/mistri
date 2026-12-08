@@ -39,12 +39,12 @@ import { parsePageSeo } from '../../shared/appPublicCache.js';
 import { serializeSsrHydration } from '../../shared/ssrHydration.js';
 import { outward, readMountJson } from '@mistriwork/engine/shared/mount.js';
 import type { PublicRoom as Room } from '../../shared/publicDocument.js';
-import { LandingSurface } from '@mistriwork/kit/client/components/LandingSurface.js';
+import type { LandingSurface } from '@mistriwork/kit/client/components/LandingSurface.js';
 import { AppFooter } from '@mistriwork/kit/client/components/AppFooter.js';
 import { rooted } from '@mistriwork/kit/client/components/mount.js';
 import { installShell } from '@mistriwork/kit/client/shellMode.js';
 import { installLanguageReader, preloadMessageLanguage } from '@mistriwork/kit/client/messages.js';
-import { FormSurface, type FormPresentation } from '../components/FormSurface.js';
+import type { FormPresentation } from '../components/FormSurface.js';
 import { SiteHeader } from '../components/SiteHeader.js';
 import { say as saySiteHeader } from '../copy/components/components/SiteHeader.js';
 import { UiHostContext, UiPageContext, UiParamKindsContext } from '../components/sdk/context.js';
@@ -53,7 +53,6 @@ import * as sdkUi from '../components/sdk/index.js';
 import * as sdkPage from '../components/sdk/page.js';
 import { registerPageBlocks } from '../components/sdk/pageBlocks.js';
 import { mistriSurfaceSeam } from '../components/sdk/seam.js';
-import { PublicRoom } from './PublicRoom.js';
 import { currentFormat, withFormat, withMount } from './requestMount.js';
 import { createSsrPageHost, loadSsrPageComponent, type SsrPageInput } from './pageHost.js';
 
@@ -210,9 +209,13 @@ function ssrRooted(tree: ReactNode, uiKit?: UiKit): ReactNode {
   return rooted(createElement(UiKitProvider, { kit: uiKit ?? EMPTY_UI_KIT, alone: true }, tree), client);
 }
 
-function syncTree(input: Exclude<PublicRenderInput, SsrPageInput>): ReactNode {
-  if (input.kind === 'landing') return ssrRooted(createElement(LandingSurface, { landing: input.landing, app: input.app }), input.uiKit);
-  if (input.kind === 'form')
+async function syncTree(input: Exclude<PublicRenderInput, SsrPageInput>): Promise<ReactNode> {
+  if (input.kind === 'landing') {
+    const { LandingSurface } = await import('@mistriwork/kit/client/components/LandingSurface.js');
+    return ssrRooted(createElement(LandingSurface, { landing: input.landing, app: input.app }), input.uiKit);
+  }
+  if (input.kind === 'form') {
+    const { FormSurface } = await import('../components/FormSurface.js');
     return ssrRooted(
       createElement(FormSurface, {
         form: input.form,
@@ -224,6 +227,8 @@ function syncTree(input: Exclude<PublicRenderInput, SsrPageInput>): ReactNode {
       }),
       input.uiKit,
     );
+  }
+  const { PublicRoom } = await import('./PublicRoom.js');
   return createElement(UiKitProvider, { kit: input.uiKit ?? EMPTY_UI_KIT, alone: true }, createElement(PublicRoom, { room: input.room }));
 }
 
@@ -739,7 +744,7 @@ export async function renderPublicStream(
 }
 
 /** The HTML of one public page's content pane, or a refusal the server answers by sending the page without it. */
-export function renderPublic(input: PublicRenderInput): Promise<string> {
+export async function renderPublic(input: PublicRenderInput): Promise<string> {
   if (input.kind === 'page') return renderPublicPage(input);
-  return renderStream(input.mount, syncTree(input));
+  return renderStream(input.mount, await syncTree(input));
 }

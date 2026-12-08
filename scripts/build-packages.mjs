@@ -194,7 +194,12 @@ await Promise.all([
     await nodeAsync('--conditions=mistri-built', 'scripts/package-console.mjs');
     await nodeAsync('scripts/bundle-server.mjs');
   })(),
-  runAsync(bin('vite'), ['build', '-c', 'config/vite.mistri.config.ts']),
+  (async () => {
+    await runAsync(bin('vite'), ['build', '-c', 'config/vite.mistri.config.ts']);
+    const clientDir = join(ROOT, 'packages/mistri/dist/client');
+    const { buildClientAssetManifest } = await import(new URL('../packages/engine/dist/server/clientHttp.js', import.meta.url).href);
+    writeFileSync(join(clientDir, 'asset-manifest.json'), await buildClientAssetManifest(clientDir));
+  })(),
   runAsync(bin('vite'), ['build', '-c', 'config/vite.ui.config.ts']),
   runAsync(bin('vite'), ['build', '-c', 'config/vite.observe.config.ts']),
   (async () => {

@@ -1062,17 +1062,82 @@ const COMPRESSED: Array<[suffix: string, encoding: 'br' | 'gzip']> = [
 /** A strong ETag: the hash of the bytes sent, so two servers behind one balancer agree. */
 const strongTag = (data: Buffer) => `"${createHash('sha256').update(data).digest('base64url').slice(0, 27)}"`;
 
-/**
- * Every file in the directory, read once and kept. dist does not change
- * while the process runs — a new build is a new install and a restart — so
- * each variant's strong ETag is the hash of its bytes, taken on the first
- * request, and every request after it is a map lookup. The hash is of the
- * content rather than a timestamp so two servers behind one balancer agree.
- */
-async function inventory(dir: string): Promise<Inventory> {
+const CLIENT_ASSET_MANIFEST_FILE = 'asset-manifest.json';
+
+interface SerializedAssetManifest {
+  readonly version: 1;
+  readonly assets: Record<
+    string,
+    {
+      readonly type: string;
+      readonly cache: string;
+      readonly variants: ReadonlyArray<{
+        readonly rel: string;
+        readonly size: number;
+        readonly etag: string;
+        readonly encoding?: 'br' | 'gzip';
+      }>;
+      readonly policy?: string;
+      readonly html?: string;
+    }
+  >;
+}
+
+/** Build a precomputed `asset-manifest.json` payload for a built `dist/client` directory so runtime startup skips scanning & hashing every asset. */
+export async function buildClientAssetManifest(dir: string): Promise<string> {
+  const root = dir.endsWith(sep) ? dir : dir + sep;
+  const scanned = await scanInventory(root);
+  const assets: SerializedAssetManifest['assets'] = {};
+  for (const [rel, asset] of scanned.assets) {
+    assets[rel] = {
+      type: asset.type,
+      cache: asset.cache,
+      variants: asset.variants.map((v) => ({
+        rel: relative(root, v.file).split(sep).join('/'),
+        size: v.size,
+        etag: v.etag,
+        ...(v.encoding ? { encoding: v.encoding } : {}),
+      })),
+      ...(asset.policy ? { policy: asset.policy } : {}),
+      ...(asset.html !== undefined ? { html: asset.html } : {}),
+    };
+  }
+  const manifest: SerializedAssetManifest = { version: 1, assets };
+  return JSON.stringify(manifest);
+}
+
+async function readManifestInventory(dir: string): Promise<Inventory | undefined> {
+  try {
+    const raw = await readFile(join(dir, CLIENT_ASSET_MANIFEST_FILE), 'utf8');
+    const parsed = JSON.parse(raw) as Partial<SerializedAssetManifest>;
+    if (parsed?.version !== 1 || !parsed.assets || typeof parsed.assets !== 'object') return undefined;
+    const assets = new Map<string, Asset>();
+    for (const [rel, item] of Object.entries(parsed.assets)) {
+      const variants: Variant[] = item.variants.map((v) => ({
+        file: join(dir, v.rel),
+        size: v.size,
+        etag: v.etag,
+        ...(v.encoding ? { encoding: v.encoding } : {}),
+      }));
+      assets.set(rel, {
+        type: item.type,
+        cache: item.cache,
+        variants,
+        ...(item.policy ? { policy: item.policy } : {}),
+        ...(item.html !== undefined ? { html: item.html } : {}),
+      });
+    }
+    return { assets, preloads: indexPreloadAssets(assets.keys()) };
+  } catch {
+    return undefined;
+  }
+}
+
+async function scanInventory(dir: string): Promise<Inventory> {
   const names = (await readdir(dir, { recursive: true, withFileTypes: true }))
     .filter((entry) => entry.isFile())
-    .map((entry) => relative(dir, join(entry.parentPath, entry.name)).split(sep).join('/'));
+    .map((entry) => relative(dir, join(entry.parentPath, entry.name)).split(sep).join('/'))
+    .filter((rel) => rel !== CLIENT_ASSET_MANIFEST_FILE);
   const present = new Set(names);
   const tag = async (file: string) => {
     const data = await readFile(file);
@@ -1106,6 +1171,19 @@ async function inventory(dir: string): Promise<Inventory> {
       }),
   );
   return { assets, preloads: indexPreloadAssets(assets.keys()) };
+}
+
+/**
+ * Every file in the directory, read once and kept. dist does not change
+ * while the process runs — a new build is a new install and a restart — so
+ * each variant's strong ETag is the hash of its bytes, precomputed in
+ * `asset-manifest.json` at package build time (or computed on first request
+ * when serving an unmanifested directory), and every request after it is a
+ * map lookup. The hash is of the content rather than a timestamp so two
+ * servers behind one balancer agree.
+ */
+async function inventory(dir: string): Promise<Inventory> {
+  return (await readManifestInventory(dir)) ?? scanInventory(dir);
 }
 
 /**

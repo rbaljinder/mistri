@@ -5,7 +5,7 @@ import type { ConnectionConfig } from '@mistriwork/engine/server/connections.js'
 import { homeSourceOf } from '../../shared/app.js';
 import { assertAppApiContext, readApiApp } from '../api/appApiValidation.js';
 import { apiExposedSources, apiExposesCommands } from '../../shared/appApi.js';
-import { appAuthStore } from '../auth/auth.js';
+import { appAuthStore } from '../auth/authStorePath.js';
 import { isExplicitPostgresUrl } from './postgresApiTokenContext.js';
 import { expandEnv } from '@mistriwork/engine/server/auth/credentials.js';
 import { normalizeLiteralSqlitePath } from '@mistriwork/engine/server/configPaths.js';

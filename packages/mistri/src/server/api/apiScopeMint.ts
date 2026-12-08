@@ -19,8 +19,6 @@ import type { TokenRecord } from './apiTokenScope.js';
 /** The default and the ceiling on a child's life, in seconds. */
 const API_SCOPE_TTL_DEFAULT = 15 * 60;
 const API_SCOPE_TTL_MAX = 60 * 60;
-/** The largest `$scope` body the transport reads. */
-export const API_SCOPE_BODY_BYTES = 4096;
 
 type Answer = Readonly<{ status: number; body: string }>;
 type ItemSend = (answer: Readonly<{ status: number; body: string }>) => void;

@@ -385,9 +385,16 @@ async function capture(
   current: () => void,
   withFast = false,
 ) {
+  /* Pipeline describe() beside captureFacts() so PG executes both metadata reads in overlapping RTTs. */
+  const describedPromise = lease.describe().then(
+    (value) => ({ ok: true as const, value }),
+    (error: unknown) => ({ ok: false as const, error }),
+  );
   const checked = await captureFacts(lease, wanted, schemas, names, current);
   const fastFacts = withFast && checked.hasFkeys ? await captureFastFacts(lease, wanted, schemas, names, checked.current, true) : undefined;
-  const described = await lease.describe();
+  const describedOutcome = await describedPromise;
+  if (!describedOutcome.ok) throw describedOutcome.error;
+  const described = describedOutcome.value;
   checked.current();
   const selected = described.tables.filter((table) => wanted.some((at) => at.schema === table.schema && at.name === table.name));
   if (described.dialect !== 'postgres' || selected.length !== wanted.length) return refuse();

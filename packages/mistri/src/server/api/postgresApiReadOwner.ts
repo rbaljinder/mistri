@@ -29,21 +29,26 @@ import { chosenAskOf, resolveApiChosen } from './apiChosen.js';
 import { serializeApiReadResult } from './apiReadResult.js';
 import { ApiReadFailure } from './apiReadFailure.js';
 import { ApiTokenStoreUnavailable } from '../auth/apiTokenStoreFailure.js';
-import { renderApiReadOpenApi } from './apiReadOpenApi.js';
 import { resolveAutoApi } from './apiAutoExposure.js';
-import { narrowApiReadOpenApi } from './apiNarrowedReadOpenApi.js';
-import { previewApiMcpReadTools } from './apiMcpReadTools.js';
 import { sharedPgConnections } from '@mistriwork/engine/adapters/postgresPool.js';
 import type { BusinessCommandRegistry } from '../commands/businessCommands.js';
 import { storeTargetOf } from '../commands/appCommandEvents.js';
-import { eventFeedAudience, eventFeedSource, parseEventFeedQuery, readPostgresEventFeed } from './apiEventFeed.js';
 import { layoutTrust } from '../../adapters/commands/postgresRelations.js';
-import { renderApiAsyncApi } from './apiAsyncApi.js';
 /* An agent's tool call reads through this owner too: its door is MCP, set where the session delivers (appMcpSession.ts). */
 import { auditEventFeed, currentReadRoute, withReadRoute } from '../readAudit.js';
-import { withReadAuditSink, withReadAuditSinkPer } from '../readAuditStore.js';
 import { commandsOf } from '../stores/commandStores.js';
 import { formatApiWhoami } from './apiReadRoute.js';
+
+let openApiMod: Promise<[typeof import('./apiReadOpenApi.js'), typeof import('./apiNarrowedReadOpenApi.js')]> | undefined;
+const loadOpenApi = () => (openApiMod ??= Promise.all([import('./apiReadOpenApi.js'), import('./apiNarrowedReadOpenApi.js')]));
+let mcpToolsMod: Promise<typeof import('./apiMcpReadTools.js')> | undefined;
+const loadMcpTools = () => (mcpToolsMod ??= import('./apiMcpReadTools.js'));
+let eventFeedMod: Promise<typeof import('./apiEventFeed.js')> | undefined;
+const loadEventFeed = () => (eventFeedMod ??= import('./apiEventFeed.js'));
+let asyncApiMod: Promise<typeof import('./apiAsyncApi.js')> | undefined;
+const loadAsyncApi = () => (asyncApiMod ??= import('./apiAsyncApi.js'));
+let readAuditStoreMod: Promise<typeof import('../readAuditStore.js')> | undefined;
+const loadReadAuditStore = () => (readAuditStoreMod ??= import('../readAuditStore.js'));
 
 const refuse = (): never => {
   throw new ApiReadFailure('temporarily_unavailable');
@@ -313,8 +318,8 @@ export async function createPostgresApiReadOwner(
       deploymentId = randomUUID();
     // The event feed reads the App's command-event store beside its data, on
     // the server stores' shared manager for the owner's lifetime (apiEventFeed.ts).
-    const feedSource = eventFeedSource(app, commands, discovery, connection);
-    const store = app.api!.events.length ? storeTargetOf(configs.get(feedSource.connection)?.url) : undefined;
+    const feedSource = app.api!.events.length ? (await loadEventFeed()).eventFeedSource(app, commands, discovery, connection) : undefined;
+    const store = feedSource ? storeTargetOf(configs.get(feedSource.connection)?.url) : undefined;
     const events = store && 'postgres' in store ? sharedPgConnections(store.postgres, RUNTIME_STORE_POOL) : undefined;
     const run = (
       credential: unknown,
@@ -389,10 +394,12 @@ export async function createPostgresApiReadOwner(
           if (!spec && !whoami && !tools && !feed && !asyncapi && !observed.operations.includes(operationId))
             throw new ApiReadFailure('forbidden');
           if (feed && events && !observed.operations.some((id) => id.startsWith('event:'))) throw new ApiReadFailure('forbidden');
-          let query: ReturnType<typeof parseEventFeedQuery> | undefined;
+          let query: ReturnType<typeof import('./apiEventFeed.js').parseEventFeedQuery> | undefined;
+          let feedApi: typeof import('./apiEventFeed.js') | undefined;
           if (feed) {
+            feedApi = await loadEventFeed();
             try {
-              query = parseEventFeedQuery(input.events);
+              query = feedApi.parseEventFeedQuery(input.events);
             } catch {
               throw new ApiReadFailure('invalid_request');
             }
@@ -422,6 +429,7 @@ export async function createPostgresApiReadOwner(
                     // Same private projection contract as the SQLite owner: fresh
                     // native operation IDs, never request roles or publicSpec as
                     // a bearer bypass. Full renderer support is required first.
+                    const [{ renderApiReadOpenApi }, { narrowApiReadOpenApi }] = await loadOpenApi();
                     const document = renderApiReadOpenApi(app, resources.schema, { integers }).document;
                     return Object.freeze({
                       status: 200 as const,
@@ -432,16 +440,17 @@ export async function createPostgresApiReadOwner(
                     return Object.freeze({ status: 200 as const, body: JSON.stringify(formatApiWhoami(observed)) });
                   }
                   if (feed) {
-                    if (!events)
+                    if (!events || !feedSource)
                       return Object.freeze({
                         status: 404 as const,
                         body: JSON.stringify({ error: { code: 'not_found', message: 'The API request could not be completed.' } }),
                       });
+                    const ef = feedApi ?? (await loadEventFeed());
                     // The token's events, about records its roles read (apiEventFeed.ts).
-                    const admit = eventFeedAudience(resolvedFull, resources.schema, observed);
+                    const admit = ef.eventFeedAudience(resolvedFull, resources.schema, observed);
                     const page = await events
                       .withReadClient((client) =>
-                        readPostgresEventFeed(client, resolvedFull, query!, admit, integers, feedSource.sourceId, eventTrust),
+                        ef.readPostgresEventFeed(client, resolvedFull, query!, admit, integers, feedSource.sourceId, eventTrust),
                       )
                       .catch((err) => {
                         eventTrust.forget();
@@ -452,6 +461,7 @@ export async function createPostgresApiReadOwner(
                     // Leases taken for a row's connection are held until its append lands.
                     const leased: Array<() => void> = [];
                     try {
+                      const { withReadAuditSinkPer } = await loadReadAuditStore();
                       await auditEventFeed(
                         withReadAuditSinkPer(
                           resolveAppAccess(app, resources.schema, [...observed.roles]),
@@ -475,11 +485,13 @@ export async function createPostgresApiReadOwner(
                     return Object.freeze({ status: 200 as const, body: JSON.stringify(page) });
                   }
                   if (asyncapi) {
+                    const { renderApiAsyncApi } = await loadAsyncApi();
                     const document = renderApiAsyncApi(resolvedFull, commands, { integers, scope: observed.operations });
                     return Object.freeze({ status: 200 as const, body: JSON.stringify(document) });
                   }
                   if (tools) {
                     // As on SQLite: discovery narrowed by this fresh observation.
+                    const { previewApiMcpReadTools } = await loadMcpTools();
                     const listed = previewApiMcpReadTools(
                       app,
                       resources.schema,
@@ -493,11 +505,12 @@ export async function createPostgresApiReadOwner(
                   const baseAccess = resolvedAccessOf(lane, laneSchema, observed.roles);
                   const hasReadAudit = Boolean(baseAccess.audited?.size);
                   const canFastAuthorize = !hasReadAudit && !baseAccess.byKey?.size;
+                  const readAuditApi = hasReadAudit ? await loadReadAuditStore() : undefined;
                   const scopedReads = () =>
                     authorizeResources(
                       { ...resources, schema: laneSchema },
                       hasReadAudit
-                        ? withReadAuditSink(
+                        ? readAuditApi!.withReadAuditSink(
                             baseAccess,
                             { app: app.id, tenant: '', actor: `api-token:${observed.tokenId}`, roles: observed.roles },
                             physicals.get(lane)!.physical,
