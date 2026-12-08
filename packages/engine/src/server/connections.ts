@@ -259,6 +259,11 @@ export class Registry {
     const entry = this.entries.get(id);
     return entry?.adapter && entry.schema && !entry.closingAdapters ? entry.dialed : undefined;
   }
+  /** The currently cached schema for an open connection, or undefined if not open / closing. */
+  cachedSchema(id: string): DatabaseSchema | undefined {
+    const entry = this.entries.get(id);
+    return entry?.adapter && entry.schema && !entry.closingAdapters ? entry.schema : undefined;
+  }
   /** Where a connection's one-time notices go: stderr, where startup speaks. Tests replace it. */
   onWarning: (message: string) => void = (message) => console.error(`${product()}: ${message}`);
   /** The services the config names beside its databases: not databases, never listed or browsed. The cache is the engine's; the App framework registers the rest (configSections.ts). */

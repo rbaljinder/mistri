@@ -39,12 +39,12 @@ import { parsePageSeo } from '../../shared/appPublicCache.js';
 import { serializeSsrHydration } from '../../shared/ssrHydration.js';
 import { outward, readMountJson } from '@mistriwork/engine/shared/mount.js';
 import type { PublicRoom as Room } from '../../shared/publicDocument.js';
-import { LandingSurface } from '@mistriwork/kit/client/components/LandingSurface.js';
+import type { LandingSurface } from '@mistriwork/kit/client/components/LandingSurface.js';
 import { AppFooter } from '@mistriwork/kit/client/components/AppFooter.js';
 import { rooted } from '@mistriwork/kit/client/components/mount.js';
 import { installShell } from '@mistriwork/kit/client/shellMode.js';
 import { installLanguageReader, preloadMessageLanguage } from '@mistriwork/kit/client/messages.js';
-import { FormSurface, type FormPresentation } from '../components/FormSurface.js';
+import type { FormPresentation } from '../components/FormSurface.js';
 import { SiteHeader } from '../components/SiteHeader.js';
 import { say as saySiteHeader } from '../copy/components/components/SiteHeader.js';
 import { UiHostContext, UiPageContext, UiParamKindsContext } from '../components/sdk/context.js';
@@ -53,7 +53,6 @@ import * as sdkUi from '../components/sdk/index.js';
 import * as sdkPage from '../components/sdk/page.js';
 import { registerPageBlocks } from '../components/sdk/pageBlocks.js';
 import { mistriSurfaceSeam } from '../components/sdk/seam.js';
-import { PublicRoom } from './PublicRoom.js';
 import { currentFormat, withFormat, withMount } from './requestMount.js';
 import { createSsrPageHost, loadSsrPageComponent, type SsrPageInput } from './pageHost.js';
 
@@ -85,6 +84,8 @@ const PREFETCH_PASSES = 2;
 let ssrBaseInstalled = false;
 const ssrSurfacePromises = new Map<string, Promise<unknown>>();
 const ssrResolvedBlocks = new Set<string>();
+const ssrHostModulesCache = new Map<string, Readonly<Record<string, unknown>>>();
+const SSR_HOST_MODULES_CAP = 64;
 
 const OPTIONAL_SURFACES: ReadonlyArray<{ spec: string; file: string; load: () => Promise<unknown> }> = [
   { spec: '@mistriwork/mistri/behaviors', file: 'behaviors.js', load: () => import('../components/sdk/behaviors.js') },
@@ -93,7 +94,11 @@ const OPTIONAL_SURFACES: ReadonlyArray<{ spec: string; file: string; load: () =>
   { spec: '@mistriwork/mistri/views', file: 'views.js', load: () => import('../components/sdk/views.js') },
 ];
 
-async function getSsrHostModules(sources?: readonly string[]): Promise<Readonly<Record<string, unknown>>> {
+async function getSsrHostModules(sources?: readonly string[], cacheKey?: string): Promise<Readonly<Record<string, unknown>>> {
+  if (cacheKey !== undefined) {
+    const cached = ssrHostModulesCache.get(cacheKey);
+    if (cached) return cached;
+  }
   if (!ssrBaseInstalled) {
     installSurfaceSeam(mistriSurfaceSeam);
     installShell({ format: () => currentFormat() });
@@ -141,7 +146,12 @@ async function getSsrHostModules(sources?: readonly string[]): Promise<Readonly<
     '@mistriwork/mistri/page': sdkPage,
   };
   for (const [spec, mod] of loadedSurfaces) modules[spec] = mod;
-  return Object.freeze(modules);
+  const frozen = Object.freeze(modules);
+  if (cacheKey !== undefined) {
+    if (ssrHostModulesCache.size >= SSR_HOST_MODULES_CAP) ssrHostModulesCache.delete(ssrHostModulesCache.keys().next().value!);
+    ssrHostModulesCache.set(cacheKey, frozen);
+  }
+  return frozen;
 }
 
 function renderStream(mountJsonText: string, element: ReactNode, signal?: AbortSignal): Promise<string> {
@@ -199,9 +209,13 @@ function ssrRooted(tree: ReactNode, uiKit?: UiKit): ReactNode {
   return rooted(createElement(UiKitProvider, { kit: uiKit ?? EMPTY_UI_KIT, alone: true }, tree), client);
 }
 
-function syncTree(input: Exclude<PublicRenderInput, SsrPageInput>): ReactNode {
-  if (input.kind === 'landing') return ssrRooted(createElement(LandingSurface, { landing: input.landing, app: input.app }), input.uiKit);
-  if (input.kind === 'form')
+async function syncTree(input: Exclude<PublicRenderInput, SsrPageInput>): Promise<ReactNode> {
+  if (input.kind === 'landing') {
+    const { LandingSurface } = await import('@mistriwork/kit/client/components/LandingSurface.js');
+    return ssrRooted(createElement(LandingSurface, { landing: input.landing, app: input.app }), input.uiKit);
+  }
+  if (input.kind === 'form') {
+    const { FormSurface } = await import('../components/FormSurface.js');
     return ssrRooted(
       createElement(FormSurface, {
         form: input.form,
@@ -213,6 +227,8 @@ function syncTree(input: Exclude<PublicRenderInput, SsrPageInput>): ReactNode {
       }),
       input.uiKit,
     );
+  }
+  const { PublicRoom } = await import('./PublicRoom.js');
   return createElement(UiKitProvider, { kit: input.uiKit ?? EMPTY_UI_KIT, alone: true }, createElement(PublicRoom, { room: input.room }));
 }
 
@@ -257,7 +273,10 @@ async function preparePublicPage(input: SsrPageInput, timeoutMs: number): Promis
           ...(input.layouts ? input.layouts.map((l) => l.code) : []),
           ...(input.chunks ? Object.values(input.chunks) : []),
         ];
-        const [hostModules] = await Promise.all([getSsrHostModules(sources), preloadMessageLanguage(format?.locale)]);
+        const hostKey = input.layouts?.length
+          ? `${input.app.id}\0${input.viewKey}\0${input.code.length}\0${input.layouts.map((l) => l.id).join(',')}`
+          : `${input.app.id}\0${input.viewKey}\0${input.code.length}`;
+        const [hostModules] = await Promise.all([getSsrHostModules(sources, hostKey), preloadMessageLanguage(format?.locale)]);
         if (controller.signal.aborted) throw new Error('The public render was cancelled.');
         timeout = setTimeout(() => controller.abort(), timeoutMs);
         const [PageComponent, loadedLayouts] = await Promise.all([
@@ -273,7 +292,7 @@ async function preparePublicPage(input: SsrPageInput, timeoutMs: number): Promis
         const queryClient = new QueryClient({
           defaultOptions: { queries: { retry: false, staleTime: Infinity } },
         });
-        const { host, frame, drain, resolveSiteLinkHref } = createSsrPageHost(input, queryClient, controller.signal);
+        const { host, frame, drain, resolveSiteLinkHref } = createSsrPageHost(input, queryClient, controller.signal, mount);
 
         /* Preload the page's primary loader (`data`), declarative `record`, and/or declarative `rows` in parallel. */
         type RuntimeRowsEntry = {
@@ -582,7 +601,8 @@ async function preparePublicPage(input: SsrPageInput, timeoutMs: number): Promis
 
         /* Two-pass prefetch: pass 1 discovers top-level useRows/useRecord/useLoader queries; pass 2 discovers
            dependent queries (e.g., <Photos> after useRecord resolves). Capture the hydration-ready HTML directly
-           when a pass succeeds cleanly with no remaining queries so buffered SSR renders once instead of 2-3x. */
+           when a pass succeeds cleanly with no remaining queries AND no suspended <Suspense> boundaries so
+           buffered & streaming SSR render once instead of 2-3x while preserving out-of-order <Suspense> streaming. */
         let readyHtml: string | undefined;
         for (let pass = 0; pass < PREFETCH_PASSES; pass++) {
           if (controller.signal.aborted) throw new Error('The public render was cancelled.');
@@ -594,7 +614,9 @@ async function preparePublicPage(input: SsrPageInput, timeoutMs: number): Promis
           }
           const ran = await drain();
           if (!ran) {
-            readyHtml = passHtml;
+            if (passHtml !== undefined && !passHtml.includes('<!--$!-->') && !passHtml.includes('<!--$?-->')) {
+              readyHtml = passHtml;
+            }
             break;
           }
         }
@@ -658,6 +680,15 @@ export async function renderPublicStream(
   if (!stream) return false;
   const prepared = await preparePublicPage(input, STREAM_MOST_MS);
   try {
+    if (prepared.controller.signal.aborted) return false;
+    // When preparePublicPage already settled all queries and rendered the complete tree synchronously,
+    // flush `readyHtml` directly instead of spinning up a redundant PassThrough + renderToPipeableStream pass.
+    if (prepared.readyHtml !== undefined) {
+      if (prepared.hydrationState) sink.state?.(prepared.hydrationState);
+      sink.open('page');
+      sink.write(prepared.readyHtml);
+      return true;
+    }
     return await withMount(prepared.mount, () =>
       withFormat(
         prepared.format,
@@ -713,7 +744,7 @@ export async function renderPublicStream(
 }
 
 /** The HTML of one public page's content pane, or a refusal the server answers by sending the page without it. */
-export function renderPublic(input: PublicRenderInput): Promise<string> {
+export async function renderPublic(input: PublicRenderInput): Promise<string> {
   if (input.kind === 'page') return renderPublicPage(input);
-  return renderStream(input.mount, syncTree(input));
+  return renderStream(input.mount, await syncTree(input));
 }

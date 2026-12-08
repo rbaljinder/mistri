@@ -954,7 +954,7 @@ export async function startServing(
         console.error(`App warning: ${startupReport(error)}`);
       }
     };
-    for (const loaded of loadedApps) void track(echoAppWarnings(loaded));
+    for (const loaded of loadedApps) if (!loaded.build) void track(echoAppWarnings(loaded));
 
     /* One watcher per app directory. A reload swaps that app in place, then
      the served pages are rebuilt from the config file's own pages plus

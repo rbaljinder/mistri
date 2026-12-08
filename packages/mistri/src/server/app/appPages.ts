@@ -172,6 +172,7 @@ export async function readLayoutFiles(dir: string, files: readonly string[]): Pr
   if (!files.length) return [];
   const read: LayoutFile[] = [];
   const byId = new Map<string, string>();
+  const items: Array<{ at: string; folder: string; id: string; module: string; code: string }> = [];
   for (const file of files) {
     const at = `pages/${file}`;
     const match = LAYOUT_FILE.exec(file);
@@ -194,14 +195,18 @@ export async function readLayoutFiles(dir: string, files: readonly string[]): Pr
     const code = await compilePageModule(dir, decl);
     if (code === undefined)
       throw new Error('has nested layouts, which are compiled with rolldown: install it beside mistri (`npm i -D rolldown`).');
-    let fields: unknown;
-    try {
-      fields = await evaluate(withStandIns(await astParser(), code), 'layout');
-    } catch (error) {
-      throw new Error(`[layout-file] ${at}: ${(error as Error).message}`);
-    }
-    const { reads, optionalReads, bare } = checkedLayoutFields(fields, at);
-    read.push({ dir: folder, id, module, reads, optionalReads, ...(bare ? { bare: true } : {}) });
+    items.push({ at, folder, id, module, code });
+  }
+  if (!items.length) return [];
+  const parser = await astParser();
+  const standIns = items.map((item) => withStandIns(parser, item.code));
+  const results = await evaluateBatch(standIns, 'layout');
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i]!;
+    const res = results[i]!;
+    if (!res.ok) throw new Error(`[layout-file] ${item.at}: ${res.error}`);
+    const { reads, optionalReads, bare } = checkedLayoutFields(res.value, item.at);
+    read.push({ dir: item.folder, id: item.id, module: item.module, reads, optionalReads, ...(bare ? { bare: true } : {}) });
   }
   return read;
 }
@@ -300,7 +305,7 @@ export async function readPageFiles(dir: string, files: readonly string[]): Prom
     });
   }
   const parser = await astParser();
-  const read = Array.from<PageFile>({ length: specs.length });
+  const standIns = Array.from<string>({ length: specs.length });
   let next = 0;
   const concurrency = Math.min(4, specs.length);
   await Promise.all(
@@ -311,25 +316,27 @@ export async function readPageFiles(dir: string, files: readonly string[]): Prom
         const code = await compilePageModule(dir, spec.decl);
         if (code === undefined)
           throw new Error('has free-form pages, which are compiled with rolldown: install it beside mistri (`npm i -D rolldown`).');
-        let fields: unknown;
-        try {
-          fields = await evaluate(withStandIns(parser, code));
-        } catch (error) {
-          throw new Error(`[page-file] ${spec.at}: ${(error as Error).message}`);
-        }
-        const checked = checkedFields(fields, spec.key, spec.at, Boolean(spec.record));
-        if (spec.inferredPath && checked.path === undefined) {
-          checked.path = spec.inferredPath;
-        }
-        read[index] = {
-          key: spec.key,
-          module: spec.module,
-          fields: checked,
-          ...(spec.record ? { record: spec.record } : {}),
-        };
+        standIns[index] = withStandIns(parser, code);
       }
     }),
   );
+  const evaluated = await evaluateBatch(standIns, 'page');
+  const read: PageFile[] = [];
+  for (let index = 0; index < specs.length; index++) {
+    const spec = specs[index]!;
+    const res = evaluated[index]!;
+    if (!res.ok) throw new Error(`[page-file] ${spec.at}: ${res.error}`);
+    const checked = checkedFields(res.value, spec.key, spec.at, Boolean(spec.record));
+    if (spec.inferredPath && checked.path === undefined) {
+      checked.path = spec.inferredPath;
+    }
+    read.push({
+      key: spec.key,
+      module: spec.module,
+      fields: checked,
+      ...(spec.record ? { record: spec.record } : {}),
+    });
+  }
   return read;
 }
 
@@ -748,6 +755,72 @@ export function evaluate(code: string, kind: 'page' | 'layout' | 'surface' | 'UI
     };
     worker.once('message', (m: { ok: boolean; value?: unknown; message?: string }) =>
       done(() => (m.ok ? resolveValue(m.value) : reject(new Error(hostImportMessage(m.message ?? ''))))),
+    );
+    worker.once('error', (err) => done(() => reject(err)));
+    const timer = setTimeout(() => done(() => reject(new Error(moduleLoadTimedOut(`${kind} module`, limit.seconds)))), limit.ms);
+    timer.unref();
+  });
+}
+
+/** Evaluate multiple page or layout modules inside one throwaway Worker isolate to avoid N worker startups. */
+async function evaluateBatch(
+  codes: readonly string[],
+  kind: 'page' | 'layout',
+): Promise<Array<{ ok: true; value: unknown } | { ok: false; error: string }>> {
+  if (!codes.length) return [];
+  if (codes.length === 1) {
+    try {
+      return [{ ok: true, value: await evaluate(codes[0]!, kind) }];
+    } catch (error) {
+      return [{ ok: false, error: (error as Error).message }];
+    }
+  }
+  const symbol = kind === 'page' ? FIELDS : LAYOUT_FIELDS;
+  const maker = kind === 'page' ? 'definePage' : 'defineLayout';
+  return new Promise((resolveValue, reject) => {
+    const limit = moduleLoadTimeout();
+    const hrefs = codes.map((code) => dataUrl(code));
+    const worker = new Worker(
+      `const { parentPort, workerData } = require('node:worker_threads');
+       (async () => {
+         const sym = Symbol.for(${JSON.stringify(symbol)});
+         const out = [];
+         for (const href of workerData.hrefs) {
+           try {
+             const mod = await import(href);
+             const page = mod.default;
+             const fields = page && typeof page === 'object' ? page[sym] : undefined;
+             if (!fields) {
+               out.push({ ok: false, message: 'has no default export made by ${maker}: export default ${maker}({ … }).' });
+             } else {
+               try {
+                 structuredClone(fields);
+                 out.push({ ok: true, value: fields });
+               } catch (err) {
+                 out.push({ ok: false, message: "a page's definition is data beside its component — " + err.message });
+               }
+             }
+           } catch (err) {
+             out.push({ ok: false, message: String((err && err.message) || err) });
+           }
+         }
+         parentPort.postMessage(out);
+       })();`,
+      { eval: true, workerData: { hrefs }, env: {} },
+    );
+    const done = (fn: () => void) => {
+      clearTimeout(timer);
+      void worker.terminate();
+      fn();
+    };
+    worker.once('message', (list: Array<{ ok: boolean; value?: unknown; message?: string }>) =>
+      done(() =>
+        resolveValue(
+          list.map((m) =>
+            m.ok ? { ok: true as const, value: m.value } : { ok: false as const, error: hostImportMessage(m.message ?? '') },
+          ),
+        ),
+      ),
     );
     worker.once('error', (err) => done(() => reject(err)));
     const timer = setTimeout(() => done(() => reject(new Error(moduleLoadTimedOut(`${kind} module`, limit.seconds)))), limit.ms);

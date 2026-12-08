@@ -51,6 +51,18 @@ const id = (value: PostgresReadDependency) => JSON.stringify([value.schema, valu
 const LONE_SURROGATE = /\p{Cs}/u;
 
 const capturedFragments = new WeakSet<object>();
+const validatedSqlText = new Set<string>();
+const VALIDATED_SQL_TEXT_CAP = 512;
+
+function isValidSqlText(text: string): boolean {
+  if (validatedSqlText.has(text)) return true;
+  if (LONE_SURROGATE.test(text)) return false;
+  if (validatedSqlText.size >= VALIDATED_SQL_TEXT_CAP) {
+    validatedSqlText.delete(validatedSqlText.keys().next().value!);
+  }
+  validatedSqlText.add(text);
+  return true;
+}
 
 /** Fast capture for plain `{ text, params }` SQL fragments with scalar params, avoiding canonical JSON stringification on every query. */
 function captureSqlFragment(statement: unknown): SqlFragment {
@@ -77,7 +89,7 @@ function captureSqlFragment(statement: unknown): SqlFragment {
           const text = textDesc.value;
           const rawParams = paramsDesc.value;
           let budget = 1_048_576 - 24 - text.length * 3;
-          if (budget >= 0 && !LONE_SURROGATE.test(text) && rawParams.length <= 2048) {
+          if (budget >= 0 && isValidSqlText(text) && rawParams.length <= 2048) {
             const params: unknown[] = Array.from({ length: rawParams.length });
             let fastOk = true;
             for (let i = 0; i < rawParams.length; i++) {
@@ -373,9 +385,16 @@ async function capture(
   current: () => void,
   withFast = false,
 ) {
+  /* Pipeline describe() beside captureFacts() so PG executes both metadata reads in overlapping RTTs. */
+  const describedPromise = lease.describe().then(
+    (value) => ({ ok: true as const, value }),
+    (error: unknown) => ({ ok: false as const, error }),
+  );
   const checked = await captureFacts(lease, wanted, schemas, names, current);
   const fastFacts = withFast && checked.hasFkeys ? await captureFastFacts(lease, wanted, schemas, names, checked.current, true) : undefined;
-  const described = await lease.describe();
+  const describedOutcome = await describedPromise;
+  if (!describedOutcome.ok) throw describedOutcome.error;
+  const described = describedOutcome.value;
   checked.current();
   const selected = described.tables.filter((table) => wanted.some((at) => at.schema === table.schema && at.name === table.name));
   if (described.dialect !== 'postgres' || selected.length !== wanted.length) return refuse();

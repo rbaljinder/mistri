@@ -7,7 +7,7 @@ import { captureTenantData } from '@mistriwork/engine/server/evidence.js';
 import type { LoadedApp } from '../app/apps.js';
 import { AUTHORITY_LOCK, checkAuthorityLock } from '../app/authorityLock.js';
 import type { ConnectionConfig } from '@mistriwork/engine/server/connections.js';
-import { appAuthStore } from '../auth/auth.js';
+import { appAuthStore } from '../auth/authStorePath.js';
 import { assertAuthStoreSeparation, captureAuthStoreExclusion } from '../auth/authStoreSeparation.js';
 import { expandEnv } from '@mistriwork/engine/server/auth/credentials.js';
 import { normalizeLiteralSqlitePath } from '@mistriwork/engine/server/configPaths.js';

@@ -31,23 +31,48 @@ const DEFAULT_PRICING: Readonly<Record<string, ModelPricingRate>> = {
 
 const FALLBACK_RATE: ModelPricingRate = { inputPerMillion: 3, outputPerMillion: 15, cachedInputPerMillion: 0.3 };
 
+type PricingIndex = Readonly<{
+  exact: ReadonlyMap<string, ModelPricingRate>;
+  prefixes: readonly (readonly [string, ModelPricingRate])[];
+}>;
+
+function buildPricingIndex(table: Readonly<Record<string, ModelPricingRate>>): PricingIndex {
+  const exact = new Map<string, ModelPricingRate>();
+  const prefixes: Array<readonly [string, ModelPricingRate]> = [];
+  const entries = Object.entries(table).sort((a, b) => b[0].length - a[0].length);
+  for (const [key, rate] of entries) {
+    const lower = key.toLowerCase();
+    exact.set(lower, rate);
+    prefixes.push([`${lower}-`, rate]);
+  }
+  return { exact, prefixes };
+}
+
+const DEFAULT_PRICING_INDEX = buildPricingIndex(DEFAULT_PRICING);
+const OVERRIDE_PRICING_CACHE = new WeakMap<object, PricingIndex>();
+
+function lookupPricingIndex(index: PricingIndex, normalized: string): ModelPricingRate | undefined {
+  const exactHit = index.exact.get(normalized);
+  if (exactHit) return exactHit;
+  for (let i = 0; i < index.prefixes.length; i++) {
+    const [prefix, rate] = index.prefixes[i]!;
+    if (normalized.startsWith(prefix)) return rate;
+  }
+  return undefined;
+}
+
 function resolvePricingRate(model: string, overrides?: Readonly<Record<string, ModelPricingRate>>): ModelPricingRate {
   const normalized = model.trim().toLowerCase();
-  const lookup = (table: Readonly<Record<string, ModelPricingRate>>): ModelPricingRate | undefined => {
-    const entries = Object.entries(table).sort((a, b) => b[0].length - a[0].length);
-    for (const [key, rate] of entries) {
-      if (normalized === key.toLowerCase()) return rate;
-    }
-    for (const [key, rate] of entries) {
-      if (normalized.startsWith(`${key.toLowerCase()}-`)) return rate;
-    }
-    return undefined;
-  };
   if (overrides) {
-    const hit = lookup(overrides);
+    let idx = OVERRIDE_PRICING_CACHE.get(overrides);
+    if (!idx) {
+      idx = buildPricingIndex(overrides);
+      OVERRIDE_PRICING_CACHE.set(overrides, idx);
+    }
+    const hit = lookupPricingIndex(idx, normalized);
     if (hit) return hit;
   }
-  return lookup(DEFAULT_PRICING) ?? FALLBACK_RATE;
+  return lookupPricingIndex(DEFAULT_PRICING_INDEX, normalized) ?? FALLBACK_RATE;
 }
 
 /** Estimate USD cost for an LLM call given model name and token counts. */
@@ -116,6 +141,8 @@ export interface AiUsageTrackerOptions {
   readonly pricing?: Readonly<Record<string, ModelPricingRate>>;
   readonly defaultTenantId?: string;
   readonly defaultRequestId?: string;
+  /** Maximum in-memory entries retained for `records()` (summary counters remain exact across all calls; default 10_000). */
+  readonly maxEntries?: number;
   /** Optional sink invoked immediately on every recorded call (survives caller rollback). */
   readonly onRecord?: (record: AiUsageRecord) => void | Promise<void>;
 }
@@ -127,17 +154,26 @@ export interface AiUsageTracker {
   clear(): void;
 }
 
+const DEFAULT_MAX_USAGE_ENTRIES = 10_000;
 const usageStorage = new AsyncLocalStorage<AiUsageTracker>();
 
 /** Create an isolated AI usage tracker that accumulates zero-PII records across async operations. */
 export function createAiUsageTracker(options: AiUsageTrackerOptions = {}): AiUsageTracker {
+  const maxEntries = Math.max(1, Math.floor(options.maxEntries ?? DEFAULT_MAX_USAGE_ENTRIES));
   const entries: AiUsageRecord[] = [];
+  let calls = 0;
+  let totalInput = 0;
+  let totalOutput = 0;
+  let totalCached = 0;
+  let totalLatency = 0;
+  let totalCost = 0;
 
   const record = (input: AiUsageInput): AiUsageRecord => {
     const inputTokens = Math.max(0, Math.floor(input.inputTokens));
     const outputTokens = Math.max(0, Math.floor(input.outputTokens));
     const cachedInputTokens = Math.max(0, Math.min(inputTokens, Math.floor(input.cachedInputTokens ?? 0)));
     const estimatedCostUsd = estimateModelCost(input.model, { inputTokens, outputTokens, cachedInputTokens }, options.pricing);
+    const latencyMs = Math.max(0, Math.round(input.latencyMs ?? 0));
     const sanitized: AiUsageRecord = {
       provider: String(input.provider).slice(0, 64),
       model: String(input.model).slice(0, 128),
@@ -146,7 +182,7 @@ export function createAiUsageTracker(options: AiUsageTrackerOptions = {}): AiUsa
       outputTokens,
       cachedInputTokens,
       totalTokens: inputTokens + outputTokens,
-      latencyMs: Math.max(0, Math.round(input.latencyMs ?? 0)),
+      latencyMs,
       status: input.status ?? 'ok',
       estimatedCostUsd,
       ...((input.tenantId ?? options.defaultTenantId) ? { tenantId: String(input.tenantId ?? options.defaultTenantId).slice(0, 128) } : {}),
@@ -155,6 +191,13 @@ export function createAiUsageTracker(options: AiUsageTrackerOptions = {}): AiUsa
         : {}),
       recordedAt: input.recordedAt ?? new Date().toISOString(),
     };
+    calls += 1;
+    totalInput += inputTokens;
+    totalOutput += outputTokens;
+    totalCached += cachedInputTokens;
+    totalLatency += latencyMs;
+    totalCost += estimatedCostUsd;
+    if (entries.length >= maxEntries) entries.shift();
     entries.push(sanitized);
     if (options.onRecord) {
       void Promise.resolve(options.onRecord(sanitized)).catch(() => {});
@@ -162,29 +205,15 @@ export function createAiUsageTracker(options: AiUsageTrackerOptions = {}): AiUsa
     return sanitized;
   };
 
-  const summary = (): AiUsageSummary => {
-    let inputTokens = 0;
-    let outputTokens = 0;
-    let cachedInputTokens = 0;
-    let totalLatencyMs = 0;
-    let cost = 0;
-    for (const r of entries) {
-      inputTokens += r.inputTokens;
-      outputTokens += r.outputTokens;
-      cachedInputTokens += r.cachedInputTokens;
-      totalLatencyMs += r.latencyMs;
-      cost += r.estimatedCostUsd;
-    }
-    return {
-      calls: entries.length,
-      inputTokens,
-      outputTokens,
-      cachedInputTokens,
-      totalTokens: inputTokens + outputTokens,
-      totalLatencyMs,
-      estimatedCostUsd: Number(cost.toFixed(6)),
-    };
-  };
+  const summary = (): AiUsageSummary => ({
+    calls,
+    inputTokens: totalInput,
+    outputTokens: totalOutput,
+    cachedInputTokens: totalCached,
+    totalTokens: totalInput + totalOutput,
+    totalLatencyMs: totalLatency,
+    estimatedCostUsd: Number(totalCost.toFixed(6)),
+  });
 
   return {
     record,
@@ -192,6 +221,12 @@ export function createAiUsageTracker(options: AiUsageTrackerOptions = {}): AiUsa
     summary,
     clear: () => {
       entries.length = 0;
+      calls = 0;
+      totalInput = 0;
+      totalOutput = 0;
+      totalCached = 0;
+      totalLatency = 0;
+      totalCost = 0;
     },
   };
 }

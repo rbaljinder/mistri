@@ -148,9 +148,11 @@ export function trackingReads(
   reply: { readonly headersSent: boolean; setHeader(name: string, value: string): unknown; removeHeader(name: string): unknown },
 ): Adapter {
   const seen = new Set<string>();
+  const notedRequests = new WeakSet<object>();
   let unknown = false;
   const note = (base: string, request: unknown) => {
     if (unknown || reply.headersSent) return;
+    if (request && typeof request === 'object' && notedRequests.has(request)) return;
     let found: string[] | undefined;
     try {
       found = readTables(schema, base, request);
@@ -162,8 +164,12 @@ export function trackingReads(
       reply.removeHeader(READS_HEADER);
       return;
     }
-    for (const id of found) seen.add(id);
-    reply.setHeader(READS_HEADER, [...seen].sort().map(encodeURIComponent).join(','));
+    if (request && typeof request === 'object') notedRequests.add(request);
+    const before = seen.size;
+    for (let i = 0; i < found.length; i++) seen.add(found[i]!);
+    if (seen.size !== before || before === 0) {
+      reply.setHeader(READS_HEADER, [...seen].sort().map(encodeURIComponent).join(','));
+    }
   };
   const wrapped = Object.create(adapter) as Adapter;
   const define = (name: string, fn: unknown) => {

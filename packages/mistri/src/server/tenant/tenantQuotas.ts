@@ -71,12 +71,56 @@ export function captureQuotaPolicy(input: unknown): TenantQuotaPolicy {
   });
 }
 
+const EMPTY_LIMITS: TenantQuotaLimits = Object.freeze({});
+const STATIC_LIMITS_CACHE = new WeakMap<TenantQuotaPolicy, TenantQuotaLimits>();
+const DYNAMIC_QUOTA_TTL_MS = 5_000;
+const DYNAMIC_QUOTA_MAX_ENTRIES = 4_096;
+
+interface DynamicQuotaCache {
+  readonly values: Map<string, { readonly limits: TenantQuotaLimits; readonly expiresAt: number }>;
+  readonly inFlight: Map<string, Promise<TenantQuotaLimits>>;
+}
+
+const DYNAMIC_QUOTA_CACHE = new WeakMap<TenantQuotaPolicy, DynamicQuotaCache>();
+
+function quotaCacheFor(policy: TenantQuotaPolicy): DynamicQuotaCache {
+  let cache = DYNAMIC_QUOTA_CACHE.get(policy);
+  if (!cache) {
+    cache = { values: new Map(), inFlight: new Map() };
+    DYNAMIC_QUOTA_CACHE.set(policy, cache);
+  }
+  return cache;
+}
+
 /** Resolve effective quota limits for a tenant (static defaults overridden by optional `resolve(tenantId)`). */
 export async function resolveTenantQuotas(policy: TenantQuotaPolicy | undefined, tenantId: string): Promise<TenantQuotaLimits> {
-  if (!policy) return Object.freeze({});
-  let dynamic: TenantQuotaLimits | undefined;
-  if (policy.resolve) {
-    const resolved = await policy.resolve(tenantId);
+  if (!policy) return EMPTY_LIMITS;
+  if (!policy.resolve) {
+    let cached = STATIC_LIMITS_CACHE.get(policy);
+    if (!cached) {
+      cached = Object.freeze({
+        ...(policy.maxSeats !== undefined ? { maxSeats: policy.maxSeats } : {}),
+        ...(policy.maxStorageBytes !== undefined ? { maxStorageBytes: policy.maxStorageBytes } : {}),
+        ...(policy.apiRequestsPerMinute !== undefined ? { apiRequestsPerMinute: policy.apiRequestsPerMinute } : {}),
+      });
+      STATIC_LIMITS_CACHE.set(policy, cached);
+    }
+    return cached;
+  }
+
+  const cache = quotaCacheFor(policy);
+  const now = Date.now();
+  const hit = cache.values.get(tenantId);
+  if (hit && hit.expiresAt > now) return hit.limits;
+  if (hit) cache.values.delete(tenantId);
+
+  const pending = cache.inFlight.get(tenantId);
+  if (pending) return pending;
+
+  const resolveFn = policy.resolve;
+  const run = (async (): Promise<TenantQuotaLimits> => {
+    let dynamic: TenantQuotaLimits | undefined;
+    const resolved = await resolveFn(tenantId);
     if (resolved !== undefined) {
       if (!resolved || typeof resolved !== 'object' || Array.isArray(resolved) || isProxy(resolved)) {
         throw new Error('Tenant quota resolver returned an invalid limits object.');
@@ -91,16 +135,27 @@ export async function resolveTenantQuotas(policy: TenantQuotaPolicy | undefined,
           : {}),
       };
     }
-  }
-  return Object.freeze({
-    ...((dynamic?.maxSeats ?? policy.maxSeats !== undefined) ? { maxSeats: dynamic?.maxSeats ?? policy.maxSeats } : {}),
-    ...((dynamic?.maxStorageBytes ?? policy.maxStorageBytes !== undefined)
-      ? { maxStorageBytes: dynamic?.maxStorageBytes ?? policy.maxStorageBytes }
-      : {}),
-    ...((dynamic?.apiRequestsPerMinute ?? policy.apiRequestsPerMinute !== undefined)
-      ? { apiRequestsPerMinute: dynamic?.apiRequestsPerMinute ?? policy.apiRequestsPerMinute }
-      : {}),
+    const limits = Object.freeze({
+      ...((dynamic?.maxSeats ?? policy.maxSeats !== undefined) ? { maxSeats: dynamic?.maxSeats ?? policy.maxSeats } : {}),
+      ...((dynamic?.maxStorageBytes ?? policy.maxStorageBytes !== undefined)
+        ? { maxStorageBytes: dynamic?.maxStorageBytes ?? policy.maxStorageBytes }
+        : {}),
+      ...((dynamic?.apiRequestsPerMinute ?? policy.apiRequestsPerMinute !== undefined)
+        ? { apiRequestsPerMinute: dynamic?.apiRequestsPerMinute ?? policy.apiRequestsPerMinute }
+        : {}),
+    });
+    if (cache.values.size >= DYNAMIC_QUOTA_MAX_ENTRIES) {
+      const oldest = cache.values.keys().next().value;
+      if (oldest !== undefined) cache.values.delete(oldest);
+    }
+    cache.values.set(tenantId, { limits, expiresAt: Date.now() + DYNAMIC_QUOTA_TTL_MS });
+    return limits;
+  })().finally(() => {
+    if (cache.inFlight.get(tenantId) === run) cache.inFlight.delete(tenantId);
   });
+
+  cache.inFlight.set(tenantId, run);
+  return run;
 }
 
 type QuotaDecision =

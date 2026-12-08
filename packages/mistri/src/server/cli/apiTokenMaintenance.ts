@@ -24,7 +24,7 @@ import {
 import { parseApiTokenArgs } from './apiTokenArgs.js';
 import { resolveSqliteTokenRevokeContext } from './apiTokenContext.js';
 import { loadSqliteTokenSchema, type TokenCommandEvidence } from './apiTokenSchema.js';
-import { appAuthStore } from '../auth/auth.js';
+import { appAuthStore } from '../auth/authStorePath.js';
 import { resolvePostgresTokenRevokeContext } from './postgresApiTokenContext.js';
 import { provisionPostgresApiTokenStore } from '../auth/provisionPostgresApiTokenStore.js';
 import {

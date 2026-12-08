@@ -684,7 +684,15 @@ export function resolveAppHref(
       slug: to.slug ? addressSlug(to.slug) : undefined,
     });
     if (!built) return undefined;
-    const query = built.rest ? new URLSearchParams(built.rest).toString() : '';
+    let query = '';
+    if (built.rest) {
+      let first = true;
+      for (const k in built.rest) {
+        if (!Object.hasOwn(built.rest, k)) continue;
+        query += (first ? '' : '&') + encodeURIComponent(k) + '=' + encodeURIComponent(built.rest[k]!).replace(/%20/g, '+');
+        first = false;
+      }
+    }
     const path = `${root}/${built.segments.join('/')}`;
     return query ? `${path}?${query}` : path;
   }

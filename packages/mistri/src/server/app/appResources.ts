@@ -312,10 +312,17 @@ function resourceView(view: ViewDef, catalog: AppResourceCatalog): ViewDef {
   return physical;
 }
 
+const frozenPhysicalViews = new WeakMap<AppResourceCatalog, WeakMap<object, ViewDef>>();
+
 function physicalView(view: ViewDef, catalog: AppResourceCatalog): ViewDef {
+  const frozenInput = Object.isFrozen(view);
+  if (frozenInput) {
+    const hit = frozenPhysicalViews.get(catalog)?.get(view);
+    if (hit) return hit;
+  }
   const { schema, toPhysical } = catalog;
   const filter = narrowedViewFilter(view.filter, view.base, catalog);
-  return {
+  const physical: ViewDef = {
     ...carriedReferences(view, catalog, view.base),
     base: toPhysical(view.base),
     // Resolve child-table identifiers while they still belong to this catalog.
@@ -337,6 +344,16 @@ function physicalView(view: ViewDef, catalog: AppResourceCatalog): ViewDef {
     ...(view.covered ? { covered: physicalCovers(view.covered, toPhysical) } : {}),
     ...(filter ? { filter: physicalAny(filter, catalog) } : {}),
   };
+  if (frozenInput) {
+    Object.freeze(physical);
+    let byView = frozenPhysicalViews.get(catalog);
+    if (!byView) {
+      byView = new WeakMap();
+      frozenPhysicalViews.set(catalog, byView);
+    }
+    byView.set(view, physical);
+  }
+  return physical;
 }
 
 /* An `any` condition names its child rows by endpoints, as a rollup does (`opportunity.account_id`): renaming the

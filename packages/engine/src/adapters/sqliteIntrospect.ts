@@ -315,6 +315,102 @@ export function introspectSqliteDatabase(
   };
 }
 
+function compareSqliteValues(a: unknown, b: unknown): number {
+  if (a === b) return 0;
+  const rank = (v: unknown): number => {
+    if (typeof v === 'number' || typeof v === 'bigint') return 1;
+    if (typeof v === 'string') return 2;
+    return 3;
+  };
+  const ra = rank(a);
+  const rb = rank(b);
+  if (ra !== rb) return ra - rb;
+  if (ra === 1) {
+    if (typeof a === 'bigint' && typeof b === 'bigint') return a < b ? -1 : 1;
+    const na = Number(a);
+    const nb = Number(b);
+    return na < nb ? -1 : na > nb ? 1 : 0;
+  }
+  if (ra === 2) return (a as string) < (b as string) ? -1 : 1;
+  const sa = String(a);
+  const sb = String(b);
+  return sa < sb ? -1 : sa > sb ? 1 : 0;
+}
+
+function profileSqliteSampleSinglePass(db: DatabaseSync, from: string, meta: TableMeta): { basis: number; columns: ColumnProfile[] } {
+  const q = (c: string) => ANSI_STYLE.quote(c);
+  if (!meta.columns.length) {
+    const row = db.prepare(`SELECT COUNT(*) AS total FROM ${from}`).get() as { total?: number } | undefined;
+    return { basis: Number(row?.total ?? 0), columns: [] };
+  }
+
+  const colNames = meta.columns.map((c) => c.name);
+  const selectCols = colNames.map((name, i) => `${q(name)} AS c${i}`).join(', ');
+  const stmt = db.prepare(`SELECT ${selectCols} FROM ${from}`);
+  stmt.setReadBigInts(true);
+
+  const states = meta.columns.map(() => ({
+    nonNull: 0,
+    min: undefined as unknown,
+    max: undefined as unknown,
+    counts: new Map<unknown, { value: unknown; count: number }>(),
+  }));
+
+  let basis = 0;
+  for (const row of stmt.iterate() as Iterable<Record<string, unknown>>) {
+    basis += 1;
+    for (let i = 0; i < states.length; i++) {
+      const raw = row[`c${i}`];
+      if (raw === null || raw === undefined) continue;
+      const st = states[i]!;
+      st.nonNull += 1;
+      const val = valueSafe(raw);
+      if (val === null || val === undefined) continue;
+      if (st.min === undefined || compareSqliteValues(val, st.min) < 0) st.min = val;
+      if (st.max === undefined || compareSqliteValues(val, st.max) > 0) st.max = val;
+      const key =
+        val instanceof Uint8Array
+          ? `b:${Buffer.from(val.buffer, val.byteOffset, val.byteLength).toString('base64')}`
+          : `${typeof val}:${String(val)}`;
+      const entry = st.counts.get(key);
+      if (entry) entry.count += 1;
+      else st.counts.set(key, { value: val, count: 1 });
+    }
+  }
+
+  const columns: ColumnProfile[] = meta.columns.map((c, i) => {
+    const st = states[i]!;
+    const distinct = st.counts.size;
+    const profiled: ColumnProfile = {
+      column: c.name,
+      type: c.type,
+      nullFrac: basis ? (basis - st.nonNull) / basis : 0,
+      distinct,
+      min: st.min,
+      max: st.max,
+    };
+    if (st.nonNull > 0 && distinct < st.nonNull) {
+      const top: Array<{ value: unknown; count: number }> = [];
+      for (const entry of st.counts.values()) {
+        if (top.length < 5) {
+          top.push(entry);
+          top.sort((a, b) => b.count - a.count || compareSqliteValues(a.value, b.value));
+        } else {
+          const worst = top[4]!;
+          if (entry.count > worst.count || (entry.count === worst.count && compareSqliteValues(entry.value, worst.value) < 0)) {
+            top[4] = entry;
+            top.sort((a, b) => b.count - a.count || compareSqliteValues(a.value, b.value));
+          }
+        }
+      }
+      profiled.common = top.map((t) => ({ value: t.value, frac: t.count / basis }));
+    }
+    return profiled;
+  });
+
+  return { basis, columns };
+}
+
 export function profileSqliteTable(db: DatabaseSync, name: string, meta: TableMeta, limits?: ProfileLimits): ProfileResult {
   const q = (c: string) => ANSI_STYLE.quote(c);
   const scanAtMost = limits?.scanAtMost ?? 200_000;
@@ -341,6 +437,17 @@ export function profileSqliteTable(db: DatabaseSync, name: string, meta: TableMe
     } catch {
       from = `(SELECT * FROM ${q(name)} LIMIT ${sampleSize})`;
     }
+    /* Materialize the sampled stream in one pass instead of re-scanning the
+       full base table once for the summary plus once per non-unique column. */
+    const { basis, columns } = profileSqliteSampleSinglePass(db, from, meta);
+    return {
+      table: name,
+      rows: total,
+      columns,
+      source,
+      sampled: basis,
+      ms: Math.round(performance.now() - started),
+    };
   }
 
   const aggs = meta.columns.map(
@@ -386,7 +493,6 @@ export function profileSqliteTable(db: DatabaseSync, name: string, meta: TableMe
     rows: total,
     columns,
     source,
-    ...(source === 'sample' ? { sampled: basis } : {}),
     ms: Math.round(performance.now() - started),
   };
 }

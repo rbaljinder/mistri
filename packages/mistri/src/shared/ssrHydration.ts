@@ -37,6 +37,16 @@ export function escapeSsrJson(value: unknown): string {
   return JSON.stringify(value).replace(/[<>&\u2028\u2029]/g, (ch) => ESCAPE_MAP[ch] ?? ch);
 }
 
+let sharedEncoder: TextEncoder | undefined;
+function utf8ByteLength(value: string): number {
+  const nodeBuffer = (globalThis as { readonly Buffer?: { byteLength(input: string, encoding?: string): number } }).Buffer;
+  if (nodeBuffer && typeof nodeBuffer.byteLength === 'function') {
+    return nodeBuffer.byteLength(value, 'utf8');
+  }
+  sharedEncoder ??= new TextEncoder();
+  return sharedEncoder.encode(value).length;
+}
+
 /**
  * Serialize successful SSR queries into a bounded, XSS-escaped JSON string.
  * Returns `undefined` when there are no serializable queries or the payload exceeds `maxBytes`.
@@ -48,27 +58,29 @@ export function serializeSsrHydration(
   maxBytes = SSR_STATE_MAX_BYTES,
 ): string | undefined {
   if (!queries.length) return undefined;
-  const kept: SsrHydrationQuery[] = [];
+  const prefix = `{"appId":${escapeSsrJson(appId)},"viewKey":${escapeSsrJson(viewKey)},"queries":[`;
+  const suffix = ']}';
+  const baseBytes = utf8ByteLength(prefix) + utf8ByteLength(suffix);
+  if (baseBytes > maxBytes) return undefined;
+
+  const serializedEntries: string[] = [];
+  let totalBytes = baseBytes;
   for (const entry of queries) {
     if (!Array.isArray(entry.queryKey) || entry.data === undefined) continue;
+    let encoded: string;
     try {
-      // Ensure individual entries are JSON-serializable without circular references.
-      JSON.stringify(entry);
-      kept.push({ queryKey: entry.queryKey, data: entry.data });
+      encoded = escapeSsrJson({ queryKey: entry.queryKey, data: entry.data });
     } catch {
       /* Skip non-serializable query data (e.g. functions, symbols, circular values). */
+      continue;
     }
+    const addedBytes = (serializedEntries.length > 0 ? 1 : 0) + utf8ByteLength(encoded);
+    if (totalBytes + addedBytes > maxBytes) break;
+    serializedEntries.push(encoded);
+    totalBytes += addedBytes;
   }
-  if (!kept.length) return undefined;
-  let candidate = kept;
-  while (candidate.length > 0) {
-    const serialized = escapeSsrJson({ appId, viewKey, queries: candidate });
-    const byteLength = new TextEncoder().encode(serialized).length;
-    if (byteLength <= maxBytes) return serialized;
-    // Drop the last query and retry so smaller primary loader/record data still hydrates if one list is huge.
-    candidate = candidate.slice(0, -1);
-  }
-  return undefined;
+  if (!serializedEntries.length) return undefined;
+  return `${prefix}${serializedEntries.join(',')}${suffix}`;
 }
 
 /**

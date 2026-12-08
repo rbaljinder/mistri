@@ -183,6 +183,19 @@ function chunksFingerprint(chunks?: Readonly<Record<string, string>>): string {
   return fp;
 }
 
+const codeHashCache = new Map<string, string>();
+const CODE_HASH_CAP = 256;
+
+function cachedHashText(code: string): string {
+  let h = codeHashCache.get(code);
+  if (h === undefined) {
+    h = hashText(code);
+    if (codeHashCache.size >= CODE_HASH_CAP) codeHashCache.delete(codeHashCache.keys().next().value!);
+    codeHashCache.set(code, h);
+  }
+  return h;
+}
+
 /** Evaluate a compiled page ESM bundle against the SSR bundle's own host modules (cached by content hash). */
 export function loadSsrPageComponent(
   code: string,
@@ -190,7 +203,7 @@ export function loadSsrPageComponent(
   chunks?: Readonly<Record<string, string>>,
 ): Promise<ComponentType<Record<string, unknown>>> {
   (globalThis as Record<PropertyKey, unknown>)[HOST_REGISTRY] = hostModules;
-  const key = `${hashText(code)}:${chunksFingerprint(chunks)}`;
+  const key = `${cachedHashText(code)}:${chunksFingerprint(chunks)}`;
   const existing = moduleCache.get(key);
   if (existing) return existing;
   const rewritten = rewriteHostImports(code, chunks);
@@ -260,25 +273,46 @@ const NOOP_ANALYTICS = {
   emit: () => {},
 };
 
+const ssrAddressBookCache = new WeakMap<object, WeakMap<DatabaseSchema, ReturnType<typeof appAddressBook>>>();
+
+function cachedSsrAddressBook(app: SsrPageInput['app'], schema: DatabaseSchema): ReturnType<typeof appAddressBook> {
+  let bySchema = ssrAddressBookCache.get(app);
+  if (!bySchema) {
+    bySchema = new WeakMap();
+    ssrAddressBookCache.set(app, bySchema);
+  }
+  let book = bySchema.get(schema);
+  if (!book) {
+    book = appAddressBook({
+      views: app.views as never,
+      order: viewOrder(app),
+      resources: app.resources,
+      pages: app.pages ?? [],
+      tables: schema.tables,
+      inbox: app.inbox === true,
+      assistant: app.assistant?.page === true,
+      directory: app.directory !== undefined,
+      projected: true,
+    });
+    bySchema.set(schema, book);
+  }
+  return book;
+}
+
 /** Create a per-request SSR `UiHost` + `UiPageFrame` + `drain()` prefetch runner for one public custom page. */
-export function createSsrPageHost(input: SsrPageInput, queryClient: QueryClient, signal?: AbortSignal) {
+export function createSsrPageHost(
+  input: SsrPageInput,
+  queryClient: QueryClient,
+  signal?: AbortSignal,
+  parsedMount?: ReturnType<typeof readMountJson>,
+) {
   const { app, schema, viewKey, dashboard, page, place, answers, read } = input;
-  const mount = readMountJson(input.mount);
+  const mount = parsedMount ?? readMountJson(input.mount);
   const activeSignal = signal ?? input.signal;
   const pending: Array<Promise<unknown>> = [];
   const queued = new Set<string>();
 
-  const book = appAddressBook({
-    views: app.views as never,
-    order: viewOrder(app),
-    resources: app.resources,
-    pages: app.pages ?? [],
-    tables: schema.tables,
-    inbox: app.inbox === true,
-    assistant: app.assistant?.page === true,
-    directory: app.directory !== undefined,
-    projected: true,
-  });
+  const book = cachedSsrAddressBook(app, schema);
 
   const tableOf = (resource: string): TableMeta => {
     const table = tableNamed(schema, resource);

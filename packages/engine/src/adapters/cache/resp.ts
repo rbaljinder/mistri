@@ -111,6 +111,38 @@ export function decodeReply(buffer: Buffer, start = 0): { value: RespValue | Res
 }
 
 const MAX_WAITING = 1024;
+const MAX_REPLY_BYTES = 32 * 1024 * 1024;
+const SLAB_COPY_THRESHOLD = 64 * 1024;
+
+/**
+ * Fast prefix check on the first buffered chunk to avoid O(N^2) `Buffer.concat`
+ * on every TCP packet while a large bulk string (`$<len>\r\n...`) is still arriving.
+ */
+function needsMoreBytesForBulkHead(chunks: readonly Buffer[], buffered: number): boolean {
+  if (chunks.length <= 1) return false;
+  const first = chunks[0];
+  if (!first || first.length < 4 || first[0] !== 0x24 /* '$' */) return false;
+  const line = first.indexOf(CRLF, 1);
+  if (line < 0) return false;
+  let size = 0;
+  for (let i = 1; i < line; i++) {
+    const code = first[i];
+    if (code < 0x30 || code > 0x39) return false;
+    size = size * 10 + (code - 0x30);
+    if (size > MAX_REPLY_BYTES) return false;
+  }
+  return buffered < line + 2 + size + 2;
+}
+
+function retainRemainder(buffer: Buffer, offset: number): Buffer[] {
+  if (offset >= buffer.length) return [];
+  const rest = buffer.subarray(offset);
+  // Copy out of large or mostly-consumed slabs so multi-MB backing ArrayBuffers can be GC'd.
+  if (offset > buffer.length >>> 1 || buffer.length > SLAB_COPY_THRESHOLD) {
+    return [Buffer.from(rest)];
+  }
+  return [rest];
+}
 
 interface RespConnection {
   readonly socket: Socket;
@@ -315,8 +347,12 @@ export class RespClient {
 
   private read(conn: RespConnection, chunk: Buffer): void {
     if (conn.dead) return;
-    conn.chunks.push(chunk);
     conn.buffered += chunk.length;
+    if (conn.buffered > MAX_REPLY_BYTES) {
+      return this.fail(conn, `${this.where} exceeded the ${MAX_REPLY_BYTES}-byte reply buffer limit.`);
+    }
+    conn.chunks.push(chunk);
+    if (needsMoreBytesForBulkHead(conn.chunks, conn.buffered)) return;
     const buffer = conn.chunks.length === 1 ? conn.chunks[0] : Buffer.concat(conn.chunks, conn.buffered);
     let offset = 0;
     for (;;) {
@@ -328,10 +364,9 @@ export class RespClient {
       }
       if (!reply) {
         if (offset > 0) {
-          const rest = buffer.subarray(offset);
-          conn.chunks = rest.length ? [rest] : [];
-          conn.buffered = rest.length;
-        } else if (conn.chunks.length > 1) {
+          conn.chunks = retainRemainder(buffer, offset);
+          conn.buffered = conn.chunks.length ? conn.chunks[0].length : 0;
+        } else if (conn.chunks.length > 64) {
           conn.chunks = [buffer];
         }
         return;
@@ -404,6 +439,20 @@ export class RespSubscriber {
       if (!set || !set.delete(entry)) return;
       if (set.size > 0) return;
       this.channels.delete(channel);
+      if (this.channels.size === 0) {
+        if (this.reconnectTimer) {
+          clearTimeout(this.reconnectTimer);
+          this.reconnectTimer = undefined;
+        }
+        const conn = this.connection;
+        if (conn) {
+          if (conn.ready && !conn.dead && conn.socket.writable) {
+            conn.socket.write(encodeCommand(['UNSUBSCRIBE', channel]));
+          }
+          this.drop(conn, 'no active cache subscriptions.', false, false);
+        }
+        return;
+      }
       if (this.connection && this.connection.ready && !this.connection.dead && this.connection.socket.writable) {
         this.connection.socket.write(encodeCommand(['UNSUBSCRIBE', channel]));
       }
@@ -419,7 +468,7 @@ export class RespSubscriber {
     this.channels.clear();
     const conn = this.connection;
     this.connection = undefined;
-    if (conn) this.drop(conn, 'the cache subscriber connection is closed.', false);
+    if (conn) this.drop(conn, 'the cache subscriber connection is closed.', false, false);
   }
 
   private ensureConnected(): void {
@@ -467,7 +516,7 @@ export class RespSubscriber {
     });
   }
 
-  private drop(conn: SubscriberConnection, message: string, report = true): void {
+  private drop(conn: SubscriberConnection, message: string, report = true, unexpected = true): void {
     if (conn.dead) return;
     conn.dead = true;
     if (conn.heartbeatTimer) {
@@ -483,7 +532,7 @@ export class RespSubscriber {
     conn.buffered = 0;
     conn.socket.destroy();
     for (const waiting of conn.handshake.splice(0)) waiting.reject(new CacheUnavailable(message));
-    if (!this.closed) {
+    if (!this.closed && unexpected) {
       this.needsFlushOnConnect = true;
       if (report) this.onUnavailable(message);
       this.scheduleReconnect();
@@ -578,8 +627,8 @@ export class RespSubscriber {
       this.drop(conn, message);
       return;
     }
-    if (this.closed || conn.dead) {
-      this.drop(conn, 'the cache subscriber connection is closed.', false);
+    if (this.closed || conn.dead || this.channels.size === 0) {
+      this.drop(conn, 'the cache subscriber connection is closed.', false, false);
       return;
     }
     conn.ready = true;
@@ -625,8 +674,12 @@ export class RespSubscriber {
       clearTimeout(conn.pongTimer);
       conn.pongTimer = undefined;
     }
-    conn.chunks.push(chunk);
     conn.buffered += chunk.length;
+    if (conn.buffered > MAX_REPLY_BYTES) {
+      return this.drop(conn, `${this.where} exceeded the ${MAX_REPLY_BYTES}-byte subscriber reply buffer limit.`);
+    }
+    conn.chunks.push(chunk);
+    if (needsMoreBytesForBulkHead(conn.chunks, conn.buffered)) return;
     const buffer = conn.chunks.length === 1 ? conn.chunks[0] : Buffer.concat(conn.chunks, conn.buffered);
     let offset = 0;
     for (;;) {
@@ -638,10 +691,9 @@ export class RespSubscriber {
       }
       if (!reply) {
         if (offset > 0) {
-          const rest = buffer.subarray(offset);
-          conn.chunks = rest.length ? [rest] : [];
-          conn.buffered = rest.length;
-        } else if (conn.chunks.length > 1) {
+          conn.chunks = retainRemainder(buffer, offset);
+          conn.buffered = conn.chunks.length ? conn.chunks[0].length : 0;
+        } else if (conn.chunks.length > 64) {
           conn.chunks = [buffer];
         }
         return;

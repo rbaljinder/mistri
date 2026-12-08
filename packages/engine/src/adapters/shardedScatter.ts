@@ -102,30 +102,115 @@ function mergeShardedRows(
   limit: number,
   lanes?: { readonly by: string; readonly limit: number },
 ): Row[] {
-  const cursors = batches.map(() => 0);
-  const merged: Row[] = [];
+  if (limit <= 0 || batches.length === 0) return [];
   const laneCounts = lanes ? new Map<string, number>() : undefined;
-  const wanted = offset + limit;
-  while (merged.length < wanted) {
-    let best = -1;
+  const result: Row[] = [];
+  let skipped = 0;
+
+  // Fast path: no ORDER BY -> deterministic shardId order without per-row comparator loops.
+  if (order.length === 0) {
+    const orderedBatches =
+      batches.length <= 1 ? batches : [...batches].sort((a, b) => (a.shardId < b.shardId ? -1 : a.shardId > b.shardId ? 1 : 0));
+    for (const batch of orderedBatches) {
+      for (let i = 0; i < batch.rows.length; i++) {
+        const row = batch.rows[i]!;
+        if (lanes && laneCounts) {
+          const laneKey = String(row[lanes.by] ?? '__null__');
+          const seen = laneCounts.get(laneKey) ?? 0;
+          if (seen >= lanes.limit) continue;
+          laneCounts.set(laneKey, seen + 1);
+        }
+        if (skipped < offset) {
+          skipped += 1;
+          continue;
+        }
+        result.push(row);
+        if (result.length >= limit) return result;
+      }
+    }
+    return result;
+  }
+
+  const cursors = new Int32Array(batches.length);
+  const compareIdx = (i: number, j: number): number => {
+    const bi = batches[i]!;
+    const bj = batches[j]!;
+    const a = bi.rows[cursors[i]!]!;
+    const b = bj.rows[cursors[j]!]!;
+    for (let o = 0; o < order.length; o++) {
+      const spec = order[o]!;
+      const cmp = compareOrderedValues(a[spec.column], b[spec.column], spec.direction, spec.nulls);
+      if (cmp !== 0) return cmp;
+    }
+    return bi.shardId < bj.shardId ? -1 : bi.shardId > bj.shardId ? 1 : 0;
+  };
+
+  // Binary min-heap for K > 4 turns O((offset + limit) * K) into O((offset + limit) * log K).
+  if (batches.length > 4) {
+    const heap: number[] = [];
+    const siftUp = (pos: number) => {
+      while (pos > 0) {
+        const parent = (pos - 1) >>> 1;
+        if (compareIdx(heap[pos]!, heap[parent]!) >= 0) break;
+        const tmp = heap[pos]!;
+        heap[pos] = heap[parent]!;
+        heap[parent] = tmp;
+        pos = parent;
+      }
+    };
+    const siftDown = (pos: number) => {
+      const n = heap.length;
+      for (;;) {
+        let smallest = pos;
+        const left = (pos << 1) + 1;
+        const right = left + 1;
+        if (left < n && compareIdx(heap[left]!, heap[smallest]!) < 0) smallest = left;
+        if (right < n && compareIdx(heap[right]!, heap[smallest]!) < 0) smallest = right;
+        if (smallest === pos) break;
+        const tmp = heap[pos]!;
+        heap[pos] = heap[smallest]!;
+        heap[smallest] = tmp;
+        pos = smallest;
+      }
+    };
     for (let i = 0; i < batches.length; i++) {
-      const batch = batches[i]!;
-      if (cursors[i]! >= batch.rows.length) continue;
-      if (best < 0) {
-        best = i;
+      if (batches[i]!.rows.length > 0) {
+        heap.push(i);
+        siftUp(heap.length - 1);
+      }
+    }
+    while (heap.length > 0 && result.length < limit) {
+      const best = heap[0]!;
+      const row = batches[best]!.rows[cursors[best]!++]!;
+      if (cursors[best]! < batches[best]!.rows.length) {
+        siftDown(0);
+      } else {
+        const last = heap.pop()!;
+        if (heap.length > 0) {
+          heap[0] = last;
+          siftDown(0);
+        }
+      }
+      if (lanes && laneCounts) {
+        const laneKey = String(row[lanes.by] ?? '__null__');
+        const seen = laneCounts.get(laneKey) ?? 0;
+        if (seen >= lanes.limit) continue;
+        laneCounts.set(laneKey, seen + 1);
+      }
+      if (skipped < offset) {
+        skipped += 1;
         continue;
       }
-      const a = batch.rows[cursors[i]!]!;
-      const b = batches[best]!.rows[cursors[best]!]!;
-      let cmp = 0;
-      for (const spec of order) {
-        cmp = compareOrderedValues(a[spec.column], b[spec.column], spec.direction, spec.nulls);
-        if (cmp !== 0) break;
-      }
-      if (cmp === 0) {
-        cmp = batch.shardId < batches[best]!.shardId ? -1 : batch.shardId > batches[best]!.shardId ? 1 : 0;
-      }
-      if (cmp < 0) best = i;
+      result.push(row);
+    }
+    return result;
+  }
+
+  while (result.length < limit) {
+    let best = -1;
+    for (let i = 0; i < batches.length; i++) {
+      if (cursors[i]! >= batches[i]!.rows.length) continue;
+      if (best < 0 || compareIdx(i, best) < 0) best = i;
     }
     if (best < 0) break;
     const row = batches[best]!.rows[cursors[best]!++]!;
@@ -135,9 +220,13 @@ function mergeShardedRows(
       if (seen >= lanes.limit) continue;
       laneCounts.set(laneKey, seen + 1);
     }
-    merged.push(row);
+    if (skipped < offset) {
+      skipped += 1;
+      continue;
+    }
+    result.push(row);
   }
-  return offset > 0 ? merged.slice(offset) : merged;
+  return result;
 }
 
 /** Enforce bounded scatter limits before fanning out across shards. */
@@ -402,10 +491,27 @@ export async function scatterBreakdown(
     counts: Array<number>;
   };
 
-  const groups = new Map<string, Acc>();
+  const groups = new Map<unknown, Acc>();
+  const singleKeyCol = keyCols.length === 1 ? keyCols[0]! : undefined;
   for (const res of results) {
     for (const row of res.rows) {
-      const groupKey = keyCols.length ? JSON.stringify(keyCols.map((k) => row[k] ?? null)) : '__all__';
+      let groupKey: unknown;
+      if (keyCols.length === 0) {
+        groupKey = '__all__';
+      } else if (singleKeyCol !== undefined) {
+        const v = row[singleKeyCol];
+        if (v === null || v === undefined) {
+          groupKey = null;
+        } else if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' || typeof v === 'bigint') {
+          groupKey = v;
+        } else {
+          groupKey = JSON.stringify([v]);
+        }
+      } else {
+        const tuple: unknown[] = [];
+        for (let k = 0; k < keyCols.length; k++) tuple.push(row[keyCols[k]!] ?? null);
+        groupKey = JSON.stringify(tuple);
+      }
       let acc = groups.get(groupKey);
       if (!acc) {
         const keys: Record<string, unknown> = {};

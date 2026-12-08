@@ -28,6 +28,10 @@ export type StoredApiToken = ReturnType<typeof captureStoredApiToken>;
 
 export interface SelfServiceTokenStore {
   listByAccount(appId: string, accountId: string): Promise<readonly StoredApiToken[]>;
+  /** Optional point lookup for O(1) revocation without loading all account tokens. */
+  getById?(appId: string, tokenId: string): Promise<StoredApiToken | undefined>;
+  /** Optional active-token counter for O(1) quota check during token issuance. */
+  countActiveByAccount?(appId: string, accountId: string, now: number): Promise<number>;
   insert(stored: StoredApiToken): Promise<void>;
   revoke(plan: ReturnType<typeof planApiTokenRevocation>): Promise<boolean>;
 }
@@ -144,8 +148,11 @@ export async function createPersonalApiToken(
       error: `ttlSeconds must be between 60 and ${PERSONAL_TOKEN_MAX_TTL_SECONDS}.`,
     };
   }
-  const existing = await store.listByAccount(app.id, caller.accountId);
-  const activeCount = existing.filter((row) => row.record.revokedAt === undefined && row.record.expiresAt > now).length;
+  const activeCount = store.countActiveByAccount
+    ? await store.countActiveByAccount(app.id, caller.accountId, now)
+    : (await store.listByAccount(app.id, caller.accountId)).filter(
+        (row) => row.record.revokedAt === undefined && row.record.expiresAt > now,
+      ).length;
   if (activeCount >= PERSONAL_TOKEN_MAX_ACTIVE) {
     return {
       status: 409,
@@ -195,10 +202,18 @@ export async function revokePersonalApiToken(
   if (typeof tokenId !== 'string' || !tokenId.trim()) {
     return { status: 400, code: 'invalid_token_id', error: 'Provide the tokenId to revoke.' };
   }
-  const rows = await store.listByAccount(appId, caller.accountId);
-  const target = rows.find(
-    (row) => row.record.id === tokenId && row.record.subject.kind === 'account' && row.record.subject.id === caller.accountId,
-  );
+  let target: StoredApiToken | undefined;
+  if (store.getById) {
+    const found = await store.getById(appId, tokenId);
+    if (found && found.record.id === tokenId && found.record.subject.kind === 'account' && found.record.subject.id === caller.accountId) {
+      target = found;
+    }
+  } else {
+    const rows = await store.listByAccount(appId, caller.accountId);
+    target = rows.find(
+      (row) => row.record.id === tokenId && row.record.subject.kind === 'account' && row.record.subject.id === caller.accountId,
+    );
+  }
   if (!target) {
     return { status: 404, code: 'token_not_found', error: 'No personal API token with that ID was found for your account.' };
   }
@@ -223,21 +238,38 @@ function readJsonSmall(req: IncomingMessage, maxBytes = 8192): Promise<Record<st
   return new Promise((resolve) => {
     const chunks: Buffer[] = [];
     let total = 0;
-    req.on('data', (chunk: Buffer | string) => {
+    let settled = false;
+    const finish = (value: Record<string, unknown> | undefined) => {
+      if (settled) return;
+      settled = true;
+      req.removeListener('data', onData);
+      req.removeListener('end', onEnd);
+      req.removeListener('error', onError);
+      resolve(value);
+    };
+    const onData = (chunk: Buffer | string) => {
       const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       total += buf.length;
-      if (total <= maxBytes) chunks.push(buf);
-    });
-    req.on('end', () => {
-      if (total > maxBytes) return resolve(undefined);
-      try {
-        const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
-        resolve(parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : undefined);
-      } catch {
-        resolve(undefined);
+      if (total > maxBytes) {
+        req.pause();
+        req.resume();
+        finish(undefined);
+        return;
       }
-    });
-    req.on('error', () => resolve(undefined));
+      chunks.push(buf);
+    };
+    const onEnd = () => {
+      try {
+        const parsed = JSON.parse(Buffer.concat(chunks, total).toString('utf8')) as unknown;
+        finish(parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : undefined);
+      } catch {
+        finish(undefined);
+      }
+    };
+    const onError = () => finish(undefined);
+    req.on('data', onData);
+    req.on('end', onEnd);
+    req.on('error', onError);
   });
 }
 

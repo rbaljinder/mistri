@@ -18,15 +18,15 @@ Adapted directly from [`laravel/laravel-framework-benchmarking-2026`](https://gi
 - **CPU isolation:** Server pinned to **1 vCPU** (`taskset -c 0`); k6 load generator pinned to a separate core (`taskset -c 1`); HTTP compression disabled (`encoding=identity`); every response parsed and validated row-by-row in k6.
 - **Peak RPS definition (`analyze.mjs`):** Highest sustained 10-second full window with `0` HTTP errors and `0` k6 check failures.
 
-## API Reference Results (1 vCPU Linux VM, Node 24.23, PostgreSQL 16, Mistri v1.7.0)
+## API Reference Results (1 vCPU Linux VM, Node 24.23, PostgreSQL 16, Mistri Wave 4)
 
 | Target | Auth / RBAC / OpenAPI | Cold Start | Steady 50 RPS (p50 / p95 / p99) | Steady CPU | Steady RSS | Ramp Clean Peak RPS | Ramp Total OK | Ramp Peak RSS |
 |---|---|---:|---:|---:|---:|---:|---:|---:|
 | **Fastify 5 + `pg`** *(raw Node ceiling)* | None (bare route) | 468 ms | 3.39 / 10.35 / 18.73 ms | 7.2% | 94.0 MiB | **1,002.9 RPS** | 90,406 | 223.7 MiB |
 | **TanStack Start + Nitro + `pg`** | None (bare route) | 297 ms | 3.91 / 9.99 / 16.00 ms | 9.5% | 129.7 MiB | **921.0 RPS** | 90,591 | 344.6 MiB |
+| **Mistri App API** | **Bearer + RBAC + HMAC + OpenAPI** | **874 ms** | **2.73 / 7.59 / 219.65 ms** | **11.0%** | **229.4 MiB** | **820.4 RPS** | **81,358** | **394.5 MiB** |
 | **Laravel Rust**† *(ORM `.paginate(50)`)* | None (bare route) | < 50 ms | 2.59 / 4.76 / 6.96 ms | 5.4% | 26.7 MiB | **740.3 RPS** | 76,354 | 90.0 MiB |
-| **Mistri App API** | **Bearer + RBAC + HMAC + OpenAPI** | **1,025 ms** | **3.47 / 8.82 / 16.63 ms** | **11.4%** | **255.6 MiB** | **717.7 RPS** | **76,457** | **394.4 MiB** |
-| **Mistri `/api/view/run`** | Dynamic view planner | **686 ms** | **4.57 / 12.25 / 26.85 ms** | **12.8%** | **258.2 MiB** | **561.2 RPS*** | **59,508*** | 469.5 MiB |
+| **Mistri `/api/view/run`** | Dynamic view planner | **640 ms** | **4.21 / 13.10 / 23.11 ms** | **9.9%** | **257.3 MiB** | **706.4 RPS*** | **63,960*** | **437.8 MiB** |
 | **Next.js 16 + `pg`** *(App Router)* | None (bare route) | 906 ms | 6.48 / 16.35 / 26.26 ms | 15.9% | 262.5 MiB | **452.6 RPS** | 55,258 | 418.5 MiB |
 
 ## ISR / Cached HTML Reference Results (`bench-ssr.js`, 30s Revalidation, 1 vCPU, Node 24.23, PG 16)
@@ -35,7 +35,7 @@ Traffic mix: `70%` latest-50 feed HTML + `30%` single chirp detail HTML (`200` c
 
 | Target | Caching Strategy | Cold Start | Steady 50 RPS (p50 / p95 / p99) | Steady CPU | Steady RSS | Ramp Clean Peak RPS | Ramp Total OK | Ramp Peak RSS |
 |---|---|---:|---:|---:|---:|---:|---:|---:|
-| **Mistri Public SSR + ISR** | Built-in 30s in-memory ISR (`fresh: 30s, stale: 5m`) | 2,339 ms‡ | **1.39 / 13.39 / 20.16 ms** | **9.3%** | 333.9 MiB | **1,954.2 RPS** | **144,249** *(0 errors)* | 525.0 MiB |
+| **Mistri Public SSR + ISR** | Built-in 30s in-memory ISR (`fresh: 30s, stale: 5m`) | **1,906 ms‡** | **0.98 / 8.86 / 16.25 ms** | **8.4%** | **275.6 MiB** | **1,992.6 RPS** | **146,640** *(0 errors)* | **500.9 MiB** |
 | **Next.js 16 App Router ISR** | 30s ISR on `/feed` & `/chirps/[id]` (`generateStaticParams` + `React.cache`) | 819 ms | 2.93 / 25.74 / 44.32 ms | 18.6% | 265.3 MiB | **1,116.1 RPS** | 108,767 | 386.6 MiB |
 
 ## Uncached Dynamic SSR Reference Results (`bench-ssr.js`, Live PG + React SSR Every Request)
@@ -45,17 +45,21 @@ Every request executes a live PostgreSQL query and renders full HTML dynamically
 | Target | Rendering | Cold Start | Steady 50 RPS (p50 / p95 / p99) | Steady CPU | Steady RSS | Ramp Clean Peak RPS | Ramp Total OK | Ramp Peak RSS |
 |---|---|---:|---:|---:|---:|---:|---:|---:|
 | **TanStack Start + Nitro SSR** | Minimal React SSR (`<ul><li>` + `createServerFn`) | 375 ms | **4.97 / 11.11 / 21.25 ms** | **17.0%** | **249.2 MiB** | **459.2 RPS** | **54,139** | **370.4 MiB** |
-| **Next.js 16 App Router Dynamic** | `force-dynamic` RSC (`<ul><li>` + `React.cache`) | 933 ms | **9.89** / 41.75 / 62.53 ms | **38.7%** | **372.8 MiB** | **128.4 RPS** | 20,831 | 516.9 MiB |
-| **Mistri Public Dynamic SSR** | Uncached `definePage` (`Card`/`Stack` UI + hydration payload) | 1,770 ms‡ | 10.23 / **25.90** / 88.67 ms | 40.1% | 485.8 MiB | **120.9 RPS** | 19,284 | 609.6 MiB |
+| **Mistri Public Dynamic SSR** | Uncached `definePage` (`Card`/`Stack` UI + hydration payload) | **1,425 ms‡** | 10.40 / **26.00** / **53.94 ms** | **31.6%** | **315.6 MiB** | **150.4 RPS** | **26,587** | 573.8 MiB |
+| **Next.js 16 App Router Dynamic** | `force-dynamic` RSC (`<ul><li>` + `React.cache`) | 933 ms | **9.89** / 41.75 / 62.53 ms | 38.7% | 372.8 MiB | **128.4 RPS** | 20,831 | **516.9 MiB** |
 
 ### Methodology Notes (Apples-to-Apples Transparency)
 
 - **What Mistri App API includes out of the box (zero response caching):** Every API request hits live PostgreSQL 16 (`SELECT ... FROM chirps JOIN authors ...`). Neither Mistri nor any reference app caches JSON API responses. Mistri's default 30s `MISTRI_API_READ_CACHE` caches only bearer-token verification (push-invalidated via `LISTEN/NOTIFY` on revoke) and schema-catalog trust (reset immediately on DDL drift). Every request still enforces bearer-token auth, RBAC role & column projection, AES-256-GCM authenticated cursor sealing/verification, schema-drift protection, and OpenAPI wire codec validation, whereas the Fastify, TanStack Start, Next.js, and Laravel Rust routes are bare unauthenticated handlers.
-- **Wave 3 & v1.7.0 deltas on Mistri:** Compared to the prior v1.2 baseline (`509.9 RPS`, `2,058 ms` cold start, `303.9 / 445.5 MiB` RSS), Wave 3 (tuple-mode PG rows, direct streaming JSON serialization, prepared 0-param queries, snapshot catalog trust, lean server/SSR bundles) lifted **Mistri App API** by **+40.8% clean peak RPS** (`717.7 RPS`, **1.59×** bare Next.js 16 and **97%** of bare Laravel Rust, with matching total OK `76,457` vs `76,354`), cut cold start in half (`1,025 ms`), and trimmed steady/peak RSS by **~50 MiB**. **Mistri `/api/view/run`** improved from `356.9` to `561.2 RPS` (+57%, **1.24×** bare Next.js 16) and `17,228` to `59,508` total OK requests (**3.45×**).
+- **Wave 4 deltas vs `v1.7.0`:**
+  - **Mistri App API:** `717.7` → **`820.4 RPS`** (**+14.3%**, **1.11×** bare Laravel Rust and **1.81×** bare Next.js 16), `76,457` → **`81,358`** total OK, cold start `1,025` → **`874 ms`** (**-14.7%**, faster than Next.js 16), steady p50 `3.47` → **`2.73 ms`** (**-21.3%**), steady RSS `255.6` → **`229.4 MiB`** (**-26.2 MiB**).
+  - **Mistri `/api/view/run`:** `561.2` → **`706.4 RPS`** (**+25.9%**, **1.56×** bare Next.js 16), `59,508` → **`63,960`** total OK, cold start `686` → **`640 ms`**, steady CPU `12.8%` → **`9.9%`** (**-22.7%**), peak RSS `469.5` → **`437.8 MiB`**.
+  - **Mistri Public SSR + 30s ISR:** `1,954.2` → **`1,992.6 RPS`** (**1.79×** Next.js 16 ISR, `146,640` OK, `0` errors), cold start `2,339` → **`1,906 ms`** (**-18.5%**), sub-millisecond steady p50 `1.39` → **`0.98 ms`** (**-29.5%**), steady RSS `333.9` → **`275.6 MiB`** (**-58.3 MiB**).
+  - **Mistri Public Dynamic SSR (uncached):** `120.9` → **`150.4 RPS`** (**+24.4%**, **1.17×** Next.js 16 `force-dynamic`), `19,284` → **`26,587`** total OK (**+37.9%**), cold start `1,770` → **`1,425 ms`** (**-19.5%**), steady p99 `88.67` → **`53.94 ms`** (**-39.2%**), steady CPU `40.1%` → **`31.6%`**, steady RSS `485.8` → **`315.6 MiB`** (**-170.2 MiB / -35.0%**).
 - **†Laravel Rust reference row:** Carried forward from the prior 1-vCPU baseline run on the same VM class (`Fastify 5` measured `1,023.7 RPS` in that run vs `1,002.9 RPS` here, ~2% host variance). Laravel Rust's ORM (`Chirp::query().with(Chirp::author).order_by(Chirp::id.desc()).paginate(50)`) executes 3 SQL queries per feed page (`COUNT(*)`, `chirps`, and eager-loaded `authors`), whereas the Node reference apps and Mistri execute a single `JOIN` query with keyset pagination. Even with 3× SQL queries, native Rust uses 4–10× less RAM, `< 50 ms` cold start, and the lowest idle-load CPU.
 - **\*Mistri `/api/view/run` overload shedding:** Sheds excess load past saturation with fast `503`s to keep tail latency bounded rather than queuing unboundedly.
-- **ISR vs Uncached Dynamic SSR transparency:** Splitting cached ISR from uncached dynamic SSR keeps both comparisons apples-to-apples. With `30s` ISR enabled on both feed and detail routes, Mistri's in-memory ISR cache delivers **1.75×** Next.js 16 ISR (`1,954.2` vs `1,116.1 RPS`) at **half the steady CPU** (`9.3%` vs `18.6%`), **2.1× faster steady p50**, and `0` errors. With HTML caching completely disabled (live PG + React SSR on every request), Mistri (`120.9 RPS`, `40.1%` steady CPU) tracks right alongside Next.js 16 `force-dynamic` (`128.4 RPS`, `38.7%` steady CPU) while rendering full `@mistriwork/mistri/page` components (`Card`, `Stack`, `Heading`) and hydration payloads; TanStack Start + Nitro (`459.2 RPS`) leads uncached bare SSR by ~3.6–3.8× with minimal markup and thin Nitro routing.
-- **‡Mistri SSR cold start:** Includes on-the-fly esbuild compilation of `pages/feed.page.tsx` and `pages/chirp.page.tsx` from source on first request (whereas Next.js and TanStack Start pre-compile during `npm run build`).
+- **ISR vs Uncached Dynamic SSR transparency:** Splitting cached ISR from uncached dynamic SSR keeps both comparisons apples-to-apples. With `30s` ISR enabled on both feed and detail routes, Mistri's in-memory ISR cache delivers **1.79×** Next.js 16 ISR (`1,992.6` vs `1,116.1 RPS`) at **less than half the steady CPU** (`8.4%` vs `18.6%`), **3.0× faster steady p50** (`0.98` vs `2.93 ms`), and `0` errors. With HTML caching completely disabled (live PG + React SSR on every request), Mistri (`150.4 RPS`, `31.6%` steady CPU, `315.6 MiB` steady RSS) now beats Next.js 16 `force-dynamic` (`128.4 RPS`, `38.7%` CPU, `372.8 MiB` RSS) by **+17.1%** while rendering full `@mistriwork/mistri/page` components (`Card`, `Stack`, `Heading`) and hydration payloads; TanStack Start + Nitro (`459.2 RPS`) leads uncached bare SSR with minimal markup and thin Nitro routing.
+- **‡Mistri SSR cold start:** Includes on-the-fly Rolldown compilation of `pages/feed.page.tsx` and `pages/chirp.page.tsx` from source on first request (whereas Next.js and TanStack Start pre-compile during `npm run build`).
 
 ## Running Locally
 

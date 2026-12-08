@@ -205,6 +205,85 @@ export function appFaceHead(
   );
 }
 
+export interface LookHead {
+  readonly looks: readonly string[];
+  readonly faces: readonly string[];
+  readonly appFaces: string;
+  readonly density: string | undefined;
+  readonly scheme: 'dark' | 'dark-only' | undefined;
+  readonly grounds: PageGrounds | undefined;
+}
+
+const EMPTY_LOOK_HEAD: LookHead = Object.freeze({
+  looks: Object.freeze([]),
+  faces: Object.freeze([]),
+  appFaces: '',
+  density: undefined,
+  scheme: undefined,
+  grounds: undefined,
+});
+
+const lookHeadCache = new WeakMap<object, Map<string, LookHead>>();
+const LOOK_HEAD_CAP = 16;
+
+/** Compute all six look-derived head fields in one `wornTheme` resolution (WeakMap-cached per `ui` when unbranded). */
+export function lookHeadFor(
+  ui: LookChoice | undefined,
+  shown: (href: string) => string,
+  mountBase: string,
+  audience?: Audience,
+  branded?: ThemeDefinition,
+): LookHead {
+  if (!ui && !branded) return EMPTY_LOOK_HEAD;
+  if (ui && !branded) {
+    const key = `${mountBase}\0${audience?.public ? '1' : '0'}\0${audience?.roles?.length ? audience.roles.join(',') : ''}`;
+    let byAudience = lookHeadCache.get(ui);
+    const cached = byAudience?.get(key);
+    if (cached) return cached;
+    const theme = wornTheme(ui, audience);
+    const result: LookHead = theme
+      ? Object.freeze({
+          looks: recipeAttributes(theme).sheets,
+          faces: kitFaces(theme),
+          appFaces: appFaceHeadFromTheme(theme, shown, false),
+          density: theme.density,
+          scheme: theme.scheme,
+          grounds: groundsOf(theme),
+        })
+      : EMPTY_LOOK_HEAD;
+    if (!byAudience) {
+      byAudience = new Map();
+      lookHeadCache.set(ui, byAudience);
+    }
+    if (byAudience.size >= LOOK_HEAD_CAP) byAudience.delete(byAudience.keys().next().value!);
+    byAudience.set(key, result);
+    return result;
+  }
+  const theme = wornTheme(ui, audience);
+  const picked = Boolean(branded?.faces?.length);
+  const faceTheme = picked ? branded : theme;
+  return {
+    looks: [...new Set([...(theme ? recipeAttributes(theme).sheets : []), ...(branded ? recipeAttributes(branded).sheets : [])])],
+    faces: [...new Set([...kitFaces(theme), ...kitFaces(branded)])],
+    appFaces: faceTheme ? appFaceHeadFromTheme(faceTheme, shown, picked) : '',
+    density: branded ? branded.density : theme?.density,
+    scheme: branded ? branded.scheme : theme?.scheme,
+    grounds: branded ? groundsOf(branded) : theme ? groundsOf(theme) : undefined,
+  };
+}
+
+function appFaceHeadFromTheme(theme: ThemeDefinition, shown: (href: string) => string, picked: boolean): string {
+  const rules = faceRules(theme, shown);
+  if (!rules) return '';
+  const preload = (face: ThemeFaceDefinition | undefined) =>
+    face?.href
+      ? `    <link rel="preload" as="font" type="${face.href.endsWith('.woff') ? 'font/woff' : 'font/woff2'}" crossorigin href="${shown(face.href)}">\n`
+      : '';
+  const heading = headingFace(theme);
+  const body = picked ? uiFace(theme) : undefined;
+  return preload(heading) + (body && body !== heading ? preload(body) : '') + `    <style id="mistri-theme-faces">${rules}</style>\n`;
+}
+
 /** A built look sheet's file, `assets/lumenLook-<hash>.css`, or a face's, `assets/interFace-<hash>.css`, by the sheet's name. */
 /** The chrome's words in one language (vite.config.ts LOCALE_GROUP): `assets/copy.es-<hash>.js`. */
 const WORDS_FILE = /^assets\/copy\.([a-z]{2,3})-[\w-]+\.js$/;

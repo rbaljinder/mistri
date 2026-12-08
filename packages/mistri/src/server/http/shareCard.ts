@@ -129,12 +129,28 @@ export function cardVersion(card: ShareCard): string {
 
 let loader: () => Promise<CardDrawing | undefined> = async () => (await import('./shareCardDraw.js')).loadCardDrawing();
 let loading: Promise<CardDrawing | undefined> | undefined;
-const drawing = () => (loading ??= loader().catch(() => undefined));
+let drawingSettled = false;
+let drawingAvailable = false;
+const drawing = () =>
+  (loading ??= loader()
+    .catch(() => undefined)
+    .then((fn) => {
+      drawingSettled = true;
+      drawingAvailable = Boolean(fn);
+      return fn;
+    }));
+
+/** Synchronous check: true once the optional share-card renderer has been confirmed absent. */
+export function shareCardUnavailable(): boolean {
+  return drawingSettled && !drawingAvailable;
+}
 
 /** Another drawing, or none (`async () => undefined`): for a test, which must say what it stands in for. */
 export function drawShareCardsWith(load: () => Promise<CardDrawing | undefined>): void {
   loader = load;
   loading = undefined;
+  drawingSettled = false;
+  drawingAvailable = false;
   kept.clear();
   keptBytes = 0;
 }
@@ -155,7 +171,7 @@ export async function shareCardImage(
   card: ShareCard | undefined,
   locale?: string,
 ): Promise<string | undefined> {
-  if (!card) return undefined;
+  if (!card || shareCardUnavailable()) return undefined;
   const draw = await drawing();
   if (!draw || draw.drawable?.(card) === false) return undefined;
   const query = new URLSearchParams({ path: inside, ...(locale && CARD_LOCALE.test(locale) ? { locale } : {}), v: cardVersion(card) });

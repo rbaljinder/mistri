@@ -304,7 +304,13 @@ function wrapSharedCss(ids: readonly string[], css: string): string {
  */
 export async function compilePageModule(dir: string, decl: ComponentDecl): Promise<string | undefined> {
   const bundler = await loadRolldown();
-  return bundler ? (await compileOne(bundler, dir, decl, false)).code : undefined;
+  if (!bundler) return undefined;
+  const built = await compileOne(bundler, dir, decl, false, [], false, true);
+  /* Fallback to single-file output only if a dynamic import shared code into a static relative chunk import. */
+  if (built.chunks.length && /(?:^|\n)\s*import\b[^;]*from\s*["']\.\/chunks\//.test(built.code)) {
+    return (await compileOne(bundler, dir, decl, false, [], false, false)).code;
+  }
+  return built.code;
 }
 
 const ENTRY_PLACEHOLDER = '__mistri_entry__.js';

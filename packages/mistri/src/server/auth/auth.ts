@@ -27,7 +27,7 @@ import { installedBetterAuthVersion } from './betterAuthBundle.js';
 import { loadBetterAuthModules, sessionCookieName, type AuthLike, type LoadedBetterAuthModules } from './betterAuthLoader.js';
 import { buildModernAuthPlugins, hasModernAuthPlugins } from './authModernPlugins.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { isProxy } from 'node:util/types';
 import { TENANT_OIDC, TENANT_SAML, signInOf, type AppSignIn } from '../../shared/appModel.js';
 import { isAuthProvider } from '../../shared/appAuthGrants.js';
@@ -41,7 +41,6 @@ import { isSurfaceToken, issueSurfaceToken, readSurfaceToken, surfaceTokenTtl, S
 import { LOADED_APP_KEYS } from '../app/appKeys.js';
 import type { LoadedApp } from '../app/apps.js';
 import { captureCompiledComponents } from '../app/componentCapture.js';
-import { configLocations } from '@mistriwork/engine/server/config/locations.js';
 import { createAccountProfileHandler } from './accountProfile.js';
 import { createAccountAdministration, type AccountAdminApi, type AccountAdministrationRuntime } from './accountAdministration.js';
 import { ADMIN_ROLE, rolesOf } from '../../shared/accountAdministration.js';
@@ -69,7 +68,6 @@ import {
 import { isPostgresAuthStore, openPostgresAuthStore, openSqliteAuthStore, storeFailureBeneath, type AuthStoreHandle } from './authStore.js';
 import { cloneSessionAnswer, createCredentialDigestCache } from './authStoreReads.js';
 import { readPostgresSessionDirect } from './fastSessionRead.js';
-import { expandEnvReferences } from '@mistriwork/engine/server/auth/credentials.js';
 import type { PgQuery, PgPool } from '@mistriwork/engine/adapters/postgresPool.js';
 import { withPostgresAuthModels } from '../../adapters/auth/postgresAuthStore.js';
 
@@ -949,25 +947,8 @@ export function signInInfo(runtime: AppAuthRuntime, appName: string): Record<str
  * Where the session store lives when the manifest does not say: the config
  * directory mistri already keeps, named for the app.
  */
-function defaultStore(appId: string, env: NodeJS.ProcessEnv): string {
-  const locations = configLocations(undefined, env);
-  const home = dirname(locations[locations.length - 1]);
-  return join(home, 'auth', `${appId}.db`);
-}
-
-/** Resolve without opening: deployment preflight must be able to keep the
- * native session store separate from an existing application database.
- * A `postgres://` URL is returned as written, after `${NAME}` expansion so
- * the manifest can name the password (or the whole URL) by reference the
- * way a connection does. Only the braced form: a bare `$` in a store URL is
- * literal, since a password may contain one. A file path is never expanded. */
-export function appAuthStore(loaded: LoadedApp, env: NodeJS.ProcessEnv = process.env): string {
-  const store = loaded.app.auth?.store;
-  if (!store) return defaultStore(loaded.app.id, env);
-  const named = /^\$\{|^postgres(ql)?:\/\//i.test(store) ? expandEnvReferences(store, env) : store;
-  if (isPostgresAuthStore(named)) return named;
-  return isAbsolute(named) ? named : resolve(loaded.dir ?? dirname(loaded.path), named);
-}
+export { appAuthStore } from './authStorePath.js';
+import { appAuthStore } from './authStorePath.js';
 
 /** The config directory `mistri dev` gives the App in `appDir` (devMode.ts): its default auth store is under it. */
 export const devConfigHome = (appDir: string) => join(appDir, '.mistri', 'config');

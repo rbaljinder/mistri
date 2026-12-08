@@ -32,15 +32,23 @@ export function assertApiTokenSecretId(value: unknown): asserts value is string 
 export function assertApiTokenDigest(value: unknown): asserts value is string {
   if (typeof value !== 'string' || value.length !== 64 || !/^[0-9a-f]{64}$/.test(value)) refuse();
 }
+const PARSED_TOKEN_CACHE = new Map<string, Readonly<{ tokenId: string; secret: string }>>();
+const PARSED_TOKEN_CAP = 512;
+
 function parse(raw: unknown): Readonly<{ tokenId: string; secret: string }> {
   if (typeof raw !== 'string' || raw.length !== 85 || !raw.startsWith('twa1.') || raw[41] !== '.') return refuse();
+  const cached = PARSED_TOKEN_CACHE.get(raw);
+  if (cached) return cached;
   const tokenId = raw.slice(5, 41),
     secret = raw.slice(42);
   assertApiTokenSecretId(tokenId);
   if (!/^[A-Za-z0-9_-]{43}$/.test(secret)) return refuse();
   const bytes = Buffer.from(secret, 'base64url');
   if (bytes.length !== 32 || bytes.toString('base64url') !== secret) return refuse();
-  return Object.freeze({ tokenId, secret });
+  const parsed = Object.freeze({ tokenId, secret });
+  if (PARSED_TOKEN_CACHE.size >= PARSED_TOKEN_CAP) PARSED_TOKEN_CACHE.delete(PARSED_TOKEN_CACHE.keys().next().value!);
+  PARSED_TOKEN_CACHE.set(raw, parsed);
+  return parsed;
 }
 function digest(appId: string, tokenId: string, secret: string): Buffer {
   // Tuple framing prevents concatenation ambiguity. No mutable grants or roles

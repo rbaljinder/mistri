@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import type { LoadedApp } from '../app/apps.js';
 import { AUTHORITY_LOCK, checkAuthorityLock } from '../app/authorityLock.js';
 import type { ConnectionConfig } from '@mistriwork/engine/server/connections.js';
-import { appAuthStore } from '../auth/auth.js';
+import { appAuthStore } from '../auth/authStorePath.js';
 import { resolveConnection } from '@mistriwork/engine/server/auth/credentials.js';
 import { captureTenantData } from '@mistriwork/engine/server/evidence.js';
 import { assertApiTokenAppId } from '../api/apiTokenSecret.js';

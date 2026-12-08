@@ -558,100 +558,129 @@ export function withHead(html: string, head: ShellTitle | undefined): string {
     out = out.replace(/(\s(?:src|href)=")\/(?=assets\/)/g, (_, attribute: string) => `${attribute}${base}/`);
   }
   /* Before any script reads them: index.html's first script keys its startup colours by App and stamps its scheme. */
-  const beforeScripts = (meta: string) => {
-    out = /<meta charset[^>]*>/i.test(out)
-      ? out.replace(/<meta charset[^>]*>/i, (match) => `${match}\n    ${meta}`)
-      : /<head>/i.test(out)
-        ? out.replace(/<head>/i, (match) => `${match}${meta}`)
-        : out.replace(/<title>|<script/i, (match) => `${meta}${match}`);
-  };
-  if (head!.mount) beforeScripts(`<meta name="mistri-mount" content="${escapeHtml(head!.mount.json)}">`);
-  if (head!.rewrittenPath) beforeScripts(`<meta name="mistri-rewritten-path" content="${escapeHtml(head!.rewrittenPath)}">`);
+  const earlyMetas: string[] = [];
+  if (head!.mount) earlyMetas.push(`<meta name="mistri-mount" content="${escapeHtml(head!.mount.json)}">`);
+  if (head!.rewrittenPath) earlyMetas.push(`<meta name="mistri-rewritten-path" content="${escapeHtml(head!.rewrittenPath)}">`);
   /* Read by the entry before it starts a main (packages/kit/src/client/shellStart.js): the Workbench's, not an App's. */
-  if (head!.workbench) beforeScripts('<meta name="mistri-shell" content="workbench">');
-  if (head!.scheme) beforeScripts(`<meta name="mistri-scheme" content="${escapeHtml(head!.scheme)}">`);
+  if (head!.workbench) earlyMetas.push('<meta name="mistri-shell" content="workbench">');
+  if (head!.scheme) earlyMetas.push(`<meta name="mistri-scheme" content="${escapeHtml(head!.scheme)}">`);
   /* Before the scripts too: the first one keys its cached startup colours by the look these grounds say. */
-  if (head!.grounds) beforeScripts(groundsMeta(head!.grounds!).replace(/\n  /g, '\n    '));
-  if (head!.observe)
-    out = out.replace(/<\/head>/i, () => `  <meta name="mistri-observe" content="${escapeHtml(head!.observe!)}">\n  </head>`);
-  if (head!.density)
-    out = out.replace(/<\/head>/i, () => `  <meta name="mistri-density" content="${escapeHtml(head!.density!)}">\n  </head>`);
+  if (head!.grounds) earlyMetas.push(groundsMeta(head!.grounds!).replace(/\n  /g, '\n    '));
+  if (earlyMetas.length) {
+    /* Preserve reverse insertion order from sequential beforeScripts calls so markup is byte-identical. */
+    earlyMetas.reverse();
+    const joined = earlyMetas.join('\n    ');
+    const charsetMatch = /<meta charset[^>]*>/i.exec(out);
+    if (charsetMatch) {
+      const idx = charsetMatch.index + charsetMatch[0].length;
+      out = `${out.slice(0, idx)}\n    ${joined}${out.slice(idx)}`;
+    } else {
+      const headMatch = /<head>/i.exec(out);
+      if (headMatch) {
+        const idx = headMatch.index + headMatch[0].length;
+        out = `${out.slice(0, idx)}${earlyMetas.join('')}${out.slice(idx)}`;
+      } else {
+        out = out.replace(/<title>|<script/i, (match) => `${earlyMetas.join('')}${match}`);
+      }
+    }
+  }
+  const headTail: string[] = [];
+  if (head!.observe) headTail.push(`  <meta name="mistri-observe" content="${escapeHtml(head!.observe!)}">\n`);
+  if (head!.density) headTail.push(`  <meta name="mistri-density" content="${escapeHtml(head!.density!)}">\n`);
   /* An installable App: its manifest, and the script that registers its
      worker once the page has loaded. Both from this origin, so no inline
      script is needed and the page's policy admits them as they stand. */
-  if (head!.pwa)
-    out = out.replace(
-      /<\/head>/i,
-      () =>
-        `  <link rel="manifest" href="${escapeHtml(head!.pwa!.manifest)}">\n  <script src="${escapeHtml(head!.pwa!.register)}" defer></script>\n  </head>`,
+  if (head!.pwa) {
+    headTail.push(
+      `  <link rel="manifest" href="${escapeHtml(head!.pwa!.manifest)}">\n  <script src="${escapeHtml(head!.pwa!.register)}" defer></script>\n`,
     );
+  }
   /* The kit's module is fetched beside the entry rather than after it, and its sheet is a link in the head, so the
      first render draws the kit's controls in the kit's rules: nothing is swapped, and nothing moves, after paint. */
   if (head!.uiKit && !head!.workbench) {
     const kit = head!.uiKit;
     const css = kit.css ? `  <link rel="stylesheet" href="${escapeHtml(kit.css)}" data-component-css="ui-kit">\n` : '';
-    out = out.replace(
-      /<\/head>/i,
-      () =>
-        `  <link rel="modulepreload" crossorigin href="${escapeHtml(kit.js)}">\n${css}` +
-        `  <meta name="mistri-ui-kit" content="${escapeHtml(kit.js)}"${kit.css ? ` data-css="${escapeHtml(kit.css)}"` : ''}>\n  </head>`,
+    headTail.push(
+      `  <link rel="modulepreload" crossorigin href="${escapeHtml(kit.js)}">\n${css}` +
+        `  <meta name="mistri-ui-kit" content="${escapeHtml(kit.js)}"${kit.css ? ` data-css="${escapeHtml(kit.css)}"` : ''}>\n`,
     );
   }
   if ((head!.layoutAssets?.length || head!.pageAsset) && !head!.workbench) {
     const sharedSeen = new Set<string>();
-    const sharedLinks: string[] = [];
-    for (const asset of [...(head!.layoutAssets ?? []), ...(head!.pageAsset ? [head!.pageAsset] : [])]) {
-      for (const href of asset.sharedCss ?? []) {
-        if (sharedSeen.has(href)) continue;
-        sharedSeen.add(href);
-        sharedLinks.push(`  <link rel="stylesheet" href="${escapeHtml(href)}" data-component-css="shared">\n`);
+    const layoutList = head!.layoutAssets;
+    if (layoutList) {
+      for (let i = 0; i < layoutList.length; i++) {
+        const shared = layoutList[i]!.sharedCss;
+        if (!shared) continue;
+        for (let j = 0; j < shared.length; j++) {
+          const href = shared[j]!;
+          if (sharedSeen.has(href)) continue;
+          sharedSeen.add(href);
+          headTail.push(`  <link rel="stylesheet" href="${escapeHtml(href)}" data-component-css="shared">\n`);
+        }
       }
     }
-    if (sharedLinks.length) out = out.replace(/<\/head>/i, () => `${sharedLinks.join('')}  </head>`);
+    if (head!.pageAsset?.sharedCss) {
+      const shared = head!.pageAsset.sharedCss;
+      for (let j = 0; j < shared.length; j++) {
+        const href = shared[j]!;
+        if (sharedSeen.has(href)) continue;
+        sharedSeen.add(href);
+        headTail.push(`  <link rel="stylesheet" href="${escapeHtml(href)}" data-component-css="shared">\n`);
+      }
+    }
   }
   if (head!.layoutAssets?.length && !head!.workbench) {
-    const tags = head!.layoutAssets
-      .map((asset) => {
-        const css = asset.css
-          ? `  <link rel="stylesheet" href="${escapeHtml(asset.css)}" data-component-css="${escapeHtml(asset.id)}">\n`
-          : '';
-        return `  <link rel="modulepreload" crossorigin href="${escapeHtml(asset.js)}">\n${css}`;
-      })
-      .join('');
-    out = out.replace(/<\/head>/i, () => `${tags}  </head>`);
+    for (const asset of head!.layoutAssets) {
+      const css = asset.css
+        ? `  <link rel="stylesheet" href="${escapeHtml(asset.css)}" data-component-css="${escapeHtml(asset.id)}">\n`
+        : '';
+      headTail.push(`  <link rel="modulepreload" crossorigin href="${escapeHtml(asset.js)}">\n${css}`);
+    }
   }
   if (head!.pageAsset && !head!.workbench) {
     const asset = head!.pageAsset;
     const css = asset.css ? `  <link rel="stylesheet" href="${escapeHtml(asset.css)}" data-component-css="${escapeHtml(asset.id)}">\n` : '';
-    out = out.replace(/<\/head>/i, () => `  <link rel="modulepreload" crossorigin href="${escapeHtml(asset.js)}">\n${css}  </head>`);
+    headTail.push(`  <link rel="modulepreload" crossorigin href="${escapeHtml(asset.js)}">\n${css}`);
   }
   /* Replaced by a function, never a replacement string: a string's `$&`,
      `` $` `` and `$'` are patterns, and a record's name is anybody's text —
      `$'` in a title would pour the rest of the page into it. */
   const title = head?.title && `<title>${escapeHtml(head.title)}</title>`;
-  const canonical = head?.canonical ? `  <link rel="canonical" href="${escapeHtml(head.canonical)}">\n` : '';
-  const robots = head?.robots ? `  <meta name="robots" content="${escapeHtml(head.robots)}">\n` : '';
-  const alternates = (head?.alternates ?? [])
-    .filter((item) => item.hrefLang && item.href)
-    .map((item) => `  <link rel="alternate" hreflang="${escapeHtml(item.hrefLang)}" href="${escapeHtml(item.href)}">\n`)
-    .join('');
-  const extraMeta = (head?.meta ?? [])
-    .filter((item) => (item.name || item.property) && item.content)
-    .map((item) =>
-      item.property
-        ? `  <meta property="${escapeHtml(item.property)}" content="${escapeHtml(item.content)}">\n`
-        : `  <meta name="${escapeHtml(item.name!)}" content="${escapeHtml(item.content)}">\n`,
-    )
-    .join('');
-  const social = head?.social ? socialMeta(head.social) : '';
-  const jsonLdList = head?.jsonLd ? (Array.isArray(head.jsonLd) ? head.jsonLd : [head.jsonLd]) : [];
-  const jsonLd = jsonLdList
-    .filter((entry) => entry && typeof entry === 'object')
-    .map((entry) => `  <script type="application/ld+json">${escapeJsonScript(entry)}</script>\n`)
-    .join('');
-  const headExtras = `${canonical}${robots}${alternates}${extraMeta}${social}${jsonLd}`;
+  if (head?.canonical) headTail.push(`  <link rel="canonical" href="${escapeHtml(head.canonical)}">\n`);
+  if (head?.robots) headTail.push(`  <meta name="robots" content="${escapeHtml(head.robots)}">\n`);
+  if (head?.alternates?.length) {
+    for (const item of head.alternates) {
+      if (item.hrefLang && item.href) {
+        headTail.push(`  <link rel="alternate" hreflang="${escapeHtml(item.hrefLang)}" href="${escapeHtml(item.href)}">\n`);
+      }
+    }
+  }
+  if (head?.meta?.length) {
+    for (const item of head.meta) {
+      if ((item.name || item.property) && item.content) {
+        headTail.push(
+          item.property
+            ? `  <meta property="${escapeHtml(item.property)}" content="${escapeHtml(item.content)}">\n`
+            : `  <meta name="${escapeHtml(item.name!)}" content="${escapeHtml(item.content)}">\n`,
+        );
+      }
+    }
+  }
+  if (head?.social) headTail.push(socialMeta(head.social));
+  if (head?.jsonLd) {
+    const jsonLdList = Array.isArray(head.jsonLd) ? head.jsonLd : [head.jsonLd];
+    for (const entry of jsonLdList) {
+      if (entry && typeof entry === 'object') {
+        headTail.push(`  <script type="application/ld+json">${escapeJsonScript(entry)}</script>\n`);
+      }
+    }
+  }
   if (title) out = out.replace(/<title>[^<]*<\/title>/i, () => title);
-  if (headExtras) out = out.replace(/<\/head>/i, () => `${headExtras}  </head>`);
+  if (headTail.length) {
+    const tailText = headTail.join('');
+    out = out.replace(/<\/head>/i, () => `${tailText}  </head>`);
+  }
   return out;
 }
 
@@ -1033,17 +1062,82 @@ const COMPRESSED: Array<[suffix: string, encoding: 'br' | 'gzip']> = [
 /** A strong ETag: the hash of the bytes sent, so two servers behind one balancer agree. */
 const strongTag = (data: Buffer) => `"${createHash('sha256').update(data).digest('base64url').slice(0, 27)}"`;
 
-/**
- * Every file in the directory, read once and kept. dist does not change
- * while the process runs — a new build is a new install and a restart — so
- * each variant's strong ETag is the hash of its bytes, taken on the first
- * request, and every request after it is a map lookup. The hash is of the
- * content rather than a timestamp so two servers behind one balancer agree.
- */
-async function inventory(dir: string): Promise<Inventory> {
+const CLIENT_ASSET_MANIFEST_FILE = 'asset-manifest.json';
+
+interface SerializedAssetManifest {
+  readonly version: 1;
+  readonly assets: Record<
+    string,
+    {
+      readonly type: string;
+      readonly cache: string;
+      readonly variants: ReadonlyArray<{
+        readonly rel: string;
+        readonly size: number;
+        readonly etag: string;
+        readonly encoding?: 'br' | 'gzip';
+      }>;
+      readonly policy?: string;
+      readonly html?: string;
+    }
+  >;
+}
+
+/** Build a precomputed `asset-manifest.json` payload for a built `dist/client` directory so runtime startup skips scanning & hashing every asset. */
+export async function buildClientAssetManifest(dir: string): Promise<string> {
+  const root = dir.endsWith(sep) ? dir : dir + sep;
+  const scanned = await scanInventory(root);
+  const assets: SerializedAssetManifest['assets'] = {};
+  for (const [rel, asset] of scanned.assets) {
+    assets[rel] = {
+      type: asset.type,
+      cache: asset.cache,
+      variants: asset.variants.map((v) => ({
+        rel: relative(root, v.file).split(sep).join('/'),
+        size: v.size,
+        etag: v.etag,
+        ...(v.encoding ? { encoding: v.encoding } : {}),
+      })),
+      ...(asset.policy ? { policy: asset.policy } : {}),
+      ...(asset.html !== undefined ? { html: asset.html } : {}),
+    };
+  }
+  const manifest: SerializedAssetManifest = { version: 1, assets };
+  return JSON.stringify(manifest);
+}
+
+async function readManifestInventory(dir: string): Promise<Inventory | undefined> {
+  try {
+    const raw = await readFile(join(dir, CLIENT_ASSET_MANIFEST_FILE), 'utf8');
+    const parsed = JSON.parse(raw) as Partial<SerializedAssetManifest>;
+    if (parsed?.version !== 1 || !parsed.assets || typeof parsed.assets !== 'object') return undefined;
+    const assets = new Map<string, Asset>();
+    for (const [rel, item] of Object.entries(parsed.assets)) {
+      const variants: Variant[] = item.variants.map((v) => ({
+        file: join(dir, v.rel),
+        size: v.size,
+        etag: v.etag,
+        ...(v.encoding ? { encoding: v.encoding } : {}),
+      }));
+      assets.set(rel, {
+        type: item.type,
+        cache: item.cache,
+        variants,
+        ...(item.policy ? { policy: item.policy } : {}),
+        ...(item.html !== undefined ? { html: item.html } : {}),
+      });
+    }
+    return { assets, preloads: indexPreloadAssets(assets.keys()) };
+  } catch {
+    return undefined;
+  }
+}
+
+async function scanInventory(dir: string): Promise<Inventory> {
   const names = (await readdir(dir, { recursive: true, withFileTypes: true }))
     .filter((entry) => entry.isFile())
-    .map((entry) => relative(dir, join(entry.parentPath, entry.name)).split(sep).join('/'));
+    .map((entry) => relative(dir, join(entry.parentPath, entry.name)).split(sep).join('/'))
+    .filter((rel) => rel !== CLIENT_ASSET_MANIFEST_FILE);
   const present = new Set(names);
   const tag = async (file: string) => {
     const data = await readFile(file);
@@ -1080,15 +1174,40 @@ async function inventory(dir: string): Promise<Inventory> {
 }
 
 /**
+ * Every file in the directory, read once and kept. dist does not change
+ * while the process runs — a new build is a new install and a restart — so
+ * each variant's strong ETag is the hash of its bytes, precomputed in
+ * `asset-manifest.json` at package build time (or computed on first request
+ * when serving an unmanifested directory), and every request after it is a
+ * map lookup. The hash is of the content rather than a timestamp so two
+ * servers behind one balancer agree.
+ */
+async function inventory(dir: string): Promise<Inventory> {
+  return (await readManifestInventory(dir)) ?? scanInventory(dir);
+}
+
+/**
  * The codings a request will take (RFC 9110 §12.5.3). A coding named with
  * `q=0` is refused, `*` answers for every coding not named, and a request
  * that names none gets the file as it is. The server's order decides among
  * the acceptable ones — brotli is smaller than gzip for the same text — so
  * only a zero weight counts, not how two nonzero weights compare.
  */
+const ACCEPT_NONE = () => false;
+const ACCEPT_GZIP = (encoding: 'br' | 'gzip') => encoding === 'gzip';
+const ACCEPT_BR = (encoding: 'br' | 'gzip') => encoding === 'br';
+const ACCEPT_BOTH = () => true;
+
 function acceptable(header: string | string[] | undefined): (encoding: 'br' | 'gzip') => boolean {
+  if (!header) return ACCEPT_NONE;
+  if (typeof header === 'string') {
+    if (header === 'gzip, deflate, br' || header === 'gzip, deflate, br, zstd' || header === 'br, gzip') return ACCEPT_BOTH;
+    if (header === 'gzip' || header === 'gzip, deflate') return ACCEPT_GZIP;
+    if (header === 'br') return ACCEPT_BR;
+    if (header === 'identity') return ACCEPT_NONE;
+  }
   const weights = new Map<string, number>();
-  for (const part of (Array.isArray(header) ? header.join(',') : (header ?? '')).split(',')) {
+  for (const part of (Array.isArray(header) ? header.join(',') : header).split(',')) {
     const [name = '', ...params] = part.split(';').map((piece) => piece.trim().toLowerCase());
     if (!name) continue;
     const q = params.map((param) => /^q\s*=\s*([\d.]+)$/.exec(param)?.[1]).find((value) => value !== undefined);
@@ -1522,29 +1641,46 @@ function writeEncodedHtmlPage(
   const bypass = options.status === 'BYPASS' || hasSetCookie;
   const swr =
     options.staleWhileRevalidate && options.staleWhileRevalidate > 0 ? `, stale-while-revalidate=${options.staleWhileRevalidate}` : '';
-  const cacheControl = bypass ? PERSONAL : `public, max-age=0, s-maxage=${options.revalidate}${swr}`;
-  const varyParts = [...(page.supportsCompression ? ['Accept-Encoding'] : []), ...(options.varyLanguage ? ['Accept-Language'] : [])];
-  const tags = bypass ? [] : (options.tags?.filter(Boolean) ?? []);
   const headers: Record<string, string> = {
-    'cache-control': cacheControl,
-    ...(!bypass ? { etag } : {}),
+    'cache-control': bypass ? PERSONAL : `public, max-age=0, s-maxage=${options.revalidate}${swr}`,
     'x-content-type-options': 'nosniff',
-    ...(varyParts.length ? { vary: varyParts.join(', ') } : {}),
-    ...(tags.length ? { 'cache-tag': tags.join(','), 'surrogate-key': tags.join(' ') } : {}),
-    ...(options.status ? { 'x-mistri-cache': options.status } : {}),
-    ...(page.policy ? { 'content-security-policy': page.policy } : {}),
-    ...page.permissions,
   };
+  if (!bypass) headers.etag = etag;
+  if (page.supportsCompression && options.varyLanguage) headers.vary = 'Accept-Encoding, Accept-Language';
+  else if (page.supportsCompression) headers.vary = 'Accept-Encoding';
+  else if (options.varyLanguage) headers.vary = 'Accept-Language';
+  if (!bypass && options.tags?.length) {
+    let cacheTag = '';
+    let surrogateKey = '';
+    for (let i = 0; i < options.tags.length; i++) {
+      const tag = options.tags[i];
+      if (!tag) continue;
+      if (cacheTag) {
+        cacheTag += `,${tag}`;
+        surrogateKey += ` ${tag}`;
+      } else {
+        cacheTag = tag;
+        surrogateKey = tag;
+      }
+    }
+    if (cacheTag) {
+      headers['cache-tag'] = cacheTag;
+      headers['surrogate-key'] = surrogateKey;
+    }
+  }
+  if (options.status) headers['x-mistri-cache'] = options.status;
+  if (page.policy) headers['content-security-policy'] = page.policy;
+  for (const key in page.permissions) {
+    if (Object.hasOwn(page.permissions, key)) headers[key] = page.permissions[key]!;
+  }
   if (!bypass && unchanged(req.headers['if-none-match'], etag)) {
     res.writeHead(304, headers).end();
     return;
   }
-  res.writeHead(200, {
-    ...headers,
-    'content-type': MIME['.html'],
-    'content-length': String(body.length),
-    ...(encoding ? { 'content-encoding': encoding } : {}),
-  });
+  headers['content-type'] = MIME['.html'];
+  headers['content-length'] = String(body.length);
+  if (encoding) headers['content-encoding'] = encoding;
+  res.writeHead(200, headers);
   res.end(head ? undefined : body);
 }
 
@@ -1561,7 +1697,13 @@ export function sendHtmlPage(
 ): void | Promise<void> {
   if (res.destroyed || res.writableEnded) return;
   const accepts = acceptable(req.headers['accept-encoding']);
-  const encoding = page.supportsCompression ? COMPRESSED.map(([, e]) => e).find(accepts) : undefined;
+  const encoding: 'br' | 'gzip' | undefined = page.supportsCompression
+    ? accepts('br')
+      ? 'br'
+      : accepts('gzip')
+        ? 'gzip'
+        : undefined
+    : undefined;
   const result = encodeCachedPageFast(page, encoding);
   if (result instanceof Promise) {
     return result.then((encoded) => {

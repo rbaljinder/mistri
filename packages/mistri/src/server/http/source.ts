@@ -172,7 +172,22 @@ function servedPage(page: PageDef, catalog: DatabaseSchema, roles: string, judge
    an embedder's) must be read again, as appRuntimeResources.ts reads it: the
    App's own declarations, and one level into what the grants are made of, are
    compared by identity. */
-function declarations(app: AppDef): unknown[] {
+const frozenDeclarations = new WeakMap<AppDef, readonly unknown[]>();
+function isAppFrozenAtGrantDepth(app: AppDef): boolean {
+  if (!Object.isFrozen(app)) return false;
+  for (const group of [app.resources, app.auth, app.auth?.roles, app.auth?.public] as Array<Record<string, unknown> | undefined>) {
+    if (!group || typeof group !== 'object') continue;
+    if (!Object.isFrozen(group)) return false;
+    for (const value of Object.values(group)) {
+      if (value && typeof value === 'object' && !Object.isFrozen(value)) return false;
+    }
+  }
+  return true;
+}
+
+function declarations(app: AppDef): readonly unknown[] {
+  const cached = frozenDeclarations.get(app);
+  if (cached) return cached;
   const out: unknown[] = Object.values(app);
   for (const group of [app.resources, app.auth, app.auth?.roles, app.auth?.public] as Array<Record<string, unknown> | undefined>) {
     if (!group || typeof group !== 'object') continue;
@@ -180,6 +195,10 @@ function declarations(app: AppDef): unknown[] {
       out.push(value);
       if (value && typeof value === 'object' && !Array.isArray(value)) out.push(...Object.values(value));
     }
+  }
+  if (isAppFrozenAtGrantDepth(app)) {
+    Object.freeze(out);
+    frozenDeclarations.set(app, out);
   }
   return out;
 }
@@ -233,6 +252,7 @@ function cutSchema(
 
 const SERVED_ROLE_SETS = 64;
 const servedByCatalog = new WeakMap<DatabaseSchema, WeakMap<AppDef, Map<string, Served>>>();
+const authorizedResourcesCache = new WeakMap<RuntimeResources, WeakMap<object, RuntimeResources>>();
 function servedFor(
   app: AppDef,
   catalog: DatabaseSchema,
@@ -487,7 +507,18 @@ export async function resolveSource(ctx: RequestContext, id: string | null | und
           readAudit: plainReadAudit(registry, app.id, visitor ? 'public' : identity.id!, visitor ? undefined : verifiedRoles),
         };
       wholeRowWrites = wholeWrites;
-      resources = authorizeResources(resources, access);
+      if (access === grant && !grant.audited && !grant.byKey?.size) {
+        let byGrant = authorizedResourcesCache.get(resources);
+        if (!byGrant) authorizedResourcesCache.set(resources, (byGrant = new WeakMap()));
+        let cached = byGrant.get(grant);
+        if (!cached) {
+          cached = authorizeResources(resources, access);
+          byGrant.set(grant, cached);
+        }
+        resources = cached;
+      } else {
+        resources = authorizeResources(resources, access);
+      }
       const reads = resources.adapter;
       /* The server's own reads (the reader's zone, labels, words) are not the reader's: not audited. */
       if (zoneColumn(app.ui)) zone = await withoutReadAudit(() => readZone(app.ui, resources!.schema, (request) => reads.query(request)));

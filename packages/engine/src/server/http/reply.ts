@@ -142,6 +142,32 @@ export function linkTraces(link: typeof traceLink): void {
   traceLink = link;
 }
 
+/** True when JSON.parse(JSON.stringify(value)) is identical to value (plain objects/arrays/primitives, no undefined/Date/NaN/Infinity/toJSON). */
+function isJsonDirectSafe(value: unknown, depth = 0): boolean {
+  if (depth > 12) return false;
+  if (value === null) return true;
+  const t = typeof value;
+  if (t === 'string' || t === 'boolean') return true;
+  if (t === 'number') return Number.isFinite(value);
+  if (t !== 'object') return false;
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) {
+      if (!isJsonDirectSafe(value[i], depth + 1)) return false;
+    }
+    return true;
+  }
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return false;
+  const obj = value as Record<string, unknown>;
+  if (typeof obj.toJSON === 'function') return false;
+  const keys = Object.keys(obj);
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i]!;
+    if (!isJsonDirectSafe(obj[k], depth + 1)) return false;
+  }
+  return true;
+}
+
 export function send(res: ServerResponse, status: number, body: unknown): void {
   const deferred = policyResponses.get(res);
   if (deferred) {
@@ -163,7 +189,7 @@ export function send(res: ServerResponse, status: number, body: unknown): void {
       : undefined;
   if (res instanceof CapturedReply) {
     const captured = res as unknown as CapturedReply;
-    if (!observe && isCapturedTenantData(body)) {
+    if (!observe && (isCapturedTenantData(body) || isJsonDirectSafe(body))) {
       captured.captureFrozen(status, body, { 'content-type': 'application/json; charset=utf-8' });
       return;
     }
@@ -207,7 +233,7 @@ export function sendRevalidated(res: ServerResponse, body: unknown, principal: s
   if (res.destroyed || res.writableEnded) return;
   if (res instanceof CapturedReply) {
     const captured = res as unknown as CapturedReply;
-    if (isCapturedTenantData(body)) {
+    if (isCapturedTenantData(body) || isJsonDirectSafe(body)) {
       captured.captureFrozen(200, body, { 'content-type': 'application/json; charset=utf-8' });
       return;
     }
@@ -617,23 +643,133 @@ const OVERSIZE_DRAIN_MOST = 16 * 1024 * 1024;
  */
 const EMPTY_BUFFER = Buffer.alloc(0);
 
-export async function readBounded(req: IncomingMessage, limit: number): Promise<Buffer | undefined> {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const part of req) {
-    const chunk = Buffer.isBuffer(part) ? part : Buffer.from(part as Uint8Array);
-    size += chunk.length;
-    if (size <= limit) chunks.push(chunk);
-    else if (size > limit + OVERSIZE_DRAIN_MOST) {
-      req.socket?.destroy();
-      return undefined;
-    } else chunks.length = 0;
+export function readBounded(req: IncomingMessage, limit: number): Promise<Buffer | undefined> {
+  const hasCustomAsyncIter =
+    Object.hasOwn(req, Symbol.asyncIterator) ||
+    (!(req instanceof Readable) && typeof (req as unknown as AsyncIterable<unknown>)[Symbol.asyncIterator] === 'function');
+  if (typeof req.on !== 'function' || hasCustomAsyncIter) {
+    return (async () => {
+      const chunks: Buffer[] = [];
+      let size = 0;
+      let over = false;
+      for await (const part of req) {
+        const chunk = Buffer.isBuffer(part) ? part : typeof part === 'string' ? Buffer.from(part, 'utf8') : Buffer.from(part);
+        size += chunk.length;
+        if (size <= limit) chunks.push(chunk);
+        else if (size > limit + OVERSIZE_DRAIN_MOST) {
+          req.socket?.destroy();
+          return undefined;
+        } else {
+          over = true;
+          chunks.length = 0;
+        }
+      }
+      if (over || size > limit) return undefined;
+      return chunks.length === 1 ? chunks[0] : chunks.length === 0 ? EMPTY_BUFFER : Buffer.concat(chunks, size);
+    })();
   }
-  if (size > limit) return undefined;
-  return chunks.length === 1 ? chunks[0] : chunks.length === 0 ? EMPTY_BUFFER : Buffer.concat(chunks);
+  if (req.destroyed && !req.complete && !req.readableEnded) {
+    return Promise.reject(new Error('Request aborted.'));
+  }
+  if (req.readableEnded) {
+    return Promise.resolve(EMPTY_BUFFER);
+  }
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    let over = false;
+    let settled = false;
+    const cleanup = () => {
+      req.removeListener('data', onData);
+      req.removeListener('end', onEnd);
+      req.removeListener('error', onError);
+      req.removeListener('aborted', onAborted);
+      req.removeListener('close', onClose);
+    };
+    const done = (value: Buffer | undefined) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(value);
+    };
+    const onData = (part: Buffer | Uint8Array | string) => {
+      const chunk = Buffer.isBuffer(part) ? part : typeof part === 'string' ? Buffer.from(part, 'utf8') : Buffer.from(part);
+      size += chunk.length;
+      if (size <= limit) {
+        chunks.push(chunk);
+      } else if (size > limit + OVERSIZE_DRAIN_MOST) {
+        chunks.length = 0;
+        req.socket?.destroy();
+        done(undefined);
+      } else {
+        over = true;
+        chunks.length = 0;
+      }
+    };
+    const onEnd = () => {
+      if (over || size > limit) return done(undefined);
+      done(chunks.length === 1 ? chunks[0] : chunks.length === 0 ? EMPTY_BUFFER : Buffer.concat(chunks, size));
+    };
+    const onError = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(err);
+    };
+    const onAborted = () => {
+      onError(new Error('Request aborted.'));
+    };
+    const onClose = () => {
+      if (settled) return;
+      if (req.complete || req.readableEnded) onEnd();
+      else onError(new Error('Request aborted.'));
+    };
+    req.on('data', onData);
+    req.on('end', onEnd);
+    req.on('error', onError);
+    req.on('aborted', onAborted);
+    req.on('close', onClose);
+  });
+}
+
+const loopbackBodies = new WeakMap<IncomingMessage, Record<string, unknown>>();
+
+/** Attach a pre-parsed in-process loopback JSON body so readJson skips Buffer+JSON.parse while still enforcing key hygiene. */
+export function attachLoopbackBody(req: IncomingMessage, body: Record<string, unknown>): void {
+  loopbackBodies.set(req, body);
+}
+
+function findUnsafeKey(value: unknown, depth = 0): string | undefined {
+  if (depth > 32 || !value || typeof value !== 'object') return undefined;
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) {
+      const bad = findUnsafeKey(value[i], depth + 1);
+      if (bad) return bad;
+    }
+    return undefined;
+  }
+  const obj = value as Record<string, unknown>;
+  const keys = Object.keys(obj);
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i]!;
+    if (k === '__proto__' || k === 'constructor' || k === 'prototype') return k;
+    const bad = findUnsafeKey(obj[k], depth + 1);
+    if (bad) return bad;
+  }
+  return undefined;
 }
 
 export async function readJson(req: IncomingMessage, limit = MAX_BODY): Promise<Record<string, unknown>> {
+  const direct = loopbackBodies.get(req);
+  if (direct !== undefined) {
+    loopbackBodies.delete(req);
+    const bad = findUnsafeKey(direct);
+    if (bad) throw new HttpError(400, `Request body property "${bad}" is not supported.`);
+    if (limit < MAX_BODY && Buffer.byteLength(JSON.stringify(direct), 'utf8') > limit) {
+      throw new HttpError(413, 'Request body too large.');
+    }
+    return direct;
+  }
   const read = await readBounded(req, limit);
   if (!read) throw new HttpError(413, 'Request body too large.');
   if (!read.length) return {};

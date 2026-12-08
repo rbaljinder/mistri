@@ -74,6 +74,8 @@ interface LocalEpochSnapshot {
   readonly appEpoch: number;
   readonly tableEpochs: Readonly<Record<string, number>>;
   readonly tagEpochs: Readonly<Record<string, number>>;
+  readonly tableEpochEntries?: readonly (readonly [string, number])[];
+  readonly tagEpochEntries?: readonly (readonly [string, number])[];
 }
 
 interface L2EpochSnapshot {
@@ -89,6 +91,8 @@ interface CacheEntry {
   readonly appEpoch: number;
   readonly tableEpochs: Readonly<Record<string, number>>;
   readonly tagEpochs: Readonly<Record<string, number>>;
+  readonly tableEpochEntries?: readonly (readonly [string, number])[];
+  readonly tagEpochEntries?: readonly (readonly [string, number])[];
   readonly l2AppEpoch?: string;
   readonly l2TableEpochs?: Readonly<Record<string, string>>;
   readonly l2TagEpochs?: Readonly<Record<string, string>>;
@@ -267,8 +271,10 @@ export class PublicPageCache {
   getRouteMeta(routeKey: string): PublicRouteMeta | undefined {
     const found = this.routeMeta.get(routeKey);
     if (!found) return undefined;
-    this.routeMeta.delete(routeKey);
-    this.routeMeta.set(routeKey, found);
+    if (this.routeMeta.size > (DEFAULT_MAX_ROUTE_META * 3) >>> 2) {
+      this.routeMeta.delete(routeKey);
+      this.routeMeta.set(routeKey, found);
+    }
     return found;
   }
 
@@ -477,6 +483,11 @@ export class PublicPageCache {
     this.totalBytes = Math.max(0, this.totalBytes - existing.bytes);
   }
 
+  /** Current local invalidation epoch for an App (bumps on hot-reload or explicit invalidation). */
+  appEpochOf(appId: string): number {
+    return this.appEpochs.get(appId) ?? 0;
+  }
+
   private readValidL1(key: string, appId: string, now: number): CacheEntry | undefined {
     const entry = this.entries.get(key);
     if (!entry) return undefined;
@@ -484,9 +495,11 @@ export class PublicPageCache {
       this.deleteL1(key);
       return undefined;
     }
-    /* Refresh LRU order. */
-    this.entries.delete(key);
-    this.entries.set(key, entry);
+    /* Refresh LRU order only when approaching capacity to avoid hot Map delete+set churn. */
+    if (this.entries.size > (this.maxEntries * 3) >>> 2 || this.totalBytes > (this.maxBytes * 3) >>> 2) {
+      this.entries.delete(key);
+      this.entries.set(key, entry);
+    }
     return entry;
   }
 
@@ -506,19 +519,47 @@ export class PublicPageCache {
   private snapshotEpochs(appId: string, plan: PublicCachePlan): LocalEpochSnapshot {
     const appEpoch = this.appEpochs.get(appId) ?? 0;
     const tableEpochs: Record<string, number> = {};
-    for (const table of plan.tables) tableEpochs[table] = this.tableEpochs.get(`${appId}\0${table}`) ?? 0;
+    const tableEpochEntries: Array<readonly [string, number]> = [];
+    for (const table of plan.tables) {
+      const fullKey = `${appId}\0${table}`;
+      const version = this.tableEpochs.get(fullKey) ?? 0;
+      tableEpochs[table] = version;
+      tableEpochEntries.push([fullKey, version]);
+    }
     const tagEpochs: Record<string, number> = {};
-    for (const tag of plan.customTags) tagEpochs[tag] = this.tagEpochs.get(`${appId}\0${tag}`) ?? 0;
-    return { appEpoch, tableEpochs, tagEpochs };
+    const tagEpochEntries: Array<readonly [string, number]> = [];
+    for (const tag of plan.customTags) {
+      const fullKey = `${appId}\0${tag}`;
+      const version = this.tagEpochs.get(fullKey) ?? 0;
+      tagEpochs[tag] = version;
+      tagEpochEntries.push([fullKey, version]);
+    }
+    return { appEpoch, tableEpochs, tagEpochs, tableEpochEntries, tagEpochEntries };
   }
 
   private snapshotValid(appId: string, snapshot: LocalEpochSnapshot): boolean {
     if ((this.appEpochs.get(appId) ?? 0) !== snapshot.appEpoch) return false;
-    for (const [table, version] of Object.entries(snapshot.tableEpochs)) {
-      if ((this.tableEpochs.get(`${appId}\0${table}`) ?? 0) !== version) return false;
+    const tableEntries = snapshot.tableEpochEntries;
+    if (tableEntries) {
+      for (let i = 0; i < tableEntries.length; i++) {
+        const pair = tableEntries[i]!;
+        if ((this.tableEpochs.get(pair[0]) ?? 0) !== pair[1]) return false;
+      }
+    } else {
+      for (const [table, version] of Object.entries(snapshot.tableEpochs)) {
+        if ((this.tableEpochs.get(`${appId}\0${table}`) ?? 0) !== version) return false;
+      }
     }
-    for (const [tag, version] of Object.entries(snapshot.tagEpochs)) {
-      if ((this.tagEpochs.get(`${appId}\0${tag}`) ?? 0) !== version) return false;
+    const tagEntries = snapshot.tagEpochEntries;
+    if (tagEntries) {
+      for (let i = 0; i < tagEntries.length; i++) {
+        const pair = tagEntries[i]!;
+        if ((this.tagEpochs.get(pair[0]) ?? 0) !== pair[1]) return false;
+      }
+    } else {
+      for (const [tag, version] of Object.entries(snapshot.tagEpochs)) {
+        if ((this.tagEpochs.get(`${appId}\0${tag}`) ?? 0) !== version) return false;
+      }
     }
     return true;
   }
@@ -540,6 +581,8 @@ export class PublicPageCache {
       appEpoch: snapshot.appEpoch,
       tableEpochs: snapshot.tableEpochs,
       tagEpochs: snapshot.tagEpochs,
+      ...(snapshot.tableEpochEntries ? { tableEpochEntries: snapshot.tableEpochEntries } : {}),
+      ...(snapshot.tagEpochEntries ? { tagEpochEntries: snapshot.tagEpochEntries } : {}),
       ...(l2Snapshot
         ? {
             l2AppEpoch: l2Snapshot.appEpoch,
@@ -720,6 +763,8 @@ export class PublicPageCache {
           appEpoch: localBefore.appEpoch,
           tableEpochs: localBefore.tableEpochs,
           tagEpochs: localBefore.tagEpochs,
+          ...(localBefore.tableEpochEntries ? { tableEpochEntries: localBefore.tableEpochEntries } : {}),
+          ...(localBefore.tagEpochEntries ? { tagEpochEntries: localBefore.tagEpochEntries } : {}),
         },
       };
     } catch {

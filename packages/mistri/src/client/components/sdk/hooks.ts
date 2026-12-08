@@ -641,8 +641,20 @@ export function useHref(): {
       return address;
     };
     const maybe = (to: UiAddress): string | null => host.href(to) ?? null;
-    const normalizeParams = (params?: Readonly<Record<string, string | number>>) =>
-      params ? Object.fromEntries(Object.entries(params).map(([k, v]) => [k, String(v)])) : undefined;
+    const normalizeParams = (params?: Readonly<Record<string, string | number>>): Readonly<Record<string, string>> | undefined => {
+      if (!params) return undefined;
+      let allStrings = true;
+      for (const k in params) {
+        if (Object.hasOwn(params, k) && typeof params[k] !== 'string') {
+          allStrings = false;
+          break;
+        }
+      }
+      if (allStrings) return params as Readonly<Record<string, string>>;
+      const out: Record<string, string> = {};
+      for (const k in params) if (Object.hasOwn(params, k)) out[k] = String(params[k]);
+      return out;
+    };
     return {
       signIn: (options) => {
         const address = said({ kind: 'signIn' }, 'the sign-in');

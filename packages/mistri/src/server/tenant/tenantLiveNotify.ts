@@ -10,6 +10,27 @@ import { buildLiveNotificationEntry, liveStoreOf, validateLiveNotification, type
 import { tenantLiveHub } from './tenantLive.js';
 import type { TenantOwnershipSnapshot } from './tenantOwnership.js';
 
+const physicalLookupCache = new WeakMap<
+  TenantOwnershipSnapshot,
+  Readonly<{ byPhysical: ReadonlyMap<string, readonly [string, string]>; byBare: ReadonlyMap<string, readonly [string, string]> }>
+>();
+
+function physicalLookupOf(ownership: TenantOwnershipSnapshot) {
+  let cached = physicalLookupCache.get(ownership);
+  if (!cached) {
+    const byPhysical = new Map<string, readonly [string, string]>();
+    const byBare = new Map<string, readonly [string, string]>();
+    for (const [logical, physical] of Object.entries(ownership.resources)) {
+      if (!byPhysical.has(physical)) byPhysical.set(physical, [logical, physical]);
+      const bare = bareTable(physical);
+      if (!byBare.has(bare)) byBare.set(bare, [logical, physical]);
+    }
+    cached = { byPhysical, byBare };
+    physicalLookupCache.set(ownership, cached);
+  }
+  return cached;
+}
+
 /** Append out-of-band change notifications to a tenant App's live change store and wake active SSE hubs. */
 export async function notifyTenantLiveChanges(
   app: AppDef,
@@ -18,6 +39,7 @@ export async function notifyTenantLiveChanges(
 ): Promise<void> {
   if (!changes.length) return;
   const entries: LiveEntry[] = [];
+  let lookup: ReturnType<typeof physicalLookupOf> | undefined;
   for (const raw of changes) {
     const change = validateLiveNotification(raw);
     let logical: string | undefined;
@@ -30,8 +52,8 @@ export async function notifyTenantLiveChanges(
       logical = change.table;
       physical = ownership.resources[change.table];
     } else {
-      const targetBare = bareTable(change.table);
-      const found = Object.entries(ownership.resources).find(([, phys]) => phys === change.table || bareTable(phys) === targetBare);
+      lookup ??= physicalLookupOf(ownership);
+      const found = lookup.byPhysical.get(change.table) ?? lookup.byBare.get(bareTable(change.table));
       if (found) {
         [logical, physical] = found;
       }

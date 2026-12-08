@@ -19,7 +19,6 @@ import { CHOICE_HEADER, withChosenHeader } from './apiChosen.js';
 import { readApiBearerHeader } from './apiBearerHeader.js';
 import { bearerChallenge, presentsAuthorization } from '../auth/oauthResource.js';
 import { parseApiReadRoute } from './apiReadRoute.js';
-import { API_SCOPE_BODY_BYTES } from './apiScopeMint.js';
 import { createPostgresApiReadOwner } from './postgresApiReadOwner.js';
 import {
   admitApiRequest,
@@ -33,8 +32,13 @@ import {
   presentsCredential,
 } from './apiHttpAdmission.js';
 import type { ApiPublicSpec } from './apiPublicSpec.js';
-import { renderOpenApiYaml, wantsOpenApiYaml } from './apiYaml.js';
-import { sendApiExplorer } from './apiExplorer.js';
+
+/** Matches `apiScopeMint.ts` `API_SCOPE_BODY_BYTES` without pulling the minting runtime into hot read paths. */
+const API_SCOPE_BODY_BYTES = 4096;
+let apiYamlMod: Promise<typeof import('./apiYaml.js')> | undefined;
+const loadApiYaml = () => (apiYamlMod ??= import('./apiYaml.js'));
+let apiExplorerMod: Promise<typeof import('./apiExplorer.js')> | undefined;
+const loadApiExplorer = () => (apiExplorerMod ??= import('./apiExplorer.js'));
 
 type Send = (response: Readonly<{ status: number; body: string }>) => void;
 /** An owner that hands its one answer over through `send`, after its own
@@ -314,6 +318,9 @@ export function createApiReadHandoffHttp<Owner extends HandoffReadOwner>(
               return true;
             }
             currentHost();
+            const { sendApiExplorer } = await loadApiExplorer();
+            if (cancellation.signal.aborted || res.destroyed || res.writableEnded) return true;
+            currentHost();
             written = true;
             sendApiExplorer(req, res, {
               appId: app.id,
@@ -360,16 +367,16 @@ export function createApiReadHandoffHttp<Owner extends HandoffReadOwner>(
               return true;
             }
             currentHost();
-            const body = await publicSpec.read();
+            const [body, yamlApi] = await Promise.all([publicSpec.read(), loadApiYaml()]);
             if (cancellation.signal.aborted || res.destroyed || res.writableEnded) return true;
             currentHost();
             written = true;
-            const yaml = parsedRoute.operationId === '$openapi.yaml' || wantsOpenApiYaml(req.headers.accept);
+            const yaml = parsedRoute.operationId === '$openapi.yaml' || yamlApi.wantsOpenApiYaml(req.headers.accept);
             res.writeHead(200, {
               'content-type': yaml ? 'application/yaml; charset=utf-8' : 'application/json; charset=utf-8',
               vary: 'accept, authorization',
             });
-            res.end(yaml ? renderOpenApiYaml(JSON.parse(body)) : body);
+            res.end(yaml ? yamlApi.renderOpenApiYaml(JSON.parse(body)) : body);
             return true;
           }
           let credential: string;
@@ -426,7 +433,8 @@ export function createApiReadHandoffHttp<Owner extends HandoffReadOwner>(
             currentHost();
           }
           const isSpec = route.operationId === '$openapi' || route.operationId === '$openapi.yaml';
-          const wantYaml = isSpec && (route.operationId === '$openapi.yaml' || wantsOpenApiYaml(req.headers.accept));
+          const yamlApi = isSpec ? await loadApiYaml() : undefined;
+          const wantYaml = isSpec && (route.operationId === '$openapi.yaml' || yamlApi!.wantsOpenApiYaml(req.headers.accept));
           // Synchronous and void, as the owner requires: it runs inside the
           // native handoff, after the owner's final authorization.
           const send = (response: Readonly<{ status: number; body: string }>) => {
@@ -437,7 +445,7 @@ export function createApiReadHandoffHttp<Owner extends HandoffReadOwner>(
             if (response.status === 401) res.setHeader('www-authenticate', bearerChallenge(auth, 'rest', true));
             if (response.status === 200 && wantYaml) {
               res.writeHead(200, { 'content-type': 'application/yaml; charset=utf-8', vary: 'accept, authorization' });
-              res.end(renderOpenApiYaml(JSON.parse(response.body)));
+              res.end(yamlApi!.renderOpenApiYaml(JSON.parse(response.body)));
             } else {
               const byteLen = Buffer.byteLength(response.body, 'utf8');
               res.writeHead(

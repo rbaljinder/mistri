@@ -62,15 +62,29 @@ const docFields = (found: SearchedResource) => found.search.fields.map(searchDoc
 const pathSearches = (app: AppDef) =>
   Object.values(app.resources ?? {}).some((resource) => resource.search?.fields.some((f) => f.includes('.')));
 
+const searchedResourceCache = new WeakMap<AppDef, WeakMap<DatabaseSchema, ReadonlyMap<string, SearchedResource>>>();
+
 /** The resource over `tableId` that declares a search this catalog can run, or undefined. */
 function searchedResource(app: AppDef, schema: DatabaseSchema, tableId: string): SearchedResource | undefined {
-  for (const [name, resource] of Object.entries(app.resources ?? {})) {
-    if (!resource.search) continue;
-    const table = tableNamed(schema, name);
-    if (!table || table.id !== tableId) continue;
-    return searchedOver(name, resource.search, table, schema.tables);
+  let bySchema = searchedResourceCache.get(app);
+  if (!bySchema) {
+    bySchema = new WeakMap();
+    searchedResourceCache.set(app, bySchema);
   }
-  return undefined;
+  let byTable = bySchema.get(schema);
+  if (!byTable) {
+    const built = new Map<string, SearchedResource>();
+    for (const [name, resource] of Object.entries(app.resources ?? {})) {
+      if (!resource.search) continue;
+      const table = tableNamed(schema, name);
+      if (!table || built.has(table.id)) continue;
+      const found = searchedOver(name, resource.search, table, schema.tables);
+      if (found) built.set(table.id, found);
+    }
+    byTable = built;
+    bySchema.set(schema, byTable);
+  }
+  return byTable.get(tableId);
 }
 
 const searches = (app: AppDef) => Object.values(app.resources ?? {}).some((resource) => resource.search);

@@ -244,21 +244,38 @@ function readJsonSmall(req: IncomingMessage, maxBytes = 8192): Promise<Record<st
   return new Promise((resolve) => {
     const chunks: Buffer[] = [];
     let total = 0;
-    req.on('data', (chunk: Buffer | string) => {
+    let settled = false;
+    const finish = (value: Record<string, unknown> | undefined) => {
+      if (settled) return;
+      settled = true;
+      req.removeListener('data', onData);
+      req.removeListener('end', onEnd);
+      req.removeListener('error', onError);
+      resolve(value);
+    };
+    const onData = (chunk: Buffer | string) => {
       const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       total += buf.length;
-      if (total <= maxBytes) chunks.push(buf);
-    });
-    req.on('end', () => {
-      if (total > maxBytes) return resolve(undefined);
-      try {
-        const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
-        resolve(parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : undefined);
-      } catch {
-        resolve(undefined);
+      if (total > maxBytes) {
+        req.pause();
+        req.resume();
+        finish(undefined);
+        return;
       }
-    });
-    req.on('error', () => resolve(undefined));
+      chunks.push(buf);
+    };
+    const onEnd = () => {
+      try {
+        const parsed = JSON.parse(Buffer.concat(chunks, total).toString('utf8')) as unknown;
+        finish(parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : undefined);
+      } catch {
+        finish(undefined);
+      }
+    };
+    const onError = () => finish(undefined);
+    req.on('data', onData);
+    req.on('end', onEnd);
+    req.on('error', onError);
   });
 }
 
