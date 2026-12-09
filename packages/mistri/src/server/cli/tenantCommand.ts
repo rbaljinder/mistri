@@ -359,7 +359,8 @@ export async function runTenantCommand(
         ...(opts.jobs !== undefined ? { jobsFile: opts.jobs } : {}),
       });
     } catch (error) {
-      if (command === 'init') {
+      const msg = error instanceof Error ? error.message : String(error);
+      if (command === 'init' && /administration journal|tenant store|tenant context could not be verified/i.test(msg)) {
         const { loadAppTenantPolicy } = await import('../policy/appTenantPolicy.js');
         const checkedPolicy = await loadAppTenantPolicy(resolve(flags['--policy'])).catch(() => undefined);
         if (checkedPolicy && !checkedPolicy.administration)
