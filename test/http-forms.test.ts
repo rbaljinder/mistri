@@ -398,22 +398,25 @@ test('submissions are rate limited per address with a Retry-After', { timeout: 8
 });
 
 test('behind a proxy on this machine each forwarded client has its own window', { timeout: 8000 }, async () => {
-  await fixture(async (f) => {
-    // The test's own socket is loopback, which is what a proxy beside the server looks like.
-    const from = (client: string, n: number) =>
-      call(f.base, '/api/forms/apply', { input: { name: `c${n}` }, submission: key(200 + n) }, 'POST', {
-        'x-forwarded-for': `198.51.100.99, ${client}`,
-      });
-    for (let n = 1; n <= 5; n++) assert.equal((await from('203.0.113.7', n)).status, 200);
-    const sixth = await from('203.0.113.7', 6);
-    assert.equal(sixth.status, 429);
-    assert.equal(sixth.body.code, 'rate_limited');
-    // Another applicant through the same proxy is not refused for the first one's submissions,
-    // and the proxy's own address (no header) is a third, untouched window.
-    assert.equal((await from('203.0.113.8', 7)).status, 200);
-    assert.equal((await call(f.base, '/api/forms/apply', { input: { name: 'local' }, submission: key(208) })).status, 200);
-    assert.equal(f.calls.length, 7);
-  });
+  await fixture(
+    async (f) => {
+      // The test's own socket is loopback, trusted explicitly as a proxy beside the server.
+      const from = (client: string, n: number) =>
+        call(f.base, '/api/forms/apply', { input: { name: `c${n}` }, submission: key(200 + n) }, 'POST', {
+          'x-forwarded-for': `198.51.100.99, ${client}`,
+        });
+      for (let n = 1; n <= 5; n++) assert.equal((await from('203.0.113.7', n)).status, 200);
+      const sixth = await from('203.0.113.7', 6);
+      assert.equal(sixth.status, 429);
+      assert.equal(sixth.body.code, 'rate_limited');
+      // Another applicant through the same proxy is not refused for the first one's submissions,
+      // and the proxy's own address (no header) is a third, untouched window.
+      assert.equal((await from('203.0.113.8', 7)).status, 200);
+      assert.equal((await call(f.base, '/api/forms/apply', { input: { name: 'local' }, submission: key(208) })).status, 200);
+      assert.equal(f.calls.length, 7);
+    },
+    { form: true, trustProxy: ['127.0.0.1', '::1'] },
+  );
 });
 
 /* A real socket from a non-loopback address is impractical here (it needs a

@@ -111,7 +111,20 @@ async function serve(f: Fixture) {
   const port = await freePort();
   const child = spawn(
     process.execPath,
-    cliArgs(['--config', f.config, '--app', f.appDir, '--commands', f.commands, '--host', '127.0.0.1', '--port', String(port)]),
+    cliArgs([
+      '--config',
+      f.config,
+      '--app',
+      f.appDir,
+      '--commands',
+      f.commands,
+      '--host',
+      '127.0.0.1',
+      '--port',
+      String(port),
+      '--trust-proxy',
+      '127.0.0.1,::1',
+    ]),
     { cwd: ROOT, env: childEnv(), stdio: ['ignore', 'pipe', 'pipe'] },
   );
   let output = '';

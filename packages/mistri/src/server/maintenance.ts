@@ -1350,3 +1350,14 @@ export {
   type TenantWebhookEndpoint,
   type TenantWebhookRegistryOptions,
 } from './tenant/tenantWebhookRegistry.js';
+export {
+  checkMeterQuota,
+  configureTenantQuotaCache,
+  createBillingQuotaSync,
+  invalidateTenantQuotas,
+  type BillingQuotaEvent,
+  type BillingQuotaSyncOptions,
+  type TenantQuotaCacheBackend,
+  type TenantQuotaLimits,
+  type TenantQuotaPolicy,
+} from './tenant/tenantQuotas.js';

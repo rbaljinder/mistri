@@ -298,14 +298,14 @@ for (const operation of ['checkout', 'return'] as const) {
     const request = operation === 'checkout' ? checkout('loaner-failed-checkout') : returning(1, 'loaner-failed-return');
     try {
       const result = await f.execute(request);
-      assert.equal(result.status, 503, JSON.stringify(result.body));
-      assert.equal(result.body.code, 'temporarily_unavailable');
+      assert.equal(result.status, 400, JSON.stringify(result.body));
+      assert.equal(result.body.code, 'invalid_input');
       assert.equal(result.body.outcome, 'not_applied');
       assert.deepEqual(f.snapshot(), before);
     } finally {
       f.db.exec('DROP TRIGGER reject_second');
     }
-    // It was the database fault, not an invalid request: the same envelope now commits.
+    // The trigger aborted the second write and rolled back the first without recording a receipt: once removed, the same envelope now commits.
     const recovered = await f.execute(request);
     assert.equal(recovered.status, 200, JSON.stringify(recovered.body));
     assert.equal(recovered.body.replayed, false);

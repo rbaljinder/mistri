@@ -97,7 +97,10 @@ export const MISTRI_COMMANDS: Subcommands = {
   /* An App on Cloudflare Containers, Cloud Run, and AWS ECS: plan, migrate, deploy and verify by fingerprint (deploy/). */
   deploy: { run: async (argv) => (await import('../deploy/command.js')).runDeployCommand(argv) },
   /* Shell completion scripts for bash, zsh, and fish. */
-  completion: { run: async (argv) => (await import('./completionCommand.js')).runCompletionCommand(argv) },
+  completion: {
+    run: async (argv) =>
+      (await import('./completionCommand.js')).runCompletionCommand(argv, undefined, undefined, Object.keys(MISTRI_COMMANDS)),
+  },
   /* The authoring loop: its flags are a start's, handed on to the validation it runs, but the command is its own. */
   check: { run: async (argv) => (await import('../build/check.js')).runCheck(argv) },
   /* The loop's eyes: the App served and photographed. */

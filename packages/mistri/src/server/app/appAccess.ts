@@ -89,15 +89,23 @@ function captureAccess(access: ResourceAccess): ResourceAccess {
   };
 }
 
-/* A write's rich text columns, date/datetime columns (Gap 826), and immutable fields (Gap 827),
-   checked before the row is written so SQLite and PostgreSQL enforce the same rules. */
-async function validateIncomingValues<R extends InsertRequest | UpdateRequest>(
-  full: DatabaseSchema,
+/* A write's rich text columns and immutable fields (Gap 827), checked on the caller's incoming values
+   before server stamps/defaults run. */
+async function cleanIncomingValues<R extends InsertRequest | UpdateRequest>(
   operationAccess: ResourceAccess,
   request: R,
   isUpdate: boolean,
 ): Promise<R> {
-  const hasValidation = Boolean(operationAccess.validation?.has(request.table));
+  if (!operationAccess.validation?.has(request.table)) return request;
+  const { cleanRichTextValues, assertImmutableFields } = await import('./appValidation.js');
+  if (isUpdate) assertImmutableFields(operationAccess.validation, request.table, request.values);
+  const values = cleanRichTextValues(operationAccess.validation, request.table, request.values);
+  return values === request.values ? request : { ...request, values };
+}
+
+/* Gap 826: Calendar-valid date/datetime/timestamp check run AFTER server stamps/defaults expand
+   `'now'`, `'today'`, and constant expressions, so SQLite and PostgreSQL enforce the same rules. */
+async function validateDateValues<R extends InsertRequest | UpdateRequest>(full: DatabaseSchema, request: R): Promise<R> {
   const table = full.tables.find((item) => item.id === request.table);
   const writesDate =
     table !== undefined &&
@@ -106,13 +114,10 @@ async function validateIncomingValues<R extends InsertRequest | UpdateRequest>(
       const meta = table.columns.find((c) => c.name === col);
       return meta !== undefined && columnKind(meta.type) === 'date';
     });
-  if (!hasValidation && !writesDate) return request;
-  const { cleanRichTextValues, assertImmutableFields, assertValidDateColumns } = await import('./appValidation.js');
-  if (isUpdate && hasValidation) assertImmutableFields(operationAccess.validation, request.table, request.values);
-  if (writesDate) assertValidDateColumns(full, request.table, request.values);
-  if (!hasValidation) return request;
-  const values = cleanRichTextValues(operationAccess.validation, request.table, request.values);
-  return values === request.values ? request : { ...request, values };
+  if (!writesDate) return request;
+  const { assertValidDateColumns } = await import('./appValidation.js');
+  assertValidDateColumns(full, request.table, request.values);
+  return request;
 }
 
 /**
@@ -257,13 +262,14 @@ function appWriteRules(full: DatabaseSchema, writer: WriteTransaction, checks: R
           });
     const stamped = async (since: Record<string, string> | undefined | void, cleaned: UpdateRequest) => {
       const moved = since ? { ...cleaned, values: { ...cleaned.values, ...since } } : cleaned;
-      return operationAccess.stamp && request.restore !== true ? operationAccess.stamp(moved, writer) : moved;
+      const resolved = operationAccess.stamp && request.restore !== true ? await operationAccess.stamp(moved, writer) : moved;
+      return validateDateValues(full, resolved);
     };
     return judged
       .then(async (since) =>
         consumedUpdate(operationAccess, request, async () =>
           declaredUpdate(operationAccess, request, async () =>
-            write(await stamped(since, await validateIncomingValues(full, operationAccess, request, true))),
+            write(await stamped(since, await cleanIncomingValues(operationAccess, request, true))),
           ),
         ),
       )
@@ -306,12 +312,13 @@ function appWriteRules(full: DatabaseSchema, writer: WriteTransaction, checks: R
         );
       };
       /* A value the form takes from a referenced record (`{ from: 'service_id.price' }`), left out, is read here. */
-      const filledIn = validateIncomingValues(full, operationAccess, request, false).then(async (said) => {
+      const filledIn = cleanIncomingValues(operationAccess, request, false).then(async (said) => {
         const cleaned = operationAccess.fill && !server ? await operationAccess.fill(said, writer) : said;
-        if (!operationAccess.validation?.has(request.table)) return cleaned;
+        const dated = await validateDateValues(full, cleaned);
+        if (!operationAccess.validation?.has(request.table)) return dated;
         const { fillDerived } = await import('./appValidation.js');
-        const values = await fillDerived(operationAccess.validation, request.table, cleaned.values, (read) => writer.query(read));
-        return values === cleaned.values ? cleaned : { ...cleaned, values };
+        const values = await fillDerived(operationAccess.validation, request.table, dated.values, (read) => writer.query(read));
+        return values === dated.values ? dated : { ...dated, values };
       });
       const written = filledIn.then((cleaned) =>
         operationAccess.transitions?.has(request.table)
@@ -361,13 +368,14 @@ function appWriteRules(full: DatabaseSchema, writer: WriteTransaction, checks: R
       // Judged on the words an action sets, then written as what they mean now, with the machine's `since` where it moved.
       const stamped = async (since: Record<string, string> | undefined, cleaned: UpdateRequest) => {
         const moved = since ? { ...cleaned, values: { ...cleaned.values, ...since } } : cleaned;
-        return operationAccess.stamp && request.restore !== true ? operationAccess.stamp(moved, writer) : moved;
+        const resolved = operationAccess.stamp && request.restore !== true ? await operationAccess.stamp(moved, writer) : moved;
+        return validateDateValues(full, resolved);
       };
       return judged
         .then(async (since) =>
           consumedUpdate(operationAccess, request, async () =>
             declaredUpdate(operationAccess, request, async () =>
-              write(await stamped(since, await validateIncomingValues(full, operationAccess, request, true))),
+              write(await stamped(since, await cleanIncomingValues(operationAccess, request, true))),
             ),
           ),
         )

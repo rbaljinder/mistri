@@ -214,7 +214,7 @@ test('liveStream env limits and per-tenant SSE cap enforce isolation', async () 
       resolve: async () => auth('tenant-a'),
       limits: { perTenant: 1 },
     });
-    assert.equal(second.status(), 503);
+    assert.equal(second.status(), 429);
 
     // Different tenant is admitted cleanly.
     const third = makeReqRes();

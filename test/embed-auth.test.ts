@@ -36,6 +36,7 @@ import { mintEmbedAssertion } from '../packages/mistri/src/server/embed/mint.js'
 import { SPENT_ASSERTION } from '../packages/mistri/src/server/embed/ledger.js';
 import { EMBED_EXCHANGE_BUDGET } from '../packages/mistri/src/server/embed/exchange.js';
 import { parseAppConfig } from '../packages/mistri/src/shared/app.js';
+import { parseTrustedProxies } from '../packages/engine/src/server/http/trust.js';
 
 const appId = 'embed-atlas';
 const SECRET = 'host-portal-assertion-secret-of-forty-bytes!';
@@ -171,7 +172,7 @@ before(async () => {
     },
     pages: [],
   };
-  const bound = { host: '127.0.0.1', port: 0 };
+  const bound = { host: '127.0.0.1', port: 0, trustedProxies: parseTrustedProxies(['127.0.0.1', '::1']).ranges };
   server = createApp({ registry, apps: [host], bound });
   server.listen(0, bound.host);
   await once(server, 'listening');
@@ -182,6 +183,7 @@ before(async () => {
   host.auth = await createAppAuth(host.app, {
     baseURL: origin,
     trustedOrigins: [origin],
+    trustedProxies: bound.trustedProxies,
     embed: [
       issuer({ name: 'portal', issuer: 'https://portal.example', origins: [origin, HOST, SIBLING] }),
       issuer({ name: 'mapped', issuer: 'https://mapped.example', origins: [origin], roles: { manager: ['sales-lead'] } }),

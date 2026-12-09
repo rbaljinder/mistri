@@ -2,7 +2,46 @@
  * `mistri completion <bash|zsh|fish>`: emit shell completion scripts listing
  * all Mistri top-level commands, common subcommands, and flags.
  */
-import { MISTRI_COMMANDS } from './mistriCommands.js';
+
+const DEFAULT_TOP_LEVEL_COMMANDS: readonly string[] = [
+  'agent',
+  'analytics',
+  'api',
+  'api-token',
+  'audit',
+  'build',
+  'check',
+  'completion',
+  'data',
+  'decide',
+  'deploy',
+  'dev',
+  'diff',
+  'doctor',
+  'docs',
+  'experiments',
+  'explain',
+  'flags',
+  'flows',
+  'grade',
+  'init',
+  'jobs',
+  'mail-dns',
+  'mcp',
+  'messages',
+  'migrate',
+  'observe',
+  'perf',
+  'policy',
+  'schema',
+  'secrets',
+  'seed',
+  'suite',
+  'tenant',
+  'test',
+  'theme',
+  'virtual',
+];
 
 const SUPPORTED_SHELLS = ['bash', 'zsh', 'fish'] as const;
 type CompletionShell = (typeof SUPPORTED_SHELLS)[number];
@@ -84,8 +123,8 @@ const COMMON_FLAGS: readonly string[] = [
 ];
 
 /** All top-level Mistri CLI commands (subcommand table + main-handled `dev` and `schema`). */
-function mistriTopLevelCommands(): string[] {
-  return [...new Set([...Object.keys(MISTRI_COMMANDS), 'dev', 'schema'])].sort();
+function mistriTopLevelCommands(commandNames: readonly string[] = DEFAULT_TOP_LEVEL_COMMANDS): string[] {
+  return [...new Set([...commandNames, 'dev', 'schema'])].sort();
 }
 
 function generateBash(commands: readonly string[]): string {
@@ -201,8 +240,8 @@ function generateFish(commands: readonly string[]): string {
 }
 
 /** Generate a shell completion script for bash, zsh, or fish. */
-function generateCompletionScript(shell: CompletionShell): string {
-  const commands = mistriTopLevelCommands();
+function generateCompletionScript(shell: CompletionShell, commandNames?: readonly string[]): string {
+  const commands = mistriTopLevelCommands(commandNames);
   if (shell === 'bash') return generateBash(commands);
   if (shell === 'zsh') return generateZsh(commands);
   return generateFish(commands);
@@ -212,6 +251,7 @@ export async function runCompletionCommand(
   argv: readonly string[],
   write: (text: string) => void = (text) => process.stdout.write(text),
   err: (text: string) => void = (text) => process.stderr.write(text),
+  commandNames?: readonly string[],
 ): Promise<number> {
   if (argv.includes('--help') || argv.includes('-h')) {
     write(
@@ -227,6 +267,6 @@ export async function runCompletionCommand(
     err(`mistri completion: expected one of ${SUPPORTED_SHELLS.join(', ')}.\n${USAGE}\n`);
     return 2;
   }
-  write(generateCompletionScript(shell as CompletionShell));
+  write(generateCompletionScript(shell as CompletionShell, commandNames));
   return 0;
 }

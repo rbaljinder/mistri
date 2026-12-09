@@ -50,6 +50,8 @@ export async function startDoorApp() {
           join(FIXTURE, 'commands.ts'),
           '--port',
           String(port),
+          '--trust-proxy',
+          '127.0.0.1,::1',
         ],
         {
           env: {

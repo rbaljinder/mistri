@@ -181,7 +181,7 @@ async function fixture(run: (f: Fixture) => Promise<void>, options: { challenge?
       session: async () => (options.session ? { id: 'account-1', who: 'clerk@example.test', role: 'clerk' } : null),
     },
   };
-  const bound = { host: '127.0.0.1', port: 0, trustedProxies: parseTrustedProxies([]).ranges };
+  const bound = { host: '127.0.0.1', port: 0, trustedProxies: parseTrustedProxies(['127.0.0.1', '::1']).ranges };
   const server = createApp({ registry, bound, apps: [host], commands: { appId: 'enrolments', registry: commands } });
   try {
     server.listen(0, bound.host);

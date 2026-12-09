@@ -111,6 +111,7 @@ const PINNED: Record<string, { file: string; keys: string[] }> = {
       'form',
       'frozen',
       'hidden',
+      'immutable',
       'import',
       'inputs',
       'labels',
