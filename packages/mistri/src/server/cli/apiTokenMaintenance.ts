@@ -161,6 +161,11 @@ export async function runApiTokenMaintenance(
     } catch {
       return refuse('the verb or flags are malformed (see mistri api-token --help)');
     }
+    if (args.verb === 'issue' && args.expiresAt <= dependencies.now()) {
+      return refuse(
+        `--expires-at (${new Date(args.expiresAt).toISOString()}) must be in the future; pass an expiry at least 15 seconds ahead when invoking the CLI so it does not elapse before issuance completes`,
+      );
+    }
     step = 'the configuration file could not be read (check --config)';
     const config = await dependencies.loadConfig(args.config);
     if (!config) return refuse('no mistri.json configuration could be loaded (pass --config)');
@@ -258,6 +263,11 @@ export async function runApiTokenMaintenance(
             JSON.stringify(current.excludeConnections) !== JSON.stringify(pg.excludeConnections)
           )
             return refuse('the Postgres store or App identity changed while the token was being issued');
+          if (args.expiresAt <= dependencies.now()) {
+            return refuse(
+              `--expires-at (${new Date(args.expiresAt).toISOString()}) elapsed before the token could be written; pass an expiry at least 15 seconds ahead when invoking the CLI`,
+            );
+          }
           step = WRITING;
           const tokenId = randomUUID();
           onIssueLocator?.(tokenId);
@@ -294,6 +304,11 @@ export async function runApiTokenMaintenance(
         )
           return refuse('the Postgres store or App identity changed while the token was being issued');
         if (declared && !tenant && !evidence) return refuse('the command catalog could not be checked against the App');
+        if (args.expiresAt <= dependencies.now()) {
+          return refuse(
+            `--expires-at (${new Date(args.expiresAt).toISOString()}) elapsed before the token could be written; pass an expiry at least 15 seconds ahead when invoking the CLI`,
+          );
+        }
         step = WRITING;
         const tokenId = randomUUID();
         onIssueLocator?.(tokenId);
@@ -355,6 +370,11 @@ export async function runApiTokenMaintenance(
           JSON.stringify(current.exclusions) !== JSON.stringify(context.exclusions)
         )
           return refuse('the SQLite store or App identity changed while the token was being issued');
+        if (args.expiresAt <= dependencies.now()) {
+          return refuse(
+            `--expires-at (${new Date(args.expiresAt).toISOString()}) elapsed before the token could be written; pass an expiry at least 15 seconds ahead when invoking the CLI`,
+          );
+        }
         step = WRITING;
         const tokenId = randomUUID();
         onIssueLocator?.(tokenId);
@@ -391,6 +411,11 @@ export async function runApiTokenMaintenance(
       )
         return refuse('the SQLite store or App identity changed while the token was being issued');
       if (declared && !tenant && !evidence) return refuse('the command catalog could not be checked against the App');
+      if (args.expiresAt <= dependencies.now()) {
+        return refuse(
+          `--expires-at (${new Date(args.expiresAt).toISOString()}) elapsed before the token could be written; pass an expiry at least 15 seconds ahead when invoking the CLI`,
+        );
+      }
       step = WRITING;
       const tokenId = randomUUID();
       onIssueLocator?.(tokenId);

@@ -91,6 +91,22 @@ tenant App refuses one at startup ([Tenant Apps](/docs/tenant-apps/)).
 | `auth.passkey.rpID` | string | Stable |  |
 | `auth.passkey.rpName` | string | Stable |  |
 
+## `auth.password`
+
+| Key | Type | Status | What it does |
+| --- | --- | --- | --- |
+| `auth.password` | object | Stable | Password policy: set minLength (8-128, default 8) and optional refuse: 'common' to reject commonly breached passwords and passwords containing the account's name or email. |
+| `auth.password.minLength` | integer | Stable |  |
+| `auth.password.refuse` | `"common"` | Stable |  One of `common`. |
+
+## `auth.profile`
+
+| Key | Type | Status | What it does |
+| --- | --- | --- | --- |
+| `auth.profile` | object | Stable | Profile self-edit rules: set name: false to lock account display names against self-renaming, or image: false to disallow profile picture updates. |
+| `auth.profile.image` | boolean | Stable |  Used in `examples/apps/lintel/landing.ts`. |
+| `auth.profile.name` | boolean | Stable |  Used in `examples/apps/tick/app.ts`. |
+
 ## `auth.providers`
 
 | Key | Type | Status | What it does |

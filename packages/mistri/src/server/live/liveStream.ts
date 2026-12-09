@@ -482,10 +482,12 @@ export async function openLiveStream(options: LiveStreamOptions): Promise<void> 
   if (refused) {
     liveFault(`limit (${refused})`, stream.limitDetail(refused));
     const { res } = options;
-    res.writeHead(503, {
+    const status = refused === 'process' ? 503 : 429;
+    res.writeHead(status, {
       ...options.headers,
       'content-type': 'application/json',
       'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
       'retry-after': String(options.limits?.retryAfterSeconds ?? LIVE_LIMITS.retryAfterSeconds),
     });
     res.end(

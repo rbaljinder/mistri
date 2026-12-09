@@ -144,13 +144,15 @@ describe('forwardedClient with --trust-proxy', () => {
     assert.equal(via('fd00::2', ['2001:db8::7', 'fd00::1'], list), '2001:db8::7');
     // What the client wrote to the left of its own address never decides.
     assert.notEqual(via('10.0.0.5', '198.51.100.1, 203.0.113.7, 10.0.0.9', list), '198.51.100.1');
-    // An unnamed proxy in the chain is where the walk stops: its clients share it.
-    assert.equal(via('127.0.0.1', '203.0.113.7, 10.0.0.9'), '10.0.0.9');
+    // With no trusted proxy configured, even loopback ignores X-Forwarded-For (Gap 840).
+    assert.equal(via('127.0.0.1', '203.0.113.7, 10.0.0.9'), '127.0.0.1');
+    // An unnamed proxy in the chain is where the walk stops when loopback is explicitly trusted: its clients share it.
+    assert.equal(via('127.0.0.1', '203.0.113.7, 10.0.0.9', ranges('127.0.0.1')), '10.0.0.9');
   });
 
   test('every hop trusted: the furthest is the client', () => {
     assert.equal(via('10.0.0.5', '10.0.0.8, 10.0.0.9', list), '10.0.0.8');
-    assert.equal(via('127.0.0.1', '127.0.0.1, ::1'), '127.0.0.1');
+    assert.equal(via('127.0.0.1', '127.0.0.1, ::1', ranges('127.0.0.1', '::1')), '127.0.0.1');
   });
 
   test('a malformed rightmost or trusted-chain header from a trusted peer is ignored: the peer', () => {

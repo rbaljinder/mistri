@@ -112,7 +112,7 @@ function snapshotOf(value: unknown): Record<string, unknown> | null {
     return null;
   }
 }
-const OPERATIONS: readonly string[] = ['create', 'setRoles', 'deactivate', 'reactivate', 'setPassword'];
+const OPERATIONS: readonly string[] = ['create', 'setRoles', 'deactivate', 'reactivate', 'setPassword', 'rename'];
 function entryOf(value: unknown): AccountAuditEntry {
   const row = (value ?? {}) as Record<string, unknown>;
   const at = row.createdAt instanceof Date ? row.createdAt.toISOString() : String(row.createdAt ?? '');

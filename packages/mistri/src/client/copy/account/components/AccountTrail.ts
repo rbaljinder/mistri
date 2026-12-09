@@ -9,6 +9,7 @@ export const say = defineMessages({
   reactivated: 'Reactivated',
   newPasswordSessionsEnded: 'New password; sessions ended',
   newPassword: 'New password',
+  nameChanged: 'Name {before} → {after}',
   changed: 'Changed',
   maintenance: 'Maintenance',
   byInvitation: 'by invitation',

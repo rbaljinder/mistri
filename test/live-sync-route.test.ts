@@ -152,7 +152,7 @@ test(
     const more = [];
     for (let n = 0; n < 7; n++) more.push(await follow(t, server, rider, 'spoke'));
     const refused = await follow(t, server, rider, 'spoke');
-    assert.equal(refused.response.status, 503);
+    assert.equal(refused.response.status, 429);
     assert.equal(refused.response.headers.get('retry-after'), '30');
     for (const one of more) await one.close();
 
@@ -377,6 +377,7 @@ test(
       app: { id: 'board', name: 'Board', live: true, resources: { job: {} }, views: { jobs: { kind: 'list', from: 'job' } }, home: 'jobs' },
       sql: "CREATE TABLE job(id INTEGER PRIMARY KEY, title TEXT NOT NULL); INSERT INTO job VALUES (1, 'Tune');",
       live: true,
+      args: ['--trust-proxy', '127.0.0.1,::1'],
     });
     /* A stream is counted against its client from the moment it is admitted, but "200" is only the head: under load
        the count the next request meets has been seen to lag. `hello` is written once the stream is attached and
@@ -408,9 +409,9 @@ test(
     const visitors = [];
     for (let i = 1; i <= 9; i++) visitors.push(await open(`203.0.113.${i}`));
     assert.deepEqual(visitors, Array(9).fill(200));
-    // One visitor is still held to eight.
+    // One visitor is still held to eight (429 per-account/visitor cap).
     const one = [];
     for (let i = 0; i < 9; i++) one.push(await open('198.51.100.20'));
-    assert.deepEqual(one, [...Array(8).fill(200), 503]);
+    assert.deepEqual(one, [...Array(8).fill(200), 429]);
   },
 );

@@ -923,6 +923,8 @@ export interface AppResource<Column extends string = string, Page extends string
       refused every update, delete and command on every door (409 `frozen`) and drawn read-only; creating rows is
       unaffected, and a condition that names no column of the table is a definition error. */
   frozen?: string | { readonly when: string; readonly message?: string | AppMessageRef; readonly except?: readonly string[] };
+  /** Columns that may be set when a record is created and never modified by an update afterwards (e.g. `['created_at', 'created_by']`). */
+  immutable?: readonly Column[];
   /** A settings record: the resource holds one row (a company profile, payroll settings), opened from the
       reader's settings — the account menu — under these words, 1 to 60 characters: `settings: 'Company profile'`.
       Its page and its grants are the resource's own; the first row by key is the one opened. */
@@ -1466,6 +1468,10 @@ export interface AppAuth<Resource extends string = string, Role extends string =
   emailOtp?: boolean | { expiresIn?: number; otpLength?: number };
   /** Opt-in WebAuthn passkeys (requires optional `@better-auth/passkey` package). */
   passkey?: boolean | { rpID?: string; rpName?: string };
+  /** Profile self-edit rules: set `name: false` to prevent accounts from renaming themselves (useful when handlers record `actor.name`), or `image: false` to disallow profile picture updates. */
+  profile?: { readonly name?: boolean; readonly image?: boolean };
+  /** Password policy: set `minLength` (8–128, default 8) and optional `refuse: 'common'` to reject commonly breached passwords and passwords containing the account's name or email. */
+  password?: { readonly minLength?: number; readonly refuse?: 'common' };
   /** The human check every public door asks before it reads a submission — a public form's submit, a public page's
       command: the name of a verifier the commands module exports in `challenges` (`defineChallenges` from
       @mistriwork/mistri/commands; a provider such as Turnstile comes from its pack). A missing or refused token is a 403. */

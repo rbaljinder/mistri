@@ -75,7 +75,7 @@ export function appLive(): AppLive {
     },
     stream(req, res) {
       if (closed || streams.size >= MAX_STREAMS) {
-        res.writeHead(503, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+        res.writeHead(503, { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
         res.end(JSON.stringify({ error: closed ? 'The server is stopping.' : 'Too many pages are following this App.' }));
         return;
       }

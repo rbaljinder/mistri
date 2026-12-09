@@ -348,6 +348,14 @@ export async function runTenantCommand(
       return fail(`the App in ${flags['--app']} did not load: ${(error as Error).message.split('\n')[0]}`);
     }
     if (loaded.app.auth?.rows !== 'tenant') return fail(`${loaded.app.id} is not a tenant App (auth.rows: 'tenant').`);
+    if (command === 'init') {
+      const { loadAppTenantPolicy } = await import('../policy/appTenantPolicy.js');
+      const checkedPolicy = await loadAppTenantPolicy(resolve(flags['--policy'])).catch(() => undefined);
+      if (checkedPolicy && !checkedPolicy.administration)
+        return fail(
+          'this policy has no administration part, which opening a tenant needs (add an administration section to the tenant policy and run mistri migrate stores up).',
+        );
+    }
     const prepared = await prepareTenantStartup({
       loaded,
       connections: registry.configs(),
@@ -361,6 +369,10 @@ export async function runTenantCommand(
     const binding = { appId: loaded.app.id, source: { id: source.id, connection: source.connection }, storeId: policy.storeId };
     const { cloneTenantSandbox, readSandboxImport, setSandboxClock } = maintenance;
     if (command === 'init') {
+      if (!policy.administration)
+        return fail(
+          'this policy has no administration part, which opening a tenant needs (add an administration section to the tenant policy and run mistri migrate stores up).',
+        );
       // Refused before anything is opened: a public form placed by an address this column cannot hold would land in triage for good.
       if (prepared.intakeColumnProblem) return fail(prepared.intakeColumnProblem);
       // A row already there is left as it is: a new row's step refuses one that exists (STALE), and nothing is written.

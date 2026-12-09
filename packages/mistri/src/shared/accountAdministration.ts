@@ -51,7 +51,7 @@ export interface AccountAuditEntry {
   id: string;
   /** When, as ISO text. */
   at: string;
-  action: AccountChange['operation'];
+  action: AccountChange['operation'] | 'rename';
   actorId: string;
   actorEmail: string;
   /** `session` — the actor's own — or `impersonation:<id>`, the administrator impersonating them;

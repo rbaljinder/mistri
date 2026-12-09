@@ -35,7 +35,7 @@ export type ReadyAnswer = boolean | { readonly ok: boolean; readonly body?: Read
 export function probe(req: IncomingMessage, res: ServerResponse, path: string, ready?: () => ReadyAnswer): boolean {
   if (path !== '/healthz' && path !== '/readyz') return false;
   if (req.method !== 'GET' && req.method !== 'HEAD') {
-    res.writeHead(405, { allow: 'GET, HEAD', 'cache-control': 'no-store' }).end();
+    res.writeHead(405, { allow: 'GET, HEAD', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }).end();
     return true;
   }
   let ok = true;
@@ -49,7 +49,11 @@ export function probe(req: IncomingMessage, res: ServerResponse, path: string, r
       ok = false;
     }
   }
-  res.writeHead(ok ? 200 : 503, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+  res.writeHead(ok ? 200 : 503, {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+  });
   res.end(
     req.method === 'HEAD'
       ? undefined

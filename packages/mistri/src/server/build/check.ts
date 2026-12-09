@@ -1108,6 +1108,24 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
             'warning',
           )
         : undefined;
+    let policyAdminWarning: CheckProblem | undefined;
+    if (loaded && isTenantApp(loaded.app) && opts.policy) {
+      const { loadAppTenantPolicy } = await import('../policy/appTenantPolicy.js');
+      const policy = await loadAppTenantPolicy(opts.policy).catch(() => undefined);
+      if (policy && !policy.administration) {
+        policyAdminWarning = problem(
+          'validation',
+          'policy-no-administration',
+          'This policy has no administration part, which opening a tenant (mistri tenant init) needs.',
+          {
+            file: shown(opts.policy),
+            path: 'administration',
+            fix: 'Add an administration section to the tenant policy and run mistri migrate stores up.',
+          },
+          'warning',
+        );
+      }
+    }
     /* The verbs that run at one click: a command that asks nothing ran behind a dialog before 1.0, and an upgrader
        heard it from no one (a field report). Information, since one click is what such a verb is for. */
     const oneClick = loaded
@@ -1200,12 +1218,14 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
             lines: [
               ...(lockFinding ? [lockFinding.message] : []),
               ...(auditRetentionWarning ? [`warning: ${auditRetentionWarning.message}`] : []),
+              ...(policyAdminWarning ? [`warning: ${policyAdminWarning.message}`] : []),
             ],
             problems: [
               ...(lockFinding ? [lockFinding] : []),
               ...(previewFinding ? [previewFinding] : []),
               ...(auditFinding ? [auditFinding] : []),
               ...(auditRetentionWarning ? [auditRetentionWarning] : []),
+              ...(policyAdminWarning ? [policyAdminWarning] : []),
               ...(oneClickFinding ? [oneClickFinding] : []),
             ],
           }
@@ -1218,12 +1238,14 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
                 ...verdict.filter((_, i) => i !== said),
                 ...notes,
                 ...(auditRetentionWarning ? [`warning: ${auditRetentionWarning.message}`] : []),
+                ...(policyAdminWarning ? [`warning: ${policyAdminWarning.message}`] : []),
               ]),
               problems: [
                 ...dedupePageNavProblems([...verdict.filter((_, i) => i !== said), ...stderr].flatMap((line) => found(line, false) ?? [])),
                 ...(previewFinding ? [previewFinding] : []),
                 ...(auditFinding ? [auditFinding] : []),
                 ...(auditRetentionWarning ? [auditRetentionWarning] : []),
+                ...(policyAdminWarning ? [policyAdminWarning] : []),
                 ...(oneClickFinding ? [oneClickFinding] : []),
               ],
             }
@@ -1243,11 +1265,13 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
                   ...notes.filter((line) => !ranged.some((found) => line.includes(found.message))),
                   ...(lockFinding ? [lockFinding.message] : []),
                   ...(auditRetentionWarning ? [`warning: ${auditRetentionWarning.message}`] : []),
+                  ...(policyAdminWarning ? [`warning: ${policyAdminWarning.message}`] : []),
                 ]),
                 problems: [
                   ...failure.filter((found) => found.code !== 'theme-range'),
                   ...(lockFinding ? [lockFinding] : []),
                   ...(auditRetentionWarning ? [auditRetentionWarning] : []),
+                  ...(policyAdminWarning ? [policyAdminWarning] : []),
                 ],
               },
     );

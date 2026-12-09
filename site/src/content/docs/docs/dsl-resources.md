@@ -691,6 +691,12 @@ command's id; never a support visit's id or a row's key.
 | --- | --- | --- | --- |
 | `resources.*.hidden` | array | Stable | Columns no reader of the App is ever served, with sign-in or without. Cut from the catalog the server answers with; never the primary key, the address or a search field. |
 
+## `resources.*.immutable`
+
+| Key | Type | Status | What it does |
+| --- | --- | --- | --- |
+| `resources.*.immutable` | array | Stable | Columns that may be set when a record is created and never modified by an update afterwards (e.g. ['created_at', 'created_by']). |
+
 ## `resources.*.import`
 
 | Key | Type | Status | What it does |

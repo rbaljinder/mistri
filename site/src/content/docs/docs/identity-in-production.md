@@ -134,6 +134,24 @@ session that made the request, never ones the request body claims
   minutes. An address no account has is counted and refused in the same words,
   so the lock does not reveal who has an account. The count is kept in the
   deployment's sign-in state, so it holds across instances.
+- Per-address sign-in rate limits count strictly by the socket peer address when
+  no proxy is configured; forwarded headers (`X-Forwarded-For`, `CF-Connecting-IP`)
+  are read only when `--trust-proxy`, `--trust-proxy-hops`, or
+  `--trust-proxy-cloudflare` is explicitly enabled. Rate-limited sign-ins answer
+  `429` with a standard `Retry-After` header.
+- Passwords default to an 8-character minimum. Set
+  `auth: { password: { minLength: 12, refuse: 'common' } }` to raise the minimum
+  length (8–128) and reject commonly breached passwords, trivial sequences, and
+  passwords containing the account's name or email.
+- **Account names and `actor.name`:** `actor.id` is the immutable account
+  identifier; `actor.name` is the account's current display name. By default
+  accounts may rename themselves (each rename is recorded in the account audit
+  trail). When handlers stamp `actor.name` onto business records and staff must
+  not rename themselves, set `auth: { profile: { name: false } }` so only
+  administrators or an identity provider manage names. Account `image` values
+  accept `https://` URLs only (or `auth: { profile: { image: false } }`).
+- Session tokens are stored as SHA-256 digests (`sha256:...`) at rest in both
+  SQLite and PostgreSQL auth stores rather than raw cookie tokens.
 - A public status check locks a receipt for an hour after five wrong answers or
   codes.
 - A host-app exchange allows thirty a minute per issuer and client address; a
@@ -143,8 +161,9 @@ session that made the request, never ones the request body claims
 
 - Set `BETTER_AUTH_SECRET` (32 characters or more) and an email service, so resets and verified addresses work.
 - Keep `signUp: 'invite'` unless you run an [email service](/docs/email/); `mistri check` fails open sign-up without one.
-- Put people on a provider and require its multi-factor, with `mfa` listing what counts; keep passwords for a break-glass administrator.
+- Put people on a provider and require its multi-factor, with `mfa` listing what counts; keep passwords for a break-glass administrator and set `auth.password` (`minLength`, `refuse: 'common'`).
 - Turn on `backchannelLogout` where the provider supports it, and a directory where leavers must lose access the moment they leave.
+- Keep `MISTRI_SERVER_TIMING` unset in production, or set `MISTRI_SERVER_TIMING_TOKEN` so `Server-Timing` is withheld completely from any request without a matching `x-mistri-timing` header.
 - Keep the sign-in store in PostgreSQL when you run more than one instance, and decide whether a minute of cache is acceptable for revocation; `MISTRI_AUTH_SESSION_CACHE` shortens it.
 
 *Proved by:* `test/account-administration.test.ts` (deactivation and a new password end sessions), `test/auth-store-reads.test.ts` (a write this process makes drops what was kept; the cache is bounded), `test/native-sign-in-age.test.ts` and `test/identity-providers.test.ts` (the age of a sign-in; `auth_time` and `mfa`), `test/auth-sign-in-lockout.test.ts` (the lock), `test/backchannel-logout-retry.test.ts` (a logout token), `test/embed-auth.test.ts` (the host-app exchange), `test/job-runner.test.ts` (a revoked grant on a later attempt), `test/business-command-execution.test.ts` (a revoked grant hides a receipt).

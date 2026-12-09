@@ -35,11 +35,12 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { constants as perfConstants, monitorEventLoopDelay, performance as perf, PerformanceObserver } from 'node:perf_hooks';
 import { getHeapStatistics } from 'node:v8';
 
-let on = process.env.MISTRI_SERVER_TIMING?.trim() === '1';
+const timingEnv = process.env.MISTRI_SERVER_TIMING?.trim();
+let on = timingEnv === '1' || timingEnv === 'request';
 /** Whether requests are timed: read once from the environment; tests set it. */
 export function setServerTiming(value: boolean): void {
   on = value;
-  if (on) startProcessSampler();
+  if (on && !requestOnly) startProcessSampler();
 }
 
 /* Development's own timing (`--dev`): on without MISTRI_SERVER_TIMING, so every response says its cost in a
@@ -47,6 +48,9 @@ export function setServerTiming(value: boolean): void {
    time and goes to anyone who can reach the dev server; the process entry never does, so the sampler is not started,
    and the JSON log line is replaced by the line a person reads. An operator who set the variable keeps theirs. */
 let developing = false;
+/* Test host mode (`MISTRI_SERVER_TIMING=request`): emits request-level timing (total, cpu, db-*) without proc
+   for loopback roundTrips() assertions without abusing MISTRI_SERVER_TIMING_TOKEN. */
+const requestOnly = timingEnv === 'request';
 /** Time requests as development does (see above). Nothing changes where the environment already switched timing on. */
 export function setServerTimingDev(): void {
   if (on) return;
@@ -297,7 +301,7 @@ function routeOf(url: string | undefined): string {
  */
 export function timedListener<L extends (req: IncomingMessage, res: ServerResponse) => unknown>(listener: L): L {
   if (!on) return listener;
-  if (!developing) startProcessSampler();
+  if (!developing && !requestOnly) startProcessSampler();
   return ((req: IncomingMessage, res: ServerResponse) => {
     if (storage.getStore()) return listener(req, res);
     const timing = new RequestTiming();
@@ -308,8 +312,9 @@ export function timedListener<L extends (req: IncomingMessage, res: ServerRespon
       if (!timing.sent) {
         timing.sent = true;
         const fields = timing.fields();
-        if (!this.headersSent)
-          this.setHeader('Server-Timing', timing.header(fields, !developing && (!token || holdsToken(req.headers['x-mistri-timing']))));
+        const authorized = !token || holdsToken(req.headers['x-mistri-timing']);
+        if (!this.headersSent && (developing || authorized))
+          this.setHeader('Server-Timing', timing.header(fields, !developing && !requestOnly && authorized));
         if (developing) {
           const dbs = [...timing.db.values()];
           const roundTrips = dbs.reduce((sum, c) => sum + c.flights, 0);

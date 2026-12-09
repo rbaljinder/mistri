@@ -30,7 +30,7 @@ type Values = Record<string, unknown>;
  * not a constraint violation this knows by code. One table for both
  * engines — SQLite's extended result codes and PostgreSQL's SQLSTATEs — so a caller asking "was this permanent?" and one
  * asking "which rule?" can never disagree. Error text is never consulted. */
-type WriteFailureKind = 'unique' | 'reference' | 'required' | 'check';
+type WriteFailureKind = 'unique' | 'reference' | 'required' | 'check' | 'trigger';
 export function writeFailureKind(error: unknown): WriteFailureKind | undefined {
   if (!error || typeof error !== 'object') return undefined;
   const { code, errcode } = error as { code?: unknown; errcode?: unknown };
@@ -39,6 +39,8 @@ export function writeFailureKind(error: unknown): WriteFailureKind | undefined {
   if (errcode === 787 || code === '23503') return 'reference';
   if (errcode === 1299 || code === '23502') return 'required';
   if (errcode === 275 || code === '23514') return 'check';
+  // Database trigger refusal: SQLite SQLITE_CONSTRAINT_TRIGGER (1811), PostgreSQL RAISE EXCEPTION (P0001).
+  if (errcode === 1811 || code === 'P0001') return 'trigger';
   return undefined;
 }
 
@@ -98,14 +100,14 @@ export function constraintColumns(error: unknown): { kind: WriteFailureKind; col
 
 /**
  * A value the engine could not read as its column's type — words in a search
- * of a number column, a date that is no date. The caller's to change, so a 400
+ * of a number column, a date that is no date, or a NUL byte in UTF-8 text (22021). The caller's to change, so a 400
  * and a sentence, never a 500 that sends them to look at the server. By code
  * only: PostgreSQL's data exceptions for a value's text. SQLite takes any value in any column, so it has none.
  */
 export function wrongTypeValue(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;
   const { code } = error as { code?: unknown };
-  return code === '22P02' || code === '22003' || code === '22007' || code === '22008';
+  return code === '22P02' || code === '22003' || code === '22007' || code === '22008' || code === '22021';
 }
 
 /**

@@ -9,7 +9,7 @@ import {
   type UpdateRequest,
   type DeleteRequest,
 } from '@mistriwork/engine/adapters/adapter.js';
-import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
+import { columnKind, type DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
 import type { ViewDef } from '@mistriwork/engine/shared/viewPaths.js';
 import type { QueryPerson } from '@mistriwork/engine/shared/query.js';
 import type { RuntimeResources } from './appRuntimeResources.js';
@@ -89,10 +89,28 @@ function captureAccess(access: ResourceAccess): ResourceAccess {
   };
 }
 
-/* A write's rich text columns, read and sanitized before the row is written (appValidation.ts `cleanRichTextValues`). */
-async function richTextCleaned<R extends InsertRequest | UpdateRequest>(operationAccess: ResourceAccess, request: R): Promise<R> {
-  if (!operationAccess.validation?.has(request.table)) return request;
-  const { cleanRichTextValues } = await import('./appValidation.js');
+/* A write's rich text columns, date/datetime columns (Gap 826), and immutable fields (Gap 827),
+   checked before the row is written so SQLite and PostgreSQL enforce the same rules. */
+async function validateIncomingValues<R extends InsertRequest | UpdateRequest>(
+  full: DatabaseSchema,
+  operationAccess: ResourceAccess,
+  request: R,
+  isUpdate: boolean,
+): Promise<R> {
+  const hasValidation = Boolean(operationAccess.validation?.has(request.table));
+  const table = full.tables.find((item) => item.id === request.table);
+  const writesDate =
+    table !== undefined &&
+    request.values !== undefined &&
+    Object.keys(request.values).some((col) => {
+      const meta = table.columns.find((c) => c.name === col);
+      return meta !== undefined && columnKind(meta.type) === 'date';
+    });
+  if (!hasValidation && !writesDate) return request;
+  const { cleanRichTextValues, assertImmutableFields, assertValidDateColumns } = await import('./appValidation.js');
+  if (isUpdate && hasValidation) assertImmutableFields(operationAccess.validation, request.table, request.values);
+  if (writesDate) assertValidDateColumns(full, request.table, request.values);
+  if (!hasValidation) return request;
   const values = cleanRichTextValues(operationAccess.validation, request.table, request.values);
   return values === request.values ? request : { ...request, values };
 }
@@ -245,7 +263,7 @@ function appWriteRules(full: DatabaseSchema, writer: WriteTransaction, checks: R
       .then(async (since) =>
         consumedUpdate(operationAccess, request, async () =>
           declaredUpdate(operationAccess, request, async () =>
-            write(await stamped(since, await richTextCleaned(operationAccess, request))),
+            write(await stamped(since, await validateIncomingValues(full, operationAccess, request, true))),
           ),
         ),
       )
@@ -288,7 +306,7 @@ function appWriteRules(full: DatabaseSchema, writer: WriteTransaction, checks: R
         );
       };
       /* A value the form takes from a referenced record (`{ from: 'service_id.price' }`), left out, is read here. */
-      const filledIn = richTextCleaned(operationAccess, request).then(async (said) => {
+      const filledIn = validateIncomingValues(full, operationAccess, request, false).then(async (said) => {
         const cleaned = operationAccess.fill && !server ? await operationAccess.fill(said, writer) : said;
         if (!operationAccess.validation?.has(request.table)) return cleaned;
         const { fillDerived } = await import('./appValidation.js');
@@ -349,7 +367,7 @@ function appWriteRules(full: DatabaseSchema, writer: WriteTransaction, checks: R
         .then(async (since) =>
           consumedUpdate(operationAccess, request, async () =>
             declaredUpdate(operationAccess, request, async () =>
-              write(await stamped(since, await richTextCleaned(operationAccess, request))),
+              write(await stamped(since, await validateIncomingValues(full, operationAccess, request, true))),
             ),
           ),
         )

@@ -17,7 +17,7 @@ import { withComputedColumns, type ComputedColumn, type ComputedValue } from '@m
 import { evaluateComputed } from '@mistriwork/engine/shared/computedValue.js';
 import { typedValue } from '../../shared/formLines.js';
 import { readRichTextInput, RichTextRefusal } from '../richText.js';
-import { tableNamed, type ColumnMeta, type DatabaseSchema, type TableMeta } from '@mistriwork/engine/shared/schema.js';
+import { columnKind, tableNamed, type ColumnMeta, type DatabaseSchema, type TableMeta } from '@mistriwork/engine/shared/schema.js';
 import { columnTextRule, textRuleBreak, type TextRule } from '@mistriwork/engine/shared/textRules.js';
 import { DEFINITIONS_MOST, servedDefined } from '@mistriwork/engine/shared/definedFields.js';
 import {
@@ -158,6 +158,11 @@ interface Worked {
 interface WorkedWriteRule extends Worked {
   kind: 'worked';
 }
+/** Columns declared `resources.*.immutable`: allowed on create, refused on update. */
+interface ImmutableWriteRule {
+  kind: 'immutable';
+  fields: ReadonlySet<string>;
+}
 
 type AppWriteRule =
   | FormRule
@@ -172,15 +177,17 @@ type AppWriteRule =
   | ConsumesWriteRule
   | NoOverlapWriteRule
   | ConstraintWriteRule
-  | WorkedWriteRule;
+  | WorkedWriteRule
+  | ImmutableWriteRule;
 export type AppValidationRules = ReadonlyMap<string, readonly AppWriteRule[]>;
 
 const isNarrowed = (rule: AppWriteRule): rule is NarrowedReference => 'kind' in rule && rule.kind === 'narrowed';
 const isText = (rule: AppWriteRule): rule is TextWriteRule => 'kind' in rule && rule.kind === 'text';
 const isRichText = (rule: AppWriteRule): rule is RichTextWriteRule => 'kind' in rule && rule.kind === 'richText';
 const isJson = (rule: AppWriteRule): rule is JsonWriteRule => 'kind' in rule && rule.kind === 'json';
+const isImmutable = (rule: AppWriteRule): rule is ImmutableWriteRule => 'kind' in rule && rule.kind === 'immutable';
 /* Both judged on the way in (cleanRichTextValues), never on the post-image. */
-const onTheWayIn = (rule: AppWriteRule) => isRichText(rule) || isJson(rule);
+const onTheWayIn = (rule: AppWriteRule) => isRichText(rule) || isJson(rule) || isImmutable(rule);
 const isDefined = (rule: AppWriteRule): rule is DefinedWriteRule => 'kind' in rule && rule.kind === 'defined';
 const isFlowRow = (rule: AppWriteRule): rule is FlowWriteRule => 'kind' in rule && rule.kind === 'flowRow';
 const isMessageRow = (rule: AppWriteRule): rule is MessageWriteRule => 'kind' in rule && rule.kind === 'messageRow';
@@ -371,6 +378,7 @@ export function compileAppDefinitionValidation(schema: DatabaseSchema, app: AppD
   const derived = appDerivedRules(schema, app);
   const consumed = appConsumesRules(app, schema).rules;
   const declared = declaredDataRules(schema, app);
+  const immutable = appImmutableRules(schema, app);
   const words = app.ui.messages?.source && tableNamed(schema, app.ui.messages.from);
   if (
     !resourceValidation(app) &&
@@ -382,6 +390,7 @@ export function compileAppDefinitionValidation(schema: DatabaseSchema, app: AppD
     !derived.size &&
     !consumed.size &&
     !declared.size &&
+    !immutable.size &&
     !words
   )
     return undefined;
@@ -407,12 +416,126 @@ export function compileAppDefinitionValidation(schema: DatabaseSchema, app: AppD
       Object.freeze([...(rules.get(table) ?? []), ...moved.map((rule) => Object.freeze({ kind: 'consumes' as const, rule }))]),
     );
   for (const [table, held] of declared) rules.set(table, Object.freeze([...(rules.get(table) ?? []), ...held]));
+  for (const [table, rule] of immutable) rules.set(table, Object.freeze([...(rules.get(table) ?? []), rule]));
   if (words)
     rules.set(
       words.id,
       Object.freeze([...(rules.get(words.id) ?? []), Object.freeze({ kind: 'messageRow' as const, spec: app.ui.messages! })]),
     );
   return rules;
+}
+
+function appImmutableRules(schema: DatabaseSchema, app: AppDef): Map<string, ImmutableWriteRule> {
+  const found = new Map<string, ImmutableWriteRule>();
+  for (const [name, resource] of Object.entries(app.resources ?? {})) {
+    if (!resource.immutable?.length) continue;
+    const table = tableNamed(schema, name);
+    if (!table) continue;
+    found.set(table.id, Object.freeze({ kind: 'immutable' as const, fields: new Set(resource.immutable) }));
+  }
+  return found;
+}
+
+/** Gap 827: Refuse any update that attempts to modify a column declared in `resources.*.immutable`. */
+export function assertImmutableFields(
+  validation: AppValidationRules | undefined,
+  table: string,
+  values: Readonly<Record<string, unknown>> | undefined,
+): void {
+  if (!validation || !values) return;
+  const rules = validation.get(table);
+  if (!rules?.length) return;
+  const blocked: string[] = [];
+  for (const rule of rules) {
+    if (!isImmutable(rule)) continue;
+    for (const column of Object.keys(values)) {
+      if (rule.fields.has(column)) blocked.push(column);
+    }
+  }
+  if (!blocked.length) return;
+  const unique = [...new Set(blocked)];
+  throw new AppValidationDenied(
+    unique,
+    Object.fromEntries(unique.map((field) => [field, 'This field can only be set when created and cannot be changed.'])),
+  );
+}
+
+const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const ISO_DATETIME_RE = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?(?:Z|[+-](\d{2}):?(\d{2}))?)?$/;
+
+function isValidCalendarDate(year: number, month: number, day: number): boolean {
+  if (year < 1 || year > 9999 || month < 1 || month > 12 || day < 1) return false;
+  const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  return day <= days[month - 1]!;
+}
+
+function isDateOnlyType(type: string): boolean {
+  const t = type.trim().toLowerCase();
+  if (t.includes('datetime') || t.includes('timestamp')) return false;
+  return t === 'date' || /\bdate\b/.test(t);
+}
+
+/**
+ * Gap 826: Enforce calendar-valid date and datetime/timestamp values on every App write
+ * (SQLite and PostgreSQL alike), so SQLite's dynamic typing never accepts arbitrary text
+ * like `"not a day"` or `"2999-13-45"` into a `date` or `timestamp` column.
+ */
+export function assertValidDateColumns(
+  schema: DatabaseSchema,
+  tableName: string,
+  values: Readonly<Record<string, unknown>> | undefined,
+): void {
+  if (!values) return;
+  const table = schema.tables.find((item) => item.id === tableName);
+  if (!table) return;
+  const bad: string[] = [];
+  const reasons: Record<string, string> = {};
+  for (const [columnName, raw] of Object.entries(values)) {
+    if (raw === null || raw === undefined) continue;
+    const col = table.columns.find((item) => item.name === columnName);
+    if (!col || columnKind(col.type) !== 'date') continue;
+    if (raw instanceof Date) {
+      if (Number.isNaN(raw.getTime())) {
+        bad.push(columnName);
+        reasons[columnName] = 'Enter a valid date.';
+      }
+      continue;
+    }
+    if (typeof raw !== 'string') {
+      bad.push(columnName);
+      reasons[columnName] = isDateOnlyType(col.type) ? 'Enter a valid date (YYYY-MM-DD).' : 'Enter a valid date and time.';
+      continue;
+    }
+    const trimmed = raw.trim();
+    const dateOnly = isDateOnlyType(col.type);
+    if (dateOnly) {
+      const m = ISO_DATE_RE.exec(trimmed);
+      if (!m || !isValidCalendarDate(Number(m[1]), Number(m[2]), Number(m[3]))) {
+        bad.push(columnName);
+        reasons[columnName] = 'Enter a valid date (YYYY-MM-DD).';
+      }
+    } else {
+      const m = ISO_DATETIME_RE.exec(trimmed);
+      if (!m || !isValidCalendarDate(Number(m[1]), Number(m[2]), Number(m[3]))) {
+        bad.push(columnName);
+        reasons[columnName] = 'Enter a valid date and time.';
+        continue;
+      }
+      if (m[4] !== undefined) {
+        const hh = Number(m[4]);
+        const mm = Number(m[5]);
+        const ss = m[6] !== undefined ? Number(m[6]) : 0;
+        const tzh = m[7] !== undefined ? Number(m[7]) : 0;
+        const tzm = m[8] !== undefined ? Number(m[8]) : 0;
+        if (hh > 23 || mm > 59 || ss > 60 || tzh > 23 || tzm > 59) {
+          bad.push(columnName);
+          reasons[columnName] = 'Enter a valid date and time.';
+        }
+      }
+    }
+  }
+  if (bad.length) throw new AppValidationDenied(bad, reasons);
 }
 
 /* The App's `noOverlap` rules and named constraints as write rules (appDataRules.ts), by table. */
