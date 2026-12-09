@@ -18,6 +18,8 @@ export interface MistriContainerOptions {
   sleepAfter?: string;
   /** Keep the container running when idle: jobs, effects and mail run between requests. Default true. */
   alwaysOn?: boolean;
+  /** Optional milliseconds to wait for active in-flight HTTP requests to finish before destroying an outdated container during upgrade(). Default 0. */
+  upgradeDrainMs?: number;
 }
 
 export const RESTART_HEADER = 'x-mistri-restart';

@@ -7,11 +7,13 @@
  * `GET /api/agent-stream?session=<id>` (`page.useAgentStream(sessionId)`) receive live
  * reasoning, text, tool-call, diff, and permission events with bounded replay on reconnect.
  */
+import { randomUUID } from 'node:crypto';
 import type { AgentEvent, AgentEventKind } from './agentRunner.js';
 
 const MAX_SESSIONS = 512;
 const MAX_BUFFER_PER_SESSION = 256;
 const SESSION_IDLE_MS = 10 * 60_000;
+const INSTANCE_ID = randomUUID();
 
 export interface AgentStreamEnvelope {
   readonly seq: number;
@@ -39,6 +41,26 @@ export interface AgentStreamBridge {
   readonly close: () => void;
 }
 
+/** Optional cross-process Pub/Sub transport for multi-replica live agent stream fanout. */
+export interface AgentStreamTransport {
+  /** Broadcast a published envelope to peer instances. */
+  publish(message: {
+    readonly origin: string;
+    readonly sessionId: string;
+    readonly ownerId?: string;
+    readonly envelope: AgentStreamEnvelope;
+  }): void | Promise<void>;
+  /** Subscribe to envelopes published by peer instances; returns an unsubscribe callback. */
+  subscribe(
+    onMessage: (message: {
+      readonly origin: string;
+      readonly sessionId: string;
+      readonly ownerId?: string;
+      readonly envelope: AgentStreamEnvelope;
+    }) => void,
+  ): () => void;
+}
+
 type StreamListener = (envelope: AgentStreamEnvelope) => void;
 
 interface SessionBucket {
@@ -52,6 +74,8 @@ interface SessionBucket {
 }
 
 const sessions = new Map<string, SessionBucket>();
+let activeTransport: AgentStreamTransport | null = null;
+let transportUnsubscribe: (() => void) | null = null;
 
 function pruneIdleSessions(now: number): void {
   for (const [id, bucket] of sessions) {
@@ -89,6 +113,54 @@ function getOrCreateBucket(sessionId: string, ownerId?: string): SessionBucket {
   return bucket;
 }
 
+function deliverToLocalBucket(bucket: SessionBucket, envelope: AgentStreamEnvelope): void {
+  bucket.buffer.push(envelope);
+  if (bucket.buffer.length > MAX_BUFFER_PER_SESSION) {
+    bucket.buffer.splice(0, bucket.buffer.length - MAX_BUFFER_PER_SESSION);
+  }
+  for (const entry of [...bucket.listeners]) {
+    if (bucket.ownerId && entry.ownerId && entry.ownerId !== bucket.ownerId) continue;
+    try {
+      entry.fn(envelope);
+    } catch {
+      // A single listener failure must never interrupt other subscribers or the agent turn.
+    }
+  }
+}
+
+/**
+ * Configure an optional cross-instance Pub/Sub transport (for example over Valkey/Redis)
+ * so `publishAgentEvent` fans out to SSE subscribers connected to peer processes.
+ * Pass `null` to restore purely in-process delivery.
+ */
+export function configureAgentStreamTransport(transport: AgentStreamTransport | null): () => void {
+  if (transportUnsubscribe) {
+    try {
+      transportUnsubscribe();
+    } catch {
+      // Ignore cleanup failures from replaced transports.
+    }
+    transportUnsubscribe = null;
+  }
+  activeTransport = transport;
+  if (!transport) return () => {};
+  const unsub = transport.subscribe((msg) => {
+    if (!msg || msg.origin === INSTANCE_ID) return;
+    const bucket = getOrCreateBucket(msg.sessionId, msg.ownerId);
+    bucket.closed = false;
+    bucket.seq = Math.max(bucket.seq, msg.envelope.seq);
+    deliverToLocalBucket(bucket, Object.freeze({ ...msg.envelope }));
+  });
+  transportUnsubscribe = unsub;
+  return () => {
+    if (activeTransport === transport) {
+      activeTransport = null;
+      transportUnsubscribe = null;
+    }
+    unsub();
+  };
+}
+
 /** Publish one `AgentEvent` to all live subscribers for `sessionId` and record it in the replay ring buffer. */
 export function publishAgentEvent(sessionId: string, event: AgentEvent, options?: AgentStreamPublishOptions): AgentStreamEnvelope {
   const bucket = getOrCreateBucket(sessionId, options?.ownerId);
@@ -101,16 +173,20 @@ export function publishAgentEvent(sessionId: string, event: AgentEvent, options?
     event: event.event,
     data: Object.freeze({ ...event.data }),
   });
-  bucket.buffer.push(envelope);
-  if (bucket.buffer.length > MAX_BUFFER_PER_SESSION) {
-    bucket.buffer.splice(0, bucket.buffer.length - MAX_BUFFER_PER_SESSION);
-  }
-  for (const entry of [...bucket.listeners]) {
-    if (bucket.ownerId && entry.ownerId && entry.ownerId !== bucket.ownerId) continue;
+  deliverToLocalBucket(bucket, envelope);
+  if (activeTransport) {
     try {
-      entry.fn(envelope);
+      const result = activeTransport.publish({
+        origin: INSTANCE_ID,
+        sessionId,
+        ...(bucket.ownerId ? { ownerId: bucket.ownerId } : {}),
+        envelope,
+      });
+      if (result && typeof (result as Promise<void>).catch === 'function') {
+        void (result as Promise<void>).catch(() => {});
+      }
     } catch {
-      // A single listener failure must never interrupt other subscribers or the agent turn.
+      // Transport fanout failures must never interrupt local SSE delivery.
     }
   }
   return envelope;

@@ -12,7 +12,7 @@ import { deploy } from './run.js';
 import { DEPLOY_TARGETS, getAdapter, isDeployTarget, resolveDeployDir } from './targets/index.js';
 import type { DeployConfig, DeployFlags, DeployRunner } from './types.js';
 
-/** The exit codes: 0 done, 1 could not (or declined, or failed on the way), 7 refused by the plan. */
+/** The exit codes: 0 done, 1 could not (or declined, or failed on the way), 2 invalid arguments, 7 refused by the plan. */
 export async function runDeployCommand(
   argv: string[],
   seams: {
@@ -33,7 +33,7 @@ export async function runDeployCommand(
     parsed = parseDeployArgs(argv, seams.env ?? ((name) => process.env[name]));
   } catch (error) {
     console.error(`mistri deploy: ${(error as Error).message}`);
-    return 1;
+    return 2;
   }
   const { words, flags, request, force } = parsed;
   const [word, target] = words;
@@ -41,7 +41,7 @@ export async function runDeployCommand(
     if (word === 'init') {
       if (!isDeployTarget(target) || words.length !== 2) {
         console.error(`mistri deploy: init takes the target: ${DEPLOY_TARGETS.join(', ')}. ${DEPLOY_USAGE}`);
-        return 1;
+        return 2;
       }
       const adapter = getAdapter(target);
       const outDir = flags.dirExplicit ? flags.dir : resolve(adapter.defaultDir);
@@ -51,7 +51,7 @@ export async function runDeployCommand(
         console.error(
           "mistri deploy: init needs --app <dir>, the App to deploy (or run it in the App's directory), or an app block in mistri.json that names it.",
         );
-        return 1;
+        return 2;
       }
       const profiled = from.filter((key) => (request as Record<string, unknown>)[key] === undefined);
       const configText = readConfigText(full.config ?? 'mistri.json');
@@ -75,11 +75,11 @@ export async function runDeployCommand(
     }
     if (word !== undefined && !['status', 'verify', 'rollback', 'logs'].includes(word)) {
       console.error(`mistri deploy: "${word}" is not a deploy command. ${DEPLOY_USAGE}`);
-      return 1;
+      return 2;
     }
     if (word !== 'rollback' && words.length > 1) {
       console.error(`mistri deploy: ${word ?? 'deploy'} takes no argument. ${DEPLOY_USAGE}`);
-      return 1;
+      return 2;
     }
     const resolvedFlags: DeployFlags = { ...flags, dir: resolveDeployDir(flags) };
     const config: DeployConfig = { ...readConfig(resolvedFlags.dir), ...request };

@@ -383,24 +383,40 @@ export class SqliteFtsIndex implements SearchIndex {
       '0.0',
     ];
     const where = scopeField ? `"${table}" MATCH ? AND "${scopeField}" = ?` : `"${table}" MATCH ?`;
-    const primaryColIdx = held.indexOf(asked[0]!) + 1; // col 0 is `id`
+    const snippetSelects = asked
+      .map((field, idx) => `snippet("${table}", ${held.indexOf(field) + 1}, '<mark>', '</mark>', '…', 12) AS "snippet_${idx}"`)
+      .join(', ');
     try {
       const countRow = this.db.prepare(`SELECT COUNT(*) AS total FROM "${table}" WHERE ${where}`).get(...baseParams) as
         | { total: number }
         | undefined;
       const rows = this.db
         .prepare(
-          `SELECT id, -bm25("${table}", ${weights.join(', ')}) AS score, snippet("${table}", ${primaryColIdx}, '<mark>', '</mark>', '…', 12) AS snippet ` +
+          `SELECT id, -bm25("${table}", ${weights.join(', ')}) AS score, ${snippetSelects} ` +
             `FROM "${table}" WHERE ${where} ORDER BY bm25("${table}", ${weights.join(', ')}), id LIMIT ?`,
         )
-        .all(...baseParams, Math.floor(limit)) as Array<{ id: string; score: number; snippet: string | null }>;
+        .all(...baseParams, Math.floor(limit)) as Array<Record<string, unknown>>;
       return {
         total: Number(countRow?.total ?? 0),
-        hits: rows.map((row) => ({
-          id: String(row.id),
-          score: Number(row.score ?? 0),
-          ...(row.snippet ? { snippet: String(row.snippet) } : {}),
-        })),
+        hits: rows.map((row) => {
+          let snippet: string | undefined;
+          let fallback: string | undefined;
+          for (let i = 0; i < asked.length; i++) {
+            const candidate = row[`snippet_${i}`];
+            if (typeof candidate !== 'string' || !candidate) continue;
+            if (candidate.includes('<mark>')) {
+              snippet = candidate;
+              break;
+            }
+            if (fallback === undefined) fallback = candidate;
+          }
+          const chosen = snippet ?? fallback;
+          return {
+            id: String(row.id),
+            score: Number(row.score ?? 0),
+            ...(chosen ? { snippet: chosen } : {}),
+          };
+        }),
       };
     } catch (error) {
       throw new SearchUnavailable(`search "${table}" could not be asked: ${(error as Error).message}`);

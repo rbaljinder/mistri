@@ -348,14 +348,28 @@ export async function runTenantCommand(
       return fail(`the App in ${flags['--app']} did not load: ${(error as Error).message.split('\n')[0]}`);
     }
     if (loaded.app.auth?.rows !== 'tenant') return fail(`${loaded.app.id} is not a tenant App (auth.rows: 'tenant').`);
-    const prepared = await prepareTenantStartup({
-      loaded,
-      connections: registry.configs(),
-      policyFile: flags['--policy'],
-      ...(opts.commands ? { commandsFile: opts.commands } : {}),
-      // As a start loads it: a command that calls an integration is wired by the jobs module, and refused without it.
-      ...(opts.jobs !== undefined ? { jobsFile: opts.jobs } : {}),
-    });
+    let prepared: Awaited<ReturnType<typeof prepareTenantStartup>>;
+    try {
+      prepared = await prepareTenantStartup({
+        loaded,
+        connections: registry.configs(),
+        policyFile: flags['--policy'],
+        ...(opts.commands ? { commandsFile: opts.commands } : {}),
+        // As a start loads it: a command that calls an integration is wired by the jobs module, and refused without it.
+        ...(opts.jobs !== undefined ? { jobsFile: opts.jobs } : {}),
+      });
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      if (command === 'init' && /administration journal|tenant store|tenant context could not be verified/i.test(msg)) {
+        const { loadAppTenantPolicy } = await import('../policy/appTenantPolicy.js');
+        const checkedPolicy = await loadAppTenantPolicy(resolve(flags['--policy'])).catch(() => undefined);
+        if (checkedPolicy && !checkedPolicy.administration)
+          return fail(
+            'this policy has no administration part, which opening a tenant needs (add an administration section to the tenant policy and run mistri migrate stores up).',
+          );
+      }
+      throw error;
+    }
     const { source, policy } = prepared.enrollment;
     const where = 'url' in source && source.url ? { postgres: source.url } : { sqlite: (source as { existingPath: string }).existingPath };
     const binding = { appId: loaded.app.id, source: { id: source.id, connection: source.connection }, storeId: policy.storeId };

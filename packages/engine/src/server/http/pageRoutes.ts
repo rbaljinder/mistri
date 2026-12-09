@@ -266,6 +266,10 @@ export async function pageRoutes(post: PostContext, hooks: PageHooks): Promise<b
       send(res, 404, { error: `Unknown table "${tableId}"` });
       return true;
     }
+    if (schema.dialect === 'postgres' && Object.values(key).some((v) => typeof v === 'string' && v.includes('\0'))) {
+      send(res, 200, { references: [] });
+      return true;
+    }
     const incoming = referencesTo(schema, tableId);
     /* A declared reference may point at a column that is not this row's key
        (a code, a slug): its value is the row's, so the row is read for it,

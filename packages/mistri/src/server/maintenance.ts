@@ -1334,3 +1334,30 @@ export async function rotateDelegatedTokens(
     await pool.close().catch(() => {});
   }
 }
+
+export { openSqliteFlagStore, provisionSqliteFlagStore, type SqliteFlagStoreOptions } from './flags/storeSqlite.js';
+export {
+  computeContinuousMetricStatistics,
+  computeSequentialMSprt,
+  type ContinuousMetricResult,
+  type ContinuousSummary,
+  type SequentialMSprtResult,
+} from './experiments/statistics.js';
+export {
+  createTenantWebhookRegistry,
+  signTenantWebhookPayload,
+  type TenantWebhookDelivery,
+  type TenantWebhookEndpoint,
+  type TenantWebhookRegistryOptions,
+} from './tenant/tenantWebhookRegistry.js';
+export {
+  checkMeterQuota,
+  configureTenantQuotaCache,
+  createBillingQuotaSync,
+  invalidateTenantQuotas,
+  type BillingQuotaEvent,
+  type BillingQuotaSyncOptions,
+  type TenantQuotaCacheBackend,
+  type TenantQuotaLimits,
+  type TenantQuotaPolicy,
+} from './tenant/tenantQuotas.js';

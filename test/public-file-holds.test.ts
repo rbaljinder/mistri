@@ -102,7 +102,7 @@ async function fixture(t: TestContext, options: { challenge?: boolean } = {}) {
       },
     },
   };
-  const bound = { host: '127.0.0.1', port: 0, trustedProxies: parseTrustedProxies([]).ranges };
+  const bound = { host: '127.0.0.1', port: 0, trustedProxies: parseTrustedProxies(['127.0.0.1', '::1']).ranges };
   const server = createApp({ registry, bound, apps: [host], commands: { appId: 'repairs', registry: commands } });
   t.after(async () => {
     server.closeAllConnections();

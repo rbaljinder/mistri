@@ -1,5 +1,5 @@
 /** The App menu on a phone: the sidebar's own tree in a modal drawer. */
-import { useRef, useState, useSyncExternalStore, type RefObject } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Modal } from '@mistriwork/ui/Modal.js';
 import { Sidebar } from '@mistriwork/kit/client/components/Sidebar.js';
@@ -97,27 +97,37 @@ function MobileDrawerContents({
  * it) stay in one place (AccountControl.tsx).
  */
 function AccountRows({ onClose }: { onClose: () => void }) {
-  const settings = shellQuery<HTMLButtonElement>('.settings-trigger');
-  const account = shellQuery<HTMLButtonElement>('.account-menu button.account, button.account');
-  if (!settings && !account) return null;
+  const [controls, setControls] = useState<{
+    settings: HTMLButtonElement | null;
+    account: HTMLButtonElement | null;
+  }>({ settings: null, account: null });
+
+  useEffect(() => {
+    setControls({
+      settings: shellQuery<HTMLButtonElement>('.settings-trigger'),
+      account: shellQuery<HTMLButtonElement>('.account-menu button.account, button.account'),
+    });
+  }, []);
+
+  if (!controls.settings && !controls.account) return null;
   const press = (control: HTMLButtonElement) => () => {
     onClose();
     // After the drawer has given the focus back, so the menu it opens is not closed by that.
-    setTimeout(() => control.click(), 0);
+    queueMicrotask(() => control.click());
   };
   return (
     <ul className="mobile-nav-list mobile-nav-account">
-      {settings && (
+      {controls.settings && (
         <li>
-          <button type="button" onClick={press(settings)}>
+          <button type="button" onClick={press(controls.settings)}>
             <Icon name="gear" className="nav-icon" />
             <span className="nav-label">{message('common.settings')}</span>
           </button>
         </li>
       )}
-      {account && (
+      {controls.account && (
         <li>
-          <button type="button" onClick={press(account)}>
+          <button type="button" onClick={press(controls.account)}>
             <Icon name="user" className="nav-icon" />
             <span className="nav-label">{say('account')}</span>
           </button>

@@ -18,6 +18,19 @@ interface MigrationTwinDiff {
   readonly matchedVersions: readonly string[];
 }
 
+interface SchemaColumnDrift {
+  readonly table: string;
+  readonly column: string;
+  readonly primary: string;
+  readonly against: string;
+}
+
+interface SchemaListDrift {
+  readonly table: string;
+  readonly onlyInPrimary: readonly string[];
+  readonly onlyInAgainst: readonly string[];
+}
+
 interface SchemaParityDiff {
   readonly ok: boolean;
   readonly missingTablesInAgainst: readonly string[];
@@ -27,6 +40,11 @@ interface SchemaParityDiff {
     readonly missingInAgainst: readonly string[];
     readonly missingInPrimary: readonly string[];
   }[];
+  readonly typeMismatches: readonly SchemaColumnDrift[];
+  readonly nullabilityMismatches: readonly SchemaColumnDrift[];
+  readonly primaryKeyMismatches: readonly SchemaListDrift[];
+  readonly foreignKeyMismatches: readonly SchemaListDrift[];
+  readonly indexMismatches: readonly SchemaListDrift[];
 }
 
 interface MigrateCheckReport {
@@ -70,46 +88,174 @@ export function compareMigrationDirectories(primaryDir: string, againstDir: stri
 
 const INTERNAL_TABLE_RE = /^(?:sqlite_|_mistri_|mistri_migrations|schema_migrations)/i;
 
-/** Compare two introspected `DatabaseSchema`s for structural table and column parity. */
+/**
+ * Normalize SQLite and PostgreSQL column type strings into cross-dialect structural families
+ * so equivalent twins (`INTEGER` ↔ `bigint`/`serial`, `TEXT` ↔ `varchar`/`timestamptz`/`uuid`)
+ * compare cleanly while genuine mismatches (`INTEGER` vs `TEXT`) are caught.
+ */
+function normalizeTypeFamily(raw: string): string {
+  const t = raw
+    .trim()
+    .toLowerCase()
+    .replace(/\(.*\)$/, '')
+    .trim();
+  if (!t) return 'unknown';
+  if (/^(?:bool|boolean)$/.test(t)) return 'boolean';
+  if (/(?:int|serial|int2|int4|int8)/.test(t)) return 'integer';
+  if (/(?:numeric|decimal|money)/.test(t)) return 'numeric';
+  if (/(?:real|float|double|flt)/.test(t)) return 'real';
+  if (/(?:blob|bytea|binary)/.test(t)) return 'blob';
+  if (/(?:json|jsonb)/.test(t)) return 'json';
+  if (/(?:timestamp|datetime)/.test(t)) return 'timestamp';
+  if (/^date$/.test(t)) return 'date';
+  if (/^uuid$/.test(t)) return 'uuid';
+  if (/(?:char|text|clob|citext|string|varchar|nvarchar)/.test(t)) return 'text';
+  return t;
+}
+
+/** SQLite stores timestamps, dates, UUIDs, JSON, and booleans as TEXT or INTEGER. */
+function typesCompatible(primaryRaw: string, againstRaw: string): boolean {
+  const a = normalizeTypeFamily(primaryRaw);
+  const b = normalizeTypeFamily(againstRaw);
+  if (a === b) return true;
+  const pair = [a, b].sort().join(':');
+  // Cross-dialect SQLite <-> Postgres standard mappings
+  if (pair === 'boolean:integer') return true;
+  if (pair === 'date:text' || pair === 'json:text' || pair === 'text:timestamp' || pair === 'text:uuid') return true;
+  if (pair === 'numeric:real') return true;
+  return false;
+}
+
+function normalizeTableRef(raw: string): string {
+  const parts = raw.trim().toLowerCase().split('.');
+  return parts[parts.length - 1] ?? raw.trim().toLowerCase();
+}
+
+/** Compare two introspected `DatabaseSchema`s for deep structural parity (tables, columns, types, nullability, PKs, FKs, indexes). */
 export function compareSchemaParity(primary: DatabaseSchema, against: DatabaseSchema): SchemaParityDiff {
+  type TableEntry = DatabaseSchema['tables'][number];
   const mapTables = (schema: DatabaseSchema) => {
-    const out = new Map<string, Set<string>>();
+    const out = new Map<string, TableEntry>();
     for (const table of schema.tables) {
       const name = table.name.toLowerCase();
       if (INTERNAL_TABLE_RE.test(name)) continue;
-      out.set(name, new Set(table.columns.map((c) => c.name.toLowerCase())));
+      out.set(name, table);
+    }
+    return out;
+  };
+  const mapFks = (schema: DatabaseSchema) => {
+    const out = new Map<string, Set<string>>();
+    for (const fk of schema.foreignKeys ?? []) {
+      const fromTable = normalizeTableRef(fk.from.table);
+      if (INTERNAL_TABLE_RE.test(fromTable)) continue;
+      const toTable = normalizeTableRef(fk.to.table);
+      const sig = `(${fk.from.columns.map((c) => c.toLowerCase()).join(',')})->${toTable}(${fk.to.columns.map((c) => c.toLowerCase()).join(',')})`;
+      const set = out.get(fromTable) ?? new Set<string>();
+      set.add(sig);
+      out.set(fromTable, set);
     }
     return out;
   };
 
   const a = mapTables(primary);
   const b = mapTables(against);
+  const fksA = mapFks(primary);
+  const fksB = mapFks(against);
 
   const missingTablesInAgainst: string[] = [];
   const missingTablesInPrimary: string[] = [];
   const columnMismatches: { table: string; missingInAgainst: string[]; missingInPrimary: string[] }[] = [];
+  const typeMismatches: SchemaColumnDrift[] = [];
+  const nullabilityMismatches: SchemaColumnDrift[] = [];
+  const primaryKeyMismatches: SchemaListDrift[] = [];
+  const foreignKeyMismatches: SchemaListDrift[] = [];
+  const indexMismatches: SchemaListDrift[] = [];
 
-  for (const [table, aCols] of a) {
-    const bCols = b.get(table);
-    if (!bCols) {
+  for (const [table, aTable] of a) {
+    const bTable = b.get(table);
+    if (!bTable) {
       missingTablesInAgainst.push(table);
       continue;
     }
-    const missingInAgainst = [...aCols].filter((c) => !bCols.has(c)).sort();
-    const missingInPrimary = [...bCols].filter((c) => !aCols.has(c)).sort();
+    const aCols = new Map(aTable.columns.map((c) => [c.name.toLowerCase(), c]));
+    const bCols = new Map(bTable.columns.map((c) => [c.name.toLowerCase(), c]));
+
+    const missingInAgainst = [...aCols.keys()].filter((c) => !bCols.has(c)).sort();
+    const missingInPrimary = [...bCols.keys()].filter((c) => !aCols.has(c)).sort();
     if (missingInAgainst.length || missingInPrimary.length) {
       columnMismatches.push({ table, missingInAgainst, missingInPrimary });
+    }
+
+    // Column type & nullability parity for shared columns
+    for (const [colName, aCol] of aCols) {
+      const bCol = bCols.get(colName);
+      if (!bCol) continue;
+      if (!typesCompatible(aCol.type, bCol.type)) {
+        typeMismatches.push({ table, column: colName, primary: aCol.type, against: bCol.type });
+      }
+      if (Boolean(aCol.nullable) !== Boolean(bCol.nullable)) {
+        nullabilityMismatches.push({
+          table,
+          column: colName,
+          primary: aCol.nullable ? 'nullable' : 'not null',
+          against: bCol.nullable ? 'nullable' : 'not null',
+        });
+      }
+    }
+
+    // Primary key parity
+    const aPk = new Set(aTable.columns.filter((c) => c.primaryKey).map((c) => c.name.toLowerCase()));
+    const bPk = new Set(bTable.columns.filter((c) => c.primaryKey).map((c) => c.name.toLowerCase()));
+    const pkOnlyA = [...aPk].filter((c) => !bPk.has(c)).sort();
+    const pkOnlyB = [...bPk].filter((c) => !aPk.has(c)).sort();
+    if (pkOnlyA.length || pkOnlyB.length) {
+      primaryKeyMismatches.push({ table, onlyInPrimary: pkOnlyA, onlyInAgainst: pkOnlyB });
+    }
+
+    // Foreign key parity
+    const aFkSet = fksA.get(table) ?? new Set<string>();
+    const bFkSet = fksB.get(table) ?? new Set<string>();
+    const fkOnlyA = [...aFkSet].filter((s) => !bFkSet.has(s)).sort();
+    const fkOnlyB = [...bFkSet].filter((s) => !aFkSet.has(s)).sort();
+    if (fkOnlyA.length || fkOnlyB.length) {
+      foreignKeyMismatches.push({ table, onlyInPrimary: fkOnlyA, onlyInAgainst: fkOnlyB });
+    }
+
+    // Indexed / unique leading columns parity (only when both catalogs report index metadata)
+    if (aTable.indexed !== undefined && bTable.indexed !== undefined) {
+      const aIdx = new Set(aTable.indexed.map((c) => c.toLowerCase()));
+      const bIdx = new Set(bTable.indexed.map((c) => c.toLowerCase()));
+      const idxOnlyA = [...aIdx].filter((c) => !bIdx.has(c)).sort();
+      const idxOnlyB = [...bIdx].filter((c) => !aIdx.has(c)).sort();
+      if (idxOnlyA.length || idxOnlyB.length) {
+        indexMismatches.push({ table, onlyInPrimary: idxOnlyA, onlyInAgainst: idxOnlyB });
+      }
     }
   }
   for (const table of b.keys()) {
     if (!a.has(table)) missingTablesInPrimary.push(table);
   }
 
+  const ok =
+    missingTablesInAgainst.length === 0 &&
+    missingTablesInPrimary.length === 0 &&
+    columnMismatches.length === 0 &&
+    typeMismatches.length === 0 &&
+    nullabilityMismatches.length === 0 &&
+    primaryKeyMismatches.length === 0 &&
+    foreignKeyMismatches.length === 0 &&
+    indexMismatches.length === 0;
+
   return {
-    ok: missingTablesInAgainst.length === 0 && missingTablesInPrimary.length === 0 && columnMismatches.length === 0,
+    ok,
     missingTablesInAgainst: missingTablesInAgainst.sort(),
     missingTablesInPrimary: missingTablesInPrimary.sort(),
     columnMismatches: columnMismatches.sort((x, y) => x.table.localeCompare(y.table)),
+    typeMismatches: typeMismatches.sort((x, y) => x.table.localeCompare(y.table) || x.column.localeCompare(y.column)),
+    nullabilityMismatches: nullabilityMismatches.sort((x, y) => x.table.localeCompare(y.table) || x.column.localeCompare(y.column)),
+    primaryKeyMismatches: primaryKeyMismatches.sort((x, y) => x.table.localeCompare(y.table)),
+    foreignKeyMismatches: foreignKeyMismatches.sort((x, y) => x.table.localeCompare(y.table)),
+    indexMismatches: indexMismatches.sort((x, y) => x.table.localeCompare(y.table)),
   };
 }
 
@@ -125,7 +271,7 @@ export async function runMigrateCheckCommand(
         '  --dir <path>          primary SQL migrations directory\n' +
         '  --against-dir <path>  target SQL migrations directory\n' +
         '  --json                emit machine-readable JSON report\n' +
-        'Exit codes: 0 parity holds, 1 drift/mismatch or error.',
+        'Exit codes: 0 parity holds, 1 drift/mismatch or error, 2 invalid arguments.',
     );
     return 0;
   }
@@ -146,7 +292,7 @@ export async function runMigrateCheckCommand(
       const val = argv[++i];
       if (!val || val.startsWith('-')) {
         console.error(`mistri migrate check: ${arg} requires a path.\n${USAGE}`);
-        return 1;
+        return 2;
       }
       if (arg === '--config') configPath = val;
       else if (arg === '--against') againstPath = val;
@@ -155,12 +301,12 @@ export async function runMigrateCheckCommand(
       continue;
     }
     console.error(`mistri migrate check: unknown option "${arg}".\n${USAGE}`);
-    return 1;
+    return 2;
   }
 
   if (!againstPath && !(dirA && dirB)) {
     console.error(`mistri migrate check: pass --against <config> (or --dir and --against-dir).\n${USAGE}`);
-    return 1;
+    return 2;
   }
 
   let migrationTwins: MigrationTwinDiff | undefined;
@@ -244,6 +390,27 @@ export async function runMigrateCheckCommand(
         for (const m of schemaParity.columnMismatches) {
           write(
             `schema: table "${m.table}" column drift (only in primary: ${m.missingInAgainst.join(', ') || 'none'}; only in against: ${m.missingInPrimary.join(', ') || 'none'})`,
+          );
+        }
+        for (const t of schemaParity.typeMismatches) {
+          write(`schema: ${t.table}.${t.column} type drift (primary: ${t.primary}, against: ${t.against})`);
+        }
+        for (const n of schemaParity.nullabilityMismatches) {
+          write(`schema: ${n.table}.${n.column} nullability drift (primary: ${n.primary}, against: ${n.against})`);
+        }
+        for (const pk of schemaParity.primaryKeyMismatches) {
+          write(
+            `schema: table "${pk.table}" primary key drift (only in primary: ${pk.onlyInPrimary.join(', ') || 'none'}; only in against: ${pk.onlyInAgainst.join(', ') || 'none'})`,
+          );
+        }
+        for (const fk of schemaParity.foreignKeyMismatches) {
+          write(
+            `schema: table "${fk.table}" foreign key drift (only in primary: ${fk.onlyInPrimary.join(', ') || 'none'}; only in against: ${fk.onlyInAgainst.join(', ') || 'none'})`,
+          );
+        }
+        for (const ix of schemaParity.indexMismatches) {
+          write(
+            `schema: table "${ix.table}" index drift (only in primary: ${ix.onlyInPrimary.join(', ') || 'none'}; only in against: ${ix.onlyInAgainst.join(', ') || 'none'})`,
           );
         }
       }

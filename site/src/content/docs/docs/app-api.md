@@ -405,7 +405,9 @@ evidence, and a service has none, so a table the role may read is read whole,
 in that tenant only. A table the role is not granted is refused. Its writes are
 attributed to the service (`service:device_bridge`), so history shows the
 program rather than whoever issued it. The token's record keeps who issued and
-who revoked it, beside the times. Every request checks it again: a revoked
+who revoked it, beside the times (`--expires-at` must be strictly in the future
+when the store writes the token; pass an expiry at least 15–30 seconds ahead
+when invoking `mistri api-token issue` from the CLI). Every request checks it again: a revoked
 token, a suspended or deleted tenant, or a role taken out of `api.service`
 leaves it with no authority on the next call. As a tenant job does, it acts
 only while the platform row (`@platform`) is active.

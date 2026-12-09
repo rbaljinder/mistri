@@ -17,6 +17,7 @@ async function rootRow(adapter: Adapter, schema: DatabaseSchema, tableId: string
   // denial of the context, which still reads all it did. A table this
   // context does not have is no record's address: that stays a denial.
   if (!findTable(schema, tableId)) return denyTenant();
+  if (Object.values(key).some((v) => typeof v === 'string' && v.includes('\0'))) throw new TenantRequestFault(404, 'not_found');
   try {
     return await readHttpPolicyRecord(adapter, schema, tableId, key, wanted);
   } catch (error) {

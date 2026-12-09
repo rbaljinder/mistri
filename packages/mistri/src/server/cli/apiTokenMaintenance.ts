@@ -249,6 +249,15 @@ export async function runApiTokenMaintenance(
         step =
           "the --commands module could not be loaded, or the tenant membership (--tenant, --policy) or the App's database schema could not be read";
         const declared = commandsFile === undefined ? undefined : await dependencies.commands(commandsFile);
+        const checkedNow = () => {
+          const issuedAt = dependencies.now();
+          if (args.expiresAt <= issuedAt) {
+            return refuse(
+              `--expires-at (${new Date(args.expiresAt).toISOString()}) elapsed before the token could be written; pass an expiry at least 15 seconds ahead when invoking the CLI`,
+            );
+          }
+          return issuedAt;
+        };
         if ('service' in args) {
           const read = await dependencies.serviceTenant(app, connections, serviceInput!, declared);
           const current = await dependencies.pgContext([app], connections);
@@ -278,7 +287,7 @@ export async function runApiTokenMaintenance(
                 expiresAt: args.expiresAt,
                 ...(args.operations === undefined ? {} : { operations: args.operations }),
               },
-              dependencies.now,
+              checkedNow,
             ),
           });
         }
@@ -313,10 +322,10 @@ export async function runApiTokenMaintenance(
         return Object.freeze({
           verb: args.verb,
           result: tenant
-            ? await dependencies.pgTenantIssue(current.url, app.app, tenant.catalog, options, dependencies.now)
+            ? await dependencies.pgTenantIssue(current.url, app.app, tenant.catalog, options, checkedNow)
             : declared
-              ? await dependencies.pgCommandIssue(current.url, app.app, schema!, declared, evidence!, options, dependencies.now)
-              : await dependencies.pgIssue(current.url, app.app, schema!, options, dependencies.now),
+              ? await dependencies.pgCommandIssue(current.url, app.app, schema!, declared, evidence!, options, checkedNow)
+              : await dependencies.pgIssue(current.url, app.app, schema!, options, checkedNow),
         });
       }
       step = WRITING;
@@ -358,6 +367,12 @@ export async function runApiTokenMaintenance(
         step = WRITING;
         const tokenId = randomUUID();
         onIssueLocator?.(tokenId);
+        const issuedAt = dependencies.now();
+        if (args.expiresAt <= issuedAt) {
+          return refuse(
+            `--expires-at (${new Date(args.expiresAt).toISOString()}) elapsed before the token could be written; pass an expiry at least 15 seconds ahead when invoking the CLI`,
+          );
+        }
         return Object.freeze({
           verb: args.verb,
           result: dependencies.serviceIssue(
@@ -375,7 +390,7 @@ export async function runApiTokenMaintenance(
               expiresAt: args.expiresAt,
               ...(args.operations === undefined ? {} : { operations: args.operations }),
             },
-            dependencies.now(),
+            issuedAt,
           ),
         });
       }
@@ -394,6 +409,12 @@ export async function runApiTokenMaintenance(
       step = WRITING;
       const tokenId = randomUUID();
       onIssueLocator?.(tokenId);
+      const issuedAt = dependencies.now();
+      if (args.expiresAt <= issuedAt) {
+        return refuse(
+          `--expires-at (${new Date(args.expiresAt).toISOString()}) elapsed before the token could be written; pass an expiry at least 15 seconds ahead when invoking the CLI`,
+        );
+      }
       const options = {
         storeId,
         exclusions: current.exclusions,
@@ -410,10 +431,10 @@ export async function runApiTokenMaintenance(
       return Object.freeze({
         verb: args.verb,
         result: tenant
-          ? dependencies.tenantIssue(current.path, app.app, tenant.catalog, options, dependencies.now())
+          ? dependencies.tenantIssue(current.path, app.app, tenant.catalog, options, issuedAt)
           : declared
-            ? dependencies.commandIssue(current.path, app.app, schema!, declared, evidence!, options, dependencies.now())
-            : dependencies.issue(current.path, app.app, schema!, options, dependencies.now()),
+            ? dependencies.commandIssue(current.path, app.app, schema!, declared, evidence!, options, issuedAt)
+            : dependencies.issue(current.path, app.app, schema!, options, issuedAt),
       });
     }
     step = WRITING;

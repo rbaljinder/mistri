@@ -750,6 +750,16 @@ export function buildWhere(
     : !groupSql.length
       ? shared
       : `${shared} AND ${groupSql.length === 1 ? alternatives : `(${alternatives})`}`;
+  if (style.likeOp === 'ILIKE') {
+    for (const param of params) {
+      if (
+        (typeof param === 'string' && param.includes('\0')) ||
+        (Array.isArray(param) && param.some((item) => typeof item === 'string' && item.includes('\0')))
+      ) {
+        throw new RequestFault('A filter value cannot contain a NUL character.');
+      }
+    }
+  }
   return { text: ` WHERE ${text}`, params };
 }
 

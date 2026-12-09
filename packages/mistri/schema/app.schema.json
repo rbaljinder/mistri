@@ -2346,6 +2346,17 @@
           ],
           "description": "Rows that take no change: a condition in the query language ('status = closed') or { when, message? }, judged against the stored row. A row it matches is refused every update, delete and command on every door (409 frozen) and drawn read-only; creating rows is unaffected."
         },
+        "immutable": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          },
+          "description": "Columns that may be set when a record is created and never modified by an update afterwards (e.g. ['created_at', 'created_by'])."
+        },
         "settings": {
           "type": "string",
           "minLength": 1,
@@ -3734,6 +3745,24 @@
               }
             }
           ]
+        },
+        "profile": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Profile self-edit rules: set name: false to lock account display names against self-renaming, or image: false to disallow profile picture updates.",
+          "properties": {
+            "name": { "type": "boolean" },
+            "image": { "type": "boolean" }
+          }
+        },
+        "password": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Password policy: set minLength (8-128, default 8) and optional refuse: 'common' to reject commonly breached passwords and passwords containing the account's name or email.",
+          "properties": {
+            "minLength": { "type": "integer", "minimum": 8, "maximum": 128 },
+            "refuse": { "type": "string", "enum": ["common"] }
+          }
         },
         "challenge": {
           "type": "string",

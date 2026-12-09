@@ -84,6 +84,8 @@ import {
 import type { DatabaseSync } from 'node:sqlite';
 import { signInState } from './signInState.js';
 import { signInLockoutPlugin } from './signInLockout.js';
+import { accountSecurityPlugin } from './accountSecurityPlugin.js';
+import { installSessionTokenHashing } from './sessionTokenHash.js';
 import { clientAddress } from '@mistriwork/engine/server/http/rateLimit.js';
 import { envName } from '@mistriwork/engine/server/product.js';
 import {
@@ -597,7 +599,13 @@ export function createSuiteAppAuth(
           (route === '/sign-in/sso' ||
             (own && (/^\/sso\/saml2\/sp\/acs\/[a-z][a-z0-9-]{0,39}$/.test(route) || route === '/sso/saml2/sp/metadata'))));
       if (!url.pathname.startsWith(`${prefix}/`) || (!routes.includes(route) && !federated)) {
-        res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'No suite authentication route.' }));
+        res
+          .writeHead(404, {
+            'content-type': 'application/json',
+            'cache-control': 'no-store',
+            'x-content-type-options': 'nosniff',
+          })
+          .end(JSON.stringify({ error: 'No suite authentication route.' }));
         return;
       }
       req.url = `${suiteBase}/api/auth${route}${url.search}`;
@@ -1089,7 +1097,7 @@ export async function createAppAuth(
   /* The sign-in settings only: the role grants are the App's, re-read per
      request, and a reload may change them without a restart. */
   const spec = captureTenantData(signInOf(loaded.app.auth));
-  tenantRecord(spec, ['mode', 'providers', 'signUp', 'store', 'defaultRole', 'session']);
+  tenantRecord(spec, ['mode', 'providers', 'signUp', 'store', 'defaultRole', 'session', 'profile', 'password']);
   const { idleSeconds, absoluteMs } = resolveSessionPolicy(spec.session);
   tenantIdentifier(loaded.app.id, 1024);
   tenantIdentifier(loaded.app.name, 1024);
@@ -1332,6 +1340,7 @@ export async function createAppAuth(
           const modernPlugins = hasModernAuthPlugins(spec)
             ? await buildModernAuthPlugins({ spec, appName: loaded.app.name, load: mods.load, mail, development: isDevAuth })
             : [];
+          let auditRef: ReturnType<typeof createAccountAuditStore> | undefined;
           const given = {
             appName: loaded.app.name,
             database: handle.database,
@@ -1352,6 +1361,13 @@ export async function createAppAuth(
               mods.admin({ defaultRole: spec.defaultRole }),
               accountAuditPlugin(),
               signInLockoutPlugin({ appId: loaded.app.id, createAuthMiddleware: mods.createAuthMiddleware, APIError: mods.APIError }),
+              accountSecurityPlugin({
+                profile: spec.profile,
+                password: spec.password,
+                getAudit: () => auditRef,
+                createAuthMiddleware: mods.createAuthMiddleware as Parameters<typeof accountSecurityPlugin>[0]['createAuthMiddleware'],
+                APIError: mods.APIError,
+              }),
               ...(federation || provisioning
                 ? [identityStorePlugin({ federation: Boolean(federation), scim: Boolean(provisioning) })]
                 : []),
@@ -1387,7 +1403,9 @@ export async function createAppAuth(
           separate();
           if (closed) throw new Error('The authentication runtime is closed.');
           authRef = mods.betterAuth(options);
-          await ((await authRef.$context) as unknown as { checkSchema?: () => Promise<void> | undefined }).checkSchema?.();
+          const authCtx = await authRef.$context;
+          await (authCtx as unknown as { checkSchema?: () => Promise<void> | undefined }).checkSchema?.();
+          installSessionTokenHashing(authCtx as unknown as { adapter?: unknown });
           if (closed) throw new Error('The authentication runtime is closed.');
           const nativeHandler = mods.toNodeHandler(authRef);
           const profileHandler = createAccountProfileHandler({
@@ -1399,8 +1417,10 @@ export async function createAppAuth(
             headers: mods.fromNodeHeaders,
             emailChange: Boolean(mail && spec.providers.includes('email')),
             connectedClients: Boolean(oauth),
+            allowNameChange: spec.profile?.name !== false,
           });
-          const audit = createAccountAuditStore((await authRef.$context).adapter as AuditAdapter, mods.transactions);
+          const audit = createAccountAuditStore(authCtx.adapter as AuditAdapter, mods.transactions);
+          auditRef = audit;
           federation?.bindAudit(audit);
           const administration = createAccountAdministration(authRef.api as unknown as AccountAdminApi, {
             passwords: spec.providers.includes('email'),
@@ -1776,6 +1796,39 @@ export async function createAppAuth(
       ...(embedExchange ? { embed: Object.freeze({ origins: embedExchange.origins, sessionCookie, bearer: embedExchange.bearer }) } : {}),
       ...(surfaceTokens ? { surfaceTokens } : {}),
       handler: async (req, res) => {
+        /* Gaps 829 & 834: Every response leaving /api/auth/* (including Better Auth's
+           internal endpoints) carries X-Content-Type-Options: nosniff, defaults to
+           Cache-Control: no-store, and mirrors Better Auth's x-retry-after onto the
+           standard Retry-After header for 429 responses. */
+        const origWriteHead = res.writeHead as (...args: unknown[]) => ServerResponse;
+        let authHeadersStamped = false;
+        res.writeHead = function (this: ServerResponse, ...args: unknown[]) {
+          if (!authHeadersStamped && !this.headersSent) {
+            authHeadersStamped = true;
+            const status = typeof args[0] === 'number' ? args[0] : this.statusCode;
+            const last = args.length >= 2 ? args[args.length - 1] : undefined;
+            const passedObj = last && typeof last === 'object' && !Array.isArray(last) ? (last as Record<string, unknown>) : undefined;
+            const hasKey = (name: string): boolean => {
+              if (this.getHeader(name) !== undefined) return true;
+              if (!passedObj) return false;
+              return Object.keys(passedObj).some((k) => k.toLowerCase() === name);
+            };
+            const readKey = (name: string): unknown => {
+              const direct = this.getHeader(name);
+              if (direct !== undefined) return direct;
+              if (!passedObj) return undefined;
+              const match = Object.keys(passedObj).find((k) => k.toLowerCase() === name);
+              return match ? passedObj[match] : undefined;
+            };
+            if (!hasKey('x-content-type-options')) this.setHeader('x-content-type-options', 'nosniff');
+            if (!hasKey('cache-control')) this.setHeader('cache-control', 'no-store');
+            if (status === 429 && !hasKey('retry-after')) {
+              const xRetry = readKey('x-retry-after');
+              if (typeof xRetry === 'string' || typeof xRetry === 'number') this.setHeader('retry-after', String(xRetry));
+            }
+          }
+          return origWriteHead.apply(this, args);
+        } as ServerResponse['writeHead'];
         req.headers[CLIENT_ADDRESS_HEADER] = clientAddress(req, opts.trustedProxies ?? []);
         const path = new URL(req.url ?? '', opts.baseURL).pathname;
         if (req.headers.cookie?.includes(`${sessionCookie}=`)) {

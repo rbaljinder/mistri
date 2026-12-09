@@ -42,6 +42,14 @@ export interface AgentStreamApproval {
 export interface AgentStreamDiff {
   readonly path: string;
   readonly patch: string;
+  readonly oldText?: string;
+  readonly newText?: string;
+}
+
+export interface AgentStreamPlanStep {
+  readonly content: string;
+  readonly status: 'pending' | 'in_progress' | 'completed';
+  readonly priority?: 'low' | 'medium' | 'high';
 }
 
 export interface UseAgentStreamOptions {
@@ -49,7 +57,7 @@ export interface UseAgentStreamOptions {
   readonly enabled?: boolean;
   /** Reconnect automatically from the last received sequence number on lifetime rollover or transient drop. Default `true`. */
   readonly reconnect?: boolean;
-  /** Maximum raw `AgentStreamEvent` envelopes retained in `events` (ring buffer). Accumulated `text`, `reasoning`, `toolCalls`, `pendingApprovals`, and `diffs` are never dropped. Default `500`. */
+  /** Maximum raw `AgentStreamEvent` envelopes retained in `events` (ring buffer). Accumulated `text`, `reasoning`, `toolCalls`, `pendingApprovals`, `diffs`, and `plan` are never dropped. Default `500`. */
   readonly maxEvents?: number;
   /** Optional callback fired for every arriving `AgentStreamEvent`. */
   readonly onEvent?: (event: AgentStreamEvent) => void;
@@ -67,6 +75,8 @@ export interface AgentStreamState {
   readonly toolCalls: readonly AgentStreamToolCall[];
   readonly pendingApprovals: readonly AgentStreamApproval[];
   readonly diffs: readonly AgentStreamDiff[];
+  readonly plan: readonly AgentStreamPlanStep[];
+  readonly mode: string | null;
   readonly error: string | null;
   readonly clear: () => void;
 }
@@ -81,6 +91,8 @@ interface InternalState {
   toolCalls: AgentStreamToolCall[];
   pendingApprovals: AgentStreamApproval[];
   diffs: AgentStreamDiff[];
+  plan: AgentStreamPlanStep[];
+  mode: string | null;
   error: string | null;
 }
 
@@ -94,11 +106,37 @@ const EMPTY_STATE: InternalState = {
   toolCalls: [],
   pendingApprovals: [],
   diffs: [],
+  plan: [],
+  mode: null,
   error: null,
 };
 
 const DEFAULT_MAX_EVENTS = 500;
 const RECONNECT_BACKOFF_MS = [500, 1_000, 2_000, 4_000, 8_000];
+
+function synthesizeUnifiedPatch(path: string, oldText: string | undefined, newText: string | undefined): string {
+  const before = oldText !== undefined ? oldText.split('\n') : [];
+  const after = newText !== undefined ? newText.split('\n') : [];
+  const fileLabel = path || 'file';
+  const lines = [
+    `--- ${oldText !== undefined ? `a/${fileLabel}` : '/dev/null'}`,
+    `+++ ${newText !== undefined ? `b/${fileLabel}` : '/dev/null'}`,
+    `@@ -${before.length > 0 ? 1 : 0},${before.length} +${after.length > 0 ? 1 : 0},${after.length} @@`,
+    ...before.map((line) => `-${line}`),
+    ...after.map((line) => `+${line}`),
+  ];
+  return lines.join('\n');
+}
+
+function serializeToolOutput(raw: unknown): string | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw === 'string') return raw;
+  try {
+    return JSON.stringify(raw);
+  } catch {
+    return String(raw);
+  }
+}
 
 function reduceEnvelopes(prev: InternalState, batch: readonly AgentStreamEvent[], maxEvents: number): InternalState {
   if (batch.length === 0) return prev;
@@ -111,10 +149,11 @@ function reduceEnvelopes(prev: InternalState, batch: readonly AgentStreamEvent[]
         ? batch.slice(batch.length - limit)
         : [...prev.events.slice(combinedLen - limit), ...batch];
 
-  let { text, reasoning, status, connectionStatus, turnStatus, error } = prev;
+  let { text, reasoning, status, connectionStatus, turnStatus, mode, error } = prev;
   let toolCalls = prev.toolCalls;
   let pendingApprovals = prev.pendingApprovals;
   let diffs = prev.diffs;
+  let plan = prev.plan;
   const textPieces: string[] = [];
   const reasoningPieces: string[] = [];
 
@@ -141,7 +180,7 @@ function reduceEnvelopes(prev: InternalState, batch: readonly AgentStreamEvent[]
     } else if (event === 'tool_call' || event === 'running') {
       const id = typeof data.id === 'string' ? data.id : typeof data.callId === 'string' ? data.callId : `call-${envelope.seq}`;
       const name = typeof data.name === 'string' ? data.name : typeof data.tool === 'string' ? data.tool : id;
-      const label = typeof data.label === 'string' ? data.label : undefined;
+      const label = typeof data.label === 'string' ? data.label : typeof data.title === 'string' ? data.title : undefined;
       const input =
         data.input && typeof data.input === 'object' && !Array.isArray(data.input)
           ? (data.input as Readonly<Record<string, unknown>>)
@@ -158,13 +197,20 @@ function reduceEnvelopes(prev: InternalState, batch: readonly AgentStreamEvent[]
         existing >= 0 ? toolCalls.map((item, idx) => (idx === existing ? { ...item, ...updated } : item)) : [...toolCalls, updated];
     } else if (event === 'tool_call_update' || event === 'step') {
       const id = typeof data.id === 'string' ? data.id : typeof data.callId === 'string' ? data.callId : undefined;
-      const name = typeof data.name === 'string' ? data.name : typeof data.tool === 'string' ? data.tool : (id ?? `step-${envelope.seq}`);
+      const existing = id ? toolCalls.findIndex((item) => item.id === id) : -1;
+      const prior = existing >= 0 ? toolCalls[existing] : undefined;
+      const name =
+        typeof data.name === 'string'
+          ? data.name
+          : typeof data.tool === 'string'
+            ? data.tool
+            : (prior?.name ?? id ?? `step-${envelope.seq}`);
       const failed = data.failed === true || data.status === 'failed' || data.status === 'error';
       const done = failed || data.status === 'completed' || data.status === 'done' || event === 'step';
-      const output = typeof data.output === 'string' ? data.output : undefined;
-      const label = typeof data.label === 'string' ? data.label : undefined;
-      const existing = id ? toolCalls.findIndex((item) => item.id === id) : -1;
+      const output = serializeToolOutput(data.output);
+      const label = typeof data.label === 'string' ? data.label : typeof data.title === 'string' ? data.title : prior?.label;
       const nextItem: AgentStreamToolCall = {
+        ...(prior ?? {}),
         id: id ?? `step-${envelope.seq}`,
         name,
         ...(label ? { label } : {}),
@@ -174,26 +220,92 @@ function reduceEnvelopes(prev: InternalState, batch: readonly AgentStreamEvent[]
       toolCalls =
         existing >= 0 ? toolCalls.map((item, idx) => (idx === existing ? { ...item, ...nextItem } : item)) : [...toolCalls, nextItem];
     } else if (event === 'permission_request') {
-      const id = typeof data.id === 'string' ? data.id : `perm-${envelope.seq}`;
-      const tool = typeof data.tool === 'string' ? data.tool : typeof data.name === 'string' ? data.name : id;
-      const summary = typeof data.summary === 'string' ? data.summary : tool;
-      const risk = data.risk === 'low' || data.risk === 'medium' || data.risk === 'high' ? data.risk : undefined;
-      const input =
-        data.input && typeof data.input === 'object' && !Array.isArray(data.input)
-          ? (data.input as Readonly<Record<string, unknown>>)
+      const nested =
+        data.request && typeof data.request === 'object' && !Array.isArray(data.request)
+          ? (data.request as Readonly<Record<string, unknown>>)
           : undefined;
+      const id = typeof data.id === 'string' ? data.id : typeof nested?.id === 'string' ? nested.id : `perm-${envelope.seq}`;
+      const tool =
+        typeof data.tool === 'string'
+          ? data.tool
+          : typeof data.name === 'string'
+            ? data.name
+            : typeof nested?.toolName === 'string'
+              ? nested.toolName
+              : typeof nested?.tool === 'string'
+                ? nested.tool
+                : typeof nested?.name === 'string'
+                  ? nested.name
+                  : id;
+      const summary =
+        typeof data.summary === 'string'
+          ? data.summary
+          : typeof nested?.summary === 'string'
+            ? nested.summary
+            : typeof nested?.title === 'string'
+              ? nested.title
+              : tool;
+      const rawRisk = data.risk ?? nested?.risk;
+      const risk =
+        rawRisk === 'low' || rawRisk === 'medium' || rawRisk === 'high'
+          ? rawRisk
+          : nested?.destructive === true
+            ? 'high'
+            : nested?.readOnly === true
+              ? 'low'
+              : undefined;
+      const rawInput = data.input ?? nested?.input;
+      const input =
+        rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput) ? (rawInput as Readonly<Record<string, unknown>>) : undefined;
       if (!pendingApprovals.some((item) => item.id === id)) {
         pendingApprovals = [...pendingApprovals, { id, tool, summary, ...(risk ? { risk } : {}), ...(input ? { input } : {}) }];
       }
       turnStatus = 'paused';
     } else if (event === 'permission_resolved') {
-      const id = typeof data.id === 'string' ? data.id : undefined;
+      const id = typeof data.id === 'string' ? data.id : typeof data.requestId === 'string' ? data.requestId : undefined;
       if (id) pendingApprovals = pendingApprovals.filter((item) => item.id !== id);
       if (pendingApprovals.length === 0 && turnStatus === 'paused') turnStatus = 'streaming';
     } else if (event === 'diff') {
       const path = typeof data.path === 'string' ? data.path : '';
-      const patch = typeof data.patch === 'string' ? data.patch : typeof data.diff === 'string' ? data.diff : '';
-      if (path || patch) diffs = [...diffs, { path, patch }];
+      const oldText = typeof data.oldText === 'string' ? data.oldText : undefined;
+      const newText = typeof data.newText === 'string' ? data.newText : undefined;
+      const explicitPatch = typeof data.patch === 'string' ? data.patch : typeof data.diff === 'string' ? data.diff : '';
+      const patch = explicitPatch || (oldText !== undefined || newText !== undefined ? synthesizeUnifiedPatch(path, oldText, newText) : '');
+      if (path || patch) {
+        diffs = [
+          ...diffs,
+          {
+            path,
+            patch,
+            ...(oldText !== undefined ? { oldText } : {}),
+            ...(newText !== undefined ? { newText } : {}),
+          },
+        ];
+      }
+    } else if (event === 'plan') {
+      const rawEntries = Array.isArray(data.entries) ? data.entries : Array.isArray(data.steps) ? data.steps : [];
+      const parsed: AgentStreamPlanStep[] = [];
+      for (const raw of rawEntries) {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+        const entry = raw as Record<string, unknown>;
+        const content = typeof entry.content === 'string' ? entry.content : typeof entry.title === 'string' ? entry.title : '';
+        if (!content) continue;
+        const st =
+          entry.status === 'pending' || entry.status === 'in_progress' || entry.status === 'completed'
+            ? entry.status
+            : entry.status === 'done'
+              ? 'completed'
+              : entry.status === 'active' || entry.status === 'running'
+                ? 'in_progress'
+                : 'pending';
+        const prio = entry.priority === 'low' || entry.priority === 'medium' || entry.priority === 'high' ? entry.priority : undefined;
+        parsed.push({ content, status: st, ...(prio ? { priority: prio } : {}) });
+      }
+      plan = parsed;
+    } else if (event === 'mode_changed') {
+      if (typeof data.mode === 'string' && data.mode.trim()) {
+        mode = data.mode.trim();
+      }
     } else if (event === 'done') {
       status = 'done';
       turnStatus = 'done';
@@ -207,7 +319,20 @@ function reduceEnvelopes(prev: InternalState, batch: readonly AgentStreamEvent[]
   if (textPieces.length > 0) text = text + textPieces.join('');
   if (reasoningPieces.length > 0) reasoning = reasoning + reasoningPieces.join('');
 
-  return { status, connectionStatus, turnStatus, events: nextEvents, text, reasoning, toolCalls, pendingApprovals, diffs, error };
+  return {
+    status,
+    connectionStatus,
+    turnStatus,
+    events: nextEvents,
+    text,
+    reasoning,
+    toolCalls,
+    pendingApprovals,
+    diffs,
+    plan,
+    mode,
+    error,
+  };
 }
 
 function scheduleBatchFlush(flush: () => void): () => void {

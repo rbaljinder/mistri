@@ -150,13 +150,30 @@ export async function sendHttpEmail(
       ...(extraHeaders ? { Headers: extraHeaders } : {}),
     };
   } else {
-    const accessKeyId = options.credentials.username;
-    const secretAccessKey = options.credentials.password;
-    if (!accessKeyId || !secretAccessKey) {
+    let sesCredentials: { accessKeyId: string; secretAccessKey: string; sessionToken?: string } | undefined =
+      options.credentials.username && options.credentials.password
+        ? { accessKeyId: options.credentials.username, secretAccessKey: options.credentials.password }
+        : undefined;
+    if (!sesCredentials) {
+      const { platformCredentials } = await import('../files/platformCredentials.js');
+      const roleSource = platformCredentials(process.env);
+      if (roleSource) {
+        try {
+          sesCredentials = await roleSource();
+        } catch (cause) {
+          return {
+            ok: false,
+            permanent: false,
+            reason: `AWS SES could not obtain platform IAM credentials: ${cause instanceof Error ? cause.message : String(cause)}`,
+          };
+        }
+      }
+    }
+    if (!sesCredentials) {
       return {
         ok: false,
         permanent: true,
-        reason: 'AWS SES requires access key id (username) and secret access key (password) in "auth".',
+        reason: 'AWS SES requires access key id (username) and secret access key (password) in "auth", or an attached AWS IAM role.',
       };
     }
     url = endpointUrl(spec, '/v2/email/outbound-emails', insecure);
@@ -195,7 +212,7 @@ export async function sendHttpEmail(
         payloadHash: sha256Hex(Buffer.from(serialized, 'utf8')),
       },
       {
-        credentials: { accessKeyId, secretAccessKey },
+        credentials: sesCredentials,
         region: spec.region ?? 'us-east-1',
         service: 'ses',
         now: options.now ?? new Date(),

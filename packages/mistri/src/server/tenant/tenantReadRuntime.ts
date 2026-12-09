@@ -30,6 +30,8 @@ import { resolveTenantPolicyRows } from '../policy/tenantPolicyDb.js';
 import type { TenantValue } from '@mistriwork/engine/shared/queryOperands.js';
 import { assertStructuredReadFilter, ResourceReadError } from '@mistriwork/engine/server/resourceReadOperations.js';
 import { PathError } from '@mistriwork/engine/shared/viewPaths.js';
+import { isRequestFault } from '@mistriwork/engine/shared/refusal.js';
+import { wrongTypeValue } from '@mistriwork/engine/server/constraints.js';
 import { tenantRuntimeClock } from './tenantRuntimeClock.js';
 import { tenantRetirement } from './tenantRetirement.js';
 import {
@@ -178,7 +180,8 @@ function requestFault(error: unknown): TenantRequestFault | undefined {
      something that is not tags — is the request's too, as the single-App host
      answers it (http/handler.ts): answered as a denial, one bad filter in a
      rail's counts ended a session the person still held. */
-  if (error instanceof PathError) return recordRefusalCause(new TenantRequestFault(400, 'invalid_read'), error);
+  if (error instanceof PathError || isRequestFault(error) || wrongTypeValue(error))
+    return recordRefusalCause(new TenantRequestFault(400, 'invalid_read'), error);
   return undefined;
 }
 

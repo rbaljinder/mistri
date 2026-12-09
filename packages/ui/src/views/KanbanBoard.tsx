@@ -58,6 +58,7 @@ export type KanbanLaneMap = Record<string, string[]>;
 
 /** Localized UI strings for `KanbanBoard` lanes and quick-add controls. */
 export interface KanbanBoardWords {
+  ariaLabel?: string;
   newCardLabel?: string;
   newCardPlaceholder?: string;
   wipReached?: string;
@@ -67,6 +68,13 @@ export interface KanbanBoardWords {
   addItem?: string;
   add?: string;
   cancel?: string;
+  collapseLane?: string;
+  expandLane?: string;
+  priorityUrgent?: string;
+  priorityHigh?: string;
+  priorityMedium?: string;
+  priorityLow?: string;
+  priorityNone?: string;
 }
 
 /** Props for the `KanbanBoard` component. */
@@ -79,6 +87,10 @@ export interface KanbanBoardProps {
   onValueChange?: (value: KanbanLaneMap, details: Change<TransferReason, TransferMove>) => void;
   /* Optional acceptance predicate (lights data-takes / data-refuses / data-over) */
   accepts?: (cardId: string, toColumnId: string) => boolean;
+  /* Collapsible lanes */
+  collapsedLanes?: ReadonlySet<string>;
+  defaultCollapsedLanes?: readonly string[];
+  onToggleLaneCollapse?: (laneId: string) => void;
   /* Card interactions & inline quick creator */
   onCardClick?: (card: KanbanCard) => void;
   /* Draws each lane's quick-add. Defaults to whether `onCreateCard` is given: without it a new card is kept only in
@@ -112,36 +124,36 @@ function initialsOf(name: string): string {
   return parts.map((p) => p[0]?.toUpperCase() ?? '').join('') || '?';
 }
 
-function PriorityIcon({ priority = 'none' }: { priority?: KanbanPriority }) {
+function PriorityIcon({ priority = 'none', words }: { priority?: KanbanPriority; words?: KanbanBoardWords }) {
   switch (priority) {
     case 'urgent':
       return (
-        <span className="nx-kanban-priority" data-priority="urgent" title="Urgent priority">
+        <span className="nx-kanban-priority" data-priority="urgent" title={words?.priorityUrgent ?? 'Urgent priority'}>
           <Icon name="lightning" size={13} weight="bold" />
         </span>
       );
     case 'high':
       return (
-        <span className="nx-kanban-priority" data-priority="high" title="High priority">
+        <span className="nx-kanban-priority" data-priority="high" title={words?.priorityHigh ?? 'High priority'}>
           <Icon name="arrow-up" size={13} weight="bold" />
         </span>
       );
     case 'medium':
       return (
-        <span className="nx-kanban-priority" data-priority="medium" title="Medium priority">
+        <span className="nx-kanban-priority" data-priority="medium" title={words?.priorityMedium ?? 'Medium priority'}>
           <Icon name="equals" size={13} weight="bold" />
         </span>
       );
     case 'low':
       return (
-        <span className="nx-kanban-priority" data-priority="low" title="Low priority">
+        <span className="nx-kanban-priority" data-priority="low" title={words?.priorityLow ?? 'Low priority'}>
           <Icon name="arrow-down" size={13} weight="bold" />
         </span>
       );
     case 'none':
     default:
       return (
-        <span className="nx-kanban-priority" data-priority="none" title="No priority">
+        <span className="nx-kanban-priority" data-priority="none" title={words?.priorityNone ?? 'No priority'}>
           <Icon name="minus" size={13} />
         </span>
       );
@@ -156,6 +168,9 @@ export function KanbanBoard({
   defaultValue,
   onValueChange,
   accepts,
+  collapsedLanes: controlledCollapsed,
+  defaultCollapsedLanes,
+  onToggleLaneCollapse,
   onCardClick,
   allowCreate: allowCreateProp,
   onCreateCard,
@@ -163,14 +178,28 @@ export function KanbanBoard({
   renderCard,
   empty,
   words,
-  ariaLabel = 'Kanban board',
+  ariaLabel,
   className,
 }: KanbanBoardProps) {
   const allowCreate = allowCreateProp ?? Boolean(onCreateCard);
+  const resolvedAriaLabel = ariaLabel ?? words?.ariaLabel ?? 'Kanban board';
   const [createdCards, setCreatedCards] = useState<Record<string, KanbanCard>>({});
   const [createdIn, setCreatedIn] = useState<Record<string, string>>({});
   const [addingColumnId, setAddingColumnId] = useState<string | null>(null);
   const [draftTitle, setDraftTitle] = useState('');
+  const [internalCollapsed, setInternalCollapsed] = useState<ReadonlySet<string>>(() => new Set(defaultCollapsedLanes ?? []));
+  const collapsedSet = controlledCollapsed !== undefined ? controlledCollapsed : internalCollapsed;
+  const toggleLaneCollapse = (laneId: string) => {
+    if (controlledCollapsed === undefined) {
+      setInternalCollapsed((prev) => {
+        const next = new Set(prev);
+        if (next.has(laneId)) next.delete(laneId);
+        else next.add(laneId);
+        return next;
+      });
+    }
+    onToggleLaneCollapse?.(laneId);
+  };
 
   const cardLookup = useMemo(() => {
     const map: Record<string, KanbanCard> = { ...createdCards };
@@ -296,221 +325,248 @@ export function KanbanBoard({
       order={columnOrder}
       label={(key) => cardLookup[key]?.title ?? key}
       listLabel={(colId) => columnTitleMap[colId] ?? colId}
-      aria-label={ariaLabel}
+      aria-label={resolvedAriaLabel}
       className={cx('nx-kanban-board', className)}
       /* Lanes that cannot all fit at their floor scroll sideways inside the board, on purpose (gradeProbe.ts). */
       data-scrolls=""
     >
-      {columns.map((col) => (
-        <TransferList
-          key={col.id}
-          value={col.id}
-          render={<section />}
-          aria-label={col.title}
-          className="nx-kanban-lane"
-          around={(items, state) => {
-            const count = state.keys.length;
-            const overWip = col.wipLimit !== undefined && count > col.wipLimit;
-            const atWip = col.wipLimit !== undefined && count >= col.wipLimit;
-            const metricSum = state.keys.reduce((acc, key) => acc + (cardLookup[key]?.metric ?? 0), 0);
-            const hasMetric = state.keys.some((key) => cardLookup[key]?.metric !== undefined);
-            const metricDisplay = hasMetric
-              ? formatMetric
-                ? formatMetric(metricSum, col)
-                : col.metricUnit
-                  ? `${metricSum} ${col.metricUnit}`
-                  : String(metricSum)
-              : null;
+      {columns.map((col) => {
+        const isCollapsed = collapsedSet.has(col.id);
+        return (
+          <TransferList
+            key={col.id}
+            value={col.id}
+            render={<section />}
+            aria-label={col.title}
+            className="nx-kanban-lane"
+            data-collapsed={isCollapsed ? '' : undefined}
+            around={(items, state) => {
+              const count = state.keys.length;
+              const overWip = col.wipLimit !== undefined && count > col.wipLimit;
+              const atWip = col.wipLimit !== undefined && count >= col.wipLimit;
+              const metricSum = state.keys.reduce((acc, key) => acc + (cardLookup[key]?.metric ?? 0), 0);
+              const hasMetric = state.keys.some((key) => cardLookup[key]?.metric !== undefined);
+              const metricDisplay = hasMetric
+                ? formatMetric
+                  ? formatMetric(metricSum, col)
+                  : col.metricUnit
+                    ? `${metricSum} ${col.metricUnit}`
+                    : String(metricSum)
+                : null;
+              const collapseLabel = isCollapsed ? (words?.expandLane ?? 'Expand lane') : (words?.collapseLane ?? 'Collapse lane');
 
-            return (
-              <>
-                <header className="nx-kanban-lane-header">
-                  <div className="nx-kanban-lane-title-group">
-                    <span className="nx-status-dot" data-tone={toDataTone(col.tone) ?? 'neutral'} aria-hidden="true" />
-                    <h3 className="nx-kanban-lane-title">{col.title}</h3>
-                    <span
-                      className="nx-badge"
-                      data-tone={overWip ? 'warning' : 'neutral'}
-                      data-pill=""
-                      title={col.wipLimit !== undefined ? `WIP: ${count} of ${col.wipLimit} limit` : `${count} items`}
-                    >
-                      {overWip && <Icon name="warning" size={11} weight="bold" />}
-                      {col.wipLimit !== undefined ? `${count}/${col.wipLimit}` : count}
-                    </span>
-                  </div>
-
-                  <div className="nx-kanban-lane-meta">
-                    {metricDisplay && <span className="nx-kanban-lane-sum">{metricDisplay}</span>}
-                    {allowCreate && (
+              return (
+                <>
+                  <header className="nx-kanban-lane-header">
+                    <div className="nx-kanban-lane-title-group">
                       <button
                         type="button"
-                        className="nx-kanban-header-add"
-                        disabled={atWip}
-                        title={atWip ? (words?.wipReached ?? 'WIP limit reached') : undefined}
-                        onClick={() => {
-                          if (atWip) return;
-                          setAddingColumnId(col.id);
-                          setDraftTitle('');
-                        }}
-                        aria-label={`Add item to ${col.title}`}
+                        className="nx-kanban-collapse-btn"
+                        aria-expanded={!isCollapsed}
+                        aria-label={`${collapseLabel}: ${col.title}`}
+                        title={collapseLabel}
+                        onClick={() => toggleLaneCollapse(col.id)}
                       >
-                        <Icon name="plus" size={13} weight="bold" />
-                      </button>
-                    )}
-                  </div>
-                </header>
-
-                {state.refuses && (
-                  <div className="nx-kanban-lane-banner" data-kind="refuses">
-                    <Icon name="prohibit" size={13} weight="bold" />
-                    <span>{words?.cannotMove ?? 'Cannot move here'}</span>
-                  </div>
-                )}
-
-                {/* A long lane scrolls its own cards, on purpose, and says so for the check that looks for a page
-                    scrolling twice (gradeProbe.ts). */}
-                <ul className="nx-kanban-cards" data-scrolls="">
-                  {count === 0 ? (
-                    <li className="nx-kanban-empty">
-                      {state.takes
-                        ? (words?.dropHere ?? 'Drop card here')
-                        : empty !== undefined
-                          ? isEmptyStateSpec(empty)
-                            ? empty.title
-                            : empty
-                          : (words?.empty ?? 'No items')}
-                    </li>
-                  ) : (
-                    items
-                  )}
-                </ul>
-
-                {allowCreate && (
-                  <footer className="nx-kanban-lane-footer">
-                    {addingColumnId === col.id && !atWip ? (
-                      <form className="nx-kanban-creator" onSubmit={(e) => handleCreateSubmit(e, col.id)}>
-                        <input
-                          type="text"
-                          value={draftTitle}
-                          onChange={(e) => setDraftTitle(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Escape') {
-                              e.stopPropagation();
-                              setAddingColumnId(null);
-                              setDraftTitle('');
-                            }
-                          }}
-                          aria-label={words?.newCardLabel ?? 'Card title'}
-                          placeholder={words?.newCardPlaceholder ?? 'Card title…'}
-                          className="nx-kanban-creator-input"
-                          autoFocus
+                        <Icon
+                          name="caret-right"
+                          size={12}
+                          weight="bold"
+                          className="nx-kanban-collapse-caret"
+                          data-open={!isCollapsed ? '' : undefined}
                         />
-                        <div className="nx-kanban-creator-actions">
-                          <Button type="submit" data-size="xs" data-variant="solid">
-                            {words?.add ?? 'Add'}
-                          </Button>
-                          <Button
-                            type="button"
-                            data-size="xs"
-                            data-variant="quiet"
-                            onClick={() => {
-                              setAddingColumnId(null);
-                              setDraftTitle('');
-                            }}
-                          >
-                            {words?.cancel ?? 'Cancel'}
-                          </Button>
-                        </div>
-                      </form>
-                    ) : (
-                      <button
-                        type="button"
-                        className="nx-kanban-add-btn"
-                        disabled={atWip}
-                        title={atWip ? (words?.wipReached ?? 'WIP limit reached') : undefined}
-                        onClick={() => {
-                          if (atWip) return;
-                          setAddingColumnId(col.id);
-                          setDraftTitle('');
-                        }}
-                      >
-                        <Icon name="plus" size={13} weight="bold" />
-                        <span>{words?.addItem ?? 'Add item'}</span>
                       </button>
-                    )}
-                  </footer>
-                )}
-              </>
-            );
-          }}
-        >
-          {(cardId) => {
-            const card = cardLookup[cardId];
-            if (!card) return null;
-
-            return (
-              <TransferItem
-                key={card.id}
-                value={card.id}
-                className="nx-kanban-card"
-                onClick={(e) => {
-                  if (!onCardClick) return;
-                  if ((e.target as HTMLElement).closest('button, input, a')) return;
-                  onCardClick(card);
-                }}
-              >
-                {renderCard ? (
-                  renderCard(card)
-                ) : (
-                  <>
-                    <div className="nx-kanban-card-top">
-                      <div className="nx-kanban-card-id-group">
-                        <PriorityIcon priority={card.priority} />
-                        {card.code && <span className="nx-kanban-card-code">{card.code}</span>}
-                      </div>
-                      <TransferHandle
-                        aria-label={`Move ${card.code ? `${card.code} ` : ''}${card.title}`}
-                        className="nx-kanban-card-grip"
-                      />
+                      <span className="nx-status-dot" data-tone={toDataTone(col.tone) ?? 'neutral'} aria-hidden="true" />
+                      <h3 className="nx-kanban-lane-title">{col.title}</h3>
+                      <span
+                        className="nx-badge"
+                        data-tone={overWip ? 'warning' : 'neutral'}
+                        data-pill=""
+                        title={col.wipLimit !== undefined ? `WIP: ${count} of ${col.wipLimit} limit` : `${count} items`}
+                      >
+                        {overWip && <Icon name="warning" size={11} weight="bold" />}
+                        {col.wipLimit !== undefined ? `${count}/${col.wipLimit}` : count}
+                      </span>
                     </div>
 
-                    <div className="nx-kanban-card-title">{card.title}</div>
-                    {card.description && <div className="nx-kanban-card-desc">{card.description}</div>}
-
-                    {(card.tags?.length || card.dueDate || card.assignee || card.metric !== undefined) && (
-                      <div className="nx-kanban-card-bottom">
-                        <div className="nx-kanban-card-tags">
-                          {card.tags?.map((tag) => (
-                            <span key={tag.label} className="nx-badge" data-tone={toDataTone(tag.tone)}>
-                              {tag.label}
-                            </span>
-                          ))}
-                          {card.dueDate && (
-                            <span className="nx-kanban-card-due">
-                              <Icon name="calendar-blank" size={12} />
-                              <span>{card.dueDate}</span>
-                            </span>
-                          )}
-                          {card.metric !== undefined && <span className="nx-kanban-card-metric">{card.metric}</span>}
-                        </div>
-
-                        {card.assignee && (
-                          <Avatar className="nx-kanban-avatar" title={card.assignee.name}>
-                            {card.assignee.avatarUrl && <AvatarImage src={card.assignee.avatarUrl} alt={card.assignee.name} />}
-                            <AvatarFallback className="nx-kanban-avatar-fallback">
-                              {card.assignee.initials ?? initialsOf(card.assignee.name)}
-                            </AvatarFallback>
-                          </Avatar>
+                    {!isCollapsed && (
+                      <div className="nx-kanban-lane-meta">
+                        {metricDisplay && <span className="nx-kanban-lane-sum">{metricDisplay}</span>}
+                        {allowCreate && (
+                          <button
+                            type="button"
+                            className="nx-kanban-header-add"
+                            disabled={atWip}
+                            title={atWip ? (words?.wipReached ?? 'WIP limit reached') : undefined}
+                            onClick={() => {
+                              if (atWip) return;
+                              setAddingColumnId(col.id);
+                              setDraftTitle('');
+                            }}
+                            aria-label={`Add item to ${col.title}`}
+                          >
+                            <Icon name="plus" size={13} weight="bold" />
+                          </button>
                         )}
                       </div>
                     )}
-                  </>
-                )}
-              </TransferItem>
-            );
-          }}
-        </TransferList>
-      ))}
+                  </header>
+
+                  {!isCollapsed && (
+                    <>
+                      {state.refuses && (
+                        <div className="nx-kanban-lane-banner" data-kind="refuses">
+                          <Icon name="prohibit" size={13} weight="bold" />
+                          <span>{words?.cannotMove ?? 'Cannot move here'}</span>
+                        </div>
+                      )}
+
+                      {/* A long lane scrolls its own cards, on purpose, and says so for the check that looks for a page
+                          scrolling twice (gradeProbe.ts). */}
+                      <ul className="nx-kanban-cards" data-scrolls="">
+                        {count === 0 ? (
+                          <li className="nx-kanban-empty">
+                            {state.takes
+                              ? (words?.dropHere ?? 'Drop card here')
+                              : empty !== undefined
+                                ? isEmptyStateSpec(empty)
+                                  ? empty.title
+                                  : empty
+                                : (words?.empty ?? 'No items')}
+                          </li>
+                        ) : (
+                          items
+                        )}
+                      </ul>
+
+                      {allowCreate && (
+                        <footer className="nx-kanban-lane-footer">
+                          {addingColumnId === col.id && !atWip ? (
+                            <form className="nx-kanban-creator" onSubmit={(e) => handleCreateSubmit(e, col.id)}>
+                              <input
+                                type="text"
+                                value={draftTitle}
+                                onChange={(e) => setDraftTitle(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Escape') {
+                                    e.stopPropagation();
+                                    setAddingColumnId(null);
+                                    setDraftTitle('');
+                                  }
+                                }}
+                                aria-label={words?.newCardLabel ?? 'Card title'}
+                                placeholder={words?.newCardPlaceholder ?? 'Card title…'}
+                                className="nx-kanban-creator-input"
+                                autoFocus
+                              />
+                              <div className="nx-kanban-creator-actions">
+                                <Button type="submit" data-size="xs" data-variant="solid">
+                                  {words?.add ?? 'Add'}
+                                </Button>
+                                <Button
+                                  type="button"
+                                  data-size="xs"
+                                  data-variant="quiet"
+                                  onClick={() => {
+                                    setAddingColumnId(null);
+                                    setDraftTitle('');
+                                  }}
+                                >
+                                  {words?.cancel ?? 'Cancel'}
+                                </Button>
+                              </div>
+                            </form>
+                          ) : (
+                            <button
+                              type="button"
+                              className="nx-kanban-add-btn"
+                              disabled={atWip}
+                              title={atWip ? (words?.wipReached ?? 'WIP limit reached') : undefined}
+                              onClick={() => {
+                                if (atWip) return;
+                                setAddingColumnId(col.id);
+                                setDraftTitle('');
+                              }}
+                            >
+                              <Icon name="plus" size={13} weight="bold" />
+                              <span>{words?.addItem ?? 'Add item'}</span>
+                            </button>
+                          )}
+                        </footer>
+                      )}
+                    </>
+                  )}
+                </>
+              );
+            }}
+          >
+            {(cardId) => {
+              const card = cardLookup[cardId];
+              if (!card) return null;
+
+              return (
+                <TransferItem
+                  key={card.id}
+                  value={card.id}
+                  className="nx-kanban-card"
+                  onClick={(e) => {
+                    if (!onCardClick) return;
+                    if ((e.target as HTMLElement).closest('button, input, a')) return;
+                    onCardClick(card);
+                  }}
+                >
+                  {renderCard ? (
+                    renderCard(card)
+                  ) : (
+                    <>
+                      <div className="nx-kanban-card-top">
+                        <div className="nx-kanban-card-id-group">
+                          <PriorityIcon priority={card.priority} words={words} />
+                          {card.code && <span className="nx-kanban-card-code">{card.code}</span>}
+                        </div>
+                        <TransferHandle
+                          aria-label={`Move ${card.code ? `${card.code} ` : ''}${card.title}`}
+                          className="nx-kanban-card-grip"
+                        />
+                      </div>
+
+                      <div className="nx-kanban-card-title">{card.title}</div>
+                      {card.description && <div className="nx-kanban-card-desc">{card.description}</div>}
+
+                      {(card.tags?.length || card.dueDate || card.assignee || card.metric !== undefined) && (
+                        <div className="nx-kanban-card-bottom">
+                          <div className="nx-kanban-card-tags">
+                            {card.tags?.map((tag) => (
+                              <span key={tag.label} className="nx-badge" data-tone={toDataTone(tag.tone)}>
+                                {tag.label}
+                              </span>
+                            ))}
+                            {card.dueDate && (
+                              <span className="nx-kanban-card-due">
+                                <Icon name="calendar-blank" size={12} />
+                                <span>{card.dueDate}</span>
+                              </span>
+                            )}
+                            {card.metric !== undefined && <span className="nx-kanban-card-metric">{card.metric}</span>}
+                          </div>
+
+                          {card.assignee && (
+                            <Avatar className="nx-kanban-avatar" title={card.assignee.name}>
+                              {card.assignee.avatarUrl && <AvatarImage src={card.assignee.avatarUrl} alt={card.assignee.name} />}
+                              <AvatarFallback className="nx-kanban-avatar-fallback">
+                                {card.assignee.initials ?? initialsOf(card.assignee.name)}
+                              </AvatarFallback>
+                            </Avatar>
+                          )}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </TransferItem>
+              );
+            }}
+          </TransferList>
+        );
+      })}
     </Transfer>
   );
 }

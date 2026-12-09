@@ -392,7 +392,7 @@ test.describe('Payday payroll workflow', () => {
       }).toPass({ timeout: 10_000 });
       await expect(page.getByRole('heading', { name: 'Onboarding', exact: true })).toBeVisible();
       await expect(
-        page.getByRole('list', { name: 'Records', exact: true }).getByRole('button', { name: 'Choose equipment', exact: true }),
+        page.getByRole('list', { name: 'Registros', exact: true }).getByRole('button', { name: 'Choose equipment', exact: true }),
       ).toBeVisible();
       expect(writes).toEqual([]);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

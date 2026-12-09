@@ -31,9 +31,10 @@
  * What it writes is the author's to change. It refuses to overwrite a file
  * that is there unless --force, and prints each file it wrote.
  */
+import { spawn } from 'node:child_process';
 import { startupReport } from '@mistriwork/engine/shared/refusal.js';
-import { appDirectoryWord } from '@mistriwork/engine/server/config/profile.js';
-import { existsSync } from 'node:fs';
+import { appDirectoryWord, findConfig } from '@mistriwork/engine/server/config/profile.js';
+import { existsSync, readdirSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join, relative, resolve } from 'node:path';
@@ -691,9 +692,30 @@ function uniqueName(table: string, taken: Set<string>): string {
   return name;
 }
 
-function readFlags(argv: string[]) {
-  const [verb, ...rest] = argv;
-  if (verb !== 'init') throw new Refusal(verb ? `unknown test command "${verb}"; the one command is init.` : `expected ${USAGE}`);
+const RUN_USAGE = 'mistri test [run] [--app <dir>] [--config <mistri.json>] [--filter <pattern>] [-- <node --test args>]';
+const TEST_FILE_RE = /\.test\.(?:ts|mts|js|mjs)$/;
+
+/** Locate `tests/*.test.{ts,mts,js,mjs}` (falling back to `test/*.test.*`) under an App directory. */
+function discoverAppTests(appDir: string): string[] {
+  const collect = (dir: string): string[] => {
+    if (!existsSync(dir)) return [];
+    const found: string[] = [];
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isDirectory()) {
+        if (entry.name === 'node_modules' || entry.name === '.git' || entry.name === '.mistri') continue;
+        found.push(...collect(join(dir, entry.name)));
+      } else if (entry.isFile() && TEST_FILE_RE.test(entry.name)) {
+        found.push(relative(appDir, join(dir, entry.name)).split('\\').join('/'));
+      }
+    }
+    return found.sort();
+  };
+  const primary = collect(join(appDir, 'tests'));
+  return primary.length ? primary : collect(join(appDir, 'test'));
+}
+
+function readInitFlags(argv: string[]) {
+  const [, ...rest] = argv;
   let dir: string | undefined, config: string | undefined;
   let force = false;
   for (let i = 0; i < rest.length; i++) {
@@ -713,15 +735,132 @@ function readFlags(argv: string[]) {
   return { dir: resolve(dir), config, force };
 }
 
-export async function runTestCommand(argv: string[]): Promise<number> {
-  if (argv.some((arg) => arg === '--help' || arg === '-h')) {
+function readRunFlags(argv: string[]) {
+  const rest = argv[0] === 'run' ? argv.slice(1) : argv;
+  let dir: string | undefined;
+  let config: string | undefined;
+  let filter: string | undefined;
+  const passthrough: string[] = [];
+  const files: string[] = [];
+  for (let i = 0; i < rest.length; i++) {
+    const arg = rest[i]!;
+    if (arg === '--') {
+      passthrough.push(...rest.slice(i + 1));
+      break;
+    }
+    if (arg === '--app') {
+      if (dir !== undefined) throw new Refusal(`--app may be supplied only once. ${RUN_USAGE}`);
+      dir = rest[++i];
+      if (!dir || dir.startsWith('-')) throw new Refusal(`--app needs the App's directory. ${RUN_USAGE}`);
+    } else if (arg.startsWith('--app=')) {
+      if (dir !== undefined) throw new Refusal(`--app may be supplied only once. ${RUN_USAGE}`);
+      dir = arg.slice('--app='.length);
+      if (!dir) throw new Refusal(`--app needs the App's directory. ${RUN_USAGE}`);
+    } else if (arg === '--config') {
+      config = rest[++i];
+      if (!config || config.startsWith('-')) throw new Refusal(`--config needs a mistri.json path. ${RUN_USAGE}`);
+    } else if (arg.startsWith('--config=')) {
+      config = arg.slice('--config='.length);
+      if (!config) throw new Refusal(`--config needs a mistri.json path. ${RUN_USAGE}`);
+    } else if (arg === '--filter' || arg === '--pattern') {
+      filter = rest[++i];
+      if (!filter || filter.startsWith('-')) throw new Refusal(`${arg} needs a test name pattern. ${RUN_USAGE}`);
+    } else if (arg.startsWith('--filter=')) {
+      filter = arg.slice('--filter='.length);
+      if (!filter) throw new Refusal(`--filter needs a test name pattern. ${RUN_USAGE}`);
+    } else if (arg.startsWith('--pattern=')) {
+      filter = arg.slice('--pattern='.length);
+      if (!filter) throw new Refusal(`--pattern needs a test name pattern. ${RUN_USAGE}`);
+    } else if (arg.startsWith('--test-')) {
+      passthrough.push(arg);
+    } else if (arg.startsWith('-')) {
+      throw new Refusal(`unknown option "${arg}". Pass node --test options after "--". ${RUN_USAGE}`);
+    } else if (
+      i === 0 &&
+      argv[0] !== 'run' &&
+      !arg.includes('/') &&
+      !arg.includes('\\') &&
+      !TEST_FILE_RE.test(arg) &&
+      !existsSync(resolve(arg))
+    ) {
+      throw new Refusal(`unknown test command "${arg}"; use \`mistri test [run]\` or \`mistri test init\`.`);
+    } else {
+      files.push(arg);
+    }
+  }
+  return { dir: resolve(dir ?? '.'), config, filter, passthrough, files };
+}
+
+interface TestRunnerSeams {
+  readonly runNodeTest?: (plan: {
+    readonly command: string;
+    readonly args: readonly string[];
+    readonly cwd: string;
+    readonly env: NodeJS.ProcessEnv;
+  }) => Promise<number>;
+}
+
+export async function runTestCommand(argv: string[], seams: TestRunnerSeams = {}): Promise<number> {
+  const dashDash = argv.indexOf('--');
+  const ownArgs = dashDash === -1 ? argv : argv.slice(0, dashDash);
+  if (ownArgs.some((arg) => arg === '--help' || arg === '-h')) {
     console.log(
-      `${USAGE}\n\nWrites tests/start.ts, tests/journeys.test.ts and tests/permissions.test.ts into the App: a journey per role and a permissions matrix from its authority.lock; for a tenant App, tests/start.ts and tests/tenants.test.ts, its tenants' isolation. Run with node --test 'tests/*.test.ts'.`,
+      `${RUN_USAGE}\n${USAGE}\n\n` +
+        'Run the App test suite with `node --test` (auto-wiring MISTRI_TEST_APP and MISTRI_TEST_CONFIG from the resolved profile/config), or scaffold a starter suite with `mistri test init`.\n' +
+        '  --app <dir>         App directory containing tests/*.test.ts (or test/*.test.ts)\n' +
+        '  --config <path>     mistri.json naming the App database (sets MISTRI_TEST_CONFIG)\n' +
+        '  --filter <pattern>  run only tests matching pattern (--test-name-pattern)\n' +
+        '  --pattern <pattern> alias for --filter\n' +
+        '  -- <args...>        passthrough arguments forwarded directly to `node --test`',
     );
     return 0;
   }
+
+  if (argv[0] !== 'init') {
+    try {
+      const { dir, config, filter, passthrough, files } = readRunFlags(argv);
+      if (!existsSync(dir)) throw new Refusal(`App directory not found: ${dir}`);
+      const configFile = config
+        ? resolve(config)
+        : (findConfig({ app: dir })?.path ?? (existsSync(join(dir, 'mistri.json')) ? join(dir, 'mistri.json') : undefined));
+      if (config && configFile && !existsSync(configFile)) throw new Refusal(`--config file not found: ${configFile}`);
+      const testFiles = files.length ? files : discoverAppTests(dir);
+      if (!testFiles.length) {
+        console.error(
+          `mistri test: no test files found in ${join(dir, 'tests')} or ${join(dir, 'test')}. Run \`mistri test init --app ${relative(process.cwd(), dir) || '.'}\` to scaffold a starter suite.`,
+        );
+        return 1;
+      }
+      const env: NodeJS.ProcessEnv = {
+        ...process.env,
+        MISTRI_TEST_APP: dir,
+        ...(configFile ? { MISTRI_TEST_CONFIG: configFile } : {}),
+      };
+      const checkout = checkoutManifest();
+      const tsxLoader = checkout ? join(resolve(fileURLToPath(checkout), '../../..'), 'node_modules/tsx/dist/loader.mjs') : undefined;
+      const nodeArgs = [
+        ...(tsxLoader && existsSync(tsxLoader) ? ['--import', tsxLoader] : []),
+        '--test',
+        ...(filter ? [`--test-name-pattern=${filter}`] : []),
+        ...passthrough,
+        ...testFiles,
+      ];
+      if (seams.runNodeTest) {
+        return await seams.runNodeTest({ command: process.execPath, args: nodeArgs, cwd: dir, env });
+      }
+      return await new Promise<number>((resolveExit, rejectExit) => {
+        const child = spawn(process.execPath, nodeArgs, { cwd: dir, env, stdio: 'inherit' });
+        child.once('error', rejectExit);
+        child.once('close', (code, signal) => resolveExit(code ?? (signal ? 1 : 0)));
+      });
+    } catch (error) {
+      console.error(`mistri test: ${startupReport(error)}`);
+      return error instanceof Refusal ? 2 : 1;
+    }
+  }
+
   try {
-    const { dir, config, force } = readFlags(argv);
+    const { dir, config, force } = readInitFlags(argv);
     const loaded = await loadApp(dir, { lock: 'enforce' });
     const tenant = isTenantApp(loaded.app);
     const { lines, from } = authorityFacts(loaded);
@@ -769,8 +908,8 @@ export async function runTestCommand(argv: string[]): Promise<number> {
     );
     console.log(
       configFile
-        ? "Run them with: node --test 'tests/*.test.ts'"
-        : "Run them with: MISTRI_TEST_CONFIG=<mistri.json naming its database> node --test 'tests/*.test.ts'",
+        ? "Run them with: mistri test  (or node --test 'tests/*.test.ts')"
+        : 'Run them with: MISTRI_TEST_CONFIG=<mistri.json naming its database> mistri test',
     );
     /* Run from a source checkout, the suite's own imports are Node's to resolve, not this command's: an App outside
        the checkout has no mistri above it, and the checkout's modules are TypeScript. Said here, where the first

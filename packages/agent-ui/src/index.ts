@@ -27,6 +27,7 @@ export type {
   StatusBarProps,
   TabStripItem,
   TabStripProps,
+  WorkbenchLayoutLabels,
   WorkbenchLayoutProps,
   WorkbenchLayoutSizes,
 } from './shell.js';
@@ -35,13 +36,17 @@ export { ApprovalQueue, PlanView, RaceCompare, SessionTree } from './orchestrato
 export type {
   AgentSessionNode,
   AgentSessionStatus,
+  ApprovalQueueLabels,
   ApprovalQueueProps,
   PlanStep,
   PlanStepStatus,
+  PlanViewLabels,
   PlanViewProps,
   RaceCandidate,
   RaceCheck,
+  RaceCompareLabels,
   RaceCompareProps,
+  SessionTreeLabels,
   SessionTreeProps,
 } from './orchestrator.js';
 
@@ -54,6 +59,7 @@ export type {
   ModelPickerProps,
   TerminalOutputProps,
   ToolCallFilter,
+  ToolCallInspectorLabels,
   ToolCallInspectorProps,
 } from './tools.js';
 
@@ -61,6 +67,7 @@ export {
   mergeStreamingTurn,
   streamStateToApprovals,
   streamStateToDiffFiles,
+  streamStateToPlanSteps,
   streamStateToThreadMessage,
   streamStateToToolCalls,
 } from './streamBridge.js';
@@ -68,6 +75,7 @@ export type {
   AgentStreamApprovalLike,
   AgentStreamConnectionStatusLike,
   AgentStreamDiffLike,
+  AgentStreamPlanStepLike,
   AgentStreamSnapshot,
   AgentStreamStatusLike,
   AgentStreamToolCallLike,

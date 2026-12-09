@@ -112,16 +112,16 @@ describe('sign-in lockout and the client address', () => {
     for (let i = 0; i < ATTEMPTS; i++) assert.equal((await signIn(EMAIL, `wrong-guess-${i}`)).status, 401, `attempt ${i}`);
   });
 
-  test("the session records the client this server names, not a header written under Better Auth's name", async () => {
-    // From loopback, X-Forwarded-For is a proxy's word (trust.ts trustedProxyPeer); the made-up header is overwritten.
+  test("with no proxy trusted, the session records the socket address rather than spoofed X-Forwarded-For or Better Auth's header", async () => {
     const signed = await signIn(EMAIL, PASSWORD, { 'x-forwarded-for': '203.0.113.7', 'x-mistri-client-address': '198.51.100.66' });
     assert.equal(signed.status, 200, signed.text);
     const res = await fetch(`${origin}/api/auth/list-sessions`, { headers: { origin, cookie: signed.cookie } });
     const sessions = (await res.json()) as Array<{ ipAddress?: string }>;
     assert.ok(
-      sessions.some((session) => session.ipAddress === '203.0.113.7'),
+      sessions.some((session) => session.ipAddress === '127.0.0.1' || session.ipAddress === '::1'),
       JSON.stringify(sessions),
     );
+    assert.ok(!sessions.some((session) => session.ipAddress === '203.0.113.7'));
     assert.ok(!sessions.some((session) => session.ipAddress === '198.51.100.66'));
   });
 });

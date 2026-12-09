@@ -10,9 +10,9 @@ import { docTopicNames, readDoc } from '../observe/docShelf.js';
 import { createMistriAcpAgentSession, type MistriAcpSlashCommand } from '../acp/acpAgentServer.js';
 
 const ACP_USAGE =
-  'mistri acp [--app <dir>] [--config <file>]\n' +
+  'mistri acp [--app <dir>] [--config <file>] [--sessions-dir <dir>]\n' +
   'Run Mistri as an Agent Client Protocol (ACP v1) agent over stdio.\n' +
-  'Advertises /check, /docs, and /explain commands; when a model API key is set, also answers free-form prompts.';
+  'Advertises /check, /docs, /explain, /schema, /observe, /shot, and /grade commands; when a model API key is set, also answers free-form prompts.';
 
 async function runSelfJson(argv: string[], cwd: string, signal: AbortSignal): Promise<string> {
   const { selfInvocation } = await import('../build/build.js');
@@ -37,6 +37,7 @@ async function runSelfJson(argv: string[], cwd: string, signal: AbortSignal): Pr
 }
 
 function builtInCommands(defaultApp?: string, defaultConfig?: string): MistriAcpSlashCommand[] {
+  const appFlags = ['--app', defaultApp ?? '.', ...(defaultConfig ? ['--config', defaultConfig] : [])];
   return [
     {
       name: 'check',
@@ -44,8 +45,7 @@ function builtInCommands(defaultApp?: string, defaultConfig?: string): MistriAcp
       hint: '[--design] [--routes]',
       async run(args, ctx) {
         const extra = args.trim() ? args.trim().split(/\s+/) : [];
-        const argv = ['check', '--app', defaultApp ?? '.', ...(defaultConfig ? ['--config', defaultConfig] : []), ...extra];
-        const output = await runSelfJson(argv, ctx.cwd, ctx.signal);
+        const output = await runSelfJson(['check', ...appFlags, ...extra], ctx.cwd, ctx.signal);
         return { text: output, toolLabel: 'mistri check' };
       },
     },
@@ -75,6 +75,48 @@ function builtInCommands(defaultApp?: string, defaultConfig?: string): MistriAcp
         if (!code) return { text: 'Usage: /explain <check-code|runtime-code>', toolLabel: 'mistri explain' };
         const output = await runSelfJson(['explain', code], ctx.cwd, ctx.signal);
         return { text: output, toolLabel: `mistri explain ${code}` };
+      },
+    },
+    {
+      name: 'schema',
+      description: 'Print a concise summary of the database schema (`mistri schema --brief`).',
+      hint: '[--brief]',
+      async run(args, ctx) {
+        const extra = args.trim() ? args.trim().split(/\s+/) : ['--brief'];
+        const argv = ['schema', ...(defaultConfig ? ['--config', defaultConfig] : []), ...extra];
+        const output = await runSelfJson(argv, ctx.cwd, ctx.signal);
+        return { text: output, toolLabel: 'mistri schema' };
+      },
+    },
+    {
+      name: 'observe',
+      description: 'Inspect the running App routes, layout, and runtime status (`mistri observe`).',
+      hint: '[args]',
+      async run(args, ctx) {
+        const extra = args.trim() ? args.trim().split(/\s+/) : ['--brief'];
+        const output = await runSelfJson(['observe', ...appFlags, ...extra], ctx.cwd, ctx.signal);
+        return { text: output, toolLabel: 'mistri observe' };
+      },
+    },
+    {
+      name: 'shot',
+      description: 'Render and capture a route text/DOM snapshot (`mistri shot <route> --text`).',
+      hint: '<route> [--text|--both]',
+      async run(args, ctx) {
+        const parts = args.trim() ? args.trim().split(/\s+/) : ['/'];
+        const hasMode = parts.some((p) => p === '--text' || p === '--both' || p === '--image');
+        const output = await runSelfJson(['shot', ...appFlags, ...parts, ...(hasMode ? [] : ['--text'])], ctx.cwd, ctx.signal);
+        return { text: output, toolLabel: `mistri shot ${parts[0] ?? '/'}` };
+      },
+    },
+    {
+      name: 'grade',
+      description: 'Grade the App across architecture, UX, and safety checks (`mistri grade`).',
+      hint: '[--json]',
+      async run(args, ctx) {
+        const extra = args.trim() ? args.trim().split(/\s+/) : [];
+        const output = await runSelfJson(['grade', ...appFlags, ...extra], ctx.cwd, ctx.signal);
+        return { text: output, toolLabel: 'mistri grade' };
       },
     },
   ];
@@ -143,10 +185,12 @@ export async function runAcpCommand(argv: string[]): Promise<number> {
   }
   let appDir: string | undefined;
   let configFile: string | undefined;
+  let sessionsDir: string | undefined;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--app') appDir = argv[++i];
     else if (arg === '--config') configFile = argv[++i];
+    else if (arg === '--sessions-dir') sessionsDir = argv[++i];
     else {
       process.stderr.write(`mistri acp: unknown option "${arg}".\n${ACP_USAGE}\n`);
       return 2;
@@ -159,6 +203,7 @@ export async function runAcpCommand(argv: string[]): Promise<number> {
     output: process.stdout,
     version: runtimeVersion(),
     commands: builtInCommands(appDir, configFile),
+    ...(sessionsDir ? { sessionStoreDir: sessionsDir } : {}),
     ...(model ? { agent: builtInAcpAgent(appDir, configFile), model } : {}),
   });
   await session.closed;

@@ -20,7 +20,16 @@ interface BucketLocation {
   readonly endpoint?: string;
   /** The bucket in the path (`endpoint/bucket/key`) rather than the host; MinIO and most self-hosted stores want it. */
   readonly pathStyle?: boolean;
+  /** Byte size above which `put()` uses S3 multipart upload (default 8 MiB). */
+  readonly multipartThresholdBytes?: number;
+  /** Byte size per multipart chunk (default 8 MiB). */
+  readonly multipartPartBytes?: number;
+  /** When `true`, send `x-amz-content-sha256: UNSIGNED-PAYLOAD` on object uploads to avoid hashing large buffers. */
+  readonly unsignedPayload?: boolean;
 }
+
+const DEFAULT_MULTIPART_THRESHOLD = 8 * 1024 * 1024;
+const DEFAULT_MULTIPART_PART = 8 * 1024 * 1024;
 
 export class BucketError extends Error {
   constructor(
@@ -95,8 +104,14 @@ export class Bucket {
     return { credentials, region: this.region, service: 's3', now: this.clock() };
   }
 
-  private async send(method: string, url: URL, headers: Record<string, string>, body?: Uint8Array): Promise<Response> {
-    const payloadHash = body ? sha256Hex(body) : sha256Hex('');
+  private async send(
+    method: string,
+    url: URL,
+    headers: Record<string, string>,
+    body?: Uint8Array,
+    unsignedPayload = false,
+  ): Promise<Response> {
+    const payloadHash = unsignedPayload && body ? 'UNSIGNED-PAYLOAD' : body ? sha256Hex(body) : sha256Hex('');
     const maxAttempts = 3;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       let signed: Record<string, string>;
@@ -154,9 +169,60 @@ export class Bucket {
     );
   }
 
-  /** Store the bytes under the key, replacing whatever was there. */
+  /** Store large objects via S3 multipart upload (aborting cleanly if any part fails). */
+  private async putMultipart(key: string, bytes: Uint8Array, type: string): Promise<void> {
+    const initUrl = this.url(key);
+    initUrl.searchParams.set('uploads', '');
+    const initRes = await this.send('POST', initUrl, { 'content-type': type });
+    if (!initRes.ok) await this.refused(initRes, `start multipart upload for ${key}`);
+    const initXml = await initRes.text();
+    const uploadId = tag(initXml, 'UploadId');
+    if (!uploadId) throw new BucketError(`The bucket "${this.location.name}" returned no UploadId for ${key}.`, 502);
+
+    const partSize = Math.max(1, this.location.multipartPartBytes ?? DEFAULT_MULTIPART_PART);
+    const unsigned = this.location.unsignedPayload === true;
+    const completedParts: Array<{ partNumber: number; etag: string }> = [];
+    try {
+      let partNumber = 1;
+      for (let offset = 0; offset < bytes.byteLength; offset += partSize) {
+        const chunk = bytes.subarray(offset, Math.min(offset + partSize, bytes.byteLength));
+        const partUrl = this.url(key);
+        partUrl.searchParams.set('partNumber', String(partNumber));
+        partUrl.searchParams.set('uploadId', uploadId);
+        const partRes = await this.send('PUT', partUrl, {}, chunk, unsigned);
+        if (!partRes.ok) await this.refused(partRes, `upload part ${partNumber} of ${key}`);
+        const etag = partRes.headers.get('etag') ?? `"${sha256Hex(chunk).slice(0, 32)}"`;
+        await partRes.body?.cancel();
+        completedParts.push({ partNumber, etag });
+        partNumber += 1;
+      }
+      const completeXml =
+        '<CompleteMultipartUpload>' +
+        completedParts.map((p) => `<Part><PartNumber>${p.partNumber}</PartNumber><ETag>${p.etag}</ETag></Part>`).join('') +
+        '</CompleteMultipartUpload>';
+      const completeUrl = this.url(key);
+      completeUrl.searchParams.set('uploadId', uploadId);
+      const completeRes = await this.send('POST', completeUrl, { 'content-type': 'application/xml' }, Buffer.from(completeXml, 'utf8'));
+      if (!completeRes.ok) await this.refused(completeRes, `complete multipart upload for ${key}`);
+      await completeRes.body?.cancel();
+    } catch (error) {
+      const abortUrl = this.url(key);
+      abortUrl.searchParams.set('uploadId', uploadId);
+      await this.send('DELETE', abortUrl, {})
+        .then((r) => r.body?.cancel())
+        .catch(() => {});
+      throw error;
+    }
+  }
+
+  /** Store the bytes under the key, replacing whatever was there. Automatically uses multipart upload past the configured threshold. */
   async put(key: string, bytes: Uint8Array, type = 'application/octet-stream'): Promise<void> {
-    const response = await this.send('PUT', this.url(key), { 'content-type': type }, bytes);
+    const threshold = this.location.multipartThresholdBytes ?? DEFAULT_MULTIPART_THRESHOLD;
+    if (bytes.byteLength > threshold) {
+      await this.putMultipart(key, bytes, type);
+      return;
+    }
+    const response = await this.send('PUT', this.url(key), { 'content-type': type }, bytes, this.location.unsignedPayload === true);
     if (!response.ok) await this.refused(response, `store ${key}`);
     await response.body?.cancel();
   }

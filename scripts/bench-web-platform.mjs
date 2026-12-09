@@ -193,10 +193,14 @@ export function formatMarkdownTable(report) {
   return `${lines.join('\n')}\n`;
 }
 
-async function fetchTimed(origin, route) {
+async function fetchTimed(origin, route, timingToken) {
   const start = performance.now();
   const res = await fetch(`${origin}${route}`, {
-    headers: { 'accept-encoding': 'identity', accept: 'text/html,*/*' },
+    headers: {
+      'accept-encoding': 'identity',
+      accept: 'text/html,*/*',
+      ...(timingToken ? { 'x-mistri-timing': timingToken } : {}),
+    },
     redirect: 'manual',
   });
   const buf = Buffer.from(await res.arrayBuffer());
@@ -298,11 +302,11 @@ async function waitForServerOrigin(child, port, timeoutMs = 45_000) {
   });
 }
 
-async function measureOrigin(origin, routes, runs, browser) {
+async function measureOrigin(origin, routes, runs, browser, timingToken) {
   const assetMemo = new Map();
   const summaries = [];
   for (const route of routes) {
-    const cold = await fetchTimed(origin, route);
+    const cold = await fetchTimed(origin, route, timingToken);
     const { scripts, styles } = extractAssetPaths(cold.html);
     const builtAssets = [...scripts, ...styles].length > 0 && [...scripts, ...styles].every((p) => p.startsWith('/assets/'));
     const [cssBrotliKb, jsBrotliKb] = await Promise.all([
@@ -311,7 +315,7 @@ async function measureOrigin(origin, routes, runs, browser) {
     ]);
     const warmRuns = [];
     for (let i = 0; i < runs; i++) {
-      warmRuns.push(await fetchTimed(origin, route));
+      warmRuns.push(await fetchTimed(origin, route, timingToken));
     }
     const vitals = browser ? await measureBrowserVitals(origin, route) : undefined;
     summaries.push(summarizeRouteRuns({ route, cold, warmRuns, cssBrotliKb, jsBrotliKb, builtAssets, vitals }));
@@ -404,7 +408,7 @@ async function main() {
       },
     );
     const origin = await waitForServerOrigin(child, port);
-    const routes = await measureOrigin(origin, opts.routes, opts.runs, opts.browser);
+    const routes = await measureOrigin(origin, opts.routes, opts.runs, opts.browser, 'bench-timing-token');
     const compare = opts.compare
       ? {
           origin: opts.compare.replace(/\/+$/, ''),

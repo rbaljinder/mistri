@@ -15,7 +15,7 @@ import {
   WaterfallRowHeader,
   WaterfallTick,
 } from '@ui-sdk/react/waterfall';
-import { type ReactNode, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useId, useMemo, useRef, useState } from 'react';
 import { type Span, Spans, SpansAxis, SpansNow, SpansRegion, SpansSpan, SpansTrack } from '@mistriwork/ui/behaviors/index.js';
 import { cx, toDataTone, type EmptyStateSpec, type Tone } from '../internal/cx.js';
 import { resolveLocale } from '../internal/locale.js';
@@ -42,6 +42,8 @@ export interface GanttTask {
   progress?: number;
   milestone?: boolean;
   locked?: boolean;
+  /** IDs of predecessor tasks that finish before this task begins. */
+  dependsOn?: readonly string[];
 }
 
 /** Highlighted or blocked timeline interval in `GanttView`. */
@@ -51,6 +53,17 @@ export interface GanttRegion {
   to: number;
   label?: string;
   track?: string;
+}
+
+/** Localized UI strings for `GanttView`. */
+export interface GanttViewWords {
+  ariaLabel?: string;
+  /** Label prefix (e.g. `'Jour'`) or formatter for 1-based day index ticks. */
+  dayLabel?: string | ((day: number) => string);
+  taskColumn?: string;
+  ownerColumn?: string;
+  statusColumn?: string;
+  locked?: string;
 }
 
 /** Props for the `GanttView` schedule roadmap component. */
@@ -79,6 +92,7 @@ export interface GanttViewProps {
   formatRange?: (start: number, end: number) => string;
   empty?: EmptyStateSpec | ReactNode;
   ariaLabel?: string;
+  words?: GanttViewWords;
   className?: string;
 }
 
@@ -106,14 +120,17 @@ function parseAnchorUtcMs(startDate: string | Date | undefined): number | null {
   return Number.isNaN(parsed) ? null : parsed;
 }
 
-function defaultTickLabel(unit: number): string {
+function formatDayTick(unit: number, dayLabel?: string | ((day: number) => string)): string {
   if (!Number.isFinite(unit)) return '';
   if (Number.isInteger(unit) && unit >= 0) {
-    return `Day ${unit + 1}`;
+    if (typeof dayLabel === 'function') return dayLabel(unit + 1);
+    return `${dayLabel ?? 'Day'} ${unit + 1}`;
   }
   const formatted = Number.isInteger(unit) ? String(unit) : unit.toFixed(1).replace(/\.0$/, '');
   return `${unit >= 0 ? '+' : ''}${formatted}d`;
 }
+
+const GANTT_ROW_HEIGHT = 40;
 
 /** Interactive Gantt schedule pairing a task metadata sheet with draggable timeline bars. */
 export function GanttView({
@@ -130,20 +147,25 @@ export function GanttView({
   locale,
   formatTick: explicitFormatTick,
   formatRange,
-  ariaLabel = 'Project Gantt roadmap',
+  ariaLabel,
+  words,
   className,
 }: GanttViewProps) {
+  const resolvedAriaLabel = ariaLabel ?? words?.ariaLabel ?? 'Project Gantt roadmap';
+  const dayLabel = words?.dayLabel;
+  const arrowMarkerId = useId();
+
   const formatTick = useMemo(() => {
     if (explicitFormatTick) return explicitFormatTick;
     const anchorMs = parseAnchorUtcMs(startDate);
-    if (anchorMs === null) return defaultTickLabel;
+    if (anchorMs === null) return (unit: number) => formatDayTick(unit, dayLabel);
     const formatter = new Intl.DateTimeFormat(resolveLocale(locale), {
       month: 'short',
       day: 'numeric',
       timeZone: 'UTC',
     });
     return (unit: number) => formatter.format(new Date(anchorMs + unit * 86_400_000));
-  }, [explicitFormatTick, startDate, locale]);
+  }, [explicitFormatTick, startDate, locale, dayLabel]);
 
   const [localTasks, setLocalTasks] = useState<GanttTask[] | null>(null);
   const tasks = onTasksChange ? propTasks : (localTasks ?? propTasks);
@@ -186,6 +208,42 @@ export function GanttView({
     return labelEvery(count, widest, rulerWidth);
   }, [axisStep, min, computedMax, formatTick, rulerWidth]);
 
+  const dependencyGraph = useMemo(() => {
+    const span = Math.max(1, computedMax - min);
+    const indexById = new Map<string, number>();
+    tasks.forEach((task, idx) => indexById.set(task.id, idx));
+    const stageWidth = rulerWidth > 0 ? rulerWidth : 600;
+    const stageHeight = Math.max(GANTT_ROW_HEIGHT, tasks.length * GANTT_ROW_HEIGHT);
+    const edges: Array<{ from: string; to: string; d: string }> = [];
+
+    for (let toIdx = 0; toIdx < tasks.length; toIdx++) {
+      const toTask = tasks[toIdx]!;
+      if (!toTask.dependsOn || toTask.dependsOn.length === 0) continue;
+      for (const predId of toTask.dependsOn) {
+        const fromIdx = indexById.get(predId);
+        if (fromIdx === undefined || fromIdx === toIdx) continue;
+        const fromTask = tasks[fromIdx]!;
+        const fromEnd = Math.max(fromTask.start + step, fromTask.end);
+        const x1 = Math.max(0, Math.min(stageWidth, ((fromEnd - min) / span) * stageWidth));
+        const y1 = (fromIdx + 0.5) * GANTT_ROW_HEIGHT;
+        const x2 = Math.max(0, Math.min(stageWidth, ((toTask.start - min) / span) * stageWidth));
+        const y2 = (toIdx + 0.5) * GANTT_ROW_HEIGHT;
+        const stub = 10;
+        let d: string;
+        if (x2 >= x1 + stub) {
+          const midX = x1 + Math.max(stub, (x2 - x1) / 2);
+          d = `M ${x1} ${y1} H ${midX} V ${y2} H ${x2}`;
+        } else {
+          const midY = y1 + (y2 >= y1 ? GANTT_ROW_HEIGHT / 2 : -GANTT_ROW_HEIGHT / 2);
+          const leadX = Math.max(4, x2 - stub);
+          d = `M ${x1} ${y1} H ${Math.min(stageWidth - 4, x1 + stub)} V ${midY} H ${leadX} V ${y2} H ${x2}`;
+        }
+        edges.push({ from: predId, to: toTask.id, d });
+      }
+    }
+    return { stageWidth, stageHeight, edges };
+  }, [tasks, computedMax, min, step, rulerWidth]);
+
   const handleSpansChange = (nextSpans: Span[]) => {
     const spanMap = new Map(nextSpans.map((s) => [s.id, s]));
     const updated = tasks.map((task) => {
@@ -204,13 +262,13 @@ export function GanttView({
   return (
     /* Past its height the view scrolls its own rows, on purpose, and says so for the check that looks for a page
        scrolling twice (gradeProbe.ts). */
-    <div className={cx('nx-gantt', className)} role="region" aria-label={ariaLabel} data-scrolls="">
+    <div className={cx('nx-gantt', className)} role="region" aria-label={resolvedAriaLabel} data-scrolls="">
       {/* Left Fixed Task Sheet */}
       <div className="nx-gantt-sheet">
         <div className="nx-gantt-sheet-head">
-          <span className="nx-gantt-col-task">Task</span>
-          <span className="nx-gantt-col-owner">Owner</span>
-          <span className="nx-gantt-col-status">Status</span>
+          <span className="nx-gantt-col-task">{words?.taskColumn ?? 'Task'}</span>
+          <span className="nx-gantt-col-owner">{words?.ownerColumn ?? 'Owner'}</span>
+          <span className="nx-gantt-col-status">{words?.statusColumn ?? 'Status'}</span>
         </div>
 
         <div className="nx-gantt-sheet-body">
@@ -227,7 +285,7 @@ export function GanttView({
                 <span className="nx-gantt-task-name" title={task.name}>
                   {task.name}
                 </span>
-                {task.locked && <Icon name="lock" size={12} className="nx-gantt-lock-icon" label="Locked" />}
+                {task.locked && <Icon name="lock" size={12} className="nx-gantt-lock-icon" label={words?.locked ?? 'Locked'} />}
               </div>
 
               <div className="nx-gantt-col-owner">
@@ -332,6 +390,31 @@ export function GanttView({
                 }
               </SpansTrack>
             ))}
+
+            {dependencyGraph.edges.length > 0 && (
+              <svg
+                className="nx-gantt-deps"
+                viewBox={`0 0 ${dependencyGraph.stageWidth} ${dependencyGraph.stageHeight}`}
+                preserveAspectRatio="none"
+                aria-hidden="true"
+              >
+                <defs>
+                  <marker id={arrowMarkerId} viewBox="0 0 6 6" refX="5.5" refY="3" markerWidth="6" markerHeight="6" orient="auto">
+                    <path d="M 0 0.5 L 5.5 3 L 0 5.5 Z" className="nx-gantt-dep-arrow" />
+                  </marker>
+                </defs>
+                {dependencyGraph.edges.map((edge) => (
+                  <path
+                    key={`${edge.from}->${edge.to}`}
+                    d={edge.d}
+                    className="nx-gantt-dep-line"
+                    data-dependency-from={edge.from}
+                    data-dependency-to={edge.to}
+                    markerEnd={`url(#${arrowMarkerId})`}
+                  />
+                ))}
+              </svg>
+            )}
           </div>
         </Spans>
       </div>

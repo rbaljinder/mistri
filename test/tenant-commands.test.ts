@@ -384,8 +384,8 @@ test('a tenant command attests its writer when it opens and before it commits, h
   const result = await service.execute(request, north, f.body());
   assert.equal(result.status, 'applied');
   assert.equal(f.version(), 1);
-  // Each verification attests twice (before and after the kind's fence): once when the transaction opens, once before COMMIT.
-  assert.equal(seen.count, 4);
+  // The schema epoch was already attested when the fixture prepared the writer and did not move during the command.
+  assert.equal(seen.count, 0);
 });
 
 test('a schema moved during a tenant command is attested again at the next call and refused before commit', async (t) => {
@@ -402,8 +402,8 @@ test('a schema moved during a tenant command is attested again at the next call 
   };
   seen.count = 0;
   await assert.rejects(service.execute(request, north, f.body()), (error) => error instanceof BusinessCommandExecutionError);
-  // Twice when it opened; then the call after the move verifies whole again, and its first attestation refuses.
-  assert.equal(seen.count, 3);
+  // Zero scans while the epoch was unchanged; then the call after CREATE INDEX sees the new epoch, re-attests once, and refuses.
+  assert.equal(seen.count, 1);
   assert.equal(f.version(), 0);
   assert.equal(f.db.prepare("SELECT count(*) AS n FROM sqlite_schema WHERE name = 'db_item_moved'").get()!.n, 0);
 });

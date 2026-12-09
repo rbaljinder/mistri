@@ -115,7 +115,7 @@ export function appError(
         }
       : { code: 'reference_conflict', message: 'A related record is missing or still in use. Check the relationships and try again.' };
   }
-  if (code === '23514' || code === '23P01' || errcode === 275) {
+  if (code === '23514' || code === '23P01' || code === 'P0001' || errcode === 275 || errcode === 1811) {
     return said
       ? {
           code: 'constraint_failed',

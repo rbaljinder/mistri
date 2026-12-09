@@ -50,9 +50,10 @@ function isEventStreamRequest(request: Request): boolean {
   if (request.method !== 'GET') return false;
   const accept = request.headers.get('accept');
   if (accept && accept.toLowerCase().includes('text/event-stream')) return true;
-  if (!request.url.includes('/api/live')) return false;
+  if (!request.url.includes('/api/live') && !request.url.includes('/api/agent-stream')) return false;
   try {
-    return new URL(request.url).pathname.endsWith('/api/live');
+    const pathname = new URL(request.url).pathname;
+    return pathname.endsWith('/api/live') || pathname.endsWith('/api/agent-stream');
   } catch {
     return false;
   }
@@ -101,6 +102,7 @@ export class MistriContainer extends Container<Record<string, unknown>> {
   private replacing = false;
   private versionMatched = false;
   private lastReplace = Number.NEGATIVE_INFINITY;
+  private activeRequests = 0;
 
   constructor(ctx: State, env: Record<string, unknown>) {
     super(ctx as never, env);
@@ -149,6 +151,14 @@ export class MistriContainer extends Container<Record<string, unknown>> {
     return this.recorded;
   }
 
+  private async waitForDrain(maxMs: number): Promise<void> {
+    if (maxMs <= 0 || this.activeRequests <= 0) return;
+    const deadline = Date.now() + maxMs;
+    while (this.activeRequests > 0 && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, Math.min(50, Math.max(1, deadline - Date.now()))));
+    }
+  }
+
   /**
    * Replace a healthy container that was started with something else than this Worker version wants. The container is
    * not restarted here: after the stop, the request in hand (or the next one) starts it with this version's image and
@@ -180,6 +190,8 @@ export class MistriContainer extends Container<Record<string, unknown>> {
         return;
       }
       if ((await this.getState()).status !== 'healthy') return;
+      const drainMs = this.settings.upgradeDrainMs ?? 0;
+      if (drainMs > 0) await this.waitForDrain(drainMs);
       this.lastReplace = Date.now();
       this.versionMatched = false;
       console.log(`mistri container replaced: started with ${had?.deployId ?? 'unrecorded'}, wanted ${want.deployId ?? want.image}`);
@@ -244,7 +256,12 @@ export class MistriContainer extends Container<Record<string, unknown>> {
     if (isEventStreamRequest(request) && typeof this.runtime?.getTcpPort === 'function') {
       return this.proxyEventStreamToContainer(request);
     }
-    return super.fetch(request);
+    this.activeRequests += 1;
+    try {
+      return await super.fetch(request);
+    } finally {
+      this.activeRequests = Math.max(0, this.activeRequests - 1);
+    }
   }
 
   /**

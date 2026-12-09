@@ -80,6 +80,7 @@ export const RESOURCE_BLOCK_KEYS = [
   'physical',
   'query',
   'frozen',
+  'immutable',
   'access',
   'delete',
   'favorite',
@@ -361,6 +362,20 @@ export function parseDataBlocks(a: Record<string, unknown>, where: string): Pars
             `${at} has a "frozen" that is not a condition over its table's columns (or { when, message?, except? }), at most 500 characters, like "status = closed".`,
           );
         }
+      }
+      if (raw.immutable !== undefined) {
+        if (
+          !Array.isArray(raw.immutable) ||
+          !raw.immutable.length ||
+          raw.immutable.length > 64 ||
+          raw.immutable.some((item) => typeof item !== 'string' || !IDENTIFIER.test(item))
+        ) {
+          throw new Error(`${at} has an "immutable" that is not a non-empty list of column names (e.g. ['created_at', 'created_by']).`);
+        }
+        if (new Set(raw.immutable).size !== raw.immutable.length) {
+          throw new Error(`${at}, "immutable" names a column twice.`);
+        }
+        resource.immutable = Object.freeze([...(raw.immutable as string[])]);
       }
       /* A resource reads unless it says it writes: there is no 'read' to write. */
       if (raw.access !== undefined) {

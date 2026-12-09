@@ -340,6 +340,8 @@ describe('the schemas repeat the parser, and the tests keep them honest', () => 
       'magicLink',
       'me',
       'passkey',
+      'password',
+      'profile',
       'providers',
       'public',
       'roles',
@@ -864,7 +866,9 @@ describe('the schemas repeat the parser, and the tests keep them honest', () => 
     // 1.6.0: modern auth plugins (`auth.twoFactor` + `issuer`, `auth.magicLink` + `expiresIn`, `auth.emailOtp` +
     // `expiresIn` + `otpLength`, `auth.passkey` + `rpName` + `rpID`: 10 entries, 9 new names): 2059/638.
     // 1.7.0: public form controls (`views.*.register`, `views.*.localeSwitcher`: 2 entries, 2 new names): 2061/640.
-    assert.deepEqual({ entries, names: names.size }, { entries: 2061, names: 640 });
+    // 1.8.0: write-once columns and auth hardening (`resources.*.immutable`, `auth.profile` + `name` + `image`,
+    // `auth.password` + `minLength` + `refuse`: 7 entries, 4 new names): 2068/644.
+    assert.deepEqual({ entries, names: names.size }, { entries: 2068, names: 644 });
   });
 
   test('every enumeration in the app schema is the parser constant', () => {

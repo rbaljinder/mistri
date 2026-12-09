@@ -81,6 +81,8 @@ export function createAccountProfileHandler(options: {
   emailChange?: boolean;
   /** An authorization server issues for the App: the profile lists the person's connected applications. */
   connectedClients?: boolean;
+  /** When false (`auth.profile.name: false`), refuse self-renaming. */
+  allowNameChange?: boolean;
 }) {
   const { appId, absoluteMs } = options;
   const profilePath = `${(options.basePath ?? '').replace(/\/+$/, '')}/api/auth/profile`;
@@ -96,7 +98,11 @@ export function createAccountProfileHandler(options: {
     let dispatched = false,
       held: string | undefined;
     const send = (status: number, data: unknown) => {
-      res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+      res.writeHead(status, {
+        'content-type': 'application/json; charset=utf-8',
+        'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff',
+      });
       res.end(JSON.stringify(data));
     };
     try {
@@ -124,6 +130,9 @@ export function createAccountProfileHandler(options: {
       }
       let name: string | undefined;
       if (req.method === 'POST') {
+        if (options.allowNameChange === false) {
+          return refuse(403, 'profile_name_locked', 'Account names are managed by an administrator and cannot be changed here.');
+        }
         if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? '')) {
           return refuse(415, 'invalid_profile', 'Profile requests must use JSON.');
         }

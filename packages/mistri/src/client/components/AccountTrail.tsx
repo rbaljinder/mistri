@@ -40,6 +40,8 @@ function changeSaid(entry: AccountAuditEntry): string {
       return say('reactivated');
     case 'setPassword':
       return after.sessionsEnded === true ? say('newPasswordSessionsEnded') : say('newPassword');
+    case 'rename':
+      return say('nameChanged', { before: String(before.name ?? ''), after: String(after.name ?? '') });
     default:
       return say('changed');
   }

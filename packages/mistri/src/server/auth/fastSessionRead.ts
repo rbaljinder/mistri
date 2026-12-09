@@ -16,6 +16,8 @@ import type { IncomingMessage } from 'node:http';
 import type { PgQuery, PgResult } from '@mistriwork/engine/adapters/postgresPool.js';
 import { instantOf } from './storeObserver.js';
 
+import { hashSessionToken } from './sessionTokenHash.js';
+
 const SESSION_JOIN_SQL =
   `SELECT s."id" AS "s_id", s."expiresAt" AS "s_expiresAt", s."token" AS "s_token", ` +
   `s."createdAt" AS "s_createdAt", s."updatedAt" AS "s_updatedAt", ` +
@@ -26,7 +28,7 @@ const SESSION_JOIN_SQL =
   `u."createdAt" AS "u_createdAt", u."updatedAt" AS "u_updatedAt", ` +
   `u."role" AS "u_role", u."banned" AS "u_banned", ` +
   `u."banReason" AS "u_banReason", u."banExpires" AS "u_banExpires" ` +
-  `FROM "auth_session" s JOIN "auth_user" u ON u."id" = s."userId" WHERE s."token" = $1`;
+  `FROM "auth_session" s JOIN "auth_user" u ON u."id" = s."userId" WHERE s."token" = $1 OR s."token" = $2`;
 
 interface DirectSessionAnswer {
   session: {
@@ -117,11 +119,12 @@ interface LeasablePool extends PgQuery {
 }
 
 async function querySessionRow(pool: LeasablePool, token: string): Promise<Record<string, unknown> | undefined> {
+  const params = [hashSessionToken(token), token];
   if (typeof pool.connect === 'function') {
     const client = await pool.connect();
     let failed: unknown;
     try {
-      const result: PgResult<Record<string, unknown>> = await client.query(SESSION_JOIN_SQL, [token]);
+      const result: PgResult<Record<string, unknown>> = await client.query(SESSION_JOIN_SQL, params);
       return result.rows[0];
     } catch (error) {
       failed = error;
@@ -130,7 +133,7 @@ async function querySessionRow(pool: LeasablePool, token: string): Promise<Recor
       client.release(failed);
     }
   }
-  return (await pool.query(SESSION_JOIN_SQL, [token])).rows[0];
+  return (await pool.query(SESSION_JOIN_SQL, params)).rows[0];
 }
 
 /**
@@ -194,7 +197,7 @@ export async function readPostgresSessionDirect(
     session: {
       id: row.s_id,
       expiresAt,
-      token: row.s_token,
+      token,
       createdAt: sessionCreatedAt,
       updatedAt: sessionUpdatedAt,
       ipAddress: (row.s_ipAddress as string | null) ?? null,

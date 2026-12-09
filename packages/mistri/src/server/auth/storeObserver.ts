@@ -10,6 +10,7 @@ import { captureTenantData, denyTenant, tenantIdentifier } from '@mistriwork/eng
 import type { VerifiedSessionInstance } from './auth.js';
 import { nativeAccountEligible, readPostgresEligibleAccountRoles, readSqliteEligibleAccountRoles } from './nativeAccountObservation.js';
 import type { AuthStoreReads } from './authStoreReads.js';
+import { hashSessionToken } from './sessionTokenHash.js';
 
 export type AccountRoles = Readonly<{ accountId: string; roles: readonly string[] }>;
 /** How a binding reads its store: synchronously (the file) or not (PostgreSQL). */
@@ -78,7 +79,7 @@ export function sessionTagsOf(session: Record<string, unknown> | undefined) {
   return {
     sessionId: session.id,
     userId: session.userId,
-    ...(typeof session.token === 'string' ? { token: session.token } : {}),
+    ...(typeof session.token === 'string' ? { token: hashSessionToken(session.token) } : {}),
   };
 }
 

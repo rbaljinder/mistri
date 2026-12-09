@@ -84,7 +84,10 @@ test('a declaration says one trigger, thresholds in order, known providers, and 
   assert.throws(() => defineDecision({ ...base, on: onOpen, every: '@daily' } as never), refused(/not both/));
   assert.throws(() => defineDecision({ ...base, on: onOpen, apply: 0.7, suggest: 0.8 }), refused(/must be below apply/));
   assert.throws(() => defineDecision({ ...base, on: onOpen, suggest: 0.4 }), refused(/from 0\.5 to 1/));
-  assert.throws(() => defineDecision({ ...base, on: onOpen, provider: 'openai' as never }), refused(/'jev' or 'anthropic'|provider is/));
+  assert.throws(
+    () => defineDecision({ ...base, on: onOpen, provider: 'unknown-provider' as never }),
+    refused(/'jev' or 'anthropic'|provider is/),
+  );
   assert.throws(() => defineDecision({ ...base, on: onOpen, inputs: ['category'] }), refused(/never asked from itself/));
   assert.throws(() => defineDecision({ ...base, on: onOpen, deadline: '30 seconds' }), refused(/deadline/));
   assert.throws(() => defineDecision({ ...base, every: '@daily', limit: 9000 }), refused(/limit/));

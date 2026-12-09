@@ -561,6 +561,12 @@ async function transact<T>(where: unknown, owner: TenantStoreBinding, work: (ste
         'unknown',
       );
     }
+    const causeMsg = error instanceof Error ? error.message : String(error ?? '');
+    if (/tenant administration journal|__mistri_tenant_admin/i.test(causeMsg)) {
+      throw new TenantMaintenanceRefusal(
+        'This policy has no administration part (or its tenant-administration journal has not been provisioned), which opening a tenant needs. Add an administration section to the tenant policy and run mistri migrate stores up.',
+      );
+    }
     throw new TenantMaintenanceRefusal(
       'The tenant store refused the change and nothing was written: a version that is no longer current, ' +
         "a missing or closed row, a live membership already there, or a store and journal that are not this binding's.",

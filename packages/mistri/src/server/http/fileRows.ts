@@ -32,7 +32,12 @@ const sizes = (size: number, ceiling: number): [string, string] =>
  * "invoice\u202Etxt.exe" read as "invoiceexe.txt", becomes "_" rather than vanishing: removing a NUL made
  * "evil.png\0.html" the different name "evil.png.html". The download's ASCII filename does the same (appFileRead.ts).
  */
-const fileName = (name: string): string => name.replace(/[\p{Cc}\u202A-\u202E\u2066-\u2069]/gu, '_').trim();
+const fileName = (name: string): string => {
+  const clean = name.replace(/[\p{Cc}\u202A-\u202E\u2066-\u2069]/gu, '_');
+  const slash = Math.max(clean.lastIndexOf('/'), clean.lastIndexOf('\\'));
+  const base = (slash >= 0 ? clean.slice(slash + 1) : clean).trim().replace(/^\.+/, '').trim();
+  return base;
+};
 
 /**
  * An upload's row: the values the list sends (the parent the file belongs to)

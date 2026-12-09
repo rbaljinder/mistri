@@ -690,9 +690,8 @@
     }
   }
 
-  /* The row's actions stay in reach while the columns scroll under them: pinned to the table's inline end, over
-     an opaque ground in the row's own tint (a translucent tint alone would show the cells passing beneath). Not on
-     a phone, where a row is a card and nothing scrolls sideways. */
+  /* The row's actions and pinned columns stay in reach while the columns scroll under them, over
+     an opaque ground in the row's own tint. Not on a phone, where a row is a card and nothing scrolls sideways. */
   @media (min-width: 641px) {
     .nx-table-th-actions,
     .nx-table-cell-actions {
@@ -711,12 +710,119 @@
       /* The pinned column's own edge, so a cell cut under it reads as passing beneath and not as cut short. */
       box-shadow: -1px 0 0 var(--nx-row-rule, color-mix(in srgb, var(--line) 72%, transparent));
     }
+
+    .nx-table-th[data-pinned='left'],
+    .nx-table-cell[data-pinned='left'] {
+      position: sticky;
+      inset-inline-start: var(--table-pin-offset, 0px);
+      z-index: 2;
+    }
+    .nx-table-th[data-pinned='right'],
+    .nx-table-cell[data-pinned='right'] {
+      position: sticky;
+      inset-inline-end: var(--table-pin-offset, 0px);
+      z-index: 2;
+    }
+    .nx-table-th[data-pinned='left'] {
+      background: var(--nx-th-ground, var(--raised));
+      box-shadow: var(--nx-th-rule, inset 0 -1px 0 var(--line)), 1px 0 0 var(--line);
+    }
+    .nx-table-th[data-pinned='right'] {
+      background: var(--nx-th-ground, var(--raised));
+      box-shadow: var(--nx-th-rule, inset 0 -1px 0 var(--line)), -1px 0 0 var(--line);
+    }
+    .nx-table-cell[data-pinned='left'] {
+      background:
+        linear-gradient(var(--nx-row-tint, transparent), var(--nx-row-tint, transparent)),
+        var(--surface);
+      box-shadow: 1px 0 0 var(--nx-row-rule, color-mix(in srgb, var(--line) 72%, transparent));
+    }
+    .nx-table-cell[data-pinned='right'] {
+      background:
+        linear-gradient(var(--nx-row-tint, transparent), var(--nx-row-tint, transparent)),
+        var(--surface);
+      box-shadow: -1px 0 0 var(--nx-row-rule, color-mix(in srgb, var(--line) 72%, transparent));
+    }
+  }
+
+  .nx-data-table-wrap[data-density='compact'] {
+    & .nx-table-row {
+      height: 2rem;
+    }
+    & .nx-table-cell {
+      padding: var(--space-1) var(--space-2h);
+    }
+    & .nx-table-th {
+      height: 1.875rem;
+      padding: 0 var(--space-2h);
+    }
+  }
+
+  .nx-data-table-wrap[data-density='spacious'] {
+    & .nx-table-row {
+      height: 3.25rem;
+    }
+    & .nx-table-cell {
+      padding: var(--space-3) var(--space-4);
+    }
+    & .nx-table-th {
+      height: 2.625rem;
+      padding: 0 var(--space-4);
+    }
+  }
+
+  .nx-table-th-expand,
+  .nx-table-cell-expand {
+    width: 2.25rem;
+    min-width: 2.25rem;
+    max-width: 2.25rem;
+    padding-inline: var(--space-2);
+    text-align: center;
+  }
+
+  .nx-table-expand-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.5rem;
+    height: 1.5rem;
+    padding: 0;
+    border: 0;
+    border-radius: max(0px, calc(var(--radius) - 2px));
+    background: transparent;
+    color: var(--ink-muted);
+    cursor: pointer;
+
+    @media (hover: hover) {
+      &:hover {
+        background: color-mix(in srgb, var(--ink) 6%, var(--surface));
+        color: var(--ink);
+      }
+    }
+  }
+
+  .nx-table-expand-caret {
+    transition: transform var(--t-hover) var(--ease-out);
+
+    &[data-open] {
+      transform: rotate(90deg);
+    }
+  }
+
+  .nx-table-expanded-row {
+    background: var(--raised);
+    border-bottom: 1px solid var(--nx-row-rule, color-mix(in srgb, var(--line) 72%, transparent));
+  }
+
+  .nx-table-expanded-cell {
+    padding: var(--space-3) var(--space-4);
+    color: var(--ink);
   }
 
   .nx-table-cell {
     padding: var(--space-2) var(--space-3);
     @media (min-width: 641px) {
-      &:not([data-has-width], .nx-table-cell-check, .nx-table-cell-actions) {
+      &:not([data-has-width], .nx-table-cell-check, .nx-table-cell-actions, .nx-table-cell-expand) {
         max-width: 14rem;
       }
       &[data-has-width] {

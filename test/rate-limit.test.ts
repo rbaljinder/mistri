@@ -21,6 +21,7 @@ import {
   publicFormLimiter,
   resetPublicFormLimits,
 } from '../packages/engine/src/server/http/rateLimit.js';
+import { parseTrustedProxies } from '../packages/engine/src/server/http/trust.js';
 
 describe('FixedWindowLimiter', () => {
   test('admits up to the limit in a window, then refuses with the seconds until it rolls over', () => {
@@ -101,16 +102,21 @@ describe('FixedWindowLimiter', () => {
     }
   });
 
-  const via = (peer: string, forwarded?: string | string[]) =>
-    clientAddress({ socket: { remoteAddress: peer }, headers: forwarded === undefined ? {} : { 'x-forwarded-for': forwarded } } as never);
+  const LOOPBACK_PROXIES = parseTrustedProxies(['127.0.0.1', '::1']).ranges;
+  const via = (peer: string, forwarded?: string | string[], trusted = LOOPBACK_PROXIES) =>
+    clientAddress(
+      { socket: { remoteAddress: peer }, headers: forwarded === undefined ? {} : { 'x-forwarded-for': forwarded } } as never,
+      trusted,
+    );
 
-  test('without a forwarded header the address is the socket peer', () => {
+  test('without a forwarded header or trusted proxies the address is the socket peer', () => {
     assert.equal(clientAddress({ socket: { remoteAddress: '10.0.0.7' } } as never), '10.0.0.7');
     assert.equal(clientAddress({ socket: {} } as never), 'unknown');
     assert.equal(via('127.0.0.1'), '127.0.0.1');
+    assert.equal(via('127.0.0.1', '203.0.113.7', []), '127.0.0.1');
   });
 
-  test('behind a proxy on this machine, two forwarded clients are two buckets', () => {
+  test('behind a trusted proxy on this machine, two forwarded clients are two buckets', () => {
     const limiter = new FixedWindowLimiter([{ limit: 1, ms: 60_000 }], () => 0);
     assert.equal(limiter.take(via('127.0.0.1', '203.0.113.7')).ok, true);
     assert.equal(limiter.take(via('127.0.0.1', '203.0.113.8')).ok, true);

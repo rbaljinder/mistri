@@ -343,6 +343,22 @@ export interface AppSignIn {
   emailOtp?: boolean | Readonly<{ expiresIn?: number; otpLength?: number }>;
   /** Opt-in WebAuthn passkeys (requires optional `@better-auth/passkey` package). */
   passkey?: boolean | Readonly<{ rpID?: string; rpName?: string }>;
+  /** Profile self-edit rules (`auth.profile`): lock display name (`name: false`) or picture (`image: false`). */
+  profile?: AppProfilePolicy;
+  /** Password rules (`auth.password`): minimum length (8–128) and optional common-password refusal (`refuse: 'common'`). */
+  password?: AppPasswordPolicy;
+}
+
+/** Parsed `auth.profile` self-edit policy. */
+export interface AppProfilePolicy {
+  readonly name?: boolean;
+  readonly image?: boolean;
+}
+
+/** Parsed `auth.password` policy. */
+export interface AppPasswordPolicy {
+  readonly minLength?: number;
+  readonly refuse?: 'common';
 }
 
 /** Parsed `auth.session` timeouts, in seconds. */
@@ -470,6 +486,8 @@ export function signInOf(auth: AppSignIn | undefined): AppSignIn | undefined {
     ...(auth.store === undefined ? {} : { store: auth.store }),
     defaultRole: auth.defaultRole,
     ...(auth.session === undefined ? {} : { session: auth.session }),
+    ...(auth.profile === undefined ? {} : { profile: auth.profile }),
+    ...(auth.password === undefined ? {} : { password: auth.password }),
   };
 }
 
@@ -1156,6 +1174,8 @@ export interface ResourceDef {
       A row it matches is refused every update, delete and command on every door (409 `frozen`) and drawn read-only;
       creating rows is unaffected (appTransitions.ts). */
   frozen?: AppFrozenRule;
+  /** Columns that may be set when a record is created and never modified by an update afterwards (e.g. `['created_at', 'created_by']`). */
+  immutable?: readonly string[];
   /** What one record is called and several: the New button, a split's detail heading, a page's
       label and a list's when they say none. Absent, the table's own name. */
   noun?: AppNoun;

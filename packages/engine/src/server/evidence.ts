@@ -24,6 +24,7 @@ import { keepBreakdownsAgainst } from '../shared/breakdown.js';
 import { keepViewsAgainst } from '../shared/view.js';
 import { isRowScopeSnapshot } from '../shared/rowScope.js';
 import { keepScopedCaptured } from '../adapters/scoped/scopedReads.js';
+import { writeFailureKind } from './constraints.js';
 import { carryServerRequest } from './serverRequests.js';
 
 /** Private admission errors reveal neither membership existence nor provider data. */
@@ -68,6 +69,9 @@ export function databaseFault(error: unknown): boolean {
   // A check refused because the engine could not answer (the SQLite catalog
   // scan): the cause, one level deep and itself a raw driver error, decides.
   if (error instanceof Refusal) return !(error.cause instanceof Refusal) && databaseFault(error.cause);
+  // A database constraint or trigger refusal (SQLite extended constraint/trigger codes, PostgreSQL class 23 / P0001)
+  // is the database answering and refusing for good — never a database outage.
+  if (writeFailureKind(error)) return false;
   const { code, severity } = error as { code?: unknown; severity?: unknown };
   // node:sqlite: busy, locked, I/O, a missing or unreadable file.
   if (code === 'ERR_SQLITE_ERROR') return true;

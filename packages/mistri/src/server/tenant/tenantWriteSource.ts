@@ -33,11 +33,7 @@ import {
   type CommandJournal,
 } from '../../adapters/commands/commandJournal.js';
 import { q as postgresJournalTable } from '../../adapters/commands/postgresCommandJournalSchema.js';
-import {
-  readSqliteReadCatalog,
-  readSqliteScopeCatalog,
-  type SqliteScopeCatalog,
-} from '@mistriwork/engine/adapters/scoped/sqliteScopeCatalog.js';
+import { readSqliteReadCatalog, type SqliteScopeCatalog } from '@mistriwork/engine/adapters/scoped/sqliteScopeCatalog.js';
 import { snapshotRowScope, type RowScope } from '@mistriwork/engine/shared/rowScope.js';
 import { mapScopeCatalog } from '@mistriwork/engine/shared/scopeCatalog.js';
 import { captureTenantData, denyTenant, TenantUnavailableError } from '@mistriwork/engine/server/evidence.js';
@@ -425,22 +421,41 @@ export async function openSqliteTenantWriteSource(
     // A snapshot, so every write's composition with it is kept (tenantReadScope.ts).
     const allTrue: RowScope = snapshotRowScope(owned.schema, Object.fromEntries([...physical.keys()].map((id) => [id, true])));
     let baseline: string | undefined;
-    const attest = (db: DatabaseSync, _initialCatalog: SqliteScopeCatalog) => {
+    let attestedDb: DatabaseSync | undefined;
+    let attestedEpoch: string | undefined;
+    const sqliteAttestEpoch = (db: DatabaseSync): string => {
+      const main = cachedStatement(db, 'PRAGMA main.schema_version').get()?.schema_version;
+      const temp = cachedStatement(db, 'PRAGMA temp.schema_version').get()?.schema_version;
+      const fk = cachedStatement(db, 'PRAGMA foreign_keys').get()?.foreign_keys;
+      const tempObjs = cachedStatement(
+        db,
+        "SELECT count(*) AS n, coalesce(group_concat(type || ':' || name, ','), '') AS list FROM temp.sqlite_schema",
+      ).get();
+      return `${String(main)}.${String(temp)}.${String(fk)}.${String(tempObjs?.n)}.${String(tempObjs?.list)}`;
+    };
+    const attest = (db: DatabaseSync, initialCatalog: SqliteScopeCatalog) => {
       if (!db.isTransaction) return denyTenant();
+      assertSqliteTenantStore(db, owner);
+      const epoch = sqliteAttestEpoch(db);
+      /* Gap 825: BEGIN IMMEDIATE holds the SQLite write lock and schema_version/temp.schema_version/foreign_keys
+         move on any DDL, index, trigger, or TEMP shadow change. Re-reading the whole catalog on every write made
+         write latency scale linearly with table count; cache the verified schema attestation per (handle, epoch). */
+      if (attestedDb === db && attestedEpoch === epoch && baseline !== undefined) return;
       const actual = readSqliteReadCatalog(db);
       if ([...ids].some((id) => !actual.readable.has(id))) return denyTenant();
       assertTenantOwnership(owned, { ...owned, physicalSchema: actual.schema });
-      assertSqliteTenantStore(db, owner);
       assertUniqueKeys(db, owned);
       // Re-read eligibility as well as DDL: TEMP triggers/shadows must not become
       // invisible merely because the outer engine captured its catalog earlier.
-      const writable = readSqliteScopeCatalog(db).writable;
+      const writable = initialCatalog.writable;
       const definitions = cachedStatement(db, 'SELECT type, name, tbl_name, sql FROM main.sqlite_schema ORDER BY type, name')
         .all()
         .filter((row) => typeof row.tbl_name === 'string' && ids.has(row.tbl_name));
       const state = JSON.stringify({ definitions, writable: [...ids].filter((id) => writable.has(id)).sort() });
       if (baseline !== undefined && state !== baseline) return denyTenant();
       baseline ??= state;
+      attestedDb = db;
+      attestedEpoch = epoch;
     };
     const empty = Object.fromEntries([...ids].map((id) => [id, false]));
     /* Attest the writer, read an uncertain command's receipt when one is

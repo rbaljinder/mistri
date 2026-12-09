@@ -854,7 +854,7 @@ export default function AuditPage() {
     await assert.rejects(async () => narrowDb.call_log.where`matched_message_id.purpose = review`, /call_log:/);
   });
 
-  test('#590: livePerAccountLimit reads MISTRI_LIVE_MAX_STREAMS_PER_ACCOUNT and openLiveStream logs on 503', async (t) => {
+  test('#590: livePerAccountLimit reads MISTRI_LIVE_MAX_STREAMS_PER_ACCOUNT and openLiveStream logs on 429', async (t) => {
     t.after(() => closeLiveStreams());
     assert.equal(livePerAccountLimit({}), 8);
     assert.equal(livePerAccountLimit({ MISTRI_LIVE_MAX_STREAMS_PER_ACCOUNT: '25' }), 25);
@@ -893,7 +893,7 @@ export default function AuditPage() {
       resolve: async () => [],
       limits: { perAccount: 1 },
     });
-    assert.equal(res2.statusCode, 503);
+    assert.equal(res2.statusCode, 429);
     assert.ok(
       logged.some((line) => line.includes('per-account stream limit reached') && line.includes('MISTRI_LIVE_MAX_STREAMS_PER_ACCOUNT')),
       logged.join('\n'),

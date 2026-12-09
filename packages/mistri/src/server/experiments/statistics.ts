@@ -417,3 +417,199 @@ export function computeExperimentStatistics(input: ExperimentStatisticsInput) {
     srm,
   });
 }
+
+/** Sufficient statistics for a continuous or revenue metric in one experiment arm. */
+export interface ContinuousSummary {
+  /** Number of mature units observed in this arm. */
+  readonly n: number;
+  /** Sample mean (e.g. revenue per user, latency ms). */
+  readonly mean: number;
+  /** Unbiased sample variance (s^2 >= 0). */
+  readonly variance: number;
+}
+
+export interface ContinuousMetricResult {
+  readonly difference: number;
+  readonly relativeLift: number | null;
+  readonly standardError: number;
+  readonly statistic: number;
+  readonly degreesOfFreedom: number;
+  readonly pValue: number;
+  readonly interval: Interval;
+  readonly significance: 'insufficient' | 'positive' | 'negative' | 'not-established';
+}
+
+function validateContinuous(summary: ContinuousSummary, label: string): void {
+  requireValid(summary !== null && typeof summary === 'object', `Expected continuous summary for ${label}.`);
+  count(summary.n);
+  requireValid(Number.isFinite(summary.mean), `Nonfinite mean for ${label}.`);
+  requireValid(Number.isFinite(summary.variance) && summary.variance >= 0, `Invalid variance for ${label}.`);
+}
+
+/**
+ * Welch two-sample comparison for continuous / revenue metrics with Bonferroni family adjustment.
+ * Uses the Satterthwaite degrees-of-freedom approximation and chi-square(1) normal tail for large-sample
+ * p-values (zero external math dependencies).
+ */
+export function computeContinuousMetricStatistics(
+  treatment: ContinuousSummary,
+  control: ContinuousSummary,
+  options?: { readonly alpha?: number; readonly familySize?: number },
+): ContinuousMetricResult {
+  validateContinuous(treatment, 'treatment');
+  validateContinuous(control, 'control');
+  const alpha = options?.alpha ?? ALPHA;
+  const familySize = options?.familySize ?? 1;
+  requireValid(Number.isFinite(alpha) && alpha > 0 && alpha < 1, 'Invalid alpha.');
+  requireValid(Number.isInteger(familySize) && familySize >= 1 && familySize <= 255, 'Invalid comparison family size.');
+
+  const difference = treatment.mean - control.mean;
+  const relativeLift = control.mean !== 0 ? difference / Math.abs(control.mean) : null;
+  if (treatment.n < 2 || control.n < 2) {
+    return Object.freeze({
+      difference,
+      relativeLift,
+      standardError: 0,
+      statistic: 0,
+      degreesOfFreedom: 0,
+      pValue: 1,
+      interval: Object.freeze({ lower: difference, upper: difference }),
+      significance: 'insufficient' as const,
+    });
+  }
+
+  const vt = treatment.variance / treatment.n;
+  const vc = control.variance / control.n;
+  const sumVar = vt + vc;
+  const standardError = Math.sqrt(sumVar);
+  const dfDenom = (vt * vt) / (treatment.n - 1) + (vc * vc) / (control.n - 1);
+  const degreesOfFreedom = dfDenom > 0 ? (sumVar * sumVar) / dfDenom : treatment.n + control.n - 2;
+
+  let low = 0;
+  let high = 12;
+  const targetTail = alpha / familySize;
+  for (let i = 0; i < 60; i++) {
+    const mid = (low + high) / 2;
+    if (chiSquareTail(mid * mid, 1) > targetTail) low = mid;
+    else high = mid;
+  }
+  const z = (low + high) / 2;
+
+  if (standardError === 0) {
+    const pValue = difference === 0 ? 1 : 0;
+    const significance = difference === 0 ? 'not-established' : difference > 0 ? 'positive' : 'negative';
+    return Object.freeze({
+      difference,
+      relativeLift,
+      standardError: 0,
+      statistic: difference === 0 ? 0 : Math.sign(difference) * Number.POSITIVE_INFINITY,
+      degreesOfFreedom,
+      pValue,
+      interval: Object.freeze({ lower: difference, upper: difference }),
+      significance,
+    });
+  }
+
+  const statistic = difference / standardError;
+  const pValue = chiSquareTail(statistic * statistic, 1);
+  const margin = z * standardError;
+  const interval = Object.freeze({ lower: difference - margin, upper: difference + margin });
+  const significance =
+    pValue <= targetTail && interval.lower > 0
+      ? ('positive' as const)
+      : pValue <= targetTail && interval.upper < 0
+        ? ('negative' as const)
+        : ('not-established' as const);
+
+  return Object.freeze({
+    difference,
+    relativeLift,
+    standardError,
+    statistic,
+    degreesOfFreedom,
+    pValue,
+    interval,
+    significance,
+  });
+}
+
+export interface SequentialMSprtResult {
+  readonly difference: number;
+  readonly standardError: number;
+  /** Mixture likelihood ratio lambda >= 0; rejecting when lambda >= 1/alpha controls Type-I error under continuous peeking. */
+  readonly likelihoodRatio: number;
+  /** Always-valid p-value = min(1, 1 / lambda). Safe to inspect at any sample size without horizon inflation. */
+  readonly alwaysValidPValue: number;
+  readonly alpha: number;
+  readonly tau: number;
+  readonly decision: 'insufficient' | 'positive' | 'negative' | 'continue';
+}
+
+/**
+ * Johari et al. (2017) mixture Sequential Probability Ratio Test (mSPRT) for binary proportions.
+ * Provides an always-valid p-value that preserves false-positive control under continuous peeking.
+ */
+export function computeSequentialMSprt(
+  treatment: BinaryCounts,
+  control: BinaryCounts,
+  options?: { readonly tau?: number; readonly alpha?: number },
+): SequentialMSprtResult {
+  binary(treatment);
+  binary(control);
+  const alpha = options?.alpha ?? ALPHA;
+  const tau = options?.tau ?? 0.01;
+  requireValid(Number.isFinite(alpha) && alpha > 0 && alpha < 1, 'Invalid alpha.');
+  requireValid(Number.isFinite(tau) && tau > 0 && tau <= 1, 'Invalid mixing variance tau.');
+
+  if (treatment.total === 0 || control.total === 0) {
+    return Object.freeze({
+      difference: 0,
+      standardError: 0,
+      likelihoodRatio: 1,
+      alwaysValidPValue: 1,
+      alpha,
+      tau,
+      decision: 'insufficient' as const,
+    });
+  }
+
+  const pt = treatment.converted / treatment.total;
+  const pc = control.converted / control.total;
+  const difference = pt - pc;
+  const pooled = (treatment.converted + control.converted) / (treatment.total + control.total);
+  const v = pooled * (1 - pooled) * (1 / treatment.total + 1 / control.total);
+  const standardError = Math.sqrt(v);
+  if (v <= 0) {
+    return Object.freeze({
+      difference,
+      standardError: 0,
+      likelihoodRatio: 1,
+      alwaysValidPValue: 1,
+      alpha,
+      tau,
+      decision: 'continue' as const,
+    });
+  }
+
+  const logLambda = 0.5 * Math.log(v / (v + tau)) + (tau * difference * difference) / (2 * v * (v + tau));
+  const likelihoodRatio = logLambda > 700 ? Number.POSITIVE_INFINITY : Math.exp(logLambda);
+  const alwaysValidPValue = likelihoodRatio <= 0 ? 1 : probability(Math.min(1, 1 / likelihoodRatio));
+  const decision =
+    alwaysValidPValue <= alpha
+      ? difference > 0
+        ? ('positive' as const)
+        : difference < 0
+          ? ('negative' as const)
+          : ('continue' as const)
+      : ('continue' as const);
+
+  return Object.freeze({
+    difference,
+    standardError,
+    likelihoodRatio,
+    alwaysValidPValue,
+    alpha,
+    tau,
+    decision,
+  });
+}

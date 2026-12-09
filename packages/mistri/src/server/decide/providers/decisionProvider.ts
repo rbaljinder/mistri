@@ -63,8 +63,8 @@ export interface DecisionResult {
   readonly costMicros: number;
 }
 
-export type ProviderName = 'jev' | 'anthropic';
-export const PROVIDER_NAMES: readonly ProviderName[] = Object.freeze(['jev', 'anthropic']);
+export type ProviderName = 'jev' | 'anthropic' | 'openai' | 'google' | 'openai-compatible';
+export const PROVIDER_NAMES: readonly ProviderName[] = Object.freeze(['jev', 'anthropic', 'openai', 'google', 'openai-compatible']);
 
 export interface DecisionProvider {
   readonly name: ProviderName;

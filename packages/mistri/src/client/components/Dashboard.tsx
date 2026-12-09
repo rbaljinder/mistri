@@ -128,15 +128,22 @@ import { EAGER_SECTION_COUNT, SectionVisibleContext, useSectionVisible, useViewp
 import { Mark, Metric, drillTarget, untitled, useBreakdown, type Breakdown } from './DashboardMetric.js';
 export { Metric };
 
-const TRIMMED = /^(?:your|my|our|their|the|all)\s+(?=\S)|[.!?:]+$/gi;
+const TRIMMED_EN = /^(?:your|my|our|their|the|all)\s+(?=\S)|[.!?:]+$/gi;
+const TRIMMED_PUNCT = /[.!?:]+$/g;
 /** What a section with nothing in it says, from its own title: "No leases ending soon" under "Leases ending soon", where
-    the grid's "No rows match." named neither the section nor why. The title's first word is lower-cased unless it is a
-    name or an acronym (a capital past its first letter). A leading possessive goes: "Your charges" says "No charges". */
+    the grid's "No rows match." named neither the section nor why. In English, the title's first word is lower-cased
+    unless it is a name or an acronym (a capital past its first letter), and a leading possessive goes: "Your charges"
+    says "No charges". Other languages preserve original casing and wording. */
 function nothingIn(title: string): string {
-  const said = title.trim().replace(TRIMMED, '');
-  const first = said.split(/\s+/)[0] ?? '';
-  const word = /[A-Z]/.test(first.slice(1)) ? first : first.charAt(0).toLowerCase() + first.slice(1);
-  return sayCopy('noneIn', { title: `${word}${said.slice(first.length)}` });
+  const lang = messageLanguage().toLowerCase();
+  if (lang === 'en' || lang.startsWith('en-')) {
+    const said = title.trim().replace(TRIMMED_EN, '');
+    const first = said.split(/\s+/)[0] ?? '';
+    const word = /[A-Z]/.test(first.slice(1)) ? first : first.charAt(0).toLowerCase() + first.slice(1);
+    return sayCopy('noneIn', { title: `${word}${said.slice(first.length)}` });
+  }
+  const said = title.trim().replace(TRIMMED_PUNCT, '');
+  return sayCopy('noneIn', { title: said });
 }
 
 const CustomDashSection = onDemand(() => import('./sdk/CustomSection.js'), 'CustomDashSection');

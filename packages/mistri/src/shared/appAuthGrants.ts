@@ -88,6 +88,8 @@ export function parseAuthGrants(
       'magicLink',
       'emailOtp',
       'passkey',
+      'profile',
+      'password',
       'rows',
       'roles',
       'public',
@@ -353,6 +355,47 @@ export function parseAuthGrants(
       throw new Error(`${at} has "passkey" that is not a boolean or { rpID?, rpName? }.`);
     }
   }
+  let profile: AppAuth['profile'];
+  if (raw.profile !== undefined) {
+    if (!isRecord(raw.profile)) {
+      throw new Error(`${at} has "profile" that is not an object ({ name?, image? }).`);
+    }
+    allowKeys(raw.profile, ['name', 'image'], `${at}, "profile"`);
+    if (raw.profile.name !== undefined && typeof raw.profile.name !== 'boolean') {
+      throw new Error(`${at}, "profile.name" must be a boolean.`);
+    }
+    if (raw.profile.image !== undefined && typeof raw.profile.image !== 'boolean') {
+      throw new Error(`${at}, "profile.image" must be a boolean.`);
+    }
+    const nextProfile: { name?: boolean; image?: boolean } = {
+      ...(typeof raw.profile.name === 'boolean' ? { name: raw.profile.name } : {}),
+      ...(typeof raw.profile.image === 'boolean' ? { image: raw.profile.image } : {}),
+    };
+    if (Object.keys(nextProfile).length) profile = Object.freeze(nextProfile);
+  }
+  let password: AppAuth['password'];
+  if (raw.password !== undefined) {
+    if (!isRecord(raw.password)) {
+      throw new Error(`${at} has "password" that is not an object ({ minLength?, refuse? }).`);
+    }
+    allowKeys(raw.password, ['minLength', 'refuse'], `${at}, "password"`);
+    const minLength = raw.password.minLength;
+    const refuse = raw.password.refuse;
+    if (
+      minLength !== undefined &&
+      (typeof minLength !== 'number' || !Number.isSafeInteger(minLength) || minLength < 8 || minLength > 128)
+    ) {
+      throw new Error(`${at}, "password.minLength" must be an integer between 8 and 128.`);
+    }
+    if (refuse !== undefined && refuse !== 'common') {
+      throw new Error(`${at}, "password.refuse" must be "common".`);
+    }
+    const nextPassword: { minLength?: number; refuse?: 'common' } = {
+      ...(typeof minLength === 'number' ? { minLength } : {}),
+      ...(refuse === 'common' ? { refuse } : {}),
+    };
+    if (Object.keys(nextPassword).length) password = Object.freeze(nextPassword);
+  }
   const signIn = {
     ...(mode ? { mode } : {}),
     providers: providers as AppAuth['providers'],
@@ -363,6 +406,8 @@ export function parseAuthGrants(
     ...(magicLink ? { magicLink } : {}),
     ...(emailOtp ? { emailOtp } : {}),
     ...(passkey ? { passkey } : {}),
+    ...(profile ? { profile } : {}),
+    ...(password ? { password } : {}),
   };
   if (raw.roles === undefined) {
     if (raw.public !== undefined) {

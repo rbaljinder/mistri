@@ -222,14 +222,14 @@ function stream(
 
 test('a stream is refused past the per-account cap, ends when its authority fails, and is dropped when its reader stalls', async () => {
   await fixture(async (adapter, db, hub) => {
-    // The cap: the third stream of one account is answered 503 with Retry-After.
+    // The cap: the third stream of one account is answered 429 with Retry-After.
     const one = stream(hub, db, { limits: { perAccount: 2 } });
     const two = stream(hub, db, { limits: { perAccount: 2 } });
     const three = stream(hub, db, { limits: { perAccount: 2 } });
     await Promise.all([one.opened, two.opened, three.opened]);
     assert.equal(one.res.status, 200);
     assert.equal(two.res.status, 200);
-    assert.equal(three.res.status, 503);
+    assert.equal(three.res.status, 429);
     assert.equal(three.res.headers['retry-after'], '30');
     assert.deepEqual(events(one.res.body)[0], { event: 'hello', data: { cursor: events(one.res.body)[0].data.cursor } });
     one.res.destroy();

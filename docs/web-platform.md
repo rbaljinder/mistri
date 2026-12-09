@@ -68,7 +68,7 @@ JSON-LD structured data.
 
 #### 1A. Public Page Caching & ISR (`PublicPageCache`)
 
-- **DSL surface (Preview until promoted):**
+- **DSL surface (Stable):**
   - On `definePage({ public: true, ... })`: optional `cache`:
     ```ts
     cache?: {

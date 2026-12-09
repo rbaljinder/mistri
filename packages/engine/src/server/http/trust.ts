@@ -317,7 +317,7 @@ export function forwardedClient(
     }
     return lastValid ?? peer;
   }
-  if (!trustedProxyPeer(peer, trusted)) return peer;
+  if (!trusted.length || !trustedProxyPeer(peer, trusted)) return peer;
   if (!header) return peer;
   let end = header.length;
   let steps = 0;

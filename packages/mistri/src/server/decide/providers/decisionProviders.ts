@@ -19,13 +19,24 @@ import { readFileSync } from 'node:fs';
 import { anthropicDecisions } from './anthropicDecisions.js';
 import type { DecisionProvider, ProviderName } from './decisionProvider.js';
 import { jevDecisions } from './jevDecisions.js';
+import { openaiCompatibleDecisions } from './openaiCompatibleDecisions.js';
 import { scriptedDecisions, type DecisionScript } from './scriptedDecisions.js';
 
 export type DecisionProviders = Readonly<Partial<Record<ProviderName, DecisionProvider>>>;
 
+const customProviders = new Map<ProviderName, DecisionProvider>();
+
+/** Register a custom `DecisionProvider` implementation (useful for local models or custom gateways). */
+export function registerDecisionProvider(provider: DecisionProvider): () => void {
+  customProviders.set(provider.name, provider);
+  return () => {
+    if (customProviders.get(provider.name) === provider) customProviders.delete(provider.name);
+  };
+}
+
 /** Every provider a script answers as. */
 function scriptedProviders(script: DecisionScript): DecisionProviders {
-  const names = script.providers ?? (['jev', 'anthropic'] as const);
+  const names = script.providers ?? (['jev', 'anthropic', 'openai', 'google', 'openai-compatible'] as const);
   return Object.fromEntries(names.map((name) => [name, scriptedDecisions(script, name)]));
 }
 
@@ -33,10 +44,45 @@ function scriptedProviders(script: DecisionScript): DecisionProviders {
 export function decisionProviders(env: NodeJS.ProcessEnv = process.env): DecisionProviders {
   const script = env.NODE_ENV === 'production' ? undefined : env.MISTRI_DECIDE_SCRIPT;
   if (script) return scriptedProviders(JSON.parse(readFileSync(script, 'utf8')) as DecisionScript);
-  return {
+  const googleKey = env.GEMINI_API_KEY || env.GOOGLE_API_KEY;
+  const built: Partial<Record<ProviderName, DecisionProvider>> = {
     ...(env.ANTHROPIC_API_KEY ? { anthropic: anthropicDecisions(env.ANTHROPIC_API_KEY) } : {}),
     ...(env.JEV_API_KEY ? { jev: jevDecisions(env.JEV_API_KEY, env.JEV_BASE_URL || undefined) } : {}),
+    ...(env.OPENAI_API_KEY
+      ? {
+          openai: openaiCompatibleDecisions({
+            name: 'openai',
+            apiKey: env.OPENAI_API_KEY,
+            baseUrl: env.OPENAI_BASE_URL || 'https://api.openai.com/v1',
+            defaultModel: env.OPENAI_DECIDE_MODEL || 'gpt-4.1-mini',
+          }),
+        }
+      : {}),
+    ...(googleKey
+      ? {
+          google: openaiCompatibleDecisions({
+            name: 'google',
+            apiKey: googleKey,
+            baseUrl: env.GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com/v1beta/openai',
+            defaultModel: env.GEMINI_DECIDE_MODEL || 'gemini-2.5-flash',
+          }),
+        }
+      : {}),
+    ...(env.OPENAI_COMPATIBLE_BASE_URL
+      ? {
+          'openai-compatible': openaiCompatibleDecisions({
+            name: 'openai-compatible',
+            apiKey: env.OPENAI_COMPATIBLE_API_KEY || undefined,
+            baseUrl: env.OPENAI_COMPATIBLE_BASE_URL,
+            defaultModel: env.OPENAI_COMPATIBLE_MODEL || 'default',
+          }),
+        }
+      : {}),
   };
+  for (const [name, provider] of customProviders) {
+    built[name] = provider;
+  }
+  return built;
 }
 
 /* ---------- the circuit ---------- */

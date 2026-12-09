@@ -2,7 +2,7 @@
 import * as React from 'react';
 import type { CSSProperties, ComponentProps, KeyboardEventHandler, ReactNode, Ref } from 'react';
 import { type Change, type TransferMove, type TransferReason, type TurnsReason } from './behaviors.js';
-import { type AvatarStatus, type DrawerSide, type EmptyStateSpec, Grid, type ModalSize, type Tone } from './kit.js';
+import { type AvatarStatus, type DrawerSide, type EmptyStateSpec, Grid, Label, type ModalSize, Row, type Tone } from './kit.js';
 import { type BreadcrumbItem, type MenuEntry } from './primitives.js';
 
 export { type ControlSize, type EmptyStateSpec, PageHeader, type PageHeaderBack, type PageHeaderProps, type PageHeaderTab, SplitView, type SplitViewItem, type SplitViewItemsProps, type SplitViewPaneProps, type SplitViewProps, type Tone } from './kit.js';
@@ -899,13 +899,15 @@ export interface CardGridViewProps<T = unknown> {
 /** Responsive multi-column record card grid with multi-selection, overflow menus, and bulk actions. */
 export declare function CardGridView<T = unknown>(props: CardGridViewProps<T>): import("react").JSX.Element;
 /** Supported schema column data type in `CsvImportWizard`. */
-export type CsvFieldType = 'string' | 'number' | 'date' | 'email';
+export type CsvFieldType = 'string' | 'number' | 'date' | 'email' | 'boolean' | 'enum' | 'money' | 'url';
 /** Target schema field definition for `CsvImportWizard`. */
 export interface CsvSchemaField {
     key: string;
     label: string;
     required?: boolean;
     type?: CsvFieldType;
+    /** Allowed values when `type` is `'enum'`. */
+    options?: readonly string[];
     description?: string;
 }
 /** Mapping from 0-based CSV column index to target schema field key. */
@@ -919,18 +921,20 @@ export interface CsvCellIssue {
     severity: CsvIssueSeverity;
     message: string;
 }
+/** Coerced cell value emitted by `CsvImportWizard`. */
+export type CsvCellValue = string | number | boolean | null;
 /** Validated CSV row record with coerced field values and cell diagnostics. */
 export interface CsvValidatedRow {
     rowNumber: number;
     rawCells: string[];
-    record: Record<string, string | number | null>;
+    record: Record<string, CsvCellValue>;
     displayValues: Record<string, string>;
     issues: Record<string, CsvCellIssue>;
     valid: boolean;
 }
 /** Committed import payload emitted by `CsvImportWizard`. */
 export interface CsvImportResult {
-    records: Array<Record<string, string | number | null>>;
+    records: Array<Record<string, CsvCellValue>>;
     validCount: number;
     issueRowCount: number;
     skippedCount: number;
@@ -958,6 +962,88 @@ export interface CsvImportPlan {
         error?: number;
     };
 }
+/** Localized UI strings for `CsvImportWizard`. */
+export interface CsvImportWizardWords {
+    progressAriaLabel: string;
+    stepSourceTitle: string;
+    stepSourceDescription: string;
+    stepMappingTitle: string;
+    stepMappingDescription: string;
+    stepDryRunTitle: string;
+    stepDryRunDescription: string;
+    sourceHeading: string;
+    sourceDescriptionWithSample: string;
+    sourceDescription: string;
+    loadSample: string;
+    clear: string;
+    loadedFile: (fileName: string) => string;
+    replaceFileHint: string;
+    dropzonePrompt: string;
+    dropzoneHint: string;
+    rawCsvLabel: string;
+    rawCsvPlaceholder: string;
+    parseErrorTitle: string;
+    columnsCount: (count: number) => string;
+    rowsCount: (count: number) => string;
+    delimiterComma: string;
+    delimiterSemicolon: string;
+    delimiterTab: string;
+    delimiterSeparated: (name: string) => string;
+    pasteHint: string;
+    mapColumnsButton: string;
+    mappingHeading: string;
+    mappingDescription: string;
+    autoMatchButton: string;
+    targetSchemaFields: string;
+    requiredMappedTally: (mapped: number, total: number) => string;
+    duplicateMappingTitle: string;
+    duplicateMappingDescription: (fields: string) => string;
+    csvHeaderColumn: string;
+    sampleValuesColumn: string;
+    targetFieldColumn: string;
+    ignoreColumnOption: string;
+    ignoreColumnText: string;
+    targetFieldAriaLabel: (header: string) => string;
+    emptyValue: string;
+    backButton: string;
+    missingRequiredHint: (fields: string) => string;
+    runValidationButton: string;
+    committedTitle: (count: number) => string;
+    committedWithSkipped: (valid: number, skipped: number) => string;
+    committedClean: (count: number) => string;
+    importAnotherButton: string;
+    totalRowsLabel: string;
+    validRowsLabel: string;
+    warningsLabel: string;
+    cellCountSuffix: (count: number) => string;
+    allRowsTab: (count: number) => string;
+    issuesOnlyTab: (count: number) => string;
+    skipInvalidLabel: (count: number) => string;
+    planErrorTitle: string;
+    planBuildError: string;
+    planApplyError: string;
+    rowColumn: string;
+    statusColumn: string;
+    actionCreate: string;
+    actionUpdate: string;
+    actionSkip: string;
+    actionError: string;
+    statusValid: string;
+    statusTypeError: string;
+    statusWarning: string;
+    previewCapNote: (shown: number, total: number) => string;
+    backToMappingButton: string;
+    commitButtonWithCount: (label: string, count: number) => string;
+    issueRequiredEmpty: (fieldLabel: string) => string;
+    issueAmbiguousNumber: (val: string, fieldLabel: string) => string;
+    issueInvalidNumber: (val: string, fieldLabel: string) => string;
+    issueInvalidEmail: (val: string) => string;
+    issueInvalidDate: (val: string) => string;
+    issueInvalidBoolean: (val: string, fieldLabel: string) => string;
+    issueInvalidEnum: (val: string, fieldLabel: string, options: string) => string;
+    issueInvalidMoney: (val: string, fieldLabel: string) => string;
+    issueInvalidUrl: (val: string) => string;
+}
 /** Props for the `CsvImportWizard` component. */
 export interface CsvImportWizardProps {
     schemaFields?: ReadonlyArray<CsvSchemaField>;
@@ -974,11 +1060,12 @@ export interface CsvImportWizardProps {
     planLabel?: string;
     replanLabel?: string;
     applyLabel?: string;
+    words?: Partial<CsvImportWizardWords>;
     className?: string;
     ref?: Ref<HTMLDivElement>;
 }
 /** Three-step CSV import wizard with header auto-matching, cell type validation, and dry-run commit summary. */
-export declare function CsvImportWizard({ schemaFields, sampleCsv, initialCsv, onCommitImport, onPlanImport, onApplyPlan, externalRefField, commitLabel, planLabel, replanLabel, applyLabel, className, ref, }: CsvImportWizardProps): import("react").JSX.Element;
+export declare function CsvImportWizard({ schemaFields, sampleCsv, initialCsv, onCommitImport, onPlanImport, onApplyPlan, externalRefField, commitLabel, planLabel, replanLabel, applyLabel, words: wordsOverride, className, ref, }: CsvImportWizardProps): import("react").JSX.Element;
 /** Sort direction for a `DataTable` column. */
 export type SortDirection = 'asc' | 'desc';
 /** Active column sort state in `DataTable`. */
@@ -986,6 +1073,8 @@ export interface DataTableSort {
     columnId: string;
     direction: SortDirection;
 }
+/** Row density mode for `DataTable`. */
+export type DataTableDensity = 'compact' | 'comfortable' | 'spacious';
 /** Column definition for `DataTable`. */
 export interface DataTableColumn<T> {
     id: string;
@@ -995,6 +1084,7 @@ export interface DataTableColumn<T> {
     cell?: (row: T, rowIndex: number) => ReactNode;
     align?: 'left' | 'center' | 'right';
     width?: number;
+    pinned?: 'left' | 'right';
     sortable?: boolean;
     /** What the column sorts by, where it is not the cell's own value. Dates sort by time and numbers by size without one. */
     sortValue?: (row: T) => string | number;
@@ -1041,6 +1131,8 @@ export interface DataTableProps<T> {
     getRowId?: (row: T, index: number) => string;
     /** The rows are being fetched: placeholder rows stand in for an empty table, and the table says it is busy. */
     loading?: boolean;
+    /** Row vertical density mode (`compact`, `comfortable`, or `spacious`). */
+    density?: DataTableDensity;
     sort?: DataTableSort | null;
     defaultSort?: DataTableSort | null;
     onSortChange?: (sort: DataTableSort | null) => void;
@@ -1050,6 +1142,10 @@ export interface DataTableProps<T> {
     defaultSelectedIds?: string[];
     onSelectedIdsChange?: (ids: string[]) => void;
     bulkActions?: DataTableBulkAction<T>[];
+    renderExpandedRow?: (row: T) => ReactNode;
+    expandedKeys?: ReadonlySet<string>;
+    defaultExpandedKeys?: readonly string[];
+    onToggleExpand?: (key: string) => void;
     columnConfigurable?: boolean;
     columnWidths?: Record<string, number>;
     defaultColumnWidths?: Record<string, number>;
@@ -1102,6 +1198,8 @@ export interface DataTableWords {
     nextPage?: string;
     prevButton?: string;
     nextButton?: string;
+    expandRow?: string;
+    collapseRow?: string;
 }
 /** Sortable, resizable, selectable data table with inline editing, grouping, bulk actions, and responsive card layout. */
 export declare function DataTable<T>(props: DataTableProps<T>): import("react").JSX.Element;
@@ -1177,6 +1275,8 @@ export interface GanttTask {
     progress?: number;
     milestone?: boolean;
     locked?: boolean;
+    /** IDs of predecessor tasks that finish before this task begins. */
+    dependsOn?: readonly string[];
 }
 /** Highlighted or blocked timeline interval in `GanttView`. */
 export interface GanttRegion {
@@ -1185,6 +1285,16 @@ export interface GanttRegion {
     to: number;
     label?: string;
     track?: string;
+}
+/** Localized UI strings for `GanttView`. */
+export interface GanttViewWords {
+    ariaLabel?: string;
+    /** Label prefix (e.g. `'Jour'`) or formatter for 1-based day index ticks. */
+    dayLabel?: string | ((day: number) => string);
+    taskColumn?: string;
+    ownerColumn?: string;
+    statusColumn?: string;
+    locked?: string;
 }
 /** Props for the `GanttView` schedule roadmap component. */
 export interface GanttViewProps {
@@ -1212,10 +1322,11 @@ export interface GanttViewProps {
     formatRange?: (start: number, end: number) => string;
     empty?: EmptyStateSpec | ReactNode;
     ariaLabel?: string;
+    words?: GanttViewWords;
     className?: string;
 }
 /** Interactive Gantt schedule pairing a task metadata sheet with draggable timeline bars. */
-export declare function GanttView({ tasks: propTasks, onTasksChange, onTaskClick, min, max: explicitMax, step, axisStep, now, regions, startDate, locale, formatTick: explicitFormatTick, formatRange, ariaLabel, className, }: GanttViewProps): import("react").JSX.Element;
+export declare function GanttView({ tasks: propTasks, onTasksChange, onTaskClick, min, max: explicitMax, step, axisStep, now, regions, startDate, locale, formatTick: explicitFormatTick, formatRange, ariaLabel, words, className, }: GanttViewProps): import("react").JSX.Element;
 /** Hierarchical execution trace span item in `WaterfallView`. */
 export interface WaterfallSpanItem {
     value: string;
@@ -1288,6 +1399,7 @@ export interface KanbanColumn {
 export type KanbanLaneMap = Record<string, string[]>;
 /** Localized UI strings for `KanbanBoard` lanes and quick-add controls. */
 export interface KanbanBoardWords {
+    ariaLabel?: string;
     newCardLabel?: string;
     newCardPlaceholder?: string;
     wipReached?: string;
@@ -1297,6 +1409,13 @@ export interface KanbanBoardWords {
     addItem?: string;
     add?: string;
     cancel?: string;
+    collapseLane?: string;
+    expandLane?: string;
+    priorityUrgent?: string;
+    priorityHigh?: string;
+    priorityMedium?: string;
+    priorityLow?: string;
+    priorityNone?: string;
 }
 /** Props for the `KanbanBoard` component. */
 export interface KanbanBoardProps {
@@ -1306,6 +1425,9 @@ export interface KanbanBoardProps {
     defaultValue?: KanbanLaneMap;
     onValueChange?: (value: KanbanLaneMap, details: Change<TransferReason, TransferMove>) => void;
     accepts?: (cardId: string, toColumnId: string) => boolean;
+    collapsedLanes?: ReadonlySet<string>;
+    defaultCollapsedLanes?: readonly string[];
+    onToggleLaneCollapse?: (laneId: string) => void;
     onCardClick?: (card: KanbanCard) => void;
     allowCreate?: boolean;
     onCreateCard?: (columnId: string, title: string, createdCard: KanbanCard) => void;
@@ -1317,7 +1439,7 @@ export interface KanbanBoardProps {
     className?: string;
 }
 /** Multi-lane drag-and-drop Kanban board with WIP limits, priority tags, and inline card creation. */
-export declare function KanbanBoard({ columns, cards, value: controlledLanes, defaultValue, onValueChange, accepts, onCardClick, allowCreate: allowCreateProp, onCreateCard, formatMetric, renderCard, empty, words, ariaLabel, className, }: KanbanBoardProps): import("react").JSX.Element;
+export declare function KanbanBoard({ columns, cards, value: controlledLanes, defaultValue, onValueChange, accepts, collapsedLanes: controlledCollapsed, defaultCollapsedLanes, onToggleLaneCollapse, onCardClick, allowCreate: allowCreateProp, onCreateCard, formatMetric, renderCard, empty, words, ariaLabel, className, }: KanbanBoardProps): import("react").JSX.Element;
 /** Procedural SVG artwork motif index (`1..6`) for media fallbacks. */
 export type MediaArtworkVariant = 1 | 2 | 3 | 4 | 5 | 6;
 /** Supported attachment document or media kind in `AttachmentList`, `MediaGallery`, and `FileLightbox`. */

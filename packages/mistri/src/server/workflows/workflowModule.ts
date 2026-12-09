@@ -153,6 +153,12 @@ export interface WorkflowApi {
   ): Promise<Payload | null>;
   /** The time, as a step: the same on every run of this instance. */
   now(name?: StepName): Promise<Date>;
+  /** Run multiple durable branches concurrently; every step inside still serializes store writes safely. */
+  all<T extends readonly unknown[]>(branches: { [K in keyof T]: () => Promise<T[K]> }): Promise<T>;
+  /** Race named durable branches and persist the winning `{ winner, value }` under `name` so replays stay deterministic. */
+  race<T>(name: StepName, branches: Readonly<Record<string, () => Promise<T>>>): Promise<{ readonly winner: string; readonly value: T }>;
+  /** Register a LIFO saga compensation handler executed in reverse order if the workflow fails with an uncaught error. */
+  compensate(name: StepName, rollback: () => Promise<void>): void;
 }
 
 /** The same, typed from a registry: `run` takes the command's input and returns its output. */

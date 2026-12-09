@@ -80,6 +80,16 @@
       "tests": [{ "file": "test/app-data-rules.test.ts" }, { "file": "test/tenant-no-overlap.test.ts" }]
     },
     {
+      "id": "immutable-fields",
+      "surface": ["dsl: app: resources.*.immutable"],
+      "tests": [{ "file": "test/pentest-825-841.test.ts" }]
+    },
+    {
+      "id": "auth-profile-and-password-policy",
+      "surface": ["dsl: app: auth.profile", "dsl: app: auth.password"],
+      "tests": [{ "file": "test/pentest-825-841.test.ts" }]
+    },
+    {
       "id": "row-defined-fields",
       "risk": "R5",
       "surface": ["dsl: app: resources.*.defined"],
@@ -1589,6 +1599,11 @@
         "cli: flag --update-baseline"
       ],
       "tests": [{ "file": "test/wave-6-testing-cli.test.ts" }]
+    },
+    {
+      "id": "cli-v18-wave-5-commands-and-flags",
+      "surface": ["cli: command completion", "cli: flag --filter", "cli: flag --sessions-dir", "cli: flag --watch"],
+      "tests": [{ "file": "test/wave-5-cli-acp-dx.test.ts" }]
     }
   ],
   "unmapped": []

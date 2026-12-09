@@ -58,6 +58,7 @@ export function appAuthProviders(
     emailAndPassword: {
       enabled: spec.providers.includes('email'),
       disableSignUp: spec.signUp !== 'open',
+      ...(spec.password?.minLength !== undefined ? { minPasswordLength: spec.password.minLength } : {}),
       ...(reset
         ? {
             /* Better Auth mints the one-time token (an hour) and its link; the link

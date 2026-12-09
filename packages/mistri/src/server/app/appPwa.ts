@@ -94,26 +94,72 @@ export function pwaManifest(app: { name: string; shortName?: string }, grounds: 
 const escapeHtml = (text: string): string =>
   text.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
+const OFFLINE_COPY: Readonly<Record<string, { readonly title: (name: string) => string; readonly body: string; readonly retry: string }>> =
+  Object.freeze({
+    en: {
+      title: (name) => `${name} is offline`,
+      body: 'This App needs a connection: its lists, records and writes live on the server, and nothing is kept on this device. Reconnect, then try again.',
+      retry: 'Try again',
+    },
+    es: {
+      title: (name) => `${name} está sin conexión`,
+      body: 'Esta aplicación necesita conexión: sus listas, registros y cambios viven en el servidor y no se guarda nada en este dispositivo. Vuelve a conectarte e inténtalo de nuevo.',
+      retry: 'Reintentar',
+    },
+    fr: {
+      title: (name) => `${name} est hors ligne`,
+      body: 'Cette application nécessite une connexion : ses listes, enregistrements et modifications résident sur le serveur et rien n’est conservé sur cet appareil. Reconnectez-vous puis réessayez.',
+      retry: 'Réessayer',
+    },
+    de: {
+      title: (name) => `${name} ist offline`,
+      body: 'Diese App benötigt eine Verbindung: Listen, Datensätze und Änderungen liegen auf dem Server, und nichts wird auf diesem Gerät gespeichert. Stellen Sie die Verbindung wieder her und versuchen Sie es erneut.',
+      retry: 'Erneut versuchen',
+    },
+    pt: {
+      title: (name) => `${name} está offline`,
+      body: 'Este aplicativo precisa de conexão: suas listas, registros e alterações ficam no servidor e nada é mantido neste dispositivo. Reconecte-se e tente novamente.',
+      retry: 'Tentar novamente',
+    },
+    ja: {
+      title: (name) => `${name} はオフラインです`,
+      body: 'このアプリには接続が必要です。リストやレコード、変更内容はサーバー上にあり、この端末には保存されません。再接続してからもう一度お試しください。',
+      retry: 'もう一度試す',
+    },
+    ar: {
+      title: (name) => `${name} غير متصل`,
+      body: 'يحتاج هذا التطبيق إلى اتصال بالإنترنت: تبقى القوائم والسجلات والتغييرات على الخادم ولا يُحفظ شيء على هذا الجهاز. أعد الاتصال ثم حاول مرة أخرى.',
+      retry: 'إعادة المحاولة',
+    },
+  });
+
+const RTL_LANGS = new Set(['ar', 'he', 'fa', 'ur']);
+
 /**
  * The page a failed navigation falls back to: the App's name in its look,
  * the plain fact that the App needs a connection, and a retry. No App data,
  * no links into rooms that need the network.
  */
-export function pwaOfflinePage(app: { name: string }, grounds: PwaGrounds): string {
+export function pwaOfflinePage(app: { name: string; ui?: { locale?: string } }, grounds: PwaGrounds, locale?: string): string {
+  const tag = (locale ?? app.ui?.locale ?? 'en').trim() || 'en';
+  const base = tag.split(/[-_]/)[0]?.toLowerCase() ?? 'en';
+  const copy = OFFLINE_COPY[base] ?? OFFLINE_COPY.en!;
+  const dirAttr = RTL_LANGS.has(base) ? ' dir="rtl"' : '';
+  const heading = copy.title(app.name);
   return `<!doctype html>
-<html lang="en">
+<html lang="${escapeHtml(tag)}"${dirAttr}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="${escapeHtml(grounds.light)}">
-<title>${escapeHtml(app.name)} is offline</title>
+<title>${escapeHtml(heading)}</title>
 <style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:${escapeHtml(grounds.light)};color:${escapeHtml(grounds.dark)};font-family:system-ui,sans-serif}main{max-width:28rem;padding:2rem;text-align:center}h1{font-size:1.25rem;margin:0 0 0.5rem}p{margin:0 0 1.5rem;line-height:1.5}button{font:inherit;padding:0.5rem 1rem;border:1px solid ${escapeHtml(grounds.dark)};border-radius:0.5rem;background:${escapeHtml(grounds.dark)};color:${escapeHtml(grounds.light)};cursor:pointer}</style>
 </head>
 <body>
 <main>
-<h1>${escapeHtml(app.name)} is offline</h1>
-<p>This App needs a connection: its lists, records and writes live on the server, and nothing is kept on this device. Reconnect, then try again.</p>
-<button type="button" onclick="location.reload()">Try again</button>
+<h1>${escapeHtml(heading)}</h1>
+<p>${escapeHtml(copy.body)}</p>
+<button type="button" onclick="location.reload()">${escapeHtml(copy.retry)}</button>
 </main>
 </body>
 </html>

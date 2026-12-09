@@ -189,10 +189,9 @@ async function startHost(options: HostOptions, argumentsFor: (port: number) => P
            with 429 past the third in ten seconds. The host listens on loopback only, where the server honours this
            (auth/requestRules.ts); the per-account lockout stays. A test of the limits passes "on" in `environment`. */
         MISTRI_TEST_AUTH_LIMITS: 'off',
-        /* Each response says its database round trips, for roundTrips(response); the token keeps the process entry
-           (heap, pools) out of them (serverTiming.ts). */
-        MISTRI_SERVER_TIMING: '1',
-        MISTRI_SERVER_TIMING_TOKEN: randomBytes(16).toString('hex'),
+        /* Each response says its database round trips, for roundTrips(response), without the process entry
+           (heap, pools) (serverTiming.ts). */
+        MISTRI_SERVER_TIMING: 'request',
         /* From source only: a built host is what a deployment runs, and its response bodies never carry a cause
            (engine's refusalReport.ts). */
         ...(!built ? { MISTRI_TEST_REFUSAL_CAUSE: 'source' } : {}),

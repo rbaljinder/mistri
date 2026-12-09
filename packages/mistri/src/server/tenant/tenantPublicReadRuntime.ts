@@ -22,6 +22,8 @@ import type { RowScope } from '@mistriwork/engine/shared/rowScope.js';
 import { assertScopeCatalog, captureScopeCatalog } from '@mistriwork/engine/shared/scopeCatalog.js';
 import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
 import { PathError } from '@mistriwork/engine/shared/viewPaths.js';
+import { isRequestFault } from '@mistriwork/engine/shared/refusal.js';
+import { wrongTypeValue } from '@mistriwork/engine/server/constraints.js';
 import { authorizeResources, markStableGrant } from '../app/appAccess.js';
 import { appResourceCatalog } from '../app/appResources.js';
 import type { RuntimeResources } from '../app/appRuntimeResources.js';
@@ -111,7 +113,8 @@ function requestFault(error: unknown): TenantRequestFault | undefined {
   if (error instanceof TenantRequestFault) return error;
   if (error instanceof ResourceReadError && error.status === 400)
     return recordRefusalCause(new TenantRequestFault(error.status, 'invalid_read'), error);
-  if (error instanceof PathError) return recordRefusalCause(new TenantRequestFault(400, 'invalid_read'), error);
+  if (error instanceof PathError || isRequestFault(error) || wrongTypeValue(error))
+    return recordRefusalCause(new TenantRequestFault(400, 'invalid_read'), error);
   return undefined;
 }
 

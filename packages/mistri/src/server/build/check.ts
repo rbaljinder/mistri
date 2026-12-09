@@ -24,7 +24,7 @@
  * failed, so CI can still say which. Warnings never fail it. It writes one
  * file, and only the generated one: `mistri build` without the bundle.
  */
-import { existsSync } from 'node:fs';
+import { existsSync, watch as fsWatch, type FSWatcher } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { Registry, loadConfig, redact } from '@mistriwork/engine/server/connections.js';
@@ -141,6 +141,17 @@ import {
 } from './checkStaticRules.js';
 export { briefLines, splitWarnings, warningKind, warningSummary } from './checkReport.js';
 
+const WATCH_IGNORE_RE =
+  /(?:^|[/\\])(?:\.git|node_modules|\.mistri|dist|mistri-schema\.d\.ts)(?:$|[/\\])|\.(?:db|sqlite|sqlite3)(?:-(?:wal|shm|journal))?$|\.log$/i;
+
+function resolveWatchDir(argv: readonly string[]): string {
+  const idx = argv.indexOf('--app');
+  if (idx !== -1 && argv[idx + 1] && !argv[idx + 1]!.startsWith('-')) {
+    return resolve(argv[idx + 1]!);
+  }
+  return process.cwd();
+}
+
 /**
  * `mistri check …`, as the command line runs it. Returns the exit code.
  * With `--json` the same steps run and the output is one JSON document
@@ -152,7 +163,86 @@ export async function runCheck(
   write: (line: string) => void = (line) => process.stdout.write(`${line}\n`),
   /** Handed the report before it is printed, with the deploy step's lines (the connection math) that the JSON leaves out. */
   tap?: (report: { steps: Array<{ step: string; lines?: string[] }> }) => void,
+  watchSignal?: AbortSignal,
 ): Promise<number> {
+  if (argv.includes('--watch') && !argv.includes('--help') && !argv.includes('-h')) {
+    const passArgv = argv.filter((arg) => arg !== '--watch');
+    const dir = resolveWatchDir(passArgv);
+    if (!existsSync(dir)) {
+      console.error(`mistri check: watch directory not found: ${dir}`);
+      return 1;
+    }
+    write(`watching ${dir} for changes…`);
+    await runCheck(passArgv, write, tap);
+
+    return new Promise<number>((resolveWatch) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let running = false;
+      let queued = false;
+      let closed = false;
+      let watcher: FSWatcher | undefined;
+
+      const trigger = async () => {
+        if (closed) return;
+        if (running) {
+          queued = true;
+          return;
+        }
+        running = true;
+        try {
+          write('\n--- change detected; re-running mistri check ---');
+          await runCheck(passArgv, write, tap);
+        } finally {
+          running = false;
+          if (queued && !closed) {
+            queued = false;
+            void trigger();
+          }
+        }
+      };
+
+      const onEvent = (_event: string, filename: string | Buffer | null) => {
+        if (closed) return;
+        const name = filename ? String(filename) : '';
+        if (name && WATCH_IGNORE_RE.test(name)) return;
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(() => {
+          timer = undefined;
+          void trigger();
+        }, 200);
+      };
+
+      const stop = () => {
+        if (closed) return;
+        closed = true;
+        if (timer) clearTimeout(timer);
+        watcher?.close();
+        process.off('SIGINT', stop);
+        process.off('SIGTERM', stop);
+        watchSignal?.removeEventListener('abort', stop);
+        resolveWatch(0);
+      };
+
+      try {
+        watcher = fsWatch(dir, { recursive: true }, onEvent);
+      } catch {
+        // Fallback for filesystems/platforms where recursive fs.watch is unavailable
+        watcher = fsWatch(dir, onEvent);
+      }
+      watcher.on('error', () => {
+        // Ignore transient watcher errors while files are atomically renamed
+      });
+
+      if (watchSignal?.aborted) {
+        stop();
+        return;
+      }
+      watchSignal?.addEventListener('abort', stop, { once: true });
+      process.on('SIGINT', stop);
+      process.on('SIGTERM', stop);
+    });
+  }
+
   const brief = argv.includes('--brief');
   if (!(argv.includes('--json') || brief) || argv.includes('--help') || argv.includes('-h'))
     return runSteps(
@@ -1018,6 +1108,24 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
             'warning',
           )
         : undefined;
+    let policyAdminWarning: CheckProblem | undefined;
+    if (loaded && isTenantApp(loaded.app) && opts.policy) {
+      const { loadAppTenantPolicy } = await import('../policy/appTenantPolicy.js');
+      const policy = await loadAppTenantPolicy(opts.policy).catch(() => undefined);
+      if (policy && !policy.administration) {
+        policyAdminWarning = problem(
+          'validation',
+          'policy-no-administration',
+          'This policy has no administration part, which opening a tenant (mistri tenant init) needs.',
+          {
+            file: shown(opts.policy),
+            path: 'administration',
+            fix: 'Add an administration section to the tenant policy and run mistri migrate stores up.',
+          },
+          'warning',
+        );
+      }
+    }
     /* The verbs that run at one click: a command that asks nothing ran behind a dialog before 1.0, and an upgrader
        heard it from no one (a field report). Information, since one click is what such a verb is for. */
     const oneClick = loaded
@@ -1110,12 +1218,14 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
             lines: [
               ...(lockFinding ? [lockFinding.message] : []),
               ...(auditRetentionWarning ? [`warning: ${auditRetentionWarning.message}`] : []),
+              ...(policyAdminWarning ? [`warning: ${policyAdminWarning.message}`] : []),
             ],
             problems: [
               ...(lockFinding ? [lockFinding] : []),
               ...(previewFinding ? [previewFinding] : []),
               ...(auditFinding ? [auditFinding] : []),
               ...(auditRetentionWarning ? [auditRetentionWarning] : []),
+              ...(policyAdminWarning ? [policyAdminWarning] : []),
               ...(oneClickFinding ? [oneClickFinding] : []),
             ],
           }
@@ -1128,12 +1238,14 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
                 ...verdict.filter((_, i) => i !== said),
                 ...notes,
                 ...(auditRetentionWarning ? [`warning: ${auditRetentionWarning.message}`] : []),
+                ...(policyAdminWarning ? [`warning: ${policyAdminWarning.message}`] : []),
               ]),
               problems: [
                 ...dedupePageNavProblems([...verdict.filter((_, i) => i !== said), ...stderr].flatMap((line) => found(line, false) ?? [])),
                 ...(previewFinding ? [previewFinding] : []),
                 ...(auditFinding ? [auditFinding] : []),
                 ...(auditRetentionWarning ? [auditRetentionWarning] : []),
+                ...(policyAdminWarning ? [policyAdminWarning] : []),
                 ...(oneClickFinding ? [oneClickFinding] : []),
               ],
             }
@@ -1153,11 +1265,13 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
                   ...notes.filter((line) => !ranged.some((found) => line.includes(found.message))),
                   ...(lockFinding ? [lockFinding.message] : []),
                   ...(auditRetentionWarning ? [`warning: ${auditRetentionWarning.message}`] : []),
+                  ...(policyAdminWarning ? [`warning: ${policyAdminWarning.message}`] : []),
                 ]),
                 problems: [
                   ...failure.filter((found) => found.code !== 'theme-range'),
                   ...(lockFinding ? [lockFinding] : []),
                   ...(auditRetentionWarning ? [auditRetentionWarning] : []),
+                  ...(policyAdminWarning ? [policyAdminWarning] : []),
                 ],
               },
     );

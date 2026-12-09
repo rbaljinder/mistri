@@ -36,6 +36,38 @@ export interface AgentSessionNode {
   readonly children?: readonly AgentSessionNode[];
 }
 
+export interface SessionTreeLabels {
+  readonly searchPlaceholder?: string;
+  readonly searchAriaLabel?: string;
+  readonly filterAriaLabel?: string;
+  readonly treeAriaLabel?: string;
+  readonly emptyTitle?: string;
+  readonly all?: string;
+  readonly active?: string;
+  readonly approvals?: string;
+  readonly failed?: string;
+  readonly archived?: string;
+  readonly statusIdle?: string;
+  readonly statusRunning?: string;
+  readonly statusPaused?: string;
+  readonly statusWaitingApproval?: string;
+  readonly statusCompleted?: string;
+  readonly statusFailed?: string;
+  readonly pinned?: string;
+  readonly watching?: string;
+  readonly save?: string;
+  readonly cancel?: string;
+  readonly watch?: string;
+  readonly unwatch?: string;
+  readonly pin?: string;
+  readonly unpin?: string;
+  readonly rename?: string;
+  readonly fork?: string;
+  readonly stop?: string;
+  readonly archive?: string;
+  readonly restore?: string;
+}
+
 export interface SessionTreeProps {
   readonly sessions: readonly AgentSessionNode[];
   readonly selectedId?: string;
@@ -59,6 +91,7 @@ export interface SessionTreeProps {
   /** Show an inline search input to filter large session lists by title, branch, model, or repo. */
   readonly searchable?: boolean;
   readonly filterable?: boolean;
+  readonly labels?: SessionTreeLabels;
   readonly empty?: ReactNode;
   readonly className?: string;
 }
@@ -71,13 +104,13 @@ function sessionTone(status: AgentSessionStatus): Tone {
   return 'neutral';
 }
 
-function sessionLabel(status: AgentSessionStatus): string {
-  if (status === 'waiting_approval') return 'Needs approval';
-  if (status === 'running') return 'Running';
-  if (status === 'paused') return 'Paused';
-  if (status === 'completed') return 'Done';
-  if (status === 'failed') return 'Failed';
-  return 'Idle';
+function sessionLabel(status: AgentSessionStatus, labels?: SessionTreeLabels): string {
+  if (status === 'waiting_approval') return labels?.statusWaitingApproval ?? 'Needs approval';
+  if (status === 'running') return labels?.statusRunning ?? 'Running';
+  if (status === 'paused') return labels?.statusPaused ?? 'Paused';
+  if (status === 'completed') return labels?.statusCompleted ?? 'Done';
+  if (status === 'failed') return labels?.statusFailed ?? 'Failed';
+  return labels?.statusIdle ?? 'Idle';
 }
 
 type SessionFilter = 'all' | 'active' | 'waiting' | 'failed' | 'archived';
@@ -140,6 +173,7 @@ interface SessionRowProps {
   readonly collapsed: ReadonlySet<string>;
   readonly editingId: string | null;
   readonly draftTitle: string;
+  readonly labels?: SessionTreeLabels;
   readonly onDraftTitleChange: (next: string) => void;
   readonly onStartRename: (node: AgentSessionNode) => void;
   readonly onCommitRename: () => void;
@@ -162,6 +196,7 @@ const SessionRow = memo(function SessionRow({
   collapsed,
   editingId,
   draftTitle,
+  labels,
   onDraftTitleChange,
   onStartRename,
   onCommitRename,
@@ -217,10 +252,10 @@ const SessionRow = memo(function SessionRow({
             <div className="aui-session-rename" onKeyDown={handleRenameKeyDown}>
               <TextField label={`Rename ${node.title}`} labelHidden reserve={false} value={draftTitle} onValueChange={onDraftTitleChange} />
               <Button size="sm" variant="primary" onClick={onCommitRename}>
-                Save
+                {labels?.save ?? 'Save'}
               </Button>
               <Button size="sm" variant="ghost" onClick={onCancelRename}>
-                Cancel
+                {labels?.cancel ?? 'Cancel'}
               </Button>
             </div>
           ) : (
@@ -228,7 +263,7 @@ const SessionRow = memo(function SessionRow({
               {node.title}
             </button>
           )}
-          <Badge tone={sessionTone(node.status)}>{sessionLabel(node.status)}</Badge>
+          <Badge tone={sessionTone(node.status)}>{sessionLabel(node.status, labels)}</Badge>
         </div>
         {node.repos && node.repos.length > 0 ? (
           <div className="aui-session-repos" aria-label="Repositories">
@@ -240,9 +275,9 @@ const SessionRow = memo(function SessionRow({
           </div>
         ) : null}
         <div className="aui-session-meta">
-          {node.pinned ? <Badge tone="neutral">Pinned</Badge> : null}
-          {node.watched ? <Badge tone="info">Watching</Badge> : null}
-          {node.archived ? <Badge tone="neutral">Archived</Badge> : null}
+          {node.pinned ? <Badge tone="neutral">{labels?.pinned ?? 'Pinned'}</Badge> : null}
+          {node.watched ? <Badge tone="info">{labels?.watching ?? 'Watching'}</Badge> : null}
+          {node.archived ? <Badge tone="neutral">{labels?.archived ?? 'Archived'}</Badge> : null}
           {node.model ? <span>{node.model}</span> : null}
           {node.branch ? <span>{node.branch}</span> : null}
           {node.durationLabel ? <span>{node.durationLabel}</span> : null}
@@ -259,7 +294,7 @@ const SessionRow = memo(function SessionRow({
                 ariaLabel={node.watched ? `Unwatch ${node.title}` : `Watch ${node.title}`}
                 onClick={() => onWatch(node.id, !node.watched)}
               >
-                {node.watched ? 'Unwatch' : 'Watch'}
+                {node.watched ? (labels?.unwatch ?? 'Unwatch') : (labels?.watch ?? 'Watch')}
               </Button>
             ) : null}
             {onPin ? (
@@ -269,22 +304,22 @@ const SessionRow = memo(function SessionRow({
                 ariaLabel={node.pinned ? `Unpin ${node.title}` : `Pin ${node.title}`}
                 onClick={() => onPin(node.id, !node.pinned)}
               >
-                {node.pinned ? 'Unpin' : 'Pin'}
+                {node.pinned ? (labels?.unpin ?? 'Unpin') : (labels?.pin ?? 'Pin')}
               </Button>
             ) : null}
             {onRename && !isEditing ? (
               <Button size="sm" variant="ghost" ariaLabel={`Rename ${node.title}`} onClick={() => onStartRename(node)}>
-                Rename
+                {labels?.rename ?? 'Rename'}
               </Button>
             ) : null}
             {onFork ? (
               <Button size="sm" variant="ghost" onClick={() => onFork(node.id)}>
-                Fork
+                {labels?.fork ?? 'Fork'}
               </Button>
             ) : null}
             {onCancel && (node.status === 'running' || node.status === 'paused') ? (
               <Button size="sm" variant="ghost" onClick={() => onCancel(node.id)}>
-                Stop
+                {labels?.stop ?? 'Stop'}
               </Button>
             ) : null}
             {onArchive ? (
@@ -294,7 +329,7 @@ const SessionRow = memo(function SessionRow({
                 ariaLabel={node.archived ? `Unarchive ${node.title}` : `Archive ${node.title}`}
                 onClick={() => onArchive(node.id, !node.archived)}
               >
-                {node.archived ? 'Restore' : 'Archive'}
+                {node.archived ? (labels?.restore ?? 'Restore') : (labels?.archive ?? 'Archive')}
               </Button>
             ) : null}
             {renderNodeActions ? renderNodeActions(node) : null}
@@ -311,6 +346,7 @@ const SessionRow = memo(function SessionRow({
               collapsed={collapsed}
               editingId={editingId}
               draftTitle={draftTitle}
+              labels={labels}
               onDraftTitleChange={onDraftTitleChange}
               onStartRename={onStartRename}
               onCommitRename={onCommitRename}
@@ -348,6 +384,7 @@ export function SessionTree({
   showArchived = false,
   searchable = false,
   filterable = false,
+  labels,
   empty,
   className,
 }: SessionTreeProps) {
@@ -393,31 +430,31 @@ export function SessionTree({
 
   const filterOptions = useMemo(
     () => [
-      { value: 'all' as const, label: 'All' },
-      { value: 'active' as const, label: 'Active' },
-      { value: 'waiting' as const, label: 'Approvals' },
-      { value: 'failed' as const, label: 'Failed' },
-      ...(archivedPresent ? [{ value: 'archived' as const, label: 'Archived' }] : []),
+      { value: 'all' as const, label: labels?.all ?? 'All' },
+      { value: 'active' as const, label: labels?.active ?? 'Active' },
+      { value: 'waiting' as const, label: labels?.approvals ?? 'Approvals' },
+      { value: 'failed' as const, label: labels?.failed ?? 'Failed' },
+      ...(archivedPresent ? [{ value: 'archived' as const, label: labels?.archived ?? 'Archived' }] : []),
     ],
-    [archivedPresent],
+    [archivedPresent, labels],
   );
 
   return (
     <div className={className ? `aui-session-tree ${className}` : 'aui-session-tree'}>
       {searchable ? (
         <TextField
-          label="Filter sessions"
+          label={labels?.searchAriaLabel ?? 'Filter sessions'}
           labelHidden
           reserve={false}
           value={query}
           onValueChange={setQuery}
-          placeholder="Search sessions, branches, repos…"
+          placeholder={labels?.searchPlaceholder ?? 'Search sessions, branches, repos…'}
         />
       ) : null}
       {filterable ? (
         <div className="aui-session-filters">
           <SegmentedControl<SessionFilter>
-            ariaLabel="Filter agent sessions"
+            ariaLabel={labels?.filterAriaLabel ?? 'Filter agent sessions'}
             size="sm"
             value={filter}
             onValueChange={(next) => setFilter(next)}
@@ -426,9 +463,9 @@ export function SessionTree({
         </div>
       ) : null}
       {visible.length === 0 ? (
-        (empty ?? <EmptyState compact title="No agent sessions" />)
+        (empty ?? <EmptyState compact title={labels?.emptyTitle ?? 'No agent sessions'} />)
       ) : (
-        <ul className="aui-session-list" role="tree" aria-label="Agent sessions">
+        <ul className="aui-session-list" role="tree" aria-label={labels?.treeAriaLabel ?? 'Agent sessions'}>
           {visible.map((node) => (
             <SessionRow
               key={node.id}
@@ -437,6 +474,7 @@ export function SessionTree({
               collapsed={collapsed}
               editingId={editingId}
               draftTitle={draftTitle}
+              labels={labels}
               onDraftTitleChange={setDraftTitle}
               onStartRename={handleStartRename}
               onCommitRename={handleCommitRename}
@@ -483,23 +521,37 @@ export interface RaceCandidate {
   readonly diff?: string;
 }
 
+export interface RaceCompareLabels {
+  readonly regionAriaLabel?: string;
+  readonly emptyTitle?: string;
+  readonly winner?: string;
+  readonly selectedWinner?: string;
+  readonly pickWinner?: string;
+  readonly inspectDiff?: string;
+}
+
 export interface RaceCompareProps {
   readonly candidates: readonly RaceCandidate[];
   readonly winnerId?: string;
   readonly onPickWinner?: (id: string) => void;
   readonly onInspect?: (id: string) => void;
   readonly renderDiff?: (candidate: RaceCandidate) => ReactNode;
+  readonly labels?: RaceCompareLabels;
   readonly empty?: ReactNode;
   readonly className?: string;
 }
 
-export function RaceCompare({ candidates, winnerId, onPickWinner, onInspect, renderDiff, empty, className }: RaceCompareProps) {
+export function RaceCompare({ candidates, winnerId, onPickWinner, onInspect, renderDiff, labels, empty, className }: RaceCompareProps) {
   if (candidates.length === 0) {
-    return empty ? <div className={className}>{empty}</div> : <EmptyState compact title="No race candidates" />;
+    return empty ? <div className={className}>{empty}</div> : <EmptyState compact title={labels?.emptyTitle ?? 'No race candidates'} />;
   }
 
   return (
-    <div className={className ? `aui-race-grid ${className}` : 'aui-race-grid'} role="region" aria-label="Agent race comparison">
+    <div
+      className={className ? `aui-race-grid ${className}` : 'aui-race-grid'}
+      role="region"
+      aria-label={labels?.regionAriaLabel ?? 'Agent race comparison'}
+    >
       {candidates.map((candidate) => {
         const isWinner = winnerId === candidate.id;
         return (
@@ -509,7 +561,7 @@ export function RaceCompare({ candidates, winnerId, onPickWinner, onInspect, ren
                 <StatusDot tone={sessionTone(candidate.status)} pulse={candidate.status === 'running'} />
                 <span>{candidate.label}</span>
               </span>
-              <Badge tone={isWinner ? 'good' : 'neutral'}>{isWinner ? 'Winner' : candidate.model}</Badge>
+              <Badge tone={isWinner ? 'good' : 'neutral'}>{isWinner ? (labels?.winner ?? 'Winner') : candidate.model}</Badge>
             </header>
             <div className="aui-race-metrics">
               {candidate.durationLabel ? <span>{candidate.durationLabel}</span> : null}
@@ -539,12 +591,12 @@ export function RaceCompare({ candidates, winnerId, onPickWinner, onInspect, ren
                   disabled={candidate.status === 'running' || candidate.status === 'failed'}
                   onClick={() => onPickWinner(candidate.id)}
                 >
-                  {isWinner ? 'Selected winner' : 'Pick winner'}
+                  {isWinner ? (labels?.selectedWinner ?? 'Selected winner') : (labels?.pickWinner ?? 'Pick winner')}
                 </Button>
               ) : null}
               {onInspect ? (
                 <Button size="sm" variant="secondary" onClick={() => onInspect(candidate.id)}>
-                  Inspect diff
+                  {labels?.inspectDiff ?? 'Inspect diff'}
                 </Button>
               ) : null}
             </div>
@@ -559,6 +611,15 @@ export function RaceCompare({ candidates, winnerId, onPickWinner, onInspect, ren
  * 3. <ApprovalQueue>
  * ========================================================================== */
 
+export interface ApprovalQueueLabels {
+  readonly title?: string;
+  readonly emptyTitle?: string;
+  readonly approve?: string;
+  readonly deny?: string;
+  readonly alwaysAllow?: string;
+  readonly approveAllLowRisk?: (count: number) => string;
+}
+
 export interface ApprovalQueueProps {
   readonly approvals: readonly ApprovalQueueItem[];
   readonly onApprove: (id: string) => void;
@@ -566,6 +627,7 @@ export interface ApprovalQueueProps {
   readonly onAlwaysAllow?: (approval: ApprovalQueueItem) => void;
   readonly onApproveAllLowRisk?: (ids: readonly string[]) => void;
   readonly title?: string;
+  readonly labels?: ApprovalQueueLabels;
   readonly empty?: ReactNode;
   readonly className?: string;
 }
@@ -582,26 +644,28 @@ export function ApprovalQueue({
   onDeny,
   onAlwaysAllow,
   onApproveAllLowRisk,
-  title = 'Pending approvals',
+  title,
+  labels,
   empty,
   className,
 }: ApprovalQueueProps) {
+  const resolvedTitle = title ?? labels?.title ?? 'Pending approvals';
   const lowRiskIds = useMemo(() => approvals.filter((a) => a.risk === 'low').map((a) => a.id), [approvals]);
 
   if (approvals.length === 0) {
-    return empty ? <div className={className}>{empty}</div> : <EmptyState compact title="No pending approvals" />;
+    return empty ? <div className={className}>{empty}</div> : <EmptyState compact title={labels?.emptyTitle ?? 'No pending approvals'} />;
   }
 
   return (
-    <section className={className ? `aui-approval-queue ${className}` : 'aui-approval-queue'} aria-label={title}>
+    <section className={className ? `aui-approval-queue ${className}` : 'aui-approval-queue'} aria-label={resolvedTitle}>
       <header className="aui-approval-queue-head">
         <span className="aui-approval-queue-title">
-          <span>{title}</span>
+          <span>{resolvedTitle}</span>
           <Badge tone="warning">{String(approvals.length)}</Badge>
         </span>
         {onApproveAllLowRisk && lowRiskIds.length > 0 ? (
           <Button size="sm" variant="secondary" onClick={() => onApproveAllLowRisk(lowRiskIds)}>
-            {`Approve all low-risk (${lowRiskIds.length})`}
+            {labels?.approveAllLowRisk ? labels.approveAllLowRisk(lowRiskIds.length) : `Approve all low-risk (${lowRiskIds.length})`}
           </Button>
         ) : null}
       </header>
@@ -621,14 +685,14 @@ export function ApprovalQueue({
           ) : null}
           <div className="kit-agent-approval-actions">
             <Button size="sm" variant="primary" onClick={() => onApprove(approval.id)}>
-              Approve
+              {labels?.approve ?? 'Approve'}
             </Button>
             <Button size="sm" variant="secondary" onClick={() => onDeny(approval.id)}>
-              Deny
+              {labels?.deny ?? 'Deny'}
             </Button>
             {onAlwaysAllow ? (
               <Button size="sm" variant="ghost" onClick={() => onAlwaysAllow(approval)}>
-                Always allow
+                {labels?.alwaysAllow ?? 'Always allow'}
               </Button>
             ) : null}
           </div>
@@ -651,10 +715,22 @@ export interface PlanStep {
   readonly detail?: string;
 }
 
+export interface PlanViewLabels {
+  readonly title?: string;
+  readonly emptyTitle?: string;
+  readonly progressAriaLabel?: string;
+  readonly statusPending?: string;
+  readonly statusInProgress?: string;
+  readonly statusCompleted?: string;
+  readonly statusBlocked?: string;
+  readonly statusSkipped?: string;
+}
+
 export interface PlanViewProps {
   readonly steps: readonly PlanStep[];
   readonly title?: string;
   readonly summary?: string;
+  readonly labels?: PlanViewLabels;
   readonly empty?: ReactNode;
   readonly className?: string;
 }
@@ -666,25 +742,26 @@ function stepTone(status: PlanStepStatus): Tone {
   return 'neutral';
 }
 
-function stepLabel(status: PlanStepStatus): string {
-  if (status === 'in_progress') return 'In progress';
-  if (status === 'completed') return 'Done';
-  if (status === 'blocked') return 'Blocked';
-  if (status === 'skipped') return 'Skipped';
-  return 'Pending';
+function stepLabel(status: PlanStepStatus, labels?: PlanViewLabels): string {
+  if (status === 'in_progress') return labels?.statusInProgress ?? 'In progress';
+  if (status === 'completed') return labels?.statusCompleted ?? 'Done';
+  if (status === 'blocked') return labels?.statusBlocked ?? 'Blocked';
+  if (status === 'skipped') return labels?.statusSkipped ?? 'Skipped';
+  return labels?.statusPending ?? 'Pending';
 }
 
-export function PlanView({ steps, title = 'Execution plan', summary, empty, className }: PlanViewProps) {
+export function PlanView({ steps, title, summary, labels, empty, className }: PlanViewProps) {
+  const resolvedTitle = title ?? labels?.title ?? 'Execution plan';
   if (steps.length === 0) {
-    return empty ? <div className={className}>{empty}</div> : <EmptyState compact title="No plan steps" />;
+    return empty ? <div className={className}>{empty}</div> : <EmptyState compact title={labels?.emptyTitle ?? 'No plan steps'} />;
   }
 
   const doneCount = steps.filter((step) => step.status === 'completed' || step.status === 'skipped').length;
 
   return (
-    <section className={className ? `aui-plan ${className}` : 'aui-plan'} aria-label={title}>
+    <section className={className ? `aui-plan ${className}` : 'aui-plan'} aria-label={resolvedTitle}>
       <header className="aui-plan-head">
-        <span className="aui-plan-title">{title}</span>
+        <span className="aui-plan-title">{resolvedTitle}</span>
         <Badge tone={doneCount === steps.length ? 'good' : 'info'}>{`${doneCount}/${steps.length}`}</Badge>
       </header>
       {summary ? <p className="aui-plan-step-detail">{summary}</p> : null}
@@ -692,7 +769,7 @@ export function PlanView({ steps, title = 'Execution plan', summary, empty, clas
         value={doneCount}
         min={0}
         max={steps.length}
-        ariaLabel={`${title} progress`}
+        ariaLabel={labels?.progressAriaLabel ?? `${resolvedTitle} progress`}
         tone={doneCount === steps.length ? 'good' : 'info'}
         size="sm"
         fluid
@@ -703,7 +780,7 @@ export function PlanView({ steps, title = 'Execution plan', summary, empty, clas
             <div className="aui-plan-step-head">
               <StatusDot tone={stepTone(step.status)} pulse={step.status === 'in_progress'} />
               <span className="aui-plan-step-title">{step.title}</span>
-              <Badge tone={stepTone(step.status)}>{stepLabel(step.status)}</Badge>
+              <Badge tone={stepTone(step.status)}>{stepLabel(step.status, labels)}</Badge>
             </div>
             {step.detail ? <p className="aui-plan-step-detail">{step.detail}</p> : null}
           </li>

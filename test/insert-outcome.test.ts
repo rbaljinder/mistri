@@ -27,10 +27,10 @@ test('actual SQLite constraint failures acknowledge rejection', () => {
 });
 
 test('recognized PostgreSQL constraint codes acknowledge rejection', () => {
-  for (const code of ['23502', '23503', '23505', '23514', '23P01']) assert.equal(insertFailureOutcome({ code }), 'rejected');
+  for (const code of ['23502', '23503', '23505', '23514', '23P01', 'P0001']) assert.equal(insertFailureOutcome({ code }), 'rejected');
 });
 
-test('transport, generic, trigger and message-only failures remain unknown', () => {
+test('transport, generic and message-only failures remain unknown', () => {
   for (const error of [
     null,
     'UNIQUE constraint failed',
@@ -38,7 +38,6 @@ test('transport, generic, trigger and message-only failures remain unknown', () 
     { code: 'ECONNRESET' },
     { code: '08006' },
     { errno: 2013 },
-    { errcode: 1811 },
     { errcode: 19 },
   ]) {
     assert.equal(insertFailureOutcome(error), 'unknown');
@@ -80,11 +79,13 @@ test('every engine reports the same kinds, and what the codes do not name has no
     [{ errcode: 787 }, 'reference'],
     [{ errcode: 1299 }, 'required'],
     [{ errcode: 275 }, 'check'],
+    [{ errcode: 1811 }, 'trigger'],
     [{ code: '23505' }, 'unique'],
     [{ code: '23P01' }, 'unique'],
     [{ code: '23503' }, 'reference'],
     [{ code: '23502' }, 'required'],
     [{ code: '23514' }, 'check'],
+    [{ code: 'P0001' }, 'trigger'],
   ] as const;
   for (const [error, kind] of named) {
     assert.equal(writeFailureKind(error), kind, JSON.stringify(error));
@@ -97,7 +98,6 @@ test('every engine reports the same kinds, and what the codes do not name has no
     { code: 'ECONNRESET' },
     { code: '08006' },
     { errno: 2013 },
-    { errcode: 1811 },
     { errcode: 19 },
   ]) {
     assert.equal(writeFailureKind(error), undefined);

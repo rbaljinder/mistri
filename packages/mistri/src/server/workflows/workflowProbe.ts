@@ -228,6 +228,39 @@ export async function probeWorkflow(workflow: CapturedWorkflow): Promise<Probe> 
           note(raw ?? `now#${++nows}`, 'now');
           return new Date(0);
         }),
+      all: (branches: readonly (() => Promise<unknown>)[]) =>
+        guard(async () => {
+          if (!Array.isArray(branches)) return [];
+          const out: unknown[] = [];
+          for (const branch of branches) {
+            if (typeof branch === 'function') out.push(await branch());
+          }
+          return out;
+        }),
+      race: (raw: unknown, branches: Readonly<Record<string, () => Promise<unknown>>>) =>
+        guard(async () => {
+          note(raw, 'now');
+          const entries = branches && typeof branches === 'object' ? Object.entries(branches) : [];
+          let firstWinner = '';
+          let firstValue: unknown = permissive(0);
+          for (const [key, fn] of entries) {
+            if (typeof fn === 'function') {
+              const val = await fn();
+              if (!firstWinner) {
+                firstWinner = key;
+                firstValue = val;
+              }
+            }
+          }
+          return { winner: firstWinner, value: firstValue };
+        }),
+      compensate: (_raw: unknown, rollback: () => Promise<void>) => {
+        if (typeof rollback === 'function') {
+          void Promise.resolve()
+            .then(() => rollback())
+            .catch(() => {});
+        }
+      },
       waitFor: (raw: unknown, event: { name?: string; version?: number } | undefined, opts?: { timeout?: unknown }) =>
         guard(() => {
           const identity = `${event?.name}@${event?.version}`;
