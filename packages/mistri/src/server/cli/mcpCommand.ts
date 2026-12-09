@@ -6,13 +6,19 @@
 import { createMcpClient } from '../mcp/mcpClient.js';
 
 const MCP_USAGE =
-  'mistri mcp config [--mode observe|app] [--client json|claude|zed] [--app <dir>] [--config <file>] [--commands <file>] [--url <url>]\n' +
+  'mistri mcp config [--mode observe|app] [--client json|claude|cursor|codex|zed] [--app <dir>] [--config <file>] [--commands <file>] [--url <url>]\n' +
   'mistri mcp inspect <url> [--header "Name: Value"] [--json]\n' +
   'Emit safe MCP client configuration or inspect a Streamable HTTP MCP server.';
 
+type McpConfigClient = 'json' | 'claude' | 'cursor' | 'codex' | 'zed';
+
+function tomlString(value: string): string {
+  return JSON.stringify(value);
+}
+
 function formatConfig(opts: {
   mode: 'observe' | 'app';
-  client: 'json' | 'claude' | 'zed';
+  client: McpConfigClient;
   app?: string;
   config?: string;
   commands?: string;
@@ -21,6 +27,9 @@ function formatConfig(opts: {
   if (opts.url) {
     if (opts.client === 'claude') {
       return `claude mcp add --transport http mistri ${opts.url}`;
+    }
+    if (opts.client === 'codex') {
+      return `[mcp_servers.mistri]\nurl = ${tomlString(opts.url)}`;
     }
     return JSON.stringify(
       {
@@ -51,6 +60,16 @@ function formatConfig(opts: {
     return `claude mcp add mistri-${opts.mode}${envFlag} -- npx ${args.join(' ')}`;
   }
 
+  if (opts.client === 'codex') {
+    const lines = [
+      `[mcp_servers.mistri-${opts.mode}]`,
+      `command = "npx"`,
+      `args = [${args.map(tomlString).join(', ')}]`,
+      ...(opts.mode === 'app' ? ['', `[mcp_servers.mistri-${opts.mode}.env]`, 'MISTRI_API_TOKEN = "${MISTRI_API_TOKEN}"'] : []),
+    ];
+    return lines.join('\n');
+  }
+
   if (opts.client === 'zed') {
     return JSON.stringify(
       {
@@ -69,6 +88,7 @@ function formatConfig(opts: {
     );
   }
 
+  // `json` and `cursor` (.cursor/mcp.json) share the standard mcpServers schema
   return JSON.stringify(
     {
       mcpServers: {
@@ -98,7 +118,7 @@ export async function runMcpCommand(
 
   if (sub === 'config') {
     let mode: 'observe' | 'app' = 'observe';
-    let client: 'json' | 'claude' | 'zed' = 'json';
+    let client: McpConfigClient = 'json';
     let app: string | undefined;
     let config: string | undefined;
     let commands: string | undefined;
@@ -114,8 +134,8 @@ export async function runMcpCommand(
         mode = val;
       } else if (arg === '--client') {
         const val = rest[++i];
-        if (val !== 'json' && val !== 'claude' && val !== 'zed') {
-          errOut.write('mistri mcp config: --client must be "json", "claude", or "zed".\n');
+        if (val !== 'json' && val !== 'claude' && val !== 'cursor' && val !== 'codex' && val !== 'zed') {
+          errOut.write('mistri mcp config: --client must be "json", "claude", "cursor", "codex", or "zed".\n');
           return 2;
         }
         client = val;

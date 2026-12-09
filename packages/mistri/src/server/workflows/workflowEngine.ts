@@ -568,7 +568,61 @@ export async function advance(env: EngineEnvironment, id: string): Promise<Advan
       }
       return failStep(name, 'wait_unsettled');
     },
+
+    async all<T extends readonly unknown[]>(branches: { [K in keyof T]: () => Promise<T[K]> }): Promise<T> {
+      if (!Array.isArray(branches)) throw new WorkflowDeclarationError('w.all expects an array of branch functions.');
+      const results = await Promise.all(branches.map((branch) => Promise.resolve().then(() => branch())));
+      return results as unknown as T;
+    },
+
+    async race<T>(
+      raw: unknown,
+      branches: Readonly<Record<string, () => Promise<T>>>,
+    ): Promise<{ readonly winner: string; readonly value: T }> {
+      if (!branches || typeof branches !== 'object' || Array.isArray(branches)) {
+        throw new WorkflowDeclarationError('w.race expects an object mapping branch names to functions.');
+      }
+      const entries = Object.entries(branches);
+      if (entries.length === 0) {
+        throw new WorkflowDeclarationError('w.race requires at least one named branch.');
+      }
+      const keys = entries.map(([k]) => k).sort();
+      const hash = hashOf('race', keys);
+      const { name, recorded } = await enter(raw, 'now', hash);
+      if (recorded?.status === 'completed') {
+        return stored(recorded) as { readonly winner: string; readonly value: T };
+      }
+      const settled = await Promise.race(
+        entries.map(([key, fn]) =>
+          Promise.resolve()
+            .then(() => fn())
+            .then((value) => ({ winner: key, value })),
+        ),
+      );
+      const resultJson = await keep(name, settled);
+      await persist(name, {
+        kind: 'now',
+        hash,
+        status: 'completed',
+        attempts: 0,
+        wakeAt: null,
+        resultJson,
+        eventId: null,
+        errorCode: null,
+      });
+      return settled;
+    },
+
+    compensate(raw: unknown, rollback: () => Promise<void>): void {
+      const name = stepName(raw);
+      if (typeof rollback !== 'function') {
+        throw new WorkflowDeclarationError(`w.compensate("${name}") requires a rollback function.`);
+      }
+      compensations.push({ name, run: rollback });
+    },
   } as WorkflowApi);
+
+  const compensations: Array<{ readonly name: string; readonly run: () => Promise<void> }> = [];
 
   /** The end of the advance: what the instance became, or why this advance stopped. Never awaited from user code. */
   const end = (outcome: Parameters<WorkflowStore['finish']>[2]): Promise<Advance> => {
@@ -600,6 +654,19 @@ export async function advance(env: EngineEnvironment, id: string): Promise<Advan
     if (result.kind === 'control') return result.outcome;
     if (ended) return await control;
     if (result.kind === 'error') {
+      // Run registered saga compensations in LIFO order before recording the workflow failure.
+      if (compensations.length > 0 && !ended) {
+        for (let i = compensations.length - 1; i >= 0; i--) {
+          if (ended) break;
+          const comp = compensations[i]!;
+          try {
+            await comp.run();
+          } catch {
+            // Compensation errors are absorbed so remaining compensations still run and the original failure is preserved.
+          }
+        }
+        if (ended) return await control;
+      }
       return await end(
         result.error instanceof StepRefused
           ? { state: 'failed', problem: 'step_refused', problemStep: result.error.step }

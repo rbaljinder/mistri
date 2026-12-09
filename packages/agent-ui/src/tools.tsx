@@ -16,6 +16,21 @@ import './workbench.css';
 
 export type ToolCallFilter = 'all' | 'running' | 'completed' | 'failed';
 
+export interface ToolCallInspectorLabels {
+  readonly title?: string;
+  readonly filterAriaLabel?: string;
+  readonly all?: string;
+  readonly running?: string;
+  readonly completed?: string;
+  readonly failed?: string;
+  readonly emptyTitle?: string;
+  readonly input?: string;
+  readonly error?: string;
+  readonly output?: string;
+  readonly showFullOutput?: string;
+  readonly showAll?: string;
+}
+
 export interface ToolCallInspectorProps {
   readonly calls: readonly ToolCallRecord[];
   readonly selectedId?: string;
@@ -27,6 +42,7 @@ export interface ToolCallInspectorProps {
   readonly loadMoreStep?: number;
   /** Maximum characters rendered inline for a single tool call output before showing a "Show full output" toggle. Default `8000`. */
   readonly maxOutputChars?: number;
+  readonly labels?: ToolCallInspectorLabels;
   readonly empty?: ReactNode;
   readonly className?: string;
 }
@@ -41,10 +57,11 @@ interface ToolCallCardProps {
   readonly call: ToolCallRecord;
   readonly defaultOpen: boolean;
   readonly maxOutputChars: number;
+  readonly labels?: ToolCallInspectorLabels;
   readonly onSelect?: (id: string) => void;
 }
 
-const ToolCallCard = memo(function ToolCallCard({ call, defaultOpen, maxOutputChars, onSelect }: ToolCallCardProps) {
+const ToolCallCard = memo(function ToolCallCard({ call, defaultOpen, maxOutputChars, labels, onSelect }: ToolCallCardProps) {
   const [open, setOpen] = useState(defaultOpen);
   const [showFullOutput, setShowFullOutput] = useState(false);
 
@@ -82,7 +99,7 @@ const ToolCallCard = memo(function ToolCallCard({ call, defaultOpen, maxOutputCh
         <div className="aui-tool-card-body">
           {inputJson ? (
             <div>
-              <div className="aui-tool-section-label">Input</div>
+              <div className="aui-tool-section-label">{labels?.input ?? 'Input'}</div>
               <pre className="kit-agent-code">
                 <code>{inputJson}</code>
               </pre>
@@ -90,7 +107,7 @@ const ToolCallCard = memo(function ToolCallCard({ call, defaultOpen, maxOutputCh
           ) : null}
           {call.error ? (
             <div>
-              <div className="aui-tool-section-label">Error</div>
+              <div className="aui-tool-section-label">{labels?.error ?? 'Error'}</div>
               <pre className="kit-agent-code">
                 <code>{call.error}</code>
               </pre>
@@ -98,7 +115,7 @@ const ToolCallCard = memo(function ToolCallCard({ call, defaultOpen, maxOutputCh
           ) : null}
           {outputInfo ? (
             <div>
-              <div className="aui-tool-section-label">Output</div>
+              <div className="aui-tool-section-label">{labels?.output ?? 'Output'}</div>
               <pre className="kit-agent-code">
                 <code>{outputInfo.text}</code>
               </pre>
@@ -106,7 +123,7 @@ const ToolCallCard = memo(function ToolCallCard({ call, defaultOpen, maxOutputCh
                 <div className="aui-truncate-bar">
                   <span>{`Showing ${maxOutputChars.toLocaleString()} of ${outputInfo.total.toLocaleString()} chars`}</span>
                   <Button size="sm" variant="ghost" onClick={() => setShowFullOutput(true)}>
-                    Show full output
+                    {labels?.showFullOutput ?? 'Show full output'}
                   </Button>
                 </div>
               ) : null}
@@ -122,13 +139,15 @@ export function ToolCallInspector({
   calls,
   selectedId,
   onSelect,
-  title = 'Tool calls',
+  title,
   initialVisibleCount = 50,
   loadMoreStep = 50,
   maxOutputChars = 8_000,
+  labels,
   empty,
   className,
 }: ToolCallInspectorProps) {
+  const resolvedTitle = title ?? labels?.title ?? 'Tool calls';
   const [filter, setFilter] = useState<ToolCallFilter>('all');
   const [visibleLimit, setVisibleLimit] = useState(initialVisibleCount);
 
@@ -144,14 +163,14 @@ export function ToolCallInspector({
   );
 
   return (
-    <section className={className ? `aui-tool-inspector ${className}` : 'aui-tool-inspector'} aria-label={title}>
+    <section className={className ? `aui-tool-inspector ${className}` : 'aui-tool-inspector'} aria-label={resolvedTitle}>
       <header className="aui-tool-inspector-head">
         <span className="aui-approval-queue-title">
-          <span>{title}</span>
+          <span>{resolvedTitle}</span>
           <Badge tone="neutral">{String(calls.length)}</Badge>
         </span>
         <SegmentedControl<ToolCallFilter>
-          ariaLabel="Filter tool calls"
+          ariaLabel={labels?.filterAriaLabel ?? 'Filter tool calls'}
           size="sm"
           value={filter}
           onValueChange={(next) => {
@@ -159,15 +178,15 @@ export function ToolCallInspector({
             setVisibleLimit(initialVisibleCount);
           }}
           options={[
-            { value: 'all', label: 'All' },
-            { value: 'running', label: 'Running' },
-            { value: 'completed', label: 'Done' },
-            { value: 'failed', label: 'Failed' },
+            { value: 'all', label: labels?.all ?? 'All' },
+            { value: 'running', label: labels?.running ?? 'Running' },
+            { value: 'completed', label: labels?.completed ?? 'Done' },
+            { value: 'failed', label: labels?.failed ?? 'Failed' },
           ]}
         />
       </header>
       {visible.length === 0 ? (
-        (empty ?? <EmptyState compact title="No tool calls" />)
+        (empty ?? <EmptyState compact title={labels?.emptyTitle ?? 'No tool calls'} />)
       ) : (
         <div className="aui-tool-inspector-list">
           {hiddenCount > 0 ? (
@@ -178,7 +197,7 @@ export function ToolCallInspector({
                   {`Show ${Math.min(loadMoreStep, hiddenCount)} earlier`}
                 </Button>
                 <Button size="sm" variant="ghost" onClick={() => setVisibleLimit(Number.POSITIVE_INFINITY)}>
-                  Show all
+                  {labels?.showAll ?? 'Show all'}
                 </Button>
               </div>
             </div>
@@ -189,6 +208,7 @@ export function ToolCallInspector({
               call={call}
               defaultOpen={selectedId === call.id || call.status === 'failed'}
               maxOutputChars={maxOutputChars}
+              labels={labels}
               onSelect={onSelect}
             />
           ))}

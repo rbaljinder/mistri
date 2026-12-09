@@ -19,6 +19,19 @@ export interface WorkbenchLayoutSizes {
   readonly bottomHeight: number;
 }
 
+export interface WorkbenchLayoutLabels {
+  readonly sidebar?: string;
+  readonly inspector?: string;
+  readonly bottomPanel?: string;
+  readonly resizeSidebar?: string;
+  readonly resizeInspector?: string;
+  readonly resizeBottomPanel?: string;
+  readonly showSidebar?: string;
+  readonly hideSidebar?: string;
+  readonly showInspector?: string;
+  readonly hideInspector?: string;
+}
+
 export interface WorkbenchLayoutProps {
   /** Optional top toolbar / breadcrumb bar. */
   readonly header?: ReactNode;
@@ -44,6 +57,13 @@ export interface WorkbenchLayoutProps {
   readonly sidebarCollapsed?: boolean;
   readonly inspectorCollapsed?: boolean;
   readonly bottomCollapsed?: boolean;
+  /** Optional `localStorage` key used to persist and restore pane dimensions across reloads. */
+  readonly storageKey?: string;
+  /** Viewport width (px) below which sidebar & inspector auto-collapse with quick toggle buttons. */
+  readonly narrowBreakpoint?: number;
+  /** Render compact sidebar/inspector collapse toggles in the workbench bar. */
+  readonly collapsible?: boolean;
+  readonly labels?: WorkbenchLayoutLabels;
   /** Called whenever a pane is resized via pointer drag or keyboard arrows. */
   readonly onLayoutChange?: (sizes: WorkbenchLayoutSizes) => void;
   readonly className?: string;
@@ -51,6 +71,43 @@ export interface WorkbenchLayoutProps {
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
+}
+
+function readStoredSizes(
+  storageKey: string | undefined,
+  defaults: WorkbenchLayoutSizes,
+  bounds: {
+    minSidebarWidth: number;
+    maxSidebarWidth: number;
+    minInspectorWidth: number;
+    maxInspectorWidth: number;
+    minBottomHeight: number;
+    maxBottomHeight: number;
+  },
+): WorkbenchLayoutSizes {
+  const storage = (globalThis as { localStorage?: Storage }).localStorage;
+  if (!storageKey || !storage) return defaults;
+  try {
+    const raw = storage.getItem(storageKey);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw) as Partial<WorkbenchLayoutSizes>;
+    return {
+      sidebarWidth:
+        typeof parsed.sidebarWidth === 'number' && Number.isFinite(parsed.sidebarWidth)
+          ? clamp(parsed.sidebarWidth, bounds.minSidebarWidth, bounds.maxSidebarWidth)
+          : defaults.sidebarWidth,
+      inspectorWidth:
+        typeof parsed.inspectorWidth === 'number' && Number.isFinite(parsed.inspectorWidth)
+          ? clamp(parsed.inspectorWidth, bounds.minInspectorWidth, bounds.maxInspectorWidth)
+          : defaults.inspectorWidth,
+      bottomHeight:
+        typeof parsed.bottomHeight === 'number' && Number.isFinite(parsed.bottomHeight)
+          ? clamp(parsed.bottomHeight, bounds.minBottomHeight, bounds.maxBottomHeight)
+          : defaults.bottomHeight,
+    };
+  } catch {
+    return defaults;
+  }
 }
 
 export function WorkbenchLayout({
@@ -72,24 +129,67 @@ export function WorkbenchLayout({
   sidebarCollapsed = false,
   inspectorCollapsed = false,
   bottomCollapsed = false,
+  storageKey,
+  narrowBreakpoint,
+  collapsible = false,
+  labels,
   onLayoutChange,
   className,
 }: WorkbenchLayoutProps) {
-  const [sidebarWidth, setSidebarWidth] = useState(defaultSidebarWidth);
-  const [inspectorWidth, setInspectorWidth] = useState(defaultInspectorWidth);
-  const [bottomHeight, setBottomHeight] = useState(defaultBottomHeight);
-  const sizesRef = useRef<WorkbenchLayoutSizes>({
-    sidebarWidth: defaultSidebarWidth,
-    inspectorWidth: defaultInspectorWidth,
-    bottomHeight: defaultBottomHeight,
+  const initialSizes = useMemo(
+    () =>
+      readStoredSizes(
+        storageKey,
+        { sidebarWidth: defaultSidebarWidth, inspectorWidth: defaultInspectorWidth, bottomHeight: defaultBottomHeight },
+        { minSidebarWidth, maxSidebarWidth, minInspectorWidth, maxInspectorWidth, minBottomHeight, maxBottomHeight },
+      ),
+    // Initial restore only when storageKey changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [storageKey],
+  );
+  const [sidebarWidth, setSidebarWidth] = useState(initialSizes.sidebarWidth);
+  const [inspectorWidth, setInspectorWidth] = useState(initialSizes.inspectorWidth);
+  const [bottomHeight, setBottomHeight] = useState(initialSizes.bottomHeight);
+  const [narrow, setNarrow] = useState(() => {
+    const innerWidth = (globalThis as { innerWidth?: number }).innerWidth;
+    return typeof innerWidth === 'number' && narrowBreakpoint !== undefined ? innerWidth < narrowBreakpoint : false;
   });
+  const [userSidebarCollapsed, setUserSidebarCollapsed] = useState<boolean | null>(null);
+  const [userInspectorCollapsed, setUserInspectorCollapsed] = useState<boolean | null>(null);
+  const sizesRef = useRef<WorkbenchLayoutSizes>(initialSizes);
+
+  useEffect(() => {
+    sizesRef.current = initialSizes;
+    setSidebarWidth(initialSizes.sidebarWidth);
+    setInspectorWidth(initialSizes.inspectorWidth);
+    setBottomHeight(initialSizes.bottomHeight);
+  }, [initialSizes]);
+
+  useEffect(() => {
+    if (narrowBreakpoint === undefined || typeof globalThis.addEventListener !== 'function') return;
+    const onResize = () => {
+      const innerWidth = (globalThis as { innerWidth?: number }).innerWidth;
+      if (typeof innerWidth === 'number') setNarrow(innerWidth < narrowBreakpoint);
+    };
+    onResize();
+    globalThis.addEventListener('resize', onResize);
+    return () => globalThis.removeEventListener('resize', onResize);
+  }, [narrowBreakpoint]);
 
   const emitSizes = useCallback(
     (next: WorkbenchLayoutSizes) => {
       sizesRef.current = next;
+      const storage = (globalThis as { localStorage?: Storage }).localStorage;
+      if (storageKey && storage) {
+        try {
+          storage.setItem(storageKey, JSON.stringify(next));
+        } catch {
+          // Storage quota / private mode: ignore silently.
+        }
+      }
       onLayoutChange?.(next);
     },
-    [onLayoutChange],
+    [onLayoutChange, storageKey],
   );
 
   const startDrag = useCallback(
@@ -152,24 +252,56 @@ export function WorkbenchLayout({
     [emitSizes, maxBottomHeight, maxInspectorWidth, maxSidebarWidth, minBottomHeight, minInspectorWidth, minSidebarWidth],
   );
 
-  const showSidebar = Boolean(sidebar) && !sidebarCollapsed;
-  const showInspector = Boolean(inspector) && !inspectorCollapsed;
+  const effectiveSidebarCollapsed = sidebarCollapsed || (userSidebarCollapsed ?? narrow);
+  const effectiveInspectorCollapsed = inspectorCollapsed || (userInspectorCollapsed ?? narrow);
+  const showSidebar = Boolean(sidebar) && !effectiveSidebarCollapsed;
+  const showInspector = Boolean(inspector) && !effectiveInspectorCollapsed;
   const showBottom = Boolean(bottom) && !bottomCollapsed;
+  const showToggles = (collapsible || narrow) && (Boolean(sidebar) || Boolean(inspector));
 
   return (
-    <div className={className ? `aui-workbench ${className}` : 'aui-workbench'}>
-      {header ? <header className="aui-workbench-header">{header}</header> : null}
+    <div className={className ? `aui-workbench ${className}` : 'aui-workbench'} data-narrow={narrow ? 'true' : undefined}>
+      {header || showToggles ? (
+        <header className="aui-workbench-header">
+          {showToggles && sidebar ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              ariaLabel={showSidebar ? (labels?.hideSidebar ?? 'Hide sidebar') : (labels?.showSidebar ?? 'Show sidebar')}
+              onClick={() => setUserSidebarCollapsed(showSidebar)}
+            >
+              {showSidebar ? (labels?.hideSidebar ?? 'Hide sidebar') : (labels?.showSidebar ?? 'Show sidebar')}
+            </Button>
+          ) : null}
+          {header}
+          {showToggles && inspector ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              ariaLabel={showInspector ? (labels?.hideInspector ?? 'Hide inspector') : (labels?.showInspector ?? 'Show inspector')}
+              onClick={() => setUserInspectorCollapsed(showInspector)}
+            >
+              {showInspector ? (labels?.hideInspector ?? 'Hide inspector') : (labels?.showInspector ?? 'Show inspector')}
+            </Button>
+          ) : null}
+        </header>
+      ) : null}
       <div className="aui-workbench-body">
         {showSidebar ? (
           <>
-            <aside className="aui-workbench-pane" data-slot="sidebar" style={{ width: `${sidebarWidth}px` }} aria-label="Sidebar">
+            <aside
+              className="aui-workbench-pane"
+              data-slot="sidebar"
+              style={{ width: `${sidebarWidth}px` }}
+              aria-label={labels?.sidebar ?? 'Sidebar'}
+            >
               {sidebar}
             </aside>
             <div
               className="aui-workbench-handle"
               role="separator"
               tabIndex={0}
-              aria-label="Resize sidebar"
+              aria-label={labels?.resizeSidebar ?? 'Resize sidebar'}
               aria-orientation="vertical"
               aria-valuemin={minSidebarWidth}
               aria-valuemax={maxSidebarWidth}
@@ -188,7 +320,7 @@ export function WorkbenchLayout({
                 className="aui-workbench-handle"
                 role="separator"
                 tabIndex={0}
-                aria-label="Resize bottom panel"
+                aria-label={labels?.resizeBottomPanel ?? 'Resize bottom panel'}
                 aria-orientation="horizontal"
                 aria-valuemin={minBottomHeight}
                 aria-valuemax={maxBottomHeight}
@@ -196,7 +328,11 @@ export function WorkbenchLayout({
                 onPointerDown={(e) => startDrag('bottom', e)}
                 onKeyDown={(e) => onHandleKeyDown('bottom', e)}
               />
-              <section className="aui-workbench-bottom" style={{ height: `${bottomHeight}px` }} aria-label="Bottom panel">
+              <section
+                className="aui-workbench-bottom"
+                style={{ height: `${bottomHeight}px` }}
+                aria-label={labels?.bottomPanel ?? 'Bottom panel'}
+              >
                 {bottom}
               </section>
             </>
@@ -209,7 +345,7 @@ export function WorkbenchLayout({
               className="aui-workbench-handle"
               role="separator"
               tabIndex={0}
-              aria-label="Resize inspector"
+              aria-label={labels?.resizeInspector ?? 'Resize inspector'}
               aria-orientation="vertical"
               aria-valuemin={minInspectorWidth}
               aria-valuemax={maxInspectorWidth}
@@ -217,7 +353,12 @@ export function WorkbenchLayout({
               onPointerDown={(e) => startDrag('inspector', e)}
               onKeyDown={(e) => onHandleKeyDown('inspector', e)}
             />
-            <aside className="aui-workbench-pane" data-slot="inspector" style={{ width: `${inspectorWidth}px` }} aria-label="Inspector">
+            <aside
+              className="aui-workbench-pane"
+              data-slot="inspector"
+              style={{ width: `${inspectorWidth}px` }}
+              aria-label={labels?.inspector ?? 'Inspector'}
+            >
               {inspector}
             </aside>
           </>

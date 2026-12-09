@@ -6,6 +6,7 @@
  */
 import type { AgentThreadApproval, AgentThreadMessage, AgentThreadToolCall, DiffFile } from './agentIde.js';
 import { parseUnifiedDiff } from './agentIde.js';
+import type { PlanStep } from './orchestrator.js';
 
 export type AgentStreamStatusLike = 'idle' | 'connecting' | 'streaming' | 'done' | 'error';
 export type AgentStreamConnectionStatusLike = 'idle' | 'connecting' | 'open' | 'reconnecting' | 'closed' | 'error';
@@ -31,6 +32,14 @@ export interface AgentStreamApprovalLike {
 export interface AgentStreamDiffLike {
   readonly path: string;
   readonly patch: string;
+  readonly oldText?: string;
+  readonly newText?: string;
+}
+
+export interface AgentStreamPlanStepLike {
+  readonly content: string;
+  readonly status: 'pending' | 'in_progress' | 'completed';
+  readonly priority?: 'low' | 'medium' | 'high';
 }
 
 /** Structural subset of Mistri's `AgentStreamState` returned by `page.useAgentStream(sessionId)`. */
@@ -45,6 +54,8 @@ export interface AgentStreamSnapshot {
   readonly toolCalls: readonly AgentStreamToolCallLike[];
   readonly pendingApprovals: readonly AgentStreamApprovalLike[];
   readonly diffs: readonly AgentStreamDiffLike[];
+  readonly plan?: readonly AgentStreamPlanStepLike[];
+  readonly mode?: string | null;
   readonly error: string | null;
 }
 
@@ -168,8 +179,23 @@ export function streamStateToDiffFiles(stream: AgentStreamSnapshot): DiffFile[] 
     if (parsed.length > 0) {
       out.push(...parsed);
     } else {
-      out.push({ path: entry.path, patch: entry.patch, status: 'M' });
+      out.push({
+        path: entry.path,
+        patch: entry.patch,
+        status: entry.oldText === undefined && entry.newText !== undefined ? 'A' : 'M',
+      });
     }
   }
   return out;
+}
+
+/** Map `AgentStreamState.plan` into `PlanStep[]` ready for `<PlanView>`. */
+export function streamStateToPlanSteps(stream: AgentStreamSnapshot): PlanStep[] {
+  const entries = stream.plan ?? [];
+  return entries.map((entry, idx) => ({
+    id: `plan-${idx + 1}`,
+    title: entry.content,
+    status: entry.status === 'completed' ? 'completed' : entry.status === 'in_progress' ? 'in_progress' : 'pending',
+    ...(entry.priority ? { detail: entry.priority } : {}),
+  }));
 }

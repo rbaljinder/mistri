@@ -136,8 +136,8 @@ is shown, not what is served.
   scheduled job is not one —
   [lintel/late-fees.ts:6](../../../examples/apps/lintel/late-fees.ts#L6).
 - Everything durable is a named step (`w.run`, `w.call`, `w.sleep`, `w.until`,
-  `w.waitFor`, `w.now`); nothing else feeds the code between steps: no
-  `Date.now`, no random, no database read, no `Promise.all`. A changed or
+  `w.waitFor`, `w.now`, `w.all`, `w.race`, `w.compensate`); nothing else feeds the code between steps: no
+  `Date.now`, no random, no database read, no raw `Promise.all`. A changed or
   removed step raises `version`. Not in tenant Apps (`mistri docs events-and-jobs`).
 
 ## The general path

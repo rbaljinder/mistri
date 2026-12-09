@@ -979,8 +979,8 @@ the tenant it was issued in, so the same cookie under another tenant's
 address, under a rotated one or under none finds no draft and is answered as
 a forged one is, with nothing written. The resume reads the same way. The
 host serves `POST /api/forms/<key>/steps/<step>` and `/resume` beside the
-submit, each taking `?via=`. `statusCheck` and `link` are refused by name on a
-tenant App: they read and write an application outside any step's command.
+submit, each taking `?via=`. `link` is refused by name on a tenant App
+(`statusCheck` and `stepUp` are supported).
 
 What this does not do. It is not constant time: a placed submission and a
 triaged one insert into different tables, and one the writer sends back is

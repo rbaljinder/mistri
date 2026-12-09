@@ -60,7 +60,14 @@ const PROFILE_TAKES: Record<string, ProfileTakes & { bare?: boolean }> = {
   decide: { entries: ['jobs'], cwdApp: true },
   deploy: { entries: [], cwdApp: true },
   secrets: { entries: [], cwdApp: true },
-  test: { entries: [], cwdApp: true },
+  test: { entries: [], bare: true, cwdApp: true },
+  acp: { entries: [], bare: true, cwdApp: true },
+  mcp: { entries: ['commands'], cwdApp: true },
+  policy: { entries: [], cwdApp: true },
+  messages: { entries: [], cwdApp: true },
+  api: { entries: ['commands', 'policy'], cwdApp: true },
+  upgrade: { entries: [], bare: true, cwdApp: true },
+  audit: { entries: ['commands', 'entry'], cwdApp: true },
 };
 
 /** The word in the position a database, route or target goes, per command: an App's directory there is refused. */
@@ -115,13 +122,18 @@ const start = async (): Promise<void> => {
   if (command) {
     /* The project profile (docs/bootstrap-plan.md, Part B): the App and its entries named once in mistri.json, found
        by the one rule, applied under the flags this command takes. */
-    /* `migrate new`, `diff`, `check` and `squash` read files and the config's connection, not the App. */
+    /* `migrate new`, `diff`, `check` and `squash` read files and the config's connection, not the App.
+       `mcp inspect` and `api client` operate on a URL or OpenAPI spec file and take no App profile. */
     const appless = process.argv[2] === 'migrate' && ['new', 'diff', 'check', 'squash'].includes(process.argv[3] ?? '');
-    const takes: (ProfileTakes & { bare?: boolean }) | undefined = appless
-      ? { entries: [], app: false }
-      : process.argv[2] === 'migrate' && process.argv[3] === 'files'
-        ? { ...PROFILE_TAKES.migrate, cwdApp: true }
-        : PROFILE_TAKES[process.argv[2]];
+    const skipProfile =
+      (process.argv[2] === 'mcp' && process.argv[3] !== 'config') || (process.argv[2] === 'api' && process.argv[3] !== 'init');
+    const takes: (ProfileTakes & { bare?: boolean }) | undefined = skipProfile
+      ? undefined
+      : appless
+        ? { entries: [], app: false }
+        : process.argv[2] === 'migrate' && process.argv[3] === 'files'
+          ? { ...PROFILE_TAKES.migrate, cwdApp: true }
+          : PROFILE_TAKES[process.argv[2]];
     let argv = process.argv.slice(3);
     const word = POSITIONAL_AT[process.argv[2]]?.(argv);
     const typedApp =

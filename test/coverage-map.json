@@ -1589,6 +1589,11 @@
         "cli: flag --update-baseline"
       ],
       "tests": [{ "file": "test/wave-6-testing-cli.test.ts" }]
+    },
+    {
+      "id": "cli-v18-wave-5-commands-and-flags",
+      "surface": ["cli: command completion", "cli: flag --filter", "cli: flag --sessions-dir", "cli: flag --watch"],
+      "tests": [{ "file": "test/wave-5-cli-acp-dx.test.ts" }]
     }
   ],
   "unmapped": []

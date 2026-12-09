@@ -26,6 +26,8 @@ interface CloudflareHostCertificatesOptions {
   environment: Record<string, string | undefined>;
   /** Cloudflare's API root; a test points it at a fake. */
   apiBase?: string;
+  /** Domain Control Validation method for custom hostnames: `'http'` (default) or `'txt'` (pre-validation). */
+  dcvMethod?: 'http' | 'txt';
   fetch?: typeof fetch;
 }
 
@@ -66,6 +68,11 @@ export function cloudflareHostCertificates(options: CloudflareHostCertificatesOp
   if (!zone || !token)
     throw new Error('Custom domain certificates through Cloudflare need CLOUDFLARE_ZONE_ID and CLOUDFLARE_API_TOKEN set.');
   if (!ZONE.test(zone)) throw new Error('CLOUDFLARE_ZONE_ID is not a Cloudflare zone id (32 hexadecimal characters).');
+  const rawMethod = (options.dcvMethod ?? options.environment.CLOUDFLARE_DCV_METHOD ?? 'http').trim().toLowerCase();
+  if (rawMethod !== 'http' && rawMethod !== 'txt') {
+    throw new Error(`Unsupported Cloudflare DCV method "${rawMethod}". Use "http" or "txt".`);
+  }
+  const dcvMethod: 'http' | 'txt' = rawMethod;
   const base = `${(options.apiBase ?? API).replace(/\/+$/, '')}/zones/${zone}/custom_hostnames`;
   const fetcher = options.fetch ?? fetch;
 
@@ -108,7 +115,7 @@ export function cloudflareHostCertificates(options: CloudflareHostCertificatesOp
       try {
         const made = await call<CustomHostname>(host, '', {
           method: 'POST',
-          body: JSON.stringify({ hostname: host, ssl: { method: 'http', type: 'dv' }, custom_metadata: metadataOf(tenantId) }),
+          body: JSON.stringify({ hostname: host, ssl: { method: dcvMethod, type: 'dv' }, custom_metadata: metadataOf(tenantId) }),
         });
         return stateOf(made);
       } catch (error) {

@@ -17,3 +17,11 @@ export { defineAppTenantPolicy } from './policy/appTenantPolicy.js';
 export type { AppTenantPolicy, TenantPolicyOwnership, TenantRowsContext } from './policy/appTenantPolicy.js';
 export type { TenantMembershipEvidence } from './tenant/tenantMembership.js';
 export type { TenantDeletedRecordPolicy, TenantHistoryImage } from './tenant/tenantInverseImages.js';
+export { checkMeterQuota, configureTenantQuotaCache, createBillingQuotaSync, invalidateTenantQuotas } from './tenant/tenantQuotas.js';
+export type {
+  BillingQuotaEvent,
+  BillingQuotaSyncOptions,
+  TenantQuotaCacheBackend,
+  TenantQuotaLimits,
+  TenantQuotaPolicy,
+} from './tenant/tenantQuotas.js';

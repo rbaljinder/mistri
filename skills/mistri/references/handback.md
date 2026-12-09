@@ -20,8 +20,9 @@ without a word is not finished.
 - **Seed data**: `npx @mistriwork/mistri seed --app . --config ../mistri.json` (`--rows <n>` for more); a seed
   script beside the database (never in the App's folder) only for rows it cannot make: real names, per-table
   counts, status-consistent rows, the emails a row policy matches.
-- **Tests**: `npx @mistriwork/mistri test init`, then `node --test 'tests/*.test.ts'` green, plus the App's
+- **Tests**: `npx @mistriwork/mistri test init`, then `npx @mistriwork/mistri test` (or `node --test 'tests/*.test.ts'`) green, plus the App's
   own journeys ([testing.md](testing.md)).
+- **Performance & parity**: `npx @mistriwork/mistri perf --app . --budget 3` checks database round trips per request; for SQLite + PostgreSQL deployments, `npx @mistriwork/mistri migrate check --against <pg-config>` verifies schema and migration-twin parity.
 - **Design**: `npx @mistriwork/mistri check --app . --design --fix`, then `check --design` with no warning left;
   `check --defaults` shows what the platform already infers, so nothing is restated.
 - **Grade**: `npx @mistriwork/mistri grade --config ../mistri.json` reports nothing to fix.

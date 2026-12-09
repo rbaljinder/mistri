@@ -356,8 +356,8 @@ $0.70; CPU is billed on active use only, ~$1 at a light load. **≈ $13/month**;
   near the visitor, not the database; a page is several PostgreSQL round
   trips, so a visitor in Europe would make a container in Europe talk to
   Virginia. The `regions` constraint fixes this at region granularity only.
-- The container's peer is Cloudflare's internal path, so the client address
-  needs `CF-Connecting-IP`, which mistri does not read (G2).
+- The container's peer is Cloudflare's internal path, so set
+  `MISTRI_TRUST_PROXY_CLOUDFLARE=1` to read `CF-Connecting-IP` (G2, shipped in 0.9.6).
 - The glue is a package and a command (rc.4). `mistri deploy init cloudflare`
   writes `deploy/cloudflare/`: a Worker of about fifteen lines against
   `@mistriwork/cloudflare`, a `wrangler.jsonc` with the container, its Durable

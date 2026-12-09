@@ -73,7 +73,7 @@ function unknownNames(file: string, text: string): string[] {
       if (!word.startsWith('-') && !database && !SUBCOMMANDS.has(word)) problems.push(`${file}: "${bin} ${word}" is not a command`);
       if (word === 'docs' && next && !next.startsWith('-') && !next.startsWith('<') && !docPage(next))
         problems.push(`${file}: mistri docs ${next} has no page`);
-      if (word === 'agent' && next !== 'init') problems.push(`${file}: "mistri agent ${next}" is not a command`);
+      if (word === 'agent' && next !== 'init' && next !== 'status') problems.push(`${file}: "mistri agent ${next}" is not a command`);
     }
     const at = piece.search(/\bmistri\b/);
     const flags =
@@ -377,7 +377,10 @@ describe('mistri agent init', () => {
       assert.equal(theirs.code, 1);
       assert.match(theirs.out, /a copy mistri did not install/);
 
-      assert.match(run(['init', '--tool', 'vim']).err, /--tool "vim" is not one of claude, codex, cursor, copilot or all/);
+      assert.match(
+        run(['init', '--tool', 'vim']).err,
+        /--tool "vim" is not one of claude, codex, cursor, copilot, gemini, windsurf, zed or all/,
+      );
       assert.match(run(['setup']).err, /unknown agent command "setup"/);
       assert.match(run([]).out, /^mistri agent init/);
     } finally {

@@ -187,9 +187,10 @@ export const EMBED_BUDGET = {
 /* The chrome's words in a language besides English (vite.config.ts LOCALE_GROUP, src/client/copy/<lang>.ts), one chunk
    each, which only a reader of that language fetches — preloaded beside the entry (clientSurface.ts localePreloads).
    English stays in the entry, so these are no surface's first paint; each is held on its own instead, so a language
-   cannot grow into a second catalog unnoticed. First measure, the shared words only (Spanish): 2,453 / 881; rc.16 measures 2,711 / 958, and the
-   targets sit about 3% above, as every other does. */
-export const LOCALE_BUDGET = { raw: 2_800, br: 990 };
+   cannot grow into a second catalog unnoticed. First measure, partial Spanish (~45% of shared keys): 2,453 / 881; rc.16
+   measured 2,711 / 958. Raised for 1.8.0 after completing 100% key parity across es/fr/de/pt/ja/ar (largest measured:
+   ar 6.5 KB raw, de/ja 2.1 KB br); set ~3% above. */
+export const LOCALE_BUDGET = { raw: 6_800, br: 2_250 };
 
 /** Each language's words chunk in one binary's client, raw and in brotli. */
 export function localeSizes(client = CLIENTS.mistri) {

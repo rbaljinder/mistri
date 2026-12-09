@@ -199,11 +199,12 @@ mistri messages extract [--app <dir>] [--locale <tag>]
                               keys appended as comments, or its literal captions
 mistri migrate <command>      change the schema with versioned SQL files (below)
 mistri data copy              copy rows from SQLite to PostgreSQL in FK-topological order (below)
-mistri perf <url>             check Server-Timing flights=N round-trip budgets (below)
+mistri perf [--app <dir>] [<url>]
+                              check Server-Timing flights=N round-trip budgets (below)
 mistri seed [--app <dir>]     believable rows in an App's writable database (below)
-mistri dev [--app <dir>]        serve an App with a dev secret and a sign-in per role (below)
-mistri test init [--app <dir>]
-                              a starter suite: a journey per role, a permissions matrix (below)
+mistri dev [--app <dir>]      serve an App with a dev secret and a sign-in per role (below)
+mistri test [run|init] [--app <dir>]
+                              run the App's test suite or scaffold a starter suite (below)
 mistri flows start <resource>
                               start a resource's flows on records already there (below)
 mistri jobs run <name>        run one of an App's jobs at times now, once (below)
@@ -213,9 +214,11 @@ mistri tenant init|grant|brand
                               a tenant App's first boot: its realms, tenants, first operators and branding (below)
 mistri tenant clone|import|clock
                               a tenant App's sandboxes: clone, import plan, dev clock (below)
+mistri completion <bash|zsh|fish>
+                              emit shell completion script for bash, zsh, or fish
 mistri docs [topic]           the App reference, offline (below)
-mistri agent init             put the agent skill where coding agents read it (below)
-mistri acp [--app <dir>] [--config <file>]
+mistri agent init|status      install or inspect the agent skill in a project (below)
+mistri acp [--app <dir>] [--config <file>] [--sessions-dir <dir>]
                               run Mistri as an Agent Client Protocol (ACP v1) agent over stdio
 mistri mcp config|inspect     emit safe MCP client config or inspect a Streamable HTTP MCP server
 mistri upgrade [--app <dir>] [--check]
@@ -507,7 +510,7 @@ mistri check [--app <dir>] [--app-entry <file>]
                 [--no-index-check] [--no-query-check]
                 [--pending [--pending-on <url>] [--migrations <dir>] [--history-table <name>]]
                 [--schema-file [<schema.sql>] [--dev-url <url>]]
-                [--deploy [--target <cloudflare|cloudrun|ecs>] [--replicas <n>] [--workers <n|auto>] [--connection-limit <n>] [--cpus <n>] [--strict-migrations]] [--json | --brief]
+                [--deploy [--target <cloudflare|cloudrun|ecs>] [--replicas <n>] [--workers <n|auto>] [--connection-limit <n>] [--cpus <n>] [--strict-migrations]] [--watch] [--json | --brief]
                               the authoring loop in one command: regenerate the
                               App's mistri-schema.d.ts when the database
                               has changed, its mistri-commands.d.ts from
@@ -704,9 +707,10 @@ Copies every table in parent-before-child FK order, orders self-referencing rows
 parents-first, syncs PostgreSQL sequences, and runs ANALYZE.
 Exit codes: 0 copied, 1 failed.
 
-mistri perf [--budget <n>] [--header <Name: Value>] [--json] <url> [<url> ...]
-Fetches each URL and verifies Server-Timing flights=N stays within --budget
-(default 3). Exit codes: 0 within budget, 1 over budget or failed.
+mistri perf [--app <dir>] [--config <path>] [--as <role>] [--budget <n>] [--header <Name: Value>] [--json] [<url> ...]
+Fetches each URL (or boots an ephemeral server for --app and probes its routes)
+and verifies Server-Timing flights=N stays within --budget (default 3).
+Exit codes: 0 within budget, 1 over budget or failed, 2 invalid arguments.
 
 mistri secrets rotate [--app <dir>] [--dry-run] [--store <path|url>]
                       [--provider <name>...] [--operator <name>] [--json]
@@ -1026,15 +1030,24 @@ mistri docs [topic]           the reference the package ships: with no topic,
       --search <words>        with docs: every line of the shipped pages that
                               says them
 
-mistri agent init [--dir <project>] [--tool claude|codex|cursor|copilot|all] [--force]
-                              copy the App skill into the project
+mistri agent init [--dir <project>] [--tool claude|codex|cursor|copilot|gemini|windsurf|zed|all] [--force]
+mistri agent status [--dir <project>] [--json]
+                              copy or inspect the App skill in the project
                               (.claude/skills/mistri for Claude Code,
-                              .agents/skills/mistri for Codex, Cursor and
-                              Copilot) and point at it from AGENTS.md; a copy
-                              the project changed is left alone (exit 1)
-      --dir <project>         with agent init: where (default: here)
+                              .agents/skills/mistri for Codex, Cursor, Copilot
+                              and Zed, .gemini/skills/mistri for Gemini CLI,
+                              .windsurf/skills/mistri for Windsurf) and point at
+                              it from AGENTS.md; a copy the project changed is
+                              left alone (exit 1)
+      --dir <project>         with agent init/status: where (default: here)
       --tool <name>           with agent init: which agents; default all
       --force                 with agent init: replace a changed copy
+
+mistri completion <bash|zsh|fish>
+                              emit a shell completion script for bash, zsh or fish
+
+mistri acp [--app <dir>] [--config <file>] [--sessions-dir <dir>]
+                              run Mistri as an Agent Client Protocol (ACP v1) agent over stdio
 
 mistri upgrade [--app <dir>] [--check]
                               rewrite the App's source (default: here; not node_modules, dist
@@ -1054,10 +1067,13 @@ mistri dev [--app <dir>] [--init-env]
                               auth.me, each account is one of its rows
 
 mistri test init [--app <dir>] [--config <path>] [--force]
-                              write tests/ into the App on @mistriwork/mistri/testing:
-                              a journey per role and a permissions matrix from
-                              authority.lock, for Node's test runner
-      --config <path>         with test init: the mistri.json its database is copied from
+mistri test [run] [--app <dir>] [--config <path>] [--filter <pattern>] [-- <runner args>]
+                              write tests/ into the App on @mistriwork/mistri/testing
+                              (a journey per role and a permissions matrix from
+                              authority.lock) or run the App's test suite with
+                              MISTRI_TEST_APP and MISTRI_TEST_CONFIG wired
+      --config <path>         with test: the mistri.json its database is copied from
+      --filter <pattern>      with test run: run only tests whose name matches pattern
       --force                 with test init: write over the suite's files
 
 mistri observe [--mcp | --errors [--json]] [--url <base>]

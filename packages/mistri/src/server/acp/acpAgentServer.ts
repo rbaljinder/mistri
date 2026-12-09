@@ -10,7 +10,10 @@
  *    from `@mistriwork/mistri/agents` — lets any Mistri App expose its own
  *    `defineAgent` over ACP stdio or custom streams.
  */
+import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { Readable } from 'node:stream';
 import { createJsonRpcPeer, JSON_RPC_ERRORS, JsonRpcError } from '@mistriwork/engine/server/jsonrpc.js';
 import type { AssistantModel, ModelMessage } from '../assistant/assistantModel.js';
@@ -49,6 +52,11 @@ export interface MistriAcpAgentSessionOptions {
   /** Built-in or custom slash commands advertised via `available_commands_update`. */
   readonly commands?: readonly MistriAcpSlashCommand[];
   /**
+   * Optional directory for persisting ACP session state (`mode`, `history`, `configOptions`)
+   * across process restarts so `session/load` resumes prior sessions seamlessly.
+   */
+  readonly sessionStoreDir?: string;
+  /**
    * When true (default), if the ACP client advertises `clientCapabilities.fs`,
    * automatically attach `workspace_read_file` and `workspace_write_file` tools
    * backed by the client's `fs/read_text_file` and `fs/write_text_file` callbacks.
@@ -58,10 +66,28 @@ export interface MistriAcpAgentSessionOptions {
 
 const MAX_SESSION_HISTORY = 40;
 
+interface AcpConfigOption {
+  readonly id: string;
+  readonly name: string;
+  readonly category?: string;
+  readonly type: 'select';
+  readonly currentValue: string;
+  readonly options: readonly { readonly value: string; readonly name: string }[];
+}
+
+interface PersistedSessionRecord {
+  readonly id: string;
+  readonly cwd: string;
+  readonly mode: PermissionMode;
+  readonly history: readonly ModelMessage[];
+  readonly configValues?: Readonly<Record<string, string>>;
+}
+
 interface ActiveSession {
   readonly id: string;
   readonly cwd: string;
   mode: PermissionMode;
+  readonly configValues: Record<string, string>;
   readonly broker: PermissionBroker;
   readonly history: ModelMessage[];
   readonly mcpServers: readonly Record<string, unknown>[];
@@ -69,6 +95,111 @@ interface ActiveSession {
   mcpTools?: readonly ToolDefinition[];
   mcpInitialized?: boolean;
   activeTurn?: AbortController;
+}
+
+function safeSessionFilename(sessionId: string): string {
+  const safe = sessionId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
+  return `${safe || 'session'}.json`;
+}
+
+function loadPersistedSession(storeDir: string | undefined, sessionId: string): PersistedSessionRecord | undefined {
+  if (!storeDir) return undefined;
+  const file = join(storeDir, safeSessionFilename(sessionId));
+  if (!existsSync(file)) return undefined;
+  try {
+    const parsed = JSON.parse(readFileSync(file, 'utf8')) as Partial<PersistedSessionRecord>;
+    if (!parsed || typeof parsed !== 'object') return undefined;
+    const mode = parsed.mode === 'plan' || parsed.mode === 'ask' || parsed.mode === 'auto' ? parsed.mode : 'ask';
+    const history = Array.isArray(parsed.history) ? (parsed.history as ModelMessage[]) : [];
+    const cwd = typeof parsed.cwd === 'string' && parsed.cwd.trim() ? parsed.cwd : process.cwd();
+    const configValues =
+      parsed.configValues && typeof parsed.configValues === 'object' ? (parsed.configValues as Record<string, string>) : undefined;
+    return { id: sessionId, cwd, mode, history, configValues };
+  } catch {
+    return undefined;
+  }
+}
+
+function savePersistedSession(storeDir: string | undefined, session: ActiveSession): void {
+  if (!storeDir) return;
+  try {
+    mkdirSync(storeDir, { recursive: true, mode: 0o700 });
+    const file = join(storeDir, safeSessionFilename(session.id));
+    const payload: PersistedSessionRecord = {
+      id: session.id,
+      cwd: session.cwd,
+      mode: session.mode,
+      history: session.history.slice(-MAX_SESSION_HISTORY),
+      configValues: { ...session.configValues },
+    };
+    writeFileSync(file, `${JSON.stringify(payload, null, 2)}\n`, { mode: 0o600 });
+  } catch {
+    // Non-fatal persistence failure (e.g. read-only directory)
+  }
+}
+
+function createStdioMcpClient(spec: {
+  readonly command: string;
+  readonly args?: readonly string[];
+  readonly env?: Readonly<Record<string, string>>;
+  readonly cwd?: string;
+}): McpClient {
+  const child = spawn(spec.command, [...(spec.args ?? [])], {
+    cwd: spec.cwd,
+    env: { ...process.env, ...(spec.env ?? {}) },
+    stdio: ['pipe', 'pipe', 'ignore'],
+  });
+  const peer = createJsonRpcPeer({
+    input: child.stdout,
+    output: child.stdin,
+    onRequest: async (method) => {
+      throw new JsonRpcError(JSON_RPC_ERRORS.METHOD_NOT_FOUND, `Method not found: ${method}`);
+    },
+  });
+  let closed = false;
+  return createMcpClient({
+    transport: {
+      request: (method, params, opts) => peer.request(method, params ?? {}, { signal: opts?.signal }),
+      notify: (method, params) => {
+        peer.notify(method, params ?? {});
+      },
+      close: () => {
+        if (closed) return;
+        closed = true;
+        peer.close();
+        if (!child.killed) child.kill('SIGTERM');
+      },
+    },
+  });
+}
+
+function buildConfigOptions(session: ActiveSession): AcpConfigOption[] {
+  return [
+    {
+      id: 'mode',
+      name: 'Permission mode',
+      category: 'mode',
+      type: 'select',
+      currentValue: session.mode,
+      options: [
+        { value: 'plan', name: 'Plan' },
+        { value: 'ask', name: 'Ask' },
+        { value: 'auto', name: 'Auto' },
+      ],
+    },
+    {
+      id: 'effort',
+      name: 'Reasoning effort',
+      category: 'thought_level',
+      type: 'select',
+      currentValue: session.configValues.effort ?? 'medium',
+      options: [
+        { value: 'low', name: 'Low' },
+        { value: 'medium', name: 'Medium' },
+        { value: 'high', name: 'High' },
+      ],
+    },
+  ];
 }
 
 function extractPromptText(prompt: unknown): string {
@@ -101,7 +232,7 @@ export function createMistriAcpAgentSession(options: MistriAcpAgentSessionOption
   const principal: AgentPrincipal = options.principal ?? { accountId: 'acp-user', roles: [] };
   const agentInfo = {
     name: options.name ?? 'mistri',
-    version: options.version ?? '1.3.0',
+    version: options.version ?? '1.8.0',
     title: options.title ?? 'Mistri Agent',
   };
 
@@ -109,9 +240,13 @@ export function createMistriAcpAgentSession(options: MistriAcpAgentSessionOption
   let clientCanReadFs = false;
   let clientCanWriteFs = false;
 
-  const createSessionBroker = (sessionId: string, getSignal: () => AbortSignal | undefined): PermissionBroker =>
+  const createSessionBroker = (
+    sessionId: string,
+    getSignal: () => AbortSignal | undefined,
+    mode: PermissionMode = 'ask',
+  ): PermissionBroker =>
     createPermissionBroker({
-      mode: 'ask',
+      mode,
       onRequest: async (req) => {
         if (!clientSupportsPermissions) return { outcome: 'reject_once', reason: 'Client does not support permissions.' };
         try {
@@ -140,13 +275,20 @@ export function createMistriAcpAgentSession(options: MistriAcpAgentSessionOption
       },
     });
 
-  const makeSession = (id: string, cwd: string, mcpServers: readonly Record<string, unknown>[]): ActiveSession => {
+  const makeSession = (
+    id: string,
+    cwd: string,
+    mcpServers: readonly Record<string, unknown>[],
+    restored?: PersistedSessionRecord,
+  ): ActiveSession => {
+    const mode = restored?.mode ?? 'ask';
     const session: ActiveSession = {
       id,
-      cwd,
-      mode: 'ask',
-      broker: createSessionBroker(id, () => session.activeTurn?.signal),
-      history: [],
+      cwd: restored?.cwd ?? cwd,
+      mode,
+      configValues: { effort: 'medium', ...(restored?.configValues ?? {}) },
+      broker: createSessionBroker(id, () => session.activeTurn?.signal, mode),
+      history: restored ? [...restored.history] : [],
       mcpServers,
     };
     return session;
@@ -260,6 +402,7 @@ export function createMistriAcpAgentSession(options: MistriAcpAgentSessionOption
             : [];
           const session = makeSession(id, cwd, mcpServers);
           sessions.set(id, session);
+          savePersistedSession(options.sessionStoreDir, session);
           if (commands.size > 0) {
             peer.notify('session/update', {
               sessionId: id,
@@ -283,19 +426,35 @@ export function createMistriAcpAgentSession(options: MistriAcpAgentSessionOption
                 { id: 'auto', name: 'Auto', description: 'Run non-destructive actions automatically.' },
               ],
             },
+            configOptions: buildConfigOptions(session),
           };
         }
 
         case 'session/load': {
           const sid = typeof params.sessionId === 'string' ? params.sessionId : '';
           let session = sessions.get(sid);
+          let restoredFromDisk = false;
           if (!session) {
             const cwd = typeof params.cwd === 'string' && params.cwd.trim() ? params.cwd : process.cwd();
             const mcpServers = Array.isArray(params.mcpServers)
               ? params.mcpServers.filter((m): m is Record<string, unknown> => Boolean(m && typeof m === 'object'))
               : [];
-            session = makeSession(sid || `mistri_acp_${randomUUID().slice(0, 12)}`, cwd, mcpServers);
+            const persisted = sid ? loadPersistedSession(options.sessionStoreDir, sid) : undefined;
+            restoredFromDisk = Boolean(persisted);
+            session = makeSession(sid || `mistri_acp_${randomUUID().slice(0, 12)}`, cwd, mcpServers, persisted);
             sessions.set(session.id, session);
+          }
+          if (restoredFromDisk && session.history.length > 0) {
+            for (const msg of session.history) {
+              if (typeof msg.content !== 'string' || !msg.content) continue;
+              peer.notify('session/update', {
+                sessionId: session.id,
+                update: {
+                  sessionUpdate: msg.role === 'user' ? 'user_message_chunk' : 'agent_message_chunk',
+                  content: { type: 'text', text: msg.content },
+                },
+              });
+            }
           }
           return {
             sessionId: session.id,
@@ -307,6 +466,7 @@ export function createMistriAcpAgentSession(options: MistriAcpAgentSessionOption
                 { id: 'auto', name: 'Auto', description: 'Run non-destructive actions automatically.' },
               ],
             },
+            configOptions: buildConfigOptions(session),
           };
         }
 
@@ -320,11 +480,41 @@ export function createMistriAcpAgentSession(options: MistriAcpAgentSessionOption
           }
           session.mode = mode;
           session.broker.setMode(mode);
+          savePersistedSession(options.sessionStoreDir, session);
           peer.notify('session/update', {
             sessionId: sid,
             update: { sessionUpdate: 'current_mode_update', currentModeId: mode },
           });
           return {};
+        }
+
+        case 'session/set_config_option': {
+          const sid = typeof params.sessionId === 'string' ? params.sessionId : '';
+          const session = sessions.get(sid);
+          if (!session) throw new JsonRpcError(JSON_RPC_ERRORS.RESOURCE_NOT_FOUND, `Unknown session: ${sid}`);
+          const configId = typeof params.configId === 'string' ? params.configId : '';
+          const value = typeof params.value === 'string' ? params.value : '';
+          if (configId === 'mode') {
+            if (value !== 'plan' && value !== 'ask' && value !== 'auto') {
+              throw new JsonRpcError(JSON_RPC_ERRORS.INVALID_PARAMS, `Unsupported mode "${value}". Use plan, ask, or auto.`);
+            }
+            session.mode = value;
+            session.broker.setMode(value);
+          } else if (configId === 'effort') {
+            if (value !== 'low' && value !== 'medium' && value !== 'high') {
+              throw new JsonRpcError(JSON_RPC_ERRORS.INVALID_PARAMS, `Unsupported effort "${value}". Use low, medium, or high.`);
+            }
+            session.configValues.effort = value;
+          } else {
+            throw new JsonRpcError(JSON_RPC_ERRORS.INVALID_PARAMS, `Unsupported config option "${configId}".`);
+          }
+          savePersistedSession(options.sessionStoreDir, session);
+          const configOptions = buildConfigOptions(session);
+          peer.notify('session/update', {
+            sessionId: sid,
+            update: { sessionUpdate: 'config_option_update', configOptions },
+          });
+          return { configOptions };
         }
 
         case 'session/prompt': {
@@ -373,7 +563,7 @@ export function createMistriAcpAgentSession(options: MistriAcpAgentSessionOption
 
             // 2. Run the configured Mistri `defineAgent` + `model` if present!
             if (options.agent && options.model) {
-              // Attach any HTTP MCP servers provided by the ACP client in `session/new.mcpServers`,
+              // Attach HTTP and stdio MCP servers provided by the ACP client in `session/new.mcpServers`,
               // reusing connected McpClient instances and discovered tools across turns of this session.
               const extraTools: ToolDefinition[] = [];
               const existingNames = new Set((options.agent.tools ?? []).map((t) => t.name));
@@ -397,6 +587,40 @@ export function createMistriAcpAgentSession(options: MistriAcpAgentSessionOption
                       }
                     }
                     const mcp = createMcpClient({ url: srv.url, headers: hdrs, statelessFirst: true });
+                    try {
+                      const adapted = await mcpToolsToAgentTools(mcp, {
+                        namespace: srv.name,
+                        authority: 'auto-from-annotations',
+                        signal: ac.signal,
+                      });
+                      clients.push(mcp);
+                      adaptedTools.push(...adapted);
+                    } catch {
+                      await mcp.close();
+                    }
+                  } else if (
+                    (srv.type === undefined || srv.type === 'stdio') &&
+                    typeof srv.command === 'string' &&
+                    typeof srv.name === 'string'
+                  ) {
+                    const envMap: Record<string, string> = {};
+                    if (Array.isArray(srv.env)) {
+                      for (const entry of srv.env) {
+                        if (entry && typeof entry === 'object' && typeof (entry as { name?: unknown }).name === 'string') {
+                          envMap[String((entry as { name: string }).name)] = String((entry as { value?: unknown }).value ?? '');
+                        }
+                      }
+                    } else if (srv.env && typeof srv.env === 'object') {
+                      for (const [k, v] of Object.entries(srv.env as Record<string, unknown>)) {
+                        if (typeof v === 'string') envMap[k] = v;
+                      }
+                    }
+                    const mcp = createStdioMcpClient({
+                      command: srv.command,
+                      args: Array.isArray(srv.args) ? srv.args.map(String) : [],
+                      env: envMap,
+                      cwd: session.cwd,
+                    });
                     try {
                       const adapted = await mcpToolsToAgentTools(mcp, {
                         namespace: srv.name,
@@ -475,6 +699,7 @@ export function createMistriAcpAgentSession(options: MistriAcpAgentSessionOption
               if (session.history.length > MAX_SESSION_HISTORY) {
                 session.history.splice(0, session.history.length - MAX_SESSION_HISTORY);
               }
+              savePersistedSession(options.sessionStoreDir, session);
               return { stopReason: ac.signal.aborted ? 'cancelled' : turn.stopReason === 'max_tokens' ? 'max_tokens' : 'end_turn' };
             }
 

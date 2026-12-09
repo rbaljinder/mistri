@@ -20,8 +20,9 @@
  * operator.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { parseBasePath, SERVER_SEGMENTS } from '@mistriwork/engine/shared/mount.js';
 import { embedOrigin } from './issuerConfig.js';
 import { bridgeFetch } from './fetchBridge.js';
@@ -38,8 +39,10 @@ import { SHARED_RATE_LIMIT_WARNING, warnOnce } from '@mistriwork/engine/server/s
 export type { LiveChangeNotification };
 
 export interface HandlerOptions {
-  /** A mistri config file (connections, apps, auth), exactly as `--config` reads it. */
-  config: string;
+  /** A mistri config file path (as `--config` reads it) or a programmatic config object (connections, apps, auth). */
+  config: string | Readonly<Record<string, unknown>>;
+  /** Optional default extractor for visitor client IP passed to `handler.fetch()` when `context.clientAddress` is omitted. */
+  fetchClientAddress?: (request: Request) => string | undefined;
   /** Where the host serves the handler, like `/crm`: the server's `--base-path`. Every address it answers is under it. */
   basePath: string;
   /** The origin people's browsers use, like `https://example.com`: the Host and Origin checks, sign-in callbacks and links in mail are minted for it. */
@@ -265,7 +268,7 @@ async function prepare(
   if (opts.retired) throw new Error(opts.retired);
   opts.target = '';
   opts.targetFromEnvironment = false;
-  opts.config = resolve(options.config);
+  opts.config = resolve(typeof options.config === 'string' ? options.config : '');
   opts.basePath = base;
   if (apiBase !== undefined) opts.apiBasePath = apiBase;
   if (options.app !== undefined) opts.apps = [options.app];
@@ -396,45 +399,80 @@ async function start(
 }
 
 export function createHandler(options: HandlerOptions): Handler {
-  if (!options || typeof options.config !== 'string' || !options.config) {
-    throw new Error('createHandler: config names the mistri config file to serve.');
+  if (!options) {
+    throw new Error('createHandler: options are required.');
   }
-  if (!existsSync(options.config)) throw new Error(`createHandler: no config file at ${resolve(options.config)}.`);
-  if (typeof options.basePath !== 'string') throw new Error('createHandler: basePath is where the host serves the handler, like /crm.');
-  const base = parseBasePath(options.basePath, 'createHandler: basePath');
-  const clash = basePathClash(base);
-  if (clash) throw new Error(clash);
-  if (options.api !== undefined && typeof options.api !== 'boolean') {
-    throw new Error('createHandler: api must be a boolean.');
+  let configPath: string;
+  let tempConfigDir: string | undefined;
+  if (typeof options.config === 'string') {
+    if (!options.config) throw new Error('createHandler: config names the mistri config file to serve.');
+    if (!existsSync(options.config)) throw new Error(`createHandler: no config file at ${resolve(options.config)}.`);
+    configPath = resolve(options.config);
+  } else if (options.config && typeof options.config === 'object' && !Array.isArray(options.config)) {
+    tempConfigDir = mkdtempSync(join(tmpdir(), 'mistri-handler-'));
+    configPath = join(tempConfigDir, 'mistri.json');
+    writeFileSync(configPath, `${JSON.stringify(options.config, null, 2)}\n`, { mode: 0o600 });
+  } else {
+    throw new Error('createHandler: config must be a mistri config file path or a config object.');
   }
-  let apiBase: string | undefined;
-  if (options.apiBasePath !== undefined) {
-    if (typeof options.apiBasePath !== 'string') {
-      throw new Error('createHandler: apiBasePath must be a path like "/" or "/api-root".');
+  const cleanupTempConfig = () => {
+    if (!tempConfigDir) return;
+    const dir = tempConfigDir;
+    tempConfigDir = undefined;
+    try {
+      rmSync(dir, { recursive: true, force: true });
+    } catch {
+      // Ignore cleanup errors on already-removed temp dirs.
     }
-    apiBase = parseBasePath(options.apiBasePath, 'createHandler: apiBasePath');
+  };
+  const resolvedOptions: HandlerOptions = { ...options, config: configPath };
+  if (typeof options.basePath !== 'string') {
+    cleanupTempConfig();
+    throw new Error('createHandler: basePath is where the host serves the handler, like /crm.');
   }
-  if (options.jobsMode !== undefined && options.jobsMode !== 'auto' && options.jobsMode !== 'manual' && options.jobsMode !== 'disabled') {
-    throw new Error('createHandler: jobsMode must be "auto", "manual", or "disabled".');
+  let base: string;
+  let apiBase: string | undefined;
+  let origin: URL;
+  let embedOrigins: readonly string[];
+  let hosts: HandlerOptions['hosts'] | undefined;
+  try {
+    base = parseBasePath(options.basePath, 'createHandler: basePath');
+    const clash = basePathClash(base);
+    if (clash) throw new Error(clash);
+    if (options.api !== undefined && typeof options.api !== 'boolean') {
+      throw new Error('createHandler: api must be a boolean.');
+    }
+    if (options.apiBasePath !== undefined) {
+      if (typeof options.apiBasePath !== 'string') {
+        throw new Error('createHandler: apiBasePath must be a path like "/" or "/api-root".');
+      }
+      apiBase = parseBasePath(options.apiBasePath, 'createHandler: apiBasePath');
+    }
+    if (options.jobsMode !== undefined && options.jobsMode !== 'auto' && options.jobsMode !== 'manual' && options.jobsMode !== 'disabled') {
+      throw new Error('createHandler: jobsMode must be "auto", "manual", or "disabled".');
+    }
+    origin = parseOrigin(String(options.publicOrigin ?? ''));
+    if (options.jobs !== undefined && (typeof options.jobs !== 'string' || !options.jobs)) {
+      throw new Error(
+        'createHandler: jobs is the path of a defineJobs module, as --jobs names one; leave it out to run the jobs in a mistri --jobs process of their own.',
+      );
+    }
+    if (options.jobs !== undefined && options.app === undefined) {
+      throw new Error('createHandler: jobs run the commands of one App; name it with the app option.');
+    }
+    embedOrigins = embedOriginsOf(options.embed, origin);
+    hosts = hostsOf(options.hosts);
+  } catch (error) {
+    cleanupTempConfig();
+    throw error;
   }
-  const origin = parseOrigin(String(options.publicOrigin ?? ''));
-  if (options.jobs !== undefined && (typeof options.jobs !== 'string' || !options.jobs)) {
-    throw new Error(
-      'createHandler: jobs is the path of a defineJobs module, as --jobs names one; leave it out to run the jobs in a mistri --jobs process of their own.',
-    );
-  }
-  if (options.jobs !== undefined && options.app === undefined) {
-    throw new Error('createHandler: jobs run the commands of one App; name it with the app option.');
-  }
-  const embedOrigins = embedOriginsOf(options.embed, origin);
-  const hosts = hostsOf(options.hosts);
 
   let served: MountedServing | undefined;
   let failure: Error | undefined;
   let closing: Promise<void> | undefined;
   /* Filled in before startup opens anything; until then a request waits for `ready`, so none reads it unset. */
   let settings: ServerSettings | undefined;
-  const ready = prepare(options, base, apiBase, origin, embedOrigins, hosts)
+  const ready = prepare(resolvedOptions, base, apiBase, origin, embedOrigins, hosts)
     .then((prepared) => {
       settings = prepared.settings;
       return withServerSettings(prepared.settings, () =>
@@ -446,6 +484,7 @@ export function createHandler(options: HandlerOptions): Handler {
         served = serving;
       },
       (error: unknown) => {
+        cleanupTempConfig();
         failure = error instanceof Error ? error : new Error(String(error));
         throw failure;
       },
@@ -534,9 +573,11 @@ export function createHandler(options: HandlerOptions): Handler {
   return {
     node,
     fetch: (request, context) => {
+      const resolvedClientAddress = context?.clientAddress?.trim() || options.fetchClientAddress?.(request)?.trim();
+      const effectiveContext = resolvedClientAddress ? { ...context, clientAddress: resolvedClientAddress } : context;
       // Without the visitor's address the bridge names one peer for everyone (fetchBridge.ts), so they share one budget.
-      if (!context?.clientAddress?.trim()) warnOnce('shared-rate-limit', SHARED_RATE_LIMIT_WARNING);
-      return bridgeFetch(request, node, context);
+      if (!effectiveContext?.clientAddress?.trim()) warnOnce('shared-rate-limit', SHARED_RATE_LIMIT_WARNING);
+      return bridgeFetch(request, node, effectiveContext);
     },
     async tokenFor(request, input) {
       await ready;
@@ -570,7 +611,10 @@ export function createHandler(options: HandlerOptions): Handler {
     ready,
     close() {
       if (!closing) {
-        closing = ready.catch(() => {}).then(() => (served && settings ? withServerSettings(settings, () => served!.close()) : undefined));
+        closing = ready
+          .catch(() => {})
+          .then(() => (served && settings ? withServerSettings(settings, () => served!.close()) : undefined))
+          .finally(() => cleanupTempConfig());
       }
       return closing;
     },

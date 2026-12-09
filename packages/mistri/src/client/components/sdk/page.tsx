@@ -74,6 +74,7 @@ export {
   type AgentStreamConnectionStatus,
   type AgentStreamDiff,
   type AgentStreamEvent,
+  type AgentStreamPlanStep,
   type AgentStreamState,
   type AgentStreamsState,
   type AgentStreamStatus,

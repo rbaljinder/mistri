@@ -86,6 +86,20 @@ export const hasReplicas = (): boolean => replicasConfigured;
    tokens cannot grow it without bound. */
 const wrote = new Map<string, number>();
 const PRUNE_AT = 4_096;
+const STICKINESS_PREFIX = 'mistri:ryw:';
+
+/** Optional distributed stickiness store (compatible with SharedCache/Valkey) for cross-pod read-your-write routing. */
+export interface ReplicaStickinessStore {
+  get(key: string): Promise<string | null | undefined>;
+  set(key: string, value: string, ttlMs: number): Promise<void>;
+}
+
+let sharedStickiness: ReplicaStickinessStore | null = null;
+
+/** Configure an optional cross-pod stickiness store for cookie-less (Bearer/MCP/service) read-your-write routing. */
+export function configureReplicaStickiness(store: ReplicaStickinessStore | null): void {
+  sharedStickiness = store;
+}
 
 const callerKey = (key: string, scope?: string): string => (scope === undefined ? key : `${key}\0${scope}`);
 
@@ -108,6 +122,9 @@ export function noteWrite(now = Date.now(), scope?: string): void {
   const k = callerKey(context.key, scope);
   wrote.delete(k);
   wrote.set(k, now);
+  if (sharedStickiness) {
+    void sharedStickiness.set(`${STICKINESS_PREFIX}${k}`, String(now), FRESH_READ_MS).catch(() => {});
+  }
   if (wrote.size > PRUNE_AT) {
     for (const [key, at] of wrote) {
       if (now - at < FRESH_READ_MS) break;
@@ -132,6 +149,30 @@ export function replicaReadWanted(now = Date.now(), scope?: string): boolean {
       const scopedAt = wrote.get(callerKey(context.key, scope));
       if (scopedAt !== undefined && now - scopedAt < FRESH_READ_MS) return false;
     }
+  }
+  return true;
+}
+
+async function replicaReadWantedWithShared(now: number, scope?: string): Promise<boolean> {
+  if (!replicaReadWanted(now, scope)) return false;
+  if (!sharedStickiness) return true;
+  const context = reader.getStore();
+  if (context?.key === undefined) return true;
+  try {
+    const globalVal = await sharedStickiness.get(`${STICKINESS_PREFIX}${context.key}`);
+    if (globalVal !== null && globalVal !== undefined) {
+      const at = Number(globalVal);
+      if (Number.isFinite(at) && now - at < FRESH_READ_MS) return false;
+    }
+    if (scope !== undefined) {
+      const scopedVal = await sharedStickiness.get(`${STICKINESS_PREFIX}${callerKey(context.key, scope)}`);
+      if (scopedVal !== null && scopedVal !== undefined) {
+        const at = Number(scopedVal);
+        if (Number.isFinite(at) && now - at < FRESH_READ_MS) return false;
+      }
+    }
+  } catch {
+    // Fail open to local L1 stickiness if distributed cache is transiently unreachable.
   }
   return true;
 }
@@ -177,11 +218,15 @@ export function replicaFailure(error: unknown): 'down' | 'retry' | undefined {
 
 const NETWORK = new Set(['ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'ENOTFOUND', 'EHOSTUNREACH', 'ENETUNREACH', 'EPIPE', 'EAI_AGAIN']);
 
-interface ReplicaSetOptions {
+export interface ReplicaSetOptions {
   /** True when the primary read pool is already queuing: prevents replica overload from tipping the primary over. */
   readonly primarySaturated?: () => boolean;
   /** Injectable RNG for jittering replica recovery probes across pods. */
   readonly random?: () => number;
+  /** Optional lag probe returning replication lag in bytes for `replicaIndex` (`null` if unknown). */
+  readonly checkReplicaLag?: (replicaIndex: number) => Promise<number | null>;
+  /** Maximum tolerable replication lag in bytes before skipping a replica (default `undefined` = disabled). */
+  readonly maxLagBytes?: number;
 }
 
 /** One connection's replicas, taken in turn, each passed over for a while after it fails. */
@@ -190,6 +235,8 @@ export class ReplicaSet<Pool> {
   private readonly downUntil: number[];
   private readonly primarySaturated?: () => boolean;
   private readonly random: () => number;
+  private readonly checkReplicaLag?: (replicaIndex: number) => Promise<number | null>;
+  private readonly maxLagBytes?: number;
   /** Reads answered by each replica, and reads that fell back to the primary from it. */
   readonly served: number[];
   readonly fellBack: number[];
@@ -205,6 +252,8 @@ export class ReplicaSet<Pool> {
     this.fellBack = pools.map(() => 0);
     this.primarySaturated = options.primarySaturated;
     this.random = options.random ?? Math.random;
+    this.checkReplicaLag = options.checkReplicaLag;
+    this.maxLagBytes = options.maxLagBytes;
   }
 
   /** The next replica that is not being passed over, or undefined when every one is. */
@@ -232,6 +281,21 @@ export class ReplicaSet<Pool> {
     return this.downUntil[index] <= this.now();
   }
 
+  private async pickWithinLag(): Promise<{ index: number; pool: Pool } | undefined> {
+    if (!this.checkReplicaLag || this.maxLagBytes === undefined) return this.pick();
+    for (let tried = 0; tried < this.pools.length; tried++) {
+      const candidate = this.pick();
+      if (!candidate) return undefined;
+      try {
+        const lag = await this.checkReplicaLag(candidate.index);
+        if (lag === null || lag <= this.maxLagBytes) return candidate;
+      } catch {
+        return candidate;
+      }
+    }
+    return undefined;
+  }
+
   /**
    * Run one read: on a replica when the work wants one and one is in turn,
    * else on the primary. A replica that cannot answer hands the read to the
@@ -240,7 +304,8 @@ export class ReplicaSet<Pool> {
    * saturated, refuse rather than tipping the primary into metastable collapse.
    */
   async read<T>(onReplica: (pool: Pool) => Promise<T>, onPrimary: () => Promise<T>, scope?: string): Promise<T> {
-    const chosen = replicaReadWanted(this.now(), scope) ? this.pick() : undefined;
+    const wanted = sharedStickiness ? await replicaReadWantedWithShared(this.now(), scope) : replicaReadWanted(this.now(), scope);
+    const chosen = wanted ? await this.pickWithinLag() : undefined;
     const span = currentSpan();
     if (!chosen) {
       span?.setAttribute('mistri.read.pool', 'primary');

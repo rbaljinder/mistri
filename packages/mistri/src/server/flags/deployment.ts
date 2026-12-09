@@ -43,6 +43,7 @@ import {
   type FlagStore,
 } from './store.js';
 import { openPostgresFlagStore } from './storePostgres.js';
+import { openSqliteFlagStore } from './storeSqlite.js';
 import { createFlagSnapshotCache } from './flagSnapshotCache.js';
 
 export interface FlagDeploymentOptions {
@@ -81,24 +82,27 @@ function captureOptions(input: FlagDeploymentOptions) {
   const environment = flagStoreIdentifier(raw.environment);
   if (typeof raw.storeUrl !== 'string' || raw.storeUrl !== raw.storeUrl.trim() || raw.storeUrl.includes('${'))
     throw new FlagStoreUnavailable();
-  let url: URL;
-  try {
-    url = new URL(raw.storeUrl);
-  } catch {
-    throw new FlagStoreUnavailable();
+  const isSqlite = /^sqlite:(?:\/(?!\/)|\/\/\/|[A-Za-z]:[\\/])[^?#]+$/i.test(raw.storeUrl) || /^sqlite::memory:$/i.test(raw.storeUrl);
+  if (!isSqlite) {
+    let url: URL;
+    try {
+      url = new URL(raw.storeUrl);
+    } catch {
+      throw new FlagStoreUnavailable();
+    }
+    // The connection owner receives an explicit host/database/user, never a
+    // discovered store or an unresolved environment reference.
+    if (
+      !['postgres:', 'postgresql:'].includes(url.protocol) ||
+      !url.hostname ||
+      !url.username ||
+      url.pathname.length < 2 ||
+      url.hash ||
+      [...url.searchParams.keys()].some((key) => key !== 'sslmode') ||
+      url.searchParams.getAll('sslmode').length > 1
+    )
+      throw new FlagStoreUnavailable();
   }
-  // The connection owner receives an explicit host/database/user, never a
-  // discovered store or an unresolved environment reference.
-  if (
-    !['postgres:', 'postgresql:'].includes(url.protocol) ||
-    !url.hostname ||
-    !url.username ||
-    url.pathname.length < 2 ||
-    url.hash ||
-    [...url.searchParams.keys()].some((key) => key !== 'sslmode') ||
-    url.searchParams.getAll('sslmode').length > 1
-  )
-    throw new FlagStoreUnavailable();
   if (!Array.isArray(raw.targets) || !raw.targets.length || raw.targets.length > 256) throw new FlagStoreUnavailable();
   const targets = raw.targets.map((input) => {
     const target = tenantOptions(input, [
@@ -690,7 +694,11 @@ export type FlagDeploymentTarget = ReturnType<FlagDeployment['target']>;
 
 export function openFlagDeployment(input: FlagDeploymentOptions) {
   const options = captureOptions(input);
-  return build(options, () => openPostgresFlagStore({ url: options.url, binding: options.binding }));
+  return build(options, () =>
+    /^postgres(ql)?:\/\//i.test(options.url)
+      ? openPostgresFlagStore({ url: options.url, binding: options.binding })
+      : openSqliteFlagStore({ url: options.url, binding: options.binding }),
+  );
 }
 /** Trusted in-process adapter seam for isolated tests. Ownership transfers on
  * successful acquisition; this port accepts a store, never a transaction. */

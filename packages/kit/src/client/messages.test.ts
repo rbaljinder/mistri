@@ -122,7 +122,10 @@ test("a module's table says its own keys and the shared ones, in English where i
   expect(say('empty')).toBe('Nada todavía.');
   expect(say('saved', { name: 'Abiertos', table: 'lead' })).toBe('Saved “Abiertos” for lead.');
   expect(say('common.close')).toBe('Cerrar');
-  // A shared word the Spanish does not have yet is said in English.
+  expect(say('common.untitled')).toBe('Sin título');
+  expect(message('common.untitled')).toBe('Sin título');
+  // A shared word in a language without a catalog falls back to English.
+  await setMessageLanguage('it');
   expect(say('common.untitled')).toBe('Untitled');
   expect(message('common.untitled')).toBe('Untitled');
 });

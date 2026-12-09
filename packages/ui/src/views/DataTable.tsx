@@ -41,6 +41,9 @@ export interface DataTableSort {
   direction: SortDirection;
 }
 
+/** Row density mode for `DataTable`. */
+export type DataTableDensity = 'compact' | 'comfortable' | 'spacious';
+
 /** Column definition for `DataTable`. */
 export interface DataTableColumn<T> {
   id: string;
@@ -50,6 +53,7 @@ export interface DataTableColumn<T> {
   cell?: (row: T, rowIndex: number) => ReactNode;
   align?: 'left' | 'center' | 'right';
   width?: number;
+  pinned?: 'left' | 'right';
   sortable?: boolean;
   /** What the column sorts by, where it is not the cell's own value. Dates sort by time and numbers by size without one. */
   sortValue?: (row: T) => string | number;
@@ -99,6 +103,8 @@ export interface DataTableProps<T> {
   getRowId?: (row: T, index: number) => string;
   /** The rows are being fetched: placeholder rows stand in for an empty table, and the table says it is busy. */
   loading?: boolean;
+  /** Row vertical density mode (`compact`, `comfortable`, or `spacious`). */
+  density?: DataTableDensity;
   /* Sorting */
   sort?: DataTableSort | null;
   defaultSort?: DataTableSort | null;
@@ -110,6 +116,11 @@ export interface DataTableProps<T> {
   defaultSelectedIds?: string[];
   onSelectedIdsChange?: (ids: string[]) => void;
   bulkActions?: DataTableBulkAction<T>[];
+  /* Expandable Sub-rows */
+  renderExpandedRow?: (row: T) => ReactNode;
+  expandedKeys?: ReadonlySet<string>;
+  defaultExpandedKeys?: readonly string[];
+  onToggleExpand?: (key: string) => void;
   /* Column Resizing, Ordering & Visibility */
   columnConfigurable?: boolean;
   columnWidths?: Record<string, number>;
@@ -168,6 +179,8 @@ export interface DataTableWords {
   nextPage?: string;
   prevButton?: string;
   nextButton?: string;
+  expandRow?: string;
+  collapseRow?: string;
 }
 
 const CELL_SEP = '\u001f';
@@ -191,6 +204,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
     columns,
     getRowId,
     loading = false,
+    density = 'comfortable',
     sort: controlledSort,
     defaultSort = null,
     onSortChange,
@@ -200,6 +214,10 @@ export function DataTable<T>(props: DataTableProps<T>) {
     defaultSelectedIds = [],
     onSelectedIdsChange,
     bulkActions = [],
+    renderExpandedRow,
+    expandedKeys: controlledExpanded,
+    defaultExpandedKeys,
+    onToggleExpand,
     columnConfigurable = true,
     columnWidths: controlledWidths,
     defaultColumnWidths,
@@ -256,6 +274,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
   /* --- State --- */
   const [internalSort, setInternalSort] = useState<DataTableSort | null>(defaultSort);
   const [internalSelected, setInternalSelected] = useState<string[]>(defaultSelectedIds);
+  const [internalExpanded, setInternalExpanded] = useState<ReadonlySet<string>>(() => new Set(defaultExpandedKeys ?? []));
   const [internalWidths, setInternalWidths] = useState<Record<string, number>>(initialWidths);
   const [internalOrder, setInternalOrder] = useState<string[]>(initialOrder);
   const [internalHidden, setInternalHidden] = useState<string[]>(initialHidden);
@@ -265,10 +284,23 @@ export function DataTable<T>(props: DataTableProps<T>) {
 
   const sort = controlledSort !== undefined ? controlledSort : internalSort;
   const selectedIds = controlledSelected !== undefined ? controlledSelected : internalSelected;
+  const expandedSet = controlledExpanded !== undefined ? controlledExpanded : internalExpanded;
   const colWidths = controlledWidths !== undefined ? controlledWidths : internalWidths;
   const colOrder = controlledOrder !== undefined ? controlledOrder : internalOrder;
   const hiddenIds = controlledHidden !== undefined ? controlledHidden : internalHidden;
   const currentPage = controlledPage !== undefined ? controlledPage : internalPage;
+
+  const toggleRowExpand = (key: string) => {
+    if (controlledExpanded === undefined) {
+      setInternalExpanded((prev) => {
+        const next = new Set(prev);
+        if (next.has(key)) next.delete(key);
+        else next.add(key);
+        return next;
+      });
+    }
+    onToggleExpand?.(key);
+  };
 
   const setSort = (next: DataTableSort | null) => {
     if (controlledSort === undefined) setInternalSort(next);
@@ -543,355 +575,433 @@ export function DataTable<T>(props: DataTableProps<T>) {
     }
   };
 
-  const totalColSpan = visibleColumns.length + (selectable ? 1 : 0) + (rowActions ? 1 : 0);
+  const totalColSpan = visibleColumns.length + (renderExpandedRow ? 1 : 0) + (selectable ? 1 : 0) + (rowActions ? 1 : 0);
 
-  const cellWidthStyle = (width: number | undefined): CSSProperties | undefined =>
-    width === undefined ? undefined : ({ '--table-col-w': `${width}px` } as CSSProperties);
+  const computePinOffsets = (sizedWidths: Record<string, number>): Record<string, number> => {
+    const offsets: Record<string, number> = {};
+    let leftAcc = 0;
+    for (const col of visibleColumns) {
+      if (col.pinned === 'left') {
+        offsets[col.id] = leftAcc;
+        leftAcc += sizedWidths[col.id] ?? col.width ?? 160;
+      }
+    }
+    let rightAcc = rowActions ? 40 : 0;
+    for (let i = visibleColumns.length - 1; i >= 0; i--) {
+      const col = visibleColumns[i]!;
+      if (col.pinned === 'right') {
+        offsets[col.id] = rightAcc;
+        rightAcc += sizedWidths[col.id] ?? col.width ?? 160;
+      }
+    }
+    return offsets;
+  };
 
-  const renderDataRow = (entry: { row: T; id: string; index: number }, sizedWidths: Record<string, number>, editingKey: string | null) => {
+  const cellStyleFor = (
+    col: DataTableColumn<T>,
+    sizedWidths: Record<string, number>,
+    pinOffsets: Record<string, number>,
+  ): CSSProperties | undefined => {
+    const width = sizedWidths[col.id];
+    const pinnedOffset = col.pinned ? pinOffsets[col.id] : undefined;
+    if (width === undefined && pinnedOffset === undefined) return undefined;
+    const style: Record<string, string> = {};
+    if (width !== undefined) style['--table-col-w'] = `${width}px`;
+    if (pinnedOffset !== undefined) style['--table-pin-offset'] = `${pinnedOffset}px`;
+    return style as CSSProperties;
+  };
+
+  const renderDataRow = (
+    entry: { row: T; id: string; index: number },
+    sizedWidths: Record<string, number>,
+    pinOffsets: Record<string, number>,
+    editingKey: string | null,
+  ) => {
     const { row, id: rowId, index } = entry;
     const isSelected = selectedSet.has(rowId);
+    const isExpanded = Boolean(renderExpandedRow) && expandedSet.has(rowId);
     const actionsForRow = rowActions?.(row) ?? [];
 
     return (
-      <tr
-        key={rowId}
-        className="nx-table-row"
-        data-selected={isSelected ? '' : undefined}
-        data-clickable={onRowClick ? '' : undefined}
-        tabIndex={onRowClick ? 0 : undefined}
-        onClick={(e) => {
-          if (!onRowClick) return;
-          const target = e.target as HTMLElement;
-          if (
-            target.closest(
-              'button, input, a, [data-slot="checkbox"], [data-slot="menu-trigger"], [data-slot="editable-input"], [data-slot="editable-value"]',
-            )
-          ) {
-            return;
-          }
-          onRowClick(row);
-        }}
-        onKeyDown={(e) => {
-          if (!onRowClick || e.target !== e.currentTarget) return;
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
+      <Fragment key={rowId}>
+        <tr
+          className="nx-table-row"
+          data-selected={isSelected ? '' : undefined}
+          data-expanded={isExpanded ? '' : undefined}
+          data-clickable={onRowClick ? '' : undefined}
+          tabIndex={onRowClick ? 0 : undefined}
+          onClick={(e) => {
+            if (!onRowClick) return;
+            const target = e.target as HTMLElement;
+            if (
+              target.closest(
+                'button, input, a, [data-slot="checkbox"], [data-slot="menu-trigger"], [data-slot="editable-input"], [data-slot="editable-value"]',
+              )
+            ) {
+              return;
+            }
             onRowClick(row);
-          }
-        }}
-      >
-        {selectable && (
-          <td className="nx-table-cell nx-table-cell-check" onClick={(e) => e.stopPropagation()}>
-            <Checkbox
-              checked={isSelected}
-              onCheckedChange={() => toggleOneRow(rowId)}
-              aria-label={`Select row ${rowId}`}
-              className="nx-table-checkbox"
-            >
-              <CheckboxIndicator className="nx-table-checkbox-ind">
-                <Icon name="check" size={11} weight="bold" />
-              </CheckboxIndicator>
-            </Checkbox>
-          </td>
-        )}
+          }}
+          onKeyDown={(e) => {
+            if (!onRowClick || e.target !== e.currentTarget) return;
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              onRowClick(row);
+            }
+          }}
+        >
+          {renderExpandedRow && (
+            <td className="nx-table-cell nx-table-cell-expand" onClick={(e) => e.stopPropagation()}>
+              <button
+                type="button"
+                className="nx-table-expand-btn"
+                aria-expanded={isExpanded}
+                aria-label={isExpanded ? (words?.collapseRow ?? 'Collapse row') : (words?.expandRow ?? 'Expand row')}
+                onClick={() => toggleRowExpand(rowId)}
+              >
+                <Icon
+                  name="caret-right"
+                  size={12}
+                  weight="bold"
+                  className="nx-table-expand-caret"
+                  data-open={isExpanded ? '' : undefined}
+                />
+              </button>
+            </td>
+          )}
 
-        {visibleColumns.map((col, colIdx) => {
-          const cellKey = `${rowId}${CELL_SEP}${col.id}`;
-          const editedText = localEdits[cellKey];
-          const displayContent =
-            editedText !== undefined ? editedText : col.cell ? col.cell(row, index) : String(readColumnRawValue(row, col) ?? '—');
+          {selectable && (
+            <td className="nx-table-cell nx-table-cell-check" onClick={(e) => e.stopPropagation()}>
+              <Checkbox
+                checked={isSelected}
+                onCheckedChange={() => toggleOneRow(rowId)}
+                aria-label={`Select row ${rowId}`}
+                className="nx-table-checkbox"
+              >
+                <CheckboxIndicator className="nx-table-checkbox-ind">
+                  <Icon name="check" size={11} weight="bold" />
+                </CheckboxIndicator>
+              </Checkbox>
+            </td>
+          )}
 
-          return (
-            <td
-              key={col.id}
-              className={cx('nx-table-cell', col.mono && 'nx-table-cell-mono')}
-              data-align={col.align ?? 'left'}
-              data-label={columnLabelOf(col)}
-              data-primary={colIdx === 0 ? '' : undefined}
-              data-has-width={sizedWidths[col.id] !== undefined ? '' : undefined}
-              style={cellWidthStyle(sizedWidths[col.id])}
-            >
-              {col.editable ? (
-                <EditableValue value={cellKey} tabIndex={0} className="nx-table-editable">
-                  {editingKey === cellKey ? (
-                    <EditableInput aria-label={`Edit ${columnLabelOf(col)}`} onClick={(e) => e.stopPropagation()} />
-                  ) : (
-                    <span className="nx-table-cell-truncate">{displayContent}</span>
-                  )}
-                </EditableValue>
-              ) : (
-                <div className="nx-table-cell-inner">{displayContent}</div>
+          {visibleColumns.map((col, colIdx) => {
+            const cellKey = `${rowId}${CELL_SEP}${col.id}`;
+            const editedText = localEdits[cellKey];
+            const displayContent =
+              editedText !== undefined ? editedText : col.cell ? col.cell(row, index) : String(readColumnRawValue(row, col) ?? '—');
+
+            return (
+              <td
+                key={col.id}
+                className={cx('nx-table-cell', col.mono && 'nx-table-cell-mono')}
+                data-align={col.align ?? 'left'}
+                data-label={columnLabelOf(col)}
+                data-primary={colIdx === 0 ? '' : undefined}
+                data-pinned={col.pinned}
+                data-has-width={sizedWidths[col.id] !== undefined ? '' : undefined}
+                style={cellStyleFor(col, sizedWidths, pinOffsets)}
+              >
+                {col.editable ? (
+                  <EditableValue value={cellKey} tabIndex={0} className="nx-table-editable">
+                    {editingKey === cellKey ? (
+                      <EditableInput aria-label={`Edit ${columnLabelOf(col)}`} onClick={(e) => e.stopPropagation()} />
+                    ) : (
+                      <span className="nx-table-cell-truncate">{displayContent}</span>
+                    )}
+                  </EditableValue>
+                ) : (
+                  <div className="nx-table-cell-inner">{displayContent}</div>
+                )}
+              </td>
+            );
+          })}
+
+          {rowActions && (
+            <td className="nx-table-cell nx-table-cell-actions" onClick={(e) => e.stopPropagation()}>
+              {actionsForRow.length > 0 && (
+                <Menu container={portalContainer}>
+                  <MenuTrigger className="nx-table-row-menu-btn" aria-label={words?.rowActions ?? 'Row actions'}>
+                    <Icon name="dots-three" size={16} weight="bold" />
+                  </MenuTrigger>
+                  <MenuContent
+                    align="end"
+                    sideOffset={4}
+                    container={portalContainer}
+                    data-component={componentScope}
+                    className="nx-table-menu"
+                  >
+                    {actionsForRow.map((act, aIdx) => (
+                      <Fragment key={act.id}>
+                        {act.destructive && aIdx > 0 && <MenuSeparator className="nx-menu-sep" />}
+                        <MenuItem
+                          value={act.id}
+                          destructive={act.destructive}
+                          disabled={act.disabled}
+                          shortcut={act.shortcut}
+                          onSelect={() => act.onSelect(row)}
+                          className="nx-table-menu-item"
+                        >
+                          {act.icon && <span className="nx-table-menu-icon">{act.icon}</span>}
+                          <span>{act.label}</span>
+                        </MenuItem>
+                      </Fragment>
+                    ))}
+                  </MenuContent>
+                </Menu>
               )}
             </td>
-          );
-        })}
-
-        {rowActions && (
-          <td className="nx-table-cell nx-table-cell-actions" onClick={(e) => e.stopPropagation()}>
-            {actionsForRow.length > 0 && (
-              <Menu container={portalContainer}>
-                <MenuTrigger className="nx-table-row-menu-btn" aria-label={words?.rowActions ?? 'Row actions'}>
-                  <Icon name="dots-three" size={16} weight="bold" />
-                </MenuTrigger>
-                <MenuContent
-                  align="end"
-                  sideOffset={4}
-                  container={portalContainer}
-                  data-component={componentScope}
-                  className="nx-table-menu"
-                >
-                  {actionsForRow.map((act, aIdx) => (
-                    <Fragment key={act.id}>
-                      {act.destructive && aIdx > 0 && <MenuSeparator className="nx-menu-sep" />}
-                      <MenuItem
-                        value={act.id}
-                        destructive={act.destructive}
-                        disabled={act.disabled}
-                        shortcut={act.shortcut}
-                        onSelect={() => act.onSelect(row)}
-                        className="nx-table-menu-item"
-                      >
-                        {act.icon && <span className="nx-table-menu-icon">{act.icon}</span>}
-                        <span>{act.label}</span>
-                      </MenuItem>
-                    </Fragment>
-                  ))}
-                </MenuContent>
-              </Menu>
-            )}
-          </td>
+          )}
+        </tr>
+        {isExpanded && renderExpandedRow && (
+          <tr className="nx-table-expanded-row">
+            <td colSpan={totalColSpan} className="nx-table-expanded-cell">
+              {renderExpandedRow(row)}
+            </td>
+          </tr>
         )}
-      </tr>
+      </Fragment>
     );
   };
 
   const renderTableContents = (editingKey: string | null) => (
     <Widths value={colWidths} onValueChange={setWidths} min={72} max={640}>
-      {(sizedWidths) => (
-        /* The one place the table scrolls, sideways past the columns that fit and down past its height, and it says
-           so for the check that looks for a page scrolling twice (gradeProbe.ts). */
-        <div
-          className="nx-table-scroll"
-          data-scrolls=""
-          data-sticky={stickyHeader ? '' : undefined}
-          style={maxHeight !== undefined ? { maxHeight } : undefined}
-        >
-          <table className="nx-table" aria-label={ariaLabel} aria-busy={loading ? true : undefined}>
-            <thead className="nx-table-head">
-              <tr>
-                {selectable && (
-                  <th scope="col" className="nx-table-th nx-table-th-check">
-                    <Checkbox
-                      checked={headerCheckState}
-                      onCheckedChange={toggleAllVisible}
-                      aria-label={words?.selectAllVisible ?? 'Select all visible rows'}
-                      className="nx-table-checkbox"
-                    >
-                      <CheckboxIndicator className="nx-table-checkbox-ind">
-                        {headerCheckState === 'indeterminate' ? (
-                          <Icon name="minus" size={11} weight="bold" />
-                        ) : (
-                          <Icon name="check" size={11} weight="bold" />
-                        )}
-                      </CheckboxIndicator>
-                    </Checkbox>
-                  </th>
-                )}
+      {(sizedWidths) => {
+        const pinOffsets = computePinOffsets(sizedWidths);
+        return (
+          /* The one place the table scrolls, sideways past the columns that fit and down past its height, and it says
+             so for the check that looks for a page scrolling twice (gradeProbe.ts). */
+          <div
+            className="nx-table-scroll"
+            data-scrolls=""
+            data-sticky={stickyHeader ? '' : undefined}
+            style={maxHeight !== undefined ? { maxHeight } : undefined}
+          >
+            <table className="nx-table" aria-label={ariaLabel} aria-busy={loading ? true : undefined}>
+              <thead className="nx-table-head">
+                <tr>
+                  {renderExpandedRow && <th scope="col" className="nx-table-th nx-table-th-expand" />}
+                  {selectable && (
+                    <th scope="col" className="nx-table-th nx-table-th-check">
+                      <Checkbox
+                        checked={headerCheckState}
+                        onCheckedChange={toggleAllVisible}
+                        aria-label={words?.selectAllVisible ?? 'Select all visible rows'}
+                        className="nx-table-checkbox"
+                      >
+                        <CheckboxIndicator className="nx-table-checkbox-ind">
+                          {headerCheckState === 'indeterminate' ? (
+                            <Icon name="minus" size={11} weight="bold" />
+                          ) : (
+                            <Icon name="check" size={11} weight="bold" />
+                          )}
+                        </CheckboxIndicator>
+                      </Checkbox>
+                    </th>
+                  )}
 
-                {visibleColumns.map((col) => {
-                  const isSorted = sort?.columnId === col.id ? sort.direction : null;
-                  const canHide = col.hideable !== false && visibleColumns.length > 1;
-                  const labelText = columnLabelOf(col);
+                  {visibleColumns.map((col) => {
+                    const isSorted = sort?.columnId === col.id ? sort.direction : null;
+                    const canHide = col.hideable !== false && visibleColumns.length > 1;
+                    const labelText = columnLabelOf(col);
+                    const pinOffset = col.pinned ? pinOffsets[col.id] : undefined;
 
-                  return (
-                    <WidthsColumn
-                      key={col.id}
-                      value={col.id}
-                      label={labelText}
-                      scope="col"
-                      aria-sort={isSorted === 'asc' ? 'ascending' : isSorted === 'desc' ? 'descending' : col.sortable ? 'none' : undefined}
-                      className="nx-table-th"
-                      data-align={col.align ?? 'left'}
-                    >
-                      <div className="nx-table-th-content" data-align={col.align ?? 'left'}>
-                        {col.sortable ? (
-                          <button
-                            type="button"
-                            className="nx-table-sort-btn"
-                            data-sorted={isSorted ?? undefined}
-                            onClick={() => cycleColumnSort(col.id)}
-                          >
-                            <span>{col.header}</span>
-                            <span className="nx-table-sort-icon" aria-hidden="true">
-                              {isSorted === 'asc' ? (
-                                <Icon name="arrow-up" size={12} weight="bold" />
-                              ) : isSorted === 'desc' ? (
-                                <Icon name="arrow-down" size={12} weight="bold" />
-                              ) : (
-                                <Icon name="arrows-down-up" size={12} />
-                              )}
-                            </span>
-                          </button>
-                        ) : (
-                          <span className="nx-table-th-label">{col.header}</span>
-                        )}
-
-                        {(col.sortable || canHide) && (
-                          <Menu container={portalContainer}>
-                            <MenuTrigger className="nx-table-th-menu-btn" aria-label={`${labelText} column options`}>
-                              <Icon name="caret-down" size={11} weight="bold" />
-                            </MenuTrigger>
-                            <MenuContent
-                              align="start"
-                              sideOffset={4}
-                              container={portalContainer}
-                              data-component={componentScope}
-                              className="nx-table-menu"
+                    return (
+                      <WidthsColumn
+                        key={col.id}
+                        value={col.id}
+                        label={labelText}
+                        scope="col"
+                        aria-sort={
+                          isSorted === 'asc' ? 'ascending' : isSorted === 'desc' ? 'descending' : col.sortable ? 'none' : undefined
+                        }
+                        className="nx-table-th"
+                        data-align={col.align ?? 'left'}
+                        data-pinned={col.pinned}
+                        style={pinOffset !== undefined ? ({ '--table-pin-offset': `${pinOffset}px` } as CSSProperties) : undefined}
+                      >
+                        <div className="nx-table-th-content" data-align={col.align ?? 'left'}>
+                          {col.sortable ? (
+                            <button
+                              type="button"
+                              className="nx-table-sort-btn"
+                              data-sorted={isSorted ?? undefined}
+                              onClick={() => cycleColumnSort(col.id)}
                             >
-                              {col.sortable && (
-                                <>
-                                  <MenuItem
-                                    value="asc"
-                                    onSelect={() => setSort({ columnId: col.id, direction: 'asc' })}
-                                    className="nx-table-menu-item"
-                                  >
-                                    <Icon name="arrow-up" size={13} />
-                                    <span>{words?.sortAscending ?? 'Sort ascending'}</span>
-                                  </MenuItem>
-                                  <MenuItem
-                                    value="desc"
-                                    onSelect={() => setSort({ columnId: col.id, direction: 'desc' })}
-                                    className="nx-table-menu-item"
-                                  >
-                                    <Icon name="arrow-down" size={13} />
-                                    <span>{words?.sortDescending ?? 'Sort descending'}</span>
-                                  </MenuItem>
-                                  {isSorted && (
-                                    <MenuItem value="clear-sort" onSelect={() => setSort(null)} className="nx-table-menu-item">
-                                      <Icon name="x" size={13} />
-                                      <span>{words?.clearSort ?? 'Clear sort'}</span>
+                              <span>{col.header}</span>
+                              <span className="nx-table-sort-icon" aria-hidden="true">
+                                {isSorted === 'asc' ? (
+                                  <Icon name="arrow-up" size={12} weight="bold" />
+                                ) : isSorted === 'desc' ? (
+                                  <Icon name="arrow-down" size={12} weight="bold" />
+                                ) : (
+                                  <Icon name="arrows-down-up" size={12} />
+                                )}
+                              </span>
+                            </button>
+                          ) : (
+                            <span className="nx-table-th-label">{col.header}</span>
+                          )}
+
+                          {(col.sortable || canHide) && (
+                            <Menu container={portalContainer}>
+                              <MenuTrigger className="nx-table-th-menu-btn" aria-label={`${labelText} column options`}>
+                                <Icon name="caret-down" size={11} weight="bold" />
+                              </MenuTrigger>
+                              <MenuContent
+                                align="start"
+                                sideOffset={4}
+                                container={portalContainer}
+                                data-component={componentScope}
+                                className="nx-table-menu"
+                              >
+                                {col.sortable && (
+                                  <>
+                                    <MenuItem
+                                      value="asc"
+                                      onSelect={() => setSort({ columnId: col.id, direction: 'asc' })}
+                                      className="nx-table-menu-item"
+                                    >
+                                      <Icon name="arrow-up" size={13} />
+                                      <span>{words?.sortAscending ?? 'Sort ascending'}</span>
                                     </MenuItem>
-                                  )}
+                                    <MenuItem
+                                      value="desc"
+                                      onSelect={() => setSort({ columnId: col.id, direction: 'desc' })}
+                                      className="nx-table-menu-item"
+                                    >
+                                      <Icon name="arrow-down" size={13} />
+                                      <span>{words?.sortDescending ?? 'Sort descending'}</span>
+                                    </MenuItem>
+                                    {isSorted && (
+                                      <MenuItem value="clear-sort" onSelect={() => setSort(null)} className="nx-table-menu-item">
+                                        <Icon name="x" size={13} />
+                                        <span>{words?.clearSort ?? 'Clear sort'}</span>
+                                      </MenuItem>
+                                    )}
+                                  </>
+                                )}
+                                {col.sortable && canHide && <MenuSeparator className="nx-menu-sep" />}
+                                {canHide && (
+                                  <MenuItem value="hide" onSelect={() => toggleColumnVisibility(col.id)} className="nx-table-menu-item">
+                                    <Icon name="eye-slash" size={13} />
+                                    <span>{words?.hideColumn ?? 'Hide column'}</span>
+                                  </MenuItem>
+                                )}
+                              </MenuContent>
+                            </Menu>
+                          )}
+                        </div>
+                        <WidthsHandle />
+                      </WidthsColumn>
+                    );
+                  })}
+
+                  {rowActions && (
+                    <th scope="col" className="nx-table-th nx-table-th-actions" aria-label={words?.actionsHeader ?? 'Actions'} />
+                  )}
+                </tr>
+              </thead>
+
+              <tbody className="nx-table-body">
+                {visibleRows.length === 0 && loading ? (
+                  /* Rows on their way are not "No matching records": placeholders hold the table's shape until they
+                     arrive, and are not read out (the table itself is marked busy). */
+                  Array.from({ length: Math.min(5, Math.max(1, pageSize)) }, (_, at) => (
+                    <tr key={`loading-${at}`} className="nx-table-row" data-loading="" aria-hidden="true">
+                      {renderExpandedRow && <td className="nx-table-cell nx-table-cell-expand" />}
+                      {selectable && <td className="nx-table-cell nx-table-cell-check" />}
+                      {visibleColumns.map((col, colIdx) => (
+                        <td
+                          key={col.id}
+                          className="nx-table-cell"
+                          data-align={col.align ?? 'left'}
+                          data-primary={colIdx === 0 ? '' : undefined}
+                          data-pinned={col.pinned}
+                        >
+                          <span className="nx-skeleton" style={{ height: '0.75rem', width: `${55 + ((at + colIdx) % 3) * 15}%` }} />
+                        </td>
+                      ))}
+                      {rowActions && <td className="nx-table-cell nx-table-cell-actions" />}
+                    </tr>
+                  ))
+                ) : visibleRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={totalColSpan} className="nx-table-empty-cell">
+                      {empty !== undefined && !isEmptyStateSpec(empty) ? (
+                        <div className="nx-table-empty">{empty}</div>
+                      ) : (
+                        <div className="nx-table-empty">
+                          <span className="nx-table-empty-icon" aria-hidden="true">
+                            <Icon name="table" size={22} />
+                          </span>
+                          <div className="nx-table-empty-title">
+                            {isEmptyStateSpec(empty) ? empty.title : (legacyEmpty.emptyTitle ?? 'No matching records')}
+                          </div>
+                          {(
+                            isEmptyStateSpec(empty)
+                              ? empty.body
+                              : (legacyEmpty.emptyDescription ??
+                                (empty === undefined ? 'Try adjusting your filters or create a new item to get started.' : undefined))
+                          ) ? (
+                            <div className="nx-table-empty-desc">
+                              {isEmptyStateSpec(empty)
+                                ? empty.body
+                                : (legacyEmpty.emptyDescription ?? 'Try adjusting your filters or create a new item to get started.')}
+                            </div>
+                          ) : null}
+                          {(isEmptyStateSpec(empty) ? empty.action : legacyEmpty.emptyAction) ? (
+                            <div className="nx-table-empty-action">{isEmptyStateSpec(empty) ? empty.action : legacyEmpty.emptyAction}</div>
+                          ) : null}
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                ) : groupedSections ? (
+                  groupedSections.map(({ groupKey, entries }) => {
+                    const isCollapsed = collapsedGroups.has(groupKey);
+                    return (
+                      <Fragment key={groupKey}>
+                        <tr className="nx-table-group-row">
+                          <td colSpan={totalColSpan} className="nx-table-group-cell">
+                            <button
+                              type="button"
+                              className="nx-table-group-btn"
+                              aria-expanded={!isCollapsed}
+                              onClick={() => toggleGroupCollapse(groupKey)}
+                            >
+                              <Icon
+                                name="caret-right"
+                                size={12}
+                                weight="bold"
+                                className="nx-table-group-caret"
+                                data-open={!isCollapsed ? '' : undefined}
+                              />
+                              {renderGroupHeader ? (
+                                renderGroupHeader(groupKey, entries.length)
+                              ) : (
+                                <>
+                                  <span className="nx-table-group-title">{groupKey}</span>
+                                  <span className="nx-badge" data-pill="">
+                                    {entries.length}
+                                  </span>
                                 </>
                               )}
-                              {col.sortable && canHide && <MenuSeparator className="nx-menu-sep" />}
-                              {canHide && (
-                                <MenuItem value="hide" onSelect={() => toggleColumnVisibility(col.id)} className="nx-table-menu-item">
-                                  <Icon name="eye-slash" size={13} />
-                                  <span>{words?.hideColumn ?? 'Hide column'}</span>
-                                </MenuItem>
-                              )}
-                            </MenuContent>
-                          </Menu>
-                        )}
-                      </div>
-                      <WidthsHandle />
-                    </WidthsColumn>
-                  );
-                })}
-
-                {rowActions && (
-                  <th scope="col" className="nx-table-th nx-table-th-actions" aria-label={words?.actionsHeader ?? 'Actions'} />
+                            </button>
+                          </td>
+                        </tr>
+                        {!isCollapsed && entries.map((entry) => renderDataRow(entry, sizedWidths, pinOffsets, editingKey))}
+                      </Fragment>
+                    );
+                  })
+                ) : (
+                  visibleRows.map((entry) => renderDataRow(entry, sizedWidths, pinOffsets, editingKey))
                 )}
-              </tr>
-            </thead>
-
-            <tbody className="nx-table-body">
-              {visibleRows.length === 0 && loading ? (
-                /* Rows on their way are not "No matching records": placeholders hold the table's shape until they
-                   arrive, and are not read out (the table itself is marked busy). */
-                Array.from({ length: Math.min(5, Math.max(1, pageSize)) }, (_, at) => (
-                  <tr key={`loading-${at}`} className="nx-table-row" data-loading="" aria-hidden="true">
-                    {selectable && <td className="nx-table-cell nx-table-cell-check" />}
-                    {visibleColumns.map((col, colIdx) => (
-                      <td
-                        key={col.id}
-                        className="nx-table-cell"
-                        data-align={col.align ?? 'left'}
-                        data-primary={colIdx === 0 ? '' : undefined}
-                      >
-                        <span className="nx-skeleton" style={{ height: '0.75rem', width: `${55 + ((at + colIdx) % 3) * 15}%` }} />
-                      </td>
-                    ))}
-                    {rowActions && <td className="nx-table-cell nx-table-cell-actions" />}
-                  </tr>
-                ))
-              ) : visibleRows.length === 0 ? (
-                <tr>
-                  <td colSpan={totalColSpan} className="nx-table-empty-cell">
-                    {empty !== undefined && !isEmptyStateSpec(empty) ? (
-                      <div className="nx-table-empty">{empty}</div>
-                    ) : (
-                      <div className="nx-table-empty">
-                        <span className="nx-table-empty-icon" aria-hidden="true">
-                          <Icon name="table" size={22} />
-                        </span>
-                        <div className="nx-table-empty-title">
-                          {isEmptyStateSpec(empty) ? empty.title : (legacyEmpty.emptyTitle ?? 'No matching records')}
-                        </div>
-                        {(
-                          isEmptyStateSpec(empty)
-                            ? empty.body
-                            : (legacyEmpty.emptyDescription ??
-                              (empty === undefined ? 'Try adjusting your filters or create a new item to get started.' : undefined))
-                        ) ? (
-                          <div className="nx-table-empty-desc">
-                            {isEmptyStateSpec(empty)
-                              ? empty.body
-                              : (legacyEmpty.emptyDescription ?? 'Try adjusting your filters or create a new item to get started.')}
-                          </div>
-                        ) : null}
-                        {(isEmptyStateSpec(empty) ? empty.action : legacyEmpty.emptyAction) ? (
-                          <div className="nx-table-empty-action">{isEmptyStateSpec(empty) ? empty.action : legacyEmpty.emptyAction}</div>
-                        ) : null}
-                      </div>
-                    )}
-                  </td>
-                </tr>
-              ) : groupedSections ? (
-                groupedSections.map(({ groupKey, entries }) => {
-                  const isCollapsed = collapsedGroups.has(groupKey);
-                  return (
-                    <Fragment key={groupKey}>
-                      <tr className="nx-table-group-row">
-                        <td colSpan={totalColSpan} className="nx-table-group-cell">
-                          <button
-                            type="button"
-                            className="nx-table-group-btn"
-                            aria-expanded={!isCollapsed}
-                            onClick={() => toggleGroupCollapse(groupKey)}
-                          >
-                            <Icon
-                              name="caret-right"
-                              size={12}
-                              weight="bold"
-                              className="nx-table-group-caret"
-                              data-open={!isCollapsed ? '' : undefined}
-                            />
-                            {renderGroupHeader ? (
-                              renderGroupHeader(groupKey, entries.length)
-                            ) : (
-                              <>
-                                <span className="nx-table-group-title">{groupKey}</span>
-                                <span className="nx-badge" data-pill="">
-                                  {entries.length}
-                                </span>
-                              </>
-                            )}
-                          </button>
-                        </td>
-                      </tr>
-                      {!isCollapsed && entries.map((entry) => renderDataRow(entry, sizedWidths, editingKey))}
-                    </Fragment>
-                  );
-                })
-              ) : (
-                visibleRows.map((entry) => renderDataRow(entry, sizedWidths, editingKey))
-              )}
-            </tbody>
-          </table>
-        </div>
-      )}
+              </tbody>
+            </table>
+          </div>
+        );
+      }}
     </Widths>
   );
 
@@ -899,7 +1009,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
   const rangeEnd = Math.min(totalItems, clampedPage * pageSize);
 
   return (
-    <div ref={setRootRef} className={cx('nx-data-table-wrap', className)}>
+    <div ref={setRootRef} className={cx('nx-data-table-wrap', className)} data-density={density}>
       {(toolbar || columnConfigurable) && (
         <div className="nx-table-toolbar">
           <div className="nx-table-toolbar-left">{toolbar}</div>

@@ -1493,6 +1493,14 @@ export interface AgentStreamApproval {
 export interface AgentStreamDiff {
   readonly path: string;
   readonly patch: string;
+  readonly oldText?: string;
+  readonly newText?: string;
+}
+
+export interface AgentStreamPlanStep {
+  readonly content: string;
+  readonly status: 'pending' | 'in_progress' | 'completed';
+  readonly priority?: 'low' | 'medium' | 'high';
 }
 
 export interface UseAgentStreamOptions {
@@ -1518,6 +1526,8 @@ export interface AgentStreamState {
   readonly toolCalls: readonly AgentStreamToolCall[];
   readonly pendingApprovals: readonly AgentStreamApproval[];
   readonly diffs: readonly AgentStreamDiff[];
+  readonly plan: readonly AgentStreamPlanStep[];
+  readonly mode: string | null;
   readonly error: string | null;
   readonly clear: () => void;
 }

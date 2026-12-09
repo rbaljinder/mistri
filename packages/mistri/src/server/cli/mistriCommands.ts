@@ -94,8 +94,10 @@ export const MISTRI_COMMANDS: Subcommands = {
       return runBuild(argv, USAGE);
     },
   },
-  /* An App on Cloudflare Containers: plan, migrate, deploy and verify by fingerprint (deploy/). */
+  /* An App on Cloudflare Containers, Cloud Run, and AWS ECS: plan, migrate, deploy and verify by fingerprint (deploy/). */
   deploy: { run: async (argv) => (await import('../deploy/command.js')).runDeployCommand(argv) },
+  /* Shell completion scripts for bash, zsh, and fish. */
+  completion: { run: async (argv) => (await import('./completionCommand.js')).runCompletionCommand(argv) },
   /* The authoring loop: its flags are a start's, handed on to the validation it runs, but the command is its own. */
   check: { run: async (argv) => (await import('../build/check.js')).runCheck(argv) },
   /* The loop's eyes: the App served and photographed. */
@@ -108,7 +110,7 @@ export const MISTRI_COMMANDS: Subcommands = {
   mcp: { run: async (argv) => (await import('./mcpCommand.js')).runMcpCommand(argv) },
   /* An App's source brought to the names this mistri reads (upgrade.ts); touches no database. */
   upgrade: { run: async (argv) => (await import('./upgrade.js')).runUpgrade(argv) },
-  /* A starter suite for an App: a journey per role and a permissions matrix. */
+  /* Test suite runner (`mistri test` / `mistri test run`) and starter suite scaffolder (`mistri test init`). */
   test: { run: async (argv) => (await import('./testInit.js')).runTestCommand(argv) },
   /* Schema changes as versioned SQL files, with an App's stores and files. */
   migrate: {

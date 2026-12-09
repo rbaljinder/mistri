@@ -31,9 +31,10 @@ export async function runMessagesCommand(args: readonly string[]): Promise<void>
   for (let i = 1; i < args.length; i++) {
     const flag = args[i];
     const value = args[i + 1];
-    if ((flag !== '--app' && flag !== '--locale') || !value || value.startsWith('-')) throw new Error(`Expected ${usage}`);
+    if ((flag !== '--app' && flag !== '--locale' && flag !== '--config') || !value || value.startsWith('-'))
+      throw new Error(`Expected ${usage}`);
     if (flag === '--app') dir = value;
-    else {
+    else if (flag === '--locale') {
       locale = canonicalLocale(value);
       if (!locale) throw new Error(`--locale ${value} is not a locale tag like "es" or "pt-BR".`);
     }

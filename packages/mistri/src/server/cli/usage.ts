@@ -45,10 +45,12 @@ over your own database.
                                   keys appended as comments, or its literal captions
   mistri migrate <command>        change the schema with versioned SQL files (see below)
   mistri data copy                copy rows from SQLite to PostgreSQL in FK-topological order (see below)
-  mistri perf <url>               check Server-Timing flights=N round-trip budgets (see below)
+  mistri perf [--app <dir>] [<url>]
+                                  check Server-Timing flights=N round-trip budgets (see below)
   mistri seed [--app <dir>]       believable rows in an App's writable database (see below)
   mistri dev [--app <dir>]        serve an App with a dev secret and a sign-in per role (see below)
-  mistri test init [--app <dir>]  a starter suite: a journey per role, a permissions matrix (see below)
+  mistri test [run|init] [--app <dir>]
+                                  run the App's test suite or scaffold a starter suite (see below)
   mistri flows start <resource>
                                   start a resource's flows on records already there (see below)
   mistri jobs run <name>          run one of an App's jobs at times now, once (see below)
@@ -60,10 +62,12 @@ over your own database.
                                   a tenant App's sandboxes: clone, import plan, dev clock (see below)
   mistri deploy [init <cloudflare|cloudrun|ecs>|status|verify|rollback|logs]
                                   an App on Cloudflare Containers, Google Cloud Run or AWS ECS Fargate (see below)
+  mistri completion <bash|zsh|fish>
+                                  emit shell completion script for bash, zsh, or fish
   mistri docs [topic]             the App reference, offline: access, relationships,
                                   dates, dashboards, reload and restart, …
-  mistri agent init               put the agent skill where coding agents read it (see below)
-  mistri acp [--app <dir>] [--config <file>]
+  mistri agent init|status        install or inspect the agent skill in a project (see below)
+  mistri acp [--app <dir>] [--config <file>] [--sessions-dir <dir>]
                                   run Mistri as an Agent Client Protocol (ACP v1) agent over stdio
   mistri mcp config|inspect       emit safe MCP client config or inspect a Streamable HTTP MCP server
   mistri upgrade [--app <dir>] [--check]
@@ -348,7 +352,7 @@ Checking an App while authoring it — the one command of the loop:
                   [--no-index-check] [--no-query-check]
                   [--pending [--pending-on <url>] [--migrations <dir>] [--history-table <name>]]
                   [--schema-file [<schema.sql>] [--dev-url <url>]]
-                  [--deploy [--target <cloudflare|cloudrun|ecs>] [--replicas <n>] [--workers <n|auto>] [--connection-limit <n>] [--cpus <n>] [--strict-migrations]] [--json | --brief]
+                  [--deploy [--target <cloudflare|cloudrun|ecs>] [--replicas <n>] [--workers <n|auto>] [--connection-limit <n>] [--cpus <n>] [--strict-migrations]] [--watch] [--json | --brief]
 
   Three or four steps, each with its own verdict line. Schema types: regenerates
   the App's mistri-schema.d.ts from the database when it has drifted (a
@@ -794,9 +798,10 @@ Copying data between SQLite and PostgreSQL — FK-topological batched transfer:
   Exit codes: 0 copied, 1 failed.
 
 Checking database round-trip budgets (Server-Timing flights=N):
-  mistri perf [--budget <n>] [--header <Name: Value>] [--json] <url> [<url> ...]
-  Fetches each URL and verifies Server-Timing flights=N stays within --budget
-  (default 3). Exit codes: 0 within budget, 1 over budget or failed.
+  mistri perf [--app <dir>] [--config <path>] [--as <role>] [--budget <n>] [--header <Name: Value>] [--json] [<url> ...]
+  Fetches each URL (or boots an ephemeral server for --app and probes its routes)
+  and verifies Server-Timing flights=N stays within --budget (default 3).
+  Exit codes: 0 within budget, 1 over budget or failed, 2 invalid arguments.
 
 Rotating sealing keys — re-sealing stored secrets under a new primary MISTRI_SECRETS_KEY:
   mistri secrets rotate [--app <dir>] [--dry-run] [--store <path|url>]
@@ -1068,17 +1073,19 @@ Reading the reference offline:
 
 Giving a coding agent the App skill:
 
-  mistri agent init [--dir <project>] [--tool claude|codex|cursor|copilot|all] [--force]
+  mistri agent init [--dir <project>] [--tool claude|codex|cursor|copilot|gemini|windsurf|zed|all] [--force]
+  mistri agent status [--dir <project>] [--json]
 
   Copies the skill mistri ships (a decision guide for building an App:
   which block fits, the design language, the choices that are hard to undo,
   and a rubric for screenshots) into the project, and points at it from a
   marked block in AGENTS.md. Claude Code reads .claude/skills/mistri;
-  Codex, Cursor and Copilot read .agents/skills/mistri; all (the default)
-  writes both.
-      --dir <project> where to install (default: the current directory)
-      --tool <name>   claude, codex, cursor, copilot or all; comma-separated
+  Codex, Cursor, Copilot and Zed read .agents/skills/mistri; Gemini CLI reads
+  .gemini/skills/mistri; Windsurf reads .windsurf/skills/mistri.
+      --dir <project> where to install or inspect (default: the current directory)
+      --tool <name>   claude, codex, cursor, copilot, gemini, windsurf, zed or all; comma-separated
       --force         replace a copy the project has changed
+      --json          with agent status: print machine-readable JSON status
   A re-run updates a copy it installed and says so; one the project changed
   is left alone, and the exit code is 1.
 
@@ -1120,20 +1127,24 @@ Running an App on this machine, and testing it:
   first one's pid and port (a session that is gone is taken over).
 
   mistri test init [--app <dir>] [--config <path>] [--force]
+  mistri test [run] [--app <dir>] [--config <path>] [--filter <pattern>] [-- <runner args>]
 
   Writes tests/start.ts, tests/journeys.test.ts and tests/permissions.test.ts
   into the App, on @mistriwork/mistri/testing alone: a journey per role (its views, a
   record, a command it is granted, each machine verb it holds), each job at
   times run now, and every role × resource and command, allowed or refused as
-  authority.lock says, for Node's test runner (tests/*.test.ts). A row-policy
+  authority.lock says, for Node's test runner (tests/*.test.ts). Running
+  mistri test (or mistri test run) executes those tests with MISTRI_TEST_APP
+  and MISTRI_TEST_CONFIG wired automatically. A row-policy
   App is served with the policy.ts and jobs.ts beside its app.ts. A tenant
   App gets tests/tenants.test.ts instead: for two of its tenants, each
   resource a tenant owns, each command a tenant role runs and each platform
   role's reads, served with its tenant policy and commands.ts. A file
   already there is refused unless --force.
-      --config <path> with test init: the mistri.json the suite copies its
+      --config <path> with test: the mistri.json the suite copies its
                       database from (default: the App's own); the suite reads
                       MISTRI_TEST_CONFIG first, when it is set
+      --filter <pat>  with test run: run only tests whose name matches pattern
 
 Connections can also come from a mistri.json:
 
@@ -1231,11 +1242,12 @@ over your own database.
   mistri seed [--app <dir>]       believable rows in an App's writable database
   mistri shot [--app <dir>]       an App's pages as PNG files
   mistri grade [--app <dir>]      an App's pages measured against the rubric
-  mistri test init [--app <dir>]  a starter suite: a journey per role, a permissions matrix
+  mistri test [run|init] [--app <dir>]
+                                  run the App's test suite or scaffold a starter suite
   mistri docs [topic]             the App reference, offline
   mistri explain <check-code|runtime-code>
                                   what a check code or runtime refusal code means, with a fix
-  and: new, deploy, suite, virtual, flags, experiments, analytics, theme, schema, messages,
+  and: new, deploy, completion, suite, virtual, flags, experiments, analytics, theme, schema, messages,
        flows, jobs, audit, secrets, decide, tenant, agent, acp, mcp, upgrade, observe, compare-openapi, api client, api-token, mail-dns,
        doctor, policy, diff, data, perf
 

@@ -26,7 +26,9 @@ import { moduleTypeProblem, typescriptProblem } from './projectSetup.js';
 import { shippedPath } from '../shipped.js';
 import { PREVIEW_ENTRIES } from '../../shared/preview.js';
 
-const AGENT_USAGE = 'mistri agent init [--dir <project>] [--tool claude|codex|cursor|copilot|all] [--force]';
+const AGENT_USAGE =
+  'mistri agent init [--dir <project>] [--tool claude|codex|cursor|copilot|gemini|windsurf|zed|all] [--force]\n' +
+  'mistri agent status [--dir <project>] [--json]';
 
 /* Every tool and the directory it reads project skills from. */
 const SKILL_HOMES = {
@@ -34,8 +36,12 @@ const SKILL_HOMES = {
   codex: '.agents/skills',
   cursor: '.agents/skills',
   copilot: '.agents/skills',
+  gemini: '.gemini/skills',
+  windsurf: '.windsurf/skills',
+  zed: '.agents/skills',
 } as const;
 type Tool = keyof typeof SKILL_HOMES;
+const DEFAULT_TOOLS: readonly Tool[] = ['claude', 'codex', 'cursor', 'copilot'];
 
 const MANIFEST = '.mistri-skill.json';
 const BLOCK_START = '<!-- mistri:skill:start (written by mistri agent init; edits inside are replaced) -->';
@@ -62,17 +68,31 @@ export function entryPoints(): string[] {
 
 class Refusal extends Error {}
 
-interface AgentOptions {
-  dir: string;
-  tools: Tool[];
-  force: boolean;
-}
+type AgentOptions =
+  | { readonly command: 'init'; dir: string; tools: Tool[]; force: boolean }
+  | { readonly command: 'status'; dir: string; json: boolean };
 
 function readFlags(argv: string[]): AgentOptions | 'help' {
   if (argv.length === 0 || argv.some((arg) => arg === '--help' || arg === '-h')) return 'help';
   const [verb, ...rest] = argv;
-  if (verb !== 'init') throw new Refusal(`unknown agent command "${verb}"; the one command is init.`);
-  const options: AgentOptions = { dir: process.cwd(), tools: [], force: false };
+  if (verb === 'status') {
+    const options: Extract<AgentOptions, { command: 'status' }> = { command: 'status', dir: process.cwd(), json: false };
+    for (let i = 0; i < rest.length; i++) {
+      const arg = rest[i];
+      if (arg === '--dir') {
+        const next = rest[++i];
+        if (next === undefined || next.startsWith('-')) throw new Refusal('--dir needs a value.');
+        options.dir = resolve(next);
+      } else if (arg === '--json') {
+        options.json = true;
+      } else {
+        throw new Refusal(`unknown option "${arg}".`);
+      }
+    }
+    return options;
+  }
+  if (verb !== 'init') throw new Refusal(`unknown agent command "${verb}"; use init or status.`);
+  const options: Extract<AgentOptions, { command: 'init' }> = { command: 'init', dir: process.cwd(), tools: [], force: false };
   for (let i = 0; i < rest.length; i++) {
     const arg = rest[i];
     const value = () => {
@@ -90,7 +110,7 @@ function readFlags(argv: string[]): AgentOptions | 'help' {
     } else if (arg === '--force') options.force = true;
     else throw new Refusal(`unknown option "${arg}".`);
   }
-  if (options.tools.length === 0) options.tools = Object.keys(SKILL_HOMES) as Tool[];
+  if (options.tools.length === 0) options.tools = [...DEFAULT_TOOLS];
   return options;
 }
 
@@ -345,6 +365,55 @@ export function runAgent(
   if (!existsSync(options.dir)) {
     err(`mistri: --dir ${options.dir} does not exist.\n`);
     return 1;
+  }
+  if (options.command === 'status') {
+    const version = runtimeVersion();
+    const homes = [...new Set(Object.values(SKILL_HOMES))];
+    const copies = homes.map((home) => {
+      const target = join(options.dir, home, 'mistri');
+      const readers = (Object.keys(SKILL_HOMES) as Tool[]).filter((tool) => SKILL_HOMES[tool] === home);
+      if (!existsSync(join(target, 'SKILL.md'))) {
+        return { path: `${home}/mistri`, tools: readers, status: 'not-installed' as const };
+      }
+      const manifest = readManifest(target);
+      if (!manifest) {
+        return { path: `${home}/mistri`, tools: readers, status: 'unmanaged' as const };
+      }
+      const edits = editsIn(target, manifest.files);
+      const stale = typeof manifest.mistri === 'string' ? olderThan(manifest.mistri, version) : true;
+      return {
+        path: `${home}/mistri`,
+        tools: readers,
+        installedVersion: manifest.mistri ?? null,
+        currentVersion: version,
+        stale,
+        editedFiles: edits,
+        status: edits.length > 0 ? ('modified' as const) : stale ? ('stale' as const) : ('current' as const),
+      };
+    });
+    const agentsFile = join(options.dir, 'AGENTS.md');
+    const agentsBlockPresent = existsSync(agentsFile) && readFileSync(agentsFile, 'utf8').includes(BLOCK_START);
+    if (options.json) {
+      out(`${JSON.stringify({ dir: options.dir, version, agentsBlock: agentsBlockPresent, copies }, null, 2)}\n`);
+    } else {
+      for (const copy of copies) {
+        if (copy.status === 'not-installed') {
+          out(`${copy.path} (${copy.tools.join(', ')}): not installed\n`);
+        } else if (copy.status === 'unmanaged') {
+          out(`${copy.path} (${copy.tools.join(', ')}): unmanaged (no ${MANIFEST})\n`);
+        } else {
+          const detail =
+            copy.status === 'modified'
+              ? `modified (${copy.editedFiles.join(', ')})`
+              : copy.status === 'stale'
+                ? `stale (installed ${copy.installedVersion ?? 'unknown'}, current ${version})`
+                : `up to date (${copy.installedVersion ?? version})`;
+          out(`${copy.path} (${copy.tools.join(', ')}): ${detail}\n`);
+        }
+      }
+      out(`AGENTS.md: ${agentsBlockPresent ? 'mistri block present' : 'no mistri block'}\n`);
+    }
+    return 0;
   }
   const homes = [...new Set(options.tools.map((tool) => SKILL_HOMES[tool]))];
   let kept = false;

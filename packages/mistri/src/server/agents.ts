@@ -154,6 +154,7 @@ export { createMistriAcpAgentSession } from './acp/acpAgentServer.js';
 export type { MistriAcpAgentSessionOptions, MistriAcpSlashCommand, MistriAcpSlashCommandResult } from './acp/acpAgentServer.js';
 export {
   closeAgentStream,
+  configureAgentStreamTransport,
   createAgentStreamBridge,
   publishAgentEvent,
   readAgentStreamHistory,
@@ -164,6 +165,7 @@ export type {
   AgentStreamEnvelope,
   AgentStreamPublishOptions,
   AgentStreamSubscribeOptions,
+  AgentStreamTransport,
 } from './agents/agentStream.js';
 export { createAgentRetriever } from './agents/agentRetrieval.js';
 export type {

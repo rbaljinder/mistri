@@ -88,8 +88,18 @@ import { SearchUnavailable, type SearchDocument, type SearchIndex, type SearchSc
 /** The document field that holds a tenant-owned record's tenant (appSearchRuntime.ts); kept in every table, unindexed. */
 const TENANT_FIELD = 'mistri_tenant';
 
-/** The text-search configuration on every vector and every query: no stemming, no stop words. */
-const TEXT_CONFIG = 'simple';
+/** Default text-search configuration on vectors and queries: no stemming, no stop words. */
+const DEFAULT_TEXT_CONFIG = 'simple';
+
+/** Safe PostgreSQL text-search configuration name: letters, digits and underscores, starting with a letter or underscore. */
+const TEXT_CONFIG_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]{0,62}$/;
+
+const textSearchConfigOf = (value: string): string => {
+  if (!TEXT_CONFIG_IDENTIFIER.test(value)) {
+    throw new Error(`A Postgres text-search configuration "${value}" is not a valid identifier of letters, digits and underscores.`);
+  }
+  return value;
+};
 
 /** A name this file interpolates into SQL: word characters only, so no quoting is ever needed beyond the quotes themselves. */
 const isIdentifier = (name: string): boolean => /^[A-Za-z0-9_]+$/.test(name);
@@ -168,13 +178,13 @@ const tsqueryOf = (phrase: string): string | undefined => {
 };
 
 /** The `CREATE TABLE` for a collection: the key, each field as text, the tenant as text, one generated vector per field. */
-const createTableSql = (table: string, fields: readonly string[], ifNotExists: boolean): string => {
+const createTableSql = (table: string, fields: readonly string[], ifNotExists: boolean, textConfig: string): string => {
   const parts = [
     '"id" text NOT NULL',
     ...fields.map((field) => `"${field}" text`),
     `"${TENANT_FIELD}" text`,
     ...fields.map(
-      (field) => `"${vectorColumn(field)}" tsvector GENERATED ALWAYS AS (to_tsvector('${TEXT_CONFIG}', coalesce("${field}", ''))) STORED`,
+      (field) => `"${vectorColumn(field)}" tsvector GENERATED ALWAYS AS (to_tsvector('${textConfig}', coalesce("${field}", ''))) STORED`,
     ),
   ];
   return `CREATE TABLE ${ifNotExists ? 'IF NOT EXISTS ' : ''}"${table}" (${parts.join(', ')})`;
@@ -232,6 +242,7 @@ async function openPool(connectionString: string): Promise<PgPool> {
 /** One collection's table, in one database. */
 export class PostgresTsvectorIndex implements SearchIndex {
   readonly collectionPrefix: string;
+  readonly textConfig: string;
   private pool: PgPool | undefined;
   private poolOpening: Promise<PgPool> | undefined;
   /** The searchable fields each table held when last read; see `readFields` for when it is read again. */
@@ -240,8 +251,10 @@ export class PostgresTsvectorIndex implements SearchIndex {
   constructor(
     private readonly connectionString: string,
     collectionPrefix: string,
+    textConfig: string = DEFAULT_TEXT_CONFIG,
   ) {
     this.collectionPrefix = collectionPrefix;
+    this.textConfig = textSearchConfigOf(textConfig);
   }
 
   /** The pool, opened on first use with single-flight coalescing, never at plug-in, so a deployment that declares the connection but serves no searched App never connects. */
@@ -277,7 +290,7 @@ export class PostgresTsvectorIndex implements SearchIndex {
     const pool = await this.db();
     let held = await this.readFields(table);
     if (!held) {
-      await pool.query(createTableSql(table, wanted, true));
+      await pool.query(createTableSql(table, wanted, true, this.textConfig));
       await pool.query(keyIndexSql(table, true));
       await pool.query(tenantIndexSql(table, true));
       for (const field of wanted) {
@@ -303,7 +316,7 @@ export class PostgresTsvectorIndex implements SearchIndex {
       const next = [...current, ...missing];
       if (missing.length) {
         await client.query(`DROP TABLE IF EXISTS "${temp}"`);
-        await client.query(createTableSql(temp, next, false));
+        await client.query(createTableSql(temp, next, false, this.textConfig));
         const columns = ['id', ...current, TENANT_FIELD];
         await client.query(`INSERT INTO "${temp}"(${quoted(columns)}) SELECT ${quoted(columns)} FROM "${table}"`);
         await client.query(`DROP TABLE "${table}"`);
@@ -454,7 +467,7 @@ export class PostgresTsvectorIndex implements SearchIndex {
     params.push(Math.floor(limit));
     const pool = await this.db();
     const { rows } = await pool.query(
-      `SELECT "${table}"."id" FROM "${table}" CROSS JOIN LATERAL to_tsquery('${TEXT_CONFIG}', $1) AS q WHERE ${where} ORDER BY (${rank}) DESC, "${table}"."id" ASC LIMIT $${params.length}`,
+      `SELECT "${table}"."id" FROM "${table}" CROSS JOIN LATERAL to_tsquery('${this.textConfig}', $1) AS q WHERE ${where} ORDER BY (${rank}) DESC, "${table}"."id" ASC LIMIT $${params.length}`,
       params,
     );
     return rows.map((row) => String(row.id));
@@ -492,14 +505,24 @@ export class PostgresTsvectorIndex implements SearchIndex {
           where += ` AND "${table}"."${scope.field}" = $${params.length}`;
         }
         const rank = asked.map((field, at) => `${asked.length - at} * ts_rank("${table}"."${vectorColumn(field)}", q)`).join(' + ');
-        const headlineField = asked[0]!;
+        const headlineExpr =
+          asked.length === 1
+            ? `ts_headline('${this.textConfig}', coalesce("${table}"."${asked[0]!}", ''), q, 'StartSel=<mark>, StopSel=</mark>, MaxFragments=1')`
+            : `CASE ${asked
+                .map(
+                  (field) =>
+                    `WHEN "${table}"."${vectorColumn(field)}" @@ q THEN ts_headline('${this.textConfig}', coalesce("${table}"."${field}", ''), q, 'StartSel=<mark>, StopSel=</mark>, MaxFragments=1')`,
+                )
+                .join(
+                  ' ',
+                )} ELSE ts_headline('${this.textConfig}', coalesce("${table}"."${asked[0]!}", ''), q, 'StartSel=<mark>, StopSel=</mark>, MaxFragments=1') END`;
         params.push(Math.floor(limit));
         const pool = await this.db();
         const { rows } = await pool.query(
           `SELECT "${table}"."id", (${rank}) AS score, ` +
-            `ts_headline('${TEXT_CONFIG}', coalesce("${table}"."${headlineField}", ''), q, 'StartSel=<mark>, StopSel=</mark>, MaxFragments=1') AS snippet, ` +
+            `${headlineExpr} AS snippet, ` +
             `COUNT(*) OVER() AS total ` +
-            `FROM "${table}" CROSS JOIN LATERAL to_tsquery('${TEXT_CONFIG}', $1) AS q ` +
+            `FROM "${table}" CROSS JOIN LATERAL to_tsquery('${this.textConfig}', $1) AS q ` +
             `WHERE ${where} ORDER BY (${rank}) DESC, "${table}"."id" ASC LIMIT $${params.length}`,
           params,
         );
@@ -530,19 +553,31 @@ export class PostgresTsvectorIndex implements SearchIndex {
             tenantFilter,
           ])
         : await pool.query(`SELECT "id", coalesce("${TENANT_FIELD}", '') AS tenant FROM "${collection}"`);
-    const stale = rows.filter((row) => {
+    const staleByTenant = new Map<string, string[]>();
+    let staleCount = 0;
+    for (const row of rows) {
       const id = String(row.id);
       const tenant = String(row.tenant ?? '');
       const composite = tenant ? `${tenant}\0${id}` : id;
-      return !keepKeys.has(composite) && !keepKeys.has(id);
-    });
-    if (!stale.length) return 0;
-    for (const row of stale) {
-      const id = String(row.id);
-      const tenant = String(row.tenant ?? '');
-      await pool.query(`DELETE FROM "${collection}" WHERE "id" = $1 AND coalesce("${TENANT_FIELD}", '') = $2`, [id, tenant]);
+      if (!keepKeys.has(composite) && !keepKeys.has(id)) {
+        const list = staleByTenant.get(tenant) ?? [];
+        list.push(id);
+        staleByTenant.set(tenant, list);
+        staleCount += 1;
+      }
     }
-    return stale.length;
+    if (!staleCount) return 0;
+    const BATCH = 500;
+    for (const [tenant, ids] of staleByTenant) {
+      for (let i = 0; i < ids.length; i += BATCH) {
+        const chunk = ids.slice(i, i + BATCH);
+        await pool.query(`DELETE FROM "${collection}" WHERE coalesce("${TENANT_FIELD}", '') = $1 AND "id" = ANY($2::text[])`, [
+          tenant,
+          chunk,
+        ]);
+      }
+    }
+    return staleCount;
   }
 
   /** Runs `run`; a statement that meets an undefined column ran against a stale field list, so it runs once more on a fresh one. */

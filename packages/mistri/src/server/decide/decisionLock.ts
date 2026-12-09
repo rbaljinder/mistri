@@ -29,7 +29,7 @@ const DECISIONS_LOCK = 'decisions.lock';
 
 const HEAD = /^decision ([A-Za-z][A-Za-z0-9_]{0,55}) v([1-9][0-9]{0,8}) ([0-9a-f]{12})$/;
 const PIN =
-  /^pin ([A-Za-z][A-Za-z0-9_]{0,55}) v([1-9][0-9]{0,8}) (jev|anthropic) (\S{1,128}) error ([0-9]+(?:\.[0-9]+)?) n ([0-9]{1,9}) at ([0-9]{4}-[0-9]{2}-[0-9]{2})$/;
+  /^pin ([A-Za-z][A-Za-z0-9_]{0,55}) v([1-9][0-9]{0,8}) (jev|anthropic|openai|google|openai-compatible) (\S{1,128}) error ([0-9]+(?:\.[0-9]+)?) n ([0-9]{1,9}) at ([0-9]{4}-[0-9]{2}-[0-9]{2})$/;
 
 interface DecisionPin {
   readonly version: number;

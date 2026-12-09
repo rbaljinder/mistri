@@ -921,6 +921,12 @@ export function runUpgrade(
         return 2;
       }
       dir = value;
+    } else if (arg === '--config') {
+      const value = argv[++i];
+      if (!value || value.startsWith('-')) {
+        err(`mistri: --config needs a file path.\n${UPGRADE_USAGE}\n`);
+        return 2;
+      }
     } else if (arg === '--help' || arg === '-h') {
       out(
         `${UPGRADE_USAGE}\n\nRewrites an App's source to the names this mistri reads: tablewalk/app and the other entry points of the\n` +

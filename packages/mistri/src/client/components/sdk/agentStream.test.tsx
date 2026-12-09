@@ -230,6 +230,54 @@ describe('useAgentStream', () => {
     });
     expect(screen.getByTestId('conn').textContent).toBe('closed');
   });
+
+  test('normalizes ACP diff, nested permission_request/permission_resolved, tool_call_update, plan, and mode_changed events', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      sseResponse(
+        [
+          'event: hello\ndata: {"sessionId":"s-acp"}\n\n',
+          'id: 1\nevent: agent\ndata: {"seq":1,"sessionId":"s-acp","timestamp":1,"event":"tool_call","data":{"id":"tc-1","name":"edit_file","title":"Edit README"}}\n\n',
+          'id: 2\nevent: agent\ndata: {"seq":2,"sessionId":"s-acp","timestamp":2,"event":"tool_call_update","data":{"id":"tc-1","title":"Edited README","status":"completed","output":{"lines":4}}}\n\n',
+          'id: 3\nevent: agent\ndata: {"seq":3,"sessionId":"s-acp","timestamp":3,"event":"permission_request","data":{"sessionId":"s-acp","request":{"id":"acp_perm_1","toolName":"write_file","title":"Write src/a.ts","destructive":true,"input":{"path":"src/a.ts"}},"options":[]}}\n\n',
+          'id: 4\nevent: agent\ndata: {"seq":4,"sessionId":"s-acp","timestamp":4,"event":"diff","data":{"sessionId":"s-acp","path":"src/a.ts","oldText":"const a = 1;","newText":"const a = 2;"}}\n\n',
+          'id: 5\nevent: agent\ndata: {"seq":5,"sessionId":"s-acp","timestamp":5,"event":"plan","data":{"sessionId":"s-acp","entries":[{"content":"Inspect","status":"completed"},{"content":"Patch","status":"in_progress","priority":"high"}]}}\n\n',
+          'id: 6\nevent: agent\ndata: {"seq":6,"sessionId":"s-acp","timestamp":6,"event":"mode_changed","data":{"sessionId":"s-acp","mode":"plan"}}\n\n',
+          'id: 7\nevent: agent\ndata: {"seq":7,"sessionId":"s-acp","timestamp":7,"event":"permission_resolved","data":{"sessionId":"s-acp","requestId":"acp_perm_1","decision":{"outcome":"allow_once"}}}\n\n',
+          'id: 8\nevent: agent\ndata: {"seq":8,"sessionId":"s-acp","timestamp":8,"event":"done","data":{}}\n\n',
+        ].join(''),
+      ),
+    );
+
+    function Harness() {
+      const s = useAgentStream('s-acp', { reconnect: false });
+      return (
+        <div>
+          <span data-testid="status">{s.status}</span>
+          <span data-testid="approvals">{s.pendingApprovals.length}</span>
+          <span data-testid="tool-label">{s.toolCalls[0]?.label ?? ''}</span>
+          <span data-testid="tool-output">{s.toolCalls[0]?.output ?? ''}</span>
+          <span data-testid="diff-patch">{s.diffs[0]?.patch ?? ''}</span>
+          <span data-testid="plan-count">{s.plan.length}</span>
+          <span data-testid="plan-first">{s.plan[0]?.content ?? ''}</span>
+          <span data-testid="mode">{s.mode ?? ''}</span>
+        </div>
+      );
+    }
+
+    render(<Harness />);
+    await waitFor(() => {
+      expect(screen.getByTestId('status').textContent).toBe('done');
+    });
+
+    expect(screen.getByTestId('approvals').textContent).toBe('0');
+    expect(screen.getByTestId('tool-label').textContent).toBe('Edited README');
+    expect(screen.getByTestId('tool-output').textContent).toBe('{"lines":4}');
+    expect(screen.getByTestId('diff-patch').textContent).toContain('-const a = 1;');
+    expect(screen.getByTestId('diff-patch').textContent).toContain('+const a = 2;');
+    expect(screen.getByTestId('plan-count').textContent).toBe('2');
+    expect(screen.getByTestId('plan-first').textContent).toBe('Inspect');
+    expect(screen.getByTestId('mode').textContent).toBe('plan');
+  });
 });
 
 describe('useAgentStreams', () => {

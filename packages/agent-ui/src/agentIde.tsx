@@ -188,9 +188,23 @@ const AgentThreadToolRow = memo(function AgentThreadToolRow({ tool, maxOutputCha
   );
 });
 
+function isSafeMarkdownHref(rawHref: string): boolean {
+  const trimmed = rawHref.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('#') || (trimmed.startsWith('/') && !trimmed.startsWith('//'))) {
+    return true;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:' || parsed.protocol === 'mailto:';
+  } catch {
+    return false;
+  }
+}
+
 function renderInlineFormatted(text: string): ReactNode[] {
   const tokens: ReactNode[] = [];
-  const pattern = /(`[^`]+`|\*\*[^*]+\*\*)/g;
+  const pattern = /(`[^`]+`|\[([^\]\n]+)\]\(([^)\s]+)\)|\*\*[^*\n]+\*\*|\*(?!\s)([^*\n]+?)(?<!\s)\*)/g;
   let last = 0;
   let key = 0;
   for (const match of text.matchAll(pattern)) {
@@ -203,8 +217,29 @@ function renderInlineFormatted(text: string): ReactNode[] {
           {raw.slice(1, -1)}
         </code>,
       );
-    } else {
+    } else if (raw.startsWith('[')) {
+      const linkText = match[2] ?? '';
+      const href = match[3] ?? '';
+      if (isSafeMarkdownHref(href)) {
+        const external = /^https?:/i.test(href.trim());
+        tokens.push(
+          <a
+            key={key++}
+            className="kit-agent-msg-link"
+            href={href.trim()}
+            target={external ? '_blank' : undefined}
+            rel={external ? 'noopener noreferrer' : undefined}
+          >
+            {linkText}
+          </a>,
+        );
+      } else {
+        tokens.push(linkText);
+      }
+    } else if (raw.startsWith('**')) {
       tokens.push(<strong key={key++}>{raw.slice(2, -2)}</strong>);
+    } else {
+      tokens.push(<em key={key++}>{match[4] ?? raw.slice(1, -1)}</em>);
     }
     last = idx + raw.length;
   }
@@ -212,10 +247,23 @@ function renderInlineFormatted(text: string): ReactNode[] {
   return tokens;
 }
 
+function parseTableRow(line: string): string[] {
+  const trimmed = line.trim().replace(/^\|/, '').replace(/\|$/, '');
+  return trimmed.split('|').map((cell) => cell.trim());
+}
+
+function isTableSeparator(line: string): boolean {
+  const trimmed = line.trim();
+  if (!trimmed.includes('|')) return false;
+  const cells = parseTableRow(trimmed);
+  return cells.length > 0 && cells.every((cell) => /^:?-{3,}:?$/.test(cell));
+}
+
 function TextSegmentView({ text }: { readonly text: string }) {
   const lines = text.split('\n');
   const blocks: ReactNode[] = [];
-  let listItems: string[] = [];
+  let ulItems: string[] = [];
+  let olItems: string[] = [];
   let paraLines: string[] = [];
   let key = 0;
 
@@ -230,33 +278,129 @@ function TextSegmentView({ text }: { readonly text: string }) {
     paraLines = [];
   };
 
-  const flushList = () => {
-    if (!listItems.length) return;
+  const flushUl = () => {
+    if (!ulItems.length) return;
     blocks.push(
       <ul key={key++} className="kit-agent-msg-list">
-        {listItems.map((item, idx) => (
+        {ulItems.map((item, idx) => (
           <li key={idx}>{renderInlineFormatted(item)}</li>
         ))}
       </ul>,
     );
-    listItems = [];
+    ulItems = [];
   };
 
-  for (const line of lines) {
+  const flushOl = () => {
+    if (!olItems.length) return;
+    blocks.push(
+      <ol key={key++} className="kit-agent-msg-list">
+        {olItems.map((item, idx) => (
+          <li key={idx}>{renderInlineFormatted(item)}</li>
+        ))}
+      </ol>,
+    );
+    olItems = [];
+  };
+
+  const flushAll = () => {
+    flushPara();
+    flushUl();
+    flushOl();
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    const trimmed = line.trim();
+
+    if (!trimmed) {
+      flushAll();
+      continue;
+    }
+
+    // GFM pipe table: header row + separator row + body rows
+    if (line.includes('|') && i + 1 < lines.length && isTableSeparator(lines[i + 1]!)) {
+      flushAll();
+      const headers = parseTableRow(line);
+      const rows: string[][] = [];
+      i += 2;
+      while (i < lines.length && lines[i]!.includes('|') && lines[i]!.trim() !== '') {
+        rows.push(parseTableRow(lines[i]!));
+        i++;
+      }
+      i--;
+      blocks.push(
+        <div key={key++} className="kit-agent-msg-table-wrap">
+          <table className="kit-agent-msg-table">
+            <thead>
+              <tr>
+                {headers.map((header, colIdx) => (
+                  <th key={colIdx}>{renderInlineFormatted(header)}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row, rowIdx) => (
+                <tr key={rowIdx}>
+                  {headers.map((_, colIdx) => (
+                    <td key={colIdx}>{renderInlineFormatted(row[colIdx] ?? '')}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>,
+      );
+      continue;
+    }
+
+    const heading = /^(#{1,3})\s+(.+)$/.exec(trimmed);
+    if (heading) {
+      flushAll();
+      const level = heading[1]!.length;
+      const content = renderInlineFormatted(heading[2]!);
+      if (level === 1) {
+        blocks.push(
+          <h3 key={key++} className="kit-agent-msg-h kit-agent-msg-h1">
+            {content}
+          </h3>,
+        );
+      } else if (level === 2) {
+        blocks.push(
+          <h4 key={key++} className="kit-agent-msg-h kit-agent-msg-h2">
+            {content}
+          </h4>,
+        );
+      } else {
+        blocks.push(
+          <h5 key={key++} className="kit-agent-msg-h kit-agent-msg-h3">
+            {content}
+          </h5>,
+        );
+      }
+      continue;
+    }
+
     const bullet = /^\s*[-*]\s+(.+)$/.exec(line);
     if (bullet) {
       flushPara();
-      listItems.push(bullet[1]!);
-    } else if (!line.trim()) {
-      flushPara();
-      flushList();
-    } else {
-      flushList();
-      paraLines.push(line);
+      flushOl();
+      ulItems.push(bullet[1]!);
+      continue;
     }
+
+    const ordered = /^\s*\d+\.\s+(.+)$/.exec(line);
+    if (ordered) {
+      flushPara();
+      flushUl();
+      olItems.push(ordered[1]!);
+      continue;
+    }
+
+    flushUl();
+    flushOl();
+    paraLines.push(line);
   }
-  flushPara();
-  flushList();
+  flushAll();
 
   return <>{blocks}</>;
 }

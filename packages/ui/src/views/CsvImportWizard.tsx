@@ -12,7 +12,7 @@ import { cx } from '../internal/cx.js';
 import { coerceCsvNumber, headerSimilarity, parseCsvText } from './csvRules.js';
 
 /** Supported schema column data type in `CsvImportWizard`. */
-export type CsvFieldType = 'string' | 'number' | 'date' | 'email';
+export type CsvFieldType = 'string' | 'number' | 'date' | 'email' | 'boolean' | 'enum' | 'money' | 'url';
 
 /** Target schema field definition for `CsvImportWizard`. */
 export interface CsvSchemaField {
@@ -20,6 +20,8 @@ export interface CsvSchemaField {
   label: string;
   required?: boolean;
   type?: CsvFieldType;
+  /** Allowed values when `type` is `'enum'`. */
+  options?: readonly string[];
   description?: string;
 }
 
@@ -37,11 +39,14 @@ export interface CsvCellIssue {
   message: string;
 }
 
+/** Coerced cell value emitted by `CsvImportWizard`. */
+export type CsvCellValue = string | number | boolean | null;
+
 /** Validated CSV row record with coerced field values and cell diagnostics. */
 export interface CsvValidatedRow {
   rowNumber: number;
   rawCells: string[];
-  record: Record<string, string | number | null>;
+  record: Record<string, CsvCellValue>;
   displayValues: Record<string, string>;
   issues: Record<string, CsvCellIssue>;
   valid: boolean;
@@ -49,7 +54,7 @@ export interface CsvValidatedRow {
 
 /** Committed import payload emitted by `CsvImportWizard`. */
 export interface CsvImportResult {
-  records: Array<Record<string, string | number | null>>;
+  records: Array<Record<string, CsvCellValue>>;
   validCount: number;
   issueRowCount: number;
   skippedCount: number;
@@ -81,6 +86,175 @@ export interface CsvImportPlan {
   };
 }
 
+/** Localized UI strings for `CsvImportWizard`. */
+export interface CsvImportWizardWords {
+  progressAriaLabel: string;
+  stepSourceTitle: string;
+  stepSourceDescription: string;
+  stepMappingTitle: string;
+  stepMappingDescription: string;
+  stepDryRunTitle: string;
+  stepDryRunDescription: string;
+  sourceHeading: string;
+  sourceDescriptionWithSample: string;
+  sourceDescription: string;
+  loadSample: string;
+  clear: string;
+  loadedFile: (fileName: string) => string;
+  replaceFileHint: string;
+  dropzonePrompt: string;
+  dropzoneHint: string;
+  rawCsvLabel: string;
+  rawCsvPlaceholder: string;
+  parseErrorTitle: string;
+  columnsCount: (count: number) => string;
+  rowsCount: (count: number) => string;
+  delimiterComma: string;
+  delimiterSemicolon: string;
+  delimiterTab: string;
+  delimiterSeparated: (name: string) => string;
+  pasteHint: string;
+  mapColumnsButton: string;
+  mappingHeading: string;
+  mappingDescription: string;
+  autoMatchButton: string;
+  targetSchemaFields: string;
+  requiredMappedTally: (mapped: number, total: number) => string;
+  duplicateMappingTitle: string;
+  duplicateMappingDescription: (fields: string) => string;
+  csvHeaderColumn: string;
+  sampleValuesColumn: string;
+  targetFieldColumn: string;
+  ignoreColumnOption: string;
+  ignoreColumnText: string;
+  targetFieldAriaLabel: (header: string) => string;
+  emptyValue: string;
+  backButton: string;
+  missingRequiredHint: (fields: string) => string;
+  runValidationButton: string;
+  committedTitle: (count: number) => string;
+  committedWithSkipped: (valid: number, skipped: number) => string;
+  committedClean: (count: number) => string;
+  importAnotherButton: string;
+  totalRowsLabel: string;
+  validRowsLabel: string;
+  warningsLabel: string;
+  cellCountSuffix: (count: number) => string;
+  allRowsTab: (count: number) => string;
+  issuesOnlyTab: (count: number) => string;
+  skipInvalidLabel: (count: number) => string;
+  planErrorTitle: string;
+  planBuildError: string;
+  planApplyError: string;
+  rowColumn: string;
+  statusColumn: string;
+  actionCreate: string;
+  actionUpdate: string;
+  actionSkip: string;
+  actionError: string;
+  statusValid: string;
+  statusTypeError: string;
+  statusWarning: string;
+  previewCapNote: (shown: number, total: number) => string;
+  backToMappingButton: string;
+  commitButtonWithCount: (label: string, count: number) => string;
+  issueRequiredEmpty: (fieldLabel: string) => string;
+  issueAmbiguousNumber: (val: string, fieldLabel: string) => string;
+  issueInvalidNumber: (val: string, fieldLabel: string) => string;
+  issueInvalidEmail: (val: string) => string;
+  issueInvalidDate: (val: string) => string;
+  issueInvalidBoolean: (val: string, fieldLabel: string) => string;
+  issueInvalidEnum: (val: string, fieldLabel: string, options: string) => string;
+  issueInvalidMoney: (val: string, fieldLabel: string) => string;
+  issueInvalidUrl: (val: string) => string;
+}
+
+const DEFAULT_CSV_WORDS: CsvImportWizardWords = {
+  progressAriaLabel: 'Import progress',
+  stepSourceTitle: 'Source CSV',
+  stepSourceDescription: 'Paste, upload, or load sample',
+  stepMappingTitle: 'Column mapping',
+  stepMappingDescription: 'Match headers to target schema',
+  stepDryRunTitle: 'Dry run and commit',
+  stepDryRunDescription: 'Validate types & commit import',
+  sourceHeading: 'Provide source CSV data',
+  sourceDescriptionWithSample:
+    'Upload a .csv file, paste comma-separated rows directly, or load sample records to test dry-run validation.',
+  sourceDescription: 'Upload a .csv file or paste comma-separated rows directly.',
+  loadSample: 'Load sample dataset',
+  clear: 'Clear',
+  loadedFile: (fileName) => `Loaded ${fileName}`,
+  replaceFileHint: 'Click or drop another .csv file to replace',
+  dropzonePrompt: 'Drop a .csv file here, or click to browse',
+  dropzoneHint: 'RFC-4180 compliant — supports quoted commas & UTF-8 text',
+  rawCsvLabel: 'Raw CSV Content',
+  rawCsvPlaceholder: 'column_a,column_b\nvalue_1,value_2',
+  parseErrorTitle: 'This CSV could not be read to the end',
+  columnsCount: (count) => `${count} columns`,
+  rowsCount: (count) => `${count} ${count === 1 ? 'data row' : 'data rows'}`,
+  delimiterComma: 'Comma',
+  delimiterSemicolon: 'Semicolon',
+  delimiterTab: 'Tab',
+  delimiterSeparated: (name) => `${name}-separated`,
+  pasteHint: 'Paste or upload CSV rows with a header line to continue.',
+  mapColumnsButton: 'Map columns',
+  mappingHeading: 'Map CSV columns to target schema',
+  mappingDescription:
+    'Columns were auto-matched by header similarity. Ensure all required schema fields are mapped before running dry-run validation.',
+  autoMatchButton: 'Auto-Match',
+  targetSchemaFields: 'Target schema fields',
+  requiredMappedTally: (mapped, total) => `${mapped} of ${total} required mapped`,
+  duplicateMappingTitle: 'Duplicate column mapping',
+  duplicateMappingDescription: (fields) => `Each target field can only be mapped once: ${fields}.`,
+  csvHeaderColumn: 'CSV Header',
+  sampleValuesColumn: 'Sample values',
+  targetFieldColumn: 'Target schema field',
+  ignoreColumnOption: '— Ignore column —',
+  ignoreColumnText: 'Ignore column',
+  targetFieldAriaLabel: (header) => `Target schema field for ${header}`,
+  emptyValue: 'Empty',
+  backButton: 'Back',
+  missingRequiredHint: (fields) => `Missing required: ${fields}`,
+  runValidationButton: 'Run dry-run validation',
+  committedTitle: (count) => `Import committed — ${count} ${count === 1 ? 'record' : 'records'} imported`,
+  committedWithSkipped: (valid, skipped) => `${valid} clean rows committed and ${skipped} rows with validation issues were skipped.`,
+  committedClean: (count) => `All ${count} rows passed dry-run checks and were committed cleanly.`,
+  importAnotherButton: 'Import another CSV',
+  totalRowsLabel: 'Total rows',
+  validRowsLabel: 'Valid rows',
+  warningsLabel: 'Warnings / type mismatches',
+  cellCountSuffix: (count) => `(${count} ${count === 1 ? 'cell' : 'cells'})`,
+  allRowsTab: (count) => `All rows (${count})`,
+  issuesOnlyTab: (count) => `Issues only (${count})`,
+  skipInvalidLabel: (count) => `Skip ${count} ${count === 1 ? 'row' : 'rows'} with issues on commit`,
+  planErrorTitle: 'Import plan error',
+  planBuildError: 'Unable to build import plan.',
+  planApplyError: 'Unable to apply import plan.',
+  rowColumn: 'Row',
+  statusColumn: 'Status',
+  actionCreate: 'Create',
+  actionUpdate: 'Update',
+  actionSkip: 'Skip',
+  actionError: 'Error',
+  statusValid: 'Valid',
+  statusTypeError: 'Type error',
+  statusWarning: 'Warning',
+  previewCapNote: (shown, total) =>
+    `Showing the first ${shown} of ${total} rows. Every row is validated and counted above, whether or not it is drawn here.`,
+  backToMappingButton: 'Back to Mapping',
+  commitButtonWithCount: (label, count) => `${label} (${count} ${count === 1 ? 'row' : 'rows'})`,
+  issueRequiredEmpty: (fieldLabel) => `Required field "${fieldLabel}" is empty`,
+  issueAmbiguousNumber: (val, fieldLabel) =>
+    `"${val}" could be read two ways for "${fieldLabel}" (a thousands comma or a decimal comma); it is kept as text`,
+  issueInvalidNumber: (val, fieldLabel) => `Expected number for "${fieldLabel}", got "${val}"`,
+  issueInvalidEmail: (val) => `Invalid email address "${val}"`,
+  issueInvalidDate: (val) => `Unrecognized date "${val}" (expected YYYY-MM-DD)`,
+  issueInvalidBoolean: (val, fieldLabel) => `Expected boolean (true/false/yes/no/1/0) for "${fieldLabel}", got "${val}"`,
+  issueInvalidEnum: (val, fieldLabel, options) => `Invalid value "${val}" for "${fieldLabel}" (expected one of: ${options})`,
+  issueInvalidMoney: (val, fieldLabel) => `Expected monetary amount for "${fieldLabel}", got "${val}"`,
+  issueInvalidUrl: (val) => `Invalid URL "${val}" (expected http:// or https://)`,
+};
+
 /** Props for the `CsvImportWizard` component. */
 export interface CsvImportWizardProps {
   schemaFields?: ReadonlyArray<CsvSchemaField>;
@@ -97,6 +271,7 @@ export interface CsvImportWizardProps {
   planLabel?: string;
   replanLabel?: string;
   applyLabel?: string;
+  words?: Partial<CsvImportWizardWords>;
   className?: string;
   ref?: Ref<HTMLDivElement>;
 }
@@ -105,8 +280,6 @@ const IGNORE_VALUE = '__nx_ignore__';
 
 /* The most rows the dry-run table draws. The counts above it, and the import itself, cover every row. */
 const PREVIEW_ROW_CAP = 200;
-
-const DELIMITER_NAMES = { ',': 'Comma', ';': 'Semicolon', '\t': 'Tab' } as const;
 
 const EMPTY_SCHEMA_FIELDS: readonly CsvSchemaField[] = [];
 
@@ -151,12 +324,28 @@ function autoMatchColumns(headers: string[], schemaFields: readonly CsvSchemaFie
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const TRUE_TOKENS = new Set(['true', 'yes', 'y', '1', 'on']);
+const FALSE_TOKENS = new Set(['false', 'no', 'n', '0', 'off']);
+const CURRENCY_STRIP_RE = /(?:^[\s$€£¥₹CHF]+|(?:USD|EUR|GBP|CAD|AUD|JPY|INR|CHF)\s*|\s*(?:USD|EUR|GBP|CAD|AUD|JPY|INR|CHF)$|[$€£¥₹])/gi;
+
+function coerceCsvMoney(raw: string): ReturnType<typeof coerceCsvNumber> {
+  const trimmed = raw.trim();
+  const accountingNeg = /^\((.+)\)$/.exec(trimmed);
+  const body = (accountingNeg ? accountingNeg[1]! : trimmed).replace(CURRENCY_STRIP_RE, '').trim();
+  if (!body) return { kind: 'invalid' };
+  const parsed = coerceCsvNumber(body);
+  if (accountingNeg && parsed.kind === 'number') {
+    return { kind: 'number', value: -Math.abs(parsed.value) };
+  }
+  return parsed;
+}
 
 function validateAndCoerceCell(
   rawValue: string,
   field: CsvSchemaField,
+  w: CsvImportWizardWords,
 ): {
-  coerced: string | number | null;
+  coerced: CsvCellValue;
   issue?: CsvCellIssue;
 } {
   const val = rawValue.trim();
@@ -170,7 +359,7 @@ function validateAndCoerceCell(
           fieldKey: field.key,
           fieldLabel: field.label,
           severity: 'critical',
-          message: `Required field "${field.label}" is empty`,
+          message: w.issueRequiredEmpty(field.label),
         },
       };
     }
@@ -191,7 +380,7 @@ function validateAndCoerceCell(
           fieldKey: field.key,
           fieldLabel: field.label,
           severity,
-          message: `"${val}" could be read two ways for "${field.label}" (a thousands comma or a decimal comma); it is kept as text`,
+          message: w.issueAmbiguousNumber(val, field.label),
         },
       };
     }
@@ -201,7 +390,87 @@ function validateAndCoerceCell(
         fieldKey: field.key,
         fieldLabel: field.label,
         severity,
-        message: `Expected number for "${field.label}", got "${val}"`,
+        message: w.issueInvalidNumber(val, field.label),
+      },
+    };
+  }
+
+  if (fieldType === 'money') {
+    const read = coerceCsvMoney(val);
+    if (read.kind === 'number') return { coerced: read.value };
+    if (read.kind === 'text' && read.reason === 'too-large') return { coerced: read.value };
+    if (read.kind === 'text') {
+      return {
+        coerced: read.value,
+        issue: {
+          fieldKey: field.key,
+          fieldLabel: field.label,
+          severity,
+          message: w.issueAmbiguousNumber(val, field.label),
+        },
+      };
+    }
+    return {
+      coerced: null,
+      issue: {
+        fieldKey: field.key,
+        fieldLabel: field.label,
+        severity,
+        message: w.issueInvalidMoney(val, field.label),
+      },
+    };
+  }
+
+  if (fieldType === 'boolean') {
+    const lower = val.toLowerCase();
+    if (TRUE_TOKENS.has(lower)) return { coerced: true };
+    if (FALSE_TOKENS.has(lower)) return { coerced: false };
+    return {
+      coerced: null,
+      issue: {
+        fieldKey: field.key,
+        fieldLabel: field.label,
+        severity,
+        message: w.issueInvalidBoolean(val, field.label),
+      },
+    };
+  }
+
+  if (fieldType === 'enum') {
+    if (field.options && field.options.length > 0) {
+      const exact = field.options.find((opt) => opt === val);
+      if (exact !== undefined) return { coerced: exact };
+      const ci = field.options.find((opt) => opt.toLowerCase() === val.toLowerCase());
+      if (ci !== undefined) return { coerced: ci };
+      return {
+        coerced: val,
+        issue: {
+          fieldKey: field.key,
+          fieldLabel: field.label,
+          severity,
+          message: w.issueInvalidEnum(val, field.label, field.options.join(', ')),
+        },
+      };
+    }
+    return { coerced: val };
+  }
+
+  if (fieldType === 'url') {
+    try {
+      const parsed = new URL(val);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        return { coerced: parsed.toString() };
+      }
+    } catch {
+      /* fall through to invalid URL issue */
+    }
+    return {
+      coerced: val,
+      issue: {
+        fieldKey: field.key,
+        fieldLabel: field.label,
+        severity,
+        message: w.issueInvalidUrl(val),
       },
     };
   }
@@ -214,7 +483,7 @@ function validateAndCoerceCell(
           fieldKey: field.key,
           fieldLabel: field.label,
           severity,
-          message: `Invalid email address "${val}"`,
+          message: w.issueInvalidEmail(val),
         },
       };
     }
@@ -230,7 +499,7 @@ function validateAndCoerceCell(
           fieldKey: field.key,
           fieldLabel: field.label,
           severity,
-          message: `Unrecognized date "${val}" (expected YYYY-MM-DD)`,
+          message: w.issueInvalidDate(val),
         },
       };
     }
@@ -240,35 +509,19 @@ function validateAndCoerceCell(
   return { coerced: val };
 }
 
-const WIZARD_STEPS: readonly WizardStepSpec[] = [
-  {
-    id: 'source',
-    title: 'Source CSV',
-    description: 'Paste, upload, or load sample',
-  },
-  {
-    id: 'mapping',
-    title: 'Column mapping',
-    description: 'Match headers to target schema',
-  },
-  {
-    id: 'dry-run',
-    title: 'Dry run and commit',
-    description: 'Validate types & commit import',
-  },
-];
-
 function WizardStepBar({
   steps,
   currentStep,
+  ariaLabel,
   onStepClick,
 }: {
   steps: readonly WizardStepSpec[];
   currentStep: number;
+  ariaLabel: string;
   onStepClick: (index: number) => void;
 }) {
   return (
-    <ol className="nx-stepper" data-orientation="horizontal" aria-label="Import progress">
+    <ol className="nx-stepper" data-orientation="horizontal" aria-label={ariaLabel}>
       {steps.map((s, idx) => {
         const status = idx < currentStep ? 'complete' : idx === currentStep ? 'active' : 'upcoming';
         return (
@@ -307,9 +560,23 @@ export function CsvImportWizard({
   planLabel = 'Preview plan',
   replanLabel = 'Re-plan',
   applyLabel = 'Apply plan',
+  words: wordsOverride,
   className,
   ref,
 }: CsvImportWizardProps) {
+  const w = useMemo<CsvImportWizardWords>(
+    () => (wordsOverride ? { ...DEFAULT_CSV_WORDS, ...wordsOverride } : DEFAULT_CSV_WORDS),
+    [wordsOverride],
+  );
+  const wizardSteps = useMemo<readonly WizardStepSpec[]>(
+    () => [
+      { id: 'source', title: w.stepSourceTitle, description: w.stepSourceDescription },
+      { id: 'mapping', title: w.stepMappingTitle, description: w.stepMappingDescription },
+      { id: 'dry-run', title: w.stepDryRunTitle, description: w.stepDryRunDescription },
+    ],
+    [w],
+  );
+  const delimiterNames = useMemo(() => ({ ',': w.delimiterComma, ';': w.delimiterSemicolon, '\t': w.delimiterTab }) as const, [w]);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [step, setStep] = useState<0 | 1 | 2>(0);
@@ -436,7 +703,7 @@ export function CsvImportWizard({
     if (parsed.rows.length === 0) return [];
 
     return parsed.rows.map((cells, rIdx) => {
-      const record: Record<string, string | number | null> = {};
+      const record: Record<string, CsvCellValue> = {};
       const displayValues: Record<string, string> = {};
       const issues: Record<string, CsvCellIssue> = {};
 
@@ -445,7 +712,7 @@ export function CsvImportWizard({
         const rawVal = colIdx !== undefined ? (cells[colIdx] ?? '') : '';
         displayValues[field.key] = rawVal;
 
-        const { coerced, issue } = validateAndCoerceCell(rawVal, field);
+        const { coerced, issue } = validateAndCoerceCell(rawVal, field, w);
         record[field.key] = coerced;
         if (issue) {
           issues[field.key] = issue;
@@ -461,7 +728,7 @@ export function CsvImportWizard({
         valid: Object.keys(issues).length === 0,
       };
     });
-  }, [activeMappedSchemaFields, mappedFieldToCols, parsed.rows]);
+  }, [activeMappedSchemaFields, mappedFieldToCols, parsed.rows, w]);
 
   const validRows = useMemo(() => validatedRows.filter((r) => r.valid), [validatedRows]);
   const issueRows = useMemo(() => validatedRows.filter((r) => !r.valid), [validatedRows]);
@@ -551,8 +818,9 @@ export function CsvImportWizard({
       {/* Top Stepper Header */}
       <div className="nx-csv-wizard-head">
         <WizardStepBar
-          steps={WIZARD_STEPS}
+          steps={wizardSteps}
           currentStep={step}
+          ariaLabel={w.progressAriaLabel}
           onStepClick={(nextIdx) => {
             if (nextIdx === 0) setStep(0);
             else if (nextIdx === 1 && parsed.headers.length > 0 && parsed.rows.length > 0) {
@@ -664,7 +932,7 @@ export function CsvImportWizard({
                   </Badge>
                   {parsed.delimiter !== ',' ? (
                     <Badge tone="neutral" pill>
-                      {DELIMITER_NAMES[parsed.delimiter]}-separated
+                      {delimiterNames[parsed.delimiter]}-separated
                     </Badge>
                   ) : null}
                 </>

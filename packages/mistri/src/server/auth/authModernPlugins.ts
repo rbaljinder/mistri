@@ -68,18 +68,21 @@ export async function buildModernAuthPlugins(options: ModernAuthPluginOptions): 
               actionUrl: url,
               footer: 'If you did not request this sign-in link, ignore this email.',
             });
-            await mail
-              .send({ to: email, subject, text, html })
-              .catch((cause) => console.error(`mistri: a magic link could not be emailed: ${causeText(cause)}`));
+            try {
+              await mail.send({ to: email, subject, text, html });
+            } catch (cause) {
+              console.error(`mistri: a magic link could not be emailed: ${causeText(cause)}`);
+              throw new Error(`Magic sign-in link could not be emailed: ${causeText(cause)}`, { cause });
+            }
             return;
           }
           if (development) {
             console.log(`mistri: magic sign-in link for ${email}: ${url}`);
             return;
           }
-          console.warn(
-            `mistri: magic sign-in link requested for ${appName}, but no email service is configured in mistri.json (link not logged outside dev).`,
-          );
+          const msg = `Magic sign-in link requested for ${appName}, but no email service is configured in mistri.json.`;
+          console.warn(`mistri: ${msg}`);
+          throw new Error(msg);
         },
       }),
     );
@@ -87,7 +90,7 @@ export async function buildModernAuthPlugins(options: ModernAuthPluginOptions): 
 
   if (spec.emailOtp) {
     const mod = (await load('better-auth/plugins/email-otp')) as {
-      emailOTP?: (opts: Record<string, unknown>) => unknown;
+      emailOTP?: (opts?: Record<string, unknown>) => unknown;
     };
     if (typeof mod.emailOTP !== 'function') {
       throw new Error('auth.emailOtp requires better-auth/plugins/email-otp.');
@@ -110,18 +113,21 @@ export async function buildModernAuthPlugins(options: ModernAuthPluginOptions): 
               text: `Enter the verification code below to complete your ${type} request for ${mail.app}:\n\n${otp}`,
               footer: `This code expires in ${Math.max(1, Math.round(expiresIn / 60))} minutes. If you did not request it, ignore this email.`,
             });
-            await mail
-              .send({ to: email, subject, text, html })
-              .catch((cause) => console.error(`mistri: an email OTP could not be emailed: ${causeText(cause)}`));
+            try {
+              await mail.send({ to: email, subject, text, html });
+            } catch (cause) {
+              console.error(`mistri: an email OTP could not be emailed: ${causeText(cause)}`);
+              throw new Error(`Email verification code could not be emailed: ${causeText(cause)}`, { cause });
+            }
             return;
           }
           if (development) {
             console.log(`mistri: email OTP (${type}) for ${email}: ${otp}`);
             return;
           }
-          console.warn(
-            `mistri: email OTP requested for ${appName}, but no email service is configured in mistri.json (code not logged outside dev).`,
-          );
+          const msg = `Email OTP requested for ${appName}, but no email service is configured in mistri.json.`;
+          console.warn(`mistri: ${msg}`);
+          throw new Error(msg);
         },
       }),
     );
