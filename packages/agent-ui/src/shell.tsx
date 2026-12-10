@@ -7,6 +7,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { Badge, Button, EmptyState, StatusDot, TextField, type Tone } from '@mistriwork/mistri/ui';
+import { BudgetMeter, type BudgetLimits, type BudgetMeterLabels, type BudgetUsage } from './budgetMeter.js';
 import './workbench.css';
 
 /* ============================================================================
@@ -35,6 +36,10 @@ export interface WorkbenchLayoutLabels {
 export interface WorkbenchLayoutProps {
   /** Optional top toolbar / breadcrumb bar. */
   readonly header?: ReactNode;
+  /** Optional token/cost usage displayed in a compact `<BudgetMeter>` in the workbench header. */
+  readonly usage?: BudgetUsage;
+  readonly budget?: BudgetLimits;
+  readonly budgetLabels?: BudgetMeterLabels;
   /** Optional left rail (e.g. `<FileTree>` or `<SessionTree>`). */
   readonly sidebar?: ReactNode;
   /** Primary center stage (e.g. `<CodeSurface>`, `<DiffSurface>`, `<RaceCompare>`, or `<AgentThread>`). */
@@ -112,6 +117,9 @@ function readStoredSizes(
 
 export function WorkbenchLayout({
   header,
+  usage,
+  budget,
+  budgetLabels,
   sidebar,
   main,
   inspector,
@@ -261,7 +269,7 @@ export function WorkbenchLayout({
 
   return (
     <div className={className ? `aui-workbench ${className}` : 'aui-workbench'} data-narrow={narrow ? 'true' : undefined}>
-      {header || showToggles ? (
+      {header || showToggles || usage ? (
         <header className="aui-workbench-header">
           {showToggles && sidebar ? (
             <Button
@@ -274,6 +282,7 @@ export function WorkbenchLayout({
             </Button>
           ) : null}
           {header}
+          {usage ? <BudgetMeter usage={usage} budget={budget} labels={budgetLabels} compact /> : null}
           {showToggles && inspector ? (
             <Button
               size="sm"

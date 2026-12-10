@@ -5,7 +5,7 @@ import { referencedBeneath } from '@mistriwork/engine/adapters/scoped/scopeRefus
 import { AppAccessDenied } from './appAccess.js';
 import { ReadAuditFailed } from '../readAudit.js';
 import { AppValidationDenied, ConsumesRefused } from './appValidationDenied.js';
-import { constraintColumns, dataException, wrongTypeValue } from '@mistriwork/engine/server/constraints.js';
+import { constraintColumns, dataException, safeTriggerMessage, wrongTypeValue } from '@mistriwork/engine/server/constraints.js';
 
 interface AppError {
   code:
@@ -116,6 +116,8 @@ export function appError(
       : { code: 'reference_conflict', message: 'A related record is missing or still in use. Check the relationships and try again.' };
   }
   if (code === '23514' || code === '23P01' || code === 'P0001' || errcode === 275 || errcode === 1811) {
+    const triggerSafe = safeTriggerMessage(error);
+    if (triggerSafe) return { code: 'constraint_failed', message: triggerSafe };
     return said
       ? {
           code: 'constraint_failed',

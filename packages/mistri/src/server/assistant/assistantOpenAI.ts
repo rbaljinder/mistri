@@ -53,7 +53,10 @@ function messageOf(message: ModelMessage): Record<string, unknown> {
 }
 
 /** The request body: system, tools and messages in OpenAI's shape. */
-export function openaiBody(request: Parameters<AssistantModel['stream']>[0]): Record<string, unknown> {
+export function openaiBody(
+  request: Parameters<AssistantModel['stream']>[0],
+  options?: { readonly promptCacheKey?: string },
+): Record<string, unknown> {
   const messages: Array<Record<string, unknown>> = [{ role: 'system', content: request.system }];
   for (const message of request.messages) {
     const converted = messageOf(message);
@@ -75,12 +78,14 @@ export function openaiBody(request: Parameters<AssistantModel['stream']>[0]): Re
     messages.push(converted);
   }
   const useMaxCompletionTokens = Boolean(request.effort) || COMPLETION_TOKEN_MODEL.test(request.model);
+  const promptCacheKey = request.promptCacheKey?.trim() || options?.promptCacheKey?.trim();
   return {
     model: request.model,
     ...(useMaxCompletionTokens ? { max_completion_tokens: request.maxTokens } : { max_tokens: request.maxTokens }),
     stream: true,
     stream_options: { include_usage: true },
     messages,
+    ...(promptCacheKey ? { prompt_cache_key: promptCacheKey } : {}),
     ...(request.effort ? { reasoning_effort: request.effort } : {}),
     ...(request.tools.length
       ? {
@@ -92,6 +97,35 @@ export function openaiBody(request: Parameters<AssistantModel['stream']>[0]): Re
         }
       : {}),
   };
+}
+
+function applyOpenAIUsage(target: ModelUsage, raw: Record<string, unknown>): void {
+  const input =
+    typeof raw.prompt_tokens === 'number' ? raw.prompt_tokens : typeof raw.input_tokens === 'number' ? raw.input_tokens : target.input;
+  const output =
+    typeof raw.completion_tokens === 'number'
+      ? raw.completion_tokens
+      : typeof raw.output_tokens === 'number'
+        ? raw.output_tokens
+        : target.output;
+  const promptDetails = raw.prompt_tokens_details as Record<string, unknown> | undefined;
+  const inputDetails = raw.input_tokens_details as Record<string, unknown> | undefined;
+  const cached =
+    typeof promptDetails?.cached_tokens === 'number'
+      ? promptDetails.cached_tokens
+      : typeof inputDetails?.cached_tokens === 'number'
+        ? inputDetails.cached_tokens
+        : typeof raw.cached_input_tokens === 'number'
+          ? raw.cached_input_tokens
+          : typeof raw.prompt_cache_hit_tokens === 'number'
+            ? raw.prompt_cache_hit_tokens
+            : target.cacheRead;
+  target.input = input;
+  target.output = output;
+  target.cacheRead = cached;
+  target.inputTokens = input;
+  target.outputTokens = output;
+  target.cachedInputTokens = cached;
 }
 
 /** Read one Chat Completions event stream into the reply, handing text and reasoning deltas on as they arrive. */
@@ -113,23 +147,26 @@ export async function readOpenAIStream(body: ReadableStream<Uint8Array>, sink: M
     });
   };
   const calls = new Map<number, { id: string; name: string; args: string }>();
-  const usage: ModelUsage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+  const usage: ModelUsage = {
+    input: 0,
+    output: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    cachedInputTokens: 0,
+  };
   let stopReason = 'end_turn';
   let ended = false;
   const decoder = new TextDecoder();
   let buffer = '';
   const take = (event: Record<string, unknown>) => {
-    const choice = (event.choices as Array<Record<string, unknown>> | undefined)?.[0];
-    if (!choice) {
-      const u = event.usage as Record<string, unknown> | undefined;
-      if (u) {
-        usage.input = typeof u.prompt_tokens === 'number' ? u.prompt_tokens : 0;
-        usage.output = typeof u.completion_tokens === 'number' ? u.completion_tokens : 0;
-        const details = u.prompt_tokens_details as Record<string, number> | undefined;
-        usage.cacheRead = details?.cached_tokens ?? 0;
-      }
-      return;
+    const u = event.usage as Record<string, unknown> | undefined;
+    if (u && typeof u === 'object') {
+      applyOpenAIUsage(usage, u);
     }
+    const choice = (event.choices as Array<Record<string, unknown>> | undefined)?.[0];
+    if (!choice) return;
     const delta = (choice.delta ?? {}) as Record<string, unknown>;
     const thought =
       typeof delta.reasoning_content === 'string' && delta.reasoning_content
@@ -221,7 +258,7 @@ export function openaiModel(
   key: string,
   fetchImpl: typeof fetch = fetch,
   deadlineMs = MODEL_DEADLINE_MS,
-  options: { baseUrl?: string; headers?: Readonly<Record<string, string>>; keyEnv?: string } = {},
+  options: { baseUrl?: string; headers?: Readonly<Record<string, string>>; keyEnv?: string; promptCacheKey?: string } = {},
 ): AssistantModel {
   const endpoint = options.baseUrl ? `${options.baseUrl.replace(/\/+$/, '')}/chat/completions` : API;
   const keyEnv = options.keyEnv ?? 'OPENAI_API_KEY';
@@ -245,7 +282,7 @@ export function openaiModel(
         ...(key ? { authorization: `Bearer ${key}` } : {}),
         ...(options.headers ?? {}),
       },
-      body: JSON.stringify(openaiBody(request)),
+      body: JSON.stringify(openaiBody(request, { promptCacheKey: options.promptCacheKey })),
       signal,
     });
     if (!response.ok || !response.body) throw await modelRefused(response, keyEnv);

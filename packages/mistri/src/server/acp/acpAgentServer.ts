@@ -39,6 +39,19 @@ export interface MistriAcpSlashCommand {
   ): Promise<MistriAcpSlashCommandResult>;
 }
 
+export interface AcpPersistedSession {
+  readonly id: string;
+  readonly cwd: string;
+  readonly mode: PermissionMode;
+  readonly history: readonly ModelMessage[];
+  readonly configValues?: Readonly<Record<string, string>>;
+}
+
+export interface AcpSessionStore {
+  loadSession(sessionId: string): Promise<AcpPersistedSession | undefined>;
+  saveSession(session: AcpPersistedSession): Promise<void>;
+}
+
 export interface MistriAcpAgentSessionOptions {
   readonly input: Readable;
   readonly output: { write(chunk: string): unknown };
@@ -56,6 +69,11 @@ export interface MistriAcpAgentSessionOptions {
    * across process restarts so `session/load` resumes prior sessions seamlessly.
    */
   readonly sessionStoreDir?: string;
+  /**
+   * Optional pluggable durable session store (e.g. `createPostgresAgentSessionStore(pool)`).
+   * Takes precedence over file-backed `sessionStoreDir` when provided.
+   */
+  readonly sessionStore?: AcpSessionStore;
   /**
    * When true (default), if the ACP client advertises `clientCapabilities.fs`,
    * automatically attach `workspace_read_file` and `workspace_write_file` tools
@@ -75,13 +93,7 @@ interface AcpConfigOption {
   readonly options: readonly { readonly value: string; readonly name: string }[];
 }
 
-interface PersistedSessionRecord {
-  readonly id: string;
-  readonly cwd: string;
-  readonly mode: PermissionMode;
-  readonly history: readonly ModelMessage[];
-  readonly configValues?: Readonly<Record<string, string>>;
-}
+type PersistedSessionRecord = AcpPersistedSession;
 
 interface ActiveSession {
   readonly id: string;
@@ -102,7 +114,23 @@ function safeSessionFilename(sessionId: string): string {
   return `${safe || 'session'}.json`;
 }
 
-function loadPersistedSession(storeDir: string | undefined, sessionId: string): PersistedSessionRecord | undefined {
+async function loadPersistedSession(
+  store: AcpSessionStore | undefined,
+  storeDir: string | undefined,
+  sessionId: string,
+): Promise<PersistedSessionRecord | undefined> {
+  if (store) {
+    try {
+      const found = await store.loadSession(sessionId);
+      if (!found) return undefined;
+      const mode = found.mode === 'plan' || found.mode === 'ask' || found.mode === 'auto' ? found.mode : 'ask';
+      const history = Array.isArray(found.history) ? found.history : [];
+      const cwd = typeof found.cwd === 'string' && found.cwd.trim() ? found.cwd : process.cwd();
+      return { id: sessionId, cwd, mode, history, configValues: found.configValues };
+    } catch {
+      return undefined;
+    }
+  }
   if (!storeDir) return undefined;
   const file = join(storeDir, safeSessionFilename(sessionId));
   if (!existsSync(file)) return undefined;
@@ -120,18 +148,30 @@ function loadPersistedSession(storeDir: string | undefined, sessionId: string): 
   }
 }
 
-function savePersistedSession(storeDir: string | undefined, session: ActiveSession): void {
+async function savePersistedSession(
+  store: AcpSessionStore | undefined,
+  storeDir: string | undefined,
+  session: ActiveSession,
+): Promise<void> {
+  const payload: PersistedSessionRecord = {
+    id: session.id,
+    cwd: session.cwd,
+    mode: session.mode,
+    history: session.history.slice(-MAX_SESSION_HISTORY),
+    configValues: { ...session.configValues },
+  };
+  if (store) {
+    try {
+      await store.saveSession(payload);
+    } catch {
+      // Non-fatal persistence failure
+    }
+    return;
+  }
   if (!storeDir) return;
   try {
     mkdirSync(storeDir, { recursive: true, mode: 0o700 });
     const file = join(storeDir, safeSessionFilename(session.id));
-    const payload: PersistedSessionRecord = {
-      id: session.id,
-      cwd: session.cwd,
-      mode: session.mode,
-      history: session.history.slice(-MAX_SESSION_HISTORY),
-      configValues: { ...session.configValues },
-    };
     writeFileSync(file, `${JSON.stringify(payload, null, 2)}\n`, { mode: 0o600 });
   } catch {
     // Non-fatal persistence failure (e.g. read-only directory)
@@ -402,7 +442,7 @@ export function createMistriAcpAgentSession(options: MistriAcpAgentSessionOption
             : [];
           const session = makeSession(id, cwd, mcpServers);
           sessions.set(id, session);
-          savePersistedSession(options.sessionStoreDir, session);
+          await savePersistedSession(options.sessionStore, options.sessionStoreDir, session);
           if (commands.size > 0) {
             peer.notify('session/update', {
               sessionId: id,
@@ -439,7 +479,7 @@ export function createMistriAcpAgentSession(options: MistriAcpAgentSessionOption
             const mcpServers = Array.isArray(params.mcpServers)
               ? params.mcpServers.filter((m): m is Record<string, unknown> => Boolean(m && typeof m === 'object'))
               : [];
-            const persisted = sid ? loadPersistedSession(options.sessionStoreDir, sid) : undefined;
+            const persisted = sid ? await loadPersistedSession(options.sessionStore, options.sessionStoreDir, sid) : undefined;
             restoredFromDisk = Boolean(persisted);
             session = makeSession(sid || `mistri_acp_${randomUUID().slice(0, 12)}`, cwd, mcpServers, persisted);
             sessions.set(session.id, session);
@@ -480,7 +520,7 @@ export function createMistriAcpAgentSession(options: MistriAcpAgentSessionOption
           }
           session.mode = mode;
           session.broker.setMode(mode);
-          savePersistedSession(options.sessionStoreDir, session);
+          await savePersistedSession(options.sessionStore, options.sessionStoreDir, session);
           peer.notify('session/update', {
             sessionId: sid,
             update: { sessionUpdate: 'current_mode_update', currentModeId: mode },
@@ -508,7 +548,7 @@ export function createMistriAcpAgentSession(options: MistriAcpAgentSessionOption
           } else {
             throw new JsonRpcError(JSON_RPC_ERRORS.INVALID_PARAMS, `Unsupported config option "${configId}".`);
           }
-          savePersistedSession(options.sessionStoreDir, session);
+          await savePersistedSession(options.sessionStore, options.sessionStoreDir, session);
           const configOptions = buildConfigOptions(session);
           peer.notify('session/update', {
             sessionId: sid,
@@ -699,7 +739,7 @@ export function createMistriAcpAgentSession(options: MistriAcpAgentSessionOption
               if (session.history.length > MAX_SESSION_HISTORY) {
                 session.history.splice(0, session.history.length - MAX_SESSION_HISTORY);
               }
-              savePersistedSession(options.sessionStoreDir, session);
+              await savePersistedSession(options.sessionStore, options.sessionStoreDir, session);
               return { stopReason: ac.signal.aborted ? 'cancelled' : turn.stopReason === 'max_tokens' ? 'max_tokens' : 'end_turn' };
             }
 

@@ -6,7 +6,7 @@
   border: 0; border-radius: var(--radius); padding: var(--space-2) var(--space-3); padding-inline-start: calc(8px + var(--nav-indent, 0px));
   font: var(--text-sm)/1.35 var(--mono); display: flex; justify-content: space-between; gap: var(--space-3); align-items: center;
 }
-:is(#table-list, .mobile-nav-list) a.app-nav-target:hover { background: var(--raised); }
+@media (hover: hover) { :is(#table-list, .mobile-nav-list) a.app-nav-target:hover { background: var(--raised); } }
 :is(#table-list, .mobile-nav-list) a.app-nav-target:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: -2px; }
 .mobile-nav-list a.app-nav-target { min-height: 44px; padding-block: var(--space-3); font: var(--type-ui)/1.35 var(--sans); }
 body.app-mode .sidebar[data-density="comfortable"] #table-list a.app-nav-target {

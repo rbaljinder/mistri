@@ -111,6 +111,7 @@ export function projectTenantCapabilities(input: TenantCapabilityOptions): Tenan
       'roles',
       'verifiedAt',
       'validUntil',
+      'displayName',
     ]);
     tenantRecord(principal.source, ['id', 'connection']);
     if (
@@ -272,6 +273,7 @@ export function projectPlatformCapabilities(input: PlatformCapabilityOptions): T
       'roles',
       'verifiedAt',
       'validUntil',
+      'displayName',
     ]);
     tenantRecord(principal.source, ['id', 'connection']);
     if (

@@ -10,6 +10,7 @@
  */
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Badge, Button, Chip, TextArea } from '@mistriwork/mistri/ui';
+import { BudgetMeter, type BudgetLimits, type BudgetMeterLabels, type BudgetUsage } from './budgetMeter.js';
 import './agentIde.css';
 import './workbench.css';
 
@@ -41,6 +42,7 @@ export interface AgentThreadMessage {
   readonly reasoning?: string;
   readonly toolCalls?: readonly AgentThreadToolCall[];
   readonly approvals?: readonly AgentThreadApproval[];
+  readonly diffs?: readonly DiffFile[];
   readonly model?: string;
   readonly timestamp?: string;
   readonly streaming?: boolean;
@@ -54,9 +56,13 @@ export interface AgentThreadLabels {
   readonly reasoning?: string;
   readonly toolCalls?: string;
   readonly approvalRequired?: string;
+  readonly pendingApprovals?: (count: number) => string;
   readonly approve?: string;
   readonly deny?: string;
+  readonly approveAll?: (count: number) => string;
+  readonly denyAll?: (count: number) => string;
   readonly streaming?: string;
+  readonly diff?: DiffViewLabels;
 }
 
 export interface AgentThreadCodeBlock {
@@ -70,6 +76,18 @@ export interface AgentThreadProps {
   readonly messages: readonly AgentThreadMessage[];
   readonly onApprove?: (callId: string) => void;
   readonly onDeny?: (callId: string) => void;
+  /** Batch approve all currently pending permission requests in the thread. */
+  readonly onApproveAll?: (callIds: readonly string[]) => void;
+  /** Batch deny all currently pending permission requests in the thread. */
+  readonly onDenyAll?: (callIds: readonly string[]) => void;
+  /** Optional hunk review statuses keyed by `${filePath}#${hunkIndex}` for inline diff artifacts. */
+  readonly hunkStatuses?: Readonly<Record<string, DiffHunkStatus>>;
+  readonly onAcceptHunk?: (hunk: DiffHunkRef) => void;
+  readonly onRejectHunk?: (hunk: DiffHunkRef) => void;
+  /** Optional token/cost usage displayed in a compact `<BudgetMeter>` header when provided. */
+  readonly usage?: BudgetUsage;
+  readonly budget?: BudgetLimits;
+  readonly budgetLabels?: BudgetMeterLabels;
   /** Optional custom renderer for fenced code blocks (e.g. `<CodeSurface>` / Pierre). */
   readonly renderCodeBlock?: (block: AgentThreadCodeBlock) => ReactNode;
   readonly labels?: AgentThreadLabels;
@@ -440,6 +458,9 @@ interface AgentThreadMessageRowProps {
   readonly msg: AgentThreadMessage;
   readonly onApprove?: (callId: string) => void;
   readonly onDeny?: (callId: string) => void;
+  readonly hunkStatuses?: Readonly<Record<string, DiffHunkStatus>>;
+  readonly onAcceptHunk?: (hunk: DiffHunkRef) => void;
+  readonly onRejectHunk?: (hunk: DiffHunkRef) => void;
   readonly renderCodeBlock?: (block: AgentThreadCodeBlock) => ReactNode;
   readonly labels?: AgentThreadLabels;
   readonly maxToolOutputChars: number;
@@ -449,6 +470,9 @@ const AgentThreadMessageRow = memo(function AgentThreadMessageRow({
   msg,
   onApprove,
   onDeny,
+  hunkStatuses,
+  onAcceptHunk,
+  onRejectHunk,
   renderCodeBlock,
   labels,
   maxToolOutputChars,
@@ -490,6 +514,15 @@ const AgentThreadMessageRow = memo(function AgentThreadMessageRow({
             <AgentThreadToolRow key={tool.id} tool={tool} maxOutputChars={maxToolOutputChars} />
           ))}
         </div>
+      ) : null}
+      {msg.diffs && msg.diffs.length > 0 ? (
+        <DiffView
+          files={msg.diffs}
+          hunkStatuses={hunkStatuses}
+          onAcceptHunk={onAcceptHunk}
+          onRejectHunk={onRejectHunk}
+          labels={labels?.diff}
+        />
       ) : null}
       {msg.approvals && msg.approvals.length > 0
         ? msg.approvals.map((approval) => (
@@ -534,6 +567,14 @@ export function AgentThread({
   messages,
   onApprove,
   onDeny,
+  onApproveAll,
+  onDenyAll,
+  hunkStatuses,
+  onAcceptHunk,
+  onRejectHunk,
+  usage,
+  budget,
+  budgetLabels,
   renderCodeBlock,
   labels,
   initialVisibleCount = DEFAULT_THREAD_VISIBLE,
@@ -552,6 +593,7 @@ export function AgentThread({
   const effectiveLimit = windowEnabled ? Math.max(initialVisibleCount, visibleLimit) : messages.length;
   const hiddenCount = windowEnabled ? Math.max(0, messages.length - effectiveLimit) : 0;
   const visibleMessages = useMemo(() => (hiddenCount > 0 ? messages.slice(hiddenCount) : messages), [messages, hiddenCount]);
+  const pendingApprovalIds = useMemo(() => messages.flatMap((msg) => (msg.approvals ?? []).map((approval) => approval.id)), [messages]);
 
   const lastMessage = visibleMessages[visibleMessages.length - 1];
   const tailSignature = lastMessage
@@ -589,8 +631,47 @@ export function AgentThread({
       ? `kit-agent-thread ${className}`
       : 'kit-agent-thread';
 
+  const showBatchBar = pendingApprovalIds.length > 1 && Boolean(onApproveAll || onDenyAll);
+
   return (
     <div ref={stickyScroll ? scrollRef : undefined} className={rootClass} onScroll={stickyScroll ? handleScroll : undefined}>
+      {usage ? (
+        <header className="aui-thread-header">
+          <BudgetMeter usage={usage} budget={budget} labels={budgetLabels} compact />
+        </header>
+      ) : null}
+      {showBatchBar ? (
+        <div
+          className="aui-approval-batch-bar"
+          role="region"
+          aria-label={
+            labels?.pendingApprovals
+              ? labels.pendingApprovals(pendingApprovalIds.length)
+              : `${pendingApprovalIds.length} pending permission requests`
+          }
+        >
+          <span className="aui-approval-batch-title">
+            <span>
+              {labels?.pendingApprovals
+                ? labels.pendingApprovals(pendingApprovalIds.length)
+                : `${pendingApprovalIds.length} pending permission requests`}
+            </span>
+            <Badge tone="warning">{String(pendingApprovalIds.length)}</Badge>
+          </span>
+          <div className="aui-approval-batch-actions">
+            {onApproveAll ? (
+              <Button size="sm" variant="primary" onClick={() => onApproveAll(pendingApprovalIds)}>
+                {labels?.approveAll ? labels.approveAll(pendingApprovalIds.length) : `Approve all (${pendingApprovalIds.length})`}
+              </Button>
+            ) : null}
+            {onDenyAll ? (
+              <Button size="sm" variant="secondary" onClick={() => onDenyAll(pendingApprovalIds)}>
+                {labels?.denyAll ? labels.denyAll(pendingApprovalIds.length) : `Deny all (${pendingApprovalIds.length})`}
+              </Button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
       {hiddenCount > 0 || onLoadEarlier ? (
         <div className="aui-thread-window-bar">
           <span>
@@ -622,6 +703,9 @@ export function AgentThread({
           msg={msg}
           onApprove={onApprove}
           onDeny={onDeny}
+          hunkStatuses={hunkStatuses}
+          onAcceptHunk={onAcceptHunk}
+          onRejectHunk={onRejectHunk}
           renderCodeBlock={renderCodeBlock}
           labels={labels}
           maxToolOutputChars={maxToolOutputChars}
@@ -851,6 +935,23 @@ export interface DiffViewRoot {
   readonly files?: readonly DiffFile[];
 }
 
+export type DiffHunkStatus = 'pending' | 'accepted' | 'rejected';
+
+export interface DiffHunkRef {
+  readonly file: string;
+  readonly hunkIndex: number;
+  readonly hunkId: string;
+  readonly header: string;
+}
+
+export interface DiffViewLabels {
+  readonly acceptHunk?: string;
+  readonly rejectHunk?: string;
+  readonly hunkPending?: string;
+  readonly hunkAccepted?: string;
+  readonly hunkRejected?: string;
+}
+
 export interface DiffViewProps {
   /** Raw unified diff text (e.g. from `git diff` or `worktree.diff()`). */
   readonly diff?: string;
@@ -868,6 +969,13 @@ export interface DiffViewProps {
   readonly onSelectInRoot?: (rootId: string, path: string) => void;
   /** Called when a user clicks the comment action on a diff line. */
   readonly onLineComment?: (file: string, line: number, content: string) => void;
+  /** Optional hunk review statuses keyed by `${file.path}#${hunkIndex}`. */
+  readonly hunkStatuses?: Readonly<Record<string, DiffHunkStatus>>;
+  /** Called when a user clicks Accept on a diff hunk header. */
+  readonly onAcceptHunk?: (hunk: DiffHunkRef) => void;
+  /** Called when a user clicks Reject on a diff hunk header. */
+  readonly onRejectHunk?: (hunk: DiffHunkRef) => void;
+  readonly labels?: DiffViewLabels;
   /**
    * Maximum diff lines rendered per file before showing a "Show all N lines" toggle.
    * Defaults to `400`; pass `0` or `Infinity` to render all lines immediately.
@@ -955,6 +1063,18 @@ function statusBadgeTone(status: DiffFile['status']): 'good' | 'critical' | 'inf
   return 'warning';
 }
 
+function hunkStatusTone(status: DiffHunkStatus): 'good' | 'critical' | 'neutral' {
+  if (status === 'accepted') return 'good';
+  if (status === 'rejected') return 'critical';
+  return 'neutral';
+}
+
+function hunkStatusLabel(status: DiffHunkStatus, labels?: DiffViewLabels): string {
+  if (status === 'accepted') return labels?.hunkAccepted ?? 'Accepted';
+  if (status === 'rejected') return labels?.hunkRejected ?? 'Rejected';
+  return labels?.hunkPending ?? 'Pending';
+}
+
 function normalizeDiffFiles(files?: readonly DiffFile[], diff?: string): DiffFile[] {
   if (files && files.length > 0) {
     return files.map((file) => {
@@ -977,14 +1097,28 @@ interface DiffFileSectionProps {
   readonly file: DiffFile;
   readonly maxLinesPerFile: number;
   readonly onLineComment?: (file: string, line: number, content: string) => void;
+  readonly hunkStatuses?: Readonly<Record<string, DiffHunkStatus>>;
+  readonly onAcceptHunk?: (hunk: DiffHunkRef) => void;
+  readonly onRejectHunk?: (hunk: DiffHunkRef) => void;
+  readonly labels?: DiffViewLabels;
 }
 
-const DiffFileSection = memo(function DiffFileSection({ file, maxLinesPerFile, onLineComment }: DiffFileSectionProps) {
+const DiffFileSection = memo(function DiffFileSection({
+  file,
+  maxLinesPerFile,
+  onLineComment,
+  hunkStatuses,
+  onAcceptHunk,
+  onRejectHunk,
+  labels,
+}: DiffFileSectionProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [expandedLines, setExpandedLines] = useState(false);
   const lines = file.lines ?? [];
   const capActive = maxLinesPerFile > 0 && Number.isFinite(maxLinesPerFile) && lines.length > maxLinesPerFile && !expandedLines;
   const visibleLines = capActive ? lines.slice(0, maxLinesPerFile) : lines;
+  const showHunkReview = Boolean(onAcceptHunk || onRejectHunk || hunkStatuses);
+  let hunkCounter = 0;
 
   return (
     <section className="kit-diff-file">
@@ -1012,6 +1146,47 @@ const DiffFileSection = memo(function DiffFileSection({ file, maxLinesPerFile, o
               {visibleLines.map((line, idx) => {
                 const targetLine = line.newLine ?? line.oldLine;
                 const prefix = line.kind === 'add' ? '+' : line.kind === 'del' ? '-' : line.kind === 'hunk' ? '' : ' ';
+                if (line.kind === 'hunk' && showHunkReview) {
+                  const hunkIndex = hunkCounter++;
+                  const hunkId = `${file.path}#${hunkIndex}`;
+                  const status: DiffHunkStatus = hunkStatuses?.[hunkId] ?? 'pending';
+                  const hunkRef: DiffHunkRef = { file: file.path, hunkIndex, hunkId, header: line.content };
+                  return (
+                    <tr key={idx} className="kit-diff-line" data-kind="hunk" data-hunk-status={status}>
+                      <td className="kit-diff-ln" />
+                      <td className="kit-diff-ln" />
+                      {onLineComment ? <td className="kit-diff-comment-cell" /> : null}
+                      <td className="kit-diff-code">
+                        <div className="aui-diff-hunk-bar">
+                          <span className="aui-diff-hunk-header">{line.content}</span>
+                          <span className="aui-diff-hunk-controls">
+                            <Badge tone={hunkStatusTone(status)}>{hunkStatusLabel(status, labels)}</Badge>
+                            {onAcceptHunk ? (
+                              <Button
+                                size="sm"
+                                variant={status === 'accepted' ? 'secondary' : 'primary'}
+                                ariaLabel={`${labels?.acceptHunk ?? 'Accept'} hunk ${hunkIndex + 1} of ${file.path}`}
+                                onClick={() => onAcceptHunk(hunkRef)}
+                              >
+                                {labels?.acceptHunk ?? 'Accept'}
+                              </Button>
+                            ) : null}
+                            {onRejectHunk ? (
+                              <Button
+                                size="sm"
+                                variant={status === 'rejected' ? 'secondary' : 'ghost'}
+                                ariaLabel={`${labels?.rejectHunk ?? 'Reject'} hunk ${hunkIndex + 1} of ${file.path}`}
+                                onClick={() => onRejectHunk(hunkRef)}
+                              >
+                                {labels?.rejectHunk ?? 'Reject'}
+                              </Button>
+                            ) : null}
+                          </span>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                }
                 return (
                   <tr key={idx} className="kit-diff-line" data-kind={line.kind}>
                     <td className="kit-diff-ln">{line.oldLine ?? ''}</td>
@@ -1068,6 +1243,10 @@ export function DiffView({
   onSelectFile,
   onSelectInRoot,
   onLineComment,
+  hunkStatuses,
+  onAcceptHunk,
+  onRejectHunk,
+  labels,
   maxLinesPerFile = DEFAULT_MAX_DIFF_LINES,
   empty,
   className,
@@ -1189,6 +1368,10 @@ export function DiffView({
                       file={file}
                       maxLinesPerFile={maxLinesPerFile}
                       onLineComment={onLineComment}
+                      hunkStatuses={hunkStatuses}
+                      onAcceptHunk={onAcceptHunk}
+                      onRejectHunk={onRejectHunk}
+                      labels={labels}
                     />
                   ))}
                 </div>
@@ -1225,7 +1408,16 @@ export function DiffView({
         </div>
       ) : null}
       {visible.map((file) => (
-        <DiffFileSection key={file.path} file={file} maxLinesPerFile={maxLinesPerFile} onLineComment={onLineComment} />
+        <DiffFileSection
+          key={file.path}
+          file={file}
+          maxLinesPerFile={maxLinesPerFile}
+          onLineComment={onLineComment}
+          hunkStatuses={hunkStatuses}
+          onAcceptHunk={onAcceptHunk}
+          onRejectHunk={onRejectHunk}
+          labels={labels}
+        />
       ))}
     </div>
   );

@@ -37,10 +37,11 @@ The first line of the help says it: *mistri — the App framework: a few lines o
 | `mistri messages extract [--app <dir>] [--locale <tag>]` | an App's words for a translator: a catalog's missing keys appended as comments, or its literal captions |
 | `mistri migrate <command>` | change the schema with versioned SQL files (see below) |
 | `mistri data copy` | copy rows from SQLite to PostgreSQL in FK-topological order (see below) |
-| `mistri perf [--app <dir>] [<url>]` | check Server-Timing flights=N round-trip budgets (see below) |
+| `mistri perf [--app <dir>] [--mode tenant-writes|replica-lag] [<url>]` | check Server-Timing flights=N round-trip budgets or run tenant/replica benchmarks (see below) |
+| `mistri shard provision|status|rebalance-plan --url <postgres-url>` | PostgreSQL horizontal sharding directory operator commands (see below) |
 | `mistri seed [--app <dir>]` | believable rows in an App's writable database (see below) |
 | `mistri dev [--app <dir>]` | serve an App with a dev secret and a sign-in per role (see below) |
-| `mistri test [run|init] [--app <dir>]` | run the App's test suite or scaffold a starter suite (see below) |
+| `mistri test [run|init] [--app <dir>] [--evals [path]]` | run the App's test suite, run agent eval gates, or scaffold a starter suite (see below) |
 | `mistri flows start <resource>` | start a resource's flows on records already there (see below) |
 | `mistri jobs run <name>` | run one of an App's jobs at times now, once (see below) |
 | `mistri audit reads` | who read an audited resource's rows, as JSON lines (see below) |
@@ -52,7 +53,7 @@ The first line of the help says it: *mistri — the App framework: a few lines o
 | `mistri completion <bash|zsh|fish>` | emit shell completion script for bash, zsh, or fish |
 | `mistri docs [topic]` | the App reference, offline: access, relationships, dates, dashboards, reload and restart, … |
 | `mistri agent init|status` | install or inspect the agent skill in a project (see below) |
-| `mistri acp [--app <dir>] [--config <file>] [--sessions-dir <dir>]` | run Mistri as an Agent Client Protocol (ACP v1) agent over stdio |
+| `mistri acp [--app <dir>] [--config <file>] [--sessions-dir <dir>] [--session-store-url <postgres-url>]` | run Mistri as an Agent Client Protocol (ACP v1) agent over stdio |
 | `mistri mcp config|inspect` | emit safe MCP client config or inspect a Streamable HTTP MCP server |
 | `mistri upgrade [--app <dir>] [--check]` | rewrite an App's source to the names this mistri reads (see below) |
 | `mistri compare-openapi <previous.json> <current.json>` | compare two exported App API documents; no server |
@@ -1150,6 +1151,7 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--drain-delay` | [Options](#options) |
 | `--dry-run` | [Changing the schema](#changing-the-schema), [Starting flows on records already there](#starting-flows-on-records-already-there), [Rotating sealing keys](#rotating-sealing-keys), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies), [Deploying an App](#deploying-an-app) |
 | `--errors` | [Watching what a --dev server did](#watching-what-a---dev-server-did) |
+| `--evals` | [Commands](#commands) |
 | `--explorer` | [Commands](#commands), [Scaffolding an App API declaration from an existing App](#scaffolding-an-app-api-declaration-from-an-existing-app) |
 | `--export` | [Options](#options), [Writing a client from an exported App API document](#writing-a-client-from-an-exported-app-api-document) |
 | `--fail-on-breaking` | [Comparing two App manifests](#comparing-two-app-manifests) |
@@ -1185,6 +1187,7 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--mcp` | [Watching what a --dev server did](#watching-what-a---dev-server-did) |
 | `--migrate-url` | [Deploying an App](#deploying-an-app) |
 | `--migrations` | [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Changing the schema](#changing-the-schema), [Deploying an App](#deploying-an-app) |
+| `--mode` | [Commands](#commands) |
 | `--mount` | [Options](#options), [Checking an App while authoring it](#checking-an-app-while-authoring-it) |
 | `--name` | [Options](#options), [A tenant App's first boot](#a-tenant-apps-first-boot) |
 | `--no-check` | [Changing the schema](#changing-the-schema) |
@@ -1236,6 +1239,7 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--search` | [Reading the reference offline](#reading-the-reference-offline) |
 | `--security` | [Checking an App while authoring it](#checking-an-app-while-authoring-it) |
 | `--seed` | [Rows to look at](#rows-to-look-at) |
+| `--session-store-url` | [Commands](#commands) |
 | `--sessions-dir` | [Commands](#commands) |
 | `--shutdown-grace` | [Options](#options) |
 | `--since` | [Reading the read audit](#reading-the-read-audit) |
@@ -1260,7 +1264,7 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--type` | [Looking at an App](#looking-at-an-app) |
 | `--until` | [Reading the read audit](#reading-the-read-audit) |
 | `--update-baseline` | [Checking an App while authoring it](#checking-an-app-while-authoring-it) |
-| `--url` | [Watching what a --dev server did](#watching-what-a---dev-server-did) |
+| `--url` | [Commands](#commands), [Watching what a --dev server did](#watching-what-a---dev-server-did) |
 | `--verbose` | [Deploying an App](#deploying-an-app) |
 | `--version` | [Options](#options) |
 | `--wait` | [Running a job now](#running-a-job-now) |

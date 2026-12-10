@@ -117,15 +117,23 @@
     height: var(--icon-ui);
     color: var(--nav-muted);
   }
-  :root[data-look-nav='pill'] #table-list button:hover:not([aria-current='true'], .nav-group-fold) {
-    background: color-mix(in srgb, var(--nav-ink) 4%, transparent);
-    color: var(--nav-ink);
+  @media (hover: hover) {
+    :root[data-look-nav='pill'] #table-list button:hover:not([aria-current='true'], .nav-group-fold) {
+      background: color-mix(in srgb, var(--nav-ink) 4%, transparent);
+      color: var(--nav-ink);
+    }
   }
-  :root[data-look-nav='pill'] :is(#table-list, .mobile-nav-list) button[aria-current='true'],
-  :root[data-look-nav='pill'] :is(#table-list, .mobile-nav-list) button[aria-current='true']:hover {
+  :root[data-look-nav='pill'] :is(#table-list, .mobile-nav-list) button[aria-current='true'] {
     background: var(--current-ground);
     color: var(--current-ink);
     font-weight: 500;
+  }
+  @media (hover: hover) {
+    :root[data-look-nav='pill'] :is(#table-list, .mobile-nav-list) button[aria-current='true']:hover {
+      background: var(--current-ground);
+      color: var(--current-ink);
+      font-weight: 500;
+    }
   }
   :root[data-look-nav='pill'] :is(#table-list, .mobile-nav-list) button[aria-current='true']:not(:focus-visible) {
     outline: 1px solid color-mix(in srgb, var(--current-ink) 18%, transparent);
@@ -281,8 +289,10 @@
   :root[data-look-steps='tinted'] .dash-step.is-neutral .dash-step-card { --step-ink: var(--ink-subtle); }
   :root[data-look-steps='tinted'] .dash-step-mark { width: 36px; height: 36px; border-radius: var(--radius); }
   :root[data-look-steps='tinted'] .dash-step-title { font-size: calc(15px * var(--type-k)); }
-  :root[data-look-steps='tinted'] :is(button, a).dash-step-card:hover {
-    border-color: color-mix(in srgb, var(--step-ink) 32%, var(--line));
+  @media (hover: hover) {
+    :root[data-look-steps='tinted'] :is(button, a).dash-step-card:hover {
+      border-color: color-mix(in srgb, var(--step-ink) 32%, var(--line));
+    }
   }
 
   /* ---------- Cards ---------- */
@@ -386,7 +396,7 @@
     align-items: stretch;
     justify-content: flex-start;
     gap: var(--space-2);
-    padding: var(--space-5) 20px;
+    padding: var(--space-5) var(--field-gap);
     background: var(--surface);
     border: var(--panel-border-width, 1px) solid var(--line);
     border-radius: var(--radius-lg);
@@ -401,9 +411,11 @@
   :root[data-look-stat='icon'] .dash-strip .home-card:nth-child(4n + 4) {
     --stat-hue: var(--chart-4);
   }
-  :root[data-look-stat='icon'] .dash-strip .home-card:hover {
-    background: var(--surface);
-    border-color: var(--line-strong);
+  @media (hover: hover) {
+    :root[data-look-stat='icon'] .dash-strip .home-card:hover {
+      background: var(--surface);
+      border-color: var(--line-strong);
+    }
   }
   :root[data-look-stat='icon'] .dash-strip .home-card-label {
     /* The mark is a 32px circle; structure.css leaves it this room at the label's right. */
@@ -496,8 +508,10 @@
     opacity: 0;
   }
   /* The line carries the trend unmarked, as the reference's does; a point shows where the pointer rests. */
-  :root[data-look-chart='gradient'] .chart-dot:hover {
-    opacity: 1;
+  @media (hover: hover) {
+    :root[data-look-chart='gradient'] .chart-dot:hover {
+      opacity: 1;
+    }
   }
   :root[data-look-chart='gradient'] .chart-bar {
     rx: min(4px, var(--radius));
@@ -530,8 +544,10 @@
   :root[data-look-table='card'] .app-mode thead th {
     padding-block: var(--space-2h);
   }
-  :root[data-look-table='card'] tbody tr:hover td:where(:not([data-slot], .nx-table *, .nx-csv-table *)) {
-    background: color-mix(in srgb, var(--raised) 70%, var(--surface));
+  @media (hover: hover) {
+    :root[data-look-table='card'] tbody tr:hover td:where(:not([data-slot], .nx-table *, .nx-csv-table *)) {
+      background: color-mix(in srgb, var(--raised) 70%, var(--surface));
+    }
   }
   :root[data-look-table='card'] .grid-totals td {
     border-top: 1px solid var(--line);
@@ -642,9 +658,11 @@
     font: 500 var(--text-md) var(--sans);
     color: var(--ink-muted);
   }
-  :root[data-look-tabs='underline'] :is(.tab, :where(body.app-mode) .page-tab):hover {
-    background: transparent;
-    color: var(--ink);
+  @media (hover: hover) {
+    :root[data-look-tabs='underline'] :is(.tab, :where(body.app-mode) .page-tab):hover {
+      background: transparent;
+      color: var(--ink);
+    }
   }
   :root[data-look-tabs='underline'] :is(.tab, :where(body.app-mode) .page-tab):is([aria-selected='true'], [aria-pressed='true']) {
     background: transparent;
@@ -753,7 +771,7 @@
   :root[data-look-buttons='raised'] :is(.dash-picks, .dash-period, .applist-sort) [data-slot='select-trigger']::after {
     width: 5px;
     height: 5px;
-    margin: -3px var(--space-1) 0 var(--space-1);
+    margin: calc(-1 * var(--space-1h)) var(--space-1) 0 var(--space-1);
     border-right: 1.5px solid currentColor;
     border-bottom: 1.5px solid currentColor;
     transform: rotate(45deg);
@@ -793,7 +811,7 @@
   :root[data-look-steps='strip'] .dash-step-card {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-2h);
-    padding: var(--space-5) 20px;
+    padding: var(--space-5) var(--field-gap);
     border: 0;
     border-radius: 0;
     background: none;
@@ -822,8 +840,10 @@
   :root[data-look-steps='strip'] .dash-step-title {
     font: 500 var(--text-base)/1.3 var(--sans);
   }
-  :root[data-look-steps='strip'] :is(button, a).dash-step-card:hover .dash-step-figure {
-    color: var(--link);
+  @media (hover: hover) {
+    :root[data-look-steps='strip'] :is(button, a).dash-step-card:hover .dash-step-figure {
+      color: var(--link);
+    }
   }
   @media (max-width: 720px) {
     :root[data-look-steps='strip'] .dash-step-card,
@@ -936,9 +956,11 @@
   :root[data-look-table='quiet'] .activity-record {
     text-decoration: none;
   }
-  :root[data-look-table='quiet'] .activity-record:hover {
-    text-decoration: underline;
-    text-decoration-color: currentColor;
+  @media (hover: hover) {
+    :root[data-look-table='quiet'] .activity-record:hover {
+      text-decoration: underline;
+      text-decoration-color: currentColor;
+    }
   }
 
   /* ---------- A list's toolbar ---------- */
@@ -974,8 +996,10 @@
     background: var(--raised);
     font-size: var(--text-base);
   }
-  :root[data-look-buttons='raised'] .applist-search-input:hover {
-    border-color: var(--ink-subtle);
+  @media (hover: hover) {
+    :root[data-look-buttons='raised'] .applist-search-input:hover {
+      border-color: var(--ink-subtle);
+    }
   }
   :root[data-look-buttons='raised'] .applist-search-input:focus {
     background: var(--surface);
@@ -997,10 +1021,17 @@
     color: var(--ink-muted);
     font-weight: 500;
   }
-  :root[data-look-filters='quiet'] .applist-add:is(:hover, [aria-expanded='true']) {
+  :root[data-look-filters='quiet'] .applist-add[aria-expanded='true'] {
     border-color: transparent;
     background: var(--raised);
     color: var(--ink);
+  }
+  @media (hover: hover) {
+    :root[data-look-filters='quiet'] .applist-add:hover {
+      border-color: transparent;
+      background: var(--raised);
+      color: var(--ink);
+    }
   }
   :root[data-look-buttons='raised'] .applist-sheet-open {
     border: 1px solid var(--line);
@@ -1034,9 +1065,11 @@
   :root[data-look-buttons='raised'] .applist-chip-x {
     color: var(--ink-subtle);
   }
-  :root[data-look-buttons='raised'] .applist-chip-x:hover {
-    background: color-mix(in srgb, var(--accent) 14%, var(--surface));
-    color: var(--ink);
+  @media (hover: hover) {
+    :root[data-look-buttons='raised'] .applist-chip-x:hover {
+      background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+      color: var(--ink);
+    }
   }
   :root[data-look-buttons='raised'] .applist-toggle {
     box-sizing: border-box;
@@ -1262,8 +1295,10 @@
   :root[data-look-board='strip'] .triage-lane-new {
     color: var(--lane-ink);
   }
-  :root[data-look-board='strip'] :is(.board-card, .triage-card):hover {
-    border-color: var(--line-strong);
+  @media (hover: hover) {
+    :root[data-look-board='strip'] :is(.board-card, .triage-card):hover {
+      border-color: var(--line-strong);
+    }
   }
   :root[data-look-board='strip'] .triage-card.is-selected {
     border-color: var(--accent);
@@ -1320,7 +1355,7 @@
     background: var(--surface);
     border: var(--panel-border-width, 1px) solid var(--line);
     border-radius: var(--radius-lg);
-    padding: var(--space-5) 20px;
+    padding: var(--space-5) var(--field-gap);
     box-shadow: var(--shadow-card);
   }
   :root[data-look-avatar='round'] .page-record-avatar {
@@ -1498,7 +1533,7 @@
   }
   :root[data-look-fields='rail'] .page-aside > .page-card-section + .page-card-section {
     margin-top: 0;
-    padding-top: 20px;
+    padding-top: var(--field-gap);
     border-top: 1px solid var(--line);
   }
   /* The caption is a section's head like the rest (themeFamilies.css), at the section role's size. */
@@ -1542,10 +1577,12 @@
   :root[data-look-fields='rail'] .page-aside :is(.page-properties dd, .page-card-fact > dd) :is(button.ref-jump, .value-link) {
     color: var(--ink);
   }
-  :root[data-look-fields='rail'] .page-aside :is(.page-properties dd, .page-card-fact > dd) :is(button.ref-jump, .value-link):hover {
-    color: var(--link);
-    text-decoration: underline;
-    text-underline-offset: 3px;
+  @media (hover: hover) {
+    :root[data-look-fields='rail'] .page-aside :is(.page-properties dd, .page-card-fact > dd) :is(button.ref-jump, .value-link):hover {
+      color: var(--link);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
   }
   :root[data-look-fields='rail'] .page-card-foot {
     margin-top: var(--space-3);
@@ -1647,7 +1684,7 @@
   :root[data-look-stat='divided'] .dash-strip .home-card,
   :root[data-look-stat='divided'] .dash-strip .home-card:nth-child(n) {
     gap: var(--space-2h);
-    padding: var(--space-5) 20px var(--space-5);
+    padding: var(--space-5) var(--field-gap) var(--space-5);
     background: none;
     border: 0;
     border-inline-start: 1px solid var(--line);
@@ -1657,11 +1694,13 @@
   :root[data-look-stat='divided'] .dash-strip .home-card:first-child {
     border-inline-start: 0;
   }
-  :root[data-look-stat='divided'] .dash-strip .home-card:hover {
-    background: none;
-  }
-  :root[data-look-stat='divided'] .dash-strip .home-card:hover .home-card-value {
-    color: var(--link);
+  @media (hover: hover) {
+    :root[data-look-stat='divided'] .dash-strip .home-card:hover {
+      background: none;
+    }
+    :root[data-look-stat='divided'] .dash-strip .home-card:hover .home-card-value {
+      color: var(--link);
+    }
   }
   :root[data-look-stat='divided'] .dash-strip .home-card-label {
     margin: 0;
@@ -1843,8 +1882,10 @@
     --sk-row-h: 43px;
     --sk-head-h: 43.5px;
   }
-  :root[data-look-table='quiet'] tbody tr:hover td:where(:not([data-slot], .nx-table *, .nx-csv-table *)) {
-    background: color-mix(in srgb, var(--ink) 2.5%, var(--surface));
+  @media (hover: hover) {
+    :root[data-look-table='quiet'] tbody tr:hover td:where(:not([data-slot], .nx-table *, .nx-csv-table *)) {
+      background: color-mix(in srgb, var(--ink) 2.5%, var(--surface));
+    }
   }
   :root[data-look-table='quiet'] .grid-totals td {
     border-top: 1px solid var(--line);
@@ -1921,8 +1962,10 @@
   :root[data-look-chart='line'] .chart-dot {
     opacity: 0;
   }
-  :root[data-look-chart='line'] .chart-dot:hover {
-    opacity: 1;
+  @media (hover: hover) {
+    :root[data-look-chart='line'] .chart-dot:hover {
+      opacity: 1;
+    }
   }
   :root[data-look-chart='line'] .chart-bar {
     rx: min(3px, var(--radius));

@@ -168,6 +168,7 @@ export function composeTenantReadScope(
       'roles',
       'verifiedAt',
       'validUntil',
+      'displayName',
     ]);
     tenantRecord(member.source, ['id', 'connection']);
     if (member.appId !== owned.appId || member.source.id !== owned.source.id || member.source.connection !== owned.source.connection)

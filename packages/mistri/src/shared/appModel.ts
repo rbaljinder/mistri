@@ -466,7 +466,7 @@ export interface AppFieldAccess {
   write?: string[];
 }
 /** A role's narrowing: `read` absent is the resource's own read ceiling, so the role narrows only `write`. */
-export type AppRoleFieldAccess = Omit<AppFieldAccess, 'read'> & { read?: string[] };
+export type AppRoleFieldAccess = Omit<AppFieldAccess, 'read'> & { read?: string[]; create?: string[] };
 
 export const OPERATIONS_GRANT_ACTIONS = ['readiness', 'support', 'workflows', 'jobs', 'deliveries', 'stores', 'analytics'] as const;
 export type OperationsGrantAction = (typeof OPERATIONS_GRANT_ACTIONS)[number];

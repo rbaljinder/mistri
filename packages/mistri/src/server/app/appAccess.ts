@@ -28,13 +28,15 @@ import { auditQueryRead, auditViewRead, type AuditedAccess } from '../readAudit.
 import { byKeyAdapter } from './publicByKey.js';
 import { randomUUID } from 'node:crypto';
 import { filledKey } from '@mistriwork/engine/shared/form.js';
-import { carryServerRequest } from '@mistriwork/engine/server/serverRequests.js';
+import { carryServerRequest, isServerRequest } from '@mistriwork/engine/server/serverRequests.js';
+import { AppValidationDenied } from './appValidationDenied.js';
 
 import {
   AppAccessDenied,
   authorizeColumnWrites,
   captureGrant,
   expectedCovers,
+  registerWritePreflight,
   requestData,
   resourceChecks,
   type ColumnGrant,
@@ -89,6 +91,78 @@ function captureAccess(access: ResourceAccess): ResourceAccess {
   };
 }
 
+/** Synchronous check for `resources.*.immutable` fields on update (Gap 827 & Gap 825 part 2). */
+function assertStaticImmutableFields(
+  validation: AppValidationRules | undefined,
+  table: string,
+  values: Readonly<Record<string, unknown>> | undefined,
+): void {
+  if (!validation || !values) return;
+  const rules = validation.get(table);
+  if (!rules?.length) return;
+  const blocked: string[] = [];
+  for (const rule of rules) {
+    if (!('kind' in rule) || rule.kind !== 'immutable') continue;
+    for (const column of Object.keys(values)) {
+      if (rule.fields.has(column)) blocked.push(column);
+    }
+  }
+  if (!blocked.length) return;
+  const unique = [...new Set(blocked)];
+  throw new AppValidationDenied(
+    unique,
+    Object.fromEntries(unique.map((field) => [field, 'This field can only be set when created and cannot be changed.'])),
+  );
+}
+
+/**
+ * Gap 825 part 2: Pre-transaction static write grant fast-reject.
+ * Rejects writes refused strictly by static role grants (table not writable/creatable,
+ * field not writable or create-only on update, or field listed in `resources.<table>.immutable`
+ * on update) BEFORE opening a SQLite/PostgreSQL write transaction (`BEGIN IMMEDIATE` / `withWriteClient`)
+ * so refused writes never contend on the writer lock.
+ */
+export function assertStaticWriteGrant(
+  full: DatabaseSchema,
+  access: ResourceAccess,
+  kind: 'insert' | 'update' | 'delete',
+  request: InsertRequest | UpdateRequest | DeleteRequest,
+  options?: { readonly skipDeleteFieldCheck?: boolean },
+): void {
+  if (!request || typeof request !== 'object' || typeof request.table !== 'string') throw new AppAccessDenied();
+  const table = request.table;
+  const checks = resourceChecks(full, access);
+  const server = isServerRequest(request);
+  if (kind === 'insert') {
+    checks.assertWrite(table);
+    if (access.creatable && !access.creatable.has(table)) throw new AppAccessDenied();
+    const values = (request as InsertRequest).values;
+    if (!values || typeof values !== 'object' || Array.isArray(values)) throw new AppAccessDenied();
+    checks.assertFields(table, Object.keys(values), 'create', server);
+    return;
+  }
+  if (kind === 'update') {
+    const values = (request as UpdateRequest).values;
+    if (!values || typeof values !== 'object' || Array.isArray(values)) throw new AppAccessDenied();
+    const viaGrantedAction = (!access.writable.has(table) || Boolean(access.appendOnly?.has(table))) && Boolean(access.actions?.has(table));
+    if (!viaGrantedAction) {
+      if (access.appendOnly?.has(table)) throw new AppAccessDenied();
+      checks.assertWrite(table);
+      checks.assertFields(table, Object.keys(values), 'write', server);
+    } else {
+      checks.assertRead(table);
+    }
+    assertStaticImmutableFields(access.validation, table, values);
+    return;
+  }
+  checks.assertWrite(table);
+  if (access.appendOnly?.has(table)) throw new AppAccessDenied();
+  if (!options?.skipDeleteFieldCheck) {
+    checks.assertAllFields(table, 'write', true);
+    checks.assertRelatedWrites(table);
+  }
+}
+
 /* A write's rich text columns and immutable fields (Gap 827), checked on the caller's incoming values
    before server stamps/defaults run. */
 async function cleanIncomingValues<R extends InsertRequest | UpdateRequest>(
@@ -97,8 +171,8 @@ async function cleanIncomingValues<R extends InsertRequest | UpdateRequest>(
   isUpdate: boolean,
 ): Promise<R> {
   if (!operationAccess.validation?.has(request.table)) return request;
-  const { cleanRichTextValues, assertImmutableFields } = await import('./appValidation.js');
-  if (isUpdate) assertImmutableFields(operationAccess.validation, request.table, request.values);
+  if (isUpdate) assertStaticImmutableFields(operationAccess.validation, request.table, request.values);
+  const { cleanRichTextValues } = await import('./appValidation.js');
   const values = cleanRichTextValues(operationAccess.validation, request.table, request.values);
   return values === request.values ? request : { ...request, values };
 }
@@ -485,8 +559,10 @@ export function authorizeResources(resources: RuntimeResources, access: Resource
       if (typeof resources.forConnection(owner).scopeTransaction !== 'function') throw new AppAccessDenied();
     }
   }
-  const { schema, assertRead, assertWrite, assertAllFields, queryFor, filterFor, viewFor, breakdownFor, aggregateFor, cteFor } =
-    resourceChecks(full, access);
+  const { schema, assertRead, assertAllFields, queryFor, filterFor, viewFor, breakdownFor, aggregateFor, cteFor } = resourceChecks(
+    full,
+    access,
+  );
   /* The read audit (../readAudit.ts): a row per read of an audited table, written before its rows are handed on.
      Only `query` and `runView` hand rows out; a count, a breakdown and a sum say how many, never which. A grant
      that audits nothing takes the plain path, with nothing to look up. */
@@ -668,18 +744,22 @@ export function authorizeResources(resources: RuntimeResources, access: Resource
             return result;
           });
         };
-        const single = <R extends { table: string }, T>(input: R, run: (tx: WriteTransaction, request: R) => Promise<T>) => {
+        const single = <R extends { table: string }, T>(
+          input: R,
+          kind: 'insert' | 'update' | 'delete',
+          run: (tx: WriteTransaction, request: R) => Promise<T>,
+        ) => {
           assertActive?.();
           const request = snapshotScopedData(input);
-          assertWrite(request.table);
+          assertStaticWriteGrant(full, access, kind, request as unknown as InsertRequest | UpdateRequest | DeleteRequest);
           const connection = resources.connectionFor(request.table);
           if (owner !== undefined && connection !== owner) throw new AppAccessDenied();
           const source = owner === undefined ? resources.forConnection(connection) : underlying;
           return execute(source, connection, ownerScope(connection), (tx) => run(tx, request));
         };
-        guarded.insert = (request: InsertRequest) => single(request, (tx, input) => tx.insert(input));
-        guarded.update = (request: UpdateRequest) => single(request, (tx, input) => tx.update(input));
-        guarded.remove = (request: DeleteRequest) => single(request, (tx, input) => tx.remove(input));
+        guarded.insert = (request: InsertRequest) => single(request, 'insert', (tx, input) => tx.insert(input));
+        guarded.update = (request: UpdateRequest) => single(request, 'update', (tx, input) => tx.update(input));
+        guarded.remove = (request: DeleteRequest) => single(request, 'delete', (tx, input) => tx.remove(input));
         // A composite reader cannot promise one atomic writer. Only an already
         // anchored/single-source adapter exposes this callback capability.
         if (typeof underlying.scopeTransaction === 'function')
@@ -753,7 +833,15 @@ export function authorizeResources(resources: RuntimeResources, access: Resource
      sets the grant was resolved with, so no later change to the caller's grant widens it. */
   const byKey = access.byKey?.size ? new Set(access.byKey) : undefined;
   const keyed = byKey ? captureAccess(access) : undefined;
-  const fenced = (adapter: Adapter): Adapter => (byKey ? byKeyAdapter(adapter, full, keyed!, byKey) : adapter);
+  const preflight = (kind: 'insert' | 'update' | 'delete', request: InsertRequest | UpdateRequest | DeleteRequest) => {
+    assertActive?.();
+    assertStaticWriteGrant(full, access, kind, request);
+  };
+  const fenced = (adapter: Adapter): Adapter => {
+    const out = byKey ? byKeyAdapter(adapter, full, keyed!, byKey) : adapter;
+    registerWritePreflight(out, preflight);
+    return out;
+  };
   return {
     ...resources,
     schema,

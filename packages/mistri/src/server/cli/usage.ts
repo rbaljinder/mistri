@@ -45,12 +45,14 @@ over your own database.
                                   keys appended as comments, or its literal captions
   mistri migrate <command>        change the schema with versioned SQL files (see below)
   mistri data copy                copy rows from SQLite to PostgreSQL in FK-topological order (see below)
-  mistri perf [--app <dir>] [<url>]
-                                  check Server-Timing flights=N round-trip budgets (see below)
+  mistri perf [--app <dir>] [--mode tenant-writes|replica-lag] [<url>]
+                                  check Server-Timing flights=N round-trip budgets or run tenant/replica benchmarks (see below)
+  mistri shard provision|status|rebalance-plan --url <postgres-url>
+                                  PostgreSQL horizontal sharding directory operator commands (see below)
   mistri seed [--app <dir>]       believable rows in an App's writable database (see below)
   mistri dev [--app <dir>]        serve an App with a dev secret and a sign-in per role (see below)
-  mistri test [run|init] [--app <dir>]
-                                  run the App's test suite or scaffold a starter suite (see below)
+  mistri test [run|init] [--app <dir>] [--evals [path]]
+                                  run the App's test suite, run agent eval gates, or scaffold a starter suite (see below)
   mistri flows start <resource>
                                   start a resource's flows on records already there (see below)
   mistri jobs run <name>          run one of an App's jobs at times now, once (see below)
@@ -67,7 +69,7 @@ over your own database.
   mistri docs [topic]             the App reference, offline: access, relationships,
                                   dates, dashboards, reload and restart, …
   mistri agent init|status        install or inspect the agent skill in a project (see below)
-  mistri acp [--app <dir>] [--config <file>] [--sessions-dir <dir>]
+  mistri acp [--app <dir>] [--config <file>] [--sessions-dir <dir>] [--session-store-url <postgres-url>]
                                   run Mistri as an Agent Client Protocol (ACP v1) agent over stdio
   mistri mcp config|inspect       emit safe MCP client config or inspect a Streamable HTTP MCP server
   mistri upgrade [--app <dir>] [--check]
@@ -1249,7 +1251,7 @@ over your own database.
                                   what a check code or runtime refusal code means, with a fix
   and: new, deploy, completion, suite, virtual, flags, experiments, analytics, theme, schema, messages,
        flows, jobs, audit, secrets, decide, tenant, agent, acp, mcp, upgrade, observe, compare-openapi, api client, api-token, mail-dns,
-       doctor, policy, diff, data, perf
+       doctor, policy, diff, data, perf, shard
 
 Common options:
   -d, --db <target>   SQLite file path or postgres:// URL (or set DATABASE_URL)

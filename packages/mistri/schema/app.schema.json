@@ -2163,10 +2163,11 @@
       "type": "object",
       "additionalProperties": false,
       "minProperties": 1,
-      "description": "A role's columns of one resource. read omitted is the resource's own read ceiling, so a role may narrow only write.",
+      "description": "A role's columns of one resource. read omitted is the resource's own read ceiling, so a role may narrow only write or create.",
       "properties": {
         "read": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[^.]*\\S[^.]*$" } },
-        "write": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[^.]*\\S[^.]*$" }, "description": "Needs the resource's access 'write'." }
+        "write": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[^.]*\\S[^.]*$" }, "description": "Needs the resource's access 'write'." },
+        "create": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[^.]*\\S[^.]*$" }, "description": "Columns this role may set on insert only (never on update). Needs the resource's access 'write'." }
       }
     },
     "fieldCeiling": {

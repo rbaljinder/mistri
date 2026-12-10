@@ -798,12 +798,14 @@ export interface AppFieldAccess<Column extends string = string> {
   /** Defaults to no field writes. Needs the resource's access 'write'. */
   write?: readonly Column[];
 }
-/** A role's columns of one resource: `read` omitted is the resource's own read ceiling, so a role may narrow only `write`. */
+/** A role's columns of one resource: `read` omitted is the resource's own read ceiling, so a role may narrow only `write` or `create`. */
 export interface AppRoleFieldAccess<Column extends string = string> {
   /** Exact local column names, within the resource's ceiling; the complete primary key must remain readable. */
   read?: readonly Column[];
   /** Defaults to no field writes. Needs the resource's access 'write'. */
   write?: readonly Column[];
+  /** Columns this role may set on insert only (never on update). Needs the resource's access 'write'. */
+  create?: readonly Column[];
 }
 
 /** A text column's rule (`resources.<name>.text`). At least one of `min`, `max` and `pattern`. */

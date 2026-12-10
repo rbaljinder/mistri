@@ -44,7 +44,7 @@
    column, however much of the hero that is. */
 .front-hero-media { overflow: hidden; border-radius: var(--panel-radius, var(--radius-lg, var(--radius))); background: var(--raised); min-width: 0; }
 .front-hero-media img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.front-hero-split { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 40px; align-items: center; }
+.front-hero-split { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: var(--section-seam); align-items: center; }
 .front-hero-split .front-hero-media { grid-column: 2; grid-row: 1; aspect-ratio: 4 / 3; }
 .front-hero-split .front-hero-text { grid-column: 1; grid-row: 1; }
 .front-hero-split .front-hero-search { grid-column: 1 / -1; }
@@ -76,10 +76,10 @@
    search card standing on the photo's foot is the page's ground, and its
    "Show vehicles" in the photo's white on white read as plain text. */
 .front-hero-overlay .front-hero-text .front-action-primary { background: var(--lightbox-ink); color: var(--lightbox-ground); border-color: transparent; }
-.front-hero-overlay .front-hero-text .front-action-primary:hover { background: color-mix(in srgb, var(--lightbox-ink) 82%, var(--lightbox-ground)); }
+@media (hover: hover) { .front-hero-overlay .front-hero-text .front-action-primary:hover { background: color-mix(in srgb, var(--lightbox-ink) 82%, var(--lightbox-ground)); } }
 .front-hero-overlay .front-hero-text .front-action-secondary { color: var(--lightbox-ink); border-color: var(--lightbox-line); }
-.front-hero-overlay .front-hero-text .front-action-secondary:hover { background: var(--lightbox-line); border-color: var(--lightbox-ink); }
-.front-hero-overlay .front-hero-search { grid-row: 2; position: relative; z-index: 1; margin: -48px 28px 0; }
+@media (hover: hover) { .front-hero-overlay .front-hero-text .front-action-secondary:hover { background: var(--lightbox-line); border-color: var(--lightbox-ink); } }
+.front-hero-overlay .front-hero-search { grid-row: 2; position: relative; z-index: 1; margin: calc(-1 * var(--space-8)) 28px 0; }
 .front-hero-overlay .front-hero-search .front-search-form { box-shadow: var(--shadow-pop); }
 .front-lede { font-size: calc(18px * var(--type-k)); color: var(--ink-muted); }
 .front-hero .front-actions { margin-top: var(--space-4); }
@@ -90,9 +90,9 @@
   font: 500 calc(15px * var(--type-k)) var(--sans); text-decoration: none;
 }
 .front-action-primary { background: var(--primary, var(--accent)); color: var(--on-primary, var(--on-accent)); }
-.front-action-primary:hover { background: color-mix(in srgb, var(--primary, var(--accent)) 86%, var(--ink)); }
+
 .front-action-secondary { background: transparent; color: var(--ink); border-color: var(--line-strong); }
-.front-action-secondary:hover { background: var(--surface); border-color: var(--ink-muted); }
+
 .front a:focus-visible, .front summary:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; }
 @media (prefers-reduced-motion: no-preference) {
   /* Hover is colour, 120ms, and nothing else. */
@@ -102,7 +102,7 @@
 /* The 40px-and-up seam between sections is the hierarchy. */
 .front-section { display: grid; gap: var(--space-6); padding: var(--space-8) 0; border-top: 1px solid var(--line); }
 .front-section > p { color: var(--ink-muted); }
-.front-items { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 28px 40px; }
+.front-items { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 28px var(--section-seam); }
 .front-items p { color: var(--ink-muted); }
 .front-steps .front-items { counter-reset: front-step; }
 .front-steps .front-items > li { counter-increment: front-step; }
@@ -121,10 +121,10 @@
 /* A search straight under the hero is part of it: one box, the page's one
    form, its fields in a row that wraps, the call to action at the end. */
 .front-search .front-search-form, .front-hero-search .front-search-form {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: var(--space-5) 20px;
-  padding: 20px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface);
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: var(--space-5) var(--field-gap);
+  padding: var(--field-gap); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface);
 }
-.front-hero + .front-search { border-top: 0; padding-top: 0; margin-top: -16px; }
+.front-hero + .front-search { border-top: 0; padding-top: 0; margin-top: calc(-1 * var(--space-5)); }
 .front-search-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: var(--space-4h) var(--space-5); min-width: 0; }
 .front-search-field { display: grid; gap: var(--space-2h); min-width: 0; }
 .front-search-label { font: 500 var(--text-sm) var(--sans); color: var(--ink-muted); }
@@ -148,17 +148,21 @@
 .front-contact .front-links a { font-size: calc(15px * var(--type-k)); }
 
 .front-footer { display: grid; gap: var(--space-4); padding-top: 28px; border-top: 1px solid var(--line); color: var(--ink-muted); font-size: var(--text-base); }
-.front-footer .front-links { gap: var(--space-3) 20px; }
+.front-footer .front-links { gap: var(--space-3) var(--field-gap); }
 
 body.landing-mode .sidebar, body.landing-mode .sidebar-reveal, body.landing-mode #topnav, body.landing-mode .querybar,
 body.landing-mode .brand-db, body.landing-mode .conn-picker, body.landing-mode .topbar-actions, body.landing-mode #explain-pane { display: none; }
 body.landing-mode .brand { min-width: 0; max-width: 100%; pointer-events: none; }
 
+@media (hover: hover) {
+  .front-action-primary:hover { background: color-mix(in srgb, var(--primary, var(--accent)) 86%, var(--ink)); }
+  .front-action-secondary:hover { background: var(--surface); border-color: var(--ink-muted); }
+}
 @media (max-width: 600px) {
-  .front { padding: 40px var(--space-5) var(--space-7); }
+  .front { padding: var(--section-seam) var(--space-5) var(--space-7); }
   .front-lede { font-size: var(--text-lg); }
   .front-hero { padding-bottom: 44px; }
-  .front-section { padding: 40px 0; }
+  .front-section { padding: var(--section-seam) 0; }
   .front-action { flex: 1 1 100%; }
   .front-search .front-search-form, .front-hero-search .front-search-form { grid-template-columns: minmax(0, 1fr); padding: var(--space-5); }
   /* A phone reads the photo first and the words under it, on the page's own ground. */
@@ -172,6 +176,6 @@ body.landing-mode .brand { min-width: 0; max-width: 100%; pointer-events: none; 
   .front-hero-overlay .front-hero-text .front-action-secondary { color: var(--ink); border-color: var(--line-strong); }
   /* Under the photo, on the page's ground, the primary is the page's again. */
   .front-hero-overlay .front-hero-text .front-action-primary { background: var(--primary, var(--accent)); color: var(--on-primary, var(--on-accent)); }
-  .front-hero-overlay .front-hero-text .front-action-primary:hover { background: color-mix(in srgb, var(--primary, var(--accent)) 86%, var(--ink)); }
+  @media (hover: hover) { .front-hero-overlay .front-hero-text .front-action-primary:hover { background: color-mix(in srgb, var(--primary, var(--accent)) 86%, var(--ink)); } }
 }
 }

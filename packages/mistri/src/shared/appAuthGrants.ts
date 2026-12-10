@@ -1070,21 +1070,27 @@ export function parseFieldAccess(raw: unknown, where: string, role = false): Rec
       const value = descriptor.value;
       if (!value || typeof value !== 'object' || Array.isArray(value) || ![Object.prototype, null].includes(Object.getPrototypeOf(value)))
         throw new Error(`${where}.${resource} must be a field grant.`);
+      const allowedKeys = role ? ['read', 'write', 'create'] : ['read', 'write'];
       if (
         Reflect.ownKeys(value).some(
-          (key) =>
-            typeof key !== 'string' || !['read', 'write'].includes(key) || !('value' in Object.getOwnPropertyDescriptor(value, key)!),
+          (key) => typeof key !== 'string' || !allowedKeys.includes(key) || !('value' in Object.getOwnPropertyDescriptor(value, key)!),
         )
       )
-        throw new Error(`${where}.${resource} accepts only read/write column lists.`);
+        throw new Error(`${where}.${resource} accepts only ${role ? 'read/write/create' : 'read/write'} column lists.`);
       if (role && value.read === undefined) {
-        if (value.write === undefined) throw new Error(`${where}.${resource} names read, write or both.`);
-        return [resource, { write: columns(value.write, `${where}.${resource}.write`) }];
+        if (value.write === undefined && value.create === undefined)
+          throw new Error(`${where}.${resource} names read, write, create or a combination.`);
+        const write = value.write === undefined ? [] : columns(value.write, `${where}.${resource}.write`);
+        const create = value.create === undefined ? undefined : columns(value.create, `${where}.${resource}.create`);
+        return [resource, { write, ...(create !== undefined ? { create } : {}) }];
       }
       const read = columns(value.read, `${where}.${resource}.read`);
       const write = value.write === undefined ? [] : columns(value.write, `${where}.${resource}.write`);
+      const create = role && value.create !== undefined ? columns(value.create, `${where}.${resource}.create`) : undefined;
       for (const column of write) if (!read.includes(column)) throw new Error(`${where}.${resource}.write requires readable columns.`);
-      return [resource, { read, write }];
+      for (const column of create ?? [])
+        if (!read.includes(column)) throw new Error(`${where}.${resource}.create requires readable columns.`);
+      return [resource, { read, write, ...(create !== undefined ? { create } : {}) }];
     }),
   );
 }
@@ -1351,7 +1357,7 @@ function foldGrant(
   /* A column narrowing holds where every side that reads the resource narrows it; one that reads it whole reads it
      whole here too. */
   if (isRecord(base.fields) || isRecord(own.fields)) {
-    const fields: Record<string, { read?: unknown[]; write: unknown[] }> = {};
+    const fields: Record<string, { read?: unknown[]; write: unknown[]; create?: unknown[] }> = {};
     const sides = [base, own];
     const resources = new Set(sides.flatMap((side) => Object.keys(isRecord(side.fields) ? side.fields : {})));
     const ruleOf = (side: Record<string, unknown>, resource: string) =>
@@ -1366,10 +1372,12 @@ function foldGrant(
         .map((side) => ruleOf(side, resource));
       if (writers.some((rule) => rule === undefined)) continue;
       const write = union(...(writers.map((rule) => rule?.write) as [unknown, unknown]));
+      const create = union(...(writers.map((rule) => rule?.create) as [unknown, unknown]));
       const rules = narrowed.filter((rule) => rule !== undefined);
       if (!writers.length && rules.length < narrowed.length) continue;
-      if (rules.length < narrowed.length || rules.some((rule) => rule.read === undefined)) fields[resource] = { write };
-      else fields[resource] = { read: union(...(rules.map((rule) => rule.read) as [unknown, unknown])), write };
+      const extra = create.length ? { create } : {};
+      if (rules.length < narrowed.length || rules.some((rule) => rule.read === undefined)) fields[resource] = { write, ...extra };
+      else fields[resource] = { read: union(...(rules.map((rule) => rule.read) as [unknown, unknown])), write, ...extra };
     }
     if (Object.keys(fields).length) merged.fields = fields;
   }

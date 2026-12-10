@@ -106,6 +106,7 @@ rewrite the lock.
 | `features[].auth.roles.*.experiments[].ids` | array | Preview |  |
 | `features[].auth.roles.*.experiments[].owners` | array | Preview |  |
 | `features[].auth.roles.*.fields` | object | Stable | Column narrowing per resource, within the resource's own fields. Omit read to narrow only write. Used in `examples/apps/lintel/app.ts`. |
+| `features[].auth.roles.*.fields.*.create` | array | Stable | Columns this role may set on insert only (never on update). Needs the resource's access 'write'. Used in `examples/apps/lintel/app.ts`. |
 | `features[].auth.roles.*.fields.*.read` | array | Stable |  Used in `examples/apps/lintel/app.ts`. |
 | `features[].auth.roles.*.fields.*.write` | array | Stable | Needs the resource's access 'write'. Used in `examples/apps/lintel/app.ts`. |
 | `features[].auth.roles.*.flags` | array | Preview |  |

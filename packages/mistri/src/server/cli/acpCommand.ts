@@ -5,14 +5,16 @@
 import { spawn } from 'node:child_process';
 import { runtimeVersion } from '@mistriwork/engine/server/packageVersion.js';
 import { defineAgent, defineTool } from '../agents/agentPrimitives.js';
+import { isPostgresUrl, openPostgresAgentSessionStore, type PostgresAgentSessionStore } from '../agents/postgresAgentStore.js';
 import { resolveAssistantModel } from '../assistant/assistantModel.js';
 import { docTopicNames, readDoc } from '../observe/docShelf.js';
-import { createMistriAcpAgentSession, type MistriAcpSlashCommand } from '../acp/acpAgentServer.js';
+import { createMistriAcpAgentSession, type MistriAcpAgentSessionOptions, type MistriAcpSlashCommand } from '../acp/acpAgentServer.js';
 
 const ACP_USAGE =
-  'mistri acp [--app <dir>] [--config <file>] [--sessions-dir <dir>]\n' +
+  'mistri acp [--app <dir>] [--config <file>] [--sessions-dir <dir>] [--session-store-url <postgres://...>]\n' +
   'Run Mistri as an Agent Client Protocol (ACP v1) agent over stdio.\n' +
-  'Advertises /check, /docs, /explain, /schema, /observe, /shot, and /grade commands; when a model API key is set, also answers free-form prompts.';
+  'Advertises /check, /docs, /explain, /schema, /observe, /shot, and /grade commands; when a model API key is set, also answers free-form prompts.\n' +
+  'Set --session-store-url or MISTRI_ACP_SESSION_STORE_URL (postgres://...) for PostgreSQL-backed durable sessions.';
 
 async function runSelfJson(argv: string[], cwd: string, signal: AbortSignal): Promise<string> {
   const { selfInvocation } = await import('../build/build.js');
@@ -178,34 +180,71 @@ function builtInAcpAgent(defaultApp?: string, defaultConfig?: string) {
   });
 }
 
-export async function runAcpCommand(argv: string[]): Promise<number> {
+interface AcpCommandSeams {
+  readonly env?: NodeJS.ProcessEnv;
+  readonly openSessionStore?: (url: string) => Promise<PostgresAgentSessionStore>;
+  readonly createSession?: (options: MistriAcpAgentSessionOptions) => { readonly closed: Promise<void>; close(): void };
+}
+
+export async function runAcpCommand(argv: string[], seams: AcpCommandSeams = {}): Promise<number> {
   if (argv.includes('--help') || argv.includes('-h')) {
     process.stdout.write(`${ACP_USAGE}\n`);
     return 0;
   }
+  const env = seams.env ?? process.env;
   let appDir: string | undefined;
   let configFile: string | undefined;
   let sessionsDir: string | undefined;
+  let sessionStoreUrl: string | undefined;
   for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i];
+    const arg = argv[i]!;
     if (arg === '--app') appDir = argv[++i];
     else if (arg === '--config') configFile = argv[++i];
     else if (arg === '--sessions-dir') sessionsDir = argv[++i];
-    else {
+    else if (arg === '--session-store-url') {
+      sessionStoreUrl = argv[++i];
+      if (!sessionStoreUrl || sessionStoreUrl.startsWith('-')) {
+        process.stderr.write(`mistri acp: --session-store-url requires a postgres:// URL.\n${ACP_USAGE}\n`);
+        return 2;
+      }
+    } else if (arg.startsWith('--session-store-url=')) {
+      sessionStoreUrl = arg.slice('--session-store-url='.length);
+      if (!sessionStoreUrl) {
+        process.stderr.write(`mistri acp: --session-store-url requires a postgres:// URL.\n${ACP_USAGE}\n`);
+        return 2;
+      }
+    } else {
       process.stderr.write(`mistri acp: unknown option "${arg}".\n${ACP_USAGE}\n`);
       return 2;
     }
   }
 
+  const effectiveStoreUrl = sessionStoreUrl ?? env.MISTRI_ACP_SESSION_STORE_URL?.trim() ?? undefined;
+  let sessionStore: PostgresAgentSessionStore | undefined;
+  if (effectiveStoreUrl) {
+    if (!isPostgresUrl(effectiveStoreUrl)) {
+      process.stderr.write(`mistri acp: --session-store-url / MISTRI_ACP_SESSION_STORE_URL must be a postgres:// or postgresql:// URL.\n`);
+      return 2;
+    }
+    const openStore = seams.openSessionStore ?? ((url: string) => openPostgresAgentSessionStore(url, { provision: true }));
+    sessionStore = await openStore(effectiveStoreUrl);
+  }
+
   const model = resolveAssistantModel();
-  const session = createMistriAcpAgentSession({
-    input: process.stdin,
-    output: process.stdout,
-    version: runtimeVersion(),
-    commands: builtInCommands(appDir, configFile),
-    ...(sessionsDir ? { sessionStoreDir: sessionsDir } : {}),
-    ...(model ? { agent: builtInAcpAgent(appDir, configFile), model } : {}),
-  });
-  await session.closed;
-  return 0;
+  const createSession = seams.createSession ?? createMistriAcpAgentSession;
+  try {
+    const session = createSession({
+      input: process.stdin,
+      output: process.stdout,
+      version: runtimeVersion(),
+      commands: builtInCommands(appDir, configFile),
+      ...(sessionsDir ? { sessionStoreDir: sessionsDir } : {}),
+      ...(sessionStore ? { sessionStore } : {}),
+      ...(model ? { agent: builtInAcpAgent(appDir, configFile), model } : {}),
+    });
+    await session.closed;
+    return 0;
+  } finally {
+    await sessionStore?.close();
+  }
 }

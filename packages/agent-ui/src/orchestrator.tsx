@@ -618,6 +618,8 @@ export interface ApprovalQueueLabels {
   readonly deny?: string;
   readonly alwaysAllow?: string;
   readonly approveAllLowRisk?: (count: number) => string;
+  readonly approveAll?: (count: number) => string;
+  readonly denyAll?: (count: number) => string;
 }
 
 export interface ApprovalQueueProps {
@@ -626,6 +628,10 @@ export interface ApprovalQueueProps {
   readonly onDeny: (id: string) => void;
   readonly onAlwaysAllow?: (approval: ApprovalQueueItem) => void;
   readonly onApproveAllLowRisk?: (ids: readonly string[]) => void;
+  /** Batch approve all pending requests when multiple approvals are queued. */
+  readonly onApproveAll?: (ids: readonly string[]) => void;
+  /** Batch deny all pending requests when multiple approvals are queued. */
+  readonly onDenyAll?: (ids: readonly string[]) => void;
   readonly title?: string;
   readonly labels?: ApprovalQueueLabels;
   readonly empty?: ReactNode;
@@ -644,12 +650,15 @@ export function ApprovalQueue({
   onDeny,
   onAlwaysAllow,
   onApproveAllLowRisk,
+  onApproveAll,
+  onDenyAll,
   title,
   labels,
   empty,
   className,
 }: ApprovalQueueProps) {
   const resolvedTitle = title ?? labels?.title ?? 'Pending approvals';
+  const allIds = useMemo(() => approvals.map((a) => a.id), [approvals]);
   const lowRiskIds = useMemo(() => approvals.filter((a) => a.risk === 'low').map((a) => a.id), [approvals]);
 
   if (approvals.length === 0) {
@@ -663,11 +672,23 @@ export function ApprovalQueue({
           <span>{resolvedTitle}</span>
           <Badge tone="warning">{String(approvals.length)}</Badge>
         </span>
-        {onApproveAllLowRisk && lowRiskIds.length > 0 ? (
-          <Button size="sm" variant="secondary" onClick={() => onApproveAllLowRisk(lowRiskIds)}>
-            {labels?.approveAllLowRisk ? labels.approveAllLowRisk(lowRiskIds.length) : `Approve all low-risk (${lowRiskIds.length})`}
-          </Button>
-        ) : null}
+        <div className="aui-approval-batch-actions">
+          {onApproveAll && allIds.length > 1 ? (
+            <Button size="sm" variant="primary" onClick={() => onApproveAll(allIds)}>
+              {labels?.approveAll ? labels.approveAll(allIds.length) : `Approve all (${allIds.length})`}
+            </Button>
+          ) : null}
+          {onDenyAll && allIds.length > 1 ? (
+            <Button size="sm" variant="secondary" onClick={() => onDenyAll(allIds)}>
+              {labels?.denyAll ? labels.denyAll(allIds.length) : `Deny all (${allIds.length})`}
+            </Button>
+          ) : null}
+          {onApproveAllLowRisk && lowRiskIds.length > 0 ? (
+            <Button size="sm" variant="secondary" onClick={() => onApproveAllLowRisk(lowRiskIds)}>
+              {labels?.approveAllLowRisk ? labels.approveAllLowRisk(lowRiskIds.length) : `Approve all low-risk (${lowRiskIds.length})`}
+            </Button>
+          ) : null}
+        </div>
       </header>
       {approvals.map((approval) => (
         <article key={approval.id} className="kit-agent-approval">

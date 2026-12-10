@@ -14,6 +14,7 @@ import { assertApiReadStartupComposition } from './api-read-startup-options.js';
 import { configurePublicFormLimits } from '@mistriwork/engine/server/http/rateLimit.js';
 import { configureSignInState } from '../auth/signInState.js';
 import { configureSharedCache } from '../cache/sharedCache.js';
+import { wireDistributedRuntimeStores } from '../cache/runtimeCacheWiring.js';
 import { loadApp, appProblems, appRoutes, type LoadedApp } from '../app/apps.js';
 import { appEntrypoint } from '../app/appEntrypoint.js';
 import { loadAppRuntimeResources } from '../app/appRuntimeResources.js';
@@ -226,6 +227,7 @@ export async function startConfiguredSuite(file: string, environment: NodeJS.Pro
     );
   }
   const cacheOwner = caches.length ? new Registry({ environment: caches[0].deployment.environment }) : undefined;
+  let disposeDistributedStores: (() => void) | undefined;
   if (cacheOwner) {
     cacheOwner.addService(caches[0].service);
     const namespace = `suite:${config.identity?.id ?? apps.map((each) => each.deployment.id).join('+')}`;
@@ -233,9 +235,12 @@ export async function startConfiguredSuite(file: string, environment: NodeJS.Pro
     configurePublicFormLimits(shared, namespace);
     configureSignInState(shared, namespace);
     configureSharedCache({ store: shared, namespace, environment: caches[0].deployment.environment });
+    disposeDistributedStores = wireDistributedRuntimeStores(shared, { namespace }).dispose;
   }
   const releaseCache = async () => {
     if (!cacheOwner) return;
+    disposeDistributedStores?.();
+    disposeDistributedStores = undefined;
     configurePublicFormLimits(undefined, '');
     configureSignInState(undefined, '');
     configureSharedCache(undefined);

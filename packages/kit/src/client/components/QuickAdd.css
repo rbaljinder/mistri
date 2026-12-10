@@ -5,7 +5,7 @@
 .quick-add .insert-form { max-width: 46rem; }
 .quick-add .insert-fields {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
-  gap: var(--space-4) 20px; max-height: none; overflow: visible; padding: 0;
+  gap: var(--space-4) var(--field-gap); max-height: none; overflow: visible; padding: 0;
 }
 /* Sections stand side by side here, on one grid: the gap between sections is the grid's, so the second one takes no
    top margin of its own — it started 16px lower than the first, and its rule and heading with it. */

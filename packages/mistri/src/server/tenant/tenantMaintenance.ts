@@ -1477,9 +1477,12 @@ export async function grantPlatformMembership(
     roles: readonly string[];
     validUntil: number;
     operator: string;
+    displayName?: string;
   }>,
 ): Promise<MembershipResult> {
-  const value = request(input, ['app', 'accountId', 'roles', 'validUntil', 'operator'], 'grantPlatformMembership');
+  const { displayName: rawDisplayName, ...core } = (input ?? {}) as Record<string, unknown>;
+  const value = request(core, ['app', 'accountId', 'roles', 'validUntil', 'operator'], 'grantPlatformMembership');
+  const displayName = rawDisplayName === undefined ? undefined : text(rawDisplayName, 200, 'displayName');
   const owner = bindingOf(binding),
     operator = operatorOf(value.operator),
     accountId = text(value.accountId, 1024, 'accountId');
@@ -1502,6 +1505,7 @@ export async function grantPlatformMembership(
       roles,
       validUntil,
       expectedVersion: null,
+      ...(displayName !== undefined ? { displayName } : {}),
     });
     const membership = Object.freeze({
       membershipId,
@@ -1614,9 +1618,12 @@ export async function grantTenantMembership(
     roles: readonly string[];
     validUntil: number;
     operator: string;
+    displayName?: string;
   }>,
 ): Promise<MembershipResult> {
-  const value = request(input, ['app', 'tenantId', 'accountId', 'roles', 'validUntil', 'operator'], 'grantTenantMembership');
+  const { displayName: rawDisplayName, ...core } = (input ?? {}) as Record<string, unknown>;
+  const value = request(core, ['app', 'tenantId', 'accountId', 'roles', 'validUntil', 'operator'], 'grantTenantMembership');
+  const displayName = rawDisplayName === undefined ? undefined : text(rawDisplayName, 200, 'displayName');
   const owner = bindingOf(binding),
     operator = operatorOf(value.operator),
     tenantId = tenantOf(value.tenantId);
@@ -1639,6 +1646,7 @@ export async function grantTenantMembership(
       roles,
       validUntil,
       expectedVersion: null,
+      ...(displayName !== undefined ? { displayName } : {}),
     });
     const membership = Object.freeze({
       membershipId,
@@ -1672,7 +1680,7 @@ export async function grantMemberships(
   input: Readonly<{
     app: string;
     tenantId: string | null;
-    grants: readonly Readonly<{ accountId: string; roles: readonly string[] }>[];
+    grants: readonly Readonly<{ accountId: string; roles: readonly string[]; displayName?: string }>[];
     validUntil: number;
     operator: string;
     deploymentAuth?: LoadedApp['deploymentAuth'];
@@ -1689,9 +1697,10 @@ export async function grantMemberships(
   const loaded = await appOf(value.app, owner, deploymentAuth as LoadedApp['deploymentAuth'] | undefined);
   const ceiling = ceilingOf(loaded, realm);
   const validUntil = validUntilOf(value.validUntil, Date.now());
-  const grants = (value.grants as { accountId: string; roles: readonly string[] }[]).map((grant) => ({
+  const grants = (value.grants as { accountId: string; roles: readonly string[]; displayName?: string }[]).map((grant) => ({
     accountId: text(grant.accountId, 1024, 'accountId'),
     roles: rolesOf(grant.roles, ceiling, realm),
+    ...(grant.displayName !== undefined ? { displayName: text(grant.displayName, 200, 'displayName') } : {}),
   }));
   if (new Set(grants.map((grant) => grant.accountId)).size !== grants.length) return refuse('An account is named twice.');
   for (const grant of grants) await assertAccount(loaded, grant.accountId);
@@ -1705,13 +1714,21 @@ export async function grantMemberships(
       );
     const granted: { accountId: string; membershipId: string; receiptId: string }[] = [];
     const held: string[] = [];
-    for (const { accountId, roles } of grants) {
+    for (const { accountId, roles, displayName } of grants) {
       if (await step.live(anchorId, accountId)) {
         held.push(accountId);
         continue;
       }
       const membershipId = randomUUID();
-      const row = { accountId, membershipId, status: 'active' as const, roles, validUntil, expectedVersion: null };
+      const row = {
+        accountId,
+        membershipId,
+        status: 'active' as const,
+        roles,
+        validUntil,
+        expectedVersion: null,
+        ...(displayName !== undefined ? { displayName } : {}),
+      };
       if (realm === 'platform') await step.store.putPlatformMembership(row);
       else await step.store.putMembership({ ...row, tenantId: anchorId });
       const membership = Object.freeze({

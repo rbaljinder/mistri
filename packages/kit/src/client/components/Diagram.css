@@ -52,7 +52,7 @@
     color: var(--accent-ink); font: var(--text-xs) var(--mono); cursor: pointer;
   }
   .diagram-chip .chip-x { opacity: 0.6; }
-  .diagram-chip:hover .chip-x { opacity: 1; }
+  @media (hover: hover) { .diagram-chip:hover .chip-x { opacity: 1; } }
   .diagram-clear { font-size: var(--text-xs); }
   .node-head { cursor: pointer; }
   .node-head-hit { fill: transparent; stroke: none; }
@@ -69,8 +69,10 @@
   .node-more { cursor: pointer; }
   .node-more-hit { fill: transparent; stroke: none; }
   .node-more text { font-size: var(--text-xs); fill: var(--ink-subtle); }
-  .node-more:hover text { fill: var(--accent); }
-  .node-more:hover .node-more-hit { fill: var(--accent-soft); }
+  @media (hover: hover) {
+    .node-more:hover text { fill: var(--accent); }
+    .node-more:hover .node-more-hit { fill: var(--accent-soft); }
+  }
   .node-more:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 1px; }
   .edge-head { fill: var(--line-strong); }
   .edge-label { font: var(--text-xs) var(--mono); fill: var(--ink-muted); }

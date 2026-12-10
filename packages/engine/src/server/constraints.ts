@@ -44,6 +44,31 @@ export function writeFailureKind(error: unknown): WriteFailureKind | undefined {
   return undefined;
 }
 
+/**
+ * Explicit opt-in prefix for database trigger abort messages safe to surface to callers
+ * on 422 responses (`RAISE(ABORT, 'MISTRI_SAFE: ...')` on SQLite, `RAISE EXCEPTION 'MISTRI_SAFE: ...'`
+ * on PostgreSQL). Trigger errors without this prefix continue to return the generic opaque sentence.
+ */
+export const MISTRI_SAFE_TRIGGER_PREFIX = 'MISTRI_SAFE:';
+
+/**
+ * Extract an author-opted-in safe trigger message from a SQLite (1811) or PostgreSQL (P0001)
+ * trigger abort whose message starts with `MISTRI_SAFE:`. Returns undefined for any other error
+ * or any trigger error without the explicit prefix.
+ */
+export function safeTriggerMessage(error: unknown): string | undefined {
+  if (writeFailureKind(error) !== 'trigger') return undefined;
+  const raw = (error as { message?: unknown }).message;
+  if (typeof raw !== 'string' || !raw.startsWith(MISTRI_SAFE_TRIGGER_PREFIX)) return undefined;
+  const cleaned = raw
+    .slice(MISTRI_SAFE_TRIGGER_PREFIX.length)
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\p{Cc}/gu, '')
+    .trim()
+    .slice(0, 500);
+  return cleaned.length > 0 ? cleaned : undefined;
+}
+
 /** A name as a column is spelled, and nothing else: whatever is not one is dropped, never shown. */
 const COLUMN_NAME = /^[A-Za-z_][\w$]{0,127}$/;
 

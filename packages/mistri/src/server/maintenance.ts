@@ -1361,3 +1361,28 @@ export {
   type TenantQuotaLimits,
   type TenantQuotaPolicy,
 } from './tenant/tenantQuotas.js';
+export {
+  createPostgresTenantWebhookRegistry,
+  provisionPostgresTenantWebhooks,
+  validateTenantWebhookUrl,
+  type PostgresTenantWebhookRegistry,
+  type PostgresTenantWebhookRegistryOptions,
+} from './tenant/tenantWebhookRegistryPostgres.js';
+export {
+  createTenantWebhookHandler,
+  type TenantWebhookCaller,
+  type TenantWebhookHandlerOptions,
+  type TenantWebhookRegistryLike,
+} from './tenant/tenantWebhookRoutes.js';
+export {
+  createBillingWebhookHandler,
+  enforceTenantRequestQuota,
+  enforceTenantUploadQuota,
+  type BillingWebhookHandlerOptions,
+  type EnforceTenantRequestQuotaInput,
+  type EnforceTenantUploadQuotaInput,
+  type TenantRequestQuotaDecision,
+  type TenantUploadQuotaDecision,
+} from './tenant/tenantQuotaEnforcement.js';
+export { wireDistributedRuntimeStores, type DistributedRuntimeWiring, type RuntimeCacheWiringOptions } from './cache/runtimeCacheWiring.js';
+export { provisionPostgresAgentStore } from './agents/postgresAgentStore.js';

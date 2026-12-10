@@ -334,11 +334,17 @@ export function bindTenantCommands<Request>(input: TenantRequestRuntime<Request>
           // beside a text column, and what a stamp needs to know someone proven is signed in (appStamps.ts written).
           // A row-scoped token's scope (api.scopes) is what its commands are told (`actor.scope`); the runtime already narrowed the rows.
           const rowScope = requestScope(request);
+          const words = sessionActorWords({ id: scope.principal.accountId, who: scope.who(), name: context!.options.name });
+          const memberName = scope.principal.displayName?.trim().replace(/\0/g, '').slice(0, 200) || undefined;
+          const accountName = words.name;
+          const effectiveName = memberName ?? accountName;
           const actor = captureTenantData({
             id: scope.principal.accountId,
             appId: app.id,
             roles: actingPrincipal(request, scope.principal).roles,
-            ...sessionActorWords({ id: scope.principal.accountId, who: scope.who(), name: context!.options.name }),
+            ...(words.email ? { email: words.email } : {}),
+            ...(effectiveName ? { name: effectiveName } : {}),
+            ...(accountName ? { accountName } : {}),
             ...(rowScope ? { scope: { name: rowScope.name, key: rowScope.key } } : {}),
           });
           /* This tenant's zone for `today()` and `now()` (readerZone.ts), where `ui.timezone` names a column,

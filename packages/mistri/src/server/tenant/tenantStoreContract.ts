@@ -178,6 +178,24 @@ export function lookup(input: TenantMembershipLookup, owner: TenantStoreBinding)
     return denyTenant();
   return value;
 }
+export const TENANT_MEMBER_DISPLAY_NAMESPACE = 'tenant_member_display';
+export function membershipDisplayName(value: unknown): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'string' || !value.length || value.length > 200 || value !== value.trim() || /[\p{Cc}\p{Cs}]/u.test(value))
+    return denyTenant();
+  return value;
+}
+export function parseMembershipDisplayNameJson(valueJson: unknown): string | undefined {
+  if (typeof valueJson !== 'string' || !valueJson.length) return undefined;
+  try {
+    const parsed = JSON.parse(valueJson) as { displayName?: unknown };
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined;
+    if (typeof parsed.displayName !== 'string') return undefined;
+    return membershipDisplayName(parsed.displayName);
+  } catch {
+    return undefined;
+  }
+}
 export function membershipRecord(
   owner: TenantStoreBinding,
   accountId: string,
@@ -197,6 +215,7 @@ export function membershipRecord(
     return denyTenant();
   const granted: unknown = JSON.parse(row.roles_json);
   roles(granted);
+  const displayName = membershipDisplayName(row.display_name);
   return captureTenantData({
     appId: owner.appId,
     accountId,
@@ -208,6 +227,7 @@ export function membershipRecord(
     status: row.status as TenantMembershipRecord['status'],
     roles: granted,
     validUntil: row.valid_until,
+    ...(displayName !== undefined ? { displayName } : {}),
   });
 }
 /* The lookup each captured evidence was checked into, by the binding it was checked against. A membership is read
@@ -235,6 +255,7 @@ function checkedQuery(value: TenantMembershipEvidence, owner: TenantStoreBinding
     'roles',
     'verifiedAt',
     'validUntil',
+    'displayName',
   ]);
   const query = lookup(
     { appId: value.appId, accountId: value.accountId, tenantId: value.tenantId, source: value.source, deployment: value.deployment },
@@ -246,6 +267,7 @@ function checkedQuery(value: TenantMembershipEvidence, owner: TenantStoreBinding
   roles(value.roles);
   time(value.verifiedAt);
   time(value.validUntil);
+  if (value.displayName !== undefined) membershipDisplayName(value.displayName);
   return query;
 }
 /** The refusal, or a refusal it was recorded under, is the membership's own (TenantMembershipLapsed). */
@@ -292,6 +314,8 @@ export interface MembershipChange {
   roles: readonly string[];
   validUntil: number;
   expectedVersion: string | null;
+  /** Optional admin-controlled display name for this membership (null clears an existing display name). */
+  displayName?: string | null;
 }
 /** The platform realm's one anchor row (`@platform`); its id is never an input. */
 export interface PlatformChange {

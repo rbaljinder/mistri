@@ -102,11 +102,13 @@ body {
      left near-white text on a white bar, visible solely on hover. */
   background: none; border: none; border-radius: var(--radius);
   color: var(--ink);
-  padding: var(--space-2) var(--space-2h); margin-left: -6px; cursor: pointer;
+  padding: var(--space-2) var(--space-2h); margin-left: calc(-1 * var(--space-2h)); cursor: pointer;
   font: inherit;
 }
-.brand:hover .brand-name { color: var(--accent-ink); }
-.brand:hover .brand-mark { border-color: var(--accent); }
+@media (hover: hover) {
+  .brand:hover .brand-name { color: var(--accent-ink); }
+  .brand:hover .brand-mark { border-color: var(--accent); }
+}
 
 /* Two linked nodes, which is the whole idea of the tool in 14 pixels. */
 .brand-mark {
@@ -202,7 +204,7 @@ button:where(:not([data-slot], [class^='nx-'], [class*=' nx-']), [data-own]):foc
   font: var(--text-sm)/1.35 var(--mono);
   display: flex; justify-content: space-between; gap: var(--space-3); align-items: baseline;
 }
-#table-list button:hover { background: var(--raised); }
+@media (hover: hover) { #table-list button:hover { background: var(--raised); } }
 #table-list button[aria-current="true"] { background: var(--accent-soft); color: var(--accent-ink); }
 #table-list .rows { color: var(--nav-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 #table-list .view-tag { color: var(--status-info); font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.06em; }
@@ -237,8 +239,8 @@ button:where(:not([data-slot], [class^='nx-'], [class*=' nx-']), [data-own]):foc
   display: flex; align-items: center; justify-content: space-between; gap: var(--space-3);
 }
 #table-list li.nav-group .nav-group-fold::before { content: ''; position: absolute; inset: -9px -4px -2px; }
-#table-list li.nav-group .nav-group-fold:hover { color: var(--nav-ink, var(--ink)); }
-#table-list .nav-group-chevron { font-size: var(--text-md); color: var(--nav-muted); flex: none; margin-block: -4px; }
+@media (hover: hover) { #table-list li.nav-group .nav-group-fold:hover { color: var(--nav-ink, var(--ink)); } }
+#table-list .nav-group-chevron { font-size: var(--text-md); color: var(--nav-muted); flex: none; margin-block: calc(-1 * var(--space-2)); }
 
 /* `scrollbar-gutter: stable` reserves the scrollbar's width whether or not
    it is showing, so content keeps the same right-hand gutter either way —
@@ -347,7 +349,7 @@ html[data-starting] .content.nav-holding.nav-holding-focusable > :not(.nav-held)
   /* A step of the trail is a target (WCAG 2.5.8): at the small text sizes its line and padding came to 22px. */
   min-block-size: 24px; box-sizing: border-box;
 }
-.crumbs > button:hover { background: var(--raised); }
+@media (hover: hover) { .crumbs > button:hover { background: var(--raised); } }
 /* The chevron is the only separator, and it is set lighter and roomier than
    the crumbs so the eye reads it as structure rather than content. */
 .crumbs .sep {
@@ -401,12 +403,12 @@ html[data-starting] .content.nav-holding.nav-holding-focusable > :not(.nav-held)
      the row scrolls instead (overflow-x above). */
   white-space: nowrap; flex-shrink: 0;
 }
-.tab:hover { color: var(--ink); }
+@media (hover: hover) { .tab:hover { color: var(--ink); } }
 .tab:is([aria-selected="true"], [aria-pressed="true"]) { color: var(--accent-ink); border-bottom-color: var(--accent); }
 
 /* Wider than it was: with the sidebar on the left, 14px of gutter on the
    right reads as none at all beside a panel edge. */
-.panel-pad { padding: var(--space-5) 20px; }
+.panel-pad { padding: var(--space-5) var(--field-gap); }
 
 /* A field with a menu we draw ourselves. See picker.js for why. */
 .picker { position: relative; }
@@ -549,7 +551,7 @@ html[data-starting] .content.nav-holding.nav-holding-focusable > :not(.nav-held)
   color: var(--ink-muted); cursor: pointer;
   font: var(--text-xs) var(--mono);
 }
-.icon-button:hover { color: var(--accent-ink); border-color: var(--line); background: var(--surface); }
+@media (hover: hover) { .icon-button:hover { color: var(--accent-ink); border-color: var(--line); background: var(--surface); } }
 .icon-button[aria-expanded="true"],
 .icon-button[aria-pressed="true"] { color: var(--accent-ink); border-color: var(--accent); background: var(--accent-soft); }
 
@@ -575,7 +577,8 @@ html[data-starting] .content.nav-holding.nav-holding-focusable > :not(.nav-held)
   padding: var(--space-3) var(--space-3); border-radius: var(--radius-item); cursor: pointer;
   font: var(--text-sm) var(--mono); color: var(--ink);
 }
-.more-item:hover, .more-item:focus { background: var(--accent-soft); outline: none; }
+.more-item:focus { background: var(--accent-soft); outline: none; }
+@media (hover: hover) { .more-item:hover { background: var(--accent-soft); outline: none; } }
 .more-item:focus .more-label { color: var(--accent-ink); }
 /* The keyboard's place in a list wears the house ring. A tinted row was its
    only mark — 1.04:1 on a look's white, 1.12:1 on the Workbench's, where a
@@ -617,7 +620,6 @@ html[data-starting] .content.nav-holding.nav-holding-focusable > :not(.nav-held)
   background: none; border: 1px solid transparent; border-radius: var(--radius);
   color: var(--ink-muted); cursor: pointer;
 }
-.sidebar-collapse:hover { color: var(--ink); border-color: var(--line); background: var(--raised); }
 
 /* And the way back sits where the sidebar was. */
 .sidebar-reveal {
@@ -635,7 +637,7 @@ html[data-starting] .content.nav-holding.nav-holding-focusable > :not(.nav-held)
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
   color: var(--ink-muted); cursor: pointer;
 }
-.sidebar-reveal:hover { color: var(--ink); border-color: var(--accent); }
+
 /* Drawn inside its own box, so the ring cannot be cut off by the edge of the
    window the button is pinned to. */
 .sidebar-reveal:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: -2px; }
@@ -719,7 +721,7 @@ body.app-nav-rail.sidebar-hidden #table-list li.nav-group:first-child { border-t
    shrinking the type to fit. */
 .node > rect { fill: var(--surface); stroke: var(--line-strong); stroke-width: 1; }
 .node text { font: var(--text-sm) var(--mono); fill: var(--ink); }
-.node:hover > rect { stroke: var(--accent); }
+@media (hover: hover) { .node:hover > rect { stroke: var(--accent); } }
 .node-focus > rect { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.5; }
 .edge { fill: none; stroke: var(--line-strong); stroke-width: 1.25; }
 
@@ -769,7 +771,7 @@ th:first-child .th-sort { padding-inline-start: 0; }
   background: var(--ground);
 }
 thead .pinned { z-index: 3; background: var(--surface); }
-tbody tr:hover .pinned { background: var(--accent-soft); }
+
 /* One seam, on the rightmost frozen column, rather than a line per column. */
 .pinned-edge { box-shadow: 1px 0 0 var(--line-strong); }
 .table-wrap:not([data-scrolled]) .pinned-edge { box-shadow: none; }
@@ -823,18 +825,22 @@ th.sorted { color: var(--accent-ink); border-bottom-color: var(--accent); }
   /* A head's sort is a target: 24px at the least (WCAG 2.5.8), where a small head's padding left it 23. */
   min-height: 24px;
 }
-.th-sort:hover { color: var(--accent-ink); }
+
 .th-arrow { color: var(--accent-ink); }
 /* Not disabled-looking, just not offered: the column reads normally, it simply
    does not respond to a click. Greying the label out would say the column
    itself is unavailable, which is not what is being said. */
 .th-sort.not-sortable { cursor: default; opacity: 1; }
-.th-sort.not-sortable:hover { color: inherit; }
+
 /* Marked unavailable rather than disabled, so the sentence saying why is
    reachable by keyboard — see the header in table.js. The browser no longer
    greys it for us, so it is greyed here. */
+@media (hover: hover) {
+  .th-sort:hover { color: var(--accent-ink); }
+  .th-sort.not-sortable:hover { color: inherit; }
+}
 .th-sort[aria-disabled="true"] { cursor: default; color: var(--ink-subtle); }
-.th-sort[aria-disabled="true"]:hover { color: var(--ink-subtle); }
+
 /* The default order is shown, not announced: in Apps the sorted column head
    stands in the ink with an accent arrow so the active order reads at a glance,
    while an explicit user sort underlines the header too (`th.sorted`). */
@@ -853,14 +859,13 @@ th.sorted { color: var(--accent-ink); border-bottom-color: var(--accent); }
   padding: 1px var(--space-2h); cursor: pointer;
   font: inherit; color: var(--status-info);
 }
-.stat-estimate:hover { border-color: var(--status-info); background: color-mix(in srgb, var(--status-info) 10%, transparent); }
 
 .stat-order {
   background: none; border: 1px solid transparent; border-radius: var(--radius-item);
   padding: 1px var(--space-2h); cursor: pointer;
   font: inherit; color: var(--ink-subtle);
 }
-.stat-order:hover { color: var(--accent-ink); border-color: var(--line); }
+
 .th-filter {
   display: inline-flex; align-items: center; justify-content: center; flex: none;
   width: 24px; min-height: 24px;
@@ -873,7 +878,7 @@ th.sorted { color: var(--accent-ink); border-bottom-color: var(--accent); }
   border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
   transform: translateY(-1.5px) rotate(45deg);
 }
-.th-filter:hover { color: var(--accent-ink); background: var(--accent-soft); }
+@media (hover: hover) { .th-filter:hover { color: var(--accent-ink); background: var(--accent-soft); } }
 /* Where a pointer can hover, a head's menu caret waits for its head: it stands just past the label's end, on the head's
    own ground, while the head is hovered or holds focus or its menu is open, and is gone otherwise. Over the label
    it took half of a short one ("Name"): a click there opened the menu instead of sorting. A label too long for
@@ -1021,7 +1026,8 @@ th.align-right:not(:last-child) .th-resizer { width: var(--space-3h); }
   padding: var(--space-2) var(--space-3); cursor: pointer; text-align: left;
   text-transform: none; letter-spacing: 0;
 }
-.th-menu-item:hover, .th-menu-item[data-highlighted] { background: var(--raised); }
+.th-menu-item[data-highlighted] { background: var(--raised); }
+
 .th-menu-label { font: var(--text-sm) var(--mono); color: var(--ink); }
 .th-menu-typed .th-menu-label { color: var(--link); }
 /* An App's Pin column: last, and in the dimmer ink — it arranges the view, it does not narrow it. */
@@ -1038,7 +1044,7 @@ th .fk { color: var(--accent-ink); }
 tbody tr:where(:not([data-slot], .nx-table *, .nx-csv-table *)) { cursor: default; }
 tbody tr.clickable { cursor: pointer; }
 /* Under the keyboard as under the pointer: a row reached by Tab or the arrows says it opens the same way. */
-tbody tr.clickable:is(:hover, :focus-visible) { background: var(--accent-soft); }
+tbody tr.clickable:focus-visible { background: var(--accent-soft); }
 
 /* Alignment is set per column by the renderer and applied to the header too,
    so a label always sits over its own values. */
@@ -1115,7 +1121,7 @@ td .ref { color: var(--link); text-decoration: underline; text-decoration-style:
   min-inline-size: 0; padding: var(--space-2h) var(--space-3h); text-align: center;
   font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
 }
-.step-control > .step-button:hover:not(:disabled) { color: var(--accent-ink); background: var(--raised); }
+
 .step-control > .step-button:disabled { opacity: 0.4; cursor: default; }
 .step-control > .step-button:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: -3px; }
 .step-control .page-input:focus-visible { outline-offset: 0; }
@@ -1176,7 +1182,7 @@ td .ref { color: var(--link); text-decoration: underline; text-decoration-style:
   font: 600 var(--text-xs) var(--sans); text-transform: uppercase; letter-spacing: 0.09em;
   color: var(--ink-muted); cursor: pointer; text-align: left;
 }
-.field-group-head:hover { color: var(--ink); }
+
 .field-group-caret { font-size: var(--text-xs); color: var(--ink-subtle); }
 .field-group-count {
   margin-left: auto; font-variant-numeric: tabular-nums;
@@ -1222,8 +1228,7 @@ td .ref { color: var(--link); text-decoration: underline; text-decoration-style:
 /* Anything that needs room takes the full width rather than being squeezed
    into a column and wrapping to six lines. */
 .field:has(.long-value) { grid-column: 1 / -1; }
-.field:hover { background: var(--raised); border-left-color: var(--line-strong); }
-.field-ref:hover { border-left-color: var(--accent); }
+
 /* Three levels, and they have to be distinguishable at a glance:
 
      value        13px, --ink        what you came to read
@@ -1255,7 +1260,7 @@ td .ref { color: var(--link); text-decoration: underline; text-decoration-style:
 .value-opaque { font-family: var(--mono); color: var(--ink-muted); overflow-wrap: anywhere; }
 .value-opaque-open { display: block; max-width: 100%; }
 .value-opaque-more { margin-inline-start: var(--space-2); padding: 0; border: 0; background: none; color: var(--accent-ink); font: inherit; font-family: var(--sans); font-size: var(--text-sm); cursor: pointer; }
-.value-opaque-more:hover { text-decoration: underline; }
+
 .field dd.null { color: var(--ink-subtle); font-style: italic; }
 .field .type { color: var(--ink-subtle); font-size: var(--text-xs); margin-left: var(--space-3); }
 .field .pk {
@@ -1291,13 +1296,12 @@ td .ref { color: var(--link); text-decoration: underline; text-decoration-style:
   padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3h); cursor: pointer;
   font: var(--text-sm) var(--mono); color: var(--ink);
 }
-.ref-jump:hover { border-color: var(--accent); background: var(--accent-soft); }
+
 .ref-jump-value { font-variant-numeric: tabular-nums; }
 .ref-jump-table {
   color: var(--ink-muted); font-size: var(--text-xs);
   background: var(--raised); border-radius: 999px; padding: 1px var(--space-3);
 }
-.ref-jump:hover .ref-jump-table { color: var(--accent-ink); }
 
 /* The unfold-in-place caret and its card are gone — the card pushed the
    fields around it out of reading order and clipped against its column.
@@ -1313,6 +1317,15 @@ td .ref { color: var(--link); text-decoration: underline; text-decoration-style:
    saying the same thing twice in two places. Its one unique job — showing a
    relationship that has no rows — moved to a disabled tab. */
 
+@media (hover: hover) {
+  .sidebar-collapse:hover { color: var(--ink); border-color: var(--line); background: var(--raised); }
+  .sidebar-reveal:hover { color: var(--ink); border-color: var(--accent); }
+  .th-sort[aria-disabled="true"]:hover { color: var(--ink-subtle); }
+  .stat-order:hover { color: var(--accent-ink); border-color: var(--line); }
+  .step-control > .step-button:hover:not(:disabled) { color: var(--accent-ink); background: var(--raised); }
+  .field-group-head:hover { color: var(--ink); }
+  .ref-jump:hover .ref-jump-table { color: var(--accent-ink); }
+}
 .loading { padding: var(--space-3h) var(--space-4); color: var(--ink-muted); font-size: var(--text-sm); }
 
 /* ---------- placeholders ---------- */
@@ -1372,7 +1385,7 @@ td .ref { color: var(--link); text-decoration: underline; text-decoration-style:
 .sk-fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(max(21rem, 45%), 1fr));
-  gap: var(--space-1) 40px;
+  gap: var(--space-1) var(--section-seam);
 }
 .sk-field {
   display: grid; grid-template-columns: 11rem minmax(0, 1fr);
@@ -1404,7 +1417,7 @@ button.danger { background: var(--status-critical); color: var(--surface); borde
   background: var(--surface); color: var(--ink);
   /* Sized to its content, a one-line prompt shrank to the width of its
      buttons; a floor keeps every dialog a dialog. */
-  min-width: min(24rem, calc(100vw - 32px - 46px)); max-width: 34rem; padding: 20px 22px;
+  min-width: min(24rem, calc(100vw - 32px - 46px)); max-width: 34rem; padding: var(--field-gap) 22px;
   font: var(--text-md)/1.55 var(--sans);
 }
 [data-slot='dialog-backdrop'][data-for='confirm'] { background: var(--scrim); }
@@ -1495,7 +1508,7 @@ button.danger { background: var(--status-critical); color: var(--surface); borde
   .record-summary.is-navigable { cursor: pointer; }
   .record-summary.is-navigable:active { background: var(--raised); }
   .record-summary-title { display: block; width: 100%; min-height: 32px; padding: var(--space-1h) 0; border: 0; border-radius: 0; background: none; text-align: left; font: 600 calc(15px * var(--type-k))/1.45 var(--sans); letter-spacing: 0; color: var(--ink); overflow-wrap: break-word; }
-  .record-summary-title:hover:not(:disabled) { color: var(--accent-ink); }
+  @media (hover: hover) { .record-summary-title:hover:not(:disabled) { color: var(--accent-ink); } }
   .record-summary dl { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--field-gap); margin: var(--space-1) 0 0; }
   /* A fact wraps whole, never its caption from its value. */
   .record-summary dl > div { display: flex; align-items: baseline; gap: var(--space-2h); min-width: 0; max-width: 100%; }
@@ -1587,7 +1600,7 @@ body.app-mode .toast-dismiss {
   display: grid; place-items: center; flex: 0 0 32px; width: 32px; height: 32px;
   padding: 0; border: 0; background: none; color: var(--ink-muted); font: var(--text-xl)/1 var(--sans);
 }
-body.app-mode .toast-dismiss:hover { background: var(--raised); color: var(--ink); }
+
 body.app-mode:has(.pending-dock) .toast { bottom: calc(132px + env(safe-area-inset-bottom, 0px)); }
 body.app-mode:has(.pending-dock.pending-uncertain) .toast { bottom: calc(35dvh + 24px + env(safe-area-inset-bottom, 0px)); }
 @media (max-width: 600px) {
@@ -1708,12 +1721,12 @@ body.app-mode:has(.pending-dock.pending-uncertain) .toast { bottom: calc(35dvh +
 .landing-rows { flex-direction: column; align-items: flex-start; gap: var(--space-1h); }
 .landing-link {
   display: inline-flex; align-items: baseline; gap: var(--space-2h);
-  padding: 1px var(--space-2); margin: 0 -4px; cursor: pointer;
+  padding: 1px var(--space-2); margin: 0 calc(-1 * var(--space-2)); cursor: pointer;
   background: none; border: none; border-radius: min(2px, var(--radius));
   font: var(--text-sm) var(--mono); color: var(--link);
   text-align: left;
 }
-.landing-link:hover { background: var(--accent-soft); color: var(--accent-ink); }
+
 .landing-link:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: -1px; }
 .landing-link-detail { color: var(--ink-subtle); font-size: var(--text-xs); }
 .landing-all .landing-page-filter { margin-bottom: var(--space-2h); }
@@ -1734,12 +1747,14 @@ body.app-mode:has(.pending-dock.pending-uncertain) .toast { bottom: calc(35dvh +
 .landing-page-list { max-width: 38rem; }
 .landing-page {
   display: flex; align-items: baseline; gap: var(--space-3h); width: 100%;
-  padding: var(--space-2h); margin-left: -6px; text-align: left; cursor: pointer;
+  padding: var(--space-2h); margin-left: calc(-1 * var(--space-2h)); text-align: left; cursor: pointer;
   background: none; border: none; border-bottom: 1px solid var(--line);
 }
 .landing-page:last-child { border-bottom: none; }
-.landing-page:hover { background: var(--accent-soft); }
-.landing-page:hover .landing-page-name { color: var(--accent-ink); }
+@media (hover: hover) {
+  .landing-page:hover { background: var(--accent-soft); }
+  .landing-page:hover .landing-page-name { color: var(--accent-ink); }
+}
 .landing-page-name { flex: 1 1 auto; font: var(--text-sm) var(--sans); color: var(--ink); }
 .landing-page-base { font: var(--text-xs) var(--mono); color: var(--ink-muted); }
 .landing-page-source { font: var(--text-xs) var(--mono); color: var(--ink-subtle); text-transform: uppercase; letter-spacing: 0.05em; }
@@ -1750,7 +1765,7 @@ body.app-mode:has(.pending-dock.pending-uncertain) .toast { bottom: calc(35dvh +
   padding: var(--space-1) var(--space-2h); font-size: var(--text-md); line-height: 1;
   color: var(--ink-subtle); border-color: transparent; background: none;
 }
-.page-pin:hover { color: var(--ink); border-color: var(--line); }
+@media (hover: hover) { .page-pin:hover { color: var(--ink); border-color: var(--line); } }
 .page-pin.is-pinned { color: var(--status-warning); }
 
 .field-stack { display: flex; flex-direction: column; gap: var(--space-2); margin-bottom: var(--space-3h); }
@@ -1876,7 +1891,7 @@ body.app-mode .page-head.has-record + .page-body { padding-bottom: calc(132px + 
   font-size: var(--text-xs);
   margin-right: 5px;
 }
-.crumbs button:hover .crumb-table { color: var(--ink); }
+
 /* An App's table is a step of its own, quiet beside the record it qualifies. */
 .crumb-table-step { color: var(--ink-muted); font-family: var(--mono); padding: var(--space-1) var(--space-2); }
 
@@ -1894,6 +1909,17 @@ body.app-mode .page-head.has-record + .page-body { padding-bottom: calc(132px + 
    thing with focus. It is the tint and the accent's ink: the 3px bar it also
    carried down the row's side is the side-tab mark docs/design.md refuses,
    and on a rounded row it drew a "(" crescent. */
+@media (hover: hover) {
+  tbody tr:hover .pinned { background: var(--accent-soft); }
+  .stat-estimate:hover { border-color: var(--status-info); background: color-mix(in srgb, var(--status-info) 10%, transparent); }
+  .th-menu-item:hover { background: var(--raised); }
+  .field:hover { background: var(--raised); border-left-color: var(--line-strong); }
+  .field-ref:hover { border-left-color: var(--accent); }
+  .ref-jump:hover { border-color: var(--accent); background: var(--accent-soft); }
+  body.app-mode .toast-dismiss:hover { background: var(--raised); color: var(--ink); }
+  .landing-link:hover { background: var(--accent-soft); color: var(--accent-ink); }
+  .crumbs button:hover .crumb-table { color: var(--ink); }
+}
 #table-list button[aria-current="true"],
 #table-list button.active {
   background: var(--accent-soft);
@@ -1957,7 +1983,7 @@ body.app-mode .page-head.has-record + .page-body { padding-bottom: calc(132px + 
 .command-choices { display: flex; flex-wrap: wrap; gap: var(--space-2h) var(--space-5); min-width: 0; }
 .command-choice { display: inline-flex; align-items: center; gap: var(--space-2h); min-width: 0; max-width: 100%; overflow-wrap: anywhere; font: var(--text-base) var(--sans); color: var(--ink); }
 .command-choice input { flex: none; margin: 0; accent-color: var(--accent); }
-.command-form .command-feedback { min-height: 3em; margin: 20px 0 0; color: var(--ink-muted); font-size: var(--text-base); overflow-wrap: anywhere; }
+.command-form .command-feedback { min-height: 3em; margin: var(--field-gap) 0 0; color: var(--ink-muted); font-size: var(--text-base); overflow-wrap: anywhere; }
 /* "Ready to submit" is said to a screen reader and not drawn: the primary button says it, and the line stood as filler. */
 .command-feedback[data-phase="ready"] { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .command-feedback[data-phase="success"] { color: var(--status-good); }
@@ -2011,7 +2037,8 @@ body.app-mode .page-head.has-record + .page-body { padding-bottom: calc(132px + 
 
 /* Virtualised rows: the spacers are layout only and must never be styled as
    content, or the striping and hover follow them. */
-.virtual-spacer, .virtual-spacer:hover { background: none; cursor: default; }
+.virtual-spacer { background: none; cursor: default; }
+
 .virtual-note { color: var(--ink-subtle); font-size: var(--text-xs); padding: var(--space-3) var(--space-4h) 0; }
 
 /* Pushed to the far end of the trail, where it is out of the way of reading
@@ -2024,7 +2051,7 @@ body.app-mode .page-head.has-record + .page-body { padding-bottom: calc(132px + 
   font: var(--text-xs) var(--mono); color: var(--ink-muted);
   background: none; border: 1px solid transparent; cursor: pointer;
 }
-.crumbs .crumb-back:hover { color: var(--accent-ink); background: var(--raised); }
+
 .crumbs .crumb-back:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: -3px; }
 .crumbs .crumb-back > span { min-inline-size: 0; overflow-wrap: anywhere; }
 /* With a list's verbs at the bar's end, both took an auto margin and split the
@@ -2076,7 +2103,6 @@ body.app-mode .page-head.has-record + .page-body { padding-bottom: calc(132px + 
 /* ---------- deleting a row ---------- */
 
 .record-delete { color: var(--status-critical); font-size: var(--text-xs); padding: var(--space-1h) var(--space-3h); }
-.record-delete:hover { border-color: var(--status-critical); background: color-mix(in srgb, var(--status-critical) 10%, transparent); }
 
 /* The impact report. Each line leads with the consequence rather than the
    count, because "3 rows in invoice_line" is not an answer to "what happens if
@@ -2119,14 +2145,13 @@ body.app-mode .page-head.has-record + .page-body { padding-bottom: calc(132px + 
   background: none; border: 1px solid currentColor;
   color: inherit; cursor: pointer; font: var(--text-xs) var(--mono);
 }
-.toast-action:hover { background: color-mix(in srgb, currentColor 15%, transparent); }
+
 /* An error stays until it is dismissed, so the Workbench's toast needs the
    close an App's always had. */
 .toast-dismiss {
   flex: none; min-width: 24px; min-height: 24px; padding: 0 var(--space-2);
   background: none; border: 0; color: inherit; cursor: pointer; font: var(--text-lg)/1 var(--sans);
 }
-.toast-dismiss:hover { background: color-mix(in srgb, currentColor 15%, transparent); }
 
 /* ---------- what is in this database ---------- */
 
@@ -2138,7 +2163,7 @@ body.app-mode .page-head.has-record + .page-body { padding-bottom: calc(132px + 
 .shape {
   max-width: 62rem;
   margin: 0 0 var(--space-5);
-  padding: var(--space-5) 20px;
+  padding: var(--space-5) var(--field-gap);
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: min(3px, var(--radius));
@@ -2182,7 +2207,7 @@ body.app-mode .page-head.has-record + .page-body { padding-bottom: calc(132px + 
    the same glyph as the row's own, one rank quieter, so it reads as "all of
    these" rather than as a different kind of control. */
 .expand-all { color: var(--ink-subtle); }
-.expand-all:hover { color: var(--accent-ink); }
+
 .expand-all.working { opacity: 0.5; cursor: progress; }
 
 /* The trail's root. Quiet like the crumbs beside it — it is a step in the
@@ -2206,8 +2231,6 @@ body.app-mode .page-head.has-record + .page-body { padding-bottom: calc(132px + 
 /* Inline SVG sits on the text baseline by default and leaves descender space
    under it, which is the other half of the same misalignment. */
 .crumb-home svg { display: block; }
-.crumb-home:hover { background: var(--raised); }
-.crumb-home:hover { color: var(--accent-ink); }
 
 /* A line under a field saying what it is for, rather than a placeholder that
    vanishes the moment somebody types into it. */
@@ -2222,10 +2245,10 @@ body.app-mode .page-head.has-record + .page-body { padding-bottom: calc(132px + 
 
 /* Tenant selection has no identity or policy state of its own. */
 .tenant-chooser {
-  width: 100%; max-width: 36rem; min-width: 0; margin: 40px auto; padding: var(--space-6);
+  width: 100%; max-width: 36rem; min-width: 0; margin: var(--section-seam) auto; padding: var(--space-6);
   color: var(--ink); font: var(--text-md)/1.5 var(--sans); overflow-wrap: anywhere;
 }
-.tenant-chooser h1 { margin: 0 0 20px; font-size: calc(22px * var(--type-k)); line-height: 1.3; }
+.tenant-chooser h1 { margin: 0 0 var(--field-gap); font-size: calc(22px * var(--type-k)); line-height: 1.3; }
 .tenant-chooser-app { margin: 0 0 var(--space-3); color: var(--ink-muted); }
 .tenant-chooser-current, .tenant-chooser-note { margin: 0 0 var(--space-5); color: var(--ink-muted); }
 .tenant-chooser-note bdi { overflow-wrap: anywhere; }
@@ -2240,9 +2263,9 @@ body.app-mode .page-head.has-record + .page-body { padding-bottom: calc(132px + 
 .tenant-chooser-current-mark { flex: none; color: var(--ink-muted); font: var(--text-sm) var(--sans); }
 /* A sandbox's mark: a tone chip that keeps its word whole where the name beside it is cut. */
 .tenant-sandbox-mark { flex: none; display: inline-block; padding: 0 var(--space-2h); border-radius: min(3px, var(--radius)); font: var(--text-sm)/1.7 var(--sans); white-space: nowrap; }
-.tenant-chooser-choice:not(:disabled):hover { background: var(--accent-soft); border-color: var(--accent); }
+@media (hover: hover) { .tenant-chooser-choice:not(:disabled):hover { background: var(--accent-soft); border-color: var(--accent); } }
 .tenant-chooser-choice[aria-current="true"] { border-color: var(--accent); }
-.tenant-chooser-retry { margin-top: 20px; }
+.tenant-chooser-retry { margin-top: var(--field-gap); }
 .tenant-chooser button:disabled, .tenant-chooser-actions button:disabled, .tenant-control-trigger:disabled { cursor: default; opacity: 0.6; }
 /* A length, not a percentage, caps the control: the trigger's min(24rem, 100%) is circular while the host sizes to
    its content, so a long name's whole width was held empty beside the cut label (147px at 1280). */
@@ -2275,11 +2298,11 @@ body.app-mode .page-head.has-record + .page-body { padding-bottom: calc(132px + 
    the account menu's. */
 .tenant-chooser-elsewhere { display: none; }
 @media (max-width: 700px) {
-  .tenant-chooser { margin: 20px auto; padding: 20px var(--space-4h); }
+  .tenant-chooser { margin: var(--field-gap) auto; padding: var(--field-gap) var(--space-4h); }
   .tenant-chooser-actions { flex-wrap: wrap; gap: var(--space-3); padding: var(--space-3h) var(--space-4h); }
   .tenant-chooser-elsewhere { display: inline-flex; margin-right: auto; }
 }
-.workspace-opening { margin: 0; padding: 40px var(--space-6); color: var(--ink-muted); }
+.workspace-opening { margin: 0; padding: var(--section-seam) var(--space-6); color: var(--ink-muted); }
 .tenant-pending .sidebar,
 .tenant-pending #topnav,
 .tenant-pending #querybar,
@@ -2297,12 +2320,12 @@ body.tenant-suspended > :not(.tenant-renewal-overlay) * { visibility: hidden !im
 .tenant-renewal-overlay {
   position: fixed; inset: 0; margin: 0; width: 100%; height: 100%;
   max-width: none; max-height: none; box-sizing: border-box;
-  border: 0; padding: 40px var(--space-6); font-family: var(--sans);
+  border: 0; padding: var(--section-seam) var(--space-6); font-family: var(--sans);
 }
 .tenant-renewal-overlay[open] { display: grid; place-items: center; }
 .tenant-renewal-panel { width: 100%; max-width: 36rem; }
-.tenant-renewal-panel h1 { margin: 0 0 20px; font-size: var(--text-xl); }
-.tenant-renewal-panel p { color: var(--ink-muted); line-height: 1.5; margin: 0 0 20px; }
+.tenant-renewal-panel h1 { margin: 0 0 var(--field-gap); font-size: var(--text-xl); }
+.tenant-renewal-panel p { color: var(--ink-muted); line-height: 1.5; margin: 0 0 var(--field-gap); }
 .tenant-renewal-panel button[aria-disabled="true"] { opacity: 0.6; cursor: default; }
 
 /* Off screen until it holds the focus, then over the top bar's corner: the
@@ -2346,6 +2369,19 @@ a.skip-link.skip-link { color: var(--nav-ink, var(--ink)); background: var(--nav
    without its ground would be light ink on white paper. Rows, fields and
    sections stay whole across a sheet and a heading stays with what it heads;
    a hidden tab panel takes no room, so a record prints the tab it is on. */
+
+@media (hover: hover) {
+  .virtual-spacer:hover { background: none; cursor: default; }
+  .crumbs .crumb-back:hover { color: var(--accent-ink); background: var(--raised); }
+  .expand-all:hover { color: var(--accent-ink); }
+  .crumb-home:hover { background: var(--raised); }
+  .crumb-home:hover { color: var(--accent-ink); }
+  tbody tr.clickable:hover { background: var(--accent-soft); }
+  .value-opaque-more:hover { text-decoration: underline; }
+  .record-delete:hover { border-color: var(--status-critical); background: color-mix(in srgb, var(--status-critical) 10%, transparent); }
+  .toast-action:hover { background: color-mix(in srgb, currentColor 15%, transparent); }
+  .toast-dismiss:hover { background: color-mix(in srgb, currentColor 15%, transparent); }
+}
 }
 
 /* These are the segmented control's structure, not a look's typography or

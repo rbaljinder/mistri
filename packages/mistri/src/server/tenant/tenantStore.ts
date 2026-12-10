@@ -12,6 +12,7 @@ import {
 } from '@mistriwork/engine/server/evidence.js';
 import { layoutRefusal } from '@mistriwork/engine/adapters/layoutRefusal.js';
 import { cachedStatement, schemaFingerprint } from '@mistriwork/engine/adapters/sqlite.js';
+import { APP_SETTING_TABLE, ensureSqliteAppSettingTable, sqliteAppSettingTableReady } from '@mistriwork/engine/adapters/appSetting.js';
 import {
   STORE_META_TABLE,
   ensureSqliteStoreMeta,
@@ -42,12 +43,15 @@ import {
   encodeTenantMetaBinding,
   evidenceQuery,
   lookup,
+  membershipDisplayName,
   membershipRecord,
   nextRevision,
+  parseMembershipDisplayNameJson,
   parseTenantMetaBinding,
   revision,
   roles,
   time,
+  TENANT_MEMBER_DISPLAY_NAMESPACE,
   TENANT_STORE_ID,
   TENANT_STORE_PREFIX,
   TENANT_TABLES,
@@ -173,7 +177,7 @@ function catalog(db: DatabaseSync, schema: 'main' | 'temp'): CatalogEntry[] {
    it judged has not changed and the scan is skipped. The fingerprint is read before the scan, so DDL between the
    two only makes the next read scan again; a refused check records nothing. The foreign-key flag is the
    connection's own and DDL does not move it, and the meta row is data: both are read every time. */
-const layouts = new WeakMap<DatabaseSync, { fingerprint: () => string; passed?: string }>();
+const layouts = new WeakMap<DatabaseSync, { fingerprint: () => string; passed?: string; hasAppSetting?: boolean }>();
 function attest(db: DatabaseSync, owner: TenantStoreBinding): void {
   let layout = layouts.get(db);
   if (!layout) layouts.set(db, (layout = { fingerprint: schemaFingerprint(db) }));
@@ -191,8 +195,10 @@ function attest(db: DatabaseSync, owner: TenantStoreBinding): void {
           ? entry.type !== 'index' || !Object.values(TENANT_TABLES).some((name) => name === entry.tbl_name)
           : definitions.get(entry.name) !== entry.sql,
       )
-    )
+    ) {
       layout.passed = seen;
+      layout.hasAppSetting = sqliteAppSettingTableReady(db);
+    }
   }
   if (layout.passed !== seen)
     return denyLayout(layoutRefusal('The tenant store', sqliteStoreMetaVersion(db, TENANT_STORE_ID), SQLITE_TENANT_STORE_VERSION));
@@ -209,6 +215,22 @@ function attest(db: DatabaseSync, owner: TenantStoreBinding): void {
     parsed.store_id !== owner.storeId
   )
     denyLayout(layoutRefusal('The tenant store', row?.version, SQLITE_TENANT_STORE_VERSION));
+}
+function readSqliteMembershipDisplayName(
+  db: DatabaseSync,
+  owner: TenantStoreBinding,
+  tenantId: string,
+  membershipId: string,
+): string | undefined {
+  const layout = layouts.get(db);
+  if (!(layout?.hasAppSetting ?? sqliteAppSettingTableReady(db))) return undefined;
+  const row = cachedStatement(
+    db,
+    `SELECT value_json FROM main."${APP_SETTING_TABLE}"
+     WHERE namespace = ? COLLATE BINARY AND app = ? COLLATE BINARY AND tenant = ? COLLATE BINARY
+       AND owner = ? COLLATE BINARY AND key = ? COLLATE BINARY`,
+  ).get(TENANT_MEMBER_DISPLAY_NAMESPACE, owner.appId, tenantId, owner.storeId, membershipId);
+  return parseMembershipDisplayNameJson(row?.value_json);
 }
 export function assertSqliteTenantStore(db: DatabaseSync, input: TenantStoreBinding): void {
   try {
@@ -270,7 +292,8 @@ function read(db: DatabaseSync, owner: TenantStoreBinding, query: TenantMembersh
       AND m.status != 'revoked'`)
     .get(query.tenantId, query.accountId);
   if (!row) return null;
-  return membershipRecord(owner, query.accountId, query.tenantId, row);
+  const displayName = typeof row.id === 'string' ? readSqliteMembershipDisplayName(db, owner, query.tenantId, row.id) : undefined;
+  return membershipRecord(owner, query.accountId, query.tenantId, displayName !== undefined ? { ...row, display_name: displayName } : row);
 }
 function readPlatform(db: DatabaseSync, owner: TenantStoreBinding, query: PlatformMembershipLookup): PlatformMembershipRecord | null {
   const row = db
@@ -314,7 +337,13 @@ export function readSqliteTenantMembershipsSnapshot(
     if (rows.length > 256) return denyTenant();
     const result = rows.map((row) => {
       if (typeof row.tenant_id !== 'string') return denyTenant();
-      return membershipRecord(owner, query.accountId, row.tenant_id, row);
+      const displayName = typeof row.id === 'string' ? readSqliteMembershipDisplayName(db, owner, row.tenant_id, row.id) : undefined;
+      return membershipRecord(
+        owner,
+        query.accountId,
+        row.tenant_id,
+        displayName !== undefined ? { ...row, display_name: displayName } : row,
+      );
     });
     const completed = clock(now);
     if (completed < instant || result.some((record) => completed >= record.validUntil)) return denyTenant();
@@ -603,6 +632,7 @@ export function createSqliteTenantAdministration(
     tenantIdentifier(value.membershipId, 1024);
     roles(value.roles);
     time(value.validUntil);
+    const displayName = value.displayName === undefined ? undefined : membershipDisplayName(value.displayName);
     if (!['active', 'revoked', 'invited'].includes(value.status)) return denyTenant();
     if (value.expectedVersion !== null) revision(value.expectedVersion);
     fence(db, owner);
@@ -638,6 +668,35 @@ export function createSqliteTenantAdministration(
         value.membershipId,
       );
     }
+    if (value.displayName !== undefined) {
+      if (value.displayName === null) {
+        if (sqliteAppSettingTableReady(db)) {
+          db.prepare(
+            `DELETE FROM main."${APP_SETTING_TABLE}"
+             WHERE namespace = ? COLLATE BINARY AND app = ? COLLATE BINARY AND tenant = ? COLLATE BINARY
+               AND owner = ? COLLATE BINARY AND key = ? COLLATE BINARY`,
+          ).run(TENANT_MEMBER_DISPLAY_NAMESPACE, owner.appId, anchorId, owner.storeId, value.membershipId);
+        }
+      } else {
+        ensureSqliteAppSettingTable(db);
+        const layout = layouts.get(db);
+        if (layout) layout.hasAppSetting = true;
+        db.prepare(
+          `INSERT INTO main."${APP_SETTING_TABLE}" (namespace, app, tenant, owner, key, value_json, revision, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, 1, ?)
+           ON CONFLICT(namespace, app, tenant, owner, key) DO UPDATE
+           SET value_json = excluded.value_json, revision = revision + 1, updated_at = excluded.updated_at`,
+        ).run(
+          TENANT_MEMBER_DISPLAY_NAMESPACE,
+          owner.appId,
+          anchorId,
+          owner.storeId,
+          value.membershipId,
+          JSON.stringify({ displayName }),
+          new Date().toISOString(),
+        );
+      }
+    }
   };
   return Object.freeze({
     putTenant(change: TenantChange): Promise<void> {
@@ -652,7 +711,7 @@ export function createSqliteTenantAdministration(
     putMembership(change: MembershipChange): Promise<void> {
       return queued(operations, change, (value) => {
         active();
-        tenantRecord(value, ['tenantId', 'accountId', 'membershipId', 'status', 'roles', 'validUntil', 'expectedVersion']);
+        tenantRecord(value, ['tenantId', 'accountId', 'membershipId', 'status', 'roles', 'validUntil', 'expectedVersion', 'displayName']);
         parseTenantSelector([value.tenantId]);
         putMember(value.tenantId, 'tenant', value);
         active();
@@ -669,7 +728,7 @@ export function createSqliteTenantAdministration(
     putPlatformMembership(change: PlatformMembershipChange): Promise<void> {
       return queued(operations, change, (value) => {
         active();
-        tenantRecord(value, ['accountId', 'membershipId', 'status', 'roles', 'validUntil', 'expectedVersion']);
+        tenantRecord(value, ['accountId', 'membershipId', 'status', 'roles', 'validUntil', 'expectedVersion', 'displayName']);
         putMember(PLATFORM_TENANT_ID, 'platform', value);
         active();
       });

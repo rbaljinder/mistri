@@ -15,7 +15,7 @@
   background: var(--surface); color: var(--ink); box-shadow: var(--shadow-pop);
   font: 600 var(--text-sm)/20px var(--sans); cursor: pointer;
 }
-.live-pill:hover { background: var(--accent-soft); color: var(--accent-ink); }
+@media (hover: hover) { .live-pill:hover { background: var(--accent-soft); color: var(--accent-ink); } }
 
 /* In the head's top row, at its far end, out of flow: a record's name never waits on it. */
 .page-head-top { position: relative; }
@@ -55,7 +55,7 @@
 .live-notice.is-anchored > button { flex: none; min-height: 28px; padding: 0 var(--space-3); font: 500 var(--text-sm)/1 var(--sans); }
 /* Answers are quiet words, not a box of boxes inside the box: a link's colour, a tint on hover. */
 .live-notice.is-anchored > button.live-act { border-color: transparent; background: none; box-shadow: none; color: var(--link); }
-.live-notice.is-anchored > button.live-act:hover { background: var(--accent-soft); color: var(--accent-ink); }
+@media (hover: hover) { .live-notice.is-anchored > button.live-act:hover { background: var(--accent-soft); color: var(--accent-ink); } }
 .live-notice.is-anchored.is-reviewing { flex-wrap: wrap; width: min(100%, 44rem); padding-block-end: var(--space-3); }
 .live-notice.is-anchored :is(.live-review, .live-review-note) { padding-inline-end: var(--space-3); }
 .live-notice.is-anchored .live-review { max-height: 50dvh; padding-block-start: var(--space-3); border-top: 1px solid var(--line); }

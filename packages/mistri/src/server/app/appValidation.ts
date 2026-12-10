@@ -436,30 +436,6 @@ function appImmutableRules(schema: DatabaseSchema, app: AppDef): Map<string, Imm
   return found;
 }
 
-/** Gap 827: Refuse any update that attempts to modify a column declared in `resources.*.immutable`. */
-export function assertImmutableFields(
-  validation: AppValidationRules | undefined,
-  table: string,
-  values: Readonly<Record<string, unknown>> | undefined,
-): void {
-  if (!validation || !values) return;
-  const rules = validation.get(table);
-  if (!rules?.length) return;
-  const blocked: string[] = [];
-  for (const rule of rules) {
-    if (!isImmutable(rule)) continue;
-    for (const column of Object.keys(values)) {
-      if (rule.fields.has(column)) blocked.push(column);
-    }
-  }
-  if (!blocked.length) return;
-  const unique = [...new Set(blocked)];
-  throw new AppValidationDenied(
-    unique,
-    Object.fromEntries(unique.map((field) => [field, 'This field can only be set when created and cannot be changed.'])),
-  );
-}
-
 const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const ISO_DATETIME_RE = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?(?:Z|[+-](\d{2}):?(\d{2}))?)?$/;
 

@@ -18,8 +18,9 @@ import { readFileSync } from 'node:fs';
 import { scriptedModel, type AssistantScript } from './assistantScripted.js';
 import { ModelUnavailable, modelRefused, streamCallbacks, type ModelStreamSink } from './assistantModelRefusal.js';
 import { openaiModel } from './assistantOpenAI.js';
+import { googleModel } from './assistantGoogle.js';
 import { recordingKeyMissing, recordingModel, replayModel } from './assistantCassette.js';
-import { geminiModel, getAssistantProvider, openaiCompatibleModel, withModelFallback, type FallbackEntry } from '../agents/providers.js';
+import { getAssistantProvider, openaiCompatibleModel, withModelFallback, type FallbackEntry } from '../agents/providers.js';
 import { parseModelTarget, type AssistantProvider } from '../../shared/appAssistantRouting.js';
 
 export type { ModelStreamSink };
@@ -29,6 +30,27 @@ export interface ModelUsage {
   output: number;
   cacheRead: number;
   cacheWrite: number;
+  /** Structured alias for `input` (prompt/input tokens). */
+  inputTokens?: number;
+  /** Structured alias for `output` (completion/output tokens). */
+  outputTokens?: number;
+  /** Structured alias for `cacheRead` (cached input/prompt tokens). */
+  cachedInputTokens?: number;
+}
+
+/** Normalize provider usage into consistent structured token and prompt-cache counts. */
+export function structuredModelUsage(usage: ModelUsage): {
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly cachedInputTokens: number;
+  readonly cacheWriteTokens: number;
+} {
+  return {
+    inputTokens: usage.inputTokens ?? usage.input,
+    outputTokens: usage.outputTokens ?? usage.output,
+    cachedInputTokens: usage.cachedInputTokens ?? usage.cacheRead,
+    cacheWriteTokens: usage.cacheWrite,
+  };
 }
 /** A content block as the provider returned it; kept verbatim (thinking and its signature included). */
 export type ModelBlock = { type: string; [key: string]: unknown };
@@ -50,6 +72,10 @@ export interface ModelRequest {
   effort?: 'low' | 'medium' | 'high';
   /** The turn's last call: the model may only write, whatever tools the conversation has used (assistantTurn.ts). */
   answerOnly?: true;
+  /** Optional provider prompt-cache routing key (OpenAI `prompt_cache_key`, Gemini `cachedContents/...`). */
+  promptCacheKey?: string;
+  /** Optional explicit Gemini cached content resource name (`cachedContents/...`). */
+  cachedContent?: string;
 }
 interface ModelReply {
   content: ModelBlock[];
@@ -308,7 +334,8 @@ function modelForProvider(provider: string): AssistantModel | undefined {
   }
   if (name === 'google' || name === 'gemini') {
     const key = process.env.GEMINI_API_KEY ?? process.env.GOOGLE_API_KEY;
-    return key ? geminiModel(key) : undefined;
+    const baseUrl = process.env.GOOGLE_BASE_URL || process.env.GEMINI_BASE_URL || undefined;
+    return key ? googleModel(key, fetch, undefined, { baseUrl }) : undefined;
   }
   return undefined;
 }
@@ -316,19 +343,19 @@ function modelForProvider(provider: string): AssistantModel | undefined {
 function providerModel(): AssistantModel | undefined {
   const provider = process.env.MISTRI_ASSISTANT_PROVIDER?.trim().toLowerCase();
   if (provider) return modelForProvider(provider);
-  return modelForProvider('anthropic') ?? modelForProvider('openai') ?? modelForProvider('gemini');
+  return modelForProvider('anthropic') ?? modelForProvider('openai') ?? modelForProvider('google');
 }
 
 /**
  * Resolve an `AssistantModel` for a specific assistant or named agent declaration:
  * - Honors `setAssistantModel`, scripted demos, and cassettes first (zero surprise in tests/demos).
  * - Routes to the declared `provider` (or provider inferred from `model`, e.g. `gpt-*` -> OpenAI,
- *   `gemini-*` -> Gemini, `claude-*` -> Anthropic) and falls back cleanly to the operator's default provider.
+ *   `gemini-*` -> Google Gemini, `claude-*` -> Anthropic) and falls back cleanly to the operator's default provider.
  * - Wraps configured `fallbackModels` in `withModelFallback(...)` for automatic resilience on provider failure.
  */
 export function resolveAssistantModel(options?: {
   model?: string;
-  provider?: AssistantProvider;
+  provider?: AssistantProvider | 'google';
   fallbackModels?: readonly string[];
 }): AssistantModel | undefined {
   if (chosen) return chosen();
@@ -336,7 +363,7 @@ export function resolveAssistantModel(options?: {
   if (!production && (process.env.MISTRI_ASSISTANT_SCRIPT || process.env.MISTRI_ASSISTANT_CASSETTE)) {
     return assistantModel();
   }
-  const target = options?.model ? parseModelTarget(options.model, options.provider) : undefined;
+  const target = options?.model ? parseModelTarget(options.model, options.provider === 'google' ? 'gemini' : options.provider) : undefined;
   const primary =
     (options?.provider ? modelForProvider(options.provider) : undefined) ??
     (target ? modelForProvider(target.provider) : undefined) ??

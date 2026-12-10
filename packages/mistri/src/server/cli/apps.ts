@@ -19,6 +19,7 @@ import { assertAppSearch } from '../app/appSearchRuntime.js';
 import { configurePublicFormLimits } from '@mistriwork/engine/server/http/rateLimit.js';
 import { configureSignInState } from '../auth/signInState.js';
 import { configureSharedCache } from '../cache/sharedCache.js';
+import { wireDistributedRuntimeStores } from '../cache/runtimeCacheWiring.js';
 import type { Registry } from '@mistriwork/engine/server/connections.js';
 import { assertNoBackstop } from '../tenant/backstopCheck.js';
 import type { Options } from '@mistriwork/engine/server/cli/args.js';
@@ -65,6 +66,8 @@ export interface StartupApps {
   /** Those pages with every app's merged on: what the server serves. */
   pages: PageDef[];
   loadOptions: { lock: 'report' | 'enforce' };
+  /** Teardown hook restoring distributed cache wiring (Valkey/Redis) on server shutdown. */
+  disposeDistributedStores?: () => void;
 }
 
 /**
@@ -174,6 +177,7 @@ export async function loadStartupApps(opts: Options, registry: Registry, config:
   const loadedApps: LoadedApp[] = [];
   const pagesBeforeApp = config.pages;
   let pages = config.pages;
+  let disposeDistributedStores: (() => void) | undefined;
   /* mistri check loads an App whose authority differs from its lock, to name the difference; nothing else does. */
   const loadOptions = {
     lock: opts.checkApp ? ('report' as const) : ('enforce' as const),
@@ -260,8 +264,10 @@ export async function loadStartupApps(opts: Options, registry: Registry, config:
         configurePublicFormLimits(shared, namespace);
         configureSignInState(shared, namespace);
         configureSharedCache({ store: shared, namespace });
+        disposeDistributedStores = wireDistributedRuntimeStores(shared, { namespace }).dispose;
       } else {
         configureSharedCache(undefined);
+        wireDistributedRuntimeStores(undefined);
         if ((await import('./workers.js')).workerIndex() !== undefined) {
           /* Without one, the workers of a `--workers` start count in their primary, so the start spends one budget, as
              one process would (primaryCounters.ts). */
@@ -289,5 +295,11 @@ export async function loadStartupApps(opts: Options, registry: Registry, config:
       process.exit(1);
     }
   }
-  return { loadedApps, pagesBeforeApp, pages, loadOptions };
+  return {
+    loadedApps,
+    pagesBeforeApp,
+    pages,
+    loadOptions,
+    ...(disposeDistributedStores ? { disposeDistributedStores } : {}),
+  };
 }

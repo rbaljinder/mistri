@@ -129,19 +129,28 @@
 :root[data-visual-theme] .app-mode .topbar .brand-mark { border-color: var(--nav-accent); }
 :root[data-visual-theme] .app-mode .topbar :is(.brand-mark, .tn-group.active > .tn-group-button)::after { background: var(--nav-accent); }
 :root[data-visual-theme] .app-mode .topbar .workspace-tab[aria-current="page"]::after { background: var(--nav-accent); }
-:root[data-visual-theme] .app-mode .topbar :is(.brand:hover .brand-name, .tn-group.active > .tn-group-button) { color: var(--nav-accent); }
+:root[data-visual-theme] .app-mode .topbar .tn-group.active > .tn-group-button { color: var(--nav-accent); }
+
 :root[data-visual-theme] .app-mode .topbar :is(.tn-item, .tn-search, .tn-caret, .icon-button, .mode, .brand-db, .tn-mobile-menu) {
   color: var(--nav-muted);
 }
-:root[data-visual-theme] .app-mode .topbar .tn-mobile-menu:hover { color: var(--nav-ink); background: color-mix(in srgb, var(--nav-ink) 5%, transparent); }
-:root[data-visual-theme] .app-mode .topbar .tn-item:hover,
+
 :root[data-visual-theme] .app-mode .topbar .tn-item[aria-current="true"] {
   background: color-mix(in srgb, var(--nav-ink) 5%, transparent);
   color: var(--nav-accent);
 }
+
 :root[data-visual-theme] .app-mode .topbar .tn-search { background: color-mix(in srgb, var(--nav-ink) 3%, transparent); border-color: var(--nav-line); }
+@media (hover: hover) {
+  :root[data-visual-theme] .app-mode .topbar .brand:hover .brand-name { color: var(--nav-accent); }
+  :root[data-visual-theme] .app-mode .topbar .tn-mobile-menu:hover { color: var(--nav-ink); background: color-mix(in srgb, var(--nav-ink) 5%, transparent); }
+  :root[data-visual-theme] .app-mode .topbar .tn-item:hover {
+    background: color-mix(in srgb, var(--nav-ink) 5%, transparent);
+    color: var(--nav-accent);
+  }
+}
 :root[data-visual-theme] .app-mode .topbar .tn-search kbd { color: var(--nav-muted); border-color: var(--nav-line); }
-:root[data-visual-theme] .app-mode .topbar button.account:hover { background: color-mix(in srgb, var(--nav-ink) 5%, transparent); }
+
 :root[data-visual-theme] .app-mode .topbar .tn-group-button[aria-expanded="true"] { color: var(--nav-ink); background: color-mix(in srgb, var(--nav-ink) 7%, transparent); }
 :root[data-visual-theme] .app-mode .topbar .mode { background: transparent; border-color: var(--nav-line); }
 /* Danger is checked against the palette's surface, not an unrelated nav
@@ -220,13 +229,11 @@
   padding: 0; border: 0; border-radius: 0; background: none;
   font: inherit; color: var(--link); text-align: left;
 }
-:root[data-visual-theme] :is(:is(.page-field, .page-sheet-row, .page-properties, .page-card-fact) dd, .page-fact) button.ref-jump:hover {
-  background: none; text-decoration: underline; text-underline-offset: 3px;
-}
+
 /* In a header's facts a reference is a captioned value in the ink, a link only to the pointer: a row of
    link-blue names under the title read as a row of navigation, not as what the record is (page.css). */
 :root[data-visual-theme] .page-head-facts .page-fact button.ref-jump { color: var(--ink); }
-:root[data-visual-theme] .page-head-facts .page-fact button.ref-jump:hover { color: var(--link); }
+
 /* In a grid a reference is the cell's own word in the ink, and a link only to the pointer or the keyboard: a column of
    link-blue names beside the plain ones read as the loudest column on the page, and the cell is a door whichever colour
    it wears (the peek opens on hover, the click goes). A record's fields keep the link ink above, where a reference is
@@ -241,7 +248,7 @@
    a column of flags shows the rows that are, not a column of crosses. */
 :root[data-visual-theme] .app-mode td.bool .yes { color: var(--ink); }
 
-:root[data-visual-theme] .dash-controls { padding-top: 20px; padding-bottom: var(--space-3); gap: var(--space-4); }
+:root[data-visual-theme] .dash-controls { padding-top: var(--field-gap); padding-bottom: var(--space-3); gap: var(--space-4); }
 :root[data-visual-theme] .dash-windows { padding: var(--space-1h); gap: var(--space-1); background: var(--raised); border: 1px solid var(--line); border-radius: var(--control-radius, var(--radius)); }
 :root[data-visual-theme] .dash-window { padding: var(--space-2) var(--space-4); border-radius: var(--control-radius, calc(var(--radius) - 2px)); font-family: var(--sans); }
 :root[data-visual-theme] .dash-window[aria-pressed="true"] { background: var(--surface); border-color: var(--line); color: var(--ink); box-shadow: var(--shadow-control); font-weight: 600; }
@@ -253,13 +260,13 @@
 :root[data-visual-theme] .dash-body { --page-row-gap: 24px; }
 :root[data-visual-theme] .dash-strip .home-cards { gap: var(--space-4); margin-top: var(--space-4); margin-bottom: 0; }
 :root[data-visual-theme] .dash-strip { border: none; padding: 0; }
-:root[data-visual-theme] .dash-strip .home-card { padding: var(--space-5) 0 20px; gap: var(--space-3); border-top: 3px solid var(--accent); border-radius: 0; }
+:root[data-visual-theme] .dash-strip .home-card { padding: var(--space-5) 0 var(--field-gap); gap: var(--space-3); border-top: 3px solid var(--accent); border-radius: 0; }
 :root[data-visual-theme] .dash-strip .home-card:nth-child(2) { border-top-color: var(--chart-secondary); }
 :root[data-visual-theme] .dash-strip .home-card:nth-child(3) { border-top-color: var(--chart-tertiary); }
 :root[data-visual-theme] .dash-strip .home-card:nth-child(4) { border-top-color: var(--status-info); }
 :root[data-visual-theme] .home-card-label { color: var(--ink-muted); font-size: var(--text-base); font-weight: 550; }
 :root[data-visual-theme] .home-card-value { font: 650 var(--text-xl)/1.2 var(--figures-face, var(--sans)); font-variant-numeric: tabular-nums; }
-:root[data-visual-theme] .dash-strip .home-card:hover { background: color-mix(in srgb, var(--accent) 3%, var(--surface)); }
+
 :root[data-visual-theme] .page-section-head { font: 600 var(--text-base) var(--sans); text-transform: none; letter-spacing: normal; margin-bottom: var(--space-5); }
 :root[data-visual-theme] .page-section { padding-top: var(--space-5); }
 /* A card is its own box: no section padding over it (page.css). */
@@ -272,7 +279,7 @@
 :root[data-visual-theme] .board-lane { border: none; border-radius: 0; padding: 0 var(--space-3h) 0 0; }
 :root[data-visual-theme] .board-lane-head { min-height: 32px; font-weight: 600; }
 :root[data-visual-theme] .board-card { background: var(--ground); padding: var(--space-3h) var(--space-4); }
-:root[data-visual-theme] .board-card:hover { border-color: var(--accent); }
+@media (hover: hover) { :root[data-visual-theme] .board-card:hover { border-color: var(--accent); } }
 :root[data-visual-theme] .page-title,
 :root[data-visual-theme] .page-title-pick [data-slot='select-value'] { font: 600 var(--text-md) var(--sans); }
 /* A label sits on its value and the next pair starts a step below: the ratio
@@ -361,9 +368,9 @@
   :root[data-visual-theme] body.app-topnav .topbar { padding-block: var(--space-2); }
   :root[data-visual-theme] body.app-topnav .topbar:not([data-header-width="content"]) { padding-inline: var(--space-5); }
   :root[data-visual-theme] .brand-name { font-size: calc(18px * var(--type-k)); }
-  :root[data-visual-theme] .dash-strip .home-cards { gap: var(--space-4) 20px; }
+  :root[data-visual-theme] .dash-strip .home-cards { gap: var(--space-4) var(--field-gap); }
   :root[data-visual-theme] .dash-strip .home-card { padding-block: var(--space-4); }
-  :root[data-visual-theme] .home-card-value { font-size: calc(26px * var(--type-k)); }
+  :root[data-visual-theme] .home-card-value { font-size: var(--type-record-title); }
   :root[data-visual-theme] .dash-picks { margin-left: 0; }
   :root[data-visual-theme] .dash-controls { padding-top: var(--space-5); }
   :root[data-visual-theme] .dash-window { padding-inline: var(--space-3); }
@@ -382,7 +389,7 @@
   min-height: 28px; padding: var(--space-1h) var(--space-3); font-size: var(--text-sm); line-height: 1.4;
   background: none; border-color: transparent; box-shadow: none; color: var(--ink);
 }
-:root[data-visual-theme] .app-mode .pager button.ghost:not(.fav-star):hover:not(:disabled) { background: var(--raised); }
+
 :root[data-visual-theme] .app-mode .pager .page-input { min-height: 28px; font-size: var(--text-sm); }
 @media (max-width: 600px) {
   :root[data-visual-theme] .app-mode .pager button.ghost:not(.fav-star) { min-height: 36px; }
@@ -460,4 +467,13 @@ body.type-mono { --mono: var(--code); --data-face: var(--code); }
 /* A field's label is text in every look, 13px in the text ink: a dialog's were
    11px in the faint ink beside a form's 13px (N04). */
 :root[data-visual-theme] [data-slot='field-label'] { font-family: var(--sans); color: var(--ink); }
+@media (hover: hover) {
+  :root[data-visual-theme] .app-mode .topbar button.account:hover { background: color-mix(in srgb, var(--nav-ink) 5%, transparent); }
+  :root[data-visual-theme] :is(:is(.page-field, .page-sheet-row, .page-properties, .page-card-fact) dd, .page-fact) button.ref-jump:hover {
+    background: none; text-decoration: underline; text-underline-offset: 3px;
+  }
+  :root[data-visual-theme] .page-head-facts .page-fact button.ref-jump:hover { color: var(--link); }
+  :root[data-visual-theme] .dash-strip .home-card:hover { background: color-mix(in srgb, var(--accent) 3%, var(--surface)); }
+  :root[data-visual-theme] .app-mode .pager button.ghost:not(.fav-star):hover:not(:disabled) { background: var(--raised); }
+}
 }

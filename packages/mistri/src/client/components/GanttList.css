@@ -15,7 +15,7 @@
 .gantt-tick { position: absolute; bottom: 4px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; padding-inline-start: var(--space-2); font: var(--text-xs) var(--sans); color: var(--ink-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .gantt-grid { position: absolute; top: 0; bottom: 0; width: 1px; background: color-mix(in srgb, var(--line) 60%, transparent); }
 .gantt-today { position: absolute; top: 0; bottom: 0; width: 2px; margin-inline-start: -1px; background: var(--accent); opacity: .6; }
-.gantt-today-head { position: absolute; bottom: 0; width: 8px; height: 8px; margin-inline-start: -4px; border-radius: 50%; background: var(--accent); }
+.gantt-today-head { position: absolute; bottom: 0; width: 8px; height: 8px; margin-inline-start: calc(-1 * var(--space-2)); border-radius: 50%; background: var(--accent); }
 .gantt-bar {
   position: absolute; top: 16px; height: 24px; min-width: 6px; margin: 0; padding: 0 var(--space-2h); transform: translateY(-50%);
   display: flex; align-items: center; overflow: hidden; border-radius: min(4px, var(--radius)); cursor: pointer;
@@ -29,7 +29,7 @@
 }
 .gantt-bar:focus-visible { outline: var(--focus-width, 2px) solid var(--focus); outline-offset: 2px; }
 .gantt-bar:disabled { cursor: default; }
-.gantt-bar.is-mark { width: 12px; min-width: 0; height: 12px; padding: 0; margin-inline-start: -6px; border-radius: min(2px, var(--radius)); transform: translateY(-50%) rotate(45deg); }
+.gantt-bar.is-mark { width: 12px; min-width: 0; height: 12px; padding: 0; margin-inline-start: calc(-1 * var(--space-2h)); border-radius: min(2px, var(--radius)); transform: translateY(-50%) rotate(45deg); }
 /* The ruler's two tiers: the year over where it begins, and under it the months (thinned to what fits). */
 .gantt-year { position: absolute; top: 2px; padding-inline-start: var(--space-2); font: 600 var(--text-xs) var(--sans); color: var(--ink); font-variant-numeric: tabular-nums; }
 /* A group is a band over its homes; the band holds the top of the room while its rows pass beneath it. */

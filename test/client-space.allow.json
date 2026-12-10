@@ -1,12 +1,10 @@
 {
   "packages/kit/src/client/components/AppFooter.css": {
-    "space 20px": 2,
     "space 28px": 1
   },
   "packages/kit/src/client/components/Chart.css": {
     "font-size calc(2.6px * var(--type-k))": 1,
-    "font-size calc(5px * var(--type-k))": 1,
-    "space 20px": 1
+    "font-size calc(5px * var(--type-k))": 1
   },
   "packages/kit/src/client/components/Checklist.css": {
     "space 28px": 1
@@ -18,31 +16,20 @@
     "font-size calc(15px * var(--type-k))": 3,
     "font-size calc(18px * var(--type-k))": 1,
     "font-size calc(22px * var(--type-k))": 1,
-    "space -16px": 1,
     "space -22px": 1,
-    "space -48px": 1,
-    "space 20px": 3,
     "space 28px": 3,
-    "space 40px": 4,
     "space 44px": 1,
     "space 64px": 2,
     "space 72px": 1
   },
   "packages/kit/src/client/components/LayoutBuilder.css": {
-    "font-size calc(15px * var(--type-k))": 1,
-    "space -6px": 1
-  },
-  "packages/kit/src/client/components/ListEmpty.css": {
-    "space 20px": 1
+    "font-size calc(15px * var(--type-k))": 1
   },
   "packages/kit/src/client/components/PageFlowDiagram.css": {
     "space 28px": 1
   },
   "packages/kit/src/client/components/QueueList.css": {
     "space 28px": 1
-  },
-  "packages/kit/src/client/components/QuickAdd.css": {
-    "space 20px": 1
   },
   "packages/kit/src/client/components/RichTextEditor.css": {
     "font-size calc(15px * var(--type-k))": 1
@@ -53,13 +40,11 @@
   },
   "packages/kit/src/client/components/Tour.css": {
     "space 0.4rem": 2,
-    "space 0.5rem": 1,
     "space 0.8rem": 1,
     "space 0.9rem": 1,
     "space 0.35rem": 2,
     "space 0.55rem": 2,
-    "space 1.1rem": 1,
-    "space 1rem": 2
+    "space 1.1rem": 1
   },
   "packages/kit/src/client/composer.css": {
     "font-size calc(15px * var(--type-k))": 1
@@ -68,39 +53,26 @@
     "font-size calc(15px * var(--type-k))": 3,
     "font-size calc(17px * var(--type-k))": 1,
     "font-size calc(24px * var(--type-k))": 1,
-    "space -3px": 1,
-    "space -4px": 1,
-    "space -8px": 1,
     "space -40px": 1,
     "space 0.1rem": 1,
     "space 0.4rem": 1,
-    "space 0.5rem": 1,
     "space 0.6rem": 3,
     "space 0.8rem": 3,
     "space 0.9rem": 1,
     "space 0.15rem": 1,
     "space 0.35rem": 1,
     "space 0.45rem": 1,
-    "space 0.75rem": 2,
     "space 0.85rem": 1,
     "space 0.95rem": 2,
     "space 1.4rem": 2,
-    "space 1.5rem": 4,
     "space 1.15rem": 2,
-    "space 1.25rem": 2,
     "space 1.75rem": 1,
-    "space 1rem": 4,
-    "space 2.5rem": 1,
     "space 4.25rem": 1,
     "space 4rem": 1,
     "space 5px": 1,
     "space 7px": 1,
     "space 9px": 1,
-    "space 56px": 2,
-    "space calc(10px + 2.4ch)": 1,
-    "space clamp(2rem, 9vh, 5.5rem)": 1,
-    "space clamp(2rem, 14vh, 6rem)": 1,
-    "space clamp(32px, 14vh, 140px)": 1
+    "space 56px": 2
   },
   "packages/kit/src/client/help.css": {
     "font-size calc(15px * var(--type-k))": 1,
@@ -111,31 +83,23 @@
     "font-size calc(18px * var(--type-k))": 2,
     "font-size calc(24px * var(--type-k))": 4,
     "font-size calc(32px * var(--type-k))": 1,
-    "space -3px": 1,
     "space 7px": 1,
     "space 9px": 1,
-    "space 18px": 1,
-    "space 20px": 5
+    "space 18px": 1
   },
   "packages/kit/src/client/page.css": {
     "font-size calc(10.5px * var(--type-k))": 2,
-    "font-size calc(10px * var(--type-k))": 1,
     "font-size calc(15.5px * var(--type-k))": 1,
     "font-size calc(15px * var(--type-k))": 10,
     "font-size calc(17px * var(--type-k))": 3,
     "font-size calc(18px * var(--type-k))": 1,
-    "font-size calc(26px * var(--type-k))": 1,
     "font-size calc(28px * var(--type-k))": 1,
     "font-size calc(32px * var(--type-k))": 1,
-    "space -2px": 1,
-    "space -8px": 1,
     "space -18px": 2,
-    "space -20px": 1,
     "space -21px": 1,
     "space 5px": 4,
     "space 11px": 1,
     "space 18px": 2,
-    "space 20px": 5,
     "space 21px": 1,
     "space 28px": 1,
     "space calc(25% + 6px)": 2,
@@ -148,37 +112,28 @@
   },
   "packages/kit/src/client/structure.css": {
     "font-size calc(24px * var(--type-k))": 1,
-    "space -2px": 1,
     "space -11px": 1,
     "space 5px": 1,
     "space 7px": 1,
-    "space 18px": 1,
-    "space 40px": 1
+    "space 18px": 1
   },
   "packages/kit/src/client/style.css": {
     "font-size calc(15px * var(--type-k))": 2,
     "font-size calc(22px * var(--type-k))": 1,
-    "space -4px": 2,
-    "space -6px": 2,
     "space 5px": 3,
-    "space 20px": 10,
     "space 22px": 1,
-    "space 28px": 1,
-    "space 40px": 4
+    "space 28px": 1
   },
   "packages/kit/src/client/themeFamilies.css": {
     "font-size calc(15px * var(--type-k))": 1,
     "font-size calc(17px * var(--type-k))": 1,
     "font-size calc(22px * var(--type-k))": 2,
-    "font-size calc(30px * var(--type-k))": 1,
-    "space 20px": 2
+    "font-size calc(30px * var(--type-k))": 1
   },
   "packages/kit/src/client/visualThemes.css": {
     "font-size calc(18px * var(--type-k))": 1,
     "font-size calc(19px * var(--type-k))": 1,
-    "font-size calc(26px * var(--type-k))": 1,
     "space 7px": 1,
-    "space 20px": 3,
     "space 28px": 1
   },
   "packages/mistri/src/client/components/AccountAdministration.css": {
@@ -189,7 +144,6 @@
     "font-size calc(18px * var(--type-k))": 1
   },
   "packages/mistri/src/client/components/AssistantPanel.css": {
-    "space 20px": 2,
     "space 28px": 1
   },
   "packages/mistri/src/client/components/BrandingForm.css": {
@@ -206,7 +160,6 @@
     "font-size calc(17px * var(--type-k))": 1,
     "font-size calc(19px * var(--type-k))": 1,
     "space 18px": 1,
-    "space 20px": 2,
     "space 56px": 1
   },
   "packages/mistri/src/client/components/Document.css": {
@@ -215,34 +168,18 @@
     "font-size calc(18px * var(--type-k))": 1,
     "font-size calc(24px * var(--type-k))": 1,
     "space 9px": 1,
-    "space 20px": 2,
-    "space 28px": 2,
-    "space 40px": 1
-  },
-  "packages/mistri/src/client/components/FormDialog.css": {
-    "space 20px": 1
+    "space 28px": 2
   },
   "packages/mistri/src/client/components/FormLines.css": {
-    "space -2px": 1,
     "space 7px": 1,
-    "space 9px": 5,
-    "space 20px": 1
+    "space 9px": 5
   },
   "packages/mistri/src/client/components/FormSurface.css": {
     "font-size calc(15px * var(--type-k))": 1,
     "font-size calc(21px * var(--type-k))": 1,
     "font-size calc(24px * var(--type-k))": 1,
     "space 18px": 1,
-    "space 20px": 2,
-    "space 40px": 1,
     "space 56px": 2
-  },
-  "packages/mistri/src/client/components/GanttList.css": {
-    "space -4px": 1,
-    "space -6px": 1
-  },
-  "packages/mistri/src/client/components/ImportDialog.css": {
-    "space 20px": 1
   },
   "packages/mistri/src/client/components/SupportLog.css": {
     "font-size calc(18px * var(--type-k))": 1
@@ -258,9 +195,7 @@
     "font-size calc(18px * var(--type-k))": 1
   },
   "packages/mistri/src/client/components/TriageBoard.css": {
-    "font-size calc(15px * var(--type-k))": 1,
-    "space -2px": 2,
-    "space -4px": 5
+    "font-size calc(15px * var(--type-k))": 1
   },
   "packages/mistri/src/client/components/builtInInputs.css": {
     "font-size calc(18px * var(--type-k))": 1
@@ -268,32 +203,13 @@
   "packages/mistri/src/client/components/console/ConsoleRoom.css": {
     "font-size calc(15px * var(--type-k))": 2,
     "font-size calc(17px * var(--type-k))": 1,
-    "font-size calc(18px * var(--type-k))": 1,
-    "space -2px": 1
+    "font-size calc(18px * var(--type-k))": 1
   },
   "packages/mistri/src/client/components/sdk/kit.css": {
-    "font-size calc(15px * var(--type-k))": 2,
-    "font-size calc(26px * var(--type-k))": 1
+    "font-size calc(15px * var(--type-k))": 2
   },
   "packages/mistri/src/client/observe/observe.css": {
     "font-size calc(15px * var(--type-k))": 1,
-    "space 20px": 2,
     "space 28px": 1
-  },
-  "packages/ui/src/behaviors.css": {
-    "space 0.25rem": 1,
-    "space 0.125rem": 1
-  },
-  "packages/ui/src/styles/extras.css": {
-    "space -0.25rem": 1
-  },
-  "packages/ui/src/styles/kit.css": {
-    "space 0.5rem": 4,
-    "space 0.75rem": 3,
-    "space 0.125rem": 1,
-    "space 0.375rem": 3,
-    "space 0.625rem": 1,
-    "space 1rem": 1,
-    "space 2rem": 2
   }
 }

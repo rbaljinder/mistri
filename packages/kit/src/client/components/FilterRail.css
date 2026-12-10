@@ -29,7 +29,7 @@
 @media (prefers-reduced-motion: no-preference) {
   .filter-rail-clear, .facet-clear, .facet-more { transition: color var(--t-hover) var(--ease-out); }
 }
-.filter-rail-clear:hover, .facet-clear:hover, .facet-more:hover { color: var(--accent-ink); }
+@media (hover: hover) { .filter-rail-clear:hover, .facet-clear:hover, .facet-more:hover { color: var(--accent-ink); } }
 .facet-more { margin-top: var(--space-2h); }
 /* The rarer conditions: a quiet disclosure under the facet's own control, its
    box under the choice that asks for text, in line with the choice's words. */
@@ -88,7 +88,7 @@ legend.facet-label ~ * { clear: left; }
   font: var(--text-sm) var(--sans); color: var(--ink-muted);
 }
 @media (prefers-reduced-motion: no-preference) { .applist-chips-clear { transition: color var(--t-hover) var(--ease-out); } }
-.applist-chips-clear:hover { color: var(--accent-ink); }
+@media (hover: hover) { .applist-chips-clear:hover { color: var(--accent-ink); } }
 
 /* A number's range: the column's currency before the box, its unit after. */
 .facet-affix { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }

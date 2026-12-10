@@ -43,9 +43,13 @@
                 background var(--t-hover) var(--ease-out);
   }
 }
-.help-example:hover,
 .help-example:focus-visible {
   border-color: var(--accent); background: var(--accent-soft);
+}
+@media (hover: hover) {
+  .help-example:hover {
+    border-color: var(--accent); background: var(--accent-soft);
+  }
 }
 .help-query {
   font: var(--text-sm)/1.5 var(--mono); color: var(--ink);
@@ -53,8 +57,8 @@
      scroll to read is one you cannot decide to click. */
   overflow-wrap: anywhere;
 }
-.help-example:hover .help-query,
 .help-example:focus-visible .help-query { color: var(--accent-ink); }
+@media (hover: hover) { .help-example:hover .help-query { color: var(--accent-ink); } }
 .help-caption { font-size: var(--text-xs); color: var(--ink-muted); }
 
 /* ---------- the panel ---------- */
@@ -95,8 +99,13 @@
   background: none; border: 1px solid transparent; border-radius: var(--radius);
   color: var(--ink-subtle); cursor: pointer; font: var(--text-lg) var(--mono);
 }
-.help-close:hover, .help-close:focus-visible {
+.help-close:focus-visible {
   color: var(--accent-ink); border-color: var(--line);
+}
+@media (hover: hover) {
+  .help-close:hover {
+    color: var(--accent-ink); border-color: var(--line);
+  }
 }
 
 .help-body { overflow-y: auto; padding: var(--space-2) var(--space-5) var(--space-5); }
@@ -128,8 +137,8 @@
 
 .help-examples { display: grid; gap: var(--space-2h); }
 .help-examples .help-example { background: var(--raised); }
-.help-examples .help-example:hover,
 .help-examples .help-example:focus-visible { background: var(--accent-soft); }
+@media (hover: hover) { .help-examples .help-example:hover { background: var(--accent-soft); } }
 
 .help-absent { margin: 0; font-size: var(--text-sm); color: var(--ink-subtle); }
 

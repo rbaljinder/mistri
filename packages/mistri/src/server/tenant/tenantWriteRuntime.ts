@@ -127,7 +127,7 @@ export function bindTenantWriteRuntime<Request>(input: TenantRequestRuntime<Requ
   const writeGrants = new Map<
     string,
     {
-      readonly fields: Map<string, { read: ReadonlySet<string>; write: ReadonlySet<string> }>;
+      readonly fields: Map<string, { read: ReadonlySet<string>; write: ReadonlySet<string>; create?: ReadonlySet<string> }>;
       readonly baseAccess: ResourceAccess;
       readonly schema: DatabaseSchema;
     }
@@ -139,18 +139,23 @@ export function bindTenantWriteRuntime<Request>(input: TenantRequestRuntime<Requ
     // Ordinary values never receive managed-field authority, even under a
     // broad role. Globals are read-only. Keep all other field ceilings intact.
     const visibleGrants = tenantVisibleFields(ownership, grants);
-    const fields = new Map<string, { read: ReadonlySet<string>; write: ReadonlySet<string> }>();
+    const fields = new Map<string, { read: ReadonlySet<string>; write: ReadonlySet<string>; create?: ReadonlySet<string> }>();
     const writable = new Set<string>();
     for (const table of ownership.schema.tables) {
       const rule = ownership.ownership[table.id],
         configured = visibleGrants.fields?.get(table.id);
       const read = new Set(configured?.read ?? table.columns.map((column) => column.name));
       const write = new Set(configured?.write ?? table.columns.map((column) => column.name));
+      const create = configured?.create ? new Set(configured.create) : undefined;
       if (rule.kind === 'tenant') {
         write.delete(rule.column);
+        create?.delete(rule.column);
         if (grants.writable.has(table.id)) writable.add(table.id);
-      } else write.clear();
-      fields.set(table.id, { read, write });
+      } else {
+        write.clear();
+        create?.clear();
+      }
+      fields.set(table.id, { read, write, ...(create?.size ? { create } : {}) });
     }
     /* A fixed action a member's role is granted without write: the member's verb, so only this writer kind
        holds it. The facade admits exactly the action (its `when` read through the tenant's rows, its stamps
@@ -190,16 +195,27 @@ export function bindTenantWriteRuntime<Request>(input: TenantRequestRuntime<Requ
        * waits here, holding no connection (tenantRecordHistory.ts, its history partition). Run again for each
        * admission, should the request be admitted afresh. */
       admitted?: (principal: TenantMembershipEvidence) => Promise<void>,
+      /** Gap 825 part 2: Synchronous static write-grant check run BEFORE acquiring a write transaction or
+       * history partition so grant-refused writes never contend on the writer lock. */
+      preflight?: (access: ResourceAccess, schema: DatabaseSchema) => void,
     ): Promise<T> {
       if (typeof callback !== 'function') return Promise.reject(new TenantWriteFailure('not_applied'));
       return runtime.run(
         request,
         selectors,
         async (scope) => {
-          if (admitted) await admitted(scope.principal);
           const { principal, grants, session } = scope;
           const acting = actingPrincipal(request, principal);
           const { fields, baseAccess, schema } = writeTemplate(acting.roles, grants);
+          if (preflight) {
+            try {
+              preflight(baseAccess, ownership.schema);
+            } catch (error) {
+              if (error instanceof AppValidationDenied) throw error;
+              return denyTenant(error);
+            }
+          }
+          if (admitted) await admitted(scope.principal);
           /* Read as the write runs, through its own transaction (authorizeTransaction passes it): nothing the
              request says becomes a stamp. */
           const moment = (reader: Parameters<typeof lookupTenantPerson>[4]): StampMoment => ({

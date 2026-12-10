@@ -14,10 +14,16 @@ export type {
   ComposerAttachment,
   ComposerSlashCommand,
   DiffFile,
+  DiffHunkRef,
+  DiffHunkStatus,
   DiffLine,
+  DiffViewLabels,
   DiffViewProps,
   DiffViewRoot,
 } from './agentIde.js';
+
+export { BudgetMeter } from './budgetMeter.js';
+export type { BudgetLimits, BudgetMeterLabels, BudgetMeterProps, BudgetUsage } from './budgetMeter.js';
 
 export { CommandPalette, StatusBar, TabStrip, WorkbenchLayout } from './shell.js';
 export type {

@@ -25,7 +25,7 @@
   .queue-row .queue-open { opacity: 0; }
   .queue-row:is(:hover, :focus-within) .queue-open { opacity: 1; transition: opacity var(--t-hover) var(--ease-out); }
 }
-@media (prefers-reduced-motion: reduce) {
+@media (hover: hover) and (prefers-reduced-motion: reduce) {
   .queue-row:is(:hover, :focus-within) .queue-open { transition: none; }
 }
 /* The toolbar stays in reach while the selection scrolls under it. */

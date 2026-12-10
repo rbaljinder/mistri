@@ -692,7 +692,8 @@ function uniqueName(table: string, taken: Set<string>): string {
   return name;
 }
 
-const RUN_USAGE = 'mistri test [run] [--app <dir>] [--config <mistri.json>] [--filter <pattern>] [-- <node --test args>]';
+const RUN_USAGE =
+  'mistri test [run] [--app <dir>] [--config <mistri.json>] [--filter <pattern>] [--evals [path]] [--cassette <file>] [--mode <live|fake|fake-bad>] [--trials <n>] [--pass-k <n>] [--min-pass-at-k <0..1>] [--max-cost-usd <usd>] [--baseline <file>] [--json] [--junit <file>] [-- <node --test args>]';
 const TEST_FILE_RE = /\.test\.(?:ts|mts|js|mjs)$/;
 
 /** Locate `tests/*.test.{ts,mts,js,mjs}` (falling back to `test/*.test.*`) under an App directory. */
@@ -735,11 +736,30 @@ function readInitFlags(argv: string[]) {
   return { dir: resolve(dir), config, force };
 }
 
+function parseFiniteNumberFlag(flag: string, raw: string | undefined): number {
+  const num = Number(raw);
+  if (raw === undefined || raw === '' || !Number.isFinite(num) || num < 0) {
+    throw new Refusal(`${flag} needs a non-negative number. ${RUN_USAGE}`);
+  }
+  return num;
+}
+
 function readRunFlags(argv: string[]) {
   const rest = argv[0] === 'run' ? argv.slice(1) : argv;
   let dir: string | undefined;
   let config: string | undefined;
   let filter: string | undefined;
+  let evals = false;
+  let evalPath: string | undefined;
+  let json = false;
+  let junitFile: string | undefined;
+  let cassette: string | undefined;
+  let mode: 'live' | 'fake' | 'fake-bad' | undefined;
+  let trials: number | undefined;
+  let passK: number | undefined;
+  let minPassAtK: number | undefined;
+  let maxCostUsd: number | undefined;
+  let baselineFile: string | undefined;
   const passthrough: string[] = [];
   const files: string[] = [];
   for (let i = 0; i < rest.length; i++) {
@@ -771,6 +791,66 @@ function readRunFlags(argv: string[]) {
     } else if (arg.startsWith('--pattern=')) {
       filter = arg.slice('--pattern='.length);
       if (!filter) throw new Refusal(`--pattern needs a test name pattern. ${RUN_USAGE}`);
+    } else if (arg === '--evals') {
+      evals = true;
+      const next = rest[i + 1];
+      if (next && !next.startsWith('-')) {
+        evalPath = next;
+        i += 1;
+      }
+    } else if (arg.startsWith('--evals=')) {
+      evals = true;
+      evalPath = arg.slice('--evals='.length) || undefined;
+    } else if (arg === '--json') {
+      json = true;
+    } else if (arg === '--junit') {
+      junitFile = rest[++i];
+      if (!junitFile || junitFile.startsWith('-')) throw new Refusal(`--junit needs an output file path. ${RUN_USAGE}`);
+    } else if (arg.startsWith('--junit=')) {
+      junitFile = arg.slice('--junit='.length);
+      if (!junitFile) throw new Refusal(`--junit needs an output file path. ${RUN_USAGE}`);
+    } else if (arg === '--cassette') {
+      cassette = rest[++i];
+      if (!cassette || cassette.startsWith('-')) throw new Refusal(`--cassette needs a cassette file path. ${RUN_USAGE}`);
+    } else if (arg.startsWith('--cassette=')) {
+      cassette = arg.slice('--cassette='.length);
+      if (!cassette) throw new Refusal(`--cassette needs a cassette file path. ${RUN_USAGE}`);
+    } else if (arg === '--mode') {
+      const value = rest[++i];
+      if (value !== 'live' && value !== 'fake' && value !== 'fake-bad') {
+        throw new Refusal(`--mode must be one of live, fake, fake-bad. ${RUN_USAGE}`);
+      }
+      mode = value;
+    } else if (arg.startsWith('--mode=')) {
+      const value = arg.slice('--mode='.length);
+      if (value !== 'live' && value !== 'fake' && value !== 'fake-bad') {
+        throw new Refusal(`--mode must be one of live, fake, fake-bad. ${RUN_USAGE}`);
+      }
+      mode = value;
+    } else if (arg === '--trials') {
+      trials = Math.max(1, Math.floor(parseFiniteNumberFlag('--trials', rest[++i])));
+    } else if (arg.startsWith('--trials=')) {
+      trials = Math.max(1, Math.floor(parseFiniteNumberFlag('--trials', arg.slice('--trials='.length))));
+    } else if (arg === '--pass-k') {
+      passK = Math.max(1, Math.floor(parseFiniteNumberFlag('--pass-k', rest[++i])));
+    } else if (arg.startsWith('--pass-k=')) {
+      passK = Math.max(1, Math.floor(parseFiniteNumberFlag('--pass-k', arg.slice('--pass-k='.length))));
+    } else if (arg === '--min-pass-at-k') {
+      minPassAtK = parseFiniteNumberFlag('--min-pass-at-k', rest[++i]);
+      if (minPassAtK > 1) throw new Refusal(`--min-pass-at-k must be between 0 and 1. ${RUN_USAGE}`);
+    } else if (arg.startsWith('--min-pass-at-k=')) {
+      minPassAtK = parseFiniteNumberFlag('--min-pass-at-k', arg.slice('--min-pass-at-k='.length));
+      if (minPassAtK > 1) throw new Refusal(`--min-pass-at-k must be between 0 and 1. ${RUN_USAGE}`);
+    } else if (arg === '--max-cost-usd') {
+      maxCostUsd = parseFiniteNumberFlag('--max-cost-usd', rest[++i]);
+    } else if (arg.startsWith('--max-cost-usd=')) {
+      maxCostUsd = parseFiniteNumberFlag('--max-cost-usd', arg.slice('--max-cost-usd='.length));
+    } else if (arg === '--baseline') {
+      baselineFile = rest[++i];
+      if (!baselineFile || baselineFile.startsWith('-')) throw new Refusal(`--baseline needs a JSON report path. ${RUN_USAGE}`);
+    } else if (arg.startsWith('--baseline=')) {
+      baselineFile = arg.slice('--baseline='.length);
+      if (!baselineFile) throw new Refusal(`--baseline needs a JSON report path. ${RUN_USAGE}`);
     } else if (arg.startsWith('--test-')) {
       passthrough.push(arg);
     } else if (arg.startsWith('-')) {
@@ -788,7 +868,24 @@ function readRunFlags(argv: string[]) {
       files.push(arg);
     }
   }
-  return { dir: resolve(dir ?? '.'), config, filter, passthrough, files };
+  return {
+    dir: resolve(dir ?? '.'),
+    config,
+    filter,
+    evals,
+    evalPath,
+    json,
+    junitFile,
+    cassette,
+    mode,
+    trials,
+    passK,
+    minPassAtK,
+    maxCostUsd,
+    baselineFile,
+    passthrough,
+    files,
+  };
 }
 
 interface TestRunnerSeams {
@@ -798,6 +895,8 @@ interface TestRunnerSeams {
     readonly cwd: string;
     readonly env: NodeJS.ProcessEnv;
   }) => Promise<number>;
+  readonly stdout?: (chunk: string) => void;
+  readonly stderr?: (chunk: string) => void;
 }
 
 export async function runTestCommand(argv: string[], seams: TestRunnerSeams = {}): Promise<number> {
@@ -806,20 +905,51 @@ export async function runTestCommand(argv: string[], seams: TestRunnerSeams = {}
   if (ownArgs.some((arg) => arg === '--help' || arg === '-h')) {
     console.log(
       `${RUN_USAGE}\n${USAGE}\n\n` +
-        'Run the App test suite with `node --test` (auto-wiring MISTRI_TEST_APP and MISTRI_TEST_CONFIG from the resolved profile/config), or scaffold a starter suite with `mistri test init`.\n' +
-        '  --app <dir>         App directory containing tests/*.test.ts (or test/*.test.ts)\n' +
-        '  --config <path>     mistri.json naming the App database (sets MISTRI_TEST_CONFIG)\n' +
-        '  --filter <pattern>  run only tests matching pattern (--test-name-pattern)\n' +
-        '  --pattern <pattern> alias for --filter\n' +
-        '  -- <args...>        passthrough arguments forwarded directly to `node --test`',
+        'Run the App test suite with `node --test` (auto-wiring MISTRI_TEST_APP and MISTRI_TEST_CONFIG from the resolved profile/config), run agent eval regression gates with `--evals`, or scaffold a starter suite with `mistri test init`.\n' +
+        '  --app <dir>             App directory containing tests/*.test.ts (or evals/*.eval.ts)\n' +
+        '  --config <path>         mistri.json naming the App database (sets MISTRI_TEST_CONFIG)\n' +
+        '  --filter <pattern>      run only tests or eval cases matching pattern\n' +
+        '  --pattern <pattern>     alias for --filter\n' +
+        '  --evals [path]          run declared agent eval suites as a CI regression gate\n' +
+        '  --cassette <file>       replay recorded assistant cassette offline during --evals\n' +
+        '  --mode <mode>           eval mode: live (default), fake, or fake-bad\n' +
+        '  --trials <n>            trials per eval case for pass@k estimation\n' +
+        '  --pass-k <k>            k value for pass@k threshold\n' +
+        '  --min-pass-at-k <0..1>  minimum pass@k score required to pass\n' +
+        '  --max-cost-usd <usd>    maximum allowed USD spend for the eval run\n' +
+        '  --baseline <file>       baseline JSON eval report for regression comparison\n' +
+        '  --json                  print machine-readable JSON eval summary to stdout\n' +
+        '  --junit <file>          write JUnit XML eval report to file\n' +
+        '  -- <args...>            passthrough arguments forwarded directly to `node --test`',
     );
     return 0;
   }
 
   if (argv[0] !== 'init') {
     try {
-      const { dir, config, filter, passthrough, files } = readRunFlags(argv);
-      if (!existsSync(dir)) throw new Refusal(`App directory not found: ${dir}`);
+      const parsed = readRunFlags(argv);
+      if (!existsSync(parsed.dir)) throw new Refusal(`App directory not found: ${parsed.dir}`);
+      if (parsed.evals) {
+        const { runEvalGate } = await import('./testEvals.js');
+        const { exitCode } = await runEvalGate({
+          appDir: parsed.dir,
+          evalPath: parsed.evalPath ?? parsed.files[0],
+          filter: parsed.filter,
+          json: parsed.json,
+          junitFile: parsed.junitFile,
+          cassette: parsed.cassette,
+          mode: parsed.mode,
+          trials: parsed.trials,
+          passK: parsed.passK,
+          minPassAtK: parsed.minPassAtK,
+          maxCostUsd: parsed.maxCostUsd,
+          baselineFile: parsed.baselineFile,
+          stdout: seams.stdout,
+          stderr: seams.stderr,
+        });
+        return exitCode;
+      }
+      const { dir, config, filter, passthrough, files } = parsed;
       const configFile = config
         ? resolve(config)
         : (findConfig({ app: dir })?.path ?? (existsSync(join(dir, 'mistri.json')) ? join(dir, 'mistri.json') : undefined));
@@ -854,7 +984,8 @@ export async function runTestCommand(argv: string[], seams: TestRunnerSeams = {}
         child.once('close', (code, signal) => resolveExit(code ?? (signal ? 1 : 0)));
       });
     } catch (error) {
-      console.error(`mistri test: ${startupReport(error)}`);
+      const writeErr = seams.stderr ?? ((chunk: string) => process.stderr.write(chunk));
+      writeErr(`mistri test: ${startupReport(error)}\n`);
       return error instanceof Refusal ? 2 : 1;
     }
   }

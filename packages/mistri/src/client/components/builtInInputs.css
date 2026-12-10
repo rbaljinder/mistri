@@ -8,7 +8,7 @@
   font: calc(18px * var(--type-k))/1 var(--sans); color: color-mix(in srgb, var(--ink) 18%, var(--surface));
 }
 .rating-input-star.is-on { color: var(--status-warning); }
-.rating-input-star:hover { background: var(--raised); }
+@media (hover: hover) { .rating-input-star:hover { background: var(--raised); } }
 .rating-input-star:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 1px; }
 .rating-input-star:disabled { cursor: default; opacity: 0.6; }
 

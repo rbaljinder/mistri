@@ -9,7 +9,8 @@
   color: var(--ink); font: 500 var(--text-sm) var(--sans); white-space: nowrap; cursor: pointer;
   font-variant-numeric: tabular-nums;
 }
-.dash-window-button:hover, .dash-window-button[data-popup-open] { border-color: var(--line-strong); }
+.dash-window-button[data-popup-open] { border-color: var(--line-strong); }
+@media (hover: hover) { .dash-window-button:hover { border-color: var(--line-strong); } }
 .dash-window-button:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 1px; }
 .dash-window-icon { flex: none; color: var(--ink-muted); }
 .dash-window-caret { flex: none; color: var(--ink-subtle); }
@@ -23,14 +24,14 @@
    height is its words'; a picture fills the right column behind them and is clipped to the corner, so a picture
    arriving moves nothing. */
 .page-section.dash-banner {
-  position: relative; overflow: hidden; padding: 20px var(--space-6);
+  position: relative; overflow: hidden; padding: var(--field-gap) var(--space-6);
   border: var(--panel-border-width, 1px) solid color-mix(in srgb, var(--accent) 14%, var(--line)); border-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--accent) 6%, var(--surface));
 }
 .page-section.dash-banner:has(.has-image) { padding-right: 0; padding-block: 0; }
 .dashboard-note.is-banner { max-width: none; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; }
 .dashboard-note.is-banner.has-image { grid-template-columns: minmax(0, 1fr) minmax(0, 34%); min-height: 148px; }
-.dashboard-note.is-banner.has-image .dashboard-note-words { padding-block: 20px; padding-right: var(--space-6); }
+.dashboard-note.is-banner.has-image .dashboard-note-words { padding-block: var(--field-gap); padding-right: var(--space-6); }
 .dashboard-note-words { min-width: 0; max-width: 46rem; }
 .dashboard-note-picture { position: relative; align-self: stretch; }
 .dashboard-note-picture > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
@@ -66,8 +67,10 @@
 }
 :is(button, a).dash-step-card { cursor: pointer; }
 a.dash-step-card { text-decoration: none; }
-:is(button, a).dash-step-card:hover { border-color: var(--line-strong); }
-:is(button, a).dash-step-card:hover .dash-step-title { color: var(--accent-ink); }
+@media (hover: hover) {
+  :is(button, a).dash-step-card:hover { border-color: var(--line-strong); }
+  :is(button, a).dash-step-card:hover .dash-step-title { color: var(--accent-ink); }
+}
 :is(button, a).dash-step-card:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; }
 .dash-step-mark {
   display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 50%;
@@ -194,7 +197,7 @@ a.dash-step-card { text-decoration: none; }
   button.ghost.dash-open { margin-left: auto; padding: var(--space-2) 0; border: 0; background: none; box-shadow: none; color: var(--ink-muted); font-size: var(--text-base); font-weight: 500; text-decoration: none; text-underline-offset: 3px; white-space: nowrap; }
   /* The arrow is drawn, not said: the button's name stays "View all" (alt text after the slash). */
   button.ghost.dash-open::after { content: ' →' / ''; }
-  button.ghost.dash-open:hover { color: var(--ink); background: none; text-decoration: underline; }
+  @media (hover: hover) { button.ghost.dash-open:hover { color: var(--ink); background: none; text-decoration: underline; } }
   .dash-count { font-size: var(--text-sm); color: var(--ink-muted); font-family: var(--mono); }
   .dash-target-meter { flex: 0 0 64px; height: 4px; border-radius: min(2px, var(--radius)); background: var(--raised); overflow: hidden; }
   .dash-target-meter > span { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
@@ -227,7 +230,7 @@ a.dash-step-card { text-decoration: none; }
     background: none; border: none; padding: 0; font: inherit;
     color: inherit; cursor: pointer;
   }
-  .matrix-drill:hover { color: var(--accent-ink); }
+  @media (hover: hover) { .matrix-drill:hover { color: var(--accent-ink); } }
   /* A matrix wider than its section is folded (Dashboard.tsx, useMatrixFold) rather than scrolled sideways: each row
      its name over its figures, each figure under its column's name, as many to a line as fit. The heads stay for a
      reader that hears them; to the eye each cell carries its own. */
@@ -256,7 +259,7 @@ a.dash-step-card { text-decoration: none; }
   .board-card-title { font-size: var(--text-base); }
   .board-card-line { font-size: var(--text-sm); color: var(--ink-muted); }
   .board-more { align-self: flex-start; font-size: var(--text-sm); color: var(--ink-muted); padding: var(--space-2) var(--space-1); }
-  .board-more:hover { color: var(--ink); }
+  @media (hover: hover) { .board-more:hover { color: var(--ink); } }
   /* Card embeds carry their own boundaries; a heavy section rule competes
      with the cards and makes adjacent dashboard columns look misaligned. */
   :root[data-theme-style] .dash-body > .page-section.dash-cards-section {
@@ -277,7 +280,8 @@ a.dash-step-card { text-decoration: none; }
      A metric naming a view (`view`) is a way in, and says so: an arrow after
      its label, which moves toward the ink with the card's hover — colour only. */
   .home-card-go { display: inline; margin-left: var(--space-2h); color: var(--ink-muted); font-family: var(--sans); letter-spacing: 0; transition: color var(--t-hover) var(--ease-out); }
-  .home-card.opens-view:hover .home-card-go, .home-card.opens-view:focus-visible .home-card-go { color: var(--accent-ink); }
+  .home-card.opens-view:focus-visible .home-card-go { color: var(--accent-ink); }
+  @media (hover: hover) { .home-card.opens-view:hover .home-card-go { color: var(--accent-ink); } }
   @media (prefers-reduced-motion: reduce) { .home-card-go { transition: none; } }
   /* A list in the aside is names, not a table: one row a record, its name
      whole and wrapping (never cut to "Riley C…"), a quiet line under it and a
@@ -306,7 +310,7 @@ a.dash-step-card { text-decoration: none; }
   button.dash-mini-row:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: -2px; }
   .dash-mini-text { display: flex; flex-direction: column; gap: 1px; flex: 1 1 auto; min-width: 0; }
   .dash-mini-name { font-size: var(--text-base); font-weight: 500; line-height: 1.35; overflow-wrap: anywhere; transition: color var(--t-hover) var(--ease-out); }
-  button.dash-mini-row:hover:not(:disabled) .dash-mini-name { color: var(--link); }
+  @media (hover: hover) { button.dash-mini-row:hover:not(:disabled) .dash-mini-name { color: var(--link); } }
   .dash-mini-line { color: var(--ink-muted); font-size: var(--text-sm); line-height: 1.35; overflow-wrap: anywhere; }
   .dash-mini-value { flex: none; color: var(--ink-muted); font-size: var(--text-sm); line-height: 1.35; font-variant-numeric: tabular-nums; white-space: nowrap; }
   @media (prefers-reduced-motion: reduce) { .dash-mini-name { transition: none; } }

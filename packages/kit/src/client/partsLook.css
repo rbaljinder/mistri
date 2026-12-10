@@ -148,9 +148,11 @@
     font-variant-caps: var(--part-nav-item-caps);
     letter-spacing: var(--part-nav-item-tracking);
   }
-  :root[data-parts~="nav.item:ground"] .app-mode #table-list li:not(.nav-group) > :not([aria-current="true"]):hover,
-    :root[data-parts~="nav.item:ground"] .app-mode .tn-item:not([aria-current="true"]):hover {
-    background: color-mix(in srgb, var(--part-nav-item-ground) 90%, var(--part-nav-item-ink, currentcolor));
+  @media (hover: hover) {
+    :root[data-parts~="nav.item:ground"] .app-mode #table-list li:not(.nav-group) > :not([aria-current="true"]):hover,
+      :root[data-parts~="nav.item:ground"] .app-mode .tn-item:not([aria-current="true"]):hover {
+      background: color-mix(in srgb, var(--part-nav-item-ground) 90%, var(--part-nav-item-ink, currentcolor));
+    }
   }
   :root[data-parts~="nav.current:ground"] .app-mode #table-list [aria-current="true"],
     :root[data-parts~="nav.current:ground"] .app-mode .tn-item[aria-current="true"] {
@@ -593,8 +595,10 @@
     font-variant-caps: var(--part-table-row-caps);
     letter-spacing: var(--part-table-row-tracking);
   }
-  :root[data-parts~="table.row:ground"] .app-mode .table-wrap tbody tr:hover {
-    background: color-mix(in srgb, var(--part-table-row-ground) 90%, var(--part-table-row-ink, currentcolor));
+  @media (hover: hover) {
+    :root[data-parts~="table.row:ground"] .app-mode .table-wrap tbody tr:hover {
+      background: color-mix(in srgb, var(--part-table-row-ground) 90%, var(--part-table-row-ink, currentcolor));
+    }
   }
   :root[data-parts~="table.primary:ground"] .app-mode .table-wrap tbody td:first-child:not(.row-host):not(.kit-cell),
     :root[data-parts~="table.primary:ground"] .app-mode .table-wrap tbody td.row-host + td:not(.kit-cell),
@@ -716,8 +720,10 @@
     font-variant-caps: var(--part-button-primary-caps);
     letter-spacing: var(--part-button-primary-tracking);
   }
-  :root[data-parts~="button.primary:ground"] .app-mode [data-slot='button'][data-variant='solid']:hover {
-    background: color-mix(in srgb, var(--part-button-primary-ground) 90%, var(--part-button-primary-ink, currentcolor));
+  @media (hover: hover) {
+    :root[data-parts~="button.primary:ground"] .app-mode [data-slot='button'][data-variant='solid']:hover {
+      background: color-mix(in srgb, var(--part-button-primary-ground) 90%, var(--part-button-primary-ink, currentcolor));
+    }
   }
   :root[data-parts~="button.secondary:ground"] .app-mode [data-slot='button']:not([data-variant]) {
     background: var(--part-button-secondary-ground);
@@ -745,8 +751,10 @@
     font-variant-caps: var(--part-button-secondary-caps);
     letter-spacing: var(--part-button-secondary-tracking);
   }
-  :root[data-parts~="button.secondary:ground"] .app-mode [data-slot='button']:not([data-variant]):hover {
-    background: color-mix(in srgb, var(--part-button-secondary-ground) 90%, var(--part-button-secondary-ink, currentcolor));
+  @media (hover: hover) {
+    :root[data-parts~="button.secondary:ground"] .app-mode [data-slot='button']:not([data-variant]):hover {
+      background: color-mix(in srgb, var(--part-button-secondary-ground) 90%, var(--part-button-secondary-ink, currentcolor));
+    }
   }
   :root[data-parts~="button.quiet:ground"] .app-mode [data-slot='button'][data-variant='quiet'] {
     background: var(--part-button-quiet-ground);
@@ -774,8 +782,10 @@
     font-variant-caps: var(--part-button-quiet-caps);
     letter-spacing: var(--part-button-quiet-tracking);
   }
-  :root[data-parts~="button.quiet:ground"] .app-mode [data-slot='button'][data-variant='quiet']:hover {
-    background: color-mix(in srgb, var(--part-button-quiet-ground) 90%, var(--part-button-quiet-ink, currentcolor));
+  @media (hover: hover) {
+    :root[data-parts~="button.quiet:ground"] .app-mode [data-slot='button'][data-variant='quiet']:hover {
+      background: color-mix(in srgb, var(--part-button-quiet-ground) 90%, var(--part-button-quiet-ink, currentcolor));
+    }
   }
   :root[data-parts~="link:ground"] .app-mode .reflink,
     :root[data-parts~="link:ground"] .app-mode .ref-jump,
@@ -879,9 +889,11 @@
     font-variant-caps: var(--part-board-card-caps);
     letter-spacing: var(--part-board-card-tracking);
   }
-  :root[data-parts~="board.card:ground"] .app-mode .board-card:hover,
-    :root[data-parts~="board.card:ground"] .app-mode .triage-card:hover {
-    background: color-mix(in srgb, var(--part-board-card-ground) 90%, var(--part-board-card-ink, currentcolor));
+  @media (hover: hover) {
+    :root[data-parts~="board.card:ground"] .app-mode .board-card:hover,
+      :root[data-parts~="board.card:ground"] .app-mode .triage-card:hover {
+      background: color-mix(in srgb, var(--part-board-card-ground) 90%, var(--part-board-card-ink, currentcolor));
+    }
   }
   :root[data-parts~="workflow.step:ground"] .app-mode .workflow-steps > li {
     background: var(--part-workflow-step-ground);

@@ -18,7 +18,7 @@ import {
 } from '@mistriwork/engine/server/evidence.js';
 import { captureTenantOwnership, type TenantOwnershipSnapshot } from './tenantOwnership.js';
 import { evidenceRefused, type AdmissionCache } from './tenantAdmissionCache.js';
-import { revision, roles, time, type TenantStoreBinding } from './tenantStoreContract.js';
+import { membershipDisplayName, revision, roles, time, type TenantStoreBinding } from './tenantStoreContract.js';
 import { PLATFORM_TENANT_ID } from '../../shared/tenantContext.js';
 
 /** The reserved store row of the platform realm. `@` fails parseTenantSelector,
@@ -44,6 +44,8 @@ export interface PlatformMembershipRecord {
   readonly roles: readonly string[];
   /** Source authority's maximum admission expiry, milliseconds since epoch. */
   readonly validUntil: number;
+  /** Optional admin-controlled display name for this membership. */
+  readonly displayName?: string;
 }
 /** Admission-time evidence, not a credential, writer fence or data capability. */
 export interface PlatformMembershipEvidence extends PlatformMembershipLookup {
@@ -53,6 +55,8 @@ export interface PlatformMembershipEvidence extends PlatformMembershipLookup {
   readonly roles: readonly string[];
   readonly verifiedAt: number;
   readonly validUntil: number;
+  /** Optional admin-controlled display name for this membership. */
+  readonly displayName?: string;
 }
 export const PLATFORM_EVIDENCE_KEYS: readonly string[] = Object.freeze([
   'realm',
@@ -66,6 +70,7 @@ export const PLATFORM_EVIDENCE_KEYS: readonly string[] = Object.freeze([
   'roles',
   'verifiedAt',
   'validUntil',
+  'displayName',
 ]);
 
 /** The store-side lookup: bound to the store's App and source, never to a request's. */
@@ -97,6 +102,7 @@ export function platformMembershipRecord(
     return denyTenant();
   const granted: unknown = JSON.parse(row.roles_json);
   roles(granted);
+  const displayName = row.display_name === undefined || row.display_name === null ? undefined : membershipDisplayName(row.display_name);
   return captureTenantData({
     realm: 'platform',
     appId: owner.appId,
@@ -108,6 +114,7 @@ export function platformMembershipRecord(
     status: row.status as PlatformMembershipRecord['status'],
     roles: granted,
     validUntil: row.valid_until,
+    ...(displayName === undefined ? {} : { displayName }),
   });
 }
 export function platformEvidenceQuery(value: PlatformMembershipEvidence, owner: TenantStoreBinding): PlatformMembershipLookup {
@@ -258,7 +265,9 @@ export function createPlatformMembershipIssuer<Request>(options: PlatformMembers
       'status',
       'roles',
       'validUntil',
+      'displayName',
     ]);
+    const displayName = record.displayName === undefined ? undefined : membershipDisplayName(record.displayName);
     if (
       record.realm !== 'platform' ||
       record.appId !== lookup.appId ||
@@ -290,6 +299,7 @@ export function createPlatformMembershipIssuer<Request>(options: PlatformMembers
       roles: record.roles,
       verifiedAt,
       validUntil,
+      ...(displayName === undefined ? {} : { displayName }),
     });
   };
   let retired = false;

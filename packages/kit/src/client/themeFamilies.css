@@ -139,7 +139,7 @@
    whatever ground the form stands. Without this the head took the page's ground, a grey band across a white form. */
 :root[data-theme-style] .form-lines-grid th { background: none; font: 500 var(--text-sm) var(--sans); border-bottom: 1px solid var(--line); }
 :root[data-theme-style] td:where(:not([data-slot], .nx-table *, .nx-csv-table *)) { border-bottom: 1px solid var(--line); }
-:root[data-theme-style] tbody tr:hover td:where(:not([data-slot], .nx-table *, .nx-csv-table *)) { background: var(--raised); }
+@media (hover: hover) { :root[data-theme-style] tbody tr:hover td:where(:not([data-slot], .nx-table *, .nx-csv-table *)) { background: var(--raised); } }
 :root[data-theme-style] .grid-totals td { background: var(--ground); border-top: 1px solid var(--ink); }
 
 /* A board's lanes stand under a rule in the ink instead of in a box, and a
@@ -165,7 +165,7 @@
    cards; a look that names none keeps its control's corner on a card this small (design.md, Shape). */
 :root[data-theme-style] :is(.board-card, .triage-card) { background: var(--surface); border: 1px solid var(--line); border-radius: var(--panel-radius, var(--radius)); --card-pad: var(--space-4h); padding: var(--space-4) var(--space-4h); gap: var(--space-2h); }
 :root[data-theme-style] .triage-card.has-menu { padding-right: max(var(--space-7), var(--card-menu-column, 34px)); }
-:root[data-theme-style] :is(.board-card, .triage-card):hover { border-color: var(--line-strong); }
+@media (hover: hover) { :root[data-theme-style] :is(.board-card, .triage-card):hover { border-color: var(--line-strong); } }
 :root[data-theme-style] .triage-card.is-selected { border-color: var(--accent); }
 :root[data-theme-style] :is(.board-card-title, .triage-card-title) { font: 500 var(--text-md) var(--sans); }
 :root[data-theme-style] :is(.board-card-line, .triage-card-subtitle) { font-size: var(--text-sm); color: var(--ink-muted); }
@@ -181,7 +181,7 @@
 :root[data-theme-style] .dash-windows { background: var(--raised); border: 1px solid var(--line); border-radius: var(--control-radius, var(--radius)); }
 :root[data-theme-style] .dash-window[aria-pressed="true"] { background: var(--surface); border-color: var(--line); box-shadow: var(--shadow-control); }
 :root[data-theme-style] .dash-strip .home-card,
-:root[data-theme-style] .dash-strip .home-card:nth-child(n) { background: var(--surface); border: var(--panel-border-width, 1px) solid var(--line); border-radius: var(--radius-lg); padding: var(--space-5) 20px; }
+:root[data-theme-style] .dash-strip .home-card:nth-child(n) { background: var(--surface); border: var(--panel-border-width, 1px) solid var(--line); border-radius: var(--radius-lg); padding: var(--space-5) var(--field-gap); }
 :root[data-theme-style] .home-card-value { font: 600 calc(30px * var(--type-k))/1.15 var(--sans); letter-spacing: var(--track-display); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 :root[data-theme-style] .home-card-label { font: 500 var(--text-base) var(--sans); color: var(--ink-muted); }
 /* Figures that stand in columns or beside each other are tabular in every look: a table's cells and heads, a
@@ -336,14 +336,14 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
 /* A keycap and a brand mark inside a pill are pills: a corner of the box's own on a pill's end read as a square in a curve. */
 :root[data-control-radius] :is(.tn-search-key, #home-button .brand-mark.brand-mark--logo) { border-radius: var(--control-radius); }
 :root[data-theme-style] button.ghost:not(.fav-star, .dash-open, .account, .live-act, .pager *) { border-color: var(--line); color: var(--ink); background: var(--surface); box-shadow: var(--shadow-control); }
-:root[data-theme-style] button.ghost:not(.fav-star, .dash-open, .account, .live-act, .pager *):hover:not(:disabled) { background: var(--raised); }
+@media (hover: hover) { :root[data-theme-style] button.ghost:not(.fav-star, .dash-open, .account, .live-act, .pager *):hover:not(:disabled) { background: var(--raised); } }
 /* A secondary Button that is a toggle says it is on: the ink's edge on the tinted ground, in every look. */
 :root[data-theme-style] button[data-slot='button']:not([data-variant])[aria-pressed="true"] { border-color: var(--ink); background: var(--raised); color: var(--ink); }
 /* A list's New is its one primary action, filled in the accent as a record's
    first action is (in the look's primary-action color, `--primary`). Drawn as a quiet outline it weighed the same as Export
    beside it, and a list offered no obvious first thing to do. */
 :root[data-theme-style] .app-mode button.ghost.applist-new { background: var(--primary, var(--accent)); color: var(--on-primary, var(--on-accent)); border-color: var(--primary, var(--accent)); box-shadow: none; }
-:root[data-theme-style] .app-mode button.ghost.applist-new:hover:not(:disabled) { background: color-mix(in srgb, var(--primary, var(--accent)) 86%, var(--ink)); border-color: transparent; }
+@media (hover: hover) { :root[data-theme-style] .app-mode button.ghost.applist-new:hover:not(:disabled) { background: color-mix(in srgb, var(--primary, var(--accent)) 86%, var(--ink)); border-color: transparent; } }
 /* A field's edge is the look's control border (3:1, docs/design.md Access), not its hairline, which was 1.3:1. A
    form's picker is the quiet form's well instead (formDress.css): the id in this list outranks any class there. */
 :root[data-theme-style] :is(.applist-quick-text, .applist-field [data-slot='select-trigger'], .picker:not(:is(.form-page, .command-form, .insert-form-app) .picker:not(.form-lines .picker)), .page-field-edit .cell-edit, .root-current .cell-edit, .page-field-edit .record-picker-trigger, #table-filter) {
@@ -375,7 +375,7 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
 :root[data-theme-style] .dash-strip .home-card { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); text-align: left; }
 :root[data-theme-style] .dash-strip .home-card-label { order: -1; margin-bottom: var(--space-2); }
 :root[data-theme-style] .dash-strip .dash-delta { font: 500 var(--text-sm) var(--sans); }
-:root[data-theme-style] .dash-strip .home-card:hover { background: var(--surface); border-color: var(--line-strong); }
+@media (hover: hover) { :root[data-theme-style] .dash-strip .home-card:hover { background: var(--surface); border-color: var(--line-strong); } }
 /* A breakdown's bar is a quantity, drawn as the charts draw theirs: a solid
    fill in the first series. A pale fill with an accent cap at its end read
    as a slider's handle, not an amount. */
@@ -392,7 +392,7 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
 :root[data-theme-style] .palette-label { font: 500 var(--text-md) var(--sans); }
 /* The pager: quiet steps and a page box, as the kit's pagination. */
 :root[data-theme-style] .pager .ghost { border-color: transparent; background: none; box-shadow: none; color: var(--ink); }
-:root[data-theme-style] .pager .ghost:hover:not(:disabled) { background: var(--raised); }
+@media (hover: hover) { :root[data-theme-style] .pager .ghost:hover:not(:disabled) { background: var(--raised); } }
 :root[data-theme-style] .page-input { box-shadow: var(--shadow-control); }
 
 
@@ -633,8 +633,7 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
    inverted block is the whole mark: the entry's words keep the face and case
    of its siblings, since a typeface that switched on selection read as a
    glitch. Its mark and count take the same ink. */
-  :root[data-look-nav='inverted'] :is(#table-list, .mobile-nav-list) button[aria-current='true'],
-  :root[data-look-nav='inverted'] :is(#table-list, .mobile-nav-list) button[aria-current='true']:hover {
+  :root[data-look-nav='inverted'] :is(#table-list, .mobile-nav-list) button[aria-current='true'] {
     background: var(--nav-ink);
     color: var(--nav-ground);
     /* An inverted current block reads as a grey pill on its own; the
@@ -642,6 +641,17 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
        current room is unmistakable even where nav-ink is a grey. */
     box-shadow: inset 3px 0 0 var(--nav-accent);
     font-weight: 600;
+  }
+  @media (hover: hover) {
+    :root[data-look-nav='inverted'] :is(#table-list, .mobile-nav-list) button[aria-current='true']:hover {
+      background: var(--nav-ink);
+      color: var(--nav-ground);
+      /* An inverted current block reads as a grey pill on its own; the
+         accent edge and weight anchor it to the theme's accent, so the
+         current room is unmistakable even where nav-ink is a grey. */
+      box-shadow: inset 3px 0 0 var(--nav-accent);
+      font-weight: 600;
+    }
   }
   :root[data-look-nav='inverted'] :is(#table-list, .mobile-nav-list) button[aria-current='true'] :is(.rows, svg, .nav-icon) {
     color: var(--nav-ground);
@@ -1344,7 +1354,7 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
        before its hairline: the body starts the head's margin below it, as it does on the plain ground. */
     :root:is([data-look-header='band'], [data-look-header='hero']) .app-mode .page-head.has-record.is-room {
       border-image: linear-gradient(to top, var(--head-band-edge) 1px, var(--head-band) 1px) fill 0 / 0 / 48px 100vmax 0;
-      padding-bottom: 20px;
+      padding-bottom: var(--field-gap);
     }
     /* A list's is its heading row: its name and its verbs on the band, its tabs and filters under it on the page's
        ground, where they are read with the rows they refine; a dashboard's head is the same row (it stood bare on

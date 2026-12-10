@@ -362,6 +362,17 @@ export async function openPostgresShardDirectory(
       return rows.length ? parseTenantRow(rows[0] as Record<string, unknown>) : undefined;
     },
 
+    async listTenants() {
+      const { rows } = await (
+        await manager.read()
+      ).query(
+        `SELECT route_key, shard_id, status, meta_json, version, updated_at FROM ${ROUTE}
+         WHERE kind = 'tenant' AND sub_key = ''
+         ORDER BY route_key COLLATE "C"`,
+      );
+      return Object.freeze(rows.map((row) => parseTenantRow(row as Record<string, unknown>)));
+    },
+
     async shardForTenant(tenantId) {
       const { rows } = await (
         await manager.read()

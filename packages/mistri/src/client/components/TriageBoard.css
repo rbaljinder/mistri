@@ -89,10 +89,10 @@
 }
 /* A lane that folds: a quiet caret at the head's end closes it to a strip. */
 .triage-lane-fold {
-  display: grid; place-items: center; flex: none; width: 24px; height: 24px; margin: -4px -4px -4px -2px; padding: 0;
+  display: grid; place-items: center; flex: none; width: 24px; height: 24px; margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-2)) calc(-1 * var(--space-2)) calc(-1 * var(--space-1)); padding: 0;
   border: 1px solid transparent; border-radius: var(--radius); background: transparent; color: var(--ink-subtle); cursor: pointer;
 }
-.triage-lane-fold:hover { border-color: var(--line); background: var(--surface); color: var(--ink); }
+@media (hover: hover) { .triage-lane-fold:hover { border-color: var(--line); background: var(--surface); color: var(--ink); } }
 .triage-lane-fold:focus-visible, .triage-lane-unfold:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 1px; }
 /* Folded: a narrow strip, its name, count and sum written down its side, the whole strip the button that opens it.
    It keeps the lane's tint where the look gives one (--lane-strip), and stays a place to drop a card. */
@@ -102,7 +102,7 @@
   writing-mode: vertical-rl; border: 0; border-radius: var(--radius); background: var(--lane-strip, transparent);
   color: var(--lane-ink, var(--ink-muted)); font: inherit; text-align: start; cursor: pointer;
 }
-.triage-lane-unfold:hover { background: var(--lane-strip-hover, var(--raised)); }
+@media (hover: hover) { .triage-lane-unfold:hover { background: var(--lane-strip-hover, var(--raised)); } }
 .triage-lane-unfold .triage-lane-label { color: inherit; white-space: nowrap; }
 .triage-lane-unfold .triage-lane-count { margin: 0; }
 .triage-lane-cards { display: flex; flex-direction: column; gap: var(--space-3); padding-top: var(--space-3); min-height: 62px; }
@@ -144,7 +144,8 @@
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
   .triage-card[data-draggable='true']::after { transition: opacity var(--t-hover, 120ms) ease; }
 }
-.triage-card:hover, .triage-card.is-selected { border-color: var(--accent); }
+.triage-card.is-selected { border-color: var(--accent); }
+@media (hover: hover) { .triage-card:hover { border-color: var(--accent); } }
 .triage-card.is-selected { background: var(--accent-soft); }
 .triage-card-title { font-size: var(--text-base); }
 .triage-card-second, .triage-card-subtitle, .triage-card-meta { color: var(--ink-muted); font-size: var(--text-sm); }
@@ -222,16 +223,16 @@
 .triage-card-fact.is-person .avatar-text { display: none; }
 /* A New record in a lane: a quiet "+" at the head's end, the size a finger is promised. */
 .triage-lane-new {
-  display: grid; place-items: center; flex: none; width: 24px; height: 24px; margin: -4px -2px -4px 0; padding: 0;
+  display: grid; place-items: center; flex: none; width: 24px; height: 24px; margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-1)) calc(-1 * var(--space-2)) 0; padding: 0;
   border: 1px solid transparent; border-radius: var(--radius); background: transparent;
   color: var(--ink-muted); font: 500 calc(15px * var(--type-k))/1 var(--sans); cursor: pointer;
 }
-.triage-lane-new:hover { border-color: var(--line); background: var(--surface); color: var(--ink); }
+@media (hover: hover) { .triage-lane-new:hover { border-color: var(--line); background: var(--surface); color: var(--ink); } }
 .triage-lane-new:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 1px; }
 .triage-empty { margin: 0; padding: var(--space-3h) var(--space-1); color: var(--ink-subtle); font-size: var(--text-sm); }
 /* The rest of a lane, read in place a page at a time. */
 .triage-more { align-self: flex-start; padding: var(--space-2) var(--space-1); font-size: var(--text-sm); color: var(--ink-muted); }
-.triage-more:hover { color: var(--ink); }
+@media (hover: hover) { .triage-more:hover { color: var(--ink); } }
 .triage-lane-top .triage-more { margin-top: var(--space-2); }
 /* Which lane a phone is on; a desk sees its lanes side by side. */
 .triage-lane-picker { display: none; }
@@ -250,7 +251,8 @@
 @media (prefers-reduced-motion: no-preference) {
   .triage-card-menu-button { transition: opacity var(--t-hover, 120ms) ease, border-color var(--t-hover, 120ms) ease; }
 }
-.triage-card-menu-button:hover, .triage-card-menu-button[data-popup-open] { border-color: var(--line); background: var(--surface); color: var(--ink); }
+.triage-card-menu-button[data-popup-open] { border-color: var(--line); background: var(--surface); color: var(--ink); }
+@media (hover: hover) { .triage-card-menu-button:hover { border-color: var(--line); background: var(--surface); color: var(--ink); } }
 .triage-card-menu-button:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 1px; opacity: 1; }
 @media (hover: hover) {
   .triage-card-wrap:not(:hover):not(:focus-within) .triage-card-menu-button:not([data-popup-open]) { opacity: 0; }
@@ -258,7 +260,7 @@
 /* The menu's items are buttons (so a disabled one is disabled); they wear the header menu's rows, not a button's chrome. */
 .triage-menu .more-item { width: 100%; border: 0; background: transparent; text-align: left; }
 .triage-menu .more-item:disabled { color: var(--ink-subtle); cursor: default; }
-.triage-menu .more-item:hover:disabled { background: transparent; }
+@media (hover: hover) { .triage-menu .more-item:hover:disabled { background: transparent; } }
 
 /* The editor a card opens in place, and what its save says, under the card. */
 .triage-card-under { padding: var(--space-1) 0 0; }

@@ -78,12 +78,15 @@ import {
   encodeTenantMetaBinding,
   evidenceQuery,
   lookup,
+  membershipDisplayName,
   membershipRecord,
   nextRevision,
+  parseMembershipDisplayNameJson,
   parseTenantMetaBinding,
   revision,
   roles,
   time,
+  TENANT_MEMBER_DISPLAY_NAMESPACE,
   TENANT_STORE_ID,
   TENANT_STORE_PREFIX,
   TENANT_TABLES,
@@ -116,6 +119,11 @@ const q = (name: string) => runtimeTable('postgres', name);
 const SCHEMA = runtimeSchema('postgres');
 
 import { layoutRefusal } from '@mistriwork/engine/adapters/layoutRefusal.js';
+import {
+  ensurePostgresAppSettingTable,
+  postgresAppSettingTableReady,
+  POSTGRES_APP_SETTING_TABLE,
+} from '@mistriwork/engine/adapters/appSetting.js';
 import {
   ensurePostgresStoreMeta,
   postgresStoreMetaRow,
@@ -468,6 +476,24 @@ function membershipRows(owner: TenantStoreBinding, accountId: string, tenantId: 
   return rows[0] ? record(owner, accountId, tenantId, rows[0]) : null;
 }
 
+/** Read an optional admin-controlled membership display name from shared `mistri.app_setting`, falling back to undefined when absent. */
+export async function readPostgresMembershipDisplayName(
+  client: PgQuery,
+  owner: TenantStoreBinding,
+  tenantId: string,
+  membershipId: string,
+): Promise<string | undefined> {
+  if (!(await postgresAppSettingTableReady(client))) return undefined;
+  const rows = (
+    await client.query(
+      `SELECT value_json FROM ${POSTGRES_APP_SETTING_TABLE}
+       WHERE namespace = $1 AND app = $2 AND tenant = $3 AND owner = $4 AND key = $5`,
+      [TENANT_MEMBER_DISPLAY_NAMESPACE, owner.appId, tenantId, owner.storeId, membershipId],
+    )
+  ).rows;
+  return parseMembershipDisplayNameJson(rows[0]?.value_json);
+}
+
 /** Unlocked read on the caller's snapshot: the read path's counterpart of
  * `readSqliteTenantMembershipSnapshot`. Neither starts nor ends a transaction. */
 export async function readPostgresTenantMembership(
@@ -481,7 +507,10 @@ export async function readPostgresTenantMembership(
     wellFormed(query.accountId);
     await attest(client, owner);
     const rows = (await client.query(membershipSql('$1', '$2'), [query.tenantId, query.accountId])).rows;
-    return membershipRows(owner, query.accountId, query.tenantId, rows);
+    const found = membershipRows(owner, query.accountId, query.tenantId, rows);
+    if (!found) return null;
+    const displayName = await readPostgresMembershipDisplayName(client, owner, query.tenantId, found.membershipId);
+    return displayName !== undefined ? captureTenantData({ ...found, displayName }) : found;
     // A refusal stays one; a database that failed to answer is a fault.
   } catch (error) {
     return denyTenantFor(error);
@@ -594,7 +623,15 @@ export async function readPostgresTenantMemberships(
     const instant = clock(now);
     await attest(client, owner);
     const rows = (await client.query(membershipsSql('$1', '$2'), [query.accountId, instant])).rows;
-    return membershipsOf(owner, query.accountId, rows, instant, now);
+    const list = membershipsOf(owner, query.accountId, rows, instant, now);
+    if (!list.length || !(await postgresAppSettingTableReady(client))) return list;
+    const enriched = await Promise.all(
+      list.map(async (entry) => {
+        const displayName = await readPostgresMembershipDisplayName(client, owner, entry.tenantId, entry.membershipId);
+        return displayName !== undefined ? { ...entry, displayName } : entry;
+      }),
+    );
+    return captureTenantData(enriched);
   } catch (error) {
     return denyTenantFor(error);
   }
@@ -1153,6 +1190,7 @@ export function createPostgresTenantAdministration(
     tenantIdentifier(value.membershipId, 1024);
     roles(value.roles);
     time(value.validUntil);
+    const displayName = value.displayName === undefined ? undefined : membershipDisplayName(value.displayName);
     wellFormed(value.accountId, value.membershipId, ...value.roles);
     if (!['active', 'revoked', 'invited'].includes(value.status)) return denyTenant();
     if (value.expectedVersion !== null) revision(value.expectedVersion);
@@ -1197,6 +1235,34 @@ export function createPostgresTenantAdministration(
         ),
       );
     }
+    if (value.displayName !== undefined) {
+      if (value.displayName === null) {
+        if (await postgresAppSettingTableReady(client)) {
+          await client.query(
+            `DELETE FROM ${POSTGRES_APP_SETTING_TABLE}
+             WHERE namespace = $1 AND app = $2 AND tenant = $3 AND owner = $4 AND key = $5`,
+            [TENANT_MEMBER_DISPLAY_NAMESPACE, owner.appId, anchorId, owner.storeId, value.membershipId],
+          );
+        }
+      } else {
+        await ensurePostgresAppSettingTable(client);
+        await client.query(
+          `INSERT INTO ${POSTGRES_APP_SETTING_TABLE} (namespace, app, tenant, owner, key, value_json, revision, updated_at)
+           VALUES ($1, $2, $3, $4, $5, $6, 1, $7)
+           ON CONFLICT (namespace, app, tenant, owner, key) DO UPDATE
+           SET value_json = EXCLUDED.value_json, revision = ${POSTGRES_APP_SETTING_TABLE}.revision + 1, updated_at = EXCLUDED.updated_at`,
+          [
+            TENANT_MEMBER_DISPLAY_NAMESPACE,
+            owner.appId,
+            anchorId,
+            owner.storeId,
+            value.membershipId,
+            JSON.stringify({ displayName }),
+            new Date().toISOString(),
+          ],
+        );
+      }
+    }
   };
   return Object.freeze({
     putTenant(change: TenantChange): Promise<void> {
@@ -1211,7 +1277,7 @@ export function createPostgresTenantAdministration(
     putMembership(change: MembershipChange): Promise<void> {
       return queued(operations, change, async (value) => {
         active();
-        tenantRecord(value, ['tenantId', 'accountId', 'membershipId', 'status', 'roles', 'validUntil', 'expectedVersion']);
+        tenantRecord(value, ['tenantId', 'accountId', 'membershipId', 'status', 'roles', 'validUntil', 'expectedVersion', 'displayName']);
         parseTenantSelector([value.tenantId]);
         await putMember(value.tenantId, 'tenant', value);
         active();
@@ -1228,7 +1294,7 @@ export function createPostgresTenantAdministration(
     putPlatformMembership(change: PlatformMembershipChange): Promise<void> {
       return queued(operations, change, async (value) => {
         active();
-        tenantRecord(value, ['accountId', 'membershipId', 'status', 'roles', 'validUntil', 'expectedVersion']);
+        tenantRecord(value, ['accountId', 'membershipId', 'status', 'roles', 'validUntil', 'expectedVersion', 'displayName']);
         await putMember(PLATFORM_TENANT_ID, 'platform', value);
         active();
       });
