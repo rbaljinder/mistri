@@ -1,6 +1,6 @@
 {
   "name": "@mistriwork/agent-ui",
-  "version": "1.8.0",
+  "version": "1.8.1",
   "description": "Opt-in React workbench, orchestrator, and AI IDE primitives for Mistri Apps, with an optional @pierre/diffs & @pierre/trees adapter.",
   "keywords": [
     "mistri",
@@ -51,7 +51,7 @@
     "postpack": "node ../../scripts/pack-manifest.mjs restore"
   },
   "peerDependencies": {
-    "@mistriwork/mistri": "1.8.0",
+    "@mistriwork/mistri": "1.8.1",
     "@pierre/diffs": ">=1.0.0",
     "@pierre/trees": ">=1.0.0",
     "react": ">=19"
