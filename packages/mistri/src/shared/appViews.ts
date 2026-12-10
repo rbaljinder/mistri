@@ -1206,6 +1206,7 @@ function parseDashboardView(
         s.kind !== 'find' &&
         s.kind !== 'branding' &&
         s.kind !== 'integrations' &&
+        s.kind !== 'webhooks' &&
         s.kind !== 'command' &&
         s.from === undefined,
     )
@@ -1323,7 +1324,7 @@ function parseDashSections(
       const kind = banner ? 'note' : authored;
       if (!(DASH_KINDS as readonly string[]).includes(authored)) {
         throw new Error(
-          `${here} has an unknown kind "${authored}". Use "metric", "breakdown", "rows", "chart", "note", "banner", "matrix", "funnel", "board", "firstRun", "custom", "activity", "find", "branding", "integrations", "command" or "view", each written with its helper: metric(), breakdown(), rows(), chart(), note(), banner(), matrix(), funnel(), board(), firstRun(), custom(), activity(), find(), brandingForm(), integrationsForm(), commandButton(), embed().`,
+          `${here} has an unknown kind "${authored}". Use "metric", "breakdown", "rows", "chart", "note", "banner", "matrix", "funnel", "board", "firstRun", "custom", "activity", "find", "branding", "integrations", "webhooks", "command" or "view", each written with its helper: metric(), breakdown(), rows(), chart(), note(), banner(), matrix(), funnel(), board(), firstRun(), custom(), activity(), find(), brandingForm(), integrationsForm(), webhooksForm(), commandButton(), embed().`,
         );
       }
       if (kind === 'firstRun') {
@@ -1354,8 +1355,8 @@ function parseDashSections(
       if (kind === 'activity') return parseActivitySection(s, here, data);
       if (kind === 'find') return parseFindSection(s, here, data);
       /* The tenant's own Branding form: what it may change is the App's `branding` (checked at the root). The
-         integrations' settings form is the same shape: what it shows is the jobs module's, read from the server. */
-      if (kind === 'branding' || kind === 'integrations') {
+         integrations' settings form and tenant webhooks form share the same shape. */
+      if (kind === 'branding' || kind === 'integrations' || kind === 'webhooks') {
         if (s.title !== undefined && (typeof s.title !== 'string' || !s.title.trim()))
           throw new Error(`${here} has a "title" that is not text.`);
         if (s.width !== undefined && !WIDTHS.includes(String(s.width) as SectionWidth))
@@ -1835,4 +1836,16 @@ function embedSection(
     };
   }
   return { kind: 'rows', ...base, show: card };
+}
+
+/** Dashboard section helper: self-serve tenant webhooks Settings room (`webhooksForm('Webhooks')`). */
+export function webhooksForm(
+  title?: string,
+  opts: Partial<Pick<AppDashSection, 'icon' | 'width'>> & { area?: string } = {},
+): { kind: 'webhooks'; title?: string; icon?: AppDashSection['icon']; width?: SectionWidth; area?: string } {
+  return {
+    kind: 'webhooks',
+    ...(title === undefined ? {} : { title }),
+    ...opts,
+  };
 }

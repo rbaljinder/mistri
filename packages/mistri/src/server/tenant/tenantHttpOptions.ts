@@ -15,6 +15,9 @@ import type { TenantLook } from './tenantLook.js';
 import type { TenantPreferences } from './tenantPreferences.js';
 import type { TenantReadsService } from './tenantReadsRoute.js';
 import type { TenantTeamService } from './tenantTeamRoute.js';
+import type { CacheStore } from '@mistriwork/engine/adapters/cache/cacheStore.js';
+import type { EnforceTenantRequestQuotaInput } from './tenantQuotaEnforcement.js';
+import type { TenantQuotaPolicy } from './tenantQuotas.js';
 import type { TenantSearch } from './tenantSearch.js';
 import type { TenantSupport } from './tenantSupportOperations.js';
 import type { TenantTokenService } from './tenantTokenService.js';
@@ -74,6 +77,18 @@ export interface TenantHttpOptions {
   /** Where a member's App-wide picks are kept (tenantPreferences.ts), when the App declares `choose`: the preferences
       store beside the tenant source, or undefined where it holds none (the picks then stay in the browser). */
   readonly preferences?: TenantPreferences;
+  /** Optional tenant quota policy (default-off when absent; automatically supplied from `policy.quotas` when configured). */
+  readonly quotas?: TenantQuotaPolicy;
+  /** Optional distributed `CacheStore` for cross-pod per-tenant RPM enforcement. */
+  readonly quotaCache?: CacheStore;
+  /** Optional custom usage meter resolver checked alongside `apiRequestsPerMinute`. */
+  readonly quotaMeter?: (
+    req: IncomingMessage,
+    tenantId: string,
+    path: string,
+  ) => EnforceTenantRequestQuotaInput['meter'] | undefined | Promise<EnforceTenantRequestQuotaInput['meter'] | undefined>;
+  /** Optional override returning the current stored bytes attributed to a tenant before upload quota checks. */
+  readonly usedStorageBytes?: (tenantId: string) => number | Promise<number>;
 }
 
 export const TENANT_HTTP_OPTION_KEYS = [
@@ -99,6 +114,10 @@ export const TENANT_HTTP_OPTION_KEYS = [
   'authoring',
   'renderLinks',
   'preferences',
+  'quotas',
+  'quotaCache',
+  'quotaMeter',
+  'usedStorageBytes',
 ] as const;
 
 /** A name that is not one plain line of text is no name (appGreeting.ts). */

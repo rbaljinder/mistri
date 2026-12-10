@@ -868,8 +868,9 @@ describe('the schemas repeat the parser, and the tests keep them honest', () => 
     // 1.7.0: public form controls (`views.*.register`, `views.*.localeSwitcher`: 2 entries, 2 new names): 2061/640.
     // 1.8.0: write-once columns and auth hardening (`resources.*.immutable`, `auth.profile` + `name` + `image`,
     // `auth.password` + `minLength` + `refuse`: 7 entries, 4 new names): 2068/644.
-    // 1.9.0: per-role create-only columns (`auth.roles.*.fields.*.create`: 1 entry, 0 new names): 2069/644.
-    assert.deepEqual({ entries, names: names.size }, { entries: 2069, names: 644 });
+    // 1.8.1: per-role create-only columns (`auth.roles.*.fields.*.create`: 1 entry, 0 new names): 2069/644.
+    // 1.8.2: self-serve tenant webhooks dashboard section (`webhooksForm()`: `kind`, `title`, `icon`, `area`, `width`: 5 entries, 0 new names): 2074/644.
+    assert.deepEqual({ entries, names: names.size }, { entries: 2074, names: 644 });
   });
 
   test('every enumeration in the app schema is the parser constant', () => {

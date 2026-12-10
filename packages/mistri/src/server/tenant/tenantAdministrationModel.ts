@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { captureTenantData, denyTenant, tenantIdentifier, tenantRecord } from '@mistriwork/engine/server/evidence.js';
 import { parseTenantSelector } from './tenantMembership.js';
 import type { TenantStoreBinding } from './tenantStore.js';
+import { membershipDisplayName } from './tenantStoreContract.js';
 import {
   ADMINISTRATION_OPERATIONS,
   ASSISTANT_CONSENT_MOST,
@@ -171,7 +172,15 @@ export function captureAdministrationIntent(input: unknown): AdministrationInten
   const value = captureTenantData(input);
   tenantRecord(value);
   operation(value.operation);
-  exact(value, intentFields[value.operation]);
+  const op = value.operation as AdministrationOperation;
+  const allowsDisplayName = op === 'grantMembership' || op === 'replaceMembership';
+  const expectedFields = intentFields[op];
+  tenantRecord(value, allowsDisplayName ? [...expectedFields, 'displayName'] : expectedFields);
+  if (expectedFields.some((field) => !Object.hasOwn(value, field))) denyTenant();
+  if (allowsDisplayName && Object.hasOwn(value, 'displayName')) {
+    if (op === 'grantMembership' && value.displayName === null) denyTenant();
+    membershipDisplayName(value.displayName);
+  }
   tenantIdentifier(value.tenantId, 128);
   parseTenantSelector([value.tenantId]);
   if (value.operation !== 'createTenant' && value.operation !== 'cloneTenant') revision(value.expectedTenantVersion);

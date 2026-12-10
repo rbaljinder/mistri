@@ -145,10 +145,12 @@ const SURFACES: Record<string, { rules: string[]; why: string }> = {
       'proven',
       'proven',
       'proven',
+      'proven',
       '{ writing: false }',
+      "{ writing: writes(req), origin: 'writes', sameSite: true, json: false }",
       "{ writing: writes(req), origin: ownProof ? 'none' : 'writes', sameSite: true, json: false }",
     ],
-    why: 'Mail, an unsubscribe link and an integration’s webhook prove themselves (a signature, a signed token): the Host only. Then the Host for everything; each dispatcher further in holds its write’s line. Native auth asks the fetch site and Origin on a write but not a JSON body (sign-out is bodyless, a callback a form POST), and not the Origin where a route holds its own proof.',
+    why: 'Mail, an unsubscribe link, an integration’s webhook and a signed billing webhook prove themselves (a signature, a signed token): the Host only. Then the Host for everything; each dispatcher further in holds its write’s line. Self-serve tenant webhooks and native auth ask the fetch site and Origin on a write but not a JSON body (sign-out and replay/rotate can be bodyless, a callback a form POST), and native auth skips Origin where a route holds its own proof.',
   },
   'packages/mistri/src/server/tenant/tenantHostSignIn.ts': {
     rules: ['{ writing: false }', "{ writing: true, origin: 'writes', sameSite: true, json: false }"],

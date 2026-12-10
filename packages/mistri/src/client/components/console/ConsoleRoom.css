@@ -51,7 +51,7 @@
   /* A head straight over a tab strip leaves the rule to the strip: one line between them, not two. */
   .console-head:has(+ .page-tabs) { padding-bottom: 0; border-bottom: 0; }
   .console-head-row { display: flex; align-items: center; gap: var(--space-3h); min-height: 36px; min-width: 0; }
-  .console-title { font: var(--heading-weight, 600) calc(18px * var(--type-k))/1.2 var(--heading-font, var(--sans)); letter-spacing: var(--track-title, -0.01em); color: var(--ink); white-space: nowrap; margin-inline-end: var(--space-2); }
+  .console-title { font: var(--heading-weight, 600) var(--text-xl)/1.2 var(--heading-font, var(--sans)); letter-spacing: var(--track-title, -0.01em); color: var(--ink); white-space: nowrap; margin-inline-end: var(--space-2); }
   .console-switcher { flex: 0 1 13rem; min-width: 8rem; }
   .console-context-group { display: inline-flex; align-items: center; gap: var(--space-3h); min-width: 0; }
   .console-context { color: var(--ink-muted); font-size: var(--text-base); white-space: nowrap; }
@@ -69,7 +69,7 @@
   .console-palette { inline-size: min(36rem, calc(100vw - 32px)); max-block-size: calc(100dvh - 24vh); margin: 12vh auto auto; padding: 0; overflow: hidden; border: 1px solid var(--line-strong); border-radius: var(--radius-dialog, var(--radius-panel)); background: var(--surface); color: var(--ink); box-shadow: var(--shadow-modal); }
   .console-palette::backdrop { background: var(--scrim); }
   .console-palette-box { display: flex; align-items: center; gap: var(--space-3h); padding: var(--space-4) var(--space-4h); border-bottom: 1px solid var(--line); color: var(--ink-muted); }
-  .console-palette .console-palette-box input { flex: 1; min-width: 0; min-height: 0; border: 0; padding: 0; background: transparent; box-shadow: none; color: var(--ink); font: calc(15px * var(--type-k))/1.4 var(--sans); outline: none; }
+  .console-palette .console-palette-box input { flex: 1; min-width: 0; min-height: 0; border: 0; padding: 0; background: transparent; box-shadow: none; color: var(--ink); font: var(--text-md)/1.4 var(--sans); outline: none; }
   .console-palette-list { max-block-size: min(24rem, 60vh); overflow-y: auto; padding: var(--space-2h); }
   .console-palette-group + .console-palette-group { margin-top: var(--space-2h); }
   .console-palette-heading { display: block; padding: var(--space-2h) var(--space-3) var(--space-2); color: var(--ink-subtle, var(--ink-muted)); font: 600 var(--text-xs)/1.2 var(--sans); }
@@ -79,7 +79,7 @@
   .console-palette-detail { margin-inline-start: auto; flex: none; color: var(--ink-muted); font-size: var(--text-sm); }
   .console-palette-empty { margin: 0; padding: var(--space-5) var(--space-3); color: var(--ink-muted); font-size: var(--text-base); }
   .console-updated { display: inline-block; min-inline-size: 9.5rem; text-align: end; color: var(--ink-muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .console-refresh[data-slot='button'] { min-inline-size: 28px; padding-inline: var(--space-2h); font-size: calc(15px * var(--type-k)); line-height: 1; }
+  .console-refresh[data-slot='button'] { min-inline-size: 28px; padding-inline: var(--space-2h); font-size: var(--text-md); line-height: 1; }
   /* Operations: four figures over the views, each the same height whether or not its trend has drawn yet. */
   .console-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-4); }
   .console-metrics .kit-stat-change { min-height: 1lh; }
@@ -258,7 +258,7 @@
   .console-verdict[data-tone='neutral'] .dashboard-note-eyebrow { background: var(--raised); color: var(--ink-muted); }
   .console-verdict .dashboard-note-title, .console-verdict .dashboard-note-text { margin: 0; }
   .console-verdict .dashboard-note-text { margin-top: var(--space-2h); color: var(--ink-muted); }
-  .console-results .console-facts dd:first-of-type { font: 600 calc(17px * var(--type-k))/1.2 var(--sans); font-variant-numeric: tabular-nums; color: var(--ink); }
+  .console-results .console-facts dd:first-of-type { font: 600 var(--text-lg)/1.2 var(--sans); font-variant-numeric: tabular-nums; color: var(--ink); }
   .console-compare { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
   .console-compare > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2h) var(--space-5); align-items: center; padding: var(--space-3h) 0; border-bottom: 1px solid var(--line); }
   .console-compare-name { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); min-width: 0; }

@@ -70,7 +70,7 @@
     border-bottom: 1px solid var(--nav-line);
   }
   :root[data-look-bar='airy'] .brand-name {
-    font-size: calc(18px * var(--type-k));
+    font-size: var(--text-xl);
     font-weight: 700;
     letter-spacing: var(--track-title);
   }
@@ -161,7 +161,7 @@
   }
   /* A group's heading: the menu's own ink, a step further in than a row, so groups anchor the rail. */
   :root[data-look-nav='pill'] #table-list li.nav-group {
-    padding: 18px var(--space-4) var(--space-2h) calc(12px + var(--nav-group-inset, 0px));
+    padding: var(--field-gap) var(--space-4) var(--space-2h) calc(12px + var(--nav-group-inset, 0px));
     /* The menu's own ink on the menu's ground (nav.ink, measured at 4.5:1), not the page's caption. */
     color: var(--nav-ink);
     font-weight: 600;
@@ -219,7 +219,7 @@
     font-size: var(--text-xs);
   }
   :root[data-look-banner='gradient'] .dashboard-note.is-banner .dashboard-note-title {
-    font-size: calc(18px * var(--type-k));
+    font-size: var(--text-xl);
     font-weight: 600;
   }
   :root[data-look-banner='gradient'] .dashboard-note.is-banner .dashboard-note-text {
@@ -288,7 +288,7 @@
   :root[data-look-steps='tinted'] .dash-step.is-info .dash-step-card { --step-ink: var(--status-info); }
   :root[data-look-steps='tinted'] .dash-step.is-neutral .dash-step-card { --step-ink: var(--ink-subtle); }
   :root[data-look-steps='tinted'] .dash-step-mark { width: 36px; height: 36px; border-radius: var(--radius); }
-  :root[data-look-steps='tinted'] .dash-step-title { font-size: calc(15px * var(--type-k)); }
+  :root[data-look-steps='tinted'] .dash-step-title { font-size: var(--text-lg); }
   @media (hover: hover) {
     :root[data-look-steps='tinted'] :is(button, a).dash-step-card:hover {
       border-color: color-mix(in srgb, var(--step-ink) 32%, var(--line));
@@ -439,7 +439,7 @@
     background: color-mix(in srgb, var(--stat-hue) 12%, var(--surface));
   }
   :root[data-look-stat='icon'] .dash-strip .home-card-value {
-    font: 700 calc(24px * var(--type-k))/1.15 var(--sans);
+    font: 700 calc(var(--text-xl) * 1.2)/1.15 var(--sans);
     letter-spacing: -0.025em;
     color: var(--ink);
   }
@@ -829,7 +829,7 @@
     /* Under its title, so it starts where the title does: the gap the base keeps from a mark goes. */
     margin-inline-start: 0;
     padding-inline-start: 0;
-    font: 600 calc(24px * var(--type-k))/1.1 var(--sans);
+    font: 600 calc(var(--text-xl) * 1.2)/1.1 var(--sans);
     /* The shorthand resets it: the figures stay tabular, so a row of steps keeps its digits in step. */
     font-variant-numeric: tabular-nums;
     letter-spacing: -0.02em;
@@ -1658,7 +1658,7 @@
   }
   /* …but prose in a summary is a paragraph, never a figure: body weight and size. */
   :root[data-look-stat='divided'] .page-field-summary .page-field.page-field-prose > dd {
-    font-size: calc(15px * var(--type-k));
+    font-size: var(--text-md);
     font-weight: 400;
     letter-spacing: 0;
   }
@@ -1727,7 +1727,7 @@
     padding-right: 0;
   }
   :root[data-look-stat='divided'] .home-card-value {
-    font: 600 calc(32px * var(--type-k))/1.1 var(--sans);
+    font: 600 calc(var(--text-xl) * 1.6)/1.1 var(--sans);
     letter-spacing: -0.024em;
     color: var(--ink);
   }
@@ -1838,7 +1838,7 @@
       border-top: 1px solid var(--line);
     }
     :root[data-look-stat='divided'] .home-card-value {
-      font-size: calc(24px * var(--type-k));
+      font-size: calc(var(--text-xl) * 1.2);
     }
     /* Half a phone's row is too narrow for a figure and a trend side by side: beside it, the trend broke the
        figure across two lines. Under it, at the card's width; the pair shares a row, so both stand as tall. */
@@ -1876,7 +1876,7 @@
     border-bottom-color: var(--row-rule);
   }
   :root[data-look-table='quiet'] .app-mode :is(td, th) {
-    padding-block: 9px;
+    padding-block: calc(var(--space-3h) - 1px);
   }
   :root[data-look-table='quiet'] .app-mode {
     --sk-row-h: 43px;
@@ -1906,7 +1906,7 @@
   }
   html:root[data-look-status='quiet'] .tone:not(.record-tag, .tone-neutral) {
     --tone-dot: var(--status-info);
-    gap: 7px;
+    gap: var(--space-3);
     color: var(--ink);
     font-weight: 400;
   }
@@ -2027,7 +2027,7 @@
 
   @media (max-width: 700px) {
     :root[data-look-stat='icon'] .dash-strip .home-card-value {
-      font-size: calc(24px * var(--type-k));
+      font-size: calc(var(--text-xl) * 1.2);
     }
     :root[data-look-section='card'] .dash-body .page-section:not(.dash-strip, .dash-cards-section, .dash-banner) {
       --panel-pad-block: 14px;

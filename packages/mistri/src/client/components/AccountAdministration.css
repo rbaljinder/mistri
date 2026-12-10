@@ -5,9 +5,9 @@
 [data-slot='dialog-content'][data-kind='modal'].account-administration { width: min(46rem, calc(100vw - 28px)); max-height: calc(100dvh - 28px); overflow-y: auto; box-sizing: border-box;
   padding: var(--space-6); font-family: var(--sans); background: var(--surface); color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--radius-dialog, var(--radius)); box-shadow: var(--shadow-modal); }
 .account-administration > header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4h); min-height: 34px; }
-.account-administration h2 { margin: 0; font-size: calc(18px * var(--type-k)); overflow-wrap: anywhere; }
+.account-administration h2 { margin: 0; font-size: var(--text-xl); overflow-wrap: anywhere; }
 .account-administration h2:focus { outline: none; }
-.account-administration h3 { margin: 0 0 var(--space-4h); font-size: calc(15px * var(--type-k)); }
+.account-administration h3 { margin: 0 0 var(--space-4h); font-size: var(--text-lg); }
 .account-administration .note { margin: var(--space-4h) 0 var(--space-5); padding: 0; color: var(--ink-muted); line-height: 1.5; max-width: 70ch; }
 .account-admin-said { margin: var(--space-4h) 0 0; line-height: 1.5; overflow-wrap: anywhere; }
 .account-admin-said.alert, .account-admin-problem { color: var(--status-critical); }

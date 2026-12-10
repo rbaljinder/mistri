@@ -13,10 +13,8 @@ import { servedViewKind } from './appDestinations.js';
  * `[^.]+`: it matches the inventory's `*` and an App's `leads` alike. */
 export const PREVIEW_PATHS: readonly RegExp[] = [
   /^resources\.[^.]+\.triggers(\[|$)/, // triggers a row policy accepts, their effects proven per write (docs/trigger-effects.md)
-  /^(flags|audiences|experiments|analytics)(\.|\[|$)/,
-  /^auth\.roles\.[^.]+\.(flags|experiments)(\.|\[|$)/,
+  /^analytics(\.|\[|$)/,
   /^auth\.roles\.[^.]+\.operations\[\] = "analytics"$/,
-  /^uiKit( = .*)?$/, // an App's own control kit: the slots' contract settles with the first adapter outside core
   /^(sources\.[^.]+\.sharding|resources\.[^.]+\.placement)(\.|\[| = |$)/, // PostgreSQL horizontal sharding (preview)
   /* Core assistant() stays Stable; multi-agent, background runs, memory/knowledge, MCP/external bridges, skills, evals, custom blocks, multi-provider routing and role/auto-approve policies stay Preview until proven across sample Apps. */
   /^assistant\.(agents|autoApproveCommands|backgroundRuns|customBlocks|defaultAgent|defaultPresentation|effort|effortPicker|evals|externalTools|fallbackModels|knowledge|mcpServers|memory|presentations|provider|reasoning|roleInstructions|skills|webhooks)(\.|\[| = |$)/,
@@ -25,31 +23,12 @@ export const PREVIEW_PATHS: readonly RegExp[] = [
 /** Whole package entry points that are Preview. */
 export const PREVIEW_ENTRIES: readonly string[] = [
   './agents', // rc.93: programmable server agent harness (no sample App mileage yet)
-  './behaviors', // the behaviors a component is built on: UI SDK, under them, is itself a beta
-  './primitives', // the primitives and editors built over UI SDK: UI SDK is in beta, so their slots may settle before 1.x
-  './charts', // the standalone chart components: proven alongside the composite views, free to settle together
-  './views', // the composite view components: proven on one sample App at 1.0, free to settle with the second
-  './openfeature',
 ];
 
 /** Exported names of the Preview features, as `entry: name`. */
 export const PREVIEW_EXPORTS: readonly string[] = [
-  './app: flag',
-  './app: experiment',
-  './app: AppFlagGate',
-  './app: AppFlagValues',
   './app: AnalyticsDeclaration',
   './app: AnalyticsStep',
-  './app: AudienceDefinition',
-  './app: ExperimentCapability',
-  './app: ExperimentDeclaration',
-  './app: FlagCapability',
-  './app: FlagDefinition',
-  './app: FlagDefinitionOf',
-  './app: FlagJson',
-  './app: FlagObject',
-  './app: FlagOptions',
-  './app: FlagValue',
   './app: AssistantAgentDeclaration',
   './app: AssistantBackgroundRunsDeclaration',
   './app: AssistantCustomBlockDeclaration',
@@ -65,8 +44,6 @@ export const PREVIEW_EXPORTS: readonly string[] = [
   './app: AssistantRunTriggerDeclaration',
   './app: AssistantSkillDeclaration',
   './app: AssistantWebhookDeclaration',
-  './commands: ExperimentConversion',
-  './commands: defineExperimentConversion',
   './maintenance: AnalyticsFunnel',
   './maintenance: AnalyticsLocation',
   './maintenance: FunnelResult',
@@ -74,23 +51,12 @@ export const PREVIEW_EXPORTS: readonly string[] = [
   './maintenance: provisionPostgresShardDirectory',
   './maintenance: pruneAnalyticsEvents',
   './page: useAssistantContext',
-  './ui: FlagReader',
   './ui: useAnalytics',
   './ui: useAssistantContext',
-  './ui: useFlags',
-  './ui: useVisitor',
-  /* An App's control kit (`uiKit`): the slots are @mistriwork/ui's primitives, Preview as they are. */
-  './page: defineUiKit',
-  './page: SlotName',
-  './page: SlotProps',
-  './page: UiKit',
-  './page: UiKitSlots',
 ];
 
 /** CLI commands and flags that are Preview, as the inventory names them. */
 export const PREVIEW_CLI: readonly string[] = [
-  'command flags',
-  'command experiments',
   'command analytics',
   'command suite',
   'command deploy', // the Cloudflare roll (`@mistriwork/cloudflare` is Preview with it): one target, proven on one field deployment

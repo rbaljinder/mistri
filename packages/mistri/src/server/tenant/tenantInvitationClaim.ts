@@ -36,6 +36,7 @@ export async function applyInvitationClaim(
   accountId: string,
   now: number,
   active: () => void,
+  displayName?: string,
 ): Promise<Readonly<{ revoked: InvitationPair; after: InvitationPair }>> {
   if (
     invitationPrincipalEmail(old.accountId) === null ||
@@ -51,6 +52,9 @@ export async function applyInvitationClaim(
     now >= old.validUntil
   )
     return denyTenant();
+  const invitedDisplayName = await transaction.membershipDisplayName(old.tenantId, before.membership.membershipId);
+  active();
+  const effectiveDisplayName = displayName ?? invitedDisplayName;
   const { invitations: store, administration } = transaction;
   const ended = { ...before.membership, status: 'revoked' as const, version: next(before.membership.version) };
   const { version: _ended, ...end } = ended;
@@ -92,7 +96,11 @@ export async function applyInvitationClaim(
     validUntil: old.validUntil,
   };
   const { version: _member, ...begin } = membership;
-  await administration.putMembership({ ...begin, expectedVersion: null });
+  await administration.putMembership({
+    ...begin,
+    expectedVersion: null,
+    ...(effectiveDisplayName !== undefined ? { displayName: effectiveDisplayName } : {}),
+  });
   await store.insert(row);
   await store.transition({ invitationId, expectedVersion: '1', status: 'accepted' });
   active();

@@ -139,7 +139,7 @@
     }
     body.app-mode .topbar .new-menu-mark {
       display: inline;
-      font: 300 calc(24px * var(--type-k))/1 var(--sans);
+      font: 300 calc(var(--text-xl) * 1.2)/1 var(--sans);
       /* The bar stands on the menu's ground in an App (visualThemes.css): its marks are the menu's muted ink, not the
          page's grey, which on a dark menu was about 1.5:1 (G176). */
       color: var(--nav-muted, var(--ink-muted));
@@ -544,11 +544,6 @@
     height: var(--row-h);
     padding-block: var(--space-2);
   }
-  /* A folded matrix's cell is a box, not a table cell, and a box's height is its height rather than its least: at the
-     row's 32px its figure, under its column's name, was cut in half. */
-  body.app-mode .matrix-host[data-fold] .matrix-cell {
-    height: auto;
-  }
   .app-mode {
     --sk-row-h: var(--row-h);
   }
@@ -668,7 +663,7 @@
    the next column, where it stood 8px higher. */
   dl.page-properties:has(.edit-field-surface) > .page-field > dd:not(:has(> .edit-field-surface)) {
     min-height: 32px;
-    padding-block: 5px;
+    padding-block: var(--space-2h);
     box-sizing: border-box;
   }
   /* The offer card starts level with the photos beside it: neither the card's
@@ -954,7 +949,7 @@
     }
     .checklist-hit {
       padding: var(--space-4);
-      margin: -11px;
+      margin: calc(-1 * var(--space-4) + 1px);
     }
     /* A field cannot take a hit area larger than it draws, so on a touch screen an App's form draws its fields at a
      target's 44px, the height of the form's own actions on a phone and of the sign-in card's fields (docs/design.md,
@@ -1003,10 +998,6 @@
     }
     .pbd-drill {
       min-height: 44px;
-    }
-    /* The command form's line pickers draw at 44px on a coarse pointer. */
-    .form-lines-grid .lines-ref:not(.has-sub) .picker-input {
-      height: 44px;
     }
     /* The chrome's own controls the same way, on ::before, since a tab's underline and a field's pencil are
      already their ::after: the brand, the header's icon buttons, a view's tabs, the buttons and a checklist
@@ -1096,13 +1087,11 @@
     :is(.page-field, .page-card-fact):has(a.value-link, .inline-edit-button, .value-copy) {
       clip-path: inset(0 -100vmax);
     }
-    /* A folding section's heading draws its chevron on ::before, so its hit area is the ::after. A gantt bar is
-     placed and turned already (a milestone is a diamond), so its hit area is measured from it as it is, and its
-     words are clipped by their own box rather than the bar's, which would clip the hit area with them. */
+    /* A folding section's heading draws its chevron on ::before, so its hit area is the ::after. */
     .page-fold > summary {
       position: relative;
     }
-    :is(.page-fold > summary, .gantt-bar)::after {
+    .page-fold > summary::after {
       content: '';
       position: absolute;
       left: 50%;
@@ -1110,12 +1099,6 @@
       width: max(100%, 44px);
       height: max(100%, 44px);
       transform: translate(-50%, -50%);
-    }
-    .gantt-bar {
-      overflow: visible;
-    }
-    .gantt-bar-title {
-      min-width: 0;
     }
   }
 
@@ -1134,7 +1117,7 @@
   /* The old 6-7px margin becomes padding, so the tallest card keeps its gap. */
   .dash-strip .home-card > :is(.dash-target, .spark-host) {
     margin-top: auto;
-    padding-top: 7px;
+    padding-top: var(--space-3);
   }
   .dash-strip .home-card > .dash-target ~ .spark-host {
     margin-top: 0;
@@ -1244,7 +1227,7 @@
   @media (max-width: 760px) {
     body.app-mode .page-field-grid.page-field-summary {
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: var(--space-4) 18px;
+      gap: var(--space-4) var(--field-gap);
     }
     body.app-mode .page-field-summary > .page-field:last-child:nth-child(odd) {
       grid-column: 1 / -1;

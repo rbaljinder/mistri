@@ -101,7 +101,8 @@ import { servedBaseOf, tenantServedSchema, withRequestInstant } from './tenantSe
 import { lookupTenantPerson } from '../app/appMe.js';
 import { compileAppStamps } from '../app/appStamps.js';
 import { readUploadParent } from '../files/uploadParent.js';
-import { readTenantUpload, tenantCommandRoute } from './tenantDraftHttp.js';
+import { measureTenantUsedStorage, readTenantUpload, tenantCommandRoute } from './tenantDraftHttp.js';
+import { enforceTenantRequestQuota, enforceTenantUploadQuota } from './tenantQuotaEnforcement.js';
 import {
   BOUNDED_READS,
   ReadsTold,
@@ -213,6 +214,13 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
   const renderLinks = raw.renderLinks as TenantHttpOptions['renderLinks'];
   if (raw.look !== undefined && (typeof raw.look !== 'function' || isProxy(raw.look))) return denyTenant();
   const look = raw.look as TenantHttpOptions['look'];
+  const quotaPolicy = raw.quotas as TenantHttpOptions['quotas'];
+  const quotaCache = raw.quotaCache as TenantHttpOptions['quotaCache'];
+  if (raw.quotaMeter !== undefined && (typeof raw.quotaMeter !== 'function' || isProxy(raw.quotaMeter))) return denyTenant();
+  const quotaMeter = raw.quotaMeter as TenantHttpOptions['quotaMeter'];
+  if (raw.usedStorageBytes !== undefined && (typeof raw.usedStorageBytes !== 'function' || isProxy(raw.usedStorageBytes)))
+    return denyTenant();
+  const usedStorageBytes = raw.usedStorageBytes as TenantHttpOptions['usedStorageBytes'];
   const nameOf = (req: IncomingMessage): string | undefined => readSafeReaderName(readerName, req);
   const components = raw.components === undefined ? undefined : (captureTenantData(raw.components) as TenantHttpOptions['components']);
   const loaders = raw.loaders === undefined ? undefined : capturedLoaders(raw.loaders);
@@ -548,6 +556,27 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
         return send(req, res, 200, result, 'context' in result ? ownerHeaders(result) : {});
       }
       const expected = assertion!;
+      if (quotaPolicy && !platform && !onSupport && selectors.length === 1) {
+        const quotaSession = await verified(req);
+        assertActive();
+        if (req.aborted || res.destroyed) return denyTenant();
+        if (quotaSession) {
+          const tenantId = selectors[0]!;
+          const meter = quotaMeter ? await quotaMeter(req, tenantId, path) : undefined;
+          const decision = await enforceTenantRequestQuota({
+            policy: quotaPolicy,
+            tenantId,
+            ...(quotaCache ? { cache: quotaCache } : {}),
+            ...(meter ? { meter } : {}),
+            nowMs: now(),
+            res,
+          });
+          if (!decision.ok) return;
+          for (const [headerName, headerValue] of Object.entries(decision.headers)) {
+            res.setHeader(headerName, headerValue);
+          }
+        }
+      }
       if (flagValues || flagExposures) {
         if (onSupport) return invalid(403);
         const scope = flagHttpRequest()!;
@@ -1880,6 +1909,30 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
           ...(named ? { name: named } : {}),
           ...(typeof chosenHeader === 'string' ? { chosenHeader } : {}),
         };
+        if (path === '/api/commands/files' && quotaPolicy && !platform && selectors.length === 1) {
+          const rawFile = input.file;
+          const rawData =
+            rawFile && typeof rawFile === 'object' && !Array.isArray(rawFile) ? (rawFile as Record<string, unknown>).data : undefined;
+          if (typeof rawData === 'string' && rawData.length % 4 === 0 && /^[A-Za-z0-9+/]*={0,2}$/.test(rawData)) {
+            const addingBytes = Buffer.from(rawData, 'base64').byteLength;
+            const tenantId = selectors[0]!;
+            const usedBytes = usedStorageBytes
+              ? await usedStorageBytes(tenantId)
+              : (
+                  await contexts.withContext(req, selectors, expected, (context) =>
+                    measureTenantUsedStorage(app, tenantServedSchema(context, app, appNow()), readAdapter(context)),
+                  )
+                ).value;
+            const uploadDecision = await enforceTenantUploadQuota({
+              policy: quotaPolicy,
+              tenantId,
+              usedBytes,
+              addingBytes,
+              res,
+            });
+            if (!uploadDecision.ok) return;
+          }
+        }
         /* What an executed command wrote, for the page that ran it (commands/commandWrites.ts). */
         const result = await hearingWrites(async (heard) => {
           const answered = await attributed(
@@ -2000,6 +2053,7 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
               meOwned: uploadsMeOwned,
               now: appNow(),
               who: session?.identity.who,
+              measureUsedStorage: Boolean(quotaPolicy && !usedStorageBytes),
             }),
           )
         ).value;
@@ -2010,6 +2064,25 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
            link and the stamps), so they are marked again, or the hash would be refused as a column the request named. */
         const upload = { values: serverRequest({ ...read.upload.values }) };
         if (typeof tenantId !== 'string') return denyTenant();
+        if (quotaPolicy) {
+          const sized = rule?.size ? read.upload.values[rule.size] : undefined;
+          const rawContent = rule?.content ? read.upload.values[rule.content] : undefined;
+          const addingBytes =
+            typeof sized === 'number' && Number.isSafeInteger(sized) && sized >= 0
+              ? sized
+              : rawContent instanceof Uint8Array
+                ? rawContent.byteLength
+                : 0;
+          const usedBytes = usedStorageBytes ? await usedStorageBytes(tenantId) : (read.usedBytes ?? 0);
+          const uploadDecision = await enforceTenantUploadQuota({
+            policy: quotaPolicy,
+            tenantId,
+            usedBytes,
+            addingBytes,
+            res,
+          });
+          if (!uploadDecision.ok) return;
+        }
         /* Into the bucket under this tenant's prefix before the row is written (files/fileStorage.ts). */
         try {
           placed = await placeFile(rule!, upload.values, { app: app.id, tenant: tenantId });

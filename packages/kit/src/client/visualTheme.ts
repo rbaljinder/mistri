@@ -305,6 +305,8 @@ const LOOK_SHEETS: Readonly<Record<string, () => Promise<unknown>>> = {
   /* What a theme says beyond the menu: its parts' own styles and its patterns (themeParts.ts). */
   parts: () => import('./partsLook.css'),
   surfaces: () => import('./surfacesLook.css'),
+  /* Non-SSR room base rules (queues, split panes, filter rails, timelines, history, lightboxes, attachments). */
+  rooms: () => import('./roomParts.css'),
 };
 const lookSheets = new Map<string, Promise<void>>();
 let lookSheet: Promise<void> = Promise.resolve();
@@ -437,7 +439,7 @@ function apply() {
   else root.removeAttribute(HOST_LOOK_ATTRIBUTE);
   if (!kitLookWorn()) {
     for (const name of LOOK_ATTRIBUTES) root.removeAttribute(name);
-    wearSheets([], host && hostSheet(host));
+    wearSheets(['rooms'], host && hostSheet(host));
     void wearIconWeight(undefined);
     facesStyle?.remove();
     facesStyle = undefined;
@@ -455,7 +457,7 @@ function apply() {
   /* A role the worn theme leaves to the look has no attribute, so one the last theme set goes. */
   for (const name of OPTIONAL_ATTRIBUTES) if (!(name in attributes)) root.removeAttribute(name);
   for (const [name, value] of Object.entries(attributes)) root.setAttribute(name, value);
-  wearSheets(sheets, wearIconWeight(definition.icons), themeSheet(definition.stylesheet?.href));
+  wearSheets(['rooms', ...sheets], wearIconWeight(definition.icons), themeSheet(definition.stylesheet?.href));
   wearFaces(definition);
 }
 

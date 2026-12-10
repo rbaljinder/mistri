@@ -15,6 +15,7 @@ import {
 } from './controlSource.js';
 import type { ExperimentResult } from '../experiments/contracts.js';
 import type { ExperimentDecisionRequest } from '../experiments/decisions.js';
+import { computeConsoleExperimentSupplements, type ConsoleContinuousMetricInput } from '../experiments/results.js';
 import type { FlagCatalog, FlagValue, FlagOverride } from '../../shared/appFlags.js';
 
 export interface ConsoleTargetOwner {
@@ -45,7 +46,13 @@ export interface ConsoleTargetOwner {
     accountId: string,
     tenantId: string | null,
     flagId: string,
-  ) => Promise<{ readonly proof: ConsoleProof; readonly result: ExperimentResult; readonly canDecide: boolean }>;
+  ) => Promise<{
+    readonly proof: ConsoleProof;
+    readonly result: ExperimentResult;
+    readonly canDecide: boolean;
+    readonly continuousMetrics?: readonly ConsoleContinuousMetricInput[];
+    readonly sequentialOptions?: { readonly tau?: number; readonly alpha?: number };
+  }>;
   readonly experimentFlags?: readonly string[];
   readonly lifecycle?: (
     request: IncomingMessage,
@@ -340,7 +347,16 @@ export async function bindConsoleTarget(options: {
           value.result.declaration.scope.controlTenantId !== tenantId
         )
           throw new FlagManagementDenied();
-        return { result: value.result, canDecide: value.canDecide && Boolean(owner.decide) };
+        const supplements = computeConsoleExperimentSupplements(value.result.statistics, {
+          continuousMetrics: value.continuousMetrics,
+          sequential: value.sequentialOptions,
+        });
+        return {
+          result: value.result,
+          canDecide: value.canDecide && Boolean(owner.decide),
+          sequential: supplements.sequential,
+          ...(supplements.continuous.length ? { continuous: supplements.continuous } : {}),
+        };
       }
       if (!owner.results) throw new FlagManagementDenied();
       current();

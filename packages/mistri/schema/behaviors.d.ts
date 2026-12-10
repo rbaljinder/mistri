@@ -12,7 +12,7 @@
  * was. A root given `value` is controlled: it shows what it is given and asks for the change.
  *
  * The page fetches this module the first time a component imports it, so it adds nothing to an App that builds
- * nothing on it. @preview
+ * nothing on it.
  */
 import type * as ReactTypes from 'react';
 
@@ -210,7 +210,6 @@ export const SpansSpan: Part<'div', { value: string }, { span: Span | undefined;
 /**
  * Labels and lines at every `step` from the range's start to its end. Fills the element it is in (a Spans root or a
  * track), which stands where the range stands, and is placed along it by the root's `axis`. Decorative: `aria-hidden`.
- * @preview
  */
 export function SpansAxis(props: {
   step: number;
@@ -223,13 +222,12 @@ export function SpansAxis(props: {
   every?: number;
   className?: string;
 }): ReactTypes.ReactElement | null;
-/** A line at `value`: drawn again each minute (or each `every` ms) when `value` is a function, and not drawn outside the range. @preview */
+/** A line at `value`: drawn again each minute (or each `every` ms) when `value` is a function, and not drawn outside the range. */
 export function SpansNow(props: { value: number | (() => number); every?: number; className?: string }): ReactTypes.ReactElement | null;
 /**
  * A stretch from `from` to `to` that nothing is moved or lengthened into; a change that would leave a stretch in it is
  * refused and said. Inside a track it refuses only that track's stretches; `track` names another; in the root, every
  * track's. Its children are its label.
- * @preview
  */
 export function SpansRegion(props: {
   from: number;

@@ -218,10 +218,20 @@ export function assertTenantOwnership(expected: TenantOwnershipSnapshot, actual:
         return denyTenant();
     }
     assertScopeCatalog(before.schema, after.schema);
-    assertScopeCatalog(before.physicalSchema, after.physicalSchema);
+    assertScopeCatalog(withoutIsolatedAppSetting(before.physicalSchema), withoutIsolatedAppSetting(after.physicalSchema));
   } catch {
     return denyTenant();
   }
+}
+
+/** Lazily-created runtime settings table (`__mistri_app_setting`) may appear in SQLite after startup when a tenant
+ *  membership display name or preference is first stored; ignore it in physicalSchema diffing only when it is a
+ *  standalone non-view table with zero foreign keys to or from any other table. */
+function withoutIsolatedAppSetting(schema: DatabaseSchema): DatabaseSchema {
+  const target = schema.tables.find((table) => table.id === '__mistri_app_setting');
+  if (!target || target.isView) return schema;
+  if (schema.foreignKeys.some((fk) => fk.from.table === '__mistri_app_setting' || fk.to.table === '__mistri_app_setting')) return schema;
+  return { ...schema, tables: schema.tables.filter((table) => table.id !== '__mistri_app_setting') };
 }
 
 /* The two catalog refusals an author meets first, in words that name the

@@ -708,6 +708,7 @@ export function createTenantInvitationOperations(owner: InvitationOwner): Tenant
                 await observeInvitationEligibility(old, policy, auth, live, requiredOptions);
                 active();
               }
+              const explicitDisplayName = (intent as { displayName?: string }).displayName;
               if (intent.operation === 'claimInvitation') {
                 ({ revoked, after } = await applyInvitationClaim(
                   transaction,
@@ -718,16 +719,26 @@ export function createTenantInvitationOperations(owner: InvitationOwner): Tenant
                   value.expectedAccount,
                   live(),
                   active,
+                  explicitDisplayName,
                 ));
               } else {
                 const membership = { ...before.membership, status: 'active' as const, version: next(before.membership.version) };
                 const { version: _version, ...change } = membership;
-                await administration.putMembership({ ...change, expectedVersion: before.membership.version });
+                await administration.putMembership({
+                  ...change,
+                  expectedVersion: before.membership.version,
+                  ...(explicitDisplayName !== undefined ? { displayName: explicitDisplayName } : {}),
+                });
                 await store.transition({ invitationId: old.invitationId, expectedVersion: old.version, status: 'accepted' });
                 after = { invitation: { ...before.invitation, status: 'accepted', version: next(old.version) }, membership };
               }
             } else {
+              let priorDisplayName: string | undefined;
               if (old && before) {
+                if (intent.operation === 'reissueInvitation') {
+                  priorDisplayName = await transaction.membershipDisplayName(old.tenantId, before.membership.membershipId);
+                  active();
+                }
                 const membership = { ...before.membership, status: 'revoked' as const, version: next(before.membership.version) };
                 const { version: _version, ...change } = membership;
                 await administration.putMembership({ ...change, expectedVersion: before.membership.version });
@@ -790,7 +801,12 @@ export function createTenantInvitationOperations(owner: InvitationOwner): Tenant
                   validUntil: intent.validUntil,
                 };
                 const { version: _version, ...change } = membership;
-                await administration.putMembership({ ...change, expectedVersion: null });
+                const invitedDisplayName = (intent as { displayName?: string }).displayName ?? priorDisplayName;
+                await administration.putMembership({
+                  ...change,
+                  expectedVersion: null,
+                  ...(invitedDisplayName !== undefined ? { displayName: invitedDisplayName } : {}),
+                });
                 await store.insert(row);
                 after = { invitation: image(row), membership };
               }
@@ -980,7 +996,20 @@ export function createTenantInvitationOperations(owner: InvitationOwner): Tenant
             idempotencyKey: row.invitationId,
           };
           if (await transaction.journal.read(scope)) return denyTenant();
-          const { revoked, after } = await applyInvitationClaim(transaction, binding, row, before, tenant, accountId, live(), active);
+          const invitedDisplayName = await transaction.membershipDisplayName(row.tenantId, before.membership.membershipId);
+          active();
+          const claimDisplayName = invitedDisplayName ?? (name.trim() || undefined);
+          const { revoked, after } = await applyInvitationClaim(
+            transaction,
+            binding,
+            row,
+            before,
+            tenant,
+            accountId,
+            live(),
+            active,
+            claimDisplayName,
+          );
           const change = captureInvitationChange(
             { operation: 'claimInvitation', tenant, before, after, revoked },
             intent,

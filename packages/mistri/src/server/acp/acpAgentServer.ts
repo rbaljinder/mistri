@@ -20,6 +20,12 @@ import type { AssistantModel, ModelMessage } from '../assistant/assistantModel.j
 import { createPermissionBroker, type PermissionBroker, type PermissionMode } from '../agents/permissionBroker.js';
 import { defineTool, type AgentDefinition, type AgentPrincipal, type ToolDefinition } from '../agents/agentPrimitives.js';
 import { runAgentTurn } from '../agents/agentRunner.js';
+import {
+  isPostgresUrl,
+  openAgentSessionStoreFromUrl,
+  type AgentSessionStore,
+  type OpenAgentSessionStoreOptions,
+} from '../agents/postgresAgentStore.js';
 import { createMcpClient } from '../mcp/mcpClient.js';
 import type { McpClient } from '../mcp/mcpTypes.js';
 import { mcpToolsToAgentTools } from '../mcp/mcpAgentBridge.js';
@@ -50,6 +56,7 @@ export interface AcpPersistedSession {
 export interface AcpSessionStore {
   loadSession(sessionId: string): Promise<AcpPersistedSession | undefined>;
   saveSession(session: AcpPersistedSession): Promise<void>;
+  close?(): Promise<void>;
 }
 
 export interface MistriAcpAgentSessionOptions {
@@ -71,9 +78,18 @@ export interface MistriAcpAgentSessionOptions {
   readonly sessionStoreDir?: string;
   /**
    * Optional pluggable durable session store (e.g. `createPostgresAgentSessionStore(pool)`).
-   * Takes precedence over file-backed `sessionStoreDir` when provided.
+   * Takes precedence over `sessionStoreUrl` and file-backed `sessionStoreDir` when provided.
    */
   readonly sessionStore?: AcpSessionStore;
+  /**
+   * Optional PostgreSQL connection URL (`postgres://...`) to automatically open a
+   * `PostgresAgentSessionStore` for this ACP server and close it cleanly on shutdown.
+   */
+  readonly sessionStoreUrl?: string;
+  /** Provision PostgreSQL agent tables when opening via `sessionStoreUrl` (default `true`). */
+  readonly sessionStoreProvision?: boolean;
+  /** Optional opener seam for `sessionStoreUrl` (primarily for tests and custom connection factories). */
+  readonly openSessionStoreFromUrl?: (url: string, options?: OpenAgentSessionStoreOptions) => Promise<AcpSessionStore>;
   /**
    * When true (default), if the ACP client advertises `clientCapabilities.fs`,
    * automatically attach `workspace_read_file` and `workspace_write_file` tools
@@ -260,6 +276,14 @@ function extractPromptText(prompt: unknown): string {
   return parts.join('\n').trim();
 }
 
+function isCheckpointCapableStore(store: AcpSessionStore | undefined): store is AgentSessionStore {
+  return Boolean(
+    store &&
+    typeof (store as Partial<AgentSessionStore>).saveCheckpoint === 'function' &&
+    typeof (store as Partial<AgentSessionStore>).loadLatestCheckpoint === 'function',
+  );
+}
+
 /**
  * Start an ACP v1 agent session over any NDJSON stream pair (stdio or in-memory).
  */
@@ -267,6 +291,27 @@ export function createMistriAcpAgentSession(options: MistriAcpAgentSessionOption
   readonly closed: Promise<void>;
   close(): void;
 } {
+  if (!options.sessionStore && options.sessionStoreUrl !== undefined && !isPostgresUrl(options.sessionStoreUrl)) {
+    throw new Error('ACP sessionStoreUrl requires a postgres:// or postgresql:// connection URL.');
+  }
+
+  let ownedStorePromise: Promise<AcpSessionStore> | undefined;
+  let ownedStore: AcpSessionStore | undefined;
+  const resolveStore = async (): Promise<AcpSessionStore | undefined> => {
+    if (options.sessionStore) return options.sessionStore;
+    if (options.sessionStoreUrl === undefined) return undefined;
+    if (!ownedStorePromise) {
+      const opener = options.openSessionStoreFromUrl ?? openAgentSessionStoreFromUrl;
+      ownedStorePromise = opener(options.sessionStoreUrl.trim(), {
+        provision: options.sessionStoreProvision ?? true,
+      }).then((opened) => {
+        ownedStore = opened;
+        return opened;
+      });
+    }
+    return ownedStorePromise;
+  };
+
   const sessions = new Map<string, ActiveSession>();
   const commands = new Map((options.commands ?? []).map((cmd) => [cmd.name, cmd]));
   const principal: AgentPrincipal = options.principal ?? { accountId: 'acp-user', roles: [] };
@@ -442,7 +487,7 @@ export function createMistriAcpAgentSession(options: MistriAcpAgentSessionOption
             : [];
           const session = makeSession(id, cwd, mcpServers);
           sessions.set(id, session);
-          await savePersistedSession(options.sessionStore, options.sessionStoreDir, session);
+          await savePersistedSession(await resolveStore(), options.sessionStoreDir, session);
           if (commands.size > 0) {
             peer.notify('session/update', {
               sessionId: id,
@@ -479,7 +524,7 @@ export function createMistriAcpAgentSession(options: MistriAcpAgentSessionOption
             const mcpServers = Array.isArray(params.mcpServers)
               ? params.mcpServers.filter((m): m is Record<string, unknown> => Boolean(m && typeof m === 'object'))
               : [];
-            const persisted = sid ? await loadPersistedSession(options.sessionStore, options.sessionStoreDir, sid) : undefined;
+            const persisted = sid ? await loadPersistedSession(await resolveStore(), options.sessionStoreDir, sid) : undefined;
             restoredFromDisk = Boolean(persisted);
             session = makeSession(sid || `mistri_acp_${randomUUID().slice(0, 12)}`, cwd, mcpServers, persisted);
             sessions.set(session.id, session);
@@ -520,7 +565,7 @@ export function createMistriAcpAgentSession(options: MistriAcpAgentSessionOption
           }
           session.mode = mode;
           session.broker.setMode(mode);
-          await savePersistedSession(options.sessionStore, options.sessionStoreDir, session);
+          await savePersistedSession(await resolveStore(), options.sessionStoreDir, session);
           peer.notify('session/update', {
             sessionId: sid,
             update: { sessionUpdate: 'current_mode_update', currentModeId: mode },
@@ -548,7 +593,7 @@ export function createMistriAcpAgentSession(options: MistriAcpAgentSessionOption
           } else {
             throw new JsonRpcError(JSON_RPC_ERRORS.INVALID_PARAMS, `Unsupported config option "${configId}".`);
           }
-          await savePersistedSession(options.sessionStore, options.sessionStoreDir, session);
+          await savePersistedSession(await resolveStore(), options.sessionStoreDir, session);
           const configOptions = buildConfigOptions(session);
           peer.notify('session/update', {
             sessionId: sid,
@@ -688,11 +733,14 @@ export function createMistriAcpAgentSession(options: MistriAcpAgentSessionOption
               const effectiveAgent: AgentDefinition = extraTools.length
                 ? { ...options.agent, tools: [...(options.agent.tools ?? []), ...extraTools] }
                 : options.agent;
+              const activeStore = await resolveStore();
+              const checkpointStore = isCheckpointCapableStore(activeStore) ? activeStore : undefined;
               const turn = await runAgentTurn(effectiveAgent, text, {
                 model: options.model,
                 principal,
                 history: session.history,
                 sessionId: sid,
+                ...(checkpointStore ? { sessionStore: checkpointStore, persistSession: false } : {}),
                 permissions: session.broker,
                 signal: ac.signal,
                 emit: (ev) => {
@@ -739,7 +787,7 @@ export function createMistriAcpAgentSession(options: MistriAcpAgentSessionOption
               if (session.history.length > MAX_SESSION_HISTORY) {
                 session.history.splice(0, session.history.length - MAX_SESSION_HISTORY);
               }
-              await savePersistedSession(options.sessionStore, options.sessionStoreDir, session);
+              await savePersistedSession(activeStore, options.sessionStoreDir, session);
               return { stopReason: ac.signal.aborted ? 'cancelled' : turn.stopReason === 'max_tokens' ? 'max_tokens' : 'end_turn' };
             }
 
@@ -763,8 +811,8 @@ export function createMistriAcpAgentSession(options: MistriAcpAgentSessionOption
   });
 
   let mcpClosed = false;
-  const closeAllMcp = () => {
-    if (mcpClosed) return Promise.resolve();
+  const closeResources = async () => {
+    if (mcpClosed) return;
     mcpClosed = true;
     const all: McpClient[] = [];
     for (const s of sessions.values()) {
@@ -773,15 +821,21 @@ export function createMistriAcpAgentSession(options: MistriAcpAgentSessionOption
         s.mcpClients = undefined;
       }
     }
-    return Promise.allSettled(all.map((c) => c.close())).then(() => undefined);
+    const cleanups: Array<Promise<unknown>> = all.map((c) => c.close());
+    if (ownedStorePromise) {
+      cleanups.push(ownedStorePromise.then((store) => store.close?.()).catch(() => undefined));
+    } else if (ownedStore) {
+      cleanups.push(Promise.resolve(ownedStore.close?.()).catch(() => undefined));
+    }
+    await Promise.allSettled(cleanups);
   };
-  const closed = peer.closed.then(closeAllMcp, closeAllMcp);
+  const closed = peer.closed.then(closeResources, closeResources);
 
   return Object.freeze({
     closed,
     close: () => {
       peer.close();
-      void closeAllMcp();
+      void closeResources();
     },
   });
 }

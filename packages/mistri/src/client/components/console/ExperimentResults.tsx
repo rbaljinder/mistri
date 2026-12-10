@@ -9,19 +9,60 @@ import { say } from '../../copy/console/components/console/ExperimentResults.js'
 /* The verdict is the dashboard's banner block and the blockers its steps block; their stylesheet comes with them. */
 import '../DashboardBlocks.css';
 
+interface ConsoleSequentialArm {
+  readonly arm: string;
+  readonly difference: number;
+  readonly eValue: number | null;
+  readonly alwaysValidPValue: number;
+  readonly alpha: number;
+  readonly tau: number;
+  readonly boundary: number;
+  readonly decision: 'insufficient' | 'positive' | 'negative' | 'continue';
+}
+interface ConsoleContinuousRow {
+  readonly metric: string;
+  readonly label?: string;
+  readonly unit?: string;
+  readonly arm: string;
+  readonly controlMean: number;
+  readonly mean: number;
+  readonly difference: number;
+  readonly pValue: number;
+  readonly interval: { readonly lower: number; readonly upper: number };
+  readonly significance: 'insufficient' | 'positive' | 'negative' | 'not-established';
+}
 interface ConsoleExperiment {
   result: ConsoleExperimentResult;
   canDecide: boolean;
+  sequential?: readonly ConsoleSequentialArm[];
+  continuous?: readonly ConsoleContinuousRow[];
 }
 const percent = (value: number | null) => (value === null ? '—' : `${(value * 100).toFixed(2)}%`);
 const interval = (value: { lower: number; upper: number } | null) =>
   value === null ? '—' : `${percent(value.lower)} … ${percent(value.upper)}`;
+const fixed = (value: number, unit?: string) => `${value.toFixed(2)}${unit ? ` ${unit}` : ''}`;
+const signed = (value: number, unit?: string) =>
+  `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value).toFixed(2)}${unit ? ` ${unit}` : ''}`;
+const pText = (value: number) => (value < 0.0001 ? '< 0.0001' : value.toFixed(4));
+const eText = (value: number | null) => (value === null ? '∞' : value >= 10_000 ? value.toExponential(2) : value.toFixed(2));
 type Statistics = ConsoleExperimentResult['statistics'];
 const GUARDRAIL = {
   safe: () => say('guardSafe'),
   breached: () => say('guardBreached'),
   inconclusive: () => say('guardInconclusive'),
   descriptive: () => say('guardDescriptive'),
+};
+const SEQUENTIAL_STATE = {
+  positive: () => say('seqPositive'),
+  negative: () => say('seqNegative'),
+  continue: () => say('seqContinue'),
+  insufficient: () => say('seqInsufficient'),
+};
+const CONTINUOUS_STATE = {
+  positive: () => say('contPositive'),
+  negative: () => say('contNegative'),
+  'not-established': () => say('contNotEstablished'),
+  insufficient: () => say('contInsufficient'),
 };
 /** A blocker's code said as the thing to wait for or fix. */
 function blockerTitle(code: string) {
@@ -69,7 +110,7 @@ export function ExperimentResults({
   );
 }
 function Results({ data, request, id, revision }: { data: ConsoleExperiment; request: ConsoleRequest; id: string; revision: number }) {
-  const { result, canDecide } = data,
+  const { result, canDecide, sequential, continuous } = data,
     stats = result.statistics;
   const [winner, setWinner] = useState(''),
     [reason, setReason] = useState('');
@@ -281,6 +322,115 @@ function Results({ data, request, id, revision }: { data: ConsoleExperiment; req
           })}
         </p>
       </section>
+      {sequential && sequential.length > 0 && (
+        <section className="console-section" aria-labelledby={`${id}-sequential`}>
+          <h3 className="console-section-title" id={`${id}-sequential`}>
+            {say('sequentialTitle')}
+          </h3>
+          <div className="console-scroll">
+            <table className="console-table">
+              <thead>
+                <tr>
+                  <th scope="col">{say('variant')}</th>
+                  <th scope="col" className="console-num">
+                    {say('delta')}
+                  </th>
+                  <th scope="col" className="console-num">
+                    {say('eValue')}
+                  </th>
+                  <th scope="col" className="console-num">
+                    {say('alwaysValidP')}
+                  </th>
+                  <th scope="col">{say('boundary')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sequential.map((entry) => (
+                  <tr key={entry.arm}>
+                    <td>
+                      <code className="console-value">{label(entry.arm)}</code>
+                    </td>
+                    <td className="console-num">{say('liftPoints', { points: points(entry.difference) })}</td>
+                    <td className="console-num">{eText(entry.eValue)}</td>
+                    <td className="console-num">{pText(entry.alwaysValidPValue)}</td>
+                    <td>
+                      <StatusDot tone={entry.decision === 'positive' ? 'good' : entry.decision === 'negative' ? 'critical' : 'neutral'}>
+                        {SEQUENTIAL_STATE[entry.decision]()}
+                      </StatusDot>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="console-caption">
+            {say('sequentialNote', {
+              alpha: sequential[0]!.alpha,
+              tau: sequential[0]!.tau,
+              boundary: sequential[0]!.boundary,
+            })}
+          </p>
+        </section>
+      )}
+      {continuous && continuous.length > 0 && (
+        <section className="console-section" aria-labelledby={`${id}-continuous`}>
+          <h3 className="console-section-title" id={`${id}-continuous`}>
+            {say('continuousTitle')}
+          </h3>
+          <div className="console-scroll">
+            <table className="console-table">
+              <thead>
+                <tr>
+                  <th scope="col">{say('metric')}</th>
+                  <th scope="col">{say('variant')}</th>
+                  <th scope="col" className="console-num">
+                    {say('mean')}
+                  </th>
+                  <th scope="col" className="console-num">
+                    {say('delta')}
+                  </th>
+                  <th scope="col" className="console-num">
+                    {say('ci95')}
+                  </th>
+                  <th scope="col" className="console-num">
+                    {say('pValue')}
+                  </th>
+                  <th scope="col">{say('guardrailState')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {continuous.map((row) => (
+                  <tr key={`${row.metric}:${row.arm}`}>
+                    <td>{row.label ?? row.metric}</td>
+                    <td>
+                      <code className="console-value">{label(row.arm)}</code>
+                    </td>
+                    <td className="console-num">
+                      <span className="console-strong">{fixed(row.mean, row.unit)}</span>{' '}
+                      <span className="console-caption">({say('controlMean', { mean: fixed(row.controlMean, row.unit) })})</span>
+                    </td>
+                    <td
+                      className={`console-num${row.significance === 'positive' ? ' console-up' : row.significance === 'negative' ? ' console-down' : ''}`}
+                    >
+                      {signed(row.difference, row.unit)}
+                    </td>
+                    <td className="console-num">
+                      {signed(row.interval.lower, row.unit)} … {signed(row.interval.upper, row.unit)}
+                    </td>
+                    <td className="console-num">{pText(row.pValue)}</td>
+                    <td>
+                      <StatusDot tone={row.significance === 'positive' ? 'good' : row.significance === 'negative' ? 'critical' : 'neutral'}>
+                        {CONTINUOUS_STATE[row.significance]()}
+                      </StatusDot>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="console-caption">{say('continuousNote')}</p>
+        </section>
+      )}
       {stats.guardrails.length > 0 && (
         <section className="console-section" aria-label={say('guardrails')}>
           <h3 className="console-section-title">{say('guardrails')}</h3>

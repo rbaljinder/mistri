@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { captureTenantData, denyTenant, tenantIdentifier, tenantRecord } from '@mistriwork/engine/server/evidence.js';
 import { parseTenantSelector } from './tenantMembership.js';
 import type { TenantStoreBinding } from './tenantStore.js';
+import { membershipDisplayName } from './tenantStoreContract.js';
 import {
   INVITATION_EMAIL_PRINCIPAL,
   INVITATION_ISSUER_OPERATIONS,
@@ -194,7 +195,14 @@ export function captureInvitationIntent(input: unknown): InvitationIntent {
   if (typeof value.operation !== 'string' || !Object.hasOwn(fields, value.operation)) return denyTenant();
   const operation = value.operation as InvitationIntent['operation'];
   const byEmail = operation === 'issueInvitation' && Object.hasOwn(value, 'email');
-  exact(value, byEmail ? emailIssue : fields[operation]);
+  const requiredFields = byEmail ? emailIssue : fields[operation];
+  const allowsDisplayName = operation !== 'revokeInvitation';
+  tenantRecord(value, allowsDisplayName ? [...requiredFields, 'displayName'] : requiredFields);
+  if (requiredFields.some((field) => !Object.hasOwn(value, field))) denyTenant();
+  if (allowsDisplayName && Object.hasOwn(value, 'displayName')) {
+    if (value.displayName === null) denyTenant();
+    membershipDisplayName(value.displayName);
+  }
   id(value.tenantId, 128);
   parseTenantSelector([value.tenantId]);
   revision(value.expectedTenantVersion);

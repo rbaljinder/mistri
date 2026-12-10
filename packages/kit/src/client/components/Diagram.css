@@ -81,4 +81,31 @@
   .diagram-title { margin: 0 0 var(--space-4h); font: 600 var(--text-lg) var(--mono); letter-spacing: -0.01em; }
   .schema-edges path.dim { opacity: 0.1; }
   .diagram-scope { font-size: var(--text-xs); padding: 1px var(--space-3); }
+  .diagram svg { display: block; overflow: visible; }
+  .node > rect { fill: var(--surface); stroke: var(--line-strong); stroke-width: 1; }
+  .node text { font: var(--text-sm) var(--mono); fill: var(--ink); }
+  @media (hover: hover) { .node:hover > rect { stroke: var(--accent); } }
+  .node-focus > rect { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.5; }
+  .edge { fill: none; stroke: var(--line-strong); stroke-width: 1.25; }
+  .diagram-full {
+    position: fixed; inset: 0; z-index: 300;
+    background: var(--surface);
+    display: flex; flex-direction: column;
+    padding: var(--space-3h) var(--space-5) var(--space-5);
+  }
+  .diagram-full-close { align-self: flex-end; margin-bottom: var(--space-2h); color: var(--ink-muted); }
+  .diagram-full .diagram { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  .diagram-full .diagram-viewport { flex: 1; height: auto; min-height: 0; }
+  .schema-export .export-menu { min-width: 19rem; }
+  .schema-export .export-scope {
+    color: var(--ink-muted);
+    margin: var(--space-1) var(--space-2) var(--space-2h);
+    padding-bottom: var(--space-2h);
+    border-bottom: 1px solid var(--line);
+  }
+  .schema-export .export-item {
+    display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-4h);
+  }
+  .schema-export .export-count { white-space: nowrap; }
+  .schema-export .export-item .export-kind { padding: 0; color: var(--ink); }
 }

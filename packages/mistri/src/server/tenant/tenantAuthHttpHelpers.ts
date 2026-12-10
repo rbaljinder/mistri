@@ -18,9 +18,37 @@ import { withIconGlyphs } from '../app/iconPayload.js';
 import { appKeepsInbox } from '../../shared/appNotify.js';
 import { keepsRoles, roleLabelsOf } from '../../shared/appModel.js';
 import { TENANT_HTTP_HEADERS as headers } from '../../shared/tenantContext.js';
+import type { CacheStore } from '@mistriwork/engine/adapters/cache/cacheStore.js';
 import type { TenantEnrollmentOptions } from './tenantEnrollment.js';
+import type { BillingWebhookHandlerOptions, EnforceTenantRequestQuotaInput } from './tenantQuotaEnforcement.js';
+import type { TenantQuotaPolicy } from './tenantQuotas.js';
+import type { TenantWebhookRegistryLike } from './tenantWebhookRoutes.js';
 
 type EnrollmentOptions = Omit<TenantEnrollmentOptions<IncomingMessage>, 'app' | 'pages' | 'verifySession'>;
+
+export interface TenantWebhookMountOptions {
+  /** Mount the self-serve tenant webhooks HTTP API (default `true`). */
+  readonly enabled?: boolean;
+  /** Mount prefix (default `'/api/tenant/webhooks'`). */
+  readonly basePath?: string;
+  /** Optional pre-created SQLite/PostgreSQL webhook registry (lazy-provisioned automatically when omitted). */
+  readonly registry?: TenantWebhookRegistryLike;
+  /** Roles authorized to administer tenant webhooks. */
+  readonly adminRoles?: readonly string[];
+  /** Allow `http://localhost` / loopback endpoints for local development/tests (default `false`). */
+  readonly allowLocalhost?: boolean;
+  /** Maximum JSON body bytes accepted per request (default 64 KiB). */
+  readonly maxBodyBytes?: number;
+  /** Optional custom HTTP fetcher used when auto-provisioning the registry. */
+  readonly fetch?: typeof fetch;
+}
+
+export interface TenantBillingWebhookConfig extends Omit<BillingWebhookHandlerOptions, 'policy'> {
+  /** Route path for the signed billing webhook endpoint (default `'/api/billing/webhook'`). */
+  readonly path?: string;
+  /** Optional quota policy whose cache is invalidated on updates (defaults to the tenant policy's `quotas`). */
+  readonly policy?: TenantQuotaPolicy;
+}
 
 export interface TenantAuthenticatedHttpOptions {
   readonly loaded: LoadedApp;
@@ -53,6 +81,22 @@ export interface TenantAuthenticatedHttpOptions {
   readonly domains?: TenantDomainsService;
   readonly testControl?: TestControl;
   readonly shutdown?: Readonly<{ drainMs: number; graceMs: number }>;
+  /** Optional configuration for auto-mounted self-serve tenant webhooks (`/api/tenant/webhooks`). */
+  readonly webhooks?: TenantWebhookMountOptions;
+  /** Optional tenant quota policy override (defaults to `enrollment.policy.quotas` when configured). */
+  readonly quotas?: TenantQuotaPolicy;
+  /** Optional distributed `CacheStore` for cross-pod per-tenant RPM enforcement. */
+  readonly quotaCache?: CacheStore;
+  /** Optional custom usage meter resolver checked alongside `apiRequestsPerMinute`. */
+  readonly quotaMeter?: (
+    req: IncomingMessage,
+    tenantId: string,
+    path: string,
+  ) => EnforceTenantRequestQuotaInput['meter'] | undefined | Promise<EnforceTenantRequestQuotaInput['meter'] | undefined>;
+  /** Optional override returning the current stored bytes attributed to a tenant before upload quota checks. */
+  readonly usedStorageBytes?: (tenantId: string) => number | Promise<number>;
+  /** Optional signed billing webhook configuration (mounts `createBillingWebhookHandler` at `/api/billing/webhook`). */
+  readonly billing?: TenantBillingWebhookConfig;
 }
 
 export class AuthRequestRefusal extends Error {
@@ -94,6 +138,8 @@ const NOT_FOR_PINNED = [
   '/api/tenant/administration',
   '/api/tenant/invitations',
   '/api/tenant/support',
+  '/api/tenant/webhooks',
+  '/api/billing/webhook',
   '/api/integrations',
   '/api/branding',
   '/api/domains',

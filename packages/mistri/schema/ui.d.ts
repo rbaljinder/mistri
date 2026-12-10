@@ -132,16 +132,16 @@ export {
 } from './kit.js';
 
 /** Pass the generated `Flags<typeof manifest>` alias. These are evaluated
- * presentation values, never permission grants. Reads do not record exposure. @preview */
+ * presentation values, never permission grants. Reads do not record exposure. */
 export interface FlagReader<V = Readonly<Record<string, unknown>>> {
   readonly ready: boolean;
   get<K extends Extract<keyof V, string>>(key: K): V[K];
 }
-/** Render loading UI until ready; absent/unready get() throws instead of false. @preview */
+/** Render loading UI until ready; absent/unready get() throws instead of false. */
 export declare function useFlags<V = Readonly<Record<string, unknown>>>(): FlagReader<V>;
 /** Explicit anonymous interaction starts a visitor experiment identity and
  * reloads evaluated flags. Call start from an event, never during render/load.
- * This grants no App authority and never stitches to a later sign-in. @preview */
+ * This grants no App authority and never stitches to a later sign-in. */
 export declare function useVisitor(): { start(selection?: { readonly form?: string; readonly address?: string }): Promise<void> };
 
 /** Emit a custom event the App declared in `analytics.events`, from an event handler. The server keeps only the

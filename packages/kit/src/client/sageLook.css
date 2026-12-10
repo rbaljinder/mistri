@@ -97,7 +97,7 @@
     background: var(--surface);
     border: var(--panel-border-width, 1px) solid var(--line);
     border-radius: var(--radius-lg);
-    padding: var(--space-5) 18px;
+    padding: var(--space-5) var(--field-gap);
     box-shadow: none;
   }
   /* A table inside that panel takes the panel's white under its heads. */

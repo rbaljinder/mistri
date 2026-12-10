@@ -46,3 +46,14 @@
 }
 .gantt-note { margin: var(--space-3) var(--space-4); font: var(--text-sm) var(--sans); color: var(--ink-muted); }
 }
+
+@layer structure {
+  @media (pointer: coarse) {
+    .gantt-bar {
+      overflow: visible;
+    }
+    .gantt-bar-title {
+      min-width: 0;
+    }
+  }
+}

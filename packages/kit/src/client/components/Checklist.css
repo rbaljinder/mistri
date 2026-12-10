@@ -11,6 +11,6 @@
 .checklist-row.is-checked .checklist-title { text-decoration: line-through; color: var(--ink-muted); }
 .checklist-detail, .checklist-status { color: var(--ink-muted); font-size: var(--text-base); margin: var(--space-2) 0 0; }
 .checklist-status[role="alert"] { color: var(--status-critical); }
-.checklist-empty { padding: 28px 0; color: var(--ink-muted); }
+.checklist-empty { padding: var(--space-7) 0; color: var(--ink-muted); }
 .checklist-count { padding: var(--space-4) 0; color: var(--ink-muted); font-size: var(--text-base); }
 }

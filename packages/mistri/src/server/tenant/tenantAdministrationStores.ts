@@ -36,8 +36,14 @@ import { assertSqliteTenantInvitations, createSqliteTenantInvitations } from './
 import { assertPostgresTenantInvitations, createPostgresTenantInvitations } from './tenantInvitationStorePostgres.js';
 import { createSqliteInvitationTransaction, type InvitationTransaction } from './tenantInvitationTransaction.js';
 import { createPostgresInvitationTransaction } from './tenantInvitationTransactionPostgres.js';
-import { createSqliteTenantAdministration, TENANT_TABLES, type TenantStoreAdministration, type TenantStoreBinding } from './tenantStore.js';
-import { createPostgresTenantAdministration } from './tenantStorePostgres.js';
+import {
+  createSqliteTenantAdministration,
+  readSqliteMembershipDisplayName,
+  TENANT_TABLES,
+  type TenantStoreAdministration,
+  type TenantStoreBinding,
+} from './tenantStore.js';
+import { createPostgresTenantAdministration, readPostgresMembershipDisplayName } from './tenantStorePostgres.js';
 import { assertSqliteSupportAudit, createSqliteSupportAuditOwner } from './tenantSupportAudit.js';
 import type { SupportAuditKey, SupportAuditOwner } from './tenantSupportAuditContract.js';
 
@@ -118,6 +124,7 @@ export interface AdministrationStore {
     id: string,
     lock?: boolean,
   ): MembershipImage | null | Promise<MembershipImage | null>;
+  readMembershipDisplayName(session: StoreSession, tenantId: string, id: string): string | undefined | Promise<string | undefined>;
   /** Filtered by status and by the complete role set before the bound, in byte order.
    * `excludeAccount` leaves out one account's own row, before the bound too. */
   listMemberships(
@@ -234,6 +241,7 @@ export async function openSqliteAdministrationStore(
       readTenant: (session, id) => readTenant(sqlite(session), id),
       readTenants: (session, ids) => readTenants(sqlite(session), ids),
       readMembership: (session, tenantId, id) => readMembership(sqlite(session), tenantId, id),
+      readMembershipDisplayName: (session, tenantId, id) => readSqliteMembershipDisplayName(sqlite(session), owner, tenantId, id),
       listMemberships: (session, tenantId, after, activeOnly, roles, limit, excludeAccount) =>
         sqlite(session)
           .prepare(
@@ -399,6 +407,10 @@ export async function openPostgresAdministrationStore(
         const value = { ...row, roles: JSON.parse(row.roles) };
         membershipImage(value);
         return captureTenantData(value);
+      },
+      async readMembershipDisplayName(session, tenantId, id) {
+        wellFormed(tenantId, id);
+        return readPostgresMembershipDisplayName(pg(session), owner, tenantId, id);
       },
       async listMemberships(session, tenantId, after, activeOnly, roles, limit, excludeAccount) {
         wellFormed(tenantId, after, ...roles, ...(excludeAccount === undefined ? [] : [excludeAccount]));

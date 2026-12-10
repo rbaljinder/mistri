@@ -1,16 +1,5 @@
 @import './components/Modal.css';
-@import './components/Checklist.css';
-@import './components/QueueList.css';
-@import './components/QuickAdd.css';
-@import './components/SplitListDetail.css';
-@import './components/BoardList.css';
-@import './components/FilterRail.css';
 @import './components/DateField.css';
-@import './components/ListFilterBar.css';
-@import './components/JsonPreview.css';
-@import './components/ListEmpty.css';
-@import './components/PartialNote.css';
-@import './components/Notes.css';
 /* The tool's own rules: the first layer (style.css names the order). */
 @layer base {
 
@@ -107,7 +96,7 @@
 /* The Favorites star: a glyph, not a boxed button — it sits beside a name. */
 button.ghost.fav-star {
   padding: var(--space-1) var(--space-2h); border-color: transparent; background: none;
-  font-size: calc(17px * var(--type-k)); line-height: 1; color: var(--ink-subtle);
+  font-size: var(--text-lg); line-height: 1; color: var(--ink-subtle);
 }
 @media (hover: hover) { button.ghost.fav-star:hover { color: var(--ink); } }
 button.ghost.fav-star[aria-pressed="true"] { color: var(--status-warning); border-color: transparent; background: none; }
@@ -175,94 +164,6 @@ button.ghost.fav-star[aria-pressed="true"] { color: var(--status-warning); borde
   line-height: 1.45;
   color: var(--status-warning);
 }
-
-/* ---------- query history ---------- */
-
-/* The panel hangs off the query bar, so the bar is its positioning context.
-   style.css leaves it static; this is the one rule here that reaches back. */
-.querybar { position: relative; }
-
-.history-panel {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  z-index: 30;
-  width: min(38rem, 90vw);
-  max-height: 60vh;
-  overflow-y: auto;
-  padding: var(--space-2h);
-  background: var(--surface);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-panel);
-}
-.history-panel[hidden] { display: none; }
-
-.history-list { list-style: none; margin: 0; padding: 0; }
-
-.history-item {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-3h);
-  width: 100%;
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid transparent;
-  border-radius: var(--radius);
-  background: transparent;
-  color: var(--ink);
-  text-align: left;
-}
-
-.history-q {
-  flex: 1;
-  min-width: 0;
-  font: var(--text-sm) var(--mono);
-  /* One line each: the list is scanned, and a wrapped four-line query would
-     push the rest of the history off the screen. */
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.history-age { color: var(--ink-subtle); font-size: var(--text-xs); flex: none; }
-
-.history-clear {
-  display: block;
-  width: 100%;
-  margin-top: var(--space-2h);
-  padding: var(--space-2) var(--space-3);
-  border-top: 1px solid var(--line);
-  border-radius: 0;
-  background: transparent;
-  color: var(--ink-muted);
-  font-size: var(--text-sm);
-  text-align: left;
-}
-
-.history-empty { margin: 0; padding: var(--space-3h); color: var(--ink-muted); font-size: var(--text-sm); }
-
-/* ---------- schema export ---------- */
-
-.schema-export .export-menu { min-width: 19rem; }
-
-/* Not a warning, so not `--status-warning`: it states what is about to be exported.
-   Sitting above the formats because it qualifies all of them. */
-.schema-export .export-scope {
-  color: var(--ink-muted);
-  margin: var(--space-1) var(--space-2) var(--space-2h);
-  padding-bottom: var(--space-2h);
-  border-bottom: 1px solid var(--line);
-}
-
-/* Format name and what it is for, on one line — the name alone does not tell
-   anyone why they would pick Mermaid over SVG. */
-.schema-export .export-item {
-  display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-4h);
-}
-/* The description never wraps: two lines per format turns a five-item menu
-   into a paragraph, and the name is what is being chosen between. */
-.schema-export .export-count { white-space: nowrap; }
-.schema-export .export-item .export-kind { padding: 0; color: var(--ink); }
 
 /* ---------- the reference peek ---------- */
 
@@ -360,18 +261,6 @@ body.app-mode .page-edit { font-family: var(--sans); }
 .page-empty { flex: 1 1 100%; text-align: center; }
 .page-root-list { flex: 1 1 100%; min-width: 0; }
 
-/* The diagram, over everything: a schema drawing is the one view that
-   wants every pixel the window has. */
-.diagram-full {
-  position: fixed; inset: 0; z-index: 300;
-  background: var(--surface);
-  display: flex; flex-direction: column;
-  padding: var(--space-3h) var(--space-5) var(--space-5);
-}
-.diagram-full-close { align-self: flex-end; margin-bottom: var(--space-2h); color: var(--ink-muted); }
-.diagram-full .diagram { flex: 1; display: flex; flex-direction: column; min-height: 0; }
-.diagram-full .diagram-viewport { flex: 1; height: auto; min-height: 0; }
-
 /* An app list page: the app's heading over the shared grid.
 
    Everything here hangs on the 14px inset the rest of the page already
@@ -390,7 +279,7 @@ body.app-mode .page-edit { font-family: var(--sans); }
   .applist-head-row :is(.applist-new, .applist-import) { flex-shrink: 0; max-width: 100%; }
 }
 .applist-title {
-  font: 600 calc(15px * var(--type-k))/1.3 var(--sans); letter-spacing: -0.01em;
+  font: 600 var(--text-lg)/1.3 var(--sans); letter-spacing: -0.01em;
   margin: 0 0 var(--space-1);
 }
 
@@ -495,19 +384,6 @@ body.first-run #db-label {
   color: var(--ink-muted);
 }
 
-.welcome {
-  max-width: 60ch;
-  margin: clamp(var(--space-7), 9vh, 5.5rem) auto;
-  padding: 0 var(--space-6) 4rem;
-}
-
-.welcome h1 {
-  font-size: var(--type-record-title, var(--text-xl));
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  margin: 0 0 var(--space-4);
-}
-
 .unavail {
   display: grid;
   justify-items: center;
@@ -522,140 +398,7 @@ body.first-run #db-label {
 .unavail-line { color: var(--ink-muted); }
 .unavail-action { padding: var(--space-2h) var(--space-4h); border: 1px solid var(--line-control, var(--line)); border-radius: var(--radius); background: var(--surface); color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
 
-.welcome-lede {
-  color: var(--ink-muted);
-  line-height: 1.6;
-  margin: 0 0 1.75rem;
-}
-
-.welcome-go {
-  font-size: var(--text-lg);
-  padding: 0.6rem 1.15rem;
-}
-
-/* The sample and "connect your own" sit side by side; the error, when the
-   sample cannot be built, wraps to its own line under both. */
-.welcome-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.6rem;
-  align-items: center;
-}
-
-.welcome-connect {
-  font-size: var(--text-lg);
-  padding: 0.6rem 1.15rem;
-}
-
-.welcome-error {
-  flex-basis: 100%;
-  margin: 0.35rem 0 0;
-  color: var(--status-critical);
-  font-size: var(--text-md);
-}
-
-.welcome-assure {
-  margin: var(--field-gap) 0 0;
-  padding: 0.8rem 0.95rem;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--raised);
-  color: var(--ink-muted);
-  font-size: var(--text-md);
-  line-height: 1.55;
-}
-
-.welcome-assure strong { color: var(--ink); font-weight: 600; }
-
-.welcome-examples {
-  margin-top: var(--section-seam);
-  border-top: 1px solid var(--line);
-  padding-top: var(--space-6);
-}
-
-.welcome-examples h2 {
-  font-size: var(--text-sm);
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--ink-muted);
-  margin: 0 0 0.9rem;
-}
-
-.welcome-examples ul {
-  list-style: none;
-  margin: 0 0 1.4rem;
-  padding: 0;
-  display: grid;
-  gap: 0.45rem;
-}
-
-/* Label and target on one row, the labels aligned, so the three shapes read
-   as three of a kind rather than three sentences. */
-.welcome-examples li {
-  display: grid;
-  grid-template-columns: 11rem 1fr;
-  gap: var(--space-4);
-  align-items: baseline;
-  font-size: var(--text-md);
-}
-
-.welcome-ex-label { color: var(--ink-muted); }
-
-.welcome-examples code,
-.welcome-config {
-  font-family: var(--mono);
-  font-size: var(--text-base);
-}
-
-.welcome-examples .note { line-height: 1.6; margin: 0 0 var(--space-5); }
-
-.welcome-config {
-  margin: 0;
-  padding: 0.8rem 0.95rem;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--raised);
-  overflow-x: auto;
-  line-height: 1.5;
-}
-
-@media (max-width: 33rem) {
-  .welcome-examples li { grid-template-columns: 1fr; gap: 0.15rem; }
-}
-
 :root { --tour-veil: color-mix(in srgb, var(--ground) 62%, transparent); }
-
-/* Connections that exist and would not open, on the screen you land on when
-   none of them did. The screen used to say "nothing connected" over a list of
-   things that were configured and broken, and offer adding another as the
-   only move — when the useful move is usually to fix or remove the one that
-   failed. */
-.welcome-trouble {
-  margin: var(--field-gap) 0 0;
-  padding: 0.85rem var(--space-5);
-  border: 1px solid var(--line);
-  border-left: 3px solid var(--status-critical);
-  border-radius: var(--radius);
-  background: var(--raised);
-  font-size: var(--text-md);
-}
-
-.welcome-trouble-head { margin: 0 0 var(--space-3); }
-.welcome-trouble-head strong { color: var(--ink); font-weight: 600; }
-
-.welcome-trouble ul {
-  list-style: none;
-  margin: 0 0 0.8rem;
-  padding: 0;
-  display: grid;
-  gap: 0.4rem;
-}
-
-.welcome-trouble li { display: grid; gap: 0.1rem; }
-
-.welcome-trouble-name { font-family: var(--mono); font-size: var(--text-base); color: var(--ink); }
-.welcome-trouble-why { color: var(--ink-muted); line-height: 1.45; }
 
 /* ---------- preferences ---------- */
 
@@ -701,7 +444,7 @@ body.first-run #db-label {
 
 .dash-body { padding: 0 var(--space-4h) var(--space-4h); }
 /* A free-form page (definePage) is its component on the page body, in a dashboard's gutters. */
-.free-page-body { padding: 0 var(--space-4h) 56px; }
+.free-page-body { padding: 0 var(--space-4h) calc(var(--space-8) + var(--space-3)); }
 /* The page's own z-indexes stay inside it: a positioned child at `z-index: 9` must not reach over a layer the kit draws
    in a portal (a Popover has no z-index of its own), whatever the page says. */
 .free-page-body { isolation: isolate; }
@@ -787,7 +530,7 @@ body.page-viewport-fixed :is(.layout, .content, .site-surface-root, .free-page-b
 .landing-resume { width: 100%; }
 /* The screen's last section gets floor room: content flush against the
    bottom edge reads as cut off, not finished. */
-.dash-body:last-child { padding-bottom: 56px; }
+.dash-body:last-child { padding-bottom: calc(var(--space-8) + var(--space-3)); }
 .resume-chips { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-3); }
 .resume-chip {
   display: inline-flex; align-items: baseline; gap: var(--space-3);
@@ -1070,7 +813,7 @@ body.app-mobile-nav .brand-name { overflow: hidden; text-overflow: ellipsis; whi
 .mobile-nav-sidebar { display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; border: 0; background: var(--surface); }
 .mobile-nav-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); flex: none; min-height: 52px; padding: 0 var(--space-4) 0 var(--space-5); border-bottom: 1px solid var(--line); font: var(--type-ui) var(--sans); color: var(--ink); }
 .mobile-nav-head-actions { display: flex; align-items: center; gap: var(--space-1); }
-.mobile-nav-close { display: inline-grid; place-items: center; width: 36px; height: 36px; border: 0; background: transparent; color: var(--ink-muted); font: calc(24px * var(--type-k))/1 var(--sans); }
+.mobile-nav-close { display: inline-grid; place-items: center; width: 36px; height: 36px; border: 0; background: transparent; color: var(--ink-muted); font: calc(var(--text-xl) * 1.2)/1 var(--sans); }
 .mobile-nav-search { min-height: 36px; padding: 0 var(--space-3); border: 0; background: transparent; color: var(--ink-muted); font: var(--type-ui) var(--sans); }
 
 .mobile-nav-list { flex: 1; min-height: 0; overflow-y: auto; margin: 0; padding: var(--space-3); list-style: none; }
@@ -1142,7 +885,7 @@ body.app-hide-menu-search .sidebar-filter-row { display: none; }
    the sidebar wears: on a dark navigation the page's --raised made a
    pale tile of pale letters, about 1.2:1. */
 .sidebar-identity-mark { display: grid; place-items: center; width: 38px; height: 38px; flex: none;
-  border-radius: var(--radius); background: color-mix(in srgb, var(--ink) 12%, transparent); color: var(--ink); font: 600 calc(15px * var(--type-k)) var(--sans); }
+  border-radius: var(--radius); background: color-mix(in srgb, var(--ink) 12%, transparent); color: var(--ink); font: 600 var(--text-md) var(--sans); }
 .sidebar-identity-copy { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; font: var(--type-ui)/1.4 var(--sans); color: var(--ink-muted); }
 .sidebar-identity-copy strong { color: var(--ink); font-weight: 600; }
 /* Two lines before an ellipsis, not one: "Payday demo workspace" was cut to "Payday demo works…". */
@@ -1172,7 +915,7 @@ body.app-mode .sidebar[data-density="comfortable"] #table-list li > button { pad
    footer) and, taking 24px of the list's height, made a list that fit scroll. Without scroll timelines: no fade. */
 body.app-mode :is(#table-list, .mobile-nav-list) { scroll-padding-bottom: 48px; }
 body.app-mode :is(#table-list, .mobile-nav-list)::after {
-  content: ''; display: block; position: sticky; bottom: 0; height: 40px; margin-top: -40px; pointer-events: none; opacity: 0;
+  content: ''; display: block; position: sticky; bottom: 0; height: 40px; margin-top: calc(-1 * var(--section-seam)); pointer-events: none; opacity: 0;
   background: linear-gradient(to bottom, transparent, var(--menu-ground, var(--surface)));
 }
 /* Tied to the scroll, not the clock, but still something that changes as the reader moves: motion doctrine 6. */
@@ -1502,33 +1245,6 @@ body.app-mode .confirm:is(.insert-dialog, .command-form, .set-field-dialog) > h2
 }
 .peekpanel-fields dd { margin: 0; min-width: 0; font-size: var(--text-base); overflow-wrap: anywhere; }
 .peekpanel-fields .ref-jump { white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-.matrix { border-collapse: collapse; font: var(--text-sm) var(--mono); }
-.matrix th, .matrix td { padding: 5px 9px; text-align: right; white-space: nowrap; }
-
-/* ---------- the board ---------- */
-
-/* Lanes of cards by a column's values — read-only kanban. A dashboard's board
-   is a section, and a section does not scroll sideways: lanes hold a
-   readable width and wrap to the next line where the room is short (a phone
-   holds two to a line), and cards stay quiet: square, spaced, colour only
-   where the display language earned it. A board room of its own keeps its
-   lanes in one scrolling row (TriageBoard.css). */
-.dash-board { display: flex; flex-wrap: wrap; gap: var(--space-3h); padding: var(--space-3) 0 var(--space-2h); align-items: flex-start; }
-/* A lane's width is the list's board's (TriageBoard.css): at least 160px,
-   sharing a wide room up to a reading width, so five lanes fit a desk's
-   dashboard rather than the fourth standing half behind its edge. */
-.board-lane {
-  flex: 1 0 160px; min-width: 160px; max-width: 320px;
-  border: 1px solid var(--line); border-radius: var(--radius);
-  padding: var(--space-3);
-}
-.board-card {
-  display: flex; flex-direction: column; gap: var(--space-1h); align-items: flex-start;
-  width: 100%; text-align: left; font: inherit; cursor: pointer;
-  background: var(--ground); color: var(--ink);
-  border: 1px solid var(--line); border-radius: var(--radius);
-  padding: var(--space-3) var(--space-3);
-}
 
 /* The modal: the same glance wearing centred clothes — one enum, one
    seam, two presentations. */
@@ -1625,7 +1341,7 @@ body.app-mode .confirm:is(.insert-dialog, .command-form, .set-field-dialog) > h2
 :root[data-bar-ground~='light:dark'] body.app-topnav .topbar .app-issues { color: color-mix(in srgb, var(--status-warning) 40%, var(--nav-ink)); }
 .app-issues-dialog { max-width: 44rem; }
 .app-issues-dialog h2 { margin: 0 0 var(--space-3h); font: 600 var(--text-md) var(--mono); }
-.app-issues-list { margin: 0 0 var(--space-3h); padding-left: 1.4rem; }
+.app-issues-list { margin: 0 0 var(--space-3h); padding-left: var(--space-6); }
 .app-issues-list li { font: var(--text-sm)/1.6 var(--mono); overflow-wrap: anywhere; }
 /* The as-of chip (AsOfChip.tsx): a development server's other clock, said once in muted ink; no tint, since nothing is wrong. */
 .as-of-chip {
@@ -1827,7 +1543,7 @@ div.form-problems button {
    The input reserves the button's width, so no text runs under it, and the button keeps a target of its own (28px
    inside the box, a 4px margin on every side) — drawn over the input's end with no reserve, it overlapped it. */
 .signin-secret { position: relative; display: grid; }
-.signin-secret .signin-input { padding-inline-end: 4.25rem; }
+.signin-secret .signin-input { padding-inline-end: calc(var(--space-8) + var(--field-gap)); }
 .signin-secret .signin-reveal { position: absolute; inset-block: 4px; inset-inline-end: 4px; min-width: 52px; min-height: 0; padding-block: 0; }
 .signin-card [data-slot='button'][data-size='lg'] { font-weight: 600; }
 /* A form's one action fills in the theme's primary-action color (docs/design.md, the Button), as a command form's does
@@ -2008,7 +1724,7 @@ body.session-locked > :not(#session-lock) { display: none !important; }
    round it 0.4px short of clear (WCAG 2.5.8, which a 15px box meets by its
    spacing): the sort button reaches back over the column's edge. The box
    steps left instead, in every row alike. */
-.expander-cell.row-host { padding-left: 7px; }
+.expander-cell.row-host { padding-left: var(--space-3); }
 
 /* Totals: one footer row, each sum over everything the list's conditions
    match, set apart from the rows by a rule rather than a colour. */
@@ -2042,7 +1758,7 @@ body.session-locked > :not(#session-lock) { display: none !important; }
 /* The ⋯ keeps inside its own column: with its overflow visible
    and its padding, it reached left over the last cell's chip. */
 .row-trail .row-actions-trigger { max-width: 40px; box-sizing: border-box; }
-.row-actions-trigger { padding: var(--space-1) var(--space-3); border-color: transparent; background: none; color: var(--ink-muted); font-size: calc(15px * var(--type-k)); line-height: 1; }
+.row-actions-trigger { padding: var(--space-1) var(--space-3); border-color: transparent; background: none; color: var(--ink-muted); font-size: var(--text-lg); line-height: 1; }
 @media (hover: hover) {
   tr:not(:hover):not(:focus-within) .row-actions-trigger:not(:focus-visible):not([aria-expanded="true"]) { opacity: 0; }
 }

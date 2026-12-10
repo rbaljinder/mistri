@@ -28,6 +28,8 @@ import { serverRequest } from '@mistriwork/engine/server/serverRequests.js';
 import { findTable } from '@mistriwork/engine/shared/schema.js';
 import { appFileRules, type AppFileRule } from '../../shared/app.js';
 import { appForConnection } from '../app/apps.js';
+import { enforceTenantUploadQuota } from '../tenant/tenantQuotaEnforcement.js';
+import type { TenantQuotaPolicy } from '../tenant/tenantQuotas.js';
 import type { Bucket } from './bucket.js';
 import { bucketOf, fileStoreTrouble, newObjectKey, objectBelongs, writePlaced, type FileScope } from './fileStorage.js';
 import { bindUploadParent, readUploadParent } from './uploadParent.js';
@@ -84,6 +86,16 @@ interface PresignRefusal {
   readonly status: number;
   readonly code: string;
   readonly error: string;
+  readonly limit?: number;
+  readonly current?: number;
+  readonly addingBytes?: number;
+}
+
+type UsedStorageResolver = number | ((tenantId: string) => number | Promise<number>);
+
+async function resolveUsedBytes(source: UsedStorageResolver | undefined, tenantId: string): Promise<number> {
+  if (source === undefined) return 0;
+  return typeof source === 'function' ? await source(tenantId) : source;
 }
 
 interface PresignOptions {
@@ -91,8 +103,12 @@ interface PresignOptions {
   readonly expiresSeconds?: number;
   /** Optional tenant/app storage quota ceiling in bytes (B6 quota hook). */
   readonly maxStorageBytes?: number;
-  /** Current storage used in bytes when enforcing `maxStorageBytes`. */
-  readonly usedStorageBytes?: number;
+  /** Optional declarative `TenantQuotaPolicy` enforced via `enforceTenantUploadQuota`. */
+  readonly quotaPolicy?: TenantQuotaPolicy;
+  /** Optional tenant identifier used when resolving `quotaPolicy` (defaults to `scope.tenant`). */
+  readonly tenantId?: string;
+  /** Current storage used in bytes (or async resolver) when enforcing storage quotas. */
+  readonly usedStorageBytes?: UsedStorageResolver;
   /** Sign the declared MIME type rather than `application/octet-stream` (default false for bucket origin safety). */
   readonly rawContentType?: boolean;
 }
@@ -131,17 +147,34 @@ export async function presignDirectUpload(
       error: `"${named}" exceeds the maximum file size of ${rule.maxBytes.toLocaleString('en-US')} bytes.`,
     };
   }
-  if (
-    options.maxStorageBytes !== undefined &&
-    Number.isSafeInteger(options.maxStorageBytes) &&
-    options.maxStorageBytes >= 0 &&
-    (options.usedStorageBytes ?? 0) + contentLength > options.maxStorageBytes
-  ) {
-    return {
-      status: 413,
-      code: 'storage_quota_exceeded',
-      error: 'This upload would exceed the storage quota.',
-    };
+  if (options.quotaPolicy) {
+    const quotaTenantId = options.tenantId ?? scope.tenant ?? scope.app;
+    const usedBytes = await resolveUsedBytes(options.usedStorageBytes, quotaTenantId);
+    const quotaDecision = await enforceTenantUploadQuota({
+      policy: options.quotaPolicy,
+      tenantId: quotaTenantId,
+      usedBytes,
+      addingBytes: contentLength,
+    });
+    if (!quotaDecision.ok) {
+      return {
+        status: 413,
+        code: quotaDecision.code,
+        error: quotaDecision.error,
+        limit: quotaDecision.limit,
+        current: quotaDecision.current,
+        addingBytes: quotaDecision.addingBytes,
+      };
+    }
+  } else if (options.maxStorageBytes !== undefined && Number.isSafeInteger(options.maxStorageBytes) && options.maxStorageBytes >= 0) {
+    const usedBytes = await resolveUsedBytes(options.usedStorageBytes, options.tenantId ?? scope.tenant ?? scope.app);
+    if (usedBytes + contentLength > options.maxStorageBytes) {
+      return {
+        status: 413,
+        code: 'storage_quota_exceeded',
+        error: 'This upload would exceed the storage quota.',
+      };
+    }
   }
   const rawType = input.contentType;
   const media =
@@ -187,6 +220,16 @@ interface CommitDirectUploadInput {
   readonly values?: unknown;
 }
 
+interface CommitDirectUploadOptions {
+  readonly bucket?: Bucket;
+  /** Optional declarative `TenantQuotaPolicy` re-verified against the actual committed byte size. */
+  readonly quotaPolicy?: TenantQuotaPolicy;
+  /** Optional tenant identifier used when resolving `quotaPolicy` (defaults to `scope.tenant`). */
+  readonly tenantId?: string;
+  /** Current storage used in bytes (or async resolver) when enforcing `quotaPolicy`. */
+  readonly usedStorageBytes?: UsedStorageResolver;
+}
+
 interface CommittedDirectUpload {
   readonly values: Record<string, unknown>;
   readonly size: number;
@@ -201,7 +244,7 @@ export async function commitDirectUpload(
   rule: AppFileRule | undefined,
   scope: FileScope,
   input: CommitDirectUploadInput,
-  options: Readonly<{ bucket?: Bucket }> = {},
+  options: Readonly<CommitDirectUploadOptions> = {},
 ): Promise<CommittedDirectUpload | PresignRefusal> {
   if (!rule || rule.storage !== 'bucket' || !rule.bucket || !rule.object) {
     return { status: 404, code: 'bucket_not_configured', error: 'This resource does not accept presigned bucket commits.' };
@@ -236,6 +279,27 @@ export async function commitDirectUpload(
       code: 'size_mismatch',
       error: `Uploaded size (${head.size} bytes) does not match expected size (${input.expectedBytes} bytes).`,
     };
+  }
+  if (options.quotaPolicy) {
+    const quotaTenantId = options.tenantId ?? scope.tenant ?? scope.app;
+    const usedBytes = await resolveUsedBytes(options.usedStorageBytes, quotaTenantId);
+    const quotaDecision = await enforceTenantUploadQuota({
+      policy: options.quotaPolicy,
+      tenantId: quotaTenantId,
+      usedBytes,
+      addingBytes: head.size,
+    });
+    if (!quotaDecision.ok) {
+      await bucket.delete(input.objectKey).catch(() => {});
+      return {
+        status: 413,
+        code: quotaDecision.code,
+        error: quotaDecision.error,
+        limit: quotaDecision.limit,
+        current: quotaDecision.current,
+        addingBytes: quotaDecision.addingBytes,
+      };
+    }
   }
   const media =
     typeof input.contentType === 'string' && input.contentType.length <= 127 && /^[\w.+-]+\/[\w.+-]+$/.test(input.contentType)
@@ -360,6 +424,11 @@ export async function presignedUploadRoutes(
   post: PostContext,
   hooks: Pick<RecordHooks, 'gates' | 'after' | 'rules'>,
   tickets: DirectUploadTicketStore = defaultTicketStore,
+  quota?: Readonly<{
+    policy?: TenantQuotaPolicy;
+    tenantId?: string;
+    usedStorageBytes?: UsedStorageResolver;
+  }>,
 ): Promise<boolean> {
   if (post.path !== PRESIGN_UPLOAD_PATH && post.path !== COMMIT_UPLOAD_PATH) return false;
   const tableId = findTable(post.schema, String(post.body.table ?? ''))?.id;
@@ -376,12 +445,20 @@ export async function presignedUploadRoutes(
     return true;
   }
   const actorId = post.who;
+  const scope: FileScope = quota?.tenantId ? { app: appId, tenant: quota.tenantId } : { app: appId };
+  const quotaOpts = quota?.policy
+    ? {
+        quotaPolicy: quota.policy,
+        ...(quota.tenantId ? { tenantId: quota.tenantId } : {}),
+        ...(quota.usedStorageBytes !== undefined ? { usedStorageBytes: quota.usedStorageBytes } : {}),
+      }
+    : {};
 
   if (post.path === PRESIGN_UPLOAD_PATH) {
     try {
       const grant = await presignDirectUpload(
         rule,
-        { app: appId },
+        scope,
         {
           name: post.body.name,
           contentType: post.body.contentType ?? post.body.type,
@@ -389,12 +466,24 @@ export async function presignedUploadRoutes(
           checksumSha256: post.body.checksumSha256,
           ...(Array.isArray(post.body.accept) ? { accept: post.body.accept.filter((x): x is string => typeof x === 'string') } : {}),
         },
+        quotaOpts,
       );
       if ('error' in grant) {
-        send(post.res, grant.status, { code: grant.code, error: grant.error });
+        send(post.res, grant.status, {
+          code: grant.code,
+          error: grant.error,
+          ...(grant.limit !== undefined ? { limit: grant.limit, current: grant.current, addingBytes: grant.addingBytes } : {}),
+        });
         return true;
       }
-      const ticket = tickets.issue({ app: appId, resource: rule.resource, table: tableId, actorId, grant });
+      const ticket = tickets.issue({
+        app: appId,
+        ...(quota?.tenantId ? { tenant: quota.tenantId } : {}),
+        resource: rule.resource,
+        table: tableId,
+        actorId,
+        grant,
+      });
       send(post.res, 200, {
         ticket,
         url: grant.url,
@@ -420,7 +509,12 @@ export async function presignedUploadRoutes(
     send(post.res, 501, { error: `${post.schema.dialect} connections are read-only in this build.` });
     return true;
   }
-  const entry = tickets.consume(post.body.ticket, { app: appId, table: tableId, actorId });
+  const entry = tickets.consume(post.body.ticket, {
+    app: appId,
+    ...(quota?.tenantId ? { tenant: quota.tenantId } : {}),
+    table: tableId,
+    actorId,
+  });
   if ('error' in entry) {
     send(post.res, entry.status, { code: entry.code, error: entry.error });
     return true;
@@ -428,7 +522,7 @@ export async function presignedUploadRoutes(
   try {
     const committed = await commitDirectUpload(
       rule,
-      { app: appId },
+      scope,
       {
         objectKey: entry.grant.objectKey,
         name: entry.grant.name,
@@ -437,9 +531,16 @@ export async function presignedUploadRoutes(
         ...(entry.grant.checksumSha256 ? { checksumSha256: entry.grant.checksumSha256 } : {}),
         values: post.body.values,
       },
+      quotaOpts,
     );
     if ('error' in committed) {
-      send(post.res, committed.status, { code: committed.code, error: committed.error });
+      send(post.res, committed.status, {
+        code: committed.code,
+        error: committed.error,
+        ...(committed.limit !== undefined
+          ? { limit: committed.limit, current: committed.current, addingBytes: committed.addingBytes }
+          : {}),
+      });
       return true;
     }
     let values = committed.values;

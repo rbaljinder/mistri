@@ -49,7 +49,9 @@ test('Console component artifact loads from an installed tree without source or 
   // is opened, never on an App's first paint; every source in it is still the room's own, which the check above holds.
   // 104 KB since rc.18 (measured 98,979, from 88,173): the kit's JSON viewer, which the flag sheet and the experiment's
   // results show a value in, became one to work in (a filter, Raw, Copy value and path, keyboard as a tree: jsonTree.ts).
-  assert.ok(Buffer.byteLength(script) < 104_000, 'the room stays a small component, not a second client');
+  // 108 KB since v1.8.2 (measured 105,669): ExperimentResults now renders sequential mSPRT monitoring and Welch
+  // continuous-metric tables beside the fixed-horizon primary comparison.
+  assert.ok(Buffer.byteLength(script) < 108_000, 'the room stays a small component, not a second client');
   // 335 KB since rc.16 (measured 334,640; 334.5 KB at rc.12): every source in the map is still the room's own or the kit's
   // (the check above holds that); the kit's message catalogs, which each room embeds, grew with rc.12's chunk-failure copy
   // and the money entry, and with rc.16's "Show more" and empty-field words. 390 KB since rc.18 (measured 380,821): the
@@ -58,7 +60,8 @@ test('Console component artifact loads from an installed tree without source or 
   // kit, so the seam it is read through and the change details the seam passes on come with it (9 KB of source).
   // 410 KB since rc.78 (measured 400,269): the kit's list copy, which each room embeds, says an App-wide choice's
   // chip (`choose`), and the list and New-form sources it is read from came along.
-  assert.ok(Buffer.byteLength(compiled.files[`${entry.js}.map`]) < 410_000, 'the map contains only component sources');
+  // 425 KB since v1.8.2 (measured ~421 KB): ExperimentResults Welch continuous & sequential mSPRT tables + console copy.
+  assert.ok(Buffer.byteLength(compiled.files[`${entry.js}.map`]) < 425_000, 'the map contains only component sources');
   assert.ok(entry.css && compiled.files[entry.css], 'the scoped stylesheet ships with the room');
 
   // Only the emitted loader and its normal source-mode signal exist here:

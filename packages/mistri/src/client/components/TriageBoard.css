@@ -225,7 +225,7 @@
 .triage-lane-new {
   display: grid; place-items: center; flex: none; width: 24px; height: 24px; margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-1)) calc(-1 * var(--space-2)) 0; padding: 0;
   border: 1px solid transparent; border-radius: var(--radius); background: transparent;
-  color: var(--ink-muted); font: 500 calc(15px * var(--type-k))/1 var(--sans); cursor: pointer;
+  color: var(--ink-muted); font: 500 var(--text-md)/1 var(--sans); cursor: pointer;
 }
 @media (hover: hover) { .triage-lane-new:hover { border-color: var(--line); background: var(--surface); color: var(--ink); } }
 .triage-lane-new:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 1px; }
@@ -344,4 +344,16 @@
   .triage-lane-fold, .triage-lane-new { position: relative; }
   .triage-lane-fold::after, .triage-lane-new::after { content: ''; position: absolute; inset: -10px; }
 }
+}
+
+@layer look {
+  :root[data-theme-style] .triage-lane { border-color: transparent; border-top: var(--rules-weight, 2px) solid var(--rules-section, var(--ink)); border-radius: 0; background: transparent; padding: var(--space-3h) 0 0; }
+  :root[data-theme-style] .triage-lane-head { border-bottom: 0; }
+  :root[data-theme-style] .triage-lane-top { border-top: var(--rules-weight, 2px) solid var(--rules-section, var(--ink)); padding: var(--space-3h) 0 0; }
+  :root[data-theme-style] .triage-cell { border-top-color: transparent; padding: var(--space-2h) 0 var(--space-3); }
+  :root[data-theme-style] .triage-lane.is-over { border-color: var(--accent); }
+  :root[data-theme-style] .triage-lane-label { font: 600 var(--text-md) var(--sans); color: var(--ink); }
+  :root[data-theme-style] .triage-lane-count.is-over { color: var(--status-warning); }
+  :root[data-theme-style] .triage-card.has-menu { padding-right: max(var(--space-7), var(--card-menu-column, 34px)); }
+  :root[data-theme-style] .triage-card.is-selected { border-color: var(--accent); }
 }

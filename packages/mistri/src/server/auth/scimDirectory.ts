@@ -78,13 +78,52 @@ interface Source {
 /** What one request's reconciles leave for after its commit. */
 interface Pending {
   /** Tenant member rows, by directory and account: the last word wins, as a retried transaction says it again. */
-  readonly members: Map<string, { directory: string; accountId: string; roles: readonly string[] | null }>;
+  readonly members: Map<string, { directory: string; accountId: string; roles: readonly string[] | null; displayName?: string }>;
   /** Accounts linked although their address was never verified: what they held goes, in the transaction. */
   readonly unproven: Set<string>;
 }
 
 /** A tenant's member rows, as the tenant owner writes them (tenantAdministration.ts). */
-type TenantDirectoryApply = (directory: string, accountId: string, roles: readonly string[] | null) => Promise<unknown>;
+type TenantDirectoryApply = (
+  directory: string,
+  accountId: string,
+  roles: readonly string[] | null,
+  displayName?: string,
+) => Promise<unknown>;
+
+function sanitizeScimDisplayName(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim().replace(/[\p{Cc}\p{Cs}]/gu, '');
+  if (!trimmed) return undefined;
+  return trimmed.slice(0, 200).trim() || undefined;
+}
+
+/**
+ * Extract a tenant membership display name from a SCIM 2.0 User record or payload.
+ * Prefers explicit `displayName`, then `formattedName` / `name.formatted`, then
+ * composed `givenName + familyName`, ignoring raw email fallbacks when no human name was provided.
+ */
+export function extractScimDisplayName(source: {
+  readonly displayName?: unknown;
+  readonly formattedName?: unknown;
+  readonly givenName?: unknown;
+  readonly familyName?: unknown;
+  readonly primaryEmail?: unknown;
+  readonly name?: { readonly formatted?: unknown; readonly givenName?: unknown; readonly familyName?: unknown } | null;
+}): string | undefined {
+  const email = typeof source.primaryEmail === 'string' ? source.primaryEmail.trim().toLowerCase() : '';
+  const notEmail = (candidate: string | undefined): string | undefined =>
+    candidate && (!email || candidate.toLowerCase() !== email) ? candidate : undefined;
+
+  const direct = notEmail(sanitizeScimDisplayName(source.displayName));
+  if (direct) return direct;
+  const formatted = notEmail(sanitizeScimDisplayName(source.formattedName ?? source.name?.formatted));
+  if (formatted) return formatted;
+  const given = sanitizeScimDisplayName(source.givenName ?? source.name?.givenName);
+  const family = sanitizeScimDisplayName(source.familyName ?? source.name?.familyName);
+  const composed = sanitizeScimDisplayName([given, family].filter(Boolean).join(' '));
+  return notEmail(composed);
+}
 
 interface ScimProvisioning {
   /** The Better Auth plugin. */
@@ -318,10 +357,20 @@ export async function scimProvisioning(
         fence(name, user.email);
         const granted = [...new Set(input.grants.map((grant) => grant.role))].sort();
         if (entry.provider.tenant !== undefined) {
+          const scimUsers = await database.findMany({
+            model: 'scimUser',
+            where: [
+              { field: 'userId', value: input.userId },
+              { field: 'provisioningDomainId', value: name },
+            ],
+          });
+          const preferred = scimUsers.find((row) => row.active === true || row.active === 1) ?? scimUsers[0];
+          const scimDisplayName = preferred ? extractScimDisplayName(preferred) : undefined;
           pendingNow().members.set(`${name}\n${input.userId}`, {
             directory: name,
             accountId: input.userId,
             roles: input.active && granted.length ? granted : null,
+            ...(scimDisplayName !== undefined ? { displayName: scimDisplayName } : {}),
           });
           return;
         }
@@ -389,7 +438,7 @@ export async function scimProvisioning(
       if (response.ok && work.members.size) {
         try {
           if (!apply) throw new Error('no tenant owner is bound');
-          for (const member of work.members.values()) await apply(member.directory, member.accountId, member.roles);
+          for (const member of work.members.values()) await apply(member.directory, member.accountId, member.roles, member.displayName);
         } catch (error) {
           console.error(`mistri: ${where}: a SCIM directory's tenant membership could not be written: ${(error as Error).message}`);
           // The directory retries a 5xx; its next attempt writes the same rows.

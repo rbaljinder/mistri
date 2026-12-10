@@ -10,7 +10,7 @@
 
 /* ---------- the landing page's examples ---------- */
 
-.landing-examples { margin-bottom: 26px; }
+.landing-examples { margin-bottom: var(--space-6); }
 .landing-examples-head {
   display: flex; align-items: baseline; gap: var(--space-4);
   margin-bottom: var(--space-3h);
@@ -91,7 +91,7 @@
   padding: var(--space-4h) var(--space-5); flex: none;
   border-bottom: 1px solid var(--line);
 }
-.help-title { margin: 0; font: 600 calc(15px * var(--type-k)) var(--sans); letter-spacing: -0.01em; }
+.help-title { margin: 0; font: 600 var(--text-lg) var(--sans); letter-spacing: -0.01em; }
 .help-sub { margin: var(--space-1h) 0 0; font-size: var(--text-sm); color: var(--ink-muted); }
 .help-close {
   margin-left: auto; flex: none;

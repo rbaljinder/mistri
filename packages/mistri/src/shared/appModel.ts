@@ -670,6 +670,7 @@ export interface AppDashSection {
     | 'find'
     | 'branding'
     | 'integrations'
+    | 'webhooks'
     | 'command';
   /** command: the command its button runs, one that names no record and needs no input (appDashSections.ts). */
   command?: string;
@@ -1601,6 +1602,7 @@ export const DASH_KINDS = [
   'find',
   'branding',
   'integrations',
+  'webhooks',
   'command',
 ] as const;
 /** How many changes an activity section draws before "Show more", at most, and how many one read answers. */
@@ -1939,6 +1941,7 @@ export const SECTION_KEYS: Record<AppDashSection['kind'] | 'banner', readonly st
   find: ['kind', 'area', 'title', 'icon', 'resources', 'placeholder', 'width'],
   branding: ['kind', 'area', 'title', 'icon', 'width'],
   integrations: ['kind', 'area', 'title', 'icon', 'width', 'integrations'],
+  webhooks: ['kind', 'area', 'title', 'icon', 'width'],
   command: ['kind', 'area', 'title', 'description', 'icon', 'command', 'label', 'width'],
 };
 

@@ -29,5 +29,6 @@ export const say = defineMessages({
   latestChanges: 'Latest changes',
   branding: 'Branding',
   integrations: 'Integrations',
+  webhooks: 'Webhooks',
   dashboardContext: 'Dashboard context',
 });

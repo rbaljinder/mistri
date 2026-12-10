@@ -185,7 +185,7 @@
     border-left: 0; border-top: 7px solid var(--flow-line); border-inline: 4px solid transparent; border-bottom: 0;
   }
   .flow-diagram-position[data-reached]::after { border-top-color: var(--ink); }
-  .flow-diagram-position[data-together] .flow-diagram-lanes { padding-left: 28px; }
+  .flow-diagram-position[data-together] .flow-diagram-lanes { padding-left: var(--space-7); }
   .flow-diagram-position[data-together] .flow-diagram-lanes::after { top: 0; bottom: 22px; left: 20px; right: auto; border-inline: 0; border-left: 1px solid var(--flow-line); }
   .flow-diagram-position[data-together] .flow-diagram-step::before { top: 22px; left: -8px; right: auto; width: 8px; }
   .flow-diagram-end-mark { margin: 0 0 0 calc(20.5px - var(--flow-end) / 2); }
