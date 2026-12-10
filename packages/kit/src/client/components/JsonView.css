@@ -237,7 +237,7 @@
 }
 .json-overlay .json-raw { max-height: none; }
 .json-overlay-title { display: flex; align-items: baseline; gap: var(--space-3h); min-width: 0; }
-.json-overlay-title h2 { margin: 0; font: 600 calc(15px * var(--type-k))/1.4 var(--sans); overflow-wrap: anywhere; }
+.json-overlay-title h2 { margin: 0; font: 600 var(--text-lg)/1.4 var(--sans); overflow-wrap: anywhere; }
 .json-overlay-type { color: var(--ink-subtle); font: var(--text-xs) var(--code); }
 .json-overlay-close { padding: var(--space-1h) var(--space-3h); font-size: var(--text-sm); }
 

@@ -343,7 +343,7 @@ html[data-starting] .content.nav-holding.nav-holding-focusable > :not(.nav-held)
 }
 /* The trail's own buttons only: a list's verbs drawn in the bar keep their own dress. */
 .crumbs > button {
-  background: none; border: none; padding: var(--space-1) 5px;
+  background: none; border: none; padding: var(--space-1) var(--space-2h);
   color: var(--link); font: inherit; font-family: var(--mono);
   cursor: pointer; border-radius: min(3px, var(--radius));
   /* A step of the trail is a target (WCAG 2.5.8): at the small text sizes its line and padding came to 22px. */
@@ -687,50 +687,12 @@ body.app-nav-rail.sidebar-hidden #table-list li.nav-group { padding: 0; margin: 
 body.app-nav-rail.sidebar-hidden #table-list li.nav-group > span { display: block; }
 body.app-nav-rail.sidebar-hidden #table-list li.nav-group:first-child { border-top: none; margin: 0; }
 
-@media (max-width: 600px) {
-  body:not(.app-mode) .topbar { flex-wrap: wrap; gap: var(--space-3); padding: var(--space-3) var(--space-4); }
-  body:not(.app-mode) .topbar .brand { min-width: 0; max-width: 100%; }
-  body:not(.app-mode) .brand-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  body:not(.app-mode) .brand-db { max-width: 100%; overflow-wrap: anywhere; }
-  body:not(.app-mode) .conn-picker { min-width: 0; max-width: 100%; }
-  body:not(.app-mode) .topbar-actions { margin-inline-start: auto; }
-  body:not(.app-mode) .topbar button { min-height: 44px; }
-  body:not(.app-mode) .querybar { flex-basis: 100%; order: 1; }
-  body:not(.app-mode) .layout { flex-direction: column; }
-  body:not(.app-mode) .sidebar {
-    width: 100%; max-height: min(22rem, 45%); flex: none;
-    border-inline-end: 0; border-bottom: 1px solid var(--line);
-  }
-  body:not(.app-mode) .sidebar-filter-row { margin: var(--space-2h) var(--space-4); }
-  body:not(.app-mode) #table-filter,
-  body:not(.app-mode) #table-list button { min-height: 44px; }
-  body:not(.app-mode) .sidebar-collapse { width: 44px; height: 44px; }
-  body:not(.app-mode) .sidebar-reveal { width: auto; height: 44px; padding: 0 var(--space-4); gap: var(--space-3); margin: var(--space-2h) var(--space-4); }
-  body:not(.app-mode) .sidebar-reveal-label { display: inline; }
-  body:not(.app-mode) .content { min-height: 0; }
-  body:not(.app-mode) .fields { grid-template-columns: minmax(0, 1fr); }
-  body:not(.app-mode) .field { grid-template-columns: minmax(0, 38%) minmax(0, 1fr); gap: var(--space-4); }
-  body:not(.app-mode) .field > * { min-width: 0; overflow-wrap: anywhere; }
-  body:not(.app-mode) .record-heading { flex-wrap: wrap; }
-  body:not(.app-mode) .record-heading > span { min-width: 0; overflow-wrap: anywhere; }
-  body:not(.app-mode) .errors { overflow-wrap: anywhere; }
-}
-
-.diagram svg { display: block; overflow: visible; }
-/* Opened nodes make the picture wider than the panel; it scrolls rather than
-   shrinking the type to fit. */
-.node > rect { fill: var(--surface); stroke: var(--line-strong); stroke-width: 1; }
-.node text { font: var(--text-sm) var(--mono); fill: var(--ink); }
-@media (hover: hover) { .node:hover > rect { stroke: var(--accent); } }
-.node-focus > rect { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.5; }
-.edge { fill: none; stroke: var(--line-strong); stroke-width: 1.25; }
-
 .result-head {
   display: flex; align-items: baseline; gap: var(--space-4);
   padding: var(--space-3h) var(--space-4h) var(--space-2h);
   color: var(--ink-muted); font-size: var(--text-sm);
 }
-.result-head .result-title { margin: 0; font: 600 calc(15px * var(--type-k)) var(--mono); color: var(--ink); letter-spacing: -0.01em; }
+.result-head .result-title { margin: 0; font: 600 var(--text-lg) var(--mono); color: var(--ink); letter-spacing: -0.01em; }
 .result-head .stat { font-variant-numeric: tabular-nums; }
 
 /* No horizontal padding on the scrollport.
@@ -777,7 +739,7 @@ thead .pinned { z-index: 3; background: var(--surface); }
 .table-wrap:not([data-scrolled]) .pinned-edge { box-shadow: none; }
 table:where(:not([data-slot], [class^='nx-'], [class*=' nx-'])) { border-collapse: collapse; width: 100%; font: var(--text-sm) var(--mono); }
 th:where(:not([data-slot], .nx-table *, .nx-csv-table *)),td:where(:not([data-slot], .nx-table *, .nx-csv-table *)) {
-  text-align: left; padding: 5px var(--space-3h);
+  text-align: left; padding: var(--space-2h) var(--space-3h);
   border-bottom: 1px solid var(--line);
   white-space: nowrap; max-width: 30rem;
   overflow: hidden; text-overflow: ellipsis;
@@ -1207,7 +1169,7 @@ td .ref { color: var(--link); text-decoration: underline; text-decoration-style:
   /* Columns need a real gutter, not a hairline. At 4px the right-hand value
      of one column sat almost against the left-hand label of the next, and
      the eye could not tell which label a value belonged to. */
-  column-gap: 28px;
+  column-gap: var(--space-7);
 }
 
 /* At most two columns, however wide the window.
@@ -1417,7 +1379,7 @@ button.danger { background: var(--status-critical); color: var(--surface); borde
   background: var(--surface); color: var(--ink);
   /* Sized to its content, a one-line prompt shrank to the width of its
      buttons; a floor keeps every dialog a dialog. */
-  min-width: min(24rem, calc(100vw - 32px - 46px)); max-width: 34rem; padding: var(--field-gap) 22px;
+  min-width: min(24rem, calc(100vw - 32px - 46px)); max-width: 34rem; padding: var(--field-gap) var(--space-6);
   font: var(--text-md)/1.55 var(--sans);
 }
 [data-slot='dialog-backdrop'][data-for='confirm'] { background: var(--scrim); }
@@ -1507,7 +1469,7 @@ button.danger { background: var(--status-critical); color: var(--surface); borde
   .record-summary-group-sum { font: var(--text-sm)/1.45 var(--sans); color: var(--ink-muted); }
   .record-summary.is-navigable { cursor: pointer; }
   .record-summary.is-navigable:active { background: var(--raised); }
-  .record-summary-title { display: block; width: 100%; min-height: 32px; padding: var(--space-1h) 0; border: 0; border-radius: 0; background: none; text-align: left; font: 600 calc(15px * var(--type-k))/1.45 var(--sans); letter-spacing: 0; color: var(--ink); overflow-wrap: break-word; }
+  .record-summary-title { display: block; width: 100%; min-height: 32px; padding: var(--space-1h) 0; border: 0; border-radius: 0; background: none; text-align: left; font: 600 var(--text-lg)/1.45 var(--sans); letter-spacing: 0; color: var(--ink); overflow-wrap: break-word; }
   @media (hover: hover) { .record-summary-title:hover:not(:disabled) { color: var(--accent-ink); } }
   .record-summary dl { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--field-gap); margin: var(--space-1) 0 0; }
   /* A fact wraps whole, never its caption from its value. */
@@ -1729,36 +1691,6 @@ body.app-mode:has(.pending-dock.pending-uncertain) .toast { bottom: calc(35dvh +
 
 .landing-link:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: -1px; }
 .landing-link-detail { color: var(--ink-subtle); font-size: var(--text-xs); }
-.landing-all .landing-page-filter { margin-bottom: var(--space-2h); }
-.landing-page-filter {
-  flex: 0 1 14rem; min-width: 8rem;
-  padding: var(--space-2) var(--space-3h); font: var(--text-xs) var(--mono);
-  background: var(--surface); color: var(--ink);
-  border: 1px solid var(--line-control); border-radius: var(--radius);
-}
-.landing-page-filter:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: -1px; }
-
-/* Scrollable rather than capped: forty pages is where finding one matters
-   more than seeing all of them, and a "+31 more" is a dead end. */
-/* Rows, not a panel: a grey block inside a card is a second card, and the
-   list is short enough that its own border adds nothing but an edge. No
-   height of its own either — the card is the scroller now, and a scroller
-   inside a scroller is two things to fight with. */
-.landing-page-list { max-width: 38rem; }
-.landing-page {
-  display: flex; align-items: baseline; gap: var(--space-3h); width: 100%;
-  padding: var(--space-2h); margin-left: calc(-1 * var(--space-2h)); text-align: left; cursor: pointer;
-  background: none; border: none; border-bottom: 1px solid var(--line);
-}
-.landing-page:last-child { border-bottom: none; }
-@media (hover: hover) {
-  .landing-page:hover { background: var(--accent-soft); }
-  .landing-page:hover .landing-page-name { color: var(--accent-ink); }
-}
-.landing-page-name { flex: 1 1 auto; font: var(--text-sm) var(--sans); color: var(--ink); }
-.landing-page-base { font: var(--text-xs) var(--mono); color: var(--ink-muted); }
-.landing-page-source { font: var(--text-xs) var(--mono); color: var(--ink-subtle); text-transform: uppercase; letter-spacing: 0.05em; }
-.landing-page-list .note { margin: 0; padding: var(--space-3) var(--space-4); }
 
 /* The star beside a page's name. Quiet until it means something. */
 .page-pin {
@@ -1889,7 +1821,7 @@ body.app-mode .page-head.has-record + .page-body { padding-bottom: calc(132px + 
      with the label. Size and weight do that; opacity was doing too much. */
   color: var(--ink-muted);
   font-size: var(--text-xs);
-  margin-right: 5px;
+  margin-right: var(--space-2h);
 }
 
 /* An App's table is a step of its own, quiet beside the record it qualifies. */
@@ -2248,7 +2180,7 @@ body.app-mode .page-head.has-record + .page-body { padding-bottom: calc(132px + 
   width: 100%; max-width: 36rem; min-width: 0; margin: var(--section-seam) auto; padding: var(--space-6);
   color: var(--ink); font: var(--text-md)/1.5 var(--sans); overflow-wrap: anywhere;
 }
-.tenant-chooser h1 { margin: 0 0 var(--field-gap); font-size: calc(22px * var(--type-k)); line-height: 1.3; }
+.tenant-chooser h1 { margin: 0 0 var(--field-gap); font-size: calc(var(--text-xl) * 1.1); line-height: 1.3; }
 .tenant-chooser-app { margin: 0 0 var(--space-3); color: var(--ink-muted); }
 .tenant-chooser-current, .tenant-chooser-note { margin: 0 0 var(--space-5); color: var(--ink-muted); }
 .tenant-chooser-note bdi { overflow-wrap: anywhere; }

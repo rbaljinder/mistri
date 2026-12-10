@@ -1321,9 +1321,7 @@ export interface AppRoleGrant<Resource extends string = string, Role extends str
       lists what the role holds in full. A view's or page's `roles` open to a role that extends one they name; a row
       policy's `principal.roles` still match by name. */
   extends?: Role;
-  /** @preview */
   flags?: readonly FlagCapability[];
-  /** @preview */
   experiments?: readonly ExperimentCapability[];
   /** true grants the App's read ceiling (every declared resource); a list names some of them. */
   read?: boolean | readonly Resource[];
@@ -2339,6 +2337,14 @@ export interface IntegrationsDashSection extends DashSectionCommon {
   integrations?: readonly string[];
 }
 
+/** A tenant's own outbound webhooks settings form: register endpoints, rotate signing secrets, and inspect or replay deliveries. */
+export interface WebhooksDashSection extends DashSectionCommon {
+  kind: 'webhooks';
+  readonly [madeBy]: 'webhooksForm';
+  /** A curated mark in the section's heading row. */
+  icon?: AppIcon;
+}
+
 /** A button that runs one of the App's commands, under a title and a sentence: a switch an owner throws once (turn
     texting on), which no record carries and no form asks anything for. The command names no record (`targets:
     'none'`) and needs no input: `check` refuses one with a required input (`dashboard-command`), since the button sends
@@ -2360,7 +2366,7 @@ export interface CommandDashSection extends DashSectionCommon {
 export type AppDashSection =
   | MetricDashSection | BreakdownDashSection | RowsDashSection | ChartDashSection
   | NoteDashSection | BannerDashSection | MatrixDashSection | FunnelDashSection | BoardDashSection | FirstRunDashSection | CustomDashSection | ActivityDashSection
-  | FindDashSection | BrandingDashSection | IntegrationsDashSection | CommandDashSection;
+  | FindDashSection | BrandingDashSection | IntegrationsDashSection | WebhooksDashSection | CommandDashSection;
 
 /** A list view drawn read-only inside a dashboard: the rows its room opens on, drawn as it draws them.
     Its "open →" opens that view's room, which it has even when nav does not list it. */
@@ -4330,11 +4336,11 @@ export interface AppChoice<Resource extends string = string, Column extends stri
 export interface AppConfig {
   /* A key tagged @preview works as documented and may change in any release, outside the 1.x promise
      (docs/compatibility.md); test/public-surface.test.ts holds these tags to the inventory's preview root keys. */
-  /** Typed feature flags. @preview */
+  /** Typed feature flags. */
   flags?: Readonly<Record<string, FlagDefinition>>;
-  /** Named audiences that flag rules and experiment eligibility share; see `AudienceDefinition`. @preview */
+  /** Named audiences that flag rules and experiment eligibility share; see `AudienceDefinition`. */
   audiences?: Readonly<Record<string, AudienceDefinition>>;
-  /** Experiment epochs; see `experiment()`. @preview */
+  /** Experiment epochs; see `experiment()`. */
   experiments?: Readonly<Record<string, ExperimentDeclaration>>;
   /** Behavior analytics; see `AnalyticsDeclaration`. @preview */
   analytics?: AnalyticsDeclaration;
@@ -4385,7 +4391,7 @@ export interface AppConfig {
   /** The module that draws the App's controls — `uiKit: './ui/kit.tsx'`, whose default export is
       `defineUiKit({ Button, Modal, … })` from `@mistriwork/mistri/page`. A slot the kit leaves out draws as the
       platform's own; the page around the controls stays the platform's. `mistri check` refuses a slot the kit does not
-      have. @preview */
+      have. */
   uiKit?: string;
   /** App-wide choices, at most three: `choose: { site: { from: 'sites', label: 'name', required: true } }` puts a
       chooser in the bar ("Site: Northside"), and every page reads the picked row's key as `chosen.site` (`site_id =
@@ -4420,9 +4426,7 @@ export interface AppConfig {
 
 /** A feature's grant to a role the App declares: resources by name, within the App's ceilings, added to what the App grants. */
 export interface FeatureRoleGrant<Resource extends string = string> {
-  /** @preview */
   flags?: readonly FlagCapability[];
-  /** @preview */
   experiments?: readonly ExperimentCapability[];
   /** May only restate an identical, explicitly declared root role realm. The App checker enforces agreement; a feature cannot introduce a realm. */
   realm?: 'tenant' | 'platform';
@@ -4445,11 +4449,8 @@ export interface FeatureRoleGrant<Resource extends string = string> {
  * those ceilings. The App keeps its identity, sources, sign-in, roles and ui.
  */
 export interface AppFeature {
-  /** @preview */
   flags?: Readonly<Record<string, FlagDefinition>>;
-  /** @preview */
   audiences?: Readonly<Record<string, AudienceDefinition>>;
-  /** @preview */
   experiments?: Readonly<Record<string, ExperimentDeclaration>>;
   /** @preview */
   analytics?: AnalyticsDeclaration;
@@ -5083,6 +5084,10 @@ export declare function brandingForm(
 export declare function integrationsForm(
   title?: string | AppMessageRef, opts?: Omit<IntegrationsDashSection, Made | 'kind' | 'title'>,
 ): { kind: 'integrations'; readonly [madeBy]: 'integrationsForm'; title?: string | AppMessageRef } & Omit<IntegrationsDashSection, Made | 'kind' | 'title'>;
+/** dashboard section: a tenant's own outbound webhooks settings form — `webhooksForm('Webhooks')`. */
+export declare function webhooksForm(
+  title?: string | AppMessageRef, opts?: Omit<WebhooksDashSection, Made | 'kind' | 'title'>,
+): { kind: 'webhooks'; readonly [madeBy]: 'webhooksForm'; title?: string | AppMessageRef } & Omit<WebhooksDashSection, Made | 'kind' | 'title'>;
 /** dashboard section: a button that runs a command that names no record and asks nothing —
     `commandButton('enableTexting', { title: 'Texting', description: 'Send reminders by text.', label: 'Turn on texting' })`. */
 export declare function commandButton<const Name extends FormCommandName<false>>(

@@ -90,13 +90,28 @@ export interface ListAgentSessionsOptions {
   readonly agentId?: string;
 }
 
-export interface PostgresAgentSessionStore {
+/**
+ * Minimal structural durable session & checkpoint store contract accepted by
+ * `runAgentTurn`, `resumeAgentTurn`, `createDurableAgentWorkflow`, and `createMistriAcpAgentSession`.
+ * Satisfied by `PostgresAgentSessionStore` and `createMemoryAgentSessionStore()`.
+ */
+export interface AgentSessionStore {
   saveSession(session: StoredAgentSession): Promise<void>;
   loadSession(sessionId: string): Promise<StoredAgentSession | undefined>;
-  listSessions(options?: ListAgentSessionsOptions): Promise<readonly StoredAgentSession[]>;
-  deleteSession(sessionId: string): Promise<boolean>;
+  listSessions?(options?: ListAgentSessionsOptions): Promise<readonly StoredAgentSession[]>;
+  deleteSession?(sessionId: string): Promise<boolean>;
   saveCheckpoint(sessionId: string, checkpoint: AgentTurnCheckpoint, options?: { readonly id?: string }): Promise<StoredAgentCheckpoint>;
   loadLatestCheckpoint(sessionId: string): Promise<StoredAgentCheckpoint | undefined>;
+  listCheckpoints?(sessionId: string, options?: { readonly limit?: number }): Promise<readonly StoredAgentCheckpoint[]>;
+  deleteCheckpoints?(sessionId: string): Promise<number>;
+  /** Build an `onStepCheckpoint` callback compatible with `runAgentTurn` and `createDurableAgentWorkflow`. */
+  stepCheckpointHandler?(sessionId: string): (checkpoint: AgentTurnCheckpoint) => Promise<void>;
+  close?(): Promise<void>;
+}
+
+export interface PostgresAgentSessionStore extends AgentSessionStore {
+  listSessions(options?: ListAgentSessionsOptions): Promise<readonly StoredAgentSession[]>;
+  deleteSession(sessionId: string): Promise<boolean>;
   listCheckpoints(sessionId: string, options?: { readonly limit?: number }): Promise<readonly StoredAgentCheckpoint[]>;
   deleteCheckpoints(sessionId: string): Promise<number>;
   /** Build an `onStepCheckpoint` callback compatible with `runAgentTurn` and `createDurableAgentWorkflow`. */
@@ -367,15 +382,25 @@ export function createPostgresAgentSessionStore(pool: PostgresAgentQueryable): P
   return store;
 }
 
+export interface OpenAgentSessionStoreOptions {
+  /** Provision `mistri.agent_sessions` and `mistri.agent_checkpoints` if missing. Defaults to `true` in `openAgentSessionStoreFromUrl`. */
+  readonly provision?: boolean;
+  /** Maximum PostgreSQL pool connections (1..32, default 4). */
+  readonly maxConnections?: number;
+}
+
 /**
  * Open a bounded `pg.Pool` for a PostgreSQL connection URL, optionally provisioning
  * `mistri.agent_sessions` and `mistri.agent_checkpoints`, and return a ready store.
  */
 export async function openPostgresAgentSessionStore(
   url: string,
-  options: { readonly provision?: boolean; readonly maxConnections?: number } = {},
+  options: OpenAgentSessionStoreOptions = {},
 ): Promise<PostgresAgentSessionStore> {
   const cleanUrl = assertPostgresUrl(url);
+  if (options.maxConnections !== undefined && (!Number.isFinite(options.maxConnections) || options.maxConnections < 1)) {
+    throw new Error('PostgreSQL agent store maxConnections must be a positive finite number.');
+  }
   if (options.provision) {
     await provisionPostgresAgentStore(cleanUrl);
   }
@@ -388,5 +413,175 @@ export async function openPostgresAgentSessionStore(
     allowExitOnIdle: true,
   });
   pool.on?.('error', () => undefined);
-  return createPostgresAgentSessionStore(pool);
+  const inner = createPostgresAgentSessionStore(pool);
+  let closed = false;
+  return {
+    ...inner,
+    async close() {
+      if (closed) return;
+      closed = true;
+      await inner.close();
+    },
+  };
+}
+
+/**
+ * Ergonomic URL opener for durable agent session stores: validates the `postgres://` or
+ * `postgresql://` URL, idempotently provisions schema tables by default (`provision: true`),
+ * and returns a store with an idempotent `close()` lifecycle.
+ */
+export async function openAgentSessionStoreFromUrl(
+  url: string,
+  options: OpenAgentSessionStoreOptions = {},
+): Promise<PostgresAgentSessionStore> {
+  return openPostgresAgentSessionStore(url, {
+    provision: options.provision ?? true,
+    ...(options.maxConnections !== undefined ? { maxConnections: options.maxConnections } : {}),
+  });
+}
+
+interface ResolveAgentSessionStoreOptions extends OpenAgentSessionStoreOptions {
+  readonly sessionStore?: AgentSessionStore;
+  readonly sessionStoreUrl?: string;
+  /** Optional opener override for tests or custom connection factories. */
+  readonly openFromUrl?: (url: string, options?: OpenAgentSessionStoreOptions) => Promise<AgentSessionStore>;
+}
+
+interface ResolvedAgentSessionStore {
+  readonly store: AgentSessionStore;
+  /** True when opened from `sessionStoreUrl` and therefore owned by the caller's `close()`. */
+  readonly owned: boolean;
+  /** Closes the underlying pool ONLY when `owned === true`; safe to call multiple times. */
+  close(): Promise<void>;
+}
+
+/**
+ * Resolve either a caller-supplied `sessionStore` or a `sessionStoreUrl` into a unified
+ * lifecycle handle. Caller-supplied stores are never closed by the returned `close()`.
+ */
+export async function resolveAgentSessionStore(options: ResolveAgentSessionStoreOptions): Promise<ResolvedAgentSessionStore | undefined> {
+  if (options.sessionStore) {
+    return {
+      store: options.sessionStore,
+      owned: false,
+      async close() {
+        // Caller-owned store; do not close.
+      },
+    };
+  }
+  if (options.sessionStoreUrl === undefined) return undefined;
+  const cleanUrl = assertPostgresUrl(options.sessionStoreUrl);
+  const opener = options.openFromUrl ?? openAgentSessionStoreFromUrl;
+  const store = await opener(cleanUrl, {
+    provision: options.provision ?? true,
+    ...(options.maxConnections !== undefined ? { maxConnections: options.maxConnections } : {}),
+  });
+  let closed = false;
+  return {
+    store,
+    owned: true,
+    async close() {
+      if (closed) return;
+      closed = true;
+      await store.close?.();
+    },
+  };
+}
+
+/**
+ * In-memory reference implementation of `PostgresAgentSessionStore` / `AgentSessionStore`,
+ * preserving full session history & checkpoint ordering semantics for tests and local runs.
+ */
+export function createMemoryAgentSessionStore(): PostgresAgentSessionStore {
+  const sessions = new Map<string, StoredAgentSession>();
+  const checkpoints = new Map<string, StoredAgentCheckpoint[]>();
+  const store: PostgresAgentSessionStore = {
+    async saveSession(session) {
+      if (!session.id?.trim()) throw new Error('saveSession requires a non-empty session id.');
+      const now = new Date().toISOString();
+      const prev = sessions.get(session.id);
+      sessions.set(session.id, {
+        id: session.id,
+        cwd: session.cwd,
+        mode: normalizeMode(session.mode),
+        history: session.history.slice(-MAX_SESSION_HISTORY).map((m) => structuredClone(m)),
+        configValues: { ...(session.configValues ?? {}) },
+        ...((session.agentId ?? prev?.agentId) ? { agentId: session.agentId ?? prev?.agentId } : {}),
+        ...((session.tenantId ?? prev?.tenantId) ? { tenantId: session.tenantId ?? prev?.tenantId } : {}),
+        ...(session.metadata && Object.keys(session.metadata).length > 0 ? { metadata: structuredClone(session.metadata) } : {}),
+        createdAt: prev?.createdAt ?? now,
+        updatedAt: now,
+      });
+    },
+    async loadSession(sessionId) {
+      if (!sessionId?.trim()) return undefined;
+      const found = sessions.get(sessionId);
+      return found ? structuredClone(found) : undefined;
+    },
+    async listSessions(options = {}) {
+      const limit = Math.max(1, Math.min(500, Math.floor(options.limit ?? 50)));
+      const offset = Math.max(0, Math.floor(options.offset ?? 0));
+      let items = [...sessions.values()];
+      if (options.tenantId !== undefined) items = items.filter((s) => s.tenantId === options.tenantId);
+      if (options.agentId !== undefined) items = items.filter((s) => s.agentId === options.agentId);
+      items.sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
+      return items.slice(offset, offset + limit).map((s) => structuredClone(s));
+    },
+    async deleteSession(sessionId) {
+      if (!sessionId?.trim()) return false;
+      checkpoints.delete(sessionId);
+      return sessions.delete(sessionId);
+    },
+    async saveCheckpoint(sessionId, checkpoint, options) {
+      if (!sessionId?.trim()) throw new Error('saveCheckpoint requires a non-empty sessionId.');
+      const id = options?.id?.trim() || `cp_${randomUUID().slice(0, 12)}`;
+      const stepIndex = Number.isFinite(checkpoint.modelSteps) ? Math.max(0, Math.floor(checkpoint.modelSteps)) : 0;
+      const createdAt = new Date().toISOString();
+      const record: StoredAgentCheckpoint = {
+        id,
+        sessionId,
+        agentId: checkpoint.agentId,
+        stepIndex,
+        checkpoint: structuredClone(checkpoint),
+        createdAt,
+      };
+      const list = checkpoints.get(sessionId) ?? [];
+      const idx = list.findIndex((c) => c.id === id);
+      if (idx >= 0) list[idx] = record;
+      else list.push(record);
+      checkpoints.set(sessionId, list);
+      return structuredClone(record);
+    },
+    async loadLatestCheckpoint(sessionId) {
+      if (!sessionId?.trim()) return undefined;
+      const list = checkpoints.get(sessionId);
+      if (!list?.length) return undefined;
+      const sorted = [...list].sort((a, b) => b.stepIndex - a.stepIndex || b.createdAt.localeCompare(a.createdAt));
+      return structuredClone(sorted[0]!);
+    },
+    async listCheckpoints(sessionId, options = {}) {
+      if (!sessionId?.trim()) return [];
+      const limit = Math.max(1, Math.min(500, Math.floor(options.limit ?? 100)));
+      const list = checkpoints.get(sessionId) ?? [];
+      return [...list]
+        .sort((a, b) => a.stepIndex - b.stepIndex || a.createdAt.localeCompare(b.createdAt))
+        .slice(0, limit)
+        .map((c) => structuredClone(c));
+    },
+    async deleteCheckpoints(sessionId) {
+      if (!sessionId?.trim()) return 0;
+      const count = checkpoints.get(sessionId)?.length ?? 0;
+      checkpoints.delete(sessionId);
+      return count;
+    },
+    stepCheckpointHandler(sessionId) {
+      return async (checkpoint) => {
+        await store.saveCheckpoint(sessionId, checkpoint);
+      };
+    },
+    async close() {
+      // No external resources.
+    },
+  };
+  return store;
 }

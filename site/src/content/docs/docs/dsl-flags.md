@@ -91,66 +91,66 @@ neither lists roles or tenants itself.
 
 | Key | Type | Status | What it does |
 | --- | --- | --- | --- |
-| `audiences` | object | Preview |  |
+| `audiences` | object | Stable |  |
 
 ## `audiences.*`
 
 | Key | Type | Status | What it does |
 | --- | --- | --- | --- |
-| `audiences.*.allow` | array | Preview |  |
-| `audiences.*.attributes` | object | Preview |  |
-| `audiences.*.attributes.emailDomain` | array | Preview |  |
-| `audiences.*.deny` | array | Preview |  |
-| `audiences.*.roles` | array | Preview |  Used in `examples/apps/lintel/app.ts`. |
-| `audiences.*.rollout` | number | Preview |  |
-| `audiences.*.tenants` |  | Preview |  |
+| `audiences.*.allow` | array | Stable |  |
+| `audiences.*.attributes` | object | Stable |  |
+| `audiences.*.attributes.emailDomain` | array | Stable |  |
+| `audiences.*.deny` | array | Stable |  |
+| `audiences.*.roles` | array | Stable |  Used in `examples/apps/lintel/app.ts`. |
+| `audiences.*.rollout` | number | Stable |  |
+| `audiences.*.tenants` |  | Stable |  |
 
 ## `experiments`
 
 | Key | Type | Status | What it does |
 | --- | --- | --- | --- |
-| `experiments` | object | Preview |  |
+| `experiments` | object | Stable |  |
 
 ## `experiments.*`
 
 | Key | Type | Status | What it does |
 | --- | --- | --- | --- |
-| `experiments.*.allocation` | array | Preview |  |
-| `experiments.*.allocation[].value` | flagValue | Preview |  Used in `examples/apps/lintel/views.ts`. |
-| `experiments.*.allocation[].weight` | number | Preview |  |
-| `experiments.*.control` | flagValue | Preview |  |
-| `experiments.*.conversionWindow` | string | Preview | A whole number and a unit: '30 seconds', '5 minutes', '12 hours', '3 days', '2 weeks'. |
-| `experiments.*.deliveryGrace` | string | Preview | A whole number and a unit: '30 seconds', '5 minutes', '12 hours', '3 days', '2 weeks'. |
-| `experiments.*.eligibility` | object | Preview |  |
-| `experiments.*.eligibility.audiences` |  | Preview |  |
-| `experiments.*.eligibility.rollout` | number | Preview |  |
-| `experiments.*.endsAt` | string | Preview |  |
-| `experiments.*.guardrails` | array | Preview |  |
-| `experiments.*.guardrails[].conversion` | string | Preview |  |
-| `experiments.*.guardrails[].maxIncrease` | number | Preview |  |
-| `experiments.*.primary` | object | Preview |  Used in `examples/apps/lintel/views.ts`. |
-| `experiments.*.primary.conversion` | string | Preview |  |
-| `experiments.*.startsAt` | string | Preview |  |
-| `experiments.*.unit` | `"subject"` · `"visitor"` | Preview |  One of `subject`, `visitor`. Used in `examples/apps/lintel/app.ts`. |
-| `experiments.*.version` | string | Preview |  |
+| `experiments.*.allocation` | array | Stable |  |
+| `experiments.*.allocation[].value` | flagValue | Stable |  Used in `examples/apps/lintel/views.ts`. |
+| `experiments.*.allocation[].weight` | number | Stable |  |
+| `experiments.*.control` | flagValue | Stable |  |
+| `experiments.*.conversionWindow` | string | Stable | A whole number and a unit: '30 seconds', '5 minutes', '12 hours', '3 days', '2 weeks'. |
+| `experiments.*.deliveryGrace` | string | Stable | A whole number and a unit: '30 seconds', '5 minutes', '12 hours', '3 days', '2 weeks'. |
+| `experiments.*.eligibility` | object | Stable |  |
+| `experiments.*.eligibility.audiences` |  | Stable |  |
+| `experiments.*.eligibility.rollout` | number | Stable |  |
+| `experiments.*.endsAt` | string | Stable |  |
+| `experiments.*.guardrails` | array | Stable |  |
+| `experiments.*.guardrails[].conversion` | string | Stable |  |
+| `experiments.*.guardrails[].maxIncrease` | number | Stable |  |
+| `experiments.*.primary` | object | Stable |  Used in `examples/apps/lintel/views.ts`. |
+| `experiments.*.primary.conversion` | string | Stable |  |
+| `experiments.*.startsAt` | string | Stable |  |
+| `experiments.*.unit` | `"subject"` · `"visitor"` | Stable |  One of `subject`, `visitor`. Used in `examples/apps/lintel/app.ts`. |
+| `experiments.*.version` | string | Stable |  |
 
 ## `flags`
 
 | Key | Type | Status | What it does |
 | --- | --- | --- | --- |
-| `flags` | object | Preview |  |
+| `flags` | object | Stable |  |
 
 ## `flags.*`
 
 | Key | Type | Status | What it does |
 | --- | --- | --- | --- |
-| `flags.*.default` | flagValue | Preview |  Used in `examples/apps/lintel/app.ts`. |
-| `flags.*.expiry` | string | Preview |  |
-| `flags.*.owner` | string | Preview |  |
-| `flags.*.safeValue` | flagValue | Preview |  One of `false`. |
-| `flags.*.tenantManaged` | boolean | Preview |  |
-| `flags.*.type` | `"boolean"` · `"string"` · `"number"` · `"object"` | Preview |  One of `boolean`, `number`, `object`, `string`. Used in `examples/apps/lintel/resources.ts`. |
-| `flags.*.variants` | array | Preview |  |
+| `flags.*.default` | flagValue | Stable |  Used in `examples/apps/lintel/app.ts`. |
+| `flags.*.expiry` | string | Stable |  |
+| `flags.*.owner` | string | Stable |  |
+| `flags.*.safeValue` | flagValue | Stable |  One of `false`. |
+| `flags.*.tenantManaged` | boolean | Stable |  |
+| `flags.*.type` | `"boolean"` · `"string"` · `"number"` · `"object"` | Stable |  One of `boolean`, `number`, `object`, `string`. Used in `examples/apps/lintel/resources.ts`. |
+| `flags.*.variants` | array | Stable |  |
 
 ## `track`
 

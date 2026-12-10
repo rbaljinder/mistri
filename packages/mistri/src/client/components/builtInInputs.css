@@ -5,7 +5,7 @@
 .rating-input-star {
   display: inline-grid; place-items: center; width: 26px; height: 26px; padding: 0;
   border: 0; border-radius: var(--radius); background: none; cursor: pointer;
-  font: calc(18px * var(--type-k))/1 var(--sans); color: color-mix(in srgb, var(--ink) 18%, var(--surface));
+  font: var(--text-lg)/1 var(--sans); color: color-mix(in srgb, var(--ink) 18%, var(--surface));
 }
 .rating-input-star.is-on { color: var(--status-warning); }
 @media (hover: hover) { .rating-input-star:hover { background: var(--raised); } }

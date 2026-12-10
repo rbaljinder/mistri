@@ -4,7 +4,7 @@
 .queue .collection-selection-item.is-selected { background: var(--accent-soft); }
 .queue .collection-selection-item:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: -2px; }
 .queue .collection-selection-item[aria-disabled="true"] { color: var(--ink-muted); }
-.queue .collection-selection-empty { padding: 28px 0; color: var(--ink-muted); }
+.queue .collection-selection-empty { padding: var(--space-7) 0; color: var(--ink-muted); }
 .queue-row { display: flex; align-items: flex-start; gap: var(--space-4); }
 .queue-content { min-width: 0; flex: 1; }
 .queue-title { color: var(--ink); font-weight: 500; line-height: 1.45; overflow-wrap: anywhere; }

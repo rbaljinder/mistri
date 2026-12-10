@@ -1,0 +1,760 @@
+/* Room-level base rules fetched beside the worn look (visualTheme.ts, LOOK_SHEETS) rather than
+   linked on every first paint: lists, queues, split panes, filter rails, notes, record timelines,
+   record history, workflow strips, lightboxes, and attachments.
+   SSR public pages (PublicRoom, public forms, welcome, sign-in) never render these selectors before
+   boot, while App, Workbench, and embedded shells hold their startup veil on lookSheetReady() so
+   every room paints styled with zero FOUC and identical @layer base cascade order. */
+@import './components/Checklist.css';
+@import './components/QueueList.css';
+@import './components/QuickAdd.css';
+@import './components/SplitListDetail.css';
+@import './components/BoardList.css';
+@import './components/FilterRail.css';
+@import './components/ListFilterBar.css';
+@import './components/JsonPreview.css';
+@import './components/ListEmpty.css';
+@import './components/PartialNote.css';
+@import './components/Notes.css';
+
+@layer base {
+  /* ---------- the board ---------- */
+
+  /* Lanes of cards by a column's values — read-only kanban. A dashboard's board
+     is a section, and a section does not scroll sideways: lanes hold a
+     readable width and wrap to the next line where the room is short (a phone
+     holds two to a line), and cards stay quiet: square, spaced, colour only
+     where the display language earned it. A board room of its own keeps its
+     lanes in one scrolling row (TriageBoard.css). */
+  .dash-board { display: flex; flex-wrap: wrap; gap: var(--space-3h); padding: var(--space-3) 0 var(--space-2h); align-items: flex-start; }
+  /* A lane's width is the list's board's (TriageBoard.css): at least 160px,
+     sharing a wide room up to a reading width, so five lanes fit a desk's
+     dashboard rather than the fourth standing half behind its edge. */
+  .board-lane {
+    flex: 1 0 160px; min-width: 160px; max-width: 320px;
+    border: 1px solid var(--line); border-radius: var(--radius);
+    padding: var(--space-3);
+  }
+  .board-card {
+    display: flex; flex-direction: column; gap: var(--space-1h); align-items: flex-start;
+    width: 100%; text-align: left; font: inherit; cursor: pointer;
+    background: var(--ground); color: var(--ink);
+    border: 1px solid var(--line); border-radius: var(--radius);
+    padding: var(--space-3) var(--space-3);
+  }
+
+  /* ---------- the timeline ---------- */
+
+  /* The record's activity by day: the day said once over its rows. A message is
+   who, what kind and when, the time at the line's end, over the words; what no
+   person wrote is one quiet line, and a run of them folds to its count, opened
+   in place without motion (a disclosure read often moves nothing). The rhythm
+   is the gaps: 3px inside a message, 14px between messages, 4px between quiet
+   lines, 18px before a day. */
+  .timeline,
+  .timeline-rows {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .timeline {
+    max-width: 46rem;
+  }
+  .timeline-day + .timeline-day {
+    margin-top: var(--space-5);
+  }
+  .timeline-day-label,
+  .timeline-source,
+  .timeline-when {
+    font-size: var(--text-sm);
+    color: var(--ink-subtle);
+  }
+  .timeline-day-label {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3h);
+    margin-bottom: var(--space-3h);
+  }
+  .timeline-day-label::after {
+    content: '';
+    flex: 1;
+    border-top: 1px solid var(--line);
+  }
+  /* Every row but the first, rather than `* + *` (or `li + li`): a `+` whose right side is a bare tag or `*` is a rule
+     the browser checks against the next sibling of every such element added or removed anywhere in the page, and a
+     list's sort restyled its whole filter row for it, a phone's every summary (test/built-client-vitals.mjs).
+     `:first-child` is asked only of this list's own children. */
+  .timeline-rows > :not(:first-child) {
+    margin-top: var(--space-4h);
+  }
+  .timeline-rows > .is-compact + .is-compact,
+  .timeline-fold > .timeline-rows {
+    margin-top: var(--space-2);
+  }
+  .timeline-row {
+    display: grid;
+    grid-template-columns: 24px minmax(0, 1fr);
+    gap: var(--space-1h) var(--space-3h);
+  }
+  .timeline-avatar {
+    grid-row: span 2;
+  }
+  .timeline-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-3);
+    min-height: 24px;
+    font-size: var(--text-base);
+  }
+  .timeline-by {
+    font-weight: 500;
+  }
+  .timeline-when {
+    margin-left: auto;
+    white-space: nowrap;
+  }
+  .timeline-text {
+    min-width: 0;
+    font-size: var(--text-base);
+    line-height: 1.5;
+  }
+  /* A line no person wrote, under the words of the messages around it: smaller, in the quieter ink (below, with rich text). */
+  .timeline-row.is-compact {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding-left: var(--space-7);
+    align-items: baseline;
+  }
+  .timeline-fold-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-5);
+    min-height: 24px;
+    margin-left: var(--space-2h);
+    padding: 0;
+    background: none;
+    font-size: var(--text-sm);
+    color: var(--ink-muted);
+  }
+  .timeline-fold-toggle[aria-expanded='true'] svg {
+    transform: rotate(90deg);
+  }
+  .timeline-more {
+    padding-block: var(--space-2) 0;
+    min-height: 32px;
+  }
+  .page-related-create.timeline-compose {
+    padding-block: 0 var(--space-2h);
+  }
+
+  /* A conversation: oldest first inside a box of its own that holds the scroll, the composer pinned beneath it. The box has
+   its height before the rows arrive, so nothing moves when they do. */
+  /* The wheel chains to the page when the box has nothing left to scroll: with `overscroll-behavior: contain` the
+   pointer over the conversation trapped it, even for a box with no overflow, until it moved off to the side. */
+  .timeline-scroll {
+    max-height: min(60vh, 30rem);
+    overflow-y: auto;
+  }
+  .timeline-scroll .timeline-day-label {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding-block: var(--space-1);
+    background: var(--surface);
+  }
+  /* A tinted message (an internal note) is a card in its column: its tone's wash, and an edge that says what it is. */
+  .timeline-row.is-tinted {
+    padding: var(--space-3) var(--space-3h);
+    background: color-mix(in srgb, var(--tone, var(--accent)) 7%, transparent);
+    border-left: 2px solid var(--tone, var(--accent));
+  }
+  .timeline-row[data-tone='warn'] {
+    --tone: var(--status-warning);
+  }
+  .timeline-row[data-tone='info'] {
+    --tone: var(--link);
+  }
+  .timeline-row[data-tone='bad'] {
+    --tone: var(--status-critical);
+  }
+  .timeline-row[data-tone='good'] {
+    --tone: var(--status-good);
+  }
+  .timeline-composer {
+    max-width: 46rem;
+    margin-top: var(--space-3h);
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--rule, var(--line));
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2h);
+  }
+  /* A small segmented control: the pressed segment is filled, and the note segment wears the warning tint the
+     box takes in note mode, so which of the two a send goes out as is never a guess (a note sent as a reply
+     reaches the resident). */
+  .timeline-modes {
+    display: inline-flex;
+    align-self: flex-start;
+    padding: var(--space-1);
+    gap: var(--space-1);
+    border: 1px solid var(--line-control, var(--line));
+    border-radius: var(--radius-item, 6px);
+    background: var(--surface);
+  }
+  .timeline-mode {
+    appearance: none;
+    border: 0;
+    border-radius: calc(var(--radius-item, 6px) - 2px);
+    background: transparent;
+    color: var(--ink-muted);
+    font: inherit;
+    font-size: var(--type-ui);
+    padding: var(--space-1h) var(--space-3h);
+    min-block-size: 24px;
+    cursor: pointer;
+  }
+  @media (hover: hover) {
+    .timeline-mode:hover {
+      color: var(--ink);
+    }
+  }
+  .timeline-mode[aria-pressed='true'] {
+    color: var(--ink);
+    font-weight: 600;
+    background: var(--surface-sunken, color-mix(in srgb, var(--ink) 8%, var(--surface)));
+  }
+  .timeline-mode.is-note[aria-pressed='true'] {
+    background: color-mix(in srgb, var(--status-warning) 16%, var(--surface));
+  }
+  /* The box the words, the toolbar and Send share is TimelineComposer.css (the mistri package draws the composer). */
+  .timeline-composer-foot {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--space-3);
+  }
+  /* Templates sits at the foot's start, Send at its end: two controls of one height, so the foot never moves. */
+  .timeline-templates {
+    margin-inline-end: auto;
+  }
+
+  /* ---------- the record's history ---------- */
+
+  /* One write per entry, newest first: who and what on one line with the
+   moment at its end, then each field it changed, caption beside the change.
+   Ruled like a list, not carded — the timeline's quiet, with the before
+   value dimmed so the eye lands on what the record holds now. */
+  .history {
+    list-style: none;
+    margin: var(--space-2h) 0 0;
+    padding: 0;
+    max-width: 46rem;
+    container: history / inline-size;
+  }
+  .history-entry {
+    padding: var(--space-3h) 0;
+    border-top: 1px solid var(--line);
+  }
+  .history-entry:first-child {
+    border-top: 0;
+    padding-top: var(--space-2);
+  }
+  .history-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-1) var(--space-3);
+    font-size: var(--text-base);
+    line-height: 1.5;
+  }
+  .history-by {
+    color: var(--ink);
+    font-weight: 500;
+  }
+  .history-what {
+    color: var(--ink-muted);
+  }
+  .history-when {
+    margin-left: auto;
+    font: var(--text-xs) var(--mono);
+    color: var(--ink-subtle);
+    font-variant-numeric: tabular-nums;
+  }
+  .history-fields {
+    display: grid;
+    grid-template-columns: minmax(6rem, 11rem) minmax(0, 1fr);
+    gap: var(--space-1h) var(--space-4h);
+    margin: var(--space-2h) 0 0;
+  }
+  .history-field {
+    display: contents;
+  }
+  .history-field dt {
+    font-size: var(--text-sm);
+    color: var(--ink-muted);
+  }
+  .history-field dd {
+    margin: 0;
+    min-width: 0;
+    font-size: var(--text-base);
+    overflow-wrap: anywhere;
+  }
+  .history-before {
+    color: var(--ink-subtle);
+  }
+  .history-before :is(.num-value, .date-value, .bool-value) {
+    color: inherit;
+  }
+  .history-arrow {
+    margin: 0 var(--space-2h);
+    color: var(--ink-subtle);
+  }
+  .history-changed,
+  .history-cut {
+    color: var(--ink-subtle);
+  }
+  .history-more {
+    display: flex;
+    justify-content: flex-start;
+    padding-top: var(--space-2h);
+  }
+  /* Narrow — a phone, a half-width section — the caption goes over its change
+   and the moment under who made it, so neither squeezes the values. */
+  @container history (max-width: 30rem) {
+    .history-fields {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0;
+    }
+    .history-field dt {
+      margin-top: var(--space-2);
+    }
+    .history-when {
+      margin-left: 0;
+      flex-basis: 100%;
+    }
+  }
+
+  /* ---------- workflow strip ---------- */
+
+  .workflow-status {
+    margin-bottom: var(--field-gap);
+  }
+  /* A workflow is a track of segments, one per step, its label under it: a
+   step walked is filled in a quiet tint of the accent, the current one in the
+   accent with its label in the ink, a step ahead the rule's grey. The track
+   carries the order, so no joining rule and no box around it. */
+  .workflow-steps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3h) var(--space-2);
+    list-style: none;
+    padding: 0;
+    margin: 0;
+  }
+  .workflow-steps li {
+    flex: 1 1 0;
+    min-width: max-content;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    font-size: var(--text-base);
+    line-height: 1.3;
+    color: var(--ink-muted);
+  }
+  .workflow-marker {
+    order: -1;
+    height: 4px;
+    border-radius: min(2px, var(--radius));
+    background: var(--line);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .workflow-marker {
+      transition: background-color var(--t-popover) var(--ease-out);
+    }
+  }
+  .workflow-steps li[data-passed] {
+    color: var(--ink-muted);
+  }
+  .workflow-steps li[data-passed] .workflow-marker {
+    background: color-mix(in srgb, var(--accent) 50%, var(--line));
+  }
+  .workflow-steps li[aria-current='step'] {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .workflow-steps li[aria-current='step'] .workflow-marker {
+    background: var(--accent);
+  }
+  /* A step the record's own actions can move it to now: the label in the ink
+   and its segment hollow, outlined in the accent — ahead of it, not yet it. */
+  .workflow-steps li[data-reachable] {
+    color: var(--ink);
+  }
+  .workflow-steps li[data-reachable] .workflow-marker {
+    background: transparent;
+    outline: 1px solid color-mix(in srgb, var(--accent) 60%, var(--line));
+    outline-offset: -1px;
+  }
+  /* The ways off the road (cancelled, returned): said quietly under the steps, apart from them, since none is the next
+     step. The one the record ended in is in the ink. */
+  .workflow-outcomes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-4);
+    list-style: none;
+    padding: 0;
+    margin: var(--space-3) 0 0;
+    font-size: var(--text-sm);
+    color: var(--ink-muted);
+  }
+  /* Named, so two words under a road do not read as strays: the list's own name, said once before them. */
+  .workflow-outcomes::before {
+    content: attr(aria-label);
+    color: var(--ink-subtle);
+  }
+  .workflow-outcomes li[aria-current='step'] {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .workflow-unmapped {
+    margin: var(--space-3) 0 0;
+    font-size: var(--text-base);
+  }
+  /* On a phone the strip is one row that scrolls sideways, the current step brought into view (WorkflowStatus):
+   wrapped, a second row of segments read as a second track. An edge fades where there is more beyond it. A
+   step's label takes up to two lines under its segment: on one, "Confirmed by the supplier" ran on past the
+   window and its fade and read "Confirmed by the s", and the current step stood half out of view. */
+  @media (max-width: 600px) {
+    .workflow-steps {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      overscroll-behavior-x: contain;
+      scrollbar-width: none;
+    }
+    .workflow-steps[data-more-after] {
+      mask-image: linear-gradient(90deg, var(--ink) calc(100% - 24px), transparent);
+    }
+    .workflow-steps[data-more-before] {
+      mask-image: linear-gradient(90deg, transparent, var(--ink) 24px);
+    }
+    .workflow-steps[data-more-before][data-more-after] {
+      mask-image: linear-gradient(90deg, transparent, var(--ink) 24px, var(--ink) calc(100% - 24px), transparent);
+    }
+    .workflow-steps::-webkit-scrollbar {
+      display: none;
+    }
+    .workflow-steps li {
+      flex: 1 0 auto;
+      min-width: 88px;
+      max-width: 9.5em;
+    }
+  }
+
+  /* ---------- lightbox ---------- */
+
+  /* The lightbox: the photo on a deep ground that is the same in both themes,
+   because a photograph is judged against dark, whatever the page is. The
+   ground and its ink are tokens (style.css); the box enters with the
+   popover's fade where motion is welcome and leaves at once. */
+  [data-slot='dialog-backdrop'][data-for='lightbox'] {
+    position: fixed;
+    inset: 0;
+    z-index: 400;
+    background: var(--lightbox-ground);
+  }
+  .lightbox {
+    position: fixed;
+    inset: 0;
+    z-index: 401;
+    display: flex;
+    flex-direction: column;
+    color: var(--lightbox-ink);
+    outline: none;
+  }
+  .lightbox-body {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+  }
+  .lightbox-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+    padding: max(10px, env(safe-area-inset-top, 0px)) var(--space-5) var(--space-3h);
+  }
+  .lightbox-count {
+    font: 500 var(--text-md) var(--sans);
+    font-variant-numeric: tabular-nums;
+  }
+  .lightbox-close,
+  .lightbox-step {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    border: 1px solid var(--lightbox-line);
+    border-radius: var(--radius);
+    background: none;
+    color: var(--lightbox-ink);
+    font: 500 var(--text-md) var(--sans);
+    cursor: pointer;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .lightbox-close,
+    .lightbox-step {
+      transition: background-color var(--t-hover) var(--ease-out);
+    }
+  }
+  .lightbox-close {
+    padding: 0 var(--space-4h);
+  }
+  @media (hover: hover) {
+    .lightbox-close:hover,
+    .lightbox-step:hover {
+      background: var(--lightbox-line);
+    }
+  }
+  .lightbox-close:focus-visible,
+  .lightbox-step:focus-visible {
+    outline: 2px solid var(--lightbox-ink);
+    outline-offset: 2px;
+  }
+  .lightbox-stage {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-4);
+    padding: 0 var(--space-5) max(16px, env(safe-area-inset-bottom, 0px));
+    touch-action: pan-y;
+  }
+  .lightbox-figure {
+    grid-column: 2;
+    margin: 0;
+    min-width: 0;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-3h);
+  }
+  /* Fitted, never cropped: the whole photo, as large as the room allows. */
+  .lightbox-image {
+    display: block;
+    max-width: 100%;
+    max-height: calc(100dvh - 140px);
+    object-fit: contain;
+    user-select: none;
+  }
+  .lightbox-caption {
+    font: 400 var(--text-md)/1.4 var(--sans);
+    text-align: center;
+    max-width: 60ch;
+    color: var(--lightbox-ink);
+    opacity: 0.86;
+  }
+  .lightbox-prev {
+    grid-column: 1;
+  }
+  .lightbox-next {
+    grid-column: 3;
+  }
+  /* On a phone the steps sit over the photo's edges; the swipe is the main gesture there. */
+  @media (max-width: 600px) {
+    .lightbox-stage {
+      grid-template-columns: minmax(0, 1fr);
+      padding: 0 0 max(12px, env(safe-area-inset-bottom, 0px));
+    }
+    .lightbox-figure {
+      grid-column: 1;
+      grid-row: 1;
+    }
+    .lightbox-step {
+      grid-row: 1;
+      position: relative;
+      z-index: 1;
+      background: var(--lightbox-ground);
+    }
+    .lightbox-prev {
+      grid-column: 1;
+      justify-self: start;
+      margin-left: var(--space-3);
+    }
+    .lightbox-next {
+      grid-column: 1;
+      justify-self: end;
+      margin-right: var(--space-3);
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .lightbox,[data-slot='dialog-backdrop'][data-for='lightbox'] {
+      transition: opacity var(--t-popover) var(--ease-out);
+    }
+    @starting-style {
+      .lightbox,[data-slot='dialog-backdrop'][data-for='lightbox'] {
+        opacity: 0;
+      }
+    }
+  }
+
+  /* ---------- attachments ---------- */
+
+  /* Attachments: a quiet list of files in the page's own tokens. The badge is
+   the extension in words; a drop target is the accent's outline, nothing more. */
+  .attachments {
+    border-radius: var(--radius);
+    transition: box-shadow var(--t-hover) var(--ease-out);
+  }
+  .attachments.is-over {
+    box-shadow: 0 0 0 2px var(--accent);
+    background: var(--accent-soft);
+  }
+  /* The drop area is an edge you can aim a file at, dashed in the border ink
+   so it reads as a place, not as another card; while a file is over the
+   list it takes the accent with the list. */
+  .attachments-add {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3) var(--space-4);
+    margin-bottom: var(--space-3h);
+    padding: var(--space-4);
+    border: 1px dashed var(--line-strong, var(--line));
+    border-radius: var(--radius);
+  }
+  .attachments.is-over .attachments-add {
+    border-color: var(--accent);
+  }
+  .attachments-hint {
+    color: var(--ink-subtle);
+    font-size: var(--text-sm);
+  }
+  .attachments-said {
+    color: var(--status-good);
+    font-size: var(--text-sm);
+  }
+  .attachments-error {
+    color: var(--status-critical);
+    font-size: var(--text-sm);
+    flex-basis: 100%;
+  }
+  .attachments-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .attachments-item {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    padding: var(--space-3) 0;
+    border-top: 1px solid var(--line);
+    min-width: 0;
+  }
+  .attachments-item:first-child {
+    border-top: 0;
+  }
+  .attachments-badge {
+    /* At least square, and wider for a four-letter word: "JSON" no longer
+     touches the badge's edges. */
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 38px;
+    height: 38px;
+    padding: 0 var(--space-2h);
+    box-sizing: border-box;
+    border-radius: calc(var(--radius) - 2px);
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+    font: 600 var(--text-xs) var(--sans);
+    letter-spacing: 0.02em;
+  }
+  .attachments-text {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    min-width: 0;
+    flex: 1;
+  }
+  .attachments-name {
+    max-width: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    text-align: left;
+    cursor: pointer;
+    color: var(--link);
+    font: inherit;
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-decoration: none;
+  }
+  @media (hover: hover) {
+    .attachments-name:hover {
+      text-decoration: underline;
+    }
+  }
+  /* Under a finger the name is a 44px target across its text, drawn no taller: the reach hangs off the text column,
+     since the name clips its own overflow for the ellipsis and would clip a reach of its own with it. */
+  @media (pointer: coarse) {
+    .attachments-text {
+      position: relative;
+    }
+    .attachments-name::after {
+      content: '';
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 50%;
+      height: max(100%, 44px);
+      transform: translateY(-50%);
+    }
+  }
+  .attachments-actions {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .attachments-download {
+    text-decoration: none;
+  }
+  /* Rename in place: the box and its two buttons on the name's own line. */
+  .attachments-rename {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: var(--space-3);
+  }
+  .attachments-rename [data-slot='field'] {
+    flex: 1 1 14rem;
+    min-width: 0;
+    margin: 0;
+  }
+  .attachments-rename-actions {
+    display: inline-flex;
+    gap: var(--space-3);
+  }
+  .attachments-meta {
+    color: var(--ink-muted);
+    font-size: var(--text-sm);
+    font-variant-numeric: tabular-nums;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .attachments {
+      transition: none;
+    }
+  }
+}

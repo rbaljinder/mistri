@@ -209,7 +209,7 @@
   }
   /* A head's words start where its cells' words do: past the box's edge and inset. */
   .form-lines-grid th {
-    padding: 0 9px 7px;
+    padding: 0 var(--space-3h) var(--space-3);
     text-align: left;
     font: 500 var(--text-sm) var(--sans);
     color: var(--ink-muted);
@@ -227,7 +227,7 @@
     border-bottom: 1px solid var(--line);
   }
   .form-lines-grid td.lines-figure {
-    padding-right: 9px;
+    padding-right: var(--space-3h);
     text-align: right;
     white-space: nowrap;
     overflow: hidden;
@@ -246,7 +246,7 @@
     font: var(--text-sm) var(--sans);
   }
   .form-lines-grid tr.lines-empty td {
-    padding: var(--space-4h) 9px;
+    padding: var(--space-4h) var(--space-3h);
     color: var(--ink-muted);
   }
   /* Narrower than a grid fits — a drawer, a phone — each line is a block of
@@ -305,7 +305,7 @@
     .form-lines-grid td:not(.lines-handle, .lines-lead, .lines-menu)::before {
       content: attr(data-label);
       display: block;
-      margin: 0 9px var(--space-1);
+      margin: 0 var(--space-3h) var(--space-1);
       font: var(--text-xs)/15px var(--sans);
       color: var(--ink-muted);
       white-space: nowrap;
@@ -316,7 +316,7 @@
       text-align: right;
     }
     .form-lines-grid td.lines-figure {
-      padding: 0 9px 0 0;
+      padding: 0 var(--space-3h) 0 0;
       line-height: 32px;
     }
     .form-lines-grid tr.lines-empty,
@@ -456,5 +456,17 @@
     border-color: transparent;
     background: none;
     box-shadow: none;
+  }
+}
+
+@layer look {
+  :root[data-theme-style] .form-lines-grid th { background: none; font: 500 var(--text-sm) var(--sans); border-bottom: 1px solid var(--line); }
+}
+
+@layer structure {
+  @media (pointer: coarse) {
+    .form-lines-grid .lines-ref:not(.has-sub) .picker-input {
+      height: 44px;
+    }
   }
 }

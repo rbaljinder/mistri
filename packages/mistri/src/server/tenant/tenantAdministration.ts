@@ -14,6 +14,7 @@ import { parseTenantSelector } from './tenantMembership.js';
 import { PLATFORM_TENANT_ID } from '../../shared/tenantContext.js';
 import { WriterRetargeted, writerLifecycle } from './tenantWriterLifecycle.js';
 import type { TenantStoreBinding } from './tenantStore.js';
+import { membershipDisplayName } from './tenantStoreContract.js';
 import {
   administrationFingerprint,
   administrationGrant,
@@ -161,7 +162,7 @@ export interface TenantAdministrationOptions {
 interface TenantDirectory {
   /** Make the account an active member with exactly these roles; `null` revokes
    * its live membership. Resolves whether a row changed. */
-  apply(accountId: string, roles: readonly string[] | null): Promise<boolean>;
+  apply(accountId: string, roles: readonly string[] | null, displayName?: string): Promise<boolean>;
 }
 
 const sameRoles = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((role) => b.includes(role));
@@ -1542,6 +1543,7 @@ async function openAdministration(
                         roles: revoking ? previous!.roles : intent.roles,
                         validUntil: revoking ? previous!.validUntil : intent.validUntil,
                       };
+                      const adminDisplayName = !revoking ? (intent as { displayName?: string | null }).displayName : undefined;
                       await administration.putMembership({
                         membershipId: membership.membershipId,
                         tenantId: membership.tenantId,
@@ -1550,6 +1552,7 @@ async function openAdministration(
                         roles: membership.roles,
                         validUntil: membership.validUntil,
                         expectedVersion: previous?.version ?? null,
+                        ...(adminDisplayName !== undefined ? { displayName: adminDisplayName } : {}),
                       });
                       if (
                         revoking &&
@@ -1748,11 +1751,12 @@ async function openAdministration(
     const directory = (name: string): TenantDirectory => {
       const tenantId = directories.get(name) ?? denyTenant();
       return Object.freeze({
-        apply: (accountId: string, roles: readonly string[] | null) =>
+        apply: (accountId: string, roles: readonly string[] | null, displayName?: string) =>
           tracked(async () => {
             tenantIdentifier(accountId, 1024);
             const granted = roles === null ? null : [...new Set(captureTenantData(roles) as string[])];
             if (granted) for (const role of granted) tenantIdentifier(role);
+            const normalizedDisplayName = displayName === undefined ? undefined : membershipDisplayName(displayName);
             return runForTenant(tenantId, () => {
               let touchedInvitations = false;
               return maintenance<boolean>(
@@ -1778,6 +1782,9 @@ async function openAdministration(
                   const tenant = await opened().readTenant(session, tenantId, true);
                   const id = await opened().liveMembershipId(session, tenantId, accountId);
                   const previous = id ? await opened().readMembership(session, tenantId, id, true) : null;
+                  const currentDisplayName = previous
+                    ? await opened().readMembershipDisplayName(session, tenantId, previous.membershipId)
+                    : undefined;
                   active();
                   const administration = opened().administration(session, operations, active);
                   const revokeLinkedInvitation = async (invitedMembership: MembershipImage) => {
@@ -1816,9 +1823,11 @@ async function openAdministration(
                   if (
                     previous?.status === 'active' &&
                     sameRoles(previous.roles, granted) &&
-                    previous.validUntil === Number.MAX_SAFE_INTEGER
+                    previous.validUntil === Number.MAX_SAFE_INTEGER &&
+                    (normalizedDisplayName === undefined || currentDisplayName === normalizedDisplayName)
                   )
                     return false;
+                  const nextDisplayName = normalizedDisplayName ?? currentDisplayName;
                   if (previous?.status === 'invited') {
                     await administration.putMembership({
                       membershipId: previous.membershipId,
@@ -1838,6 +1847,7 @@ async function openAdministration(
                       roles: granted,
                       validUntil: Number.MAX_SAFE_INTEGER,
                       expectedVersion: null,
+                      ...(nextDisplayName !== undefined ? { displayName: nextDisplayName } : {}),
                     });
                     return true;
                   }
@@ -1849,6 +1859,7 @@ async function openAdministration(
                     roles: granted,
                     validUntil: Number.MAX_SAFE_INTEGER,
                     expectedVersion: previous?.version ?? null,
+                    ...(normalizedDisplayName !== undefined ? { displayName: normalizedDisplayName } : {}),
                   });
                   return true;
                 },

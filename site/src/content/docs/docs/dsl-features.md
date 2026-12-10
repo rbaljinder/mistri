@@ -90,7 +90,7 @@ rewrite the lock.
 
 | Key | Type | Status | What it does |
 | --- | --- | --- | --- |
-| `features[].audiences` | | Preview | The same keys as `audiences`. |
+| `features[].audiences` | | Stable | The same keys as `audiences`. |
 
 ## `features[].auth`
 
@@ -100,20 +100,20 @@ rewrite the lock.
 | `features[].auth.roles` | object | Stable | Grants to roles the App declares in auth.roles; a feature never creates a role. Used in `examples/apps/lintel/app.ts`. |
 | `features[].auth.roles.*.actions` | object | Stable | Fixed actions the role runs without write, by resource and action id: { pay_run: ['submit'] }. Each resource is one the role reads, with access 'write', and does not write; each id is one of its fixed (set) actions. The server admits the update only as that action: its set, its reason column, its when on the stored row. Judged by the writer of whichever rows the App serves: all of them, a row policy's, or a tenant member's own tenant. Used in `examples/apps/tick/app.ts`. |
 | `features[].auth.roles.*.commands` | array | Stable | Explicit server command identifiers only. No wildcard grants or implied CRUD access. Used in `examples/apps/lintel/app.ts`. |
-| `features[].auth.roles.*.experiments` | array | Preview |  |
-| `features[].auth.roles.*.experiments[].actions` | array | Preview |  Used in `examples/apps/tick/app.ts`. |
-| `features[].auth.roles.*.experiments[].environments` | array | Preview |  |
-| `features[].auth.roles.*.experiments[].ids` | array | Preview |  |
-| `features[].auth.roles.*.experiments[].owners` | array | Preview |  |
+| `features[].auth.roles.*.experiments` | array | Stable |  |
+| `features[].auth.roles.*.experiments[].actions` | array | Stable |  Used in `examples/apps/tick/app.ts`. |
+| `features[].auth.roles.*.experiments[].environments` | array | Stable |  |
+| `features[].auth.roles.*.experiments[].ids` | array | Stable |  |
+| `features[].auth.roles.*.experiments[].owners` | array | Stable |  |
 | `features[].auth.roles.*.fields` | object | Stable | Column narrowing per resource, within the resource's own fields. Omit read to narrow only write. Used in `examples/apps/lintel/app.ts`. |
 | `features[].auth.roles.*.fields.*.create` | array | Stable | Columns this role may set on insert only (never on update). Needs the resource's access 'write'. Used in `examples/apps/lintel/app.ts`. |
 | `features[].auth.roles.*.fields.*.read` | array | Stable |  Used in `examples/apps/lintel/app.ts`. |
 | `features[].auth.roles.*.fields.*.write` | array | Stable | Needs the resource's access 'write'. Used in `examples/apps/lintel/app.ts`. |
-| `features[].auth.roles.*.flags` | array | Preview |  |
-| `features[].auth.roles.*.flags[].actions` | array | Preview |  Used in `examples/apps/tick/app.ts`. |
-| `features[].auth.roles.*.flags[].environments` | array | Preview |  |
-| `features[].auth.roles.*.flags[].ids` | array | Preview |  |
-| `features[].auth.roles.*.flags[].owners` | array | Preview |  |
+| `features[].auth.roles.*.flags` | array | Stable |  |
+| `features[].auth.roles.*.flags[].actions` | array | Stable |  Used in `examples/apps/tick/app.ts`. |
+| `features[].auth.roles.*.flags[].environments` | array | Stable |  |
+| `features[].auth.roles.*.flags[].ids` | array | Stable |  |
+| `features[].auth.roles.*.flags[].owners` | array | Stable |  |
 | `features[].auth.roles.*.operations` | array | Stable | Operator reads over the authenticated App host: readiness, bundle (the sanitized support bundle) and workflows (the durable workflows room, with Cancel and Retry). In a suite's Console, for this App only: workflows, jobs (list and redrive), deliveries (event and webhook deliveries, list and redrive), stores (store layout status) and analytics (read-only). Independent of data and command grants. Used in `examples/apps/lintel/app.ts`. |
 | `features[].auth.roles.*.read` | array | Stable |  Used in `examples/apps/lintel/app.ts`. |
 | `features[].auth.roles.*.realm` | `"tenant"` · `"platform"` | Stable | May only restate an identical, explicitly declared root role realm. Cross-contributor agreement is checked by the App checker; a feature cannot introduce a realm. One of `platform`, `tenant`. |
@@ -123,13 +123,13 @@ rewrite the lock.
 
 | Key | Type | Status | What it does |
 | --- | --- | --- | --- |
-| `features[].experiments` | | Preview | The same keys as `experiments`. |
+| `features[].experiments` | | Stable | The same keys as `experiments`. |
 
 ## `features[].flags`
 
 | Key | Type | Status | What it does |
 | --- | --- | --- | --- |
-| `features[].flags` | | Preview | The same keys as `flags`. |
+| `features[].flags` | | Stable | The same keys as `flags`. |
 
 ## `features[].home`
 

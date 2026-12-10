@@ -21,10 +21,9 @@ Each version's full list is in the changelog (`CHANGELOG.md`).
 Every feature below is stable unless marked **Preview**. A Preview feature is
 enforced on the server as documented, but its shape may change in any 1.x release,
 outside the compatibility promise; `mistri check` lists the Preview features
-an App uses, as information. These stay Preview: feature flags,
-audiences and `@mistriwork/mistri/openfeature`, experiments, the Suite Console, behavior
-analytics (`inspectFunnel` and `pruneAnalyticsEvents` in `@mistriwork/mistri/maintenance`), `@mistriwork/mistri/behaviors`, `/views`, `/charts`, `/primitives`, control kits (`uiKit`), `mistri deploy` with `@mistriwork/cloudflare` / Cloud Run / AWS ECS Fargate, the triggers a row-policy App names (`resources.<t>.triggers`), `@mistriwork/mistri/agents`, extended assistant capabilities (`assistant.agents`, `defaultAgent`, `backgroundRuns`, `memory`, `knowledge`, `mcpServers`, `externalTools`, `skills`, `evals`, `customBlocks`, `presentations`, `defaultPresentation`, `provider`, `fallbackModels`, `reasoning`, `effort`, `effortPicker`, `roleInstructions`, `autoApproveCommands`, `webhooks`, `useAssistantContext`), and horizontal PostgreSQL sharding (`sources.*.sharding`, `resources.*.placement`, and `provisionPostgresShardDirectory` in `@mistriwork/mistri/maintenance`). The [compatibility promise](/docs/compatibility/) covers the rest. The kernel, tenant Apps, SAML, SCIM,
-flows and machines, core `assistant()`, public custom sites, web platform primitives (`defineLayout`, `auth.public.cache`, `ui.rewrites`, `ui.redirects`, `defineRoute`, `defineWebhook`, `defineMiddleware`), `@mistriwork/ui`, joined data and CTEs, `@mistriwork/mistri/react/headless`, embed router adapters (`@mistriwork/mistri/react/next`, `/react-router`, `/tanstack-router`), `mistri doctor`, `mistri policy explain`, `mistri diff`, command aggregates, `roundTrips`, `replay`, `gantt()`, `ui.pwa`, `create-mistri`, full-text `search` (`@mistriwork/mistri/search`, `@mistriwork/search-sqlite`, `@mistriwork/search-postgres`, `@mistriwork/search-typesense`), `@mistriwork/challenge-turnstile`, integrations and durable workflows are
+an App uses, as information. These stay Preview: the Suite Console, behavior
+analytics (`inspectFunnel` and `pruneAnalyticsEvents` in `@mistriwork/mistri/maintenance`), `mistri deploy` with `@mistriwork/cloudflare` / Cloud Run / AWS ECS Fargate, the triggers a row-policy App names (`resources.<t>.triggers`), `@mistriwork/mistri/agents`, extended assistant capabilities (`assistant.agents`, `defaultAgent`, `backgroundRuns`, `memory`, `knowledge`, `mcpServers`, `externalTools`, `skills`, `evals`, `customBlocks`, `presentations`, `defaultPresentation`, `provider`, `fallbackModels`, `reasoning`, `effort`, `effortPicker`, `roleInstructions`, `autoApproveCommands`, `webhooks`, `useAssistantContext`), and horizontal PostgreSQL sharding (`sources.*.sharding`, `resources.*.placement`, and `provisionPostgresShardDirectory` in `@mistriwork/mistri/maintenance`). The [compatibility promise](/docs/compatibility/) covers the rest. The kernel, tenant Apps, SAML, SCIM,
+flows and machines, core `assistant()`, public custom sites, web platform primitives (`defineLayout`, `auth.public.cache`, `ui.rewrites`, `ui.redirects`, `defineRoute`, `defineWebhook`, `defineMiddleware`), `@mistriwork/ui`, control kits (`uiKit`), `@mistriwork/mistri/behaviors`, `/views`, `/charts`, `/primitives`, feature flags, audiences, experiments, `@mistriwork/mistri/openfeature`, joined data and CTEs, `@mistriwork/mistri/react/headless`, embed router adapters (`@mistriwork/mistri/react/next`, `/react-router`, `/tanstack-router`), `mistri doctor`, `mistri policy explain`, `mistri diff`, command aggregates, `roundTrips`, `replay`, `gantt()`, `ui.pwa`, `create-mistri`, full-text `search` (`@mistriwork/mistri/search`, `@mistriwork/search-sqlite`, `@mistriwork/search-postgres`, `@mistriwork/search-typesense`), `@mistriwork/challenge-turnstile`, integrations and durable workflows are
 stable.
 
 ### The App DSL
@@ -71,8 +70,8 @@ stable.
 | The header's New menu (`ui.shell.new`) | Stable |
 | [Custom components](/docs/custom-components/): `component()`, sections, value renderers, inputs, `customList()`, `useCommand`, `ui.csp`, public surfaces | Stable |
 | [Free-form pages](/docs/custom-components/#free-form-pages) (`definePage` from `@mistriwork/mistri/page`, `pages/*.page.tsx`), their loaders and blocks, and a role's `service` | Stable |
-| [Control kits](/docs/control-kits/) (`uiKit`, `defineUiKit` and `UiKitSlots` from `@mistriwork/mistri/page`, `@mistriwork/ui/conformance`) | Preview |
-| [The behaviors](/docs/behaviors/) a component is built on (`@mistriwork/mistri/behaviors`: `Sortable`, `Transfer`, `Days`, `Spans`, `Scrub`, `Pick`, `Turns`, `Widths`, `Editable`) and the bundled views, charts and operational controls (`@mistriwork/mistri/views`, `@mistriwork/mistri/charts`, `@mistriwork/mistri/primitives`) | Preview |
+| [Control kits](/docs/control-kits/) (`uiKit`, `defineUiKit` and `UiKitSlots` from `@mistriwork/mistri/page`, `@mistriwork/ui/conformance`) | Stable |
+| [The behaviors](/docs/behaviors/) a component is built on (`@mistriwork/mistri/behaviors`: `Sortable`, `Transfer`, `Days`, `Spans`, `Scrub`, `Pick`, `Turns`, `Widths`, `Editable`) and the bundled views, charts and operational controls (`@mistriwork/mistri/views`, `@mistriwork/mistri/charts`, `@mistriwork/mistri/primitives`) | Stable |
 | [The assistant](/docs/assistant/) (core `assistant()`: `model`, `instructions`, `roles`, `tools`, `blocks`, `exclude`, `limits`, `placement`, `starters`): a panel and full-screen page that reads and proposes as the signed-in person, Claude via `ANTHROPIC_API_KEY`; on a tenant App, per customer once the platform owner turns it on, sending only the person's messages and the rows their own reads return | Stable |
 | Extended assistant capabilities (`assistant.agents`, `defaultAgent`, `backgroundRuns`, `memory`, `knowledge`, `mcpServers`, `externalTools`, `skills`, `evals`, `customBlocks`, `presentations`, `defaultPresentation`, `provider`, `fallbackModels`, `reasoning`, `effort`, `effortPicker`, `roleInstructions`, `autoApproveCommands`, `webhooks`, and `useAssistantContext`) | Preview |
 | Horizontal PostgreSQL sharding (`sources.<name>.sharding`, `resources.<name>.placement`) | Preview |
@@ -106,10 +105,10 @@ stable.
 | The App API and App MCP (`api`, `api.auto`, `api.explorer` at `/$docs`, `/$whoami`, `--app-mcp`, `mistri api-token`, `mistri api init`, `mistri new --api`, the OpenAPI JSON/YAML and AsyncAPI exports, `compare-openapi`, `mistri api client --hooks`), over loopback or, with `api.network`, beyond it | Stable |
 | `mistri build`, `mistri doctor`, `mistri policy explain`, `mistri diff`, `mistri acp`, `mistri mcp` | Stable |
 | [App testing](/docs/testing-apps/) (`@mistriwork/mistri/testing`, `@mistriwork/mistri/ui/testing`) and [service virtualization](/docs/service-virtualization/) (`mistri virtual`) | Stable |
-| [Feature flags](/docs/dsl-flags/#feature-flags), `useFlags`, command `enabledBy`, scoped flag capabilities, `@mistriwork/mistri/openfeature` | Preview |
-| [Suite Console](/docs/suites/#flags-and-console): targeting, rollouts, history and revision-checked changes; its Operations and Analytics rooms (the `jobs`, `deliveries`, `stores`, `analytics` and `workflows` operations grants); its Governance room (an App's `admin` role) | Preview |
+| [Feature flags](/docs/dsl-flags/#feature-flags), `useFlags`, command `enabledBy`, scoped flag capabilities, `@mistriwork/mistri/openfeature` | Stable |
+| [Suite Console](/docs/suites/#flags-and-console): targeting, rollouts, history and revision-checked changes; Welch continuous & sequential mSPRT experiment monitoring; its Operations and Analytics rooms (the `jobs`, `deliveries`, `stores`, `analytics` and `workflows` operations grants); its Governance room (an App's `admin` role) | Preview |
 | [Behavior analytics](/docs/analytics/): `analytics` collection and funnels, the `analytics` store and sinks, sink presets (Segment, PostHog, Amplitude, GA4, a warehouse), `useAnalytics` | Preview |
-| [Experiments](/docs/experiments/) (`experiments`, `experiment()`, a role's `experiments`, `defineExperimentConversion`, `useVisitor`, `mistri experiments`) and [audiences](/docs/dsl-flags/#audiences) (`audiences`), on an App's public forms and a tenant's public intake too | Preview |
+| [Experiments](/docs/experiments/) (`experiments`, `experiment()`, a role's `experiments`, `defineExperimentConversion`, `useVisitor`, `mistri experiments`) and [audiences](/docs/dsl-flags/#audiences) (`audiences`), on an App's public forms and a tenant's public intake too | Stable |
 | [SCIM provisioning](/docs/scim/) (`"kind": "scim"`, a directory's accounts and leavers) | Stable |
 | [Mounting an App in your server](/docs/mount-in-your-server/) (`@mistriwork/mistri/handler`) | Stable |
 | [Embedding in a React app](/docs/embed-in-a-react-app/) (`@mistriwork/mistri/react`) and headless React hooks (`@mistriwork/mistri/react/headless`) | Stable |
@@ -146,12 +145,12 @@ and `package.json` are files, not entry points.
 
 | Entry point | What it is | Status |
 | --- | --- | --- |
-| `mistri` (the command, `node_modules/.bin/mistri`) | The [command line](/docs/cli/) (`flags`, `experiments`, `analytics`, `suite`, `deploy` are Preview) | Stable |
+| `mistri` (the command, `node_modules/.bin/mistri`) | The [command line](/docs/cli/) (`analytics`, `suite`, `deploy` are Preview) | Stable |
 | `@mistriwork/mistri/app` | Types for an App's `app.ts` | Stable |
-| `@mistriwork/mistri/page` | `definePage`, `defineLayout`, and the free-form page API (`useAssistantContext` and the control-kit names are Preview) | Stable |
-| `@mistriwork/mistri/ui` | Custom components, `useCommand`, the kit (`useAssistantContext` is Preview) | Stable |
+| `@mistriwork/mistri/page` | `definePage`, `defineLayout`, `defineUiKit`, and the free-form page API (`useAssistantContext` is Preview) | Stable |
+| `@mistriwork/mistri/ui` | Custom components, `useCommand`, `useFlags`, `useVisitor`, the kit (`useAnalytics` and `useAssistantContext` are Preview) | Stable |
 | `@mistriwork/mistri/ui/testing` | Rendering a component against a served App in a test | Stable |
-| `@mistriwork/mistri/commands` | `defineCommand`, `defineEvent`, `defineChallenges`, `defineRoute`, `defineWebhook`, `defineMiddleware`, aggregates, effects | Stable |
+| `@mistriwork/mistri/commands` | `defineCommand`, `defineEvent`, `defineChallenges`, `defineRoute`, `defineWebhook`, `defineMiddleware`, `defineExperimentConversion`, aggregates, effects | Stable |
 | `@mistriwork/mistri/policy` | `defineAppRowPolicy`, `defineAppTenantPolicy` and `via()` (a row scope through a relationship) | Stable |
 | `@mistriwork/mistri/jobs` | `defineJobs`, `defineJob`, `defineInbound`, `defineDecision`, `defineDecisions` | Stable |
 | `@mistriwork/mistri/workflows` | `defineWorkflow`, `defineWorkflows`, `flowRunner` | Stable |
@@ -165,9 +164,9 @@ and `package.json` are files, not entry points.
 | `@mistriwork/mistri/react/headless` | Headless React hooks (`useRows`, `useRecord`, `useCommand`) for custom front ends over a mistri App | Stable |
 | `@mistriwork/mistri/react/next`, `/react/react-router`, `/react/tanstack-router` | The embed router adapters | Stable |
 | `@mistriwork/mistri/agents` | Programmable server agent harness | Preview |
-| `@mistriwork/mistri/behaviors` | [The behaviors](/docs/behaviors/) a custom component is built on | Preview |
-| `@mistriwork/mistri/views`, `/charts`, `/primitives` | Bundled composite views, SVG charts and operational controls for custom pages | Preview |
-| `@mistriwork/mistri/openfeature` | An OpenFeature provider over the App's flags | Preview |
+| `@mistriwork/mistri/behaviors` | [The behaviors](/docs/behaviors/) a custom component is built on | Stable |
+| `@mistriwork/mistri/views`, `/charts`, `/primitives` | Bundled composite views, SVG charts and operational controls for custom pages | Stable |
+| `@mistriwork/mistri/openfeature` | An OpenFeature provider over the App's flags | Stable |
 | `@mistriwork/ui` (the root and each component path, `style.css`) | The [primitives](/docs/mistri-ui/) | Stable |
 | `@mistriwork/search-sqlite`, `@mistriwork/search-postgres`, `@mistriwork/search-typesense` | SQLite FTS5, PostgreSQL `tsvector`, and Typesense search provider packs | Stable |
 | `@mistriwork/challenge-turnstile` | Cloudflare Turnstile human-check pack and local test stub | Stable |
@@ -216,8 +215,7 @@ export const fakepay = () =>
 The upgrade guarantee: every 1.x release of `@mistriwork/mistri` keeps these
 imports and their documented shapes working until 2.0, and a change to one is
 named in the changelog ([compatibility](/docs/compatibility/#stable)). The same
-package importing a Preview entry (`@mistriwork/mistri/openfeature`,
-`@mistriwork/mistri/agents`) or an Internal one (`@mistriwork/engine/*`) has no such
+package importing a Preview entry (`@mistriwork/mistri/agents`) or an Internal one (`@mistriwork/engine/*`) has no such
 promise, and may break in any 1.x release.
 
 The database browser (SQLite, PostgreSQL) is read-only by

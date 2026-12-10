@@ -4,8 +4,8 @@
 .tenant-administration > header, .tenant-administration > footer, .administration-actions, .administration-paging { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3h); }
 .tenant-administration > header { justify-content: space-between; }
 .tenant-administration > footer { justify-content: flex-end; margin-top: var(--space-6); }
-.tenant-administration h2 { margin: 0; font-size: calc(18px * var(--type-k)); }
-.tenant-administration h3 { font-size: calc(15px * var(--type-k)); margin: 0 0 var(--space-4h); overflow-wrap: anywhere; }
+.tenant-administration h2 { margin: 0; font-size: var(--text-xl); }
+.tenant-administration h3 { font-size: var(--text-lg); margin: 0 0 var(--space-4h); overflow-wrap: anywhere; }
 .tenant-administration .note { padding: 0; color: var(--ink-muted); line-height: 1.5; }
 .tenant-administration ul { list-style: none; padding: 0; margin: var(--space-3h) 0; }
 .administration-targets li, .administration-memberships li { border-bottom: 1px solid var(--line); }

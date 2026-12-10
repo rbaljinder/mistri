@@ -6,7 +6,7 @@
    dimmed text at 13px, the same step the landing's footer uses. */
 .app-footer {
   display: grid; gap: var(--space-3h);
-  margin-top: var(--space-7); padding: var(--field-gap) var(--space-4h) 28px;
+  margin-top: var(--space-7); padding: var(--field-gap) var(--space-4h) var(--space-7);
   border-top: 1px solid var(--line);
   color: var(--ink-muted); font-size: var(--text-base);
 }

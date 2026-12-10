@@ -273,7 +273,7 @@
 @media (hover: hover) { .assistant-conv:hover .assistant-conv-when { visibility: hidden; } }
 @media (hover: none) {
   .assistant-conv-menu { display: block; }
-  .assistant-conv-when { margin-right: 28px; }
+  .assistant-conv-when { margin-right: var(--space-7); }
 }
 /* A row's ⋯ is one quiet trailing mark, not a box: on touch, where it always shows, a row of boxes was noise. */
 .assistant-conv-more {

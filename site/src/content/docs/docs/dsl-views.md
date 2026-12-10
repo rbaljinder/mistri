@@ -437,6 +437,12 @@ narrows), `windows`, `icon`, `title` and `width` (`full`, `two-thirds`,
 | `views.*[kind=dashboard].sections[][kind=view].listTab` | string | Stable | One of the view's tabs by its address word, as its URL carries it; a label is refused. Default: its first tab. |
 | `views.*[kind=dashboard].sections[][kind=view].view` | string | Stable | A list view's key. Used in `examples/apps/lintel/app.ts`. |
 
+## `views.*[kind=dashboard].sections[][kind=webhooks]`
+
+| Key | Type | Status | What it does |
+| --- | --- | --- | --- |
+| `views.*[kind=dashboard].sections[][kind=webhooks].kind` |  | Stable |  One of `webhooks`. Used in `examples/apps/lintel/pages/maintenance_request.ts`. |
+
 ## `views.*[kind=dashboard].window`
 
 | Key | Type | Status | What it does |

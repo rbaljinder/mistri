@@ -735,3 +735,43 @@ test('experiment activation does not depend on a published result and sends only
   });
   expect(request.mock.calls.some(([path]) => path.endsWith('/results'))).toBe(false);
 });
+
+test('ExperimentResults renders sequential mSPRT monitoring and Welch continuous metric statistics', async () => {
+  const { computeConsoleExperimentSupplements } = await import('../../../server/experiments/results.js');
+  const res = experimentResult(true);
+  const supplements = computeConsoleExperimentSupplements(res.statistics, {
+    continuousMetrics: [
+      {
+        id: 'revenue_per_user',
+        label: 'Revenue per user',
+        unit: 'USD',
+        control: { n: 500, mean: 42.0, variance: 115 },
+        arms: [{ arm: 'b', summary: { n: 500, mean: 48.2, variance: 120 } }],
+      },
+    ],
+  });
+  render(
+    <ExperimentResults
+      evidence={{
+        result: res,
+        canDecide: true,
+        sequential: supplements.sequential,
+        continuous: supplements.continuous,
+      }}
+      request={vi.fn() as ConsoleRequest}
+      id="flag"
+      revision={3}
+    />,
+  );
+  const seqRegion = screen.getByRole('region', { name: 'Sequential monitoring (mSPRT)' });
+  expect(within(seqRegion).getByText('e-value (λ)')).toBeInTheDocument();
+  expect(within(seqRegion).getByText('Always-valid p')).toBeInTheDocument();
+  expect(within(seqRegion).getByText('Stopping boundary')).toBeInTheDocument();
+  expect(within(seqRegion).getByText('Crossed · favors variant')).toBeInTheDocument();
+
+  const contRegion = screen.getByRole('region', { name: 'Continuous metrics (Welch)' });
+  expect(within(contRegion).getByText('Revenue per user')).toBeInTheDocument();
+  expect(within(contRegion).getByText('48.20 USD')).toBeInTheDocument();
+  expect(within(contRegion).getByText('+6.20 USD')).toBeInTheDocument();
+  expect(within(contRegion).getByText('Significant lift')).toBeInTheDocument();
+});

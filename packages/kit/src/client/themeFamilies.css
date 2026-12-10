@@ -46,7 +46,7 @@
    base's underline under the block is gone for a plain item as for a group. */
 :root[data-theme-style] .app-mode .topbar .tn-item { align-self: center; padding-block: var(--space-2h); border-radius: var(--radius); }
 :root[data-theme-style] .app-mode .topbar .tn-item[aria-current="true"]::after { display: none; }
-:root[data-theme-style] .brand-name { font-size: calc(17px * var(--type-k)); font-weight: 600; letter-spacing: var(--track-title); }
+:root[data-theme-style] .brand-name { font-size: var(--text-lg); font-weight: 600; letter-spacing: var(--track-title); }
 /* Three steps of heading (the style.css tokens): a list names itself at the
    list title's step — in the crumb bar (features.css), or over a list with
    no bar of its own — and a record and a dashboard are named a step up. */
@@ -135,38 +135,21 @@
 :root[data-theme-style] tbody th:where(:not([data-slot], .nx-table *, .nx-csv-table *)) { border-bottom: 1px solid var(--line); background: transparent; }
 /* Where the ground is a panel's — a peek, a dialog — the header takes it. */
 :root[data-theme-style] :is(.peekpanel,[data-slot='dialog-content'][data-kind='modal']) th { background: var(--surface); }
-/* A form's lines are a form, not a data table: their head is the grid's own quiet caption row (FormLines.css), on
-   whatever ground the form stands. Without this the head took the page's ground, a grey band across a white form. */
-:root[data-theme-style] .form-lines-grid th { background: none; font: 500 var(--text-sm) var(--sans); border-bottom: 1px solid var(--line); }
 :root[data-theme-style] td:where(:not([data-slot], .nx-table *, .nx-csv-table *)) { border-bottom: 1px solid var(--line); }
 @media (hover: hover) { :root[data-theme-style] tbody tr:hover td:where(:not([data-slot], .nx-table *, .nx-csv-table *)) { background: var(--raised); } }
 :root[data-theme-style] .grid-totals td { background: var(--ground); border-top: 1px solid var(--ink); }
 
-/* A board's lanes stand under a rule in the ink instead of in a box, and a
-   board of rows keeps the rule on its lane heads alone: a cell is a place,
-   not a box. A border keeps its width and only its colour goes, so a lane or
-   a cell does not move when a carried card lights its edge in the accent
-   (the drop mark). */
-:root[data-theme-style] .triage-lane { border-color: transparent; border-top: var(--rules-weight, 2px) solid var(--rules-section, var(--ink)); border-radius: 0; background: transparent; padding: var(--space-3h) 0 0; }
-:root[data-theme-style] .triage-lane-head { border-bottom: 0; }
-:root[data-theme-style] .triage-lane-top { border-top: var(--rules-weight, 2px) solid var(--rules-section, var(--ink)); padding: var(--space-3h) 0 0; }
-:root[data-theme-style] .triage-cell { border-top-color: transparent; padding: var(--space-2h) 0 var(--space-3); }
-:root[data-theme-style] .triage-lane.is-over { border-color: var(--accent); }
 /* A dashboard's board: the lane's name under the same rule, its count chip beside it. */
 :root[data-theme-style] .board-lane-head { border-bottom: 0; border-top: var(--rules-weight, 2px) solid var(--rules-section, var(--ink)); padding-top: var(--space-3); margin-bottom: var(--space-3); gap: var(--space-3); font: 600 var(--text-md) var(--sans); }
 /* A dashboard's board and a list's are one board, dressed one way: the
    lane's name in the text's ink with its count as a chip, and each card its
    title over its quieter lines. They were two — a dashboard's with dots and
    chips, a list's with small grey heads and bare counts — for the same lanes. */
-:root[data-theme-style] .triage-lane-label { font: 600 var(--text-md) var(--sans); color: var(--ink); }
 :root[data-theme-style] :is(.board-lane-count, .triage-lane-count) { padding: 0 var(--space-3); border-radius: 999px; background: var(--raised); border: 1px solid var(--line); font: 500 var(--text-sm)/1.6 var(--sans); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
-:root[data-theme-style] .triage-lane-count.is-over { color: var(--status-warning); }
 /* A board's card is a card: a theme that names its panel corner (shape.radius.panel) rounds it with its panels and stat
    cards; a look that names none keeps its control's corner on a card this small (design.md, Shape). */
 :root[data-theme-style] :is(.board-card, .triage-card) { background: var(--surface); border: 1px solid var(--line); border-radius: var(--panel-radius, var(--radius)); --card-pad: var(--space-4h); padding: var(--space-4) var(--space-4h); gap: var(--space-2h); }
-:root[data-theme-style] .triage-card.has-menu { padding-right: max(var(--space-7), var(--card-menu-column, 34px)); }
 @media (hover: hover) { :root[data-theme-style] :is(.board-card, .triage-card):hover { border-color: var(--line-strong); } }
-:root[data-theme-style] .triage-card.is-selected { border-color: var(--accent); }
 :root[data-theme-style] :is(.board-card-title, .triage-card-title) { font: 500 var(--text-md) var(--sans); }
 :root[data-theme-style] :is(.board-card-line, .triage-card-subtitle) { font-size: var(--text-sm); color: var(--ink-muted); }
 
@@ -182,7 +165,7 @@
 :root[data-theme-style] .dash-window[aria-pressed="true"] { background: var(--surface); border-color: var(--line); box-shadow: var(--shadow-control); }
 :root[data-theme-style] .dash-strip .home-card,
 :root[data-theme-style] .dash-strip .home-card:nth-child(n) { background: var(--surface); border: var(--panel-border-width, 1px) solid var(--line); border-radius: var(--radius-lg); padding: var(--space-5) var(--field-gap); }
-:root[data-theme-style] .home-card-value { font: 600 calc(30px * var(--type-k))/1.15 var(--sans); letter-spacing: var(--track-display); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+:root[data-theme-style] .home-card-value { font: 600 calc(var(--text-xl) * 1.5)/1.15 var(--sans); letter-spacing: var(--track-display); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 :root[data-theme-style] .home-card-label { font: 500 var(--text-base) var(--sans); color: var(--ink-muted); }
 /* Figures that stand in columns or beside each other are tabular in every look: a table's cells and heads, a
    metric, a change, a chart's axis and legend, a record's values. Proportional figures set "1,111" narrower
@@ -193,7 +176,7 @@
 :root[data-theme-style] :is(td, th, .home-card-value, .dash-delta, .chart-tick, .chart-legend, .chart-tip-card, .pbd-count, .page-field > dd, .page-fact, .matrix-cell) { font-variant-numeric: tabular-nums; }
 
 @media (max-width: 700px) {
-  :root[data-theme-style] :is(.root-current, .dash-head .applist-title) { font-size: calc(22px * var(--type-k)); }
+  :root[data-theme-style] :is(.root-current, .dash-head .applist-title) { font-size: calc(var(--text-xl) * 1.1); }
 }
 
 /* The shared kit every look starts from: soft shadows, ruled tables, dotted
@@ -382,7 +365,7 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
 :root[data-theme-style] .pbd-fill { background: var(--chart-1); border-right: 0; }
 :root[data-theme-style] .pbd-fill.is-toned { background: var(--bar-ink); }
 /* The palette: a search field over grouped results, the current one tinted. */
-:root[data-theme-style] .palette-input { padding: var(--space-4h) var(--space-5); font: calc(15px * var(--type-k)) var(--sans); }
+:root[data-theme-style] .palette-input { padding: var(--space-4h) var(--space-5); font: var(--text-md) var(--sans); }
 :root[data-theme-style] .palette-input:focus { border-bottom-color: var(--line); }
 /* Its magnifier's room, said after the padding above so the placeholder starts clear of the mark. */
 :root[data-theme-style] .palette-glyph + .palette-input { padding-inline-start: calc(var(--space-5) + 16px + var(--space-3)); }
@@ -1392,7 +1375,7 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
       inset-inline-start: 0;
       width: var(--hero-avatar);
       height: var(--hero-avatar);
-      font-size: calc(22px * var(--type-k));
+      font-size: calc(var(--text-xl) * 1.1);
     }
     @media (max-width: 600px) {
       :root[data-look-header='hero'] .app-mode .page-head.has-record.is-room.has-avatar {

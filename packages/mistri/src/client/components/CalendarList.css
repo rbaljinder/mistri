@@ -14,7 +14,7 @@
   }
   .calendar-title {
     margin: 0;
-    font: 600 calc(18px * var(--type-k)) var(--sans);
+    font: 600 var(--text-xl) var(--sans);
     letter-spacing: -0.01em;
   }
   .calendar-nav {

@@ -216,7 +216,7 @@ function attest(db: DatabaseSync, owner: TenantStoreBinding): void {
   )
     denyLayout(layoutRefusal('The tenant store', row?.version, SQLITE_TENANT_STORE_VERSION));
 }
-function readSqliteMembershipDisplayName(
+export function readSqliteMembershipDisplayName(
   db: DatabaseSync,
   owner: TenantStoreBinding,
   tenantId: string,

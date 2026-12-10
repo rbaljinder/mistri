@@ -32,7 +32,7 @@
 .spark-area { display: none; stroke: none; }
 /* A donut's middle says what its figure counts, under it; each legend row ends with its share, in a column of its own
    so the shares line up, the value beside it in the quieter ink. */
-.chart-donut-caption { font: 400 calc(2.6px * var(--type-k)) var(--sans); fill: var(--ink-muted); }
+.chart-donut-caption { font: 400 calc(2.6px * var(--type-k)) var(--sans); fill: var(--ink-muted); /* off-scale: SVG 40x40 viewBox user units */ }
 .chart-legend-share { flex: none; min-width: 3.2em; text-align: right; font: 600 var(--text-sm) var(--mono); color: var(--ink); font-variant-numeric: tabular-nums; }
 /* Several lines: the legend's dots and the one-series picker over the plot, the hover card beside the cursor. The
    plot is the card's ground, so the card is laid over it and never pushes the page. */
@@ -126,7 +126,7 @@
 .chart-point-hit { fill: transparent; }
 .chart-point-drill:focus-visible { outline: none; }
 .chart-point-drill:focus-visible .chart-dot { stroke-width: 3.5; }
-.chart-donut-total { font: 600 calc(5px * var(--type-k)) var(--sans); font-variant-numeric: tabular-nums; fill: var(--ink); }
+.chart-donut-total { font: 600 calc(5px * var(--type-k)) var(--sans); font-variant-numeric: tabular-nums; fill: var(--ink); /* off-scale: SVG 40x40 viewBox user units */ }
 .chart-legend { list-style: none; margin: 0; padding: 0; min-width: 0; flex: 1; }
 /* A donut's legend is a short list: its values stay within reach of their names, not a half-width away. */
 .chart-donut-wrap .chart-legend { flex: 1 1 13rem; max-width: 24rem; }

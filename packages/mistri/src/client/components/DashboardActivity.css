@@ -29,7 +29,7 @@
 .activity-search input { flex: 1; min-width: 0; padding: var(--space-2h) 0; border: 0; background: none; color: var(--ink); font: var(--text-md) var(--sans); outline: none; }
 .activity-search input::placeholder { color: var(--ink-subtle); }
 .activity-count { margin: var(--space-1) 0 0; color: var(--ink-muted); font-size: var(--text-base); }
-.activity-count strong { color: var(--ink); font-size: calc(15px * var(--type-k)); font-weight: 600; font-variant-numeric: tabular-nums; }
+.activity-count strong { color: var(--ink); font-size: var(--text-md); font-weight: 600; font-variant-numeric: tabular-nums; }
 .activity-list { margin: 0; padding: 0; list-style: none; }
 .activity-entry { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: var(--space-4); padding: var(--space-3h) 0; }
 .activity-entry + .activity-entry { border-top: 1px solid var(--line); }

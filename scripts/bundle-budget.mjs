@@ -127,12 +127,16 @@ const EMBED = join(ROOT, 'packages/mistri/dist/embed/react');
    466.0 KB / 61.9 KB br; lowered ~3% above.
 
    Lowered for 1.3.1: `site` script measured 896.3 KB raw / 249.9 KB br (>5% under 978 KB / 272 KB after lazy-loading
-   `tenantTransport.ts`); lowered to ~3% above (946,000 raw / 264,000 br). */
+   `tenantTransport.ts`); lowered to ~3% above (946,000 raw / 264,000 br).
+
+   Lowered for 1.8.2 CSS slimdown: extracted non-SSR room, workbench, and lazy-component CSS into `roomParts.css`
+   (awaited via `visualTheme.ts`) and lazy component sheets. Measured: public style 423.9 KB / 55.4 KB br, site style
+   428.0 KB / 56.3 KB br, app style 428.7 KB / 56.6 KB br; lowered to ~4% above. */
 export const BUDGET = {
   mistri: {
-    public: { script: { raw: 889_000, br: 247_000 }, style: { raw: 487_000, br: 64_200 } },
-    site: { script: { raw: 946_000, br: 264_000 }, style: { raw: 491_000, br: 65_100 } },
-    app: { script: { raw: 1_701_000, br: 481_000 }, style: { raw: 492_000, br: 65_400 } },
+    public: { script: { raw: 889_000, br: 247_000 }, style: { raw: 452_000, br: 59_100 } },
+    site: { script: { raw: 946_000, br: 264_000 }, style: { raw: 456_000, br: 60_000 } },
+    app: { script: { raw: 1_701_000, br: 481_000 }, style: { raw: 457_000, br: 60_300 } },
   },
 };
 
@@ -180,8 +184,10 @@ export const EMBED_BUDGET = {
      Lowered with the dependency refresh (Vite 8.4 / Rolldown 1.3): measured 769,121 raw (over 5% under 810,000); reset
      about 3% above.
      Lowered for 1.2.0 CSS slimdown (Workbench CSS extracted out of index.html): measured 710.8 KB / 99.8 KB br; set
-     ~3% above. */
-  shell: { raw: 750_000, br: 105_400 },
+     ~3% above.
+     Lowered for 1.8.2 CSS slimdown (`roomParts.css` + lazy component sheets extracted): measured 659.8 KB / 95.9 KB br;
+     set ~4% above. */
+  shell: { raw: 704_000, br: 102_200 },
 };
 
 /* The chrome's words in a language besides English (vite.config.ts LOCALE_GROUP, src/client/copy/<lang>.ts), one chunk

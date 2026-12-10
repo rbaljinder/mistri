@@ -34,12 +34,12 @@
 .branding-preview-record { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3h) var(--space-4); }
 /* The name takes what is left of the row and may not shrink past a few words; when the pill and the button do not fit
    beside it they wrap beneath, so no card is wider than its cell and none is cut by the next. */
-.branding-preview-record strong { flex: 1 1 7rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(15px * var(--type-k)); }
+.branding-preview-record strong { flex: 1 1 7rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-md); }
 .branding-preview-pill { padding: var(--space-1) var(--space-3); border-radius: 999px; background: var(--bp-accent-soft); color: var(--bp-accent); font-size: var(--text-sm); font-weight: 600; }
 .branding-preview-button { display: inline-block; padding: var(--space-2) var(--space-3h); border-radius: var(--bp-radius); background: var(--bp-accent); color: var(--bp-surface); font-size: var(--text-sm); font-weight: 600; }
 .branding-preview-stat { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: var(--space-1) var(--space-4); padding: var(--space-3h) var(--space-4); }
 .branding-preview-stat > span:first-child { grid-column: 1 / -1; color: var(--bp-muted); font-size: var(--text-sm); }
-.branding-preview-stat strong { font-size: calc(22px * var(--type-k)); font-variant-numeric: tabular-nums; }
+.branding-preview-stat strong { font-size: calc(var(--text-xl) * 1.1); font-variant-numeric: tabular-nums; }
 .branding-preview-bars { display: flex; align-items: end; gap: var(--space-1h); height: 28px; }
 .branding-preview-bars i { width: 6px; background: var(--bp-chart); }
 .branding-preview .branding-preview-email { display: grid; gap: var(--space-3); padding: 0 0 var(--space-4); background: var(--bp-ground); }

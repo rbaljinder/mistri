@@ -95,7 +95,7 @@
 }
 .rich-menu-h2 {
   font-weight: 600;
-  font-size: calc(15px * var(--type-k));
+  font-size: var(--text-lg);
 }
 .rich-menu-h3 {
   font-weight: 600;

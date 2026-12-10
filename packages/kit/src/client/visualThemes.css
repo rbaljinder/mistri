@@ -115,7 +115,7 @@
    header takes them from the App's width and gutter (features.css). */
 :root[data-visual-theme] .topbar:not([data-header-width="content"]) { padding-inline: var(--space-6); }
 :root[data-visual-theme] .brand { gap: var(--space-4); }
-:root[data-visual-theme] .brand-name { font-size: calc(19px * var(--type-k)); font-weight: 700; }
+:root[data-visual-theme] .brand-name { font-size: var(--text-xl); font-weight: 700; }
 :root[data-visual-theme] .brand-mark { width: 17px; height: 17px; border-width: 3px; }
 :root[data-visual-theme] .brand-mark::after { left: 13px; top: 4px; width: 9px; height: 3px; }
 :root[data-visual-theme] .app-mode .topbar {
@@ -285,7 +285,7 @@
 /* A label sits on its value and the next pair starts a step below: the ratio
    says "next field", not the size. At 22px rows and 6px under a label, a
    record's nine fields spread down most of a screen. */
-:root[data-visual-theme] .page-field-grid { gap: var(--space-4h) 28px; grid-template-columns: var(--page-field-columns, repeat(auto-fit, minmax(min(100%, var(--page-field-min, 18rem)), 1fr))); }
+:root[data-visual-theme] .page-field-grid { gap: var(--space-4h) var(--space-7); grid-template-columns: var(--page-field-columns, repeat(auto-fit, minmax(min(100%, var(--page-field-min, 18rem)), 1fr))); }
 /* Not in a property rail, whose caption and value sit side by side on its own grid (page.css). */
 :root[data-visual-theme] :not(.page-properties) > .page-field { gap: var(--space-1h); }
 /* Figures in a record's fields line up as a table's do. */
@@ -367,7 +367,7 @@
   :root[data-visual-theme] body.app-topnav:not(.app-custom-gutter) .topbar[data-header-width="content"] { --app-shell-outer-gutter: 4px; }
   :root[data-visual-theme] body.app-topnav .topbar { padding-block: var(--space-2); }
   :root[data-visual-theme] body.app-topnav .topbar:not([data-header-width="content"]) { padding-inline: var(--space-5); }
-  :root[data-visual-theme] .brand-name { font-size: calc(18px * var(--type-k)); }
+  :root[data-visual-theme] .brand-name { font-size: var(--text-lg); }
   :root[data-visual-theme] .dash-strip .home-cards { gap: var(--space-4) var(--field-gap); }
   :root[data-visual-theme] .dash-strip .home-card { padding-block: var(--space-4); }
   :root[data-visual-theme] .home-card-value { font-size: var(--type-record-title); }
@@ -455,7 +455,7 @@ body.type-mono { --mono: var(--code); --data-face: var(--code); }
    page's text box was 36px and its date 41px). Composite field boxes keep their own internal padding. */
 :root[data-visual-theme] :is([data-slot='dialog-content'][data-kind='modal'], .form-page, .insert-form, .command-field, .insert-field, .signin-form, .front-search-form, .account-profile-field, .confirm,[data-slot='field'])
   :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="hidden"], [type="color"], [type="file"], .picker-input), select, [data-slot='select-trigger'], .record-picker-trigger),
-:root[data-visual-theme] [data-slot='input']:not(textarea) { padding-block: 7px; padding-left: var(--space-3h); line-height: 20px; }
+:root[data-visual-theme] [data-slot='input']:not(textarea) { padding-block: calc(var(--space-3) - 1px); padding-left: var(--space-3h); line-height: 20px; }
 :root[data-visual-theme] :is([data-slot='dialog-content'][data-kind='modal'], .form-page, .insert-form, .command-field, .insert-field, .signin-form, .front-search-form, .account-profile-field, .confirm,[data-slot='field']) textarea { min-height: 72px; padding: var(--space-3) var(--space-3h); line-height: 1.45; }
 :root[data-visual-theme] .picker { padding-block: var(--space-1); padding-left: var(--space-3); font-family: var(--sans); }
 :root[data-visual-theme] .picker .picker-input { min-height: 0; border: 0; border-radius: 0; background: none; box-shadow: none; outline: none; font-size: var(--text-md); }

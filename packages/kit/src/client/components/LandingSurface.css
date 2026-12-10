@@ -7,7 +7,7 @@
 /* The column is 68rem up to a 1440px desk, then grows with the window to 80rem at 1920, as a wide App frame is: held
    at 68rem, a 1920px desk drew the page in its middle half, 450px of ground either side. At or under 1440 the clamp
    is its floor, so a laptop and a phone draw exactly what they did. */
-.front { width: min(var(--front-width, clamp(68rem, 40vw + 32rem, 80rem)), 100%); margin: 0 auto; padding: 72px var(--space-7) var(--space-8); overflow-wrap: anywhere; }
+.front { width: min(var(--front-width, clamp(68rem, 40vw + 32rem, 80rem)), 100%); margin: 0 auto; padding: calc(var(--space-8) + var(--space-6)) var(--space-7) var(--space-8); overflow-wrap: anywhere; }
 .front p { margin: 0; max-width: 65ch; line-height: 1.6; }
 .front .eyebrow { font: 500 var(--text-xs) var(--mono); letter-spacing: var(--track-caps); text-transform: uppercase; color: var(--ink-muted); }
 /* The headline is the display step of the type scale (style.css), in the
@@ -16,21 +16,21 @@
   margin: 0; max-width: 22ch; font-family: var(--heading-font, var(--sans)); font-size: var(--type-display); line-height: 1.1;
   font-weight: var(--heading-weight); letter-spacing: var(--track-display); text-wrap: balance;
 }
-.front h2 { margin: 0; font: 600 calc(22px * var(--type-k))/1.25 var(--sans); letter-spacing: var(--track-title); text-wrap: balance; }
-.front h3, .front-items h2 { margin: 0 0 var(--space-2h); font: 600 calc(15px * var(--type-k))/1.35 var(--sans); letter-spacing: 0; }
+.front h2 { margin: 0; font: 600 calc(var(--text-xl) * 1.1)/1.25 var(--sans); letter-spacing: var(--track-title); text-wrap: balance; }
+.front h3, .front-items h2 { margin: 0 0 var(--space-2h); font: 600 var(--text-lg)/1.35 var(--sans); letter-spacing: 0; }
 
-.front-hero { display: grid; gap: var(--space-5); padding-bottom: 64px; }
+.front-hero { display: grid; gap: var(--space-5); padding-bottom: calc(var(--space-8) + var(--space-5)); }
 .front-hero-text { display: grid; gap: var(--space-5); align-content: center; min-width: 0; }
 /* The facts under the headline, a dot between each two. A line that wraps
    starts with a fact, not a dot: every fact leads with its dot, and the list
    is drawn one dot's width to the left with that strip clipped, so the dot
    that would open a line falls outside it. */
 .front-highlights {
-  list-style: none; margin: 0 0 0 -22px; padding: 0; display: flex; flex-wrap: wrap; clip-path: inset(0 0 0 22px);
+  list-style: none; margin: 0 0 0 calc(-1 * var(--space-6)); padding: 0; display: flex; flex-wrap: wrap; clip-path: inset(0 0 0 var(--space-6));
   color: var(--ink-muted); font: 500 var(--text-base) var(--sans);
 }
 .front-highlights li { white-space: nowrap; }
-.front-highlights li::before { content: '\00b7'; display: inline-block; width: 22px; text-align: center; }
+.front-highlights li::before { content: '\00b7'; display: inline-block; width: var(--space-6); text-align: center; }
 
 /* A hero with a photo. The photo's box is sized before the photo arrives —
    nothing moves — and the photo fills it. Split: words left, photo right at
@@ -52,7 +52,7 @@
    the size of the lede's smaller sibling so they read as reasons and not as fine print. A phone keeps them under the
    actions. */
 @media (min-width: 1024px) {
-  .front-hero-beside { grid-template-columns: minmax(0, 3fr) minmax(16rem, 2fr); column-gap: 64px; align-items: center; }
+  .front-hero-beside { grid-template-columns: minmax(0, 3fr) minmax(16rem, 2fr); column-gap: calc(var(--space-8) + var(--space-5)); align-items: center; }
   .front-hero-beside .front-hero-search { grid-column: 1 / -1; }
   .front-hero-points { padding-inline-start: var(--space-7); border-inline-start: 1px solid var(--line); }
   .front-hero-points [data-slot='icon-rows'] { gap: var(--space-5); font-size: var(--text-md); line-height: 1.45; }
@@ -79,15 +79,15 @@
 @media (hover: hover) { .front-hero-overlay .front-hero-text .front-action-primary:hover { background: color-mix(in srgb, var(--lightbox-ink) 82%, var(--lightbox-ground)); } }
 .front-hero-overlay .front-hero-text .front-action-secondary { color: var(--lightbox-ink); border-color: var(--lightbox-line); }
 @media (hover: hover) { .front-hero-overlay .front-hero-text .front-action-secondary:hover { background: var(--lightbox-line); border-color: var(--lightbox-ink); } }
-.front-hero-overlay .front-hero-search { grid-row: 2; position: relative; z-index: 1; margin: calc(-1 * var(--space-8)) 28px 0; }
+.front-hero-overlay .front-hero-search { grid-row: 2; position: relative; z-index: 1; margin: calc(-1 * var(--space-8)) var(--space-7) 0; }
 .front-hero-overlay .front-hero-search .front-search-form { box-shadow: var(--shadow-pop); }
-.front-lede { font-size: calc(18px * var(--type-k)); color: var(--ink-muted); }
+.front-lede { font-size: var(--text-lg); color: var(--ink-muted); }
 .front-hero .front-actions { margin-top: var(--space-4); }
 .front-actions { display: flex; flex-wrap: wrap; gap: var(--space-4); }
 .front-action {
   display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 var(--space-5);
   border: 1px solid transparent; border-radius: var(--control-radius, var(--radius));
-  font: 500 calc(15px * var(--type-k)) var(--sans); text-decoration: none;
+  font: 500 var(--text-md) var(--sans); text-decoration: none;
 }
 .front-action-primary { background: var(--primary, var(--accent)); color: var(--on-primary, var(--on-accent)); }
 
@@ -102,7 +102,7 @@
 /* The 40px-and-up seam between sections is the hierarchy. */
 .front-section { display: grid; gap: var(--space-6); padding: var(--space-8) 0; border-top: 1px solid var(--line); }
 .front-section > p { color: var(--ink-muted); }
-.front-items { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 28px var(--section-seam); }
+.front-items { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: var(--space-7) var(--section-seam); }
 .front-items p { color: var(--ink-muted); }
 .front-steps .front-items { counter-reset: front-step; }
 .front-steps .front-items > li { counter-increment: front-step; }
@@ -145,9 +145,9 @@
 
 .front-links { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-3h) var(--space-7); }
 .front-links a { color: var(--link); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
-.front-contact .front-links a { font-size: calc(15px * var(--type-k)); }
+.front-contact .front-links a { font-size: var(--text-md); }
 
-.front-footer { display: grid; gap: var(--space-4); padding-top: 28px; border-top: 1px solid var(--line); color: var(--ink-muted); font-size: var(--text-base); }
+.front-footer { display: grid; gap: var(--space-4); padding-top: var(--space-7); border-top: 1px solid var(--line); color: var(--ink-muted); font-size: var(--text-base); }
 .front-footer .front-links { gap: var(--space-3) var(--field-gap); }
 
 body.landing-mode .sidebar, body.landing-mode .sidebar-reveal, body.landing-mode #topnav, body.landing-mode .querybar,
@@ -161,7 +161,7 @@ body.landing-mode .brand { min-width: 0; max-width: 100%; pointer-events: none; 
 @media (max-width: 600px) {
   .front { padding: var(--section-seam) var(--space-5) var(--space-7); }
   .front-lede { font-size: var(--text-lg); }
-  .front-hero { padding-bottom: 44px; }
+  .front-hero { padding-bottom: var(--space-8); }
   .front-section { padding: var(--section-seam) 0; }
   .front-action { flex: 1 1 100%; }
   .front-search .front-search-form, .front-hero-search .front-search-form { grid-template-columns: minmax(0, 1fr); padding: var(--space-5); }

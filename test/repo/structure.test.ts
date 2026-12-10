@@ -379,6 +379,8 @@ const TENANT_IMPORTERS = [
   'packages/mistri/src/server/maintenance.ts',
   'packages/mistri/src/server/policy.ts',
   'packages/mistri/src/server/policy/appTenantPolicy.ts',
+  // Direct-to-bucket presigned uploads enforce optional tenant storage quotas before presign and on commit.
+  'packages/mistri/src/server/files/presignedUpload.ts',
   // The store registry names the tenant stores' layouts beside every other store's, so one upgrade reads them all.
   'packages/mistri/src/server/storeLayouts.ts',
 ];

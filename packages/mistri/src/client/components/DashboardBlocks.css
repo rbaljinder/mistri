@@ -40,7 +40,7 @@
   background: color-mix(in srgb, var(--accent) 12%, var(--surface)); color: var(--accent-ink);
   font: 600 var(--text-xs)/16px var(--sans); letter-spacing: 0.01em;
 }
-.dashboard-note.is-banner .dashboard-note-title { font-size: calc(19px * var(--type-k)); line-height: 1.3; }
+.dashboard-note.is-banner .dashboard-note-title { font-size: var(--text-xl); line-height: 1.3; }
 .dashboard-note.is-banner .dashboard-note-text { margin-top: var(--space-2h); font-size: var(--text-base); }
 .dashboard-note.is-banner .dashboard-note-action { gap: var(--space-2h); margin-top: var(--space-4h); }
 /* On a phone the picture leads, a band over the words. */
@@ -168,7 +168,7 @@ a.dash-step-card { text-decoration: none; }
   /* Aligned with the head and the body's centered column, above the grid
      and outside it — a control row is not a section. */
   .dash-controls {
-    display: flex; align-items: center; gap: var(--space-2) 18px; flex-wrap: wrap;
+    display: flex; align-items: center; gap: var(--space-2) var(--field-gap); flex-wrap: wrap;
     width: 100%; padding: var(--space-4) var(--space-4h) var(--space-2);
   }
   /* The period pills and the filters stand together in one group; a filter pushed to the far edge read as another bar. */
@@ -267,7 +267,7 @@ a.dash-step-card { text-decoration: none; }
   }
   .dash-cards-section .dash-list-head { margin-bottom: var(--space-5); }
   /* Dashboards with supporting content flow independently in each column. */
-  .dashboard-layout.page-layout { grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr); padding: 0 var(--space-4h) 56px; }
+  .dashboard-layout.page-layout { grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr); padding: 0 var(--space-4h) calc(var(--space-8) + var(--space-3)); }
   .dashboard-layout > .dash-body { padding: 0; align-content: start; }
   .dashboard-layout > .page-aside { border: 0; padding: 0; }
   .dashboard-layout .page-aside .dash-body { padding: 0; }
@@ -275,7 +275,7 @@ a.dash-step-card { text-decoration: none; }
   @media (max-width: 1100px) {
     .dashboard-layout.page-layout { grid-template-columns: minmax(0, 1fr); }
   }
-  .dashboard-layout .page-aside .dashboard-note-title { font-size: calc(17px * var(--type-k)); line-height: 1.35; }
+  .dashboard-layout .page-aside .dashboard-note-title { font-size: var(--text-lg); line-height: 1.35; }
   /* ---------- A metric that opens its list, and the aside's lists ----------
      A metric naming a view (`view`) is a way in, and says so: an arrow after
      its label, which moves toward the ink with the card's hover — colour only. */
@@ -316,4 +316,17 @@ a.dash-step-card { text-decoration: none; }
   @media (prefers-reduced-motion: reduce) { .dash-mini-name { transition: none; } }
   /* A command's button under its title and sentence (DashboardCommand.tsx): the sentence reads as a note's does. */
   .dash-command > [data-slot='button'] { margin-top: var(--space-4); }
+}
+
+@layer base {
+  .matrix { border-collapse: collapse; font: var(--text-sm) var(--mono); }
+  .matrix th, .matrix td { padding: var(--space-2h) var(--space-3); text-align: right; white-space: nowrap; }
+}
+
+@layer structure {
+  /* A folded matrix's cell is a box, not a table cell, and a box's height is its height rather than its least: at the
+     row's 32px its figure, under its column's name, was cut in half. */
+  body.app-mode .matrix-host[data-fold] .matrix-cell {
+    height: auto;
+  }
 }

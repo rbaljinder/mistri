@@ -11,6 +11,7 @@
  * - Durable workflow-step execution (`createDurableAgentWorkflow`)
  * - Multi-channel ingress (`bindAgentChannel`) for schedules, email, and webhooks
  */
+import { randomUUID } from 'node:crypto';
 import type { AssistantModel, ModelBlock, ModelMessage, ModelTool, ModelUsage } from '../assistant/assistantModel.js';
 import type { AssistantBlock } from '../assistant/assistantTools.js';
 import {
@@ -31,6 +32,12 @@ import {
 import { withModelFallback, type FallbackEntry, type WithModelFallbackOptions } from './providers.js';
 import { validateJsonSchema } from '../mcp/mcpSchema.js';
 import { isPermissionAllowed, type PermissionBroker, type PermissionMode } from './permissionBroker.js';
+import {
+  resolveAgentSessionStore,
+  type AgentSessionStore,
+  type OpenAgentSessionStoreOptions,
+  type StoredAgentSession,
+} from './postgresAgentStore.js';
 
 const DEFAULT_MAX_STEPS = 8;
 const DEFAULT_MAX_OUTPUT = 4096;
@@ -119,6 +126,8 @@ export interface AgentTurnResult {
   readonly totalTokens: number;
   readonly modelSteps: number;
   readonly stopReason: string;
+  /** Logical session id used for this turn (populated when `sessionId`, `sessionStore`, or `sessionStoreUrl` is set). */
+  readonly sessionId?: string;
   /** Populated when `stopReason === 'awaiting_approval'`. */
   readonly pendingToolCalls?: readonly PendingAgentToolCall[];
   /** JSON-serializable checkpoint to pass into `resumeAgentTurn` when `stopReason === 'awaiting_approval'`. */
@@ -138,8 +147,29 @@ export interface RunAgentOptions {
   readonly sandbox?: SandboxAdapter;
   /** Optional interactive permission broker (`plan` / `ask` / `auto` + mid-turn approval suspension). */
   readonly permissions?: PermissionBroker;
-  /** Optional logical session id propagated to permission requests and events. */
+  /** Optional logical session id propagated to permission requests, events, and durable session persistence. */
   readonly sessionId?: string;
+  /**
+   * Optional durable session & step-checkpoint store (e.g. `createPostgresAgentSessionStore(pool)`).
+   * Automatically persists step checkpoints, paused approval checkpoints, and turn transcripts without
+   * wiring `onStepCheckpoint` manually.
+   */
+  readonly sessionStore?: AgentSessionStore;
+  /**
+   * Optional PostgreSQL connection URL (`postgres://...`) used to automatically open and close a
+   * `PostgresAgentSessionStore` for this turn or workflow execution.
+   */
+  readonly sessionStoreUrl?: string;
+  /** Provision PostgreSQL agent tables when opening via `sessionStoreUrl` (default `true`). */
+  readonly sessionStoreProvision?: boolean;
+  /** Persist/hydrate session transcript in `sessionStore` (default `true`; set `false` when caller manages history directly). */
+  readonly persistSession?: boolean;
+  /** When `true` on `runAgentTurn`, resume from the latest persisted checkpoint for `sessionId` if one exists. */
+  readonly resumeLatestCheckpoint?: boolean;
+  /** Optional working directory recorded on persisted session rows (defaults to `process.cwd()`). */
+  readonly sessionCwd?: string;
+  /** Optional opener seam for `sessionStoreUrl` (primarily for tests and custom connection factories). */
+  readonly openSessionStoreFromUrl?: (url: string, options?: OpenAgentSessionStoreOptions) => Promise<AgentSessionStore>;
   readonly query?: AgentToolContext['query'];
   readonly readRecord?: AgentToolContext['readRecord'];
   readonly emit?: (event: AgentEvent) => void;
@@ -170,17 +200,25 @@ interface PendingCallStub {
   readonly input: Record<string, unknown>;
 }
 
-async function executeAgentTurn(
-  agent: AgentDefinition,
-  options: RunAgentOptions,
-  init:
-    | { readonly kind: 'start'; readonly userText: string }
-    | {
-        readonly kind: 'resume';
-        readonly checkpoint: AgentTurnCheckpoint;
-        readonly decisions: Readonly<Record<string, AgentToolApprovalDecision>>;
-      },
-): Promise<AgentTurnResult> {
+type TurnInit =
+  | { readonly kind: 'start'; readonly userText: string }
+  | {
+      readonly kind: 'resume';
+      readonly checkpoint: AgentTurnCheckpoint;
+      readonly decisions: Readonly<Record<string, AgentToolApprovalDecision>>;
+    };
+
+function lastStringUserMessage(messages: readonly ModelMessage[]): string | undefined {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const msg = messages[i];
+    if (msg?.role === 'user' && typeof msg.content === 'string' && msg.content.trim()) {
+      return msg.content;
+    }
+  }
+  return undefined;
+}
+
+async function executeAgentTurn(agent: AgentDefinition, options: RunAgentOptions, init: TurnInit): Promise<AgentTurnResult> {
   if (!hasRoleAccess(agent.roles, options.principal)) {
     throw new AgentValidationError(`Principal "${options.principal.accountId}" is not authorized to run agent "${agent.id}".`);
   }
@@ -190,6 +228,57 @@ async function executeAgentTurn(
     }
   }
 
+  const resolvedStore = await resolveAgentSessionStore({
+    sessionStore: options.sessionStore,
+    sessionStoreUrl: options.sessionStoreUrl,
+    provision: options.sessionStoreProvision ?? true,
+    openFromUrl: options.openSessionStoreFromUrl,
+  });
+
+  try {
+    const effectiveSessionId = options.sessionId ?? (resolvedStore ? `agent_${agent.id}_${randomUUID().slice(0, 12)}` : undefined);
+    const shouldPersistSession = Boolean(resolvedStore && effectiveSessionId && options.persistSession !== false);
+    const existingSession: StoredAgentSession | undefined =
+      resolvedStore && effectiveSessionId && shouldPersistSession ? await resolvedStore.store.loadSession(effectiveSessionId) : undefined;
+
+    let effectiveInit: TurnInit = init;
+    if (init.kind === 'start' && options.resumeLatestCheckpoint && resolvedStore && effectiveSessionId) {
+      const storedCp = await resolvedStore.store.loadLatestCheckpoint(effectiveSessionId);
+      if (storedCp && storedCp.checkpoint.version === 1 && storedCp.checkpoint.agentId === agent.id) {
+        effectiveInit = { kind: 'resume', checkpoint: storedCp.checkpoint, decisions: {} };
+      }
+    }
+
+    const hydratedHistory: readonly ModelMessage[] | undefined = options.history !== undefined ? options.history : existingSession?.history;
+
+    return await executeAgentTurnCore(agent, options, effectiveInit, {
+      store: resolvedStore?.store,
+      sessionId: effectiveSessionId,
+      persistSession: shouldPersistSession,
+      existingSession,
+      hydratedHistory,
+      originUserText: init.kind === 'start' ? init.userText : undefined,
+    });
+  } finally {
+    await resolvedStore?.close();
+  }
+}
+
+interface TurnPersistenceContext {
+  readonly store?: AgentSessionStore;
+  readonly sessionId?: string;
+  readonly persistSession: boolean;
+  readonly existingSession?: StoredAgentSession;
+  readonly hydratedHistory?: readonly ModelMessage[];
+  readonly originUserText?: string;
+}
+
+async function executeAgentTurnCore(
+  agent: AgentDefinition,
+  options: RunAgentOptions,
+  init: TurnInit,
+  persistence: TurnPersistenceContext,
+): Promise<AgentTurnResult> {
   const depth = options.depth ?? 0;
   const controller = new AbortController();
   const signal = options.signal ? AbortSignal.any([options.signal, controller.signal]) : controller.signal;
@@ -349,8 +438,9 @@ async function executeAgentTurn(
     ? withModelFallback(options.model, fallbackEntries, options.onFallback ? { onFallback: options.onFallback } : undefined)
     : options.model;
 
+  const priorHistory: readonly ModelMessage[] = persistence.hydratedHistory ?? [];
   const messages: ModelMessage[] =
-    init.kind === 'start' ? [...(options.history ?? []), { role: 'user', content: init.userText }] : [...init.checkpoint.messages];
+    init.kind === 'start' ? [...priorHistory, { role: 'user', content: init.userText }] : [...init.checkpoint.messages];
   const maxSteps = agent.limits?.maxSteps ?? DEFAULT_MAX_STEPS;
   const maxTokens = agent.limits?.maxTokens;
   const maxOutputTokens = agent.limits?.maxOutputTokens ?? DEFAULT_MAX_OUTPUT;
@@ -645,9 +735,39 @@ async function executeAgentTurn(
       totalTokens,
       modelSteps,
       stopReason: 'awaiting_approval',
+      ...(persistence.sessionId ? { sessionId: persistence.sessionId } : {}),
       pendingToolCalls,
       checkpoint,
     };
+  };
+
+  const persistPaused = async (paused: AgentTurnResult): Promise<AgentTurnResult> => {
+    if (persistence.store && persistence.sessionId && paused.checkpoint) {
+      await persistence.store.saveCheckpoint(persistence.sessionId, paused.checkpoint);
+      if (persistence.persistSession) {
+        const prevMeta = persistence.existingSession?.metadata ?? {};
+        const pendingUserText =
+          persistence.originUserText ??
+          (typeof prevMeta.pendingUserText === 'string' ? prevMeta.pendingUserText : lastStringUserMessage(paused.checkpoint.messages));
+        await persistence.store.saveSession({
+          id: persistence.sessionId,
+          cwd: options.sessionCwd ?? persistence.existingSession?.cwd ?? process.cwd(),
+          mode: options.permissions?.getMode() ?? persistence.existingSession?.mode ?? 'ask',
+          history: priorHistory,
+          configValues: persistence.existingSession?.configValues ?? {},
+          agentId: agent.id,
+          ...((options.principal.tenantId ?? persistence.existingSession?.tenantId)
+            ? { tenantId: options.principal.tenantId ?? persistence.existingSession?.tenantId }
+            : {}),
+          metadata: {
+            ...prevMeta,
+            paused: true,
+            ...(pendingUserText ? { pendingUserText } : {}),
+          },
+        });
+      }
+    }
+    return paused;
   };
 
   const runToolBatch = async (
@@ -723,7 +843,7 @@ async function executeAgentTurn(
       }
     }
     const batch = await runToolBatch(init.checkpoint.remainingToolCalls, resumedResults);
-    if (batch.paused) return batch.paused;
+    if (batch.paused) return await persistPaused(batch.paused);
     if (batch.results.length > 0) {
       messages.push({ role: 'user', content: batch.results });
     }
@@ -822,15 +942,54 @@ async function executeAgentTurn(
     }));
 
     const batch = await runToolBatch(callStubs, []);
-    if (batch.paused) return batch.paused;
+    if (batch.paused) return await persistPaused(batch.paused);
     messages.push({ role: 'user', content: batch.results });
-    await options.onStepCheckpoint?.(snapshotCheckpoint());
+    const stepCp = snapshotCheckpoint();
+    if (persistence.store && persistence.sessionId) {
+      await persistence.store.saveCheckpoint(persistence.sessionId, stepCp);
+    }
+    await options.onStepCheckpoint?.(stepCp);
   }
 
   const totalTokens = usage.input + usage.output + usage.cacheRead + usage.cacheWrite;
+  const finalText = textParts.join('');
+
+  if (persistence.store && persistence.sessionId && persistence.persistSession) {
+    const prevMeta = persistence.existingSession?.metadata ?? {};
+    const { paused: _paused, pendingUserText: storedPendingUser, ...cleanMeta } = prevMeta;
+    const nextHistory: ModelMessage[] = [...priorHistory];
+    const userPrompt =
+      init.kind === 'start'
+        ? init.userText
+        : typeof storedPendingUser === 'string' && storedPendingUser
+          ? storedPendingUser
+          : lastStringUserMessage(init.checkpoint.messages);
+    if (userPrompt) {
+      const lastPrev = nextHistory[nextHistory.length - 1];
+      if (!(lastPrev?.role === 'user' && lastPrev.content === userPrompt)) {
+        nextHistory.push({ role: 'user', content: userPrompt });
+      }
+    }
+    if (finalText) {
+      nextHistory.push({ role: 'assistant', content: finalText });
+    }
+    await persistence.store.saveSession({
+      id: persistence.sessionId,
+      cwd: options.sessionCwd ?? persistence.existingSession?.cwd ?? process.cwd(),
+      mode: options.permissions?.getMode() ?? persistence.existingSession?.mode ?? 'ask',
+      history: nextHistory,
+      configValues: persistence.existingSession?.configValues ?? {},
+      agentId: agent.id,
+      ...((options.principal.tenantId ?? persistence.existingSession?.tenantId)
+        ? { tenantId: options.principal.tenantId ?? persistence.existingSession?.tenantId }
+        : {}),
+      metadata: cleanMeta,
+    });
+  }
+
   const result: AgentTurnResult = {
     agentId: agent.id,
-    text: textParts.join(''),
+    text: finalText,
     reasoning: reasoningRecords,
     steps,
     blocks,
@@ -839,6 +998,7 @@ async function executeAgentTurn(
     totalTokens,
     modelSteps,
     stopReason,
+    ...(persistence.sessionId ? { sessionId: persistence.sessionId } : {}),
   };
   emit({ event: 'done', data: { stopReason, tokens: totalTokens } });
   return result;
@@ -880,6 +1040,10 @@ export interface DurableStepApi {
 /**
  * Bridge a `defineAgent` onto durable workflow step checkpoints (`step.run` + optional `waitForEvent`),
  * enabling restart-safe background research and human-in-the-loop approval workflows.
+ *
+ * When `options.sessionStore` or `options.sessionStoreUrl` is provided, step checkpoints,
+ * paused approval checkpoints, and turn transcripts are persisted and resumed automatically
+ * without manually wiring `onStepCheckpoint`.
  */
 export function createDurableAgentWorkflow(
   agent: AgentDefinition,
@@ -893,39 +1057,83 @@ export function createDurableAgentWorkflow(
     step: DurableStepApi,
     input: {
       prompt: string;
+      sessionId?: string;
       checkpoint?: AgentTurnCheckpoint;
       decisions?: Readonly<Record<string, AgentToolApprovalDecision>>;
+      /** When true, automatically load and resume the latest checkpoint stored for `sessionId`. */
+      resumeFromStore?: boolean;
       approvalEvent?: string;
       approvalTimeout?: string;
     },
-  ): Promise<{ turn: AgentTurnResult; approval?: unknown; lastCheckpoint?: AgentTurnCheckpoint }>;
+  ): Promise<{ turn: AgentTurnResult; approval?: unknown; lastCheckpoint?: AgentTurnCheckpoint; sessionId?: string }>;
 } {
   return {
     id: `agent-workflow:${agent.id}`,
     async execute(step, input) {
-      let lastCheckpoint: AgentTurnCheckpoint | undefined;
-      const runOptions: RunAgentOptions = {
-        ...options,
-        onStepCheckpoint: async (cp) => {
-          lastCheckpoint = cp;
-          if (options.stepGranular) {
-            await step.run(`agent:${agent.id}:step:${cp.modelSteps}`, () => cp);
+      const resolvedStore = await resolveAgentSessionStore({
+        sessionStore: options.sessionStore,
+        sessionStoreUrl: options.sessionStoreUrl,
+        provision: options.sessionStoreProvision ?? true,
+        openFromUrl: options.openSessionStoreFromUrl,
+      });
+
+      try {
+        const effectiveSessionId =
+          input.sessionId ?? options.sessionId ?? (resolvedStore ? `agent_${agent.id}_${randomUUID().slice(0, 12)}` : undefined);
+
+        let checkpointToResume = input.checkpoint;
+        if (
+          !checkpointToResume &&
+          resolvedStore &&
+          effectiveSessionId &&
+          (input.resumeFromStore || (input.decisions && Object.keys(input.decisions).length > 0))
+        ) {
+          const stored = await resolvedStore.store.loadLatestCheckpoint(effectiveSessionId);
+          if (stored && stored.checkpoint.version === 1 && stored.checkpoint.agentId === agent.id) {
+            checkpointToResume = stored.checkpoint;
           }
-          await options.onStepCheckpoint?.(cp);
-        },
-      };
-      const turn = await step.run(`agent:${agent.id}:turn`, () =>
-        input.checkpoint
-          ? resumeAgentTurn(agent, input.checkpoint, input.decisions ?? {}, runOptions)
-          : runAgentTurn(agent, input.prompt, runOptions),
-      );
-      if (input.approvalEvent && step.waitForEvent) {
-        const approval = await step.waitForEvent(input.approvalEvent, {
-          ...(input.approvalTimeout ? { timeout: input.approvalTimeout } : {}),
-        });
-        return { turn, approval, ...(lastCheckpoint ? { lastCheckpoint } : {}) };
+        }
+
+        let lastCheckpoint: AgentTurnCheckpoint | undefined;
+        const { sessionStoreUrl: _url, ...restOptions } = options;
+        const runOptions: RunAgentOptions = {
+          ...restOptions,
+          ...(effectiveSessionId ? { sessionId: effectiveSessionId } : {}),
+          ...(resolvedStore ? { sessionStore: resolvedStore.store } : {}),
+          onStepCheckpoint: async (cp) => {
+            lastCheckpoint = cp;
+            if (options.stepGranular) {
+              await step.run(`agent:${agent.id}:step:${cp.modelSteps}`, () => cp);
+            }
+            await options.onStepCheckpoint?.(cp);
+          },
+        };
+        const turn = await step.run(`agent:${agent.id}:turn`, () =>
+          checkpointToResume
+            ? resumeAgentTurn(agent, checkpointToResume, input.decisions ?? {}, runOptions)
+            : runAgentTurn(agent, input.prompt, runOptions),
+        );
+        if (turn.checkpoint) lastCheckpoint = turn.checkpoint;
+
+        if (input.approvalEvent && step.waitForEvent) {
+          const approval = await step.waitForEvent(input.approvalEvent, {
+            ...(input.approvalTimeout ? { timeout: input.approvalTimeout } : {}),
+          });
+          return {
+            turn,
+            approval,
+            ...(lastCheckpoint ? { lastCheckpoint } : {}),
+            ...(effectiveSessionId ? { sessionId: effectiveSessionId } : {}),
+          };
+        }
+        return {
+          turn,
+          ...(lastCheckpoint ? { lastCheckpoint } : {}),
+          ...(effectiveSessionId ? { sessionId: effectiveSessionId } : {}),
+        };
+      } finally {
+        await resolvedStore?.close();
       }
-      return { turn, ...(lastCheckpoint ? { lastCheckpoint } : {}) };
     },
   };
 }

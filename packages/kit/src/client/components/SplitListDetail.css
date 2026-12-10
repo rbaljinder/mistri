@@ -38,8 +38,8 @@
 .split-list-detail-pane {
   min-height: 16rem;
   border-left: 1px solid var(--line);
-  padding-left: 28px;
-  margin-left: 28px;
+  padding-left: var(--space-7);
+  margin-left: var(--space-7);
 }
 
 @container split-host (max-width: 40rem) {
@@ -75,7 +75,7 @@
 }
 
 /* Opt-out for a host whose detail is a named record: the name is not an eyebrow. */
-.split-list-detail-sentence .split-list-detail-title { font: 600 calc(15px * var(--type-k))/1.3 var(--code, var(--mono)); letter-spacing: normal; text-transform: none; color: var(--ink); }
+.split-list-detail-sentence .split-list-detail-title { font: 600 var(--text-lg)/1.3 var(--code, var(--mono)); letter-spacing: normal; text-transform: none; color: var(--ink); }
 
 .split-list-detail-actions { display: flex; align-items: center; gap: var(--space-3); flex: none; }
 .split-list-detail-actions .record-trail { margin-inline-start: 0; }

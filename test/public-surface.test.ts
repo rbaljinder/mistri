@@ -58,14 +58,23 @@ describe('the public surface', () => {
   });
 
   test('`check` names the Preview keys an App uses, nested ones too, from the same rules as the inventory', () => {
-    assert.deepEqual(previewKeysUsed({ ui: { pwa: true }, flags: { a: {} }, audiences: {} }), ['flags']);
+    assert.deepEqual(
+      previewKeysUsed({
+        ui: { pwa: true },
+        uiKit: './kit.tsx',
+        flags: { a: {} },
+        audiences: { beta: { rollout: 10 } },
+        experiments: { a: {} },
+      }),
+      [],
+    );
     assert.deepEqual(
       previewKeysUsed({
         resources: { leads: { triggers: [] }, jobs: { triggers: ['t'] } },
         auth: { roles: { agent: { operations: ['analytics'] } } },
-        features: [{ id: 'f', experiments: { a: 1 } }],
+        features: [{ id: 'f', analytics: { collect: ['views'] } }],
       }),
-      ['resources.*.triggers', 'auth.roles.*.operations[] = "analytics"', 'experiments'],
+      ['resources.*.triggers', 'auth.roles.*.operations[] = "analytics"', 'analytics'],
     );
     /* A view names no kind in an App's config: its table makes it a list, its sections a dashboard. */
     assert.deepEqual(

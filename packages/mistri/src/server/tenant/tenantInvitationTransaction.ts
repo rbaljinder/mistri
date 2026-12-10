@@ -5,7 +5,12 @@ import type { TransactionOperations } from '@mistriwork/engine/adapters/adapter.
 import type { AdministrationMembershipImage, AdministrationTenantImage } from '../../shared/tenantAdministration.js';
 import type { InvitationPair } from '../../shared/tenantInvitations.js';
 import { captureTenantData, denyTenant } from '@mistriwork/engine/server/evidence.js';
-import { createSqliteTenantAdministration, TENANT_TABLES, type TenantStoreBinding } from './tenantStore.js';
+import {
+  createSqliteTenantAdministration,
+  readSqliteMembershipDisplayName,
+  TENANT_TABLES,
+  type TenantStoreBinding,
+} from './tenantStore.js';
 import { createSqliteTenantAdministrationJournal } from './tenantAdministrationJournal.js';
 import { createSqliteTenantInvitations, INVITATION_TABLES, type StoredTenantInvitation } from './tenantInvitationStore.js';
 import { decodeDelegateMembership, decodeDelegateTenants } from './tenantDelegation.js';
@@ -155,13 +160,24 @@ export function createSqliteInvitationTransaction(
             .get(PLATFORM_TENANT_ID, accountId, now),
         ),
       ),
+    membershipDisplayName: (tenantId: string, membershipId: string) =>
+      read(() => readSqliteMembershipDisplayName(db, binding, tenantId, membershipId)),
     invitations: createSqliteTenantInvitations(db, operations, binding, active),
     administration: createSqliteTenantAdministration(db, operations, binding, active),
     journal: createSqliteTenantAdministrationJournal(db, operations, binding, active),
   });
 }
 type SqliteInvitationTransaction = ReturnType<typeof createSqliteInvitationTransaction>;
-type Fact = 'tenant' | 'optionalTenant' | 'pair' | 'pendingIds' | 'pendingCount' | 'accountMembership' | 'accountTenants' | 'platformRoles';
+type Fact =
+  | 'tenant'
+  | 'optionalTenant'
+  | 'pair'
+  | 'pendingIds'
+  | 'pendingCount'
+  | 'accountMembership'
+  | 'accountTenants'
+  | 'platformRoles'
+  | 'membershipDisplayName';
 /** Awaitable facts do not make the stores' synchronous lifetime fences async. */
 export type InvitationTransaction = Omit<SqliteInvitationTransaction, Fact> & {
   [K in Fact]: (

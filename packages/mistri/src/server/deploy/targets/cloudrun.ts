@@ -482,6 +482,7 @@ export const cloudrunAdapter: DeployTargetAdapter = {
         error: `gcloud run services update-traffic exited ${updated.code}: ${updated.stderr.trim().split('\n').pop() ?? ''}`,
       };
     }
+    descriptor.meta.deployedRevision = targetRow.workerVersion ?? null;
     return { ok: true };
   },
 

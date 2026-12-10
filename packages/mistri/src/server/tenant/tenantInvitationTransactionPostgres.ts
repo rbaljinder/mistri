@@ -6,7 +6,7 @@ import type { PgQuery } from '@mistriwork/engine/adapters/postgresPool.js';
 import type { TransactionOperations } from '@mistriwork/engine/adapters/adapter.js';
 import { captureTenantData, denyTenant, tenantIdentifier } from '@mistriwork/engine/server/evidence.js';
 import { TENANT_TABLES, type TenantStoreBinding } from './tenantStore.js';
-import { createPostgresTenantAdministration } from './tenantStorePostgres.js';
+import { createPostgresTenantAdministration, readPostgresMembershipDisplayName } from './tenantStorePostgres.js';
 import { createPostgresTenantAdministrationJournal } from './tenantAdministrationJournalPostgres.js';
 import { INVITATION_TABLES } from './tenantInvitationStore.js';
 import { assertPostgresTenantInvitations, createPostgresTenantInvitations } from './tenantInvitationStorePostgres.js';
@@ -224,6 +224,12 @@ export function createPostgresInvitationTransaction(
         ).rows;
         if (rows.length > 1) return denyTenant();
         return decodePlatformRoles(rows[0]);
+      }),
+    membershipDisplayName: (tenantId, membershipId) =>
+      invoke({ tenantId, membershipId }, async (value) => {
+        identifier(value.tenantId);
+        identifier(value.membershipId, 1024);
+        return readPostgresMembershipDisplayName(client, binding, value.tenantId, value.membershipId);
       }),
     invitations: createPostgresTenantInvitations(client, operations, binding, check),
     administration: createPostgresTenantAdministration(client, operations, binding, check),

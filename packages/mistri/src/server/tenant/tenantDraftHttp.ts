@@ -123,6 +123,38 @@ export function tenantCommandRoute(
  * single App's upload (http/appRecordWrites.ts). A parent another tenant holds is no record on this lease,
  * and the insert's own transaction proves the link's parent again.
  */
+/** Sum stored file bytes across all file resources visible to the current tenant read adapter. */
+export async function measureTenantUsedStorage(
+  app: AppDef,
+  schema: ReturnType<typeof tenantServedSchema>,
+  reader: Adapter,
+): Promise<number> {
+  const rules = appFileRules(app, schema).rules;
+  let total = 0;
+  for (const [tableId, rule] of rules) {
+    const column = rule.size ?? rule.content;
+    if (!column) continue;
+    let offset = 0;
+    const limit = 1000;
+    for (;;) {
+      const page = await reader.query({ table: tableId, columns: [column], limit, offset });
+      for (const row of page.rows) {
+        const value = row[column];
+        if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+          total += Math.floor(value);
+        } else if (value instanceof Uint8Array) {
+          total += value.byteLength;
+        } else if (typeof value === 'string') {
+          total += Buffer.byteLength(value, 'utf8');
+        }
+      }
+      if (page.rows.length < limit) break;
+      offset += page.rows.length;
+    }
+  }
+  return total;
+}
+
 export async function readTenantUpload(
   context: TenantReadContext,
   reader: Adapter,
@@ -134,9 +166,10 @@ export async function readTenantUpload(
     readonly meOwned: boolean;
     readonly now: Date;
     readonly who?: string;
+    readonly measureUsedStorage?: boolean;
   },
 ) {
-  const { app, input, parent, stamps, meOwned, now, who } = upload;
+  const { app, input, parent, stamps, meOwned, now, who, measureUsedStorage } = upload;
   const schema = tenantServedSchema(context, app, now);
   const table = findTable(schema, typeof input.table === 'string' ? input.table : '');
   const rule = table ? appFileRules(app, schema).rules.get(table.id) : undefined;
@@ -156,5 +189,12 @@ export async function readTenantUpload(
     });
     values = { values: { ...stamped.values } };
   }
-  return { rule, tableId: table?.id, upload: values, tenantId: (context.principal as { tenantId?: unknown }).tenantId };
+  const usedBytes = !('error' in values) && measureUsedStorage ? await measureTenantUsedStorage(app, schema, reader) : undefined;
+  return {
+    rule,
+    tableId: table?.id,
+    upload: values,
+    tenantId: (context.principal as { tenantId?: unknown }).tenantId,
+    ...(usedBytes !== undefined ? { usedBytes } : {}),
+  };
 }
