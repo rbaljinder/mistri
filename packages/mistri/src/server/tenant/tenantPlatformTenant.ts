@@ -18,7 +18,7 @@ import { parseTenantSelector } from './tenantMembership.js';
 import type { TenantOwnershipSnapshot } from './tenantOwnership.js';
 import { PLATFORM_EVIDENCE_KEYS, type PlatformMembershipEvidence } from './tenantPlatform.js';
 import { composePlatformReadScope } from './tenantReadScope.js';
-import { revision, type IntakeAnchorEvidence } from './tenantStoreContract.js';
+import { membershipDisplayName, revision, type IntakeAnchorEvidence } from './tenantStoreContract.js';
 
 export interface PlatformTenantEvidence extends Omit<PlatformMembershipEvidence, 'realm'> {
   readonly realm: 'platform-tenant';
@@ -28,13 +28,17 @@ export interface PlatformTenantEvidence extends Omit<PlatformMembershipEvidence,
   readonly tenantVersion: string;
 }
 export const PLATFORM_TENANT_EVIDENCE_KEYS: readonly string[] = Object.freeze([...PLATFORM_EVIDENCE_KEYS, 'tenantId', 'tenantVersion']);
+const PLATFORM_TENANT_REQUIRED_KEYS: readonly string[] = Object.freeze(
+  PLATFORM_TENANT_EVIDENCE_KEYS.filter((key) => key !== 'displayName'),
+);
 
 /** Validate the evidence's own shape and the tenant it names; the platform membership's fields are checked by its fence. */
 export function capturePlatformTenantEvidence(value: unknown): PlatformTenantEvidence {
   const evidence = captureTenantData(value);
   tenantRecord(evidence, PLATFORM_TENANT_EVIDENCE_KEYS);
-  if (PLATFORM_TENANT_EVIDENCE_KEYS.some((key) => !Object.hasOwn(evidence, key)) || evidence.realm !== 'platform-tenant')
+  if (PLATFORM_TENANT_REQUIRED_KEYS.some((key) => !Object.hasOwn(evidence, key)) || evidence.realm !== 'platform-tenant')
     return denyTenant();
+  if (evidence.displayName !== undefined) membershipDisplayName(evidence.displayName);
   parseTenantSelector([evidence.tenantId as string]);
   revision(evidence.tenantVersion);
   return evidence as unknown as PlatformTenantEvidence;

@@ -77,7 +77,10 @@ test('a role may narrow only write: its read is the resource ceiling', () => {
   const report = authorityReport(app);
   assert.match(report, /role editor fields lead write name/);
   assert.doesNotMatch(report, /role editor fields lead read/);
-  assert.throws(() => parse({}, { editor: { read: true, write: true, fields: { lead: {} } } }), /names read, write or both/);
+  assert.throws(
+    () => parse({}, { editor: { read: true, write: true, fields: { lead: {} } } }),
+    /names read, write, create or a combination/,
+  );
   assert.throws(
     () =>
       resolveAppAccess(

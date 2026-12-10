@@ -337,6 +337,9 @@ const TENANT_IMPORTERS = [
   'packages/mistri/src/server/api/policyApiOwner.ts',
   'packages/mistri/src/server/api/tenantApiReadOwner.ts',
   'packages/mistri/src/server/cli/apiTokenTenant.ts',
+  // Startup cache wiring binds the shared Valkey/Redis store to the tenant quota cache (tenant/tenantQuotas.ts)
+  // beside distributed agent streams and read-replica stickiness.
+  'packages/mistri/src/server/cache/runtimeCacheWiring.ts',
   // `mistri api init` is an operator's entry point: inspecting a tenant App's auto-API needs its tenant ownership columns.
   'packages/mistri/src/server/cli/apiInitCommand.ts',
   'packages/mistri/src/server/cli/appMcpMode.ts',

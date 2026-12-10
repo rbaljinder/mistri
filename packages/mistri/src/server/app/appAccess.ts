@@ -744,22 +744,17 @@ export function authorizeResources(resources: RuntimeResources, access: Resource
             return result;
           });
         };
-        const single = <R extends { table: string }, T>(
-          input: R,
-          kind: 'insert' | 'update' | 'delete',
-          run: (tx: WriteTransaction, request: R) => Promise<T>,
-        ) => {
+        const single = <R extends { table: string }, T>(input: R, run: (tx: WriteTransaction, request: R) => Promise<T>) => {
           assertActive?.();
           const request = snapshotScopedData(input);
-          assertStaticWriteGrant(full, access, kind, request as unknown as InsertRequest | UpdateRequest | DeleteRequest);
           const connection = resources.connectionFor(request.table);
           if (owner !== undefined && connection !== owner) throw new AppAccessDenied();
           const source = owner === undefined ? resources.forConnection(connection) : underlying;
           return execute(source, connection, ownerScope(connection), (tx) => run(tx, request));
         };
-        guarded.insert = (request: InsertRequest) => single(request, 'insert', (tx, input) => tx.insert(input));
-        guarded.update = (request: UpdateRequest) => single(request, 'update', (tx, input) => tx.update(input));
-        guarded.remove = (request: DeleteRequest) => single(request, 'delete', (tx, input) => tx.remove(input));
+        guarded.insert = (request: InsertRequest) => single(request, (tx, input) => tx.insert(input));
+        guarded.update = (request: UpdateRequest) => single(request, (tx, input) => tx.update(input));
+        guarded.remove = (request: DeleteRequest) => single(request, (tx, input) => tx.remove(input));
         // A composite reader cannot promise one atomic writer. Only an already
         // anchored/single-source adapter exposes this callback capability.
         if (typeof underlying.scopeTransaction === 'function')

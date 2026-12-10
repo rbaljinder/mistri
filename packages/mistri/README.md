@@ -199,12 +199,14 @@ mistri messages extract [--app <dir>] [--locale <tag>]
                               keys appended as comments, or its literal captions
 mistri migrate <command>      change the schema with versioned SQL files (below)
 mistri data copy              copy rows from SQLite to PostgreSQL in FK-topological order (below)
-mistri perf [--app <dir>] [<url>]
-                              check Server-Timing flights=N round-trip budgets (below)
+mistri perf [--app <dir>] [--mode tenant-writes|replica-lag] [<url>]
+                              check Server-Timing flights=N round-trip budgets or run tenant/replica benchmarks (below)
+mistri shard provision|status|rebalance-plan --url <postgres-url>
+                              PostgreSQL horizontal sharding directory operator commands (below)
 mistri seed [--app <dir>]     believable rows in an App's writable database (below)
 mistri dev [--app <dir>]      serve an App with a dev secret and a sign-in per role (below)
-mistri test [run|init] [--app <dir>]
-                              run the App's test suite or scaffold a starter suite (below)
+mistri test [run|init] [--app <dir>] [--evals [path]]
+                              run the App's test suite, run agent eval gates, or scaffold a starter suite (below)
 mistri flows start <resource>
                               start a resource's flows on records already there (below)
 mistri jobs run <name>        run one of an App's jobs at times now, once (below)
@@ -218,7 +220,7 @@ mistri completion <bash|zsh|fish>
                               emit shell completion script for bash, zsh, or fish
 mistri docs [topic]           the App reference, offline (below)
 mistri agent init|status      install or inspect the agent skill in a project (below)
-mistri acp [--app <dir>] [--config <file>] [--sessions-dir <dir>]
+mistri acp [--app <dir>] [--config <file>] [--sessions-dir <dir>] [--session-store-url <postgres-url>]
                               run Mistri as an Agent Client Protocol (ACP v1) agent over stdio
 mistri mcp config|inspect     emit safe MCP client config or inspect a Streamable HTTP MCP server
 mistri upgrade [--app <dir>] [--check]
