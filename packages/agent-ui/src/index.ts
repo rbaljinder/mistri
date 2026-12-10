@@ -11,6 +11,7 @@ export type {
   AgentThreadMessage,
   AgentThreadProps,
   AgentThreadToolCall,
+  AgentThreadTraceStyle,
   ComposerAttachment,
   ComposerSlashCommand,
   DiffFile,
@@ -21,6 +22,8 @@ export type {
   DiffViewProps,
   DiffViewRoot,
 } from './agentIde.js';
+export { normalizeStreamingMarkdown, parseFileReference, parseStreamingMarkdownSegments } from './streamingMarkdown.js';
+export type { FileReference, StreamingMarkdownSegment } from './streamingMarkdown.js';
 
 export { BudgetMeter } from './budgetMeter.js';
 export type { BudgetLimits, BudgetMeterLabels, BudgetMeterProps, BudgetUsage } from './budgetMeter.js';

@@ -18,9 +18,10 @@
  * the CSS was written to key off its absence.
  */
 import { say } from './copy/shell/theme.js';
-import { shellRoot } from './shellHost.js';
+import { shellQuery, shellRoot } from './shellHost.js';
 
 const KEY = 'mistri.theme';
+export const THEME_CHANGE_EVENT = 'mistri:theme-change';
 const ORDER = ['system', 'light', 'dark'];
 
 /* Said when asked, not when the module loads: a visitor's language arrives later. */
@@ -72,6 +73,14 @@ function apply(name) {
      controls, scrollbars, the canvas behind an overscroll. Without it a dark
      page keeps light scrollbars. */
   root.style.colorScheme = showing === 'system' ? '' : showing;
+  const meta = shellQuery('meta[name="theme-color"]:not([media])');
+  if (meta && typeof getComputedStyle === 'function') {
+    const ground = getComputedStyle(root).getPropertyValue('--ground').trim();
+    if (ground) meta.setAttribute('content', ground);
+  }
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    window.dispatchEvent(new Event(THEME_CHANGE_EVENT));
+  }
 }
 
 /** The worn theme says it is dark (or dark only), or nothing; the page is stamped again when that changes. */

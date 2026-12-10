@@ -50,6 +50,7 @@ import {
   type UiFormOutcome,
   type UiFormState,
   type UiLook,
+  type UiLookControls,
   type UiRow,
   type UiRowsOptions,
   type UiSize,
@@ -1246,6 +1247,64 @@ export function useLook(): UiLook {
     () => '',
   );
   return useMemo(() => (said ? (JSON.parse(said) as UiLook) : host.look()), [said, host]);
+}
+
+const NOOP = () => {};
+
+/**
+ * Writable appearance controls for bare-layout apps and custom pages:
+ * reads and mutates Mistri's theme mode (`mistri.theme`), visual look preset
+ * (`mistri.visual-theme`), palette (`mistri.visual-palettes`), and density (`mistri.density`).
+ */
+export function useLookControls(): UiLookControls {
+  const host = useUiHost();
+  const snapshotKey = useSyncExternalStore(
+    host.subscribeLook,
+    () => {
+      if (host.lookControls) {
+        const current = host.lookControls();
+        return JSON.stringify([
+          current.mode,
+          current.resolvedMode,
+          current.look,
+          current.preset,
+          current.palette,
+          current.density,
+          current.darkOnly,
+          current.presetsOffered,
+          current.overridden,
+          current.presets.map((item) => item.value),
+          current.palettes.map((item) => item.value),
+        ]);
+      }
+      return JSON.stringify(host.look());
+    },
+    () => '',
+  );
+  return useMemo<UiLookControls>(() => {
+    void snapshotKey;
+    if (host.lookControls) return host.lookControls();
+    const current = host.look();
+    return {
+      mode: current.mode,
+      resolvedMode: current.mode,
+      look: current.look,
+      preset: current.preset,
+      palette: 'default',
+      density: current.density,
+      darkOnly: false,
+      presetsOffered: false,
+      overridden: false,
+      presets: [],
+      palettes: [],
+      setMode: NOOP,
+      toggleMode: NOOP,
+      setPreset: NOOP,
+      setPalette: NOOP,
+      setDensity: NOOP,
+      resetPreset: NOOP,
+    };
+  }, [snapshotKey, host]);
 }
 
 /** One design token's value as the look resolves it — `useToken('--accent')` — for a canvas or an SVG attribute. CSS can say `var(--accent)` itself. */

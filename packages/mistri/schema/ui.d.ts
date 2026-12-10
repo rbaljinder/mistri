@@ -986,6 +986,87 @@ export declare function useLook(): {
   mode: 'light' | 'dark';
   density: 'compact' | 'comfortable' | 'spacious';
 };
+export type UiThemeMode = 'system' | 'light' | 'dark';
+export interface UiLookOption {
+  readonly value: string;
+  readonly label: string;
+  readonly swatches: readonly string[];
+}
+export interface UiLookControls {
+  /** Reader's chosen color mode preference (`'system'`, `'light'`, or `'dark'`). */
+  readonly mode: UiThemeMode;
+  /** Effective visible palette after resolving `'system'` against OS preference (`'light'` or `'dark'`). */
+  readonly resolvedMode: 'light' | 'dark';
+  /** Active visual theme id (e.g. `'workshop'`, `'lumen'`, `'graphite'`). */
+  readonly look: string;
+  /** Active visual theme preset id. */
+  readonly preset: string;
+  /** Active palette id within the active preset. */
+  readonly palette: string;
+  /** Active UI density (`'compact'`, `'comfortable'`, or `'spacious'`). */
+  readonly density: 'compact' | 'comfortable' | 'spacious';
+  /** True when the active theme locks color mode to dark-only. */
+  readonly darkOnly: boolean;
+  /** True when preset and palette switching is offered (false when App branding locks the theme). */
+  readonly presetsOffered: boolean;
+  /** True when the reader's chosen preset or palette differs from the App's authored default. */
+  readonly overridden: boolean;
+  /** Available visual theme presets with preview swatches. */
+  readonly presets: readonly UiLookOption[];
+  /** Available palettes for the active preset with preview swatches. */
+  readonly palettes: readonly UiLookOption[];
+  readonly setMode: (mode: UiThemeMode) => void;
+  readonly toggleMode: () => void;
+  readonly setPreset: (preset: string) => void;
+  readonly setPalette: (palette: string) => void;
+  readonly setDensity: (density: 'compact' | 'comfortable' | 'spacious') => void;
+  readonly resetPreset: () => void;
+}
+/** Writable appearance controls for bare-layout apps and custom pages: updates DOM attributes, `colorScheme`, `<meta name="theme-color">`, and Mistri's `localStorage` keys. */
+export declare function useLookControls(): UiLookControls;
+export interface ThemeToggleButtonProps {
+  readonly size?: ButtonSize;
+  readonly variant?: ButtonVariant;
+  readonly showLabel?: boolean;
+  readonly label?: string;
+  readonly disabled?: boolean;
+  readonly className?: string;
+}
+/** Compact 1-click light/dark toggle button synced with Mistri's `mistri.theme` preference. */
+export declare function ThemeToggleButton(props: ThemeToggleButtonProps): ReactElement;
+export interface AppearanceSectionLabels {
+  readonly colorMode?: string;
+  readonly system?: string;
+  readonly light?: string;
+  readonly dark?: string;
+  readonly visualTheme?: string;
+  readonly palette?: string;
+  readonly density?: string;
+  readonly compact?: string;
+  readonly comfortable?: string;
+  readonly spacious?: string;
+  readonly reset?: string;
+  readonly darkOnlyHint?: string;
+}
+export interface AppearanceSectionProps {
+  readonly showMode?: boolean;
+  readonly showPreset?: boolean;
+  readonly showPalette?: boolean;
+  readonly showDensity?: boolean;
+  readonly labels?: AppearanceSectionLabels;
+  readonly className?: string;
+}
+/** Ready-made Color mode, Look preset, Palette, and Density controls for bare-layout Settings panels. */
+export declare function AppearanceSection(props: AppearanceSectionProps): ReactElement;
+export interface AppearanceMenuProps extends AppearanceSectionProps {
+  readonly label?: string;
+  readonly size?: ButtonSize;
+  readonly variant?: ButtonVariant;
+  readonly align?: 'start' | 'center' | 'end';
+  readonly side?: 'top' | 'bottom' | 'left' | 'right';
+}
+/** Compact toolbar popover button opening `<AppearanceSection />`. */
+export declare function AppearanceMenu(props: AppearanceMenuProps): ReactElement;
 /** Every design token a component may read — colors, faces, corners, type, motion — as `var(--accent)` in CSS or `useToken('--accent')` in script. `mistri check` warns about any other `var(--…)` a component does not declare itself. */
 export type Token =
   | '--ground'

@@ -1613,4 +1613,39 @@ export function View() {
     assert.ok(problems.some((text) => text.includes('include "comment"') && text.includes('"comment"')));
     assert.ok(problems.some((text) => text.includes('<Board from="ticket">') && text.includes('"comment"')));
   });
+
+  test('code-split page module importing a shared chunk via dynamic import evaluates cleanly via data: URL', async (t) => {
+    const dir = mkdtempSync(join(tmpdir(), 'mistri-code-split-page-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    mkdirSync(join(dir, 'pages'), { recursive: true });
+    // Shared module imported both statically by the page and by a dynamically imported sibling,
+    // forcing Rolldown with codeSplitting: true to emit a sibling `./chunk-<ver>-<hash>.js`.
+    writeFileSync(
+      join(dir, 'pages', 'shared.ts'),
+      `export const SHARED_LABEL = 'Studio';\nexport function formatTag(n: number) { return SHARED_LABEL + ':' + n; }\n`,
+    );
+    writeFileSync(
+      join(dir, 'pages', 'lazy.ts'),
+      `import { formatTag } from './shared.js';\nexport function renderLazy() { return formatTag(42); }\n`,
+    );
+    writeFileSync(
+      join(dir, 'pages', 'studio.page.tsx'),
+      `import { definePage, Text } from '@mistriwork/mistri/page';
+import { formatTag, SHARED_LABEL } from './shared.js';
+export default definePage({
+  label: SHARED_LABEL,
+  layout: 'bare',
+  reads: ['ticket'],
+  component: function Studio() {
+    const loadLazy = () => import('./lazy.js').then((m) => m.renderLazy());
+    return <Text>{formatTag(1) + String(typeof loadLazy)}</Text>;
+  },
+});
+`,
+    );
+    const read = await readPageFiles(dir, await pageFiles(dir));
+    assert.equal(read.length, 1);
+    assert.equal(read[0]!.fields.label, 'Studio');
+    assert.equal(read[0]!.fields.layout, 'bare');
+  });
 });
