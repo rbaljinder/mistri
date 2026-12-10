@@ -7,7 +7,7 @@ Releases are tagged `v<version>`. The App framework is published to npm as
 `@mistriwork/search-typesense`, `@mistriwork/challenge-turnstile`,
 `@mistriwork/acp`, and `@mistriwork/agent-ui`.
 
-## Unreleased
+## 1.8.2 — 2026-12-10
 
 Ships 4 waves of bundle & CSS headroom recovery, zero-glue SaaS wiring, Preview-to-Stable graduations, and agent/sharding/E2E/deploy hardening.
 
