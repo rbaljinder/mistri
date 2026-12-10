@@ -264,6 +264,7 @@ export function provisionSqliteTenantStore(
               : ddl.replace('CREATE INDEX ', 'CREATE INDEX main.'),
         );
       ensureSqliteStoreMeta(db, TENANT_STORE_ID, SQLITE_TENANT_STORE_VERSION, { bindingJson: encodeTenantMetaBinding(owner) });
+      ensureSqliteAppSettingTable(db);
     }
     attest(db, owner);
     db.exec('COMMIT');

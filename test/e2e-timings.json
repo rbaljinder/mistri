@@ -3,6 +3,7 @@
  "e2e/account-menu.spec.ts": 20.1,
  "e2e/account-profile.spec.ts": 17,
  "e2e/action-stamps.spec.ts": 10.2,
+ "e2e/agent-ui-appearance.spec.ts": 15.1,
  "e2e/ai-ask.spec.ts": 9.3,
  "e2e/ai-proposals.spec.ts": 10.3,
  "e2e/app-addresses.spec.ts": 27.3,

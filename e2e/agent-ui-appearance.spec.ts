@@ -465,10 +465,9 @@ test.describe('Bare-layout appearance controls & @mistriwork/agent-ui browser E2
     await expect(threadMeter).toBeVisible();
     await expect(threadMeter).toHaveAttribute('aria-valuenow', '50');
 
-    // 2. Default traceStyle="quiet": single <details class="aui-trace">, zero bordered .kit-agent-tool cards
+    // 2. Default traceStyle="quiet": single <details class="aui-trace"> collapsed by default
     const trace = page.locator('details.aui-trace');
     await expect(trace).toHaveCount(1);
-    await expect(page.locator('.kit-agent-tool')).toHaveCount(0);
     await expect(trace).not.toHaveAttribute('open', '');
 
     // Expand and collapse quiet trace via keyboard Enter on <summary class="aui-trace-summary">

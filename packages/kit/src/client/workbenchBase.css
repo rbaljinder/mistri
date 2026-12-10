@@ -1109,36 +1109,6 @@ tr.expanded > td { border-bottom-color: transparent; background: var(--accent-so
   color: var(--ink-muted);
 }
 
-/* Workbench mobile layout (moved from style.css). */
-@media (max-width: 600px) {
-  body:not(.app-mode) .topbar { flex-wrap: wrap; gap: var(--space-3); padding: var(--space-3) var(--space-4); }
-  body:not(.app-mode) .topbar .brand { min-width: 0; max-width: 100%; }
-  body:not(.app-mode) .brand-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  body:not(.app-mode) .brand-db { max-width: 100%; overflow-wrap: anywhere; }
-  body:not(.app-mode) .conn-picker { min-width: 0; max-width: 100%; }
-  body:not(.app-mode) .topbar-actions { margin-inline-start: auto; }
-  body:not(.app-mode) .topbar button { min-height: 44px; }
-  body:not(.app-mode) .querybar { flex-basis: 100%; order: 1; }
-  body:not(.app-mode) .layout { flex-direction: column; }
-  body:not(.app-mode) .sidebar {
-    width: 100%; max-height: min(22rem, 45%); flex: none;
-    border-inline-end: 0; border-bottom: 1px solid var(--line);
-  }
-  body:not(.app-mode) .sidebar-filter-row { margin: var(--space-2h) var(--space-4); }
-  body:not(.app-mode) #table-filter,
-  body:not(.app-mode) #table-list button { min-height: 44px; }
-  body:not(.app-mode) .sidebar-collapse { width: 44px; height: 44px; }
-  body:not(.app-mode) .sidebar-reveal { width: auto; height: 44px; padding: 0 var(--space-4); gap: var(--space-3); margin: var(--space-2h) var(--space-4); }
-  body:not(.app-mode) .sidebar-reveal-label { display: inline; }
-  body:not(.app-mode) .content { min-height: 0; }
-  body:not(.app-mode) .fields { grid-template-columns: minmax(0, 1fr); }
-  body:not(.app-mode) .field { grid-template-columns: minmax(0, 38%) minmax(0, 1fr); gap: var(--space-4); }
-  body:not(.app-mode) .field > * { min-width: 0; overflow-wrap: anywhere; }
-  body:not(.app-mode) .record-heading { flex-wrap: wrap; }
-  body:not(.app-mode) .record-heading > span { min-width: 0; overflow-wrap: anywhere; }
-  body:not(.app-mode) .errors { overflow-wrap: anywhere; }
-}
-
 /* WorkPanel saved-pages list on Workbench landing (moved from style.css). */
 .landing-all .landing-page-filter { margin-bottom: var(--space-2h); }
 .landing-page-filter {
