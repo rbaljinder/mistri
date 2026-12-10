@@ -1,6 +1,6 @@
 {
   "name": "@mistriwork/search-typesense",
-  "version": "1.8.0",
+  "version": "1.8.1",
   "description": "Typesense search provider pack for mistri Apps, over core's egress with SSRF protection and zero extra SDK dependencies.",
   "keywords": [
     "mistri",
@@ -40,10 +40,10 @@
     "postpack": "node ../../scripts/pack-manifest.mjs restore"
   },
   "dependencies": {
-    "@mistriwork/engine": "1.8.0"
+    "@mistriwork/engine": "1.8.1"
   },
   "peerDependencies": {
-    "@mistriwork/mistri": "1.8.0"
+    "@mistriwork/mistri": "1.8.1"
   },
   "engines": {
     "node": ">=24"
