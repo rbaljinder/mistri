@@ -1116,7 +1116,7 @@ export function createBusinessCommandAuthorizer(input: BusinessCommandAuthorizat
           if (!descriptor?.enumerable || !('value' in descriptor)) throw new Error();
           return descriptor.value;
         };
-        const optional = (key: 'kind' | 'form' | 'support' | 'email' | 'name' | 'link' | 'scope') =>
+        const optional = (key: 'kind' | 'form' | 'support' | 'email' | 'name' | 'accountName' | 'link' | 'scope') =>
           Object.hasOwn(actor, key) ? own(key) : undefined;
         const rawId = own('id');
         const rawAppId = own('appId');
@@ -1149,6 +1149,7 @@ export function createBusinessCommandAuthorizer(input: BusinessCommandAuthorizat
           support: optional('support'),
           email: optional('email'),
           name: optional('name'),
+          accountName: optional('accountName'),
           link: rawLink === undefined ? undefined : captureTenantData(rawLink),
           scope: rawScope === undefined ? undefined : captureTenantData(rawScope),
         };
@@ -1160,7 +1161,9 @@ export function createBusinessCommandAuthorizer(input: BusinessCommandAuthorizat
         if (
           !said(captured.email, 320) ||
           !said(captured.name, 200) ||
-          (captured.kind !== undefined && (captured.email !== undefined || captured.name !== undefined))
+          !said(captured.accountName, 200) ||
+          (captured.kind !== undefined &&
+            (captured.email !== undefined || captured.name !== undefined || captured.accountName !== undefined))
         )
           throw new Error();
         // Inside a dealer, or not there at all: a marker that is anything but
@@ -1230,6 +1233,7 @@ export function createBusinessCommandAuthorizer(input: BusinessCommandAuthorizat
           ...(captured.support === true ? { support: true as const } : {}),
           ...(typeof captured.email === 'string' ? { email: captured.email } : {}),
           ...(typeof captured.name === 'string' ? { name: captured.name } : {}),
+          ...(typeof captured.accountName === 'string' ? { accountName: captured.accountName } : {}),
           ...(scoped ? { scope: Object.freeze({ name: scoped.name, key: scoped.key }) } : {}),
         });
       } catch {

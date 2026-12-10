@@ -38,7 +38,7 @@
     position: fixed;
     z-index: 62;
     width: min(23rem, calc(100vw - 2rem));
-    padding: 1rem 1.1rem 0.9rem;
+    padding: var(--space-5) 1.1rem 0.9rem;
     background: var(--surface);
     border: 1px solid var(--line-strong);
     border-radius: var(--radius);
@@ -64,8 +64,8 @@
   }
   .tour-actions {
     display: flex;
-    gap: 0.5rem;
-    margin-top: 1rem;
+    gap: var(--space-3);
+    margin-top: var(--space-5);
     align-items: center;
   }
   /* Skip sits away from the two that move through the tour, so "leave" is never

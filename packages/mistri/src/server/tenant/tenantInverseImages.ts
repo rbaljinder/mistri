@@ -139,6 +139,7 @@ export function createTenantInverseImages(
     'roles',
     'verifiedAt',
     'validUntil',
+    'displayName',
   ]);
   tenantRecord(member.source, ['id', 'connection']);
   if (member.appId !== owned.appId || member.source.id !== owned.source.id || member.source.connection !== owned.source.connection)
@@ -188,7 +189,7 @@ export function createTenantInverseImages(
   const readable = strings(raw.readable),
     writable = strings(raw.writable),
     appendOnly = raw.appendOnly === undefined ? undefined : strings(raw.appendOnly);
-  const fields = new Map<string, { read: Set<string>; write: Set<string> }>();
+  const fields = new Map<string, { read: Set<string>; write: Set<string>; create?: Set<string> }>();
   if (raw.fields !== undefined) {
     try {
       if (!raw.fields || typeof raw.fields !== 'object' || isProxy(raw.fields)) return denyTenant();
@@ -196,8 +197,9 @@ export function createTenantInverseImages(
       if (entries.length > 256) return denyTenant();
       for (const [table, input] of entries) {
         if (typeof table !== 'string') return denyTenant();
-        const field = tenantOptions(input, ['read', 'write']);
-        fields.set(table, { read: strings(field.read), write: strings(field.write) });
+        const field = tenantOptions(input, ['read', 'write', 'create']);
+        const create = field.create === undefined ? undefined : strings(field.create);
+        fields.set(table, { read: strings(field.read), write: strings(field.write), ...(create ? { create } : {}) });
       }
     } catch {
       return denyTenant();

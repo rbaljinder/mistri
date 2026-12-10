@@ -616,12 +616,7 @@
     }
   }
   /* A calendar week is not a list row: the looks' row-hover tint stays off it (docs/design.md, Access). */
-  .app-mode .calendar-grid tbody tr:hover > td.calendar-day {
-    background: none;
-  }
-  .app-mode .calendar-grid tbody tr:hover > td.calendar-day.is-outside {
-    background: var(--calendar-outside, color-mix(in srgb, var(--ink) 3%, transparent));
-  }
+  
   /* A checklist the reader cannot change still says what is done, in the text's
    ink: the browser's disabled box drew its tick grey on grey, about 1.5:1.
    Not a field, so not the disabled field's dress either; a check still being
@@ -642,7 +637,7 @@
     content: '';
     width: 5px;
     height: 10px;
-    margin-top: -2px;
+    margin-top: calc(-1 * var(--space-1));
     border: solid var(--ink);
     border-width: 0 2px 2px 0;
     transform: rotate(45deg);
@@ -910,7 +905,7 @@
    centred in it. */
   @media (max-width: 760px) {
     .signin {
-      padding: var(--space-6) var(--space-5) 40px;
+      padding: var(--space-6) var(--space-5) var(--section-seam);
       justify-items: stretch;
     }
     .signin-card {
@@ -1773,11 +1768,7 @@
     background: transparent;
     box-shadow: none;
   }
-  @media (hover: hover) {
-    body.app-sidebar-shell .sidebar > .topbar .new-menu-trigger:hover {
-      background: var(--raised);
-    }
-  }
+  
   body.app-sidebar-shell .sidebar > .topbar .new-menu-words {
     display: none;
   }
@@ -1834,4 +1825,15 @@
   body.app-sidebar-shell #content > .applist-head:first-child + * {
     padding-top: var(--space-4);
   }
+@media (hover: hover) {
+  .app-mode .calendar-grid tbody tr:hover > td.calendar-day {
+      background: none;
+    }
+  .app-mode .calendar-grid tbody tr:hover > td.calendar-day.is-outside {
+      background: var(--calendar-outside, color-mix(in srgb, var(--ink) 3%, transparent));
+    }
+  body.app-sidebar-shell .sidebar > .topbar .new-menu-trigger:hover {
+      background: var(--raised);
+    }
+}
 }

@@ -512,7 +512,7 @@
     font-size: var(--text-sm);
   }
   .kit-stat-figure {
-    font: var(--heading-weight, 600) calc(26px * var(--type-k))/1.15 var(--heading-font, var(--sans));
+    font: var(--heading-weight, 600) var(--type-record-title)/1.15 var(--heading-font, var(--sans));
     letter-spacing: var(--track-display, -0.022em);
     font-variant-numeric: tabular-nums;
     color: var(--ink);

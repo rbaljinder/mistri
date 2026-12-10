@@ -110,6 +110,7 @@ export function createTenantHistoryPartitions(
       'roles',
       'verifiedAt',
       'validUntil',
+      'displayName',
     ]);
     tenantRecord(principal.source, ['id', 'connection']);
     if (

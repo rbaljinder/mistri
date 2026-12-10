@@ -78,7 +78,7 @@ interface ResolvedAccess {
   /** Of `writable`, what a role only appends to (its `create` names the table and its `write` does not): rows are made there and
       never edited or removed. Absent where none is. Carried wherever `creatable` is, so no copy can leave a table editable. */
   appendOnly?: ReadonlySet<string>;
-  fields?: ReadonlyMap<string, { read: ReadonlySet<string>; write: ReadonlySet<string> }>;
+  fields?: ReadonlyMap<string, { read: ReadonlySet<string>; write: ReadonlySet<string>; create?: ReadonlySet<string> }>;
   /** Of each table's declared rollups and computed columns, the ones its field grants name to be read, by table id
       (the engine's ColumnGrant.derived): a `read` list is the whole of what a role reads there, derived names
       included. Present only with field grants, and only for a table that declares any. */
@@ -115,7 +115,7 @@ function withoutHidden(app: AppDef, schema: DatabaseSchema, access: ResolvedAcce
   const hidden = new Map<string, ReadonlySet<string>>();
   const fields = new Map(
     [...access.readable].map((id) => {
-      const held =
+      const held: { read: ReadonlySet<string>; write: ReadonlySet<string>; create?: ReadonlySet<string> } =
         access.fields?.get(id) ??
         (() => {
           const all = findTable(schema, id)!.columns.map((column) => column.name);
@@ -123,12 +123,14 @@ function withoutHidden(app: AppDef, schema: DatabaseSchema, access: ResolvedAcce
         })();
       const cut = cuts.get(id);
       if (cut) hidden.set(id, new Set([...held.read].filter((column) => cut.has(column))));
+      const keptCreate = cut && held.create ? new Set([...held.create].filter((column) => !cut.has(column))) : held.create;
       return [
         id,
         cut
           ? {
               read: new Set([...held.read].filter((column) => !cut.has(column))),
               write: new Set([...held.write].filter((column) => !cut.has(column))),
+              ...(keptCreate?.size ? { create: keptCreate } : {}),
             }
           : held,
       ];
@@ -164,7 +166,10 @@ function withMachineColumns(app: AppDef, schema: DatabaseSchema, access: Resolve
   const fields = new Map(
     [...access.fields].map(([id, held]) => {
       const columns = moved.get(id);
-      return [id, columns ? { read: held.read, write: new Set([...held.write, ...columns]) } : held];
+      return [
+        id,
+        columns ? { read: held.read, write: new Set([...held.write, ...columns]), ...(held.create ? { create: held.create } : {}) } : held,
+      ];
     }),
   );
   return { ...access, fields };
@@ -200,6 +205,7 @@ function withFileColumns(app: AppDef, schema: DatabaseSchema, access: ResolvedAc
         {
           read: held.read.has(file.content) ? new Set([...held.read, ...file.columns]) : held.read,
           write: held.write.has(file.content) ? new Set([...held.write, ...file.columns]) : held.write,
+          ...(held.create ? { create: held.create.has(file.content) ? new Set([...held.create, ...file.columns]) : held.create } : {}),
         },
       ];
     }),
@@ -255,7 +261,7 @@ function grantedAccess(app: AppDef, schema: DatabaseSchema, roles: readonly stri
     `${resourceAt(name)} is not a table in this catalog. ` + 'Resource names are exact: a secondary source\'s is "source.name".';
   const read = resolve(access.read, unknownResource);
   const write = resolve(access.write, unknownResource);
-  type Fields = Map<string, { read: Set<string>; write: Set<string> }>;
+  type Fields = Map<string, { read: Set<string>; write: Set<string>; create?: Set<string> }>;
   /* A resource's rollups and computed columns read like its columns, so a `read` list may name them as it names a
      column, and leaving one out keeps it from the role as it keeps a column. They are resolved with the columns
      here and split off at the end (splitDerived): the column rules below never see a name that is not a column. */
@@ -269,10 +275,11 @@ function grantedAccess(app: AppDef, schema: DatabaseSchema, roles: readonly stri
     if (!declared.size) return { fields };
     const derived = new Map<string, Set<string>>();
     const columns: Fields = new Map();
-    for (const [id, { read, write }] of fields) {
+    for (const [id, { read, write, create }] of fields) {
       const own = declared.get(id);
       if (own) derived.set(id, new Set([...read].filter((name) => own.has(name))));
-      columns.set(id, own ? { read: new Set([...read].filter((name) => !own.has(name))), write } : { read, write });
+      const extra = create?.size ? { create } : {};
+      columns.set(id, own ? { read: new Set([...read].filter((name) => !own.has(name))), write, ...extra } : { read, write, ...extra });
     }
     return derived.size ? { fields: columns, derived } : { fields: columns };
   };
@@ -300,8 +307,11 @@ function grantedAccess(app: AppDef, schema: DatabaseSchema, roles: readonly stri
         const rule = rules && Object.hasOwn(rules, resource) ? rules[resource] : undefined;
         const fieldRead = new Set(rule?.read ?? cap.read);
         const fieldWrite = new Set(rule ? (rule.write ?? []) : writable.has(resource) ? cap.write : []);
+        const fieldCreate = rule?.create?.length ? new Set(rule.create) : undefined;
         if (fieldWrite.size && !writable.has(resource))
           throw new Error(`${at(resource)} writes columns of a resource that is not written.`);
+        if (fieldCreate?.size && !writable.has(resource))
+          throw new Error(`${at(resource)} creates columns of a resource that is not written.`);
         for (const column of fieldRead)
           if (!all.has(column) || !cap.read.has(column)) {
             throw new Error(`${at(resource)}: column "${column}" is unknown or outside the read ceiling.`);
@@ -314,10 +324,18 @@ function grantedAccess(app: AppDef, schema: DatabaseSchema, roles: readonly stri
           } else if (!fieldRead.has(column) || !cap.write.has(column)) {
             throw new Error(`${at(resource)}: column "${column}" is outside the write ceiling.`);
           }
+        for (const column of fieldCreate ?? [])
+          if (derived?.has(column)) {
+            throw new Error(
+              `${at(resource)}: "${column}" is a rollup or a computed column. It is read, never written: name it in read alone.`,
+            );
+          } else if (!fieldRead.has(column) || !cap.write.has(column)) {
+            throw new Error(`${at(resource)}: column "${column}" is outside the write ceiling.`);
+          }
         if (table.columns.some((column) => column.primaryKey && !fieldRead.has(column.name))) {
           throw new Error(`${at(resource)} must keep the complete primary key readable.`);
         }
-        return [resource, { read: fieldRead, write: fieldWrite }];
+        return [resource, { read: fieldRead, write: fieldWrite, ...(fieldCreate?.size ? { create: fieldCreate } : {}) }];
       }),
     );
   };
@@ -413,6 +431,10 @@ function grantedAccess(app: AppDef, schema: DatabaseSchema, roles: readonly stri
       const combined = fields.get(resource) ?? { read: new Set<string>(), write: new Set<string>() };
       scope.read.forEach((column) => combined.read.add(column));
       scope.write.forEach((column) => combined.write.add(column));
+      if (scope.create?.size) {
+        combined.create ??= new Set<string>();
+        scope.create.forEach((column) => combined.create!.add(column));
+      }
       fields.set(resource, combined);
     });
   }

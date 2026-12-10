@@ -35,7 +35,7 @@ import {
   type UpdateResult,
 } from '@mistriwork/engine/adapters/adapter.js';
 import { appDeletable, resolveAppAccess } from '../../shared/app.js';
-import { authorizeTransaction, type ResourceAccess } from '../app/appAccess.js';
+import { AppAccessDenied, assertStaticWriteGrant, authorizeTransaction, type ResourceAccess } from '../app/appAccess.js';
 import { AppFrozenDenied, compileAppTransitions } from '../app/appTransitions.js';
 import { isFrozenRefusal } from '@mistriwork/engine/shared/refusal.js';
 import { AppValidationDenied } from '../app/appValidationDenied.js';
@@ -102,7 +102,12 @@ export function bindPlatformWriteRuntime<Request>(runtime: PlatformRequestRuntim
     removable(table: string): boolean;
     remove(request: DeleteRequest): Promise<{ affected: number }>;
   };
-  const edit = <T>(request: Request, callback: (context: Edit) => Promise<T>, guard?: PlatformInvocationGuard): Promise<T> =>
+  const edit = <T>(
+    request: Request,
+    callback: (context: Edit) => Promise<T>,
+    guard?: PlatformInvocationGuard,
+    preflight?: (access: ResourceAccess, removable: ReadonlySet<string>) => void,
+  ): Promise<T> =>
     runtime.run(
       request,
       (scope) => {
@@ -113,6 +118,14 @@ export function bindPlatformWriteRuntime<Request>(runtime: PlatformRequestRuntim
           ...(transitions ? { transitions } : {}),
         };
         const removable = platformRemovable(runtime, access);
+        if (preflight) {
+          try {
+            preflight(judged, removable);
+          } catch (error) {
+            if (error instanceof AppValidationDenied) throw error;
+            return denyTenant(error);
+          }
+        }
         return scope.transaction(async (records) => {
           const authorized = authorizeTransaction(ownership.schema, judged, records);
           const operations = new TransactionOperations();
@@ -265,6 +278,13 @@ export function bindPlatformWriteRuntime<Request>(runtime: PlatformRequestRuntim
           return { result: await context.data.update(input) };
         },
         guard,
+        (access) => {
+          const input = captureTenantData(value);
+          tenantRecord(input, ['table', 'key', 'values', 'expected']);
+          tenantRecord(input.values);
+          if (typeof input.table !== 'string' || !Object.keys(input.values).length) return denyTenant();
+          assertStaticWriteGrant(ownership.schema, access, 'update', input);
+        },
       );
     },
     insert(request: Request, value: WithLines<InsertRequest>, guard?: PlatformInvocationGuard): Promise<{ result: InsertResult }> {
@@ -280,6 +300,12 @@ export function bindPlatformWriteRuntime<Request>(runtime: PlatformRequestRuntim
           return { result };
         },
         guard,
+        (access) => {
+          const captured = captureTenantData(value);
+          tenantRecord(captured, ['table', 'values', 'lines']);
+          tenantRecord(captured.values);
+          assertStaticWriteGrant(ownership.schema, access, 'insert', captured);
+        },
       );
     },
     remove(request: Request, value: DeleteRequest, guard?: PlatformInvocationGuard): Promise<{ result: { affected: number } }> {
@@ -296,6 +322,11 @@ export function bindPlatformWriteRuntime<Request>(runtime: PlatformRequestRuntim
           };
         },
         guard,
+        (_access, removable) => {
+          const input = captureTenantData(value);
+          tenantRecord(input, ['table', 'key']);
+          if (typeof input.table !== 'string' || !removable.has(input.table)) throw new AppAccessDenied();
+        },
       );
     },
     /** Whether Delete would be accepted, without removing a row: the same eligibility and the row there to remove. */
@@ -318,6 +349,11 @@ export function bindPlatformWriteRuntime<Request>(runtime: PlatformRequestRuntim
           return { impact: [] as [], deleted: false as const };
         },
         guard,
+        (_access, removable) => {
+          const input = captureTenantData(value);
+          tenantRecord(input, ['table', 'key']);
+          if (typeof input.table !== 'string' || !removable.has(input.table)) throw new AppAccessDenied();
+        },
       );
     },
   });

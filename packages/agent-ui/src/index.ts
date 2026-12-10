@@ -11,13 +11,22 @@ export type {
   AgentThreadMessage,
   AgentThreadProps,
   AgentThreadToolCall,
+  AgentThreadTraceStyle,
   ComposerAttachment,
   ComposerSlashCommand,
   DiffFile,
+  DiffHunkRef,
+  DiffHunkStatus,
   DiffLine,
+  DiffViewLabels,
   DiffViewProps,
   DiffViewRoot,
 } from './agentIde.js';
+export { normalizeStreamingMarkdown, parseFileReference, parseStreamingMarkdownSegments } from './streamingMarkdown.js';
+export type { FileReference, StreamingMarkdownSegment } from './streamingMarkdown.js';
+
+export { BudgetMeter } from './budgetMeter.js';
+export type { BudgetLimits, BudgetMeterLabels, BudgetMeterProps, BudgetUsage } from './budgetMeter.js';
 
 export { CommandPalette, StatusBar, TabStrip, WorkbenchLayout } from './shell.js';
 export type {

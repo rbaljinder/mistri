@@ -152,8 +152,10 @@
     height: 100%;
     object-fit: cover;
   }
-  .gallery-thumb:hover {
-    opacity: 1;
+  @media (hover: hover) {
+    .gallery-thumb:hover {
+      opacity: 1;
+    }
   }
   .gallery-thumb[aria-current='true'] {
     opacity: 1;

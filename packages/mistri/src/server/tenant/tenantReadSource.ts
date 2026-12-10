@@ -62,6 +62,7 @@ import {
   readPostgresActiveTenants,
   readPostgresIntakeAnchor,
   readPostgresIntakeAnchors,
+  readPostgresMembershipDisplayName,
 } from './tenantStorePostgres.js';
 import {
   attestPostgresTenantRelations,
@@ -1469,7 +1470,12 @@ export async function openPostgresTenantReadSource(
       readMembership: (lookup: TenantMembershipLookup) =>
         invoke(
           lookup,
-          (query, lease) => postgresTenantMembershipLookupRows(owner, query, lease.lead ?? denyTenant()),
+          async (query, lease) => {
+            const found = postgresTenantMembershipLookupRows(owner, query, lease.lead ?? denyTenant());
+            if (!found) return null;
+            const displayName = await readPostgresMembershipDisplayName(lease.client, owner, found.tenantId, found.membershipId);
+            return displayName !== undefined ? captureTenantData({ ...found, displayName }) : found;
+          },
           undefined,
           (query) => postgresTenantMembershipLookupStatement(owner, query),
           false,
@@ -1481,7 +1487,17 @@ export async function openPostgresTenantReadSource(
         let asked: { readonly sql: string; readonly instant: number } | undefined;
         return invoke(
           lookup,
-          (query, lease) => postgresTenantMembershipsRows(owner, query, lease.lead ?? denyTenant(), asked!.instant, clock),
+          async (query, lease) => {
+            const list = postgresTenantMembershipsRows(owner, query, lease.lead ?? denyTenant(), asked!.instant, clock);
+            if (!list.length) return list;
+            const enriched = await Promise.all(
+              list.map(async (entry) => {
+                const displayName = await readPostgresMembershipDisplayName(lease.client, owner, entry.tenantId, entry.membershipId);
+                return displayName !== undefined ? { ...entry, displayName } : entry;
+              }),
+            );
+            return captureTenantData(enriched);
+          },
           undefined,
           (query) => (asked = postgresTenantMembershipsStatement(owner, query, clock)).sql,
           false,

@@ -109,6 +109,7 @@ export interface ShardDirectory {
   pickShardForNewTenant(): Promise<string>;
 
   getTenant(tenantId: string): Promise<DirectoryTenantPlacement | undefined>;
+  listTenants?(): Promise<readonly DirectoryTenantPlacement[]>;
   shardForTenant(tenantId: string): Promise<string | undefined>;
   placeTenant(input: {
     readonly tenantId: string;
@@ -217,6 +218,10 @@ export class MemoryShardDirectory implements ShardDirectory {
 
   async getTenant(tenantId: string): Promise<DirectoryTenantPlacement | undefined> {
     return this.tenants.get(tenantId);
+  }
+
+  async listTenants(): Promise<readonly DirectoryTenantPlacement[]> {
+    return Object.freeze([...this.tenants.values()].sort((a, b) => (a.tenantId < b.tenantId ? -1 : a.tenantId > b.tenantId ? 1 : 0)));
   }
 
   async shardForTenant(tenantId: string): Promise<string | undefined> {

@@ -74,12 +74,49 @@ export interface UiOpenViewOptions {
   search?: string;
   filters?: Readonly<Record<string, string>>;
 }
+export type UiThemeMode = 'system' | 'light' | 'dark';
+interface UiLookOption {
+  readonly value: string;
+  readonly label: string;
+  readonly swatches: readonly string[];
+}
 export interface UiLook {
   look: string;
   /** The theme the look started from: the App's chosen theme where `look` is `tenant`, else the look itself. */
   preset: string;
   mode: 'light' | 'dark';
   density: 'compact' | 'comfortable' | 'spacious';
+}
+/** Writable appearance controls exposed to custom components and bare-layout pages via `useLookControls()`. */
+export interface UiLookControls {
+  /** Reader's chosen color mode preference (`'system'`, `'light'`, or `'dark'`). */
+  readonly mode: UiThemeMode;
+  /** Effective visible palette after resolving `'system'` against OS preference (`'light'` or `'dark'`). */
+  readonly resolvedMode: 'light' | 'dark';
+  /** Active visual theme id (e.g. `'workshop'`, `'lumen'`, `'graphite'`). */
+  readonly look: string;
+  /** Active visual theme preset id. */
+  readonly preset: string;
+  /** Active palette id within the active preset. */
+  readonly palette: string;
+  /** Active UI density (`'compact'`, `'comfortable'`, or `'spacious'`). */
+  readonly density: UiLook['density'];
+  /** True when the active theme locks color mode to dark-only. */
+  readonly darkOnly: boolean;
+  /** True when preset and palette switching is offered (false when App branding locks the theme). */
+  readonly presetsOffered: boolean;
+  /** True when the reader's chosen preset or palette differs from the App's authored default. */
+  readonly overridden: boolean;
+  /** Available visual theme presets with preview swatches. */
+  readonly presets: readonly UiLookOption[];
+  /** Available palettes for the active preset with preview swatches. */
+  readonly palettes: readonly UiLookOption[];
+  readonly setMode: (mode: UiThemeMode) => void;
+  readonly toggleMode: () => void;
+  readonly setPreset: (preset: string) => void;
+  readonly setPalette: (palette: string) => void;
+  readonly setDensity: (density: UiLook['density']) => void;
+  readonly resetPreset: () => void;
 }
 /**
  * What this server presents the App as, read-only (`useDeployment()`): the name, the mark, the theme and the
@@ -361,6 +398,8 @@ export interface UiHost {
   subscribeViewer(listener: () => void): () => void;
   column(resource: string, name: string): UiColumn | undefined;
   look(): UiLook;
+  /** Writable appearance controls backed by Mistri's theme, visual-theme, palette, and density stores. */
+  lookControls?(): UiLookControls;
   /** The App as this deployment presents it (UiDeployment). */
   deployment(): UiDeployment;
   /** The tenant's team and what the reader may do with it (`useTeam`): empty outside a tenant App. */

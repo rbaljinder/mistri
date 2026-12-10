@@ -10,6 +10,8 @@
  */
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Badge, Button, Chip, TextArea } from '@mistriwork/mistri/ui';
+import { BudgetMeter, type BudgetLimits, type BudgetMeterLabels, type BudgetUsage } from './budgetMeter.js';
+import { parseFileReference, parseStreamingMarkdownSegments } from './streamingMarkdown.js';
 import './agentIde.css';
 import './workbench.css';
 
@@ -41,10 +43,13 @@ export interface AgentThreadMessage {
   readonly reasoning?: string;
   readonly toolCalls?: readonly AgentThreadToolCall[];
   readonly approvals?: readonly AgentThreadApproval[];
+  readonly diffs?: readonly DiffFile[];
   readonly model?: string;
   readonly timestamp?: string;
   readonly streaming?: boolean;
 }
+
+export type AgentThreadTraceStyle = 'quiet' | 'cards';
 
 export interface AgentThreadLabels {
   readonly user?: string;
@@ -52,11 +57,21 @@ export interface AgentThreadLabels {
   readonly steer?: string;
   readonly system?: string;
   readonly reasoning?: string;
+  readonly thoughtProcess?: string;
   readonly toolCalls?: string;
   readonly approvalRequired?: string;
+  readonly pendingApprovals?: (count: number) => string;
   readonly approve?: string;
   readonly deny?: string;
+  readonly approveAll?: (count: number) => string;
+  readonly denyAll?: (count: number) => string;
   readonly streaming?: string;
+  readonly copy?: string;
+  readonly copied?: string;
+  readonly stop?: string;
+  readonly jumpToLatest?: string;
+  readonly stepCount?: (count: number) => string;
+  readonly diff?: DiffViewLabels;
 }
 
 export interface AgentThreadCodeBlock {
@@ -64,14 +79,44 @@ export interface AgentThreadCodeBlock {
   readonly index: number;
   readonly lang: string;
   readonly code: string;
+  /** True while the opening fence has streamed in before its closing fence arrives. */
+  readonly unclosed?: boolean;
 }
 
 export interface AgentThreadProps {
   readonly messages: readonly AgentThreadMessage[];
   readonly onApprove?: (callId: string) => void;
   readonly onDeny?: (callId: string) => void;
+  /** Batch approve all currently pending permission requests in the thread. */
+  readonly onApproveAll?: (callIds: readonly string[]) => void;
+  /** Batch deny all currently pending permission requests in the thread. */
+  readonly onDenyAll?: (callIds: readonly string[]) => void;
+  /** Optional hunk review statuses keyed by `${filePath}#${hunkIndex}` for inline diff artifacts. */
+  readonly hunkStatuses?: Readonly<Record<string, DiffHunkStatus>>;
+  readonly onAcceptHunk?: (hunk: DiffHunkRef) => void;
+  readonly onRejectHunk?: (hunk: DiffHunkRef) => void;
+  /** Optional token/cost usage displayed in a compact `<BudgetMeter>` header when provided. */
+  readonly usage?: BudgetUsage;
+  readonly budget?: BudgetLimits;
+  readonly budgetLabels?: BudgetMeterLabels;
   /** Optional custom renderer for fenced code blocks (e.g. `<CodeSurface>` / Pierre). */
   readonly renderCodeBlock?: (block: AgentThreadCodeBlock) => ReactNode;
+  /** Optional custom renderer for inline code spans (overrides default `onFileRefClick` button when provided). */
+  readonly renderInlineCode?: (text: string) => ReactNode;
+  /** Optional click handler for coding-agent file references like `` `server/worktree.ts:142` ``. */
+  readonly onFileRefClick?: (path: string, line?: number) => void;
+  /** Optional inline stop callback rendered on active streaming turns. */
+  readonly onStop?: () => void;
+  /**
+   * How reasoning and tool calls are presented per turn.
+   * - `'quiet'` (default): a single borderless disclosure combining reasoning and compact tool rows.
+   * - `'cards'`: separate bordered reasoning and tool call cards.
+   */
+  readonly traceStyle?: AgentThreadTraceStyle;
+  /** Hide redundant model/timestamp badges on completed turns for a calmer answer-first layout. */
+  readonly compactHeader?: boolean;
+  /** Expand the turn's reasoning/tool trace by default. */
+  readonly defaultExpandTrace?: boolean;
   readonly labels?: AgentThreadLabels;
   /**
    * Maximum number of recent messages rendered initially for long-running sessions.
@@ -94,28 +139,6 @@ export interface AgentThreadProps {
   readonly onLoadEarlier?: () => void;
   readonly empty?: ReactNode;
   readonly className?: string;
-}
-
-type BodySegment =
-  | { readonly kind: 'text'; readonly text: string }
-  | { readonly kind: 'code'; readonly lang: string; readonly code: string };
-
-function parseBodySegments(content: string): BodySegment[] {
-  const segments: BodySegment[] = [];
-  const fence = /```([A-Za-z0-9_+-]*)\n([\s\S]*?)```/g;
-  let last = 0;
-  for (const match of content.matchAll(fence)) {
-    const idx = match.index ?? 0;
-    if (idx > last) {
-      const text = content.slice(last, idx).trim();
-      if (text) segments.push({ kind: 'text', text });
-    }
-    segments.push({ kind: 'code', lang: match[1] ?? '', code: (match[2] ?? '').replace(/\n$/, '') });
-    last = idx + match[0].length;
-  }
-  const tail = content.slice(last).trim();
-  if (tail) segments.push({ kind: 'text', text: tail });
-  return segments;
 }
 
 function roleLabel(role: AgentThreadMessage['role'], labels?: AgentThreadLabels): string {
@@ -202,9 +225,14 @@ function isSafeMarkdownHref(rawHref: string): boolean {
   }
 }
 
-function renderInlineFormatted(text: string): ReactNode[] {
+interface InlineFormatOptions {
+  readonly renderInlineCode?: (text: string) => ReactNode;
+  readonly onFileRefClick?: (path: string, line?: number) => void;
+}
+
+function renderInlineFormatted(text: string, options?: InlineFormatOptions): ReactNode[] {
   const tokens: ReactNode[] = [];
-  const pattern = /(`[^`]+`|\[([^\]\n]+)\]\(([^)\s]+)\)|\*\*[^*\n]+\*\*|\*(?!\s)([^*\n]+?)(?<!\s)\*)/g;
+  const pattern = /(`[^`]+`|\[([^\]\n]+)\]\(([^)\s]+)\)|\*\*[^*\n]+\*\*|~~[^~\n]+~~|\*(?!\s)([^*\n]+?)(?<!\s)\*)/g;
   let last = 0;
   let key = 0;
   for (const match of text.matchAll(pattern)) {
@@ -212,11 +240,31 @@ function renderInlineFormatted(text: string): ReactNode[] {
     if (idx > last) tokens.push(text.slice(last, idx));
     const raw = match[0];
     if (raw.startsWith('`')) {
-      tokens.push(
-        <code key={key++} className="kit-agent-inline-code">
-          {raw.slice(1, -1)}
-        </code>,
-      );
+      const inner = raw.slice(1, -1);
+      if (options?.renderInlineCode) {
+        tokens.push(<span key={key++}>{options.renderInlineCode(inner)}</span>);
+      } else {
+        const fileRef = options?.onFileRefClick ? parseFileReference(inner) : null;
+        if (fileRef && options?.onFileRefClick) {
+          const onClick = options.onFileRefClick;
+          tokens.push(
+            <button
+              key={key++}
+              type="button"
+              className="kit-agent-inline-code aui-file-ref"
+              onClick={() => onClick(fileRef.path, fileRef.line)}
+            >
+              {inner}
+            </button>,
+          );
+        } else {
+          tokens.push(
+            <code key={key++} className="kit-agent-inline-code">
+              {inner}
+            </code>,
+          );
+        }
+      }
     } else if (raw.startsWith('[')) {
       const linkText = match[2] ?? '';
       const href = match[3] ?? '';
@@ -238,6 +286,8 @@ function renderInlineFormatted(text: string): ReactNode[] {
       }
     } else if (raw.startsWith('**')) {
       tokens.push(<strong key={key++}>{raw.slice(2, -2)}</strong>);
+    } else if (raw.startsWith('~~')) {
+      tokens.push(<del key={key++}>{raw.slice(2, -2)}</del>);
     } else {
       tokens.push(<em key={key++}>{match[4] ?? raw.slice(1, -1)}</em>);
     }
@@ -259,11 +309,25 @@ function isTableSeparator(line: string): boolean {
   return cells.length > 0 && cells.every((cell) => /^:?-{3,}:?$/.test(cell));
 }
 
-function TextSegmentView({ text }: { readonly text: string }) {
+function parseTableAlignments(line: string): Array<'left' | 'center' | 'right' | undefined> {
+  return parseTableRow(line).map((cell) => {
+    const left = cell.startsWith(':');
+    const right = cell.endsWith(':');
+    if (left && right) return 'center';
+    if (right) return 'right';
+    if (left) return 'left';
+    return undefined;
+  });
+}
+
+type UnorderedItem = { readonly text: string; readonly checked?: boolean };
+
+function TextSegmentView({ text, inlineOptions }: { readonly text: string; readonly inlineOptions?: InlineFormatOptions }) {
   const lines = text.split('\n');
   const blocks: ReactNode[] = [];
-  let ulItems: string[] = [];
+  let ulItems: UnorderedItem[] = [];
   let olItems: string[] = [];
+  let quoteLines: string[] = [];
   let paraLines: string[] = [];
   let key = 0;
 
@@ -272,7 +336,7 @@ function TextSegmentView({ text }: { readonly text: string }) {
     const joined = paraLines.join('\n');
     blocks.push(
       <p key={key++} className="kit-agent-msg-para">
-        {renderInlineFormatted(joined)}
+        {renderInlineFormatted(joined, inlineOptions)}
       </p>,
     );
     paraLines = [];
@@ -280,11 +344,21 @@ function TextSegmentView({ text }: { readonly text: string }) {
 
   const flushUl = () => {
     if (!ulItems.length) return;
+    const hasTasks = ulItems.some((item) => item.checked !== undefined);
     blocks.push(
-      <ul key={key++} className="kit-agent-msg-list">
-        {ulItems.map((item, idx) => (
-          <li key={idx}>{renderInlineFormatted(item)}</li>
-        ))}
+      <ul key={key++} className={hasTasks ? 'kit-agent-msg-list kit-agent-msg-tasks' : 'kit-agent-msg-list'}>
+        {ulItems.map((item, idx) =>
+          item.checked !== undefined ? (
+            <li key={idx} className="kit-agent-msg-task" data-checked={item.checked ? 'true' : 'false'}>
+              <span className="kit-agent-msg-task-box" aria-hidden="true">
+                {item.checked ? '✓' : ''}
+              </span>
+              <span>{renderInlineFormatted(item.text, inlineOptions)}</span>
+            </li>
+          ) : (
+            <li key={idx}>{renderInlineFormatted(item.text, inlineOptions)}</li>
+          ),
+        )}
       </ul>,
     );
     ulItems = [];
@@ -295,17 +369,29 @@ function TextSegmentView({ text }: { readonly text: string }) {
     blocks.push(
       <ol key={key++} className="kit-agent-msg-list">
         {olItems.map((item, idx) => (
-          <li key={idx}>{renderInlineFormatted(item)}</li>
+          <li key={idx}>{renderInlineFormatted(item, inlineOptions)}</li>
         ))}
       </ol>,
     );
     olItems = [];
   };
 
+  const flushQuote = () => {
+    if (!quoteLines.length) return;
+    const joined = quoteLines.join('\n');
+    blocks.push(
+      <blockquote key={key++} className="kit-agent-msg-quote">
+        {renderInlineFormatted(joined, inlineOptions)}
+      </blockquote>,
+    );
+    quoteLines = [];
+  };
+
   const flushAll = () => {
     flushPara();
     flushUl();
     flushOl();
+    flushQuote();
   };
 
   for (let i = 0; i < lines.length; i++) {
@@ -317,10 +403,18 @@ function TextSegmentView({ text }: { readonly text: string }) {
       continue;
     }
 
+    // Horizontal rule (`---`, `***`, `___`)
+    if (/^(?:-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
+      flushAll();
+      blocks.push(<hr key={key++} className="kit-agent-msg-hr" />);
+      continue;
+    }
+
     // GFM pipe table: header row + separator row + body rows
     if (line.includes('|') && i + 1 < lines.length && isTableSeparator(lines[i + 1]!)) {
       flushAll();
       const headers = parseTableRow(line);
+      const alignments = parseTableAlignments(lines[i + 1]!);
       const rows: string[][] = [];
       i += 2;
       while (i < lines.length && lines[i]!.includes('|') && lines[i]!.trim() !== '') {
@@ -334,7 +428,9 @@ function TextSegmentView({ text }: { readonly text: string }) {
             <thead>
               <tr>
                 {headers.map((header, colIdx) => (
-                  <th key={colIdx}>{renderInlineFormatted(header)}</th>
+                  <th key={colIdx} data-align={alignments[colIdx]}>
+                    {renderInlineFormatted(header, inlineOptions)}
+                  </th>
                 ))}
               </tr>
             </thead>
@@ -342,7 +438,9 @@ function TextSegmentView({ text }: { readonly text: string }) {
               {rows.map((row, rowIdx) => (
                 <tr key={rowIdx}>
                   {headers.map((_, colIdx) => (
-                    <td key={colIdx}>{renderInlineFormatted(row[colIdx] ?? '')}</td>
+                    <td key={colIdx} data-align={alignments[colIdx]}>
+                      {renderInlineFormatted(row[colIdx] ?? '', inlineOptions)}
+                    </td>
                   ))}
                 </tr>
               ))}
@@ -353,11 +451,12 @@ function TextSegmentView({ text }: { readonly text: string }) {
       continue;
     }
 
-    const heading = /^(#{1,3})\s+(.+)$/.exec(trimmed);
+    // Headings (`#` through `####`)
+    const heading = /^(#{1,4})\s+(.+)$/.exec(trimmed);
     if (heading) {
       flushAll();
       const level = heading[1]!.length;
-      const content = renderInlineFormatted(heading[2]!);
+      const content = renderInlineFormatted(heading[2]!, inlineOptions);
       if (level === 1) {
         blocks.push(
           <h3 key={key++} className="kit-agent-msg-h kit-agent-msg-h1">
@@ -370,21 +469,48 @@ function TextSegmentView({ text }: { readonly text: string }) {
             {content}
           </h4>,
         );
-      } else {
+      } else if (level === 3) {
         blocks.push(
           <h5 key={key++} className="kit-agent-msg-h kit-agent-msg-h3">
             {content}
           </h5>,
         );
+      } else {
+        blocks.push(
+          <h6 key={key++} className="kit-agent-msg-h kit-agent-msg-h4">
+            {content}
+          </h6>,
+        );
       }
       continue;
     }
 
-    const bullet = /^\s*[-*]\s+(.+)$/.exec(line);
+    // Blockquote (`> ...`)
+    const quote = /^\s*>\s?(.*)$/.exec(line);
+    if (quote) {
+      flushPara();
+      flushUl();
+      flushOl();
+      quoteLines.push(quote[1]!);
+      continue;
+    }
+
+    // GFM task list item (`- [x] ...`, `- [ ] ...`)
+    const task = /^\s*[-*+]\s+\[([ xX])\]\s+(.+)$/.exec(line);
+    if (task) {
+      flushPara();
+      flushOl();
+      flushQuote();
+      ulItems.push({ checked: task[1]!.toLowerCase() === 'x', text: task[2]! });
+      continue;
+    }
+
+    const bullet = /^\s*[-*+]\s+(.+)$/.exec(line);
     if (bullet) {
       flushPara();
       flushOl();
-      ulItems.push(bullet[1]!);
+      flushQuote();
+      ulItems.push({ text: bullet[1]! });
       continue;
     }
 
@@ -392,12 +518,14 @@ function TextSegmentView({ text }: { readonly text: string }) {
     if (ordered) {
       flushPara();
       flushUl();
+      flushQuote();
       olItems.push(ordered[1]!);
       continue;
     }
 
     flushUl();
     flushOl();
+    flushQuote();
     paraLines.push(line);
   }
   flushAll();
@@ -405,7 +533,19 @@ function TextSegmentView({ text }: { readonly text: string }) {
   return <>{blocks}</>;
 }
 
-function DefaultThreadCodeBlock({ lang, code }: { readonly lang: string; readonly code: string }) {
+function DefaultThreadCodeBlock({
+  lang,
+  code,
+  unclosed,
+  copyLabel,
+  copiedLabel,
+}: {
+  readonly lang: string;
+  readonly code: string;
+  readonly unclosed?: boolean;
+  readonly copyLabel?: string;
+  readonly copiedLabel?: string;
+}) {
   const [copied, setCopied] = useState(false);
 
   const handleCopy = () => {
@@ -422,11 +562,11 @@ function DefaultThreadCodeBlock({ lang, code }: { readonly lang: string; readonl
   };
 
   return (
-    <div className="kit-agent-code-wrap" data-lang={lang || undefined}>
+    <div className="kit-agent-code-wrap" data-lang={lang || undefined} data-streaming={unclosed ? 'true' : undefined}>
       <div className="kit-agent-code-bar">
         <span className="kit-agent-code-lang">{lang || 'code'}</span>
         <Button size="sm" variant="ghost" onClick={handleCopy} aria-label={`Copy ${lang || 'code'} block`}>
-          {copied ? 'Copied' : 'Copy'}
+          {copied ? (copiedLabel ?? 'Copied') : (copyLabel ?? 'Copy')}
         </Button>
       </div>
       <pre className="kit-agent-code" data-lang={lang || undefined}>
@@ -436,11 +576,110 @@ function DefaultThreadCodeBlock({ lang, code }: { readonly lang: string; readonl
   );
 }
 
+function traceStatusGlyph(status: AgentThreadToolCall['status']): string {
+  if (status === 'completed') return '✓';
+  if (status === 'failed') return '✕';
+  return '●';
+}
+
+const AgentThreadQuietToolRow = memo(function AgentThreadQuietToolRow({ tool, maxOutputChars }: AgentThreadToolRowProps) {
+  const [inputOpen, setInputOpen] = useState(false);
+  const [showFullOutput, setShowFullOutput] = useState(false);
+
+  const formattedInput = useMemo(() => (inputOpen && tool.input ? JSON.stringify(tool.input, null, 2) : null), [inputOpen, tool.input]);
+  const output = tool.output ?? '';
+  const isTruncated = maxOutputChars > 0 && Number.isFinite(maxOutputChars) && output.length > maxOutputChars && !showFullOutput;
+  const visibleOutput = isTruncated ? `${output.slice(0, maxOutputChars)}…` : output;
+  const hasDetails = Boolean(tool.input || output);
+
+  if (!hasDetails) {
+    return (
+      <div className="aui-trace-tool-plain" data-status={tool.status}>
+        <span className="aui-trace-status" data-status={tool.status} aria-hidden="true">
+          {traceStatusGlyph(tool.status)}
+        </span>
+        <span className="aui-trace-tool-name">{tool.label ?? tool.name}</span>
+      </div>
+    );
+  }
+
+  return (
+    <details className="aui-trace-tool" data-status={tool.status}>
+      <summary className="aui-trace-tool-row">
+        <span className="aui-trace-status" data-status={tool.status} aria-hidden="true">
+          {traceStatusGlyph(tool.status)}
+        </span>
+        <span className="aui-trace-tool-name">{tool.label ?? tool.name}</span>
+      </summary>
+      <div className="aui-trace-tool-detail">
+        {tool.input ? (
+          <details
+            className="aui-trace-input"
+            open={inputOpen}
+            onToggle={(e) => setInputOpen((e.currentTarget as HTMLDetailsElement).open)}
+          >
+            <summary>Input</summary>
+            {formattedInput ? <pre className="kit-agent-reasoning-body">{formattedInput}</pre> : null}
+          </details>
+        ) : null}
+        {output ? (
+          <>
+            <pre className="kit-agent-tool-out">{visibleOutput}</pre>
+            {isTruncated ? (
+              <div className="aui-truncate-bar">
+                <span>{`Showing first ${maxOutputChars.toLocaleString()} of ${output.length.toLocaleString()} chars`}</span>
+                <Button size="sm" variant="ghost" onClick={() => setShowFullOutput(true)}>
+                  Show full output
+                </Button>
+              </div>
+            ) : null}
+          </>
+        ) : null}
+      </div>
+    </details>
+  );
+});
+
+function formatQuietTraceSummary(msg: AgentThreadMessage, labels?: AgentThreadLabels): { readonly text: string; readonly active: boolean } {
+  const tools = msg.toolCalls ?? [];
+  const count = tools.length;
+  const stepText = labels?.stepCount ? labels.stepCount(count) : `${count} ${count === 1 ? 'step' : 'steps'}`;
+  const runningTool = tools.find((tool) => tool.status === 'running');
+  if (runningTool) {
+    const activeName = runningTool.label ?? runningTool.name;
+    return {
+      text: count > 1 ? `Running ${activeName} · ${stepText}` : `Running ${activeName}`,
+      active: true,
+    };
+  }
+  if (msg.streaming && msg.reasoning && !msg.content) {
+    return {
+      text: count > 0 ? `${labels?.thoughtProcess ?? 'Thought process'} · ${stepText}` : 'Thinking…',
+      active: true,
+    };
+  }
+  if (msg.reasoning && count > 0) {
+    return { text: `${labels?.thoughtProcess ?? 'Thought process'} · ${stepText}`, active: false };
+  }
+  if (msg.reasoning) {
+    return { text: labels?.thoughtProcess ?? labels?.reasoning ?? 'Thought process', active: false };
+  }
+  return { text: `${labels?.thoughtProcess ?? 'Thought process'} · ${stepText}`, active: false };
+}
+
 interface AgentThreadMessageRowProps {
   readonly msg: AgentThreadMessage;
   readonly onApprove?: (callId: string) => void;
   readonly onDeny?: (callId: string) => void;
+  readonly hunkStatuses?: Readonly<Record<string, DiffHunkStatus>>;
+  readonly onAcceptHunk?: (hunk: DiffHunkRef) => void;
+  readonly onRejectHunk?: (hunk: DiffHunkRef) => void;
   readonly renderCodeBlock?: (block: AgentThreadCodeBlock) => ReactNode;
+  readonly inlineOptions?: InlineFormatOptions;
+  readonly onStop?: () => void;
+  readonly traceStyle: AgentThreadTraceStyle;
+  readonly compactHeader: boolean;
+  readonly defaultExpandTrace: boolean;
   readonly labels?: AgentThreadLabels;
   readonly maxToolOutputChars: number;
 }
@@ -449,82 +688,189 @@ const AgentThreadMessageRow = memo(function AgentThreadMessageRow({
   msg,
   onApprove,
   onDeny,
+  hunkStatuses,
+  onAcceptHunk,
+  onRejectHunk,
   renderCodeBlock,
+  inlineOptions,
+  onStop,
+  traceStyle,
+  compactHeader,
+  defaultExpandTrace,
   labels,
   maxToolOutputChars,
 }: AgentThreadMessageRowProps) {
-  const segments = useMemo(() => parseBodySegments(msg.content), [msg.content]);
+  const [copied, setCopied] = useState(false);
+  const segments = useMemo(() => parseStreamingMarkdownSegments(msg.content, Boolean(msg.streaming)), [msg.content, msg.streaming]);
+  const hasTrace = Boolean(msg.reasoning || (msg.toolCalls && msg.toolCalls.length > 0));
+  const quietSummary = useMemo(
+    () => (hasTrace && traceStyle === 'quiet' ? formatQuietTraceSummary(msg, labels) : null),
+    [hasTrace, traceStyle, msg, labels],
+  );
+
+  const handleCopyMessage = useCallback(() => {
+    const clipboard = typeof navigator !== 'undefined' ? navigator.clipboard : undefined;
+    if (clipboard?.writeText && msg.content) {
+      void clipboard.writeText(msg.content).then(
+        () => {
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1500);
+        },
+        () => undefined,
+      );
+    }
+  }, [msg.content]);
+
+  const showModel = Boolean(msg.model) && (!compactHeader || Boolean(msg.streaming));
+  const showTimestamp = Boolean(msg.timestamp) && !compactHeader;
+  const showCopy = !msg.streaming && msg.content.trim().length > 0;
 
   return (
-    <article className="kit-agent-msg" data-role={msg.role}>
+    <article className="kit-agent-msg" data-role={msg.role} data-streaming={msg.streaming ? 'true' : undefined}>
       <header className="kit-agent-msg-head">
         <span className="kit-agent-msg-role">{roleLabel(msg.role, labels)}</span>
-        {msg.model ? <Badge tone="neutral">{msg.model}</Badge> : null}
+        {showModel ? <Badge tone="neutral">{msg.model}</Badge> : null}
         {msg.streaming ? <Badge tone="info">{labels?.streaming ?? 'Streaming…'}</Badge> : null}
-        {msg.timestamp ? <span className="kit-agent-msg-meta">{msg.timestamp}</span> : null}
+        <span className="aui-msg-actions">
+          {msg.streaming && onStop ? (
+            <Button size="sm" variant="ghost" onClick={onStop}>
+              {labels?.stop ?? 'Stop'}
+            </Button>
+          ) : null}
+          {showCopy ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="aui-msg-copy"
+              onClick={handleCopyMessage}
+              aria-label={copied ? (labels?.copied ?? 'Copied message') : (labels?.copy ?? 'Copy message')}
+            >
+              {copied ? (labels?.copied ?? 'Copied') : (labels?.copy ?? 'Copy')}
+            </Button>
+          ) : null}
+          {showTimestamp ? <span className="kit-agent-msg-meta">{msg.timestamp}</span> : null}
+        </span>
       </header>
-      {msg.reasoning ? (
-        <details className="kit-agent-reasoning">
+
+      {hasTrace && traceStyle === 'quiet' && quietSummary ? (
+        <details className="aui-trace" data-active={quietSummary.active ? 'true' : undefined} open={defaultExpandTrace || undefined}>
+          <summary className="aui-trace-summary">
+            {quietSummary.active ? (
+              <span className="aui-trace-status" data-status="running" aria-hidden="true">
+                ●
+              </span>
+            ) : null}
+            <span>{quietSummary.text}</span>
+          </summary>
+          <div className="aui-trace-body">
+            {msg.reasoning ? <p className="aui-trace-reasoning">{msg.reasoning}</p> : null}
+            {msg.toolCalls && msg.toolCalls.length > 0 ? (
+              <div className="aui-trace-tools" aria-label={labels?.toolCalls ?? 'Tool calls'}>
+                {msg.toolCalls.map((tool) => (
+                  <AgentThreadQuietToolRow key={tool.id} tool={tool} maxOutputChars={maxToolOutputChars} />
+                ))}
+              </div>
+            ) : null}
+          </div>
+        </details>
+      ) : null}
+
+      {traceStyle === 'cards' && msg.reasoning ? (
+        <details className="kit-agent-reasoning" open={defaultExpandTrace || undefined}>
           <summary>{labels?.reasoning ?? 'Reasoning'}</summary>
           <pre className="kit-agent-reasoning-body">{msg.reasoning}</pre>
         </details>
       ) : null}
-      {segments.length > 0 ? (
+
+      {segments.length > 0 || msg.streaming ? (
         <div className="kit-agent-msg-body">
           {segments.map((seg, i) =>
             seg.kind === 'code' ? (
               renderCodeBlock ? (
-                <div key={i}>{renderCodeBlock({ messageId: msg.id, index: i, lang: seg.lang, code: seg.code })}</div>
+                <div key={i}>
+                  {renderCodeBlock({
+                    messageId: msg.id,
+                    index: i,
+                    lang: seg.lang,
+                    code: seg.code,
+                    ...(seg.unclosed ? { unclosed: true } : {}),
+                  })}
+                </div>
               ) : (
-                <DefaultThreadCodeBlock key={i} lang={seg.lang} code={seg.code} />
+                <DefaultThreadCodeBlock
+                  key={i}
+                  lang={seg.lang}
+                  code={seg.code}
+                  unclosed={seg.unclosed}
+                  copyLabel={labels?.copy}
+                  copiedLabel={labels?.copied}
+                />
               )
             ) : (
-              <TextSegmentView key={i} text={seg.text} />
+              <TextSegmentView key={i} text={seg.text} inlineOptions={inlineOptions} />
             ),
           )}
+          {msg.streaming ? <span className="aui-streaming-caret" aria-hidden="true" /> : null}
         </div>
       ) : null}
-      {msg.toolCalls && msg.toolCalls.length > 0 ? (
+
+      {traceStyle === 'cards' && msg.toolCalls && msg.toolCalls.length > 0 ? (
         <div className="kit-agent-tools" aria-label={labels?.toolCalls ?? 'Tool calls'}>
           {msg.toolCalls.map((tool) => (
             <AgentThreadToolRow key={tool.id} tool={tool} maxOutputChars={maxToolOutputChars} />
           ))}
         </div>
       ) : null}
+
+      {msg.diffs && msg.diffs.length > 0 ? (
+        <DiffView
+          files={msg.diffs}
+          hunkStatuses={hunkStatuses}
+          onAcceptHunk={onAcceptHunk}
+          onRejectHunk={onRejectHunk}
+          labels={labels?.diff}
+        />
+      ) : null}
+
       {msg.approvals && msg.approvals.length > 0
-        ? msg.approvals.map((approval) => (
-            <div
-              key={approval.id}
-              className="kit-agent-approval"
-              role="region"
-              aria-label={labels?.approvalRequired ?? 'Approval required'}
-            >
-              <div className="kit-agent-approval-head">
-                <Badge tone={riskTone(approval.risk)}>{approval.risk ?? 'medium'}</Badge>
-                <code>{approval.tool}</code>
-              </div>
-              <p className="kit-agent-approval-summary">{approval.summary}</p>
-              {approval.input ? (
-                <pre className="kit-agent-code">
-                  <code>{JSON.stringify(approval.input, null, 2)}</code>
-                </pre>
-              ) : null}
-              {onApprove || onDeny ? (
-                <div className="kit-agent-approval-actions">
-                  {onApprove ? (
-                    <Button size="sm" variant="primary" onClick={() => onApprove(approval.id)}>
-                      {labels?.approve ?? 'Approve'}
-                    </Button>
-                  ) : null}
-                  {onDeny ? (
-                    <Button size="sm" variant="secondary" onClick={() => onDeny(approval.id)}>
-                      {labels?.deny ?? 'Deny'}
-                    </Button>
-                  ) : null}
+        ? msg.approvals.map((approval) => {
+            const compact = !approval.input;
+            return (
+              <div
+                key={approval.id}
+                className="kit-agent-approval"
+                data-compact={compact ? 'true' : undefined}
+                role="region"
+                aria-label={labels?.approvalRequired ?? 'Approval required'}
+              >
+                <div className="kit-agent-approval-head">
+                  <Badge tone={riskTone(approval.risk)}>{approval.risk ?? 'medium'}</Badge>
+                  <code>{approval.tool}</code>
+                  {compact ? <span className="kit-agent-approval-summary">{approval.summary}</span> : null}
                 </div>
-              ) : null}
-            </div>
-          ))
+                {!compact ? <p className="kit-agent-approval-summary">{approval.summary}</p> : null}
+                {approval.input ? (
+                  <pre className="kit-agent-code">
+                    <code>{JSON.stringify(approval.input, null, 2)}</code>
+                  </pre>
+                ) : null}
+                {onApprove || onDeny ? (
+                  <div className="kit-agent-approval-actions">
+                    {onApprove ? (
+                      <Button size="sm" variant="primary" onClick={() => onApprove(approval.id)}>
+                        {labels?.approve ?? 'Approve'}
+                      </Button>
+                    ) : null}
+                    {onDeny ? (
+                      <Button size="sm" variant="secondary" onClick={() => onDeny(approval.id)}>
+                        {labels?.deny ?? 'Deny'}
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            );
+          })
         : null}
     </article>
   );
@@ -534,7 +880,21 @@ export function AgentThread({
   messages,
   onApprove,
   onDeny,
+  onApproveAll,
+  onDenyAll,
+  hunkStatuses,
+  onAcceptHunk,
+  onRejectHunk,
+  usage,
+  budget,
+  budgetLabels,
   renderCodeBlock,
+  renderInlineCode,
+  onFileRefClick,
+  onStop,
+  traceStyle = 'quiet',
+  compactHeader = false,
+  defaultExpandTrace = false,
   labels,
   initialVisibleCount = DEFAULT_THREAD_VISIBLE,
   loadMoreStep = DEFAULT_THREAD_VISIBLE,
@@ -549,9 +909,15 @@ export function AgentThread({
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [pinnedToBottom, setPinnedToBottom] = useState(true);
 
+  const inlineOptions = useMemo<InlineFormatOptions | undefined>(
+    () => (renderInlineCode || onFileRefClick ? { renderInlineCode, onFileRefClick } : undefined),
+    [renderInlineCode, onFileRefClick],
+  );
+
   const effectiveLimit = windowEnabled ? Math.max(initialVisibleCount, visibleLimit) : messages.length;
   const hiddenCount = windowEnabled ? Math.max(0, messages.length - effectiveLimit) : 0;
   const visibleMessages = useMemo(() => (hiddenCount > 0 ? messages.slice(hiddenCount) : messages), [messages, hiddenCount]);
+  const pendingApprovalIds = useMemo(() => messages.flatMap((msg) => (msg.approvals ?? []).map((approval) => approval.id)), [messages]);
 
   const lastMessage = visibleMessages[visibleMessages.length - 1];
   const tailSignature = lastMessage
@@ -589,8 +955,47 @@ export function AgentThread({
       ? `kit-agent-thread ${className}`
       : 'kit-agent-thread';
 
+  const showBatchBar = pendingApprovalIds.length > 1 && Boolean(onApproveAll || onDenyAll);
+
   return (
     <div ref={stickyScroll ? scrollRef : undefined} className={rootClass} onScroll={stickyScroll ? handleScroll : undefined}>
+      {usage ? (
+        <header className="aui-thread-header">
+          <BudgetMeter usage={usage} budget={budget} labels={budgetLabels} compact />
+        </header>
+      ) : null}
+      {showBatchBar ? (
+        <div
+          className="aui-approval-batch-bar"
+          role="region"
+          aria-label={
+            labels?.pendingApprovals
+              ? labels.pendingApprovals(pendingApprovalIds.length)
+              : `${pendingApprovalIds.length} pending permission requests`
+          }
+        >
+          <span className="aui-approval-batch-title">
+            <span>
+              {labels?.pendingApprovals
+                ? labels.pendingApprovals(pendingApprovalIds.length)
+                : `${pendingApprovalIds.length} pending permission requests`}
+            </span>
+            <Badge tone="warning">{String(pendingApprovalIds.length)}</Badge>
+          </span>
+          <div className="aui-approval-batch-actions">
+            {onApproveAll ? (
+              <Button size="sm" variant="primary" onClick={() => onApproveAll(pendingApprovalIds)}>
+                {labels?.approveAll ? labels.approveAll(pendingApprovalIds.length) : `Approve all (${pendingApprovalIds.length})`}
+              </Button>
+            ) : null}
+            {onDenyAll ? (
+              <Button size="sm" variant="secondary" onClick={() => onDenyAll(pendingApprovalIds)}>
+                {labels?.denyAll ? labels.denyAll(pendingApprovalIds.length) : `Deny all (${pendingApprovalIds.length})`}
+              </Button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
       {hiddenCount > 0 || onLoadEarlier ? (
         <div className="aui-thread-window-bar">
           <span>
@@ -622,7 +1027,15 @@ export function AgentThread({
           msg={msg}
           onApprove={onApprove}
           onDeny={onDeny}
+          hunkStatuses={hunkStatuses}
+          onAcceptHunk={onAcceptHunk}
+          onRejectHunk={onRejectHunk}
           renderCodeBlock={renderCodeBlock}
+          inlineOptions={inlineOptions}
+          onStop={onStop}
+          traceStyle={traceStyle}
+          compactHeader={compactHeader}
+          defaultExpandTrace={defaultExpandTrace}
           labels={labels}
           maxToolOutputChars={maxToolOutputChars}
         />
@@ -630,7 +1043,7 @@ export function AgentThread({
       {stickyScroll && !pinnedToBottom ? (
         <div className="aui-thread-jump">
           <Button size="sm" variant="secondary" onClick={jumpToLatest}>
-            Jump to latest
+            {labels?.jumpToLatest ?? 'Jump to latest ↓'}
           </Button>
         </div>
       ) : null}
@@ -851,6 +1264,23 @@ export interface DiffViewRoot {
   readonly files?: readonly DiffFile[];
 }
 
+export type DiffHunkStatus = 'pending' | 'accepted' | 'rejected';
+
+export interface DiffHunkRef {
+  readonly file: string;
+  readonly hunkIndex: number;
+  readonly hunkId: string;
+  readonly header: string;
+}
+
+export interface DiffViewLabels {
+  readonly acceptHunk?: string;
+  readonly rejectHunk?: string;
+  readonly hunkPending?: string;
+  readonly hunkAccepted?: string;
+  readonly hunkRejected?: string;
+}
+
 export interface DiffViewProps {
   /** Raw unified diff text (e.g. from `git diff` or `worktree.diff()`). */
   readonly diff?: string;
@@ -868,6 +1298,13 @@ export interface DiffViewProps {
   readonly onSelectInRoot?: (rootId: string, path: string) => void;
   /** Called when a user clicks the comment action on a diff line. */
   readonly onLineComment?: (file: string, line: number, content: string) => void;
+  /** Optional hunk review statuses keyed by `${file.path}#${hunkIndex}`. */
+  readonly hunkStatuses?: Readonly<Record<string, DiffHunkStatus>>;
+  /** Called when a user clicks Accept on a diff hunk header. */
+  readonly onAcceptHunk?: (hunk: DiffHunkRef) => void;
+  /** Called when a user clicks Reject on a diff hunk header. */
+  readonly onRejectHunk?: (hunk: DiffHunkRef) => void;
+  readonly labels?: DiffViewLabels;
   /**
    * Maximum diff lines rendered per file before showing a "Show all N lines" toggle.
    * Defaults to `400`; pass `0` or `Infinity` to render all lines immediately.
@@ -955,6 +1392,18 @@ function statusBadgeTone(status: DiffFile['status']): 'good' | 'critical' | 'inf
   return 'warning';
 }
 
+function hunkStatusTone(status: DiffHunkStatus): 'good' | 'critical' | 'neutral' {
+  if (status === 'accepted') return 'good';
+  if (status === 'rejected') return 'critical';
+  return 'neutral';
+}
+
+function hunkStatusLabel(status: DiffHunkStatus, labels?: DiffViewLabels): string {
+  if (status === 'accepted') return labels?.hunkAccepted ?? 'Accepted';
+  if (status === 'rejected') return labels?.hunkRejected ?? 'Rejected';
+  return labels?.hunkPending ?? 'Pending';
+}
+
 function normalizeDiffFiles(files?: readonly DiffFile[], diff?: string): DiffFile[] {
   if (files && files.length > 0) {
     return files.map((file) => {
@@ -977,14 +1426,28 @@ interface DiffFileSectionProps {
   readonly file: DiffFile;
   readonly maxLinesPerFile: number;
   readonly onLineComment?: (file: string, line: number, content: string) => void;
+  readonly hunkStatuses?: Readonly<Record<string, DiffHunkStatus>>;
+  readonly onAcceptHunk?: (hunk: DiffHunkRef) => void;
+  readonly onRejectHunk?: (hunk: DiffHunkRef) => void;
+  readonly labels?: DiffViewLabels;
 }
 
-const DiffFileSection = memo(function DiffFileSection({ file, maxLinesPerFile, onLineComment }: DiffFileSectionProps) {
+const DiffFileSection = memo(function DiffFileSection({
+  file,
+  maxLinesPerFile,
+  onLineComment,
+  hunkStatuses,
+  onAcceptHunk,
+  onRejectHunk,
+  labels,
+}: DiffFileSectionProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [expandedLines, setExpandedLines] = useState(false);
   const lines = file.lines ?? [];
   const capActive = maxLinesPerFile > 0 && Number.isFinite(maxLinesPerFile) && lines.length > maxLinesPerFile && !expandedLines;
   const visibleLines = capActive ? lines.slice(0, maxLinesPerFile) : lines;
+  const showHunkReview = Boolean(onAcceptHunk || onRejectHunk || hunkStatuses);
+  let hunkCounter = 0;
 
   return (
     <section className="kit-diff-file">
@@ -1012,6 +1475,47 @@ const DiffFileSection = memo(function DiffFileSection({ file, maxLinesPerFile, o
               {visibleLines.map((line, idx) => {
                 const targetLine = line.newLine ?? line.oldLine;
                 const prefix = line.kind === 'add' ? '+' : line.kind === 'del' ? '-' : line.kind === 'hunk' ? '' : ' ';
+                if (line.kind === 'hunk' && showHunkReview) {
+                  const hunkIndex = hunkCounter++;
+                  const hunkId = `${file.path}#${hunkIndex}`;
+                  const status: DiffHunkStatus = hunkStatuses?.[hunkId] ?? 'pending';
+                  const hunkRef: DiffHunkRef = { file: file.path, hunkIndex, hunkId, header: line.content };
+                  return (
+                    <tr key={idx} className="kit-diff-line" data-kind="hunk" data-hunk-status={status}>
+                      <td className="kit-diff-ln" />
+                      <td className="kit-diff-ln" />
+                      {onLineComment ? <td className="kit-diff-comment-cell" /> : null}
+                      <td className="kit-diff-code">
+                        <div className="aui-diff-hunk-bar">
+                          <span className="aui-diff-hunk-header">{line.content}</span>
+                          <span className="aui-diff-hunk-controls">
+                            <Badge tone={hunkStatusTone(status)}>{hunkStatusLabel(status, labels)}</Badge>
+                            {onAcceptHunk ? (
+                              <Button
+                                size="sm"
+                                variant={status === 'accepted' ? 'secondary' : 'primary'}
+                                ariaLabel={`${labels?.acceptHunk ?? 'Accept'} hunk ${hunkIndex + 1} of ${file.path}`}
+                                onClick={() => onAcceptHunk(hunkRef)}
+                              >
+                                {labels?.acceptHunk ?? 'Accept'}
+                              </Button>
+                            ) : null}
+                            {onRejectHunk ? (
+                              <Button
+                                size="sm"
+                                variant={status === 'rejected' ? 'secondary' : 'ghost'}
+                                ariaLabel={`${labels?.rejectHunk ?? 'Reject'} hunk ${hunkIndex + 1} of ${file.path}`}
+                                onClick={() => onRejectHunk(hunkRef)}
+                              >
+                                {labels?.rejectHunk ?? 'Reject'}
+                              </Button>
+                            ) : null}
+                          </span>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                }
                 return (
                   <tr key={idx} className="kit-diff-line" data-kind={line.kind}>
                     <td className="kit-diff-ln">{line.oldLine ?? ''}</td>
@@ -1068,6 +1572,10 @@ export function DiffView({
   onSelectFile,
   onSelectInRoot,
   onLineComment,
+  hunkStatuses,
+  onAcceptHunk,
+  onRejectHunk,
+  labels,
   maxLinesPerFile = DEFAULT_MAX_DIFF_LINES,
   empty,
   className,
@@ -1189,6 +1697,10 @@ export function DiffView({
                       file={file}
                       maxLinesPerFile={maxLinesPerFile}
                       onLineComment={onLineComment}
+                      hunkStatuses={hunkStatuses}
+                      onAcceptHunk={onAcceptHunk}
+                      onRejectHunk={onRejectHunk}
+                      labels={labels}
                     />
                   ))}
                 </div>
@@ -1225,7 +1737,16 @@ export function DiffView({
         </div>
       ) : null}
       {visible.map((file) => (
-        <DiffFileSection key={file.path} file={file} maxLinesPerFile={maxLinesPerFile} onLineComment={onLineComment} />
+        <DiffFileSection
+          key={file.path}
+          file={file}
+          maxLinesPerFile={maxLinesPerFile}
+          onLineComment={onLineComment}
+          hunkStatuses={hunkStatuses}
+          onAcceptHunk={onAcceptHunk}
+          onRejectHunk={onRejectHunk}
+          labels={labels}
+        />
       ))}
     </div>
   );

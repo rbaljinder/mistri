@@ -37,7 +37,22 @@ import { ownedBy } from '@mistriwork/kit/client/requestIdentity.js';
 import { sessionIdentity, subscribeSessionIdentity } from '@mistriwork/kit/client/sessionIdentity.js';
 import { batchedBreakdown, batchedView } from '@mistriwork/kit/client/breakdownBatch.js';
 import { sameReads } from '@mistriwork/kit/client/liveReads.js';
-import { densityChoice } from '@mistriwork/kit/client/density.js';
+import { densityChoice, setDensity } from '@mistriwork/kit/client/density.js';
+import { effectiveTheme, setTheme, THEME_CHANGE_EVENT, themeChoice, toggleTheme } from '@mistriwork/kit/client/theme.js';
+import {
+  readerOverridesAppTheme,
+  resetVisualTheme,
+  setVisualPalette,
+  setVisualTheme,
+  VISUAL_THEME_EVENT,
+  VISUAL_THEME_REGISTRY_EVENT,
+  visualPaletteChoice,
+  visualPaletteOptions,
+  visualThemeChoice,
+  visualThemeOptions,
+  visualThemeScheme,
+  visualThemesOffered,
+} from '@mistriwork/kit/client/visualTheme.js';
 import { fillComposer as fillPageComposer } from '@mistriwork/kit/client/components/composerDraft.js';
 import { assistantDoorOpen, openAssistantDoor } from '../assistantDoor.js';
 import { compileWhere } from '@mistriwork/engine/shared/pageWhere.js';
@@ -53,9 +68,11 @@ import {
   type UiDeployment,
   type UiHost,
   type UiLook,
+  type UiLookControls,
   type UiOption,
   type UiResourceChoices,
   type UiRow,
+  type UiThemeMode,
 } from './context.js';
 import type { ResolvedBranding } from '../../../shared/branding.js';
 import type { TeamAccess } from '../../teamTypes.js';
@@ -72,7 +89,7 @@ import { hrefFor, viewPath } from '../../publicAddress.js';
 import { publicFormAddress } from '../../../shared/appAddress.js';
 import { createPageAppFlags } from '../../appFlags.js';
 import { pageAnalyticsBeacon } from '../../analyticsBeacon.js';
-import { navFollow, shellRoot } from '@mistriwork/kit/client/shellHost.js';
+import { addHostListener, navFollow, removeHostListener, shellRoot } from '@mistriwork/kit/client/shellHost.js';
 import { tenantQualified } from '../../tenantAddress.js';
 
 function lazyTeamAccess(): TeamAccess {
@@ -463,6 +480,38 @@ const pageHost: UiHost = {
     };
   },
   look,
+  lookControls(): UiLookControls {
+    const current = look();
+    const darkOnly = visualThemeScheme() === 'dark-only';
+    const mode = (darkOnly ? 'dark' : themeChoice()) as UiThemeMode;
+    const resolvedMode = (darkOnly ? 'dark' : effectiveTheme()) as 'light' | 'dark';
+    const presetsOffered = visualThemesOffered();
+    const presets = presetsOffered ? visualThemeOptions() : [];
+    const palettes = presetsOffered ? visualPaletteOptions() : [];
+    return {
+      mode,
+      resolvedMode,
+      look: current.look,
+      preset: visualThemeChoice(),
+      palette: visualPaletteChoice(),
+      density: current.density,
+      darkOnly,
+      presetsOffered,
+      overridden: readerOverridesAppTheme(),
+      presets,
+      palettes,
+      setMode: (next) => {
+        if (!darkOnly) setTheme(next);
+      },
+      toggleMode: () => {
+        if (!darkOnly) toggleTheme();
+      },
+      setPreset: (next) => setVisualTheme(next),
+      setPalette: (next) => setVisualPalette(next),
+      setDensity: (next) => setDensity(next),
+      resetPreset: () => resetVisualTheme(),
+    };
+  },
   deployment,
   branding,
   team: lazyTeamAccess(),
@@ -486,9 +535,15 @@ const pageHost: UiHost = {
     });
     const media = window.matchMedia?.('(prefers-color-scheme: dark)');
     media?.addEventListener?.('change', listener);
+    addHostListener(window, VISUAL_THEME_EVENT, listener);
+    addHostListener(window, VISUAL_THEME_REGISTRY_EVENT, listener);
+    addHostListener(window, THEME_CHANGE_EVENT, listener);
     return () => {
       observer.disconnect();
       media?.removeEventListener?.('change', listener);
+      removeHostListener(window, VISUAL_THEME_EVENT, listener);
+      removeHostListener(window, VISUAL_THEME_REGISTRY_EVENT, listener);
+      removeHostListener(window, THEME_CHANGE_EVENT, listener);
     };
   },
   get app() {

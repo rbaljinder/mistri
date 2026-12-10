@@ -432,6 +432,7 @@ export async function startServing(
       await attempt(() => (server && devClientMod ? devClientMod.retireDevClient(server) : undefined));
       await attempt(async () => (await import('../../adapters/readAudit/outbox.js')).closeAllReadAuditOutboxes());
       for (const host of serving.apps) await attempt(() => host.auth?.close());
+      await attempt(() => apps.disposeDistributedStores?.());
       await attempt(() => registry.closeAll());
       await attempt(() => serving.diagnostics?.flush());
       stopPoolGauges?.();

@@ -175,3 +175,25 @@ export type {
   RetrievalHit,
   RetrievalQueryOptions,
 } from './agents/agentRetrieval.js';
+export {
+  createGoogleCachedContent,
+  googleBody,
+  googleModel,
+  readGoogleStream,
+  validateGoogleEndpoint,
+  type GoogleModelOptions,
+} from './assistant/assistantGoogle.js';
+export { structuredModelUsage } from './assistant/assistantModel.js';
+export {
+  createPostgresAgentSessionStore,
+  openPostgresAgentSessionStore,
+  POSTGRES_AGENT_STORE_DDL,
+  provisionPostgresAgentStore,
+  type ListAgentSessionsOptions,
+  type PostgresAgentQueryable,
+  type PostgresAgentQueryResult,
+  type PostgresAgentSessionStore,
+  type StoredAgentCheckpoint,
+  type StoredAgentSession,
+} from './agents/postgresAgentStore.js';
+export type { AcpPersistedSession, AcpSessionStore } from './acp/acpAgentServer.js';

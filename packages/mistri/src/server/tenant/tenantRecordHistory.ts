@@ -22,7 +22,9 @@ import {
   type TenantWriteContext,
   type TenantWriteRuntimeOptions,
 } from './tenantWriteRuntime.js';
-import type { TenantDeletedRecordPolicy, TenantHistoryImage } from './tenantInverseImages.js';
+import { tenantDeleteEligible, type TenantDeletedRecordPolicy, type TenantHistoryImage } from './tenantInverseImages.js';
+import { AppAccessDenied, assertStaticWriteGrant, type ResourceAccess } from '../app/appAccess.js';
+import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
 import { bindTenantRequestRuntime, captureTenantRequestRuntime, type TenantRequestRuntime } from './tenantRequestRuntime.js';
 import { tenantRetirement } from './tenantRetirement.js';
 import type { TenantInvocationGuard } from './tenantInvocation.js';
@@ -218,6 +220,7 @@ export function bindTenantRecordHistory<Request>(input: TenantRequestRuntime<Req
     kind: Kind,
     work: (context: TenantWriteContext, captured: A) => Promise<PreparedWrite<R>>,
     guard?: TenantInvocationGuard,
+    preflight?: (access: ResourceAccess, schema: DatabaseSchema, captured: A) => void,
   ): Promise<{ result: R; undoId?: string }> =>
     owned(async () => {
       const captured = captureTenantData(input);
@@ -243,6 +246,7 @@ export function bindTenantRecordHistory<Request>(input: TenantRequestRuntime<Req
                 lease = undefined;
                 lease = await partitions.acquire(principal);
               },
+              preflight ? (access, schema) => preflight(access, schema, captured) : undefined,
             ),
           work: (context) => work(context, captured),
           history: {
@@ -359,6 +363,10 @@ export function bindTenantRecordHistory<Request>(input: TenantRequestRuntime<Req
             return { result, entry: { kind: 'update', summary: summarise('update', steps), revertible: true, steps } };
           },
           guard,
+          (access, schema, captured) => {
+            const input = requestUpdate(captured);
+            assertStaticWriteGrant(schema, access, 'update', input);
+          },
         ),
       );
     },
@@ -383,6 +391,11 @@ export function bindTenantRecordHistory<Request>(input: TenantRequestRuntime<Req
           return { result, entry: { kind: 'insert', summary: summarise('insert', steps), revertible: true, steps } };
         },
         guard,
+        (access, schema, captured) => {
+          tenantRecord(captured, ['table', 'values', 'lines']);
+          tenantRecord(captured.values);
+          assertStaticWriteGrant(schema, access, 'insert', captured);
+        },
       );
     },
     remove(request: Request, selectors: readonly string[], value: DeleteRequest, guard?: TenantInvocationGuard) {
@@ -402,6 +415,11 @@ export function bindTenantRecordHistory<Request>(input: TenantRequestRuntime<Req
             return { result: { affected: 1 }, entry: { kind: 'delete', summary: summarise('delete', steps), revertible: true, steps } };
           },
           guard,
+          (access, _schema, captured) => {
+            tenantRecord(captured, ['table', 'key']);
+            tenantRecord(captured.key);
+            if (!tenantDeleteEligible(requests.ownership, access, captured.table, deletedPolicy !== undefined)) throw new AppAccessDenied();
+          },
         ),
       );
     },
@@ -461,6 +479,10 @@ export function bindTenantRecordHistory<Request>(input: TenantRequestRuntime<Req
             },
             guard,
             'write',
+            undefined,
+            (access, schema) => {
+              for (const insert of input.inserts) assertStaticWriteGrant(schema, access, 'insert', insert);
+            },
           );
         } catch (error) {
           if (tried) return { applied: 0 };
@@ -483,6 +505,11 @@ export function bindTenantRecordHistory<Request>(input: TenantRequestRuntime<Req
             return { impact: [] as [], deleted: false as const };
           },
           guard,
+          undefined,
+          undefined,
+          (access) => {
+            if (!tenantDeleteEligible(requests.ownership, access, input.table, deletedPolicy !== undefined)) throw new AppAccessDenied();
+          },
         );
       });
     },

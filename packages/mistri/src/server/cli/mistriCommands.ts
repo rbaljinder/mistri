@@ -137,6 +137,10 @@ export const MISTRI_COMMANDS: Subcommands = {
   perf: {
     run: async (argv) => (await import('./perfCommand.js')).runPerfCommand(argv),
   },
+  /* PostgreSQL horizontal sharding directory operator commands (`provision`, `status`, `rebalance-plan`). */
+  shard: {
+    run: async (argv) => (await import('./shardCommand.js')).runShardCommand(argv),
+  },
   /* Rows to look at in an App's writable database, each status the way its machine moves it. */
   seed: {
     async run(argv) {

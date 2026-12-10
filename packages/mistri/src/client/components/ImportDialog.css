@@ -32,13 +32,14 @@
 @media (prefers-reduced-motion: no-preference) {
   .import-drop { transition: background var(--t-hover) var(--ease-out), border-color var(--t-hover) var(--ease-out); }
 }
-.import-drop:hover, .import-drop.is-over { border-color: var(--accent); background: var(--accent-soft); }
+.import-drop.is-over { border-color: var(--accent); background: var(--accent-soft); }
+@media (hover: hover) { .import-drop:hover { border-color: var(--accent); background: var(--accent-soft); } }
 .import-drop:focus-within { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; }
 .import-drop strong { color: var(--link); font-weight: 600; }
 .import-file { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 
 /* The mapping: each column of the file, its example under its name, and the field it fills. */
-.import-map { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: var(--space-4h) 20px; margin: 0; padding: 0; list-style: none; }
+.import-map { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: var(--space-4h) var(--field-gap); margin: 0; padding: 0; list-style: none; }
 .import-map-row { min-width: 0; }
 .import-map [data-slot='field-description'] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -79,7 +80,7 @@
   .multi-step-nav-item { display: inline-flex; align-items: center; gap: var(--space-3); min-height: 40px; padding: var(--space-2h) var(--space-3h); border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--ink-muted); font: inherit; cursor: pointer; }
   .multi-step-nav-item[aria-current='step'] { border-bottom-color: var(--accent); color: var(--accent-ink); font-weight: 700; }
   .multi-step-nav-item:disabled { cursor: default; opacity: .6; }
-  .multi-step-nav-item:not(:disabled):hover { background: var(--raised); color: var(--ink); }
+  @media (hover: hover) { .multi-step-nav-item:not(:disabled):hover { background: var(--raised); color: var(--ink); } }
   .multi-step-label { display: block; min-width: 0; }
   /* The current step's name keeps to half the row and ends in an ellipsis, so the numbers stay in view at 411px. */
   .multi-step-nav-item[aria-current='step'] .multi-step-label { max-width: 50cqw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

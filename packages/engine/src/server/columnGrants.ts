@@ -13,6 +13,7 @@ import {
   gathered,
   isAtomicAdd,
   Refusal,
+  type Adapter,
   type Filter,
   type InsertResult,
   type UpdateResult,
@@ -39,6 +40,23 @@ import type { RowScope } from '../shared/rowScope.js';
 import { isCapturedTenantData } from './evidence.js';
 import { carryServerRequest, isConditionalExpected, isServerRequest } from './serverRequests.js';
 
+type WritePreflight = (kind: 'insert' | 'update' | 'delete', request: InsertRequest | UpdateRequest | DeleteRequest) => void;
+const writePreflights = new WeakMap<Adapter, WritePreflight>();
+
+/** Register a synchronous static write-grant check on an authorized Adapter so write routes can fast-reject before opening a transaction. */
+export function registerWritePreflight(adapter: Adapter, check: WritePreflight): void {
+  writePreflights.set(adapter, check);
+}
+
+/** Run the registered static write-grant check (if any) for an Adapter before opening a write transaction. */
+export function runWritePreflight(
+  adapter: Adapter,
+  kind: 'insert' | 'update' | 'delete',
+  request: InsertRequest | UpdateRequest | DeleteRequest,
+): void {
+  writePreflights.get(adapter)?.(kind, request);
+}
+
 /**
  * A reader reaching past its grant. Its name is the App's, where most
  * refusals are met; a connection's hidden columns (hiddenColumns.ts) say
@@ -61,7 +79,7 @@ export interface ColumnGrant {
       `creatable` is, so no copy of a grant can leave such a table editable. */
   appendOnly?: ReadonlySet<string>;
   /** Missing entries retain unrestricted columns within the resource grants. */
-  fields?: ReadonlyMap<string, { read: ReadonlySet<string>; write: ReadonlySet<string> }>;
+  fields?: ReadonlyMap<string, { read: ReadonlySet<string>; write: ReadonlySet<string>; create?: ReadonlySet<string> }>;
   /** Of each table's rollups and computed columns, the ones a field grant names to be read, by table id: what the
       App's catalog keeps of them (GRANTED_DERIVED). A table missing here keeps every one its reader can compute. */
   derived?: ReadonlyMap<string, ReadonlySet<string>>;
@@ -86,7 +104,14 @@ export function captureGrant<G extends ColumnGrant>(grant: G): G {
     ...(grant.fields
       ? {
           fields: new Map(
-            [...grant.fields].map(([table, fields]) => [table, { read: new Set(fields.read), write: new Set(fields.write) }]),
+            [...grant.fields].map(([table, fields]) => [
+              table,
+              {
+                read: new Set(fields.read),
+                write: new Set(fields.write),
+                ...(fields.create ? { create: new Set(fields.create) } : {}),
+              },
+            ]),
           ),
         }
       : {}),
@@ -145,7 +170,9 @@ function grantKey(access: ColumnGrant): string {
     access.creatable ? sorted(access.creatable) : null,
     access.appendOnly ? sorted(access.appendOnly) : null,
     access.fields
-      ? [...access.fields].map(([table, { read, write }]) => [table, sorted(read), sorted(write)]).sort((a, b) => (a[0] < b[0] ? -1 : 1))
+      ? [...access.fields]
+          .map(([table, { read, write, create }]) => [table, sorted(read), sorted(write), create ? sorted(create) : null] as const)
+          .sort((a, b) => (a[0] < b[0] ? -1 : 1))
       : null,
     access.rows !== undefined,
     access.internal
@@ -265,7 +292,10 @@ function pruneCatalog(schema: DatabaseSchema, access: ColumnGrant): DatabaseSche
           ...(access.fields?.has(table.id) &&
           access.writable.has(table.id) &&
           !table.isView &&
-          unformedColumns(table, (column) => access.fields!.get(table.id)!.write.has(column)).length
+          unformedColumns(
+            table,
+            (column) => access.fields!.get(table.id)!.write.has(column) || Boolean(access.fields!.get(table.id)!.create?.has(column)),
+          ).length
             ? { insertable: false }
             : {}),
           // A role that edits and never creates (`create`): the same answer, said by the author.
@@ -529,17 +559,20 @@ export function resourceChecks(full: DatabaseSchema, access: ColumnGrant) {
   /* An `internal` column is the server's: a request that names it — a
      column, a filter, a sort, a value — is refused as one naming a column it
      may not have, unless the server built the request itself. */
-  const assertFields = (table: string, columns: string[], mode: 'read' | 'write' = 'read', server = false) => {
+  const assertFields = (table: string, columns: string[], mode: 'read' | 'write' | 'create' = 'read', server = false) => {
     assertRead(table);
     const declared = findTable(full, table);
     const allowed = access.fields?.get(table);
     const internal = server ? undefined : access.internal?.get(table);
     for (const column of columns) {
-      if (
-        !declared?.columns.some((item) => item.name === column) ||
-        internal?.has(column) ||
-        (allowed && (!allowed.read.has(column) || (mode === 'write' && !allowed.write.has(column))))
-      ) {
+      const mayWrite =
+        !allowed ||
+        (mode === 'read'
+          ? allowed.read.has(column)
+          : mode === 'create'
+            ? allowed.read.has(column) && (allowed.write.has(column) || Boolean(allowed.create?.has(column)))
+            : allowed.read.has(column) && allowed.write.has(column));
+      if (!declared?.columns.some((item) => item.name === column) || internal?.has(column) || !mayWrite) {
         throw new AppAccessDenied();
       }
     }
@@ -555,7 +588,7 @@ export function resourceChecks(full: DatabaseSchema, access: ColumnGrant) {
         .filter((column) => !owned || !access.internal?.get(table)?.has(column)) ?? [],
       mode,
     );
-  const recordFields = (table: string, record: object, mode: 'read' | 'write', server = false, allowAdd = false) => {
+  const recordFields = (table: string, record: object, mode: 'read' | 'write' | 'create', server = false, allowAdd = false) => {
     if (!record || typeof record !== 'object' || Array.isArray(record)) throw new AppAccessDenied();
     assertFields(table, Object.keys(record), mode, server);
     // A written value may also be bytes (a file's content, already copied by requestData) or an atomic `{ add }` delta on update.
@@ -566,7 +599,7 @@ export function resourceChecks(full: DatabaseSchema, access: ColumnGrant) {
           typeof value !== 'string' &&
           typeof value !== 'number' &&
           typeof value !== 'boolean' &&
-          !(mode === 'write' && value instanceof Uint8Array) &&
+          !((mode === 'write' || mode === 'create') && value instanceof Uint8Array) &&
           !(mode === 'write' && allowAdd && isAtomicAdd(value)),
       )
     )
@@ -879,6 +912,7 @@ export function resourceChecks(full: DatabaseSchema, access: ColumnGrant) {
     schema,
     assertRead,
     assertWrite,
+    assertFields,
     assertAllFields,
     assertParentReads,
     recordFields,
@@ -1000,7 +1034,7 @@ export function authorizeColumnWrites<G extends ColumnGrant>(
     const operation = capture(grant);
     assertWrite(request.table);
     if (operation.creatable && !operation.creatable.has(request.table)) throw new AppAccessDenied();
-    recordFields(request.table, request.values, 'write', server);
+    recordFields(request.table, request.values, 'create', server);
     const written = product?.insert ? product.insert(request, operation, server, write) : (async () => write(request))();
     return written.then((result) => readableResult(operation, request.table, result));
   };

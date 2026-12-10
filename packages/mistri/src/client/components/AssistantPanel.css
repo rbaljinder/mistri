@@ -78,11 +78,11 @@
 /* Wide — full screen, or the room — reads in one column of at most 760px, centred: the words, the person's
    messages, a table, a chart, a record card and a proposal all stand between the same two edges. A wide table
    scrolls inside the column rather than leaving it. The composer is the column's width too. */
-.assistant-wide .assistant-body { align-items: center; padding: var(--space-6) 20px; }
+.assistant-wide .assistant-body { align-items: center; padding: var(--space-6) var(--field-gap); }
 .assistant-wide .assistant-body > * { width: 100%; max-width: 760px; }
 .assistant-wide .assistant-person { align-self: center; display: flex; flex-direction: column; align-items: flex-end; }
 .assistant-wide .assistant-person p { max-width: 85%; }
-.assistant-wide .assistant-foot { padding-inline: 20px; }
+.assistant-wide .assistant-foot { padding-inline: var(--field-gap); }
 .assistant-wide .assistant-foot > * { width: 100%; max-width: 760px; margin-inline: auto; }
 
 /* An empty conversation: the intro, the starters and the composer one group in the middle of the pane, as a
@@ -99,7 +99,7 @@
 @media (prefers-reduced-motion: no-preference) {
   .assistant-starter { transition: background-color var(--t-hover) var(--ease-out); }
 }
-.assistant-starter:hover { background: var(--raised); }
+@media (hover: hover) { .assistant-starter:hover { background: var(--raised); } }
 .assistant-starter:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 1px; }
 .assistant-record-actions {
   display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2h);
@@ -149,10 +149,10 @@
 /* Edit and Retry keep their line whether or not they are shown, so a message never jumps when a turn ends. */
 .assistant-person-tools { display: flex; justify-content: flex-end; gap: var(--space-2); min-height: 22px; font-size: var(--text-sm); }
 .assistant-person-tools button { padding: 1px var(--space-2); border: 0; background: none; font: inherit; color: var(--ink-subtle); cursor: pointer; }
-.assistant-person-tools button:hover { color: var(--ink); }
+@media (hover: hover) { .assistant-person-tools button:hover { color: var(--ink); } }
 .assistant-text { overflow-wrap: anywhere; min-width: 0; max-width: 100%; }
 .assistant-body a { color: var(--accent-ink); text-decoration: none; }
-.assistant-body a:hover { text-decoration: underline; }
+@media (hover: hover) { .assistant-body a:hover { text-decoration: underline; } }
 .assistant-text p, .assistant-text ul { margin: 0 0 var(--space-2h); }
 .assistant-text p:last-child, .assistant-text ul:last-child { margin-bottom: 0; }
 .assistant-text ul { padding-left: var(--space-5); }
@@ -165,7 +165,7 @@
 .assistant-words-table th { color: var(--ink-muted); font-weight: 600; position: static; top: auto; }
 .assistant-steps { color: var(--ink-muted); font-size: var(--text-sm); }
 .assistant-steps summary { cursor: pointer; width: fit-content; color: var(--ink-subtle); }
-.assistant-steps summary:hover { color: var(--ink-muted); }
+@media (hover: hover) { .assistant-steps summary:hover { color: var(--ink-muted); } }
 .assistant-steps ol { margin: var(--space-2h) 0 0; padding-left: var(--space-5); }
 .assistant-step-failed { color: var(--status-critical); }
 /* A block holds its height while its read is out (a table's rows, a chart), so the words under it do not jump. */
@@ -185,7 +185,7 @@
 /* A card is a glance: a long value keeps one line, cut with an ellipsis, its whole in the title — as a grid cell does. */
 /* A card's fields stand on its title's edge, not inset as a record page's are; a glance is not edited, so no hover. */
 .assistant-record .peekpanel-fields .field { padding: 0; border-left: 0; }
-.assistant-record .peekpanel-fields .field:hover { background: none; }
+@media (hover: hover) { .assistant-record .peekpanel-fields .field:hover { background: none; } }
 .assistant-record .peekpanel-fields dd { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
 .assistant-proposal {
   border: 1px solid var(--accent); border-radius: var(--radius); padding: var(--space-3h) var(--space-4);
@@ -215,7 +215,7 @@
   padding: var(--space-2) var(--space-3); font: 500 var(--text-base)/1.3 var(--sans); color: var(--ink);
   background: none; border: 0; border-radius: var(--radius); cursor: pointer;
 }
-.assistant-convs-new:hover { background: var(--raised); }
+@media (hover: hover) { .assistant-convs-new:hover { background: var(--raised); } }
 .assistant-convs-new .icon { color: var(--ink-muted); }
 .assistant-convs-find { position: relative; display: flex; align-items: center; min-width: 0; }
 /* A filter for this list, not the App's search: smaller, inset to the rows' text, on the rail's own ground. */
@@ -232,7 +232,7 @@
   width: 20px; height: 20px; padding: 0; border: 0; background: none; color: var(--ink-subtle); cursor: pointer;
   border-radius: var(--radius);
 }
-.assistant-convs-clear:hover { color: var(--ink); }
+@media (hover: hover) { .assistant-convs-clear:hover { color: var(--ink); } }
 @media (prefers-reduced-motion: no-preference) {
   .assistant-convs-new { transition: background-color var(--t-hover) var(--ease-out); }
   .assistant-convs-clear { transition: color var(--t-hover) var(--ease-out); }
@@ -246,9 +246,10 @@
 }
 .assistant-conv-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .assistant-conv { position: relative; display: flex; align-items: center; min-width: 0; border-radius: var(--radius); }
-.assistant-conv:hover { background: var(--raised); }
+@media (hover: hover) { .assistant-conv:hover { background: var(--raised); } }
 /* The current one: a quiet tint of the accent and a medium title (docs/design.md: a tint, never a bar). */
-.assistant-conv-current, .assistant-conv-current:hover { background: color-mix(in srgb, var(--accent-soft) 60%, transparent); }
+.assistant-conv-current { background: color-mix(in srgb, var(--accent-soft) 60%, transparent); }
+@media (hover: hover) { .assistant-conv-current:hover { background: color-mix(in srgb, var(--accent-soft) 60%, transparent); } }
 .assistant-conv-open {
   flex: 1; min-width: 0; min-height: 34px; padding: var(--space-2h) var(--space-3); display: flex; flex-direction: column; justify-content: center; gap: 1px;
   text-align: left; font: var(--text-base)/1.35 var(--sans); color: var(--ink); background: none; border: 0; border-radius: inherit; cursor: pointer;
@@ -266,8 +267,10 @@
 .assistant-conv mark { background: var(--accent-soft); color: inherit; }
 /* A row's own menu is hidden, not dimmed, until its row is hovered or holds the focus — always there on touch. */
 .assistant-conv-menu { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); display: none; }
-.assistant-conv:hover .assistant-conv-menu, .assistant-conv:focus-within .assistant-conv-menu { display: block; }
-.assistant-conv:hover .assistant-conv-when, .assistant-conv:focus-within .assistant-conv-when { visibility: hidden; }
+.assistant-conv:focus-within .assistant-conv-menu { display: block; }
+@media (hover: hover) { .assistant-conv:hover .assistant-conv-menu { display: block; } }
+.assistant-conv:focus-within .assistant-conv-when { visibility: hidden; }
+@media (hover: hover) { .assistant-conv:hover .assistant-conv-when { visibility: hidden; } }
 @media (hover: none) {
   .assistant-conv-menu { display: block; }
   .assistant-conv-when { margin-right: 28px; }
@@ -277,7 +280,8 @@
   padding: var(--space-1) var(--space-2h); line-height: 1; font: inherit; font-size: var(--text-md); letter-spacing: 0.05em;
   color: var(--ink-subtle); background: none; border: 0; border-radius: var(--radius); cursor: pointer;
 }
-.assistant-conv-more:hover, .assistant-conv-more[aria-expanded="true"] { color: var(--ink); background: var(--raised); }
+.assistant-conv-more[aria-expanded="true"] { color: var(--ink); background: var(--raised); }
+@media (hover: hover) { .assistant-conv-more:hover { color: var(--ink); background: var(--raised); } }
 .assistant-conv-rename {
   flex: 1; min-width: 0; margin: var(--space-1h) 0; font: var(--text-base)/1.35 var(--sans); padding: var(--space-2) var(--space-3);
   border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--ground); color: var(--ink);

@@ -5,7 +5,7 @@
 /* A command form is one measure, centred, the App's accent on the stepper
    and the primary button. A public form is the whole page and nothing else
    of the shell; a signed-in form sits in the content pane beside the menu. */
-.form-page { width: min(40rem, 100%); margin: 0 auto; padding: var(--space-7) 20px 56px; display: grid; gap: var(--space-4h); }
+.form-page { width: min(40rem, 100%); margin: 0 auto; padding: var(--space-7) var(--field-gap) 56px; display: grid; gap: var(--space-4h); }
 /* The App's name over the heading, said as a person says it: a sentence-case line, not a capitalized tag. A theme sets it
    by its `kicker` part (`case: 'upper'` is the old look); the `theme` layer's rule is above this one. */
 .form-page .eyebrow { margin: 0; font: 500 var(--text-sm)/1.4 var(--sans); color: var(--ink-muted); }
@@ -106,7 +106,7 @@ body.public-form-mode .brand { flex: 0 1 auto; }
 body.public-form-mode .brand-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 body.public-form-mode .public-sign-in { margin-left: auto; flex: none; }
 @media (max-width: 600px) {
-  .form-page { padding: 20px var(--space-4h) 40px; }
+  .form-page { padding: var(--field-gap) var(--space-4h) var(--section-seam); }
   .form-page h1, .form-page-done > h2 { font-size: calc(21px * var(--type-k)); }
 }
 /* An intake form: its progress bar and the step's title are the page, so there is no eyebrow or form heading. The

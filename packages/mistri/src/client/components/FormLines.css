@@ -7,7 +7,7 @@
    a figure grows under the typing or an amount is worked out. */
   .form-lines {
     min-width: 0;
-    margin: 20px 0 0;
+    margin: var(--field-gap) 0 0;
     padding: 0;
     border: 0;
   }
@@ -18,7 +18,7 @@
     color: var(--ink);
   }
   .form-lines-description {
-    margin: -2px 0 var(--space-3);
+    margin: calc(-1 * var(--space-1)) 0 var(--space-3);
     font-size: var(--text-sm);
     color: var(--ink-muted);
   }
@@ -42,9 +42,13 @@
     cursor: grab;
     touch-action: none;
   }
-  tr:hover .lines-grip,
   .lines-grip:focus-visible {
     color: var(--ink-muted);
+  }
+  @media (hover: hover) {
+    tr:hover .lines-grip {
+      color: var(--ink-muted);
+    }
   }
   .lines-thumb {
     flex: none;
@@ -338,9 +342,13 @@
     min-height: 40px;
     padding-block: var(--space-1h);
   }
-  .form-lines-grid tr:hover .lines-box,
   .form-lines-grid .lines-box:focus-within {
     border-color: var(--line-control);
+  }
+  @media (hover: hover) {
+    .form-lines-grid tr:hover .lines-box {
+      border-color: var(--line-control);
+    }
   }
   .form-lines-grid .lines-box:focus-within {
     outline: var(--focus-width) solid var(--focus);
@@ -432,8 +440,10 @@
   .form-lines-grid :is(.picker-input, .lines-input)::placeholder {
     color: var(--ink-subtle);
   }
-  .form-lines-grid tr:not(:hover):not(:focus-within) .picker-clear {
-    visibility: hidden;
+  @media (hover: hover) {
+    .form-lines-grid tr:not(:hover):not(:focus-within) .picker-clear {
+      visibility: hidden;
+    }
   }
   /* The row's menu fits its column in every look: a look dresses a button as a field-height control, and this is a quiet glyph. */
   .form-lines-grid .row-actions-trigger {

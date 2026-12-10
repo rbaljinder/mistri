@@ -1604,6 +1604,21 @@
       "id": "cli-v18-wave-5-commands-and-flags",
       "surface": ["cli: command completion", "cli: flag --filter", "cli: flag --sessions-dir", "cli: flag --watch"],
       "tests": [{ "file": "test/wave-5-cli-acp-dx.test.ts" }]
+    },
+    {
+      "id": "cli-v19-wave-2-perf-mode",
+      "surface": ["cli: flag --mode"],
+      "tests": [{ "file": "test/wave-2-v19-runtime-wiring.test.ts" }]
+    },
+    {
+      "id": "cli-v19-wave-4-evals-and-acp-store",
+      "surface": ["cli: flag --evals", "cli: flag --session-store-url"],
+      "tests": [{ "file": "test/wave-4-v19-ai-acp.test.ts" }]
+    },
+    {
+      "id": "cli-v19-wave-5-shard-command",
+      "surface": ["cli: command shard"],
+      "tests": [{ "file": "test/wave-5-v19-shard-uikit.test.ts" }]
     }
   ],
   "unmapped": []

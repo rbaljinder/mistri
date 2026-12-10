@@ -20,6 +20,7 @@ export const memberManagedKind = Object.freeze<TenantManagedKind>({
     'roles',
     'verifiedAt',
     'validUntil',
+    'displayName',
   ]),
   tenantOf: (evidence) => parseTenantSelector([evidence.tenantId as string]),
   identify: (evidence) => {

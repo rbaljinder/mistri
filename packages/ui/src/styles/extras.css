@@ -47,7 +47,7 @@
       justify-content: center;
       width: 0.9375rem;
       height: 0.9375rem;
-      margin-inline-end: -0.25rem;
+      margin-inline-end: calc(-1 * var(--space-2));
       padding: 0;
       border: 0;
       border-radius: var(--m-radius-pill, 999px);

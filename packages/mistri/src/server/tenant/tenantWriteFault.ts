@@ -12,7 +12,7 @@
 import { POOL_BUSY_MESSAGE, PoolBusy } from '@mistriwork/engine/adapters/poolMetrics.js';
 import { ReferencedRefusal } from '@mistriwork/engine/adapters/scoped/scopedTransaction.js';
 import { isFrozenRefusal, refusalCause } from '@mistriwork/engine/shared/refusal.js';
-import { writeRefusalStatus } from '@mistriwork/engine/server/constraints.js';
+import { safeTriggerMessage, writeRefusalStatus } from '@mistriwork/engine/server/constraints.js';
 import { TenantContextError, TenantUnavailableError } from '@mistriwork/engine/server/evidence.js';
 import { appError, namedRequired } from '../app/appErrors.js';
 import { AppFrozenDenied } from '../app/appTransitions.js';
@@ -112,11 +112,16 @@ export function refusedWrite(
     const referenced = at instanceof ReferencedRefusal;
     const status = referenced ? 409 : writeRefusalStatus(at);
     if (status) {
-      // Its codes and nothing else: no column, constraint or detail reaches appError, so it says the fixed sentence.
+      // Its codes and nothing else: no column, constraint or detail reaches appError, so it says the fixed sentence,
+      // except an explicit author-opted-in `MISTRI_SAFE:` trigger message (Gap 828).
       const { code, errcode, severity } = at as { code?: unknown; errcode?: unknown; severity?: unknown };
+      const triggerSafe = referenced ? undefined : safeTriggerMessage(at);
       /* A required value missing from the row written, by the App's word for each column (namedRequired). */
       const named = caption && !referenced ? namedRequired(at, caption) : undefined;
-      const failure = referenced ? appError(at, 'write') : (named ?? appError({ code, errcode, severity }, 'write'));
+      const failure = referenced
+        ? appError(at, 'write')
+        : (named ??
+          (triggerSafe ? { code: 'constraint_failed' as const, message: triggerSafe } : appError({ code, errcode, severity }, 'write')));
       return {
         status,
         code: failure.code,

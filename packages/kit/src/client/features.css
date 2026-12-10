@@ -87,8 +87,8 @@
 @media (prefers-reduced-motion: no-preference) {
   .export-item, .page-actions-item { transition: background-color var(--t-hover) var(--ease-out); }
 }
-.export-item:hover:not(:disabled), .export-item[data-highlighted]:not(:disabled),
-.page-actions-item:hover:not(:disabled), .page-actions-item[data-highlighted]:not(:disabled) { background: var(--raised); }
+.export-item[data-highlighted]:not(:disabled), .page-actions-item[data-highlighted]:not(:disabled) { background: var(--raised); }
+
 .export-item:disabled, .page-actions-item:disabled { color: var(--ink-muted); cursor: progress; }
 /* A verb that does not apply now (Views' Save, with nothing to keep) stays in its place, quiet. */
 .page-actions-item[aria-disabled="true"] { color: var(--ink-subtle); cursor: default; }
@@ -103,14 +103,13 @@
 /* Two ending verbs in a row share the one rule above them. */
 .page-actions-item.is-danger + .page-actions-item.is-danger { margin-top: 0; }
 .page-actions-item.is-danger + .page-actions-item.is-danger::before { content: none; }
-.page-actions-item.is-danger:hover:not(:disabled) { background: var(--status-critical-soft, var(--raised)); }
 
 /* The Favorites star: a glyph, not a boxed button — it sits beside a name. */
 button.ghost.fav-star {
   padding: var(--space-1) var(--space-2h); border-color: transparent; background: none;
   font-size: calc(17px * var(--type-k)); line-height: 1; color: var(--ink-subtle);
 }
-button.ghost.fav-star:hover { color: var(--ink); }
+@media (hover: hover) { button.ghost.fav-star:hover { color: var(--ink); } }
 button.ghost.fav-star[aria-pressed="true"] { color: var(--status-warning); border-color: transparent; background: none; }
 .applist-head.dash-head:has(.fav-star) { display: flex; align-items: center; gap: var(--space-2h); }
 .applist-head.dash-head:has(.fav-star):has(.dash-description) { flex-wrap: wrap; }
@@ -152,7 +151,7 @@ button.ghost.fav-star[aria-pressed="true"] { color: var(--status-warning); borde
   cursor: pointer;
 }
 .col-row + .col-row { border-top: 1px solid var(--line); }
-.col-row:hover { background: var(--raised); }
+
 .col-row input { accent-color: var(--accent); align-self: center; }
 
 .col-name { font: var(--text-sm) var(--mono); color: var(--ink); }
@@ -213,7 +212,6 @@ button.ghost.fav-star[aria-pressed="true"] { color: var(--status-warning); borde
   color: var(--ink);
   text-align: left;
 }
-.history-item:hover { background: var(--raised); }
 
 .history-q {
   flex: 1;
@@ -240,7 +238,6 @@ button.ghost.fav-star[aria-pressed="true"] { color: var(--status-warning); borde
   font-size: var(--text-sm);
   text-align: left;
 }
-.history-clear:hover { color: var(--status-critical); }
 
 .history-empty { margin: 0; padding: var(--space-3h); color: var(--ink-muted); font-size: var(--text-sm); }
 
@@ -266,7 +263,6 @@ button.ghost.fav-star[aria-pressed="true"] { color: var(--status-warning); borde
    into a paragraph, and the name is what is being chosen between. */
 .schema-export .export-count { white-space: nowrap; }
 .schema-export .export-item .export-kind { padding: 0; color: var(--ink); }
-.schema-export .export-item:hover .export-kind { color: var(--accent-ink); }
 
 /* ---------- the reference peek ---------- */
 
@@ -421,7 +417,7 @@ body.app-mode .page-edit { font-family: var(--sans); }
   background: transparent;
   border: 1px solid transparent; border-radius: var(--radius);
 }
-.applist-toggle:hover { color: var(--accent-ink); }
+@media (hover: hover) { .applist-toggle:hover { color: var(--accent-ink); } }
 .applist-toggle[aria-expanded="true"] { color: var(--accent-ink); }
 .applist-filter {
   flex: 1; max-width: 720px;
@@ -437,7 +433,7 @@ body.app-mode .page-edit { font-family: var(--sans); }
   background: var(--surface);
   border: 1px solid var(--line); border-radius: var(--radius);
 }
-.applist-go:hover { border-color: var(--accent); color: var(--accent-ink); }
+
 /* Tab counts arrive late and dim: the number is context, not a control.
    Two digits' room is kept before it arrives, so the tabs after it and the
    bar beside them do not move when it does (test/built-client-vitals.mjs).
@@ -493,7 +489,6 @@ body.app-mode .page-edit { font-family: var(--sans); }
   border: none; background: transparent; color: var(--ink-muted);
   font: var(--text-sm)/1 var(--sans); padding: var(--space-1) var(--space-2); border-radius: var(--radius);
 }
-.applist-chip-x:hover { color: var(--accent-ink); background: var(--raised); }
 
 /* The label still names the state, and is still the way to the manager. */
 body.first-run #db-label {
@@ -502,15 +497,15 @@ body.first-run #db-label {
 
 .welcome {
   max-width: 60ch;
-  margin: clamp(2rem, 9vh, 5.5rem) auto;
-  padding: 0 1.5rem 4rem;
+  margin: clamp(var(--space-7), 9vh, 5.5rem) auto;
+  padding: 0 var(--space-6) 4rem;
 }
 
 .welcome h1 {
   font-size: var(--type-record-title, var(--text-xl));
   font-weight: 600;
   letter-spacing: -0.01em;
-  margin: 0 0 0.75rem;
+  margin: 0 0 var(--space-4);
 }
 
 .unavail {
@@ -518,8 +513,8 @@ body.first-run #db-label {
   justify-items: center;
   gap: var(--space-4);
   max-width: 32rem;
-  margin: clamp(2rem, 14vh, 6rem) auto;
-  padding: 0 1.5rem;
+  margin: clamp(var(--space-7), 14vh, 6rem) auto;
+  padding: 0 var(--space-6);
   text-align: center;
 }
 .unavail :is(h1, p) { margin: 0; overflow-wrap: anywhere; }
@@ -560,7 +555,7 @@ body.first-run #db-label {
 }
 
 .welcome-assure {
-  margin: 1.25rem 0 0;
+  margin: var(--field-gap) 0 0;
   padding: 0.8rem 0.95rem;
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -573,9 +568,9 @@ body.first-run #db-label {
 .welcome-assure strong { color: var(--ink); font-weight: 600; }
 
 .welcome-examples {
-  margin-top: 2.5rem;
+  margin-top: var(--section-seam);
   border-top: 1px solid var(--line);
-  padding-top: 1.5rem;
+  padding-top: var(--space-6);
 }
 
 .welcome-examples h2 {
@@ -600,7 +595,7 @@ body.first-run #db-label {
 .welcome-examples li {
   display: grid;
   grid-template-columns: 11rem 1fr;
-  gap: 0.75rem;
+  gap: var(--space-4);
   align-items: baseline;
   font-size: var(--text-md);
 }
@@ -613,7 +608,7 @@ body.first-run #db-label {
   font-size: var(--text-base);
 }
 
-.welcome-examples .note { line-height: 1.6; margin: 0 0 1rem; }
+.welcome-examples .note { line-height: 1.6; margin: 0 0 var(--space-5); }
 
 .welcome-config {
   margin: 0;
@@ -637,8 +632,8 @@ body.first-run #db-label {
    only move — when the useful move is usually to fix or remove the one that
    failed. */
 .welcome-trouble {
-  margin: 1.25rem 0 0;
-  padding: 0.85rem 1rem;
+  margin: var(--field-gap) 0 0;
+  padding: 0.85rem var(--space-5);
   border: 1px solid var(--line);
   border-left: 3px solid var(--status-critical);
   border-radius: var(--radius);
@@ -646,7 +641,7 @@ body.first-run #db-label {
   font-size: var(--text-md);
 }
 
-.welcome-trouble-head { margin: 0 0 0.5rem; }
+.welcome-trouble-head { margin: 0 0 var(--space-3); }
 .welcome-trouble-head strong { color: var(--ink); font-weight: 600; }
 
 .welcome-trouble ul {
@@ -681,7 +676,7 @@ body.first-run #db-label {
 .prefs-hint { color: var(--ink-muted); font-size: var(--text-sm); font-weight: 400; line-height: 1.4; }
 /* A quiet text action under the label, in the accent's ink: it undoes a pick, so it is not a button of its own weight. */
 .prefs-reset { align-self: flex-start; padding: 0; border: 0; background: none; color: var(--accent-ink); font: inherit; font-size: var(--text-sm); font-weight: 400; cursor: pointer; }
-.prefs-reset:hover { text-decoration: underline; }
+
 .prefs-row [data-slot='select-trigger'] { min-width: 9rem; }
 /* A pick's name stays on one line and the row's words give way: "Safety orange" beside its swatches broke in two
    and made its box taller than the others. */
@@ -699,11 +694,10 @@ body.first-run #db-label {
   background: none; border: none; cursor: pointer;
   font: inherit; line-height: 1;
 }
-.tab-wrap .tab-x:hover { color: var(--status-critical); background: var(--raised); }
+
 .tab-wrap .tab-x:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: -1px; }
 
 .tab-copy-entry { margin-left: auto; color: var(--ink-muted); }
-.tab-copy-entry:hover { color: var(--ink); }
 
 .dash-body { padding: 0 var(--space-4h) var(--space-4h); }
 /* A free-form page (definePage) is its component on the page body, in a dashboard's gutters. */
@@ -761,7 +755,7 @@ body.page-viewport-fixed :is(.layout, .content, .site-surface-root, .free-page-b
   padding: var(--space-1) var(--space-3h); font: var(--text-sm) var(--mono); color: var(--ink-muted);
   background: none; border: 1px solid transparent; border-radius: 999px;
 }
-.dash-window:hover { color: var(--ink); background: var(--raised); }
+@media (hover: hover) { .dash-window:hover { color: var(--ink); background: var(--raised); } }
 .dash-window[aria-pressed="true"] {
   color: var(--accent-ink); border-color: var(--accent); background: var(--accent-soft);
 }
@@ -800,7 +794,7 @@ body.page-viewport-fixed :is(.layout, .content, .site-surface-root, .free-page-b
   padding: var(--space-1h) var(--space-3h); background: none;
   border: 1px solid var(--line); border-radius: 999px;
 }
-.resume-chip:hover { border-color: var(--line-strong); background: var(--raised); }
+
 .resume-chip-name { font: var(--text-sm) var(--mono); color: var(--ink); }
 .resume-chip-kind { font: var(--text-xs) var(--mono); color: var(--ink-subtle); }
 
@@ -838,11 +832,6 @@ body.page-viewport-fixed :is(.layout, .content, .site-surface-root, .free-page-b
 :is(button, a).pbd-drill {
   background: none; border: none; padding: 0; width: 100%;
   font: inherit; color: inherit; text-align: left; cursor: pointer; text-decoration: none;
-}
-@media (hover: hover) {
-  :is(button, a).pbd-drill:hover .pbd-label { color: var(--accent-ink); }
-  :is(button, a).pbd-drill:hover .pbd-fill { background: var(--accent); }
-  :is(button, a).pbd-drill:hover .pbd-fill.is-toned { background: var(--bar-ink); }
 }
 
 /* A metric against its goal: a meter under the number, the share said beside it. */
@@ -959,7 +948,7 @@ body.app-mode .table-wrap.grid-dense .lead-icon { width: 22px; height: 22px; }
 /* Initials, not faces: each disc lies under the one before it and only 3px under, so the ring stops short of the
    letters — a deeper overlap read "N/" for NA. */
 .avatar-stack > .avatar { position: relative; box-shadow: 0 0 0 2px var(--surface); }
-.avatar-stack > .avatar + .avatar { margin-left: -3px; }
+.avatar-stack > .avatar + .avatar { margin-left: calc(-1 * var(--space-1h)); }
 .avatar-stack > .avatar:nth-child(1) { z-index: 3; }
 .avatar-stack > .avatar:nth-child(2) { z-index: 2; }
 .avatar-stack > .avatar:nth-child(3) { z-index: 1; }
@@ -981,7 +970,7 @@ body.app-mode .table-wrap.grid-dense .lead-icon { width: 22px; height: 22px; }
   text-align: left;
 }
 .dash-strip .home-card { flex: 1 1 12rem; min-width: 0; border: none; border-radius: 0; border-bottom: 1px solid var(--line); background: none; padding: var(--space-4) 0; }
-.home-card:hover { border-color: var(--line-strong); }
+
 /* A metric that says to: false is read where it stands: no pointer, as nothing in it opens. */
 .home-card.home-card-still { cursor: default; }
 .home-card-value { font-family: var(--mono); font-size: var(--text-xl); letter-spacing: -0.01em; }
@@ -1047,7 +1036,7 @@ body.type-sans textarea {
      app's chrome reads — not a second strip below it. */
   display: flex; align-items: stretch; gap: var(--space-1);
   flex: 1; min-width: 0; align-self: stretch;
-  margin: -8px 0; /* reach the topbar's edges so the underline can sit on them */
+  margin: calc(-1 * var(--space-3)) 0; /* reach the topbar's edges so the underline can sit on them */
   /* No overflow clipping here: a scroll container swallows its own
      absolutely-positioned menus, which is exactly how the group
      dropdowns silently vanished. A menu that cannot open is worse than
@@ -1066,7 +1055,7 @@ body.app-mobile-nav .layout > .sidebar,
 body.app-mobile-nav .sidebar-reveal { display: none; }
 body.app-mobile-nav .topnav { display: flex; flex: none; align-self: center; margin: 0; min-width: auto; }
 .tn-mobile-menu { display: inline-flex; align-items: center; gap: var(--space-3); min-height: 36px; padding: 0 var(--space-3); border: 0; background: transparent; color: var(--ink-muted); font: var(--type-ui) var(--sans); }
-.tn-mobile-menu:hover { color: var(--ink); background: var(--raised); }
+
 .tn-mobile-menu .mistri-icon { width: 17px; height: 17px; }
 [data-slot='dialog-content'][data-kind='modal'].mobile-nav-drawer { position: fixed; inset: 0 auto 0 0; width: min(20rem, calc(100% - 44px)); height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; border-right: 1px solid var(--line); border-radius: 0; transform: none; background: var(--surface); box-shadow: var(--shadow-modal); }
 body.app-mobile-nav .topnav { order: -1; }
@@ -1083,13 +1072,32 @@ body.app-mobile-nav .brand-name { overflow: hidden; text-overflow: ellipsis; whi
 .mobile-nav-head-actions { display: flex; align-items: center; gap: var(--space-1); }
 .mobile-nav-close { display: inline-grid; place-items: center; width: 36px; height: 36px; border: 0; background: transparent; color: var(--ink-muted); font: calc(24px * var(--type-k))/1 var(--sans); }
 .mobile-nav-search { min-height: 36px; padding: 0 var(--space-3); border: 0; background: transparent; color: var(--ink-muted); font: var(--type-ui) var(--sans); }
-.mobile-nav-close:hover, .mobile-nav-search:hover { color: var(--ink); background: var(--raised); }
+
 .mobile-nav-list { flex: 1; min-height: 0; overflow-y: auto; margin: 0; padding: var(--space-3); list-style: none; }
 .mobile-nav-list li { margin-bottom: 1px; }
 /* The reader's own rows (settings, account) under the rooms: as tall as their two rows, ruled off from the menu. */
 .mobile-nav-account { flex: none; overflow: visible; border-top: 1px solid var(--line); }
 .mobile-nav-list button { width: 100%; min-height: 44px; padding: var(--space-3); text-align: left; border: 0; border-radius: var(--radius); background: transparent; color: var(--ink); font: var(--type-ui)/1.35 var(--sans); display: flex; justify-content: space-between; gap: var(--space-3); align-items: center; }
-.mobile-nav-list button:hover { background: var(--raised); }
+
+@media (hover: hover) {
+  .export-item:hover:not(:disabled), .page-actions-item:hover:not(:disabled) { background: var(--raised); }
+  .page-actions-item.is-danger:hover:not(:disabled) { background: var(--status-critical-soft, var(--raised)); }
+  .col-row:hover { background: var(--raised); }
+  .history-item:hover { background: var(--raised); }
+  .history-clear:hover { color: var(--status-critical); }
+  .schema-export .export-item:hover .export-kind { color: var(--accent-ink); }
+  .applist-go:hover { border-color: var(--accent); color: var(--accent-ink); }
+  .applist-chip-x:hover { color: var(--accent-ink); background: var(--raised); }
+  .tab-wrap .tab-x:hover { color: var(--status-critical); background: var(--raised); }
+  .tab-copy-entry:hover { color: var(--ink); }
+  .resume-chip:hover { border-color: var(--line-strong); background: var(--raised); }
+  :is(button, a).pbd-drill:hover .pbd-label { color: var(--accent-ink); }
+  :is(button, a).pbd-drill:hover .pbd-fill { background: var(--accent); }
+  :is(button, a).pbd-drill:hover .pbd-fill.is-toned { background: var(--bar-ink); }
+  .tn-mobile-menu:hover { color: var(--ink); background: var(--raised); }
+  .mobile-nav-close:hover, .mobile-nav-search:hover { color: var(--ink); background: var(--raised); }
+  .mobile-nav-list button:hover { background: var(--raised); }
+}
 .mobile-nav-list button[aria-current="true"], .mobile-nav-list button.active { background: var(--accent-soft); color: var(--accent-ink); }
 .mobile-nav-list .nav-icon { flex: none; width: var(--icon-ui); height: var(--icon-ui); color: var(--ink-muted); }
 .mobile-nav-list .nav-icon + .nav-label { flex: 1; min-width: 0; }
@@ -1099,7 +1107,7 @@ body.app-mobile-nav .brand-name { overflow: hidden; text-overflow: ellipsis; whi
 .mobile-nav-list li.nav-group .nav-group-fold { position: relative; min-height: 0; padding: 0; font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; }
 /* The heading's geometry stays the plain one's; the touch target reaches into its own padding (style.css). */
 .mobile-nav-list li.nav-group .nav-group-fold::before { content: ''; position: absolute; inset: -10px -8px -3px; }
-.mobile-nav-list .nav-group-chevron { flex: none; margin-block: -4px; }
+.mobile-nav-list .nav-group-chevron { flex: none; margin-block: calc(-1 * var(--space-2)); }
 .mobile-nav-footer { flex: none; padding: var(--space-4); border-top: 1px solid var(--line); }
 .mobile-nav-footer:empty { display: none; }
 .mobile-nav-footer .sidebar-identity { padding-inline: var(--space-2); }
@@ -1226,7 +1234,7 @@ body.app-custom-gutter .topbar[data-header-width="content"] { --app-shell-outer-
   padding: 0 var(--space-4);
   white-space: nowrap;
 }
-.tn-item:hover { color: var(--ink); }
+@media (hover: hover) { .tn-item:hover { color: var(--ink); } }
 .tn-item[aria-current="true"] { color: var(--ink); }
 /* The current room's mark: a short inset line sitting exactly on the
    header's own border — an underline drawn as the item's full-width
@@ -1333,7 +1341,7 @@ body.app-mode .sidebar[data-density="comfortable"] #table-list .nav-dot { width:
   font: var(--text-base) var(--mono); color: var(--ink);
   padding: var(--space-2h) var(--space-3); text-align: left; white-space: normal; overflow-wrap: anywhere;
 }
-.tn-popitem:hover { background: var(--raised); }
+@media (hover: hover) { .tn-popitem:hover { background: var(--raised); } }
 .tn-popitem[aria-current="true"] { color: var(--accent-ink); background: var(--accent-soft); }
 .tn-subgroup { display: flex; align-items: center; justify-content: space-between; gap: var(--space-5); }
 .tn-subgroup[data-active] { color: var(--accent-ink); }
@@ -1352,7 +1360,7 @@ body.app-mode .sidebar[data-density="comfortable"] #table-list .nav-dot { width:
   background: var(--ground); border: 1px solid var(--line); border-radius: var(--radius);
   font: var(--text-sm) var(--mono); color: var(--ink-subtle); text-align: left;
 }
-.tn-search:hover { border-color: var(--line-strong); color: var(--ink-muted); }
+
 .tn-search-hint { flex: 1; }
 #more-button.more-settings { display: inline-grid; place-items: center; min-width: 32px; min-height: 32px; padding: 0; }
 #more-button .more-settings-icon { width: 18px; height: 18px; }
@@ -1365,7 +1373,6 @@ body.app-mode .sidebar[data-density="comfortable"] #table-list .nav-dot { width:
 .tn-search-key { font-size: var(--text-xs); border: 1px solid var(--line); border-radius: var(--radius); padding: 0 var(--space-2); }
 .tn-search.compact { gap: 0; }
 .tn-search.compact .tn-search-key { display: none; }
-
 
 /* Motion, by the doctrine in docs/design.md: popovers enter with a
    160ms ease-out settle from their origin; leaving is instant; reduced
@@ -1472,7 +1479,7 @@ body.app-mode .confirm:is(.insert-dialog, .command-form, .set-field-dialog) > h2
   .command-drawer-wide .command-aside { margin-top: 0; padding-top: 0; border-top: 0; }
 }
 .peekpanel-open { flex: none; font-size: var(--text-sm); color: var(--ink-muted); }
-.peekpanel-open:hover { color: var(--ink); }
+
 /* A 28px square with the cross at a size it is seen at: at the text's 16px in the faint ink it was the smallest
    mark on the drawer and the one a reader looks for. */
 .peekpanel-close {
@@ -1480,7 +1487,7 @@ body.app-mode .confirm:is(.insert-dialog, .command-form, .set-field-dialog) > h2
   background: none; border: none; border-radius: var(--radius);
   font-size: calc(20px * var(--type-k, 1)); line-height: 1; color: var(--ink-muted);
 }
-.peekpanel-close:hover { color: var(--ink); background: var(--raised); }
+
 .peekpanel-body { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: var(--space-4h); }
 .peekpanel-fields {
   display: grid; gap: var(--space-5) var(--field-gap);
@@ -1522,7 +1529,6 @@ body.app-mode .confirm:is(.insert-dialog, .command-form, .set-field-dialog) > h2
   border: 1px solid var(--line); border-radius: var(--radius);
   padding: var(--space-3) var(--space-3);
 }
-.board-card:hover { border-color: var(--line-strong); }
 
 /* The modal: the same glance wearing centred clothes — one enum, one
    seam, two presentations. */
@@ -1612,7 +1618,7 @@ body.app-mode .confirm:is(.insert-dialog, .command-form, .set-field-dialog) > h2
   border-radius: 999px; color: color-mix(in srgb, var(--status-warning) 78%, var(--ink));
   font: var(--text-sm) var(--mono); padding: var(--space-1) var(--space-3h);
 }
-.app-issues:hover { background: color-mix(in srgb, var(--status-warning) 20%, transparent); }
+
 /* Where the bar is the menu's ground and that ground is dark by day (`data-bar-ground`: a look whose menu is
    near-black beside a white page), the badge leans toward the menu's ink, as on a dark bar (brandLook.css): leaned
    toward the page's, it read 2.15:1 in Graphite's top bar. */
@@ -1648,7 +1654,7 @@ body.app-mode .confirm:is(.insert-dialog, .command-form, .set-field-dialog) > h2
 .picker:focus-within > .picker-glyph { color: var(--ink-muted); }
 .picker-clear { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); border: 0; background: none;
   color: var(--ink-muted); font-size: var(--text-md); line-height: 1; padding: var(--space-1) var(--space-2h); cursor: pointer; border-radius: var(--radius); }
-.picker-clear:hover { color: var(--ink); background: var(--raised); }
+
 .picker-popup { padding: var(--space-2); max-height: min(17rem, var(--available-height)); overflow-y: auto;
   overscroll-behavior: contain; background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius-pop, var(--radius));
   box-shadow: var(--shadow-pop); }
@@ -1661,7 +1667,8 @@ body.app-mode .confirm:is(.insert-dialog, .command-form, .set-field-dialog) > h2
   max-height: none; overflow: visible; background: none; border: 0; border-radius: 0; box-shadow: none; }
 .picker-list[hidden] { display: none; }
 .picker-option { display: flex; justify-content: space-between; gap: var(--space-4); padding: var(--space-2) var(--space-3); border-radius: var(--radius-item, var(--radius)); cursor: pointer; }
-.picker-option.active, .picker-option:hover { background: var(--accent-soft); color: var(--accent-ink); }
+.picker-option.active { background: var(--accent-soft); color: var(--accent-ink); }
+
 .picker-option.chosen .picker-option-label::before { content: '✓ '; }
 .picker-option-detail { color: var(--ink-muted); font-size: var(--text-xs); }
 .picker-option-label, .picker-option-detail { min-width: 0; overflow-wrap: anywhere; }
@@ -1797,7 +1804,7 @@ div.form-problems button {
 .insert-affix { position: relative; display: grid; min-width: 0; }
 .insert-affix-unit { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--ink-muted); font-size: var(--text-md); pointer-events: none; }
 /* Before the sign is measured (NewRecord's MoneyAffix sets the box's own padding from it). */
-.insert-form-app .insert-affix .insert-input { padding-left: calc(10px + 2.4ch); }
+.insert-form-app .insert-affix .insert-input { padding-left: calc(var(--space-3h) + 2.4ch); }
 /* The New form as a page: the content pane's room, its list kept but not drawn. */
 #content.has-new-page > :not(.newrecord-page-host) { display: none !important; }
 .newrecord-page .insert-fields { max-height: none; overflow: visible; }
@@ -1805,7 +1812,7 @@ div.form-problems button {
 
 /* ---------- signing in ---------- */
 
-.signin { display: grid; justify-items: center; align-content: start; min-height: 70vh; padding: clamp(32px, 14vh, 140px) var(--space-5) var(--space-8); }
+.signin { display: grid; justify-items: center; align-content: start; min-height: 70vh; padding: clamp(var(--space-7), 14vh, 140px) var(--space-5) var(--space-8); }
 /* One column at the optical centre (a little above the middle), 22rem wide and drawn in no box: the door is the
    only thing on its screen, so a frame round it framed nothing, and on a phone it never had one. The App's mark,
    the heading — "Payday" — the fields and the links share the column's left edge. */
@@ -1844,12 +1851,10 @@ div.form-problems button {
 /* Switching mode, Forgot password? and Back to sign in are links in words, not
    more outlined buttons beside Sign in: quiet Buttons, drawn as the link they read as. */
 .signin-card [data-slot='button'][data-variant='quiet'] { justify-self: start; min-height: 24px; padding: 0; font: 500 var(--text-base) var(--sans); text-decoration: underline; text-underline-offset: 3px; }
-.signin-card [data-slot='button'][data-variant='quiet']:hover:not(:disabled, [aria-disabled="true"]) { background: none; text-decoration-thickness: 2px; }
+@media (hover: hover) { .signin-card [data-slot='button'][data-variant='quiet']:hover:not(:disabled, [aria-disabled="true"]) { background: none; text-decoration-thickness: 2px; } }
 /* Show and Hide are the password box's own adornment, not a link out of the form: the muted ink, no underline. */
 .signin-card .signin-secret [data-slot='button'][data-variant='quiet'].signin-reveal { justify-self: auto; padding-inline: var(--space-2); color: var(--ink-muted); text-decoration: none; }
-@media (hover: hover) {
-  .signin-card .signin-secret [data-slot='button'][data-variant='quiet'].signin-reveal:hover:not(:disabled, [aria-disabled="true"]) { color: var(--ink); }
-}
+
 /* A sentence the form opens with (an account made, a password changed) is not a footnote: no rule above it. */
 .signin-notice { margin: 0; color: var(--ink); font: var(--text-md)/1.5 var(--sans); }
 /* An application asking for a token (OAuthConsent.tsx): the person's roles as checkboxes under one label,
@@ -1860,7 +1865,7 @@ div.form-problems button {
 .oauth-consent-actions { display: flex; justify-content: flex-end; gap: var(--space-3h); margin-top: var(--space-2h); }
 /* The way back to the App's public pages sits over the card, on its edge. */
 .signin-home { width: min(22rem, 100%); box-sizing: border-box; margin-top: var(--space-4h); padding-block: var(--space-2); color: var(--link); font: 500 var(--text-base) var(--sans); text-decoration: none; }
-.signin-home:hover { text-decoration: underline; text-underline-offset: 3px; }
+
 .signin-home:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; }
 /* Sign-in has no database or App navigation, including a persisted collapsed
    sidebar's reveal control. The public App name is the entire header. */
@@ -1889,10 +1894,10 @@ body.session-locked > :not(#session-lock) { display: none !important; }
 #session-lock {
   width: min(100% - 3rem, 34rem);
   margin: 15vh auto;
-  padding: 1rem;
+  padding: var(--space-5);
 }
 #session-lock h1 { font-size: var(--type-record-title, var(--text-xl)); }
-#session-lock p { line-height: 1.6; margin-block: 1rem 1.5rem; }
+#session-lock p { line-height: 1.6; margin-block: var(--space-5) var(--space-6); }
 .account { font-size: var(--text-sm); max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* App records keep their formatted values until a field is opened. */
@@ -1905,7 +1910,7 @@ body.session-locked > :not(#session-lock) { display: none !important; }
 /* Dim by the faint ink, not by opacity: the pencil is a control's mark, and
    the dim ink at .55 was 2.6:1. */
 .inline-edit-value::after { content: '✎'; flex: 0 0 24px; color: var(--ink-subtle); text-align: center; }
-.inline-edit-value:hover { border-color: var(--line); background: var(--surface); }
+
 /* Where a pointer can hover, the pencil waits for it (or for keyboard focus);
    on touch it stays, dim, as the only sign the value can be changed. */
 @media (hover: hover) {
@@ -1917,7 +1922,7 @@ body.session-locked > :not(#session-lock) { display: none !important; }
   .inline-edit-value::after, .inline-field .inline-edit-button { transition: opacity var(--t-hover) var(--ease-out); }
 }
 .inline-edit-button { width: 32px; height: 32px; padding: 0; border: 1px solid transparent; border-radius: var(--field-radius, 2px); background: transparent; color: var(--ink-muted); }
-.inline-edit-button:hover { border-color: var(--line); color: var(--accent-ink); }
+
 .inline-edit-value:focus-visible, .inline-edit-button:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; }
 .inline-field-open .cell-edit, .inline-field-open .cell-edit-control { min-width: 0; width: 100%; }
 
@@ -1950,7 +1955,7 @@ body.session-locked > :not(#session-lock) { display: none !important; }
    editable list reads like any other until a pointer or the cursor finds a
    cell: then a hairline of the field's edge says it can be changed. */
 .cell-edit-launch { display: block; width: 100%; min-width: 0; margin: 0; padding: 0; border: 0; border-radius: var(--field-radius, 2px); background: transparent; color: inherit; font: inherit; letter-spacing: inherit; text-align: inherit; white-space: inherit; overflow: hidden; text-overflow: ellipsis; cursor: text; }
-.cell-edit-launch:hover { outline: 1px solid var(--line); outline-offset: 2px; }
+@media (hover: hover) { .cell-edit-launch:hover { outline: 1px solid var(--line); outline-offset: 2px; } }
 .cell-edit-launch:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; }
 .cell-edit-surface { min-width: 0; }
 .cell-edit-surface :is(.cell-edit,[data-slot='dropdown'],[data-slot='select-trigger'], .picker,[data-slot='date-field'],:is([data-slot='date-field'] > [data-slot='input'])) { width: 100%; min-width: 0; }
@@ -2162,7 +2167,7 @@ body.app-mode th .pk { display: none; }
 .multi-step-list-label { min-width: 0; overflow-wrap: anywhere; }
 /* A step done is a way back to it: the ink, a check, and an underline under the pointer. */
 button.multi-step-list-item { color: var(--ink); cursor: pointer; border-radius: var(--radius-item, var(--radius)); }
-@media (hover: hover) { button.multi-step-list-item:not(:disabled):hover .multi-step-list-label { text-decoration: underline; text-underline-offset: 3px; } }
+
 button.multi-step-list-item:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; }
 .is-current > .multi-step-list-item { color: var(--ink); font-weight: 600; }
 .multi-step-mark {
@@ -2195,7 +2200,7 @@ button.multi-step-list-item:focus-visible { outline: var(--focus-width) solid va
   border: 1px solid var(--nav-line, var(--line)); border-radius: var(--radius);
   color: var(--nav-ink, var(--ink)); font: 500 var(--text-base) var(--sans); text-decoration: none; white-space: nowrap;
 }
-.account-sign-in:hover { background: color-mix(in srgb, var(--nav-ink, var(--ink)) 8%, transparent); }
+
 .account-sign-in:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; }
 
 /* Dragging with a pointer (usePointerDrag.tsx): the carried item's copy
@@ -2255,19 +2260,38 @@ tr[data-drop="after"] > td { box-shadow: inset 0 -2px 0 var(--accent); }
 @media (prefers-reduced-motion: no-preference) {
   .order-grip-button { transition: opacity var(--t-hover) var(--ease-out), border-color var(--t-hover) var(--ease-out); }
 }
-.order-grip-button:hover, .order-grip-button[data-popup-open] { border-color: var(--line); background: var(--surface); color: var(--ink); }
+.order-grip-button[data-popup-open] { border-color: var(--line); background: var(--surface); color: var(--ink); }
+
 .order-grip-button:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 1px; opacity: 1; }
-@media (hover: hover) {
-  :is([data-drop-item], tr[data-row-key]):not(:hover):not(:focus-within) .order-grip-button:not([data-popup-open]) { opacity: 0; }
-}
+
 .order-menu-list .more-item { width: 100%; border: 0; background: transparent; text-align: left; }
 .order-menu-list .more-item:disabled { color: var(--ink-subtle); cursor: default; }
-.order-menu-list .more-item:hover:disabled { background: transparent; }
 
 /* The account is a person in the app header, with its full accessible name. */
 button.account { display: inline-flex; align-items: center; gap: var(--space-3); }
 .account-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .account-avatar { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-ink); font: 600 var(--text-sm) var(--sans); }
 .app-mode button.ghost.account { border-color: transparent; background: none; box-shadow: none; }
-.app-mode button.ghost.account:hover { background: var(--raised); }
+
+@media (hover: hover) {
+  .prefs-reset:hover { text-decoration: underline; }
+  .home-card:hover { border-color: var(--line-strong); }
+  .tn-search:hover { border-color: var(--line-strong); color: var(--ink-muted); }
+  .peekpanel-open:hover { color: var(--ink); }
+  .peekpanel-close:hover { color: var(--ink); background: var(--raised); }
+  .board-card:hover { border-color: var(--line-strong); }
+  .app-issues:hover { background: color-mix(in srgb, var(--status-warning) 20%, transparent); }
+  .picker-clear:hover { color: var(--ink); background: var(--raised); }
+  .picker-option:hover { background: var(--accent-soft); color: var(--accent-ink); }
+  .signin-card .signin-secret [data-slot='button'][data-variant='quiet'].signin-reveal:hover:not(:disabled, [aria-disabled="true"]) { color: var(--ink); }
+  .signin-home:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .inline-edit-value:hover { border-color: var(--line); background: var(--surface); }
+  .inline-edit-button:hover { border-color: var(--line); color: var(--accent-ink); }
+  button.multi-step-list-item:not(:disabled):hover .multi-step-list-label { text-decoration: underline; text-underline-offset: 3px; }
+  .account-sign-in:hover { background: color-mix(in srgb, var(--nav-ink, var(--ink)) 8%, transparent); }
+  .order-grip-button:hover { border-color: var(--line); background: var(--surface); color: var(--ink); }
+  :is([data-drop-item], tr[data-row-key]):not(:hover):not(:focus-within) .order-grip-button:not([data-popup-open]) { opacity: 0; }
+  .order-menu-list .more-item:hover:disabled { background: transparent; }
+  .app-mode button.ghost.account:hover { background: var(--raised); }
+}
 }

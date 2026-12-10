@@ -7,7 +7,7 @@
    and rules, never boxes: a letterhead, captions in small capitals, a table
    that is its rows under a rule in the ink, figures right-aligned in tabular
    numerals, and the sum that is owed the heaviest thing on it. */
-.doc-room { display: flex; flex-direction: column; align-items: center; gap: var(--space-4h); padding-bottom: 40px; }
+.doc-room { display: flex; flex-direction: column; align-items: center; gap: var(--space-4h); padding-bottom: var(--section-seam); }
 .doc-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); width: 100%; max-width: var(--doc-width, 210mm); }
 .doc-bar-paper { color: var(--ink-muted); font-size: var(--text-sm); }
 
@@ -153,7 +153,7 @@
 .doc-table .is-figure { text-align: right; white-space: nowrap; width: 1%; }
 .doc-table th.is-figure { white-space: normal; }
 .doc-table .is-fit { white-space: nowrap; width: 1%; padding-right: 28px; }
-.doc-table .is-figure + .is-figure { padding-left: 20px; }
+.doc-table .is-figure + .is-figure { padding-left: var(--field-gap); }
 .doc-table tr { break-inside: avoid; }
 .doc-table-total td { border-bottom: 0; padding-top: var(--space-3h); font-weight: 600; }
 /* A list's name heads its lines in the ink: the columns' captions under it are the small capitals. */
@@ -175,7 +175,7 @@
 
 /* A phone shows the proof at its own width: the sheet's margins shrink, nothing scrolls sideways. */
 @media screen and (max-width: 640px) {
-  .doc-sheet { min-height: 0; padding: 20px var(--space-5); }
+  .doc-sheet { min-height: 0; padding: var(--field-gap) var(--space-5); }
   .doc-letterhead { flex-direction: column; gap: var(--space-5); }
   .doc-title { align-items: flex-start; text-align: left; }
   .doc-row { display: flex; flex-direction: column; gap: var(--field-gap); }
@@ -193,7 +193,7 @@
   letter-spacing: var(--track-caps); text-transform: uppercase; border-bottom: 2px solid var(--doc-ink);
 }
 :root[data-theme-style] .doc-table td { font-size: inherit; font-weight: inherit; border-bottom: 1px solid var(--doc-rule); }
-:root[data-theme-style] .doc-table tbody tr:hover td { background: none; }
+@media (hover: hover) { :root[data-theme-style] .doc-table tbody tr:hover td { background: none; } }
 :root[data-theme-style] .doc-table .doc-table-total td { border-bottom: 0; font-weight: 600; }
 }
 

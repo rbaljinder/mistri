@@ -56,7 +56,12 @@ export function tenantVisibleFields(
               (column) => writable.has(table.id) && !managed(column) && !kept(column) && (allowed?.write.has(column) ?? true),
             ),
           );
-          return [table.id, { read, write }];
+          const create = allowed?.create
+            ? new Set(
+                [...read].filter((column) => writable.has(table.id) && !managed(column) && !kept(column) && allowed.create!.has(column)),
+              )
+            : undefined;
+          return [table.id, { read, write, ...(create?.size ? { create } : {}) }];
         }),
     ),
   };

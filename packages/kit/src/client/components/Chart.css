@@ -26,7 +26,7 @@
 .chart-column-door { cursor: pointer; outline: none; }
 .chart-column-hit { fill: transparent; }
 .chart-column-door:focus-visible .chart-column-hit { stroke: var(--focus); stroke-width: 2px; vector-effect: non-scaling-stroke; }
-.chart-columns-legend { display: flex; flex-wrap: wrap; gap: var(--space-2h) 20px; max-width: none; }
+.chart-columns-legend { display: flex; flex-wrap: wrap; gap: var(--space-2h) var(--field-gap); max-width: none; }
 /* A trend is neutral: the green or red of good and bad news belongs to the
    change figure beside it alone. The wash under it is a look's to show (Lumen's). */
 .spark-area { display: none; stroke: none; }

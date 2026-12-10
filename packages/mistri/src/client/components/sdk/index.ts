@@ -78,6 +78,7 @@ export {
   useFormat,
   useHref,
   useLook,
+  useLookControls,
   useMessage,
   useMessages,
   useNavigate,
@@ -89,6 +90,7 @@ export {
   useViewer,
   useVisitor,
 } from './hooks.js';
+export { AppearanceMenu, AppearanceSection, ThemeToggleButton } from './appearance.js';
 export { useTeam } from './team.js';
 export { useAccountProfile } from './accountProfile.js';
 /* The tenant's read audit, as the Settings Reads room reads it (its own module: readAudit.ts). */

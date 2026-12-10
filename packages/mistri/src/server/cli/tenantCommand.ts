@@ -531,10 +531,15 @@ export async function runTenantCommand(
           const byAccount = new Map(rows.map((row) => [found.get(row.account)!, row]));
           let done: Awaited<ReturnType<typeof maintenance.grantMemberships>>;
           try {
+            const membershipDisplayName = flags['--name']?.trim();
             done = await maintenance.grantMemberships(where, binding, {
               app,
               tenantId,
-              grants: rows.map((row) => ({ accountId: found.get(row.account)!, roles: row.roles })),
+              grants: rows.map((row) => ({
+                accountId: found.get(row.account)!,
+                roles: row.roles,
+                ...(membershipDisplayName ? { displayName: membershipDisplayName } : {}),
+              })),
               validUntil,
               operator,
               ...(grantAuth ? { deploymentAuth: grantAuth } : {}),

@@ -192,11 +192,13 @@ export function createAdmissionCache(identity: TenantSourceIdentity, deployment:
 
   const handleInvalidation = (payload: unknown) => {
     if (retired || !payload || typeof payload !== 'object') return;
-    const msg = payload as { kind?: unknown; keyHash?: unknown; sessionHash?: unknown };
+    const msg = payload as { kind?: unknown; keyHash?: unknown; sessionHash?: unknown; at?: unknown };
     const cache = l2();
     if (!cache) return;
     if (msg.kind === 'drop' && typeof msg.keyHash === 'string') {
-      recordFloor(droppedKeyAt, msg.keyHash, Date.now());
+      const now = Date.now();
+      const dropAt = typeof msg.at === 'number' && Number.isFinite(msg.at) ? Math.min(msg.at, now) : now;
+      recordFloor(droppedKeyAt, msg.keyHash, dropAt);
       if (indexedCache === cache) {
         const key = byKeyHash.get(msg.keyHash);
         if (key !== undefined && deleteLocal(key)) metrics.cacheOps.record(1, { layer: 'admission_l1', result: 'evict' });
@@ -306,10 +308,13 @@ export function createAdmissionCache(identity: TenantSourceIdentity, deployment:
       keepLocal(key, session, evidence);
       const cache = l2();
       if (cache?.canSeal) {
-        const at = Date.now();
-        const ttlMs = evidence.validUntil - at;
+        const now = Date.now();
+        const keyHash = cache.hashKey(key);
+        const prevDrop = droppedKeyAt.get(keyHash) ?? -1;
+        const at = Math.max(now, prevDrop + 1);
+        const ttlMs = evidence.validUntil - now;
         if (ttlMs > 0) {
-          void cache.setSealed('admission', `adm:e:${cache.hashKey(key)}`, { evidence, at }, ttlMs);
+          void cache.setSealed('admission', `adm:e:${keyHash}`, { evidence, at }, ttlMs);
         }
       }
     },
@@ -319,9 +324,10 @@ export function createAdmissionCache(identity: TenantSourceIdentity, deployment:
       const cache = l2();
       if (cache) {
         const keyHash = cache.hashKey(key);
-        recordFloor(droppedKeyAt, keyHash, Date.now());
+        const at = Date.now();
+        recordFloor(droppedKeyAt, keyHash, at);
         void cache.deleteKey(`adm:e:${keyHash}`);
-        void cache.publish('admission.evict', { kind: 'drop', keyHash });
+        void cache.publish('admission.evict', { kind: 'drop', keyHash, at });
       }
     },
     retire() {

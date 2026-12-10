@@ -234,7 +234,7 @@
   .console-timeline-after { color: var(--ink-muted); }
   .console-timeline-after .console-serving { font-size: var(--text-sm); color: var(--ink-muted); }
   /* Staged edits wait in a bar at the sheet's foot, which stays in view as the sheet scrolls. */
-  .console-staged { position: sticky; bottom: 0; z-index: 1; display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3h) var(--space-4); margin-inline: -2px; border: 1px solid var(--line-strong); border-radius: var(--radius-panel, var(--radius)); background: var(--surface); box-shadow: var(--shadow-pop); }
+  .console-staged { position: sticky; bottom: 0; z-index: 1; display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3h) var(--space-4); margin-inline: calc(-1 * var(--space-1)); border: 1px solid var(--line-strong); border-radius: var(--radius-panel, var(--radius)); background: var(--surface); box-shadow: var(--shadow-pop); }
   .console-staged-words { flex: 1; min-width: 0; font-size: var(--text-base); font-weight: 500; }
   .console-review { min-width: 0; }
   .console-diff { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }

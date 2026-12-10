@@ -306,8 +306,10 @@ export async function compilePageModule(dir: string, decl: ComponentDecl): Promi
   const bundler = await loadRolldown();
   if (!bundler) return undefined;
   const built = await compileOne(bundler, dir, decl, false, [], false, true);
-  /* Fallback to single-file output only if a dynamic import shared code into a static relative chunk import. */
-  if (built.chunks.length && /(?:^|\n)\s*import\b[^;]*from\s*["']\.\/chunks\//.test(built.code)) {
+  /* Fallback to single-file output whenever a dynamic import caused Rolldown to extract shared code
+     into a sibling `./chunk-*.js` that the entry statically imports: Node ESM cannot resolve relative
+     specifiers from the `data:text/javascript;base64,...` URL used by `appPages.ts` `evaluate()`. */
+  if (built.hasStaticChunkImports) {
     return (await compileOne(bundler, dir, decl, false, [], false, false)).code;
   }
   return built.code;
@@ -332,6 +334,7 @@ interface CompiledOutput {
   code: string;
   map: string;
   chunks: readonly CompiledChunk[];
+  readonly hasStaticChunkImports: boolean;
   css: string;
   cssUnits: readonly CompiledCssUnit[];
   sources: string[];
@@ -563,7 +566,17 @@ async function compileOne(
   const own = (id: string) => isAbsolute(id) && inside(real(id), root) && !installed(id);
   const ownFiles = [...new Set([...modules.filter(own), ...cssFiles.filter(own), ...[...extraCss].filter(own)])].map((id) => real(id));
   const sources = ownFiles.map((id) => relative(root, id).split(sep).join('/')).sort();
-  const builtResult: CompiledOutput = { code, map: chunk.map?.toString() ?? '', chunks, css, cssUnits, sources };
+  const chunkFileNames = new Set(chunks.map((c) => c.fileName));
+  const hasStaticChunkImports = chunks.length > 0 && chunk.imports.some((spec) => chunkFileNames.has(spec.replace(/^\.\//, '')));
+  const builtResult: CompiledOutput = {
+    code,
+    map: chunk.map?.toString() ?? '',
+    chunks,
+    hasStaticChunkImports,
+    css,
+    cssUnits,
+    sources,
+  };
   if (cacheKey) {
     const tracked = ownFiles.includes(file) ? ownFiles : [file, ...ownFiles];
     const stamps: Array<readonly [string, string]> = [];

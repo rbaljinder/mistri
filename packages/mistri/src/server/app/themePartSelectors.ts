@@ -114,10 +114,10 @@ export function partsSheet(): string {
     if (HOVERED.has(part)) {
       const hovered = selectors
         .split(', ')
-        .map((selector) => `${selector}:hover`)
-        .join(', ');
+        .map((selector) => `:root[data-parts~="${part}:ground"] ${selector}:hover`)
+        .join(',\n      ');
       rules.push(
-        `  ${on('ground', hovered)} {\n    background: color-mix(in srgb, var(--part-${slug}-ground) 90%, var(--part-${slug}-ink, currentcolor));\n  }`,
+        `  @media (hover: hover) {\n    ${hovered} {\n      background: color-mix(in srgb, var(--part-${slug}-ground) 90%, var(--part-${slug}-ink, currentcolor));\n    }\n  }`,
       );
     }
   }

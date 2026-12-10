@@ -113,8 +113,19 @@ export interface BusinessCommandActor {
    * account the session names no email for.
    */
   readonly email?: string;
-  /** The signed-in account's display name, from the same session, when it has one. */
+  /**
+   * The actor's display name for this context: in a tenant App, the admin-controlled
+   * tenant membership display name when set, falling back to the signed-in account's
+   * own display name from the verified session.
+   */
   readonly name?: string;
+  /**
+   * The signed-in account's own self-managed display name from the verified session,
+   * when it has one. In a tenant App where the membership sets an admin-controlled
+   * display name, `actor.name` carries the membership display name while
+   * `actor.accountName` preserves the account's own name.
+   */
+  readonly accountName?: string;
   /**
    * Absent for a signed-in user. `'public'`: whoever submits a public form,
    * signed out or not, with no roles and no session, running only a command

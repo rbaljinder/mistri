@@ -39,6 +39,8 @@ export interface TenantMembershipRecord {
   readonly roles: readonly string[];
   /** Source authority's maximum admission expiry, milliseconds since epoch. */
   readonly validUntil: number;
+  /** Optional admin-controlled display name for this tenant membership. */
+  readonly displayName?: string;
 }
 export interface TenantMembershipLookup {
   readonly appId: string;
@@ -55,6 +57,8 @@ export interface TenantMembershipEvidence extends TenantMembershipLookup {
   readonly roles: readonly string[];
   readonly verifiedAt: number;
   readonly validUntil: number;
+  /** Optional admin-controlled display name for this tenant membership. */
+  readonly displayName?: string;
 }
 export interface TenantMembershipOptions<Request> {
   readonly ownership: TenantOwnershipSnapshot;
@@ -186,7 +190,17 @@ export function createTenantMembershipIssuer<Request>(options: TenantMembershipO
       'status',
       'roles',
       'validUntil',
+      'displayName',
     ]);
+    if (
+      record.displayName !== undefined &&
+      (typeof record.displayName !== 'string' ||
+        !record.displayName.length ||
+        record.displayName.length > 200 ||
+        record.displayName !== record.displayName.trim() ||
+        /[\p{Cc}\p{Cs}]/u.test(record.displayName))
+    )
+      return denyTenant();
     if (
       record.appId !== lookup.appId ||
       record.accountId !== lookup.accountId ||
@@ -222,6 +236,7 @@ export function createTenantMembershipIssuer<Request>(options: TenantMembershipO
       roles: record.roles,
       verifiedAt,
       validUntil,
+      ...(record.displayName !== undefined ? { displayName: record.displayName } : {}),
     });
   };
   let retired = false;

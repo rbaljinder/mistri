@@ -9,12 +9,12 @@
   }
   .tpl-name {
     flex: 1 1 8rem; min-width: 0; max-width: 100%;
-    padding: var(--space-1) var(--space-2h); margin: 0 -6px;
+    padding: var(--space-1) var(--space-2h); margin: 0 calc(-1 * var(--space-2h));
     border: 1px solid transparent; border-radius: var(--radius-item);
     background: none; color: var(--ink);
     font: 600 calc(15px * var(--type-k)) var(--mono); letter-spacing: 0;
   }
-  .tpl-name:hover { border-color: var(--line); }
+  @media (hover: hover) { .tpl-name:hover { border-color: var(--line); } }
   .tpl-name:focus { outline: none; border-color: var(--focus); background: var(--ground); }
   .tpl-for { font: var(--text-xs) var(--mono); color: var(--ink-subtle); overflow-wrap: anywhere; }
 }
@@ -58,7 +58,7 @@
     background: none; border: none; border-radius: min(4px, var(--radius));
     color: var(--ink-muted); cursor: pointer; padding: var(--space-1h) var(--space-3); font-size: var(--text-xs);
   }
-  .tpl-move:hover:not([disabled]) { color: var(--accent-ink); background: var(--accent-soft); }
+  @media (hover: hover) { .tpl-move:hover:not([disabled]) { color: var(--accent-ink); background: var(--accent-soft); } }
   .tpl-move[disabled] { color: var(--ink-subtle); cursor: default; }
   /* The shared arranger (page.css, `.pb-*`) inside a layout card.
 
@@ -89,8 +89,10 @@
     color: var(--ink-subtle);
     flex: none;
   }
-  .pb-remove:hover {
-    color: var(--status-critical);
+  @media (hover: hover) {
+    .pb-remove:hover {
+      color: var(--status-critical);
+    }
   }
   .pb-spacer {
     flex: 1 1 auto;
@@ -183,11 +185,13 @@
       transition: opacity var(--t-hover) var(--ease-out);
     }
   }
-  .pb-arrange-row:hover .pb-send,
-  .pb-arrange-row:hover .pb-remove,
-  .pb-arrange-row:focus-within .pb-send,
-  .pb-arrange-row:focus-within .pb-remove {
+  .pb-arrange-row:focus-within .pb-send, .pb-arrange-row:focus-within .pb-remove {
     opacity: 1;
+  }
+  @media (hover: hover) {
+    .pb-arrange-row:hover .pb-send, .pb-arrange-row:hover .pb-remove {
+      opacity: 1;
+    }
   }
   /* Which group to send a field to, opened in the row itself: a dialog here
    would cover the arrangement being made. */

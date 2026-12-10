@@ -27,6 +27,7 @@ import {
 import { runRecordedTransaction } from './recordHistoryOperations.js';
 import { referencesTo, type DatabaseSchema, type ForeignKey } from '../shared/schema.js';
 import { carryServerRequest } from './serverRequests.js';
+import { runWritePreflight } from './columnGrants.js';
 
 interface RecordWriteOptions {
   adapter: Adapter;
@@ -214,6 +215,7 @@ export async function writeLines(tx: LineWriter, lines: readonly LineCollection[
 export async function recordedUpdate(options: RecordWriteOptions, input: UpdateRequest): Promise<Recorded<UpdateResult>> {
   const request = snapshotScopedData(input);
   if (!Object.keys(request.values).length) throw new Refusal('Nothing to set.');
+  runWritePreflight(options.adapter, 'update', request);
   if (options.journal === false)
     // The record it locks, reads and writes, told to the transaction so its lock and row go behind the BEGIN (writeAhead.ts).
     return withWriteAhead(
@@ -268,6 +270,7 @@ export async function recordedInsert(
 ): Promise<Recorded<InsertResult>> {
   // An upload's file columns are the server's to write (serverRequests.ts): the copy keeps the mark.
   const request = carryServerRequest(input, snapshotScopedData(input));
+  runWritePreflight(options.adapter, 'insert', request);
   const completeInverse = options.completeInverse !== false;
   if (lines?.length && options.journal !== false) throw new Refusal("A record's lines are saved with it in an App.");
   const withRows = async (tx: WriteTransaction, result: InsertResult) => {
@@ -375,6 +378,7 @@ export async function recordedDelete(
   dependents: Dependents = {},
 ): Promise<Recorded<DeleteResult>> {
   const request = snapshotScopedData(input);
+  runWritePreflight(options.adapter, 'delete', request);
   const completeInverse = options.completeInverse !== false;
   if (options.journal === false) return unrecorded(options, request, (tx) => tx.remove(request));
   return recorded(options, 'delete', request.table, async (tx) => {

@@ -160,6 +160,8 @@ export function authorityReport(
         for (const column of sorted(columns.read ?? [])) fact(`role ${role} fields ${resource} read ${column}`, `${at}.fields.${resource}`);
         for (const column of sorted(columns.write ?? []))
           fact(`role ${role} fields ${resource} write ${column}`, `${at}.fields.${resource}`);
+        for (const column of sorted(columns.create ?? []))
+          fact(`role ${role} fields ${resource} create ${column}`, `${at}.fields.${resource}`);
       }
       if (lines.length === before) fact(`role ${role} grants nothing`);
     }

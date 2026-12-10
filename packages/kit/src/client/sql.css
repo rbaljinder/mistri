@@ -31,7 +31,7 @@
 .sql-target { font: var(--text-xs) var(--mono); color: var(--ink-subtle); }
 .sql-head-actions { margin-left: auto; display: flex; gap: var(--space-3); }
 .sql-write { color: var(--status-critical); }
-.sql-write:hover { border-color: var(--status-critical); background: color-mix(in srgb, var(--status-critical) 10%, transparent); }
+@media (hover: hover) { .sql-write:hover { border-color: var(--status-critical); background: color-mix(in srgb, var(--status-critical) 10%, transparent); } }
 
 .sql-editor { padding: var(--space-4) var(--space-5); flex: none; position: relative; }
 .sql-input {
@@ -105,20 +105,20 @@
   background: var(--ground);
   overflow: hidden;
 }
-.sql-chip:hover { border-color: var(--accent); }
+@media (hover: hover) { .sql-chip:hover { border-color: var(--accent); } }
 .sql-chip-open {
   padding: var(--space-1h) var(--space-3h);
   background: none; border: none;
   color: var(--ink-muted); cursor: pointer;
   font: var(--text-xs) var(--mono);
 }
-.sql-chip:hover .sql-chip-open { color: var(--accent-ink); }
+@media (hover: hover) { .sql-chip:hover .sql-chip-open { color: var(--accent-ink); } }
 .sql-chip-remove {
   padding: var(--space-1h) var(--space-3) var(--space-1h) var(--space-1);
   background: none; border: none;
   color: var(--ink-subtle); cursor: pointer; font-size: var(--text-sm); line-height: 1;
 }
-.sql-chip-remove:hover { color: var(--status-critical); }
+@media (hover: hover) { .sql-chip-remove:hover { color: var(--status-critical); } }
 /* Not a button: a config statement is not this browser's to delete, and an ×
    that refuses is worse than no ×. */
 .sql-chip-tag {
