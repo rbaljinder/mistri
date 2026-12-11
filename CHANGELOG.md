@@ -7,7 +7,7 @@ Releases are tagged `v<version>`. The App framework is published to npm as
 `@mistriwork/search-typesense`, `@mistriwork/challenge-turnstile`,
 `@mistriwork/acp`, and `@mistriwork/agent-ui`.
 
-## Unreleased
+## 1.9.1 — 2026-12-11
 
 Ships 5 waves of CI reliability and monolith runway, PostgreSQL parity and self-serve Settings UI for custom tenant domains, zero-glue offline PWA client sync and conflict resolution, a Suite Console AI & Agents room, and multi-format data exports (CSV, JSON, NDJSON, native XLSX) with scheduled report helpers.
 
