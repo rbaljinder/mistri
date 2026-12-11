@@ -125,10 +125,14 @@ export interface DeployRunner {
   ledger(): Promise<DeployLedger>;
 }
 
-/** `deploy/<target>/mistri-deploy.json`: the build request and the names a deploy needs, written by `init`. */
+/** `deploy/<target>/mistri-deploy.json` (or `mistri.deploy.json`): the build request, environment overlays, and secret names a deploy needs. */
 export interface DeployConfig {
   /** Target host (`cloudflare`, `cloudrun`, or `ecs`). Omitted defaults to `cloudflare` for existing projects. */
   target?: DeployTargetName;
+  /** Resolved deployment environment name when loaded with `--env <name>` (e.g. `staging`, `production`). */
+  environment?: string;
+  /** Inline multi-environment override map keyed by environment name (e.g. `staging`, `production`). */
+  environments?: Readonly<Record<string, import('./environments.js').DeployEnvironmentOverlay>>;
   app: string;
   appEntry?: string;
   out?: string;
@@ -142,6 +146,37 @@ export interface DeployConfig {
   optionalSecrets?: string[];
   backupCheck?: string;
   smoke?: string;
+  /** Optional environment-overridable deployment metadata. */
+  service?: string;
+  region?: string;
+  domain?: string;
+  url?: string;
+  instanceSize?: string;
+  instanceType?: string;
+  cpu?: string;
+  memory?: string;
+  replicas?: number;
+  minInstances?: number;
+  maxInstances?: number;
+  minScale?: number;
+  maxScale?: number;
+  desiredCount?: number;
+  port?: number;
+  healthProbe?: import('./environments.js').DeployHealthProbe;
+  healthPath?: string;
+  database?: string;
+  databaseRef?: string;
+  dbRef?: string;
+  migrateUrlEnv?: string;
+  env?: Readonly<Record<string, string>>;
+  vars?: Readonly<Record<string, string>>;
+  project?: string;
+  cluster?: string;
+  family?: string;
+  subnets?: readonly string[];
+  securityGroups?: readonly string[];
+  image?: string;
+  secretPrefix?: string;
 }
 
 export interface DeployFlags {
@@ -150,6 +185,8 @@ export interface DeployFlags {
   dirExplicit?: boolean;
   /** Target host explicitly selected via `--target <cloudflare|cloudrun|ecs>`. */
   target?: DeployTargetName;
+  /** Named environment overlay (`--env <name>`, e.g. `staging`, `production`). */
+  env?: string;
   dryRun: boolean;
   yes: boolean;
   allowContract: boolean;
@@ -169,7 +206,7 @@ export interface DeployFlags {
   restartTokenEnv: string;
   /** Optional path or inline JSON snapshot of current live state for `mistri deploy plan`. */
   current?: string;
-  /** Emit machine-readable JSON output (`mistri deploy plan --json`). */
+  /** Emit machine-readable JSON output (`mistri deploy plan --json` / `mistri deploy doctor --json`). */
   json?: boolean;
 }
 

@@ -35,15 +35,23 @@ function store<T>(initial: T) {
 /* ---------- whether the page follows changes at all ---------- */
 
 const active = store(false);
+const presence = store(false);
 /* The App's tables that stay out of live sync (a resource's `live: false`), as `hello` names them: never followed. */
 const off = store<ReadonlySet<string>>(new Set());
 export const setLiveActive = (on: boolean): void => active.set(on);
+export const setLivePresence = (on: boolean): void => presence.set(on);
 /** Whether the page follows changes now, outside React (a query's refetch interval asks it), and, given a table, its. */
 export const liveFollowing = (table?: string): boolean => active.get() && !(table !== undefined && off.get().has(table));
 export const setLiveOff = (tables: readonly string[]): void => off.set(new Set(tables));
 /** Whether the page follows changes, and, given a table, whether it follows that table's. */
 export const useLiveActive = (table?: string): boolean => {
   const on = useSyncExternalStore(active.subscribe, active.get, active.get);
+  const kept = useSyncExternalStore(off.subscribe, off.get, off.get);
+  return on && !(table !== undefined && kept.has(table));
+};
+/** Whether real-time record presence is active for this page, and for a given table. */
+export const useLivePresence = (table?: string): boolean => {
+  const on = useSyncExternalStore(presence.subscribe, presence.get, presence.get);
   const kept = useSyncExternalStore(off.subscribe, off.get, off.get);
   return on && !(table !== undefined && kept.has(table));
 };
@@ -251,10 +259,56 @@ export const useRecentChange = (table: string, key: string): RecentChange | unde
 /** Forget everything, as the page does when its session or connection changes. */
 export function resetLiveState(): void {
   pulse = undefined;
+  presence.set(false);
   off.set(new Set());
   holds.clear();
   notices.set(new Map());
   recents.set(new Map());
+}
+
+/* ---------- record presence frames over /api/live ---------- */
+
+export interface LivePresenceViewer {
+  readonly accountId: string;
+  readonly tabId: string;
+  readonly displayName: string;
+  readonly initials: string;
+  readonly mode: 'viewing' | 'editing';
+  readonly updatedAt: number;
+  readonly expiresAt: number;
+}
+
+interface LivePresenceFrame {
+  readonly table: string;
+  readonly key: string;
+  readonly viewers: readonly LivePresenceViewer[];
+}
+
+const presenceListeners = new Set<(frame: LivePresenceFrame) => void>();
+
+/** Deliver a `presence` SSE frame from `/api/live` to mounted record presence hooks. */
+export function announcePresence(frame: LivePresenceFrame): void {
+  for (const listener of [...presenceListeners]) listener(frame);
+}
+
+/** Subscribe to `presence` SSE frames arriving on `/api/live`. */
+export function subscribePresenceFrames(listener: (frame: LivePresenceFrame) => void): () => void {
+  presenceListeners.add(listener);
+  return () => void presenceListeners.delete(listener);
+}
+
+let tabIdValue: string | undefined;
+
+/** Stable per-tab identifier shared between `/api/live` and `/api/live/presence`. */
+export function liveTabId(): string {
+  if (!tabIdValue) {
+    const random =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    tabIdValue = `tab-${random}`;
+  }
+  return tabIdValue;
 }
 
 /* ---------- forms that hold something typed ---------- */

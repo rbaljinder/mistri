@@ -48,8 +48,8 @@ import './ConsoleRoom.css';
 
 /** What a role is granted, as the routes name it. */
 type Section = 'jobs' | 'deliveries' | 'workflows' | 'stores';
-/** What the room draws: jobs and deliveries are one stream of work. */
-type View = 'work' | 'workflows' | 'stores';
+/** What the room draws: jobs and deliveries are one stream of work; recurring schedules have their own view. */
+type View = 'work' | 'schedules' | 'workflows' | 'stores';
 type Group = 'attention' | 'scheduled' | 'done';
 type Facet = Group | 'all';
 type ToneName = 'good' | 'warning' | 'critical' | 'info' | 'neutral';
@@ -58,7 +58,21 @@ interface OperationsApp {
   id: string;
   name: string;
   sections: Section[];
+  schedules?: boolean;
   destinations?: Destination[];
+}
+interface ScheduleRow {
+  name: string;
+  every: string;
+  timezone: string;
+  command: string;
+  reportFormat?: string;
+  reportTarget?: string;
+  realm?: 'tenant' | 'platform';
+  nextRunAt: string | null;
+  lastRunAt: string | null;
+  lastState: string | null;
+  paused?: boolean;
 }
 interface Job {
   id: string;
@@ -153,6 +167,7 @@ interface Summary {
 
 const VIEW_WORD: Record<View, () => string> = {
   work: () => say('work'),
+  schedules: () => say('schedules'),
   workflows: () => say('workflows'),
   stores: () => say('stores'),
 };
@@ -243,6 +258,8 @@ const REFUSAL: Record<string, () => string> = {
   not_retryable: () => say('notRetryable'),
   unavailable: () => say('unavailable'),
   account_changed: () => say('accountChanged'),
+  paused: () => say('schedulePaused'),
+  tenant_required: () => say('scheduleTenantRequired'),
 };
 /** A list opens on what needs someone; All is asked for by name. */
 const asFacet = (value: string | undefined): Facet =>
@@ -334,6 +351,7 @@ type Choice =
 function viewsOf(app: OperationsApp): View[] {
   return [
     ...(app.sections.includes('jobs') || app.sections.includes('deliveries') ? (['work'] as const) : []),
+    ...(app.schedules ? (['schedules'] as const) : []),
     ...(app.sections.includes('workflows') ? (['workflows'] as const) : []),
     ...(app.sections.includes('stores') ? (['stores'] as const) : []),
   ];
@@ -447,6 +465,15 @@ export function OperationsPanel({
                   summary={counts}
                   publish={setEntries}
                 />
+              ) : chosen === 'schedules' ? (
+                <Schedules
+                  key={app!.id}
+                  request={request}
+                  base={`/operations/apps/${app!.id}/schedules`}
+                  tick={tick}
+                  choose={choose}
+                  publish={setEntries}
+                />
               ) : chosen === 'workflows' ? (
                 <Workflows
                   key={app!.id}
@@ -477,6 +504,7 @@ function needing(view: View, summary: Summary): number {
       (summary.jobs ? summary.jobs.dead + summary.jobs.retrying : 0) +
       (summary.deliveries ? summary.deliveries.dead + summary.deliveries.retrying : 0)
     );
+  if (view === 'schedules') return 0;
   if (view === 'workflows') return summary.workflows?.failed ?? 0;
   return summary.stores ? summary.stores.behind + summary.stores.refused : 0;
 }
@@ -1455,6 +1483,152 @@ function WorkflowDetail({
           </ol>
         )}
       </section>
+    </Stack>
+  );
+}
+
+/**
+ * Declared recurring jobs (`every` cron schedules and `defineScheduledReport`
+ * exports): lists each schedule with its cron expression, timezone, next
+ * scheduled run, last status, and an immediate bounded Run now trigger.
+ */
+function Schedules({
+  request,
+  base,
+  tick,
+  choose,
+  publish,
+}: {
+  request: ConsoleRequest;
+  base: string;
+  tick: number;
+  choose(next: Choice): void;
+  publish(entries: readonly PaletteEntry[]): void;
+}) {
+  useMessageLanguage();
+  const [revision, setRevision] = useState(0);
+  const [busy, setBusy] = useState<string>();
+  const [said, setSaid] = useState<{ ok: boolean; text: string }>();
+  const live = useRef(true);
+  useEffect(
+    () => () => {
+      live.current = false;
+    },
+    [],
+  );
+  const read = useLiveRead<{ schedules: ScheduleRow[] }>(request, base, tick * 1_000 + revision);
+  const rows = read?.data?.schedules ?? [];
+  const listed = rows.map((row) => row.name).join('\n');
+  useEffect(() => {
+    publish(
+      rows.slice(0, 200).map((row) => ({
+        id: `schedule:${row.name}`,
+        group: say('schedules'),
+        label: row.name,
+        detail: `${row.every} · ${row.timezone}`,
+        run: () => choose({ section: 'schedules' }),
+      })),
+    );
+  }, [listed]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => publish([]), []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function runNow(name: string) {
+    setBusy(name);
+    setSaid(undefined);
+    try {
+      await request(`${base}/${encodeURIComponent(name)}/run`, {});
+      if (live.current) {
+        setSaid({ ok: true, text: say('scheduleTriggered', { name }) });
+        setRevision((value) => value + 1);
+      }
+    } catch (error) {
+      if (live.current) setSaid({ ok: false, text: refusalText(error) });
+    } finally {
+      if (live.current) setBusy(undefined);
+    }
+  }
+
+  return (
+    <Stack gap="tight">
+      <Said said={said} />
+      {problem(read)}
+      {!read ? (
+        <p role="status" className="console-reading">
+          {say('loading')}
+        </p>
+      ) : !rows.length ? (
+        <EmptyState title={say('noSchedules')} description={say('noSchedulesDetail')} />
+      ) : (
+        <div className="console-scroll">
+          <table className="console-table console-work">
+            <caption className="console-sr">{say('schedules')}</caption>
+            <thead>
+              <tr>
+                <th scope="col">{say('scheduleName')}</th>
+                <th scope="col">{say('scheduleExpression')}</th>
+                <th scope="col" className="console-wide">
+                  {say('timezone')}
+                </th>
+                <th scope="col" className="console-wide">
+                  {say('nextRun')}
+                </th>
+                <th scope="col">{say('lastStatus')}</th>
+                <th scope="col" className="console-act">
+                  <span className="console-sr">{say('actions')}</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={row.name} className="console-work-line">
+                  <td className="console-work-what">
+                    <strong className="console-strong">{row.name}</strong>
+                    <span className="console-work-source">
+                      <code className="console-code">{row.command}</code>
+                      {row.reportFormat && ` · ${say('reportKind', { format: row.reportFormat.toUpperCase() })}`}
+                      {row.reportTarget && ` · ${row.reportTarget}`}
+                    </span>
+                  </td>
+                  <td className="console-work-outcome">
+                    <code className="console-code">{row.every}</code>
+                  </td>
+                  <td className="console-wide">{row.timezone}</td>
+                  <td className="console-wide">
+                    <When at={row.nextRunAt} />
+                  </td>
+                  <td className="console-work-state">
+                    {row.paused ? (
+                      <StatusDot tone="warning">{say('schedulePaused')}</StatusDot>
+                    ) : row.lastState ? (
+                      <StateTone state={row.lastState} />
+                    ) : (
+                      <span className="console-faint">{say('scheduleNeverRan')}</span>
+                    )}
+                    {row.lastRunAt && (
+                      <span className="console-work-source">
+                        <When at={row.lastRunAt} />
+                      </span>
+                    )}
+                  </td>
+                  <td className="console-act">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      loading={busy === row.name}
+                      loadingLabel={say('runningNow')}
+                      disabled={busy !== undefined && busy !== row.name}
+                      ariaLabel={say('runNowFor', { name: row.name })}
+                      onClick={() => void runNow(row.name)}
+                    >
+                      {say('runNow')}
+                    </Button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </Stack>
   );
 }

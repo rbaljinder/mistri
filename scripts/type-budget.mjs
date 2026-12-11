@@ -268,11 +268,15 @@ const require = createRequire(join(ROOT, 'package.json'));
    1.9.1: `DomainsDashSection` / `domainsForm` in `app.d.ts`, `'agents'` in operations grants, and scheduled report
    helpers (`formatReport`, `exportReport`, `defineScheduledReport`) in `@mistriwork/mistri/jobs` (fixed declarations
    read once, zero per-table growth; synthetic and compass hold on all three metrics). Ignition measures 209,384
-   symbols (+184 past 209,200); its symbols ceiling rises to ~1.5% above (212,500), and all others hold. */
+   symbols (+184 past 209,200); its symbols ceiling rises to ~1.5% above (212,500), and all others hold.
+   1.10.0: `UsageDashSection` / `usageForm`, `AuditLogDashSection` / `auditLog`, and `live?: boolean | { presence?: boolean }`
+   in `app.d.ts` (fixed declarations read once, zero per-table growth; compass holds on all three metrics). Synthetic
+   measures 497,069 symbols (+0.24% past 495,900) and Ignition 259,825 instantiations (+0.40% past 258,800); those two
+   ceilings rise to ~1.5% above, and all others hold. */
 export const BUDGET = {
-  synthetic: { types: 184_400, instantiations: 991_600, symbols: 495_900 },
+  synthetic: { types: 184_400, instantiations: 991_600, symbols: 504_500 },
   compass: { types: 33_000, instantiations: 149_000, symbols: 109_400 },
-  ignition: { types: 69_700, instantiations: 258_800, symbols: 212_500 },
+  ignition: { types: 69_700, instantiations: 263_700, symbols: 212_500 },
 };
 
 /* Seconds of an unloaded core, scaled from the process's wall time (`calibrate`): a

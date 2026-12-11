@@ -26,7 +26,15 @@ import { scopeApiRequest } from '@mistriwork/kit/client/requestIdentity.js';
 import { fetchServer } from '@mistriwork/kit/client/transport.js';
 import { addChange, emptyBatch, forgetLive, invalidateLive, type LiveBatch } from './liveInvalidate.js';
 import { watchEngagement } from './liveEngagement.js';
-import { resetLiveState, setLiveActive, setLiveOff } from '@mistriwork/kit/client/liveState.js';
+import {
+  announcePresence,
+  liveTabId,
+  resetLiveState,
+  setLiveActive,
+  setLiveOff,
+  setLivePresence,
+  type LivePresenceViewer,
+} from '@mistriwork/kit/client/liveState.js';
 import { equalJitter, retryAfterWithJitter } from '@mistriwork/engine/shared/retry.js';
 import { addHostListener, removeHostListener } from '@mistriwork/kit/client/shellHost.js';
 import { forgetOwnWrites, ownWritesAnswered, ownWritesOut } from '@mistriwork/kit/client/ownWrites.js';
@@ -264,7 +272,7 @@ function open(current: Session, signal: AbortSignal): Promise<Response> {
     credentials: 'same-origin',
     cache: 'no-store',
     signal,
-    headers: account.mode === 'authenticated' ? { 'x-mistri-account': account.accountId! } : {},
+    headers: account.mode === 'authenticated' ? { 'x-mistri-account': account.accountId!, 'x-mistri-tab': liveTabId() } : {},
   });
 }
 
@@ -340,7 +348,16 @@ async function follow(current: Session): Promise<void> {
           failures = 0;
           current.cursor ??= typeof data.cursor === 'string' ? data.cursor : undefined;
           setLiveOff(Array.isArray(data.off) ? data.off.filter((table: unknown): table is string => typeof table === 'string') : []);
+          setLivePresence(data.presence === true);
           setLiveActive(true);
+        } else if (event === 'presence') {
+          if (typeof data.table === 'string' && typeof data.key === 'string' && Array.isArray(data.viewers)) {
+            announcePresence({
+              table: data.table,
+              key: data.key,
+              viewers: data.viewers as LivePresenceViewer[],
+            });
+          }
         } else if (event === 'change' || event === 'reset') {
           if (typeof data.cursor === 'string') current.cursor = data.cursor;
           queue(event === 'reset', data);

@@ -13,10 +13,10 @@ import { type ChildProcess } from 'node:child_process';
 import { spawn } from './support/spawned';
 import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { withFreePort } from './support/freePort';
 import { expect, test } from './support/harness';
 import { CRM_CLOCK, CRM_DB } from './support/ownServers';
 import { scalar } from './support/db';
@@ -24,31 +24,9 @@ import { mintEmbedAssertion } from '../packages/mistri/src/server/embed/mint';
 
 const SECRET = 'portal-assertion-secret-of-at-least-thirty-two-bytes';
 
-async function freePort(): Promise<number> {
-  const probe = createServer();
-  await new Promise<void>((done, fail) => {
-    probe.once('error', fail);
-    probe.listen(0, '127.0.0.1', done);
-  });
-  const port = (probe.address() as { port: number }).port;
-  await new Promise<void>((done) => probe.close(() => done()));
-  return port;
-}
-
 async function startCompass(): Promise<{ origin: string; stop: () => Promise<void> }> {
   const directory = mkdtempSync(join(tmpdir(), 'mistri-embed-signin-'));
-  const port = await freePort();
-  const origin = `http://127.0.0.1:${port}`;
   const config = join(directory, 'mistri.json');
-  writeFileSync(
-    config,
-    JSON.stringify({
-      connections: [
-        { name: 'crm', url: CRM_DB, writable: true },
-        { name: 'portal', kind: 'embed', issuer: 'https://portal.example', secret: '${PORTAL_EMBED_SECRET}', origins: [origin] },
-      ],
-    }),
-  );
   const authoring = join(directory, 'app');
   mkdirSync(authoring);
   const app = join(authoring, 'app.ts');
@@ -60,33 +38,7 @@ export default defineApp({ ...compass, auth: { providers: ['email'], defaultRole
   roles: { rep: { read: true } } } } as never);
 `,
   );
-  const child: ChildProcess = spawn(
-    process.execPath,
-    ['--import', 'tsx', resolve('packages/mistri/src/server/index.ts'), '--config', config, '--app', app, '--port', String(port)],
-    {
-      env: {
-        ...process.env,
-        MISTRI_OPEN: '0',
-        XDG_CONFIG_HOME: join(directory, 'xdg'),
-        MISTRI_CLOCK: CRM_CLOCK,
-        MISTRI_PUBLIC_URL: origin,
-        BETTER_AUTH_SECRET: 'isolated-browser-embed-secret-at-least-thirty-two-characters',
-        PORTAL_EMBED_SECRET: SECRET,
-        MISTRI_AUTH_ADMIN_EMAIL: '',
-        MISTRI_AUTH_ADMIN_PASSWORD: '',
-        ANTHROPIC_API_KEY: '',
-      },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    },
-  );
-  let log = '';
-  child.stdout!.on('data', (chunk) => {
-    log += String(chunk);
-  });
-  child.stderr!.on('data', (chunk) => {
-    log += String(chunk);
-  });
-  const stop = async () => {
+  const stopChild = async (child: ChildProcess) => {
     if (child.exitCode === null && child.signalCode === null) {
       const closed = once(child, 'close');
       child.kill('SIGTERM');
@@ -97,17 +49,65 @@ export default defineApp({ ...compass, auth: { providers: ['email'], defaultRole
         clearTimeout(force);
       }
     }
-    rmSync(directory, { recursive: true, force: true });
   };
-  const deadline = Date.now() + 60_000;
-  while (!log.includes('Listening on ')) {
-    if (Date.now() > deadline || child.exitCode !== null) {
-      await stop();
-      throw new Error(`Compass did not start: ${log}`);
-    }
-    await new Promise((done) => setTimeout(done, 100));
+  try {
+    return await withFreePort(async (port) => {
+      const origin = `http://127.0.0.1:${port}`;
+      writeFileSync(
+        config,
+        JSON.stringify({
+          connections: [
+            { name: 'crm', url: CRM_DB, writable: true },
+            { name: 'portal', kind: 'embed', issuer: 'https://portal.example', secret: '${PORTAL_EMBED_SECRET}', origins: [origin] },
+          ],
+        }),
+      );
+      const child: ChildProcess = spawn(
+        process.execPath,
+        ['--import', 'tsx', resolve('packages/mistri/src/server/index.ts'), '--config', config, '--app', app, '--port', String(port)],
+        {
+          env: {
+            ...process.env,
+            MISTRI_OPEN: '0',
+            XDG_CONFIG_HOME: join(directory, 'xdg'),
+            MISTRI_CLOCK: CRM_CLOCK,
+            MISTRI_PUBLIC_URL: origin,
+            BETTER_AUTH_SECRET: 'isolated-browser-embed-secret-at-least-thirty-two-characters',
+            PORTAL_EMBED_SECRET: SECRET,
+            MISTRI_AUTH_ADMIN_EMAIL: '',
+            MISTRI_AUTH_ADMIN_PASSWORD: '',
+            ANTHROPIC_API_KEY: '',
+          },
+          stdio: ['ignore', 'pipe', 'pipe'],
+        },
+      );
+      let log = '';
+      child.stdout!.on('data', (chunk) => {
+        log += String(chunk);
+      });
+      child.stderr!.on('data', (chunk) => {
+        log += String(chunk);
+      });
+      const deadline = Date.now() + 60_000;
+      while (!log.includes('Listening on ')) {
+        if (Date.now() > deadline || child.exitCode !== null) {
+          await stopChild(child);
+          throw new Error(`Compass did not start: ${log}`);
+        }
+        await new Promise((done) => setTimeout(done, 100));
+      }
+      return {
+        origin,
+        stop: async () => {
+          await stopChild(child);
+          rmSync(directory, { recursive: true, force: true });
+        },
+      };
+    });
+  } catch (error) {
+    rmSync(directory, { recursive: true, force: true });
+    throw error;
   }
-  return { origin, stop };
 }
 
 test("the host's page signs its person in, and the browser lands on Compass's leads signed in", async ({ page }) => {

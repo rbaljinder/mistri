@@ -8,6 +8,7 @@
  * connect, or the leased writer inside a scoped transaction.
  */
 import { isProxy } from 'node:util/types';
+import { captureScopeCatalog } from '../shared/scopeCatalog.js';
 import { inlineRows, inlineWithin } from '../shared/anyRows.js';
 import { asksComputed, computedTable, readsCatalog, withComputedWhere } from '../shared/computedWhere.js';
 import { qualifiedTable } from '../shared/sqlRelation.js';
@@ -32,16 +33,13 @@ import {
   Refusal,
   isAtomicAdd,
   TransactionOperations,
-  queueRecordLock,
   recordLockFilter,
-  TransactionOutcomeUnknown,
   type WriteTransaction,
   type DeleteRequest,
   type DeleteResult,
   type InsertRequest,
   type InsertResult,
   type NoteRequest,
-  type TellRequest,
   type UpdateRequest,
   type UpdateResult,
   countStatement,
@@ -69,29 +67,19 @@ import {
   runPostgresUpdate,
   type PostgresWriteHost,
 } from './postgresWrites.js';
-import { readsOf } from '../shared/query.js';
 import {
-  createScopedTransaction,
-  foreignKeyRefusal,
-  isForeignKeyViolation,
-  referencesStatement,
-  wholeWithin,
-} from './scoped/scopedTransaction.js';
+  runPostgresOrdinaryJournalTransaction,
+  runPostgresRuntimeMaintenanceTransaction,
+  runPostgresScopedTransact,
+  runPostgresTransact,
+  type PostgresTransactionHost,
+} from './postgresTransactions.js';
+import { PostgresViewRunner } from './postgresViews.js';
 import type { TriggerAcceptance, TriggerChange } from './scoped/triggerProof.js';
-import {
-  attestPostgresTriggers,
-  hierarchyRecheck,
-  joinedHierarchy,
-  postgresTriggerAttestation,
-  readPostgresScopeCatalog,
-  triggerAttestationFailed,
-  type PostgresScopeCatalog,
-} from './scoped/postgresScopeCatalog.js';
 import { readPostgresConstraints, readPostgresTriggerKeys, readPostgresTriggers } from './postgresMetadata.js';
 import { readSharedCatalogSnapshot, writeSharedCatalogSnapshot } from './catalogSnapshotCache.js';
 import type { ScopeTrigger } from './scoped/scopeTriggers.js';
 import type { TriggerKeyFacts } from './scoped/triggerEffects.js';
-import { captureScopeCatalog, mapScopeCatalog } from '../shared/scopeCatalog.js';
 import {
   createPinnedPostgresReadOwner,
   lockPinnedReadDependenciesSql,
@@ -99,7 +87,7 @@ import {
   type PostgresReadDependency,
 } from './postgresReadCatalog.js';
 import * as batchWrites from './postgresBatchWrites.js';
-import { buildPgViewRows, isRuntimeRelation, qualified, redact, withBytes, toJsonSafe } from './postgresValues.js';
+import { isRuntimeRelation, qualified, redact, withBytes, toJsonSafe } from './postgresValues.js';
 import { beginWriteCapture, capturesWrites, committedWriteCapture, finishWriteCapture } from './writeCapture.js';
 import {
   lendStoreHost,
@@ -108,28 +96,12 @@ import {
   type PostgresTransactionJournal,
   type StoreMeta,
 } from './storeHost.js';
-import type { DatabaseSchema, TableMeta } from '../shared/schema.js';
-import { compileView, compileViewCount, markFixedViewCatalog, type ViewDef } from '../shared/view.js';
-import { compileBreakdown, compileBreakdownCount, type BreakdownDef } from '../shared/breakdown.js';
+import type { DatabaseSchema } from '../shared/schema.js';
+import { markFixedViewCatalog, type ViewDef } from '../shared/view.js';
+import type { BreakdownDef } from '../shared/breakdown.js';
+import { PgConnectionManager, sharedPgConnections, type PgConnectionOptions, type PgQuery, type SharedPoolShape } from './postgresPool.js';
 import {
-  markCleanRollback,
-  PgConnectionManager,
-  sharedPgConnections,
-  type PgConnectionOptions,
-  type PgQuery,
-  type SharedPoolShape,
-} from './postgresPool.js';
-import {
-  aheadReport,
-  beforeCommit,
   behindWrite,
-  generationOf,
-  heldAhead,
-  redoWithoutAhead,
-  sendsAhead,
-  waitsAhead,
-  RolledBackAtCommit,
-  transactionHandle,
   attestedOn,
   keepAttestedOn,
   forgetAttestations,
@@ -137,33 +109,8 @@ import {
   readsCatalogVersion,
   suspectsStores,
 } from './postgresTransactionHandle.js';
-import { snapshotRead, withoutSnapshotRead } from './snapshotRead.js';
-import {
-  SCOPED_SESSION,
-  beginOf,
-  snapshotHandles,
-  tenantSession,
-  verifierPin,
-  type PostgresTransactionVerifier,
-} from './postgresTransactionOpening.js';
-import { withoutWriteAhead, writeAhead, type WriteAhead } from './writeAhead.js';
-import { KeyRows } from './scoped/keyRows.js';
-import {
-  PLAIN_SCOPE,
-  catalogId,
-  heldLocks,
-  heldRows,
-  lockKey,
-  plainStatement,
-  plainTable,
-  reportWriteAhead,
-  rowLockKey,
-  rowLockStatement,
-  scopedStatement,
-  aheadsFailed,
-  sendPlainAhead,
-  sendWriteAhead,
-} from './postgresWriteAhead.js';
+import { beginOf, tenantSession, type PostgresTransactionVerifier } from './postgresTransactionOpening.js';
+import { heldLocks, lockKey, plainTable } from './postgresWriteAhead.js';
 import type { PoolRoleStats } from './poolMetrics.js';
 import { postgresRowEstimate } from './postgresCatalogRows.js';
 import {
@@ -180,9 +127,8 @@ import { postgresCatalogDigestOf, postgresCatalogDigestStatement } from './postg
 import { epochlessEpoch, SCHEMA_EPOCH_TABLE, schemaEpochOf, schemaEpochStatement, schemaMoved } from './postgresSchemaEpoch.js';
 import { EpochCache } from './epochCache.js';
 import { keepDatesAsText } from './postgresDates.js';
-import { captureRowScope, snapshotRowScope, type RowScope } from '../shared/rowScope.js';
+import { captureRowScope, type RowScope } from '../shared/rowScope.js';
 import { createScopedReads } from './scoped/scopedReads.js';
-import { scopedCommandInvoker } from './scoped/scopedCommandOperations.js';
 import { postgresPrivileges } from './rolePrivileges.js';
 import { RESERVED_SCHEMAS } from './reservedSql.js';
 import { WriteLanes, keyedLane } from './writeLanes.js';
@@ -256,88 +202,6 @@ export interface PostgresAdapterOptions {
    * tenant is asked for or set, and autocommit scoped reads stay.
    */
   readonly rowSecurity?: { readonly role: string; readonly force?: boolean; readonly bypass?: boolean };
-}
-
-const PG_SIMPLE_VIEW_OPS = new Set(['=', '!=', '<', '<=', '>', '>=']);
-
-function extractPgSimpleViewParams(view: ViewDef): { readonly masked: ViewDef; readonly values: unknown[] } | undefined {
-  const filter = view.filter;
-  if (
-    !filter?.groups?.length ||
-    view.computed !== undefined ||
-    view.expressions !== undefined ||
-    view.tagged !== undefined ||
-    view.covered !== undefined ||
-    view.aggregates !== undefined ||
-    view.references !== undefined ||
-    view.lanes !== undefined
-  ) {
-    return undefined;
-  }
-  const groups = filter.groups;
-  const nonEmpty: number[] = [];
-  for (let g = 0; g < groups.length; g++) {
-    if (groups[g]!.length) nonEmpty.push(g);
-  }
-  if (!nonEmpty.length) return undefined;
-  if (nonEmpty.length > 1) {
-    const firstKeys = new Set<string>();
-    for (const c of groups[nonEmpty[0]!]!) firstKeys.add(`${c.path}\0${c.op}`);
-    for (let i = 1; i < nonEmpty.length && firstKeys.size; i++) {
-      const present = new Set<string>();
-      for (const c of groups[nonEmpty[i]!]!) present.add(`${c.path}\0${c.op}`);
-      for (const k of firstKeys) if (!present.has(k)) firstKeys.delete(k);
-    }
-    if (firstKeys.size > 0) return undefined;
-  }
-  const values: unknown[] = [];
-  const maskedGroups: NonNullable<ViewDef['filter']>['groups'] = [];
-  for (let g = 0; g < groups.length; g++) {
-    const group = groups[g]!;
-    if (!group.length) {
-      maskedGroups.push([]);
-      continue;
-    }
-    const maskedGroup = [];
-    for (let i = 0; i < group.length; i++) {
-      const c = group[i]!;
-      const raw = c as unknown as Record<string, unknown>;
-      if (
-        raw.any !== undefined ||
-        raw.within !== undefined ||
-        raw.via !== undefined ||
-        raw.other !== undefined ||
-        raw.equality !== undefined
-      ) {
-        return undefined;
-      }
-      if (c.op === 'isNull' || c.op === 'isNotNull') {
-        maskedGroup.push(c);
-        continue;
-      }
-      if (
-        !PG_SIMPLE_VIEW_OPS.has(c.op) ||
-        typeof c.path !== 'string' ||
-        c.path.includes('->') ||
-        (typeof c.value !== 'string' && typeof c.value !== 'number' && typeof c.value !== 'boolean')
-      ) {
-        return undefined;
-      }
-      values.push(c.value);
-      maskedGroup.push({ ...c, value: typeof c.value as unknown as typeof c.value });
-    }
-    maskedGroups.push(maskedGroup);
-  }
-  if (!values.length) return undefined;
-  return { masked: { ...view, filter: { ...filter, groups: maskedGroups } }, values };
-}
-
-function pgParamsMatchPrefix(params: readonly unknown[], values: readonly unknown[]): boolean {
-  if (params.length < values.length) return false;
-  for (let i = 0; i < values.length; i++) {
-    if (!Object.is(params[i], values[i])) return false;
-  }
-  return true;
 }
 
 export class PostgresAdapter implements Adapter {
@@ -845,155 +709,25 @@ export class PostgresAdapter implements Adapter {
    * sitting between the SELECT list and the WHERE clause are exactly what
    * makes an off-by-one here easy and invisible.
    */
-  private readonly compiledViews = new Map<string, { compiled: ReturnType<typeof compileView>; columnNames: string[] }>();
-  private readonly compiledViewCounts = new Map<string, ReturnType<typeof compileViewCount>>();
-  private compiledViewSchema: DatabaseSchema | null = null;
-
-  private readonly compiledParamViews = new Map<
-    string,
-    { compiled: ReturnType<typeof compileView>; columnNames: string[]; tailParams: readonly unknown[] }
-  >();
-  private readonly compiledParamViewCounts = new Map<string, { text: string; tailParams: readonly unknown[] }>();
-
-  private ensureViewCache(schema: DatabaseSchema): void {
-    if (this.compiledViewSchema !== schema) {
-      this.compiledViews.clear();
-      this.compiledViewCounts.clear();
-      this.compiledParamViews.clear();
-      this.compiledParamViewCounts.clear();
-      this.compiledViewSchema = schema;
-    }
-  }
+  private readonly views = new PostgresViewRunner();
 
   async runView(view: ViewDef, offset = 0): Promise<ViewResult> {
-    const db = await this.conn();
-    const schema = await this.schema();
-    this.ensureViewCache(schema);
-    let compiled: ReturnType<typeof compileView>;
-    let columnNames: string[];
-    let params: unknown[];
-
-    const extracted = extractPgSimpleViewParams(view);
-    if (extracted) {
-      const pKey = `${offset}\u0000${JSON.stringify(extracted.masked)}`;
-      const hit = this.compiledParamViews.get(pKey);
-      if (hit) {
-        compiled = hit.compiled;
-        columnNames = hit.columnNames;
-        params = hit.tailParams.length ? [...extracted.values, ...hit.tailParams] : extracted.values;
-      } else {
-        const read = readsOf(() => compileView(schema, view, POSTGRES_STYLE, offset));
-        compiled = read.value;
-        columnNames = compiled.columns.map((c) => c.name);
-        params = [...compiled.params];
-        if (read.clock === 0 && !read.reader && pgParamsMatchPrefix(compiled.params, extracted.values)) {
-          if (this.compiledParamViews.size >= 256) this.compiledParamViews.delete(this.compiledParamViews.keys().next().value!);
-          this.compiledParamViews.set(pKey, {
-            compiled,
-            columnNames,
-            tailParams: compiled.params.slice(extracted.values.length),
-          });
-        }
-      }
-    } else {
-      const key = `${offset}\u0000${JSON.stringify(view)}`;
-      let entry = this.compiledViews.get(key);
-      if (!entry) {
-        const read = readsOf(() => compileView(schema, view, POSTGRES_STYLE, offset));
-        entry = { compiled: read.value, columnNames: read.value.columns.map((c) => c.name) };
-        if (read.clock === 0 && !read.reader) {
-          if (this.compiledViews.size >= 256) this.compiledViews.delete(this.compiledViews.keys().next().value!);
-          this.compiledViews.set(key, entry);
-        }
-      }
-      compiled = entry.compiled;
-      columnNames = entry.columnNames;
-      params = [...compiled.params];
-    }
-
-    const started = performance.now();
-    const result = await db.query({ text: compiled.text, values: params, rowMode: 'array' });
-    const ms = Math.round(performance.now() - started);
-
-    return {
-      columns: columnNames,
-      rows: buildPgViewRows(result.rows, columnNames, compiled.numericColumns),
-      ms,
-      sql: { text: compiled.text, params },
-      resolved: compiled.columns,
-      joins: compiled.joins,
-    };
+    return this.views.runView(await this.conn(), await this.schema(), view, offset);
   }
   readPoolSaturated(): boolean {
     return this.connections.readPoolSaturated();
   }
 
   async runBreakdown(breakdown: BreakdownDef, offset = 0): Promise<BreakdownResult> {
-    const db = await this.conn();
-    const compiled = compileBreakdown(await this.schema(), breakdown, POSTGRES_STYLE, offset);
-
-    const started = performance.now();
-    const result = await db.query(compiled.text, compiled.params);
-    return {
-      columns: compiled.columns.map((c) => c.name),
-      rows: result.rows.map(toJsonSafe),
-      ms: Math.round(performance.now() - started),
-      sql: { text: compiled.text, params: compiled.params },
-      resolved: compiled.columns,
-    };
+    return this.views.runBreakdown(await this.conn(), await this.schema(), breakdown, offset);
   }
 
   async countBreakdown(breakdown: BreakdownDef, limit?: number): Promise<number> {
-    const db = await this.conn();
-    const compiled = compileBreakdownCount(await this.schema(), breakdown, POSTGRES_STYLE, undefined, limit);
-    const result = await db.query(compiled.text, compiled.params);
-    return Number((result.rows[0] as { n?: string })?.n ?? 0);
+    return this.views.countBreakdown(await this.conn(), await this.schema(), breakdown, limit);
   }
 
   async countView(view: ViewDef, limit?: number): Promise<number> {
-    const db = await this.conn();
-    const schema = await this.schema();
-    this.ensureViewCache(schema);
-    let text: string;
-    let params: unknown[];
-
-    const extracted = extractPgSimpleViewParams(view);
-    if (extracted) {
-      const pKey = `${limit ?? ''}\u0000${JSON.stringify(extracted.masked)}`;
-      const hit = this.compiledParamViewCounts.get(pKey);
-      if (hit) {
-        text = hit.text;
-        params = hit.tailParams.length ? [...extracted.values, ...hit.tailParams] : extracted.values;
-      } else {
-        const read = readsOf(() => compileViewCount(schema, view, POSTGRES_STYLE, undefined, limit));
-        text = read.value.text;
-        params = [...read.value.params];
-        if (read.clock === 0 && !read.reader && pgParamsMatchPrefix(read.value.params, extracted.values)) {
-          if (this.compiledParamViewCounts.size >= 256)
-            this.compiledParamViewCounts.delete(this.compiledParamViewCounts.keys().next().value!);
-          this.compiledParamViewCounts.set(pKey, {
-            text,
-            tailParams: read.value.params.slice(extracted.values.length),
-          });
-        }
-      }
-    } else {
-      const key = `${limit ?? ''}\u0000${JSON.stringify(view)}`;
-      let compiled = this.compiledViewCounts.get(key);
-      if (!compiled) {
-        const read = readsOf(() => compileViewCount(schema, view, POSTGRES_STYLE, undefined, limit));
-        compiled = read.value;
-        if (read.clock === 0 && !read.reader) {
-          if (this.compiledViewCounts.size >= 256) this.compiledViewCounts.delete(this.compiledViewCounts.keys().next().value!);
-          this.compiledViewCounts.set(key, compiled);
-        }
-      }
-      text = compiled.text;
-      params = [...compiled.params];
-    }
-    const result = await db.query({ text, values: params, rowMode: 'array' });
-    const first = result.rows[0];
-    return Number((Array.isArray(first) ? first[0] : (first as { n?: string })?.n) ?? 0);
+    return this.views.countView(await this.conn(), await this.schema(), view, limit);
   }
 
   /* Introspection here is three catalog queries; a view preview runs on every
@@ -1251,161 +985,39 @@ export class PostgresAdapter implements Adapter {
     return this.transact([], run);
   }
 
+  private txHost(): PostgresTransactionHost {
+    return {
+      owner: this,
+      connections: this.connections,
+      writes: this.writes,
+      txEpochs: this.txEpochs,
+      catalogCache: this.catalogCache,
+      rowSecurity: this.rowSecurity,
+      watched: (work) => this.watched(work),
+      schema: () => this.schema(),
+      openWrite: (write, options, began) => this.openWrite(write, options, began),
+      attestJournal: (write, journal) => this.attestJournal(write, journal),
+      describeScoped: (db) => this.describeScoped(db),
+      tenantSet: (tenant, method) => this.tenantSet(tenant, method),
+      historyWrites: (write, base, query) => this.historyWrites(write, base, query),
+      lockRecordNow: (request, write) => this.lockRecordNow(request, write),
+      queryOn: (request, db) => this.queryOn(request, db),
+      countOn: (table, filter, db) => this.countOn(table, filter, db),
+      aggregateOn: (request, db) => this.aggregateOn(request, db),
+      cteOn: (request, db) => this.cteOn(request, db),
+      insertNow: (request, write, read, scoped) => this.insertNow(request, write, read, scoped),
+      removeNow: (request, write, read) => this.removeNow(request, write, read),
+      updateNow: (request, write, read) => this.updateNow(request, write, read),
+      insertManyNow: (requests, write, scoped) => this.insertManyNow(requests, write, scoped),
+      updateManyNow: (requests, write) => this.updateManyNow(requests, write),
+    };
+  }
+
   /* A transaction in the lanes `lane` names: a single record's write that
      keeps a history names its record, so it keeps its place behind that
      record's earlier writes. */
   private async transact<T>(lane: readonly string[], run: (tx: WriteTransaction) => Promise<T>): Promise<T> {
-    const hint = writeAhead();
-    const snapshot = snapshotRead();
-    const schema = hint ? await this.schema().catch(() => undefined) : undefined;
-    return this.watched(
-      this.writes.run(lane, () =>
-        this.connections.withWriteClient(async (leased) => {
-          // Its own handle, as a journal's: what it was told leaves behind its BEGIN, and writes nothing reads with its COMMIT.
-          // A writer that pipelines sends reads asked together in one flight (TransactionOperations.read).
-          const write = transactionHandle(leased, this),
-            operations = new TransactionOperations(sendsAhead(write));
-          if (snapshot) snapshotHandles.add(write);
-          let began = false;
-          let commitAttempted = false;
-          let committed = false;
-          try {
-            const reads = await this.openPlain(write, schema, undefined, hint, () => {
-              began = true;
-            });
-            const writes = this.historyWrites(
-              write,
-              {
-                insert: (r) => this.insertNow(r, write, write),
-                remove: (r) => this.removeNow(r, write, write),
-                update: (r) => this.updateNow(r, write, write),
-                insertMany: (rs) => this.insertManyNow(rs, write),
-                updateMany: (rs) => this.updateManyNow(rs, write),
-              },
-              reads,
-            );
-            // The transaction's own work runs without the hint: a transaction it opens is not this one.
-            const out = await withoutWriteAhead(() =>
-              withoutSnapshotRead(() =>
-                run({
-                  lockRecord: (r) => queueRecordLock(operations, r, (request) => this.lockRecordNow(request, write)),
-                  query: (r) => operations.read(() => reads(r)),
-                  count: (table, filter) => operations.read(() => this.countOn(table, filter, write)),
-                  aggregate: (r) => operations.read(() => this.aggregateOn(r, write)),
-                  cte: (r) => operations.read(() => this.cteOn(r, write)),
-                  insert: (r) => operations.run(() => writes.insert(r)),
-                  remove: (r) => operations.run(() => writes.remove(r)),
-                  update: (r) => operations.run(() => writes.update(r)),
-                  ...batchWrites.batchesThrough(writes, (work) => operations.run(work)),
-                  ...(writes.tell ? { tell: (r: TellRequest) => operations.run(() => writes.tell!(r)) } : {}),
-                  ...(writes.noted ? { noted: (r: NoteRequest) => operations.run(() => writes.noted!(r)) } : {}),
-                }),
-              ),
-            );
-            await operations.finish();
-            await writes.finish();
-            commitAttempted = true;
-            await write.query('COMMIT');
-            committed = true;
-            writes.committed();
-            return out;
-          } catch (err) {
-            await operations.finish().catch(() => {});
-            let rolledBack = false;
-            if (began) {
-              try {
-                await write.query('ROLLBACK');
-                rolledBack = true;
-              } catch {
-                /* A failed acknowledgement cannot establish the outcome. */
-              }
-            }
-            // A write sent with the COMMIT failed and the server answered it as a ROLLBACK: nothing committed.
-            if (err instanceof RolledBackAtCommit) throw err.cause;
-            // withWriteClient destroys on any uncertain failure (failed BEGIN,
-            // attempted COMMIT, or unacknowledged ROLLBACK); a confirmed pre-COMMIT
-            // ROLLBACK returns the idle connection to the pool.
-            if (commitAttempted || (began && !rolledBack)) throw new TransactionOutcomeUnknown(err);
-            if (began && rolledBack) markCleanRollback(leased);
-            throw err;
-          } finally {
-            this.txEpochs.delete(write);
-            reportWriteAhead(aheadReport(write), committed);
-          }
-        }),
-      ),
-    );
-  }
-
-  /**
-   * Begin an unscoped write transaction with what it was told it opens with
-   * (writeAhead.ts) behind its BEGIN, as a scoped one does (sendWriteAhead):
-   * the journal's receipt lookup, and for each target its lock and its whole
-   * row, kept to answer the transaction's reads of it by key (keyRows.ts) —
-   * the command's own read of its target, its handler's, the history
-   * capture's before image. The lock goes first, so the row is read under it
-   * and cannot move until this transaction ends; its own writes move the
-   * statement generation and are read again. One that fails aborts the
-   * opening, which begins again without them. Answers the transaction's
-   * reader: by key from the kept rows where they answer, else in its turn.
-   */
-  private async openPlain(
-    write: PgQuery,
-    schema: DatabaseSchema | undefined,
-    journal: PostgresTransactionJournal<unknown> | undefined,
-    hint: WriteAhead | undefined,
-    began: () => void,
-  ): Promise<(request: QueryRequest) => Promise<QueryResult>> {
-    const keyRows = new KeyRows(() => generationOf(write));
-    let aheads: Promise<unknown>[] = [];
-    await this.openWrite(
-      write,
-      schema && hint ? { sent: () => void (aheads = sendPlainAhead(this, write, schema, keyRows, journal, hint)) } : {},
-      began,
-    );
-    if (aheads.length && (await aheadsFailed(aheads))) {
-      redoWithoutAhead(write);
-      keyRows.forget();
-      // Its ROLLBACK lets go of every lock it held.
-      heldLocks.delete(write);
-      heldRows.delete(write);
-      await write.query('ROLLBACK');
-      await this.openWrite(write, {}, began);
-    }
-    const plain = (request: QueryRequest) => this.queryOn(request, write);
-    if (!schema || !aheads.length) return plain;
-    /* A table is asked for bare (`task`) or by its id (`public.task`), as assertPostgresTable reads either: the kept
-       rows are filed under the id, and a read asked in its turn is sent as it was asked. */
-    const asked = new WeakMap<QueryRequest, QueryRequest>();
-    const kept = keyRows.over(
-      { query: (request) => plain(asked.get(request) ?? request) },
-      PLAIN_SCOPE,
-      schema,
-      (request) => plainStatement(request),
-      (row, request) => (request.binary ? withBytes : toJsonSafe)(row),
-      false,
-      /* A row the opening locked FOR UPDATE cannot move until this transaction ends: read by key after a write of
-         the transaction's own has dropped what was kept of it, it is read whole once, and the reads of it that follow
-         (the machine's columns, the history capture's before image) are answered from that read, as a scoped
-         transaction's are (keyRows.ts, `widen`). The driver's own rows, formatted as each read asks. */
-      {
-        held: (table, key) => heldRows.get(write)?.has(lockKey(...rowLockStatement(table, key))) === true,
-        reads: {
-          query: async (request) => {
-            const sql = plainStatement(request)!;
-            const result = await write.query(sql.text, sql.params);
-            return { columns: result.fields.map((field) => field.name), rows: result.rows, ms: 0, sql };
-          },
-        },
-      },
-    ).query;
-    return (request) => {
-      const id = typeof request?.table === 'string' ? catalogId(request.table) : request?.table;
-      if (id === request?.table) return kept(request);
-      const named = { ...request, table: id };
-      asked.set(named, request);
-      return kept(named);
-    };
+    return runPostgresTransact(this.txHost(), lane, run);
   }
 
   /**
@@ -1458,93 +1070,7 @@ export class PostgresAdapter implements Adapter {
     run: JournalRun<J, T>,
     verify?: () => Promise<void>,
   ): Promise<T> {
-    /* The command host supplies target and receipt lanes through inWriteLanes.
-       Extra records discovered inside the handler still rely on row locks and
-       compare-and-set, as they do across processes. */
-    const hint = writeAhead();
-    const snapshot = snapshotRead();
-    const schema = hint ? await this.schema().catch(() => undefined) : undefined;
-    return this.watched(
-      this.writes.run([], () =>
-        this.connections.withWriteClient(async (leased) => {
-          // Its own handle, as a scoped transaction's: writes nothing reads leave with its COMMIT (beforeCommit).
-          // A writer that pipelines sends reads asked together in one flight (TransactionOperations.read).
-          const write = transactionHandle(leased, this),
-            operations = new TransactionOperations(sendsAhead(write));
-          if (snapshot) snapshotHandles.add(write);
-          let began = false;
-          let commitAttempted = false;
-          let committed = false;
-          try {
-            const reads = await this.openPlain(write, schema, journal as PostgresTransactionJournal<unknown>, hint, () => {
-              began = true;
-            });
-            await this.attestJournal(write, journal);
-            if (verify) await verify();
-            const writes = this.historyWrites(
-              write,
-              {
-                insert: (r) => this.insertNow(r, write, write),
-                remove: (r) => this.removeNow(r, write, write),
-                update: (r) => this.updateNow(r, write, write),
-                insertMany: (rs) => this.insertManyNow(rs, write),
-                updateMany: (rs) => this.updateManyNow(rs, write),
-              },
-              reads,
-            );
-            const records: WriteTransaction = {
-              lockRecord: (r) => queueRecordLock(operations, r, (request) => this.lockRecordNow(request, write)),
-              query: (r) => operations.read(() => reads(r)),
-              count: (table, filter) => operations.read(() => this.countOn(table, filter, write)),
-              aggregate: (r) => operations.read(() => this.aggregateOn(r, write)),
-              cte: (r) => operations.read(() => this.cteOn(r, write)),
-              insert: (r) => operations.run(() => writes.insert(r)),
-              remove: (r) => operations.run(() => writes.remove(r)),
-              update: (r) => operations.run(() => writes.update(r)),
-              ...batchWrites.batchesThrough(writes, (work) => operations.run(work)),
-              ...(writes.tell ? { tell: (r: TellRequest) => operations.run(() => writes.tell!(r)) } : {}),
-              ...(writes.noted ? { noted: (r: NoteRequest) => operations.run(() => writes.noted!(r)) } : {}),
-            };
-            // The transaction's own work runs without the hint: a transaction it opens is not this one.
-            const out = await withoutWriteAhead(() =>
-              withoutSnapshotRead(() => run(Object.freeze(records), journal.open(write, operations))),
-            );
-            await operations.finish();
-            await writes.finish();
-            if (verify) {
-              // All storage work precedes the final native observation. No further
-              // asynchronous work is allowed here except the COMMIT itself. Separate
-              // auth/business databases still do not provide atomic revocation.
-              await verify();
-            }
-            commitAttempted = true;
-            await write.query('COMMIT');
-            committed = true;
-            writes.committed();
-            return out;
-          } catch (error) {
-            await operations.finish().catch(() => {});
-            let rolledBack = false;
-            if (began) {
-              try {
-                await write.query('ROLLBACK');
-                rolledBack = true;
-              } catch {
-                /* A failed acknowledgement cannot establish the outcome. */
-              }
-            }
-            // A write sent with the COMMIT failed and the COMMIT rolled back: nothing committed, and its failure is what is said.
-            if (error instanceof RolledBackAtCommit) throw journal.failure(error.cause, 'not_applied');
-            const unknown = commitAttempted || (began && !rolledBack);
-            if (!unknown && began && rolledBack) markCleanRollback(leased);
-            throw journal.failure(error, unknown ? 'unknown' : 'not_applied');
-          } finally {
-            this.txEpochs.delete(write);
-            reportWriteAhead(aheadReport(write), committed);
-          }
-        }),
-      ),
-    );
+    return runPostgresOrdinaryJournalTransaction(this.txHost(), journal, run, verify);
   }
 
   /**
@@ -1739,365 +1265,7 @@ export class PostgresAdapter implements Adapter {
     tenant?: string | null,
     method = 'journalTransaction',
   ): Promise<T> {
-    // Said before the transaction is queued: a tenant that cannot be set refuses with nothing begun.
-    const session = SCOPED_SESSION + this.tenantSet(tenant, method);
-    /* The proof is loaded where a transaction accepts triggers, not at startup; and awaited in the transaction's turn,
-       not before it is queued: a write asked after this one would otherwise take its turn while the module loads. */
-    const loading = triggers && !journal?.fixedRecords ? import('./scoped/triggerProof.js') : undefined;
-    loading?.catch(() => {}); // Rejected or not, it is awaited in its turn below.
-    // This transaction's own handle: what its verifier learns is kept on it, never on the pooled client.
-    /* No lane: every target is taken FOR UPDATE and every parent FOR SHARE
-       before it is checked (below), which is what orders two of these
-       across connections, in this process as across pods. */
-    const hint = writeAhead();
-    const snapshot = snapshotRead();
-    return this.writes.run([], () =>
-      this.connections.withWriteClient(async (leased) => {
-        const proving = await loading;
-        // A writer that pipelines sends reads asked together in one flight (TransactionOperations.read).
-        const write = transactionHandle(leased, this),
-          operations = new TransactionOperations(sendsAhead(write));
-        if (snapshot) snapshotHandles.add(write);
-        let began = false;
-        let commitAttempted = false;
-        let committed = false;
-        // The proof of the validation-only triggers this transaction's writes fired, read again (attestPostgresTriggers).
-        let attest: (() => Promise<void>) | undefined;
-        try {
-          /* The scope catalog is kept per set of scoped tables under the epoch;
-           the tables it pinned last time are pinned in the message that reads
-           the epoch, so a hit asks the catalog nothing (openWrite). */
-          const scopeKey = `scope:${Object.keys(scope).sort().join('\u0000')}`;
-          const peeked = this.catalogCache.peek(scopeKey)?.value as PostgresScopeCatalog | undefined;
-          const pinned = peeked?.pinned;
-          const pin = verifierPin(verify);
-          /* What the transaction opens with leaves behind its BEGIN, in the
-             same round trip (writeAhead.ts): the verifier's fence, the
-             journal's receipt lookup, each target's lock and row. Each answers
-             the identical statement once when the transaction asks it, and a
-             target's row answers its reads by key (keyRows.ts). */
-          const keyRows = new KeyRows(() => generationOf(write));
-          // The rows whose locks were sent ahead, held from the moment their answers came back (sendWriteAhead), with what each lock said.
-          const lockedAhead = new Map<string, { text: string; values: unknown[] }>();
-          let aheads: Promise<unknown>[] = [];
-          const opening = { lock: pinned, pin, digest: true, session };
-          let opened = await this.openWrite(
-            write,
-            {
-              ...opening,
-              sent: () => void (aheads = sendWriteAhead(this, write, scope, peeked, keyRows, journal, verify, hint, lockedAhead)),
-            },
-            () => {
-              began = true;
-            },
-          );
-          if (aheads.length && (await aheadsFailed(aheads))) {
-            /* One failed, which aborted the transaction before anything took
-               an answer: it begins again without them. Rare, and counted. */
-            lockedAhead.clear();
-            redoWithoutAhead(write);
-            began = false;
-            await write.query('ROLLBACK');
-            opened = await this.openWrite(write, opening, () => {
-              began = true;
-            });
-          }
-          if (journal) await this.attestJournal(write, journal);
-          const catalog =
-            (this.catalogCache.get(opened.epoch, scopeKey) as PostgresScopeCatalog | undefined) ??
-            this.catalogCache.set(
-              opened.epoch,
-              scopeKey,
-              await readPostgresScopeCatalog(write, scope, (db) => this.describeScoped(db), this.rowSecurity),
-            );
-          // Rows read under another epoch's catalog answer nothing: the statements sent ahead were built from it.
-          if (catalog !== peeked) {
-            keyRows.forget();
-            lockedAhead.clear();
-          }
-          const described = () => this.describeScoped(write);
-          // The epoch is passed only when it was read after the verifier's own pin: then it vouches for what that pin holds.
-          if (verify) await verify(write, catalog, described, pin !== undefined ? this.txEpochs.get(write) : undefined);
-          if (journal?.admit) await journal.admit(write, catalog, scope);
-          // Runtime state is not command-handler evidence; the complete graph
-          // stays behind for row/FK enforcement exactly as on SQLite.
-          const evidence = journal
-            ? mapScopeCatalog(
-                catalog.schema,
-                new Map(catalog.schema.tables.filter((table) => !isRuntimeRelation(table.id)).map((table) => [table.id, table.id])),
-              )
-            : captureScopeCatalog(catalog.schema);
-          // Guards keep the stored scalars: a bytea's byte-count label is
-          // not a key, and a numeric's text is exactly its value.
-          const formatted = (guard: boolean, binary: boolean | undefined) => (row: Record<string, unknown>) =>
-            guard ? { ...row } : binary ? withBytes(row) : toJsonSafe(row);
-          // Row locks this transaction holds: a lock is held to its end, so a row taken once is not taken again.
-          const held = new Map<string, 'UPDATE' | 'SHARE'>();
-          /* Whether this transaction holds a row FOR UPDATE: taken in its turn, or sent ahead behind the BEGIN. Such a
-             row cannot move until the transaction ends, so a read of it by key may be kept to answer the reads after
-             it (keyRows.ts, `widen`) until the transaction changes something of its own. */
-          const holds = (table: TableMeta, key: Readonly<Record<string, string | number>>) => {
-            const pk = table.columns.filter((column) => column.primaryKey).map((column) => column.name);
-            const at = rowLockKey(table, { groups: [pk.map((column) => ({ column, op: '=' as const, value: key[column] }))] });
-            if (held.get(at) === 'UPDATE') return true;
-            const ahead = lockedAhead.get(at);
-            if (ahead) heldAhead(write, ahead);
-            return !!ahead;
-          };
-          const executor = (guard: boolean) => async (sql: SqlFragment, hint?: { binary?: true }) => {
-            const started = performance.now();
-            const result = await write.query(sql.text, sql.params);
-            return {
-              columns: result.fields.map((field) => field.name),
-              rows: result.rows.map(formatted(guard, hint?.binary)),
-              ms: Math.round(performance.now() - started),
-              sql,
-            };
-          };
-          /* Each scope this transaction reads under, checked against its catalog once. A command's scope arrives as
-             a copy (captureRowScope), which no check has seen, and every scoped reader and statement checked it
-             again in full: eleven times in one prepare. Checked here, each finds it checked (rowScope.ts). The rows
-             kept by key are kept under the scope as given, the one the statements sent ahead were keyed by
-             (keyRows.ts names a scope by its object), so that is the one they are asked under. */
-          const checkedScopes = new WeakMap<RowScope, RowScope>();
-          const checkedScope = (given: RowScope) => {
-            let checked = checkedScopes.get(given);
-            if (!checked) checkedScopes.set(given, (checked = snapshotRowScope(catalog.schema, given)));
-            return checked;
-          };
-          const scopedReads = (guard: boolean, given: RowScope = scope, within = checkedScope(given)) =>
-            keyRows.over(
-              createScopedReads(catalog.schema, within, POSTGRES_STYLE, executor(guard), guard),
-              given,
-              catalog.schema,
-              (request) => scopedStatement(catalog.schema, within, request),
-              (row, request) => formatted(guard, request.binary)(row),
-              guard,
-              guard ? undefined : { held: holds, reads: createScopedReads(catalog.schema, within, POSTGRES_STYLE, executor(true)) },
-            );
-          const lock = (mode: 'UPDATE' | 'SHARE') => async (table: TableMeta, filter: Filter) => {
-            // A parent the role cannot update cannot be held; its FK's own KEY
-            // SHARE still stops deletion, and the visibility check is one read.
-            if (!catalog.lockable.has(table.id)) {
-              if (mode === 'UPDATE') throw new Refusal('This operation is not available in the current row scope.');
-              return;
-            }
-            const at = rowLockKey(table, filter);
-            const had = held.get(at);
-            if (had === 'UPDATE' || had === mode) return;
-            // A parent is held by the key its reference names as the foreign key compares it (Condition.equality).
-            const where = buildWhere(filter, POSTGRES_STYLE, 1, undefined, undefined, undefined, undefined, mode === 'SHARE');
-            const text = `SELECT 1 FROM ${qualified(table)}${where.text} FOR ${mode}`;
-            /* Sent ahead behind the BEGIN and granted, its answer since dropped by a write of the transaction's own:
-               the row is held all the same, to the transaction's end. While that answer still waits, asking takes it. */
-            const ahead = lockedAhead.get(at);
-            if (ahead && !waitsAhead(write, { text, values: where.params })) {
-              heldAhead(write, ahead);
-              held.set(at, 'UPDATE');
-              return;
-            }
-            await write.query(text, where.params);
-            held.set(at, mode);
-          };
-          /* The capture's read of the row it keeps a before image of, unscoped as an unscoped transaction's: answered
-             from the whole row sent ahead for it (sendWriteAhead) while nothing has moved since, else in its turn. */
-          const captureAsked = new WeakMap<QueryRequest, QueryRequest>();
-          const captureReads = keyRows.over(
-            { query: (request: QueryRequest) => this.queryOn(captureAsked.get(request) ?? request, write) },
-            PLAIN_SCOPE,
-            catalog.schema,
-            (request) => plainStatement(request),
-            (row, request) => (request.binary ? withBytes : toJsonSafe)(row),
-            false,
-          ).query;
-          const writes = this.historyWrites(
-            write,
-            {
-              insert: (r) => this.insertNow(r, write, write, true),
-              remove: (r) => this.removeNow(r, write, write),
-              update: (r) => this.updateNow(r, write, write),
-              // The row scope proves a batch's rows as it proves one row's, around the one statement (scopedTransaction.ts).
-              insertMany: (rs) => this.insertManyNow(rs, write, true),
-              updateMany: (rs) => this.updateManyNow(rs, write),
-            },
-            // Filed under the table's id, as the rows sent ahead are; a read asked in its turn is sent as it was asked.
-            (request) => {
-              if (typeof request?.table !== 'string' || catalogId(request.table) === request.table) return captureReads(request);
-              const named = { ...request, table: catalogId(request.table) };
-              captureAsked.set(named, request);
-              return captureReads(named);
-            },
-          );
-          // The tables whose validation-only triggers a write of this transaction fired: their proof is read again before COMMIT.
-          const relied = new Set<string>();
-          // The tables this transaction's writes targeted: whether one joined a hierarchy is read again with the COMMIT.
-          const written = new Set<string>();
-          attest = () => attestPostgresTriggers(write, catalog, relied);
-          let records = createScopedTransaction(
-            catalog,
-            {
-              query: (r) => this.queryOn(r, write),
-              count: (table, filter) => this.countOn(table, filter, write),
-              insert: writes.insert,
-              remove: writes.remove,
-              update: writes.update,
-              ...(writes.insertMany && writes.updateMany ? { insertMany: writes.insertMany, updateMany: writes.updateMany } : {}),
-            },
-            scopedReads(false),
-            scopedReads(true),
-            {
-              target: lock('UPDATE'),
-              parent: lock('SHARE'),
-              behind: (table, ride) => {
-                const q = qualified(table);
-                return behindWrite(write, (t) => t.startsWith(`UPDATE ${q} `) || t.startsWith(`INSERT INTO ${q} `), ride);
-              },
-              together: sendsAhead(write),
-              relied: (table) => void relied.add(table.id),
-              written: (table) => void written.add(table.id),
-            },
-            bound && {
-              reads: scopedReads(true, bound),
-              whole: wholeWithin(scope, bound),
-              references: async (fk, key) => {
-                const statement = referencesStatement(catalog, fk, key, POSTGRES_STYLE);
-                return Number((await write.query(statement.text, statement.params)).rows[0]?.n ?? 0);
-              },
-            },
-            // A public intake writes exactly its fixed rows; only a principal's own transaction counts its new parents in.
-            journal?.fixedRecords ? undefined : { scope, reads: (within, guard) => scopedReads(guard, within) },
-            // Triggers the App names, on a principal's own transaction: their effects proven per write (triggerProof.ts).
-            triggers && proving
-              ? {
-                  prove: proving.createTriggerProof,
-                  acceptance: {
-                    ...triggers,
-                    // Kept and announced as the transaction's own writes are (writeCapture.ts).
-                    changed: async (change: TriggerChange) => {
-                      await writes.triggered(change);
-                      await triggers.changed?.(change);
-                    },
-                  },
-                  scope,
-                }
-              : undefined,
-            scope,
-            async (fk, key) => {
-              const statement = referencesStatement(catalog, fk, key, POSTGRES_STYLE);
-              return Number((await write.query(statement.text, statement.params)).rows[0]?.n ?? 0);
-            },
-          );
-          if (journal?.fixedRecords) records = journal.fixedRecords(records);
-          const invoke = scopedCommandInvoker(operations, true, journal !== undefined, isRuntimeRelation);
-          // The transaction's own work runs without the hint: a transaction it opens is not this one.
-          const out = await withoutWriteAhead(() =>
-            withoutSnapshotRead(() =>
-              run(
-                Object.freeze({
-                  // The scoped policy facade deliberately has no generic lock capability.
-                  query: (r: QueryRequest) => invoke(r, (r) => records.query(r), true),
-                  count: (table: string, filter?: Filter) => invoke({ table, filter }, (r) => records.count(r.table, r.filter), true),
-                  ...(records.aggregate ? { aggregate: (r: AggregateRequest) => invoke(r, (r) => records.aggregate!(r), true) } : {}),
-                  ...(records.cte ? { cte: (r: CteRequest) => invoke(r, (r) => records.cte!(r), true) } : {}),
-                  insert: (r: InsertRequest) => invoke(r, (r) => records.insert(r)),
-                  remove: (r: DeleteRequest) => invoke(r, (r) => records.remove(r)),
-                  update: (r: UpdateRequest) => invoke(r, (r) => records.update(r)),
-                  ...(records.insertMany && records.updateMany
-                    ? {
-                        insertMany: (rs: readonly InsertRequest[]) => invoke(rs, (rs) => records.insertMany!(rs)),
-                        updateMany: (rs: readonly UpdateRequest[]) => invoke(rs, (rs) => records.updateMany!(rs)),
-                      }
-                    : {}),
-                  // Beneath the row scope: the flows' command tells only of its own target, which it read through the scope.
-                  ...(writes.tell ? { tell: (r: TellRequest) => invoke(r, (r) => writes.tell!(r)) } : {}),
-                  ...(writes.noted ? { noted: (r: NoteRequest) => invoke(r, (r) => writes.noted!(r)) } : {}),
-                }),
-                journal?.open(write, operations),
-                evidence,
-              ),
-            ),
-          );
-          await operations.finish();
-          await writes.finish();
-          if (verify) await verify(write, catalog, described);
-          const triggerCheck = postgresTriggerAttestation(catalog, relied);
-          // A target's triggers may write any writable table (triggerEffects.ts); recheck hierarchies on those and referenced parents.
-          const reached = [...written].some((id) => catalog.triggered?.has(id))
-            ? [...written, ...catalog.writable, ...(catalog.triggered?.keys() ?? [])]
-            : written;
-          const wrote = new Set(reached);
-          const recheck = hierarchyRecheck(
-            reached,
-            catalog.schema.foreignKeys
-              .filter((fk) => wrote.has(fk.from.table) && !catalog.inheritanceParents?.has(fk.to.table))
-              .map((fk) => fk.to.table),
-          );
-          const tail = [triggerCheck, recheck].filter((stmt): stmt is NonNullable<typeof stmt> => stmt !== undefined);
-          if (tail.length && !beforeCommit(write, tail)) {
-            if (relied.size) await attestPostgresTriggers(write, catalog, relied);
-            if (recheck)
-              await write.query(recheck.text, recheck.values).catch((error: unknown) => {
-                throw joinedHierarchy(error) ?? error;
-              });
-          }
-          commitAttempted = true;
-          try {
-            await write.query('COMMIT');
-          } catch (error) {
-            // A pipelined trigger attestation or hierarchy recheck failed: the server answered COMMIT as a ROLLBACK.
-            const tailed =
-              error instanceof RolledBackAtCommit ? (triggerAttestationFailed(error.cause) ?? joinedHierarchy(error.cause)) : undefined;
-            if (tailed) {
-              commitAttempted = false;
-              throw tailed;
-            }
-            // A deferred foreign key the COMMIT found broken: nothing committed, refusal is a hidden parent's.
-            if (!isForeignKeyViolation(error)) throw error;
-            commitAttempted = false;
-            throw foreignKeyRefusal(error);
-          }
-          committed = true;
-          writes.committed();
-          return out;
-        } catch (err) {
-          await operations.finish().catch(() => {});
-          let rolledBack = false;
-          if (began) {
-            try {
-              await write.query('ROLLBACK');
-              rolledBack = true;
-            } catch {
-              /* A failed acknowledgement cannot establish the outcome. */
-            }
-          }
-          /* A write sent with the COMMIT failed, and the server answered the
-             COMMIT as a ROLLBACK: nothing committed, and that write's failure is
-             what is said. */
-          const refused = err instanceof RolledBackAtCommit;
-          let failure = refused ? err.cause : err;
-          /* A write that fired a trigger proven validation-only failed, and what the trigger raised is in its error,
-             said to the caller. A trigger's function can be replaced without a lock on its table: replaced since the
-             proof, it raised whatever its replacement read. So the proof is read again, once the transaction is
-             rolled back, before that error is said; changed, the write is refused instead. */
-          const reattested = rolledBack && Boolean(attest) && !(failure instanceof Refusal);
-          if (reattested)
-            failure = await attest!().then(
-              () => failure,
-              (refusal: unknown) => refusal,
-            );
-          // withWriteClient destroys the client on any uncertain failure;
-          // a confirmed pre-COMMIT ROLLBACK with no trigger re-attestation returns idle.
-          const unknown = !refused && (commitAttempted || (began && !rolledBack));
-          if (!unknown && !refused && !commitAttempted && began && rolledBack && !reattested) markCleanRollback(leased);
-          // The verified owner composes native outcomes itself, as on SQLite.
-          if (journal && !verify) throw journal.failure(failure, unknown ? 'unknown' : 'not_applied');
-          if (unknown) throw new TransactionOutcomeUnknown(failure);
-          throw failure;
-        } finally {
-          reportWriteAhead(aheadReport(write), committed);
-        }
-      }),
-    );
+    return runPostgresScopedTransact(this.txHost(), scope, journal, run, verify, bound, triggers, tenant, method);
   }
 
   /**
@@ -2116,46 +1284,7 @@ export class PostgresAdapter implements Adapter {
     verify: (client: PgQuery) => Promise<void>,
     run: (client: PgQuery, operations: TransactionOperations, assertCurrent: () => void) => Promise<T>,
   ): Promise<T> {
-    if (typeof verify !== 'function' || typeof run !== 'function') throw new Refusal('Runtime maintenance is unavailable.');
-    // No lane: `verify` fences what the work depends on, twice, on the writer (tenantAdministration.ts).
-    return this.writes.run([], () =>
-      this.connections.withWriteClient(async (leased) => {
-        const write = transactionHandle(leased, this),
-          operations = new TransactionOperations();
-        let began = false,
-          commitAttempted = false,
-          open = true;
-        const assertCurrent = () => {
-          if (!open) throw new Refusal('The maintenance transaction is no longer active.');
-        };
-        try {
-          await write.query('BEGIN');
-          began = true;
-          await verify(write);
-          const out = await run(write, operations, assertCurrent);
-          await operations.finish();
-          await verify(write);
-          commitAttempted = true;
-          await write.query('COMMIT');
-          return out;
-        } catch (err) {
-          await operations.finish().catch(() => {});
-          let rolledBack = false;
-          if (began) {
-            try {
-              await write.query('ROLLBACK');
-              rolledBack = true;
-            } catch {
-              /* A failed acknowledgement cannot establish the outcome. */
-            }
-          }
-          if (commitAttempted || (began && !rolledBack)) throw new TransactionOutcomeUnknown(err);
-          throw err;
-        } finally {
-          open = false;
-        }
-      }),
-    );
+    return runPostgresRuntimeMaintenanceTransaction(this.txHost(), verify, run);
   }
 
   async close(): Promise<void> {

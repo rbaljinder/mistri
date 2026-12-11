@@ -517,8 +517,23 @@ function parseRoot(raw: unknown, where: string, problems: string[], composed?: A
     throw new Error(`${where}: track is "none", "receipts" or "audit".`);
   }
   // Live sync is the App's choice, off unless it asks (server/live/liveBinding.ts); `--no-live` still wins.
-  if (a.live !== undefined && typeof a.live !== 'boolean') {
-    throw new Error(`${where}: live is true (its open pages follow other people's changes) or false, the default.`);
+  let live: AppDef['live'];
+  if (a.live !== undefined) {
+    if (typeof a.live === 'boolean') {
+      if (a.live === true) live = true;
+    } else if (typeof a.live === 'object' && a.live !== null && !Array.isArray(a.live)) {
+      const liveObj = a.live as Record<string, unknown>;
+      allowKeys(liveObj, ['presence'], `${where}: live`);
+      const presence = liveObj.presence;
+      if (presence !== undefined && typeof presence !== 'boolean') {
+        throw new Error(`${where}: live.presence must be true or false.`);
+      }
+      live = { presence: typeof presence === 'boolean' ? presence : true };
+    } else {
+      throw new Error(
+        `${where}: live is true (its open pages follow other people's changes), false (the default), or { presence?: boolean }.`,
+      );
+    }
   }
   const retention = Object.hasOwn(a, 'retention') ? parseAppRetention(a.retention, `${where}: retention`) : undefined;
   /* A path the App's loader compiles (apps.ts); here only its shape, so a typo is named before a compiler is asked. */
@@ -553,7 +568,7 @@ function parseRoot(raw: unknown, where: string, problems: string[], composed?: A
     ...(content.landing ? { landing: content.landing } : {}),
     ...(content.surfaces ? { surfaces: content.surfaces } : {}),
     ...(a.track === undefined ? {} : { track: a.track as NonNullable<AppDef['track']> }),
-    ...(a.live === true ? { live: true as const } : {}),
+    ...(live !== undefined ? { live } : {}),
     ...(typeof a.uiKit === 'string' ? { uiKit: a.uiKit } : {}),
     ...(a.branding === undefined
       ? {}

@@ -209,6 +209,10 @@ const SURFACES: Record<string, { rules: string[]; why: string }> = {
     rules: ["{ writing: true, origin: 'none', json: false }"],
     why: 'Inbound assistant webhooks (Slack, Teams, Google Chat): signed external POST, Host checked, no browser Origin, raw body parsed by the webhook handler.',
   },
+  'packages/mistri/src/server/live/livePresenceRoute.ts': {
+    rules: ["{ writing: req.method !== 'GET' }"],
+    why: 'Live record presence: GET reads check Host, POST heartbeats/leaves check Host, Origin, and JSON body matching /api/update.',
+  },
 };
 
 /**

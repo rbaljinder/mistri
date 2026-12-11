@@ -155,6 +155,8 @@ const BrandingForm = onDemand(() => import('./BrandingForm.js'), 'BrandingForm')
 const IntegrationsForm = onDemand(() => import('./IntegrationsForm.js'), 'IntegrationsForm');
 const TenantWebhooks = onDemand(() => import('./TenantWebhooks.js'), 'TenantWebhooks');
 const TenantCustomDomains = onDemand(() => import('./TenantCustomDomains.js'), 'TenantCustomDomains');
+const TenantUsage = onDemand(() => import('./TenantUsage.js'), 'TenantUsage');
+const TenantAuditLog = onDemand(() => import('./TenantAuditLog.js'), 'TenantAuditLog');
 const DashboardCommand = onDemand(() => import('./DashboardCommand.js'), 'DashboardCommand');
 /* A section's own period picker, with the rules of the heading row that holds it. */
 const SectionPeriod = onDemand(() => import('@mistriwork/kit/client/components/SectionPeriod.js'), 'SectionPeriod');
@@ -1602,7 +1604,9 @@ const Sections = memo(function Sections({
         section.kind === 'branding' ||
         section.kind === 'integrations' ||
         section.kind === 'webhooks' ||
-        section.kind === 'domains'
+        section.kind === 'domains' ||
+        section.kind === 'usage' ||
+        section.kind === 'auditLog'
       ) {
         /* Alone on its page, the form is the page: the page's heading already names it, and "Branding" said twice
          read as two things. A title of its own that the page does not say is still drawn. */
@@ -1619,7 +1623,11 @@ const Sections = memo(function Sections({
                       ? sayCopy('integrations')
                       : section.kind === 'webhooks'
                         ? sayCopy('webhooks')
-                        : sayCopy('domains'))}
+                        : section.kind === 'domains'
+                          ? sayCopy('domains')
+                          : section.kind === 'usage'
+                            ? sayCopy('usage')
+                            : sayCopy('auditLog'))}
               </h2>
             )}
             {section.kind === 'branding' ? (
@@ -1628,8 +1636,12 @@ const Sections = memo(function Sections({
               <IntegrationsForm {...(section.integrations ? { only: section.integrations } : {})} />
             ) : section.kind === 'webhooks' ? (
               <TenantWebhooks />
-            ) : (
+            ) : section.kind === 'domains' ? (
               <TenantCustomDomains />
+            ) : section.kind === 'usage' ? (
+              <TenantUsage />
+            ) : (
+              <TenantAuditLog />
             )}
           </>
         );

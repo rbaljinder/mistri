@@ -2351,6 +2351,22 @@ export interface DomainsDashSection extends DashSectionCommon {
   icon?: AppIcon;
 }
 
+/** A tenant's own usage, quotas, custom meters, and billing portal settings section. */
+export interface UsageDashSection extends DashSectionCommon {
+  kind: 'usage';
+  readonly [madeBy]: 'usageForm';
+  /** A curated mark in the section's heading row. */
+  icon?: AppIcon;
+}
+
+/** A tenant's own security and audit log viewer with actor/resource/kind/date filters and CSV/NDJSON/XLSX export. */
+export interface AuditLogDashSection extends DashSectionCommon {
+  kind: 'auditLog';
+  readonly [madeBy]: 'auditLog';
+  /** A curated mark in the section's heading row. */
+  icon?: AppIcon;
+}
+
 /** A button that runs one of the App's commands, under a title and a sentence: a switch an owner throws once (turn
     texting on), which no record carries and no form asks anything for. The command names no record (`targets:
     'none'`) and needs no input: `check` refuses one with a required input (`dashboard-command`), since the button sends
@@ -2372,7 +2388,7 @@ export interface CommandDashSection extends DashSectionCommon {
 export type AppDashSection =
   | MetricDashSection | BreakdownDashSection | RowsDashSection | ChartDashSection
   | NoteDashSection | BannerDashSection | MatrixDashSection | FunnelDashSection | BoardDashSection | FirstRunDashSection | CustomDashSection | ActivityDashSection
-  | FindDashSection | BrandingDashSection | IntegrationsDashSection | WebhooksDashSection | DomainsDashSection | CommandDashSection;
+  | FindDashSection | BrandingDashSection | IntegrationsDashSection | WebhooksDashSection | DomainsDashSection | UsageDashSection | AuditLogDashSection | CommandDashSection;
 
 /** A list view drawn read-only inside a dashboard: the rows its room opens on, drawn as it draws them.
     Its "open →" opens that view's room, which it has even when nav does not list it. */
@@ -4407,7 +4423,7 @@ export interface AppConfig {
    * after their own saves, and a dashboard reads every section again each minute while it is shown. The operator's
    * `--no-live` turns it off whatever the App says. A resource leaves it with its own `live: false`.
    */
-  live?: boolean;
+  live?: boolean | { presence?: boolean };
   /** The module that draws the App's controls — `uiKit: './ui/kit.tsx'`, whose default export is
       `defineUiKit({ Button, Modal, … })` from `@mistriwork/mistri/page`. A slot the kit leaves out draws as the
       platform's own; the page around the controls stays the platform's. `mistri check` refuses a slot the kit does not
@@ -5111,6 +5127,14 @@ export declare function webhooksForm(
 export declare function domainsForm(
   title?: string | AppMessageRef, opts?: Omit<DomainsDashSection, Made | 'kind' | 'title'>,
 ): { kind: 'domains'; readonly [madeBy]: 'domainsForm'; title?: string | AppMessageRef } & Omit<DomainsDashSection, Made | 'kind' | 'title'>;
+/** dashboard section: a tenant's own usage, quotas, and billing portal settings form — `usageForm('Usage & billing')`. */
+export declare function usageForm(
+  title?: string | AppMessageRef, opts?: Omit<UsageDashSection, Made | 'kind' | 'title'>,
+): { kind: 'usage'; readonly [madeBy]: 'usageForm'; title?: string | AppMessageRef } & Omit<UsageDashSection, Made | 'kind' | 'title'>;
+/** dashboard section: a tenant's own security and audit log viewer — `auditLog('Audit log')`. */
+export declare function auditLog(
+  title?: string | AppMessageRef, opts?: Omit<AuditLogDashSection, Made | 'kind' | 'title'>,
+): { kind: 'auditLog'; readonly [madeBy]: 'auditLog'; title?: string | AppMessageRef } & Omit<AuditLogDashSection, Made | 'kind' | 'title'>;
 /** dashboard section: a button that runs a command that names no record and asks nothing —
     `commandButton('enableTexting', { title: 'Texting', description: 'Send reminders by text.', label: 'Turn on texting' })`. */
 export declare function commandButton<const Name extends FormCommandName<false>>(

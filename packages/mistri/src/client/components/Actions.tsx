@@ -40,6 +40,8 @@ import { addHostListener, removeHostListener } from '@mistriwork/kit/client/shel
 
 /* A command's form is a dialog opened by a click: its chunk is fetched then, not with the first page. */
 const CommandForm = onDemand(() => import('./CommandForm.js'), 'CommandForm', { quiet: true });
+/* Live record presence pill: fetched on demand only on record pages where live presence is active. */
+export const LazyRecordPresence = onDemand(() => import('./RecordPresence.js'), 'RecordPresence', { quiet: true });
 
 export type { ActionBarProps } from '@mistriwork/kit/client/components/pageContext.js';
 

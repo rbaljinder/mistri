@@ -10,6 +10,7 @@ import { provisionSqliteTenantAdministrationJournal } from '../../../packages/mi
 import { provisionSqliteTenantInvitations } from '../../../packages/mistri/src/server/tenant/tenantInvitationStore.js';
 import { INVITATION_ISSUER_OPERATIONS } from '../../../packages/mistri/src/shared/tenantInvitations.js';
 import { parseAppConfig } from '../../../packages/mistri/src/shared/app.js';
+import { withFreePort } from '../freePort.js';
 import { invitationBinding as binding, invitationAppName } from '../tenantInvitationServer.js';
 import type { TenantAccount } from '../tenantServer.js';
 
@@ -109,13 +110,13 @@ async function serve() {
     await once(native, 'listening');
     const address = native.address();
     if (!address || typeof address === 'string') throw new Error('No fixture address');
-    const origin = `http://127.0.0.1:${address.port}`;
-    auth = await createAppAuth(loaded, { baseURL: origin, trustedOrigins: [origin] });
+    const bootstrapOrigin = `http://127.0.0.1:${address.port}`;
+    auth = await createAppAuth(loaded, { baseURL: bootstrapOrigin, trustedOrigins: [bootstrapOrigin] });
     const signup = async (name: string): Promise<TenantAccount> => {
       const credentials = { name, email: `${name}@example.test`, password: `disposable-invitation-${name}-password` };
-      const response = await fetch(`${origin}/api/auth/sign-up/email`, {
+      const response = await fetch(`${bootstrapOrigin}/api/auth/sign-up/email`, {
         method: 'POST',
-        headers: { origin, 'content-type': 'application/json' },
+        headers: { origin: bootstrapOrigin, 'content-type': 'application/json' },
         body: JSON.stringify(credentials),
         signal: AbortSignal.timeout(10_000),
       });
@@ -125,60 +126,81 @@ async function serve() {
     };
     const accounts = { operator: await signup('operator'), target: await signup('target'), outsider: await signup('outsider') };
     await closeNative();
-    owner = await createTenantAuthenticatedHttpServer({
-      loaded,
-      auth,
-      browser: true,
-      bound: { host: '127.0.0.1', port: address.port },
-      enrollment: {
-        policy: {
-          kind: 'tenant',
-          appId: binding.appId,
-          storeId: binding.storeId,
-          ownership: { item: { kind: 'tenant', column: 'tenant_id' } },
-          resolveMembershipRows: () => ({ item: true }),
-          resolveRows: () => ({ item: true }),
-          invitations: {
-            id: 'browser-inviters',
-            version: 'v1',
-            maxMembershipLifetimeMs: 3_600_000,
-            maxRedemptionLifetimeMs: 1_800_000,
-            maxPendingPerTenant: 10,
-            operators: [
-              {
-                accountId: accounts.operator.id,
-                tenants: ['north', 'south'],
-                operations: INVITATION_ISSUER_OPERATIONS,
-                roles: ['reader', 'manager'],
+    auth.close();
+    auth = undefined;
+    const origin = await withFreePort(async (port) => {
+      const candidateOrigin = `http://127.0.0.1:${port}`;
+      const candidateAuth = await createAppAuth(loaded, { baseURL: candidateOrigin, trustedOrigins: [candidateOrigin] });
+      auth = candidateAuth;
+      let candidateOwner: Awaited<ReturnType<typeof createTenantAuthenticatedHttpServer>> | undefined;
+      try {
+        candidateOwner = await createTenantAuthenticatedHttpServer({
+          loaded,
+          auth: candidateAuth,
+          browser: true,
+          bound: { host: '127.0.0.1', port },
+          enrollment: {
+            policy: {
+              kind: 'tenant',
+              appId: binding.appId,
+              storeId: binding.storeId,
+              ownership: { item: { kind: 'tenant', column: 'tenant_id' } },
+              resolveMembershipRows: () => ({ item: true }),
+              resolveRows: () => ({ item: true }),
+              invitations: {
+                id: 'browser-inviters',
+                version: 'v1',
+                maxMembershipLifetimeMs: 3_600_000,
+                maxRedemptionLifetimeMs: 1_800_000,
+                maxPendingPerTenant: 10,
+                operators: [
+                  {
+                    accountId: accounts.operator.id,
+                    tenants: ['north', 'south'],
+                    operations: INVITATION_ISSUER_OPERATIONS,
+                    roles: ['reader', 'manager'],
+                  },
+                ],
               },
-            ],
-          },
-          ...(input.administration
-            ? {
-                administration: {
-                  id: 'browser-administrators',
-                  version: 'v1',
-                  maxMembershipLifetimeMs: 3_600_000,
-                  operators: [
-                    {
-                      accountId: accounts.operator.id,
-                      tenants: ['north', 'south'],
-                      operations: ['revokeMembership' as const],
-                      roles: ['reader', 'manager'],
+              ...(input.administration
+                ? {
+                    administration: {
+                      id: 'browser-administrators',
+                      version: 'v1',
+                      maxMembershipLifetimeMs: 3_600_000,
+                      operators: [
+                        {
+                          accountId: accounts.operator.id,
+                          tenants: ['north', 'south'],
+                          operations: ['revokeMembership' as const],
+                          roles: ['reader', 'manager'],
+                        },
+                      ],
                     },
-                  ],
-                },
-              }
-            : {}),
-        },
-        source: { ...binding.source, existingPath: database },
-        deployment: 'private-invitation-browser',
-        roles: ['reader', 'manager'],
-        maxLifetimeMs: 300_000,
-      },
+                  }
+                : {}),
+            },
+            source: { ...binding.source, existingPath: database },
+            deployment: 'private-invitation-browser',
+            roles: ['reader', 'manager'],
+            maxLifetimeMs: 300_000,
+          },
+        });
+        owner = candidateOwner;
+        candidateOwner.server.listen(port, '127.0.0.1');
+        await once(candidateOwner.server, 'listening');
+        return candidateOrigin;
+      } catch (error) {
+        if (candidateOwner) {
+          await candidateOwner.retire().catch(() => {});
+          owner = undefined;
+        } else {
+          candidateAuth.close();
+        }
+        auth = undefined;
+        throw error;
+      }
     });
-    owner.server.listen(address.port, '127.0.0.1');
-    await once(owner.server, 'listening');
     process.send({ type: 'ready', value: { origin, accounts } });
   } catch (error) {
     await stop();

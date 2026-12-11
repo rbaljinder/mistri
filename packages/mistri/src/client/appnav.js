@@ -9,7 +9,7 @@ import { appShell, loadAppNav, reloadAppNav, retireAppNav } from './appNavigatio
 import { whenHostPlacementMoves } from './appTheme.js';
 import * as chrome from './appChrome.js';
 import { showAppUnavailable, showNoWorkspace } from './appUnavailable.js';
-import { ActionBar, useReachable } from './components/Actions.js';
+import { ActionBar, LazyRecordPresence, useReachable } from './components/Actions.js';
 import { useDecisionMarks } from './components/decisionMarks.js';
 import { useRecordDecisions } from './components/decisionAdornment.js';
 import { onDemand } from '@mistriwork/kit/client/components/onDemand.js';
@@ -70,6 +70,8 @@ export const appChrome = {
       useCellMarks: useDecisionMarks,
       /* A record's suggestions at its fields, the chip loaded the first time a record has one. */
       useFieldAdornment: useRecordDecisions,
+      /* Live teammates viewing or editing this record, loaded lazily only when live presence is active. */
+      RecordPresence: LazyRecordPresence,
     },
     /* The App's own rooms, which the content pane reaches by the walk (Content.tsx). */
     rooms: {

@@ -157,9 +157,21 @@
       "enum": ["none", "receipts", "audit"]
     },
     "live": {
-      "type": "boolean",
+      "oneOf": [
+        { "type": "boolean" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "presence": {
+              "type": "boolean",
+              "description": "Whether signed-in viewers and editors of a record see live presence pills over /api/live (default true when live is enabled)."
+            }
+          }
+        }
+      ],
       "default": false,
-      "description": "Whether the App's open pages follow other people's changes (live sync): a list, a record and a dashboard read again what a change touched, as it commits. Off unless true; then pages refresh on focus and after their own saves, and a dashboard reads every section again each minute while shown. The operator's --no-live wins. A resource leaves it with live: false."
+      "description": "Whether the App's open pages follow other people's changes (live sync) and optional live record presence: true, false (the default), or { presence?: boolean }. The operator's --no-live wins. A resource leaves it with live: false."
     },
     "uiKit": {
       "type": "string",
@@ -6250,6 +6262,32 @@
           "description": "A tenant's own custom domains settings form: add domains, inspect DNS TXT verification records, trigger verification, and remove domains.",
           "properties": {
             "kind": { "const": "domains" },
+            "title": { "oneOf": [{ "type": "string", "minLength": 1 }, { "$ref": "page.schema.json#/$defs/messageRef" }] },
+            "icon": { "$ref": "#/$defs/appIcon", "description": "A curated mark in the section’s heading row." },
+            "area": { "$ref": "#/$defs/dashArea" },
+            "width": { "enum": ["full", "two-thirds", "half", "third"] }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind"],
+          "description": "A tenant's own usage, quotas, custom meters, and billing portal settings form.",
+          "properties": {
+            "kind": { "const": "usage" },
+            "title": { "oneOf": [{ "type": "string", "minLength": 1 }, { "$ref": "page.schema.json#/$defs/messageRef" }] },
+            "icon": { "$ref": "#/$defs/appIcon", "description": "A curated mark in the section’s heading row." },
+            "area": { "$ref": "#/$defs/dashArea" },
+            "width": { "enum": ["full", "two-thirds", "half", "third"] }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind"],
+          "description": "A tenant's own security and audit log viewer with actor, resource, event kind, and date filters plus CSV, NDJSON, and XLSX export.",
+          "properties": {
+            "kind": { "const": "auditLog" },
             "title": { "oneOf": [{ "type": "string", "minLength": 1 }, { "$ref": "page.schema.json#/$defs/messageRef" }] },
             "icon": { "$ref": "#/$defs/appIcon", "description": "A curated mark in the section’s heading row." },
             "area": { "$ref": "#/$defs/dashArea" },

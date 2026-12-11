@@ -1,0 +1,33 @@
+/** What TenantUsage says, in the dashboards room (lazy-loaded with TenantUsage.tsx). */
+import { defineMessages } from '@mistriwork/kit/client/messages.js';
+
+export const say = defineMessages({
+  loading: 'Loading usage and quotas…',
+  couldNotLoad: 'Usage details could not be loaded.',
+  adminOnly: "Only this organization's admins can view usage and billing.",
+  planHeading: 'Plan',
+  statusActive: 'Active',
+  statusTrialing: 'Trialing',
+  statusPastDue: 'Past due',
+  statusCanceled: 'Canceled',
+  manageBilling: 'Manage billing',
+  refresh: 'Refresh',
+  refreshing: 'Refreshing…',
+  observedAt: 'Updated {time}',
+  requestsHeading: 'API requests',
+  requestsProgressLabel: 'API request quota utilization',
+  uploadsHeading: 'File storage',
+  uploadsProgressLabel: 'File storage quota utilization',
+  usageOfLimit: '{used} / {limit}',
+  uploadCount: '{count} files stored',
+  resetsAt: 'Resets {time}',
+  metersHeading: 'Usage meters',
+  meterColumn: 'Meter',
+  usedColumn: 'Used',
+  limitColumn: 'Limit',
+  resetColumn: 'Resets',
+  noMeters: 'No custom usage meters configured.',
+  unlimited: 'Unlimited',
+  noReset: '—',
+  failed: 'Usage request failed.',
+});

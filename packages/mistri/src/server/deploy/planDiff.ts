@@ -13,7 +13,15 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
-import { CONFIG_FILE, parseJsonc } from './config.js';
+import { parseJsonc } from './config.js';
+import {
+  findBaseDeployConfigFile,
+  findCompanionOverlayFile,
+  parseSafeJsonObject,
+  redactDatabaseUrl,
+  resolveEnvironmentOverlay,
+  validateEnvironmentOverlay,
+} from './environments.js';
 import { readConfigText, slugName, targetEnvNeeds } from './init.js';
 import type { DeployConfig, DeployTargetName } from './types.js';
 import { displayTargetName } from './workflow.js';
@@ -27,6 +35,7 @@ export interface TrafficSplit {
 
 export interface DeployPlanSnapshot {
   readonly target: DeployTargetName;
+  readonly environment?: string;
   readonly service: string;
   readonly image: string;
   readonly digest: string;
@@ -52,6 +61,7 @@ export interface DeployPlanDiff {
   readonly dryRun: true;
   readonly target: DeployTargetName;
   readonly targetAlias: 'cloudflare' | 'cloud-run' | 'ecs';
+  readonly environment?: string;
   readonly service: string;
   readonly hasChanges: boolean;
   readonly artifact: {
@@ -112,6 +122,7 @@ function deterministicDigest(
   envKeys: readonly string[],
   secrets: readonly string[],
   cwd: string,
+  environment?: string,
 ): string {
   // Prefer build manifest buildId when an explicit build output exists in cwd.
   for (const candidate of [join(cwd, 'build', 'mistri-build.json'), join(cwd, 'mistri-build.json')]) {
@@ -119,7 +130,8 @@ function deterministicDigest(
       try {
         const parsed = JSON.parse(readFileSync(candidate, 'utf8')) as { buildId?: string };
         if (typeof parsed.buildId === 'string' && parsed.buildId.trim()) {
-          return `sha256:${createHash('sha256').update(`${image}@${parsed.buildId.trim()}`).digest('hex').slice(0, 16)}`;
+          const scope = environment ? `${image}@${parsed.buildId.trim()}#${environment}` : `${image}@${parsed.buildId.trim()}`;
+          return `sha256:${createHash('sha256').update(scope).digest('hex').slice(0, 16)}`;
         }
       } catch {
         /* Fall back to canonical config hash. */
@@ -128,6 +140,7 @@ function deterministicDigest(
   }
   const canonical = JSON.stringify({
     target,
+    ...(environment ? { environment } : {}),
     service,
     image,
     ...compute,
@@ -137,20 +150,93 @@ function deterministicDigest(
   return `sha256:${createHash('sha256').update(canonical).digest('hex').slice(0, 16)}`;
 }
 
-function readOptionalDeployConfig(dir: string): Partial<DeployConfig> | undefined {
-  const file = join(dir, CONFIG_FILE);
-  if (!existsSync(file)) return undefined;
-  return JSON.parse(readFileSync(file, 'utf8')) as Partial<DeployConfig>;
+function readOptionalDeployConfig(dir: string, envName?: string): Partial<DeployConfig> | undefined {
+  const file = findBaseDeployConfigFile(dir);
+  if (file) {
+    const raw = parseSafeJsonObject(readFileSync(file, 'utf8'), file);
+    return resolveEnvironmentOverlay(raw, dir, envName, file).config;
+  }
+  if (envName !== undefined) {
+    const companion = findCompanionOverlayFile(dir, envName);
+    if (!companion) {
+      throw new Error(`deploy environment "${envName}" is not defined in ${dir}.`);
+    }
+    const overlay = validateEnvironmentOverlay(parseSafeJsonObject(readFileSync(companion, 'utf8'), companion), companion);
+    return { ...(overlay as Partial<DeployConfig>), environment: envName };
+  }
+  return undefined;
+}
+
+function applyOverlayToSnapshot(
+  target: DeployTargetName,
+  base: {
+    service: string;
+    image: string;
+    region: string;
+    cpu: string;
+    memory: string;
+    minScale: number;
+    maxScale: number;
+    env: Record<string, string>;
+  },
+  overlay: Partial<DeployConfig> | undefined,
+): typeof base {
+  if (!overlay) return base;
+  const next = { ...base, env: { ...base.env } };
+  if (overlay.service) {
+    next.service = target === 'ecs' && overlay.cluster ? `${overlay.cluster}/${overlay.service}` : overlay.service;
+  } else if (target === 'ecs' && overlay.cluster) {
+    const svcPart = next.service.includes('/') ? next.service.split('/').slice(1).join('/') : next.service;
+    next.service = `${overlay.cluster}/${svcPart}`;
+  }
+  if (overlay.region) next.region = overlay.region;
+  if (overlay.image) next.image = overlay.image;
+  const instanceSize = overlay.instanceSize ?? overlay.instanceType;
+  if (target === 'cloudflare' && instanceSize) {
+    next.cpu = instanceSize;
+    next.memory = instanceSize === 'standard-1' ? '4GiB' : instanceSize === 'lite' ? '256MiB' : '1GiB';
+  }
+  if (overlay.cpu) next.cpu = String(overlay.cpu);
+  if (overlay.memory) next.memory = String(overlay.memory);
+  if (overlay.replicas !== undefined) {
+    next.minScale = overlay.replicas;
+    next.maxScale = target === 'cloudrun' ? Math.max(overlay.replicas, next.maxScale) : overlay.replicas;
+  }
+  if (overlay.desiredCount !== undefined) {
+    next.minScale = overlay.desiredCount;
+    next.maxScale = overlay.desiredCount;
+  }
+  if (overlay.minInstances !== undefined) next.minScale = overlay.minInstances;
+  if (overlay.minScale !== undefined) next.minScale = overlay.minScale;
+  if (overlay.maxInstances !== undefined) next.maxScale = overlay.maxInstances;
+  if (overlay.maxScale !== undefined) next.maxScale = overlay.maxScale;
+  if (overlay.domain) {
+    const hasScheme = /^https?:\/\//i.test(overlay.domain);
+    const url = (hasScheme ? overlay.domain : `https://${overlay.domain}`).replace(/\/+$/, '');
+    const host = new URL(url).host;
+    next.env.MISTRI_PUBLIC_URL = url;
+    next.env.MISTRI_ALLOWED_HOSTS = host;
+  }
+  if (overlay.url) {
+    next.env.MISTRI_PUBLIC_URL = overlay.url.replace(/\/+$/, '');
+  }
+  const extraEnv = overlay.env ?? overlay.vars;
+  if (extraEnv) {
+    for (const [k, v] of Object.entries(extraEnv)) {
+      next.env[k] = v;
+    }
+  }
+  return next;
 }
 
 /**
  * Load the desired deployment snapshot for `target` from `deploy/<target>/`
- * (or deterministic defaults when not yet initialized), without touching any
- * live cloud API.
+ * (or deterministic defaults when not yet initialized), applying any `--env`
+ * overlay without touching any live cloud API.
  */
 export function readDesiredPlanSnapshot(
   target: DeployTargetName,
-  options: { readonly dir?: string; readonly dirExplicit?: boolean; readonly cwd?: string } = {},
+  options: { readonly dir?: string; readonly dirExplicit?: boolean; readonly cwd?: string; readonly env?: string } = {},
 ): DeployPlanSnapshot {
   const cwd = options.cwd ?? process.cwd();
   const defaultDir = join(cwd, 'deploy', target);
@@ -159,7 +245,8 @@ export function readDesiredPlanSnapshot(
     throw new Error(`deploy directory "${dir}" does not exist.`);
   }
 
-  const deployCfg = readOptionalDeployConfig(dir);
+  const deployCfg = readOptionalDeployConfig(dir, options.env);
+  const environment = deployCfg?.environment ?? options.env;
   const fallbackConfigText = readConfigText(join(cwd, 'mistri.json'));
   const defaultSecrets = targetEnvNeeds(fallbackConfigText).secrets;
   const secrets = [...new Set(deployCfg?.secrets ?? defaultSecrets)].sort();
@@ -200,14 +287,22 @@ export function readDesiredPlanSnapshot(
       if (wrangler.vars) env = sortedRecord(wrangler.vars);
     }
     const minScale = Math.min(1, maxScale);
-    const compute = { region, cpu, memory, minScale, maxScale };
+    const merged = applyOverlayToSnapshot(target, { service, image, region, cpu, memory, minScale, maxScale, env }, deployCfg);
+    const compute = {
+      region: merged.region,
+      cpu: merged.cpu,
+      memory: merged.memory,
+      minScale: merged.minScale,
+      maxScale: merged.maxScale,
+    };
     return Object.freeze({
       target,
-      service,
-      image,
-      digest: deterministicDigest(target, service, image, compute, Object.keys(env), secrets, cwd),
+      ...(environment ? { environment } : {}),
+      service: merged.service,
+      image: merged.image,
+      digest: deterministicDigest(target, merged.service, merged.image, compute, Object.keys(merged.env), secrets, cwd, environment),
       ...compute,
-      env: Object.freeze(sortedRecord(env)),
+      env: Object.freeze(sortedRecord(merged.env)),
       secrets: Object.freeze(secrets),
       traffic: Object.freeze([{ revision: 'latest', percent: 100 }]),
     });
@@ -249,14 +344,22 @@ export function readDesiredPlanSnapshot(
       if (typeof spec.maxInstances === 'number') maxScale = spec.maxInstances;
       if (spec.vars) env = sortedRecord(spec.vars);
     }
-    const compute = { region, cpu, memory, minScale, maxScale };
+    const merged = applyOverlayToSnapshot(target, { service, image, region, cpu, memory, minScale, maxScale, env }, deployCfg);
+    const compute = {
+      region: merged.region,
+      cpu: merged.cpu,
+      memory: merged.memory,
+      minScale: merged.minScale,
+      maxScale: merged.maxScale,
+    };
     return Object.freeze({
       target,
-      service,
-      image,
-      digest: deterministicDigest(target, service, image, compute, Object.keys(env), secrets, cwd),
+      ...(environment ? { environment } : {}),
+      service: merged.service,
+      image: merged.image,
+      digest: deterministicDigest(target, merged.service, merged.image, compute, Object.keys(merged.env), secrets, cwd, environment),
       ...compute,
-      env: Object.freeze(sortedRecord(env)),
+      env: Object.freeze(sortedRecord(merged.env)),
       secrets: Object.freeze(secrets),
       traffic: Object.freeze([{ revision: 'latest', percent: 100 }]),
     });
@@ -304,14 +407,22 @@ export function readDesiredPlanSnapshot(
     if (typeof spec.maxScale === 'number') maxScale = spec.maxScale;
     if (spec.vars) env = sortedRecord(spec.vars);
   }
-  const compute = { region, cpu, memory, minScale, maxScale };
+  const merged = applyOverlayToSnapshot(target, { service, image, region, cpu, memory, minScale, maxScale, env }, deployCfg);
+  const compute = {
+    region: merged.region,
+    cpu: merged.cpu,
+    memory: merged.memory,
+    minScale: merged.minScale,
+    maxScale: merged.maxScale,
+  };
   return Object.freeze({
     target,
-    service,
-    image,
-    digest: deterministicDigest(target, service, image, compute, Object.keys(env), secrets, cwd),
+    ...(environment ? { environment } : {}),
+    service: merged.service,
+    image: merged.image,
+    digest: deterministicDigest(target, merged.service, merged.image, compute, Object.keys(merged.env), secrets, cwd, environment),
     ...compute,
-    env: Object.freeze(sortedRecord(env)),
+    env: Object.freeze(sortedRecord(merged.env)),
     secrets: Object.freeze(secrets),
     traffic: Object.freeze([{ revision: 'latest', percent: 100 }]),
   });
@@ -432,21 +543,19 @@ export function computeDeployPlanDiff(desired: DeployPlanSnapshot, current?: Par
     if (item.action !== 'unchanged') changes.push(item);
   }
   const declaredSecretSet = new Set(allSecretKeys);
+  const safeVal = (key: string, val: string) => (isSecretEnvKey(key, declaredSecretSet) ? '[REDACTED]' : redactDatabaseUrl(val));
   for (const key of envAdded) {
-    const secret = isSecretEnvKey(key, declaredSecretSet);
-    changes.push({ field: `env.${key}`, action: 'add', before: null, after: secret ? '[REDACTED]' : desEnv[key]! });
+    changes.push({ field: `env.${key}`, action: 'add', before: null, after: safeVal(key, desEnv[key]!) });
   }
   for (const key of envRemoved) {
-    const secret = isSecretEnvKey(key, declaredSecretSet);
-    changes.push({ field: `env.${key}`, action: 'remove', before: secret ? '[REDACTED]' : curEnv[key]!, after: null });
+    changes.push({ field: `env.${key}`, action: 'remove', before: safeVal(key, curEnv[key]!), after: null });
   }
   for (const key of envChanged) {
-    const secret = isSecretEnvKey(key, declaredSecretSet);
     changes.push({
       field: `env.${key}`,
       action: 'change',
-      before: secret ? '[REDACTED]' : curEnv[key]!,
-      after: secret ? '[REDACTED]' : desEnv[key]!,
+      before: safeVal(key, curEnv[key]!),
+      after: safeVal(key, desEnv[key]!),
     });
   }
   for (const key of secretsAdded) {
@@ -464,6 +573,7 @@ export function computeDeployPlanDiff(desired: DeployPlanSnapshot, current?: Par
     dryRun: true,
     target: desired.target,
     targetAlias: displayTargetName(desired.target),
+    ...(desired.environment ? { environment: desired.environment } : {}),
     service: desired.service,
     hasChanges: changes.length > 0,
     artifact: { image, digest },
@@ -501,8 +611,9 @@ function fmtTraffic(splits: readonly TrafficSplit[]): string {
 
 /** Format a `DeployPlanDiff` as deterministic human-readable text (never prints secret values). */
 export function formatDeployPlanDiff(diff: DeployPlanDiff): string {
+  const envLabel = diff.environment ? `, env=${diff.environment}` : '';
   const lines = [
-    `Deploy plan (dry-run, ${diff.targetAlias}): ${diff.service} — ${diff.hasChanges ? `${diff.changes.length} change${diff.changes.length === 1 ? '' : 's'}` : 'no changes'}`,
+    `Deploy plan (dry-run, ${diff.targetAlias}${envLabel}): ${diff.service} — ${diff.hasChanges ? `${diff.changes.length} change${diff.changes.length === 1 ? '' : 's'}` : 'no changes'}`,
     fmtChange('image', diff.artifact.image),
     fmtChange('digest', diff.artifact.digest),
     fmtChange('region', diff.compute.region),

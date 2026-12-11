@@ -62,7 +62,7 @@ over your own database.
   mistri tenant init|grant|brand  a tenant App's first boot: its realms, tenants, first operators and branding (see below)
   mistri tenant clone|import|clock
                                   a tenant App's sandboxes: clone, import plan, dev clock (see below)
-  mistri deploy [init <cloudflare|cloudrun|ecs>|plan|status|verify|rollback|logs]
+  mistri deploy [init <cloudflare|cloudrun|ecs>|doctor|plan|status|verify|rollback|logs]
                                   an App on Cloudflare Containers, Google Cloud Run or AWS ECS Fargate (see below)
   mistri completion <bash|zsh|fish>
                                   emit shell completion script for bash, zsh, or fish
@@ -969,12 +969,13 @@ Deploying an App — Cloudflare Containers, Google Cloud Run, or AWS ECS Fargate
   mistri deploy init <cloudflare|cloudrun|ecs> [--app <dir>] [--config <path>] [--commands <file>] [--jobs <file>]
                   [--policy <file>] [--app-entry <file>] [--out <dir>] [--dir <dir>] [--force]
   mistri deploy init --target <cloudflare|cloud-run|ecs> [--out <dir>] [--force]
-  mistri deploy plan --target <cloudflare|cloud-run|ecs> [--dir <dir>] [--json]
-  mistri deploy [--target <cloudflare|cloudrun|ecs>] [--dry-run] [--yes] [--allow-contract] [--allow-dirty]
+  mistri deploy doctor [--target <cloudflare|cloud-run|ecs>] [--env <name>] [--config <path>] [--dir <dir>] [--json]
+  mistri deploy plan --target <cloudflare|cloud-run|ecs> [--env <name>] [--dir <dir>] [--json]
+  mistri deploy [--target <cloudflare|cloudrun|ecs>] [--env <name>] [--dry-run] [--yes] [--allow-contract] [--allow-dirty]
                   [--migrate-url <url>] [--migrations <dir>] [--connection-limit <n>] [--verbose]
                   [--backup-check <cmd>] [--smoke <cmd>] [--roll-timeout <minutes>] [--dir <dir>]
-  mistri deploy verify [--target <cloudflare|cloudrun|ecs>] [--roll] [--roll-timeout <minutes>] [--smoke <cmd>] [--dir <dir>]
-  mistri deploy status | rollback [<deploy-id>] [--dry-run] | logs [--target <cloudflare|cloudrun|ecs>] [--dir <dir>]
+  mistri deploy verify [--target <cloudflare|cloudrun|ecs>] [--env <name>] [--roll] [--roll-timeout <minutes>] [--smoke <cmd>] [--dir <dir>]
+  mistri deploy status | rollback [<deploy-id>] [--dry-run] | logs [--target <cloudflare|cloudrun|ecs>] [--env <name>] [--dir <dir>]
 
   init writes deploy/<target>/ (Cloudflare: wrangler.jsonc, src/index.ts against
   @mistriwork/cloudflare, package.json; Cloud Run: cloudrun.json and service.yaml
@@ -982,7 +983,14 @@ Deploying an App — Cloudflare Containers, Google Cloud Run, or AWS ECS Fargate
   task-definition.template.json with ARM64 and 30s stopTimeout) plus
   mistri-deploy.json, naming every secret mistri.json reads; with --target it
   generates a pinned GitHub Actions workflow (.github/workflows/deploy-mistri.yml)
-  with OIDC/secret placeholders and /readyz smoke verification. plan computes a
+  with OIDC/secret placeholders and /readyz smoke verification. doctor runs
+  non-destructive preflight checks across Cloudflare, Cloud Run, and ECS (config
+  and --env overlay validity, Dockerfile hardening hints, required secret presence
+  with values redacted, database dialect/URL validation, target contracts, and
+  /readyz + /healthz probes), exiting 0 on pass/warn or 1 on any failure. --env
+  <name> (e.g. staging, production) deep-merges an inline "environments.<name>"
+  block or companion mistri.deploy.<name>.json overlay onto the base deploy config
+  while rejecting unknown keys and prototype pollution. plan computes a
   deterministic offline deployment diff (image/digest, compute, env/secret keys
   with values redacted, traffic) without requiring live cloud credentials. What
   mistri.json's app block names (the App, its config, entry, commands, jobs and

@@ -15,7 +15,7 @@
  * of its own, the first time a mistri element is on screen (./shell.ts).
  */
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { inward, parseBasePath, type AddressMount } from '@mistriwork/engine/shared/mount.js';
+import type { AddressMount } from '@mistriwork/engine/shared/mount.js';
 import { EMBED_BOOT_PATH, embedRefusal, type EmbedBoot } from '../shared/embedProtocol.js';
 import type { Theme } from '@mistriwork/engine/schema/theme.js';
 import type { UiKit } from '@mistriwork/ui';
@@ -294,12 +294,41 @@ function Slot({
   );
 }
 
+const BASE_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+const RESERVED_SEGMENTS = new Set(['api', 'assets', '_mistri', 'healthz', 'readyz', 'robots.txt', 'sitemap.xml']);
+
+function parseEmbedBasePath(value: string): string {
+  const trimmed = value.trim();
+  if (trimmed === '' || trimmed === '/') return '';
+  const segments = trimmed.replace(/^\/+/, '').replace(/\/+$/, '').split('/');
+  if (segments.some((segment) => !BASE_SEGMENT.test(segment))) {
+    throw new Error(`basePath: "${value}" must be a path like /tools — segments of letters, digits, hyphens and underscores.`);
+  }
+  return `/${segments.join('/')}`;
+}
+
 /** Where an element's shell will start, in the inside form the boot plans its answers by: the App's id first. */
 function insideAddress(attachment: Pick<Attachment, 'app' | 'navigator' | 'address'>): { path: string; search: string } {
   const here = attachment.navigator.current();
-  const path = inward(attachment.address, here.pathname);
   const own = `/${encodeURIComponent(attachment.app)}`;
-  return path === own || path?.startsWith(`${own}/`) ? { path, search: here.search } : { path: own, search: '' };
+  let path = here.pathname;
+  const { base } = attachment.address;
+  if (base) {
+    if (path !== base && !path.startsWith(`${base}/`)) return { path: own, search: '' };
+    path = path.slice(base.length) || '/';
+  }
+  if (attachment.address.apps[attachment.app] === '') {
+    const first = path.split('/')[1] ?? '';
+    let segment: string | undefined;
+    try {
+      segment = first ? decodeURIComponent(first) : undefined;
+    } catch {
+      segment = undefined;
+    }
+    if (segment !== undefined && RESERVED_SEGMENTS.has(segment)) return { path: own, search: '' };
+    return { path: `${own}${path === '/' ? '' : path}`, search: here.search };
+  }
+  return path === own || path.startsWith(`${own}/`) ? { path, search: here.search } : { path: own, search: '' };
 }
 
 /** An address the shell reads as an App's: its id first. */
@@ -335,7 +364,7 @@ export function App({ app, basePath, className, fallback, shadowDom }: AppProps)
         app,
         surface: 'app',
         navigator: context.navigator ?? browserNavigator(),
-        address: { base: parseBasePath(basePath, 'basePath'), apps: { [app]: '' } },
+        address: { base: parseEmbedBasePath(basePath), apps: { [app]: '' } },
       })}
     />
   );

@@ -206,6 +206,12 @@ narrows), `windows`, `icon`, `title` and `width` (`full`, `two-thirds`,
 | `views.*[kind=dashboard].sections[][kind=activity].resources.*.icon` | `"house"` · `"tray"` · `"list"` · `"list-checks"` · `"kanban"` · `"table"` · `"calendar"` · `"calendar-check"` · `"clock"` · `"chart-bar"` · `"chart-line"` · `"chart-pie"` · `"gauge"` · `"target"` · `"flag"` · `"user"` · `"users"` · `"user-circle"` · `"address-book"` · `"handshake"` · `"buildings"` · `"storefront"` · `"briefcase"` · `"package"` · `"truck"` · `"car"` · `"shopping-cart"` · `"receipt"` · `"currency-dollar"` · `"credit-card"` · `"wallet"` · `"bank"` · `"file"` · `"file-text"` · `"folder"` · `"clipboard-text"` · `"note"` · `"archive"` · `"tag"` · `"ticket"` · `"star"` · `"bookmark-simple"` · `"bell"` · `"envelope"` · `"chat-circle"` · `"phone"` · `"headset"` · `"megaphone"` · `"globe"` · `"map-pin"` · `"magnifying-glass"` · `"gear"` · `"sliders"` · `"wrench"` · `"bug"` · `"shield-check"` · `"lock"` · `"key"` · `"database"` · `"stack"` · `"lightning"` · `"check-circle"` · `"warning"` · `"info"` · `"cell-signal-low"` · `"cell-signal-medium"` · `"cell-signal-high"` · `"cell-signal-full"` · `"fire"` · `"hourglass"` · `"circle-dashed"` · `"x-circle"` · `"plus-circle"` · `"pencil-simple"` · `"paper-plane-tilt"` · `"arrows-left-right"` · `"arrow-circle-down"` · `"arrow-circle-up"` · `"laptop"` · `"monitor"` · `"device-mobile"` · `"printer"` · `"stethoscope"` · `"heartbeat"` · `"heart"` · `"pill"` · `"syringe"` · `"first-aid-kit"` · `"thermometer"` · `"flask"` · `"test-tube"` · `"microscope"` · `"bed"` · `"hospital"` · `"ambulance"` · `"tooth"` · `"eyeglasses"` · `"wheelchair"` · `"baby"` · `"dna"` · `"brain"` · `"bandaids"` · `"hand-heart"` · `"graduation-cap"` · `"book-open"` · `"student"` · `"chalkboard-teacher"` · `"factory"` · `"warehouse"` · `"house-line"` · `"plant"` · `"leaf"` · `"sun"` · `"cloud"` · `"drop"` · `"airplane"` · `"bicycle"` · `"bus"` · `"train"` · `"boat"` · `"hammer"` · `"toolbox"` · `"plug"` · `"lightbulb"` · `"cube"` · `"camera"` · `"image"` · `"trophy"` · `"gift"` · `"coffee"` · `"fork-knife"` · `"shopping-bag"` · `"basket"` · `"barcode"` · `"qr-code"` · `"scales"` · `"gavel"` · `"certificate"` · `"identification-card"` · `"fingerprint"` · `"eye"` · `"link"` · `"paperclip"` · `"scissors"` · `"palette"` · `"code"` · `"terminal"` · `"users-three"` · `"user-plus"` · `"caret-left"` · `"caret-right"` · `"caret-up"` · `"caret-down"` · `"arrow-left"` · `"arrow-right"` · `"x"` · `"plus"` · `"dots-three"` · `"arrow-up"` · `"arrow-down"` · `"arrow-up-right"` · `"arrow-down-right"` · `"arrow-clockwise"` · `"arrow-counter-clockwise"` · `"arrows-down-up"` · `"arrows-in-line-vertical"` · `"arrows-out-line-vertical"` · `"caret-up-down"` · `"check"` · `"minus"` · `"equals"` · `"trash"` · `"upload-simple"` · `"eye-slash"` · `"eyedropper"` · `"flip-horizontal"` · `"funnel-simple"` · `"columns"` · `"squares-four"` · `"sidebar-simple"` · `"push-pin"` · `"prohibit"` · `"question"` · `"sparkle"` · `"smiley"` · `"compass"` · `"diamond"` · `"at"` · `"hash"` · `"keyboard"` · `"git-commit"` · `"git-diff"` · `"file-code"` · `"file-csv"` · `"file-pdf"` · `"file-sql"` · `"arrows-out-simple"` · `"brackets-curly"` · `"dots-six-vertical"` · `"download-simple"` · `"lock-simple-open"` · `"magnifying-glass-plus"` · `"skip-forward"` · `"stop"` · `"calendar-blank"` · `"copy"` | Stable | The mark each of its changes wears. One of `&lt;appIcon>`. Used in `examples/apps/lintel/app.ts`. |
 | `views.*[kind=dashboard].sections[][kind=activity].resources.*.label` | string | Stable | Its word in the feed, when not the resource's noun. |
 
+## `views.*[kind=dashboard].sections[][kind=auditLog]`
+
+| Key | Type | Status | What it does |
+| --- | --- | --- | --- |
+| `views.*[kind=dashboard].sections[][kind=auditLog].kind` |  | Stable |  One of `auditLog`. Used in `examples/apps/lintel/pages/maintenance_request.ts`. |
+
 ## `views.*[kind=dashboard].sections[][kind=banner]`
 
 | Key | Type | Status | What it does |
@@ -425,6 +431,12 @@ narrows), `windows`, `icon`, `title` and `width` (`full`, `two-thirds`,
 | `views.*[kind=dashboard].sections[][kind=rows].show` | array | Stable | In the dashboard's aside the rows draw as a list, not a table: the first column names each row, the second is a quiet line under it and the third a value at its end — at most three. |
 | `views.*[kind=dashboard].sections[][kind=rows].sizing` | `"fit"` · `"scroll"` | Stable | Fit available width (default), or preserve content widths with horizontal scrolling. One of `fit`, `scroll`. |
 | `views.*[kind=dashboard].sections[][kind=rows].sort` | string | Stable | Written like the query bar. |
+
+## `views.*[kind=dashboard].sections[][kind=usage]`
+
+| Key | Type | Status | What it does |
+| --- | --- | --- | --- |
+| `views.*[kind=dashboard].sections[][kind=usage].kind` |  | Stable |  One of `usage`. Used in `examples/apps/lintel/pages/maintenance_request.ts`. |
 
 ## `views.*[kind=dashboard].sections[][kind=view]`
 

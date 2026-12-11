@@ -2,11 +2,11 @@ import { spawn } from './spawned';
 import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer as createHttpServer } from 'node:http';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
+import { withFreePort } from './freePort.js';
 import { loadApp } from '../../packages/mistri/src/server/app/apps.js';
 import { createAppAuth } from '../../packages/mistri/src/server/auth/auth.js';
 import { TransactionOperations } from '../../packages/engine/src/adapters/adapter.js';
@@ -119,13 +119,7 @@ export async function startTenantAdministration(options: { assistant?: boolean }
       })}
     };`,
       );
-    const reservation = createServer();
-    reservation.listen(0, '127.0.0.1');
-    await once(reservation, 'listening');
-    const port = (reservation.address() as { port: number }).port;
-    await new Promise<void>((done, reject) => reservation.close((error) => (error ? reject(error) : done())));
-    const origin = `http://127.0.0.1:${port}`;
-    const launch = async () => {
+    const launch = async (port: number) => {
       child = spawn(
         process.execPath,
         [
@@ -170,13 +164,14 @@ export async function startTenantAdministration(options: { assistant?: boolean }
         if (child.exitCode !== null || child.signalCode !== null) throw new Error(`Administration CLI exited: ${output}`);
         await delay(50);
       }
+      await stopHost();
       throw new Error(`Administration CLI startup timed out: ${output}`);
     };
-    const signup = async (name: string): Promise<TenantAccount> => {
+    const signup = async (name: string, bootstrapOrigin: string): Promise<TenantAccount> => {
       const credentials = { name, email: `${name}@example.test`, password: `disposable-administration-${name}-password` };
-      const response = await fetch(`${origin}/api/auth/sign-up/email`, {
+      const response = await fetch(`${bootstrapOrigin}/api/auth/sign-up/email`, {
         method: 'POST',
-        headers: { origin, 'content-type': 'application/json' },
+        headers: { origin: bootstrapOrigin, 'content-type': 'application/json' },
         body: JSON.stringify(credentials),
         signal: AbortSignal.timeout(10_000),
       });
@@ -190,36 +185,46 @@ export async function startTenantAdministration(options: { assistant?: boolean }
        boot a second time only to learn three account IDs. */
     const bootstrap = async () => {
       const loaded = await loadApp(join(appDirectory, 'app.json'));
-      const previous = {
-        secret: process.env.BETTER_AUTH_SECRET,
-        email: process.env.MISTRI_AUTH_ADMIN_EMAIL,
-        password: process.env.MISTRI_AUTH_ADMIN_PASSWORD,
-      };
-      Object.assign(process.env, { BETTER_AUTH_SECRET: AUTH_SECRET, MISTRI_AUTH_ADMIN_EMAIL: '', MISTRI_AUTH_ADMIN_PASSWORD: '' });
-      let runtime;
-      try {
-        runtime = await createAppAuth(loaded, { baseURL: origin, trustedOrigins: [origin] });
-      } finally {
-        for (const [name, value] of [
-          ['BETTER_AUTH_SECRET', previous.secret],
-          ['MISTRI_AUTH_ADMIN_EMAIL', previous.email],
-          ['MISTRI_AUTH_ADMIN_PASSWORD', previous.password],
-        ] as const) {
-          if (value === undefined) delete process.env[name];
-          else process.env[name] = value;
-        }
-      }
+      let runtime: Awaited<ReturnType<typeof createAppAuth>> | undefined;
       const host = createHttpServer((request, response) => {
+        if (!runtime) {
+          response.writeHead(503).end();
+          return;
+        }
         void runtime.handler(request, response).catch(() => response.destroy());
       });
-      host.listen(port, '127.0.0.1');
+      host.listen(0, '127.0.0.1');
       await once(host, 'listening');
+      const bootstrapPort = (host.address() as { port: number }).port;
+      const bootstrapOrigin = `http://127.0.0.1:${bootstrapPort}`;
       try {
-        return { operator: await signup('operator'), target: await signup('target'), outsider: await signup('outsider') };
+        const previous = {
+          secret: process.env.BETTER_AUTH_SECRET,
+          email: process.env.MISTRI_AUTH_ADMIN_EMAIL,
+          password: process.env.MISTRI_AUTH_ADMIN_PASSWORD,
+        };
+        Object.assign(process.env, { BETTER_AUTH_SECRET: AUTH_SECRET, MISTRI_AUTH_ADMIN_EMAIL: '', MISTRI_AUTH_ADMIN_PASSWORD: '' });
+        try {
+          runtime = await createAppAuth(loaded, { baseURL: bootstrapOrigin, trustedOrigins: [bootstrapOrigin] });
+        } finally {
+          for (const [name, value] of [
+            ['BETTER_AUTH_SECRET', previous.secret],
+            ['MISTRI_AUTH_ADMIN_EMAIL', previous.email],
+            ['MISTRI_AUTH_ADMIN_PASSWORD', previous.password],
+          ] as const) {
+            if (value === undefined) delete process.env[name];
+            else process.env[name] = value;
+          }
+        }
+        return {
+          operator: await signup('operator', bootstrapOrigin),
+          target: await signup('target', bootstrapOrigin),
+          outsider: await signup('outsider', bootstrapOrigin),
+        };
       } finally {
         host.closeAllConnections();
         await new Promise<void>((done) => host.close(() => done()));
-        runtime.close();
+        runtime?.close();
       }
     };
     const accounts = await bootstrap();
@@ -250,7 +255,16 @@ export async function startTenantAdministration(options: { assistant?: boolean }
         db.close();
       }
     }
-    await launch();
+    const port = await withFreePort(async (candidate) => {
+      try {
+        await launch(candidate);
+        return candidate;
+      } catch (error) {
+        await stopHost();
+        throw error;
+      }
+    });
+    const origin = `http://127.0.0.1:${port}`;
     return {
       origin,
       appId,

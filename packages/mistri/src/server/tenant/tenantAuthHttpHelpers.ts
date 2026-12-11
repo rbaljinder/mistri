@@ -25,6 +25,8 @@ import type { TenantEnrollmentOptions } from './tenantEnrollment.js';
 import type { BillingWebhookHandlerOptions, EnforceTenantRequestQuotaInput } from './tenantQuotaEnforcement.js';
 import type { TenantQuotaPolicy } from './tenantQuotas.js';
 import type { TenantWebhookRegistryLike } from './tenantWebhookRoutes.js';
+import type { TenantUsageMountOptions } from './tenantAuthHttpUsage.js';
+import type { TenantAuditLogMountOptions } from './tenantAuthHttpAuditLog.js';
 
 type EnrollmentOptions = Omit<TenantEnrollmentOptions<IncomingMessage>, 'app' | 'pages' | 'verifySession'>;
 
@@ -116,6 +118,10 @@ export interface TenantAuthenticatedHttpOptions {
   readonly billing?: TenantBillingWebhookConfig;
   /** Optional isolated custom domain store or self-serve `/api/tenant/custom-domains` mount configuration. */
   readonly customDomains?: TenantCustomDomainStoreLike | TenantCustomDomainMountOptions;
+  /** Optional self-serve `/api/tenant/usage` mount configuration. */
+  readonly usage?: TenantUsageMountOptions;
+  /** Optional self-serve `/api/tenant/audit-log` mount configuration. */
+  readonly auditLog?: TenantAuditLogMountOptions;
 }
 
 export class AuthRequestRefusal extends Error {
@@ -159,6 +165,8 @@ const NOT_FOR_PINNED = [
   '/api/tenant/support',
   '/api/tenant/webhooks',
   '/api/tenant/custom-domains',
+  '/api/tenant/usage',
+  '/api/tenant/audit-log',
   '/api/billing/webhook',
   '/api/integrations',
   '/api/branding',

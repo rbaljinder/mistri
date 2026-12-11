@@ -1,4 +1,3 @@
-import { commandVisitorAudit } from '../experiments/commandVisitor.js';
 import { chosenContext } from '../app/appChoices.js';
 import { appTime } from '@mistriwork/engine/server/http/clock.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -11,66 +10,36 @@ export function withAssistantAutoExecution<T>(run: () => Promise<T>): Promise<T>
 }
 import { inWriteLanes, recordLane } from '@mistriwork/engine/adapters/writeLanes.js';
 import { withSnapshotRead } from '@mistriwork/engine/adapters/snapshotRead.js';
-import { collectLockedBefores, withWriteAhead, type WriteAhead } from '@mistriwork/engine/adapters/writeAhead.js';
-import {
-  gathered,
-  isWriteConflict,
-  TransactionOperations,
-  type AggregateRequest,
-  type CteRequest,
-  type InsertRequest,
-  type InsertResult,
-  type QueryResult,
-  type UpdateRequest,
-  type UpdateResult,
-  type WriteTransaction,
-} from '@mistriwork/engine/adapters/adapter.js';
-import { cteTables } from '@mistriwork/engine/shared/cte.js';
+import { withWriteAhead, type WriteAhead } from '@mistriwork/engine/adapters/writeAhead.js';
+import { isWriteConflict, type WriteTransaction } from '@mistriwork/engine/adapters/adapter.js';
 import { CommandTransactionFailure, TrialRolledBack } from '../../adapters/commands/commandJournal.js';
-import {
-  AUDIT_PART_ENTRIES,
-  AUDIT_TARGET_ENTRIES,
-  AUDIT_TARGET_ENTRIES_MOST,
-  COMMAND_RESULT_BYTES,
-} from '../../adapters/commands/commandJournalSchema.js';
-import { scopedAudit, splitAudit } from '../../adapters/commands/commandAuditParts.js';
+import { AUDIT_TARGET_ENTRIES, COMMAND_RESULT_BYTES } from '../../adapters/commands/commandJournalSchema.js';
 import { EffectBodyTooLarge, EffectProjectionRefused, type CommandEventBatch } from '../../adapters/events/commandEventTypes.js';
-import { snapshotScopedData } from '@mistriwork/engine/adapters/scoped/scopedReads.js';
 import { AppAccessDenied } from '../app/appAccess.js';
 import { hasAppScopeCommandEventOwner, hasTenantCommandEventOwner, type BusinessCommandBinding } from './businessCommandAccess.js';
 import {
-  AUDIT_REDACTED,
   commandEventSlots,
   DraftRefusal,
   getCommandEvents,
-  judgeDraft,
   parseRegisteredInput,
   registeredAvailability,
   registeredHandle,
   type BusinessCommandActor,
 } from './businessCommands.js';
-import { canonicalKey, createCommandDb, cteOf, keyFilter, normalizeRow, type UntypedRow } from './commandDb.js';
-import { carryServerRequest } from '@mistriwork/engine/server/serverRequests.js';
+import { canonicalKey, createCommandDb, cteOf, keyFilter } from './commandDb.js';
 import { auditCommandRead, flushHeldReadAudits, holdCommandReadAudit, noteReadAuditCommitted } from '../readAudit.js';
 import { FLOW_TELL, flowCommandOf } from './flowCommandBrand.js';
-import { compileWhen, failingCondition, recordPartHolds, type DerivedFailure, whenHolds, whenPerson } from './commandWhen.js';
-import { whenRefusalSentence } from './commandSaying.js';
-import { bindRecord, readsRecord, readsTarget, withheldAnswer, withheldOptions, type BoundCondition } from '../../shared/commandDraft.js';
-import { mayReadTargetColumn } from './commandActorColumns.js';
-import { rowRevision } from './commandRevision.js';
+import { whenPerson } from './commandWhen.js';
 import { NO_OUTPUT } from './commandShapes.js';
 import { preparesInitial } from './commandPrepareNeeds.js';
 import { zoneDay, zonedTransaction } from './currentZone.js';
-import { asMaker, claimProposal, settleProvenance, targetWrites } from './commandProvenance.js';
+import { asMaker, claimProposal, settleProvenance } from './commandProvenance.js';
 import { immutableCommandResult as immutableResult, validateHistoricalCommandOutput } from './commandHistoricalOutput.js';
 import { COMMAND_INPUT_LIMITS } from '../../shared/command.js';
 import { CommandInputRefusal } from '../../shared/commandInput.js';
 import { lineCell } from '../../shared/commandLineCell.js';
-import { definedAnswerBreak, referenceQueryBreak, sourcedChoiceBreak } from './commandDefined.js';
-import { memberBreak } from './commandMembers.js';
 import { projectCommandEvents, resolveCommandEffects } from './businessEvents.js';
 import { effectProjectionDb } from './commandEffects.js';
-import { snapshot as snapshotCanonicalJson } from '@mistriwork/engine/adapters/commands/canonicalJson.js';
 import {
   canonicalCommandJson,
   CommandInputError,
@@ -81,13 +50,7 @@ import {
   type CommandKey,
 } from './commandPayload.js';
 import { captureTenantData, recordRefusalCause, tenantIdentifier, tenantRecord } from '@mistriwork/engine/server/evidence.js';
-import {
-  BusinessCommandExecutionError,
-  isBusinessCommandExecutionError,
-  refusalKeep,
-  type RefusalKeepDb,
-  PUBLIC_REMOVAL,
-} from './commandErrors.js';
+import { BusinessCommandExecutionError, isBusinessCommandExecutionError, refusalKeep, type RefusalKeepDb } from './commandErrors.js';
 import { rethrowCommandFailure } from './commandFailure.js';
 import { commandLocale } from './commandLocale.js';
 import { evaluateCommandAvailability } from './commandAvailability.js';
@@ -99,22 +62,10 @@ import { openSavedDraft } from '../forms/savedForms.js';
 import { currentSpan } from '@mistriwork/engine/adapters/telemetry/trace.js';
 import { enterInFlightCommand } from './commandCoalescing.js';
 import { observeCommandExecution } from './commandTracing.js';
-import {
-  AUDIT_TARGET_BYTES,
-  auditRefusal,
-  developerError,
-  fileInsert,
-  footprintFailure,
-  projectBeforeRow,
-  readBatchBeforeImages,
-  resolveBeforeImage,
-  withoutRevealed,
-} from './commandWriteGuards.js';
+import { withoutRevealed } from './commandWriteGuards.js';
 import { handlerNextNumber } from '../../adapters/commands/commandSequences.js';
 import { handlerLinks, mintQueued } from '../links/linkMint.js';
-import { bindMoments, commandConstant, machineInsert, machineUpdate } from './commandWriteStamps.js';
-import { assertWriteNotFrozen, rowFrozen } from './commandFrozen.js';
-import type { QueryPerson } from '@mistriwork/engine/shared/query.js';
+import { commandConstant } from './commandWriteStamps.js';
 import { commandFlagEnabled, commandFlagsReader, executeWithCommandFlags } from './commandFlags.js';
 
 // Keep existing internal imports compatible; handlers and metadata use the leaf directly.
@@ -124,6 +75,8 @@ import { effectiveTrack, handlerDoorOf, type CommandTrack } from './commandTrack
 import { tellWrites } from './commandWrites.js';
 import { createRefusalKeeper } from './commandRefusalKeep.js';
 import { runCommandLookupPhase } from './commandLookupRun.js';
+import { createCommandTxGuard } from './commandTxGuard.js';
+import { loadAndVerifyCommandTargets, verifyCommandConditionalInputs } from './commandTargetVerify.js';
 
 export type { RefusalCode } from './commandErrors.js';
 export { registerCommandAnalytics, type BusinessCommandResult, type BusinessCommandStatus } from './businessCommandExecutionTypes.js';
@@ -714,131 +667,6 @@ async function executeUntraced(
                 )
               : undefined;
             const store = draft?.records ?? records;
-            /* A handler's reads asked together start together here, in the order asked, and the store beneath decides
-             whether they leave together: a writer that pipelines sends them in one flight, any other one by one. */
-            let operations = new TransactionOperations(true);
-            const cloneFast = <T>(value: T): T => {
-              if (value === null || typeof value !== 'object') return value;
-              if (value instanceof Date) return new Date(value.getTime()) as unknown as T;
-              if (value instanceof Uint8Array) return new Uint8Array(value) as unknown as T;
-              if (Array.isArray(value)) return value.map((item) => cloneFast(item)) as unknown as T;
-              const proto = Object.getPrototypeOf(value);
-              if (proto !== Object.prototype && proto !== null) return structuredClone(value);
-              const out = proto === null ? Object.create(null) : {};
-              for (const key of Object.keys(value)) out[key] = cloneFast((value as Record<string, unknown>)[key]);
-              return out as T;
-            };
-            const accept = <Request, Result>(
-              request: Request,
-              run: (snapshot: Request) => Promise<Result>,
-              read = false,
-            ): Promise<Result> => {
-              // Capture before joining the queue: handlers still own their arguments.
-              try {
-                const snapshot = carryServerRequest(request, scoped ? snapshotScopedData(request) : cloneFast(request));
-                return read ? operations.read(() => run(snapshot)) : operations.run(() => run(snapshot));
-              } catch (error) {
-                return operations.run(async () => {
-                  throw error;
-                });
-              }
-            };
-            // One audit row per target. A write to a target row is that target's;
-            // any other write is recorded on the target written most recently
-            // before it — the first target's, before any — so a handler that works
-            // record by record leaves each record's dependents on its own row.
-            const keyTexts = list.keys.map(commandKeyText);
-            const changes: unknown[][] = list.keys.map(() => []);
-            const changeJsons: string[][] = list.keys.map(() => []);
-            // The bytes each target's entries come to as one array, kept as they are added so a long audit is not walked again.
-            const changeBytes: number[] = list.keys.map(() => 1);
-            const chunkBytes: number[] = list.keys.map(() => 1);
-            const chunkNodes: number[] = list.keys.map(() => 1);
-            const AUDIT_CHUNK_MAX_NODES = 10_000;
-            let attributed = 0;
-            // What the audit keeps of each image. A public command's default is
-            // keys and column names only: an applicant's input is not the journal's
-            // to hold outside every role's ceiling unless the command says so.
-            const redact = command.audit?.redact ?? (command.public === true ? 'values' : undefined);
-            const redacted = Array.isArray(redact) ? new Set<string>(redact) : undefined;
-            const image = (row: unknown): unknown =>
-              !redact || !row || typeof row !== 'object' || Array.isArray(row)
-                ? row
-                : Object.fromEntries(
-                    Object.entries(row).map(([column, value]) => [
-                      column,
-                      redact === 'values' || redacted!.has(column) ? AUDIT_REDACTED : value,
-                    ]),
-                  );
-            const attribute = (key: unknown) => {
-              if (!many) return;
-              const index = keyTexts.indexOf(commandKeyText(key));
-              if (index >= 0) attributed = index;
-            };
-            const recordChange = (change: { resource: string; key?: unknown } & Record<string, unknown>) => {
-              if (change.resource === command.target) attribute(change.key);
-              const list = changes[attributed];
-              if (list.length >= changeCap) {
-                throw recordRefusalCause(
-                  new BusinessCommandExecutionError('invalid_result'),
-                  `Command "${request.command}" made more than ${changeCap.toLocaleString('en-US')} changes for one target; ` +
-                    `a command may change at most ${changeCap.toLocaleString('en-US')}${command.maxChanges === undefined ? ' unless it declares maxChanges' : ''} ` +
-                    `(up to ${AUDIT_TARGET_ENTRIES_MOST.toLocaleString('en-US')}), and its audit keeps 4 MiB.`,
-                );
-              }
-              try {
-                // Validate and canonicalize once; when redacting, redact the validated copy before measuring its stored form.
-                let snapped = snapshotCanonicalJson(change, AUDIT_TARGET_BYTES);
-                if (redact) {
-                  const copy = { ...(snapped.value as Record<string, unknown>) };
-                  let changed = false;
-                  for (const side of ['before', 'after']) {
-                    if (Object.hasOwn(copy, side)) {
-                      copy[side] = image(copy[side]);
-                      changed = true;
-                    }
-                  }
-                  if (changed) snapped = snapshotCanonicalJson(copy, AUDIT_TARGET_BYTES);
-                }
-                // Stored in pieces of AUDIT_PART_ENTRIES, each bounded by node count and bytes.
-                if (list.length % AUDIT_PART_ENTRIES === 0) {
-                  chunkBytes[attributed] = 1;
-                  chunkNodes[attributed] = 1;
-                }
-                const nextChunkNodes = chunkNodes[attributed] + snapped.nodes;
-                const nextChunkBytes = chunkBytes[attributed] + snapped.bytes + 1;
-                const nextTotalBytes = changeBytes[attributed] + snapped.bytes + 1;
-                if (nextChunkNodes > AUDIT_CHUNK_MAX_NODES || nextChunkBytes > AUDIT_TARGET_BYTES || nextTotalBytes > AUDIT_TARGET_BYTES)
-                  throw new Error('over the audit');
-                chunkNodes[attributed] = nextChunkNodes;
-                chunkBytes[attributed] = nextChunkBytes;
-                changeBytes[attributed] = nextTotalBytes;
-                list.push(snapped.value);
-                changeJsons[attributed].push(snapped.json);
-              } catch {
-                throw developerError(auditRefusal(request.command, change));
-              }
-            };
-            /* Under snapshot: true (REPEATABLE READ), rows read in this tx cannot silently move (conflicting UPDATE aborts
-               with 40001). Caching single-row reads by PK lets updateVia reuse the before-image instead of re-SELECTing. */
-            const snapshotRows = command.snapshot === true ? new Map<string, Record<string, unknown>>() : undefined;
-            const snapshotRowKey = (tableId: string, rowOrKey: Record<string, unknown>): string | undefined => {
-              const meta = authorized.catalog?.[tableId];
-              const exact = meta?.key.length ? canonicalKey(meta, rowOrKey) : undefined;
-              return exact ? `${tableId}\0${commandKeyText(exact)}` : undefined;
-            };
-            const rememberSnapshotRow = (tableId: string, row: Record<string, unknown>) => {
-              const k = snapshotRows ? snapshotRowKey(tableId, row) : undefined;
-              if (k !== undefined) snapshotRows!.set(k, { ...row });
-            };
-            const lookupSnapshotRow = (tableId: string, key: Record<string, string | number>) => {
-              const k = snapshotRows ? snapshotRowKey(tableId, key) : undefined;
-              return k !== undefined ? snapshotRows!.get(k) : undefined;
-            };
-            const forgetSnapshotRow = (tableId: string, key: Record<string, string | number> | undefined) => {
-              const k = snapshotRows && key ? snapshotRowKey(tableId, key) : undefined;
-              if (k !== undefined) snapshotRows!.delete(k);
-            };
             /* The target's revision, checked up front, or, for a command that declares `appendOnly`, at its first write to the
            target. `owed` holds each record whose refusal waits for that write, by key: decided from the revision the
            first read took (`movedSince`) and never read again, so a trigger or a digest column that its own child insert
@@ -846,284 +674,46 @@ async function executeUntraced(
            is refused up front, as every command was. */
             const lazyRevision =
               command.appendOnly === true && !(preparesInitial(command) || registeredAvailability(command) || authorized.machine?.verb);
-            const owed = new Set<string>();
-            const guardTarget = (key: Record<string, string | number>) => {
-              if (owed.delete(commandKeyText(key))) throw new BusinessCommandExecutionError('stale_record', 'not_applied', undefined, key);
-            };
-            /* The rows this command has made on its target, by key text: a public command's link names the one it made. */
-            const madeOnTarget: string[] = [];
-            /* The rows a trial would write, by table: what an import's check says each run would do. */
-            const trialWrites: Record<string, number> = {};
-            /* The tables this run changed a row of, told to the route with its answer (commandWrites.ts). */
-            const wroteTables = new Set<string>();
-            const tally = (table: string, rows: number) => {
-              if (rows > 0) wroteTables.add(table);
-              if (trial && rows > 0) trialWrites[table] = (trialWrites[table] ?? 0) + rows;
-            };
-            const { written: wroteOnTarget, wrote } = targetWrites(authorized, command.target);
-            /* One insert as the handler asked it, written through `write`: the store's own insert for one row, one row of
-             one statement for a batch (adapter.ts gathered), with the same stamps, footprint and audit either way. */
-            const insertVia = async (
-              request: InsertRequest,
-              write: (request: InsertRequest) => Promise<InsertResult>,
-            ): Promise<InsertResult> => {
-              checkCancelled();
-              const said = Object.keys(request.values);
-              request = machineInsert(authorized.machine, request, now(), authorized.catalog, authorized.timezone);
-              request = bindMoments(authorized, request);
-              const file = fileInsert(commandId, authorized, request);
-              let result: InsertResult;
-              try {
-                result = await write(request);
-              } catch (error) {
-                if (unproved(error)) footprintFault ??= footprintFailure(commandId, authorized, request);
-                throw error;
-              }
-              tally(request.table, 1);
-              forgetSnapshotRow(request.table, result.key);
-              if (request.table === command.target && result.key !== undefined) {
-                madeOnTarget.push(commandKeyText(result.key));
-                wrote(result.key, Object.keys(request.values), said);
-              }
-              if (auditing)
-                recordChange({
-                  operation: 'insert',
-                  resource: request.table,
-                  key: result.key,
-                  after: file ? { ...result.applied, ...file } : result.applied,
-                });
-              return result;
-            };
-            /* `me` in a `frozen` condition is this actor, read once and only where a condition says it (commandWhen.ts). */
-            let frozenPerson: Promise<QueryPerson | undefined> | undefined;
-            const frozenMe = authorized.machine?.frozenWhen
-              ? () =>
-                  (frozenPerson ??= whenPerson(
-                    store,
-                    authorized.actor,
-                    authorized.people,
-                    [...authorized.machine!.frozenWhen!.values()].map((rule) => rule.text),
-                  ))
-              : undefined;
-            /* One update, likewise. `read` is the audit's before image where a batch read them all in one statement:
-             a row it lacks a column of (a machine's `since`, added here) is read on its own, as a single update's is. */
-            const updateVia = async (
-              request: UpdateRequest,
-              write: (request: UpdateRequest) => Promise<UpdateResult>,
-              read?: (request: UpdateRequest) => QueryResult | undefined,
-              lockedBefore?: () => Record<string, unknown> | undefined,
-            ): Promise<UpdateResult> => {
-              checkCancelled();
-              if (request.table === command.target) guardTarget(request.key);
-              /* A frozen row (`frozen`, appModel.ts) takes no change, judged of the row as stored, before any write. */
-              await assertWriteNotFrozen(
-                authorized.machine?.frozenWhen,
-                store,
-                authorized.catalog,
-                request.table,
-                request.key,
-                now(),
-                frozenMe,
-              );
-              const said = Object.keys(request.values);
-              /* A machine's column moves along an edge of its graph, and its `since` with it. The audit's before image
-               is read with the state, in its one read, where the machine reads one. */
-              let seen: QueryResult | undefined;
-              request = await machineUpdate(
-                authorized.machine,
-                request,
-                store,
-                now(),
-                authorized.catalog,
-                authorized.timezone,
-                auditing ? Object.keys(request.values) : [],
-                (found) => (seen = found),
-              );
-              request = bindMoments(authorized, request);
-              seen ??= auditing ? read?.(request) : undefined;
-              // The before image is the audit's; a command that keeps none does not read it.
-              const audited = Object.keys(request.values);
-              const cachedBefore = !seen && auditing ? lookupSnapshotRow(request.table, request.key) : undefined;
-              let before = auditing
-                ? await resolveBeforeImage(store, request, audited, seen, cachedBefore, Boolean(lockedBefore))
-                : undefined;
-              let result: UpdateResult;
-              try {
-                result = await write(request);
-              } catch (error) {
-                if (isWriteConflict(error) && request.table === command.target) conflictKey = request.key;
-                else if (unproved(error)) footprintFault ??= footprintFailure(commandId, authorized, request);
-                throw error;
-              }
-              forgetSnapshotRow(request.table, request.key);
-              tally(request.table, result.affected);
-              if (result.affected === 0) return result;
-              if (!before && auditing && lockedBefore) {
-                const locked = lockedBefore();
-                before =
-                  locked && audited.every((c) => Object.hasOwn(locked, c)) ? { rows: [projectBeforeRow(locked, audited)] } : { rows: [] };
-              }
-              if (before && before.rows.length !== 1) {
-                throw recordRefusalCause(
-                  new BusinessCommandExecutionError('invalid_result'),
-                  `Command "${commandId}" updated ${request.table} by a key that matched ${before.rows.length} rows; an update names exactly one row by its primary key.`,
-                );
-              }
-              if (auditing)
-                recordChange({
-                  operation: 'update',
-                  resource: request.table,
-                  key: request.key,
-                  before: before!.rows[0],
-                  after: result.applied,
-                });
-              else if (request.table === command.target) attribute(request.key);
-              if (request.table === command.target) wrote(request.key, Object.keys(request.values), said);
-              if (scoped && request.table === command.target) {
-                const at = heldKey(request.key);
-                if (at) held.add(at);
-              }
-              return result;
-            };
-            /* A batch update's before images, read in one statement: every row it names, by its key. */
-            const beforeImages = (requests: readonly UpdateRequest[]) =>
-              auditing && requests.length ? readBatchBeforeImages(store, requests) : Promise.resolve(undefined);
-            /* A table the actor cannot read takes this command's new rows and gives nothing back (insertOnly): every
-             read, change and removal is refused, but an `elevate: { read }` table is read under the command's authority. */
-            const addingOnly = (table: string, reading = false) => {
-              const said = authorized.insertOnly?.get(table);
-              if (reading && command.elevate?.read.includes(table)) return;
-              if (said !== undefined) throw new BusinessCommandExecutionError('forbidden', 'not_applied', undefined, undefined, said);
-            };
-            // Audit explicit write intent, not trigger/default after-images. Deletions
-            // retain identity, not potentially sensitive fields from the deleted row.
-            const tx = Object.freeze<WriteTransaction>({
-              query: (request) =>
-                accept(
-                  request,
-                  async (request) => {
-                    checkCancelled();
-                    addingOnly(request.table, true);
-                    const result = await store.query(request);
-                    if (snapshotRows && result.rows.length === 1) rememberSnapshotRow(request.table, result.rows[0]);
-                    return result;
-                  },
-                  true,
-                ),
-              count: (table, filter) =>
-                accept(
-                  { table, filter },
-                  async ({ table, filter }) => {
-                    checkCancelled();
-                    addingOnly(table, true);
-                    return store.count(table, filter);
-                  },
-                  true,
-                ),
-              /* Sums and groups read as `count` reads, through the same store and its scope; a store that cannot say one
-               leaves this out, and the handler's db refuses (commandDb.ts). */
-              ...(store.aggregate
-                ? {
-                    aggregate: (request: AggregateRequest) =>
-                      accept(
-                        request,
-                        async (request) => {
-                          checkCancelled();
-                          addingOnly(request.table, true);
-                          return store.aggregate!(request);
-                        },
-                        true,
-                      ),
-                  }
-                : {}),
-              ...(store.cte
-                ? {
-                    cte: (request: CteRequest) =>
-                      accept(
-                        request,
-                        async (request) => {
-                          checkCancelled();
-                          for (const tbl of cteTables(request)) addingOnly(tbl, true);
-                          return store.cte!(request);
-                        },
-                        true,
-                      ),
-                  }
-                : {}),
-              insert: (request) => accept(request, (request) => insertVia(request, (request) => store.insert(request))),
-              update: (request) =>
-                accept(request, async (request) => {
-                  addingOnly(request.table);
-                  return updateVia(request, (request) => store.update(request));
-                }),
-              remove: (request) =>
-                accept(request, async (request) => {
-                  checkCancelled();
-                  if (command.public === true && !options.draft)
-                    throw recordRefusalCause(
-                      new BusinessCommandExecutionError('forbidden', 'not_applied', undefined, undefined, PUBLIC_REMOVAL),
-                      `a public submission removes no ${request.table} row: it may insert and update declared rows`,
-                    );
-                  addingOnly(request.table);
-                  if (request.table === command.target) guardTarget(request.key);
-                  await assertWriteNotFrozen(
-                    authorized.machine?.frozenWhen,
-                    store,
-                    authorized.catalog,
-                    request.table,
-                    request.key,
-                    now(),
-                    frozenMe,
-                  );
-                  const own = request.table === command.target ? heldKey(request.key) : undefined;
-                  if (own && !held.has(own)) await authorized.assertTarget?.(records, request.key);
-                  const result = await store.remove(request);
-                  forgetSnapshotRow(request.table, request.key);
-                  tally(request.table, result.affected);
-                  if (own) {
-                    held.delete(own);
-                    if (result.affected === 1) removed.add(own);
-                  }
-                  // A removed row's links end with it, in this transaction: a key reused later opens nothing minted before.
-                  const linked = authorized.linkedTables?.get(request.table);
-                  if (linked !== undefined && result.affected > 0 && typeof journal.revokeLinks === 'function')
-                    await journal.revokeLinks(authorized.actor.appId, linked, commandKeyText(request.key), undefined, now().getTime());
-                  if (auditing) recordChange({ operation: 'delete', resource: request.table, key: request.key });
-                  return result;
-                }),
-            });
-            /* The handler's `db` has a transaction with batches beside it; `context.tx`, the escape hatch, keeps its
-             one-row surface. A batch: each row through everything above, its write one row of one statement. A store
-             that carries none (a draft, a SQLite row scope) leaves these out, and the db writes a row at a time. */
-            const batched = Object.freeze<WriteTransaction>({
-              ...tx,
-              ...(store.insertMany
-                ? {
-                    insertMany: (requests: readonly InsertRequest[]) =>
-                      accept(requests, (requests) => gathered(requests, insertVia, (rows) => store.insertMany!(rows))),
-                  }
-                : {}),
-              ...(store.updateMany
-                ? {
-                    updateMany: (requests: readonly UpdateRequest[]) =>
-                      accept(requests, async (requests) => {
-                        for (const request of requests) addingOnly(request.table);
-                        const defer = scoped && auditing && requests.length >= 2;
-                        const read = defer ? undefined : await beforeImages(requests);
-                        let i = 0;
-                        return collectLockedBefores((sink) =>
-                          gathered(
-                            requests,
-                            (req, write) => {
-                              const at = i++;
-                              return updateVia(req, write, read, defer ? () => sink.rows?.[at] : undefined);
-                            },
-                            (rows) => store.updateMany!(rows),
-                          ),
-                        );
-                      }),
-                  }
-                : {}),
+            const {
+              tx,
+              batched,
+              accept,
+              finishOperations,
+              resetOperations,
+              attribute,
+              rememberSnapshotRow,
+              markOwed,
+              madeOnTarget,
+              trialWrites,
+              wroteTables,
+              wroteOnTarget,
+              buildAudits,
+            } = createCommandTxGuard({
+              commandId,
+              command,
+              authorized,
+              keys: list.keys,
+              many,
+              scoped,
+              auditing,
+              trial,
+              changeCap,
+              hasDraft: Boolean(options.draft),
+              records,
+              store,
+              journal,
+              held,
+              removed,
+              heldKey,
+              now,
+              checkCancelled,
+              unproved,
+              onConflictKey: (key) => {
+                conflictKey = key;
+              },
+              onFootprintFault: (compute) => {
+                footprintFault ??= compute();
+              },
             });
             try {
               // A command that names a record gets it read here, in this transaction,
@@ -1138,275 +728,39 @@ async function executeUntraced(
                refuses that) or wait on it. Buffered in order while reads run (including Promise.all waves) and flushed
                in one batch before COMMIT, so audited reads never serialize a command's pipelined queries. */
               const { heldAudits, heldAudit } = holdCommandReadAudit(authorized.readAudit, journal.appendReadAudit?.bind(journal));
-              /* The target is the one read of the executor's own that the read audit hears: the person acted on that
-               record, so it is a line under this command whether or not a lookup or the handler reads it too. */
-              const auditedTarget = authorized.audited?.tables.get(command.target);
-              const targets: UntypedRow[] = [];
-              /* `me` in the command's `when` and its inputs' is this actor (commandWhen.ts whenPerson), read once; it
-               carries the tenant's profile, which an input's record part may compare with. */
-              const person =
-                command.targets !== 'none' && !creating
-                  ? await whenPerson(tx, authorized.actor, authorized.people, [
-                      command.when,
-                      authorized.machine?.frozenWhen?.get(command.target)?.text,
-                      ...command.fields.map((field) => (field.type === 'group' ? undefined : field.when)),
-                    ])
-                  : undefined;
-              const me = authorized.tenant
-                ? { ...(person ?? { email: authorized.actor.email ?? null }), tenant: authorized.tenant }
-                : person;
-              if (command.targets !== 'none' && !creating) {
-                for (const [index, key] of list.keys.entries()) {
-                  checkCancelled();
-                  const refused = (code: 'not_found' | 'stale_record' | 'ineligible_state') =>
-                    new BusinessCommandExecutionError(code, 'not_applied', undefined, key);
-                  const exact = canonicalKey(table, key);
-                  if (!exact) throw refused('not_found');
-                  /* The row as `when` admits it, in one read: the common case, an
-               eligible target, is then one statement where it was a read and
-               a count. Only a row it does not admit is read again by its key
-               alone, to say which refusal it is — not found, moved, or not in
-               the state `when` requires — in that order, as before. A `when`
-               that reads a rollup or a computed column is judged once the row
-               is read (commandWhen.ts), in this transaction all the same. */
-                  const when = command.when === undefined ? undefined : compileWhen(table, command.when, now(), me);
-                  const derives = Boolean(when?.derived.size);
-                  const [named] = keyFilter(exact).groups;
-                  let found =
-                    when && !when.none && !derives
-                      ? await tx.query({
-                          table: command.target,
-                          ...(authorized.versionField === undefined ? { binary: true as const } : {}),
-                          limit: 2,
-                          offset: 0,
-                          filter: { groups: when.filter.groups.length ? when.filter.groups.map((group) => [...named, ...group]) : [named] },
-                        })
-                      : undefined;
-                  let eligible = found?.rows.length === 1;
-                  if (!eligible)
-                    found = await tx.query({
-                      table: command.target,
-                      ...(authorized.versionField === undefined ? { binary: true as const } : {}),
-                      filter: keyFilter(exact),
-                      limit: 2,
-                      offset: 0,
-                    });
-                  if (!found!.rows.length) {
-                    // Hidden or absent: a hidden one is refused as the row scope refuses it.
-                    if (track !== undefined) await authorized.assertTarget?.(records, key);
-                    throw refused('not_found');
-                  }
-                  if (found!.rows.length !== 1) {
-                    throw recordRefusalCause(
-                      new BusinessCommandExecutionError('invalid_result'),
-                      `Command "${commandId}"'s target key matched ` +
-                        `${found!.rows.length} rows of ${command.target}; a target names exactly one row.`,
-                    );
-                  }
-                  /* A frozen row (`frozen`, appModel.ts) takes no command at all, one that only reads it included: judged
-               of the row as stored, before the command's own `when`, so the refusal says what the record is. */
-                  const frozenRule = authorized.machine?.frozenWhen?.get(command.target);
-                  if (
-                    frozenRule &&
-                    (await rowFrozen(
-                      tx,
-                      authorized.catalog,
-                      command.target,
-                      exact,
-                      frozenRule,
-                      now(),
-                      me,
-                      normalizeRow(table, found!.rows[0]),
-                    ))
-                  )
-                    throw new BusinessCommandExecutionError('frozen', 'not_applied', undefined, key, frozenRule.said);
-                  /* The revision the request holds is the row's as read now: its
-               version column, or the digest of the row (commandRevision.ts),
-               taken before the row is normalized, as prepare takes it. A job
-               names none: it acts on the row as it is. */
-                  let movedSince = false;
-                  if (authorized.actor.kind !== 'service' && authorized.actor.kind !== 'public') {
-                    const revision = rowRevision(found!.rows[0], authorized.versionField);
-                    if (revision === undefined) {
-                      throw recordRefusalCause(
-                        new BusinessCommandExecutionError('invalid_result'),
-                        `Command "${commandId}" could not take the revision of its ` +
-                          `${command.target} row${authorized.versionField === undefined ? '' : ` from its version column "${authorized.versionField}"`}.`,
-                      );
-                    }
-                    /* A command is refused here, before the handler, if the record moved since the request read it. One that
-                   declares `appendOnly` is adding child rows — a note, a comment, an attachment — and has nothing of the
-                   target's to overwrite; under churn on the record every retry was refused for a change it never touched.
-                   It is refused at its first write to the target instead (`guardTarget`), so a stale one that does write a
-                   target field still is. A verb of a machine, and a command whose form was prefilled from the record,
-                   depend on the record as the person saw it and keep the check up front. */
-                    if (!lazyRevision) {
-                      if (revision !== list.expectedVersions[index]) throw refused('stale_record');
-                    } else {
-                      movedSince = revision !== list.expectedVersions[index];
-                      if (movedSince) owed.add(commandKeyText(exact));
-                    }
-                  }
-                  const row = normalizeRow(table, found!.rows[0]) as UntypedRow;
-                  rememberSnapshotRow(command.target, found!.rows[0]);
-                  if (auditedTarget && !lookupAudited.has(commandKeyText(exact)))
-                    await auditCommandRead(heldAudit, request.command, {
-                      ...auditedTarget,
-                      keys: table.key,
-                      groups: keyFilter(exact).groups,
-                      rows: [row],
-                    });
-                  let derivedFailure: DerivedFailure | undefined;
-                  if (when !== undefined && derives)
-                    [eligible] = await whenHolds(
-                      tx,
-                      catalog!,
-                      command.target,
-                      when,
-                      [row],
-                      now(),
-                      (_row, failure) => (derivedFailure = failure),
-                    );
-                  /* A timer's run is its stay's: still in the state it waited in, at the instant it was swept for, and,
-                 for a resource's `at` (appAt.ts), still matching its when — judged in this transaction. */
-                  if (options.timer) {
-                    const timer = options.timer;
-                    if (
-                      (timer.column !== undefined && String(row[timer.column]) !== timer.state) ||
-                      String(row[timer.since]) !== timer.enteredAt
-                    )
-                      throw refused('ineligible_state');
-                    if (timer.when !== undefined) {
-                      const holds = compileWhen(table, timer.when, now());
-                      const still = holds.none
-                        ? 0
-                        : (
-                            await tx.query({
-                              table: command.target,
-                              limit: 2,
-                              offset: 0,
-                              filter: {
-                                groups: holds.filter.groups.length ? holds.filter.groups.map((group) => [...named, ...group]) : [named],
-                              },
-                            })
-                          ).rows.length;
-                      if (still !== 1) throw refused('ineligible_state');
-                    }
-                  }
-                  /* A record that moved and no longer qualifies is stale first, as the up-front check always said. */
-                  if (movedSince && when !== undefined && !eligible) throw refused('stale_record');
-                  if (when !== undefined && !eligible) {
-                    /* Say which part of the `when` the record fails, in the App's words for the column and only to a person
-                   who reads it; the generic sentence stays where it cannot be said. */
-                    const stored = failingCondition(table, when, row);
-                    /* A computed column is no column of the table: it may be said when everything it is computed from is
-                     the person's to read, and its value is the one the `when` was judged by. */
-                    const computed = derivedFailure && table.derived?.computed[derivedFailure.condition.column];
-                    const reads = typeof computed === 'object' ? computed.reads : undefined;
-                    const why = whenRefusalSentence(
-                      catalog![command.target].saying,
-                      stored ?? derivedFailure?.condition,
-                      row,
-                      (column) =>
-                        !stored && reads
-                          ? reads.every((read) => Object.hasOwn(table.kinds, read) && mayReadTargetColumn(authorized.actor, read))
-                          : mayReadTargetColumn(authorized.actor, column),
-                      stored ? undefined : derivedFailure,
-                    );
-                    throw why === undefined
-                      ? refused('ineligible_state')
-                      : new BusinessCommandExecutionError('ineligible_state', 'not_applied', undefined, key, why);
-                  }
-                  /* A verb of the target's machine runs only from a state that lists it: the graph is its precondition. */
-                  const graph = authorized.machine?.verb && authorized.machine.tables.get(command.target);
-                  if (graph && !authorized.machine!.verb!.from.has(String(row[graph.column]))) {
-                    const allowed = [...authorized.machine!.verb!.from];
-                    const cond =
-                      allowed.length === 1
-                        ? ({ column: graph.column, op: '=', value: allowed[0] } as const)
-                        : ({ column: graph.column, op: 'in', value: allowed } as const);
-                    const why = whenRefusalSentence(catalog![command.target].saying, cond, row, (col) =>
-                      mayReadTargetColumn(authorized.actor, col),
-                    );
-                    throw recordRefusalCause(
-                      why === undefined
-                        ? refused('ineligible_state')
-                        : new BusinessCommandExecutionError('ineligible_state', 'not_applied', undefined, key, why),
-                      `Command "${request.command}" is a verb of the machine of "${command.target}" ` +
-                        `from ${allowed.map((state) => `"${state}"`).join(', ')}, and the record is "${String(row[graph.column])}".`,
-                    );
-                  }
-                  targets.push(row);
-                }
-                if (lookupHeld) throw new BusinessCommandExecutionError('stale_record', 'not_applied', undefined, list.keys[0]);
-              }
-              /* An input asked only where its `when` holds, where that `when` reads the record or the tenant: each
-               `record.<path>` part judged of the record in this transaction (following its references as the actor
-               reads them), each `tenant.<column>` of the profile the request read, and the rest over the draft — the
-               form's truths are judged again here, whatever it was told. A value for one the draft hides is refused,
-               as is a required one left empty where it is shown; each names its field, as the form's own checks do. */
-              const conditional = command.fields.filter(
-                (field) =>
-                  field.type !== 'group' &&
-                  field.type !== 'lines' &&
-                  field.when !== undefined &&
-                  readsRecord(field.when) &&
-                  (targets.length === 1 || !readsTarget(field.when)),
-              );
-              if (conditional.length) {
-                const bound: Record<string, BoundCondition> = {};
-                for (const field of conditional) {
-                  bound[field.name] = await bindRecord(
-                    (field as { when: string }).when,
-                    `input "${field.name}"`,
-                    (comparison) =>
-                      targets.length === 1
-                        ? recordPartHolds(tx, catalog!, command.target, comparison, targets[0], now(), me)
-                        : Promise.resolve(false),
-                    now(),
-                    command.fields,
-                    authorized.tenant ?? {},
-                  );
-                }
-                try {
-                  judgeDraft(command, (input ?? {}) as Record<string, unknown>, bound, now());
-                } catch (error) {
-                  if (error instanceof DraftRefusal)
-                    throw new BusinessCommandExecutionError('invalid_input', 'not_applied', error.path, undefined, error.said);
-                  throw error;
-                }
-                checkCancelled();
-              }
-              /* An option the tenant's profile does not offer (its `when`), refused as no choice whatever the form drew. */
-              const withheldChoice = withheldAnswer(
-                withheldOptions(command.fields, authorized.tenant ?? {}),
-                (input ?? {}) as Record<string, unknown>,
-              );
-              if (withheldChoice)
-                throw new BusinessCommandExecutionError(
-                  'invalid_input',
-                  'not_applied',
-                  withheldChoice.path,
-                  undefined,
-                  withheldChoice.reason,
-                );
-              /* Answers to questions defined in rows, judged against the rows as they stand in this
-             transaction and in the reader's tenant, whatever the form drew. */
-              const unanswered = await definedAnswerBreak(tx, catalog!, command, input, targets.length === 1 ? targets[0] : undefined);
-              if (unanswered)
-                throw new BusinessCommandExecutionError('invalid_input', 'not_applied', unanswered.path, undefined, unanswered.reason);
-              /* A pick from a table's rows names a row this reader reads here and now, and a member is one of this tenant's. */
-              const unsourced = (await sourcedChoiceBreak(tx, command, input)) ?? (await memberBreak(command, input, authorized.members));
-              if (unsourced)
-                throw new BusinessCommandExecutionError('invalid_input', 'not_applied', unsourced.path, undefined, unsourced.reason);
-              refBroken = await referenceQueryBreak(tx, catalog!, command, input, {
-                targets,
-                now: now(),
-                me,
-                actor: authorized.actor,
-                people: authorized.people,
+              const { targets, me } = await loadAndVerifyCommandTargets({
+                commandId,
+                command,
+                authorized,
+                catalog,
+                table,
+                keys: list.keys,
+                expectedVersions: list.expectedVersions,
+                creating,
+                track,
+                lazyRevision,
+                lookupAudited,
+                lookupHeld,
+                timer: options.timer,
+                tx,
+                records,
+                heldAudit,
+                now,
+                checkCancelled,
+                rememberSnapshotRow,
+                markOwed,
               });
-              checkCancelled();
+              refBroken = await verifyCommandConditionalInputs({
+                command,
+                authorized,
+                catalog,
+                targets,
+                input,
+                me,
+                tx,
+                now,
+                checkCancelled,
+              });
               const available = await evaluateCommandAvailability({
                 command,
                 commandId: request.command,
@@ -1686,7 +1040,7 @@ async function executeUntraced(
                   }
                 }
               }
-              await operations.finish();
+              await finishOperations();
               checkCancelled();
               /* A verb leaves its record in one of the states it leads to, or where it was. */
               const graph = authorized.machine?.verb?.to.size ? authorized.machine.tables.get(command.target) : undefined;
@@ -1737,7 +1091,7 @@ async function executeUntraced(
                   ? await resolveCommandEffects(events, result, () => {
                       /* The handler's queue was finished above, once its writes had settled; the projection's reads take a
                        fresh one on the same transaction, finished below, so a read it leaves in flight cannot outlive it. */
-                      operations = new TransactionOperations(true);
+                      resetOperations();
                       return {
                         db: effectProjectionDb(
                           createCommandDb({
@@ -1753,7 +1107,7 @@ async function executeUntraced(
                       };
                     })
                   : undefined;
-                await operations.finish();
+                await finishOperations();
                 eventBatch = events ? projectCommandEvents(events, result, resolved) : undefined;
               } catch (error) {
                 // A body over its limit, or a projection that wrote or read past the grants, is the author's to fix: by name.
@@ -1781,32 +1135,11 @@ async function executeUntraced(
               const id = randomUUID();
               const completedAt = now().toISOString();
               // One receipt names every target through its audit rows, in order.
-              const framedAudit = Boolean((publicActor && eventBatch?.length) || authorized.actor.scope);
-              const audits = list.keys.map((key, index) => {
-                if (!framedAudit) {
-                  const entries = changeJsons[index];
-                  const changesJson = `[${entries.slice(0, AUDIT_PART_ENTRIES).join(',')}]`;
-                  const parts: string[] = [];
-                  for (let from = AUDIT_PART_ENTRIES; from < entries.length; from += AUDIT_PART_ENTRIES)
-                    parts.push(`[${entries.slice(from, from + AUDIT_PART_ENTRIES).join(',')}]`);
-                  return {
-                    target: receiptOwner ? resource : authorized.resource,
-                    keyJson: canonicalCommandJson(key, 8192),
-                    changesJson,
-                    ...(parts.length ? { changesParts: Object.freeze(parts) } : {}),
-                  };
-                }
-                return {
-                  target: receiptOwner ? resource : authorized.resource,
-                  keyJson: canonicalCommandJson(key, 8192),
-                  ...splitAudit(changes[index], (head) =>
-                    publicActor && eventBatch?.length
-                      ? commandVisitorAudit(flags, head)
-                      : authorized.actor.scope
-                        ? scopedAudit(authorized.actor.scope, head)
-                        : head,
-                  ),
-                };
+              const audits = buildAudits({
+                target: receiptOwner ? resource : authorized.resource,
+                publicActor,
+                hasEvents: Boolean(eventBatch?.length),
+                flags,
               });
               const actorKind = madeAs;
               if (wroteOnTarget.size)
@@ -1854,7 +1187,7 @@ async function executeUntraced(
               if (wroteIds.every((table) => table !== undefined)) tellWrites(id, wroteIds as string[]);
               return answer(id, scoped ? result : JSON.parse(resultJson), false);
             } catch (error) {
-              await operations.finish().catch(() => {});
+              await finishOperations().catch(() => {});
               throw error;
             }
           }),

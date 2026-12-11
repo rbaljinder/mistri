@@ -123,6 +123,10 @@ import { burnClaimsOnSignOut } from '../forms/formLink.js';
 import { secureRequest } from '../forms/savedForms.js';
 import { mountTenantAuthHttpApi, type TenantAuthHttpApiMount } from './tenantAuthHttpApi.js';
 import { createTenantAuthCustomDomains, isCustomDomainStore } from './tenantAuthHttpDomains.js';
+import { createTenantAuthUsageHandler } from './tenantAuthHttpUsage.js';
+import { createTenantAuthAuditLogHandler, TENANT_AUDIT_LOG_PATH } from './tenantAuthHttpAuditLog.js';
+import type { TenantUsageMountOptions } from './tenantAuthHttpUsage.js';
+import type { TenantAuditLogMountOptions } from './tenantAuthHttpAuditLog.js';
 import { createTenantAuthPublicHandlers } from './tenantAuthHttpPublic.js';
 import { createTenantReadAuditService, openTenantAuthOutbound, openTenantAuthPrimaryMail } from './tenantAuthHttpServices.js';
 import { createTenantAuthShell, resolveVisitorComponents } from './tenantAuthHttpShell.js';
@@ -198,6 +202,8 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
       'usedStorageBytes',
       'billing',
       'customDomains',
+      'usage',
+      'auditLog',
     ]);
     if (raw.jobsMode !== undefined && raw.jobsMode !== 'auto' && raw.jobsMode !== 'manual' && raw.jobsMode !== 'disabled')
       return denyTenant();
@@ -861,6 +867,37 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
     });
     const { customDomainsBasePath, customDomainsHandler } = customDomainsHttp;
     closeAutoCustomDomains = customDomainsHttp.close;
+    const usageHttp = createTenantAuthUsageHandler({
+      usageConfig: raw.usage as TenantUsageMountOptions | undefined,
+      effectiveQuotaPolicy,
+      quotaCache: raw.quotaCache as Parameters<typeof createTenantAuthUsageHandler>[0]['quotaCache'],
+      usedStorageBytes: raw.usedStorageBytes as Parameters<typeof createTenantAuthUsageHandler>[0]['usedStorageBytes'],
+      brandingEditors: branding?.declaration.editors,
+      domainEditors: domains?.editors,
+      enrollment,
+      verify,
+      active,
+      now,
+      mappedHost,
+      memberOf,
+    });
+    const { usagePath, usageHandler } = usageHttp;
+    const auditLogConfig = (raw.auditLog as TenantAuditLogMountOptions | undefined) ?? {};
+    const auditLogBasePath = (auditLogConfig.basePath ?? TENANT_AUDIT_LOG_PATH).replace(/\/+$/, '') || TENANT_AUDIT_LOG_PATH;
+    const auditLogHandler = createTenantAuthAuditLogHandler({
+      ...auditLogConfig,
+      runtime: {
+        source: captured.source,
+        brandingEditors: branding?.declaration.editors,
+        domainEditors: domains?.editors,
+        enrollment,
+        verify,
+        active,
+        now,
+        mappedHost,
+        memberOf,
+      },
+    });
     /* Whether this request is a visitor's read: an address it carries, or this App's mapped host, on a read's route. */
     /* The requests on this App's mapped host that carry a session pinned to it (auth/hostHandoff.ts), noted once at
        the mapped host's gate: a member's reads there are a member's, never answered as the visitor's. */
@@ -1112,10 +1149,14 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
         const isCustomDomainRoute = Boolean(
           customDomainsHandler && (path === customDomainsBasePath || path.startsWith(`${customDomainsBasePath}/`)),
         );
-        if (isWebhookRoute || isCustomDomainRoute) {
+        const isUsageRoute = Boolean(usageHandler && path === usagePath);
+        const isAuditLogRoute = path === auditLogBasePath || path.startsWith(`${auditLogBasePath}/`);
+        if (isWebhookRoute || isCustomDomainRoute || isUsageRoute || isAuditLogRoute) {
           if (doorRefusal(req, bound, { writing: writes(req), origin: 'writes', sameSite: true, json: false })) return refuse(403);
           if (isWebhookRoute && (await webhooksHandler!(req, res))) return;
           if (isCustomDomainRoute && (await customDomainsHandler!(req, res))) return;
+          if (isUsageRoute && (await usageHandler!(req, res))) return;
+          if (isAuditLogRoute && (await auditLogHandler(req, res))) return;
         }
         if (!whoami && !native) {
           dispatchData(req, res);

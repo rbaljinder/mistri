@@ -16,6 +16,7 @@ export interface Plan {
   adapter: DeployTargetAdapter;
   descriptor: TargetDescriptor;
   config: DeployConfig;
+  environment?: string;
   git: { sha: string | null; dirty: boolean };
   findings: CheckFinding[];
   secrets: { present: string[]; missing: string[]; optionalUnset: string[] };
@@ -34,7 +35,7 @@ const SAFETY = 'migration-breaks-running-code';
 const WARNINGS_SHOWN = 3;
 
 export async function makePlan(runner: DeployRunner, flags: DeployFlags, request: Partial<DeployConfig> = {}): Promise<Plan> {
-  const stored = readConfig(flags.dir);
+  const stored = readConfig(flags.dir, process.env, flags.env);
   const config: DeployConfig = { ...stored, ...request, ...(flags.backupCheck !== undefined ? { backupCheck: flags.backupCheck } : {}) };
   if (flags.smoke !== undefined) config.smoke = flags.smoke;
   const adapter = adapterFor(flags.dir, config, flags.target);
@@ -94,6 +95,7 @@ export async function makePlan(runner: DeployRunner, flags: DeployFlags, request
     adapter,
     descriptor,
     config,
+    ...(config.environment ? { environment: config.environment } : {}),
     git,
     findings,
     connections,
@@ -118,6 +120,7 @@ export function planLines(plan: Plan, flags: DeployFlags): string[] {
   const { descriptor } = plan;
   return [
     `Deploy ${descriptor.name} to ${descriptor.url}`,
+    ...(plan.environment ? [`  environment   ${plan.environment}`] : []),
     `  instance      ${descriptor.capacity}`,
     `  commit        ${plan.git.sha?.slice(0, 9) ?? 'none'}${plan.git.dirty ? ' (uncommitted changes)' : ''}`,
     `  check         ${plan.findings.filter((found) => found.severity === 'error').length} errors, ${plan.findings.filter((found) => found.severity === 'warning').length} warnings`,

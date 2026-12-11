@@ -2,9 +2,9 @@ import { type ChildProcess } from 'node:child_process';
 import { spawn } from './support/spawned';
 import { once } from 'node:events';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
+import { withFreePort } from './support/freePort';
 import { CRM, CRM_CLOCK, CRM_DB, expect, type Page, test } from './support/ownServers';
 import { startSavedFormApp } from './support/savedFormServer';
 import { scalar } from './support/db';
@@ -28,50 +28,12 @@ const address = (page: Page) => {
   return url.pathname + url.search;
 };
 
-async function freePort(): Promise<number> {
-  const probe = createServer();
-  await new Promise<void>((done, fail) => {
-    probe.once('error', fail);
-    probe.listen(0, '127.0.0.1', done);
-  });
-  const port = (probe.address() as { port: number }).port;
-  await new Promise<void>((done) => probe.close(() => done()));
-  return port;
-}
-
 /** Compass over this worker's CRM copy, placed by `flags`. */
 async function startCompass(flags: readonly string[]): Promise<{ origin: string; stop: () => Promise<void> }> {
   const directory = mkdtempSync(join(tmpdir(), 'mistri-mounts-'));
   const config = join(directory, 'crm.json');
   writeFileSync(config, JSON.stringify({ connections: [{ name: 'crm', url: CRM_DB, writable: true }] }));
-  const port = await freePort();
-  const child: ChildProcess = spawn(
-    process.execPath,
-    [
-      '--import',
-      'tsx',
-      resolve('packages/mistri/src/server/index.ts'),
-      '--config',
-      config,
-      '--app',
-      'test/fixtures/apps/crm',
-      '--port',
-      String(port),
-      ...flags,
-    ],
-    {
-      env: { ...process.env, MISTRI_OPEN: '0', XDG_CONFIG_HOME: join(directory, 'xdg'), MISTRI_CLOCK: CRM_CLOCK },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    },
-  );
-  let log = '';
-  child.stdout!.on('data', (chunk) => {
-    log += String(chunk);
-  });
-  child.stderr!.on('data', (chunk) => {
-    log += String(chunk);
-  });
-  const stop = async () => {
+  const stopChild = async (child: ChildProcess) => {
     if (child.exitCode === null && child.signalCode === null) {
       const closed = once(child, 'close');
       child.kill('SIGTERM');
@@ -82,17 +44,55 @@ async function startCompass(flags: readonly string[]): Promise<{ origin: string;
         clearTimeout(force);
       }
     }
-    rmSync(directory, { recursive: true, force: true });
   };
-  const deadline = Date.now() + 30_000;
-  while (!log.includes('Listening on ')) {
-    if (Date.now() > deadline || child.exitCode !== null) {
-      await stop();
-      throw new Error(`Compass did not start: ${log}`);
-    }
-    await new Promise((done) => setTimeout(done, 100));
+  try {
+    return await withFreePort(async (port) => {
+      const child: ChildProcess = spawn(
+        process.execPath,
+        [
+          '--import',
+          'tsx',
+          resolve('packages/mistri/src/server/index.ts'),
+          '--config',
+          config,
+          '--app',
+          'test/fixtures/apps/crm',
+          '--port',
+          String(port),
+          ...flags,
+        ],
+        {
+          env: { ...process.env, MISTRI_OPEN: '0', XDG_CONFIG_HOME: join(directory, 'xdg'), MISTRI_CLOCK: CRM_CLOCK },
+          stdio: ['ignore', 'pipe', 'pipe'],
+        },
+      );
+      let log = '';
+      child.stdout!.on('data', (chunk) => {
+        log += String(chunk);
+      });
+      child.stderr!.on('data', (chunk) => {
+        log += String(chunk);
+      });
+      const deadline = Date.now() + 30_000;
+      while (!log.includes('Listening on ')) {
+        if (Date.now() > deadline || child.exitCode !== null) {
+          await stopChild(child);
+          throw new Error(`Compass did not start: ${log}`);
+        }
+        await new Promise((done) => setTimeout(done, 100));
+      }
+      return {
+        origin: `http://127.0.0.1:${port}`,
+        stop: async () => {
+          await stopChild(child);
+          rmSync(directory, { recursive: true, force: true });
+        },
+      };
+    });
+  } catch (error) {
+    rmSync(directory, { recursive: true, force: true });
+    throw error;
   }
-  return { origin: `http://127.0.0.1:${port}`, stop };
 }
 
 /* The server's own requests a page made outside the base: its API, host modules
@@ -280,45 +280,65 @@ test('the main App at the root beside another under its id', async ({ page }) =>
       nav: ['work'],
     }),
   );
-  const port = await freePort();
-  const child = spawn(
-    process.execPath,
-    [
-      '--import',
-      'tsx',
-      resolve('packages/mistri/src/server/index.ts'),
-      '--config',
-      config,
-      '--app',
-      'examples/apps/tick',
-      '--app',
-      desk,
-      '--mount',
-      'tick=/',
-      '--port',
-      String(port),
-    ],
-    {
-      env: { ...process.env, MISTRI_OPEN: '0', XDG_CONFIG_HOME: join(directory, 'xdg') },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    },
-  );
-  let log = '';
-  child.stdout!.on('data', (chunk) => {
-    log += String(chunk);
-  });
-  child.stderr!.on('data', (chunk) => {
-    log += String(chunk);
-  });
-  try {
-    const deadline = Date.now() + 30_000;
-    while (!log.includes('Listening on ')) {
-      if (Date.now() > deadline || child.exitCode !== null) throw new Error(`the suite did not start: ${log}`);
-      await new Promise((done) => setTimeout(done, 100));
+  const stopChild = async (child: ChildProcess) => {
+    if (child.exitCode === null && child.signalCode === null) {
+      const closed = once(child, 'close');
+      child.kill('SIGTERM');
+      const force = setTimeout(() => child.kill('SIGKILL'), 5000);
+      try {
+        await closed;
+      } finally {
+        clearTimeout(force);
+      }
     }
+  };
+  let child: ChildProcess | undefined;
+  try {
+    const started = await withFreePort(async (port) => {
+      const candidate = spawn(
+        process.execPath,
+        [
+          '--import',
+          'tsx',
+          resolve('packages/mistri/src/server/index.ts'),
+          '--config',
+          config,
+          '--app',
+          'examples/apps/tick',
+          '--app',
+          desk,
+          '--mount',
+          'tick=/',
+          '--port',
+          String(port),
+        ],
+        {
+          env: { ...process.env, MISTRI_OPEN: '0', XDG_CONFIG_HOME: join(directory, 'xdg') },
+          stdio: ['ignore', 'pipe', 'pipe'],
+        },
+      );
+      let log = '';
+      candidate.stdout!.on('data', (chunk) => {
+        log += String(chunk);
+      });
+      candidate.stderr!.on('data', (chunk) => {
+        log += String(chunk);
+      });
+      const deadline = Date.now() + 30_000;
+      while (!log.includes('Listening on ')) {
+        if (Date.now() > deadline || candidate.exitCode !== null) {
+          await stopChild(candidate);
+          throw new Error(`the suite did not start: ${log}`);
+        }
+        await new Promise((done) => setTimeout(done, 100));
+      }
+      return { child: candidate, port, getLog: () => log };
+    });
+    child = started.child;
+    const { port, getLog } = started;
     // Where each is, said where the person who started it is looking.
-    await expect.poll(() => log).toContain(`Tick: http://localhost:${port}/\n`);
-    await expect.poll(() => log).toContain(`Desk: http://localhost:${port}/desk\n`);
+    await expect.poll(getLog).toContain(`Tick: http://localhost:${port}/\n`);
+    await expect.poll(getLog).toContain(`Desk: http://localhost:${port}/desk\n`);
     const origin = `http://127.0.0.1:${port}`;
     await page.goto(`${origin}/tasks/1`);
     await expect(page.locator('html')).not.toHaveAttribute('data-starting', { timeout: 60_000 });
@@ -331,16 +351,7 @@ test('the main App at the root beside another under its id', async ({ page }) =>
     await expect(page.getByRole('main').getByText('Plan the week').first()).toBeVisible();
     await expect.poll(() => address(page)).toBe('/desk/work/1');
   } finally {
-    if (child.exitCode === null) {
-      const closed = once(child, 'close');
-      child.kill('SIGTERM');
-      const force = setTimeout(() => child.kill('SIGKILL'), 5000);
-      try {
-        await closed;
-      } finally {
-        clearTimeout(force);
-      }
-    }
+    if (child) await stopChild(child);
     rmSync(directory, { recursive: true, force: true });
   }
 });

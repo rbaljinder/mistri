@@ -40,6 +40,7 @@ import { policyLiveScopeOf, type AppPolicyContext } from '../policy/appPolicyCon
 import { connectionHub, liveOffResources, liveSyncOn } from './liveBinding.js';
 import { keyText, scopeFingerprint, viaClosure, type LiveAuthority, type LiveGrant } from './liveFilter.js';
 import { guard, type LiveHub } from './liveHub.js';
+import { appScopeKey, defaultLivePresenceRegistry, livePresenceEnabled } from './livePresence.js';
 import { openLiveStream } from './liveStream.js';
 
 export const LIVE_PATH = '/api/live';
@@ -224,6 +225,20 @@ export async function liveRoute(ctx: RequestContext): Promise<boolean> {
     if (resolved.connections.join('\u0000') !== first.connections.join('\u0000')) throw new AppAccessDenied();
     return kept.map((index) => resolved.authority[index]);
   };
+  const authenticatedId = typeof identity.id === 'string' && identity.id.trim() ? identity.id.trim() : undefined;
+  const headerTab = typeof req.headers['x-mistri-tab'] === 'string' ? req.headers['x-mistri-tab'].trim() : '';
+  const queryTab = ctx.url.searchParams.get('tabId')?.trim() ?? '';
+  const tabId = (headerTab || queryTab || undefined)?.slice(0, 128);
+  const presence =
+    authenticatedId && livePresenceEnabled(app)
+      ? {
+          registry: defaultLivePresenceRegistry(),
+          appId: app.id,
+          scopeKey: appScopeKey(app.id),
+          accountId: authenticatedId,
+          ...(tabId ? { tabId } : {}),
+        }
+      : undefined;
   const start = () =>
     void openLiveStream({
       req,
@@ -233,6 +248,7 @@ export async function liveRoute(ctx: RequestContext): Promise<boolean> {
       account: identity.id ?? `visitor:${forwardedClient(req, ctx.bound.trustedProxies)}`,
       hubs,
       off: liveOffResources(app),
+      ...(presence ? { presence } : {}),
       ...(cursor === undefined ? {} : { cursor }),
       authority: pick(first),
       resolve: async () => pick(await resolve()),

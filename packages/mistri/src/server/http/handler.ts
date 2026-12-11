@@ -135,6 +135,7 @@ import { ensureAppReadAudit } from '../readAuditStore.js';
 import { ensureAppInbox } from '../inbox.js';
 import { ensureAppLive } from '../live/liveBinding.js';
 import { LIVE_PATH, liveRoute } from '../live/liveRoute.js';
+import { LIVE_PRESENCE_PATH, livePresenceRoute } from '../live/livePresenceRoute.js';
 import { agentStreamRoute } from './agentStreamRoute.js';
 import { readFreshness } from '@mistriwork/engine/server/http/readRouting.js';
 import { hasReplicas, readsAs } from '@mistriwork/engine/adapters/replicas.js';
@@ -459,6 +460,8 @@ const ROUTES: readonly Route<RequestContext>[] = [
   (ctx) => operationsRoutes(ctx),
   /* Live sync's stream: the reader's authority, resolved here under the row policy where there is one. */
   (ctx) => ctx.path === LIVE_PATH && liveRoute(ctx),
+  /* Live record presence & soft-lock heartbeats (`POST/GET /api/live/presence`), scoped by session and read grants. */
+  (ctx) => ctx.path === LIVE_PRESENCE_PATH && livePresenceRoute(ctx),
   /* Live agent event stream (`GET /api/agent-stream?session=<id>`), fed by `publishAgentEvent`. */
   (ctx) => ctx.path === '/api/agent-stream' && agentStreamRoute(ctx),
   /* A command a free-form page runs says so (x-mistri-page): one its page does not declare is refused (pageLoad.ts).
