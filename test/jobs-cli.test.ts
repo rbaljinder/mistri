@@ -221,6 +221,9 @@ describe('@mistriwork/mistri/jobs', () => {
       'defineInbound',
       'defineJob',
       'defineJobs',
+      'defineScheduledReport',
+      'exportReport',
+      'formatReport',
       'hmac',
       'runWithinBudget',
     ]);

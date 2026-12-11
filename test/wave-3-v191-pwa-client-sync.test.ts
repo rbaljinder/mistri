@@ -14,7 +14,8 @@ import {
   lockSessionIdentity,
   requireTenantSelection,
 } from '../packages/kit/src/client/sessionIdentity.js';
-import { fetchServer, isQueueableOfflineWrite } from '../packages/kit/src/client/transport.js';
+import { fetchServer } from '../packages/kit/src/client/transport.js';
+import { isQueueableOfflineWrite } from '../packages/kit/src/client/offlineWriteGuard.js';
 import { pwaOfflineScript, pwaRegisterScript, pwaUrls } from '../packages/mistri/src/server/app/appPwa.js';
 import {
   createMemoryOfflineStorage,
