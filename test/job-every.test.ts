@@ -103,34 +103,43 @@ async function freePort(): Promise<number> {
 }
 
 async function serve(args: string[], env: Record<string, string>, started: (child: ChildProcess) => void): Promise<ChildProcess> {
-  const port = await freePort();
-  const child = spawn(process.execPath, ['--import', 'tsx', ENTRY, ...args, '--port', String(port)], {
-    cwd: ROOT,
-    env: { ...process.env, MISTRI_OPEN: '0', ...env },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  started(child);
-  let log = '';
-  child.stdout!.on('data', (chunk) => {
-    log += String(chunk);
-  });
-  child.stderr!.on('data', (chunk) => {
-    log += String(chunk);
-  });
-  await new Promise<void>((done, reject) => {
-    const timer = setTimeout(() => reject(new Error(`did not start: ${log}`)), 180_000);
-    child.stdout!.on('data', () => {
-      if (log.includes('Listening on')) {
-        clearTimeout(timer);
-        done();
-      }
+  const maxAttempts = 5;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const port = await freePort();
+    const child = spawn(process.execPath, ['--import', 'tsx', ENTRY, ...args, '--port', String(port)], {
+      cwd: ROOT,
+      env: { ...process.env, MISTRI_OPEN: '0', ...env },
+      stdio: ['ignore', 'pipe', 'pipe'],
     });
-    child.once('exit', () => {
-      clearTimeout(timer);
-      reject(new Error(`exited: ${log}`));
+    started(child);
+    let log = '';
+    child.stdout!.on('data', (chunk) => {
+      log += String(chunk);
     });
-  });
-  return child;
+    child.stderr!.on('data', (chunk) => {
+      log += String(chunk);
+    });
+    try {
+      await new Promise<void>((done, reject) => {
+        const timer = setTimeout(() => reject(new Error(`did not start: ${log}`)), 180_000);
+        child.stdout!.on('data', () => {
+          if (log.includes('Listening on')) {
+            clearTimeout(timer);
+            done();
+          }
+        });
+        child.once('exit', () => {
+          clearTimeout(timer);
+          reject(new Error(`exited: ${log}`));
+        });
+      });
+      return child;
+    } catch (error) {
+      if (attempt < maxAttempts && error instanceof Error && error.message.includes('is already in use')) continue;
+      throw error;
+    }
+  }
+  throw new Error('Failed to start mistri server on a free port.');
 }
 
 test(

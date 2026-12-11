@@ -111,6 +111,7 @@ const GETS = new Set([
   '/api/views',
   '/api/pages/suggest',
   '/api/pages/relations',
+  '/api/live',
 ]);
 const POSTS = new Set(['/api/query', '/api/run', '/api/count', '/api/counts', '/api/references', '/api/pages/compose']);
 
@@ -517,7 +518,13 @@ export async function openSuiteConsole(options: {
         selection: url.searchParams,
       };
       reply.setHeader('cache-control', 'private, no-store');
-      await scope.run(lease, () => (controls ? consoleApi(lease!, url, reply.asResponse()) : dispatch(reply.asResponse())));
+      await scope.run(lease, () =>
+        controls
+          ? consoleApi(lease!, url, reply.asResponse())
+          : path === '/api/live'
+            ? void reply.writeHead(204).end()
+            : dispatch(reply.asResponse()),
+      );
       await settled;
       // These rechecks cannot emit data; keep every byte buffered until all
       // target reads, Console admission, and synchronous fences have passed.

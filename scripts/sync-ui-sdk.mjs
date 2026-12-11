@@ -313,7 +313,7 @@ function buildSelfContainedBarrelDts(dtsRoot, barrel) {
       : ['type StatusTone = Tone;', 'export type { ControlSize, EmptyStateSpec, Tone };'];
 
   return [
-    `/** \`@mistriwork/mistri/${barrel.key}\`: generated self-contained declarations (\`scripts/sync-ui-sdk.mjs\`). @preview */`,
+    `/** \`@mistriwork/mistri/${barrel.key}\`: generated self-contained declarations (\`scripts/sync-ui-sdk.mjs\`). */`,
     ...importLines,
     '',
     ...sharedTypes,
@@ -571,7 +571,7 @@ function splitKitFromBarrels(rawByKey) {
     }
 
     const header = [
-      `/** \`@mistriwork/mistri/${b.key}\`: generated self-contained declarations (\`scripts/sync-ui-sdk.mjs\`). @preview */`,
+      `/** \`@mistriwork/mistri/${b.key}\`: generated self-contained declarations (\`scripts/sync-ui-sdk.mjs\`). */`,
       "import * as React from 'react';",
     ];
     const reactMap = extByMod.get('react');

@@ -1,4 +1,4 @@
-/** `@mistriwork/mistri/views`: generated self-contained declarations (`scripts/sync-ui-sdk.mjs`). @preview */
+/** `@mistriwork/mistri/views`: generated self-contained declarations (`scripts/sync-ui-sdk.mjs`). */
 import * as React from 'react';
 import type { CSSProperties, ComponentProps, KeyboardEventHandler, ReactNode, Ref } from 'react';
 import { type Change, type TransferMove, type TransferReason, type TurnsReason } from './behaviors.js';

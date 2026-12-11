@@ -39,7 +39,6 @@
  * answers above exist to hide. The lookup is for the handler's decisions; what
  * the applicant is told is the same either way.
  */
-import { createHash } from 'node:crypto';
 import { isPromise, isProxy } from 'node:util/types';
 import type { WriteTransaction } from '@mistriwork/engine/adapters/adapter.js';
 import type { CommandJournal } from '../../adapters/commands/commandJournalTypes.js';
@@ -63,6 +62,7 @@ import { commandFlagsOnce } from '../commands/commandFlagCapture.js';
 import { formCommands, isSavedForm, platformColumns, type AppFormSave } from '../../shared/appSavedForms.js';
 import type { AppFormView } from '../../shared/app.js';
 import { savedFormRoots } from '../forms/savedFormChecks.js';
+import { scopedIntakeClaimToken, scopedIntakeDraftToken } from '../forms/formLink.js';
 import type { SavedFormPlace } from '../forms/savedFormHttp.js';
 import { readDraftProgress, type SavedDraftRun } from '../forms/savedForms.js';
 import { tenantVisibleFields } from './tenantVisibleFields.js';
@@ -135,6 +135,8 @@ interface TenantIntakeDraft {
   readonly step: string;
   /** The SHA-256 (hex) of the applicant's token, before it is bound to a place here. */
   readonly token: string;
+  /** Optional same-device claim hash & expiry written on submit, bound to `(appId, form, tenantId)` here. */
+  readonly claim?: Readonly<{ hash: string; until: string }>;
 }
 export interface TenantIntakeSubmission {
   /** The public form's or public page's view key, from the route, never the body. */
@@ -188,7 +190,11 @@ const HASH = /^[0-9a-f]{64}$/;
  */
 function placedToken(appId: string, form: string, tenantId: string, token: string): string {
   if (!HASH.test(token)) return denyTenant();
-  return createHash('sha256').update(`mistri-intake-draft\u0000${appId}\u0000${form}\u0000${tenantId}\u0000${token}`, 'utf8').digest('hex');
+  return scopedIntakeDraftToken(appId, form, tenantId, token);
+}
+function placedClaim(appId: string, form: string, tenantId: string, claimHash: string): string {
+  if (!HASH.test(claimHash)) return denyTenant();
+  return scopedIntakeClaimToken(appId, form, tenantId, claimHash);
 }
 export type TenantIntake = ReturnType<typeof bindTenantIntake>;
 const deny = (): never => {
@@ -308,8 +314,6 @@ export function bindTenantIntake(options: TenantIntakeOptions) {
       start = saved.steps[0]?.command.id;
     const startCommand: AnyBusinessCommand | undefined = start ? registry[start] : undefined;
     if (!start || !startCommand) return denyTenant();
-    // Said for the operator who starts the deployment (tenantStartup.ts prints the reason under its refusal).
-    if (saved.link) throw new Error(`Form "${key}" declares link, which a tenant App's saved form does not serve.`);
     const roots = savedFormRoots(saved, startCommand, authorizer.authorize(start, publicPrincipal(app.id, key)).catalog);
     const placed = (kind: 'tenant' | 'platform') => Object.freeze(roots.filter((table) => ownership.ownership[table]?.kind === kind));
     const byPlace = Object.freeze({ tenant: placed('tenant'), platform: placed('platform') });
@@ -487,6 +491,15 @@ export function bindTenantIntake(options: TenantIntakeOptions) {
         order: Object.freeze(saved.steps.map((step) => step.id)),
         roots: where.roots[place],
         owned: Object.freeze(platformColumns(saved)),
+        ...(draft.claim && saved.link?.sameDevice
+          ? {
+              claim: Object.freeze({
+                columns: saved.link.sameDevice,
+                hash: placedClaim(app.id, request.form, evidence.tenantId, draft.claim.hash),
+                until: draft.claim.until,
+              }),
+            }
+          : {}),
       });
     }
     let transacted = false,
@@ -725,7 +738,8 @@ export function bindTenantIntake(options: TenantIntakeOptions) {
         throw new BusinessCommandExecutionError('invalid_input');
       }
       const where = typeof request.form === 'string' ? drafts.get(request.form) : undefined;
-      if (!where || !(forms.get(request.form) as SavedIntakeForm).statusCheck) throw new BusinessCommandExecutionError('forbidden');
+      const savedForm = typeof request.form === 'string' ? (forms.get(request.form) as SavedIntakeForm | undefined) : undefined;
+      if (!where || (!savedForm?.statusCheck && !savedForm?.link)) throw new BusinessCommandExecutionError('forbidden');
       const principal = publicPrincipal(app.id, request.form);
       const authorization = authorizer.authorize(where.start, principal),
         extractor = extractors.get(where.start)!;
@@ -783,7 +797,7 @@ export function bindTenantIntake(options: TenantIntakeOptions) {
             throw new Error();
         }
         if (request.draft !== undefined) {
-          const draft = tenantOptions(request.draft, ['phase', 'step', 'token']);
+          const draft = tenantOptions(request.draft, ['phase', 'step', 'token', 'claim']);
           if (
             !['start', 'step', 'submit'].includes(draft.phase as string) ||
             typeof draft.step !== 'string' ||
@@ -791,6 +805,11 @@ export function bindTenantIntake(options: TenantIntakeOptions) {
             !HASH.test(draft.token)
           )
             throw new Error();
+          if (draft.claim !== undefined) {
+            const claim = tenantOptions(draft.claim, ['hash', 'until']);
+            if (draft.phase !== 'submit' || typeof claim.hash !== 'string' || !HASH.test(claim.hash) || typeof claim.until !== 'string')
+              throw new Error();
+          }
         }
         context = captureTenantCommandExecution(execution);
         // A public submission is never a trial: it keeps what it submits.

@@ -321,6 +321,8 @@ const STABLE_PACKAGES = new Set([
   '@mistriwork/search-postgres',
   '@mistriwork/search-typesense',
   '@mistriwork/challenge-turnstile',
+  '@mistriwork/acp',
+  '@mistriwork/agent-ui',
 ]);
 function packageEntrySections() {
   const { entries } = JSON.parse(read('scripts/boundary/entries.json'));

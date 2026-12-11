@@ -64,7 +64,14 @@ import {
 } from '../http/formRoutes.js';
 import { isSavedForm } from '../../shared/appSavedForms.js';
 import type { EmailTransport } from '../email/email.js';
-import { dispatchIntakeSavedFormHttp, savedFormAction, type SavedForm, type SavedFormIntake } from '../forms/savedFormHttp.js';
+import type { LinkAccount } from '../forms/formLinkHttp.js';
+import {
+  dispatchIntakeSavedFormHttp,
+  savedFormAction,
+  type SavedForm,
+  type SavedFormAction,
+  type SavedFormIntake,
+} from '../forms/savedFormHttp.js';
 import { secureRequest } from '../forms/savedForms.js';
 import { attributeWrites } from '@mistriwork/engine/adapters/writeAttribution.js';
 import { answerLanding, LANDING_PATH } from '../http/landingRoutes.js';
@@ -143,8 +150,12 @@ interface TenantPublicHttpOptions {
   /** A handler's message with its public links said as URLs of the tenant `address` places, for the form or page
       `form`; undefined where it places none or a link has no address. Absent: no such message is said. */
   readonly publicLinks?: (text: string, address: string | undefined, form: string) => Promise<string | undefined>;
-  /** The host's email service, for a status check's step-up code; absent, a code is not sent (and says nothing). */
+  /** The host's email service, for a status check's step-up code or email verification; absent, a code is not sent (and says nothing). */
   readonly mail?: () => EmailTransport | undefined;
+  /** Optional per-tenant email transport resolver (e.g. platform email fallback with tenant-branded From & Reply-To). */
+  readonly mailForTenant?: (tenantId: string) => EmailTransport | undefined;
+  /** Optional verified session account resolver for saved-form link actions (`claim`, `link`, `mine`, `found`). */
+  readonly linkAccount?: (req: IncomingMessage, tenantId: string, action: SavedFormAction['kind']) => Promise<LinkAccount | undefined>;
   readonly bound: Bound;
   readonly basePath: string;
   readonly assertActive: () => void;
@@ -589,7 +600,12 @@ export function createTenantPublicHttp(options: TenantPublicHttpOptions) {
           secure: secureRequest(req, bound.trustedProxies),
           client: clientAddress(req, bound.trustedProxies),
           app: base,
-          ...(options.mail?.() ? { mail: options.mail()! } : {}),
+          ...(options.linkAccount ? { account: (tenant, kind) => options.linkAccount!(req, tenant, kind) } : {}),
+          ...(options.mailForTenant
+            ? { mail: (tenant: string) => options.mailForTenant!(tenant) ?? options.mail?.() }
+            : options.mail?.()
+              ? { mail: options.mail()! }
+              : {}),
         });
         assertActive();
         // The submit's thank-you, a public link in it said as the stock form's is.

@@ -170,9 +170,14 @@ import type { TenantQuotaPolicy } from './tenantQuotas.js';
 import { createTenantWebhookRegistry } from './tenantWebhookRegistry.js';
 import { createPostgresTenantWebhookRegistry, provisionPostgresTenantWebhooks } from './tenantWebhookRegistryPostgres.js';
 import { createTenantWebhookHandler, type TenantWebhookCaller, type TenantWebhookRegistryLike } from './tenantWebhookRoutes.js';
+import { createTenantCustomDomainHostBridge, type TenantCustomDomainStore } from './tenantCustomDomains.js';
+import { createTenantPlatformEmailFallback } from './tenantPlatformEmail.js';
+import { burnClaimsOnSignOut } from '../forms/formLink.js';
+import { secureRequest } from '../forms/savedForms.js';
 
 import {
   AuthRequestRefusal,
+  createSavedFormLinkAccountResolver,
   createWhoamiAnswer,
   ownedAuth,
   pinnedRoute,
@@ -206,6 +211,7 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
   let integrations: TenantIntegrations | undefined;
   let noticeMail: ReturnType<typeof openTenantNoticeMail<IncomingMessage>> | undefined;
   let contactMail: ContactMail | undefined;
+  let customDomainBridge: Awaited<ReturnType<typeof createTenantCustomDomainHostBridge>> | undefined;
   let closeAutoWebhooks: (() => Promise<void> | void) | undefined;
   /* The look a save changed in place (tenantLook.ts, G175): worn by the shell, the App payload, its faces and its public pages. */
   let look: TenantLook | undefined;
@@ -238,6 +244,7 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
       'quotaMeter',
       'usedStorageBytes',
       'billing',
+      'customDomains',
     ]);
     if (raw.jobsMode !== undefined && raw.jobsMode !== 'auto' && raw.jobsMode !== 'manual' && raw.jobsMode !== 'disabled')
       return denyTenant();
@@ -259,14 +266,6 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
       shutdown = Object.freeze({ drainMs: timings.drainMs, graceMs: timings.graceMs });
     }
     if (raw.trustedProxies !== undefined && !Array.isArray(raw.trustedProxies)) return denyTenant();
-    /* The public doors' boundary: the host's, with the proxies whose forwarded address names a visitor, as the App API's
-       is given its own (`api.trustedProxies`); the tenant binding itself takes none. */
-    const publicBound: Bound = {
-      ...(raw.bound as Bound),
-      ...((raw.trustedProxies as readonly ProxyRange[] | undefined)?.length
-        ? { trustedProxies: captureTenantData(raw.trustedProxies) as readonly ProxyRange[] }
-        : {}),
-    };
     if (Object.hasOwn(raw, 'testControl') && typeof (raw.testControl as TestControl | undefined)?.handle !== 'function')
       return denyTenant();
     const testControl = raw.testControl as TestControl | undefined;
@@ -306,7 +305,26 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
     if (!Array.isArray(loaded.pages)) return denyTenant();
     const auth = captureAppAuthRuntime(raw.auth as AppAuthRuntime);
     if (loaded.app.id !== auth.appId || !isDeepStrictEqual(signInOf(loaded.app.auth), signInOf(auth.spec))) return denyTenant();
-    const binding = tenantHttpBinding(raw.bound);
+    const originalBinding = tenantHttpBinding(raw.bound);
+    const baseBound = originalBinding();
+    const allowsWithCustomDomains = (host: string) =>
+      Boolean(originalBinding().allowsHost?.(host)) || Boolean(customDomainBridge?.allowsHost(host));
+    const dataBound: Bound = { ...baseBound, allowsHost: allowsWithCustomDomains };
+    /* The public doors' boundary: the host's, with the proxies whose forwarded address names a visitor, as the App API's
+       is given its own (`api.trustedProxies`); the tenant binding itself takes none. */
+    const publicBound: Bound = {
+      ...baseBound,
+      allowsHost: allowsWithCustomDomains,
+      ...((raw.trustedProxies as readonly ProxyRange[] | undefined)?.length
+        ? { trustedProxies: captureTenantData(raw.trustedProxies) as readonly ProxyRange[] }
+        : {}),
+    };
+    const binding = (): Bound => {
+      const live = originalBinding();
+      if (dataBound.port !== live.port) dataBound.port = live.port;
+      if (publicBound.port !== live.port) publicBound.port = live.port;
+      return Object.freeze({ ...live, allowsHost: allowsWithCustomDomains });
+    };
     // `platformSources` travels with the source it belongs to: an App that
     // declares one is refused without it (tenantEnrollment's capture).
     const input = tenantOptions(raw.enrollment, [
@@ -445,6 +463,11 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
     // stores attested again) now, started once the listener is up.
     /* With it, each tenant's bucket objects no row names are swept daily, one tenant to a run (tenantFilesSweep.ts). */
     const captured = captureTenantEnrollment(enrollment);
+    customDomainBridge = await createTenantCustomDomainHostBridge({
+      appId: loaded.app.id,
+      ...(raw.customDomains ? { store: raw.customDomains as TenantCustomDomainStore } : {}),
+      ...('path' in captured.source ? { sourcePath: captured.source.path } : {}),
+    });
     const builtIn = tenantFilesSweep(loaded.app, captured.ownership, captured.source);
     const jobEnv = (raw.registry as Registry | undefined)?.environment;
     jobHost = await openTenantJobHost(enrollment, {
@@ -503,11 +526,27 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
         ...((raw.registry as Registry).environment ? { environment: (raw.registry as Registry).environment } : {}),
       });
     }
+    const fallbackEmailService = !mailRuntime && raw.registry ? emailConfigOf(raw.registry as Registry) : undefined;
+    const preboundEmailTransport =
+      fallbackEmailService && raw.registry
+        ? (raw.registry as Registry).serviceState('email', () => ({ transport: undefined as ReturnType<typeof emailOf> })).transport
+        : undefined;
+    const platformEmailFallback = fallbackEmailService
+      ? createTenantPlatformEmailFallback({
+          ...(preboundEmailTransport
+            ? { transport: preboundEmailTransport, platformFrom: fallbackEmailService.from }
+            : { service: fallbackEmailService }),
+          appName: loaded.app.name,
+          hasTenantMailJobs: false,
+          environment: (raw.registry as Registry).environment,
+          tenantNameFor: async (id) => (await enrollment!.names([id]).catch((): Record<string, string> => ({})))[id],
+        })
+      : undefined;
     auth.assertCurrent();
     binding();
-    /* Where a tenant's capability links are written: its own mapped host when the suite maps one to it, else the
-       shared address, so a tenant's customer is sent to the address that tenant gave them. Either host opens it
-       (the door finds the tenant by the link); only another tenant's host misses. */
+    /* Where a tenant's capability links are written: its own mapped host when the suite maps one to it, else a
+       verified custom domain, else the shared address, so a tenant's customer is sent to the address that tenant gave
+       them. Either host opens it (the door finds the tenant by the link); only another tenant's host misses. */
     const linkHosts = new Map<string, string>();
     if (raw.hosts !== undefined) {
       if (!Array.isArray(raw.hosts)) return denyTenant();
@@ -581,8 +620,8 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
     )
       return denyTenant();
     const tenantOrigin = (tenant: string): string | undefined => {
-      // The table's primary, else the configuration's mapping, else the shared address.
-      const host = primaryHost?.(tenant) ?? linkHosts.get(tenant);
+      // The table's primary, else a verified custom domain, else the configuration's mapping, else the shared address.
+      const host = primaryHost?.(tenant) ?? customDomainBridge?.primaryDomain(tenant) ?? linkHosts.get(tenant);
       if (host === undefined) return linkOrigin;
       try {
         const url = new URL(linkOrigin);
@@ -617,6 +656,7 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
         deployment: enrollment.deployment,
         account: (email) => nativeMailAccount(raw.auth as AppAuthRuntime, email),
         transport,
+        ...(platformEmailFallback ? { platformFallback: platformEmailFallback } : {}),
         baseURL: String(raw.publicURL ?? `http://localhost`),
         ...(raw.mount === undefined ? {} : { mount: captureTenantData(raw.mount) as AddressMount }),
         names: enrollment.names,
@@ -845,7 +885,7 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
       },
       readerName,
       recentSignIn,
-      bound: raw.bound as Bound,
+      bound: dataBound,
       ...(loaded.build ? {} : { authoring: loaded.path }),
       ...(support ? { support } : {}),
       ...(components ? { components } : {}),
@@ -1217,8 +1257,25 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
       ...(deployment.intake
         ? { submit: deployment.submitIntake, resume: deployment.resumeIntake, hold: deployment.holdIntake, status: deployment.statusIntake }
         : {}),
-      /* A status check's step-up code goes out through the host's email service, as a link's does. */
+      /* A status check's step-up code and email verification go out through the platform email fallback or host email service. */
       mail: () => (raw.registry ? emailOf(raw.registry as Registry) : undefined),
+      ...(platformEmailFallback
+        ? {
+            mailForTenant: (tenantId: string) =>
+              tenantId !== PLATFORM_TENANT_ID ? platformEmailFallback.transportForTenant(tenantId) : undefined,
+          }
+        : {}),
+      linkAccount: createSavedFormLinkAccountResolver({
+        verify,
+        active,
+        now,
+        memberOf,
+        readerName,
+        verifiedEmailOf: async (accountId, who) => {
+          const found = await nativeMailAccount(raw.auth as AppAuthRuntime, who);
+          return found && found.id === accountId && found.verified ? who.trim().toLowerCase() : undefined;
+        },
+      }),
       ...(captured.registry ? { commands: captured.registry } : {}),
     });
     /* A visitor's reads (`auth.public`): placed with one tenant by its public
@@ -1421,6 +1478,8 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
       req.once('error', () => {});
       let dispatchedMutation = false;
       const work = async () => {
+        binding();
+        await customDomainBridge?.ensureRequestIntent(req);
         /* A host's page on another origin (embed/crossOrigin.ts): its preflight
            answered, its bearer read as the session it stands for, and its
            cookies dropped either way. Never on a mapped public host. */
@@ -1831,6 +1890,7 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
           if (expected !== undefined && proof !== null && proof.identity.id !== expected) return refuse(409);
           // Before the session ends, not after: evidence kept for it is gone however the sign-out goes.
           if (proof !== null) endAdmissionSession(proof.sessionId);
+          burnClaimsOnSignOut(res, loaded.app, secureRequest(req, publicBound.trustedProxies), mount.base);
         }
         active();
         if (req.aborted || res.destroyed) return denyTenant();
@@ -1893,6 +1953,7 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
         return false;
       }
       acceptHost?.(req);
+      customDomainBridge?.acceptSync(req);
       /* The OAuth documents a client discovers the API's authorization server by (auth/oauthResource.ts), read
          before the base path as the App server reads them (http/server.ts). Only where the API is served. */
       if (api && answerOAuthWellKnown(raw.auth, req, res, url.pathname)) {
@@ -1963,6 +2024,7 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
         ...(search ? [async () => search!.close()] : []),
         ...(tenantAssistant ? [tenantAssistant.close] : []),
         async () => {
+          customDomainBridge?.close();
           await closeAutoWebhooks?.();
         },
         ...(api?.commands ? [api.commands.retire] : []),
@@ -2112,6 +2174,7 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
         ...(search ? [async () => search!.close()] : []),
         ...(tenantAssistant ? [tenantAssistant.close] : []),
         async () => {
+          customDomainBridge?.close();
           await closeAutoWebhooks?.();
         },
         ...(apiOwner ? [() => apiOwner!.retire()] : []),

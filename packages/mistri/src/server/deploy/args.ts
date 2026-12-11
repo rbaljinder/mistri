@@ -3,12 +3,15 @@
  */
 import { resolve } from 'node:path';
 import { DEFAULT_RESTART_TOKEN_ENV, DEFAULT_ROLL_TIMEOUT_MS, type DeployConfig, type DeployFlags } from './types.js';
+import { normalizeDeployTarget } from './workflow.js';
 
 export const DEPLOY_USAGE =
-  'mistri deploy init <cloudflare|cloudrun|ecs> [--app <dir>] [--config <path>] [--commands <file>] [--jobs <file>] [--policy <file>] [--app-entry <file>] [--out <dir>] [--dir <dir>] [--force]\n' +
-  '  mistri deploy [--target <cloudflare|cloudrun|ecs>] [--dry-run] [--yes] [--allow-contract] [--allow-dirty] [--migrate-url <url>] [--migrations <dir>] [--connection-limit <n>] [--verbose] [--backup-check <cmd>] [--smoke <cmd>] [--roll-timeout <minutes>] [--dir <dir>]\n' +
-  '  mistri deploy verify [--target <cloudflare|cloudrun|ecs>] [--roll] [--roll-timeout <minutes>] [--smoke <cmd>] [--dir <dir>]\n' +
-  '  mistri deploy status | rollback [<deploy-id>] [--dry-run] | logs [--target <cloudflare|cloudrun|ecs>] [--dir <dir>]';
+  'mistri deploy init <cloudflare|cloudrun|cloud-run|ecs> [--app <dir>] [--config <path>] [--commands <file>] [--jobs <file>] [--policy <file>] [--app-entry <file>] [--out <dir>] [--dir <dir>] [--force]\n' +
+  '  mistri deploy init --target <cloudflare|cloud-run|ecs> [--out <dir>] [--force]\n' +
+  '  mistri deploy plan --target <cloudflare|cloud-run|ecs> [--current <json>] [--dir <dir>] [--json]\n' +
+  '  mistri deploy [--target <cloudflare|cloudrun|cloud-run|ecs>] [--dry-run] [--yes] [--allow-contract] [--allow-dirty] [--migrate-url <url>] [--migrations <dir>] [--connection-limit <n>] [--verbose] [--backup-check <cmd>] [--smoke <cmd>] [--roll-timeout <minutes>] [--dir <dir>]\n' +
+  '  mistri deploy verify [--target <cloudflare|cloudrun|cloud-run|ecs>] [--roll] [--roll-timeout <minutes>] [--smoke <cmd>] [--dir <dir>]\n' +
+  '  mistri deploy status | rollback [<deploy-id>] [--dry-run] | logs [--target <cloudflare|cloudrun|cloud-run|ecs>] [--dir <dir>]';
 
 /** The build request flags a deploy takes beside the command's own, by flag. */
 const REQUEST: Record<string, keyof DeployConfig> = {
@@ -59,16 +62,18 @@ export function parseDeployArgs(argv: string[], env: (name: string) => string | 
     else if (arg === '--allow-dirty') flags.allowDirty = true;
     else if (arg === '--verbose') flags.verbose = true;
     else if (arg === '--roll') flags.roll = true;
+    else if (arg === '--json') flags.json = true;
     else if (arg === '--force') force = true;
+    else if (arg === '--current') flags.current = value(i++, arg);
     else if (arg === '--dir') {
       flags.dir = resolve(value(i++, arg));
       flags.dirExplicit = true;
     } else if (arg === '--target') {
-      const target = value(i++, arg);
-      if (target !== 'cloudflare' && target !== 'cloudrun' && target !== 'ecs') {
-        throw new Error('--target takes "cloudflare", "cloudrun" or "ecs".');
+      const normalized = normalizeDeployTarget(value(i++, arg));
+      if (!normalized) {
+        throw new Error('--target takes "cloudflare", "cloudrun" ("cloud-run") or "ecs".');
       }
-      flags.target = target;
+      flags.target = normalized;
     } else if (arg === '--migrate-url') flags.migrateUrl = value(i++, arg);
     else if (arg === '--migrations') flags.migrationsDir = value(i++, arg);
     else if (arg === '--connection-limit') {

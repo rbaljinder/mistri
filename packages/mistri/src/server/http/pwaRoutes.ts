@@ -29,9 +29,19 @@ import { send } from '@mistriwork/engine/server/http/reply.js';
 import { lookGroundsFor } from '@mistriwork/engine/server/clientSurface.js';
 import type { AddressMount } from '@mistriwork/engine/shared/mount.js';
 import type { AppDef } from '../../shared/appModel.js';
-import { pwaIconPng, pwaManifest, pwaRegisterScript, pwaServiceWorker, pwaUrls, type PwaGrounds, type PwaUrls } from '../app/appPwa.js';
+import { normalizePwaConfig } from '../../shared/pwaOffline.js';
+import {
+  pwaIconPng,
+  pwaManifest,
+  pwaOfflineScript,
+  pwaRegisterScript,
+  pwaServiceWorker,
+  pwaUrls,
+  type PwaGrounds,
+  type PwaUrls,
+} from '../app/appPwa.js';
 
-const FILE = /^\/([^/]+)\/(manifest\.webmanifest|sw\.js|pwa\/(?:register\.js|icon-192\.png|icon-512\.png))$/;
+const FILE = /^\/([^/]+)\/(manifest\.webmanifest|sw\.js|pwa\/(?:register\.js|offline\.js|icon-192\.png|icon-512\.png))$/;
 
 /** The look an App's PWA files wear: its own, or the plain grounds when it names none. */
 const groundsOf = (app: AppDef): PwaGrounds => {
@@ -55,7 +65,8 @@ export function pwaRoute(
     return false;
   }
   const app = appOf(appId);
-  if (!app || !app.ui?.pwa) {
+  const pwa = normalizePwaConfig(app?.ui?.pwa);
+  if (!app || !pwa.enabled) {
     send(ctx.res, 404, { error: 'This App is not an installable PWA.' });
     return true;
   }
@@ -69,7 +80,13 @@ export function pwaRoute(
       case 'sw.js':
         return sendText(ctx, 'text/javascript; charset=utf-8', pwaServiceWorker(app, grounds, urls), head);
       case 'pwa/register.js':
-        return sendText(ctx, 'text/javascript; charset=utf-8', pwaRegisterScript(urls), head);
+        return sendText(ctx, 'text/javascript; charset=utf-8', pwaRegisterScript(urls, app.ui?.pwa), head);
+      case 'pwa/offline.js':
+        if (!pwa.offline.queue) {
+          send(ctx.res, 404, { error: 'Offline mutation queue is not enabled for this App.' });
+          return true;
+        }
+        return sendText(ctx, 'text/javascript; charset=utf-8', pwaOfflineScript(app), head);
       case 'pwa/icon-192.png':
         return sendBytes(ctx, pwaIconPng(192, grounds), head);
       case 'pwa/icon-512.png':

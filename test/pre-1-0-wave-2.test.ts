@@ -326,7 +326,7 @@ test('previewKeysUsed ignores synthesized assistant defaults and field.files / f
     { roles: ['staff'], actions: { item: [] } },
     'test.assistant',
   );
-  assert.deepEqual(previewKeysUsed({ assistant: explicit }), ['assistant.reasoning']);
+  assert.deepEqual(previewKeysUsed({ assistant: explicit }), []);
 
   const fields = previewFieldsUsed({
     uploadDoc: { input: { doc: field.files('attachment'), sig: field.signature('signature_file'), when: field.time() } },

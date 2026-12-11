@@ -34,6 +34,8 @@ import { deflateSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
 import { runtimeVersion } from '@mistriwork/engine/server/packageVersion.js';
 import { outward, type AddressMount } from '@mistriwork/engine/shared/mount.js';
+import type { PwaConfig } from '../../shared/appModel.js';
+import { normalizePwaConfig } from '../../shared/pwaOffline.js';
 
 /** The App's look grounds, as `lookGroundsFor` answers them. */
 export interface PwaGrounds {
@@ -46,6 +48,7 @@ export interface PwaUrls {
   manifest: string;
   serviceWorker: string;
   register: string;
+  offline: string;
   icon192: string;
   icon512: string;
   /** Where the installed App opens, and the scope its worker owns: the App's home. */
@@ -62,6 +65,7 @@ export function pwaUrls(mount: AddressMount, appId: string): PwaUrls {
     manifest,
     serviceWorker,
     register: outward(mount, `${base}/pwa/register.js`),
+    offline: outward(mount, `${base}/pwa/offline.js`),
     icon192: outward(mount, `${base}/pwa/icon-192.png`),
     icon512: outward(mount, `${base}/pwa/icon-512.png`),
     start: outward(mount, `${base}/`),
@@ -169,18 +173,21 @@ export function pwaOfflinePage(app: { name: string; ui?: { locale?: string } }, 
 /**
  * The worker: same-origin GETs in its scope only, navigations network-first
  * with the offline page on failure, same-scope static files cache-first,
- * and nothing else — no `/api/`, no PWA file of its own, no POST. A new
- * worker takes over at once (`skipWaiting`, `clients.claim`), and an old
- * cache under another name is dropped on activation.
+ * and nothing else when `ui.pwa: true` — no `/api/`, no PWA file of its own,
+ * no POST. A new worker takes over at once (`skipWaiting`, `clients.claim`),
+ * and an old cache under another name is dropped on activation.
  *
- * What lands in the cache, and what never does: only a response the
+ * When `ui.pwa: { offline: { reads: true, ... } }` is enabled, the worker
+ * additionally maintains a separate scoped data cache (`mistri-pwa-data-<hash>-<scope>`)
+ * for eligible GET read endpoints (`/api/rows`, `/api/record`, `/api/view`,
+ * `/api/dashboard`, `/api/app`, `/api/references`), strictly refusing
+ * `/api/auth/*`, `/api/session`, token endpoints, and unscoped reads, and
+ * purging immediately on `mistri-pwa-purge` or `/api/auth/sign-out`.
+ *
+ * What lands in the static cache, and what never does: only a response the
  * server marked `immutable` — and never one marked `private`, `no-store`
- * or `no-cache`, nor one varying by cookie. A file the server marks
- * no-cache (the client SDK, for one) is therefore never stored, so an
- * upgrade cannot mix an old module with new client code; and a
- * signed-in-only file, which varies by cookie, cannot linger for the
- * next user of a shared device. Query strings are part of the key: a
- * cache-busting `?v=` is a different file, not the same one ignored.
+ * or `no-cache`, nor one varying by cookie. Query strings are part of the key:
+ * a cache-busting `?v=` is a different file, not the same one ignored.
  *
  * The cache name is a hash of the worker itself and of the runtime's
  * version, so any change to either — a theme change rewriting the offline
@@ -188,11 +195,17 @@ export function pwaOfflinePage(app: { name: string; ui?: { locale?: string } }, 
  * the last one's — retires the old cache on activation instead of keeping
  * every release's chunks under one fixed name.
  */
-export function pwaServiceWorker(app: { name: string }, grounds: PwaGrounds, urls: PwaUrls): string {
-  const own = [urls.manifest, urls.serviceWorker, urls.register, urls.icon192, urls.icon512].map(
-    (url) => new URL(url, 'http://pwa.invalid').pathname,
-  );
-  const draft = `'use strict';
+export function pwaServiceWorker(
+  app: { name: string; ui?: { pwa?: boolean | PwaConfig; locale?: string } },
+  grounds: PwaGrounds,
+  urls: PwaUrls,
+): string {
+  const config = normalizePwaConfig(app.ui?.pwa);
+  if (!config.offline.reads) {
+    const own = [urls.manifest, urls.serviceWorker, urls.register, urls.icon192, urls.icon512].map(
+      (url) => new URL(url, 'http://pwa.invalid').pathname,
+    );
+    const draft = `'use strict';
 const CACHE = '__MISTRI_PWA_CACHE__';
 const OFFLINE = ${JSON.stringify(pwaOfflinePage(app, grounds))};
 const OWN = ${JSON.stringify(own)};
@@ -237,23 +250,545 @@ self.addEventListener('fetch', (event) => {
   })());
 });
 `;
-  /* The name versions the cache per generated worker: the same inputs
-     paint the same name, and any change to the worker retires the old
-     cache on activation. The hash is over the draft, so the name itself
-     is not part of what is hashed, and over the runtime version, because a
-     release's chunks are named by content and the last release's would
-     otherwise stay in the cache for good. */
-  const hash = createHash('sha256').update(draft).update('\0').update(runtimeVersion()).digest('hex').slice(0, 16);
-  return draft.replaceAll('__MISTRI_PWA_CACHE__', `mistri-pwa-${hash}`);
+    const hash = createHash('sha256').update(draft).update('\0').update(runtimeVersion()).digest('hex').slice(0, 16);
+    return draft.replaceAll('__MISTRI_PWA_CACHE__', `mistri-pwa-${hash}`);
+  }
+
+  const own = [urls.manifest, urls.serviceWorker, urls.register, urls.offline, urls.icon192, urls.icon512].map(
+    (url) => new URL(url, 'http://pwa.invalid').pathname,
+  );
+  const draft = `'use strict';
+const CACHE = '__MISTRI_PWA_CACHE__';
+const DATA_CACHE_PREFIX = '__MISTRI_PWA_DATA_PREFIX__';
+const MAX_ENTRIES = ${config.offline.maxEntries};
+const MAX_AGE_MS = ${config.offline.maxAgeMs};
+const OFFLINE = ${JSON.stringify(pwaOfflinePage(app, grounds))};
+const OWN = ${JSON.stringify(own)};
+const SIGN_OUT_API = /(^|\\/)api\\/auth\\/sign-out(?:\\/|$)/;
+const NEVER_CACHE_API = /(^|\\/)api\\/(?:auth(?:\\/|$)|session(?:\\/|$)|[^/]*token[^/]*(?:\\/|$))/i;
+const CACHEABLE_READ_API = /(^|\\/)api\\/(?:rows|record|view|dashboard|app|references)(?:\\/|$)/;
+let activeScope = null;
+
+function sanitizeScope(raw) {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  return trimmed.replace(/[^A-Za-z0-9._:-]/g, '_');
 }
 
-/** The registration: on load, silent when workers are unsupported or registration fails, so a failure never breaks the page. */
-export function pwaRegisterScript(urls: PwaUrls): string {
-  return `if ('serviceWorker' in navigator) {
+async function purgeDataCaches() {
+  const keys = await caches.keys();
+  await Promise.all(keys.filter((key) => key.startsWith('mistri-pwa-data-')).map((key) => caches.delete(key)));
+}
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(self.skipWaiting());
+});
+self.addEventListener('activate', (event) => {
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(
+      keys
+        .filter((key) => key !== CACHE && !key.startsWith(DATA_CACHE_PREFIX) && key.startsWith('mistri-pwa-'))
+        .map((key) => caches.delete(key)),
+    );
+    await self.clients.claim();
+  })());
+});
+self.addEventListener('message', (event) => {
+  const data = event.data;
+  if (!data || typeof data !== 'object') return;
+  if (data.type === 'mistri-pwa-scope') {
+    const next = sanitizeScope(data.scope);
+    if (!next) {
+      activeScope = null;
+      const pending = purgeDataCaches();
+      if (event.waitUntil) event.waitUntil(pending);
+    } else {
+      activeScope = next;
+    }
+  } else if (data.type === 'mistri-pwa-purge') {
+    activeScope = null;
+    const pending = purgeDataCaches();
+    if (event.waitUntil) event.waitUntil(pending);
+  }
+});
+self.addEventListener('fetch', (event) => {
+  const request = event.request;
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
+  if (SIGN_OUT_API.test(url.pathname)) {
+    activeScope = null;
+    event.waitUntil(purgeDataCaches());
+    return;
+  }
+  if (request.method !== 'GET') return;
+  if (OWN.includes(url.pathname)) return;
+  if (/(^|\\/)api\\//.test(url.pathname)) {
+    if (NEVER_CACHE_API.test(url.pathname) || !CACHEABLE_READ_API.test(url.pathname)) return;
+    if (!activeScope) return;
+    const scope = activeScope;
+    const dataCacheName = DATA_CACHE_PREFIX + scope;
+    event.respondWith((async () => {
+      try {
+        const response = await fetch(request);
+        if (response.status === 200 && activeScope === scope) {
+          const copy = response.clone();
+          event.waitUntil((async () => {
+            try {
+              const body = await copy.arrayBuffer();
+              const headers = new Headers(copy.headers);
+              headers.set('x-mistri-cached-at', String(Date.now()));
+              const stamped = new Response(body, { status: copy.status, statusText: copy.statusText, headers });
+              const cache = await caches.open(dataCacheName);
+              await cache.put(request, stamped);
+              if (typeof cache.keys === 'function') {
+                const entries = await cache.keys();
+                while (entries.length > MAX_ENTRIES) {
+                  const oldest = entries.shift();
+                  if (oldest) await cache.delete(oldest);
+                }
+              }
+            } catch {}
+          })());
+        }
+        return response;
+      } catch (error) {
+        if (activeScope !== scope) throw error;
+        const cache = await caches.open(dataCacheName);
+        const cached = await cache.match(request);
+        if (!cached) throw error;
+        const cachedAt = Number(cached.headers.get('x-mistri-cached-at') || '0');
+        if (cachedAt > 0 && Date.now() - cachedAt > MAX_AGE_MS) {
+          await cache.delete(request).catch(() => {});
+          throw error;
+        }
+        const headers = new Headers(cached.headers);
+        headers.delete('x-mistri-cached-at');
+        headers.set('x-mistri-offline-cache', 'hit');
+        return new Response(cached.body, { status: cached.status, statusText: cached.statusText, headers });
+      }
+    })());
+    return;
+  }
+  if (request.mode === 'navigate') {
+    if (!request.url.startsWith(self.registration.scope)) return;
+    event.respondWith(fetch(request).catch(() => new Response(OFFLINE, { headers: { 'content-type': 'text/html; charset=utf-8' } })));
+    return;
+  }
+  event.respondWith((async () => {
+    const shellCache = await caches.open(CACHE);
+    const cached = await shellCache.match(request);
+    if (cached) return cached;
+    const response = await fetch(request);
+    if (response.status === 200) {
+      const control = response.headers.get('cache-control') ?? '';
+      const vary = response.headers.get('vary') ?? '';
+      const immutable = /(^|,)\\s*immutable\\s*(,|$)/.test(control);
+      const withheld = /private|no-store|no-cache/.test(control) || /(^|,)\\s*cookie\\s*(,|$)/i.test(vary);
+      if (immutable && !withheld) {
+        const copy = response.clone();
+        event.waitUntil(caches.open(CACHE).then((cache) => cache.put(request, copy)).catch(() => {}));
+      }
+    }
+    return response;
+  })());
+});
+`;
+  const hash = createHash('sha256').update(draft).update('\0').update(runtimeVersion()).digest('hex').slice(0, 16);
+  return draft
+    .replaceAll('__MISTRI_PWA_CACHE__', `mistri-pwa-${hash}`)
+    .replaceAll('__MISTRI_PWA_DATA_PREFIX__', `mistri-pwa-data-${hash}-`);
+}
+
+/**
+ * The registration: on load, silent when workers are unsupported or registration
+ * fails, so a failure never breaks the page. When `ui.pwa.offline.reads` or
+ * `ui.pwa.offline.queue` is enabled, also wires `online` queue flush, sign-out
+ * purge (`mistri-pwa-purge`), scope forwarding, and loads `/{app}/pwa/offline.js`
+ * when `offline.queue` is enabled.
+ */
+export function pwaRegisterScript(urls: PwaUrls, pwa?: boolean | PwaConfig): string {
+  const config = normalizePwaConfig(pwa);
+  if (!config.offline.reads && !config.offline.queue) {
+    return `if ('serviceWorker' in navigator) {
   window.addEventListener('load', function () {
     navigator.serviceWorker.register(${JSON.stringify(urls.serviceWorker)}).catch(function () {});
   });
 }
+`;
+  }
+  const loadQueueScript = config.offline.queue
+    ? `  if (typeof document !== 'undefined' && document.head && !window.__mistriOfflineQueue) {
+    var offlineScript = document.createElement('script');
+    offlineScript.src = ${JSON.stringify(urls.offline)};
+    offlineScript.defer = true;
+    document.head.appendChild(offlineScript);
+  }
+`
+    : '';
+  return `(function () {
+  function postToWorker(message) {
+    if (!('serviceWorker' in navigator)) return;
+    try {
+      if (navigator.serviceWorker.controller) {
+        navigator.serviceWorker.controller.postMessage(message);
+      } else if (navigator.serviceWorker.ready) {
+        navigator.serviceWorker.ready.then(function (reg) {
+          if (reg && reg.active) reg.active.postMessage(message);
+        }).catch(function () {});
+      }
+    } catch (_) {}
+  }
+  window.__mistriPwaSetScope = function (scope) {
+    postToWorker({ type: 'mistri-pwa-scope', scope: scope });
+    if (window.__mistriOfflineQueue && typeof window.__mistriOfflineQueue.setScope === 'function') {
+      window.__mistriOfflineQueue.setScope(scope);
+    }
+  };
+  window.__mistriPwaPurge = function (scope) {
+    postToWorker({ type: 'mistri-pwa-purge' });
+    if (window.__mistriOfflineQueue && typeof window.__mistriOfflineQueue.purge === 'function') {
+      window.__mistriOfflineQueue.purge(scope).catch(function () {});
+    }
+  };
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register(${JSON.stringify(urls.serviceWorker)}).catch(function () {});
+    });
+  }
+  window.addEventListener('mistri:sign-out', function () {
+    window.__mistriPwaPurge();
+  });
+  window.addEventListener('online', function () {
+    if (window.__mistriOfflineQueue && typeof window.__mistriOfflineQueue.flush === 'function') {
+      window.__mistriOfflineQueue.flush().catch(function () {});
+    }
+  });
+${loadQueueScript}})();
+`;
+}
+
+/**
+ * Browser offline mutation sync queue runtime served at `/{app}/pwa/offline.js`
+ * when `ui.pwa.offline.queue` is enabled. Exposes `window.createOfflineSyncQueue`
+ * and a default app-scoped `window.__mistriOfflineQueue` instance.
+ */
+export function pwaOfflineScript(app: { id: string }): string {
+  return `(function () {
+  'use strict';
+  var APP_ID = ${JSON.stringify(app.id)};
+  var DB_NAME = 'mistri-pwa-offline';
+  var STORE_NAME = 'queues';
+
+  function generateKey() {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return crypto.randomUUID();
+    }
+    return 'req_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 12);
+  }
+
+  function storageKeyFor(appId, scopeKey) {
+    return 'mistri:pwa:queue:' + encodeURIComponent(appId) + ':' + encodeURIComponent(scopeKey);
+  }
+
+  function clone(value) {
+    return JSON.parse(JSON.stringify(value));
+  }
+
+  function createMemoryAdapter() {
+    var map = new Map();
+    return {
+      read: function (key) {
+        var found = map.get(key);
+        return Promise.resolve(found ? clone(found) : undefined);
+      },
+      write: function (key, value) {
+        map.set(key, clone(value));
+        return Promise.resolve();
+      },
+      remove: function (key) {
+        map.delete(key);
+        return Promise.resolve();
+      },
+    };
+  }
+
+  function createLocalAdapter(store) {
+    return {
+      read: function (key) {
+        try {
+          var raw = store.getItem(key);
+          return Promise.resolve(raw ? JSON.parse(raw) : undefined);
+        } catch (_) {
+          return Promise.resolve(undefined);
+        }
+      },
+      write: function (key, value) {
+        try {
+          store.setItem(key, JSON.stringify(value));
+        } catch (_) {}
+        return Promise.resolve();
+      },
+      remove: function (key) {
+        try {
+          store.removeItem(key);
+        } catch (_) {}
+        return Promise.resolve();
+      },
+    };
+  }
+
+  function createIdbAdapter() {
+    var dbPromise = null;
+    function openDb() {
+      if (!dbPromise) {
+        dbPromise = new Promise(function (resolve, reject) {
+          var req = indexedDB.open(DB_NAME, 1);
+          req.onupgradeneeded = function () {
+            var db = req.result;
+            if (!db.objectStoreNames.contains(STORE_NAME)) db.createObjectStore(STORE_NAME);
+          };
+          req.onsuccess = function () { resolve(req.result); };
+          req.onerror = function () { reject(req.error); };
+        });
+      }
+      return dbPromise;
+    }
+    return {
+      read: function (key) {
+        return openDb().then(function (db) {
+          return new Promise(function (resolve, reject) {
+            var tx = db.transaction(STORE_NAME, 'readonly');
+            var req = tx.objectStore(STORE_NAME).get(key);
+            req.onsuccess = function () { resolve(req.result); };
+            req.onerror = function () { reject(req.error); };
+          });
+        });
+      },
+      write: function (key, value) {
+        return openDb().then(function (db) {
+          return new Promise(function (resolve, reject) {
+            var tx = db.transaction(STORE_NAME, 'readwrite');
+            tx.objectStore(STORE_NAME).put(clone(value), key);
+            tx.oncomplete = function () { resolve(); };
+            tx.onerror = function () { reject(tx.error); };
+          });
+        });
+      },
+      remove: function (key) {
+        return openDb().then(function (db) {
+          return new Promise(function (resolve, reject) {
+            var tx = db.transaction(STORE_NAME, 'readwrite');
+            tx.objectStore(STORE_NAME).delete(key);
+            tx.oncomplete = function () { resolve(); };
+            tx.onerror = function () { reject(tx.error); };
+          });
+        });
+      },
+    };
+  }
+
+  function defaultAdapter() {
+    if (typeof indexedDB !== 'undefined') return createIdbAdapter();
+    if (typeof localStorage !== 'undefined') return createLocalAdapter(localStorage);
+    return createMemoryAdapter();
+  }
+
+  function isQuarantineStatus(status) {
+    if (status === 400 || status === 403 || status === 409 || status === 422) return true;
+    return status >= 400 && status < 500 && status !== 401 && status !== 408 && status !== 429;
+  }
+
+  function buildInit(item) {
+    var headers = {};
+    var hasContentType = false;
+    if (item.headers) {
+      Object.keys(item.headers).forEach(function (k) {
+        var lower = k.toLowerCase();
+        if (lower === 'idempotency-key') return;
+        if (lower === 'content-type') hasContentType = true;
+        headers[k] = item.headers[k];
+      });
+    }
+    headers['idempotency-key'] = item.requestKey;
+    if (item.body === undefined) return { method: item.method, headers: headers };
+    var body = typeof item.body === 'string' ? item.body : JSON.stringify(item.body);
+    if (typeof item.body !== 'string' && !hasContentType) headers['content-type'] = 'application/json';
+    return { method: item.method, headers: headers, body: body };
+  }
+
+  function createOfflineSyncQueue(options) {
+    var opts = options || {};
+    var appId = (opts.appId || APP_ID).trim();
+    var currentScope = typeof opts.scopeKey === 'string' && opts.scopeKey.trim() ? opts.scopeKey.trim() : null;
+    var adapter = opts.storage || defaultAdapter();
+    var onConflict = typeof opts.onConflict === 'function' ? opts.onConflict : null;
+    var chain = Promise.resolve();
+
+    function serialize(fn) {
+      var next = chain.then(fn, fn);
+      chain = next.then(function () {}, function () {});
+      return next;
+    }
+
+    function requireScope() {
+      if (!currentScope) throw new Error('Offline sync queue requires an active scopeKey.');
+      return currentScope;
+    }
+
+    function load(scopeKey) {
+      var key = storageKeyFor(appId, scopeKey);
+      return Promise.resolve(adapter.read(key)).then(function (raw) {
+        return {
+          pending: raw && Array.isArray(raw.pending) ? raw.pending.slice() : [],
+          conflicts: raw && Array.isArray(raw.conflicts) ? raw.conflicts.slice() : [],
+        };
+      });
+    }
+
+    function save(scopeKey, snapshot) {
+      var key = storageKeyFor(appId, scopeKey);
+      if (snapshot.pending.length === 0 && snapshot.conflicts.length === 0) {
+        return Promise.resolve(adapter.remove(key));
+      }
+      return Promise.resolve(adapter.write(key, snapshot));
+    }
+
+    return {
+      appId: appId,
+      setScope: function (scopeKey) {
+        currentScope = typeof scopeKey === 'string' && scopeKey.trim() ? scopeKey.trim() : null;
+      },
+      getScope: function () {
+        return currentScope;
+      },
+      enqueue: function (input) {
+        return serialize(function () {
+          var scope = requireScope();
+          var url = String(input && input.url || '').trim();
+          if (!url) throw new Error('Offline mutation requires a non-empty url.');
+          var item = {
+            id: generateKey(),
+            appId: appId,
+            scopeKey: scope,
+            url: url,
+            method: String((input && input.method) || 'POST').trim().toUpperCase(),
+            requestKey: (input && input.requestKey && String(input.requestKey).trim()) || generateKey(),
+            createdAt: Date.now(),
+            attempts: 0,
+          };
+          if (input && input.body !== undefined) item.body = input.body;
+          if (input && input.headers) item.headers = Object.assign({}, input.headers);
+          return load(scope).then(function (snapshot) {
+            snapshot.pending.push(item);
+            return save(scope, snapshot).then(function () { return item; });
+          });
+        });
+      },
+      flush: function (fetcher) {
+        return serialize(function () {
+          if (!currentScope) {
+            return Promise.resolve({ succeeded: [], conflicts: [], remaining: [], paused: false });
+          }
+          var scope = currentScope;
+          var runFetch = fetcher || (typeof fetch === 'function' ? fetch.bind(window) : null);
+          if (!runFetch) throw new Error('No fetch implementation available to flush offline queue.');
+          return load(scope).then(function (snapshot) {
+            var succeeded = [];
+            var quarantined = [];
+            var paused = false;
+            function step() {
+              if (snapshot.pending.length === 0) {
+                return Promise.resolve({
+                  succeeded: succeeded,
+                  conflicts: quarantined,
+                  remaining: snapshot.pending.slice(),
+                  paused: paused,
+                });
+              }
+              var current = snapshot.pending[0];
+              var attempted = Object.assign({}, current, { attempts: current.attempts + 1 });
+              return Promise.resolve()
+                .then(function () { return runFetch(attempted.url, buildInit(attempted)); })
+                .then(
+                  function (response) {
+                    if (response.status >= 200 && response.status < 300) {
+                      snapshot.pending.shift();
+                      succeeded.push(attempted);
+                      return save(scope, snapshot).then(step);
+                    }
+                    if (isQuarantineStatus(response.status)) {
+                      snapshot.pending.shift();
+                      var conflict = {
+                        id: attempted.id,
+                        item: attempted,
+                        status: response.status,
+                        quarantinedAt: Date.now(),
+                      };
+                      snapshot.conflicts.push(conflict);
+                      quarantined.push(conflict);
+                      return save(scope, snapshot)
+                        .then(function () { return onConflict ? onConflict(attempted, response) : undefined; })
+                        .then(step);
+                    }
+                    snapshot.pending[0] = attempted;
+                    paused = true;
+                    return save(scope, snapshot).then(function () {
+                      return { succeeded: succeeded, conflicts: quarantined, remaining: snapshot.pending.slice(), paused: true };
+                    });
+                  },
+                  function () {
+                    snapshot.pending[0] = attempted;
+                    paused = true;
+                    return save(scope, snapshot).then(function () {
+                      return { succeeded: succeeded, conflicts: quarantined, remaining: snapshot.pending.slice(), paused: true };
+                    });
+                  },
+                );
+            }
+            return step();
+          });
+        });
+      },
+      purge: function (scopeKey) {
+        return serialize(function () {
+          var target = scopeKey !== undefined ? String(scopeKey).trim() : currentScope;
+          if (!target) return Promise.resolve();
+          return Promise.resolve(adapter.remove(storageKeyFor(appId, target)));
+        });
+      },
+      list: function () {
+        return serialize(function () {
+          if (!currentScope) return Promise.resolve([]);
+          return load(currentScope).then(function (s) { return s.pending; });
+        });
+      },
+      conflicts: function () {
+        return serialize(function () {
+          if (!currentScope) return Promise.resolve([]);
+          return load(currentScope).then(function (s) { return s.conflicts; });
+        });
+      },
+      resolveConflict: function (id, action) {
+        return serialize(function () {
+          if (!currentScope) return Promise.resolve(false);
+          var scope = currentScope;
+          return load(scope).then(function (snapshot) {
+            var idx = snapshot.conflicts.findIndex(function (c) { return c.id === id; });
+            if (idx === -1) return false;
+            var removed = snapshot.conflicts.splice(idx, 1)[0];
+            if (action === 'retry' && removed) snapshot.pending.push(removed.item);
+            return save(scope, snapshot).then(function () { return true; });
+          });
+        });
+      },
+    };
+  }
+
+  window.createOfflineSyncQueue = createOfflineSyncQueue;
+  window.__mistriOfflineQueue = createOfflineSyncQueue({ appId: APP_ID });
+})();
 `;
 }
 

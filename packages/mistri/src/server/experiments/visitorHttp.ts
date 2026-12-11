@@ -29,7 +29,11 @@ export function createExperimentVisitorHttp(options: {
 }) {
   const appId = identifier(options.appId),
     path = `${options.mount}${EXPERIMENT_VISITOR_PATH}`;
-  const bound = structuredClone(options.bound),
+  const { allowsHost, ...plainBound } = options.bound;
+  const bound: Bound = Object.freeze({
+      ...structuredClone(plainBound),
+      ...(typeof allowsHost === 'function' ? { allowsHost } : {}),
+    }),
     identity = options.identity,
     withPublic = options.withPublic;
   return async (req: IncomingMessage, res: ServerResponse): Promise<boolean> => {

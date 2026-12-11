@@ -38,7 +38,7 @@ The first line of the help says it: *mistri — the App framework: a few lines o
 | `mistri migrate <command>` | change the schema with versioned SQL files (see below) |
 | `mistri data copy` | copy rows from SQLite to PostgreSQL in FK-topological order (see below) |
 | `mistri perf [--app <dir>] [--mode tenant-writes|replica-lag] [<url>]` | check Server-Timing flights=N round-trip budgets or run tenant/replica benchmarks (see below) |
-| `mistri shard provision|status|rebalance-plan --url <postgres-url>` | PostgreSQL horizontal sharding directory operator commands (see below) |
+| `mistri shard provision|status|rebalance-plan|move --url <postgres-url>` | PostgreSQL horizontal sharding directory and online tenant migration commands (see below) |
 | `mistri seed [--app <dir>]` | believable rows in an App's writable database (see below) |
 | `mistri dev [--app <dir>]` | serve an App with a dev secret and a sign-in per role (see below) |
 | `mistri test [run|init] [--app <dir>] [--evals [path]]` | run the App's test suite, run agent eval gates, or scaffold a starter suite (see below) |
@@ -49,7 +49,7 @@ The first line of the help says it: *mistri — the App framework: a few lines o
 | `mistri decide eval <name>` | measure a decision on settled records, and pin its model (see below) |
 | `mistri tenant init|grant|brand` | a tenant App's first boot: its realms, tenants, first operators and branding (see below) |
 | `mistri tenant clone|import|clock` | a tenant App's sandboxes: clone, import plan, dev clock (see below) |
-| `mistri deploy [init <cloudflare|cloudrun|ecs>|status|verify|rollback|logs]` | an App on Cloudflare Containers, Google Cloud Run or AWS ECS Fargate (see below) |
+| `mistri deploy [init <cloudflare|cloudrun|ecs>|plan|status|verify|rollback|logs]` | an App on Cloudflare Containers, Google Cloud Run or AWS ECS Fargate (see below) |
 | `mistri completion <bash|zsh|fish>` | emit shell completion script for bash, zsh, or fish |
 | `mistri docs [topic]` | the App reference, offline: access, relationships, dates, dashboards, reload and restart, … |
 | `mistri agent init|status` | install or inspect the agent skill in a project (see below) |
@@ -747,10 +747,14 @@ Exit codes: 1 could not run.
 
 ## A tenant's addresses
 
-A suite whose config sets tenantDomain or customDomains.
+Custom domains and suite tenantDomain / customDomains.
 
 ```text
 mistri tenant init [<tenant>...] [--app <dir>] --policy <file> --suite <suite.json> [--subdomain <label>]
+mistri tenant domain add <tenant> <domain> ([--app <dir>] --policy <file> | --store <path>)
+mistri tenant domain list [<tenant>] ([--app <dir>] --policy <file> | --store <path>)
+mistri tenant domain verify <domain> ([--app <dir>] --policy <file> | --store <path>)
+mistri tenant domain remove <domain> ([--app <dir>] --policy <file> | --store <path>)
 mistri tenant host list [<tenant>] [--app <dir>] --policy <file>
 mistri tenant host add <tenant> (--subdomain <label> --suite <suite.json> | --host <hostname>) [--primary]
                 [--app <dir>] --policy <file> [--operator <name>]
@@ -758,6 +762,9 @@ mistri tenant host add <tenant> --custom <hostname> --suite <suite.json> [--app 
 mistri tenant host verify <tenant> <host> --suite <suite.json> [--app <dir>] --policy <file>
 mistri tenant host remove <host> [--suite <suite.json>] [--app <dir>] --policy <file>
 mistri tenant host primary <tenant> <host> [--app <dir>] --policy <file>
+domain manages custom tenant domain mappings (e.g. portal.acme.com -> acme)
+with DNS TXT ownership verification (_mistri-verify.<domain> holding
+mistri-verify=<token>) and host-based tenant routing once verified.
 With --suite, init gives each new tenant a subdomain under the suite's
 tenantDomain in the step that makes it (--subdomain chooses the label, for
 one tenant; else its id). host add gives a tenant a subdomain or a whole
@@ -817,6 +824,8 @@ Cloudflare Containers, Google Cloud Run, or AWS ECS Fargate.
 ```text
 mistri deploy init <cloudflare|cloudrun|ecs> [--app <dir>] [--config <path>] [--commands <file>] [--jobs <file>]
                 [--policy <file>] [--app-entry <file>] [--out <dir>] [--dir <dir>] [--force]
+mistri deploy init --target <cloudflare|cloud-run|ecs> [--out <dir>] [--force]
+mistri deploy plan --target <cloudflare|cloud-run|ecs> [--dir <dir>] [--json]
 mistri deploy [--target <cloudflare|cloudrun|ecs>] [--dry-run] [--yes] [--allow-contract] [--allow-dirty]
                 [--migrate-url <url>] [--migrations <dir>] [--connection-limit <n>] [--verbose]
                 [--backup-check <cmd>] [--smoke <cmd>] [--roll-timeout <minutes>] [--dir <dir>]
@@ -827,10 +836,15 @@ init writes deploy/<target>/ (Cloudflare: wrangler.jsonc, src/index.ts against
 @mistriwork/cloudflare, package.json; Cloud Run: cloudrun.json and service.yaml
 with minInstances 1 and an 8s shutdown grace; ECS Fargate: ecs.json and
 task-definition.template.json with ARM64 and 30s stopTimeout) plus
-mistri-deploy.json, naming every secret mistri.json reads. What mistri.json's
-app block names (the App, its config, entry, commands, jobs and policy) is read
-from there at each deploy and not copied; --app is needed only without it. It
-creates nothing remotely and refuses to replace existing files without --force.
+mistri-deploy.json, naming every secret mistri.json reads; with --target it
+generates a pinned GitHub Actions workflow (.github/workflows/deploy-mistri.yml)
+with OIDC/secret placeholders and /readyz smoke verification. plan computes a
+deterministic offline deployment diff (image/digest, compute, env/secret keys
+with values redacted, traffic) without requiring live cloud credentials. What
+mistri.json's app block names (the App, its config, entry, commands, jobs and
+policy) is read from there at each deploy and not copied; --app is needed only
+without it. It creates nothing remotely and refuses to replace existing files
+without --force.
 deploy prints a plan and changes nothing until confirmed (--yes in CI;
 --dry-run stops after the plan). It refuses when check --deploy --target fails,
 a secret is missing on the host (compared by name only via wrangler secret list,
@@ -1174,7 +1188,7 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--init-env` | [Running an App on this machine, and testing it](#running-an-app-on-this-machine-and-testing-it) |
 | `--insecure-http-sign-in` | [Options](#options) |
 | `--jobs` | [Options](#options), [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Looking at an App](#looking-at-an-app), [Grading an App](#grading-an-app), [Changing the schema](#changing-the-schema), [Starting flows on records already there](#starting-flows-on-records-already-there), [Running a job now](#running-a-job-now), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies), [A tenant App's sandboxes](#a-tenant-apps-sandboxes), [Building an App for production](#building-an-app-for-production), [Deploying an App](#deploying-an-app) |
-| `--json` | [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Grading an App](#grading-an-app), [A theme as it is worn](#a-theme-as-it-is-worn), [Changing the schema](#changing-the-schema), [Copying data between SQLite and PostgreSQL](#copying-data-between-sqlite-and-postgresql), [Checking database round-trip budgets (Server-Timing flights=N)](#checking-database-round-trip-budgets-server-timing-flightsn), [Rotating sealing keys](#rotating-sealing-keys), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies), [Checking deployment and environment readiness](#checking-deployment-and-environment-readiness), [Explaining access policy offline](#explaining-access-policy-offline), [Comparing two App manifests](#comparing-two-app-manifests), [Giving a coding agent the App skill](#giving-a-coding-agent-the-app-skill), [The project profile names an App and its modules once](#the-project-profile-names-an-app-and-its-modules-once), [Watching what a --dev server did](#watching-what-a---dev-server-did) |
+| `--json` | [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Grading an App](#grading-an-app), [A theme as it is worn](#a-theme-as-it-is-worn), [Changing the schema](#changing-the-schema), [Copying data between SQLite and PostgreSQL](#copying-data-between-sqlite-and-postgresql), [Checking database round-trip budgets (Server-Timing flights=N)](#checking-database-round-trip-budgets-server-timing-flightsn), [Rotating sealing keys](#rotating-sealing-keys), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies), [Deploying an App](#deploying-an-app), [Checking deployment and environment readiness](#checking-deployment-and-environment-readiness), [Explaining access policy offline](#explaining-access-policy-offline), [Comparing two App manifests](#comparing-two-app-manifests), [Giving a coding agent the App skill](#giving-a-coding-agent-the-app-skill), [The project profile names an App and its modules once](#the-project-profile-names-an-app-and-its-modules-once), [Watching what a --dev server did](#watching-what-a---dev-server-did) |
 | `--light` | [Looking at an App](#looking-at-an-app) |
 | `--limit` | [Reading the read audit](#reading-the-read-audit), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies) |
 | `--live` | [Looking at an App](#looking-at-an-app), [Checking deployment and environment readiness](#checking-deployment-and-environment-readiness) |
@@ -1244,7 +1258,7 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--shutdown-grace` | [Options](#options) |
 | `--since` | [Reading the read audit](#reading-the-read-audit) |
 | `--smoke` | [Deploying an App](#deploying-an-app) |
-| `--store` | [Looking at an App](#looking-at-an-app), [Grading an App](#grading-an-app), [Rotating sealing keys](#rotating-sealing-keys), [A tenant App's first boot](#a-tenant-apps-first-boot) |
+| `--store` | [Looking at an App](#looking-at-an-app), [Grading an App](#grading-an-app), [Rotating sealing keys](#rotating-sealing-keys), [A tenant App's first boot](#a-tenant-apps-first-boot), [A tenant's addresses](#a-tenants-addresses) |
 | `--strict-migrations` | [Checking an App while authoring it](#checking-an-app-while-authoring-it) |
 | `--subdomain` | [A tenant's addresses](#a-tenants-addresses) |
 | `--suite` | [Changing the schema](#changing-the-schema), [A tenant's addresses](#a-tenants-addresses) |

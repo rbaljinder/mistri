@@ -74,7 +74,7 @@ describe('the public surface', () => {
         auth: { roles: { agent: { operations: ['analytics'] } } },
         features: [{ id: 'f', analytics: { collect: ['views'] } }],
       }),
-      ['resources.*.triggers', 'auth.roles.*.operations[] = "analytics"', 'analytics'],
+      [],
     );
     /* A view names no kind in an App's config: its table makes it a list, its sections a dashboard. */
     assert.deepEqual(
@@ -88,11 +88,18 @@ describe('the public surface', () => {
       }),
       [],
     );
-    /* Every Preview rule is read off a path the inventory names, so each key the inventory marks Preview is found. */
-    const marked = Object.entries((readInventory() as Inventory).sections.dsl).filter(
-      ([name, status]) => status === 'preview' && /^app: [a-z]/i.test(name),
-    );
-    assert.ok(marked.length > 0);
+    /* Every Preview rule is read off a path the inventory names; in 1.9.0 all App DSL keys are graduated to Stable,
+       while any future Preview DSL key remains checked by the loop below. */
+    const inv = readInventory() as Inventory;
+    const marked = Object.entries(inv.sections.dsl).filter(([name, status]) => status === 'preview' && /^app: [a-z]/i.test(name));
+    assert.equal(marked.length, 0);
+    assert.equal(inv.sections.cli['command deploy'], 'preview');
+    assert.equal(inv.sections.cli['command analytics'], 'public');
+    assert.equal(inv.sections.cli['command suite'], 'public');
+    assert.equal(inv.sections['package @mistriwork/mistri']?.['entry @mistriwork/mistri/agents'], 'public');
+    assert.equal(inv.sections['package @mistriwork/acp']?.['entry @mistriwork/acp'], 'public');
+    assert.equal(inv.sections['package @mistriwork/agent-ui']?.['entry @mistriwork/agent-ui'], 'public');
+    assert.equal(inv.sections['package @mistriwork/cloudflare']?.['entry @mistriwork/cloudflare'], 'preview');
     for (const [name] of marked) {
       const path = name.slice(5).replace(/^features\[\]\./, '');
       if (/ = | mirrors |\*\]|\.kind$/.test(path) || path.endsWith('[]')) continue;

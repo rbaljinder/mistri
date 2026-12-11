@@ -1,4 +1,4 @@
-/** `@mistriwork/mistri/charts`: generated self-contained declarations (`scripts/sync-ui-sdk.mjs`). @preview */
+/** `@mistriwork/mistri/charts`: generated self-contained declarations (`scripts/sync-ui-sdk.mjs`). */
 import * as React from 'react';
 import type { MouseEvent, ReactNode, Ref } from 'react';
 import { type EmptyStateSpec, type Tone } from './kit.js';

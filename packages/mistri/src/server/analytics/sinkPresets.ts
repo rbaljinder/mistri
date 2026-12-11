@@ -157,12 +157,15 @@ export function presetRequests(options: PresetSinkOptions, events: readonly Anal
     case 'ga4': {
       url.searchParams.set('measurement_id', options.measurementId ?? '');
       url.searchParams.set('api_secret', options.key ?? '');
-      const clients = new Map<string, AnalyticsEventRow[]>();
+      const clients = new Map<string, { client: string; rows: AnalyticsEventRow[] }>();
       for (const row of events) {
         const client = row.unitId ?? options.source;
-        clients.set(client, [...(clients.get(client) ?? []), row]);
+        const key = `${row.unitKind ?? 'none'}:${client}`;
+        const bucket = clients.get(key);
+        if (bucket) bucket.rows.push(row);
+        else clients.set(key, { client, rows: [row] });
       }
-      return [...clients].map(([client, rows]) => ({
+      return [...clients.values()].map(({ client, rows }) => ({
         url,
         headers: keyed,
         body: {

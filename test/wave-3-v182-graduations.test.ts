@@ -836,8 +836,9 @@ describe('Goal 2 — Flag store parity (SQLite + PostgreSQL), OpenFeature parity
     assert.equal(PREVIEW_ENTRIES.includes('./openfeature'), false);
     assert.equal(PREVIEW_CLI.includes('command flags'), false);
     assert.equal(PREVIEW_CLI.includes('command experiments'), false);
-    assert.equal(PREVIEW_CLI.includes('command analytics'), true, 'analytics CLI remains Preview');
-    assert.equal(PREVIEW_CLI.includes('command suite'), true, 'suite CLI remains Preview');
+    assert.equal(PREVIEW_CLI.includes('command analytics'), false, 'analytics CLI graduated in 1.9.0');
+    assert.equal(PREVIEW_CLI.includes('command suite'), false, 'suite CLI graduated in 1.9.0');
+    assert.equal(PREVIEW_CLI.includes('command deploy'), true, 'deploy CLI remains Preview');
     assert.deepEqual(previewImportsUsed([`import { createOpenFeatureProvider } from '@mistriwork/mistri/openfeature';`]), []);
     for (const graduatedExport of [
       './app: flag',

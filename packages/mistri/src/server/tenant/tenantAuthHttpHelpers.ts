@@ -17,8 +17,10 @@ import { appLook } from '../../shared/appUi.js';
 import { withIconGlyphs } from '../app/iconPayload.js';
 import { appKeepsInbox } from '../../shared/appNotify.js';
 import { keepsRoles, roleLabelsOf } from '../../shared/appModel.js';
-import { TENANT_HTTP_HEADERS as headers } from '../../shared/tenantContext.js';
+import { PLATFORM_TENANT_ID, TENANT_HTTP_HEADERS as headers } from '../../shared/tenantContext.js';
 import type { CacheStore } from '@mistriwork/engine/adapters/cache/cacheStore.js';
+import type { LinkAccount } from '../forms/formLinkHttp.js';
+import type { TenantCustomDomainStore } from './tenantCustomDomains.js';
 import type { TenantEnrollmentOptions } from './tenantEnrollment.js';
 import type { BillingWebhookHandlerOptions, EnforceTenantRequestQuotaInput } from './tenantQuotaEnforcement.js';
 import type { TenantQuotaPolicy } from './tenantQuotas.js';
@@ -97,6 +99,8 @@ export interface TenantAuthenticatedHttpOptions {
   readonly usedStorageBytes?: (tenantId: string) => number | Promise<number>;
   /** Optional signed billing webhook configuration (mounts `createBillingWebhookHandler` at `/api/billing/webhook`). */
   readonly billing?: TenantBillingWebhookConfig;
+  /** Optional isolated custom domain store for host-based tenant routing and verified domain link rendering. */
+  readonly customDomains?: TenantCustomDomainStore;
 }
 
 export class AuthRequestRefusal extends Error {
@@ -293,6 +297,47 @@ export function createWhoamiAnswer(deps: WhoamiBuilderDeps) {
           : {}),
       },
       account: proof.identity.id,
+    };
+  };
+}
+
+/**
+ * Resolve the authenticated account for saved-form link operations in a tenant
+ * App. Requires a live session and, when the form landed in a tenant, either
+ * active membership in that tenant or a verified email on the account (in which
+ * case non-members may only link rows matching their verified email).
+ */
+export function createSavedFormLinkAccountResolver(
+  deps: Readonly<{
+    verify: (req: IncomingMessage) => Promise<VerifiedSessionInstance | null>;
+    active: () => void;
+    now: () => number;
+    memberOf: (accountId: string, tenantId: string, environment: string) => Promise<unknown>;
+    readerName: (req: IncomingMessage) => string | undefined;
+    verifiedEmailOf?: (accountId: string, who: string) => Promise<string | undefined>;
+  }>,
+) {
+  return async (req: IncomingMessage, tenantId: string, actionKind: string): Promise<LinkAccount | undefined> => {
+    const proof = await deps.verify(req).catch(() => null);
+    deps.active();
+    if (!proof || proof.expiresAt <= deps.now()) return undefined;
+    let verifiedEmail = proof.identity.emailVerified && proof.identity.who ? proof.identity.who.trim().toLowerCase() : undefined;
+    if (!verifiedEmail && deps.verifiedEmailOf && proof.identity.who) {
+      verifiedEmail = await deps.verifiedEmailOf(proof.identity.id, proof.identity.who).catch(() => undefined);
+      deps.active();
+    }
+    const isMember =
+      tenantId !== PLATFORM_TENANT_ID ? Boolean(await deps.memberOf(proof.identity.id, tenantId, 'form-link').catch(() => null)) : false;
+    deps.active();
+    if (tenantId !== PLATFORM_TENANT_ID && !isMember && !verifiedEmail) return undefined;
+    if (actionKind === 'found' && !verifiedEmail) return undefined;
+    const name = deps.readerName(req);
+    return {
+      id: proof.identity.id,
+      ...(proof.identity.who ? { who: proof.identity.who } : {}),
+      ...(name ? { name } : {}),
+      ...(verifiedEmail ? { verifiedEmail } : {}),
+      ...(tenantId !== PLATFORM_TENANT_ID && !isMember ? { requireVerifiedEmailMatch: true as const } : {}),
     };
   };
 }

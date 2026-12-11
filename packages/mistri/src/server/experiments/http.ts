@@ -68,8 +68,12 @@ function decision(body: unknown, flagId: string): ExperimentDecisionRequest {
  * POST M/api/experiments/:flag/decisions (closed ExperimentDecisionRequest body,
  * excluding flagId, which comes exclusively from the path). */
 export function createExperimentHttp(options: { readonly target: FlagDeploymentTarget; readonly bound: Bound; readonly mount?: string }) {
+  const { allowsHost, ...plainBound } = options.bound;
   const target = options.target,
-    bound = captureTenantData(options.bound),
+    bound: Bound = Object.freeze({
+      ...captureTenantData(plainBound),
+      ...(typeof allowsHost === 'function' ? { allowsHost } : {}),
+    }),
     mount = options.mount ?? '';
   if (mount !== '' && !/^\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+$/.test(mount)) throw new FlagInputInvalid();
   const base = `${mount}/api/experiments`;

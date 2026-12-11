@@ -1,17 +1,12 @@
-import { BrandingRefused } from '../../shared/tenantBranding.js';
 import { appTime } from '@mistriwork/engine/server/http/clock.js';
-import { hasReplicas, lagTolerantReads, primaryReads } from '@mistriwork/engine/adapters/replicas.js';
+import { hasReplicas, lagTolerantReads } from '@mistriwork/engine/adapters/replicas.js';
 import { toleratesLag } from '@mistriwork/engine/server/http/readRouting.js';
 import type { TenantBrandingService } from './tenantBranding.js';
-import { AppAccessDenied } from '../app/appAccessDenied.js';
 import { resolveLocale } from '@mistriwork/engine/shared/appLocale.js';
 import { pickedLocale, signedInLocales } from '../app/readerLocale.js';
-import { readTenantMessages } from '../app/recordMessages.js';
+import type { readTenantMessages } from '../app/recordMessages.js';
 import { tenantImporter } from './tenantImport.js';
 import { tenantProjection } from './tenantProjection.js';
-import { componentMessages, frameworkWords } from '../app/appMessages.js';
-import { IntegrationSettingsRefusal } from '../integrations/integrationRuntime.js';
-import { LogoRefused } from '../app/brandImage.js';
 import { EXPERIMENT_EXPOSURES_PATH } from '../experiments/exposureHttp.js';
 import { applyServerTimeouts } from '@mistriwork/engine/server/serverTimeouts.js';
 import { platformRequests } from '@mistriwork/engine/server/http/traceRequest.js';
@@ -21,21 +16,10 @@ import { type IncomingMessage, type ServerResponse } from 'node:http';
 import { AsyncResource } from 'node:async_hooks';
 import { isDeepStrictEqual } from 'node:util';
 import { isProxy } from 'node:util/types';
-import {
-  type Adapter,
-  type InsertRequest,
-  type InsertResult,
-  type UpdateRequest,
-  type UpdateResult,
-} from '@mistriwork/engine/adapters/adapter.js';
 import { isTenantApp, tenantAppShape, zonedNow, type AppDef } from '../../shared/app.js';
 import { appZone } from '../../shared/appUi.js';
 import { localeWeekStart } from '@mistriwork/engine/shared/weekStart.js';
-import { shownWrite } from '../http/fileRows.js';
-import { fileStoreTrouble, placeFile, writePlaced } from '../files/fileStorage.js';
-import { judgeLines } from '../http/formLinesWrite.js';
-import type { LineCollection } from '@mistriwork/engine/server/recordWriteOperations.js';
-import { findTable, isFlagColumn, type DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
+import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
 import { FILE_READ_PATH, FILE_UPLOAD_PATH, HttpError, TENANT_FILE_UPLOAD_BODY } from '@mistriwork/engine/server/http/reply.js';
 import type { ResourceHttpPath } from '@mistriwork/engine/shared/resourceHttp.js';
 import { TENANT_HTTP_HEADERS as headers, type TenantContextAssertion, type TenantContextReply } from '../../shared/tenantContext.js';
@@ -48,20 +32,12 @@ import { doorRefusal, writes as changesSomething, type Bound } from '@mistriwork
 import { frontDoor } from '@mistriwork/engine/server/http/frontDoor.js';
 import { BREAKDOWN_BATCH, dispatchResourceReadHttp } from '@mistriwork/engine/server/resourceReadHttp.js';
 import { APP_READS } from '../app/appReads.js';
-import { CHOICE_HEADER, chosenFor, withChosen } from '../app/appChoices.js';
-import { CHOOSE_PATH } from '../app/appChoosing.js';
+import { chosenFor, withChosen } from '../app/appChoices.js';
 import type { TenantPreferences } from './tenantPreferences.js';
 import { TENANT_HTTP_OPTION_KEYS, readSafeReaderName, type TenantHttpOptions } from './tenantHttpOptions.js';
 import { createTenantContexts, lostContext, tenantLeaseFailureCode } from './tenantContexts.js';
 import { arrivalGate, arrivalWidth } from './tenantArrivals.js';
-import {
-  captureTenantData,
-  denyTenant,
-  TenantRequestFault,
-  tenantIdentifier,
-  tenantOptions,
-  tenantRecord,
-} from '@mistriwork/engine/server/evidence.js';
+import { captureTenantData, denyTenant, TenantRequestFault, tenantOptions, tenantRecord } from '@mistriwork/engine/server/evidence.js';
 import { noteAuthorRequest, reportRefusal } from '@mistriwork/engine/server/http/refusalReport.js';
 import { databaseUnanswered } from './tenantWriteFault.js';
 import { RECORD_LINKS_PATH, RECORD_LINKS_REVOKE_PATH } from '../http/recordLinkRoutes.js';
@@ -70,20 +46,12 @@ import { captureTenantEnrollment, type TenantEnrollment } from './tenantEnrollme
 import { tenantSessionDiscovery } from './tenantDiscovery.js';
 import { pageLoads } from '../http/firstPaintRooms.js';
 import { enterTenant, letGoOf, reenterTenant, type AddressesAhead } from './tenantEnter.js';
-import { parseTenantSelector, type TenantMembershipEvidence } from './tenantMembership.js';
-import { tenantElevatedReaderOf, withBoundedReads, type TenantReadContext } from './tenantReadRuntime.js';
+import { parseTenantSelector } from './tenantMembership.js';
+import { withBoundedReads, type TenantReadContext } from './tenantReadRuntime.js';
 import type { PlatformReadContext } from './tenantPlatformReadRuntime.js';
 import type { SupportReadContext } from './tenantSupportReadRuntime.js';
 import { tenantRetirement } from './tenantRetirement.js';
-import { tenantSuggestedPage } from './tenantMetadata.js';
-import { tenantPagePlan, tenantReferences } from './tenantPageOperations.js';
-import {
-  composeInputValid,
-  composeRecordChecks,
-  composeTenantRecordPage,
-  isSingleWaveBootRead,
-  mergeComposeVerbs,
-} from './tenantCompose.js';
+import { composeInputValid, isSingleWaveBootRead, mergeComposeVerbs } from './tenantCompose.js';
 import {
   BRANDING_SAVE_BODY,
   IMPORT_BODY,
@@ -100,9 +68,7 @@ import {
 import { servedBaseOf, tenantServedSchema, withRequestInstant } from './tenantServedSchema.js';
 import { lookupTenantPerson } from '../app/appMe.js';
 import { compileAppStamps } from '../app/appStamps.js';
-import { readUploadParent } from '../files/uploadParent.js';
-import { measureTenantUsedStorage, readTenantUpload, tenantCommandRoute } from './tenantDraftHttp.js';
-import { enforceTenantRequestQuota, enforceTenantUploadQuota } from './tenantQuotaEnforcement.js';
+import { enforceTenantRequestQuota } from './tenantQuotaEnforcement.js';
 import {
   BOUNDED_READS,
   ReadsTold,
@@ -112,39 +78,25 @@ import {
   isBoundedReadPath,
   type TenantDiscovery,
 } from './tenantRequestParts.js';
-import { serverRequest } from '@mistriwork/engine/server/serverRequests.js';
 import { tenantExport, tenantFileRead } from './tenantFiles.js';
 import { TenantWriteFailure } from './tenantWriteSource.js';
 import { SUPPORT_HTTP_OPERATIONS, SUPPORT_HTTP_ROOT } from '../../shared/tenantSupport.js';
 import { SUPPORT_LOG_PATH, SUPPORT_SESSIONS_PATH, type SupportAuditReply, type SupportLogReply } from '../../shared/tenantSupportLog.js';
 import { projectSupportAudit, projectSupportLog, type SupportLogFields } from './tenantSupportLogProjection.js';
-import { appCommandGrants, resolveAppAccess } from '../../shared/appAccess.js';
+import { resolveAppAccess } from '../../shared/appAccess.js';
 import { dispatchTenantSupportHttp } from './tenantSupportHttp.js';
 import { TenantSupportUnledgered, tenantSupportRefused } from './tenantSupportLease.js';
 import type { TenantSupport } from './tenantSupportOperations.js';
-import { greetReader } from '../../shared/appGreeting.js';
 import type { RecordActivityQuery, RecordHistoryQuery } from '../../adapters/history/recordHistory.js';
-import { commandActionLabel, readRecordHistoryFor, updateActionLabel } from '../recordHistory.js';
-import { readRecordFlowsFor, startRecordFlowFor } from '../recordFlows.js';
-import { flowRunsOf } from '../workflows/flowRuns.js';
-import { readRecordActivityFor } from '../recordActivity.js';
 import { appSurfaceForRealm } from '../../shared/appTenancy.js';
-import { PAGE_LOAD_PATH } from '@mistriwork/engine/shared/pageRoutes.js';
-import { PAGE_HEADER, pageLoad, pageManifestRefusal, tellLoaderReads } from '../http/pageLoad.js';
+import { PAGE_HEADER, pageManifestRefusal } from '../http/pageLoad.js';
 import { currentReadRoute, readRouteOf, withReadKind, withReadRoute } from '../readAudit.js';
 import { handleTenantHttpError } from './tenantHttpError.js';
-import { attributeAction, attributeWrites } from '@mistriwork/engine/adapters/writeAttribution.js';
-import { tenantHistoryStoreKey } from './tenantRecordHistoryStore.js';
-import { decisionsServedBy, servedDecisions } from '../decide/decisionServing.js';
-import { offersReview } from '../commands/makerWrites.js';
-import { answerDecisions, DECISION_PATHS } from '../http/decisionRoutes.js';
-import { inboxEmailFor, markInboxFor, readInboxFor } from '../inbox.js';
-import { TenantTokenRefusal, type TenantTokenService } from './tenantTokenService.js';
-import { leaseInbox } from './tenantInbox.js';
+import { attributeWrites } from '@mistriwork/engine/adapters/writeAttribution.js';
+import type { TenantTokenService } from './tenantTokenService.js';
 import { answerLiveOff, LIVE_PATH } from '../live/liveRoute.js';
 import { liveOffResources, liveSyncOn } from '../live/liveBinding.js';
 import { trackingReads } from '../live/liveReads.js';
-import { hearingWrites, WRITES_HEADER, writesHeader } from '../commands/commandWrites.js';
 import type { RoomInput } from '../http/firstPaintRooms.js';
 import { bootRoom } from './tenantBootRoom.js';
 import { itemKey, readKey, type FirstPaintData } from '@mistriwork/engine/shared/firstPaint.js';
@@ -163,29 +115,21 @@ import { endLiveStreams } from '../live/liveStream.js';
 import { tenantLiveHub } from './tenantLive.js';
 import { tenantWriterPaused } from './tenantWriterHealth.js';
 import { openTenantLiveStream, tenantLiveAuthority, tenantLiveGrants, tenantProbe } from './tenantLiveRoute.js';
-import { brandingTenant, scopedRecordBranding, withRecordBranding, closeRecordBranding } from '../http/recordBranding.js';
+import { closeRecordBranding } from '../http/recordBranding.js';
 import type { TenantDomainsService } from '../http/customDomains.js';
 import { tenantDomainsRoute } from './tenantDomainsRoute.js';
-import { resolveTenantParentAuditTargets, tenantReadsRoute, type TenantReadsService } from './tenantReadsRoute.js';
+import { tenantReadsRoute, type TenantReadsService } from './tenantReadsRoute.js';
 import { tenantTeamRoute, type TenantTeamService } from './tenantTeamRoute.js';
 import { leaseAssertion, ownerHeadersRefused, tenantSelectors } from './tenantLeaseRequest.js';
 import { flagHttpRequest } from '../flags/httpRuntime.js';
 import { APP_FLAG_VALUES_PATH } from '../../shared/appFlagValues.js';
 import { carriesBearer } from '../embed/crossOrigin.js';
 import { timedPart, timeRequests } from '@mistriwork/engine/adapters/telemetry/serverTiming.js';
-import {
-  exposed,
-  invalid,
-  ownerHeaders,
-  body,
-  sendResource,
-  tenantHttpHeader,
-  tenantHttpBinding,
-  send,
-  sendWithEtag,
-} from './tenantWire.js';
+import { exposed, invalid, ownerHeaders, body, tenantHttpHeader, tenantHttpBinding, send, sendWithEtag } from './tenantWire.js';
 export { tenantHttpBinding, tenantHttpHeader, send } from './tenantWire.js';
 import { readAdapter, together, type ReadContext } from './tenantReadAdapter.js';
+import { answerTenantMetadataRoute } from './tenantHttpMetadata.js';
+import { handleTenantWriteRoute } from './tenantHttpWrites.js';
 
 /** Private integration server, deliberately not mounted by the CLI/createApp.
  * No Registry, ordinary adapter, authoring store, static UI or raw-SQL fallback
@@ -799,8 +743,10 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
            connection of the pool with it. The context asks the session again after its snapshot ends, and that
            check decides; this one only says who the reader is. */
         let sessionAsked: { readonly value: VerifiedSessionInstance | null } | undefined;
-        let brandingLocaleAsked: Promise<string | undefined> | undefined;
-        let tenantWordsOnce: Promise<Awaited<ReturnType<typeof readTenantMessages>>> | undefined;
+        const metadataMemo: {
+          brandingLocaleAsked?: Promise<string | undefined>;
+          tenantWordsOnce?: Promise<Awaited<ReturnType<typeof readTenantMessages>>>;
+        } = {};
         const sessionOf = async () => (sessionAsked ? sessionAsked.value : verified(req));
         /* This member's stored picks in their tenant's own lease (tenantPreferences.ts); a platform or support lease holds none. */
         const storedFor = (context: ReadContext) => (picks ? picks.storedFor(context.principal, !platform && !onSupport) : {});
@@ -893,619 +839,49 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
         ): Promise<{ status: number; body: unknown; headers?: Record<string, string>; raw?: string; contentType?: string }> => {
           if (path === '/api/schema') return { status: 200, body: schema };
           if (metadataGets.has(path) || metadataPosts.has(path)) {
-            const reply = (body: unknown) => ({ status: 200, body });
-            if (path === PAGE_LOAD_PATH) {
-              /* A free-form page's loader, run as a single App runs it (http/pageLoad.ts): the page found in this
-                 realm's surface as the lease's roles are offered it, every read in the lease's own catalog, and its
-                 db the lease's reader — this tenant's rows under the member's grants and row scope, read-only —
-                 with its time and its result bounded. A support operator reads as the dealer it entered, ledgered
-                 as the one read the request is, and is no account of the dealer's. */
-              const account = (context.principal as { accountId?: unknown }).accountId;
-              /* Its reads on one snapshot, as a record page's are: each on one of its own took a reader, a BEGIN with
-                 the LOCK and the membership, a COMMIT and a fence apiece (a profile: a loader's twenty reads were
-                 twenty snapshots on a database 30 ms away). The loader's timeout bounds how long the one is held,
-                 and a read its loader asks once that timeout has passed is refused before it reaches the snapshot. */
-              const chosenStored = await storedFor(context);
-              const loaded = await together(context, () =>
-                pageLoad({
-                  app: appSurfaceForRealm(app, pages, platform ? 'platform' : 'tenant').app,
-                  roles: context.principal.roles,
-                  signedIn: true,
-                  ...(onSupport || typeof account !== 'string' ? {} : { account }),
-                  loaders,
-                  body: input,
-                  reader: readAdapter(context),
-                  schema,
-                  ...(context.zone === undefined ? {} : { zone: context.zone }),
-                  chosenHeader: req.headers[CHOICE_HEADER],
-                  chosenStored,
-                  toldFrom: servedBaseOf(schema),
-                  /* A loader's elevated tables, read in this member's tenant and row scope without the role's table
-                     grant (tenantReadRuntime.ts): a member's own context only, never the platform realm's or a visit's. */
-                  ...(platform || onSupport ? {} : { elevated: (tables: readonly string[]) => tenantElevatedReaderOf(context, tables) }),
-                }),
-              );
-              tellLoaderReads(asked.told ?? res, loaded);
-              return { status: loaded.status, body: loaded.body };
-            }
-            // These replies consume the fresh lease context and its projected
-            // catalog directly; resolving the served App/pages cannot change
-            // them. Keep that pure projection for the routes that publish or
-            // select from it below.
-            if (path === '/api/runtime')
-              return reply({
-                appConfigured: true,
-                active: app.id,
-                apps: [{ id: app.id, name: app.name, writable: Boolean(context.capabilities?.writable.length) }],
-              });
-            if (path === '/api/pages/suggested')
-              return reply({
-                appId: app.id,
-                page: tenantSuggestedPage(app, pages, schema, (asked.query ?? url.searchParams).get('table')!),
-              });
-            if (path === '/api/app' || path === '/api/pages') {
-              /* The member's words and figures (readerLocale.ts): their own row's locale (else their pick in this
-                 browser), their tenant's, the App's;
-                 and the tenant's own words over the App's, read under this lease's scope (recordMessages.ts). */
-              const wordsTenant = platform ? undefined : (context.principal as { tenantId?: unknown }).tenantId;
-              /* What the payload reads below waits on nothing of the rest — the tenant's locale and own words, the
-                 record's or the tenant's saved branding, whether its assistant is switched on, its addresses — so
-                 each is asked here at once and awaited where it is used, in the order it always was. One after
-                 another they were a round trip each before a first page could draw. */
-              const asked = <T>(work: () => Promise<T>): Promise<T> => {
-                const pending = work();
-                void pending.catch(() => {});
-                return pending;
-              };
-              const forApp = path === '/api/app';
-              const tenantDefaultAsked =
-                typeof wordsTenant === 'string' && tenantBranding?.declaration.allow.includes('locale')
-                  ? (brandingLocaleAsked ??= asked(
-                      async () => (await tenantBranding.state(wordsTenant).catch(() => undefined))?.value.locale,
-                    ))
-                  : undefined;
-              const tenantWordsAsked =
-                typeof wordsTenant === 'string'
-                  ? (tenantWordsOnce ??= asked(() =>
-                      readTenantMessages({ app, schema: context.schema, query: context.data.query, tenant: wordsTenant }),
-                    ))
-                  : undefined;
-              const brandingAsked =
-                forApp && app.ui.branding !== undefined
-                  ? asked(() =>
-                      scopedRecordBranding({
-                        app,
-                        schema: context.schema,
-                        data: context.data,
-                        owner: enrollment,
-                        source: ownership.source.id,
-                        req,
-                        publicly: false,
-                        tenant: brandingTenant(req, app, url, platform ? undefined : context.principal.tenantId),
-                      }),
-                    )
-                  : undefined;
-              /* A tenant's own branding, where the App lets its tenants brand it: the lease's tenant, never one the
-                 request names. The platform realm keeps the App's brand; a support operator sees the dealer's. */
-              const tenantId = platform ? undefined : (context.principal as { tenantId?: unknown }).tenantId;
-              const ownAsked =
-                forApp && tenantBranding && typeof tenantId === 'string'
-                  ? asked(async () =>
-                      brandingAsked && (await brandingAsked)
-                        ? undefined
-                        : tenantBranding.presentation(tenantId, { roles: context.principal.roles }),
-                    )
-                  : undefined;
-              const offeredTo = app.assistant?.roles;
-              const assistantAsked =
-                forApp &&
-                app.assistant !== undefined &&
-                !platform &&
-                !onSupport &&
-                typeof tenantId === 'string' &&
-                (!offeredTo || context.principal.roles.some((role: string) => offeredTo.includes(role))) &&
-                assistantSwitch !== undefined
-                  ? asked(() => assistantSwitch.offered(tenantId))
-                  : undefined;
-              /* The tenant's own addresses, for a link it hands out: every member of its own lease,
-                 by the lease's tenant and never one the request names, read fresh so a rotation shows on the
-                 next load. Never on the platform realm or a support session, which are not the tenant. */
-              /* Entering, they were read as the person's tenants were named (`entering.addresses`), for this very
-                 tenant: the same read a moment earlier in the same request, said here, under the lease, as it always
-                 was. Read for another tenant, or not read, they are asked now. */
-              const heldAhead = entering?.addresses;
-              const readAhead = heldAhead !== undefined && heldAhead.tenantId === tenantId ? heldAhead.read : undefined;
-              const addressesAsked =
-                forApp && !platform && !onSupport && typeof tenantId === 'string'
-                  ? asked(() =>
-                      readAhead ? readAhead.then((value) => value ?? enrollment.addresses(tenantId)) : enrollment.addresses(tenantId),
-                    )
-                  : undefined;
-              /* This member's stored picks in their tenant, asked alongside the rest of `/api/app` so they ride the same snapshot. */
-              const picksAsked =
-                forApp && picks
-                  ? asked(() => picks.picksFor(context.principal, !platform && !onSupport, schema, readAdapter(context)))
-                  : undefined;
-              const tenantDefault = await tenantDefaultAsked;
-              const locale = resolveLocale({
-                person: context.locale ?? pickedLocale(app, req, signedInLocales(app)),
-                tenant: tenantDefault,
-                app: app.ui.locale,
-              });
-              const tenantWords = await tenantWordsAsked;
-              const metadata = projected(context, schema, locale, tenantWords);
-              /* Where each custom component is served, for the page to load it the first time it is drawn. */
-              const branding = await brandingAsked;
-              const own = branding ? undefined : await ownAsked;
-              const branded = metadata.app && withRecordBranding(metadata.app, branding ?? own);
-              /* The App's catalog in this reader's words beside the components that say it (`useMessage`). */
-              const catalog =
-                components && Object.keys(components).length ? componentMessages(app, locale, tenantWords, variantOf(context)) : undefined;
-              const withComponents =
-                branded && components ? { ...branded, components, ...(catalog ? { messages: catalog } : {}) } : branded;
-              /* The App's words for the platform's own on its forms (`mistri.*`), the tenant's words over them. */
-              const words = withComponents && frameworkWords(app, locale, tenantWords, variantOf(context));
-              const shown = withComponents && words ? { ...withComponents, words } : withComponents;
-              /* The assistant is drawn only where its routes answer (tenantAssistant.ts): a tenant's own lease, a
-                 role it is offered to, a model to talk to, and the tenant's switch on, read on every page load. Never
-                 on the platform realm or a support session. */
-              const assistantRoleAllowed = !offeredTo || context.principal.roles.some((role: string) => offeredTo.includes(role));
-              const keepAssistant =
-                path === '/api/app' &&
-                shown?.assistant !== undefined &&
-                !platform &&
-                !onSupport &&
-                typeof tenantId === 'string' &&
-                assistantRoleAllowed &&
-                assistantSwitch !== undefined &&
-                (await (assistantAsked ?? assistantSwitch.offered(tenantId)));
-              let served = shown;
-              if (served?.assistant !== undefined && !keepAssistant) {
-                const { assistant: _assistant, ...rest } = served;
-                const unconfigured = path === '/api/app' && !platform && !onSupport && assistantRoleAllowed;
-                served = unconfigured ? { ...rest, assistantUnavailable: 'unconfigured' as const } : rest;
-              }
-              if (served?.allRoutesVisible && app.assistant && !assistantRoleAllowed) {
-                const { allRoutesVisible: _allRoutesVisible, ...rest } = served;
-                served = rest;
-              }
-              /* The fields a decision answers, where this member could accept one (granted its answer command): a
-                 record reserves the suggestion's place, as a single App's payload does (http/appProjection.ts). On
-                 the tenant's own lease only, where the decision routes answer. */
-              const decided =
-                path === '/api/app' && served && !platform && !onSupport && typeof tenantId === 'string'
-                  ? servedDecisions(
-                      enrollment,
-                      app.id,
-                      new Set(schema.tables.map((table) => table.id)),
-                      appCommandGrants(app, context.principal.roles),
-                    )
-                  : undefined;
-              if (served && decided) served = { ...served, decisions: decided };
-              /* The screens over routes this lease already answers, offered on the same conditions those routes
-                 check: every tenant's support sessions on a platform lease for a role granted `supportAudit`, and a
-                 member's own API tokens on their tenant's lease. The shell never offers one the route would refuse. */
-              if (served) {
-                const supportAudit =
-                  support !== undefined &&
-                  platform &&
-                  context.principal.roles.some((role: string) => app.auth?.roles?.[role]?.supportAudit === true);
-                const apiTokens = tokens !== undefined && !platform && !onSupport;
-                /* The Domains section, on the tenant's own lease alone, where its route answers. */
-                const domains = tenantDomains !== undefined && !platform && !onSupport && typeof tenantId === 'string';
-                const reads = readsRoute?.offered(context.principal, { platform, onSupport });
-                const addresses = await addressesAsked;
-                /* For review on the tenant's own lease, where the proposals route answers, as a single App's is. */
-                const review =
-                  path === '/api/app' &&
-                  !platform &&
-                  !onSupport &&
-                  typeof tenantId === 'string' &&
-                  offersReview(app.id, appCommandGrants(app, context.principal.roles));
-                served = {
-                  ...served,
-                  ...(supportAudit ? { supportAudit: true as const } : {}),
-                  ...(apiTokens ? { apiTokens: true as const } : {}),
-                  ...(domains ? { domains: true as const } : {}),
-                  ...(reads ? { reads: true as const } : {}),
-                  ...(review ? { review: true as const } : {}),
-                  ...(addresses && Object.keys(addresses).length ? { addresses: { ...addresses } } : {}),
-                };
-              }
-              const memberPicks = served && picksAsked ? await picksAsked : undefined;
-              return path === '/api/app'
-                ? reply({
-                    appId: app.id,
-                    /* A greeting is said to the lease's own member, never to a support operator inside the tenant. */
-                    app:
-                      served && greetReader(memberPicks ? { ...served, picks: memberPicks } : served, onSupport ? undefined : nameOf(req)),
-                  })
-                : reply({ appId: app.id, pages: metadata.pages });
-            }
-            if (path === '/api/inbox' || path === '/api/inbox/read' || path === '/api/inbox/email') {
-              /* The lease's own inbox, as the lease's account: its tenant's, or
-                 the platform realm's (tenantInbox.ts). A support operator inside
-                 a tenant reads its rows, never its people's notices. */
-              if (onSupport) return denyTenant();
-              const tenantId = platform ? undefined : (context.principal as { tenantId?: unknown }).tenantId;
-              if (!platform && typeof tenantId !== 'string') return denyTenant();
-              const session = await sessionOf();
-              const options = {
-                app,
-                reader: readAdapter(context),
-                schema,
-                who: session?.identity.who,
-                registry: { store: enrollment.deployment.inbox, namespace: leaseInbox(app.id, tenantId as string | undefined) },
-                lastWave: context.lastWave,
-              };
-              return reply(
-                path === '/api/inbox'
-                  ? await readInboxFor({ ...options, limit: input.limit, before: input.before, unread: input.unread })
-                  : path === '/api/inbox/read'
-                    ? await markInboxFor({ ...options, ids: input.ids, all: input.all })
-                    : await inboxEmailFor({ ...options, email: input.email }),
-              );
-            }
-            if (path === CHOOSE_PATH) {
-              if (!picks || !app.choose) return { status: 404, body: { error: 'Not found.', code: 'not_found' } };
-              if (platform || onSupport) return denyTenant();
-              const done = await picks.choose(context.principal, schema, readAdapter(context), input);
-              return done === true ? reply({ ok: true }) : done;
-            }
-            if (path === '/api/tokens' || path === '/api/tokens/issue' || path === '/api/tokens/revoke') {
-              /* A member's own API tokens, on their tenant's lease: the
-                 membership the lease admitted is the one a token binds, and
-                 nothing the body says chooses another. Not in the platform
-                 realm, and never for a support operator inside a tenant. */
-              if (!tokens || platform || onSupport) return { status: 404, body: { error: 'Not found.', code: 'not_found' } };
-              const principal = context.principal as TenantMembershipEvidence;
-              if (typeof principal.membershipId !== 'string' || typeof principal.accountId !== 'string') return denyTenant();
-              try {
-                if (path === '/api/tokens') return reply({ tokens: await tokens.list(principal), choices: tokens.choices(principal) });
-                if (path === '/api/tokens/issue') {
-                  /* A token outlives the session that made it, up to a year: it is made only by a sign-in made here
-                     a moment ago, as a support session is opened. A stolen cookie, or a session a host's assertion
-                     opened, makes none. */
-                  if (!recentSignIn || !(await recentSignIn(req)))
-                    return {
-                      status: 403,
-                      body: {
-                        error: 'Sign in again to make a token: making one needs a sign-in from the last five minutes.',
-                        code: 'sign_in_required',
-                        outcome: 'not_applied',
-                      },
-                    };
-                  return reply(await tokens.issue(principal, input));
-                }
-                await tokens.revoke(principal, input.id);
-                return reply({ revoked: true });
-              } catch (error) {
-                if (error instanceof TenantTokenRefusal)
-                  return { status: error.status, body: { error: error.message, code: error.code, outcome: 'not_applied' } };
-                throw error;
-              }
-            }
-            if (path === '/api/branding' || path === '/api/branding/save') {
-              /* The lease's tenant's branding, read by any member and saved only by the roles the App names as its
-                 editors, in their own tenant. Not in the platform realm, and never by a support operator. */
-              const tenantId = (context.principal as { tenantId?: unknown }).tenantId;
-              if (!tenantBranding || platform || typeof tenantId !== 'string')
-                return { status: 404, body: { error: 'Not found.', code: 'not_found' } };
-              const editor = !onSupport && context.principal.roles.some((role) => tenantBranding.declaration.editors.includes(role));
-              /* The scope comes with the value, so the Branding form offers exactly what the App allows and previews it as the save will judge it. */
-              const scope = { allow: tenantBranding.declaration.allow, themes: tenantBranding.declaration.themes };
-              /* The saved value is `branding` on the wire: a service's result wrapper never becomes the envelope. */
-              const said = ({ value, revision }: { value: unknown; revision: number }) => ({ branding: value, revision, editor, ...scope });
-              if (path === '/api/branding') return reply(said(await tenantBranding.state(tenantId)));
-              if (!editor)
-                return {
-                  status: 403,
-                  body: { error: "Only this organization's admins may change its branding.", code: 'forbidden', outcome: 'not_applied' },
-                };
-              const session = await verified(req);
-              if (!session) return denyTenant();
-              try {
-                const saved = await tenantBranding.save(
-                  tenantId,
-                  { value: input.branding, logo: input.logo, darkLogo: input.darkLogo, favicon: input.favicon },
-                  session.identity.id,
-                );
-                return reply(said(saved));
-              } catch (error) {
-                if (error instanceof BrandingRefused)
-                  return {
-                    status: 422,
-                    body: { error: error.message, errors: error.refusals, code: 'branding_refused', outcome: 'not_applied' },
-                  };
-                if (error instanceof LogoRefused)
-                  return {
-                    status: 422,
-                    body: {
-                      error: error.message,
-                      errors: [{ field: 'logo', message: error.message }],
-                      code: 'branding_refused',
-                      outcome: 'not_applied',
-                    },
-                  };
-                throw error;
-              }
-            }
-            if (path === '/api/reads' || path === '/api/reads/export') {
-              const isExport = path === '/api/reads/export';
-              if (readsRoute)
-                return await readsRoute.answer(
-                  input,
-                  context.principal,
-                  { platform, onSupport },
-                  (parent, resolveOptions) =>
-                    together(context, () => resolveTenantParentAuditTargets(readAdapter(context), schema, parent, resolveOptions)),
-                  { export: isExport },
-                );
-              /* Nothing is audited on this App: never fall through to a session-ending 403 tenant_context_unavailable. */
-              if (platform || onSupport || typeof (context.principal as { tenantId?: unknown }).tenantId !== 'string')
-                return { status: 404, body: { error: 'Not found.', code: 'not_found' } };
-              if (isExport || input.format === 'csv' || input.format === 'ndjson') {
-                const fmt = input.format === 'ndjson' ? 'ndjson' : 'csv';
-                return {
-                  status: 200,
-                  body: undefined,
-                  raw: fmt === 'csv' ? 'id,at,actor,person,roles,membership,resource,route,command,kind,record,count\r\n' : '',
-                  contentType: fmt === 'csv' ? 'text/csv; charset=utf-8' : 'application/x-ndjson; charset=utf-8',
-                  headers: { 'content-disposition': `attachment; filename="read-audit.${fmt}"` },
-                };
-              }
-              return reply({ reads: [], resources: [] });
-            }
-            if (path === '/api/team') {
-              if (teamRoute) return await teamRoute.answer(context.principal, { platform, onSupport });
-              return { status: 404, body: { error: 'Not found.', code: 'not_found' } };
-            }
-            if (path === '/api/domains' || path.startsWith('/api/domains/')) {
-              if (domainsRoute) {
-                const answered = await domainsRoute.answer(path, input, context.principal, { platform, onSupport }, () => verified(req));
-                return answered;
-              }
-              return { status: 404, body: { error: 'Not found.', code: 'not_found' } };
-            }
-            if (path === '/api/integrations' || path === '/api/integrations/save' || path === '/api/integrations/check') {
-              /* The lease's tenant's integrations: which secrets are set, never a value, read by any member and
-                 saved only by the roles the jobs module names as its editors, in their own tenant. Not in the
-                 platform realm, and never by a support operator: a dealer does not hold a tenant's keys. */
-              const tenantId = (context.principal as { tenantId?: unknown }).tenantId;
-              if (!integrationSettings || platform || typeof tenantId !== 'string')
-                return { status: 404, body: { error: 'Not found.', code: 'not_found' } };
-              const editor = !onSupport && context.principal.roles.some((role) => integrationSettings.editors.includes(role));
-              if (path === '/api/integrations') return reply({ ...(await integrationSettings.read(tenantId)), editor });
-              if (!editor)
-                return {
-                  status: 403,
-                  body: {
-                    error: "Only this organization's admins may change its integrations.",
-                    code: 'forbidden',
-                    outcome: 'not_applied',
-                  },
-                };
-              const session = await verified(req);
-              if (!session) return denyTenant();
-              if (path === '/api/integrations/check') {
-                try {
-                  return reply(await integrationSettings.check(tenantId, input));
-                } catch (error) {
-                  if (error instanceof IntegrationSettingsRefusal)
-                    return { status: 422, body: { error: error.message, code: 'integration_refused', outcome: 'not_applied' } };
-                  throw error;
-                }
-              }
-              try {
-                await integrationSettings.save(tenantId, session.identity.id, input);
-              } catch (error) {
-                if (error instanceof IntegrationSettingsRefusal)
-                  return { status: 422, body: { error: error.message, code: 'integration_refused', outcome: 'not_applied' } };
-                throw error;
-              }
-              return reply({ ...(await integrationSettings.read(tenantId)), editor });
-            }
-            if (path === '/api/record-activity') {
-              /* A dashboard's feed. In a tenant's context the store reads that
-                 tenant's rows of its tenant-owned resources alone, so no other
-                 tenant's writes crowd it or reach it (a global or platform
-                 resource's changes say no tenant, and are no member's feed);
-                 each record a row names is then read in this context, under
-                 the owner this context is, before anything about it is said.
-                 The platform realm's feed spans tenants, each record read as
-                 the platform realm reads it (tenantRecordHistoryStore.ts). */
-              const tenantId = platform ? undefined : (context.principal as { tenantId?: unknown }).tenantId;
-              if (!platform && typeof tenantId !== 'string') return denyTenant();
-              const owned = Object.entries(ownership.ownership).flatMap(([resource, rule]) =>
-                rule.kind === 'tenant' && ownership.resources[resource] !== undefined
-                  ? [[ownership.resources[resource], rule.column] as const]
-                  : [],
-              );
-              return reply(
-                await readRecordActivityFor({
-                  app,
-                  pages,
-                  reader: readAdapter(context),
-                  schema,
-                  ...(context.zone === undefined ? {} : { zone: context.zone }),
-                  mapping: { connectionFor: () => app.id, toPhysical: (table) => ownership.resources[table] ?? denyTenant() },
-                  open: async () => historyStore as unknown as Adapter,
-                  storeKey: tenantHistoryStoreKey(ownership, tenantId as string | undefined),
-                  ...(typeof tenantId === 'string'
-                    ? {
-                        owners: (physical: readonly string[]) => ({
-                          tenant: tenantId,
-                          columns: Object.fromEntries(owned.filter(([table]) => physical.includes(table))),
-                        }),
-                      }
-                    : {}),
-                  view: input.view,
-                  section: input.section,
-                  period: input.period,
-                  now: appNow(),
-                  roles: context.principal.roles,
-                }),
-              );
-            }
-            if (DECISION_PATHS.includes(path)) {
-              /* A record's suggestions, as a single App serves them (http/decisionRoutes.ts), on this lease: the
-                 rows its own tenant's decisions wrote, never another's — the owner is the lease's tenant, not
-                 anything the request names — read through this context first, and only for a member granted
-                 the decision's answer command. The platform realm decides nothing, and a support operator
-                 inside a dealer is offered none. A record or row out of reach is the ordinary not-found, which
-                 ends no context. */
-              const tenantId = (context.principal as { tenantId?: unknown }).tenantId;
-              const served = platform || onSupport || typeof tenantId !== 'string' ? undefined : decisionsServedBy(enrollment, app.id);
-              if (path === '/api/record-decisions' || path === '/api/record-decisions/marks') tenantIdentifier(input.table);
-              if (path === '/api/record-decisions') tenantRecord(input.key);
-              const session = served && (path === '/api/record-decisions/settle' ? await verified(req) : undefined);
-              try {
-                return reply(
-                  await answerDecisions(path, input, {
-                    app,
-                    served,
-                    owner: { app: app.id, tenant: typeof tenantId === 'string' ? tenantId : '' },
-                    reader: readAdapter(context),
-                    schema,
-                    roles: context.principal.roles,
-                    by: session?.identity.who ?? '',
-                  }),
-                );
-              } catch (error) {
-                if (error instanceof AppAccessDenied) throw new TenantRequestFault(404, 'not_found');
-                throw error;
-              }
-            }
-            tenantRecord(input.key);
-            if (path === '/api/record-history') {
-              /* The record is read first, in this context and through its own
-                 scope, as its page is; only then is the store asked, under the
-                 key and the owner this context is (tenantRecordHistoryStore.ts). */
-              tenantIdentifier(input.table);
-              const tenantId = platform ? undefined : (context.principal as { tenantId?: unknown }).tenantId;
-              if (!platform && typeof tenantId !== 'string') return denyTenant();
-              /* A record this context cannot read, or one whose page keeps no
-                 history, is the ordinary not-found, as a decision's is. Let
-                 out as the context's denial, it ended a session the person
-                 still held: a record's head asks who changed it for any table
-                 a live change names, and a write to one whose page shows no
-                 history put up "Session unavailable" over a committed save. */
-              const outOfReach = (error: unknown): never => {
-                if (error instanceof AppAccessDenied) throw new TenantRequestFault(404, 'not_found');
-                throw error;
-              };
-              return reply(
-                await readRecordHistoryFor({
-                  app,
-                  pages,
-                  reader: readAdapter(context),
-                  schema,
-                  mapping: { connectionFor: () => app.id, toPhysical: (table) => ownership.resources[table] ?? denyTenant() },
-                  open: async () => historyStore as unknown as Adapter,
-                  storeKey: tenantHistoryStoreKey(ownership, tenantId as string | undefined),
-                  table: input.table,
-                  key: input.key,
-                  before: input.before,
-                  limit: input.limit,
-                }).catch(outOfReach),
-              );
-            }
-            if (path === '/api/record-flows' || path === '/api/record-flows/start') {
-              /* A record's flow runs, asked as its history is: the record is
-                 read first, in this context; the runs are then those of the
-                 tenant its stored key names (workflows/flowRuns.ts), which in
-                 a tenant's context is that tenant and in the platform realm
-                 the owner the row says. A manual start is a member's, in
-                 their own tenant, never the platform realm's or a support
-                 operator's: the run acts as that tenant's service. */
-              tenantIdentifier(input.table);
-              const tenantId = platform ? undefined : (context.principal as { tenantId?: unknown }).tenantId;
-              if (!platform && typeof tenantId !== 'string') return denyTenant();
-              const flows = {
-                app,
-                reader: readAdapter(context),
-                schema,
-                runs: flowRunsOf(app.id),
-                table: input.table,
-                key: input.key,
-                roles: context.principal.roles,
-                tenancy: {
-                  storeKey: tenantHistoryStoreKey(ownership, tenantId as string | undefined),
-                  tenantOf: (table: string, stored: Readonly<Record<string, unknown>>) => {
-                    const rule = ownership.ownership[table];
-                    const owner = rule?.kind === 'tenant' ? stored[rule.column] : undefined;
-                    return typeof owner === 'string' && (platform || owner === tenantId) ? owner : denyTenant();
-                  },
-                },
-              };
-              try {
-                if (path === '/api/record-flows') return reply(await readRecordFlowsFor(flows));
-                if (platform || onSupport) return denyTenant();
-                const session = await verified(req);
-                return reply(await startRecordFlowFor({ ...flows, flow: input.flow, operator: session?.identity.who }));
-              } catch (error) {
-                // The route's own words (no runner, not a manual flow); a record out of reach stays a denial.
-                if (error instanceof HttpError) return { status: error.status, body: { error: error.message } };
-                throw error;
-              }
-            }
-            if (path === '/api/references') {
-              tenantIdentifier(input.table);
-              const table = input.table;
-              return reply(
-                await together(context, () =>
-                  tenantReferences(
-                    readAdapter(context),
-                    schema,
-                    table,
-                    input.key as Record<string, string | number>,
-                    bounded && !boundedBoot && topPath === '/api/references' ? context.lastWave : undefined,
-                  ),
-                ),
-              );
-            }
-            const metadata = projected(
+            return answerTenantMetadataRoute({
+              app,
+              pages,
+              ownership,
+              enrollment,
+              historyStore,
+              loaders,
+              components,
+              picks,
+              tenantBranding,
+              tenantDomains,
+              domainsRoute,
+              readsRoute,
+              teamRoute,
+              integrationSettings,
+              tokens,
+              support,
+              assistantSwitch,
+              recentSignIn,
+              nameOf,
+              appNow,
+              verified,
+              req,
+              res,
+              url,
+              platform,
+              onSupport,
+              entering,
+              bounded,
+              boundedBoot,
+              topPath,
+              projected,
+              variantOf,
+              sessionOf,
+              storedFor,
+              memo: metadataMemo,
+              ask: (part, given) => route(context, schema, part, given, { told: asked.told }),
               context,
               schema,
-              resolveLocale({
-                person: context.locale ?? pickedLocale(app, req, signedInLocales(app)),
-                tenant: undefined,
-                app: app.ui.locale,
-              }),
-              undefined,
-            );
-            tenantIdentifier(input.page, 1024);
-            const page = (input.page as string).startsWith('suggested:')
-              ? tenantSuggestedPage(app, pages, schema, (input.page as string).slice('suggested:'.length))
-              : metadata.pages.find((page) => page.id === input.page);
-            if (!page) return denyTenant();
-            const plan = () =>
-              tenantPagePlan(
-                readAdapter(context),
-                schema,
-                page,
-                input.key as Record<string, string | number>,
-                zonedNow(appZone(app.ui, context.zone), appNow()),
-              );
-            if (path === '/api/pages/plan') return reply(await plan());
-            /* A record page whole: its plan and every read its sections will ask, on one snapshot whose end carries the fence. */
-            const compose = () =>
-              together(context, async () => {
-                const base = findTable(schema, (page as { base: string }).base);
-                if (base && asked.onChecks)
-                  asked.onChecks(composeRecordChecks(metadata.app, base.id, input.key as Record<string, unknown>));
-                return composeTenantRecordPage({
-                  schema,
-                  planned: await plan(),
-                  key: input.key as Record<string, unknown>,
-                  rows: input.rows,
-                  tab: input.tab,
-                  app: metadata.app,
-                  ask: (part, given) => route(context, schema, part, given, { told: asked.told }),
-                  lastWave: bounded && !boundedBoot && topPath === '/api/pages/compose' ? context.lastWave : undefined,
-                });
-              });
-            return reply(await (hasReplicas() ? primaryReads(compose) : compose()));
+              path,
+              input,
+              asked,
+            });
           }
           if (path === FILE_READ_PATH) {
             /* A member reads its own tenant's objects; the platform realm, any tenant's of this App, as it reads their rows. */
@@ -1859,297 +1235,35 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
         }
         return send(req, res, result.value.status, value, failure ? (rawReply.headers ?? {}) : ownerHeaders(result.context));
       }
-      /* Who a write is, for the record history its transaction keeps
-         (tenantRecordHistoryStore.ts): the verified session's account, never a
-         request's word, and a command's writes under its action's label. Its
-         name is the sign-in store's for that same proof, as the greeting's is:
-         a history kept without one said "Someone". */
-      const session = await verified(req);
-      const name = session ? nameOf(req) : undefined;
-      const attributed = <T>(work: () => Promise<T>, action?: string): Promise<T> =>
-        attributeWrites({ via: 'app', ...(session ? { actor: session.identity.who, ...(name ? { name } : {}) } : {}) }, () =>
-          attributeAction(action, work),
-        );
-      const writeContext = <T>(run: (context: TenantReadContext | PlatformReadContext) => T | Promise<T>) =>
-        platform
-          ? contexts.withPlatformContext(req, expected, (context: PlatformReadContext) => run(context))
-          : contexts.withContext(req, selectors, expected, (context: TenantReadContext) => run(context));
-      if (commands.has(path)) {
-        /* A command a free-form page runs says so (x-mistri-page), and is held to the page's declared commands as a
-           single-database App's is (http/handler.ts): the roles are the lease's own, the page found in its realm. */
-        if (req.headers[PAGE_HEADER] !== undefined) {
-          const surface = appSurfaceForRealm(app, pages, platform ? 'platform' : 'tenant').app;
-          const peeked = contexts.peekRoles(platform, selectors, expected);
-          const fastAllowed =
-            peeked !== undefined &&
-            pageManifestRefusal({ app: surface, roles: peeked, header: req.headers[PAGE_HEADER], path, body: input }) === undefined;
-          if (!fastAllowed) {
-            const refused = (
-              await writeContext((context) =>
-                pageManifestRefusal({
-                  app: surface,
-                  roles: context.principal.roles,
-                  header: req.headers[PAGE_HEADER],
-                  path,
-                  body: input,
-                }),
-              )
-            ).value;
-            if (refused) return send(req, res, refused.status, refused.body);
-          }
-        }
-        /* What this member picked (the cookie), for `ctx.locale` where their row names none (tenantCommands.ts scopedLocale). */
-        const picked = pickedLocale(app, req, signedInLocales(app));
-        /* And who they are by name, off the verified session (`actor.name`): a window onto the sign-in store, never input. */
-        const named = nameOf(req);
-        const chosenHeader = req.headers[CHOICE_HEADER];
-        const execution = {
-          signal: controller.signal,
-          ...(picked ? { locale: picked } : {}),
-          ...(named ? { name: named } : {}),
-          ...(typeof chosenHeader === 'string' ? { chosenHeader } : {}),
-        };
-        if (path === '/api/commands/files' && quotaPolicy && !platform && selectors.length === 1) {
-          const rawFile = input.file;
-          const rawData =
-            rawFile && typeof rawFile === 'object' && !Array.isArray(rawFile) ? (rawFile as Record<string, unknown>).data : undefined;
-          if (typeof rawData === 'string' && rawData.length % 4 === 0 && /^[A-Za-z0-9+/]*={0,2}$/.test(rawData)) {
-            const addingBytes = Buffer.from(rawData, 'base64').byteLength;
-            const tenantId = selectors[0]!;
-            const usedBytes = usedStorageBytes
-              ? await usedStorageBytes(tenantId)
-              : (
-                  await contexts.withContext(req, selectors, expected, (context) =>
-                    measureTenantUsedStorage(app, tenantServedSchema(context, app, appNow()), readAdapter(context)),
-                  )
-                ).value;
-            const uploadDecision = await enforceTenantUploadQuota({
-              policy: quotaPolicy,
-              tenantId,
-              usedBytes,
-              addingBytes,
-              res,
-            });
-            if (!uploadDecision.ok) return;
-          }
-        }
-        /* What an executed command wrote, for the page that ran it (commands/commandWrites.ts). */
-        const result = await hearingWrites(async (heard) => {
-          const answered = await attributed(
-            () => tenantCommandRoute(contexts, { path, platform, req, selectors, expected, input, execution }),
-            commandActionLabel(app, input),
-          );
-          const wrote = path.endsWith('/execute') ? writesHeader(app, heard, answered.value) : undefined;
-          if (wrote !== undefined && !res.headersSent) res.setHeader(WRITES_HEADER, wrote);
-          return answered;
-        });
-        // A proposal decided or a mark confirmed wrote too; a list of proposals wrote nothing a retry could repeat.
-        completedWrite =
-          path.endsWith('/execute') ||
-          path.endsWith('/draft') ||
-          path.startsWith('/api/commands/proposals/') ||
-          path === '/api/commands/provenance/confirm';
-        // A file refused is answered in the ordinary host's words and status (commands/stagedFileHttp.ts).
-        if (path.endsWith('/files') && result.value && typeof result.value === 'object' && 'refused' in result.value) {
-          const { status, code, message } = (result.value as { refused: { status: number; code: string; message: string } }).refused;
-          return send(req, res, status, { code, error: message }, ownerHeaders(result.context));
-        }
-        // A link the command minted is shown to the member who minted it, as the URL the record's customer opens.
-        const value = renderLinks ? await renderLinks(result.value, result.context.tenantId) : result.value;
-        return send(req, res, 200, value, ownerHeaders(result.context));
-      }
-      /* The platform realm's generic edit is Save, New and Delete on its own rows, judged by its
-         lease's own catalog and grants. Import, Undo and an upload are not part of it: a bulk load, a replay
-         across tenants and a file under a tenant's prefix each have no platform answer, so they are refused. */
-      if (platform && (path === '/api/import' || path === '/api/revert' || path === FILE_UPLOAD_PATH)) return invalid(403);
-      if (path === '/api/import') {
-        const imported = await tenantImport(req, selectors, expected, input, attributed, controller.signal);
-        if (imported.refused) return send(req, res, imported.refused.status, { error: imported.refused.message });
-        return send(req, res, 200, imported.report, ownerHeaders(imported.context!));
-      }
-      if ((path === '/api/insert' || path === '/api/update') && typeof input.table === 'string') writtenTable = input.table;
-      /* A record's lines (formLinesWrite.ts), judged on the lease's own catalog and grants; each row is then
-         written in the record's transaction as this member could write it alone (tenantRecordHistory.ts). */
-      let lines: LineCollection[] | undefined;
-      if (path === '/api/insert' && input.lines !== undefined) {
-        const judged = (
-          await writeContext((context) => {
-            const schema = tenantServedSchema(context, app, appNow());
-            const granted = (child: string) => context.capabilities?.resources[child];
-            return judgeLines(
-              {
-                app,
-                schema,
-                refused: (child) => (granted(child)?.insertable ? undefined : 'This App does not add these lines here.'),
-              },
-              typeof input.table === 'string' ? findTable(schema, input.table)?.id : undefined,
-              input.lines,
-            );
-          })
-        ).value;
-        if ('error' in judged) return send(req, res, judged.status, { error: judged.error });
-        lines = judged.lines;
-      }
-      const normalizeWriteFlags = <Row extends Record<string, unknown>>(tableName: unknown, row: Row): Row => {
-        if (ownership.schema.dialect !== 'sqlite' || typeof tableName !== 'string') return row;
-        const flags = (findTable(ownership.schema, tableName)?.columns ?? []).filter((c) => isFlagColumn(c)).map((c) => c.name);
-        if (!flags.length) return row;
-        let changed = false;
-        const out: Record<string, unknown> = { ...row };
-        for (const col of flags) {
-          if (!Object.hasOwn(out, col)) continue;
-          if (out[col] === 1) {
-            out[col] = true;
-            changed = true;
-          } else if (out[col] === 0) {
-            out[col] = false;
-            changed = true;
-          }
-        }
-        return (changed ? out : row) as Row;
-      };
-      if (path === '/api/update') {
-        const values = input.values ?? (typeof input.column === 'string' ? { [input.column]: input.value ?? null } : {});
-        const change = {
-          table: input.table,
-          key: input.key,
-          values,
-          ...(input.expected === undefined ? {} : { expected: input.expected }),
-        } as UpdateRequest;
-        const result: { value: { result: UpdateResult; undoId?: string }; context: TenantContextReply } = await attributed(
-          () => (platform ? contexts.updatePlatform(req, expected, change) : contexts.update(req, selectors, expected, change)),
-          updateActionLabel(app, input.table, values),
-        );
-        completedWrite = true;
-        return sendResource(
-          req,
-          res,
-          path,
-          {
-            affected: result.value.result.affected,
-            applied: normalizeWriteFlags(input.table, shownWrite(app, input.table, result.value.result.applied)),
-            ...(result.value.undoId === undefined ? {} : { undoId: result.value.undoId }),
-          },
-          result.context,
-        );
-      }
-      /* A file into a file resource: the upload read as the single-App host reads it (http/fileRows.ts), then
-         an insert like any other on this lease — the tenant stamped, the member's grants held, its history kept
-         without the bytes (an image of a row with a file in it is not kept: tenantInverseImages.ts). */
-      let inserted = { table: input.table, values: input.values, ...(lines ? { lines } : {}) } as unknown as InsertRequest;
-      let placed: Awaited<ReturnType<typeof placeFile>> | undefined;
-      if (path === FILE_UPLOAD_PATH) {
-        /* The record the list hangs off is read on this lease, and the file's columns, link and stamps are built from what
-           was read (tenantDraftHttp.ts readTenantUpload). */
-        const named = readUploadParent(input);
-        if ('error' in named) return send(req, res, named.status, { error: named.error });
-        const read = (
-          await contexts.withContext(req, selectors, expected, (context) =>
-            readTenantUpload(context, readAdapter(context), {
-              app,
-              input,
-              parent: named.parent,
-              stamps: uploadStamps,
-              meOwned: uploadsMeOwned,
-              now: appNow(),
-              who: session?.identity.who,
-              measureUsedStorage: Boolean(quotaPolicy && !usedStorageBytes),
-            }),
-          )
-        ).value;
-        const { rule, tableId, tenantId } = read;
-        if ('error' in read.upload) return send(req, res, read.upload.status, { error: read.upload.error });
-        /* The lease hands back a copy of what its callback returned, and the server's mark (serverRequests.ts) is on
-           the object, not in it: these are the values the server built above (the file's own columns, its hash, the
-           link and the stamps), so they are marked again, or the hash would be refused as a column the request named. */
-        const upload = { values: serverRequest({ ...read.upload.values }) };
-        if (typeof tenantId !== 'string') return denyTenant();
-        if (quotaPolicy) {
-          const sized = rule?.size ? read.upload.values[rule.size] : undefined;
-          const rawContent = rule?.content ? read.upload.values[rule.content] : undefined;
-          const addingBytes =
-            typeof sized === 'number' && Number.isSafeInteger(sized) && sized >= 0
-              ? sized
-              : rawContent instanceof Uint8Array
-                ? rawContent.byteLength
-                : 0;
-          const usedBytes = usedStorageBytes ? await usedStorageBytes(tenantId) : (read.usedBytes ?? 0);
-          const uploadDecision = await enforceTenantUploadQuota({
-            policy: quotaPolicy,
-            tenantId,
-            usedBytes,
-            addingBytes,
-            res,
-          });
-          if (!uploadDecision.ok) return;
-        }
-        /* Into the bucket under this tenant's prefix before the row is written (files/fileStorage.ts). */
-        try {
-          placed = await placeFile(rule!, upload.values, { app: app.id, tenant: tenantId });
-        } catch (error) {
-          const trouble = fileStoreTrouble(error, 'stored');
-          if (!trouble) throw error;
-          return send(req, res, 503, { error: trouble });
-        }
-        inserted = { table: tableId!, values: placed.values } as InsertRequest;
-      }
-      if (path === '/api/insert' || path === FILE_UPLOAD_PATH) {
-        const insert = (): Promise<{ value: { result: InsertResult; undoId?: string }; context: TenantContextReply }> =>
-          attributed(() =>
-            platform ? contexts.insertPlatform(req, expected, inserted) : contexts.insert(req, selectors, expected, inserted),
-          );
-        const result = placed ? await writePlaced(placed, insert) : await insert();
-        completedWrite = true;
-        return sendResource(
-          req,
-          res,
-          '/api/insert',
-          {
-            key: result.value.result.key,
-            applied: normalizeWriteFlags(input.table, shownWrite(app, input.table, result.value.result.applied)),
-            ...(result.value.result.row === undefined
-              ? {}
-              : { row: normalizeWriteFlags(input.table, shownWrite(app, input.table, result.value.result.row)) }),
-            ...(result.value.undoId === undefined ? {} : { undoId: result.value.undoId }),
-          },
-          result.context,
-        );
-      }
-      if (path === '/api/delete') {
-        if (input.confirm !== undefined && typeof input.confirm !== 'boolean') return invalid();
-        const target = { table: input.table, key: input.key } as Parameters<typeof contexts.remove>[3];
-        if (input.confirm !== true) {
-          const result = platform
-            ? await contexts.previewRemovePlatform(req, expected, target)
-            : await contexts.previewRemove(req, selectors, expected, target);
-          return sendResource(req, res, path, result.value, result.context);
-        }
-        const result: { value: { result: { affected: number }; undoId?: string }; context: TenantContextReply } = await attributed(() =>
-          platform ? contexts.removePlatform(req, expected, target) : contexts.remove(req, selectors, expected, target),
-        );
-        completedWrite = true;
-        return sendResource(
-          req,
-          res,
-          path,
-          {
-            impact: [],
-            deleted: true,
-            ...result.value.result,
-            ...(result.value.undoId === undefined ? {} : { undoId: result.value.undoId }),
-          },
-          result.context,
-        );
-      }
-      if (input.confirm !== undefined && typeof input.confirm !== 'boolean') return invalid();
-      if (input.expectedId !== undefined && typeof input.expectedId !== 'string') return invalid();
-      if (input.confirm === true) {
-        const result = await attributed(() => contexts.undo(req, selectors, expected, { expectedId: input.expectedId as string }), 'Undo');
-        completedWrite = true;
-        return sendResource(req, res, '/api/revert', result.value, result.context);
-      }
-      const result = await contexts.preview(req, selectors, expected, input.limit === undefined ? {} : { limit: input.limit as number });
-      return sendResource(req, res, '/api/revert', { reverted: false, ...result.value }, result.context);
+      return handleTenantWriteRoute({
+        req,
+        res,
+        path,
+        input,
+        platform,
+        selectors,
+        expected,
+        signal: controller.signal,
+        app,
+        pages,
+        ownership,
+        contexts,
+        tenantImport,
+        verified,
+        nameOf,
+        appNow,
+        uploadStamps,
+        uploadsMeOwned,
+        quotaPolicy,
+        usedStorageBytes,
+        renderLinks,
+        onCompletedWrite: () => {
+          completedWrite = true;
+        },
+        onWrittenTable: (table) => {
+          writtenTable = table;
+        },
+      });
     };
     /* One instant for the request: every catalog it is served and every statement it writes says the same `now`
        (tenantServedSchema.ts servedInstant). A request that lasts — the live stream, an import — gives each read and

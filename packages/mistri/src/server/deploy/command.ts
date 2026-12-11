@@ -8,9 +8,11 @@ import { readConfig, withProfile } from './config.js';
 import { appNameOf, readConfigText, targetEnvNeeds, writeTargetFiles } from './init.js';
 import { logs, rollback, status, verify } from './manage.js';
 import { makePlan } from './plan.js';
+import { computeDeployPlanDiff, formatDeployPlanDiff, parseCurrentPlanSnapshot, readDesiredPlanSnapshot } from './planDiff.js';
 import { deploy } from './run.js';
-import { DEPLOY_TARGETS, getAdapter, isDeployTarget, resolveDeployDir } from './targets/index.js';
+import { DEPLOY_TARGETS, detectTargetInDir, getAdapter, resolveDeployDir } from './targets/index.js';
 import type { DeployConfig, DeployFlags, DeployRunner } from './types.js';
+import { normalizeDeployTarget, renderDeployWorkflow, workflowFilePath, workflowNextSteps } from './workflow.js';
 
 /** The exit codes: 0 done, 1 could not (or declined, or failed on the way), 2 invalid arguments, 7 refused by the plan. */
 export async function runDeployCommand(
@@ -36,13 +38,38 @@ export async function runDeployCommand(
     return 2;
   }
   const { words, flags, request, force } = parsed;
-  const [word, target] = words;
+  const [word, targetWord] = words;
   try {
     if (word === 'init') {
-      if (!isDeployTarget(target) || words.length !== 2) {
-        console.error(`mistri deploy: init takes the target: ${DEPLOY_TARGETS.join(', ')}. ${DEPLOY_USAGE}`);
+      const positionalTarget = targetWord !== undefined ? normalizeDeployTarget(targetWord) : undefined;
+      if (targetWord !== undefined && !positionalTarget) {
+        console.error(`mistri deploy: init takes the target: ${DEPLOY_TARGETS.join(', ')} (or cloud-run). ${DEPLOY_USAGE}`);
         return 2;
       }
+      if (words.length > 2) {
+        console.error(`mistri deploy: init takes one target: ${DEPLOY_TARGETS.join(', ')}. ${DEPLOY_USAGE}`);
+        return 2;
+      }
+      if (positionalTarget && flags.target && positionalTarget !== flags.target) {
+        console.error(`mistri deploy: conflicting targets "${targetWord}" and "--target ${flags.target}".`);
+        return 2;
+      }
+      const target = positionalTarget ?? flags.target;
+      if (!target) {
+        console.error(`mistri deploy: init takes the target: ${DEPLOY_TARGETS.join(', ')} (or --target <target>). ${DEPLOY_USAGE}`);
+        return 2;
+      }
+
+      // `mistri deploy init --target <cloudflare|cloud-run|ecs> [--out <dir>]`: GitHub Actions workflow scaffold.
+      if (!positionalTarget && flags.target && request.app === undefined) {
+        const workflowRoot = request.out ? resolve(request.out) : flags.dirExplicit ? flags.dir : process.cwd();
+        const wfPath = workflowFilePath(workflowRoot);
+        const written = writeTargetFiles([{ path: wfPath, content: renderDeployWorkflow(target) }], force);
+        for (const file of written) console.log(`wrote ${file}`);
+        console.log(workflowNextSteps(target, written[0] ?? wfPath));
+        return 0;
+      }
+
       const adapter = getAdapter(target);
       const outDir = flags.dirExplicit ? flags.dir : resolve(adapter.defaultDir);
       /* What the project profile names is read from it at each deploy, not copied (D11): the file says the rest. */
@@ -66,6 +93,10 @@ export async function runDeployCommand(
         appName: await (seams.appName ?? appNameOf)({ app: full.app, ...(full.appEntry !== undefined ? { appEntry: full.appEntry } : {}) }),
         force,
       });
+      if (flags.target) {
+        const workflowRoot = request.out ? resolve(request.out) : process.cwd();
+        files.push({ path: workflowFilePath(workflowRoot), content: renderDeployWorkflow(target, { app: full.app }) });
+      }
       const written = writeTargetFiles(files, force);
       for (const file of written) console.log(`wrote ${file}`);
       if (profiled.length) console.log(`${profiled.join(', ')}: read from mistri.json's app block at each deploy, so not written here.`);
@@ -73,6 +104,32 @@ export async function runDeployCommand(
       console.log(adapter.initNextSteps(flags.dirExplicit ? outDir : adapter.defaultDir, secrets));
       return 0;
     }
+
+    if (word === 'plan') {
+      if (words.length > 2) {
+        console.error(`mistri deploy: plan takes at most one target argument. ${DEPLOY_USAGE}`);
+        return 2;
+      }
+      const positionalTarget = targetWord !== undefined ? normalizeDeployTarget(targetWord) : undefined;
+      if (targetWord !== undefined && !positionalTarget) {
+        console.error(`mistri deploy: plan takes target ${DEPLOY_TARGETS.join(', ')} (or cloud-run). ${DEPLOY_USAGE}`);
+        return 2;
+      }
+      if (positionalTarget && flags.target && positionalTarget !== flags.target) {
+        console.error(`mistri deploy: conflicting targets "${targetWord}" and "--target ${flags.target}".`);
+        return 2;
+      }
+      const resolvedTarget =
+        positionalTarget ?? flags.target ?? detectTargetInDir(resolveDeployDir({ dir: flags.dir, dirExplicit: flags.dirExplicit }));
+      const desired = readDesiredPlanSnapshot(resolvedTarget, {
+        ...(flags.dirExplicit ? { dir: flags.dir, dirExplicit: true } : {}),
+      });
+      const current = flags.current !== undefined ? parseCurrentPlanSnapshot(flags.current) : undefined;
+      const diff = computeDeployPlanDiff(desired, current);
+      console.log(flags.json ? JSON.stringify(diff, null, 2) : formatDeployPlanDiff(diff));
+      return 0;
+    }
+
     if (word !== undefined && !['status', 'verify', 'rollback', 'logs'].includes(word)) {
       console.error(`mistri deploy: "${word}" is not a deploy command. ${DEPLOY_USAGE}`);
       return 2;
@@ -88,7 +145,7 @@ export async function runDeployCommand(
     if (word === 'status') return await status(runner, resolvedFlags);
     if (word === 'logs') return await logs(runner, resolvedFlags);
     if (word === 'verify') return await verify(runner, resolvedFlags);
-    if (word === 'rollback') return await rollback(runner, resolvedFlags, target);
+    if (word === 'rollback') return await rollback(runner, resolvedFlags, targetWord);
     return await deploy(runner, await makePlan(runner, resolvedFlags, request), resolvedFlags);
   } catch (error) {
     console.error(`mistri deploy: ${(error as Error).message}`);

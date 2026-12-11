@@ -245,9 +245,15 @@ export function GovernancePanel({
                   onClick={() => chooseView?.(name)}
                   onKeyDown={(key) => {
                     const step = key.key === 'ArrowRight' ? 1 : key.key === 'ArrowLeft' ? -1 : 0;
-                    if (!step) return;
+                    const next = step
+                      ? (index + step + views.length) % views.length
+                      : key.key === 'Home'
+                        ? 0
+                        : key.key === 'End'
+                          ? views.length - 1
+                          : -1;
+                    if (next < 0) return;
                     key.preventDefault();
-                    const next = (index + step + views.length) % views.length;
                     chooseView?.(views[next]);
                     tabs.current[next]?.focus();
                   }}
@@ -259,6 +265,7 @@ export function GovernancePanel({
             <div className="page-tabpanel" role="tabpanel" id={`${tabId}-panel`} aria-labelledby={`${tabId}-${view}`}>
               {view === 'audit' && (
                 <AuditFilters
+                  key={`${app?.id ?? ''}:${filter.who ?? ''}:${filter.what ?? ''}:${filter.from ?? ''}:${filter.to ?? ''}`}
                   filter={filter}
                   choose={(next) => {
                     setPages([]);

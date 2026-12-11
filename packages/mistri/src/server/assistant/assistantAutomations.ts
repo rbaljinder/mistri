@@ -20,7 +20,7 @@ import { appForConnection } from '../app/apps.js';
 import { latestSlot, nextSlot, parseEvery } from '../jobs/jobSchedule.js';
 import { catalogFromPayload, nowLine, systemPrompt, toolSpecs } from './assistantCatalog.js';
 import { resolveExternalToolsWithMcp } from './assistantExternal.js';
-import { assistantModel, resolveAssistantModel } from './assistantModel.js';
+import { resolveAssistantModel } from './assistantModel.js';
 import { launchBackgroundRun } from './assistantRuns.js';
 import { assistantStoreFor } from './assistantStores.js';
 import type { ToolSession } from './assistantTools.js';
@@ -101,9 +101,9 @@ async function tablesOfLoop(loop: Loop, app: string, signal: AbortSignal): Promi
  * Returns the created `StoredRun`, or `null` if no model is configured, concurrency cap is full, or viewer access is refused.
  */
 export async function dispatchAutomatedRun(params: AutomatedDispatchParams): Promise<StoredRun | null> {
-  const model = assistantModel();
   const assistant = params.app.assistant;
   const bgCfg = assistant?.backgroundRuns;
+  const model = assistant ? resolveAssistantModel(assistant) : undefined;
   if (!model || !assistant || !bgCfg) return null;
 
   const active = await params.store.countActiveRuns(params.owner);
@@ -254,7 +254,7 @@ export async function tickSchedulesForOwner(params: {
   catchupWindowMs?: number;
 }): Promise<StoredRun[]> {
   const schedules = params.app.assistant?.backgroundRuns?.schedules ?? [];
-  if (!schedules.length || !assistantModel()) return [];
+  if (!schedules.length || !resolveAssistantModel(params.app.assistant)) return [];
   const nowMs = params.nowMs ?? automationNowMs();
   const catchupMs = params.catchupWindowMs ?? 15 * 60_000;
   const livePayload = await servedToLoop(params.bgLoop(), params.app.id, new AbortController().signal);
@@ -379,11 +379,11 @@ function evaluateRecordTriggers(params: {
   key: Record<string, unknown>;
   values: unknown;
 }): void {
-  if (!recordLoopFactory || !assistantModel()) return;
+  if (!recordLoopFactory) return;
   const { ctx, host, eventKind, tableId, key, values } = params;
   const app = host?.app.app;
   const triggers = app?.assistant?.backgroundRuns?.triggers;
-  if (!host || !app || !triggers?.length) return;
+  if (!host || !app || !triggers?.length || !resolveAssistantModel(app.assistant)) return;
 
   if (app.auth && !ctx.identity.id) return;
   const viewerRoles = (ctx.identity.role ?? '')

@@ -672,7 +672,12 @@ export async function continueTurn(context: TurnContext): Promise<ConversationSt
           display.push(...delegated.display);
           continue;
         }
-        if (use.name === 'run' && proposed) {
+        const isWriteExternal = Boolean(
+          session.assistant.externalTools &&
+          Object.hasOwn(session.assistant.externalTools, use.name) &&
+          session.assistant.externalTools[use.name]?.access === 'write',
+        );
+        if ((use.name === 'run' || isWriteExternal) && proposed) {
           const refusal = JSON.stringify({ error: 'One change at a time: wait for the outcome of the first.' });
           results.push({ id: use.id, content: refusal, isError: true });
           continue;

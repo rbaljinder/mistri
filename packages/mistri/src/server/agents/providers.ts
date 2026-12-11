@@ -318,7 +318,7 @@ export function withModelFallback(
         { modelId: request.model, provider: primary },
         ...fallbacks.map((fb) => ({ modelId: fb.model, provider: fb.provider ?? primary })),
       ];
-      const { onText, onReasoning } = streamCallbacks(sink);
+      const { onText, onReasoning, onToolDelta } = streamCallbacks(sink);
       const accumulated: ModelUsage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
       let lastError: unknown;
       for (let i = 0; i < attempts.length; i++) {
@@ -333,6 +333,10 @@ export function withModelFallback(
           onReasoning: (ev) => {
             emitted = true;
             onReasoning(ev);
+          },
+          onToolDelta: (ev) => {
+            emitted = true;
+            onToolDelta(ev);
           },
         };
         try {

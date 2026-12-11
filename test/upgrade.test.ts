@@ -600,7 +600,7 @@ test('every renamed export is gone from the published surface under its old name
   const surface = JSON.parse(readFileSync(new URL('./fixtures/public-surface.json', import.meta.url), 'utf8')) as {
     sections: { package: Record<'public' | 'preview', string[]> };
   };
-  const exported = new Set([...surface.sections.package.public, ...surface.sections.package.preview]);
+  const exported = new Set([...surface.sections.package.public, ...(surface.sections.package.preview ?? [])]);
   const wrong: string[] = [];
   for (const row of EXPORTS)
     for (const module of row.modules) {

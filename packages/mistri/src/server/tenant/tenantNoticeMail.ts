@@ -42,6 +42,7 @@ import { tenantServedSchema, withRequestInstant } from './tenantServedSchema.js'
 import { NOTICE_WORDS_UNOPENED, openNoticeWords } from '../app/noticeWordsSeal.js';
 import { PUBLIC_LINK_UNSAID, sayPublicLinks, type PublicLinkRender } from '../links/publicLink.js';
 import { holdsLinkRef, LINK_REF_UNSAID } from '../links/linkToken.js';
+import type { TenantPlatformEmailFallback } from './tenantPlatformEmail.js';
 
 /** What of the enrolled deployment the sender uses: its reads as a request, and the outbox beside its inbox. */
 interface NoticeMailDeployment<Request> {
@@ -57,6 +58,10 @@ interface TenantNoticeMailOptions<Request> {
   /** Who an address signs in as, read again each time the runtime asks; null for no account of this App. */
   account: (email: string) => Promise<{ id: string } | null>;
   transport: EmailTransport;
+  /** Optional platform email fallback used for tenant notices so they carry a tenant-branded display name and Reply-To. */
+  platformFallback?: TenantPlatformEmailFallback;
+  /** Optional per-tenant Reply-To resolver when delivering via `platformFallback`. */
+  replyTo?: (tenantId: string) => string | undefined | Promise<string | undefined>;
   /** The public origin a message's link starts with. */
   baseURL: string;
   mount?: AddressMount;
@@ -147,10 +152,22 @@ export function openTenantNoticeMail<Request>(options: TenantNoticeMailOptions<R
           const link = `${base}${outward(options.mount ?? NO_MOUNT, path)}?${selector}`;
           let place: string | undefined;
           if (tenantId !== undefined) place = await placeOf(tenantId);
-          await options.transport.send({
-            to: mail.recipient,
-            ...messageOf(app, link, told.title, mail.actorName, place, told.locale ?? canonicalLocale(app.ui.locale)),
-          });
+          const message = messageOf(app, link, told.title, mail.actorName, place, told.locale ?? canonicalLocale(app.ui.locale));
+          if (tenantId !== undefined && options.platformFallback) {
+            const replyTo = await options.replyTo?.(tenantId);
+            await options.platformFallback.sendForTenant({
+              tenantId,
+              ...(place ? { tenantName: place } : {}),
+              to: mail.recipient,
+              ...message,
+              ...(replyTo ? { replyTo } : {}),
+            });
+          } else {
+            await options.transport.send({
+              to: mail.recipient,
+              ...message,
+            });
+          }
           outcome = { kind: 'sent' };
         }
       }

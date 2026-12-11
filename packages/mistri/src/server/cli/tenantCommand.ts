@@ -17,6 +17,10 @@ import { collapse, rowsFromCsv, rowsFromFlags, type GrantRow } from './tenantGra
 import { resolve } from 'node:path';
 
 const TENANT_USAGE = `mistri tenant init [<tenant>...] [--app <dir>] --policy <file> [--suite <suite.json> [--subdomain <label>]]
+       mistri tenant domain add <tenant> <domain> ([--app <dir>] --policy <file> | --store <path>)
+       mistri tenant domain list [<tenant>] ([--app <dir>] --policy <file> | --store <path>)
+       mistri tenant domain verify <domain> ([--app <dir>] --policy <file> | --store <path>)
+       mistri tenant domain remove <domain> ([--app <dir>] --policy <file> | --store <path>)
        mistri tenant host list [<tenant>] [--app <dir>] --policy <file>
        mistri tenant host add <tenant> (--subdomain <label> --suite <suite.json> | --host <hostname>) [--primary]
                  [--app <dir>] --policy <file>
@@ -40,6 +44,12 @@ const HELP = `${TENANT_USAGE}
   init    A first boot: opens the platform realm (when the App declares
           one) and puts each named tenant, active. One already there is
           left as it is, so init runs again after a stop part-way.
+  domain  Custom tenant domains (e.g. portal.acme.com -> tenant acme) stored
+          in an isolated sibling store with DNS TXT ownership verification.
+          add registers a pending domain and prints its _mistri-verify.<domain>
+          TXT token; list shows registered domains; verify checks the TXT
+          record (mistri-verify=<token>) and activates host-based tenant
+          routing; remove deletes a domain mapping.
   host    The addresses a tenant's public pages answer on (a suite with a
           tenantDomain). list prints them; add gives a tenant a subdomain
           under the suite's tenantDomain (--suite names the suite file, or
@@ -101,8 +111,9 @@ const TENANT = /^[a-z0-9][a-z0-9_-]{0,127}$/;
 /** The sign-in store grant reads could not be opened: said as one refusal naming the next step, not a stack. */
 class GrantStoreRefusal extends Error {}
 
-const COMMANDS = new Set(['init', 'grant', 'brand', 'clone', 'import', 'clock', 'host']);
+const COMMANDS = new Set(['init', 'grant', 'brand', 'clone', 'import', 'clock', 'host', 'domain']);
 const HOST_COMMANDS = new Set(['list', 'add', 'verify', 'remove', 'primary']);
+const DOMAIN_COMMANDS = new Set(['add', 'list', 'verify', 'remove']);
 const FLAGS = [
   '--app',
   '--policy',
@@ -131,6 +142,7 @@ const UNIT: Record<string, number> = { ms: 1, s: 1000, m: 60_000, h: 3_600_000, 
 export async function runTenantCommand(
   argv: readonly string[],
   write: (line: string) => void = (line) => process.stdout.write(`${line}\n`),
+  runtimeOptions?: Readonly<{ resolveTxt?: import('../tenant/tenantCustomDomains.js').ResolveTxtFn }>,
 ): Promise<number> {
   const fail = (why: string) => {
     console.error(`mistri tenant: ${why}`);
@@ -142,12 +154,25 @@ export async function runTenantCommand(
   }
   const command = argv[0];
   if (!COMMANDS.has(command)) return fail(`"${command}" is not a tenant command.\n${TENANT_USAGE}`);
-  // init names any number of tenants, grant one address, clone two tenants, the others one; host's word comes first.
-  const sub = command === 'host' ? argv[1] : undefined;
+  // init names any number of tenants, grant one address, clone two tenants, the others one; host/domain subcommand comes first.
+  const sub = command === 'host' || command === 'domain' ? argv[1] : undefined;
   if (command === 'host' && (sub === undefined || !HOST_COMMANDS.has(sub)))
     return fail(`host is list, add, verify, remove or primary.\n${TENANT_USAGE}`);
-  const offset = command === 'host' ? 2 : 1;
-  let wanted = command === 'clone' ? 2 : sub === 'primary' || sub === 'verify' ? 2 : 1;
+  if (command === 'domain' && (sub === undefined || !DOMAIN_COMMANDS.has(sub)))
+    return fail(`domain is add, list, verify or remove.\n${TENANT_USAGE}`);
+  const offset = command === 'host' || command === 'domain' ? 2 : 1;
+  let wanted =
+    command === 'clone'
+      ? 2
+      : command === 'domain'
+        ? sub === 'add'
+          ? 2
+          : sub === 'list'
+            ? 0
+            : 1
+        : sub === 'primary' || sub === 'verify'
+          ? 2
+          : 1;
   // grant's address may be given by --account (or --from) instead.
   if (command === 'grant' && (argv[1] === undefined || argv[1].startsWith('-'))) wanted = 0;
   if (command === 'init' || sub === 'list') {
@@ -158,6 +183,16 @@ export async function runTenantCommand(
   const email = command === 'grant' ? tenants[0] : undefined;
   if (command === 'grant') {
     if (email !== undefined && !/^[^\s@]+@[^\s@]+$/.test(email)) return fail(`grant names an email address.\n${TENANT_USAGE}`);
+  } else if (command === 'domain') {
+    if (sub === 'add' && (tenants.length !== 2 || !TENANT.test(tenants[0]) || !tenants[1])) {
+      return fail(`domain add names a tenant and a domain.\n${TENANT_USAGE}`);
+    }
+    if (sub === 'list' && (tenants.length > 1 || (tenants.length === 1 && !TENANT.test(tenants[0])))) {
+      return fail(`domain list takes an optional tenant id.\n${TENANT_USAGE}`);
+    }
+    if ((sub === 'verify' || sub === 'remove') && (tenants.length !== 1 || !tenants[0])) {
+      return fail(`domain ${sub} names a domain.\n${TENANT_USAGE}`);
+    }
   } else if (command === 'host') {
     // remove names a host, primary and verify a tenant and then its host; the others a tenant.
     const pair = sub === 'primary' || sub === 'verify';
@@ -236,7 +271,8 @@ export async function runTenantCommand(
   }
   if (command !== 'grant' && ['--roles', '--tenant', '--days', '--account', '--from'].some((flag) => flags[flag] !== undefined))
     return fail(`--roles, --tenant, --days, --account and --from are grant's.\n${TENANT_USAGE}`);
-  if (command !== 'grant' && flags['--store'] !== undefined) return fail(`--store is grant's.\n${TENANT_USAGE}`);
+  if (command !== 'grant' && command !== 'domain' && flags['--store'] !== undefined)
+    return fail(`--store is grant's and domain's.\n${TENANT_USAGE}`);
   if (command !== 'grant' && command !== 'brand' && flags['--name'] !== undefined)
     return fail(`--name is grant's and brand's.\n${TENANT_USAGE}`);
   if (command !== 'brand' && (flags['--preset'] !== undefined || flags['--file'] !== undefined))
@@ -295,6 +331,58 @@ export async function runTenantCommand(
     (command === 'clock' && !flags['--ahead'])
   )
     return fail(`--ahead and --rate are clock's, and clock needs --ahead.\n${TENANT_USAGE}`);
+  const runDomainAction = async (storePath: string): Promise<number> => {
+    const customDomains = await import('../tenant/tenantCustomDomains.js');
+    const store = customDomains.createTenantCustomDomainStore({
+      path: storePath,
+      ...(runtimeOptions?.resolveTxt ? { resolveTxt: runtimeOptions.resolveTxt } : {}),
+    });
+    try {
+      if (sub === 'add') {
+        const record = customDomains.addTenantCustomDomain(store, tenants[0], tenants[1]);
+        write(`${record.domain}: pending for ${record.tenantId}. Add this TXT record and run domain verify:`);
+        write(`  TXT  _mistri-verify.${record.domain}  mistri-verify=${record.verificationToken}`);
+        return 0;
+      }
+      if (sub === 'list') {
+        const rows = customDomains.listTenantCustomDomains(store, tenants[0]);
+        if (!rows.length) {
+          write(`No custom domains${tenants[0] ? ` for ${tenants[0]}` : ''}.`);
+          return 0;
+        }
+        for (const row of rows) {
+          write(`${row.domain}  ${row.tenantId}  ${row.status}${row.verifiedAt ? `  verified:${row.verifiedAt}` : ''}`);
+          if (row.status === 'pending') write(`  TXT  _mistri-verify.${row.domain}  mistri-verify=${row.verificationToken}`);
+        }
+        return 0;
+      }
+      if (sub === 'verify') {
+        const result = await customDomains.verifyTenantCustomDomain(store, tenants[0], {
+          ...(runtimeOptions?.resolveTxt ? { resolveTxt: runtimeOptions.resolveTxt } : {}),
+        });
+        if (result.verified) {
+          write(`${result.record.domain}: verified for ${result.record.tenantId}.`);
+          return 0;
+        }
+        write(`${result.record.domain}: pending (${result.reason ?? 'TXT record not matched'}).`);
+        write(`  TXT  ${result.expectedHost}  ${result.expectedValue}`);
+        return 1;
+      }
+      const removed = customDomains.removeTenantCustomDomain(store, tenants[0]);
+      if (!removed) return fail(`custom domain "${tenants[0]}" is not registered.`);
+      write(`${tenants[0].trim().toLowerCase()}: removed.`);
+      return 0;
+    } catch (error) {
+      return fail(refusalHeadline(error));
+    } finally {
+      store.close();
+    }
+  };
+  if (command === 'domain' && flags['--store'] !== undefined) {
+    if (rest.length) return fail(`unknown option "${rest[0]}".\n${TENANT_USAGE}`);
+    const storePath = flags['--store'] === ':memory:' ? ':memory:' : resolve(flags['--store']);
+    return runDomainAction(storePath);
+  }
   const appDir = flags['--app'] !== undefined ? resolve(flags['--app']) : undefined;
   if (appDir === undefined || flags['--policy'] === undefined)
     return fail(`name the App with --app <dir> (or run it in the App's directory) and its policy with --policy <file>.\n${TENANT_USAGE}`);
@@ -371,6 +459,13 @@ export async function runTenantCommand(
       throw error;
     }
     const { source, policy } = prepared.enrollment;
+    if (command === 'domain') {
+      if (!('existingPath' in source) || !source.existingPath) {
+        return fail('mistri tenant domain without --store requires a SQLite tenant source, or pass --store <path>.');
+      }
+      const { tenantCustomDomainStorePath } = await import('../tenant/tenantCustomDomains.js');
+      return runDomainAction(tenantCustomDomainStorePath(source.existingPath));
+    }
     const where = 'url' in source && source.url ? { postgres: source.url } : { sqlite: (source as { existingPath: string }).existingPath };
     const binding = { appId: loaded.app.id, source: { id: source.id, connection: source.connection }, storeId: policy.storeId };
     const { cloneTenantSandbox, readSandboxImport, setSandboxClock } = maintenance;

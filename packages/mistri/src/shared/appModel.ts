@@ -1207,7 +1207,6 @@ export interface ResourceDef {
    * (docs/trigger-effects.md). The effects are read from the trigger, never declared; authority.lock records each
    * named trigger's definition, and a changed one is refused until the lock is approved again. A trigger that only
    * validates needs no name; one that is not named and writes stays refused.
-   * @preview
    */
   triggers?: string[];
   /** Column → how long its text may be and what form it takes (textRules.ts): judged as the form is typed and on
@@ -1390,6 +1389,23 @@ export interface AppLogoImage {
   aspect?: number;
 }
 
+/** Opt-in offline data capabilities for an installable PWA (`ui.pwa.offline`). */
+export interface PwaOfflineConfig {
+  /** Cache eligible GET read responses per signed-in scope for offline viewing. */
+  reads?: boolean;
+  /** Queue offline writes (/api/update, /api/run) with idempotency keys and replay on reconnect. */
+  queue?: boolean;
+  /** Maximum cached read responses per scope (default 200). */
+  maxEntries?: number;
+  /** Maximum age in ms for cached read responses (default 86_400_000 = 24h). */
+  maxAgeMs?: number;
+}
+
+/** Object form of `ui.pwa`, enabling installable PWA support plus opt-in offline caching/sync. */
+export interface PwaConfig {
+  offline?: PwaOfflineConfig;
+}
+
 export interface AppUi {
   /** Explicit authored choices; omission never infers an App menu. */
   /* Served said: every caption is the reader's words by now (server/app/appMessages.ts). */
@@ -1410,8 +1426,8 @@ export interface AppUi {
   customThemes?: ThemeDefinition[];
   /** false hides the Export menu everywhere the app curates, and the server refuses the file as well, over any role's export grant. Default true. */
   export?: boolean;
-  /** true makes the App an installable PWA (app/appPwa.ts): its pages carry its manifest and worker registration, and it serves its worker, icons and offline page. Preview: the shape may change in any 1.x release. Absent or false, it serves none of those. */
-  pwa?: boolean;
+  /** true makes the App an installable PWA (app/appPwa.ts): its pages carry its manifest and worker registration, and it serves its worker, icons and offline page. Object form `{ offline?: { reads?, queue?, maxEntries?, maxAgeMs? } }` additionally opts into scoped offline read caching and/or queued offline mutation sync. Absent or false, it serves none of those. */
+  pwa?: boolean | PwaConfig;
   /** true serves the App headless: its front end is another's (a same-domain Next.js page using `@mistriwork/mistri/react/headless`'s
       hooks), so every data request names a surface in `X-Mistri-Surface` and one that names none is refused (http/surfaceGate.ts). */
   headless?: boolean;

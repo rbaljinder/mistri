@@ -20,7 +20,7 @@
  *     `session()` is the whole server-side check, answering the `who` the
  *     journal and the write scope already read.
  */
-import { buildLocalAuthRuntime, localApiTokenRecordOf } from './localAuth.js';
+import { buildLocalAuthRuntime } from './localAuth.js';
 import { existsSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { installedBetterAuthVersion } from './betterAuthBundle.js';
@@ -28,8 +28,7 @@ import { loadBetterAuthModules, sessionCookieName, type AuthLike, type LoadedBet
 import { buildModernAuthPlugins, hasModernAuthPlugins } from './authModernPlugins.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { dirname, join, resolve } from 'node:path';
-import { isProxy } from 'node:util/types';
-import { TENANT_OIDC, TENANT_SAML, signInOf, type AppSignIn } from '../../shared/appModel.js';
+import { signInOf } from '../../shared/appModel.js';
 import { isAuthProvider } from '../../shared/appAuthGrants.js';
 import type { FederatedProviderConfig } from './identityConfig.js';
 import type { FederatedSignIn } from './identityRoles.js';
@@ -48,7 +47,7 @@ import { accountAuditPlugin, createAccountAuditStore, provisionSqliteAccountAudi
 import { TEST_AUTH_LIMITS, authLimitsOffForTests, closedNativeAdminPath, homeRealm, nativeAdminPath } from './requestRules.js';
 export { TEST_AUTH_LIMITS };
 import { identityStorePlugin } from './identityStore.js';
-import { registerNativeAccounts, registerSuiteAccountObservations } from './authAccounts.js';
+import { registerNativeAccounts } from './authAccounts.js';
 import {
   captureTenantData,
   denyTenant,
@@ -71,17 +70,7 @@ import { readPostgresSessionDirect } from './fastSessionRead.js';
 import type { PgQuery, PgPool } from '@mistriwork/engine/adapters/postgresPool.js';
 import { withPostgresAuthModels } from '../../adapters/auth/postgresAuthStore.js';
 
-import {
-  instantOf,
-  observedSessionKey,
-  observedSessionOf,
-  postgresObserver,
-  sessionTagsOf,
-  sqliteObserver,
-  type AccountRoles,
-  type StoreObserver,
-} from './storeObserver.js';
-import type { DatabaseSync } from 'node:sqlite';
+import { instantOf, observedSessionKey, observedSessionOf, postgresObserver, sessionTagsOf, sqliteObserver } from './storeObserver.js';
 import { signInState } from './signInState.js';
 import { signInLockoutPlugin } from './signInLockout.js';
 import { accountSecurityPlugin } from './accountSecurityPlugin.js';
@@ -94,16 +83,10 @@ import {
   RESET_WITHOUT_MAIL_WARNING,
   warnOnce,
 } from '@mistriwork/engine/server/startupWarnings.js';
-import type { AppDef } from '../../shared/appModel.js';
-import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
-
-import type { ApiTenantCatalog } from '../api/apiTenantCommandCatalog.js';
 
 import { timedSum } from '@mistriwork/engine/adapters/telemetry/serverTiming.js';
 
-import type { captureApiTokenCommandContext } from './apiTokenCommandContext.js';
-
-import { createNativeSignInAge, RECENT_SIGN_IN_MAX_MS } from './nativeSignInAge.js';
+import { RECENT_SIGN_IN_MAX_MS } from './nativeSignInAge.js';
 import type { EmailTransport } from '../email/email.js';
 import { appAuthProviders, passwordResetDelivery } from './authProviders.js';
 import { embedProblems, issuersFor, type EmbedIssuerConfig } from '../embed/issuerConfig.js';
@@ -122,7 +105,6 @@ import {
   type HostApi,
   type HostPin,
   type HostPlace,
-  type HostSignIn,
   type SessionCookies,
   clearingCookies,
 } from './hostHandoff.js';
@@ -141,6 +123,33 @@ import {
   sayableName,
   signUpShape,
 } from './sessionPolicy.js';
+import {
+  nativeHostSignIns,
+  nativeOAuth,
+  nativeTokenFiles,
+  nativeTokenPools,
+  nativeTokenReads,
+  registerAppAuthRuntime,
+  type AppAuthRuntime,
+  type Identity,
+  type VerifiedSessionInstance,
+} from './authRuntimeRegistry.js';
+
+export type { AppAuthRuntime, AppAuthRuntimeBinding, Identity, VerifiedSessionInstance } from './authRuntimeRegistry.js';
+export {
+  acquireApiTokenStoreOperation,
+  acquirePostgresApiCommandTokenObservation,
+  acquirePostgresApiTenantTokenObservation,
+  acquirePostgresApiTokenObservation,
+  assertAppAuthStoreSeparation,
+  captureAppAuthRuntime,
+  captureHostSignIn,
+  captureNativeDisplayName,
+  captureNativeSignInAge,
+  captureNativeStepUpProvider,
+  nativeSqliteTokenOwner,
+} from './authRuntimeRegistry.js';
+export { createSuiteAppAuth } from './authSuiteProjection.js';
 
 /** A display name for an account made with only an email (the bootstrapped admin): its local part
  * as words, so a dashboard greets "Margaret Hollis" and not "margaret.hollis". The person can change it. */
@@ -174,741 +183,6 @@ export function ignoredAdminEnvironment(env: NodeJS.ProcessEnv, appName: string,
   if (email && password) return undefined;
   const missing = email ? 'MISTRI_AUTH_ADMIN_PASSWORD' : 'MISTRI_AUTH_ADMIN_EMAIL';
   return `mistri: ${named} set but ${missing} is not, so no admin account was made for "${appName}". Set both.`;
-}
-
-export interface Identity {
-  id: string;
-  /** The email, which is how a person is named in the journal. */
-  who: string;
-  role?: string;
-  /** The account's own name, for a dashboard that greets its reader (appGreeting.ts): words on a screen, never
-      an authority, and absent where it is not a plain line of text. */
-  name?: string;
-  /** The sign-in store says the account proved its email (a verification link): what a link by email needs. */
-  emailVerified?: true;
-  /** Anyone may sign up here and this account has not proved its email: until it does, the address names
-      nobody — no `me`, no inbox — since any visitor could have typed it (appStamps.ts signedInAs). */
-  emailUnproven?: true;
-}
-/** Server-only identity for one particular verified login, never a cookie token
- * or browser credential. A same-account new login has a different session ID. */
-export interface VerifiedSessionInstance {
-  readonly identity: Readonly<Identity>;
-  readonly sessionId: string;
-  readonly expiresAt: number;
-}
-
-export interface AppAuthRuntime {
-  /** Captured by suite composition; absent for standalone Apps. */
-  readonly suite?: Readonly<{ basePath: string }>;
-  /** Only the built-in own-account name editor, not general user management. */
-  accountProfile?: true;
-  /** An administrator's accounts screen (accountAdministration.ts): the
-      accounts, their roles and whether each signs in, through Better Auth's
-      admin API with the request's own session. Absent where nothing signs in. */
-  accounts?: AccountAdministrationRuntime;
-  /** A forgotten password is reset by a one-time link the server delivers
-   * (`passwordResetDelivery`). Absent: an administrator resets it. */
-  passwordReset?: 'link';
-  /** The manifest's block, for what the client is told. */
-  spec: AppSignIn;
-  /** The words on each identity provider's button, by how `auth.providers` names it: never its configuration. */
-  labels?: Readonly<Record<string, string>>;
-  /** The Better Auth routes, mounted under /api/auth. */
-  handler: (req: IncomingMessage, res: ServerResponse) => Promise<void>;
-  /** Who this request is, by its session cookie, or null. */
-  session: (req: IncomingMessage) => Promise<Identity | null>;
-  /** Non-memoized, non-sliding session re-verification for long-lived streams (liveRoute.ts). */
-  freshSession?: (req: IncomingMessage) => Promise<Identity | null>;
-  /** Optional for other auth implementations; tenant contexts require it and
-   * never substitute the account-only session() method. */
-  sessionInstance?: (req: IncomingMessage) => Promise<VerifiedSessionInstance | null>;
-  /** Where sessions live, for the startup log: the file's path, or a
-   * `postgres://` URL shown without its password. */
-  store: string;
-  /** Release the session store after requests have drained. Idempotent. */
-  close: () => void;
-  /** Short-lived bearers for one surface of a headless App (surfaceToken.ts): minted from a request's session
-      cookie for a server component, and admitted at the door in place of that session. Absent where nothing signs in. */
-  surfaceTokens?: Readonly<{
-    mint(request: { headers: { get(name: string): string | null } }, input: { surface: string; ttl?: number }): Promise<string>;
-    /** The person and surface a request's surface token stands for, or `undefined` for one that does not hold (tampered, expired,
-        its session ended). Admitted, `session(req)` answers that person for this request and no other. */
-    admit(req: IncomingMessage): Promise<{ identity: Identity; surface: string } | undefined>;
-  }>;
-  /** Hosts that sign people in for this App (embed/): the origins they are on, and a cross-origin
-      bearer as the session cookie it stands for. Absent where the config file names none. */
-  embed?: Readonly<{
-    origins: ReadonlySet<string>;
-    sessionCookie: string;
-    bearer: (req: IncomingMessage) => Promise<string | undefined>;
-  }>;
-  /** Invalidate cached auth/API-token store reads (L1, L2 rev marker, auth.evict, session.evict, writeEpoch). */
-  invalidateAuthReads?: () => void;
-  /** Server-only: load, decrypt, and (if expiring within 60s) refresh a user's delegated OIDC access token. */
-  userAccessToken?: (accountId: string, options?: UserAccessTokenOptions) => Promise<string | undefined>;
-}
-
-/** Private built-in provenance, not a structural alternative auth provider.
- * The composition owner must drain requests before closing the auth store. */
-export interface AppAuthRuntimeBinding {
-  readonly appId: string;
-  readonly spec: AppSignIn;
-  readonly handler: (req: IncomingMessage, res: ServerResponse) => Promise<void>;
-  readonly sessionInstance: (req: IncomingMessage) => Promise<VerifiedSessionInstance | null>;
-  /** Final synchronous observation of a proof issued by this binding. This is
-   * not a credential verifier or a distributed auth/business transaction. */
-  readonly assertSessionCurrent: (proof: VerifiedSessionInstance) => void;
-  /** Private exact native user-ID existence only, not email verification or an
-   * authorization decision. The owner must authorize before using this lookup.
-   * Synchronous stores only: refuses on a PostgreSQL store (`lookupAccountCurrent`). */
-  readonly lookupAccount: (accountId: string) => Readonly<{ accountId: string }> | null;
-  /** Current native account/ban eligibility, independent of any ongoing login.
-   * Private observation only: no tenant grant or distributed transaction.
-   * Synchronous stores only, as `lookupAccount`. */
-  readonly lookupEligibleAccount: (accountId: string) => Readonly<{ accountId: string }> | null;
-  readonly close: () => void;
-  readonly assertCurrent: () => void;
-  /** Whether the store can be read synchronously: the file store. A PostgreSQL
-   * store is observed with the asynchronous methods below, which the owner calls
-   * at its last await before COMMIT; there `assertSessionCurrent` checks only
-   * what needs no read — a proof this binding issued, not yet expired. */
-  readonly synchronous: boolean;
-  /** A fresh observation of an issued proof's session and account in the
-   * store: refuses a session that ended, was shortened or is impersonated, and
-   * an account that is banned. On the file store, `assertSessionCurrent`. */
-  readonly observeSession: (proof: VerifiedSessionInstance) => Promise<void>;
-  readonly lookupAccountCurrent: (accountId: string) => Promise<Readonly<{ accountId: string }> | null>;
-  readonly lookupEligibleAccountCurrent: (accountId: string) => Promise<Readonly<{ accountId: string }> | null>;
-  /** One native row observation, not a token verifier or an admitted principal.
-   * Null roles mean no roles; signup defaults never broaden this observation. */
-  readonly lookupEligibleAccountRolesCurrent: (accountId: string) => Promise<AccountRoles | null>;
-  /** The hosts that sign people in here, for a server's cross-origin door (embed/crossOrigin.ts). */
-  readonly embed?: AppAuthRuntime['embed'];
-}
-const authRuntimes = new WeakMap<AppAuthRuntime, AppAuthRuntimeBinding>();
-const nativeTokenFiles = new WeakMap<AppAuthRuntime, DatabaseSync>();
-const nativeTokenPools = new WeakMap<AppAuthRuntime, PgPool>();
-const nativeTokenReads = new WeakMap<AppAuthRuntime, NonNullable<AuthStoreHandle['reads']>>();
-const suiteAuthSources = new WeakMap<AppAuthRuntime, AppAuthRuntime>();
-const nativeSignInAges = new WeakMap<AppAuthRuntime, ReturnType<typeof createNativeSignInAge>>();
-const nativeDisplayNames = new WeakMap<AppAuthRuntime, Readonly<{ displayName(proof: VerifiedSessionInstance): string }>>();
-const nativeStepUpProviders = new WeakMap<AppAuthRuntime, Readonly<{ provider(proof: VerifiedSessionInstance): string | undefined }>>();
-const nativeHostSignIns = new WeakMap<AppAuthRuntime, HostSignIn>();
-/** Where the deployment's OAuth authorization server issues for this runtime's App: the ceiling on its tokens' roles.
- * Absent, a token it issued is refused (the token observers). */
-const nativeOAuth = new WeakMap<AppAuthRuntime, Readonly<{ roles: readonly string[] }>>();
-const oauthOf = (runtime: AppAuthRuntime) => {
-  const oauth = nativeOAuth.get(runtime);
-  return oauth ? { oauth } : {};
-};
-const writeEpochOf = (runtime: AppAuthRuntime) => nativeTokenReads.get(runtime)?.writeEpoch?.();
-// What the token observers (nativeTokenObservation.ts / nativeSqliteTokenObservation.ts) may ask of a runtime: only these, never the maps' other readers.
-const nativePoolOwner = { capture: captureAppAuthRuntime, stores: nativeTokenPools, oauthOf, writeEpochOf };
-export const nativeSqliteTokenOwner = {
-  capture: captureAppAuthRuntime,
-  stores: nativeTokenFiles,
-  oauthOf,
-  localTokenOf: localApiTokenRecordOf,
-};
-
-/** Native issued-proof age only; not a support grant or a structural provider port. */
-export function captureNativeSignInAge(runtime: AppAuthRuntime) {
-  captureAppAuthRuntime(runtime);
-  return nativeSignInAges.get(runtime) ?? denyTenant();
-}
-/** The display name the native store held when it issued a proof, for a record
- * others read (a support session's audit), where the email must not appear.
- * Only a proof this runtime issued has one; a copy or a proxy has none. */
-export function captureNativeDisplayName(runtime: AppAuthRuntime) {
-  captureAppAuthRuntime(runtime);
-  return nativeDisplayNames.get(runtime) ?? denyTenant();
-}
-
-/** The identity provider a proof's session came through, where a step-up goes back to: absent for any
- * other sign-in. Only a proof this runtime issued has one; a copy or a proxy has none. */
-export function captureNativeStepUpProvider(runtime: AppAuthRuntime) {
-  captureAppAuthRuntime(runtime);
-  return nativeStepUpProviders.get(runtime) ?? denyTenant();
-}
-
-/** The sign-in handed to tenants' hosts, where this runtime signs people in; undefined where it signs no one in. */
-export function captureHostSignIn(runtime: AppAuthRuntime): HostSignIn | undefined {
-  captureAppAuthRuntime(runtime);
-  return nativeHostSignIns.get(runtime);
-}
-
-/** Genuine native-pool observation only. The composition owner must retire
- * and drain this capability before closing auth; this is not HTTP admission. */
-export async function acquirePostgresApiTokenObservation(runtime: AppAuthRuntime, app: AppDef, schema: DatabaseSchema) {
-  const { acquirePostgresTokenObservation } = await import('./nativeTokenObservation.js');
-  return acquirePostgresTokenObservation(nativePoolOwner, runtime, app, schema);
-}
-
-/** Explicit private command-capable counterpart, as on SQLite: the same native
- * pool, held transactions, retirement and handoff, with the combined read +
- * command catalog instead of the read-only assertion. Not execution admission. */
-export async function acquirePostgresApiCommandTokenObservation(
-  runtime: AppAuthRuntime,
-  app: AppDef,
-  schema: DatabaseSchema,
-  registry: Parameters<typeof captureApiTokenCommandContext>[2],
-  evidence: Parameters<typeof captureApiTokenCommandContext>[3],
-) {
-  const { acquirePostgresTokenObservation } = await import('./nativeTokenObservation.js');
-  return acquirePostgresTokenObservation(nativePoolOwner, runtime, app, schema, { registry, evidence });
-}
-
-/** A tenant App's token observation on the same native pool, held transactions
- * and handoff, scoped by the tenant catalog trusted composition built from the
- * deployment's attested ownership — its reads and, when it exposes them, its
- * commands. Bound tokens only; never the ordinary command evidence. */
-export async function acquirePostgresApiTenantTokenObservation(runtime: AppAuthRuntime, app: AppDef, catalog: ApiTenantCatalog) {
-  const { acquirePostgresTokenObservation } = await import('./nativeTokenObservation.js');
-  return acquirePostgresTokenObservation(nativePoolOwner, runtime, app, undefined, undefined, catalog);
-}
-
-/** One operation in one transaction of the native store this runtime's API tokens live in (oauthStore.ts): how a
- * `$scope` child token (apiScopeMint.ts) is read against its parent and inserted beside it. Trusted composition only. */
-export async function acquireApiTokenStoreOperation(runtime: AppAuthRuntime, appId: string) {
-  captureAppAuthRuntime(runtime);
-  const { sqliteOAuthStore, postgresOAuthStore } = await import('./oauthStore.js');
-  const file = nativeTokenFiles.get(runtime);
-  if (file) return sqliteOAuthStore(file, appId);
-  const pool = nativeTokenPools.get(runtime);
-  return pool ? postgresOAuthStore(pool, appId) : denyTenant();
-}
-
-export function captureAppAuthRuntime(runtime: AppAuthRuntime): AppAuthRuntimeBinding {
-  try {
-    if (!runtime || typeof runtime !== 'object' || isProxy(runtime)) return denyTenant();
-    const binding = authRuntimes.get(runtime);
-    if (!binding) return denyTenant();
-    binding.assertCurrent();
-    return binding;
-  } catch {
-    return denyTenant();
-  }
-}
-
-/** Injection cannot bypass the store fence: resolve the private native owner,
- * never a caller-provided store label, and compare before mounting a child. */
-export async function assertAppAuthStoreSeparation(
-  runtime: AppAuthRuntime,
-  exclusions: readonly AuthStoreExclusion[],
-  connections: readonly PostgresSeparationConnection[],
-  environment: NodeJS.ProcessEnv,
-): Promise<void> {
-  const binding = captureAppAuthRuntime(runtime);
-  const source = suiteAuthSources.get(runtime) ?? runtime;
-  captureAppAuthRuntime(source);
-  const db = nativeTokenFiles.get(source),
-    pool = nativeTokenPools.get(source);
-  if (db) {
-    const file = db
-      .prepare('PRAGMA database_list')
-      .all()
-      .find((row) => row.name === 'main')?.file;
-    if (typeof file !== 'string' || !file) return denyTenant();
-    for (const exclusion of exclusions) assertAuthStoreSeparation(file, exclusion);
-  } else if (pool) await assertPostgresAuthStoreServerSeparation(pool, connections, environment);
-  else return denyTenant();
-  binding.assertCurrent();
-}
-
-type SuiteGrantVia = Readonly<{ provider: string | undefined }> | 'account';
-type SuiteGrantRead = Readonly<{ revision: number; roles: readonly string[] }>;
-
-/** A suite's native login, projected through one App's current grant. The
- * child owns only its projection lifetime; the suite closes the native store
- * after all children drain. Never alias native token/account administration:
- * those operations need separately scoped owners. */
-export function createSuiteAppAuth(
-  source: AppAuthRuntime,
-  options: {
-    appId: string;
-    spec: AppSignIn;
-    roles: readonly string[];
-    basePath: string;
-    suiteBase: string;
-    /** The grant a session may use (`{ provider }`: the identity provider that opened it, if any), or the account's own ('account'). */
-    grant?: (subjectId: string, appId: string, via: SuiteGrantVia) => SuiteGrantRead;
-    /** The same read from a store that answers asynchronously (a suite's grants on PostgreSQL), given instead of `grant`. */
-    grantCurrent?: (subjectId: string, appId: string, via: SuiteGrantVia) => Promise<SuiteGrantRead>;
-  },
-): AppAuthRuntime {
-  const native = captureAppAuthRuntime(source);
-  const given = tenantOptions(options, ['appId', 'spec', 'roles', 'basePath', 'suiteBase', 'grant', 'grantCurrent']);
-  const { appId, spec, roles, basePath, suiteBase } = captureTenantData({
-    ...given,
-    grant: undefined,
-    grantCurrent: undefined,
-  }) as unknown as typeof options;
-  const grant = given.grant as typeof options.grant,
-    grantCurrent = given.grantCurrent as typeof options.grantCurrent;
-  if ((grant === undefined) === (grantCurrent === undefined) || typeof (grant ?? grantCurrent) !== 'function') return denyTenant();
-  /* A grant store read synchronously (the SQLite ledger) keeps every fence a
-     final synchronous check can make: each check below re-reads the grant. One
-     read asynchronously (PostgreSQL) cannot be read there, so the projection is
-     not synchronous either and fences as a PostgreSQL session does: the owner
-     observes it (`observeSession`, which re-reads the grant) at its last await
-     before COMMIT, and the synchronous checks hold only what needs no read. */
-  const synchronous = grant !== undefined;
-  tenantIdentifier(appId, 64);
-  const allowed = new Set(roles);
-  let closed = false;
-  const current = () => {
-    if (closed) return denyTenant();
-    native.assertCurrent();
-  };
-  /* Every session's authority is read with the provider that opened it, so a
-     grant derived from claims holds only for that provider's sessions
-     (suiteGrantStore.ts readForSession); no sign-in path reaches a role around it. */
-  const sessionProvider = captureNativeStepUpProvider(source);
-  const checked = (value: SuiteGrantRead) => {
-    if (
-      !Number.isSafeInteger(value.revision) ||
-      value.revision < 0 ||
-      !Array.isArray(value.roles) ||
-      new Set(value.roles).size !== value.roles.length ||
-      value.roles.some((role) => typeof role !== 'string' || !allowed.has(role))
-    )
-      return denyTenant();
-    return value;
-  };
-  const readGrant = (id: string, via: SuiteGrantVia) => {
-    current();
-    if (!grant) return denyTenant();
-    return checked(captureTenantData(grant(id, appId, via)));
-  };
-  const readGrantCurrent = async (id: string, via: SuiteGrantVia) => {
-    current();
-    if (!grantCurrent) return denyTenant();
-    const value = await grantCurrent(id, appId, via);
-    current();
-    return checked(captureTenantData(value));
-  };
-  const proofs = new WeakMap<
-    VerifiedSessionInstance,
-    { native: VerifiedSessionInstance; revision: number; provider: string | undefined }
-  >();
-  const keptOf = (proof: VerifiedSessionInstance) => {
-    current();
-    return proofs.get(proof) ?? denyTenant();
-  };
-  const unchanged = (proof: VerifiedSessionInstance, kept: { revision: number }, value: SuiteGrantRead) => {
-    if (!value.roles.length || value.revision !== kept.revision || value.roles.join(',') !== proof.identity.role) return denyTenant();
-  };
-  /** The native proof behind one this projection issued, its grant re-read where that can be done synchronously; with an
-   * asynchronous grant store only that the proof is ours and unexpired, as a PostgreSQL session's synchronous check. */
-  const original = (proof: VerifiedSessionInstance) => {
-    const kept = keptOf(proof);
-    if (synchronous) unchanged(proof, kept, readGrant(kept.native.identity.id, { provider: kept.provider }));
-    else if (!(proof.expiresAt > Date.now())) return denyTenant();
-    return kept.native;
-  };
-  /** `original` with the grant re-read from an asynchronous store: the fence at each await an asynchronous owner observes. */
-  const originalCurrent = async (proof: VerifiedSessionInstance) => {
-    const kept = keptOf(proof);
-    unchanged(proof, kept, await readGrantCurrent(kept.native.identity.id, { provider: kept.provider }));
-    return kept.native;
-  };
-  const instance = async (req: IncomingMessage): Promise<VerifiedSessionInstance | null> => {
-    current();
-    const proof = await native.sessionInstance(req);
-    current();
-    if (!proof) return null;
-    await native.observeSession(proof);
-    current();
-    const provider = sessionProvider.provider(proof);
-    const value = synchronous ? readGrant(proof.identity.id, { provider }) : await readGrantCurrent(proof.identity.id, { provider });
-    if (!value.roles.length) return null;
-    native.assertSessionCurrent(proof);
-    const projected = captureTenantData({
-      identity: { ...proof.identity, role: value.roles.join(',') },
-      sessionId: proof.sessionId,
-      expiresAt: proof.expiresAt,
-    });
-    proofs.set(projected, { native: proof, revision: value.revision, provider });
-    return projected;
-  };
-  const projectSession = async (req: IncomingMessage, fresh: boolean): Promise<Identity | null> => {
-    const proof = await instance(req);
-    if (!proof) return null;
-    const identity = await (fresh && source.freshSession ? source.freshSession(req) : source.session(req));
-    current();
-    if (synchronous) {
-      await native.observeSession(original(proof));
-      native.assertSessionCurrent(original(proof));
-    } else {
-      await native.observeSession(await originalCurrent(proof));
-      native.assertSessionCurrent(await originalCurrent(proof));
-    }
-    if (!identity || identity.id !== proof.identity.id) return denyTenant();
-    return { ...identity, role: proof.identity.role };
-  };
-  const runtime: AppAuthRuntime = {
-    spec,
-    store: source.store,
-    accountProfile: source.accountProfile,
-    passwordReset: source.passwordReset,
-    ...(source.labels ? { labels: source.labels } : {}),
-    suite: Object.freeze({ basePath: suiteBase }),
-    close: () => {
-      closed = true;
-    },
-    sessionInstance: instance,
-    session: (req) => projectSession(req, false),
-    freshSession: (req) => projectSession(req, true),
-    handler: async (req, res) => {
-      current();
-      const arrived = req.url;
-      const url = new URL(arrived ?? '/', 'http://localhost');
-      const prefix = `${basePath}/api/auth`;
-      const route = url.pathname.slice(prefix.length);
-      // A suite App may manage its own profile, never the native admin plugin
-      // or automatic provider linking in the central identity store.
-      const routes = [
-        '/sign-in/email',
-        '/sign-up/email',
-        '/sign-out',
-        '/profile',
-        '/update-user',
-        '/change-password',
-        '/request-password-reset',
-        '/reset-password',
-        '/verify-email',
-        '/send-verification-email',
-      ];
-      /* An identity provider's sign-in starts from the App's door and returns to
-         the native store's own callback, both the single App's code: state,
-         nonce and PKCE, and linking only on a verified email (identityRoles.ts). */
-      const own = basePath === suiteBase;
-      const oidc = native.spec.providers.some((provider) => provider.startsWith('oidc:'));
-      const saml = native.spec.providers.some((provider) => provider.startsWith('saml:'));
-      /* Which tenant's provider an address signs in through (homeRealm): asked at the App's door before any session. */
-      const tenantRealm = native.spec.providers.some((provider) => provider === TENANT_OIDC || provider === TENANT_SAML);
-      const federated =
-        (tenantRealm && route === '/work-email') ||
-        (oidc &&
-          (route === '/sign-in/social' ||
-            (own && (/^\/callback\/[A-Za-z0-9_-]+$/.test(route) || /^\/backchannel-logout\/[a-z][a-z0-9-]{0,39}$/.test(route))))) ||
-        /* A SAML provider's sign-in starts from the App's door; its responses
-           and the service provider's metadata are the native store's own. */
-        (saml &&
-          (route === '/sign-in/sso' ||
-            (own && (/^\/sso\/saml2\/sp\/acs\/[a-z][a-z0-9-]{0,39}$/.test(route) || route === '/sso/saml2/sp/metadata'))));
-      if (!url.pathname.startsWith(`${prefix}/`) || (!routes.includes(route) && !federated)) {
-        res
-          .writeHead(404, {
-            'content-type': 'application/json',
-            'cache-control': 'no-store',
-            'x-content-type-options': 'nosniff',
-          })
-          .end(JSON.stringify({ error: 'No suite authentication route.' }));
-        return;
-      }
-      req.url = `${suiteBase}/api/auth${route}${url.search}`;
-      try {
-        await native.handler(req, res);
-      } finally {
-        req.url = arrived;
-      }
-    },
-    ...(source.invalidateAuthReads ? { invalidateAuthReads: () => source.invalidateAuthReads!() } : {}),
-    ...(source.userAccessToken ? { userAccessToken: (accountId, opts) => source.userAccessToken!(accountId, opts) } : {}),
-  };
-  const eligible = (id: string) => readGrant(id, 'account').roles.length > 0;
-  const eligibleCurrent = async (id: string) =>
-    (synchronous ? readGrant(id, 'account') : await readGrantCurrent(id, 'account')).roles.length > 0;
-  const binding = Object.freeze<AppAuthRuntimeBinding>({
-    appId,
-    spec,
-    handler: runtime.handler,
-    sessionInstance: instance,
-    close: runtime.close,
-    assertCurrent: current,
-    synchronous: native.synchronous && synchronous,
-    assertSessionCurrent: (proof) => {
-      native.assertSessionCurrent(original(proof));
-      original(proof);
-    },
-    observeSession: async (proof) => {
-      if (synchronous) {
-        await native.observeSession(original(proof));
-        original(proof);
-      } else {
-        await native.observeSession(await originalCurrent(proof));
-        await originalCurrent(proof);
-      }
-    },
-    // A synchronous lookup reads the grant; an asynchronous grant store refuses it, as a PostgreSQL sign-in store does.
-    lookupAccount: (id) => (eligible(id) ? native.lookupAccount(id) : null),
-    lookupEligibleAccount: (id) => (eligible(id) ? native.lookupEligibleAccount(id) : null),
-    lookupAccountCurrent: async (id) => {
-      const found = await native.lookupAccountCurrent(id);
-      return (synchronous ? eligible(id) : await eligibleCurrent(id)) ? found : null;
-    },
-    lookupEligibleAccountCurrent: async (id) => {
-      const found = await native.lookupEligibleAccountCurrent(id);
-      return (synchronous ? eligible(id) : await eligibleCurrent(id)) ? found : null;
-    },
-    lookupEligibleAccountRolesCurrent: async (id) => {
-      const found = await native.lookupEligibleAccountCurrent(id);
-      const value = synchronous ? readGrant(id, 'account') : await readGrantCurrent(id, 'account');
-      return found && value.roles.length ? Object.freeze({ accountId: id, roles: value.roles }) : null;
-    },
-  });
-  authRuntimes.set(runtime, binding);
-  suiteAuthSources.set(runtime, source);
-  // Tenant support consumes native observations with the App's issued proof.
-  // Map back by object identity and fence its grant on both sides of awaits.
-  const age = captureNativeSignInAge(source);
-  const assertAge = (proof: VerifiedSessionInstance, at: number, maximumAgeMs: number) => {
-    age.assertAge(original(proof), at, maximumAgeMs);
-    original(proof);
-  };
-  nativeSignInAges.set(
-    runtime,
-    // Sign-in age is synchronous only where both the native store and the grant can be read synchronously.
-    age.synchronous && synchronous
-      ? Object.freeze({
-          synchronous: true as const,
-          assertAge,
-          observeRecent(proof: VerifiedSessionInstance, at: number, maximumAgeMs: number) {
-            age.observeRecent(original(proof), at, maximumAgeMs);
-            original(proof);
-          },
-        })
-      : Object.freeze({
-          synchronous: false as const,
-          assertAge,
-          async observeRecent(proof: VerifiedSessionInstance, at: number, maximumAgeMs: number) {
-            if (synchronous) {
-              await age.observeRecent(original(proof), at, maximumAgeMs);
-              original(proof);
-            } else {
-              await age.observeRecent(await originalCurrent(proof), at, maximumAgeMs);
-              await originalCurrent(proof);
-            }
-          },
-        }),
-  );
-  const display = captureNativeDisplayName(source);
-  nativeDisplayNames.set(runtime, Object.freeze({ displayName: (proof: VerifiedSessionInstance) => display.displayName(original(proof)) }));
-  nativeStepUpProviders.set(
-    runtime,
-    Object.freeze({ provider: (proof: VerifiedSessionInstance) => sessionProvider.provider(original(proof)) }),
-  );
-  /* The same pins, read through the native proof: a projection's proof is the native session's under the App's roles. */
-  const hosts = nativeHostSignIns.get(source);
-  if (hosts)
-    nativeHostSignIns.set(
-      runtime,
-      Object.freeze({
-        pinned: (proof: VerifiedSessionInstance) => hosts.pinned(original(proof)),
-        mint: (proof: VerifiedSessionInstance, at: HostPlace, verifierHash: string, to: string) =>
-          hosts.mint(original(proof), at, verifierHash, to),
-        redeem: hosts.redeem,
-        signOut: (proof: VerifiedSessionInstance, everywhere: boolean, ending?: (sessionIds: readonly string[]) => void) =>
-          hosts.signOut(original(proof), everywhere, ending),
-        clearing: hosts.clearing,
-      }),
-    );
-  registerSuiteAccountObservations(runtime, source, synchronous ? eligible : eligibleCurrent, current);
-  return Object.freeze(runtime);
-}
-
-function registerAppAuthRuntime(
-  runtime: AppAuthRuntime,
-  appId: string,
-  closed: () => boolean,
-  observer: StoreObserver,
-  signInInstants: WeakMap<VerifiedSessionInstance, number>,
-  displayNames: WeakMap<VerifiedSessionInstance, string>,
-  stepUps: { instants: WeakMap<VerifiedSessionInstance, number | null>; providers: WeakMap<VerifiedSessionInstance, string> },
-): void {
-  /* Listed once: a tenant request asks `assertCurrent` dozens of times, and
-     listing the captured descriptors anew each time was one of the largest
-     allocations a request made. The runtime itself is still read every time. */
-  let frozen = Object.isFrozen(runtime);
-  const descKeys = frozen ? [] : Object.keys(runtime);
-  const descValues = frozen ? [] : descKeys.map((key) => Object.getOwnPropertyDescriptor(runtime, key)!);
-  const prototype = Object.getPrototypeOf(runtime);
-  const { handler, sessionInstance, close, spec, embed } = runtime;
-  const proofs = new WeakSet<VerifiedSessionInstance>();
-  if (!sessionInstance) return denyTenant();
-  const assertCurrent = () => {
-    try {
-      if (closed()) return denyTenant();
-      if (frozen) return;
-      if (Object.getPrototypeOf(runtime) !== prototype) return denyTenant();
-      const nowFrozen = Object.isFrozen(runtime);
-      if (nowFrozen && Reflect.ownKeys(runtime).length !== descKeys.length) return denyTenant();
-      for (let i = 0; i < descKeys.length; i++) {
-        const captured = descValues[i]!;
-        const current = Object.getOwnPropertyDescriptor(runtime, descKeys[i]!);
-        if (
-          !current ||
-          !('value' in current) ||
-          current.value !== captured.value ||
-          current.enumerable !== captured.enumerable ||
-          (!nowFrozen && (current.configurable !== captured.configurable || current.writable !== captured.writable))
-        )
-          return denyTenant();
-      }
-      if (nowFrozen) frozen = true;
-    } catch {
-      return denyTenant();
-    }
-  };
-  const binding: AppAuthRuntimeBinding = {
-    appId,
-    spec,
-    assertCurrent,
-    close,
-    ...(embed ? { embed } : {}),
-    handler: async (req, res) => {
-      assertCurrent();
-      await handler(req, res);
-      assertCurrent();
-    },
-    sessionInstance: async (req) => {
-      assertCurrent();
-      const result = await sessionInstance(req);
-      assertCurrent();
-      if (result) proofs.add(result);
-      return result;
-    },
-    assertSessionCurrent: (proof) => {
-      try {
-        assertCurrent();
-        if (!proofs.has(proof)) return denyTenant();
-        if (observer.synchronous) observer.checkSession(proof);
-        // Nothing here can read a PostgreSQL store; `observeSession` does.
-        else if (!(proof.expiresAt > Date.now())) return denyTenant();
-        assertCurrent();
-      } catch {
-        return denyTenant();
-      }
-    },
-    lookupAccount: (accountId) => {
-      try {
-        assertCurrent();
-        tenantIdentifier(accountId, 1024);
-        if (!observer.synchronous) return denyTenant();
-        const result = observer.lookupAccount(accountId);
-        assertCurrent();
-        return result === null ? null : captureTenantData({ accountId: result.accountId });
-      } catch {
-        return denyTenant();
-      }
-    },
-    lookupEligibleAccount: (accountId) => {
-      try {
-        assertCurrent();
-        tenantIdentifier(accountId, 1024);
-        if (!observer.synchronous) return denyTenant();
-        const result = captureTenantData(observer.lookupEligibleAccount(accountId));
-        if (result !== null && result.accountId !== accountId) return denyTenant();
-        assertCurrent();
-        return result;
-      } catch {
-        return denyTenant();
-      }
-    },
-    synchronous: observer.synchronous,
-    observeSession: async (proof) => {
-      try {
-        assertCurrent();
-        if (!proofs.has(proof)) return denyTenant();
-        if (observer.synchronous) observer.checkSession(proof);
-        else await observer.checkSession(proof);
-        assertCurrent();
-      } catch (error) {
-        /* A store that did not answer (a pool that would not lend a
-           connection, a statement cancelled, a connection lost) decided
-           nothing about the session: still refused, but as unavailable,
-           which a tenant host answers 503 rather than as a lost context. */
-        return denyTenantFor(error);
-      }
-    },
-    lookupAccountCurrent: async (accountId) => {
-      try {
-        assertCurrent();
-        tenantIdentifier(accountId, 1024);
-        const result = observer.synchronous ? observer.lookupAccount(accountId) : await observer.lookupAccount(accountId);
-        assertCurrent();
-        return result === null ? null : captureTenantData({ accountId: result.accountId });
-      } catch {
-        return denyTenant();
-      }
-    },
-    lookupEligibleAccountCurrent: async (accountId) => {
-      try {
-        assertCurrent();
-        tenantIdentifier(accountId, 1024);
-        const result = captureTenantData(
-          observer.synchronous ? observer.lookupEligibleAccount(accountId) : await observer.lookupEligibleAccount(accountId),
-        );
-        if (result !== null && result.accountId !== accountId) return denyTenant();
-        assertCurrent();
-        return result;
-      } catch {
-        return denyTenant();
-      }
-    },
-    lookupEligibleAccountRolesCurrent: async (accountId) => {
-      try {
-        assertCurrent();
-        tenantIdentifier(accountId, 1024);
-        if (/\p{Cs}/u.test(accountId)) return denyTenant();
-        const result = captureTenantData(
-          observer.synchronous ? observer.lookupEligibleAccountRoles(accountId) : await observer.lookupEligibleAccountRoles(accountId),
-        );
-        if (result !== null && result.accountId !== accountId) return denyTenant();
-        assertCurrent();
-        return result;
-      } catch {
-        return denyTenant();
-      }
-    },
-  };
-  // Omit these observations from enumerable binding snapshots. Genuine runtime
-  // capture still relies on the WeakMap; no runtime/HTTP method is installed.
-  for (const key of [
-    'lookupEligibleAccount',
-    'synchronous',
-    'observeSession',
-    'lookupAccountCurrent',
-    'lookupEligibleAccountCurrent',
-    'lookupEligibleAccountRolesCurrent',
-  ]) {
-    Object.defineProperty(binding, key, { enumerable: false });
-  }
-  authRuntimes.set(runtime, Object.freeze(binding));
-  nativeSignInAges.set(runtime, createNativeSignInAge(proofs, signInInstants, assertCurrent, observer, stepUps.instants));
-  nativeStepUpProviders.set(
-    runtime,
-    Object.freeze({
-      provider(proof: VerifiedSessionInstance): string | undefined {
-        assertCurrent();
-        if (!proofs.has(proof)) return denyTenant();
-        return stepUps.providers.get(proof);
-      },
-    }),
-  );
-  nativeDisplayNames.set(
-    runtime,
-    Object.freeze({
-      displayName(proof: VerifiedSessionInstance): string {
-        assertCurrent();
-        // Identity before field access: a copied or proxied proof has no name.
-        if (!proofs.has(proof)) return denyTenant();
-        return displayNames.get(proof) ?? denyTenant();
-      },
-    }),
-  );
 }
 
 /**
