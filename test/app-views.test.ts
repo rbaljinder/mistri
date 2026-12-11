@@ -1790,7 +1790,7 @@ describe('ceilings and grants lower into the policy the server enforces', () => 
     );
     assert.throws(
       () => roles({ read: true, operations: ['audit'] }),
-      /"operations" must be a nonempty list from "readiness", "bundle", "workflows", "jobs", "deliveries", "stores", "analytics" and "support"/,
+      /"operations" must be a nonempty list from "readiness", "bundle", "workflows", "jobs", "deliveries", "stores", "analytics", "support" and "agents"/,
     );
     assert.throws(
       () => roles({ writable: true }),
