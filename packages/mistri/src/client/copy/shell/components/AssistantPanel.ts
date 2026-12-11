@@ -67,4 +67,12 @@ export const say = defineMessages({
   runs: 'Runs',
   runsActive: 'Runs · {count}',
   runInBackground: 'Background',
+  attachFile: 'Attach',
+  attachFiles: 'Attach image or PDF',
+  removeAttachment: 'Remove {name}',
+  attachmentsGroup: 'Attached files',
+  attachmentUnsupported: 'Only PNG, JPEG, WEBP, GIF, and PDF files can be attached.',
+  attachmentTooLarge: '"{name}" exceeds the {limit} attachment limit.',
+  attachmentTooMany: 'At most {max} files can be attached to one message.',
+  attachmentReadFailed: 'Could not read "{name}".',
 });

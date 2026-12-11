@@ -7,13 +7,13 @@ import { DEFAULT_RESTART_TOKEN_ENV, DEFAULT_ROLL_TIMEOUT_MS, type DeployConfig, 
 import { normalizeDeployTarget } from './workflow.js';
 
 export const DEPLOY_USAGE =
-  'mistri deploy init <cloudflare|cloudrun|cloud-run|ecs> [--app <dir>] [--config <path>] [--commands <file>] [--jobs <file>] [--policy <file>] [--app-entry <file>] [--out <dir>] [--dir <dir>] [--force]\n' +
-  '  mistri deploy init --target <cloudflare|cloud-run|ecs> [--out <dir>] [--force]\n' +
-  '  mistri deploy doctor [--target <cloudflare|cloud-run|ecs>] [--env <name>] [--config <path>] [--dir <dir>] [--json]\n' +
-  '  mistri deploy plan --target <cloudflare|cloud-run|ecs> [--env <name>] [--current <json>] [--dir <dir>] [--json]\n' +
-  '  mistri deploy [--target <cloudflare|cloudrun|cloud-run|ecs>] [--env <name>] [--dry-run] [--yes] [--allow-contract] [--allow-dirty] [--migrate-url <url>] [--migrations <dir>] [--connection-limit <n>] [--verbose] [--backup-check <cmd>] [--smoke <cmd>] [--roll-timeout <minutes>] [--dir <dir>]\n' +
-  '  mistri deploy verify [--target <cloudflare|cloudrun|cloud-run|ecs>] [--env <name>] [--roll] [--roll-timeout <minutes>] [--smoke <cmd>] [--dir <dir>]\n' +
-  '  mistri deploy status | rollback [<deploy-id>] [--dry-run] | logs [--target <cloudflare|cloudrun|cloud-run|ecs>] [--env <name>] [--dir <dir>]';
+  'mistri deploy init <cloudflare|cloudrun|cloud-run|ecs|fly|k8s|kubernetes> [--app <dir>] [--config <path>] [--commands <file>] [--jobs <file>] [--policy <file>] [--app-entry <file>] [--out <dir>] [--dir <dir>] [--force]\n' +
+  '  mistri deploy init --target <cloudflare|cloud-run|ecs|fly|k8s> [--out <dir>] [--force]\n' +
+  '  mistri deploy doctor [--target <cloudflare|cloud-run|ecs|fly|k8s>] [--env <name>] [--config <path>] [--dir <dir>] [--json]\n' +
+  '  mistri deploy plan --target <cloudflare|cloud-run|ecs|fly|k8s> [--env <name>] [--current <json>] [--dir <dir>] [--json]\n' +
+  '  mistri deploy [--target <cloudflare|cloudrun|cloud-run|ecs|fly|k8s>] [--env <name>] [--dry-run] [--yes] [--allow-contract] [--allow-dirty] [--migrate-url <url>] [--migrations <dir>] [--connection-limit <n>] [--verbose] [--backup-check <cmd>] [--smoke <cmd>] [--roll-timeout <minutes>] [--dir <dir>]\n' +
+  '  mistri deploy verify [--local] [--url <origin>] [--target <cloudflare|cloudrun|cloud-run|ecs|fly|k8s>] [--env <name>] [--timeout <ms>] [--json] [--roll] [--roll-timeout <minutes>] [--smoke <cmd>] [--dir <dir>]\n' +
+  '  mistri deploy status | rollback [<deploy-id>] [--dry-run] | logs [--target <cloudflare|cloudrun|cloud-run|ecs|fly|k8s>] [--env <name>] [--dir <dir>]';
 
 /** The build request flags a deploy takes beside the command's own, by flag. */
 const REQUEST: Record<string, keyof DeployConfig> = {
@@ -64,17 +64,36 @@ export function parseDeployArgs(argv: string[], env: (name: string) => string | 
     else if (arg === '--allow-dirty') flags.allowDirty = true;
     else if (arg === '--verbose') flags.verbose = true;
     else if (arg === '--roll') flags.roll = true;
+    else if (arg === '--local') flags.local = true;
     else if (arg === '--json') flags.json = true;
     else if (arg === '--force') force = true;
     else if (arg === '--current') flags.current = value(i++, arg);
     else if (arg === '--env') flags.env = assertValidEnvironmentName(value(i++, arg));
-    else if (arg === '--dir') {
+    else if (arg === '--url') {
+      const rawUrl = value(i++, arg);
+      let parsedUrl: URL;
+      try {
+        parsedUrl = new URL(rawUrl);
+      } catch {
+        throw new Error(`--url takes a valid http:// or https:// origin, got ${JSON.stringify(rawUrl)}.`);
+      }
+      if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+        throw new Error(`--url must use http:// or https://, got ${JSON.stringify(rawUrl)}.`);
+      }
+      flags.url = rawUrl.replace(/\/+$/, '');
+    } else if (arg === '--timeout') {
+      const ms = Number(value(i++, arg));
+      if (!Number.isInteger(ms) || ms <= 0) {
+        throw new Error('--timeout takes a positive number of milliseconds, like 10000.');
+      }
+      flags.timeoutMs = ms;
+    } else if (arg === '--dir') {
       flags.dir = resolve(value(i++, arg));
       flags.dirExplicit = true;
     } else if (arg === '--target') {
       const normalized = normalizeDeployTarget(value(i++, arg));
       if (!normalized) {
-        throw new Error('--target takes "cloudflare", "cloudrun" ("cloud-run") or "ecs".');
+        throw new Error('--target takes "cloudflare", "cloudrun" ("cloud-run"), "ecs", "fly", or "k8s" ("kubernetes").');
       }
       flags.target = normalized;
     } else if (arg === '--migrate-url') flags.migrateUrl = value(i++, arg);

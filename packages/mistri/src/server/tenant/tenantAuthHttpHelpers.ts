@@ -27,6 +27,7 @@ import type { TenantQuotaPolicy } from './tenantQuotas.js';
 import type { TenantWebhookRegistryLike } from './tenantWebhookRoutes.js';
 import type { TenantUsageMountOptions } from './tenantAuthHttpUsage.js';
 import type { TenantAuditLogMountOptions } from './tenantAuthHttpAuditLog.js';
+import type { TenantSsoStore } from './tenantAuthHttpSso.js';
 
 type EnrollmentOptions = Omit<TenantEnrollmentOptions<IncomingMessage>, 'app' | 'pages' | 'verifySession'>;
 
@@ -122,6 +123,25 @@ export interface TenantAuthenticatedHttpOptions {
   readonly usage?: TenantUsageMountOptions;
   /** Optional self-serve `/api/tenant/audit-log` mount configuration. */
   readonly auditLog?: TenantAuditLogMountOptions;
+  /** Optional self-serve `/api/tenant/sso` and `/api/tenant/scim` mount configuration. */
+  readonly sso?: TenantSsoMountOptions;
+}
+
+export interface TenantSsoMountOptions {
+  /** Mount the self-serve tenant SSO/SCIM HTTP API (default `true`). */
+  readonly enabled?: boolean;
+  /** Optional explicit SSO/SCIM store (otherwise auto-provisioned on SQLite or PostgreSQL). */
+  readonly store?: TenantSsoStore;
+  /** Optional base path for SSO routes (defaults to `/api/tenant/sso`). */
+  readonly ssoBasePath?: string;
+  /** Optional base path for SCIM routes (defaults to `/api/tenant/scim`). */
+  readonly scimBasePath?: string;
+  /** Roles allowed to administer tenant SSO/SCIM (defaults to `['admin', 'owner']` plus branding/domain editors). */
+  readonly adminRoles?: readonly string[];
+  /** Test seam allowing private/loopback IdP URLs. */
+  readonly allowPrivateUrls?: boolean;
+  /** Optional fetch implementation for SSO connection tests. */
+  readonly fetch?: typeof fetch;
 }
 
 export class AuthRequestRefusal extends Error {
@@ -167,6 +187,8 @@ const NOT_FOR_PINNED = [
   '/api/tenant/custom-domains',
   '/api/tenant/usage',
   '/api/tenant/audit-log',
+  '/api/tenant/sso',
+  '/api/tenant/scim',
   '/api/billing/webhook',
   '/api/integrations',
   '/api/branding',

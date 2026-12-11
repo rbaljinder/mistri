@@ -35,12 +35,22 @@ interface ConsoleAgentSpendRow {
   readonly estimatedCostUsd: number;
 }
 
+interface ConsoleAgentDailyBudget {
+  readonly spentUsdToday: number;
+  readonly limitUsdPerDay?: number;
+  readonly limitUsdPerTenantPerDay?: number;
+  readonly limitUsdPerPersonPerDay?: number;
+  readonly percentUsed?: number;
+  readonly status: 'ok' | 'warning' | 'exceeded';
+}
+
 interface ConsoleAgentSpendSummary {
   readonly totalRequests: number;
   readonly totalInputTokens: number;
   readonly totalOutputTokens: number;
   readonly totalTokens: number;
   readonly totalCostUsd: number;
+  readonly dailyBudget?: ConsoleAgentDailyBudget;
   readonly byTenant: readonly ConsoleAgentSpendRow[];
   readonly byModel: readonly ConsoleAgentSpendRow[];
   readonly breakdown: readonly ConsoleAgentSpendRow[];
@@ -478,14 +488,84 @@ export function createConsoleAgentsProvider(input: {
     return { mcpServers, skills };
   };
 
+  const readSqliteSpendToday = (
+    appId: string,
+    databases: readonly { readonly name: string; readonly url?: string }[],
+    day: string,
+  ): number => {
+    let totalMicros = 0;
+    for (const dbInfo of databases) {
+      if (!dbInfo.url || dbInfo.url.includes('://') || !existsSync(dbInfo.url)) continue;
+      let db: DatabaseSync | undefined;
+      try {
+        db = new DatabaseSync(dbInfo.url, { readOnly: true });
+        const exists = db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`).get(AI_USAGE_TABLE);
+        if (!exists) continue;
+        const row = db
+          .prepare(`SELECT COALESCE(SUM(cost_micros), 0) AS cost_micros FROM "${AI_USAGE_TABLE}" WHERE app = ? AND day = ?`)
+          .get(appId, day) as { cost_micros?: number } | undefined;
+        totalMicros += Number(row?.cost_micros ?? 0);
+      } catch {
+        /* Ignore unreadable stores. */
+      } finally {
+        db?.close();
+      }
+    }
+    return roundUsd(totalMicros / 1_000_000);
+  };
+
+  const dailyBudgetOf = (
+    records: readonly AiUsageRecord[] | undefined,
+    databases: readonly { readonly name: string; readonly url?: string }[] | undefined,
+  ): ConsoleAgentDailyBudget | undefined => {
+    const limits = input.app().assistant?.limits;
+    const limitUsdPerDay = limits?.usdPerDay;
+    const limitUsdPerTenantPerDay = limits?.usdPerTenantPerDay;
+    const limitUsdPerPersonPerDay = limits?.usdPerPersonPerDay;
+    if (limitUsdPerDay === undefined && limitUsdPerTenantPerDay === undefined && limitUsdPerPersonPerDay === undefined) {
+      return undefined;
+    }
+    const day = new Date().toISOString().slice(0, 10);
+    let spentUsdToday = 0;
+    if (records?.length) {
+      for (const rec of records) {
+        if (typeof rec.recordedAt === 'string' && rec.recordedAt.startsWith(day)) {
+          spentUsdToday += rec.estimatedCostUsd;
+        }
+      }
+      spentUsdToday = roundUsd(spentUsdToday);
+    } else if (databases) {
+      spentUsdToday = readSqliteSpendToday(input.app().id, databases, day);
+    }
+    const effectiveLimit = limitUsdPerDay ?? limitUsdPerTenantPerDay ?? limitUsdPerPersonPerDay;
+    const percentUsed =
+      effectiveLimit !== undefined && effectiveLimit > 0
+        ? Math.min(100, Math.max(0, Math.round((spentUsdToday / effectiveLimit) * 100)))
+        : undefined;
+    const status: ConsoleAgentDailyBudget['status'] =
+      effectiveLimit !== undefined && spentUsdToday >= effectiveLimit
+        ? 'exceeded'
+        : percentUsed !== undefined && percentUsed >= 80
+          ? 'warning'
+          : 'ok';
+    return {
+      spentUsdToday,
+      ...(limitUsdPerDay !== undefined ? { limitUsdPerDay } : {}),
+      ...(limitUsdPerTenantPerDay !== undefined ? { limitUsdPerTenantPerDay } : {}),
+      ...(limitUsdPerPersonPerDay !== undefined ? { limitUsdPerPersonPerDay } : {}),
+      ...(percentUsed !== undefined ? { percentUsed } : {}),
+      status,
+    };
+  };
+
   return Object.freeze({
     spend: async () => {
-      if (input.usage) {
-        const records = input.usage();
-        if (records.length) return aggregateAiUsageRecords(records);
-      }
-      if (input.databases) return readSqliteSpend(input.app().id, input.databases());
-      return EMPTY_SPEND;
+      const records = input.usage?.();
+      const databases = input.databases?.();
+      const base =
+        records && records.length ? aggregateAiUsageRecords(records) : databases ? readSqliteSpend(input.app().id, databases) : EMPTY_SPEND;
+      const dailyBudget = dailyBudgetOf(records, databases);
+      return dailyBudget ? { ...base, dailyBudget } : base;
     },
     runs: async () => {
       if (input.runs) return input.runs();

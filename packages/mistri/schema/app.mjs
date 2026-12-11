@@ -167,6 +167,8 @@ export const domainsForm = (title, opts = {}) => ({ kind: 'domains', ...(title =
 export const usageForm = (title, opts = {}) => ({ kind: 'usage', ...(title === undefined ? {} : { title }), ...opts });
 /** dashboard section: a tenant's own security and audit log viewer — `auditLog('Audit log')`. */
 export const auditLog = (title, opts = {}) => ({ kind: 'auditLog', ...(title === undefined ? {} : { title }), ...opts });
+/** dashboard section: a tenant's own SSO (SAML/OIDC) and SCIM provisioning settings form — `ssoForm('Single sign-on')`. */
+export const ssoForm = (title, opts = {}) => ({ kind: 'sso', ...(title === undefined ? {} : { title }), ...opts });
 /** dashboard section: a button that runs a command that names no record and asks nothing — `commandButton('enableTexting', { title })`. */
 export const commandButton = (command, opts = {}) => ({ kind: 'command', command, ...opts });
 /** A list view drawn read-only inside a dashboard, as its room draws it — `embed('projects', { width: 'half', limit: 6 })` —

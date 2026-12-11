@@ -49,7 +49,7 @@ The first line of the help says it: *mistri — the App framework: a few lines o
 | `mistri decide eval <name>` | measure a decision on settled records, and pin its model (see below) |
 | `mistri tenant init|grant|brand` | a tenant App's first boot: its realms, tenants, first operators and branding (see below) |
 | `mistri tenant clone|import|clock` | a tenant App's sandboxes: clone, import plan, dev clock (see below) |
-| `mistri deploy [init <cloudflare|cloudrun|ecs>|doctor|plan|status|verify|rollback|logs]` | an App on Cloudflare Containers, Google Cloud Run or AWS ECS Fargate (see below) |
+| `mistri deploy [init <cloudflare|cloudrun|ecs|fly|k8s>|doctor|plan|status|verify|rollback|logs]` | an App on Cloudflare Containers, Google Cloud Run, AWS ECS Fargate, Fly.io or Kubernetes (see below) |
 | `mistri completion <bash|zsh|fish>` | emit shell completion script for bash, zsh, or fish |
 | `mistri docs [topic]` | the App reference, offline: access, relationships, dates, dashboards, reload and restart, … |
 | `mistri agent init|status` | install or inspect the agent skill in a project (see below) |
@@ -819,36 +819,40 @@ Exit codes: 1 could not build, 2 typecheck, 3 validation, 4 bundle.
 
 ## Deploying an App
 
-Cloudflare Containers, Google Cloud Run, or AWS ECS Fargate.
+Cloudflare Containers, Google Cloud Run, AWS ECS Fargate, Fly.io, or Kubernetes.
 
 ```text
-mistri deploy init <cloudflare|cloudrun|ecs> [--app <dir>] [--config <path>] [--commands <file>] [--jobs <file>]
+mistri deploy init <cloudflare|cloudrun|ecs|fly|k8s> [--app <dir>] [--config <path>] [--commands <file>] [--jobs <file>]
                 [--policy <file>] [--app-entry <file>] [--out <dir>] [--dir <dir>] [--force]
-mistri deploy init --target <cloudflare|cloud-run|ecs> [--out <dir>] [--force]
-mistri deploy doctor [--target <cloudflare|cloud-run|ecs>] [--env <name>] [--config <path>] [--dir <dir>] [--json]
-mistri deploy plan --target <cloudflare|cloud-run|ecs> [--env <name>] [--dir <dir>] [--json]
-mistri deploy [--target <cloudflare|cloudrun|ecs>] [--env <name>] [--dry-run] [--yes] [--allow-contract] [--allow-dirty]
+mistri deploy init --target <cloudflare|cloud-run|ecs|fly|k8s> [--out <dir>] [--force]
+mistri deploy doctor [--target <cloudflare|cloud-run|ecs|fly|k8s>] [--env <name>] [--config <path>] [--dir <dir>] [--json]
+mistri deploy plan --target <cloudflare|cloud-run|ecs|fly|k8s> [--env <name>] [--dir <dir>] [--json]
+mistri deploy [--target <cloudflare|cloudrun|ecs|fly|k8s>] [--env <name>] [--dry-run] [--yes] [--allow-contract] [--allow-dirty]
                 [--migrate-url <url>] [--migrations <dir>] [--connection-limit <n>] [--verbose]
                 [--backup-check <cmd>] [--smoke <cmd>] [--roll-timeout <minutes>] [--dir <dir>]
-mistri deploy verify [--target <cloudflare|cloudrun|ecs>] [--env <name>] [--roll] [--roll-timeout <minutes>] [--smoke <cmd>] [--dir <dir>]
-mistri deploy status | rollback [<deploy-id>] [--dry-run] | logs [--target <cloudflare|cloudrun|ecs>] [--env <name>] [--dir <dir>]
+mistri deploy verify [--local] [--url <origin>] [--target <cloudflare|cloudrun|ecs|fly|k8s>] [--env <name>] [--timeout <ms>] [--json] [--roll] [--roll-timeout <minutes>] [--smoke <cmd>] [--dir <dir>]
+mistri deploy status | rollback [<deploy-id>] [--dry-run] | logs [--target <cloudflare|cloudrun|ecs|fly|k8s>] [--env <name>] [--dir <dir>]
 
 init writes deploy/<target>/ (Cloudflare: wrangler.jsonc, src/index.ts against
 @mistriwork/cloudflare, package.json; Cloud Run: cloudrun.json and service.yaml
 with minInstances 1 and an 8s shutdown grace; ECS Fargate: ecs.json and
-task-definition.template.json with ARM64 and 30s stopTimeout) plus
-mistri-deploy.json, naming every secret mistri.json reads; with --target it
-generates a pinned GitHub Actions workflow (.github/workflows/deploy-mistri.yml)
-with OIDC/secret placeholders and /readyz smoke verification. doctor runs
-non-destructive preflight checks across Cloudflare, Cloud Run, and ECS (config
-and --env overlay validity, Dockerfile hardening hints, required secret presence
-with values redacted, database dialect/URL validation, target contracts, and
-/readyz + /healthz probes), exiting 0 on pass/warn or 1 on any failure. --env
-<name> (e.g. staging, production) deep-merges an inline "environments.<name>"
-block or companion mistri.deploy.<name>.json overlay onto the base deploy config
-while rejecting unknown keys and prototype pollution. plan computes a
-deterministic offline deployment diff (image/digest, compute, env/secret keys
-with values redacted, traffic) without requiring live cloud credentials. What
+task-definition.template.json with ARM64 and 30s stopTimeout; Fly.io: fly.toml
+with force_https, /readyz checks, and VM sizing; Kubernetes: k8s.json,
+multi-document manifests.yaml with non-root securityContext and /readyz probes,
+and placeholder-only secret.template.yaml) plus mistri-deploy.json, naming every
+secret mistri.json reads; with --target it generates a pinned GitHub Actions
+workflow (.github/workflows/deploy-mistri.yml) with OIDC/secret placeholders
+and /readyz smoke verification. doctor runs non-destructive preflight checks
+across Cloudflare, Cloud Run, ECS, Fly.io, and Kubernetes (config and --env
+overlay validity, Dockerfile hardening hints, required secret presence with
+values redacted, database dialect/URL validation, target contracts, CLI
+availability, non-root securityContext, secret placeholder checks, and /readyz
++ /healthz probes), exiting 0 on pass/warn or 1 on any failure. --env <name>
+(e.g. staging, production) deep-merges an inline "environments.<name>" block or
+companion mistri.deploy.<name>.json overlay onto the base deploy config while
+rejecting unknown keys and prototype pollution. plan computes a deterministic
+offline deployment diff (image/digest, compute, env/secret keys with values
+redacted, traffic) without requiring live cloud credentials. What
 mistri.json's app block names (the App, its config, entry, commands, jobs and
 policy) is read from there at each deploy and not copied; --app is needed only
 without it. It creates nothing remotely and refuses to replace existing files
@@ -856,29 +860,33 @@ without --force.
 deploy prints a plan and changes nothing until confirmed (--yes in CI;
 --dry-run stops after the plan). It refuses when check --deploy --target fails,
 a secret is missing on the host (compared by name only via wrangler secret list,
-gcloud secrets list, or aws secretsmanager list-secrets; never read), a pending
-migration is a contract step marked "-- mistri: contract" (unless --allow-contract),
-or the working tree is dirty (unless --allow-dirty). It then builds, runs
---backup-check (a non-zero exit refuses), applies the migrations and the App's
-stores from this machine: the versioned migrations over --migrate-url or
-MISTRI_MIGRATE_URL (a direct database address, never the container's), the
-App's stores over the store URLs its config names, read from this machine's
-environment and not from --migrate-url. It then pushes the release with a new
-MISTRI_DEPLOY_ID (wrangler deploy, docker buildx + gcloud run deploy, or ECR +
-ECS register-task-definition + update-service) and waits until /readyz reports
-that deploy id and this build's id, for up to --roll-timeout minutes (default
-20), failing with what it last saw (and failing fast on ECS circuit breaker
-rolloutState FAILED). --smoke runs your command afterwards. Each deploy is a
-row in __mistri_deploys in the migration database. A history problem refuses
-the plan; --migrations <dir> overrides the config's directory. A failure after
-push says the new version is serving; verify re-checks the newest deploy
-against /readyz and the smoke and corrects its record. status prints the live
-/readyz fingerprint, the recorded deploys, and recent platform deployments;
-rollback returns to the previous successful deploy (or the one named) and
-refuses when a contract migration was applied after it; logs tails platform
-logs. Run from the project root. wrangler reads its login from
-$XDG_CONFIG_HOME/.wrangler when set. Exit codes: 1 could not, declined or
-failed, 7 refused.
+gcloud secrets list, aws secretsmanager list-secrets, flyctl secrets list, or
+kubectl get secret; never read), a pending migration is a contract step marked
+"-- mistri: contract" (unless --allow-contract), or the working tree is dirty
+(unless --allow-dirty). It then builds, runs --backup-check (a non-zero exit
+refuses), applies the migrations and the App's stores from this machine: the
+versioned migrations over --migrate-url or MISTRI_MIGRATE_URL (a direct
+database address, never the container's), the App's stores over the store URLs
+its config names, read from this machine's environment and not from
+--migrate-url. It then pushes the release with a new MISTRI_DEPLOY_ID
+(wrangler deploy, docker buildx + gcloud run deploy, ECR + ECS
+register-task-definition + update-service, flyctl deploy, or docker buildx +
+kubectl apply) and waits until /readyz reports that deploy id and this build's
+id, for up to --roll-timeout minutes (default 20), failing with what it last
+saw (and failing fast on ECS circuit breaker rolloutState FAILED). --smoke runs
+your command afterwards. Each deploy is a row in __mistri_deploys in the
+migration database. A history problem refuses the plan; --migrations <dir>
+overrides the config's directory. A failure after push says the new version is
+serving; verify re-checks the newest deploy against /readyz and the smoke and
+corrects its record, or with --local / --url <origin> (with optional --timeout
+<ms> and --json) runs an automated HTTP production-readiness contract check
+(/readyz, security headers on /, auth session posture, cross-origin write
+refusal, and /api/live). status prints the live /readyz fingerprint, the
+recorded deploys, and recent platform deployments; rollback returns to the
+previous successful deploy (or the one named) and refuses when a contract
+migration was applied after it; logs tails platform logs. Run from the project
+root. wrangler reads its login from $XDG_CONFIG_HOME/.wrangler when set. Exit
+codes: 1 could not, declined or failed, 7 refused.
 ```
 
 ## Writing a client from an exported App API document
@@ -1201,6 +1209,7 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--light` | [Looking at an App](#looking-at-an-app) |
 | `--limit` | [Reading the read audit](#reading-the-read-audit), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies) |
 | `--live` | [Looking at an App](#looking-at-an-app), [Checking deployment and environment readiness](#checking-deployment-and-environment-readiness) |
+| `--local` | [Deploying an App](#deploying-an-app) |
 | `--locale` | [Commands](#commands) |
 | `--lock-timeout` | [Options](#options) |
 | `--matrix` | [Looking at an App](#looking-at-an-app) |
@@ -1277,6 +1286,7 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--tenant` | [Looking at an App](#looking-at-an-app), [Grading an App](#grading-an-app), [Starting flows on records already there](#starting-flows-on-records-already-there), [Reading the read audit](#reading-the-read-audit), [Running a job now](#running-a-job-now), [A tenant App's first boot](#a-tenant-apps-first-boot) |
 | `--text` | [Looking at an App](#looking-at-an-app) |
 | `--theme` | [Looking at an App](#looking-at-an-app), [Grading an App](#grading-an-app) |
+| `--timeout` | [Deploying an App](#deploying-an-app) |
 | `--to` | [Copying data between SQLite and PostgreSQL](#copying-data-between-sqlite-and-postgresql) |
 | `--tool` | [Changing the schema](#changing-the-schema), [Giving a coding agent the App skill](#giving-a-coding-agent-the-app-skill) |
 | `--truncate` | [Copying data between SQLite and PostgreSQL](#copying-data-between-sqlite-and-postgresql) |
@@ -1287,7 +1297,7 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--type` | [Looking at an App](#looking-at-an-app) |
 | `--until` | [Reading the read audit](#reading-the-read-audit) |
 | `--update-baseline` | [Checking an App while authoring it](#checking-an-app-while-authoring-it) |
-| `--url` | [Commands](#commands), [Watching what a --dev server did](#watching-what-a---dev-server-did) |
+| `--url` | [Commands](#commands), [Deploying an App](#deploying-an-app), [Watching what a --dev server did](#watching-what-a---dev-server-did) |
 | `--verbose` | [Deploying an App](#deploying-an-app) |
 | `--version` | [Options](#options) |
 | `--wait` | [Running a job now](#running-a-job-now) |

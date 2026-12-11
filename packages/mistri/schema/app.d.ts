@@ -2367,6 +2367,14 @@ export interface AuditLogDashSection extends DashSectionCommon {
   icon?: AppIcon;
 }
 
+/** A tenant's own SSO (SAML/OIDC) and SCIM provisioning settings form. */
+export interface SsoDashSection extends DashSectionCommon {
+  kind: 'sso';
+  readonly [madeBy]: 'ssoForm';
+  /** A curated mark in the section's heading row. */
+  icon?: AppIcon;
+}
+
 /** A button that runs one of the App's commands, under a title and a sentence: a switch an owner throws once (turn
     texting on), which no record carries and no form asks anything for. The command names no record (`targets:
     'none'`) and needs no input: `check` refuses one with a required input (`dashboard-command`), since the button sends
@@ -2388,7 +2396,7 @@ export interface CommandDashSection extends DashSectionCommon {
 export type AppDashSection =
   | MetricDashSection | BreakdownDashSection | RowsDashSection | ChartDashSection
   | NoteDashSection | BannerDashSection | MatrixDashSection | FunnelDashSection | BoardDashSection | FirstRunDashSection | CustomDashSection | ActivityDashSection
-  | FindDashSection | BrandingDashSection | IntegrationsDashSection | WebhooksDashSection | DomainsDashSection | UsageDashSection | AuditLogDashSection | CommandDashSection;
+  | FindDashSection | BrandingDashSection | IntegrationsDashSection | WebhooksDashSection | DomainsDashSection | UsageDashSection | AuditLogDashSection | SsoDashSection | CommandDashSection;
 
 /** A list view drawn read-only inside a dashboard: the rows its room opens on, drawn as it draws them.
     Its "open →" opens that view's room, which it has even when nav does not list it. */
@@ -4024,9 +4032,19 @@ export interface AssistantDeclaration {
   /** Initial panel presentation mode before the person picks one (`'sidebar'`, `'floating'`, `'fullscreen'`).
    * Absent, `'sidebar'` (or the first mode in `presentations`). */
   readonly defaultPresentation?: 'sidebar' | 'floating' | 'fullscreen';
-  /** Token caps, counted per model call: a turn past one is refused before the model is asked. A person's day is 200,000 tokens unless `tokensPerPersonPerDay` names another figure.
+  /** Token and USD spend caps, counted per model call: a turn past one is refused before the model is asked. A person's day is 200,000 tokens unless `tokensPerPersonPerDay` names another figure.
    * `steps` is the rounds of tool calls one answer may take before it is written, 8 unless named and 32 at most: a round whose every call was refused is not counted, and the call after the last round only writes. */
-  readonly limits?: { readonly tokensPerTurn?: number; readonly tokensPerPersonPerDay?: number; readonly tokensPerDay?: number; readonly steps?: number };
+  readonly limits?: {
+    readonly tokensPerTurn?: number;
+    readonly tokensPerPersonPerDay?: number;
+    readonly tokensPerDay?: number;
+    readonly usdPerPersonPerDay?: number;
+    readonly usdPerTenantPerDay?: number;
+    readonly usdPerDay?: number;
+    readonly steps?: number;
+  };
+  /** Multimodal image and PDF attachments (`true` enables defaults: max 4 files, 5 MiB each; or configure `{ maxFiles, maxBytesPerFile, accept }`). */
+  readonly attachments?: boolean | AssistantAttachmentsDeclaration;
   /** Named, role-scoped agents for multi-agent Apps. Each agent narrows the assistant's tools, blocks, starters, instructions, and limits, and may delegate to sibling `subagents`. */
   readonly agents?: Readonly<Record<string, AssistantAgentDeclaration>>;
   /** The agent key selected by default when `agents` is declared. Absent, the first agent in `agents`. */
@@ -4049,6 +4067,15 @@ export interface AssistantDeclaration {
   readonly skills?: Readonly<Record<string, AssistantSkillDeclaration>>;
   /** Declarative signed inbound webhooks that launch durable background runs (`POST /api/assistant/webhooks/:app/:id`). */
   readonly webhooks?: readonly AssistantWebhookDeclaration[];
+}
+/** Multimodal file attachment settings for the in-App assistant (`image/png`, `image/jpeg`, `image/webp`, `image/gif`, `application/pdf`). */
+export interface AssistantAttachmentsDeclaration {
+  /** Maximum attachments accepted in a single turn (1–8; default 4). */
+  readonly maxFiles?: number;
+  /** Maximum decoded size in bytes per attachment (default 5 MiB; hard ceiling 10 MiB). */
+  readonly maxBytesPerFile?: number;
+  /** Subset of allowed MIME types (`image/png`, `image/jpeg`, `image/webp`, `image/gif`, `application/pdf`). */
+  readonly accept?: readonly ('image/png' | 'image/jpeg' | 'image/webp' | 'image/gif' | 'application/pdf')[];
 }
 /** Parameter schema entry for a declarative external tool. */
 export interface AssistantExternalInputFieldDeclaration {
@@ -4298,8 +4325,16 @@ export interface AssistantAgentDeclaration {
   readonly customBlocks?: readonly string[];
   /** Sibling agent keys this agent may delegate bounded analysis sub-tasks to via the `delegate` tool. */
   readonly subagents?: readonly string[];
-  /** Narrowing token and step limits for this agent. */
-  readonly limits?: { readonly tokensPerTurn?: number; readonly tokensPerPersonPerDay?: number; readonly tokensPerDay?: number; readonly steps?: number };
+  /** Narrowing token, USD spend, and step limits for this agent. */
+  readonly limits?: {
+    readonly tokensPerTurn?: number;
+    readonly tokensPerPersonPerDay?: number;
+    readonly tokensPerDay?: number;
+    readonly usdPerPersonPerDay?: number;
+    readonly usdPerTenantPerDay?: number;
+    readonly usdPerDay?: number;
+    readonly steps?: number;
+  };
   /** `false` disables memory for this agent even when the top-level assistant enables it. */
   readonly memory?: boolean;
   /** Subset of `assistant.knowledge` keys this agent may search. */
@@ -5135,6 +5170,10 @@ export declare function usageForm(
 export declare function auditLog(
   title?: string | AppMessageRef, opts?: Omit<AuditLogDashSection, Made | 'kind' | 'title'>,
 ): { kind: 'auditLog'; readonly [madeBy]: 'auditLog'; title?: string | AppMessageRef } & Omit<AuditLogDashSection, Made | 'kind' | 'title'>;
+/** dashboard section: a tenant's own SSO (SAML/OIDC) and SCIM provisioning settings form — `ssoForm('Single sign-on')`. */
+export declare function ssoForm(
+  title?: string | AppMessageRef, opts?: Omit<SsoDashSection, Made | 'kind' | 'title'>,
+): { kind: 'sso'; readonly [madeBy]: 'ssoForm'; title?: string | AppMessageRef } & Omit<SsoDashSection, Made | 'kind' | 'title'>;
 /** dashboard section: a button that runs a command that names no record and asks nothing —
     `commandButton('enableTexting', { title: 'Texting', description: 'Send reminders by text.', label: 'Turn on texting' })`. */
 export declare function commandButton<const Name extends FormCommandName<false>>(

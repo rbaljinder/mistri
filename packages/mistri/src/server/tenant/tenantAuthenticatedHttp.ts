@@ -127,6 +127,7 @@ import { createTenantAuthUsageHandler } from './tenantAuthHttpUsage.js';
 import { createTenantAuthAuditLogHandler, TENANT_AUDIT_LOG_PATH } from './tenantAuthHttpAuditLog.js';
 import type { TenantUsageMountOptions } from './tenantAuthHttpUsage.js';
 import type { TenantAuditLogMountOptions } from './tenantAuthHttpAuditLog.js';
+import { createTenantAuthSso } from './tenantAuthHttpSsoMount.js';
 import { createTenantAuthPublicHandlers } from './tenantAuthHttpPublic.js';
 import { createTenantReadAuditService, openTenantAuthOutbound, openTenantAuthPrimaryMail } from './tenantAuthHttpServices.js';
 import { createTenantAuthShell, resolveVisitorComponents } from './tenantAuthHttpShell.js';
@@ -141,6 +142,7 @@ import {
   type TenantAuthenticatedHttpOptions,
   type TenantBillingWebhookConfig,
   type TenantCustomDomainMountOptions,
+  type TenantSsoMountOptions,
   type TenantWebhookMountOptions,
 } from './tenantAuthHttpHelpers.js';
 export { pinnedRoute } from './tenantAuthHttpHelpers.js';
@@ -170,6 +172,7 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
   let customDomainBridge: Awaited<ReturnType<typeof createTenantCustomDomainHostBridge>> | undefined;
   let closeAutoWebhooks: (() => Promise<void> | void) | undefined;
   let closeAutoCustomDomains: (() => Promise<void> | void) | undefined;
+  let closeAutoSso: (() => Promise<void> | void) | undefined;
   /* The look a save changed in place (tenantLook.ts, G175): worn by the shell, the App payload, its faces and its public pages. */
   let look: TenantLook | undefined;
   try {
@@ -204,6 +207,7 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
       'customDomains',
       'usage',
       'auditLog',
+      'sso',
     ]);
     if (raw.jobsMode !== undefined && raw.jobsMode !== 'auto' && raw.jobsMode !== 'manual' && raw.jobsMode !== 'disabled')
       return denyTenant();
@@ -867,11 +871,24 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
     });
     const { customDomainsBasePath, customDomainsHandler } = customDomainsHttp;
     closeAutoCustomDomains = customDomainsHttp.close;
+    const appUsdLimit = loaded.app.assistant?.limits.usdPerTenantPerDay;
+    const policyUsdLimit = captured.assistant?.usdPerTenantPerDay;
+    const aiUsdLimitPerDay =
+      appUsdLimit !== undefined && policyUsdLimit !== undefined ? Math.min(appUsdLimit, policyUsdLimit) : (appUsdLimit ?? policyUsdLimit);
     const usageHttp = createTenantAuthUsageHandler({
       usageConfig: raw.usage as TenantUsageMountOptions | undefined,
       effectiveQuotaPolicy,
       quotaCache: raw.quotaCache as Parameters<typeof createTenantAuthUsageHandler>[0]['quotaCache'],
       usedStorageBytes: raw.usedStorageBytes as Parameters<typeof createTenantAuthUsageHandler>[0]['usedStorageBytes'],
+      ...(aiUsdLimitPerDay !== undefined ? { aiUsdLimitPerDay } : {}),
+      ...(tenantAssistant && aiUsdLimitPerDay !== undefined
+        ? {
+            readAiBudget: async (tenantId: string, nowMs: number) => ({
+              spentUsdToday: await tenantAssistant!.spentTodayUsd(tenantId, nowMs),
+              limitUsdPerDay: aiUsdLimitPerDay,
+            }),
+          }
+        : {}),
       brandingEditors: branding?.declaration.editors,
       domainEditors: domains?.editors,
       enrollment,
@@ -898,6 +915,21 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
         memberOf,
       },
     });
+    const ssoHttp = createTenantAuthSso({
+      ssoConfig: raw.sso as TenantSsoMountOptions | undefined,
+      source: captured.source,
+      publicUrl: typeof raw.publicURL === 'string' ? raw.publicURL : undefined,
+      brandingEditors: branding?.declaration.editors,
+      domainEditors: domains?.editors,
+      enrollment,
+      verify,
+      active,
+      now,
+      mappedHost,
+      memberOf,
+    });
+    const { ssoBasePath, scimBasePath, ssoHandler } = ssoHttp;
+    closeAutoSso = ssoHttp.close;
     /* Whether this request is a visitor's read: an address it carries, or this App's mapped host, on a read's route. */
     /* The requests on this App's mapped host that carry a session pinned to it (auth/hostHandoff.ts), noted once at
        the mapped host's gate: a member's reads there are a member's, never answered as the visitor's. */
@@ -1151,12 +1183,17 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
         );
         const isUsageRoute = Boolean(usageHandler && path === usagePath);
         const isAuditLogRoute = path === auditLogBasePath || path.startsWith(`${auditLogBasePath}/`);
-        if (isWebhookRoute || isCustomDomainRoute || isUsageRoute || isAuditLogRoute) {
+        const isSsoOrScimRoute = Boolean(
+          ssoHandler &&
+          (path === ssoBasePath || path.startsWith(`${ssoBasePath}/`) || path === scimBasePath || path.startsWith(`${scimBasePath}/`)),
+        );
+        if (isWebhookRoute || isCustomDomainRoute || isUsageRoute || isAuditLogRoute || isSsoOrScimRoute) {
           if (doorRefusal(req, bound, { writing: writes(req), origin: 'writes', sameSite: true, json: false })) return refuse(403);
           if (isWebhookRoute && (await webhooksHandler!(req, res))) return;
           if (isCustomDomainRoute && (await customDomainsHandler!(req, res))) return;
           if (isUsageRoute && (await usageHandler!(req, res))) return;
           if (isAuditLogRoute && (await auditLogHandler(req, res))) return;
+          if (isSsoOrScimRoute && (await ssoHandler!(req, res, bound))) return;
         }
         if (!whoami && !native) {
           dispatchData(req, res);
@@ -1353,6 +1390,7 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
           customDomainBridge?.close();
           await closeAutoWebhooks?.();
           await closeAutoCustomDomains?.();
+          await closeAutoSso?.();
         },
         ...(api?.commands ? [api.commands.retire] : []),
         ...(api ? [api.reads.retire, api.live.retire] : []),
@@ -1504,6 +1542,7 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
           customDomainBridge?.close();
           await closeAutoWebhooks?.();
           await closeAutoCustomDomains?.();
+          await closeAutoSso?.();
         },
         ...(apiOwner ? [() => apiOwner!.retire()] : []),
         ...(data ? [data.retire] : enrollment ? [enrollment.retire] : []),

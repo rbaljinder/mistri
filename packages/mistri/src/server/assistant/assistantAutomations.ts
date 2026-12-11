@@ -76,6 +76,7 @@ interface AutomatedDispatchParams {
   agentId?: string;
   propose?: (draft: ProposalDraft) => Promise<CommandProposalRow>;
   tokensPerTenantPerDay?: number;
+  usdPerTenantPerDay?: number;
   withdrawn?: () => Promise<string | undefined>;
   automation?: { kind: 'schedule' | 'trigger'; id: string; slot?: string; enabled?: boolean };
   /** When true (signed inbound webhooks), fall back to a zero-resource read-only payload if no user session exists. */
@@ -234,6 +235,7 @@ export async function dispatchAutomatedRun(params: AutomatedDispatchParams): Pro
     tools,
     createSession,
     ...(params.tokensPerTenantPerDay === undefined ? {} : { tokensPerTenantPerDay: params.tokensPerTenantPerDay }),
+    ...(params.usdPerTenantPerDay === undefined ? {} : { usdPerTenantPerDay: params.usdPerTenantPerDay }),
     ...(params.withdrawn ? { withdrawn: params.withdrawn } : {}),
   });
   return run;
@@ -248,6 +250,7 @@ export async function tickSchedulesForOwner(params: {
   viewerRoles?: readonly string[];
   propose?: (draft: ProposalDraft) => Promise<CommandProposalRow>;
   tokensPerTenantPerDay?: number;
+  usdPerTenantPerDay?: number;
   withdrawn?: () => Promise<string | undefined>;
   nowMs?: number;
   /** Maximum age of a missed slot in ms to catch up (default 15 minutes). */
@@ -289,6 +292,7 @@ export async function tickSchedulesForOwner(params: {
       ...(schedule.agent ? { agentId: schedule.agent } : {}),
       ...(params.propose ? { propose: params.propose } : {}),
       ...(params.tokensPerTenantPerDay === undefined ? {} : { tokensPerTenantPerDay: params.tokensPerTenantPerDay }),
+      ...(params.usdPerTenantPerDay === undefined ? {} : { usdPerTenantPerDay: params.usdPerTenantPerDay }),
       ...(params.withdrawn ? { withdrawn: params.withdrawn } : {}),
       automation: { kind: 'schedule', id: schedule.id, slot: slotIso, enabled: true },
       nowMs,
@@ -307,6 +311,7 @@ interface RegisteredScheduleOwner {
   viewerRoles?: readonly string[];
   propose?: (draft: ProposalDraft) => Promise<CommandProposalRow>;
   tokensPerTenantPerDay?: number;
+  usdPerTenantPerDay?: number;
   withdrawn?: () => Promise<string | undefined>;
 }
 const MAX_SCHEDULE_OWNERS = 256;

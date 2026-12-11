@@ -37,12 +37,22 @@ interface SpendRow {
   estimatedCostUsd: number;
 }
 
+interface DailyBudget {
+  spentUsdToday: number;
+  limitUsdPerDay?: number;
+  limitUsdPerTenantPerDay?: number;
+  limitUsdPerPersonPerDay?: number;
+  percentUsed?: number;
+  status: 'ok' | 'warning' | 'exceeded';
+}
+
 interface SpendSummary {
   totalRequests: number;
   totalInputTokens: number;
   totalOutputTokens: number;
   totalTokens: number;
   totalCostUsd: number;
+  dailyBudget?: DailyBudget;
   byTenant: SpendRow[];
   byModel: SpendRow[];
   breakdown: SpendRow[];
@@ -360,9 +370,14 @@ function AgentsPanel({
 function SpendView({ spend }: { spend: SpendSummary }) {
   useMessageLanguage();
   const format = useFormat();
+  const budget = spend.dailyBudget;
+  const budgetLimit = budget?.limitUsdPerDay ?? budget?.limitUsdPerTenantPerDay ?? budget?.limitUsdPerPersonPerDay;
+  const budgetTone: ToneName = budget?.status === 'exceeded' ? 'critical' : budget?.status === 'warning' ? 'warning' : 'good';
+  const budgetWord =
+    budget?.status === 'exceeded' ? say('budgetExceeded') : budget?.status === 'warning' ? say('budgetWarning') : say('budgetOk');
   return (
     <Stack>
-      <dl className="console-strip" style={{ '--cells': 3 } as CSSProperties}>
+      <dl className="console-strip" style={{ '--cells': budget && budgetLimit !== undefined ? 4 : 3 } as CSSProperties}>
         <div className="console-strip-cell">
           <dt>{say('totalTokens')}</dt>
           <dd className="console-strip-figure">{format.number(spend.totalTokens)}</dd>
@@ -378,6 +393,17 @@ function SpendView({ spend }: { spend: SpendSummary }) {
           <dt>{say('totalRequests')}</dt>
           <dd className="console-strip-figure">{format.number(spend.totalRequests)}</dd>
         </div>
+        {budget && budgetLimit !== undefined && (
+          <div className="console-strip-cell">
+            <dt>{say('dailyBudget')}</dt>
+            <dd className="console-strip-figure">
+              <StatusDot tone={budgetTone}>{budgetWord}</StatusDot>
+            </dd>
+            <dd className="console-strip-change">
+              {say('budgetDetail', { spent: formatUsd(budget.spentUsdToday), limit: formatUsd(budgetLimit) })}
+            </dd>
+          </div>
+        )}
       </dl>
       {!spend.breakdown.length ? (
         <EmptyState title={say('noSpend')} description={say('noSpendDetail')} />

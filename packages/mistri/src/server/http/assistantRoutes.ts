@@ -36,11 +36,13 @@
  * tab's context lease (tenant/tenantAssistant.ts).
  */
 import { ASSISTANT_EFFORTS, canWriteSharedMemory, resolveAgentAssistant, type AppAssistant } from '../../shared/appAssistant.js';
+import type { AssistantAttachment } from '../../shared/appAssistantAttachments.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { AssistantOwner, AssistantStore } from '../../adapters/assistant/assistantStore.js';
 import type { AppDef } from '../../shared/appModel.js';
 import type { AppPayloadApp } from '../../shared/appPayload.js';
 import type { AppHost } from '../app/apps.js';
+import { attachmentMetadataOf, validateAssistantAttachments } from '../assistant/assistantAttachments.js';
 import {
   automationNowMs,
   dispatchAutomatedRun,
@@ -113,7 +115,19 @@ export const ASSISTANT_PATHS: ReadonlySet<string> = new Set([
   '/api/assistant/usage',
 ]);
 const SAID: Record<string, readonly string[]> = {
-  '/api/assistant/turn': ['app', 'conversation', 'text', 'context', 'pageContext', 'edit', 'retry', 'mode', 'effort', 'agent'],
+  '/api/assistant/turn': [
+    'app',
+    'conversation',
+    'text',
+    'attachments',
+    'context',
+    'pageContext',
+    'edit',
+    'retry',
+    'mode',
+    'effort',
+    'agent',
+  ],
   '/api/assistant/resolve': ['app', 'conversation', 'proposal', 'outcome', 'detail'],
   '/api/assistant/delete': ['app', 'conversation'],
   '/api/assistant/rename': ['app', 'conversation', 'title'],
@@ -233,6 +247,8 @@ interface AssistantScope {
   readonly backgroundLoop?: () => Loop;
   /** A tenant App's: the platform owner's daily cap for one tenant. */
   readonly tokensPerTenantPerDay?: number;
+  /** A tenant App's: the platform owner's daily USD spend cap for one tenant. */
+  readonly usdPerTenantPerDay?: number;
   /** A tenant App's: asked before every model call; a reason ends the turn (the switch was turned off). */
   readonly withdrawn?: () => Promise<string | undefined>;
   /** Keeps a command's proposal for review as this person, under their grant and rows (assistantProposal.ts; a
@@ -301,7 +317,8 @@ export async function answerAssistant(
   try {
     const get = req.method === 'GET';
     if (!get && req.method !== 'POST') throw new HttpError(405, 'Method not allowed.');
-    const body = get ? {} : await readJson(req, 16 * 1024);
+    const maxBodyBytes = path === '/api/assistant/turn' ? 32 * 1024 * 1024 : 16 * 1024;
+    const body = get ? {} : await readJson(req, maxBodyBytes);
     if (!get && Object.keys(body).some((key) => !SAID[path]?.includes(key))) throw new HttpError(400, 'Invalid assistant request.');
     const scope = await scopeOf(get ? url.searchParams.get('app') : (body.app ?? url.searchParams.get('app')));
     const { app, owner, store, loop } = scope;
@@ -655,6 +672,7 @@ export async function answerAssistant(
           createSession: prepared.createSession,
           ...(runEffort ? { effort: runEffort } : {}),
           ...(scope.tokensPerTenantPerDay === undefined ? {} : { tokensPerTenantPerDay: scope.tokensPerTenantPerDay }),
+          ...(scope.usdPerTenantPerDay === undefined ? {} : { usdPerTenantPerDay: scope.usdPerTenantPerDay }),
           ...(scope.withdrawn ? { withdrawn: scope.withdrawn } : {}),
         });
         send(res, 202, { run: { ...run, live: true } });
@@ -701,6 +719,7 @@ export async function answerAssistant(
           tools: prepared.tools,
           createSession: prepared.createSession,
           ...(scope.tokensPerTenantPerDay === undefined ? {} : { tokensPerTenantPerDay: scope.tokensPerTenantPerDay }),
+          ...(scope.usdPerTenantPerDay === undefined ? {} : { usdPerTenantPerDay: scope.usdPerTenantPerDay }),
           ...(scope.withdrawn ? { withdrawn: scope.withdrawn } : {}),
         });
         send(res, 202, { run: { ...queued, live: true } });
@@ -738,6 +757,7 @@ export async function answerAssistant(
           tools: prepared.tools,
           createSession: prepared.createSession,
           ...(scope.tokensPerTenantPerDay === undefined ? {} : { tokensPerTenantPerDay: scope.tokensPerTenantPerDay }),
+          ...(scope.usdPerTenantPerDay === undefined ? {} : { usdPerTenantPerDay: scope.usdPerTenantPerDay }),
           ...(scope.withdrawn ? { withdrawn: scope.withdrawn } : {}),
         });
         send(res, 202, { run: { ...queued, live: true } });
@@ -763,6 +783,7 @@ export async function answerAssistant(
           ...roleArg,
           ...(scope.propose ? { propose: scope.propose } : {}),
           ...(scope.tokensPerTenantPerDay === undefined ? {} : { tokensPerTenantPerDay: scope.tokensPerTenantPerDay }),
+          ...(scope.usdPerTenantPerDay === undefined ? {} : { usdPerTenantPerDay: scope.usdPerTenantPerDay }),
           ...(scope.withdrawn ? { withdrawn: scope.withdrawn } : {}),
         });
       }
@@ -857,6 +878,7 @@ export async function answerAssistant(
           ...(schedule.agent ? { agentId: schedule.agent } : {}),
           ...(scope.propose ? { propose: scope.propose } : {}),
           ...(scope.tokensPerTenantPerDay === undefined ? {} : { tokensPerTenantPerDay: scope.tokensPerTenantPerDay }),
+          ...(scope.usdPerTenantPerDay === undefined ? {} : { usdPerTenantPerDay: scope.usdPerTenantPerDay }),
           ...(scope.withdrawn ? { withdrawn: scope.withdrawn } : {}),
           automation: { kind: 'schedule', id: schedule.id },
         });
@@ -878,6 +900,7 @@ export async function answerAssistant(
           ...roleArg,
           ...(scope.propose ? { propose: scope.propose } : {}),
           ...(scope.tokensPerTenantPerDay === undefined ? {} : { tokensPerTenantPerDay: scope.tokensPerTenantPerDay }),
+          ...(scope.usdPerTenantPerDay === undefined ? {} : { usdPerTenantPerDay: scope.usdPerTenantPerDay }),
           ...(scope.withdrawn ? { withdrawn: scope.withdrawn } : {}),
         });
         send(res, 200, { runs: fired.map((run) => ({ ...run, live: true })) });
@@ -914,6 +937,7 @@ export async function answerAssistant(
           loop: loop(),
           ...(evalRoles ? { viewerRoles: evalRoles } : {}),
           ...(scope.tokensPerTenantPerDay === undefined ? {} : { tokensPerTenantPerDay: scope.tokensPerTenantPerDay }),
+          ...(scope.usdPerTenantPerDay === undefined ? {} : { usdPerTenantPerDay: scope.usdPerTenantPerDay }),
           ...(scope.withdrawn ? { withdrawn: scope.withdrawn } : {}),
           ...(evalId ? { evalId } : {}),
           signal: controller.signal,
@@ -1129,6 +1153,7 @@ export async function answerAssistant(
     let turnEffort: AppAssistant['effort'] | undefined;
     let requestedAgent: string | undefined;
     let started: string | undefined;
+    let validatedAttachments: AssistantAttachment[] = [];
     if (path === '/api/assistant/turn') {
       if (body.mode !== undefined && body.mode !== 'ask') throw new HttpError(400, 'A turn is asked with mode "ask", or none.');
       if (body.effort !== undefined) {
@@ -1151,6 +1176,7 @@ export async function answerAssistant(
         }
       }
       if (waiting) throw new HttpError(409, 'Confirm or decline the proposed change first.');
+      validatedAttachments = validateAssistantAttachments(body.attachments, assistant.attachments);
       const people = events.filter((event) => event.kind === 'person');
       const from =
         body.retry === true
@@ -1160,7 +1186,8 @@ export async function answerAssistant(
             : undefined;
       if ((body.retry === true || body.edit !== undefined) && !from) throw new HttpError(400, 'There is nothing to retry or edit there.');
       text = body.retry === true ? String((from!.body as { text: string }).text) : typeof body.text === 'string' ? body.text.trim() : '';
-      if (!text || text.length > MAX_TEXT) throw new HttpError(400, `Say something, in at most ${MAX_TEXT} characters.`);
+      if ((!text && !validatedAttachments.length) || text.length > MAX_TEXT)
+        throw new HttpError(400, `Say something, in at most ${MAX_TEXT} characters.`);
       /* A retry or an edit continues from the prefix the model already saw: the person's words there, and
          everything after them, are cut. The cut itself waits (below) until the grants and the catalog have been
          read, the last things in this request that can refuse it: a refusal must not leave the old turn gone and no
@@ -1168,7 +1195,7 @@ export async function answerAssistant(
       if (from && body.retry === true) context = undefined;
       cutFrom = from?.seq;
       if (!conversation) {
-        conversation = await store.create(owner, text, at);
+        conversation = await store.create(owner, text || validatedAttachments[0]?.name || 'Conversation', at);
         started = conversation.id;
         hold(conversation.id);
       }
@@ -1286,11 +1313,23 @@ export async function answerAssistant(
       /* When it is, for this person: said with their words, not in the system prompt, which is the same for every
          call of a conversation so its cached prefix holds. Without it "tomorrow" and "this month" were the model's guess. */
       const said = [nowLine(payload.ui?.timezone), line, pageContextLine].filter(Boolean).join('\n');
+      // Only compact attachment metadata (name, mediaType, sizeBytes) is persisted — never raw base64 bytes.
+      const attachmentsMeta = validatedAttachments.length ? attachmentMetadataOf(validatedAttachments) : undefined;
       // A fresh conversation's first words, or an edited or retried turn's again (the cut above removed them).
       await store.append(
         owner,
         conversation!.id,
-        [{ kind: 'person', body: { text, context: said, ...(activeAgent ? { agent: activeAgent.id } : {}) } }],
+        [
+          {
+            kind: 'person',
+            body: {
+              text,
+              context: said,
+              ...(activeAgent ? { agent: activeAgent.id } : {}),
+              ...(attachmentsMeta ? { attachments: attachmentsMeta } : {}),
+            },
+          },
+        ],
         'idle',
         at,
       );
@@ -1317,8 +1356,10 @@ export async function answerAssistant(
       tools: toolSpecs(effectiveAssistant, activeAgent, { canWriteSharedMemory: canWriteShared }),
       session,
       emit,
+      ...(validatedAttachments.length ? { attachments: validatedAttachments } : {}),
       ...(turnEffort ? { effort: turnEffort } : {}),
       ...(scope.tokensPerTenantPerDay === undefined ? {} : { tokensPerTenantPerDay: scope.tokensPerTenantPerDay }),
+      ...(scope.usdPerTenantPerDay === undefined ? {} : { usdPerTenantPerDay: scope.usdPerTenantPerDay }),
       ...(scope.withdrawn ? { withdrawn: scope.withdrawn } : {}),
     });
     res.end();

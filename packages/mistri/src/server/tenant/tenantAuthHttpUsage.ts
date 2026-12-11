@@ -68,6 +68,14 @@ interface TenantUsageMeter {
   readonly resetAt?: string;
 }
 
+/** Daily AI USD budget utilization for a tenant when USD spend guardrails are configured. */
+interface TenantUsageAiBudget {
+  readonly spentUsdToday: number;
+  readonly limitUsdPerDay: number;
+  readonly percentUsed: number;
+  readonly exceeded: boolean;
+}
+
 /** Structured JSON snapshot returned by `GET /api/tenant/usage`. */
 export interface TenantUsageSnapshot {
   readonly tenantId: string;
@@ -76,6 +84,7 @@ export interface TenantUsageSnapshot {
     readonly requests?: TenantUsageRequestQuota;
     readonly uploads?: TenantUsageUploadQuota;
   };
+  readonly aiBudget?: TenantUsageAiBudget;
   readonly meters: readonly TenantUsageMeter[];
   readonly billingPortalUrl: string | null;
   readonly observedAt: string;
@@ -113,6 +122,16 @@ export interface TenantUsageMountOptions {
     | { readonly usedBytes: number; readonly limitBytes?: number; readonly count?: number }
     | undefined
     | Promise<number | { readonly usedBytes: number; readonly limitBytes?: number; readonly count?: number } | undefined>;
+  /** Optional reader returning today's AI USD spend and optional daily USD cap for `tenantId`. */
+  readonly readAiBudget?: (
+    tenantId: string,
+    nowMs: number,
+  ) =>
+    | { readonly spentUsdToday: number; readonly limitUsdPerDay?: number }
+    | undefined
+    | Promise<{ readonly spentUsdToday: number; readonly limitUsdPerDay?: number } | undefined>;
+  /** Optional default daily AI USD spend limit per tenant when `readAiBudget` omits `limitUsdPerDay`. */
+  readonly aiUsdLimitPerDay?: number;
 }
 
 /** Dependencies injected into `createTenantAuthUsageHandler` by `tenantAuthenticatedHttp.ts` or tests. */
@@ -121,6 +140,8 @@ interface TenantAuthUsageDeps {
   readonly effectiveQuotaPolicy?: TenantQuotaPolicy;
   readonly quotaCache?: CacheStore;
   readonly usedStorageBytes?: (tenantId: string) => number | Promise<number>;
+  readonly readAiBudget?: TenantUsageMountOptions['readAiBudget'];
+  readonly aiUsdLimitPerDay?: number;
   readonly brandingEditors?: readonly string[];
   readonly domainEditors?: readonly string[];
   readonly enrollment?: Pick<TenantEnrollmentRuntime, 'discover'>;
@@ -447,6 +468,25 @@ export function createTenantAuthUsageHandler(deps: TenantAuthUsageDeps) {
             }
           }
 
+          // Daily AI USD spend guardrail status when configured.
+          let aiBudget: TenantUsageAiBudget | undefined;
+          const aiReader = usageConfig.readAiBudget ?? deps.readAiBudget;
+          const defaultAiLimit = usageConfig.aiUsdLimitPerDay ?? deps.aiUsdLimitPerDay;
+          const rawAi = aiReader ? await aiReader(tenantId, nowMs) : undefined;
+          const aiLimit = rawAi?.limitUsdPerDay ?? defaultAiLimit;
+          if (typeof aiLimit === 'number' && Number.isFinite(aiLimit) && aiLimit > 0) {
+            const rawSpent = rawAi?.spentUsdToday ?? 0;
+            const spentUsdToday =
+              typeof rawSpent === 'number' && Number.isFinite(rawSpent) && rawSpent > 0 ? Math.round(rawSpent * 1_000_000) / 1_000_000 : 0;
+            const percentUsed = Math.min(100, Math.max(0, Math.round((spentUsdToday / aiLimit) * 100)));
+            aiBudget = Object.freeze({
+              spentUsdToday,
+              limitUsdPerDay: Math.round(aiLimit * 1_000_000) / 1_000_000,
+              percentUsed,
+              exceeded: spentUsdToday >= aiLimit,
+            });
+          }
+
           const rawPortalUrl =
             typeof usageConfig.billingPortalUrl === 'function'
               ? await usageConfig.billingPortalUrl(tenantId)
@@ -460,6 +500,7 @@ export function createTenantAuthUsageHandler(deps: TenantAuthUsageDeps) {
               ...(requestsQuota ? { requests: requestsQuota } : {}),
               ...(uploadsQuota ? { uploads: uploadsQuota } : {}),
             }),
+            ...(aiBudget ? { aiBudget } : {}),
             meters: Object.freeze(meters),
             billingPortalUrl,
             observedAt: new Date(nowMs).toISOString(),

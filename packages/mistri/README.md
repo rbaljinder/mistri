@@ -54,18 +54,18 @@ App embedded in your React app ([the general path](https://mistriwork.dev/docs/g
 
 What it builds, each shown once on the site:
 
-| | |
-|---|---|
-| **The DSL** | Resources, views, actions, commands and a look, typed against your own schema: [the DSL in one App](https://mistriwork.dev/docs/dsl-tour/), then [the reference](https://mistriwork.dev/docs/app-dsl/) |
-| **Ten looks, fourteen palettes** | Workshop (the default, in Safety orange), Lumen, Mono, Ledger, Atelier, Graphite, Gallery, Parlor, Signal and Porcelain, each offering the same fourteen palettes, one structure and type scale, or a look of the App's own: [looks](https://mistriwork.dev/docs/looks/) |
-| **Building blocks** | Cards, galleries, facts and sheets, a property rail, a record's sections as tabs, similar lists, a filter bar or a filter rail, boards and calendars you drag in, lists kept in your order: [choose a building block](https://mistriwork.dev/docs/choose/) and the [component tour](https://mistriwork.dev/docs/components/) |
-| **Your own components** | Where no built-in fits, a React module of the App's own as a section, a value renderer, a form's input, a list's rows or a whole room, fed by declared, authorized reads, changing data only through the App's commands and drawn with `@mistriwork/mistri/ui` in every look: [custom components](https://mistriwork.dev/docs/custom-components/) |
-| **An assistant** | People ask the App about their records, see answers drawn as its own tables and records, and confirm the changes it proposes, under their own grants; Claude via `ANTHROPIC_API_KEY`: [add an assistant](https://mistriwork.dev/docs/assistant/) |
-| **The App API** | An App's reads and commands to scoped tokens over HTTP — loopback by default, the network when the App declares `api.network` — and to a coding agent as MCP tools (`--app-mcp`, or `…/$mcp`), rate-limited per token, on SQLite and PostgreSQL, tenant and row-policy Apps included: [the App API](https://mistriwork.dev/docs/app-api/) |
-| **Commands** | Declared inputs, a typed `db`, a checked record, `refuse` and output shapes, `lookup` and `effects`: [actions & commands](https://mistriwork.dev/docs/commands/) |
-| **Sources and services** | An API as a connection, a shared cache and webhooks; tenant Apps with invitations, events and public intake: [services](https://mistriwork.dev/docs/services/) |
-| **Jobs and workflows** | Jobs on events and at times, signed callbacks and durable workflows; flows whose steps are rows that people edit while the App runs: [events & jobs](https://mistriwork.dev/docs/events-and-jobs/) |
-| **Shipping** | `mistri build`, `mistri deploy` to Cloudflare Containers, Cloud Run and AWS ECS, an App's first page in 314 KB of script with brotli, PostgreSQL pools sized per connection: [build and deploy](https://mistriwork.dev/docs/build-and-deploy/), [performance](https://mistriwork.dev/docs/performance/) |
+|                                  |                                                                                                                                                                                                                                                                                                                                                   |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **The DSL**                      | Resources, views, actions, commands and a look, typed against your own schema: [the DSL in one App](https://mistriwork.dev/docs/dsl-tour/), then [the reference](https://mistriwork.dev/docs/app-dsl/)                                                                                                                                            |
+| **Ten looks, fourteen palettes** | Workshop (the default, in Safety orange), Lumen, Mono, Ledger, Atelier, Graphite, Gallery, Parlor, Signal and Porcelain, each offering the same fourteen palettes, one structure and type scale, or a look of the App's own: [looks](https://mistriwork.dev/docs/looks/)                                                                          |
+| **Building blocks**              | Cards, galleries, facts and sheets, a property rail, a record's sections as tabs, similar lists, a filter bar or a filter rail, boards and calendars you drag in, lists kept in your order: [choose a building block](https://mistriwork.dev/docs/choose/) and the [component tour](https://mistriwork.dev/docs/components/)                      |
+| **Your own components**          | Where no built-in fits, a React module of the App's own as a section, a value renderer, a form's input, a list's rows or a whole room, fed by declared, authorized reads, changing data only through the App's commands and drawn with `@mistriwork/mistri/ui` in every look: [custom components](https://mistriwork.dev/docs/custom-components/) |
+| **An assistant**                 | People ask the App about their records, see answers drawn as its own tables and records, and confirm the changes it proposes, under their own grants; Claude via `ANTHROPIC_API_KEY`: [add an assistant](https://mistriwork.dev/docs/assistant/)                                                                                                  |
+| **The App API**                  | An App's reads and commands to scoped tokens over HTTP — loopback by default, the network when the App declares `api.network` — and to a coding agent as MCP tools (`--app-mcp`, or `…/$mcp`), rate-limited per token, on SQLite and PostgreSQL, tenant and row-policy Apps included: [the App API](https://mistriwork.dev/docs/app-api/)         |
+| **Commands**                     | Declared inputs, a typed `db`, a checked record, `refuse` and output shapes, `lookup` and `effects`: [actions & commands](https://mistriwork.dev/docs/commands/)                                                                                                                                                                                  |
+| **Sources and services**         | An API as a connection, a shared cache and webhooks; tenant Apps with invitations, events and public intake: [services](https://mistriwork.dev/docs/services/)                                                                                                                                                                                    |
+| **Jobs and workflows**           | Jobs on events and at times, signed callbacks and durable workflows; flows whose steps are rows that people edit while the App runs: [events & jobs](https://mistriwork.dev/docs/events-and-jobs/)                                                                                                                                                |
+| **Shipping**                     | `mistri build`, `mistri deploy` to Cloudflare Containers, Cloud Run and AWS ECS, an App's first page in 314 KB of script with brotli, PostgreSQL pools sized per connection: [build and deploy](https://mistriwork.dev/docs/build-and-deploy/), [performance](https://mistriwork.dev/docs/performance/)                                           |
 
 Building with a coding agent? Use the [agent build guide](https://mistriwork.dev/docs/build-with-an-agent/)
 for a copyable prompt that works from the npm package, the loop and a concrete verification checklist,
@@ -105,12 +105,12 @@ isolated instance of a test fixture App; existing previews and databases are not
 
 Four TypeScript example projects ship, from a single-file starter to full-featured Apps:
 
-| Sample | Start here for |
-| --- | --- |
-| Tick (`examples/apps/tick/README.md`) | A five-minute TODO app: one DSL file with inline types, plus a README. Seed with `node examples/databases/tick/seed.mjs <db>`. |
-| Lintel (`examples/apps/lintel/README.md`) | The flagship, property operations in the Lumen look: a staff desk and a resident portal in one App under a row policy, roles that extend roles, a rent ledger posted by a job, a late-fee workflow, repairs whose parts come off a storeroom shelf, a signed payment callback, a public listing with a viewing form, and its own test suite. PostgreSQL or SQLite. |
-| Ladle (`examples/apps/ladle/README.md`) | Embedding a mistri App inside a custom React site with free-form pages and shared authentication. |
-| Foundry (`examples/apps/foundry/README.md`) | A public editorial catalog and storefront in the Gallery look with signed-out reads, SSR, and custom pages. |
+| Sample                                      | Start here for                                                                                                                                                                                                                                                                                                                                                     |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Tick (`examples/apps/tick/README.md`)       | A five-minute TODO app: one DSL file with inline types, plus a README. Seed with `node examples/databases/tick/seed.mjs <db>`.                                                                                                                                                                                                                                     |
+| Lintel (`examples/apps/lintel/README.md`)   | The flagship, property operations in the Lumen look: a staff desk and a resident portal in one App under a row policy, roles that extend roles, a rent ledger posted by a job, a late-fee workflow, repairs whose parts come off a storeroom shelf, a signed payment callback, a public listing with a viewing form, and its own test suite. PostgreSQL or SQLite. |
+| Ladle (`examples/apps/ladle/README.md`)     | Embedding a mistri App inside a custom React site with free-form pages and shared authentication.                                                                                                                                                                                                                                                                  |
+| Foundry (`examples/apps/foundry/README.md`) | A public editorial catalog and storefront in the Gallery look with signed-out reads, SSR, and custom pages.                                                                                                                                                                                                                                                        |
 
 All four use the shared renderer. Seed fresh disposable databases and follow each
 sample's README. Database setup lives separately under
@@ -134,9 +134,13 @@ An App's `mistri.json` can name two connections beside its databases:
 ```json
 {
   "connections": [
-    { "name": "mail",   "kind": "email", "url": "smtps://smtp.example.com:465",
+    {
+      "name": "mail",
+      "kind": "email",
+      "url": "smtps://smtp.example.com:465",
       "from": "Compass <no-reply@example.com>",
-      "auth": { "username": "${SMTP_USER}", "password": "${SMTP_PASSWORD}" } },
+      "auth": { "username": "${SMTP_USER}", "password": "${SMTP_PASSWORD}" }
+    },
     { "name": "agents", "kind": "oauth", "apps": ["compass"], "roles": ["sales"] }
   ]
 }
@@ -171,8 +175,8 @@ providers; it is an optional dependency, installed by default and loaded only by
 mistri --app <dir>            serve an App: its pages, commands and jobs (below)
 mistri check [--app <dir>]    types, typecheck and validation of an App (below)
 mistri build [--app <dir>]    make an App ready for production (below)
-mistri deploy [init cloudflare|status|verify|rollback|logs]
-                              check, migrate, deploy and verify an App on Cloudflare Containers (below)
+mistri deploy [init <cloudflare|cloudrun|ecs|fly|k8s>|doctor|plan|status|verify|rollback|logs]
+                              check, migrate, deploy and verify an App on Cloudflare Containers, Cloud Run, ECS, Fly.io or Kubernetes (below)
 mistri new [<name>] [<dir>]   a starter App with its own SQLite database: a task
                               list in one app.ts, a schema and rows, for mistri dev
 mistri new --brief <BRIEF.md> [<dir>]
@@ -998,19 +1002,21 @@ mistri build [--app <dir>] [--app-entry <file>] [--out <dir>]
                               it (tini, uid 1000, PORT, a /healthz health
                               check); run docker build from the project root
 
-mistri deploy init <cloudflare|cloudrun|ecs> [--app <dir>] [--config <path>] [--commands <file>] [--jobs <file>]
+mistri deploy init <cloudflare|cloudrun|ecs|fly|k8s> [--app <dir>] [--config <path>] [--commands <file>] [--jobs <file>]
                 [--policy <file>] [--app-entry <file>] [--out <dir>] [--dir <dir>] [--force]
-mistri deploy doctor [--target <cloudflare|cloud-run|ecs>] [--env <name>] [--config <path>] [--dir <dir>] [--json]
-mistri deploy plan --target <cloudflare|cloud-run|ecs> [--env <name>] [--dir <dir>] [--json]
-mistri deploy [--target <cloudflare|cloudrun|ecs>] [--env <name>] [--dry-run] [--yes] [--allow-contract] [--allow-dirty]
+mistri deploy doctor [--target <cloudflare|cloud-run|ecs|fly|k8s>] [--env <name>] [--config <path>] [--dir <dir>] [--json]
+mistri deploy plan --target <cloudflare|cloud-run|ecs|fly|k8s> [--env <name>] [--dir <dir>] [--json]
+mistri deploy [--target <cloudflare|cloudrun|ecs|fly|k8s>] [--env <name>] [--dry-run] [--yes] [--allow-contract] [--allow-dirty]
                 [--migrate-url <url>] [--migrations <dir>] [--connection-limit <n>] [--verbose]
                 [--backup-check <cmd>] [--smoke <cmd>] [--roll-timeout <minutes>] [--dir <dir>]
-mistri deploy verify [--target <cloudflare|cloudrun|ecs>] [--env <name>] [--roll] [--roll-timeout <minutes>] [--smoke <cmd>] [--dir <dir>]
-mistri deploy status | rollback [<deploy-id>] [--dry-run] | logs [--target <cloudflare|cloudrun|ecs>] [--dir <dir>]
+mistri deploy verify [--local] [--url <origin>] [--target <cloudflare|cloudrun|ecs|fly|k8s>] [--env <name>] [--timeout <ms>] [--json] [--roll] [--roll-timeout <minutes>] [--smoke <cmd>] [--dir <dir>]
+mistri deploy status | rollback [<deploy-id>] [--dry-run] | logs [--target <cloudflare|cloudrun|ecs|fly|k8s>] [--env <name>] [--dir <dir>]
                               init writes deploy/<target>/ (Cloudflare Worker +
                               wrangler.jsonc, Cloud Run cloudrun.json +
-                              service.yaml, or ECS Fargate ecs.json +
-                              task-definition.template.json) and creates nothing
+                              service.yaml, ECS Fargate ecs.json +
+                              task-definition.template.json, Fly.io fly.toml, or
+                              Kubernetes k8s.json + manifests.yaml +
+                              secret.template.yaml) and creates nothing
                               remotely. deploy prints a plan and refuses on a
                               failing check --deploy --target, a missing secret
                               (compared by name only), a contract migration
@@ -1022,10 +1028,13 @@ mistri deploy status | rollback [<deploy-id>] [--dry-run] | logs [--target <clou
                               environment, not --migrate-url), pushes the
                               release with a new MISTRI_DEPLOY_ID and waits until
                               /readyz reports that deploy and this build, for
-                              --roll-timeout minutes (default 20). Each deploy is
-                              a row in __mistri_deploys; rollback refuses past a
-                              contract migration. Exit 1 could not, declined or
-                              failed, 7 refused
+                              --roll-timeout minutes (default 20). verify with
+                              --local or --url <origin> (optional --timeout <ms>
+                              and --json) runs automated HTTP production-readiness
+                              contract checks. Each deploy is a row in
+                              __mistri_deploys; rollback refuses past a contract
+                              migration. Exit 1 could not, declined or failed, 7
+                              refused
 
 mistri docs [topic]           the reference the package ships: with no topic,
                               the topics (start, access-model, secrets,

@@ -213,6 +213,10 @@ const SURFACES: Record<string, { rules: string[]; why: string }> = {
     rules: ["{ writing: req.method !== 'GET' }"],
     why: 'Live record presence: GET reads check Host, POST heartbeats/leaves check Host, Origin, and JSON body matching /api/update.',
   },
+  'packages/mistri/src/server/tenant/tenantAuthHttpSso.ts': {
+    rules: ["{ writing: method !== 'GET' }"],
+    why: 'Self-serve tenant SSO and SCIM settings: GET reads check Host; POST/DELETE mutations check Host, same-origin Origin, and JSON content-type.',
+  },
 };
 
 /**

@@ -79,6 +79,11 @@ function googleContents(messages: readonly ModelMessage[]): Array<Record<string,
     for (const block of msg.content) {
       if (block.type === 'text' && typeof block.text === 'string' && block.text) {
         parts.push({ text: block.text });
+      } else if ((block.type === 'image' || block.type === 'document') && block.source && typeof block.source === 'object') {
+        const src = block.source as { media_type?: unknown; data?: unknown };
+        if (typeof src.media_type === 'string' && typeof src.data === 'string') {
+          parts.push({ inlineData: { mimeType: src.media_type, data: src.data } });
+        }
       } else if (block.type === 'tool_use') {
         const id = String(block.id ?? '');
         const name = String(block.name ?? '');

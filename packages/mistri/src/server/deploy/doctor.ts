@@ -1,6 +1,6 @@
 /**
  * `mistri deploy doctor`: structured, non-destructive preflight verification across
- * Cloudflare Containers, Google Cloud Run, and AWS ECS Fargate.
+ * Cloudflare Containers, Google Cloud Run, AWS ECS Fargate, Fly.io, and Kubernetes.
  *
  * Audits deploy config & multi-environment overlay validity, Dockerfile presence and
  * container hardening hints (non-root USER, HEALTHCHECK), required secret & environment
@@ -10,6 +10,7 @@
  *
  * Exit codes: 0 when all checks pass or warn only, 1 when any check fails, 2 on invalid args.
  */
+import { execFile } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { parseJsonc, secureOrLocal } from './config.js';
@@ -23,8 +24,10 @@ import {
   resolveEnvironmentOverlay,
 } from './environments.js';
 import { readConfigText, targetEnvNeeds } from './init.js';
+import { FLY_TOML_FILE, parseFlyToml, type ParsedFlyToml } from './targets/fly.js';
 import { detectTargetInDir, resolveDeployDir } from './targets/index.js';
-import type { DeployConfig, DeployTargetName } from './types.js';
+import { inspectK8sYaml, K8S_MANIFESTS_FILE, K8S_SECRET_TEMPLATE_FILE, K8S_SPEC_FILE, type InspectedK8sManifests } from './targets/k8s.js';
+import type { DeployConfig, DeployTargetName, Exec } from './types.js';
 import { displayTargetName } from './workflow.js';
 
 type DeployDoctorStatus = 'pass' | 'warn' | 'fail';
@@ -45,7 +48,7 @@ interface DeployDoctorSummary {
 
 interface DeployDoctorReport {
   readonly ok: boolean;
-  readonly target: 'cloudflare' | 'cloud-run' | 'ecs';
+  readonly target: 'cloudflare' | 'cloud-run' | 'ecs' | 'fly' | 'k8s';
   readonly environment: string | null;
   readonly checks: readonly DeployDoctorCheck[];
   readonly summary: DeployDoctorSummary;
@@ -59,6 +62,8 @@ export interface DeployDoctorOptions {
   readonly env?: string;
   readonly configPath?: string;
   readonly processEnv?: NodeJS.ProcessEnv;
+  /** Optional injectable runner for CLI availability checks (`flyctl`, `kubectl`). */
+  readonly exec?: (command: string, args: string[], options: { readonly cwd: string }) => Promise<Exec>;
   /** Optional seam for database reachability verification (offline/skipped by default when omitted). */
   readonly checkDatabaseReachable?: (target: {
     readonly dialect: 'postgres' | 'sqlite';
@@ -66,6 +71,18 @@ export interface DeployDoctorOptions {
   }) => Promise<{ readonly reachable: boolean; readonly detail?: string }>;
   /** Optional seam for live health endpoint check (offline contract check when omitted). */
   readonly checkHealthEndpoint?: (url: string) => Promise<{ readonly status: number; readonly body?: string } | { readonly error: string }>;
+}
+
+function defaultDoctorExec(command: string, args: string[], options: { readonly cwd: string }): Promise<Exec> {
+  return new Promise((done) => {
+    execFile(command, args, { cwd: options.cwd, timeout: 5_000, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
+      done({
+        code: error ? (typeof error.code === 'number' ? error.code : 1) : 0,
+        stdout: stdout ?? '',
+        stderr: stderr || (error ? error.message : ''),
+      });
+    });
+  });
 }
 
 const FARGATE_MEMORY: Readonly<Record<number, { min: number; max: number; step: number }>> = {
@@ -313,12 +330,18 @@ export async function runDeployDoctor(options: DeployDoctorOptions = {}): Promis
   }
 
   // Read target-specific files early so Dockerfile/health/secrets checks can inspect them too.
+  const doctorExec = options.exec ?? defaultDoctorExec;
   let wranglerInfo: ParsedWrangler | undefined;
   let cloudrunSpec: Record<string, unknown> | undefined;
   let ecsSpec: Record<string, unknown> | undefined;
   let ecsTaskDef: Record<string, unknown> | undefined;
+  let flyInfo: ParsedFlyToml | undefined;
+  let k8sSpec: Record<string, unknown> | undefined;
+  let k8sInspected: InspectedK8sManifests | undefined;
   let publicUrl: string | undefined =
-    resolvedConfig?.url ?? (resolvedConfig?.domain ? `https://${resolvedConfig.domain.replace(/^https?:\/\//i, '')}` : undefined);
+    resolvedConfig?.url ??
+    (resolvedConfig?.domain ? `https://${resolvedConfig.domain.replace(/^https?:\/\//i, '')}` : undefined) ??
+    (resolvedConfig?.host ? `https://${resolvedConfig.host.replace(/^https?:\/\//i, '')}` : undefined);
 
   if (resolvedTarget === 'cloudflare') {
     const read = readWranglerConfig(deployDir);
@@ -428,7 +451,7 @@ export async function runDeployDoctor(options: DeployDoctorOptions = {}): Promis
         );
       }
     }
-  } else {
+  } else if (resolvedTarget === 'ecs') {
     // AWS ECS Fargate
     const specFile = join(deployDir, 'ecs.json');
     const taskDefFile = join(deployDir, 'task-definition.template.json');
@@ -530,6 +553,231 @@ export async function runDeployDoctor(options: DeployDoctorOptions = {}): Promis
         add('target.ecs.subnets', 'pass', `ECS awsvpc subnets configured (${subnets.length} subnet${subnets.length === 1 ? '' : 's'}).`);
       }
     }
+  } else if (resolvedTarget === 'fly') {
+    // Fly.io
+    const tomlPath = join(deployDir, FLY_TOML_FILE);
+    if (!existsSync(tomlPath)) {
+      add(
+        'target.fly.config',
+        'fail',
+        `${FLY_TOML_FILE} not found in ${deployDir}.`,
+        'Run `mistri deploy init fly` to generate fly.toml and mistri-deploy.json.',
+      );
+    } else {
+      try {
+        flyInfo = parseFlyToml(readFileSync(tomlPath, 'utf8'));
+        add('target.fly.config', 'pass', `Found ${FLY_TOML_FILE}.`);
+      } catch (error) {
+        add('target.fly.config', 'fail', `Invalid ${FLY_TOML_FILE}: ${(error as Error).message}`);
+      }
+    }
+
+    if (flyInfo || resolvedConfig) {
+      const appName = resolvedConfig?.service ?? flyInfo?.app;
+      const primaryRegion = resolvedConfig?.region ?? flyInfo?.primaryRegion;
+      const internalPort = resolvedConfig?.port ?? flyInfo?.internalPort ?? 3000;
+      const forceHttps = flyInfo?.forceHttps ?? true;
+      const minMachines =
+        resolvedConfig?.minMachinesRunning ?? resolvedConfig?.minInstances ?? resolvedConfig?.replicas ?? flyInfo?.minMachinesRunning ?? 1;
+      const flyUrl = publicUrl ?? flyInfo?.env.MISTRI_PUBLIC_URL ?? (appName ? `https://${appName}.fly.dev` : undefined);
+      publicUrl = flyUrl;
+
+      const problems: string[] = [];
+      if (!appName) problems.push('missing app name');
+      if (!primaryRegion) problems.push('missing primary_region');
+      if (!Number.isInteger(internalPort) || internalPort < 1 || internalPort > 65535) {
+        problems.push(`invalid internal_port (${String(internalPort)})`);
+      }
+      if (!forceHttps) problems.push('http_service.force_https must be true');
+      if (flyUrl && !secureOrLocal(flyUrl)) problems.push('public url must use https:// (or localhost http://)');
+
+      if (problems.length) {
+        add(
+          'target.fly.contract',
+          'fail',
+          `Fly.io contract invalid: ${problems.join('; ')}.`,
+          'Set app, primary_region, [http_service] internal_port = 3000, force_https = true, and https:// MISTRI_PUBLIC_URL in fly.toml.',
+        );
+      } else {
+        add(
+          'target.fly.contract',
+          'pass',
+          `Fly.io app "${appName}" (${primaryRegion}, port ${internalPort}, min_machines_running=${minMachines}) valid.`,
+        );
+      }
+      if (minMachines < 1) {
+        add(
+          'target.fly.scaling',
+          'warn',
+          'Fly.io min_machines_running is 0; background jobs and SSE streams may pause when idle.',
+          'Set min_machines_running = 1 and auto_stop_machines = "off" in [http_service].',
+        );
+      }
+    }
+
+    const flyCheck = await doctorExec('flyctl', ['version'], { cwd: deployDir });
+    if (flyCheck.code === 0) {
+      const ver = flyCheck.stdout.trim().split('\n')[0] || 'available';
+      add('target.fly.cli', 'pass', `flyctl CLI available (${ver}).`);
+    } else {
+      add(
+        'target.fly.cli',
+        'warn',
+        'flyctl CLI not found or unavailable in PATH.',
+        'Install flyctl (https://fly.io/docs/flyctl/install/) to deploy and manage secrets on Fly.io.',
+      );
+    }
+  } else if (resolvedTarget === 'k8s') {
+    // Kubernetes
+    const specFile = join(deployDir, K8S_SPEC_FILE);
+    const manifestsFile = join(deployDir, K8S_MANIFESTS_FILE);
+    const secretTemplateFile = join(deployDir, K8S_SECRET_TEMPLATE_FILE);
+
+    if (existsSync(specFile)) {
+      try {
+        k8sSpec = parseSafeJsonObject(readFileSync(specFile, 'utf8'), specFile);
+        add('target.k8s.config', 'pass', `Found ${K8S_SPEC_FILE}.`);
+      } catch (error) {
+        add('target.k8s.config', 'fail', `Invalid ${K8S_SPEC_FILE}: ${(error as Error).message}`);
+      }
+    } else if (existsSync(manifestsFile)) {
+      add('target.k8s.config', 'pass', `Found ${K8S_MANIFESTS_FILE}.`);
+    } else {
+      add(
+        'target.k8s.config',
+        'fail',
+        `Neither ${K8S_SPEC_FILE} nor ${K8S_MANIFESTS_FILE} found in ${deployDir}.`,
+        'Run `mistri deploy init k8s` to scaffold Kubernetes deployment manifests.',
+      );
+    }
+
+    const yamlParts: string[] = [];
+    if (existsSync(manifestsFile)) yamlParts.push(readFileSync(manifestsFile, 'utf8'));
+    if (existsSync(secretTemplateFile)) yamlParts.push(readFileSync(secretTemplateFile, 'utf8'));
+    if (yamlParts.length > 0) {
+      k8sInspected = inspectK8sYaml(yamlParts.join('\n---\n'));
+    }
+
+    if (k8sSpec || resolvedConfig) {
+      const mergedVars = {
+        ...((k8sSpec?.vars as Record<string, string> | undefined) ?? {}),
+        ...(resolvedConfig?.env ?? resolvedConfig?.vars ?? {}),
+      };
+      const service = resolvedConfig?.service ?? (k8sSpec?.service as string | undefined);
+      const namespace = resolvedConfig?.namespace ?? (k8sSpec?.namespace as string | undefined) ?? 'default';
+      const image = resolvedConfig?.image ?? (k8sSpec?.image as string | undefined);
+      const port = resolvedConfig?.port ?? (typeof k8sSpec?.port === 'number' ? k8sSpec.port : 3000);
+      const replicas = resolvedConfig?.replicas ?? (typeof k8sSpec?.replicas === 'number' ? k8sSpec.replicas : 2);
+      const k8sUrl =
+        publicUrl ??
+        (k8sSpec?.url as string | undefined) ??
+        mergedVars.MISTRI_PUBLIC_URL ??
+        (typeof k8sSpec?.host === 'string' ? `https://${k8sSpec.host}` : undefined);
+      publicUrl = k8sUrl;
+
+      const problems: string[] = [];
+      if (!service) problems.push('missing service name');
+      if (!namespace) problems.push('missing namespace');
+      if (image?.includes('YOUR_ORG')) problems.push('placeholder YOUR_ORG in image must be replaced');
+      if (!Number.isInteger(port) || port < 1 || port > 65535) problems.push(`invalid port (${String(port)})`);
+      if (replicas < 1) problems.push(`replicas (${replicas}) must be >= 1`);
+      if (k8sUrl && !secureOrLocal(k8sUrl)) problems.push('public url must use https:// (or localhost http://)');
+
+      if (problems.length) {
+        add(
+          'target.k8s.contract',
+          'fail',
+          `Kubernetes contract invalid: ${problems.join('; ')}.`,
+          'Set service, namespace, container image (without YOUR_ORG), valid port, replicas >= 1, and https:// url.',
+        );
+      } else {
+        add('target.k8s.contract', 'pass', `Kubernetes Deployment "${namespace}/${service}" (port ${port}, replicas ${replicas}) valid.`);
+      }
+    }
+
+    if (k8sInspected) {
+      if (!k8sInspected.hasDeployment) {
+        add(
+          'target.k8s.security-context',
+          'fail',
+          'No Deployment manifest found to verify non-root securityContext.',
+          'Generate manifests with `mistri deploy init k8s`.',
+        );
+      } else if (k8sInspected.runAsNonRoot !== true || k8sInspected.runAsUser === 0) {
+        add(
+          'target.k8s.security-context',
+          'fail',
+          'Kubernetes Deployment securityContext must enforce runAsNonRoot: true with a non-zero runAsUser.',
+          'Set securityContext.runAsNonRoot: true and runAsUser: 1000 on both pod and container specs.',
+        );
+      } else {
+        add(
+          'target.k8s.security-context',
+          'pass',
+          `Kubernetes Deployment enforces non-root securityContext (runAsNonRoot=true${k8sInspected.runAsUser ? `, runAsUser=${k8sInspected.runAsUser}` : ''}).`,
+        );
+      }
+
+      const missingProbes: string[] = [];
+      if (!k8sInspected.readinessPath) missingProbes.push('readinessProbe');
+      if (!k8sInspected.livenessPath) missingProbes.push('livenessProbe');
+      const invalidProbes: string[] = [];
+      if (k8sInspected.readinessPath && !isValidHealthProbePath(k8sInspected.readinessPath)) {
+        invalidProbes.push(`readinessProbe=${k8sInspected.readinessPath}`);
+      }
+      if (k8sInspected.livenessPath && !isValidHealthProbePath(k8sInspected.livenessPath)) {
+        invalidProbes.push(`livenessProbe=${k8sInspected.livenessPath}`);
+      }
+      if (missingProbes.length || invalidProbes.length) {
+        add(
+          'target.k8s.probes',
+          'fail',
+          `Kubernetes health probes invalid: ${[...missingProbes.map((p) => `missing ${p}`), ...invalidProbes].join('; ')}.`,
+          'Configure readinessProbe and livenessProbe httpGet paths targeting /readyz (or /healthz).',
+        );
+      } else {
+        add(
+          'target.k8s.probes',
+          'pass',
+          `Kubernetes Deployment probes valid (readiness=${k8sInspected.readinessPath}, liveness=${k8sInspected.livenessPath}).`,
+        );
+      }
+
+      if (k8sInspected.nonPlaceholderSecretKeys.length > 0) {
+        add(
+          'target.k8s.secrets-placeholder',
+          'fail',
+          `Kubernetes Secret manifest contains non-placeholder value(s) for key(s): ${k8sInspected.nonPlaceholderSecretKeys.join(', ')} (values redacted).`,
+          'Keep only placeholder values (e.g. REPLACE_WITH_<KEY>) in secret.template.yaml; never bake real secrets into YAML.',
+        );
+      } else if (k8sInspected.secretKeys.length > 0) {
+        add(
+          'target.k8s.secrets-placeholder',
+          'pass',
+          `Kubernetes Secret template contains placeholder values only (${k8sInspected.secretKeys.length} key${k8sInspected.secretKeys.length === 1 ? '' : 's'}).`,
+        );
+      } else {
+        add(
+          'target.k8s.secrets-placeholder',
+          'warn',
+          `No ${K8S_SECRET_TEMPLATE_FILE} found in ${deployDir}.`,
+          'Keep a placeholder-only secret.template.yaml listing required secret keys without real values.',
+        );
+      }
+    }
+
+    const kubectlCheck = await doctorExec('kubectl', ['version', '--client'], { cwd: deployDir });
+    if (kubectlCheck.code === 0) {
+      const ver = kubectlCheck.stdout.trim().split('\n')[0] || 'available';
+      add('target.k8s.cli', 'pass', `kubectl CLI available (${ver}).`);
+    } else {
+      add(
+        'target.k8s.cli',
+        'warn',
+        'kubectl CLI not found or unavailable in PATH.',
+        'Install kubectl (https://kubernetes.io/docs/tasks/tools/) to apply manifests and verify cluster secrets.',
+      );
+    }
   }
 
   // 2. Dockerfile & container build context presence + non-root & healthcheck hints
@@ -537,6 +785,7 @@ export async function runDeployDoctor(options: DeployDoctorOptions = {}): Promis
     ...(wranglerInfo?.containerImage && !wranglerInfo.containerImage.includes(':')
       ? [resolve(deployDir, wranglerInfo.containerImage)]
       : []),
+    ...(flyInfo?.dockerfile ? [resolve(deployDir, flyInfo.dockerfile)] : []),
     join(cwd, 'Dockerfile'),
     join(deployDir, 'Dockerfile'),
   ];
@@ -589,6 +838,8 @@ export async function runDeployDoctor(options: DeployDoctorOptions = {}): Promis
     ...(wranglerInfo?.vars ?? {}),
     ...((cloudrunSpec?.vars as Record<string, string> | undefined) ?? {}),
     ...((ecsSpec?.vars as Record<string, string> | undefined) ?? {}),
+    ...(flyInfo?.env ?? {}),
+    ...((k8sSpec?.vars as Record<string, string> | undefined) ?? {}),
     ...(resolvedConfig?.env ?? resolvedConfig?.vars ?? {}),
   };
 
@@ -759,6 +1010,15 @@ export async function runDeployDoctor(options: DeployDoctorOptions = {}): Promis
       const found = /['"](\/[A-Za-z0-9._~/-]*(?:readyz|healthz))['"]/.exec(cmdText) ?? /http:\/\/[^/'"]+(\/[^\s'"]+)/.exec(cmdText);
       if (found?.[1]) probePaths.push({ label: 'ecs healthCheck', path: found[1] });
     }
+  }
+  if (!probePaths.length && resolvedTarget === 'fly' && flyInfo) {
+    for (const path of flyInfo.checkPaths) {
+      probePaths.push({ label: 'fly.toml', path });
+    }
+  }
+  if (!probePaths.length && resolvedTarget === 'k8s' && k8sInspected) {
+    if (k8sInspected.readinessPath) probePaths.push({ label: 'k8s readinessProbe', path: k8sInspected.readinessPath });
+    if (k8sInspected.livenessPath) probePaths.push({ label: 'k8s livenessProbe', path: k8sInspected.livenessPath });
   }
 
   let effectiveProbePath = '/readyz';

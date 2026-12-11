@@ -12,7 +12,10 @@
  * after the first is the previous one's prefix.
  */
 import { DEFAULT_ASSISTANT_STEPS, resolveAgentAssistant, type AppAssistant, type AppAssistantAgent } from '../../shared/appAssistant.js';
+import type { AssistantAttachment, AssistantAttachmentMeta } from '../../shared/appAssistantAttachments.js';
+import { estimateModelCostUsd } from '../../shared/appAssistantRouting.js';
 import type { AssistantOwner, AssistantStore, ConversationState, StoredEvent } from '../../adapters/assistant/assistantStore.js';
+import { attachmentBlocksOf } from './assistantAttachments.js';
 import type { AssistantModel, ModelBlock, ModelMessage, ModelTool, ModelUsage } from './assistantModel.js';
 import type { ModelRefusal } from './assistantModelRefusal.js';
 import {
@@ -42,7 +45,7 @@ type Outcome = { id: string; status: 'done' | 'declined' | 'failed'; detail?: st
 
 /** What the panel draws, rebuilt from the events: the same items a live turn streams. */
 export type PanelItem =
-  | { type: 'person'; seq: number; text: string }
+  | { type: 'person'; seq: number; text: string; attachments?: readonly AssistantAttachmentMeta[] }
   | { type: 'reasoning'; id: string; text: string; redacted?: true; durationMs?: number }
   | { type: 'text'; text: string }
   | { type: 'note'; text: string }
@@ -110,10 +113,28 @@ const replyFor = (body: Record<string, unknown>, model: string): ModelBlock[] =>
   return kept.map(wireBlock);
 };
 
+function storedAttachmentsOf(raw: unknown): AssistantAttachmentMeta[] | undefined {
+  if (!Array.isArray(raw) || !raw.length) return undefined;
+  const list: AssistantAttachmentMeta[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const rec = item as { name?: unknown; mediaType?: unknown; sizeBytes?: unknown };
+    if (typeof rec.name === 'string' && typeof rec.mediaType === 'string' && typeof rec.sizeBytes === 'number') {
+      list.push({
+        name: rec.name,
+        mediaType: rec.mediaType as AssistantAttachmentMeta['mediaType'],
+        sizeBytes: rec.sizeBytes,
+      });
+    }
+  }
+  return list.length ? list : undefined;
+}
+
 /** The conversation as `model` reads it: alternating messages, a summary in place of what it covers. */
-function messagesOf(events: readonly StoredEvent[], model: string): ModelMessage[] {
+function messagesOf(events: readonly StoredEvent[], model: string, currentAttachments?: readonly AssistantAttachment[]): ModelMessage[] {
   const outcomes = outcomesOf(events);
   const summary = [...events].reverse().find((event) => event.kind === 'summary')?.body as { text: string; through: number } | undefined;
+  const lastPersonSeq = currentAttachments?.length ? [...events].reverse().find((event) => event.kind === 'person')?.seq : undefined;
   const messages: ModelMessage[] = [];
   const user = (blocks: ModelBlock[]) => {
     const last = messages[messages.length - 1];
@@ -125,7 +146,21 @@ function messagesOf(events: readonly StoredEvent[], model: string): ModelMessage
     if (summary && event.seq <= summary.through) continue;
     const body = event.body as Record<string, unknown>;
     if (event.kind === 'person') {
-      user([{ type: 'text', text: [body.text, body.context].filter(Boolean).join('\n\n') }]);
+      const blocks: ModelBlock[] = [];
+      const combinedText = [body.text, body.context].filter(Boolean).join('\n\n');
+      if (combinedText) blocks.push({ type: 'text', text: combinedText });
+      if (lastPersonSeq !== undefined && event.seq === lastPersonSeq && currentAttachments?.length) {
+        blocks.push(...attachmentBlocksOf(currentAttachments));
+      } else {
+        const past = storedAttachmentsOf(body.attachments);
+        if (past?.length) {
+          blocks.push({
+            type: 'text',
+            text: `[Attached earlier: ${past.map((a) => `${a.name} (${a.mediaType}, ${a.sizeBytes} bytes)`).join(', ')}]`,
+          });
+        }
+      }
+      if (blocks.length) user(blocks);
     } else if (event.kind === 'acted') {
       user([{ type: 'text', text: actedText(body as unknown as Acted) }]);
     } else if (event.kind === 'assistant') {
@@ -203,8 +238,10 @@ export function itemsOf(events: readonly StoredEvent[], reviewed?: ReviewOutcome
   const items: PanelItem[] = [];
   for (const event of events) {
     const body = event.body as Record<string, unknown>;
-    if (event.kind === 'person') items.push({ type: 'person', seq: event.seq, text: String(body.text) });
-    else if (event.kind === 'assistant') {
+    if (event.kind === 'person') {
+      const attachments = storedAttachmentsOf(body.attachments);
+      items.push({ type: 'person', seq: event.seq, text: String(body.text ?? ''), ...(attachments ? { attachments } : {}) });
+    } else if (event.kind === 'assistant') {
       const blocks = body.content as ModelBlock[];
       const durations = Array.isArray(body.reasoningDurations) ? (body.reasoningDurations as Array<number | undefined>) : undefined;
       let rIndex = 0;
@@ -275,12 +312,16 @@ interface TurnContext {
   tools: readonly ModelTool[];
   session: ToolSession;
   emit: Emit;
+  /** Optional validated multimodal image & PDF attachments submitted for this turn (in-memory only, never stored as base64). */
+  attachments?: readonly AssistantAttachment[];
   /** Optional per-turn effort override chosen in the composer when `assistant.effortPicker` is enabled. */
   effort?: AppAssistant['effort'];
   /** For tests: summarise past this many tokens instead of the default. */
   compactAt?: number;
   /** A tenant App's: what one customer may spend in a day, all its people together (the platform owner's policy). */
   tokensPerTenantPerDay?: number;
+  /** A tenant App's: optional daily USD spend ceiling across all people in one tenant (from tenant policy). */
+  usdPerTenantPerDay?: number;
   /** A tenant App's: why the assistant is no longer this customer's (the switch turned off), asked before every model
    * call so a switch turned off mid-answer stops the next call, not the next conversation. */
   withdrawn?: () => Promise<string | undefined>;
@@ -290,6 +331,10 @@ const MAX_DELEGATION_DEPTH = 2;
 const MAX_SUBAGENT_STEPS = 4;
 
 const total = (usage: ModelUsage) => usage.input + usage.output + usage.cacheRead + usage.cacheWrite;
+const costMicrosOf = (model: string, usage: ModelUsage) => Math.round(estimateModelCostUsd(model, usage) * 1_000_000);
+const minDefined = (a: number | undefined, b: number | undefined): number | undefined =>
+  a === undefined ? b : b === undefined ? a : Math.min(a, b);
+const formatUsdCap = (value: number) => `$${value < 0.01 ? value.toFixed(4) : value.toFixed(2)}`;
 /* What a step weighs against `tokensPerTurn`: every step resends the turn so far, and its cached part is read at a
    tenth of the price. Counted whole, a five-step answer over a long catalog met a 60,000-token limit having said
    nothing (a field report). The day's spend is the bill and keeps counting it whole. */
@@ -305,12 +350,24 @@ async function capReached(context: TurnContext, spentThisTurn: number): Promise<
   const withdrawn = await context.withdrawn?.();
   if (withdrawn) return withdrawn;
   const perTenant = context.tokensPerTenantPerDay;
-  if (limits.tokensPerPersonPerDay === undefined && limits.tokensPerDay === undefined && perTenant === undefined) return undefined;
+  const usdPerTenant = minDefined(limits.usdPerTenantPerDay, context.usdPerTenantPerDay);
+  const hasTokenCap = limits.tokensPerPersonPerDay !== undefined || limits.tokensPerDay !== undefined || perTenant !== undefined;
+  const hasUsdCap = limits.usdPerPersonPerDay !== undefined || limits.usdPerDay !== undefined || usdPerTenant !== undefined;
+  if (!hasTokenCap && !hasUsdCap) return undefined;
   const spent = await context.store.spent(context.owner, today());
   if (limits.tokensPerPersonPerDay !== undefined && spent.person >= limits.tokensPerPersonPerDay)
     return 'You have reached your assistant limit for today.';
   if (perTenant !== undefined && spent.tenant >= perTenant) return "This customer's assistant has reached its limit for today.";
   if (limits.tokensPerDay !== undefined && spent.app >= limits.tokensPerDay) return "The App's assistant has reached its limit for today.";
+  const personUsd = spent.personUsd ?? 0;
+  const tenantUsd = spent.tenantUsd ?? 0;
+  const appUsd = spent.appUsd ?? 0;
+  if (limits.usdPerPersonPerDay !== undefined && personUsd >= limits.usdPerPersonPerDay)
+    return `You have reached your daily assistant spend limit (${formatUsdCap(limits.usdPerPersonPerDay)}).`;
+  if (usdPerTenant !== undefined && tenantUsd >= usdPerTenant)
+    return `This customer's assistant has reached its daily spend limit (${formatUsdCap(usdPerTenant)}).`;
+  if (limits.usdPerDay !== undefined && appUsd >= limits.usdPerDay)
+    return `The App's assistant has reached its daily spend limit (${formatUsdCap(limits.usdPerDay)}).`;
   return undefined;
 }
 
@@ -343,7 +400,7 @@ async function compactIfLong(context: TurnContext, events: StoredEvent[]): Promi
     .join('')
     .trim();
   if (text) await append(context, 'summary', { text, through: lastPerson.seq - 1 });
-  await context.store.spend(context.owner, today(), total(reply.usage));
+  await context.store.spend(context.owner, today(), total(reply.usage), costMicrosOf(context.assistant.model, reply.usage));
   return turnWeight(reply.usage);
 }
 
@@ -474,7 +531,7 @@ async function runDelegation(
         context.session.signal,
       );
       childSpent += turnWeight(reply.usage);
-      await context.store.spend(context.owner, today(), total(reply.usage));
+      await context.store.spend(context.owner, today(), total(reply.usage), costMicrosOf(childAssistant.model, reply.usage));
       if (showReasoning && stepReasoning.trim()) reasoningParts.push(stepReasoning.trim());
       for (const block of reply.content) {
         if (block.type === 'text' && typeof block.text === 'string' && block.text.trim()) textParts.push(block.text.trim());
@@ -599,7 +656,7 @@ export async function continueTurn(context: TurnContext): Promise<ConversationSt
           model: context.assistant.model,
           system: context.system,
           tools: context.tools,
-          messages: messagesOf(events, context.assistant.model),
+          messages: messagesOf(events, context.assistant.model, context.attachments),
           maxTokens: MAX_OUTPUT,
           ...(effort ? { effort } : {}),
           ...(last ? { answerOnly: true as const } : {}),
@@ -627,7 +684,7 @@ export async function continueTurn(context: TurnContext): Promise<ConversationSt
         session.signal,
       );
       spent += turnWeight(reply.usage);
-      await context.store.spend(context.owner, today(), total(reply.usage));
+      await context.store.spend(context.owner, today(), total(reply.usage), costMicrosOf(context.assistant.model, reply.usage));
       const uses = reply.content.filter((block) => block.type === 'tool_use') as Array<{
         type: string;
         id: string;
@@ -708,7 +765,7 @@ export async function continueTurn(context: TurnContext): Promise<ConversationSt
     const lost = (error as { usage?: ModelUsage } | null)?.usage;
     if (lost && total(lost) > 0) {
       spent += turnWeight(lost);
-      await context.store.spend(context.owner, today(), total(lost)).catch(() => {});
+      await context.store.spend(context.owner, today(), total(lost), costMicrosOf(context.assistant.model, lost)).catch(() => {});
     }
     if (streamed) await append(context, 'assistant', { content: [{ type: 'text', text: streamed }], model: context.assistant.model });
     if (pendingTools.length) {

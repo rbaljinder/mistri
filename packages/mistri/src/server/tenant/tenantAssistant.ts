@@ -306,6 +306,7 @@ export function createTenantAssistant(options: TenantAssistantOptions) {
       loop: () => loop,
       ...(propose ? { propose } : {}),
       ...(policy?.tokensPerTenantPerDay === undefined ? {} : { tokensPerTenantPerDay: policy.tokensPerTenantPerDay }),
+      ...(policy?.usdPerTenantPerDay === undefined ? {} : { usdPerTenantPerDay: policy.usdPerTenantPerDay }),
       withdrawn: async () => ((await offeredLive(tenantId)) ? undefined : 'The assistant was turned off for this customer.'),
     };
   };
@@ -317,8 +318,21 @@ export function createTenantAssistant(options: TenantAssistantOptions) {
     return (await storeOf()).purge(app.id, retentionCutoff(now(), days));
   };
 
+  /** Estimated assistant USD spend for `tenantId` on the UTC day of `nowMs` (returns 0 if store is unavailable). */
+  const spentTodayUsd = async (tenantId: string, nowMs = now()): Promise<number> => {
+    if (!app.assistant || !tenantId || tenantId === PLATFORM_TENANT_ID) return 0;
+    try {
+      const day = new Date(nowMs).toISOString().slice(0, 10);
+      const totals = await (await storeOf()).spent({ app: app.id, tenant: tenantId, account: '__tenant__' }, day);
+      return totals.tenantUsd;
+    } catch {
+      return 0;
+    }
+  };
+
   return Object.freeze({
     offered,
+    spentTodayUsd,
     handles: (path: string) => ASSISTANT_PATHS.has(path),
     async handle(req: IncomingMessage, res: ServerResponse, url: URL, path: string): Promise<void> {
       const bound = binding();

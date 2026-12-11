@@ -190,6 +190,7 @@ export function resolveDashboard(
         s.kind === 'domains' ||
         s.kind === 'usage' ||
         s.kind === 'auditLog' ||
+        s.kind === 'sso' ||
         s.kind === 'command'
       )
         return s;

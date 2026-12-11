@@ -52,7 +52,16 @@ import { ActionOutcomes, type ActionOutcome as ActionOutcomeReport } from './Act
 import { approveProposal, dismissProposal } from '../proposalDecisions.js';
 import { commandRevision } from './sdk/proposalCommands.js';
 import { ASSISTANT_PAGE, dashViewKey, formViewKey } from '@mistriwork/kit/client/components/appRooms.js';
+import { formatBytes } from '@mistriwork/kit/client/locale.js';
 import { startersHere } from '../../shared/appAssistant.js';
+import {
+  ASSISTANT_ATTACHMENT_MIME_TYPES,
+  DEFAULT_ATTACHMENT_MAX_BYTES,
+  DEFAULT_ATTACHMENT_MAX_FILES,
+  sanitizeAttachmentFilename,
+  type AssistantAttachment,
+  type AssistantAttachmentMediaType,
+} from '../../shared/appAssistantAttachments.js';
 import { formProps } from '@mistriwork/kit/client/insert.js';
 import { formShownFields } from '@mistriwork/engine/shared/form.js';
 import { ownedBy } from '@mistriwork/kit/client/requestIdentity.js';
@@ -459,6 +468,28 @@ export function AssistantRoom({ conversation }: { conversation?: string }) {
 const spotOf = (entry: ReturnType<typeof useWalk>[number] | undefined): string =>
   JSON.stringify(entry ? [entry.kind, entry.table, entry.key, entry.view, entry.pageId] : null);
 
+async function fileToBase64(file: File): Promise<string> {
+  if (typeof file.arrayBuffer === 'function') {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let binary = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+    }
+    return btoa(binary);
+  }
+  return await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      const comma = result.indexOf(',');
+      resolve(comma >= 0 ? result.slice(comma + 1) : result);
+    };
+    reader.onerror = () => reject(reader.error ?? new Error());
+    reader.readAsDataURL(file);
+  });
+}
+
 function Assistant({ app, record, mode, onClose, conversation: addressed, ask, handoff }: AssistantProps) {
   const room = mode === 'page';
   const owner = assistantOwner();
@@ -476,6 +507,8 @@ function Assistant({ app, record, mode, onClose, conversation: addressed, ask, h
   const [initialRunId, setInitialRunId] = useState<string | null>(null);
   const [highlightedCitation, setHighlightedCitation] = useState<number | null>(null);
   const [text, setText] = useState('');
+  const [attachments, setAttachments] = useState<AssistantAttachment[]>([]);
+  const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const [editing, setEditing] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [running, setRunning] = useState<string | undefined>();
@@ -493,6 +526,7 @@ function Assistant({ app, record, mode, onClose, conversation: addressed, ask, h
   const [deletingOpen, setDeletingOpen] = useState(false);
   const appPayload = activeApp() as AppPayloadApp | null;
   const assistantConfig = appPayload?.assistant;
+  const attachmentCfg = assistantConfig?.attachments;
   const allowedPresentations: readonly PanelPresentation[] = useMemo(() => {
     const configured = assistantConfig?.presentations?.filter((m): m is PanelPresentation =>
       ALL_PRESENTATIONS.includes(m as PanelPresentation),
@@ -524,6 +558,7 @@ function Assistant({ app, record, mode, onClose, conversation: addressed, ask, h
   const stop = useRef<AbortController | null>(null);
   const body = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
   const frame = useRef<HTMLElement>(null);
   const queryClient = useQueryClient();
   const walk = useWalk();
@@ -823,8 +858,53 @@ function Assistant({ app, record, mode, onClose, conversation: addressed, ask, h
     [app, queryClient, room],
   );
 
-  const say_ = (said: string) => {
-    if (!said || busy) return;
+  const allowedMimeTypes = attachmentCfg?.accept ?? ASSISTANT_ATTACHMENT_MIME_TYPES;
+  const maxAttachments = attachmentCfg?.maxFiles ?? DEFAULT_ATTACHMENT_MAX_FILES;
+  const maxAttachmentBytes = attachmentCfg?.maxBytesPerFile ?? DEFAULT_ATTACHMENT_MAX_BYTES;
+
+  const handleFilesSelected = async (list: FileList | null) => {
+    if (!list?.length || !attachmentCfg) return;
+    setAttachmentError(null);
+    const chosen = Array.from(list);
+    if (attachments.length + chosen.length > maxAttachments) {
+      setAttachmentError(say('attachmentTooMany', { max: maxAttachments }));
+      if (fileInput.current) fileInput.current.value = '';
+      return;
+    }
+    const added: AssistantAttachment[] = [];
+    for (const file of chosen) {
+      const mime = file.type.trim().toLowerCase();
+      if (!(allowedMimeTypes as readonly string[]).includes(mime)) {
+        setAttachmentError(say('attachmentUnsupported'));
+        continue;
+      }
+      if (file.size <= 0 || file.size > maxAttachmentBytes) {
+        setAttachmentError(say('attachmentTooLarge', { name: file.name, limit: formatBytes(maxAttachmentBytes) }));
+        continue;
+      }
+      try {
+        const dataBase64 = await fileToBase64(file);
+        added.push({
+          name: sanitizeAttachmentFilename(file.name) || 'attachment',
+          mediaType: mime as AssistantAttachmentMediaType,
+          dataBase64,
+          sizeBytes: file.size,
+        });
+      } catch {
+        setAttachmentError(say('attachmentReadFailed', { name: file.name }));
+      }
+    }
+    if (added.length) setAttachments((prev) => [...prev, ...added].slice(0, maxAttachments));
+    if (fileInput.current) fileInput.current.value = '';
+  };
+
+  const removeAttachment = (index: number) => {
+    setAttachments((prev) => prev.filter((_, i) => i !== index));
+    setAttachmentError(null);
+  };
+
+  const say_ = (said: string, withAttachments: readonly AssistantAttachment[] = []) => {
+    if ((!said && !withAttachments.length) || busy) return;
     let next = items;
     const request: Record<string, unknown> = { text: said, ...(conversation ? { conversation } : {}), ...askMode };
     if (editing !== null) {
@@ -832,16 +912,22 @@ function Assistant({ app, record, mode, onClose, conversation: addressed, ask, h
       if (at >= 0) next = cutAt(items, at);
       request.edit = editing;
     }
+    if (withAttachments.length) request.attachments = withAttachments;
     if (context && withRecord) request.context = { resource: context.resource, key: context.key };
     if (pageCtx.active.length) request.pageContext = pageCtx.active.map(({ label, summary }) => ({ label, summary }));
     if (assistantConfig?.effortPicker) request.effort = effort;
     if (activeAgent) request.agent = activeAgent.id;
-    setItems([...next, { type: 'person', text: said }]);
+    const meta = withAttachments.length
+      ? withAttachments.map(({ name, mediaType, sizeBytes }) => ({ name, mediaType, sizeBytes }))
+      : undefined;
+    setItems([...next, { type: 'person', text: said, ...(meta ? { attachments: meta } : {}) }]);
     setText('');
+    setAttachments([]);
+    setAttachmentError(null);
     setEditing(null);
     void run('/api/assistant/turn', request);
   };
-  const send = () => say_(text.trim());
+  const send = () => say_(text.trim(), attachments);
   const retry = () => {
     const at = items.map((item) => item.type).lastIndexOf('person');
     if (at < 0 || !conversation) return;
@@ -925,6 +1011,8 @@ function Assistant({ app, record, mode, onClose, conversation: addressed, ask, h
     setRunsOpen(false);
     setAsking(false);
     setCanvasEntry(null);
+    setAttachments([]);
+    setAttachmentError(null);
     if (room) {
       go(assistantEntry(id), 'push');
       return;
@@ -940,6 +1028,8 @@ function Assistant({ app, record, mode, onClose, conversation: addressed, ask, h
     setRunsOpen(false);
     setAsking(false);
     setCanvasEntry(null);
+    setAttachments([]);
+    setAttachmentError(null);
     if (room) {
       if (conversation) go(assistantEntry(), 'push');
       return;
@@ -1074,7 +1164,7 @@ function Assistant({ app, record, mode, onClose, conversation: addressed, ask, h
   const titled = room && conversation ? conversations.data?.conversations.find((each) => each.id === conversation) : undefined;
   const heading = asking ? say('ask') : titled?.title || say('assistant');
   const starting = ready && items.length === 0 && !(conversation && opened.isPending);
-  const canSend = Boolean(text.trim()) && ready && !waiting;
+  const canSend = Boolean(text.trim() || attachments.length > 0) && ready && !waiting;
   const surfaceWords = {
     sidebar: say('dockSidebar'),
     floating: say('floatingWindow'),
@@ -1190,7 +1280,17 @@ function Assistant({ app, record, mode, onClose, conversation: addressed, ask, h
                     key={`p${at}`}
                     className={`assistant-person${editing !== null && item.seq === editing ? ' assistant-person-editing' : ''}`}
                   >
-                    <p>{item.text}</p>
+                    {item.attachments && item.attachments.length > 0 && (
+                      <div className="assistant-person-attachments" role="group" aria-label={say('attachmentsGroup')}>
+                        {item.attachments.map((att, attIdx) => (
+                          <span key={`${att.name}:${attIdx}`} className="assistant-attachment-chip">
+                            <span className="assistant-attachment-name">{att.name}</span>
+                            <span className="assistant-attachment-size">{formatBytes(att.sizeBytes)}</span>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {item.text && <p>{item.text}</p>}
                     {!busy && !waiting && (
                       <div className="assistant-person-tools">
                         {item.seq !== undefined && (
@@ -1313,6 +1413,30 @@ function Assistant({ app, record, mode, onClose, conversation: addressed, ask, h
             </div>
           )}
           {!listing && <PageContextChips entries={pageCtx.active} onDismiss={pageCtx.dismiss} />}
+          {!listing && attachments.length > 0 && (
+            <div className="assistant-attachments" role="group" aria-label={say('attachmentsGroup')}>
+              {attachments.map((att, index) => (
+                <span key={`${att.name}:${index}`} className="assistant-attachment-chip">
+                  <span className="assistant-attachment-name">{att.name}</span>
+                  <span className="assistant-attachment-size">{formatBytes(att.sizeBytes)}</span>
+                  <button
+                    type="button"
+                    className="ghost"
+                    aria-label={say('removeAttachment', { name: att.name })}
+                    title={say('removeAttachment', { name: att.name })}
+                    onClick={() => removeAttachment(index)}
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+          {!listing && attachmentError && (
+            <p className="assistant-attachment-error" role="alert">
+              {attachmentError}
+            </p>
+          )}
           {editing !== null && (
             <div className="assistant-context">
               <span>{say('editing')}</span>
@@ -1337,7 +1461,7 @@ function Assistant({ app, record, mode, onClose, conversation: addressed, ask, h
               </p>
             )}
             <div
-              className={`assistant-compose-box${(assistantConfig?.effortPicker || agents.length > 1) && !listing ? ' assistant-compose-rich' : ''}`}
+              className={`assistant-compose-box${(assistantConfig?.effortPicker || agents.length > 1 || Boolean(attachmentCfg)) && !listing ? ' assistant-compose-rich' : ''}`}
             >
               <textarea
                 ref={box}
@@ -1352,8 +1476,30 @@ function Assistant({ app, record, mode, onClose, conversation: addressed, ask, h
                 onKeyDown={onKey}
               />
               <div className="assistant-compose-bar">
-                {(agents.length > 1 || assistantConfig?.effortPicker) && !listing ? (
+                {(agents.length > 1 || assistantConfig?.effortPicker || Boolean(attachmentCfg)) && !listing ? (
                   <div className="assistant-compose-meta">
+                    {attachmentCfg ? (
+                      <>
+                        <input
+                          ref={fileInput}
+                          type="file"
+                          className="visually-hidden"
+                          multiple
+                          accept={allowedMimeTypes.join(',')}
+                          aria-label={say('attachFiles')}
+                          onChange={(event) => void handleFilesSelected(event.target.files)}
+                        />
+                        <Button
+                          size="xs"
+                          variant="ghost"
+                          disabled={!ready || busy || Boolean(waiting && !busy) || attachments.length >= maxAttachments}
+                          ariaLabel={say('attachFiles')}
+                          onClick={() => fileInput.current?.click()}
+                        >
+                          {say('attachFile')}
+                        </Button>
+                      </>
+                    ) : null}
                     {agents.length > 1 && activeAgent ? (
                       <div className="assistant-agent-picker">
                         <Select<string>

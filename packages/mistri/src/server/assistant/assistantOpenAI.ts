@@ -25,9 +25,37 @@ const API = 'https://api.openai.com/v1/chat/completions';
 const MODEL_DEADLINE_MS = 300_000;
 const COMPLETION_TOKEN_MODEL = /^(o[1-9]|gpt-5)/i;
 
+function openaiUserParts(blocks: readonly ModelBlock[]): Array<Record<string, unknown>> | undefined {
+  let hasMedia = false;
+  const parts: Array<Record<string, unknown>> = [];
+  for (const block of blocks) {
+    if (block.type === 'text' && typeof block.text === 'string' && block.text) {
+      parts.push({ type: 'text', text: block.text });
+    } else if (block.type === 'image' && block.source && typeof block.source === 'object') {
+      const src = block.source as { media_type?: unknown; data?: unknown };
+      if (typeof src.media_type === 'string' && typeof src.data === 'string') {
+        hasMedia = true;
+        parts.push({ type: 'image_url', image_url: { url: `data:${src.media_type};base64,${src.data}` } });
+      }
+    } else if (block.type === 'document' && block.source && typeof block.source === 'object') {
+      const src = block.source as { media_type?: unknown; data?: unknown };
+      if (typeof src.media_type === 'string' && typeof src.data === 'string') {
+        hasMedia = true;
+        const filename = typeof block.name === 'string' && block.name.trim() ? block.name.trim() : 'document.pdf';
+        parts.push({ type: 'file', file: { filename, file_data: `data:${src.media_type};base64,${src.data}` } });
+      }
+    }
+  }
+  return hasMedia ? parts : undefined;
+}
+
 /** One OpenAI chat message, as the request's blocks become it. */
 function messageOf(message: ModelMessage): Record<string, unknown> {
   if (typeof message.content === 'string') return { role: message.role, content: message.content };
+  if (message.role === 'user') {
+    const parts = openaiUserParts(message.content);
+    if (parts) return { role: 'user', content: parts };
+  }
   const texts: string[] = [];
   const toolCalls: Array<Record<string, unknown>> = [];
   const toolResults: Array<Record<string, unknown>> = [];
@@ -59,13 +87,18 @@ export function openaiBody(
 ): Record<string, unknown> {
   const messages: Array<Record<string, unknown>> = [{ role: 'system', content: request.system }];
   for (const message of request.messages) {
-    const converted = messageOf(message);
     if (message.role === 'user' && typeof message.content !== 'string') {
       const blocks = message.content as ModelBlock[];
       const results = blocks.filter((block) => block.type === 'tool_result');
       if (results.length) {
-        const texts = blocks.filter((block) => block.type === 'text' && typeof block.text === 'string');
-        if (texts.length) messages.push({ role: 'user', content: texts.map((block) => block.text).join('') });
+        const nonResults = blocks.filter((block) => block.type !== 'tool_result');
+        const mediaParts = openaiUserParts(nonResults);
+        if (mediaParts) {
+          messages.push({ role: 'user', content: mediaParts });
+        } else {
+          const texts = nonResults.filter((block) => block.type === 'text' && typeof block.text === 'string');
+          if (texts.length) messages.push({ role: 'user', content: texts.map((block) => block.text).join('') });
+        }
         for (const block of results)
           messages.push({
             role: 'tool',
@@ -75,7 +108,7 @@ export function openaiBody(
         continue;
       }
     }
-    messages.push(converted);
+    messages.push(messageOf(message));
   }
   const useMaxCompletionTokens = Boolean(request.effort) || COMPLETION_TOKEN_MODEL.test(request.model);
   const promptCacheKey = request.promptCacheKey?.trim() || options?.promptCacheKey?.trim();

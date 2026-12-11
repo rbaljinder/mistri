@@ -42,7 +42,10 @@ import { captureRecordWriteRefresh } from './recordWriteRefresh.js';
 import { connectionGeneration } from './connectionTransition.js';
 import { plural } from './locale.js';
 import { say } from './copy/record/write.js';
+import { humanName } from '@mistriwork/engine/shared/model.js';
 import { isJsonType } from '@mistriwork/engine/shared/schema.js';
+import { pathEqualityFilter } from './resourceRequests.js';
+import { dismissEditNotice, liveKeyText } from './liveState.js';
 import { addHostListener, portalRoot, shellBody } from './shellHost.js';
 
 setRecordMutationPendingProbe(recordAutosavePending);
@@ -197,6 +200,7 @@ export function suspendDraft(draft) {
   if (draft === staged) cancelRecordAutosave();
   drafts.suspend(draft);
   feedback.delete(draft);
+  conflicts.delete(draft);
   if (draft === staged) staged = emptyDraft();
   if (retained) toast(say('unsavedChangesWereRetained'), 'info');
 }
@@ -260,6 +264,8 @@ export function discardStaged() {
   cancelRecordAutosave();
   editErrors.delete(staged);
   clearServerErrors(staged);
+  conflicts.delete(staged);
+  baseRows.delete(staged);
   discards.set(staged, (discards.get(staged) ?? 0) + 1);
   if (staged.connection === (state.activeConnection ?? null)) {
     staged.values = {};
@@ -280,6 +286,28 @@ export { booleanChoices, canEditRow };
    read this store and tick with it. */
 const listeners = new Set();
 const feedback = new WeakMap();
+/** @type {WeakMap<import('./recordDrafts.js').RecordDraft, Record<string, unknown>>} */
+const baseRows = new WeakMap();
+/**
+ * @typedef {{
+ *   table: import('@mistriwork/engine/shared/schema.js').TableMeta,
+ *   tableName: string,
+ *   key: Record<string, unknown>,
+ *   connection: string | null,
+ *   staging: Record<string, unknown>,
+ *   base: Record<string, unknown>,
+ *   yours: Record<string, unknown>,
+ *   theirs: Record<string, unknown>,
+ *   fieldLabels: Record<string, string>,
+ *   versionColumn?: string,
+ *   latestVersion?: unknown,
+ *   saving: boolean,
+ *   error: string | null,
+ *   onDone?: (opts?: { inPlace?: boolean }) => void,
+ * }} ActiveConflict
+ */
+/** @type {WeakMap<import('./recordDrafts.js').RecordDraft, ActiveConflict>} */
+const conflicts = new WeakMap();
 const discards = new WeakMap();
 /** @type {WeakMap<import('./recordDrafts.js').RecordDraft, Readonly<Record<string, string>>>} */
 const editErrors = new WeakMap();
@@ -313,6 +341,8 @@ export const stagedVersion = () => version + updateAttempts.version();
 /** @returns {import('./updateAttempts.js').UpdateAttempt | undefined} */
 export const stagedAttempt = (table, key) => updateAttempts.get({ connection: state.activeConnection ?? null, table, key });
 export const stagedFeedback = (table, key) => (sameRow(table, key) ? feedback.get(staged) : undefined);
+/** @returns {ActiveConflict | undefined} */
+export const stagedConflict = (table, key) => (sameRow(table, key) ? conflicts.get(staged) : undefined);
 export const stagedDiscardVersion = (table, key) => (sameRow(table, key) ? (discards.get(staged) ?? 0) : 0);
 /** @returns {Readonly<Record<string, string>>} */
 export const stagedEditErrors = (tableId, key) => (sameRow(tableId, key) ? draftErrors(staged) : noEditErrors);
@@ -462,8 +492,9 @@ export const pendingColumns = () => Object.keys(staged.values);
 /**
  * Stage one change. Typing a value and then typing the original back is not
  * a change. Exported for the editor component.
+ * @param {Record<string, unknown>} [row]
  */
-export function stage(table, key, column, value, original) {
+export function stage(table, key, column, value, original, row) {
   const known = table.columns?.find((c) => c.name === column.name);
   // A declared transition moves only through the record's actions.
   if (column.writable === false || column.changesBy === 'actions' || known?.writable === false || known?.changesBy === 'actions') return;
@@ -473,6 +504,16 @@ export function stage(table, key, column, value, original) {
   activateDraft(table, key);
   if (staged.needsReview) return;
   feedback.delete(staged);
+  conflicts.delete(staged);
+  if (row && typeof row === 'object') {
+    const existingBase = baseRows.get(staged);
+    if (!existingBase) baseRows.set(staged, { ...row });
+    else {
+      for (const [col, val] of Object.entries(row)) {
+        if (!Object.hasOwn(existingBase, col)) existingBase[col] = val;
+      }
+    }
+  }
   // An edited field is the reader's answer to its mark; the others keep theirs.
   clearServerError(staged, column.name);
   if (Object.hasOwn(staged.originals, column.name)) original = staged.originals[column.name];
@@ -701,15 +742,67 @@ export async function applyStaged(table, key, onDone = undefined, options = {}) 
       if (!blur) toast(say('theRecordConnectionOrTable'), 'error');
       return;
     }
+    const versionCol = versionColumnOf(currentTable);
+    const expected = comparable(table, originals);
     /** @type {(() => void) | undefined} */
     let acknowledged;
-    const result = await updateAttempts.run({ connection: connection ?? null, table: table.id, key }, values, () => {
+    let conflictRefusal = false;
+    const result = await updateAttempts.run({ connection: connection ?? null, table: table.id, key }, values, async () => {
       if (!dispatchCurrent()) throw Object.assign(new Error(say('theRecordChangedBefore')), { outcome: 'not_applied' });
       if (app) acknowledged = captureRecordWriteRefresh(table.id, key);
-      return api('/api/update', { ...ownedBy(connection), table: table.id, key, values, expected: comparable(table, originals) });
+      try {
+        const reply = await api('/api/update', { ...ownedBy(connection), table: table.id, key, values, expected });
+        if (isConflictReply(reply)) conflictRefusal = true;
+        return reply;
+      } catch (error) {
+        if (isConflictError(error)) conflictRefusal = true;
+        throw error;
+      }
     });
     if (result.kind !== 'applied') {
       if (result.kind === 'rejected') captured.manualSaveRequired = true;
+      if (result.kind === 'rejected' && conflictRefusal && current() && shell().slots.RecordConflictDialog) {
+        const capturedBaseRow = baseRows.get(captured);
+        const fetched = await fetchLatestRecordRow(currentTable, key, connection, capturedBaseRow, values, versionCol?.name).catch(
+          () => null,
+        );
+        if (fetched?.latestRow && current()) {
+          const base = Object.create(null);
+          const yours = Object.create(null);
+          const theirs = Object.create(null);
+          const fieldLabels = Object.create(null);
+          for (const col of fetched.fetchColumns) {
+            const baseVal = Object.hasOwn(originals, col)
+              ? originals[col]
+              : capturedBaseRow && Object.hasOwn(capturedBaseRow, col)
+                ? capturedBaseRow[col]
+                : fetched.latestRow[col];
+            base[col] = baseVal;
+            yours[col] = Object.hasOwn(values, col) ? values[col] : baseVal;
+            theirs[col] = fetched.latestRow[col];
+            fieldLabels[col] = columnLabel(currentTable.id, col) ?? humanName(col);
+          }
+          conflicts.set(captured, {
+            table: currentTable,
+            tableName: currentTable.name,
+            key,
+            connection,
+            staging,
+            base,
+            yours,
+            theirs,
+            fieldLabels,
+            versionColumn: versionCol?.name,
+            latestVersion: versionCol ? fetched.latestRow[versionCol.name] : undefined,
+            saving: false,
+            error: null,
+            onDone,
+          });
+          feedback.delete(captured);
+          tell();
+          return;
+        }
+      }
       if (app && current() && result.kind === 'rejected') {
         /* The draft stays as it was; the fields the server named are marked
            on it, and nothing is retried — a blur save included. */
@@ -745,10 +838,12 @@ export async function applyStaged(table, key, onDone = undefined, options = {}) 
     if (!Object.keys(captured.values).length) {
       captured.needsReview = false;
       captured.manualSaveRequired = false;
+      baseRows.delete(captured);
       editErrors.delete(captured);
     }
     // What a refusal said was about the values it saw; these were written.
     clearServerErrors(captured);
+    conflicts.delete(captured);
     if (!queued) acknowledged?.();
     // History follows the original owner even if another record is now open.
     if (
@@ -811,6 +906,192 @@ export async function applyStaged(table, key, onDone = undefined, options = {}) 
       autosaveIdentity = undefined;
       autosaveOwner = undefined;
     }
+    applying = false;
+    tell();
+  }
+}
+
+const VERSION_COLUMN_RE = /^(version|lock_version|row_version|rowversion|revision)$/i;
+/** @param {import('@mistriwork/engine/shared/schema.js').TableMeta} table */
+const versionColumnOf = (table) => table.columns?.find((column) => VERSION_COLUMN_RE.test(column.name));
+/** @param {unknown} code */
+const isConflictCode = (code) => code === 'record_conflict' || code === 'version_conflict';
+/** @param {unknown} reply */
+function isConflictReply(reply) {
+  if (!reply || typeof reply !== 'object' || Array.isArray(reply)) return false;
+  const obj = /** @type {{ outcome?: unknown, code?: unknown, errors?: unknown }} */ (reply);
+  if (obj.outcome !== 'rejected') return false;
+  if (isConflictCode(obj.code)) return true;
+  if (Array.isArray(obj.errors) && obj.errors[0] && typeof obj.errors[0] === 'object') {
+    return isConflictCode(/** @type {{ code?: unknown }} */ (obj.errors[0]).code);
+  }
+  return false;
+}
+/** @param {unknown} error */
+function isConflictError(error) {
+  if (!error || typeof error !== 'object') return false;
+  const obj = /** @type {{ code?: unknown, status?: unknown }} */ (error);
+  return isConflictCode(obj.code) || (obj.status === 409 && obj.code === undefined);
+}
+
+/**
+ * Fetch the latest saved row for a record after a 409 conflict so 3-way diffing compares against current server state.
+ * @param {import('@mistriwork/engine/shared/schema.js').TableMeta} table
+ * @param {Record<string, unknown>} key
+ * @param {string | null} connection
+ * @param {Record<string, unknown> | undefined} baseRow
+ * @param {Record<string, unknown>} values
+ * @param {string | undefined} versionColumn
+ */
+async function fetchLatestRecordRow(table, key, connection, baseRow, values, versionColumn) {
+  const readableNames = new Set((table.columns ?? []).map((column) => column.name));
+  const candidateNames = new Set([...Object.keys(values), ...Object.keys(baseRow ?? {}), ...(versionColumn ? [versionColumn] : [])]);
+  const fetchColumns = [...candidateNames].filter((name) => readableNames.has(name));
+  if (!fetchColumns.length) return { latestRow: null, fetchColumns };
+  const reply = /** @type {{ rows?: Array<Record<string, unknown>> } | null} */ (
+    await api('/api/view/run', {
+      ...ownedBy(connection),
+      count: 'none',
+      view: {
+        id: `conflict:${table.id}`,
+        name: table.name,
+        base: table.id,
+        columns: fetchColumns.map((path) => ({ path })),
+        filter: pathEqualityFilter(key),
+        limit: 1,
+      },
+    })
+  );
+  return { latestRow: reply?.rows?.[0] ?? null, fetchColumns };
+}
+
+/**
+ * Close the active conflict dialog while keeping the user's unsaved draft intact.
+ * @param {import('@mistriwork/engine/shared/schema.js').TableMeta} table
+ * @param {Record<string, unknown>} key
+ */
+export function dismissConflict(table, key) {
+  if (!sameRow(table.id, key)) return;
+  if (conflicts.delete(staged)) tell();
+}
+
+/**
+ * Retry a conflicted record update with the reader's chosen merged values and latest server expectations.
+ * @param {import('@mistriwork/engine/shared/schema.js').TableMeta} table
+ * @param {Record<string, unknown>} key
+ * @param {import('./shellMode.js').RecordConflictResolution} resolution
+ */
+export async function resolveConflict(table, key, resolution) {
+  if (!sameRow(table.id, key) || applying) return;
+  const captured = staged;
+  const active = conflicts.get(captured);
+  if (!active || active.saving) return;
+  const currentTable = state.schema?.tables ? state.schema.tables.find((candidate) => candidate.id === table.id) : table;
+  if (!currentTable) return;
+  const identity = captureSessionIdentity();
+  const connection = active.connection;
+  const app = prefersPages();
+  const current = () => identity === sessionIdentity() && captured === staged && sameRow(table.id, key) && state.canWrite;
+  const resolveKey = { ...active.key };
+  const inputs = captured.inputs;
+  /** @param {Record<string, unknown>} appliedValues */
+  const finishClean = (appliedValues) => {
+    conflicts.delete(captured);
+    for (const column of Object.keys(active.staging)) {
+      delete captured.values[column];
+      delete captured.originals[column];
+      if (captured.folds) delete captured.folds[column];
+    }
+    for (const column of Object.keys(resolution.resolved)) {
+      delete captured.values[column];
+      delete captured.originals[column];
+    }
+    if (!Object.keys(captured.values).length) {
+      captured.needsReview = false;
+      captured.manualSaveRequired = false;
+      baseRows.delete(captured);
+      editErrors.delete(captured);
+    }
+    clearServerErrors(captured);
+    feedback.delete(captured);
+    dismissEditNotice(table.id, liveKeyText(resolveKey));
+    tell();
+    if (current()) {
+      const mergedCols = Object.keys(resolution.resolved);
+      if (app) feedback.set(captured, { phase: 'saved', message: say('changesSaved'), identity, columns: mergedCols });
+      else toast(say('changesSaved'), 'ok');
+      confirmSaved(inputs, { ...resolution.resolved, ...appliedValues });
+      active.onDone?.({ inPlace: false });
+    }
+  };
+  if (!resolution.hasChangesToSave || !Object.keys(resolution.values).length) {
+    if (app) captureRecordWriteRefresh(table.id, resolveKey)();
+    finishClean({});
+    return;
+  }
+  active.saving = true;
+  active.error = null;
+  applying = true;
+  tell();
+  try {
+    /** @type {(() => void) | undefined} */
+    let acknowledged;
+    let conflictRefusal = false;
+    const valuesToWrite = /** @type {Record<string, string | number | boolean | null>} */ ({ ...resolution.values });
+    const expectedToSend = comparable(currentTable, { ...resolution.expected });
+    const result = await updateAttempts.run(
+      { connection: connection ?? null, table: table.id, key: resolveKey },
+      valuesToWrite,
+      async () => {
+        if (!current()) throw Object.assign(new Error(say('theRecordChangedBefore')), { outcome: 'not_applied' });
+        if (app) acknowledged = captureRecordWriteRefresh(table.id, resolveKey);
+        try {
+          const reply = await api('/api/update', {
+            ...ownedBy(connection),
+            table: table.id,
+            key: /** @type {import('@mistriwork/engine/shared/resourceHttp.js').HttpRecordKey} */ (resolveKey),
+            values: valuesToWrite,
+            expected: expectedToSend,
+          });
+          if (isConflictReply(reply)) conflictRefusal = true;
+          return reply;
+        } catch (error) {
+          if (isConflictError(error)) conflictRefusal = true;
+          throw error;
+        }
+      },
+    );
+    if (result.kind !== 'applied') {
+      active.saving = false;
+      if (result.kind === 'rejected' && conflictRefusal && current()) {
+        const refreshed = await fetchLatestRecordRow(
+          currentTable,
+          resolveKey,
+          connection,
+          baseRows.get(captured),
+          active.yours,
+          active.versionColumn,
+        ).catch(() => null);
+        if (refreshed?.latestRow) {
+          const nextTheirs = Object.create(null);
+          for (const col of Object.keys(active.base)) {
+            nextTheirs[col] = Object.hasOwn(refreshed.latestRow, col) ? refreshed.latestRow[col] : active.theirs[col];
+          }
+          active.theirs = nextTheirs;
+          if (active.versionColumn) active.latestVersion = refreshed.latestRow[active.versionColumn];
+        }
+      }
+      active.error = result.message;
+      tell();
+      return;
+    }
+    if (result.queued !== true) acknowledged?.();
+    finishClean(result.applied);
+  } catch (err) {
+    active.saving = false;
+    active.error = err instanceof Error ? err.message : String(err);
+    tell();
+  } finally {
     applying = false;
     tell();
   }

@@ -74,7 +74,7 @@ interface BuiltApp {
   out: string;
 }
 
-export type DeployTargetName = 'cloudflare' | 'cloudrun' | 'ecs';
+export type DeployTargetName = 'cloudflare' | 'cloudrun' | 'ecs' | 'fly' | 'k8s';
 
 export interface ExecOptions {
   cwd: string;
@@ -92,8 +92,8 @@ export interface DeployRunner {
    */
   wrangler(args: string[], options: { cwd: string; inherit?: boolean; stream?: boolean }): Promise<Exec>;
   /**
-   * Run an external platform CLI (`docker`, `gcloud`, `aws`, etc.) in `cwd`. Optional on legacy Cloudflare-only fake
-   * runners; `realRunner` always provides it.
+   * Run an external platform CLI (`docker`, `gcloud`, `aws`, `flyctl`, `kubectl`, etc.) in `cwd`. Optional on legacy
+   * Cloudflare-only fake runners; `realRunner` always provides it.
    */
   exec?(command: string, args: string[], options: ExecOptions): Promise<Exec>;
   /** One HTTP request, redirects NOT followed (a 3xx is returned with its `location`); a network failure is `{ error }`, never a throw. */
@@ -127,7 +127,7 @@ export interface DeployRunner {
 
 /** `deploy/<target>/mistri-deploy.json` (or `mistri.deploy.json`): the build request, environment overlays, and secret names a deploy needs. */
 export interface DeployConfig {
-  /** Target host (`cloudflare`, `cloudrun`, or `ecs`). Omitted defaults to `cloudflare` for existing projects. */
+  /** Target host (`cloudflare`, `cloudrun`, `ecs`, `fly`, or `k8s`). Omitted defaults to `cloudflare` for existing projects. */
   target?: DeployTargetName;
   /** Resolved deployment environment name when loaded with `--env <name>` (e.g. `staging`, `production`). */
   environment?: string;
@@ -177,13 +177,27 @@ export interface DeployConfig {
   securityGroups?: readonly string[];
   image?: string;
   secretPrefix?: string;
+  /** Fly.io VM sizing & machine stop behavior overrides. */
+  vmSize?: string;
+  autoStopMachines?: boolean | 'off' | 'stop' | 'suspend';
+  minMachinesRunning?: number;
+  /** Kubernetes namespace, Ingress host/TLS, resource requests/limits, and Secret ref overrides. */
+  namespace?: string;
+  host?: string;
+  tlsSecret?: string;
+  ingressClass?: string;
+  cpuRequest?: string;
+  cpuLimit?: string;
+  memoryRequest?: string;
+  memoryLimit?: string;
+  secretName?: string;
 }
 
 export interface DeployFlags {
   dir: string;
   /** True when the user explicitly passed `--dir <dir>`. */
   dirExplicit?: boolean;
-  /** Target host explicitly selected via `--target <cloudflare|cloudrun|ecs>`. */
+  /** Target host explicitly selected via `--target <cloudflare|cloudrun|ecs|fly|k8s>`. */
   target?: DeployTargetName;
   /** Named environment overlay (`--env <name>`, e.g. `staging`, `production`). */
   env?: string;
@@ -200,13 +214,19 @@ export interface DeployFlags {
   verbose: boolean;
   /** `deploy verify`: restart the container until it reports the fingerprint, as a deploy does. */
   roll: boolean;
+  /** `deploy verify --local`: run automated local/runtime HTTP production-readiness contract checks. */
+  local?: boolean;
+  /** `deploy verify --url <origin>`: explicit origin URL for runtime contract verification. */
+  url?: string;
+  /** `deploy verify --timeout <ms>`: per-request HTTP timeout in milliseconds. */
+  timeoutMs?: number;
   backupCheck?: string;
   smoke?: string;
   rollTimeoutMs: number;
   restartTokenEnv: string;
   /** Optional path or inline JSON snapshot of current live state for `mistri deploy plan`. */
   current?: string;
-  /** Emit machine-readable JSON output (`mistri deploy plan --json` / `mistri deploy doctor --json`). */
+  /** Emit machine-readable JSON output (`mistri deploy plan|doctor|verify --json`). */
   json?: boolean;
 }
 

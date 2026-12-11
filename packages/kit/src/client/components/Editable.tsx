@@ -19,6 +19,7 @@ import {
   cancelRecordAutosave,
   captureRecordAutosaveGuard,
   discardStaged,
+  dismissConflict,
   dismissSaveFeedback,
   draftNeedsReview,
   draftSchemaChanged,
@@ -26,11 +27,13 @@ import {
   pendingColumns,
   refreshEditValidation,
   registerInput,
+  resolveConflict,
   retainedValues,
   resumeDraft,
   sameRow,
   stage,
   stagedAttempt,
+  stagedConflict,
   stagedDiscardVersion,
   stagedEditErrors,
   stagedFeedback,
@@ -61,7 +64,7 @@ import { JsonValue as JsonView } from './JsonValue.js';
 import { jsonValueOf } from './jsonModel.js';
 import { portalRoot } from '../shellHost.js';
 import { onDemand } from './onDemand.js';
-import { liveKeyText, useEditNotice } from '../liveState.js';
+import { liveKeyText, registerEditing, releaseEditNotice, setRecordEditorOpen, useEditNotice } from '../liveState.js';
 
 const LiveEditNotice = onDemand(() => import('./LiveNotices.js'), 'LiveEditNotice', { quiet: true });
 
@@ -275,6 +278,18 @@ export function Editable({ table, row, column, recordKey, onSaved, app = false, 
         node?.querySelector<HTMLElement>('[contenteditable="true"]') ?? node?.querySelector<HTMLElement>('input, textarea, button')
       )?.focus();
   }, [opened]);
+  useEffect(() => {
+    if (!opened || !editorCurrent(isCurrent)) return;
+    const recordText = liveKeyText(recordKey);
+    setRecordEditorOpen(table.id, recordText, column.name, true);
+    const release = registerEditing(() => ({ table: table.id, key: recordKey }));
+    return () => {
+      setRecordEditorOpen(table.id, recordText, column.name, false);
+      release();
+      releaseEditNotice(table.id, recordText);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [opened, table.id, keyText, column.name]);
   useLayoutEffect(() => {
     if (pickerFocusRequested.current && (!display || opened)) input.current?.querySelector<HTMLElement>('input')?.focus();
     pickerFocusRequested.current = false;
@@ -293,7 +308,7 @@ export function Editable({ table, row, column, recordKey, onSaved, app = false, 
     if (applying || column.writable === false || column.changesBy === 'actions' || isAppendOnly(table) || !editorCurrent(isCurrent)) return;
     setSaved(false);
     // An empty box on a nullable column means NULL, not the empty string.
-    stage(table, recordKey, column, next === '' && column.nullable ? null : next, original);
+    stage(table, recordKey, column, next === '' && column.nullable ? null : next, original, row);
     interaction.changed();
     refreshEditValidation(table, recordKey);
     done();
@@ -752,6 +767,24 @@ export function PendingBar({ table, recordKey, onDone, placement, isCurrent }: P
     );
   if (!sameRow(table.id, recordKey) || !pendingCount()) return null;
   const n = pendingCount();
+  const conflict = stagedConflict(table.id, recordKey);
+  const RecordConflictDialog = shell().slots.RecordConflictDialog;
+  const conflictDialog =
+    conflict && RecordConflictDialog ? (
+      <RecordConflictDialog
+        tableName={conflict.tableName}
+        base={conflict.base}
+        yours={conflict.yours}
+        theirs={conflict.theirs}
+        fieldLabels={conflict.fieldLabels}
+        versionColumn={conflict.versionColumn}
+        latestVersion={conflict.latestVersion}
+        saving={conflict.saving}
+        error={conflict.error}
+        onApply={(resolution) => resolveConflict(table, recordKey, resolution)}
+        onCancel={() => dismissConflict(table, recordKey)}
+      />
+    ) : null;
   /* Another person changed this record under the draft: said, and the form is left as it is (liveInvalidate.ts). A
      record room's draft docks at the window's foot, often far below the fields; there the notice hangs from the
      record's head instead, where this bar is drawn (PageHead's .page-pending), so the two read together. Elsewhere
@@ -808,8 +841,12 @@ export function PendingBar({ table, recordKey, onDone, placement, isCurrent }: P
     <>
       {notice}
       {bar}
+      {conflictDialog}
     </>
   ) : (
-    bar
+    <>
+      {bar}
+      {conflictDialog}
+    </>
   );
 }

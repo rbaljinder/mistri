@@ -15,6 +15,7 @@ import {
 } from './appAssistantExternal.js';
 import { parseAssistantSkills, type AppAssistantSkill } from './appAssistantSkills.js';
 import { parseAssistantProvider, parseFallbackModels, type AssistantProvider } from './appAssistantRouting.js';
+import { parseAssistantAttachments, type AppAssistantAttachments } from './appAssistantAttachments.js';
 
 /** The tool core, the same for every App: discovery is a tool, not a preamble. */
 export const ASSISTANT_TOOLS = ['find', 'describe', 'query', 'show', 'run'] as const;
@@ -51,7 +52,9 @@ type AssistantMemoryScope = (typeof ASSISTANT_MEMORY_SCOPES)[number];
 /** The model an App gets unless it names one; the operator's key decides whether any is reachable. */
 const DEFAULT_ASSISTANT_MODEL = 'claude-sonnet-5-5';
 const TOKEN_LIMIT_KEYS = ['tokensPerTurn', 'tokensPerPersonPerDay', 'tokensPerDay'] as const;
-const LIMIT_KEYS = [...TOKEN_LIMIT_KEYS, 'steps'] as const;
+const USD_LIMIT_KEYS = ['usdPerPersonPerDay', 'usdPerTenantPerDay', 'usdPerDay'] as const;
+const LIMIT_KEYS = [...TOKEN_LIMIT_KEYS, ...USD_LIMIT_KEYS, 'steps'] as const;
+const MAX_USD_DAILY_LIMIT = 1_000_000;
 /** The rounds of tool calls one answer takes before it must be written, when the App names no figure. */
 export const DEFAULT_ASSISTANT_STEPS = 8;
 /** The most an App may ask for: every round resends the turn so far, so a long one is paid for many times over. */
@@ -82,6 +85,7 @@ const KEYS = [
   'blocks',
   'placement',
   'limits',
+  'attachments',
   'agents',
   'defaultAgent',
   'customBlocks',
@@ -211,6 +215,12 @@ interface AssistantLimits {
   tokensPerPersonPerDay?: number;
   /** Every person's tokens in the App in a UTC day. */
   tokensPerDay?: number;
+  /** One person's estimated USD spend in a UTC day, across their conversations. */
+  usdPerPersonPerDay?: number;
+  /** One tenant's estimated USD spend in a UTC day, across all its people. */
+  usdPerTenantPerDay?: number;
+  /** Every person's estimated USD spend in the App in a UTC day. */
+  usdPerDay?: number;
   /** The rounds of tool calls one answer may take before it is written, 1 to `MAX_ASSISTANT_STEPS`; a round whose
    * every call was refused is not counted, and the answer after the last round is always words. */
   steps?: number;
@@ -342,6 +352,8 @@ export interface AppAssistant {
   blocks: AssistantBlockKind[];
   placement: Array<(typeof ASSISTANT_PLACEMENTS)[number]>;
   limits: AssistantLimits;
+  /** Optional multimodal image & PDF attachment settings (`true` for defaults, or custom limits/allowlist). */
+  attachments?: AppAssistantAttachments;
   /** Optional named agents for multi-agent Apps, each narrowing tools, blocks, starters, instructions, and roles. */
   agents?: Record<string, AppAssistantAgent>;
   /** Default agent key when `agents` is declared. */
@@ -531,6 +543,9 @@ function parseLimits(raw: unknown, where: string, defaults: AssistantLimits = {}
     if (key === 'steps') {
       if (!Number.isSafeInteger(value) || (value as number) < 1 || (value as number) > MAX_ASSISTANT_STEPS)
         throw new Error(`${where}.steps is a whole number of tool rounds, 1 to ${MAX_ASSISTANT_STEPS}.`);
+    } else if ((USD_LIMIT_KEYS as readonly string[]).includes(key)) {
+      if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || value > MAX_USD_DAILY_LIMIT)
+        throw new Error(`${where}.${key} is a positive number of US dollars (up to ${MAX_USD_DAILY_LIMIT}).`);
     } else if (!Number.isSafeInteger(value) || (value as number) < 1000)
       throw new Error(`${where}.${key} is a whole number of tokens, at least 1000.`);
     limits[key as keyof AssistantLimits] = value as number;
@@ -1047,6 +1062,7 @@ export function parseAppAssistant(raw: unknown, context: AssistantContext, where
   const roleInstructions = parseRoleInstructions(a.roleInstructions, context, `${where}.roleInstructions`);
   const autoApproveCommands = parseAutoApproveCommands(a.autoApproveCommands, `${where}.autoApproveCommands`);
   const limits = parseLimits(a.limits, `${where}.limits`, { tokensPerPersonPerDay: DEFAULT_TOKENS_PER_PERSON_PER_DAY });
+  const attachments = parseAssistantAttachments(a.attachments, `${where}.attachments`);
   const customBlocks = parseCustomBlocks(a.customBlocks, `${where}.customBlocks`);
   const memory = parseMemory(a.memory, context, `${where}.memory`);
   const knowledge = parseKnowledge(a.knowledge, context, `${where}.knowledge`);
@@ -1085,6 +1101,7 @@ export function parseAppAssistant(raw: unknown, context: AssistantContext, where
     blocks,
     placement,
     limits,
+    ...(attachments ? { attachments } : {}),
     ...(agents ? { agents } : {}),
     ...(defaultAgent ? { defaultAgent } : {}),
     ...(customBlocks ? { customBlocks } : {}),
@@ -1654,6 +1671,15 @@ export function resolveAgentAssistant(
       : {}),
     ...(minDefined(base.limits.tokensPerDay, agent.limits?.tokensPerDay) !== undefined
       ? { tokensPerDay: minDefined(base.limits.tokensPerDay, agent.limits?.tokensPerDay) }
+      : {}),
+    ...(minDefined(base.limits.usdPerPersonPerDay, agent.limits?.usdPerPersonPerDay) !== undefined
+      ? { usdPerPersonPerDay: minDefined(base.limits.usdPerPersonPerDay, agent.limits?.usdPerPersonPerDay) }
+      : {}),
+    ...(minDefined(base.limits.usdPerTenantPerDay, agent.limits?.usdPerTenantPerDay) !== undefined
+      ? { usdPerTenantPerDay: minDefined(base.limits.usdPerTenantPerDay, agent.limits?.usdPerTenantPerDay) }
+      : {}),
+    ...(minDefined(base.limits.usdPerDay, agent.limits?.usdPerDay) !== undefined
+      ? { usdPerDay: minDefined(base.limits.usdPerDay, agent.limits?.usdPerDay) }
       : {}),
     ...(minDefined(base.limits.steps, agent.limits?.steps) !== undefined
       ? { steps: minDefined(base.limits.steps, agent.limits?.steps) }

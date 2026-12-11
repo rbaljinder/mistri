@@ -264,6 +264,8 @@ export function resetLiveState(): void {
   holds.clear();
   notices.set(new Map());
   recents.set(new Map());
+  presenceViewers.set(new Map());
+  openEditors.set(new Map());
 }
 
 /* ---------- record presence frames over /api/live ---------- */
@@ -285,6 +287,57 @@ interface LivePresenceFrame {
 }
 
 const presenceListeners = new Set<(frame: LivePresenceFrame) => void>();
+const EMPTY_VIEWERS: readonly LivePresenceViewer[] = Object.freeze([]);
+const presenceViewers = store<ReadonlyMap<string, readonly LivePresenceViewer[]>>(new Map());
+const openEditors = store<ReadonlyMap<string, ReadonlySet<string>>>(new Map());
+
+/** Publish the latest other-tab viewers for a record so soft-lock editors react without extra requests. */
+export function setRecordPresenceViewers(table: string, key: string, viewers: readonly LivePresenceViewer[]): void {
+  if (!table || !key) return;
+  const id = noticeId(table, key);
+  const current = presenceViewers.get();
+  if (!viewers.length && !current.has(id)) return;
+  const next = new Map(current);
+  if (viewers.length) next.set(id, viewers);
+  else next.delete(id);
+  presenceViewers.set(next);
+}
+
+/** Subscribe to active other-tab viewers currently present on a record. */
+export function useRecordPresenceViewers(table: string, key: string): readonly LivePresenceViewer[] {
+  const read = () => (table && key ? (presenceViewers.get().get(noticeId(table, key)) ?? EMPTY_VIEWERS) : EMPTY_VIEWERS);
+  return useSyncExternalStore(presenceViewers.subscribe, read, read);
+}
+
+/** Track whether an inline field editor is open on a record without touching staged draft versions. */
+export function setRecordEditorOpen(table: string, key: string, column: string, open: boolean): void {
+  if (!table || !key) return;
+  const id = noticeId(table, key);
+  const current = openEditors.get();
+  const cols = current.get(id);
+  if (open) {
+    if (cols?.has(column)) return;
+    const next = new Map(current);
+    const nextCols = new Set(cols);
+    nextCols.add(column);
+    next.set(id, nextCols);
+    openEditors.set(next);
+    return;
+  }
+  if (!cols?.has(column)) return;
+  const next = new Map(current);
+  const nextCols = new Set(cols);
+  nextCols.delete(column);
+  if (nextCols.size) next.set(id, nextCols);
+  else next.delete(id);
+  openEditors.set(next);
+}
+
+/** Whether at least one inline field editor is currently open on this record. */
+export function useHasOpenEditor(table: string, key: string): boolean {
+  const read = () => Boolean(table && key && (openEditors.get().get(noticeId(table, key))?.size ?? 0) > 0);
+  return useSyncExternalStore(openEditors.subscribe, read, read);
+}
 
 /** Deliver a `presence` SSE frame from `/api/live` to mounted record presence hooks. */
 export function announcePresence(frame: LivePresenceFrame): void {

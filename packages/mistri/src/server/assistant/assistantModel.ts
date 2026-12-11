@@ -91,12 +91,29 @@ export interface AssistantModel {
 const API = 'https://api.anthropic.com/v1/messages';
 const ephemeral = { type: 'ephemeral' } as const;
 
+function anthropicBlock(block: ModelBlock): ModelBlock {
+  if (block.type === 'image' && block.source && typeof block.source === 'object') {
+    const src = block.source as { type?: unknown; media_type?: unknown; data?: unknown };
+    if (src.type === 'base64' && typeof src.media_type === 'string' && typeof src.data === 'string') {
+      return { type: 'image', source: { type: 'base64', media_type: src.media_type, data: src.data } };
+    }
+  }
+  if (block.type === 'document' && block.source && typeof block.source === 'object') {
+    const src = block.source as { type?: unknown; media_type?: unknown; data?: unknown };
+    if (src.type === 'base64' && typeof src.media_type === 'string' && typeof src.data === 'string') {
+      return { type: 'document', source: { type: 'base64', media_type: src.media_type, data: src.data } };
+    }
+  }
+  return block;
+}
+
 /** The request body: the cache breakpoints on the last tool, the system prompt and the conversation's last block. */
 export function anthropicBody(request: ModelRequest): Record<string, unknown> {
   const tools = request.tools.map((tool, i) => (i === request.tools.length - 1 ? { ...tool, cache_control: ephemeral } : tool));
   const messages = request.messages.map((message, i) => {
-    if (i !== request.messages.length - 1) return message;
-    const blocks: ModelBlock[] = typeof message.content === 'string' ? [{ type: 'text', text: message.content }] : [...message.content];
+    const normalized = typeof message.content === 'string' ? message.content : message.content.map((block) => anthropicBlock(block));
+    if (i !== request.messages.length - 1) return { role: message.role, content: normalized };
+    const blocks: ModelBlock[] = typeof normalized === 'string' ? [{ type: 'text', text: normalized }] : [...normalized];
     if (blocks.length) blocks[blocks.length - 1] = { ...blocks[blocks.length - 1], cache_control: ephemeral };
     return { role: message.role, content: blocks };
   });
