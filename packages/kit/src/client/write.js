@@ -798,7 +798,9 @@ export async function applyStaged(table, key, onDone = undefined, options = {}) 
             error: null,
             onDone,
           });
-          feedback.delete(captured);
+          const summary = markRefusal(captured, currentTable, result, false);
+          if (summary) feedback.set(captured, { phase: 'error', message: summary });
+          else feedback.delete(captured);
           tell();
           return;
         }
