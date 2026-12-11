@@ -784,7 +784,6 @@ export interface AppSource<Connection extends string = string> {
   realm?: 'platform';
   /**
    * Horizontal sharding co-location groups for a sharded PostgreSQL source (`sources.<name>.sharding`).
-   * @preview
    */
   sharding?: {
     readonly buckets?: number;
@@ -901,7 +900,6 @@ export interface AppResource<Column extends string = string, Page extends string
   access?: 'write';
   /**
    * Horizontal shard placement for this resource on a sharded PostgreSQL source (`resources.<name>.placement`).
-   * @preview
    */
   placement?:
     | { readonly kind: 'unsharded' }
@@ -1044,7 +1042,7 @@ export interface AppResource<Column extends string = string, Page extends string
   /** Under a row policy, the database triggers on this resource's table the App accepts, by name: a command's write
       that fires one runs, and every row its keyed effects reach is proven inside the person's rows. The effects are
       read from the trigger; authority.lock records each definition, and a changed one is refused until approved
-      again. A trigger that only validates needs no name. @preview */
+      again. A trigger that only validates needs no name. */
   triggers?: readonly string[];
   /** Capability links by name: what a link to one record shows its holder and lets them run (`AppResourceLink`).
       In a tenant App only tenant-owned rows (`owner: 'tenant'`) carry links, held to the tenant they were minted in;
@@ -3779,9 +3777,23 @@ export interface AppUi {
   /** false hides the Export menu everywhere the app curates, and the server refuses the file as well, over any role's export grant. Default true. */
   export?: boolean;
   /** true makes the App an installable PWA: its pages carry its manifest and worker registration, and it serves
-      its worker, its painted icons and an offline page for failed navigations. Offline data is not part of it: with
-      no connection the App opens to its offline page, and its lists, records and writes need the network. */
-  pwa?: boolean;
+      its worker, its painted icons and an offline page for failed navigations. Pass `{ offline: { reads?, queue?,
+      maxEntries?, maxAgeMs? } }` to opt in to scoped offline read caching and/or queued offline mutation sync. */
+  pwa?:
+    | boolean
+    | {
+        /** Opt-in offline data capabilities: scoped GET read caching and/or queued offline mutation sync. */
+        readonly offline?: {
+          /** Cache eligible GET read responses per signed-in scope for offline viewing. */
+          readonly reads?: boolean;
+          /** Queue offline writes (/api/update, /api/run) with idempotency keys and replay on reconnect. */
+          readonly queue?: boolean;
+          /** Maximum cached read responses per scope (default 200). */
+          readonly maxEntries?: number;
+          /** Maximum age in ms for cached read responses (default 86_400_000 = 24h). */
+          readonly maxAgeMs?: number;
+        };
+      };
   /** true serves the App headless: its front end is your own (a same-domain Next.js page using the hooks of
       `@mistriwork/mistri/react/headless`), and every data request names one of its `surfaces/*.surface.ts` in the
       `X-Mistri-Surface` header; a request that names none is refused (403, code `surface`). Grants, row policy and
@@ -4014,13 +4026,13 @@ export interface AssistantDeclaration {
   /** Declarative signed inbound webhooks that launch durable background runs (`POST /api/assistant/webhooks/:app/:id`). */
   readonly webhooks?: readonly AssistantWebhookDeclaration[];
 }
-/** @preview Parameter schema entry for a declarative external tool. */
+/** Parameter schema entry for a declarative external tool. */
 export interface AssistantExternalInputFieldDeclaration {
   readonly type: 'string' | 'number' | 'boolean';
   readonly description?: string | AppMessageRef;
   readonly required?: boolean;
 }
-/** @preview A declarative outbound HTTP or MCP (JSON-RPC 2.0) tool callable by an App's assistant. */
+/** A declarative outbound HTTP or MCP (JSON-RPC 2.0) tool callable by an App's assistant. */
 export interface AssistantExternalToolDeclaration {
   /** Short human-readable label shown on tool steps and approval checkpoints. */
   readonly label: string | AppMessageRef;
@@ -4045,7 +4057,7 @@ export interface AssistantExternalToolDeclaration {
   /** Optional typed input parameters validated before invoking the external endpoint. */
   readonly input?: Readonly<Record<string, AssistantExternalInputFieldDeclaration>>;
 }
-/** @preview A declarative MCP server whose tools are discovered live via JSON-RPC 2.0 `tools/list`. */
+/** A declarative MCP server whose tools are discovered live via JSON-RPC 2.0 `tools/list`. */
 export interface AssistantMcpServerDeclaration {
   /** Short label shown in the Run Monitor Automations view. */
   readonly label: string | AppMessageRef;
@@ -4064,7 +4076,7 @@ export interface AssistantMcpServerDeclaration {
   /** Roles permitted to discover and invoke tools from this server; absent, everyone who may open the assistant. */
   readonly roles?: readonly string[];
 }
-/** @preview A declarative progressive-disclosure skill whose full instructions load on demand via `load_skill`. */
+/** A declarative progressive-disclosure skill whose full instructions load on demand via `load_skill`. */
 export interface AssistantSkillDeclaration {
   /** Short label shown in the Run Monitor Automations view and tool step trace. */
   readonly label: string | AppMessageRef;
@@ -4075,7 +4087,7 @@ export interface AssistantSkillDeclaration {
   /** Roles permitted to load this skill; absent, everyone who may open the assistant. */
   readonly roles?: readonly string[];
 }
-/** @preview A declarative signed inbound webhook trigger that dispatches a durable background run. */
+/** A declarative signed inbound webhook trigger that dispatches a durable background run. */
 export interface AssistantWebhookDeclaration {
   /** Stable identifier used in the endpoint path `/api/assistant/webhooks/:app/:id`. */
   readonly id: string;
@@ -4094,7 +4106,7 @@ export interface AssistantWebhookDeclaration {
   /** Whether enabled by default (default `true`). */
   readonly enabled?: boolean;
 }
-/** @preview Expectations graded against a declarative assistant evaluation case. */
+/** Expectations graded against a declarative assistant evaluation case. */
 export interface AssistantEvalExpectDeclaration {
   /** Case-insensitive substring expected in the assistant's final answer text. */
   readonly answerMatches?: string;
@@ -4113,7 +4125,7 @@ export interface AssistantEvalExpectDeclaration {
   /** Upper bound on tool-calling rounds executed during the eval turn (1–32). */
   readonly maxSteps?: number;
 }
-/** @preview A declarative evaluation case for an App's assistant. */
+/** A declarative evaluation case for an App's assistant. */
 export interface AssistantEvalCaseDeclaration {
   /** Stable identifier for this eval case (lowercase letters, digits, hyphens, underscores). */
   readonly id: string;
@@ -4130,7 +4142,7 @@ export interface AssistantEvalCaseDeclaration {
   /** Grading expectations evaluated against the resulting trace. */
   readonly expect: AssistantEvalExpectDeclaration;
 }
-/** @preview Durable background agent run settings for an App's assistant. */
+/** Durable background agent run settings for an App's assistant. */
 export interface AssistantBackgroundRunsDeclaration {
   /** Maximum active concurrent background runs per person (1–5, default 2). */
   readonly maxConcurrent?: number;
@@ -4143,7 +4155,7 @@ export interface AssistantBackgroundRunsDeclaration {
   /** Optional record-change event-triggered background runs shown in the Run Monitor's Automations view. */
   readonly triggers?: readonly AssistantRunTriggerDeclaration[];
 }
-/** @preview A one-click background agent run preset shown in the Run Monitor. */
+/** A one-click background agent run preset shown in the Run Monitor. */
 export interface AssistantRunPresetDeclaration {
   /** Stable identifier for this preset (lowercase letters, digits, hyphens, underscores). */
   readonly id: string;
@@ -4158,7 +4170,7 @@ export interface AssistantRunPresetDeclaration {
   /** Roles permitted to launch this preset; absent, everyone who may open the assistant. */
   readonly roles?: readonly string[];
 }
-/** @preview A declarative cron-scheduled background agent run. */
+/** A declarative cron-scheduled background agent run. */
 export interface AssistantRunScheduleDeclaration {
   /** Stable identifier for this schedule (lowercase letters, digits, hyphens, underscores). */
   readonly id: string;
@@ -4179,7 +4191,7 @@ export interface AssistantRunScheduleDeclaration {
   /** Whether enabled by default before a person pauses it (default `true`). */
   readonly enabled?: boolean;
 }
-/** @preview A declarative record-change triggered background agent run. */
+/** A declarative record-change triggered background agent run. */
 export interface AssistantRunTriggerDeclaration {
   /** Stable identifier for this trigger (lowercase letters, digits, hyphens, underscores). */
   readonly id: string;
@@ -4204,7 +4216,7 @@ export interface AssistantRunTriggerDeclaration {
   /** Minimum seconds between automatic fires for the same record (0–86400, default `60`). */
   readonly cooldownSeconds?: number;
 }
-/** @preview Scoped durable memory configuration for an App's assistant. */
+/** Scoped durable memory configuration for an App's assistant. */
 export interface AssistantMemoryDeclaration {
   /** Memory scopes enabled: `'person'` (private per signed-in user) and/or `'app'` (shared across the App/tenant). Default `['person']`. */
   readonly scopes?: readonly ('person' | 'app')[];
@@ -4213,7 +4225,7 @@ export interface AssistantMemoryDeclaration {
   /** Roles allowed to write or delete `'app'`-scoped shared memories; absent, everyone who may open the assistant. */
   readonly sharedRoles?: readonly string[];
 }
-/** @preview An authority-scoped knowledge source backed by an App resource/table, searched with inline record citations. */
+/** An authority-scoped knowledge source backed by an App resource/table, searched with inline record citations. */
 export interface AssistantKnowledgeDeclaration {
   /** Resource/table name in the App; every search runs through the viewer's own grants, hidden columns, and row policy. */
   readonly resource: string;
@@ -4230,7 +4242,7 @@ export interface AssistantKnowledgeDeclaration {
   /** Maximum citations returned per search (1–12, default 6). */
   readonly limit?: number;
 }
-/** @preview A named agent inside a multi-agent App's assistant: narrows tools, blocks, starters, roles, instructions, and may delegate to sibling `subagents`. */
+/** A named agent inside a multi-agent App's assistant: narrows tools, blocks, starters, roles, instructions, and may delegate to sibling `subagents`. */
 export interface AssistantAgentDeclaration {
   /** Human-readable name shown in the agent switcher and delegation trace. */
   readonly name: string;
@@ -4271,7 +4283,7 @@ export interface AssistantAgentDeclaration {
   /** Subset of `assistant.skills` keys this agent may load on demand. */
   readonly skills?: readonly string[];
 }
-/** @preview An author-declared custom assistant block backed by a validated prop schema and optional interactive React component. */
+/** An author-declared custom assistant block backed by a validated prop schema and optional interactive React component. */
 export interface AssistantCustomBlockDeclaration {
   /** Short description shown to the model in its catalog so it knows when to draw this block. */
   readonly description: string | AppMessageRef;
@@ -4342,7 +4354,7 @@ export interface AppConfig {
   audiences?: Readonly<Record<string, AudienceDefinition>>;
   /** Experiment epochs; see `experiment()`. */
   experiments?: Readonly<Record<string, ExperimentDeclaration>>;
-  /** Behavior analytics; see `AnalyticsDeclaration`. @preview */
+  /** Behavior analytics; see `AnalyticsDeclaration`. */
   analytics?: AnalyticsDeclaration;
   /** The in-App assistant; see `assistant()`. */
   assistant?: AssistantDeclaration;
@@ -4452,7 +4464,6 @@ export interface AppFeature {
   flags?: Readonly<Record<string, FlagDefinition>>;
   audiences?: Readonly<Record<string, AudienceDefinition>>;
   experiments?: Readonly<Record<string, ExperimentDeclaration>>;
-  /** @preview */
   analytics?: AnalyticsDeclaration;
   /** Lowercase letters, digits and hyphens, unique in the App: names the feature in refusals, the authority report and a nav placement.
       Lowercase<string>, like a view id, so a literal written under `satisfies` stays one for a placement to be checked against. */

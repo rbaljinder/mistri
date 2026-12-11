@@ -34,6 +34,7 @@ import { BUILD_MANIFEST } from '../app/appBuild.js';
 import { authorityLockProblem } from '../app/authorityLock.js';
 import { staleSkillWarning } from '../cli/agentInit.js';
 import { httpSpecFindings } from './checkHttpSpec.js';
+import { shardingFindings } from './checkSharding.js';
 import { devScriptWarning } from './checkDevScript.js';
 import { placementIn } from '../../shared/appUi.js';
 import { fontBudgetProblem, fontSummary } from '../app/appFonts.js';
@@ -1442,6 +1443,35 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
         ];
         const firstSpecError = specFindings.find((found) => found.severity === 'error');
         if (firstSpecError) markFailed(judged, firstSpecError.message);
+      }
+    }
+
+    /* Horizontal sharding diagnostics: cross-shard foreign keys, sharded/global placement mismatches, and unique indexes omitting the shard key. */
+    if (loaded) {
+      const hasSharding =
+        Object.values(loaded.app.sources ?? {}).some((source) => Boolean(source.sharding)) ||
+        Object.values(loaded.app.resources ?? {}).some((resource) => Boolean(resource.placement));
+      if (hasSharding) {
+        const schema = previewSchema ?? (await catalogOf(loaded)).schema;
+        const sharding = schema ? shardingFindings(loaded.app, schema) : [];
+        const judged = steps.findLast((step) => step.name === 'validation');
+        if (judged && sharding.length) {
+          judged.lines = [...judged.lines, ...sharding.map((found) => `${found.severity}: ${found.message}`)];
+          judged.problems = [
+            ...(judged.problems ?? []),
+            ...sharding.map((found) =>
+              problem(
+                'validation',
+                found.code,
+                found.message,
+                { file: shown(loaded!.path), path: found.path, fix: found.fix },
+                found.severity,
+              ),
+            ),
+          ];
+          const firstShardingError = sharding.find((found) => found.severity === 'error');
+          if (firstShardingError) markFailed(judged, firstShardingError.message);
+        }
       }
     }
 

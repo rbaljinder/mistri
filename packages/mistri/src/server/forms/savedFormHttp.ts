@@ -50,7 +50,7 @@ import {
 import { savedFormRoots } from './savedFormChecks.js';
 import { checkApplicationStatus, parseStatusRequest, settle, statusNotFound, type StatusAnswer } from './statusCheck.js';
 import type { WriteTransaction } from '@mistriwork/engine/adapters/adapter.js';
-import { burnClaim, claimCookie, newClaim, readClaim } from './formLink.js';
+import { burnClaim, claimCookie, newClaim, readClaim, scopedIntakeClaimToken } from './formLink.js';
 import { claimReply, foundReply, linkReply, mineReply, verifyEmailReply, type LinkAccount, type LinkedForm } from './formLinkHttp.js';
 import { detailsReply, stepUpReply, type StepUpForm } from './statusStepUp.js';
 import { emailOf } from '../serviceConnections.js';
@@ -445,19 +445,19 @@ export interface SavedFormIntake {
       address: unknown;
       input: unknown;
       submission: string;
-      draft: { phase: SavedDraftRun['phase']; step: string; token: string };
+      draft: { phase: SavedDraftRun['phase']; step: string; token: string; claim?: { hash: string; until: string } };
     },
     execution: { signal: AbortSignal },
   ): Promise<BusinessCommandResult>;
   resume(request: { form: string; address: unknown; token: string }): Promise<string[]>;
-  /** A status check, its step-up and its details, in the place the address resolves to now: `use` reads there, once,
-      through the first step's authorization (tenant/tenantIntake.ts `status`). Absent, they are not served. */
+  /** A status check, its step-up, details, and link operations, in the place the address resolves to now: `use` reads
+      there, once, through the first step's authorization (tenant/tenantIntake.ts `status`). Absent, they are not served. */
   status?<T>(request: { form: string; address: unknown }, use: (place: SavedFormPlace) => Promise<T>): Promise<T>;
 }
 
-/** Where a status check landed on a tenant App's host: the place's id, its roots, and one read there. */
+/** Where a status check or link operation landed on a tenant App's host: the place's id, its roots, and one read there. */
 export interface SavedFormPlace {
-  /** The tenant the address placed, or the platform's triage: codes, lockouts and sessions are the place's own. */
+  /** The tenant the address placed, or the platform's triage: codes, lockouts, tokens and sessions are the place's own. */
   readonly tenant: string;
   readonly roots: readonly string[];
   readonly catalog: CommandCatalog;
@@ -467,11 +467,10 @@ export interface SavedFormPlace {
 /**
  * One request to a saved form on a tenant App's host: the same plan and the
  * same answers as the ordinary host's, with the intake address carried to the
- * intake, which decides where the draft is and binds the token to it. The
- * status check, its step-up and its details read in the place the address
- * resolves to, and answer as the ordinary host's do; a receipt is found only
- * in its own place, and a code, a lockout and a session are that place's.
- * The link is not served there (savedFormChecks.ts).
+ * intake, which decides where the draft is and binds tokens to `(appId, tenant, form)`.
+ * Status checks, step-up, details, and saved form links (`claim`, `link`, `mine`,
+ * `found`, `verify-email`) all run in the place the address resolves to, so a
+ * token, code, lockout or link minted for tenant A can never be claimed in tenant B.
  */
 export async function dispatchIntakeSavedFormHttp(options: {
   req: IncomingMessage;
@@ -483,20 +482,63 @@ export async function dispatchIntakeSavedFormHttp(options: {
   address: unknown;
   intake: SavedFormIntake;
   signal: AbortSignal;
-  /** The App, for a step-up's code: its name in the message, its id in every key. */
+  /** The App, for a step-up's code and link scoping: its name in messages, its id in every key. */
   app: Pick<AppDef, 'id' | 'name'>;
-  /** The deployment's mail, for a step-up's code. */
-  mail?: EmailTransport;
+  /** The deployment's mail transport, or a per-tenant transport resolver (e.g. platform email fallback). */
+  mail?: EmailTransport | ((tenant: string) => EmailTransport | undefined);
+  /** The verified session's account for the resolved tenant, for link operations (`claim`, `link`, `mine`, `found`). */
+  account?: (tenant: string, action: SavedFormAction['kind']) => Promise<LinkAccount | undefined> | LinkAccount | undefined;
   /** The client that asked (`clientAddress`), for a step-up's send cap. */
   client?: string;
 }): Promise<SavedFormReply> {
   const { req, key, form, action, secure, address, intake, signal, app, mail } = options;
+  const resolveMail = (tenant: string): EmailTransport | undefined => (typeof mail === 'function' ? mail(tenant) : mail);
   try {
     if (action.kind === 'resume') return await resumeReply(req, key, (token) => intake.resume({ form: key, address, token }));
+    if (
+      (action.kind === 'claim' ||
+        action.kind === 'link' ||
+        action.kind === 'mine' ||
+        action.kind === 'found' ||
+        action.kind === 'verify-email') &&
+      intake.status
+    ) {
+      const body = await commandBody(req);
+      return await intake.status({ form: key, address }, async ({ tenant, roots, catalog, reading }: SavedFormPlace) => {
+        const account = action.kind === 'verify-email' ? undefined : await options.account?.(tenant, action.kind);
+        const tenantMail = resolveMail(tenant);
+        const linking = {
+          req,
+          key,
+          form: form as LinkedForm,
+          body,
+          roots,
+          catalog,
+          secure,
+          reading,
+          appName: app.name,
+          appId: app.id,
+          tenant,
+          ...(tenantMail ? { mail: tenantMail } : {}),
+          ...(account ? { account } : {}),
+        };
+        return action.kind === 'claim'
+          ? claimReply(linking)
+          : action.kind === 'link'
+            ? linkReply(linking)
+            : action.kind === 'found'
+              ? foundReply(linking)
+              : action.kind === 'verify-email'
+                ? verifyEmailReply(linking)
+                : mineReply(linking);
+      });
+    }
     if ((action.kind === 'status' || action.kind === 'stepup' || action.kind === 'details') && intake.status) {
       const body = await commandBody(req);
       return await intake.status({ form: key, address }, async ({ tenant, roots, catalog, reading }: SavedFormPlace) => {
-        if (action.kind === 'status') return statusReply(key, form, body, roots, catalog, undefined, reading, app.id, tenant);
+        const account = await options.account?.(tenant, action.kind);
+        if (action.kind === 'status') return statusReply(key, form, body, roots, catalog, account?.id, reading, app.id, tenant);
+        const tenantMail = resolveMail(tenant);
         const stepping = {
           req,
           key,
@@ -509,7 +551,8 @@ export async function dispatchIntakeSavedFormHttp(options: {
           appName: app.name,
           appId: app.id,
           tenant,
-          mail,
+          mail: tenantMail,
+          ...(account ? { account: account.id } : {}),
           ...(options.client ? { client: options.client } : {}),
         };
         return action.kind === 'stepup' ? stepUpReply(stepping) : detailsReply(stepping);
@@ -527,10 +570,31 @@ export async function dispatchIntakeSavedFormHttp(options: {
       const { input, submission } = parseSubmission(body);
       if (signal.aborted) throw new BusinessCommandExecutionError('cancelled');
       const result = await intake.submit(
-        { form: key, address, input, submission, draft: { phase: plan.phase, step: plan.step, token: plan.token } },
+        {
+          form: key,
+          address,
+          input,
+          submission,
+          draft: {
+            phase: plan.phase,
+            step: plan.step,
+            token: plan.token,
+            ...(plan.claim ? { claim: { hash: plan.claim.hash, until: plan.claim.until } } : {}),
+          },
+        },
         { signal },
       );
-      return savedFormReply(key, form, plan, { result }, secure);
+      const reply = savedFormReply(key, form, plan, { result }, secure);
+      // Another application submitted from this browser burns the claim the last one left in this tenant.
+      const earlier = plan.phase === 'submit' && reply.status === 200 ? readClaim(req, key) : undefined;
+      if (earlier && form.statusCheck && form.link && intake.status) {
+        await intake.status({ form: key, address }, ({ tenant, roots, catalog, reading }) =>
+          reading((records) =>
+            burnClaim(records, catalog, roots, form as LinkedForm, scopedIntakeClaimToken(app.id, key, tenant, earlier)),
+          ),
+        );
+      }
+      return reply;
     } catch (error) {
       return savedFormReply(key, form, plan, { error }, secure);
     }

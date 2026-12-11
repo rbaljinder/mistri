@@ -8,7 +8,6 @@
  * targets: who the request is for was verified before the handler ran, and a
  * context an authored function builds is not that. Outside a command attempt
  * there is nothing to answer from, and the default comes back as an error.
- * @preview
  */
 import { activeCommandFlag, type ActiveCommandFlag } from './commands/commandFlags.js';
 

@@ -47,8 +47,8 @@ over your own database.
   mistri data copy                copy rows from SQLite to PostgreSQL in FK-topological order (see below)
   mistri perf [--app <dir>] [--mode tenant-writes|replica-lag] [<url>]
                                   check Server-Timing flights=N round-trip budgets or run tenant/replica benchmarks (see below)
-  mistri shard provision|status|rebalance-plan --url <postgres-url>
-                                  PostgreSQL horizontal sharding directory operator commands (see below)
+  mistri shard provision|status|rebalance-plan|move --url <postgres-url>
+                                  PostgreSQL horizontal sharding directory and online tenant migration commands (see below)
   mistri seed [--app <dir>]       believable rows in an App's writable database (see below)
   mistri dev [--app <dir>]        serve an App with a dev secret and a sign-in per role (see below)
   mistri test [run|init] [--app <dir>] [--evals [path]]
@@ -62,7 +62,7 @@ over your own database.
   mistri tenant init|grant|brand  a tenant App's first boot: its realms, tenants, first operators and branding (see below)
   mistri tenant clone|import|clock
                                   a tenant App's sandboxes: clone, import plan, dev clock (see below)
-  mistri deploy [init <cloudflare|cloudrun|ecs>|status|verify|rollback|logs]
+  mistri deploy [init <cloudflare|cloudrun|ecs>|plan|status|verify|rollback|logs]
                                   an App on Cloudflare Containers, Google Cloud Run or AWS ECS Fargate (see below)
   mistri completion <bash|zsh|fish>
                                   emit shell completion script for bash, zsh, or fish
@@ -901,8 +901,12 @@ A tenant App's sandboxes — a copy of a tenant to try changes in:
   clock, which its machine timers fall due on; a live tenant has none.
   Exit codes: 1 could not run.
 
-A tenant's addresses — a suite whose config sets tenantDomain or customDomains:
+A tenant's addresses — custom domains and suite tenantDomain / customDomains:
   mistri tenant init [<tenant>...] [--app <dir>] --policy <file> --suite <suite.json> [--subdomain <label>]
+  mistri tenant domain add <tenant> <domain> ([--app <dir>] --policy <file> | --store <path>)
+  mistri tenant domain list [<tenant>] ([--app <dir>] --policy <file> | --store <path>)
+  mistri tenant domain verify <domain> ([--app <dir>] --policy <file> | --store <path>)
+  mistri tenant domain remove <domain> ([--app <dir>] --policy <file> | --store <path>)
   mistri tenant host list [<tenant>] [--app <dir>] --policy <file>
   mistri tenant host add <tenant> (--subdomain <label> --suite <suite.json> | --host <hostname>) [--primary]
                   [--app <dir>] --policy <file> [--operator <name>]
@@ -910,6 +914,9 @@ A tenant's addresses — a suite whose config sets tenantDomain or customDomains
   mistri tenant host verify <tenant> <host> --suite <suite.json> [--app <dir>] --policy <file>
   mistri tenant host remove <host> [--suite <suite.json>] [--app <dir>] --policy <file>
   mistri tenant host primary <tenant> <host> [--app <dir>] --policy <file>
+  domain manages custom tenant domain mappings (e.g. portal.acme.com -> acme)
+  with DNS TXT ownership verification (_mistri-verify.<domain> holding
+  mistri-verify=<token>) and host-based tenant routing once verified.
   With --suite, init gives each new tenant a subdomain under the suite's
   tenantDomain in the step that makes it (--subdomain chooses the label, for
   one tenant; else its id). host add gives a tenant a subdomain or a whole
@@ -961,6 +968,8 @@ Deploying an App — Cloudflare Containers, Google Cloud Run, or AWS ECS Fargate
 
   mistri deploy init <cloudflare|cloudrun|ecs> [--app <dir>] [--config <path>] [--commands <file>] [--jobs <file>]
                   [--policy <file>] [--app-entry <file>] [--out <dir>] [--dir <dir>] [--force]
+  mistri deploy init --target <cloudflare|cloud-run|ecs> [--out <dir>] [--force]
+  mistri deploy plan --target <cloudflare|cloud-run|ecs> [--dir <dir>] [--json]
   mistri deploy [--target <cloudflare|cloudrun|ecs>] [--dry-run] [--yes] [--allow-contract] [--allow-dirty]
                   [--migrate-url <url>] [--migrations <dir>] [--connection-limit <n>] [--verbose]
                   [--backup-check <cmd>] [--smoke <cmd>] [--roll-timeout <minutes>] [--dir <dir>]
@@ -971,10 +980,15 @@ Deploying an App — Cloudflare Containers, Google Cloud Run, or AWS ECS Fargate
   @mistriwork/cloudflare, package.json; Cloud Run: cloudrun.json and service.yaml
   with minInstances 1 and an 8s shutdown grace; ECS Fargate: ecs.json and
   task-definition.template.json with ARM64 and 30s stopTimeout) plus
-  mistri-deploy.json, naming every secret mistri.json reads. What mistri.json's
-  app block names (the App, its config, entry, commands, jobs and policy) is read
-  from there at each deploy and not copied; --app is needed only without it. It
-  creates nothing remotely and refuses to replace existing files without --force.
+  mistri-deploy.json, naming every secret mistri.json reads; with --target it
+  generates a pinned GitHub Actions workflow (.github/workflows/deploy-mistri.yml)
+  with OIDC/secret placeholders and /readyz smoke verification. plan computes a
+  deterministic offline deployment diff (image/digest, compute, env/secret keys
+  with values redacted, traffic) without requiring live cloud credentials. What
+  mistri.json's app block names (the App, its config, entry, commands, jobs and
+  policy) is read from there at each deploy and not copied; --app is needed only
+  without it. It creates nothing remotely and refuses to replace existing files
+  without --force.
   deploy prints a plan and changes nothing until confirmed (--yes in CI;
   --dry-run stops after the plan). It refuses when check --deploy --target fails,
   a secret is missing on the host (compared by name only via wrangler secret list,

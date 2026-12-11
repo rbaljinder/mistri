@@ -870,7 +870,8 @@ describe('the schemas repeat the parser, and the tests keep them honest', () => 
     // `auth.password` + `minLength` + `refuse`: 7 entries, 4 new names): 2068/644.
     // 1.8.1: per-role create-only columns (`auth.roles.*.fields.*.create`: 1 entry, 0 new names): 2069/644.
     // 1.8.2: self-serve tenant webhooks dashboard section (`webhooksForm()`: `kind`, `title`, `icon`, `area`, `width`: 5 entries, 0 new names): 2074/644.
-    assert.deepEqual({ entries, names: names.size }, { entries: 2074, names: 644 });
+    // 1.9.0: opt-in offline PWA read cache and queued mutation sync (`ui.pwa.offline` + `reads`, `queue`, `maxEntries`, `maxAgeMs`: 5 entries, 4 new names): 2079/648.
+    assert.deepEqual({ entries, names: names.size }, { entries: 2079, names: 648 });
   });
 
   test('every enumeration in the app schema is the parser constant', () => {

@@ -10,6 +10,7 @@ import { isProxy } from 'node:util/types';
 import { captureTenantData, denyTenant, tenantIdentifier, tenantRecord } from '@mistriwork/engine/server/evidence.js';
 import { log } from '@mistriwork/engine/adapters/telemetry/trace.js';
 import { renderPlatformEmailHtml, type EmailTransport } from '../email/email.js';
+import type { TenantFallbackEmailDelivery, TenantPlatformEmailFallback } from './tenantPlatformEmail.js';
 
 const DEFAULT_MAX_TENANTS_PER_ACCOUNT = 5;
 const MAX_TENANTS_PER_ACCOUNT_CEILING = 100;
@@ -326,22 +327,26 @@ export function createSelfServeTenantHandler(
 }
 
 /**
- * Send a branded tenant invitation email via any configured `EmailTransport`
- * (SMTP, Resend, Postmark, or AWS SES v2), with both accessible plain-text
- * fallback and XSS-safe HTML template.
+ * Send a branded tenant invitation email via a `TenantPlatformEmailFallback`
+ * (using `"<Tenant Name> via <App Name>" <platform-from>` + optional `Reply-To`
+ * while keeping platform SPF/DKIM envelope alignment) or any configured
+ * `EmailTransport` (SMTP, Resend, Postmark, or AWS SES v2), with both
+ * accessible plain-text fallback and XSS-safe HTML template.
  */
 export async function sendTenantInvitationEmail(
-  transport: Pick<EmailTransport, 'send'>,
+  transport: Pick<EmailTransport, 'send'> | TenantPlatformEmailFallback,
   input: Readonly<{
     to: string;
     appName: string;
     tenantName: string;
     inviteUrl: string;
+    tenantId?: string;
+    replyTo?: string;
     inviterName?: string;
     roles?: readonly string[];
     expiresHours?: number;
   }>,
-): Promise<void> {
+): Promise<TenantFallbackEmailDelivery | void> {
   const subject = `You're invited to join ${input.tenantName} on ${input.appName}`;
   const who = input.inviterName ? `${input.inviterName} invited you` : 'You have been invited';
   const roleLine = input.roles?.length ? ` as ${input.roles.join(', ')}` : '';
@@ -356,6 +361,65 @@ export async function sendTenantInvitationEmail(
     actionUrl: input.inviteUrl,
     footer: 'If you did not expect this invitation, you can safely ignore this email.',
   });
+  if ('sendForTenant' in transport) {
+    return transport.sendForTenant({
+      tenantId: input.tenantId ?? input.tenantName,
+      tenantName: input.tenantName,
+      to: input.to,
+      subject,
+      text,
+      html,
+      ...(input.replyTo ? { replyTo: input.replyTo } : {}),
+    });
+  }
+  await transport.send({ to: input.to, subject, text, html });
+}
+
+/**
+ * Send a tenant-branded email verification code or link via platform email
+ * fallback or any configured `EmailTransport`.
+ */
+export async function sendTenantVerificationEmail(
+  transport: Pick<EmailTransport, 'send'> | TenantPlatformEmailFallback,
+  input: Readonly<{
+    to: string;
+    appName: string;
+    tenantName: string;
+    tenantId?: string;
+    code?: string;
+    verifyUrl?: string;
+    replyTo?: string;
+    expiresMinutes?: number;
+  }>,
+): Promise<TenantFallbackEmailDelivery | void> {
+  const expiryLine = input.expiresMinutes ? ` It expires in ${input.expiresMinutes} minutes.` : '';
+  const subject = input.code
+    ? `${input.tenantName} (${input.appName}): your verification code is ${input.code}`
+    : `Verify your email for ${input.tenantName} on ${input.appName}`;
+  const body = input.code
+    ? `Your verification code for ${input.tenantName} on ${input.appName} is ${input.code}.${expiryLine}`
+    : `Confirm your email address for ${input.tenantName} on ${input.appName}.${expiryLine}`;
+  const text = input.verifyUrl
+    ? `${body}\n\nVerify your email:\n${input.verifyUrl}\n\nIf you did not request this, you can ignore this email.`
+    : `${body}\n\nIf you did not request this, you can ignore this email.`;
+  const html = renderPlatformEmailHtml({
+    brand: `${input.tenantName} via ${input.appName}`,
+    heading: 'Verify your email',
+    text: body,
+    ...(input.verifyUrl ? { actionLabel: 'Verify email', actionUrl: input.verifyUrl } : {}),
+    footer: 'If you did not request this, you can safely ignore this email.',
+  });
+  if ('sendForTenant' in transport) {
+    return transport.sendForTenant({
+      tenantId: input.tenantId ?? input.tenantName,
+      tenantName: input.tenantName,
+      to: input.to,
+      subject,
+      text,
+      html,
+      ...(input.replyTo ? { replyTo: input.replyTo } : {}),
+    });
+  }
   await transport.send({ to: input.to, subject, text, html });
 }
 

@@ -25,7 +25,7 @@ concurrency:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -156,7 +156,7 @@ jobs:
   # record with `npm run e2e -- --record-timings`. Each shard is its own
   # machine, builds its own fixtures when the config loads, and shares nothing.
   e2e:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45  # one shard of six, packed by recorded time so they finish together (11 to 23 min in run 37232818447, before the built job took legs 1 and 3's extras); 30 left no room
     strategy:
       fail-fast: false
@@ -207,7 +207,7 @@ jobs:
   # own parallel job so browser e2e shards stay well under their timeout and
   # do not need uneven --head-start compensation.
   visual-matrix:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 35
     strategy:
       fail-fast: false
@@ -230,7 +230,7 @@ jobs:
   # while the others ran 11 to 18 (run 37232818447). Here they share one
   # build instead of two, beside the legs rather than inside one.
   built:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -278,7 +278,7 @@ jobs:
   # The guides and component gallery ship together. Building alone cannot
   # detect broken search, gallery routes, or mobile overflow in new guides.
   documentation:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -298,7 +298,7 @@ jobs:
   # A high or critical advisory fails the run; lower ones are triaged weekly
   # (docs/supply-chain.md). `npm audit` reads the lockfile, so nothing is installed.
   audit:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -316,7 +316,7 @@ jobs:
   # packages rather than the repo: each product installs the @mistri packages
   # at its own version, so it is installed beside them.
   package:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

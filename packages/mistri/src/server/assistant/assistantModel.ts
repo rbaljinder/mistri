@@ -364,11 +364,20 @@ export function resolveAssistantModel(options?: {
     return assistantModel();
   }
   const target = options?.model ? parseModelTarget(options.model, options.provider === 'google' ? 'gemini' : options.provider) : undefined;
-  const primary =
+  const rawPrimary =
     (options?.provider ? modelForProvider(options.provider) : undefined) ??
     (target ? modelForProvider(target.provider) : undefined) ??
     providerModel();
-  if (!primary) return undefined;
+  if (!rawPrimary) return undefined;
+  const primary: AssistantModel =
+    target && options?.model && target.model !== options.model.trim()
+      ? {
+          stream(request, sink, signal) {
+            const parsed = parseModelTarget(request.model);
+            return rawPrimary.stream(parsed.model !== request.model ? { ...request, model: parsed.model } : request, sink, signal);
+          },
+        }
+      : rawPrimary;
   if (!options?.fallbackModels?.length) return primary;
   const fallbacks: FallbackEntry[] = [];
   for (const spec of options.fallbackModels) {

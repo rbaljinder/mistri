@@ -20,7 +20,6 @@ import {
   isPublicCommandPage,
   isPublicForm,
   isRowPolicyApp,
-  isTenantApp,
   logicalResource,
   type AppDef,
   type AppFormView,
@@ -329,14 +328,6 @@ export function savedFormProblem(
      is the public form's alone. */
   if (!signedIn && isRowPolicyApp(app)) {
     return "saves each step, which an ordinary or a tenant App's public form does; a row-policy App's public intake inserts once and changes nothing after. A signed-in form saves each step under a row policy: leave out public and name owner.";
-  }
-  /* The link writes an account's id onto an application outside any step's
-     command, and a tenant App's intake runs nothing but its public commands,
-     each in the place its address resolves to. Refused by name rather than
-     served as a 503. A status check is served: it reads in that place, and
-     its lockout stamp is the one write it makes (tenant/tenantIntake.ts). */
-  if (isTenantApp(app) && form.link) {
-    return "declares link, which a tenant App's saved form does not serve yet: its intake runs only the form's own steps and submit, each in the place its address resolves to. Leave it out.";
   }
   const steps = form.steps as Array<{ id: string; command: { id: string } }>;
   const commands = formCommands(form).map((reference) => [reference.id, registry[reference.id]] as const);

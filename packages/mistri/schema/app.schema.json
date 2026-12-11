@@ -8220,8 +8220,45 @@
           "description": "false hides the Export menu everywhere the app curates, and the server refuses the file as well, over any role's export grant. Default true."
         },
         "pwa": {
-          "type": "boolean",
-          "description": "true makes the App an installable PWA: its pages carry its manifest and worker registration, and it serves its worker, its painted icons and an offline page for failed navigations. Offline data is not part of it: with no connection the App opens to its offline page, and its lists, records and writes need the network."
+          "description": "true makes the App an installable PWA: its pages carry its manifest and worker registration, and it serves its worker, its painted icons and an offline page for failed navigations. Pass an object ({ offline: { reads?, queue?, maxEntries?, maxAgeMs? } }) to opt in to scoped offline read caching and/or queued offline mutation sync.",
+          "oneOf": [
+            { "type": "boolean" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "offline": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "description": "Opt-in offline data capabilities: scoped GET read caching and/or queued offline mutation sync.",
+                  "properties": {
+                    "reads": {
+                      "type": "boolean",
+                      "default": false,
+                      "description": "Cache eligible GET read responses per signed-in scope for offline viewing."
+                    },
+                    "queue": {
+                      "type": "boolean",
+                      "default": false,
+                      "description": "Queue offline writes (/api/update, /api/run) with idempotency keys and replay on reconnect."
+                    },
+                    "maxEntries": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "default": 200,
+                      "description": "Maximum cached read responses per scope (default 200)."
+                    },
+                    "maxAgeMs": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "default": 86400000,
+                      "description": "Maximum age in milliseconds for cached read responses (default 86400000 = 24h)."
+                    }
+                  }
+                }
+              }
+            }
+          ]
         },
         "headless": {
           "type": "boolean",

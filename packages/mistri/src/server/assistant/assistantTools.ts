@@ -1735,7 +1735,9 @@ export function runningLabel(name: string, input: unknown): string {
                     ? 'Saving memory'
                     : name === 'forget'
                       ? 'Removing memory'
-                      : 'Working';
+                      : name === 'load_skill' && said(args.name)
+                        ? `Loading skill “${said(args.name)}”`
+                        : 'Working';
   return `${label}…`;
 }
 

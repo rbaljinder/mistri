@@ -11,59 +11,21 @@ import { servedViewKind } from './appDestinations.js';
 /** Key paths of the App DSL (the inventory's section 1) that are Preview. A path matches when any rule matches it.
  * `mistri check` tests the paths of the App's own config against the same rules, so a map's key level is written
  * `[^.]+`: it matches the inventory's `*` and an App's `leads` alike. */
-export const PREVIEW_PATHS: readonly RegExp[] = [
-  /^resources\.[^.]+\.triggers(\[|$)/, // triggers a row policy accepts, their effects proven per write (docs/trigger-effects.md)
-  /^analytics(\.|\[|$)/,
-  /^auth\.roles\.[^.]+\.operations\[\] = "analytics"$/,
-  /^(sources\.[^.]+\.sharding|resources\.[^.]+\.placement)(\.|\[| = |$)/, // PostgreSQL horizontal sharding (preview)
-  /* Core assistant() stays Stable; multi-agent, background runs, memory/knowledge, MCP/external bridges, skills, evals, custom blocks, multi-provider routing and role/auto-approve policies stay Preview until proven across sample Apps. */
-  /^assistant\.(agents|autoApproveCommands|backgroundRuns|customBlocks|defaultAgent|defaultPresentation|effort|effortPicker|evals|externalTools|fallbackModels|knowledge|mcpServers|memory|presentations|provider|reasoning|roleInstructions|skills|webhooks)(\.|\[| = |$)/,
-];
+export const PREVIEW_PATHS: readonly RegExp[] = [];
 
 /** Whole package entry points that are Preview. */
-export const PREVIEW_ENTRIES: readonly string[] = [
-  './agents', // rc.93: programmable server agent harness (no sample App mileage yet)
-];
+export const PREVIEW_ENTRIES: readonly string[] = [];
 
 /** Exported names of the Preview features, as `entry: name`. */
-export const PREVIEW_EXPORTS: readonly string[] = [
-  './app: AnalyticsDeclaration',
-  './app: AnalyticsStep',
-  './app: AssistantAgentDeclaration',
-  './app: AssistantBackgroundRunsDeclaration',
-  './app: AssistantCustomBlockDeclaration',
-  './app: AssistantEvalCaseDeclaration',
-  './app: AssistantEvalExpectDeclaration',
-  './app: AssistantExternalInputFieldDeclaration',
-  './app: AssistantExternalToolDeclaration',
-  './app: AssistantKnowledgeDeclaration',
-  './app: AssistantMcpServerDeclaration',
-  './app: AssistantMemoryDeclaration',
-  './app: AssistantRunPresetDeclaration',
-  './app: AssistantRunScheduleDeclaration',
-  './app: AssistantRunTriggerDeclaration',
-  './app: AssistantSkillDeclaration',
-  './app: AssistantWebhookDeclaration',
-  './maintenance: AnalyticsFunnel',
-  './maintenance: AnalyticsLocation',
-  './maintenance: FunnelResult',
-  './maintenance: inspectFunnel',
-  './maintenance: provisionPostgresShardDirectory',
-  './maintenance: pruneAnalyticsEvents',
-  './page: useAssistantContext',
-  './ui: useAnalytics',
-  './ui: useAssistantContext',
-];
+export const PREVIEW_EXPORTS: readonly string[] = [];
 
 /** CLI commands and flags that are Preview, as the inventory names them. */
 export const PREVIEW_CLI: readonly string[] = [
-  'command analytics',
-  'command suite',
-  'command deploy', // the Cloudflare roll (`@mistriwork/cloudflare` is Preview with it): one target, proven on one field deployment
+  'command deploy', // the Cloudflare / Cloud Run / ECS roll (`@mistriwork/cloudflare` is Preview with it): stays Preview until live cloud credentials exercise Cloud Run and ECS end-to-end
 ];
 
 /** Check codes that are Preview: the finding follows a Preview feature (docs/status.md), so it is as free to change. */
-export const PREVIEW_CODES: readonly string[] = ['command-trigger', 'trigger-double-write', 'trigger-lock', 'trigger-unknown'];
+export const PREVIEW_CODES: readonly string[] = [];
 
 /** Command inputs that are Preview, as the inventory names them under `./commands`: a `field` member, or one option of
  * one (`field.number.as = "rating"`). `mistri check` reads them off the loaded commands. */

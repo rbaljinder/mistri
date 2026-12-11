@@ -5,10 +5,12 @@
  *   - `provision`      — idempotently create `mistri.shard_node`, `mistri.shard_route`, and `store_meta`
  *   - `status`         — inspect registered shards, vbucket ownership, and tenant placements
  *   - `rebalance-plan` — compute a deterministic, non-destructive vbucket & tenant rebalance plan
+ *   - `move`           — online tenant shard migration with write fencing, verification, and rollback
  *
  * Zero runtime import cycles: loads the PostgreSQL sharding adapter on demand so
  * CLI argument validation and unit tests with injected directories stay lightweight.
  */
+import type { Adapter } from '@mistriwork/engine/adapters/adapter.js';
 import {
   DEFAULT_SHARD_BUCKETS,
   isBucketCount,
@@ -23,11 +25,18 @@ import type {
   ShardDirectory,
   ShardDirectoryBinding,
 } from '../../adapters/sharding/shardDirectory.js';
+import {
+  moveTenantShard,
+  type MoveTenantShardOptions,
+  type TenantShardMigrationResult,
+} from '../../adapters/sharding/tenantShardMigration.js';
+import type { AppDef } from '../../shared/appModel.js';
 
 export const SHARD_USAGE = [
   'mistri shard provision --url <postgres-url> [--app-id <id>] [--source-id <id>] [--store-id <id>] [--strategy <directory|hash|range|list>] [--buckets <1..4096>] [--json]',
   'mistri shard status --url <postgres-url> [--json]',
   'mistri shard rebalance-plan --url <postgres-url> [--target-shard <id>] [--json]',
+  'mistri shard move --tenant <id> --to <shard> [--url <postgres-url>] [--config <file>] [--from-url <url>] [--to-url <url>] [--tenant-column <col>] [--batch-size <n>] [--dry-run] [--json]',
 ].join('\n');
 
 const HELP = `${SHARD_USAGE}
@@ -38,6 +47,7 @@ const HELP = `${SHARD_USAGE}
     provision       Idempotently provision shard_node, shard_route, and store_meta
     status          List registered shards, virtual-bucket counts, and tenant placements
     rebalance-plan  Compute a deterministic, non-destructive rebalance plan (no mutations)
+    move            Online tenant shard migration (write fence, FK-ordered copy, count verification, atomic cutover)
 
   Options:
     --url <postgres-url>  PostgreSQL control-plane connection URL (postgres:// or postgresql://)
@@ -47,6 +57,14 @@ const HELP = `${SHARD_USAGE}
     --strategy <name>     Routing strategy: directory, hash, range, list (provision, default: directory)
     --buckets <1..4096>   Virtual bucket count (provision, default: ${DEFAULT_SHARD_BUCKETS})
     --target-shard <id>   Focus proposed moves toward this active shard (rebalance-plan)
+    --tenant <id>         Tenant id to migrate (move)
+    --to <shard>          Active target shard id (move)
+    --dry-run             Compute migration plan and row counts without mutating data (move)
+    --batch-size <n>      Rows copied per batch, 1..5000 (move, default: 500)
+    --config <file>       mistri.json containing shard node connection URLs (move)
+    --from-url <url>      Explicit source shard connection URL (move)
+    --to-url <url>        Explicit target shard connection URL (move)
+    --tenant-column <col> Tenant ownership column name when not using App metadata (move, default: tenant_id)
     --json                Emit machine-readable JSON output
 
 Exit codes: 0 ok, 1 runtime error, 2 invalid arguments.`;
@@ -60,6 +78,11 @@ export interface ShardCommandDeps {
     binding: ShardDirectoryBinding,
   ) => Promise<Readonly<{ version: number; provisioned: boolean }>>;
   readonly openDirectory?: (url: string) => Promise<ShardDirectory>;
+  readonly openShard?: (shardId: string) => Promise<Adapter>;
+  readonly closeShard?: (shardId: string, adapter: Adapter) => Promise<void>;
+  readonly app?: Pick<AppDef, 'resources'>;
+  readonly writeFence?: MoveTenantShardOptions['writeFence'];
+  readonly onBeforeCutover?: MoveTenantShardOptions['onBeforeCutover'];
   readonly writeError?: (line: string) => void;
 }
 
@@ -498,6 +521,28 @@ function formatRebalancePlan(plan: ShardRebalancePlan): string {
   return lines.join('\n');
 }
 
+function formatMoveResult(result: TenantShardMigrationResult): string {
+  const mode = result.dryRun ? 'dry-run plan' : result.cutover ? 'completed' : 'aborted';
+  const lines = [
+    `Tenant shard move (${mode}): tenant "${result.tenantId}" ${result.sourceShard} -> ${result.targetShard} (batch-size=${result.batchSize}, total-rows=${result.totalRows})`,
+  ];
+  if (!result.tables.length) {
+    lines.push('  (no tenant-scoped tables found)');
+  } else {
+    for (const t of result.tables) {
+      const detail =
+        result.dryRun || t.targetRowCount === undefined
+          ? `${t.rowCount} row${t.rowCount === 1 ? '' : 's'}`
+          : `${t.copiedRows ?? t.rowCount} copied, ${t.targetRowCount} verified`;
+      lines.push(`  ${t.table} (${t.tenantColumn}): ${detail}`);
+    }
+  }
+  if (!result.dryRun && result.cutover) {
+    lines.push(`  directory cutover: ${result.tenantId} -> ${result.targetShard} (verified=${result.verified})`);
+  }
+  return lines.join('\n');
+}
+
 export async function runShardCommand(
   argv: readonly string[],
   write: (line: string) => void = (line) => process.stdout.write(`${line}\n`),
@@ -515,18 +560,21 @@ export async function runShardCommand(
   }
 
   const subcommand = argv[0]!;
-  if (subcommand !== 'provision' && subcommand !== 'status' && subcommand !== 'rebalance-plan') {
+  if (subcommand !== 'provision' && subcommand !== 'status' && subcommand !== 'rebalance-plan' && subcommand !== 'move') {
     return fail(`"${subcommand}" is not a shard command.\n${SHARD_USAGE}`, 2);
   }
 
   const flags = new Map<string, string>();
   let json = false;
+  let dryRun = false;
   const valueFlags = new Set(
     subcommand === 'provision'
       ? ['--url', '--app-id', '--source-id', '--store-id', '--strategy', '--buckets']
       : subcommand === 'rebalance-plan'
         ? ['--url', '--target-shard']
-        : ['--url'],
+        : subcommand === 'move'
+          ? ['--url', '--tenant', '--to', '--batch-size', '--config', '--from-url', '--to-url', '--tenant-column']
+          : ['--url'],
   );
 
   for (let i = 1; i < argv.length; i++) {
@@ -537,6 +585,10 @@ export async function runShardCommand(
     }
     if (arg === '--json') {
       json = true;
+      continue;
+    }
+    if (arg === '--dry-run' && subcommand === 'move') {
+      dryRun = true;
       continue;
     }
     if (valueFlags.has(arg)) {
@@ -552,6 +604,131 @@ export async function runShardCommand(
       continue;
     }
     return fail(`unknown option "${arg}" for "mistri shard ${subcommand}".\n${SHARD_USAGE}`, 2);
+  }
+
+  if (subcommand === 'move') {
+    const tenantId = flags.get('--tenant');
+    const targetShardId = flags.get('--to');
+    if (!tenantId) {
+      return fail(`--tenant <id> is required for "mistri shard move".\n${SHARD_USAGE}`, 2);
+    }
+    if (!targetShardId) {
+      return fail(`--to <shard> is required for "mistri shard move".\n${SHARD_USAGE}`, 2);
+    }
+    if (!isShardId(targetShardId)) {
+      return fail(`invalid --to shard id "${targetShardId}".`, 2);
+    }
+
+    let batchSize = 500;
+    if (flags.has('--batch-size')) {
+      const rawBatch = flags.get('--batch-size')!;
+      const parsed = Number(rawBatch);
+      if (!/^\d+$/.test(rawBatch) || !Number.isSafeInteger(parsed) || parsed < 1 || parsed > 5_000) {
+        return fail(`--batch-size must be a whole number from 1 to 5000; got "${rawBatch}".`, 2);
+      }
+      batchSize = parsed;
+    }
+
+    const tenantColumn = flags.get('--tenant-column');
+    if (tenantColumn !== undefined && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(tenantColumn)) {
+      return fail(`invalid --tenant-column "${tenantColumn}".`, 2);
+    }
+
+    let url = flags.get('--url');
+    const configPath = flags.get('--config');
+    const fromUrl = flags.get('--from-url');
+    const toUrl = flags.get('--to-url');
+    const shardUrls = new Map<string, string>();
+    let schemas: string[] = [];
+
+    if (configPath) {
+      try {
+        const [{ loadConfig }, { resolveConnection }, { CONFIG_SECTIONS }] = await Promise.all([
+          import('@mistriwork/engine/server/connections.js'),
+          import('@mistriwork/engine/server/auth/credentials.js'),
+          import('../serviceConnections.js'),
+        ]);
+        const loaded = await loadConfig(configPath, CONFIG_SECTIONS);
+        const shardedConn = loaded?.connections.find((c) => Boolean(c.shards));
+        if (!shardedConn?.shards) {
+          return fail(`"${configPath}" does not declare a connection with "shards".`, 2);
+        }
+        schemas = shardedConn.schemas ?? [];
+        if (!url && shardedConn.shards.directory) {
+          const resolvedDir = await resolveConnection(`${shardedConn.name}:directory`, shardedConn.shards.directory, {
+            secrets: true,
+          });
+          url = resolvedDir.url;
+        }
+        for (const node of shardedConn.shards.nodes) {
+          const resolvedNode = await resolveConnection(`${shardedConn.name}:${node.id}`, node.url, { secrets: true });
+          shardUrls.set(node.id, resolvedNode.url);
+        }
+      } catch (error) {
+        return fail((error as Error).message, 1);
+      }
+    }
+
+    if (!url && !deps.openDirectory) {
+      return fail(`--url <postgres-url> (or --config with shards.directory) is required.\n${SHARD_USAGE}`, 2);
+    }
+    if (url && !isPostgresUrl(url)) {
+      return fail(`--url must be a postgres:// or postgresql:// connection URL.`, 2);
+    }
+
+    const openDirectory =
+      deps.openDirectory ??
+      (async (pgUrl: string) => {
+        const { openPostgresShardDirectory } = await import('../../adapters/sharding/postgresShardDirectory.js');
+        return openPostgresShardDirectory(pgUrl, { listen: false });
+      });
+
+    let directory: ShardDirectory | undefined;
+    try {
+      directory = await openDirectory(url ?? 'postgres://injected@localhost/directory');
+      const placement = await directory.getTenant(tenantId);
+      if (placement && fromUrl) shardUrls.set(placement.shardId, fromUrl);
+      if (toUrl) shardUrls.set(targetShardId, toUrl);
+
+      let ownedAdapters = false;
+      const openShard =
+        deps.openShard ??
+        (async (shardId: string) => {
+          const targetUrl = shardUrls.get(shardId);
+          if (!targetUrl) {
+            throw new Error(`No connection URL for shard "${shardId}". Pass --config <mistri.json> or --from-url / --to-url.`);
+          }
+          ownedAdapters = true;
+          const { connect } = await import('@mistriwork/engine/adapters/connect.js');
+          return connect(targetUrl, { schemas, label: `shard:${shardId}` });
+        });
+
+      const closeShard =
+        deps.closeShard ??
+        (async (_shardId: string, adapter: Adapter) => {
+          if (ownedAdapters) await adapter.close();
+        });
+
+      const result = await moveTenantShard({
+        directory,
+        tenantId,
+        targetShardId,
+        openShard,
+        closeShard,
+        dryRun,
+        batchSize,
+        ...(tenantColumn ? { defaultTenantColumn: tenantColumn } : {}),
+        ...(deps.app ? { app: deps.app } : {}),
+        ...(deps.writeFence ? { writeFence: deps.writeFence } : {}),
+        ...(deps.onBeforeCutover ? { onBeforeCutover: deps.onBeforeCutover } : {}),
+      });
+      write(json ? JSON.stringify({ command: 'move', ...result }) : formatMoveResult(result));
+      return 0;
+    } catch (error) {
+      return fail((error as Error).message, 1);
+    } finally {
+      await directory?.close().catch(() => {});
+    }
   }
 
   const url = flags.get('--url');

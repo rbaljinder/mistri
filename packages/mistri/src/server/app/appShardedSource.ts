@@ -56,6 +56,7 @@ export async function openShardedAppSource(
   app: AppDef,
   ownerSources: readonly string[],
   control?: Adapter,
+  options: { readonly connectShard?: typeof connect } = {},
 ): Promise<{ adapter: ShardedAdapter; schema: DatabaseSchema } | undefined> {
   const config = registry.configOf(owner);
   if (!config?.shards) return undefined;
@@ -64,6 +65,7 @@ export async function openShardedAppSource(
   const placements = placementsForOwner(app, sourceSet);
   if (!hasSourceSharding && !Object.keys(placements).length) return undefined;
 
+  const connectShard = options.connectShard ?? connect;
   const shards = config.shards;
   const key = `sharded-source:${owner}:${JSON.stringify(placements)}`;
   const state = registry.serviceState<OpenedShardedEntry>(key, () => ({}), {
@@ -132,7 +134,7 @@ export async function openShardedAppSource(
           : undefined;
         const rawPool = node.pool ?? config.pool;
         const pool = shardPoolDefaults(shards.nodes.length, rawPool);
-        return connect(resolved.url, {
+        return connectShard(resolved.url, {
           ...(replicas ? { replicas } : {}),
           schemas: config.schemas ?? [],
           label: `${config.name}:${shardId}`,
@@ -165,6 +167,12 @@ export async function openShardedAppSource(
 
     try {
       const schema = await adapter.introspect();
+      // If a non-first shard declares read replicas, initialize its adapter lazily (no TCP dial) so
+      // `hasReplicas()` is true from boot and lag-tolerant read routing engages on the first request.
+      const firstReplicaNode = shards.nodes.find((node) => Boolean(node.replicas?.length));
+      if (firstReplicaNode && !adapter.openedShards().includes(firstReplicaNode.id)) {
+        await adapter.forShard(firstReplicaNode.id);
+      }
       state.adapter = adapter;
       state.directory = directory;
       state.unsubscribeTopology = unsubscribeTopology;

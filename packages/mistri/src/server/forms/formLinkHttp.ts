@@ -33,6 +33,8 @@ import {
   peekClaim,
   readClaim,
   recordLink,
+  scopedIntakeClaimToken,
+  scopedIntakeDraftToken,
   spendClaim,
   type LinkForm,
 } from './formLink.js';
@@ -50,6 +52,8 @@ export interface LinkAccount {
   who?: string;
   name?: string;
   verifiedEmail?: string;
+  /** In a tenant App, when the caller is not an active member of the resolved tenant, require their verified email to match the application's email column. */
+  requireVerifiedEmailMatch?: true;
 }
 export type LinkedForm = AppFormView & LinkForm;
 
@@ -68,6 +72,8 @@ interface Linking {
   appName?: string;
   /** The App whose form this is (formKey.ts, statusCheck.ts). */
   appId?: string;
+  /** In a tenant App, the resolved tenant (or platform triage) that scopes claim tokens, draft tokens, lockouts, and verification codes. */
+  tenant?: string;
 }
 
 /* The account is told, after the fact, that an application is now in it: a
@@ -105,13 +111,14 @@ const asAccount = <T>(account: LinkAccount, work: () => Promise<T>): Promise<T> 
 
 /** This browser's claim: peek at it, spend it, or burn it. */
 export async function claimReply(linking: Linking): Promise<SavedFormReply> {
-  const { req, key, form, body, roots, catalog, secure, account, reading } = linking;
+  const { req, key, form, body, roots, catalog, secure, account, reading, appId, tenant } = linking;
   if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some((name) => name !== 'answer')) {
     return invalid('Answer yes or no.');
   }
   const answer = (body as { answer?: unknown }).answer;
   if (answer !== undefined && answer !== 'yes' && answer !== 'no') return invalid('Answer yes or no.');
-  const claim = readClaim(req, key);
+  const rawClaim = readClaim(req, key);
+  const claim = rawClaim !== undefined && tenant !== undefined && appId ? scopedIntakeClaimToken(appId, key, tenant, rawClaim) : rawClaim;
   const clear = [claimCookie(key, null, secure)];
   const now = new Date();
   if (answer === 'no') {
@@ -129,7 +136,10 @@ export async function claimReply(linking: Linking): Promise<SavedFormReply> {
     const reference = await reading((records) => peekClaim(records, catalog, roots, form, claim, now));
     return reference ? { status: 200, body: { claim: { reference } } } : { status: 200, body: { claim: null }, cookies: clear };
   }
-  const linked = await asAccount(account, () => reading((records) => spendClaim(records, catalog, roots, form, claim, account.id, now)));
+  const requiredEmail = account.requireVerifiedEmailMatch ? (account.verifiedEmail ?? '') : undefined;
+  const linked = await asAccount(account, () =>
+    reading((records) => spendClaim(records, catalog, roots, form, claim, account.id, now, requiredEmail)),
+  );
   recordLink(key, 'form.link', linked ? 'linked' : 'refused', {
     account: account.id,
     via: 'same-device',
@@ -146,12 +156,13 @@ export async function claimReply(linking: Linking): Promise<SavedFormReply> {
  * as the check's own refusal, and counts toward its lockout.
  */
 export async function linkReply(linking: Linking): Promise<SavedFormReply> {
-  const { key, form, body, roots, catalog, account, reading } = linking;
+  const { key, form, body, roots, catalog, account, reading, tenant } = linking;
   if (!account) return unauthenticated();
   const started = Date.now();
   try {
     const request = parseStatusRequest(body, form.statusCheck);
     if (!request) return invalid('Give the reference and each detail asked.');
+    const requiredEmail = account.requireVerifiedEmailMatch ? (account.verifiedEmail ?? '') : undefined;
     let linked: 'linked' | 'owned' | 'gone' = 'gone';
     const answer = await asAccount(account, () =>
       reading(async (records) => {
@@ -166,8 +177,10 @@ export async function linkReply(linking: Linking): Promise<SavedFormReply> {
           link: form.link,
           account: account.id,
           ...(linking.appId ? { appId: linking.appId } : {}),
+          ...(tenant !== undefined ? { tenant } : {}),
         });
-        if (checked.found) linked = await linkByReceipt(records, catalog, roots, form, checked.receipt, account.id, new Date());
+        if (checked.found)
+          linked = await linkByReceipt(records, catalog, roots, form, checked.receipt, account.id, new Date(), requiredEmail);
         return checked;
       }),
     );
@@ -244,7 +257,7 @@ const ADDRESS = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
  * to whatever address, so the form is no way to flood a mailbox.
  */
 export async function verifyEmailReply(linking: Linking): Promise<SavedFormReply> {
-  const { req, key, form, body, roots, catalog, reading } = linking;
+  const { req, key, form, body, roots, catalog, reading, appId, tenant } = linking;
   if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some((name) => name !== 'email' && name !== 'code'))
     return invalid('Give the email, and the code when you have one.');
   const { email, code } = body as { email?: unknown; code?: unknown };
@@ -253,9 +266,11 @@ export async function verifyEmailReply(linking: Linking): Promise<SavedFormReply
   }
   const cookie = readDraftToken(req, key);
   if (!cookie) return { status: 404, body: { code: 'not_found', message: 'Start the application first: the address is proved for it.' } };
-  const token = draftTokenHash(cookie);
+  const rawToken = draftTokenHash(cookie);
+  const token = tenant !== undefined && appId ? scopedIntakeDraftToken(appId, key, tenant, rawToken) : rawToken;
   const address = email.trim().toLowerCase();
-  const subject = `verify\u0000${key}\u0000${token}`;
+  const subject =
+    tenant !== undefined ? `verify\u0000${appId ?? ''}\u0000${tenant}\u0000${key}\u0000${token}` : `verify\u0000${key}\u0000${token}`;
   if (code === undefined) {
     /* Require a real, unexpired draft before spending the code budget or
        sending email, so random forged cookies cannot turn this endpoint into

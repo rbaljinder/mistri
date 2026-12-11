@@ -145,7 +145,7 @@ export declare function useFlags<V = Readonly<Record<string, unknown>>>(): FlagR
 export declare function useVisitor(): { start(selection?: { readonly form?: string; readonly address?: string }): Promise<void> };
 
 /** Emit a custom event the App declared in `analytics.events`, from an event handler. The server keeps only the
- * declared name and fields, and takes who it was from the session or visitor cookie, never from here. @preview */
+ * declared name and fields, and takes who it was from the session or visitor cookie, never from here. */
 export declare function useAnalytics(): { emit(name: string, fields?: Readonly<Record<string, string | number | boolean>>): void };
 
 /* ---------- the page's React ---------- */
@@ -407,7 +407,7 @@ export declare function Link(
 ): ReactTypes.ReactElement;
 
 /** A card that is one control: a button with `onClick`, a link with `href` (an address of this App is followed in place), toggled with `selected`.
-    Drawn with the card's corner and lift, not a control's. Its children are what the card holds, which must not be controls of their own. @preview */
+    Drawn with the card's corner and lift, not a control's. Its children are what the card holds, which must not be controls of their own. */
 export declare function Tile(
   props: {
     onClick?: (event: ReactTypes.MouseEvent<HTMLElement>) => void;
@@ -591,7 +591,7 @@ export declare function useNavigate(): {
       such address, outside a tenant's own lease, or for a view no visitor opens. */
   publicLink(view: string): string | undefined;
 };
-/** Raises the platform's own notice, the one a verb's outcome is said in (a toast, read out by assistive technology). @preview */
+/** Raises the platform's own notice, the one a verb's outcome is said in (a toast, read out by assistive technology). */
 export declare function useNotice(): (notice: { text: string; tone?: Tone }) => void;
 /**
  * The App's own addresses as strings, for an `<a href>` and for an embedding app's navigator: `useHref().record('leads', { id: 4 })`.

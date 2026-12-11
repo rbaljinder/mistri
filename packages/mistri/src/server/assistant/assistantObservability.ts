@@ -15,7 +15,7 @@ import type { AppDef } from '../../shared/appModel.js';
 import type { AppPayloadApp } from '../../shared/appPayload.js';
 import type { Loop } from '@mistriwork/engine/server/http/firstPaint.js';
 import { catalogFromPayload, nowLine, systemPrompt, toolSpecs } from './assistantCatalog.js';
-import { assistantModel, resolveAssistantModel, type ModelBlock } from './assistantModel.js';
+import { resolveAssistantModel, type ModelBlock } from './assistantModel.js';
 import { continueTurn, type ReviewOutcomes } from './assistantTurn.js';
 import type { DisplayItem, ToolSession } from './assistantTools.js';
 
@@ -507,10 +507,10 @@ export async function runAppEvalSuite(params: {
   evalId?: string;
   signal: AbortSignal;
 }): Promise<AppEvalSuiteReport> {
-  const model = assistantModel();
   const baseAssistant = params.app.assistant;
-  if (!model) throw new Error('The assistant has no model set up.');
   if (!baseAssistant?.evals?.length) throw new Error('This App declares no assistant eval cases.');
+  const model = resolveAssistantModel(baseAssistant);
+  if (!model) throw new Error('The assistant has no model set up.');
 
   const payload = await servedToLoop(params.loop, params.app.id, params.signal);
   if (!payload) throw new Error('Could not load viewer App payload for eval run.');

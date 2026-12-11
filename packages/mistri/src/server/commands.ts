@@ -107,7 +107,7 @@ export type { LookupSources, LookupTable } from './commands/commandLookup.js';
    binding they take is the App id, the source name and its connection id, and the policy's `storeId`. */
 export type { TenantStoreBinding } from './tenant/tenantStoreContract.js';
 
-/** Committed-event metrics, declared beside the command registry. @preview */
+/** Committed-event metrics, declared beside the command registry. */
 export { defineExperimentConversion } from './experiments/declarations.js';
 export type { ExperimentConversion } from './experiments/declarations.js';
 

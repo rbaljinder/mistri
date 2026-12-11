@@ -54,8 +54,25 @@ export const CLAIM_GONE = 'There is no application waiting to be added here. It 
 export const ALREADY_LINKED = 'This application is already linked to an account.';
 
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
+const HASH = /^[0-9a-f]{64}$/;
 const claimCookieName = (form: string) => `mistri_claim_${form}`;
 const hashOf = (token: string) => createHash('sha256').update(token, 'utf8').digest('hex');
+
+/** Bind a saved-form draft token hash strictly to `(appId, form, tenantId)` so a draft cookie cannot cross tenants. */
+export function scopedIntakeDraftToken(appId: string, form: string, tenantId: string, tokenHash: string): string {
+  if (!HASH.test(tokenHash)) throw new Error('Invalid draft token hash.');
+  return createHash('sha256')
+    .update(`mistri-intake-draft\u0000${appId}\u0000${form}\u0000${tenantId}\u0000${tokenHash}`, 'utf8')
+    .digest('hex');
+}
+
+/** Bind a saved-form claim token hash strictly to `(appId, form, tenantId)` so a link claim cannot cross tenants. */
+export function scopedIntakeClaimToken(appId: string, form: string, tenantId: string, claimHash: string): string {
+  if (!HASH.test(claimHash)) throw new Error('Invalid claim token hash.');
+  return createHash('sha256')
+    .update(`mistri-intake-claim\u0000${appId}\u0000${form}\u0000${tenantId}\u0000${claimHash}`, 'utf8')
+    .digest('hex');
+}
 
 /** A fresh claim: the browser's token, the root's hash, and when it stops counting. */
 export function newClaim(now: Date): { token: string; hash: string; until: string } {
@@ -157,7 +174,15 @@ async function findRoot(
       limit: 2,
       offset: 0,
       filter: { groups: [[{ column, op: '=', value }]] },
-      columns: [...new Set([...meta.key, form.save.draft.column, form.statusCheck.receipt, ...linkState(form)])],
+      columns: [
+        ...new Set([
+          ...meta.key,
+          form.save.draft.column,
+          form.statusCheck.receipt,
+          ...linkState(form),
+          ...(form.link.email ? [form.link.email.column] : []),
+        ]),
+      ],
     });
     for (const row of result.rows)
       found.push({ table, row, key: Object.fromEntries(meta.key.map((name) => [name, row[name] as string | number])) });
@@ -242,9 +267,15 @@ export async function spendClaim(
   claim: string,
   account: string,
   now: Date,
+  requiredEmail?: string,
 ): Promise<string | undefined> {
   const root = await claimedRoot(records, catalog, roots, form, claim, now);
-  if (!root || (await writeLink(records, form, root, account, 'same-device', now)) !== 'linked') return undefined;
+  if (!root) return undefined;
+  if (requiredEmail !== undefined) {
+    if (!form.link.email || addressOf(root.row[form.link.email.column]) !== addressOf(requiredEmail) || !addressOf(requiredEmail))
+      return undefined;
+  }
+  if ((await writeLink(records, form, root, account, 'same-device', now)) !== 'linked') return undefined;
   return String(root.row[form.statusCheck.receipt]);
 }
 
@@ -271,9 +302,15 @@ export async function linkByReceipt(
   receipt: string,
   account: string,
   now: Date,
+  requiredEmail?: string,
 ): Promise<'linked' | 'owned' | 'gone'> {
   const root = await findRoot(records, catalog, roots, form, form.statusCheck.receipt, receipt);
-  return root ? writeLink(records, form, root, account, 'status-check', now) : 'gone';
+  if (!root) return 'gone';
+  if (requiredEmail !== undefined) {
+    if (!form.link.email || addressOf(root.row[form.link.email.column]) !== addressOf(requiredEmail) || !addressOf(requiredEmail))
+      return 'gone';
+  }
+  return writeLink(records, form, root, account, 'status-check', now);
 }
 
 /**

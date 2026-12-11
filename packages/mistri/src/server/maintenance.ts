@@ -125,7 +125,7 @@ export { migratePostgresTenantAdministrationJournal } from './tenant/tenantAdmin
 export { migratePostgresTenantInvitations } from './tenant/tenantInvitationStorePostgres.js';
 export { verifySqliteSupportAudit } from './tenant/tenantSupportAudit.js';
 export { migratePostgresSupportAudit, verifyPostgresSupportAudit } from './tenant/tenantSupportAuditPostgres.js';
-/** @preview Provision the PostgreSQL control-plane routing directory tables for horizontal sharding. */
+/** Provision the PostgreSQL control-plane routing directory tables for horizontal sharding. */
 export { provisionPostgresShardDirectory } from '../adapters/sharding/postgresShardDirectory.js';
 export type { TenantStoreBinding };
 
@@ -1086,13 +1086,11 @@ export type { MembershipResult, TenantAnchorResult, TenantMaintenanceTarget } fr
 
 /* ---------- behavior analytics (src/server/analytics/) ---------- */
 
-/** @preview Where an analytics store lives: its URL and the binding that names its tables. */
+/** Where an analytics store lives: its URL and the binding that names its tables. */
 export type AnalyticsLocation = Readonly<{ url: string; binding: AnalyticsBinding }>;
 /**
  * A funnel the App declares, counted over `[from, to)` (a Date, or milliseconds) from the analytics store. A tenant's
  * own is `tenantId`; without one, every tenant's.
- *
- * @preview Analytics is a Preview feature (docs/status.md).
  */
 export async function inspectFunnel(
   where: AnalyticsLocation,
@@ -1112,8 +1110,6 @@ export async function inspectFunnel(
 }
 /**
  * Events older than `before` that every sink has already been given; returns how many.
- *
- * @preview Analytics is a Preview feature (docs/status.md).
  */
 export async function pruneAnalyticsEvents(where: AnalyticsLocation, request: Readonly<{ before: number | Date }>): Promise<number> {
   return pruneStoredAnalyticsEvents(where.url, { binding: where.binding, before: request.before });

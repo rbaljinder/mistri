@@ -496,7 +496,7 @@ describe('mistri check --json', () => {
       stableRan.out,
     );
 
-    const dir = app('preview-analytics', {
+    const dir = app('graduated-analytics', {
       'app.ts': `export default { id: 'tiny', name: 'Tiny', connection: 'tick', resources: { task: {} },
         views: { tasks: { kind: 'list', from: 'task' } }, home: 'tasks',
         analytics: { collect: ['views'] } };\n`,
@@ -506,17 +506,12 @@ describe('mistri check --json', () => {
     conforms(report);
     const errors = report.problems.filter((found: Problem) => found.severity === 'error').map((found: Problem) => found.message);
     const said = report.problems.filter((found: Problem) => found.code === 'preview-feature');
-    assert.equal(said.length, 1, ran.out);
-    assert.equal(said[0].severity, 'info');
-    assert.match(said[0].message, /analytics/);
-    assert.match(said[0].message, /may change in any 1\.x release/);
+    assert.equal(said.length, 0, ran.out);
     assert.ok(!errors.some((message: string) => /Preview/.test(message)), errors.join('\n'));
-    // The text outputs say it once too: info is not a problem, but an author should hear which Preview features they use.
     const text = await run(['check', '--app', dir, '--config', config]);
-    assert.equal(text.out.match(/Preview features/g)?.length, 1, text.out);
-    assert.match(text.out, /^ {2}preview: This App uses Preview features \(analytics\)/m, text.out);
+    assert.equal(text.out.match(/Preview features/g)?.length ?? 0, 0, text.out);
     const brief = await run(['check', '--app', dir, '--config', config, '--brief']);
-    assert.match(brief.out, /^ok\npreview-feature \(info\) \S+app\.ts This App uses Preview features \(analytics\)/, brief.out);
+    assert.doesNotMatch(brief.out, /preview-feature/);
   });
 
   test('an App that uses no Preview feature says nothing about Preview', async () => {

@@ -341,9 +341,15 @@ export function AnalyticsPanel({
                   onClick={() => chooseView?.(name)}
                   onKeyDown={(key) => {
                     const step = key.key === 'ArrowRight' ? 1 : key.key === 'ArrowLeft' ? -1 : 0;
-                    if (!step) return;
+                    const next = step
+                      ? (index + step + VIEWS.length) % VIEWS.length
+                      : key.key === 'Home'
+                        ? 0
+                        : key.key === 'End'
+                          ? VIEWS.length - 1
+                          : -1;
+                    if (next < 0) return;
                     key.preventDefault();
-                    const next = (index + step + VIEWS.length) % VIEWS.length;
                     chooseView?.(VIEWS[next]);
                     tabs.current[next]?.focus();
                   }}

@@ -234,7 +234,7 @@ describe('preview report accuracy and agentInit markers', () => {
     assert.ok(!jsonKeys.includes('resources.*.computed.*[type=text]'));
   });
 
-  test('previewImportsUsed finds preview subpath imports and omits graduated UI/OpenFeature subpaths', () => {
+  test('previewImportsUsed omits graduated UI, OpenFeature, and Agents subpaths', () => {
     const found = previewImportsUsed([
       `import { defineApp } from '@mistriwork/mistri/app';`,
       `import { Chart } from '@mistriwork/mistri/charts';`,
@@ -242,10 +242,10 @@ describe('preview report accuracy and agentInit markers', () => {
       `import { createOpenFeatureProvider } from '@mistriwork/mistri/openfeature';`,
       `import { defineAgent } from '@mistriwork/mistri/agents';`,
     ]);
-    assert.deepEqual(found, ['@mistriwork/mistri/agents']);
+    assert.deepEqual(found, []);
   });
 
-  test('agentInit marks Preview entry points and adds concise operational hints in AGENTS.md', async (t) => {
+  test('agentInit omits Preview markers on graduated entry points and adds concise operational hints in AGENTS.md', async (t) => {
     const dir = mkdtempSync(join(tmpdir(), 'mistri-agent-init-'));
     t.after(() => rmSync(dir, { recursive: true, force: true }));
     const code = await runAgent(
@@ -255,7 +255,7 @@ describe('preview report accuracy and agentInit markers', () => {
     );
     assert.equal(code, 0);
     const text = readFileSync(join(dir, 'AGENTS.md'), 'utf8');
-    assert.match(text, /\/agents` \(Preview\)/);
+    assert.doesNotMatch(text, /\/agents` \(Preview\)/);
     assert.doesNotMatch(text, /\/behaviors` \(Preview\)/);
     assert.doesNotMatch(text, /\/charts` \(Preview\)/);
     assert.doesNotMatch(text, /\/openfeature` \(Preview\)/);

@@ -1,4 +1,4 @@
-/** `@mistriwork/mistri/primitives`: generated self-contained declarations (`scripts/sync-ui-sdk.mjs`). @preview */
+/** `@mistriwork/mistri/primitives`: generated self-contained declarations (`scripts/sync-ui-sdk.mjs`). */
 import * as React from 'react';
 import type { CSSProperties, ComponentProps, HTMLAttributes, KeyboardEventHandler, MouseEvent, ReactNode, Ref, RefObject } from 'react';
 import { Avatar, type AvatarSize, type AvatarStatus, Button, type ButtonProps, type ButtonVariant, Checkbox, type CheckboxProps, type CleanElementProps, type ControlSize, type EmptyStateSpec, type FieldFrameProps, Input, Modal, SegmentedControl, Select, type Slot, type SpaceScale, type Tone } from './kit.js';

@@ -640,7 +640,12 @@ variant folder, `messages/<kind>/<locale>.ts`, by a shared profile column. See
 
 | Key | Type | Status | What it does |
 | --- | --- | --- | --- |
-| `ui.pwa` | boolean | Stable | true makes the App an installable PWA: its pages carry its manifest and worker registration, and it serves its worker, its painted icons and an offline page for failed navigations. Offline data is not part of it: with no connection the App opens to its offline page, and its lists, records and writes need the network. |
+| `ui.pwa` | boolean \| object | Stable | true makes the App an installable PWA: its pages carry its manifest and worker registration, and it serves its worker, its painted icons and an offline page for failed navigations. Pass an object ({ offline: { reads?, queue?, maxEntries?, maxAgeMs? } }) to opt in to scoped offline read caching and/or queued offline mutation sync. |
+| `ui.pwa.offline` | object | Stable | Opt-in offline data capabilities: scoped GET read caching and/or queued offline mutation sync. |
+| `ui.pwa.offline.maxAgeMs` | integer | Stable | Maximum age in milliseconds for cached read responses (default 86400000 = 24h). Default `86400000`. |
+| `ui.pwa.offline.maxEntries` | integer | Stable | Maximum cached read responses per scope (default 200). Default `200`. |
+| `ui.pwa.offline.queue` | boolean | Stable | Queue offline writes (/api/update, /api/run) with idempotency keys and replay on reconnect. Default `false`. |
+| `ui.pwa.offline.reads` | boolean | Stable | Cache eligible GET read responses per signed-in scope for offline viewing. Default `false`. Used in `examples/apps/lintel/dashboards.ts`. |
 
 ## `ui.redirects`
 

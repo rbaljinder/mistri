@@ -336,7 +336,7 @@ async function turn(request: ConsoleRequest, row: Pick<FlagRow, 'id' | 'revision
     });
   const detail = await request<FlagDetail>(path);
   return request<{ revision?: number }>(`${path}/set`, {
-    expectedRevision: detail.revision,
+    expectedRevision: row.revision,
     reason,
     override: editedOverride(detail, valueText(detail, detail.value), {
       ...controlDraft(detail),

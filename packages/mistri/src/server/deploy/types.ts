@@ -167,6 +167,10 @@ export interface DeployFlags {
   smoke?: string;
   rollTimeoutMs: number;
   restartTokenEnv: string;
+  /** Optional path or inline JSON snapshot of current live state for `mistri deploy plan`. */
+  current?: string;
+  /** Emit machine-readable JSON output (`mistri deploy plan --json`). */
+  json?: boolean;
 }
 
 export const DEFAULT_ROLL_TIMEOUT_MS = 20 * 60_000;

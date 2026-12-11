@@ -18,6 +18,8 @@ import {
   type AppSidebar,
   type AppTheme,
   type AppUi,
+  type PwaConfig,
+  type PwaOfflineConfig,
 } from './appModel.js';
 import { allowKeys, isRecord, keyHomesOf } from '@mistriwork/engine/shared/model.js';
 import type { AppSite, AppSiteFooter, AppSiteLink, AppSiteSearch } from '@mistriwork/engine/shared/servedApp.js';
@@ -135,11 +137,9 @@ export function parseUi(raw: unknown, where: string): AppUi {
   if (raw.export !== undefined && typeof raw.export !== 'boolean') {
     throw new Error(`${where}: "ui.export" is not true or false.`);
   }
-  /* An installable PWA is opt-in per App (`ui.pwa: true`, appPwa.ts): absent
-     or false, the App serves no manifest, no worker and no registration. */
-  if (raw.pwa !== undefined && typeof raw.pwa !== 'boolean') {
-    throw new Error(`${where}: "ui.pwa" is not true or false.`);
-  }
+  /* An installable PWA is opt-in per App (`ui.pwa: true` or `{ offline: { ... } }`, appPwa.ts):
+     absent or false, the App serves no manifest, no worker and no registration. */
+  const pwa = raw.pwa === undefined ? undefined : parsePwa(raw.pwa, where);
   if (raw.headless !== undefined && typeof raw.headless !== 'boolean') {
     throw new Error(`${where}: "ui.headless" is not true or false.`);
   }
@@ -237,7 +237,7 @@ export function parseUi(raw: unknown, where: string): AppUi {
     ...(shell === undefined || !Object.keys(shell).length ? {} : { shell }),
     ...(editing === undefined ? {} : { editing }),
     ...(raw.export === undefined ? {} : { export: raw.export as boolean }),
-    ...(raw.pwa === undefined ? {} : { pwa: raw.pwa as boolean }),
+    ...(pwa === undefined ? {} : { pwa }),
     ...(raw.headless === undefined ? {} : { headless: raw.headless as boolean }),
     ...(raw.microphone === undefined ? {} : { microphone: raw.microphone as boolean }),
     ...(redirects === undefined ? {} : { redirects }),
@@ -251,6 +251,47 @@ export function parseUi(raw: unknown, where: string): AppUi {
     ...(raw.currency === undefined ? {} : { currency: (raw.currency as string).toUpperCase() }),
     ...(csp === undefined ? {} : { csp }),
   };
+}
+
+function parsePwa(raw: unknown, where: string): boolean | PwaConfig {
+  if (typeof raw === 'boolean') return raw;
+  if (!isRecord(raw) || ![Object.prototype, null].includes(Object.getPrototypeOf(raw))) {
+    throw new Error(
+      `${where}: "ui.pwa" is not true or false, or a PWA config object ({ offline?: { reads?, queue?, maxEntries?, maxAgeMs? } }).`,
+    );
+  }
+  allowKeys(raw, ['offline'], `${where}: "ui.pwa"`);
+  if (raw.offline === undefined) return {};
+  if (!isRecord(raw.offline) || ![Object.prototype, null].includes(Object.getPrototypeOf(raw.offline))) {
+    throw new Error(`${where}: "ui.pwa.offline" must be an object ({ reads?, queue?, maxEntries?, maxAgeMs? }).`);
+  }
+  allowKeys(raw.offline, ['reads', 'queue', 'maxEntries', 'maxAgeMs'], `${where}: "ui.pwa.offline"`);
+  const offline: PwaOfflineConfig = {};
+  if (raw.offline.reads !== undefined) {
+    if (typeof raw.offline.reads !== 'boolean') {
+      throw new Error(`${where}: "ui.pwa.offline.reads" must be true or false.`);
+    }
+    offline.reads = raw.offline.reads;
+  }
+  if (raw.offline.queue !== undefined) {
+    if (typeof raw.offline.queue !== 'boolean') {
+      throw new Error(`${where}: "ui.pwa.offline.queue" must be true or false.`);
+    }
+    offline.queue = raw.offline.queue;
+  }
+  if (raw.offline.maxEntries !== undefined) {
+    if (typeof raw.offline.maxEntries !== 'number' || !Number.isInteger(raw.offline.maxEntries) || raw.offline.maxEntries <= 0) {
+      throw new Error(`${where}: "ui.pwa.offline.maxEntries" must be a positive integer.`);
+    }
+    offline.maxEntries = raw.offline.maxEntries;
+  }
+  if (raw.offline.maxAgeMs !== undefined) {
+    if (typeof raw.offline.maxAgeMs !== 'number' || !Number.isFinite(raw.offline.maxAgeMs) || raw.offline.maxAgeMs <= 0) {
+      throw new Error(`${where}: "ui.pwa.offline.maxAgeMs" must be a positive number of milliseconds.`);
+    }
+    offline.maxAgeMs = raw.offline.maxAgeMs;
+  }
+  return { offline };
 }
 
 function switcherObject(raw: unknown, keys: readonly string[], at: string): Record<string, unknown> {

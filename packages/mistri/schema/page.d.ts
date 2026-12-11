@@ -66,7 +66,7 @@ import type { GroupBy } from './query.js';
 export * from './ui.js';
 
 /** A day or a week at a time: previous, Today, next and the date field. `T` goes to today from anywhere on the page that is not a box
- * being typed in (a page with its own use for `T` prevents the key first). `skip` names days not to land on when stepping. @preview */
+ * being typed in (a page with its own use for `T` prevents the key first). `skip` names days not to land on when stepping. */
 export declare function DateNav(props: {
   /** The day, as `2026-11-14`. */
   value: string;
