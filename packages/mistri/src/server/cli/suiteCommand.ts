@@ -44,6 +44,7 @@ import { consoleIdentityRegistration, openSuiteConsole } from '../console/host.j
 import { consoleStoreStatuses } from '../console/operations.js';
 import { consoleCommandAudit } from '../console/governance.js';
 import { suiteGovernance } from '../console/suiteGovernance.js';
+import { createConsoleAgentsProvider } from '../console/agents.js';
 import { nativeAccountEmailOf } from '../auth/authAccounts.js';
 import { captureSuitePlacementPolicy, createSuitePublicPlacement } from './suitePublicPlacement.js';
 import { webhookConfigOf } from '../serviceConnections.js';
@@ -444,6 +445,15 @@ export async function startConfiguredSuite(file: string, environment: NodeJS.Pro
                       },
                     }
                   : {}),
+              }),
+              agents: createConsoleAgentsProvider({
+                app: () => app.app,
+                appDir: deployment.directory,
+                databases: () =>
+                  registry
+                    .configs()
+                    .filter((connection) => !connection.http)
+                    .map((connection) => ({ name: connection.name, url: locate(connection.id) })),
               }),
             };
             const apiReads =

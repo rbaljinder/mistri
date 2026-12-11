@@ -551,6 +551,39 @@ function renderAssistant() {
 // Fetched only when a development server runs at another moment: a deployed App never draws it.
 const AsOfChip = onDemand(() => import('@mistriwork/kit/client/components/AsOfChip.js'), 'AsOfChip', { quiet: true });
 const AppNewMenu = onDemand(() => import('./components/NewMenu.js'), 'AppNewMenu', { quiet: true });
+/* Fetched only when an App enables `ui.pwa.offline` (or host PWA offline hooks are present). */
+const OfflineSyncIndicator = onDemand(() => import('./components/OfflineSyncIndicator.js'), 'OfflineSyncIndicator', { quiet: true });
+
+function pwaOfflineActive(app) {
+  const pwa = app?.ui?.pwa;
+  if (pwa && typeof pwa === 'object' && (pwa.offline?.reads === true || pwa.offline?.queue === true)) return true;
+  const host = /** @type {{ __mistriPwaSetScope?: unknown; __mistriPwaPurge?: unknown; __mistriOfflineQueue?: unknown }} */ (globalThis);
+  return (
+    typeof host.__mistriPwaSetScope === 'function' || typeof host.__mistriPwaPurge === 'function' || Boolean(host.__mistriOfflineQueue)
+  );
+}
+
+function renderOfflineSync() {
+  const app = inAppMode() ? activeApp() : null;
+  let host = shellById('offline-sync-host');
+  if (!pwaOfflineActive(app)) {
+    if (host) {
+      unmount(host);
+      host.remove();
+    }
+    return;
+  }
+  void import('./pwaOfflineBridge.js')
+    .then((bridge) => bridge.startPwaOfflineBridge({ onSynced: () => void queryClient.invalidateQueries() }))
+    .catch(() => {});
+  if (!host) {
+    const menuHost = shellById('more-host');
+    if (!menuHost) return;
+    host = el('span', { id: 'offline-sync-host', class: 'host-contents' });
+    menuHost.before(host);
+  }
+  mount(host, createElement(OfflineSyncIndicator));
+}
 function renderNewMenu() {
   const app = inAppMode() ? activeApp() : null;
   let host = shellById('new-menu-host');
@@ -661,6 +694,7 @@ export function brandChrome() {
   watchRoomTitle();
   appIssuesBadge();
   appAsOfChip();
+  renderOfflineSync();
   renderChoices();
   renderNewMenu();
   renderAssistant();

@@ -448,6 +448,10 @@
       "mistri-built": "./dist/server/http/writeRefusal.js",
       "default": "./src/server/http/writeRefusal.ts"
     },
+    "./server/http/xlsxExport.js": {
+      "mistri-built": "./dist/server/http/xlsxExport.js",
+      "default": "./src/server/http/xlsxExport.ts"
+    },
     "./server/impact.js": {
       "mistri-built": "./dist/server/impact.js",
       "default": "./src/server/impact.ts"

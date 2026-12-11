@@ -28,3 +28,14 @@ export type {
 } from './jobs/jobModule.js';
 export { runWithinBudget } from './jobs/jobBudget.js';
 export type { BudgetRunOptions, BudgetRunResult } from './jobs/jobBudget.js';
+export { defineScheduledReport, exportReport, formatReport } from './jobs/reportExport.js';
+export type {
+  ExportReportOptions,
+  ExportReportResult,
+  FormatReportOptions,
+  FormattedReport,
+  ReportEmailDelivery,
+  ReportFormat,
+  ReportStorageDelivery,
+  ScheduledReportDeclaration,
+} from './jobs/reportExport.js';

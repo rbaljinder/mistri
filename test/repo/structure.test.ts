@@ -547,6 +547,8 @@ const CLIENT_CROSSINGS = [
   // Lean public site surface (`index.site.html`): siteSurface.js mounts FreePage and AppFooter without booting the full shell.
   'AppFooter',
   'FreePage',
+  // Lazy PWA offline status pill & conflict sheet, mounted on demand by appChrome.js only when ui.pwa.offline is active.
+  'OfflineSyncIndicator',
 ];
 
 test('outside components/, the client crosses into it only where it was meant to', () => {

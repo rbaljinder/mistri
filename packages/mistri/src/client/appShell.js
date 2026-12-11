@@ -101,6 +101,15 @@ export async function start() {
     : undefined;
   const me = entered ?? (await api(asked.size ? `/api/whoami?${asked}` : '/api/whoami'));
   establishSessionIdentity(me);
+  if (
+    typeof window !== 'undefined' &&
+    (typeof (/** @type {Record<string, unknown>} */ (/** @type {unknown} */ (window)).__mistriPwaSetScope) === 'function' ||
+      typeof (/** @type {Record<string, unknown>} */ (/** @type {unknown} */ (window)).__mistriPwaPurge) === 'function' ||
+      Boolean(/** @type {Record<string, unknown>} */ (/** @type {unknown} */ (window)).__mistriOfflineQueue) ||
+      shellQuery('link[rel="manifest"]'))
+  ) {
+    void import('./pwaOfflineBridge.js').then((bridge) => bridge.startPwaOfflineBridge()).catch(() => {});
+  }
   setPublicPlacement(keepPlacement(!me.signedIn && me.tenantPublic === true));
   // What the App calls its roles, for every screen that names one.
   setRoleLabels(me?.roleLabels);

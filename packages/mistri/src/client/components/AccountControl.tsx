@@ -198,8 +198,20 @@ export function AccountControl({
     const retry = shellQuery<HTMLButtonElement>('#session-lock button');
     const title = shellById('session-lock-title');
     if (retry) retry.disabled = true;
+    const pwaHost = globalThis as {
+      __mistriPwaSetScope?: unknown;
+      __mistriPwaPurge?: unknown;
+      __mistriOfflineQueue?: unknown;
+    };
+    const pwaPurge =
+      typeof pwaHost.__mistriPwaSetScope === 'function' ||
+      typeof pwaHost.__mistriPwaPurge === 'function' ||
+      Boolean(pwaHost.__mistriOfflineQueue)
+        ? import('../pwaOfflineBridge.js').then((bridge) => bridge.purgePwaOfflineData()).catch(() => {})
+        : Promise.resolve();
     try {
       await post(hostSignOut ? '/_mistri/sign-out' : '/api/auth/sign-out', {}, account ?? undefined);
+      await pwaPurge;
       if (sessionIdentity() === locked) reload();
     } catch {
       // A later session (even one that has since locked) owns its own UI.

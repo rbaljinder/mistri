@@ -206,6 +206,7 @@ const ROOMS = [
   { view: 'operations', label: () => say('roomOperations') },
   { view: 'analytics', label: () => say('roomAnalytics') },
   { view: 'governance', label: () => say('roomGovernance') },
+  { view: 'agents', label: () => say('roomAgents') },
 ] as const;
 const mac = () => typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 

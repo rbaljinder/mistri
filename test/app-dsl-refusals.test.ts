@@ -349,7 +349,7 @@ describe("a wrong shape gets the shape's refusal", () => {
     [
       'an unknown operations word',
       { auth: { roles: { reader: { read: true, operations: ['audit'] } } } },
-      /"operations" must be a nonempty list from "readiness", "bundle", "workflows", "jobs", "deliveries", "stores", "analytics" and "support"\./,
+      /"operations" must be a nonempty list from "readiness", "bundle", "workflows", "jobs", "deliveries", "stores", "analytics", "support" and "agents"\./,
     ],
     [
       'open beside a split',

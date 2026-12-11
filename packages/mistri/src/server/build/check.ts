@@ -24,12 +24,12 @@
  * failed, so CI can still say which. Warnings never fail it. It writes one
  * file, and only the generated one: `mistri build` without the bundle.
  */
-import { existsSync, watch as fsWatch, type FSWatcher } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { Registry, loadConfig, redact } from '@mistriwork/engine/server/connections.js';
+import { Registry, redact } from '@mistriwork/engine/server/connections.js';
 import { deploymentAuthOf, presentationOf } from '../cli/apps.js';
-import { appRoutes, appThemeProblems, besideCommands, loadApp, loadAppCommands, saidByMessage, type LoadedApp } from '../app/apps.js';
+import { appThemeProblems, besideCommands, loadApp, loadAppCommands, saidByMessage, type LoadedApp } from '../app/apps.js';
 import { BUILD_MANIFEST } from '../app/appBuild.js';
 import { authorityLockProblem } from '../app/authorityLock.js';
 import { staleSkillWarning } from '../cli/agentInit.js';
@@ -41,50 +41,26 @@ import { fontBudgetProblem, fontSummary } from '../app/appFonts.js';
 import { writtenAt, type FixedThemeProblem } from '../../shared/themeFix.js';
 import { themePlace, themeSummary, writeThemeFix } from './themeSource.js';
 import { loadAppRuntimeResources } from '../app/appRuntimeResources.js';
-import { mountClashes } from '../../shared/appAddress.js';
-import { redirectProblems, rewriteProblems } from '../../shared/appRedirects.js';
-import { appHome, segmentsTakenFrom, settingsMount, type AddressMount } from '@mistriwork/engine/shared/mount.js';
 import { isTenantApp } from '../../shared/appModel.js';
-import { tableNamed, type DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
+import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
 import { AppProblems, homeSourceOf, withRollups, type AppDef } from '../../shared/app.js';
-import { availableCores, parseArgs, postgresPoolFlags, workerCount } from '@mistriwork/engine/server/cli/args.js';
-import { sayBudget } from '@mistriwork/engine/adapters/connectionBudget.js';
+import { parseArgs } from '@mistriwork/engine/server/cli/args.js';
 import { readStartupConfig } from '@mistriwork/engine/server/cli/config.js';
 import { moduleTypeProblem } from '../cli/projectSetup.js';
 import { checkApp } from './build.js';
-import { connectionBudgets, deployFindings, type DeployTarget } from './checkDeploy.js';
 import { readAuditUnrecordable } from './checkReadAudit.js';
-import {
-  commandElevations,
-  commandUnreadable,
-  loaderElevations,
-  moneyUnitWarnings,
-  publicCommandRemovals,
-  rowPolicyFileInputProblems,
-} from './checkCommands.js';
+import { commandUnreadable, moneyUnitWarnings, publicCommandRemovals, rowPolicyFileInputProblems } from './checkCommands.js';
 import { publicLinkCallProblems } from '../links/publicLink.js';
-import { asDeployFinding, migrationsToJudge } from './deployMigrations.js';
-import { migrationFindings } from './migrationSafety.js';
-import { lintComponents, pageManifestsOf } from '../app/componentLint.js';
-import { appCatalogs } from '../app/appMessages.js';
-import { designLint, sayDesignFinding } from '../app/designLint.js';
-import { segmentCost } from '../../shared/appSegments.js';
-import { inferredReport } from '@mistriwork/engine/shared/displayDefaults.js';
-import { chooseLayout } from '@mistriwork/engine/shared/pageLayouts.js';
-import { defaultAsidePaths } from '@mistriwork/engine/shared/pageAnatomy.js';
-import { inferredFormDefaults } from '../../shared/formRules.js';
 import { fixCommandLabels, fixRepeatedQueries, fixRestated } from './checkFix.js';
 import { commandRestatedWarnings } from '../commands/commandRestated.js';
-import { checkedRoutes, indexStep, problem, queryStep, servedFactsOf, shown, type Step } from './checkSteps.js';
+import { indexStep, problem, queryStep, shown, type Step } from './checkSteps.js';
 import { previewFieldsUsed, previewKeysUsed } from '../../shared/preview.js';
 import { whereTemplateWarnings } from '../app/appMachineChecks.js';
 import { appPreviewImports, jobLeaseIntegrationWarnings } from './checkExtras.js';
 import { startupReport } from '@mistriwork/engine/shared/refusal.js';
 import { appCommandOccurrences } from '../../shared/appCommandOccurrences.js';
-import { unpreparedCommands } from '../app/appCommandOfferChecks.js';
 import { hint, parseTsc, readableTypeErrors, shorten, typecheckApp } from './typecheck.js';
 import {
-  componentCode,
   near,
   pathAt,
   pathOfMessage,
@@ -103,7 +79,6 @@ import {
   fromProfile,
   projectContext,
 } from '@mistriwork/engine/server/config/profile.js';
-
 import { COMMAND_TYPES, TYPES, hiddenColumns, olderGeneratedTypes, partialApps, schemaColumns, schemaTypes } from './checkSchemaTypes.js';
 export { schemaTypes } from './checkSchemaTypes.js';
 import {
@@ -111,7 +86,6 @@ import {
   CHECK_EXIT,
   CHECK_USAGE,
   ICON_LIST_TAIL,
-  MODES,
   NARRATION,
   NO_DATABASE,
   ONE_CLICK,
@@ -131,27 +105,9 @@ import {
   type CheckReport,
   type ScratchCopy,
 } from './checkReport.js';
-import {
-  buildWarningBaseline,
-  compareWarningBaseline,
-  readWarningBaseline,
-  runIndexPlanAudit,
-  runSecurityAudit,
-  scanAppStaticRules,
-  writeWarningBaseline,
-} from './checkStaticRules.js';
 export { briefLines, splitWarnings, warningKind, warningSummary } from './checkReport.js';
-
-const WATCH_IGNORE_RE =
-  /(?:^|[/\\])(?:\.git|node_modules|\.mistri|dist|mistri-schema\.d\.ts)(?:$|[/\\])|\.(?:db|sqlite|sqlite3)(?:-(?:wal|shm|journal))?$|\.log$/i;
-
-function resolveWatchDir(argv: readonly string[]): string {
-  const idx = argv.indexOf('--app');
-  if (idx !== -1 && argv[idx + 1] && !argv[idx + 1]!.startsWith('-')) {
-    return resolve(argv[idx + 1]!);
-  }
-  return process.cwd();
-}
+import { parseCheckArgs, runCheckWatch } from './checkArgs.js';
+import { runAuditAndBaselineSteps, runCatalogInspectionSteps, runComponentsCheckStep, runDeployCheckStep } from './checkAnalysisSteps.js';
 
 /**
  * `mistri check …`, as the command line runs it. Returns the exit code.
@@ -167,81 +123,7 @@ export async function runCheck(
   watchSignal?: AbortSignal,
 ): Promise<number> {
   if (argv.includes('--watch') && !argv.includes('--help') && !argv.includes('-h')) {
-    const passArgv = argv.filter((arg) => arg !== '--watch');
-    const dir = resolveWatchDir(passArgv);
-    if (!existsSync(dir)) {
-      console.error(`mistri check: watch directory not found: ${dir}`);
-      return 1;
-    }
-    write(`watching ${dir} for changes…`);
-    await runCheck(passArgv, write, tap);
-
-    return new Promise<number>((resolveWatch) => {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      let running = false;
-      let queued = false;
-      let closed = false;
-      let watcher: FSWatcher | undefined;
-
-      const trigger = async () => {
-        if (closed) return;
-        if (running) {
-          queued = true;
-          return;
-        }
-        running = true;
-        try {
-          write('\n--- change detected; re-running mistri check ---');
-          await runCheck(passArgv, write, tap);
-        } finally {
-          running = false;
-          if (queued && !closed) {
-            queued = false;
-            void trigger();
-          }
-        }
-      };
-
-      const onEvent = (_event: string, filename: string | Buffer | null) => {
-        if (closed) return;
-        const name = filename ? String(filename) : '';
-        if (name && WATCH_IGNORE_RE.test(name)) return;
-        if (timer) clearTimeout(timer);
-        timer = setTimeout(() => {
-          timer = undefined;
-          void trigger();
-        }, 200);
-      };
-
-      const stop = () => {
-        if (closed) return;
-        closed = true;
-        if (timer) clearTimeout(timer);
-        watcher?.close();
-        process.off('SIGINT', stop);
-        process.off('SIGTERM', stop);
-        watchSignal?.removeEventListener('abort', stop);
-        resolveWatch(0);
-      };
-
-      try {
-        watcher = fsWatch(dir, { recursive: true }, onEvent);
-      } catch {
-        // Fallback for filesystems/platforms where recursive fs.watch is unavailable
-        watcher = fsWatch(dir, onEvent);
-      }
-      watcher.on('error', () => {
-        // Ignore transient watcher errors while files are atomically renamed
-      });
-
-      if (watchSignal?.aborted) {
-        stop();
-        return;
-      }
-      watchSignal?.addEventListener('abort', stop, { once: true });
-      process.on('SIGINT', stop);
-      process.on('SIGTERM', stop);
-    });
+    return runCheckWatch(argv, write, (passArgv) => runCheck(passArgv, write, tap), watchSignal);
   }
 
   const brief = argv.includes('--brief');
@@ -296,278 +178,39 @@ export async function runCheck(
 
 async function runSteps(argv: string[], write: (line: string) => void, emit?: (report: CheckReport) => void): Promise<number> {
   const started = performance.now();
-  let app: string | undefined;
-  let routes = false;
-  let design = false;
-  let fix = false;
-  let defaults = false;
-  let failOnDesignWarning = false;
-  let showWarnings = false;
-  let maxWarnings: number | undefined;
-  let baselineFile: string | undefined;
-  let updateBaseline = false;
-  let securityCheck = false;
-  let explicitIndexes = false;
-  let indexCheck = true;
-  let queryCheck = true;
-  let pending = false;
-  let pendingOn: string | undefined;
-  let schemaFile: string | true | undefined;
-  let devUrl: string | undefined;
-  let deploy = false;
-  let deployTarget: DeployTarget | undefined;
-  let replicas: number | undefined;
-  let connectionLimit: number | undefined;
-  let cpus: number | undefined;
-  let migrations: string | undefined;
-  let strictMigrations = false;
-  let historyTable: string | undefined;
-  let rest: string[] = [];
-  for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === '--help' || argv[i] === '-h') {
-      write(
-        `${CHECK_USAGE}\n\nRegenerate the App's schema types, typecheck it and validate it against its database,\n` +
-          'one line per step, and lint its custom components. Exit codes: 1 could not check, 2 schema types, 3 typecheck, 4 validation, 5 components, 6 pending, 7 deploy, 8 stores pending.\n' +
-          'A store the App uses that its database lacks is store-pending (exit 8, unless a step above failed): mistri migrate up --app makes it, and validation goes on beside it.\n' +
-          '--routes also prints every address the App answers to, and what each one opens.\n' +
-          '--design also reads its pages, forms and shell for the compositions that come out basic, each a warning with its fix (mistri docs design).\n' +
-          "--fix writes into each App theme's source the color or chart order its contrast and color-blind failures say passes, and checks it again;\n" +
-          '  with --design it also deletes each rule the `restated` warnings name: one the platform infers anyway, and names each query the `repeated-query` warnings find as a segment, first, so every step after it says what is left.\n' +
-          '--fail-on-design-warning includes design checks and fails with exit 4 when they report warnings.\n' +
-          '--warnings lists every warning in full; without it they are one line a kind after the errors (a failing App was buried under ~60 of them).\n' +
-          '--max-warnings <n> exits non-zero (exit 4) when the total warning count exceeds <n>.\n' +
-          "--defaults prints every rule the platform infers for each resource (mistri docs conventions), the layout each page is drawn in and what its default aside draws, and whether the App's own wins.\n" +
-          '--no-index-check skips the indexes step: on PostgreSQL, the foreign keys, default sorts, fixed filters, ownership columns and searches the App reads by that no index leads with (index-missing, with the CREATE INDEX that adds it; tables under 10,000 rows are counted in one line, and --warnings lists those too).\n' +
-          "--no-query-check skips the queries step: the database EXPLAINs each read the App's pages would make (lists, related and grouped lists, timelines, breakdowns, figures, rollups) and says the ones it refuses (query-invalid, with the page:section); nothing is run, and PostgreSQL plans them in a READ ONLY transaction.\n" +
-          '--bump <command> moves a command whose contract changed to its next version in authority.lock (its API route, receipts and jobs follow).\n' +
-          "--pending judges the App against the schema as it will be after the pending migrations (mistri migrate), applied to a scratch copy, or with --pending-on <url> to the scratch database that URL names (a branch of the database, never the App's own). Exit 6: one failed there. The backstop step is not judged on a copy: check without --pending once they are applied.\n" +
-          "--deploy judges whether the App survives a container being replaced (mistri docs build-and-deploy): it refuses SQLite sources/auth/analytics stores, the default auth.store, a tenant auth.store on the business database, an http MISTRI_PUBLIC_URL, missing BETTER_AUTH_SECRET / MISTRI_AUDIT_KEY / MISTRI_SECRETS_KEY / MISTRI_CACHE_KEY, and any ${NAME} the environment lacks; with --target <cloudflare|cloudrun|ecs> it also checks target proxy-trust and Cloud Run's 10s SIGTERM budget; with --replicas <n> (or --workers <n|auto>, each replica's processes) above one process it warns about per-process rate limits and counts every process's pools. It also reads the migrations not yet applied and warns about a statement that breaks the code still running (a dropped or renamed column or table, a type change, SET NOT NULL, a NOT NULL column without a default), as expand/contract steps; mark a deliberate one with a '-- mistri: contract' comment on the line before it, and add --strict-migrations to fail on the rest. Run it with the deployment's environment. Exit 7.\n" +
-          '--json prints one JSON document instead (schema/check.schema.json): every finding with its code, file, line, column, path and fix.\n' +
-          '--brief prints one line per problem, `code file:line message — fix: …`, and nothing else (ok when there is none): errors each in full, warnings a group by code and resource with its count and one example (--warnings lists every one). Exit codes are the same. mistri explain <code> says more.',
-      );
-      return CHECK_EXIT.passed;
-    }
-    // This command's own: the route table is a reading of the App, not a mode of the server.
-    if (argv[i] === '--routes') {
-      routes = true;
-      continue;
-    }
-    if (argv[i] === '--design') {
-      design = true;
-      continue;
-    }
-    if (argv[i] === '--fix') {
-      fix = true;
-      continue;
-    }
-    if (argv[i] === '--defaults') {
-      defaults = true;
-      continue;
-    }
-    if (argv[i] === '--warnings') {
-      showWarnings = true;
-      continue;
-    }
-    if (argv[i] === '--max-warnings') {
-      const given = argv[++i];
-      if (given === undefined || !/^\d+$/.test(given)) {
-        console.error(`mistri check: --max-warnings takes a non-negative integer, like 0 or 5. ${CHECK_USAGE}`);
-        return CHECK_EXIT.couldNotCheck;
-      }
-      maxWarnings = Number(given);
-      continue;
-    }
-    if (argv[i] === '--baseline') {
-      const given = argv[++i];
-      if (given === undefined || given.startsWith('-')) {
-        console.error(`mistri check: --baseline needs a path to a JSON baseline file. ${CHECK_USAGE}`);
-        return CHECK_EXIT.couldNotCheck;
-      }
-      baselineFile = given;
-      continue;
-    }
-    if (argv[i] === '--update-baseline') {
-      updateBaseline = true;
-      continue;
-    }
-    if (argv[i] === '--security') {
-      securityCheck = true;
-      continue;
-    }
-    if (argv[i] === '--indexes') {
-      explicitIndexes = true;
-      indexCheck = true;
-      continue;
-    }
-    if (argv[i] === '--no-index-check') {
-      indexCheck = false;
-      continue;
-    }
-    if (argv[i] === '--no-query-check') {
-      queryCheck = false;
-      continue;
-    }
-    if (argv[i] === '--fail-on-design-warning') {
-      design = true;
-      failOnDesignWarning = true;
-      continue;
-    }
-    if (argv[i] === '--pending') {
-      pending = true;
-      continue;
-    }
-    if (argv[i] === '--pending-on') {
-      const given = argv[++i];
-      if (given === undefined || given.startsWith('-')) {
-        console.error(`mistri check: --pending-on needs the URL of a scratch database. ${CHECK_USAGE}`);
-        return CHECK_EXIT.couldNotCheck;
-      }
-      pending = true;
-      pendingOn = given;
-      continue;
-    }
-    if (argv[i] === '--schema-file') {
-      // A file named, or the App's own schema.sql: a database to check beside is never a .sql.
-      schemaFile = argv[i + 1] !== undefined && /\.sql$/i.test(argv[i + 1]) ? argv[++i] : true;
-      continue;
-    }
-    if (argv[i] === '--dev-url') {
-      const given = argv[++i];
-      if (given === undefined || given.startsWith('-')) {
-        console.error(`mistri check: --dev-url needs the URL of a PostgreSQL server where scratch databases may be made. ${CHECK_USAGE}`);
-        return CHECK_EXIT.couldNotCheck;
-      }
-      devUrl = given;
-      continue;
-    }
-    if (argv[i] === '--strict-migrations') {
-      strictMigrations = true;
-      continue;
-    }
-    if (argv[i] === '--deploy') {
-      deploy = true;
-      continue;
-    }
-    if (argv[i] === '--target') {
-      const given = argv[++i];
-      if (given !== 'cloudflare' && given !== 'cloudrun' && given !== 'ecs') {
-        console.error(`mistri check: --target takes "cloudflare", "cloudrun" or "ecs". ${CHECK_USAGE}`);
-        return CHECK_EXIT.couldNotCheck;
-      }
-      deployTarget = given;
-      continue;
-    }
-    if (argv[i] === '--replicas') {
-      const given = argv[++i];
-      if (given === undefined || !/^[1-9]\d{0,3}$/.test(given)) {
-        console.error(`mistri check: --replicas takes the number of instances you will run, like 3. ${CHECK_USAGE}`);
-        return CHECK_EXIT.couldNotCheck;
-      }
-      replicas = Number(given);
-      continue;
-    }
-    if (argv[i] === '--connection-limit') {
-      const given = argv[++i];
-      if (given === undefined || !/^[1-9]\d{0,5}$/.test(given)) {
-        console.error(`mistri check: --connection-limit takes the connections the database allows this role, like 100. ${CHECK_USAGE}`);
-        return CHECK_EXIT.couldNotCheck;
-      }
-      connectionLimit = Number(given);
-      continue;
-    }
-    if (argv[i] === '--cpus') {
-      const given = argv[++i];
-      if (given === undefined || !/^[1-9]\d{0,3}$/.test(given)) {
-        console.error(`mistri check: --cpus takes the cores the deployment has, like 1 or 4. ${CHECK_USAGE}`);
-        return CHECK_EXIT.couldNotCheck;
-      }
-      cpus = Number(given);
-      continue;
-    }
-    if (argv[i] === '--migrations' || argv[i] === '--history-table') {
-      const given = argv[++i];
-      if (given === undefined || given.startsWith('-')) {
-        console.error(`mistri check: ${argv[i - 1]} needs a value. ${CHECK_USAGE}`);
-        return CHECK_EXIT.couldNotCheck;
-      }
-      if (argv[i - 1] === '--migrations') migrations = given;
-      else historyTable = given;
-      continue;
-    }
-    if (argv[i] === '--app') {
-      if (app !== undefined) {
-        console.error(`mistri check: --app may be supplied only once. ${CHECK_USAGE}`);
-        return CHECK_EXIT.couldNotCheck;
-      }
-      app = argv[++i];
-      if (app === undefined || app.startsWith('-')) {
-        console.error(`mistri check: --app needs a directory. ${CHECK_USAGE}`);
-        return CHECK_EXIT.couldNotCheck;
-      }
-      continue;
-    }
-    rest.push(argv[i]);
-  }
-  if (!app) {
-    console.error(`mistri check: --app <dir> names the App to check, or run it in the App's directory. ${CHECK_USAGE}`);
-    return CHECK_EXIT.couldNotCheck;
-  }
-  if (deployTarget !== undefined && !deploy) {
-    console.error(`mistri check: --target says which host --deploy judges for. ${CHECK_USAGE}`);
-    return CHECK_EXIT.couldNotCheck;
-  }
-  if (replicas !== undefined && !deploy) {
-    console.error(`mistri check: --replicas says how many instances --deploy judges for. ${CHECK_USAGE}`);
-    return CHECK_EXIT.couldNotCheck;
-  }
-  if ((connectionLimit !== undefined || cpus !== undefined) && !deploy) {
-    console.error(
-      `mistri check: --connection-limit says what --deploy holds the pools to, and --cpus the cores it sizes them for. ${CHECK_USAGE}`,
-    );
-    return CHECK_EXIT.couldNotCheck;
-  }
-  if ((migrations !== undefined || historyTable !== undefined) && !pending && !deploy) {
-    console.error(`mistri check: --migrations and --history-table say where --pending and --deploy find the migrations. ${CHECK_USAGE}`);
-    return CHECK_EXIT.couldNotCheck;
-  }
-  if (devUrl !== undefined && schemaFile === undefined) {
-    console.error(`mistri check: --dev-url is the server --schema-file loads its scratch database on. ${CHECK_USAGE}`);
-    return CHECK_EXIT.couldNotCheck;
-  }
-  if (schemaFile !== undefined && (pending || deploy)) {
-    console.error(
-      `mistri check: --schema-file checks the App against a scratch database made from schema.sql; --pending and --deploy judge the migrations against a real one. ${CHECK_USAGE}`,
-    );
-    return CHECK_EXIT.couldNotCheck;
-  }
-  if (strictMigrations && !deploy) {
-    console.error(`mistri check: --strict-migrations makes --deploy fail on a migration that breaks the running code. ${CHECK_USAGE}`);
-    return CHECK_EXIT.couldNotCheck;
-  }
-  let opts = parseArgs(rest);
-  /* --workers is the start's flag, read by parseArgs as the start reads it (and MISTRI_WORKERS with it, the
-     deployment's environment being what --deploy is run with): here it multiplies the processes --deploy counts. */
-  if (rest.includes('--workers') && !deploy) {
-    console.error(`mistri check: --workers says how many processes each instance runs, for --deploy to count. ${CHECK_USAGE}`);
-    return CHECK_EXIT.couldNotCheck;
-  }
-  /* The count a start here would run (`auto` unless asked: the cores, narrowed by a container's limits), or the
-     cores --cpus names. */
-  const workers = deploy ? workerCount(opts, cpus ?? availableCores().cores) : 1;
-  if (typeof workers === 'string') {
-    console.error(`mistri check: ${workers} ${CHECK_USAGE}`);
-    return CHECK_EXIT.couldNotCheck;
-  }
-  const mode = MODES.find(([key]) => opts[key] !== undefined && opts[key] !== false);
-  const refusal = opts.unknown
-    ? `unknown option "${opts.unknown}"`
-    : mode
-      ? `${mode[1]} is a mode of its own; mistri check takes the App's database and its server entries`
-      : undefined;
-  if (refusal) {
-    console.error(`mistri check: ${refusal}. ${CHECK_USAGE}`);
-    return CHECK_EXIT.couldNotCheck;
-  }
+  const parsedArgs = parseCheckArgs(argv, write);
+  if ('exit' in parsedArgs) return parsedArgs.exit;
+  const {
+    app,
+    routes,
+    design,
+    fix,
+    defaults,
+    failOnDesignWarning,
+    showWarnings,
+    maxWarnings,
+    baselineFile,
+    updateBaseline,
+    securityCheck,
+    explicitIndexes,
+    indexCheck,
+    queryCheck,
+    pending,
+    pendingOn,
+    schemaFile,
+    devUrl,
+    deploy,
+    deployTarget,
+    replicas,
+    connectionLimit,
+    cpus,
+    migrations,
+    strictMigrations,
+    historyTable,
+    workers,
+  } = parsedArgs.parsed;
+  let rest = parsedArgs.parsed.rest;
+  let opts = parsedArgs.parsed.opts;
   const appDir = resolve(app);
   const info = await stat(appDir).catch(() => undefined);
   if (!info?.isDirectory()) {
@@ -1494,465 +1137,58 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
       );
 
     // 4. Custom components, when it declares any: their sources, as compiled.
-    if (loaded?.components) {
-      // A free-form page's sources are held to what it declares, and its literal paths to its reads as the server holds them.
-      const pages = pageManifestsOf(loaded.app);
-      const rawSchema = pages.size ? (await catalogOf(loaded)).schema : undefined;
-      const schema = rawSchema ? withRollups(loaded.app, rawSchema) : undefined;
-      /* A component's useMessage key the source catalog lacks is said as the key itself, by design (sdk/appMessage.ts),
-         so serving never fails on one: check is where it fails. */
-      const catalogs = appCatalogs(loaded.app);
-      const messages = catalogs
-        ? { keys: new Set(Object.keys(catalogs.locales[catalogs.source] ?? {})), file: catalogs.files[catalogs.source] }
-        : { keys: new Set<string>() };
-      // A section's literal command that nothing offers is refused in the browser: held to the App's offers.
-      const lint = await lintComponents(
-        appDir,
-        loaded.components,
-        pages,
-        schema,
-        messages,
-        unpreparedCommands(loaded.app, loaded.commands?.registry),
-        loaded.app.assistant ? { placement: loaded.app.assistant.placement } : null,
-        Object.values(loaded.app.resources ?? {}).some((resource) => resource.audit?.reads !== undefined),
-      );
-      const said = (finding: { file: string; line: number; text: string }) =>
-        `${shown(join(appDir, finding.file))}:${finding.line}  ${finding.text}`;
-      const count = Object.keys(loaded.components.entries).length;
-      const findings = [
-        ...lint.problems.map((finding) => [finding, 'error'] as const),
-        ...lint.warnings.map((finding) => [finding, 'warning'] as const),
-      ].map(([finding, severity]) =>
-        problem(
-          'components',
-          componentCode(finding.text),
-          finding.text,
-          { file: shown(join(appDir, finding.file)), line: finding.line, path: `components.${finding.component}` },
-          severity,
-        ),
-      );
-      steps.push(
-        lint.problems.length
-          ? {
-              name: 'components',
-              status: 'failed',
-              detail: `${lint.problems.length} problem${lint.problems.length === 1 ? '' : 's'} in ${count} component${count === 1 ? '' : 's'}`,
-              lines: [...lint.problems.map(said), ...lint.warnings.map((finding) => `warning: ${said(finding)}`)],
-              problems: findings,
-            }
-          : {
-              name: 'components',
-              status: 'passed',
-              detail: `${count} compiled${lint.warnings.length ? `, ${lint.warnings.length} warning${lint.warnings.length === 1 ? '' : 's'}` : ''}`,
-              lines: lint.warnings.map((finding) => `warning: ${said(finding)}`),
-              problems: findings,
-            },
-      );
-    }
+    if (loaded?.components) steps.push(await runComponentsCheckStep(loaded, appDir, catalogOf));
 
     /* The addresses and the design lint, on request: both read the App over
        the catalog it is served with, rollups and soft keys included. */
     if ((routes || design || defaults) && loaded) {
-      const catalog = await catalogOf(loaded);
-      const schema = catalog.schema;
-      let why = catalog.why;
-      if (routes) {
-        if (!schema) steps.push({ name: 'routes', status: 'skipped', detail: why, lines: [] });
-        else {
-          /* Where the App is served, as a server started with these flags
-             and this config would serve it (shared/mount.ts): the Apps the
-             mounts name are its neighbours, and at the root it may not
-             route to one of theirs. */
-          let mount: AddressMount | undefined;
-          try {
-            mount = settingsMount([...new Set([loaded.app.id, ...Object.keys({ ...config.mount, ...opts.mounts })])], opts, config);
-          } catch (error) {
-            why = (error as Error).message;
-          }
-          if (!mount) steps.push({ name: 'routes', status: 'failed', detail: why, lines: [], problems: [problem('routes', 'mount', why)] });
-          else {
-            const moved = loaded.app.ui?.redirects;
-            const rewrites = loaded!.app.ui?.rewrites;
-            const table = [
-              ...checkedRoutes(loaded, schema, mount),
-              /* A moved address is one the App answers to too: said with where it goes (ui.redirects). */
-              ...Object.entries(moved ?? {}).map(([source, entry]) => {
-                const to = typeof entry === 'string' ? entry : entry.to;
-                const status = typeof entry === 'string' ? 308 : (entry.status ?? 308);
-                return {
-                  path: `${appHome(mount, loaded!.app.id).replace(/\/$/, '')}${source}`,
-                  what: `moved to ${to} (${status}, query kept)`,
-                };
-              }),
-              ...Object.entries(rewrites ?? {}).map(([source, target]) => ({
-                path: `${appHome(mount, loaded!.app.id).replace(/\/$/, '')}${source}`,
-                what: `rewrites to ${target} (internal)`,
-              })),
-              ...(loaded!.routes ?? []).map((entry) => ({
-                path: `${appHome(mount, loaded!.app.id).replace(/\/$/, '')}${entry.pattern}`,
-                what: `custom route (${entry.route.methods.join(', ')}, ${
-                  entry.route.auth === 'public'
-                    ? 'public'
-                    : entry.route.auth === 'signedIn'
-                      ? 'signedIn'
-                      : `roles: ${entry.route.auth.roles.join(', ')}`
-                })`,
-              })),
-            ];
-            const book = appRoutes(loaded, schema);
-            const routeBook = loaded.routes?.length
-              ? (() => {
-                  const routes = new Map(book.routes);
-                  for (const entry of loaded.routes) {
-                    const first = entry.segments[0];
-                    if (first?.kind === 'static' && !routes.has(first.value)) {
-                      routes.set(first.value, { kind: 'dashboard', view: entry.pattern });
-                    }
-                  }
-                  return { ...book, routes };
-                })()
-              : book;
-            const clashes = [
-              ...mountClashes(book, segmentsTakenFrom(mount, loaded.app.id)),
-              ...redirectProblems(moved, routeBook),
-              ...rewriteProblems(rewrites, routeBook),
-            ];
-            const width = Math.max(...table.map((row) => row.path.length));
-            routeTableSaid = table;
-            steps.push(
-              clashes.length
-                ? {
-                    name: 'routes',
-                    status: 'failed',
-                    detail: `${clashes.length} address${clashes.length === 1 ? '' : 'es'} another App holds`,
-                    lines: clashes,
-                    problems: clashes.map((clash) => problem('routes', 'route-clash', clash, { file: shown(loaded!.path) })),
-                  }
-                : {
-                    name: 'routes',
-                    status: 'passed',
-                    detail: `${table.length} addresses`,
-                    lines: table.map((row) => `${row.path.padEnd(width)}  ${row.what}`),
-                  },
-            );
-          }
-        }
-      }
-      /* Every read a command makes under its own authority rather than its
-         caller's (`elevate`), for review: which tables, and which granted
-         roles would not read them otherwise. Listed, never a warning — an
-         elevation is a decision, and this is where it is seen. */
-      if (design) {
-        const byCommands = commandElevations(loaded.app, loaded.commands?.registry ?? {}, schema);
-        // A page's loader that elevates is listed with them: the same decision, made for a read.
-        const byLoaders = loaderElevations(loaded.app, loaded.loaders, schema);
-        const lines = [...byCommands, ...byLoaders];
-        const counted = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
-        // An App that elevates nothing has nothing to review: no step.
-        if (lines.length)
-          steps.push({
-            name: 'elevations',
-            status: 'passed',
-            detail: byLoaders.length
-              ? `${counted(byCommands.length, 'command')} and ${counted(byLoaders.length, 'loader')} read above the caller`
-              : `${lines.length} command${lines.length === 1 ? '' : 's'} read${lines.length === 1 ? 's' : ''} above the caller`,
-            lines,
-          });
-      }
-      /* Each segment and what it costs where it is named: its own columns, a join per reference it reads
-         through, or a subquery per row for a rollup. Listed, never a warning: the cost is the query's. */
-      if (design && schema) {
-        const stated = withRollups(loaded.app, schema);
-        const lines = Object.entries(loaded.app.resources ?? {}).flatMap(([resource, block]) => {
-          const table = tableNamed(stated, block.physical ?? resource);
-          return Object.entries(block.segments ?? {}).map(
-            ([name, segment]) =>
-              `${`${resource}.${name}`.padEnd(28)}  ${(table ? (segmentCost(stated, table.id, name) ?? 'unread') : 'unread').padEnd(8)}  ${segment.query}`,
-          );
-        });
-        if (lines.length)
-          steps.push({
-            name: 'segments',
-            status: 'passed',
-            detail: `${lines.length} segment${lines.length === 1 ? '' : 's'}`,
-            lines,
-          });
-      }
-      /* Every convention the platform applies, per resource: what `restated` measures against, made visible. */
-      if (defaults) {
-        if (!schema) steps.push({ name: 'defaults', status: 'skipped', detail: why, lines: [] });
-        else {
-          const stated = withRollups(loaded.app, schema);
-          const rows = inferredReport(loaded.app, stated);
-          const forms = Object.entries(loaded.app.resources ?? {}).flatMap(([resource]) => {
-            const table = tableNamed(stated, resource);
-            return Object.entries(table ? inferredFormDefaults(table) : {}).map(([column, value]) => ({ resource, column, value }));
-          });
-          /* Each screen page's layout: the one its sections make where it names none (pageLayouts.ts), and why. */
-          const layouts = loaded.pages
-            .filter((page) => !page.document)
-            .map((page) => {
-              const written = page.layout !== undefined && page.layoutWhy === undefined;
-              const chosen = written ? undefined : page.layout ? { layout: page.layout, why: page.layoutWhy! } : chooseLayout(page);
-              return { name: `page ${page.id}`, layout: page.layout ?? chosen!.layout, why: chosen?.why, written };
-            });
-          /* Each record page's default aside (pageAnatomy.ts): which fields it draws, or why none — a field report
-             could not tell when the rail appears. Judged on the whole catalog; a reader who cannot read a column is
-             not offered it. */
-          const asides = loaded.pages
-            .filter((page) => !page.document)
-            .map((page) => {
-              const paths = defaultAsidePaths(stated, page);
-              return {
-                name: `page ${page.id}`,
-                said:
-                  typeof paths === 'string'
-                    ? `aside ${paths}`
-                    : `aside the remaining fields (${paths.join(', ')}); aside: false leaves it out`,
-              };
-            });
-          const chosen = layouts.filter((row) => !row.written).length;
-          const width = Math.max(
-            0,
-            ...rows.map((row) => `${row.resource}.${row.column}`.length),
-            ...forms.map((row) => `${row.resource}.${row.column}`.length),
-            ...layouts.map((row) => row.name.length),
-          );
-          steps.push({
-            name: 'defaults',
-            status: 'passed',
-            detail: `${rows.length} display rule${rows.length === 1 ? '' : 's'}, ${forms.length} form default${forms.length === 1 ? '' : 's'} and ${chosen} page layout${chosen === 1 ? '' : 's'} inferred`,
-            lines: [
-              ...rows.map(
-                (row) =>
-                  `${`${row.resource}.${row.column}`.padEnd(width)}  ${JSON.stringify(row.rule)}  ${row.why}${row.overridden ? ' (the App says its own)' : ''}`,
-              ),
-              ...forms.map(
-                (row) =>
-                  `${`${row.resource}.${row.column}`.padEnd(width)}  form default ${JSON.stringify(row.value)}  the schema's DEFAULT`,
-              ),
-              ...layouts.map(
-                (row) => `${row.name.padEnd(width)}  layout '${row.layout}'  ${row.written ? 'the App says its own' : row.why}`,
-              ),
-              ...asides.map((row) => `${row.name.padEnd(width)}  ${row.said}`),
-            ],
-          });
-        }
-      }
-      if (design) {
-        if (!schema) steps.push({ name: 'design', status: 'skipped', detail: why, lines: [] });
-        else {
-          const findings = designLint(loaded.app, loaded.pages, schema, loaded.commands?.registry);
-          const where = (at: string): string | undefined => {
-            const m = /^(page|view|resource) "([^"]+)"/.exec(at);
-            return m
-              ? `${{ page: 'pages', view: 'views', resource: 'resources' }[m[1] as 'page']}.${m[2]}`
-              : at === 'the shell'
-                ? 'ui.shell'
-                : undefined;
-          };
-          const warned = findings.map((finding) => {
-            const file = finding.page ? loaded!.sources[finding.page] : undefined;
-            const path = where(finding.at);
-            const [said, fix] = finding.text.split(' → ');
-            return problem(
-              'design',
-              finding.code,
-              said,
-              { file: shown(file ?? loaded!.path), ...(path ? { path } : {}), ...(fix ? { fix } : {}) },
-              'warning',
-            );
-          });
-          steps.push({
-            name: 'design',
-            status: failOnDesignWarning && findings.length ? 'failed' : 'passed',
-            detail: findings.length ? `${findings.length} warning${findings.length === 1 ? '' : 's'}` : 'nothing to say',
-            problems: warned,
-            /* A page's findings name the file that defines it; the words
-               alone would send the locator to whichever line shares most of them. */
-            lines: findings.map((finding) => {
-              // The manifest is every imported module's "source"; only a pages/ file is a place.
-              const file = finding.page ? loaded!.sources[finding.page] : undefined;
-              if (file === loaded!.path) return `warning: ${sayDesignFinding(finding)}`;
-              return `${file ? `${shown(file)}  ` : ''}warning: ${sayDesignFinding(finding)}`;
-            }),
-          });
-        }
-      }
+      const inspected = await runCatalogInspectionSteps({
+        loaded,
+        routes,
+        design,
+        defaults,
+        failOnDesignWarning,
+        opts,
+        config,
+        catalogOf,
+      });
+      steps.push(...inspected.steps);
+      if (inspected.routeTableSaid) routeTableSaid = inspected.routeTableSaid;
     }
 
     if (deploy) {
-      if (!loaded)
-        steps.push({ name: 'deploy', status: 'skipped', detail: 'the App did not load, so there is nothing to judge', lines: [] });
-      else {
-        const pools = postgresPoolFlags(opts);
-        const services = registry.serviceConfigs() as unknown as ReadonlyArray<Record<string, unknown> & { kind: string; name?: string }>;
-        const analyticsConfig = config.configPath
-          ? (await loadConfig(config.configPath, CONFIG_SECTIONS).catch(() => undefined))?.analytics
-          : undefined;
-        let tenantSupport = false;
-        if (isTenantApp(loaded.app) && opts.policy) {
-          const { loadAppTenantPolicy } = await import('../policy/appTenantPolicy.js');
-          const policy = await loadAppTenantPolicy(opts.policy).catch(() => undefined);
-          tenantSupport = Boolean(policy?.support);
-        }
-        const fileBuckets = Object.values(loaded.app.resources ?? {}).some((resource) => resource.file?.storage === 'bucket');
-        const oidcForwardTokens = services.some((service) => service.kind === 'oidc' && service.forwardTokens === true);
-        const deployInput = {
-          app: loaded.app,
-          connections: registry.configs(),
-          activeId: registry.active ?? undefined,
-          cache: services.some((service) => service.kind === 'cache'),
-          ...(deployTarget !== undefined ? { target: deployTarget } : {}),
-          ...(analyticsConfig ? { analytics: analyticsConfig } : {}),
-          ...(services.length ? { services } : {}),
-          ...(fileBuckets ? { fileBuckets: true } : {}),
-          ...(tenantSupport ? { tenantSupport: true } : {}),
-          ...(oidcForwardTokens ? { oidcForwardTokens: true } : {}),
-          ...(replicas !== undefined ? { replicas } : {}),
-          ...(workers > 1 ? { workers } : {}),
-          ...(connectionLimit !== undefined ? { connectionLimit } : {}),
-          ...(cpus !== undefined ? { cpus } : {}),
-          served: await servedFactsOf(loaded.app, loaded.commands?.registry, opts.jobs),
-          ...(typeof pools === 'string' ? {} : { pools: { readers: pools.readers, writers: pools.writers } }),
-          env: process.env,
-        };
-        const budget = connectionBudgets(deployInput);
-        const migrationsRead = await migrationsToJudge(registry, config, opts, appDir, loaded.app, {
-          dir: migrations,
-          table: historyTable,
-          scratch: copy !== undefined,
-        });
-        const unsafe = migrationsRead.files.flatMap((file) => migrationFindings(file.script, file.sql, { strict: strictMigrations }));
-        const findings = [...deployFindings(deployInput), ...budget.findings, ...unsafe.map(asDeployFinding)];
-        const errors = findings.filter((finding) => finding.severity === 'error');
-        steps.push({
-          name: 'deploy',
-          status: errors.length ? 'failed' : 'passed',
-          detail: errors.length
-            ? `${errors.length} thing${errors.length === 1 ? '' : 's'} that would not survive a replaced container`
-            : 'every store is a network database and the secrets are set',
-          lines: [
-            ...budget.rows.map((row) => `connections ${sayBudget(row)}`),
-            ...(migrationsRead.said ? [`migrations ${migrationsRead.said}`] : []),
-            ...findings.map(
-              (finding) =>
-                `${finding.severity === 'warning' ? 'warning: ' : finding.severity === 'info' ? 'note: ' : ''}${finding.message} Fix: ${finding.fix}`,
-            ),
-          ],
-          problems: findings.map((finding) =>
-            problem('deploy', finding.code, finding.message, { fix: finding.fix, file: shown(loaded!.path) }, finding.severity),
-          ),
-        });
-      }
+      steps.push(
+        await runDeployCheckStep({
+          loaded,
+          registry,
+          config,
+          opts,
+          appDir,
+          deployTarget,
+          replicas,
+          workers,
+          connectionLimit,
+          cpus,
+          migrations,
+          historyTable,
+          strictMigrations,
+          copy,
+        }),
+      );
     }
 
-    /* Static hygiene checks on custom client/component code (client/server imports, XSS sinks, _blank rel, untokenized CSS colors). */
-    const staticFindings = scanAppStaticRules(appDir);
-    if (staticFindings.length) {
-      const staticErrors = staticFindings.filter((f) => f.severity === 'error');
-      steps.push({
-        name: 'hygiene',
-        status: staticErrors.length ? 'failed' : 'passed',
-        detail: staticErrors.length
-          ? `${staticErrors.length} static hygiene error${staticErrors.length === 1 ? '' : 's'}`
-          : `${staticFindings.length} static hygiene warning${staticFindings.length === 1 ? '' : 's'}`,
-        lines: staticFindings.map((f) => `${f.severity === 'warning' ? 'warning: ' : ''}${f.message}${f.fix ? ` Fix: ${f.fix}` : ''}`),
-        problems: staticFindings,
-      });
-    }
-
-    if (securityCheck && loaded) {
-      const secFindings = runSecurityAudit(loaded, appDir);
-      const secErrors = secFindings.filter((f) => f.severity === 'error');
-      steps.push({
-        name: 'security',
-        status: secErrors.length ? 'failed' : 'passed',
-        detail: secErrors.length
-          ? `${secErrors.length} security error${secErrors.length === 1 ? '' : 's'}`
-          : secFindings.length
-            ? `${secFindings.length} security warning${secFindings.length === 1 ? '' : 's'}`
-            : 'write grants and machine checks look solid',
-        lines: secFindings.map((f) => `${f.severity === 'warning' ? 'warning: ' : ''}${f.message}${f.fix ? ` Fix: ${f.fix}` : ''}`),
-        problems: secFindings,
-      });
-    }
-
-    if (explicitIndexes && loaded) {
-      const planFindings = await runIndexPlanAudit(loaded, registry);
-      steps.push({
-        name: 'index plans',
-        status: 'passed',
-        detail: planFindings.length
-          ? `${planFindings.length} query plan warning${planFindings.length === 1 ? '' : 's'}`
-          : 'no full table scans on declared list queries',
-        lines: planFindings.map((f) => `warning: ${f.message}${f.fix ? ` Fix: ${f.fix}` : ''}`),
-        problems: planFindings,
-      });
-    }
-
-    const allStepProblems = steps.flatMap((step) => step.problems ?? []);
-    if (updateBaseline && !baselineFile) {
-      console.error(`mistri check: --update-baseline requires --baseline <file>. ${CHECK_USAGE}`);
-      return CHECK_EXIT.couldNotCheck;
-    }
-    if (baselineFile) {
-      const baselinePath = resolve(baselineFile);
-      const currentBaseline = buildWarningBaseline(allStepProblems);
-      if (updateBaseline) {
-        writeWarningBaseline(baselinePath, currentBaseline);
-        steps.push({
-          name: 'baseline',
-          status: 'passed',
-          detail: `updated ${shown(baselinePath)} (${Object.values(currentBaseline.warnings).reduce((a, b) => a + b, 0)} warnings)`,
-          lines: [],
-        });
-      } else if (!existsSync(baselinePath)) {
-        const baselineFinding = problem(
-          'baseline',
-          'baseline-missing',
-          `Baseline file ${shown(baselinePath)} does not exist.`,
-          { fix: `Create it with --baseline ${baselineFile} --update-baseline.` },
-          'error',
-        );
-        steps.push({
-          name: 'baseline',
-          status: 'failed',
-          detail: 'baseline file missing',
-          lines: [baselineFinding.message],
-          problems: [baselineFinding],
-        });
-      } else {
-        const stored = readWarningBaseline(baselinePath);
-        const diff = compareWarningBaseline(stored, currentBaseline);
-        if (!diff.ok) {
-          const lines = diff.regressions.map((r) => `${r.key}: ${r.current} warnings (baseline ${r.baseline})`);
-          const baselineFinding = problem(
-            'baseline',
-            'baseline-regression',
-            `Warning baseline regressed in ${diff.regressions.length} (file, code) bucket${diff.regressions.length === 1 ? '' : 's'}: ${lines.join('; ')}.`,
-            { fix: 'Resolve the new warnings or update the baseline intentionally with --update-baseline.' },
-            'error',
-          );
-          steps.push({
-            name: 'baseline',
-            status: 'failed',
-            detail: `${diff.regressions.length} new warning bucket(s)`,
-            lines,
-            problems: [baselineFinding],
-          });
-        } else {
-          steps.push({
-            name: 'baseline',
-            status: 'passed',
-            detail: diff.resolved.length
-              ? `within baseline (${diff.resolved.length} bucket${diff.resolved.length === 1 ? '' : 's'} improved)`
-              : 'within baseline',
-            lines: [],
-          });
-        }
-      }
-    }
+    const auditedSteps = await runAuditAndBaselineSteps({
+      appDir,
+      loaded,
+      registry,
+      steps,
+      securityCheck,
+      explicitIndexes,
+      baselineFile,
+      updateBaseline,
+    });
+    if ('exit' in auditedSteps) return auditedSteps.exit;
+    steps.push(...auditedSteps.steps);
 
     const width = Math.max(...steps.map((step) => step.name.length));
     /* Errors first, warnings after them: a failing App printed its two real problems among ~60 warnings, most of

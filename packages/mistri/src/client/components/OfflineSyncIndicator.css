@@ -1,0 +1,118 @@
+/**
+ * Styles for the lazy-loaded OfflineSyncIndicator trigger and conflict/queue sheet.
+ * Every spacing, type size, radius, and motion value uses the platform tokens so
+ * check-client-space, check-client-type, check-client-shape, and check-client-motion pass.
+ */
+.offline-sync-trigger {
+  gap: var(--space-1h);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.offline-sync-dot {
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: 50%;
+  background: var(--ink-muted);
+  flex-shrink: 0;
+}
+
+.offline-sync-dot[data-state='warning'] {
+  background: var(--warn);
+}
+
+.offline-sync-dot[data-state='critical'] {
+  background: var(--danger);
+}
+
+.offline-sync-dot[data-state='info'] {
+  background: var(--accent);
+}
+
+.offline-sync-sheet-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.offline-sync-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--line);
+}
+
+.offline-sync-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1h);
+}
+
+.offline-sync-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.offline-sync-section-title {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.offline-sync-note,
+.offline-sync-empty {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--ink-muted);
+  line-height: 1.5;
+}
+
+.offline-sync-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.offline-sync-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--surface, var(--bg));
+}
+
+.offline-sync-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.offline-sync-item-label {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  word-break: break-word;
+}
+
+.offline-sync-item-detail {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--ink-muted);
+  word-break: break-word;
+}
+
+.offline-sync-item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}

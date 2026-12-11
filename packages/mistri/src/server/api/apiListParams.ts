@@ -1,8 +1,9 @@
 /** Strict lexical foundation only: no SQL, type coercion or cursor authority. */
 import { addressFilterValue, addressSortValue } from '@mistriwork/engine/shared/addressParams.js';
 import { reservedKeys } from '@mistriwork/engine/adapters/commands/canonicalJson.js';
+import { isApiReadExportFormat } from './apiReadExportFormat.js';
 
-const CONTROLS = new Set(['limit', 'cursor', 'fields', 'sort', 'count', 'segment', 'q', 'offset', 'where', 'totals']);
+const CONTROLS = new Set(['limit', 'cursor', 'fields', 'sort', 'count', 'segment', 'format', 'q', 'offset', 'where', 'totals']);
 const FILTER_OP_PARAM = /^([A-Za-z_][A-Za-z0-9_.]*)\[(ne|contains|startsWith|isNull)\]$(?![\s\S])/;
 const TIMESTAMP_ENDPOINT = '\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?(?:Z|[+-]\\d{2}:\\d{2})';
 const TIMESTAMP_RANGE = new RegExp(`^(${TIMESTAMP_ENDPOINT})?\\.\\.(${TIMESTAMP_ENDPOINT})?$(?![\\s\\S])`);
@@ -131,7 +132,10 @@ export function parseApiListParams(
       parameters.set(name, value);
       continue;
     }
-    if (reservedKeys.has(name) || (!filters.has(name) && !['limit', 'cursor', 'fields', 'sort', 'count', 'segment'].includes(name)))
+    if (
+      reservedKeys.has(name) ||
+      (!filters.has(name) && !['limit', 'cursor', 'fields', 'sort', 'count', 'segment', 'format'].includes(name))
+    )
       fail('unknown or unsupported parameter');
     parameters.set(name, value);
   }
@@ -146,6 +150,8 @@ export function parseApiListParams(
   if (limit > 500) fail('limit exceeds 500');
   const count = parameters.get('count');
   if (count !== undefined && count !== 'true' && count !== 'false') fail('count must be true or false');
+  const format = parameters.get('format');
+  if (format !== undefined && !isApiReadExportFormat(format)) fail('format must be csv, json, ndjson or xlsx');
   const cursor = parameters.get('cursor');
   if (cursor !== undefined && (!cursor.length || bytes(cursor) > LIMITS.cursorBytes)) fail('invalid or oversized cursor');
   /* One parameter selects the slice: a resource list's segment, or the tab of a view, which is its segment's name. */
@@ -202,5 +208,6 @@ export function parseApiListParams(
     filters: predicates,
     ...(cursor === undefined ? {} : { cursor }),
     ...(segment === undefined ? {} : { segment }),
+    ...(format === undefined ? {} : { format }),
   };
 }

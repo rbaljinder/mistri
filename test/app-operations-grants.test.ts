@@ -46,7 +46,10 @@ test('operations grants parse as an ordered list of the two named reads and noth
   });
   input.operator.operations.push('later');
   assert.deepEqual(parsed.auth?.roles?.operator.operations, ['support', 'readiness']);
-  assert.deepEqual([...OPERATIONS_GRANT_ACTIONS], ['readiness', 'support', 'workflows', 'jobs', 'deliveries', 'stores', 'analytics']);
+  assert.deepEqual(
+    [...OPERATIONS_GRANT_ACTIONS],
+    ['readiness', 'support', 'workflows', 'jobs', 'deliveries', 'stores', 'analytics', 'agents'],
+  );
 });
 
 test('operations grant parser refuses booleans, wildcards, unknown words, duplicates and empty lists', () => {
@@ -68,7 +71,7 @@ test('operations grant parser refuses booleans, wildcards, unknown words, duplic
   ]) {
     assert.throws(
       () => app({ operator: { operations } }),
-      /"operations" (must be a nonempty list from "readiness", "bundle", "workflows", "jobs", "deliveries", "stores", "analytics" and "support"|contains duplicate operations)/,
+      /"operations" (must be a nonempty list from "readiness", "bundle", "workflows", "jobs", "deliveries", "stores", "analytics", "support" and "agents"|contains duplicate operations)/,
       JSON.stringify(operations),
     );
   }
@@ -108,10 +111,20 @@ test('JSON schema pins operations to a unique bounded list of the named reads', 
   const json = JSON.parse(readFileSync(new URL('../packages/mistri/schema/app.schema.json', import.meta.url), 'utf8'));
   assert.equal(json.$defs.auth.properties.roles.additionalProperties.$ref, '#/$defs/roleGrant');
   const grant = json.$defs.roleGrant.properties.operations;
-  assert.deepEqual(grant.items.enum, ['readiness', 'bundle', 'workflows', 'jobs', 'deliveries', 'stores', 'analytics', 'support']);
+  assert.deepEqual(grant.items.enum, [
+    'readiness',
+    'bundle',
+    'workflows',
+    'jobs',
+    'deliveries',
+    'stores',
+    'analytics',
+    'support',
+    'agents',
+  ]);
   assert.equal(grant.uniqueItems, true);
   assert.equal(grant.minItems, 1);
-  assert.equal(grant.maxItems, 8);
+  assert.equal(grant.maxItems, 9);
   assert.equal(json.$defs.roleGrant.additionalProperties, false);
 });
 

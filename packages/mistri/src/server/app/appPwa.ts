@@ -423,11 +423,25 @@ export function pwaRegisterScript(urls: PwaUrls, pwa?: boolean | PwaConfig): str
     var offlineScript = document.createElement('script');
     offlineScript.src = ${JSON.stringify(urls.offline)};
     offlineScript.defer = true;
+    offlineScript.onload = function () {
+      if (currentScope && window.__mistriOfflineQueue && typeof window.__mistriOfflineQueue.setScope === 'function') {
+        window.__mistriOfflineQueue.setScope(currentScope);
+      }
+      emitEvent('mistri:pwa-offline-ready');
+    };
     document.head.appendChild(offlineScript);
   }
 `
     : '';
   return `(function () {
+  var currentScope = typeof window.__mistriPwaScope === 'string' && window.__mistriPwaScope.trim() ? window.__mistriPwaScope.trim() : null;
+  function emitEvent(name) {
+    if (typeof CustomEvent === 'function' && typeof window.dispatchEvent === 'function') {
+      try {
+        window.dispatchEvent(new CustomEvent(name));
+      } catch (_) {}
+    }
+  }
   function postToWorker(message) {
     if (!('serviceWorker' in navigator)) return;
     try {
@@ -441,18 +455,29 @@ export function pwaRegisterScript(urls: PwaUrls, pwa?: boolean | PwaConfig): str
     } catch (_) {}
   }
   window.__mistriPwaSetScope = function (scope) {
-    postToWorker({ type: 'mistri-pwa-scope', scope: scope });
+    currentScope = typeof scope === 'string' && scope.trim() ? scope.trim() : null;
+    window.__mistriPwaScope = currentScope;
+    postToWorker({ type: 'mistri-pwa-scope', scope: currentScope });
     if (window.__mistriOfflineQueue && typeof window.__mistriOfflineQueue.setScope === 'function') {
-      window.__mistriOfflineQueue.setScope(scope);
+      window.__mistriOfflineQueue.setScope(currentScope);
     }
   };
   window.__mistriPwaPurge = function (scope) {
+    if (scope === undefined) {
+      currentScope = null;
+      window.__mistriPwaScope = null;
+    }
     postToWorker({ type: 'mistri-pwa-purge' });
     if (window.__mistriOfflineQueue && typeof window.__mistriOfflineQueue.purge === 'function') {
       window.__mistriOfflineQueue.purge(scope).catch(function () {});
     }
   };
   if ('serviceWorker' in navigator) {
+    if (typeof navigator.serviceWorker.addEventListener === 'function') {
+      navigator.serviceWorker.addEventListener('controllerchange', function () {
+        if (currentScope) postToWorker({ type: 'mistri-pwa-scope', scope: currentScope });
+      });
+    }
     window.addEventListener('load', function () {
       navigator.serviceWorker.register(${JSON.stringify(urls.serviceWorker)}).catch(function () {});
     });
@@ -465,7 +490,8 @@ export function pwaRegisterScript(urls: PwaUrls, pwa?: boolean | PwaConfig): str
       window.__mistriOfflineQueue.flush().catch(function () {});
     }
   });
-${loadQueueScript}})();
+${loadQueueScript}  emitEvent('mistri:pwa-register-ready');
+})();
 `;
 }
 
@@ -600,6 +626,44 @@ export function pwaOfflineScript(app: { id: string }): string {
     return status >= 400 && status < 500 && status !== 401 && status !== 408 && status !== 429;
   }
 
+  function notifyChange() {
+    if (typeof CustomEvent === 'function' && typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      try {
+        window.dispatchEvent(new CustomEvent('mistri:offline-queue-change'));
+      } catch (_) {}
+    }
+  }
+
+  function extractDetail(response) {
+    if (response && typeof response.body === 'string' && response.body.trim()) return Promise.resolve(response.body.trim());
+    if (response && response.body && typeof response.body === 'object') {
+      if (typeof response.body.error === 'string' && response.body.error.trim()) return Promise.resolve(response.body.error.trim());
+      if (typeof response.body.message === 'string' && response.body.message.trim()) return Promise.resolve(response.body.message.trim());
+    }
+    if (response && typeof response.text === 'function') {
+      return Promise.resolve()
+        .then(function () { return response.text(); })
+        .then(function (raw) {
+          var trimmed = typeof raw === 'string' ? raw.trim() : '';
+          if (!trimmed) return response.statusText && String(response.statusText).trim() || undefined;
+          try {
+            var parsed = JSON.parse(trimmed);
+            if (parsed && typeof parsed === 'object') {
+              if (typeof parsed.message === 'string' && parsed.message.trim()) return parsed.message.trim();
+              if (typeof parsed.error === 'string' && parsed.error.trim()) return parsed.error.trim();
+              if (Array.isArray(parsed.errors) && parsed.errors[0] && typeof parsed.errors[0].message === 'string') {
+                return parsed.errors[0].message.trim();
+              }
+            }
+          } catch (_) {}
+          return trimmed;
+        }, function () {
+          return response.statusText && String(response.statusText).trim() || undefined;
+        });
+    }
+    return Promise.resolve(response && response.statusText && String(response.statusText).trim() || undefined);
+  }
+
   function buildInit(item) {
     var headers = {};
     var hasContentType = false;
@@ -612,10 +676,10 @@ export function pwaOfflineScript(app: { id: string }): string {
       });
     }
     headers['idempotency-key'] = item.requestKey;
-    if (item.body === undefined) return { method: item.method, headers: headers };
+    if (item.body === undefined) return { method: item.method, credentials: 'same-origin', headers: headers };
     var body = typeof item.body === 'string' ? item.body : JSON.stringify(item.body);
     if (typeof item.body !== 'string' && !hasContentType) headers['content-type'] = 'application/json';
-    return { method: item.method, headers: headers, body: body };
+    return { method: item.method, credentials: 'same-origin', headers: headers, body: body };
   }
 
   function createOfflineSyncQueue(options) {
@@ -649,16 +713,20 @@ export function pwaOfflineScript(app: { id: string }): string {
 
     function save(scopeKey, snapshot) {
       var key = storageKeyFor(appId, scopeKey);
-      if (snapshot.pending.length === 0 && snapshot.conflicts.length === 0) {
-        return Promise.resolve(adapter.remove(key));
-      }
-      return Promise.resolve(adapter.write(key, snapshot));
+      var written =
+        snapshot.pending.length === 0 && snapshot.conflicts.length === 0
+          ? Promise.resolve(adapter.remove(key))
+          : Promise.resolve(adapter.write(key, snapshot));
+      return written.then(function () {
+        notifyChange();
+      });
     }
 
     return {
       appId: appId,
       setScope: function (scopeKey) {
         currentScope = typeof scopeKey === 'string' && scopeKey.trim() ? scopeKey.trim() : null;
+        notifyChange();
       },
       getScope: function () {
         return currentScope;
@@ -680,6 +748,7 @@ export function pwaOfflineScript(app: { id: string }): string {
           };
           if (input && input.body !== undefined) item.body = input.body;
           if (input && input.headers) item.headers = Object.assign({}, input.headers);
+          if (input && typeof input.label === 'string' && input.label.trim()) item.label = input.label.trim();
           return load(scope).then(function (snapshot) {
             snapshot.pending.push(item);
             return save(scope, snapshot).then(function () { return item; });
@@ -720,17 +789,20 @@ export function pwaOfflineScript(app: { id: string }): string {
                     }
                     if (isQuarantineStatus(response.status)) {
                       snapshot.pending.shift();
-                      var conflict = {
-                        id: attempted.id,
-                        item: attempted,
-                        status: response.status,
-                        quarantinedAt: Date.now(),
-                      };
-                      snapshot.conflicts.push(conflict);
-                      quarantined.push(conflict);
-                      return save(scope, snapshot)
-                        .then(function () { return onConflict ? onConflict(attempted, response) : undefined; })
-                        .then(step);
+                      return extractDetail(response).then(function (detail) {
+                        var conflict = {
+                          id: attempted.id,
+                          item: attempted,
+                          status: response.status,
+                          quarantinedAt: Date.now(),
+                        };
+                        if (detail) conflict.detail = detail;
+                        snapshot.conflicts.push(conflict);
+                        quarantined.push(conflict);
+                        return save(scope, snapshot)
+                          .then(function () { return onConflict ? onConflict(attempted, response) : undefined; })
+                          .then(step);
+                      });
                     }
                     snapshot.pending[0] = attempted;
                     paused = true;
@@ -755,7 +827,9 @@ export function pwaOfflineScript(app: { id: string }): string {
         return serialize(function () {
           var target = scopeKey !== undefined ? String(scopeKey).trim() : currentScope;
           if (!target) return Promise.resolve();
-          return Promise.resolve(adapter.remove(storageKeyFor(appId, target)));
+          return Promise.resolve(adapter.remove(storageKeyFor(appId, target))).then(function () {
+            notifyChange();
+          });
         });
       },
       list: function () {
@@ -787,7 +861,9 @@ export function pwaOfflineScript(app: { id: string }): string {
   }
 
   window.createOfflineSyncQueue = createOfflineSyncQueue;
-  window.__mistriOfflineQueue = createOfflineSyncQueue({ appId: APP_ID });
+  var initialScope = typeof window.__mistriPwaScope === 'string' && window.__mistriPwaScope.trim() ? window.__mistriPwaScope.trim() : null;
+  window.__mistriOfflineQueue = createOfflineSyncQueue({ appId: APP_ID, scopeKey: initialScope });
+  notifyChange();
 })();
 `;
 }

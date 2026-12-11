@@ -5,4 +5,5 @@ export const say = defineMessages({
   exportedRows: { one: 'Exported {count} row.', other: 'Exported {count} rows.' },
   exportedAllMatchingRows: 'Exported all matching rows.',
   theExportCouldNotBeRead: 'The export could not be read.',
+  xlsxUnavailable: 'Excel (.xlsx) export is unavailable for this session.',
 });

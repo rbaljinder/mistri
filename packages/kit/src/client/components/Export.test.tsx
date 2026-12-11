@@ -72,6 +72,7 @@ globalThis.fetch = (async (_url: string, init: RequestInit) => {
 }) as typeof fetch;
 
 const { ExportControl } = await import('./Export.js');
+const { toNdjson } = await import('../export.js');
 
 const entry = { table: 'invoice', query: 'invoice' };
 const data = {
@@ -99,20 +100,27 @@ afterEach(() => {
 });
 
 describe('the menu', () => {
-  test('in an App it offers the columns and CSV only; the Workbench keeps JSON and the agent hand-off', async () => {
+  test('in an App it offers columns, CSV and Excel (.xlsx); the Workbench keeps JSON, NDJSON and the agent hand-off', async () => {
     const user = userEvent.setup();
     appMode = true;
     render(<ExportControl entry={entry} data={data} />);
     await user.click(screen.getByRole('button', { name: 'Export' }));
     expect(screen.getByRole('menuitem', { name: /Choose columns/ })).toBeInTheDocument();
+    expect(screen.getByText('CSV')).toBeInTheDocument();
+    expect(screen.getByText('Excel (.xlsx)')).toBeInTheDocument();
     expect(screen.getAllByRole('menuitem', { name: 'this page (2 rows)' })).toHaveLength(1);
+    expect(screen.getAllByRole('menuitem', { name: 'all matching rows (50)' })).toHaveLength(2);
     expect(screen.queryByText('JSON')).toBeNull();
+    expect(screen.queryByText('NDJSON')).toBeNull();
     expect(screen.queryByRole('menuitem', { name: 'Copy this position' })).toBeNull();
     cleanup();
     appMode = false;
     render(<ExportControl entry={entry} data={data} />);
     await user.click(screen.getByRole('button', { name: 'Export' }));
+    expect(screen.getByText('CSV')).toBeInTheDocument();
+    expect(screen.getByText('Excel (.xlsx)')).toBeInTheDocument();
     expect(screen.getByText('JSON')).toBeInTheDocument();
+    expect(screen.getByText('NDJSON')).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: 'Copy this position' })).toBeInTheDocument();
   });
 
@@ -133,8 +141,9 @@ describe('the menu', () => {
   test('spells out both scopes with their counts, and what the file will hold', async () => {
     render(<ExportControl entry={entry} data={data} />);
     await userEvent.setup().click(screen.getByRole('button', { name: 'Export' }));
-    expect(screen.getAllByRole('menuitem', { name: 'this page (2 rows)' })).toHaveLength(2);
-    expect(screen.getAllByRole('menuitem', { name: 'all matching rows (50)' })).toHaveLength(2);
+    // CSV, JSON and NDJSON offer this page; CSV, Excel (.xlsx), JSON and NDJSON offer all matching rows.
+    expect(screen.getAllByRole('menuitem', { name: 'this page (2 rows)' })).toHaveLength(3);
+    expect(screen.getAllByRole('menuitem', { name: 'all matching rows (50)' })).toHaveLength(4);
     expect(document.querySelector('.export-count')).toHaveTextContent('2 of 3');
   });
 
@@ -148,9 +157,9 @@ describe('the menu', () => {
     expect(files[0][0]).toMatch(/^invoice-\d{4}-\d{2}-\d{2}\.csv$/);
     expect(files[0][1]).toBe('\ufeffid,memo\r\n1,a\r\n2,b\r\n');
     expect(calls).toEqual([]);
-    // Where the server does not stream (a support visit refuses), one bounded re-run.
+    // Where the server does not stream (a support visit refuses), one bounded re-run (JSON is index 2 among all-matching items).
     await user.click(screen.getByRole('button', { name: 'Export' }));
-    await user.click(screen.getAllByRole('menuitem', { name: 'all matching rows (50)' })[1]);
+    await user.click(screen.getAllByRole('menuitem', { name: 'all matching rows (50)' })[2]);
     await vi.waitFor(() => expect(anchors).toHaveLength(2));
     files = await saved();
     expect(exports).toHaveLength(1);
@@ -176,6 +185,39 @@ describe('the menu', () => {
       expect(calls).toEqual([]);
       expect(anchors[0].getAttribute('download')).toMatch(/^invoice-\d{4}-\d{2}-\d{2}\.csv$/);
       expect(toasts).toEqual(['Exported all matching rows.']);
+    } finally {
+      exportAnswer = () => new Response('{"error":"unavailable"}', { status: 403 });
+    }
+  });
+
+  test('Excel (.xlsx) downloads from /api/export and NDJSON saves one record per line', async () => {
+    exportAnswer = () =>
+      new Response('PK\x03\x04', {
+        status: 200,
+        headers: {
+          'content-type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'content-disposition': 'attachment; filename="invoice.xlsx"',
+        },
+      });
+    try {
+      const user = userEvent.setup();
+      render(<ExportControl entry={entry} data={data} />);
+      await user.click(screen.getByRole('button', { name: 'Export' }));
+      // Index 1 among all-matching items is Excel (.xlsx)
+      await user.click(screen.getAllByRole('menuitem', { name: 'all matching rows (50)' })[1]);
+      await vi.waitFor(() => expect(anchors).toHaveLength(1));
+      expect(exports).toEqual([{ conn: 'demo', q: 'invoice show id, memo', format: 'xlsx', columns: ['id', 'memo'] }]);
+      expect(anchors[0].getAttribute('download')).toMatch(/^invoice-\d{4}-\d{2}-\d{2}\.xlsx$/);
+
+      // NDJSON this page (index 2 among this-page items: CSV=0, JSON=1, NDJSON=2)
+      await user.click(screen.getByRole('button', { name: 'Export' }));
+      await user.click(screen.getAllByRole('menuitem', { name: 'this page (2 rows)' })[2]);
+      await vi.waitFor(() => expect(anchors).toHaveLength(2));
+      const files = await saved();
+      expect(files[1][0]).toMatch(/^invoice-\d{4}-\d{2}-\d{2}\.ndjson$/);
+      expect(files[1][1]).toBe('{"id":1,"memo":"a"}\n{"id":2,"memo":"b"}\n');
+      expect(toNdjson(['id', 'memo'], [])).toBe('');
+      expect(toNdjson(['id', 'memo'], [{ id: 1 }])).toBe('{"id":1,"memo":null}\n');
     } finally {
       exportAnswer = () => new Response('{"error":"unavailable"}', { status: 403 });
     }

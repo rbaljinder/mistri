@@ -32,6 +32,7 @@ import {
   presentsCredential,
 } from './apiHttpAdmission.js';
 import type { ApiPublicSpec } from './apiPublicSpec.js';
+import { formatApiReadExport, parseApiReadExportFormat } from './apiReadExportFormat.js';
 
 /** Matches `apiScopeMint.ts` `API_SCOPE_BODY_BYTES` without pulling the minting runtime into hot read paths. */
 const API_SCOPE_BODY_BYTES = 4096;
@@ -404,6 +405,8 @@ export function createApiReadHandoffHttp<Owner extends HandoffReadOwner>(
             respond(res, 404, 'not_found');
             return true;
           }
+          const isList = (route.operationId.startsWith('list:') || route.operationId.startsWith('view:')) && route.rawKey === undefined;
+          const exportQuery = isList ? parseApiReadExportFormat(route.rawQuery) : {};
           // The token's own budget, before the owner does any work for it.
           const spent = admission.spend(credential);
           if (!spent.ok) {
@@ -446,6 +449,14 @@ export function createApiReadHandoffHttp<Owner extends HandoffReadOwner>(
             if (response.status === 200 && wantYaml) {
               res.writeHead(200, { 'content-type': 'application/yaml; charset=utf-8', vary: 'accept, authorization' });
               res.end(yamlApi!.renderOpenApiYaml(JSON.parse(response.body)));
+            } else if (response.status === 200 && exportQuery.format) {
+              const formatted = formatApiReadExport(exportQuery.format, route.operationId, response.body, exportQuery.fields);
+              res.writeHead(200, {
+                'content-type': formatted.contentType,
+                'content-disposition': formatted.contentDisposition,
+                'content-length': formatted.body.length,
+              });
+              res.end(formatted.body);
             } else {
               const byteLen = Buffer.byteLength(response.body, 'utf8');
               res.writeHead(

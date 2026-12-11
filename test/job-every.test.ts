@@ -148,13 +148,16 @@ test(
   async (t) => {
     const directory = mkdtempSync(join(tmpdir(), 'mistri-every-'));
     const children: ChildProcess[] = [];
-    t.after(async () => {
+    const stopChildren = async () => {
       for (const child of children) {
         if (child.exitCode !== null) continue;
         const closed = once(child, 'close');
         child.kill('SIGTERM');
         await closed;
       }
+    };
+    t.after(async () => {
+      await stopChildren();
       rmSync(directory, { recursive: true, force: true });
     });
     const db = join(directory, 'desk.db');
@@ -218,7 +221,17 @@ export default defineJobs({ minutely: defineJob({ every: '* * * * *', runAs: 'cl
     while (!jobRows().some((row) => row.state === 'succeeded') && Date.now() < deadline) await new Promise((done) => setTimeout(done, 500));
     // Both hosts keep cycling a while longer, each asking to enqueue the slots it sees.
     await new Promise((done) => setTimeout(done, 5_000));
-    const rows = jobRows();
+    // Stop both servers cleanly so neither commits another tick between reading job rows and counting ticks.
+    await stopChildren();
+    check.exec('BEGIN');
+    let rows: { key: string; state: string }[];
+    let tickCount: number;
+    try {
+      rows = jobRows();
+      tickCount = ticks();
+    } finally {
+      check.exec('COMMIT');
+    }
     assert.ok(
       rows.some((row) => row.state === 'succeeded'),
       JSON.stringify(rows),
@@ -226,7 +239,7 @@ export default defineJobs({ minutely: defineJob({ every: '* * * * *', runAs: 'cl
     // One job per slot, whichever process saw it first, and one run of the command per job.
     const slots = rows.map((row) => Number(row.key.slice('every-'.length)));
     assert.equal(new Set(slots).size, slots.length);
-    assert.equal(ticks(), rows.filter((row) => row.state === 'succeeded').length);
+    assert.equal(tickCount, rows.filter((row) => row.state === 'succeeded').length);
     // Every minute since the epoch was missed, and a fresh store catches none of them up: only the slots after the start ran
     // (jobs-run.test.ts shows a store with a run catching up the latest).
     const firstSlot = Math.floor(started / 60_000) * 60_000 - 60_000;

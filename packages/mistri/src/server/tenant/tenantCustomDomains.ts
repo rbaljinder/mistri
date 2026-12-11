@@ -17,9 +17,9 @@ import { isIP } from 'node:net';
 import { DatabaseSync } from 'node:sqlite';
 import { createTenantHostRouter, getTenantHostIntent, type TenantHostRow } from '../http/tenantHosts.js';
 
-type TenantCustomDomainStatus = 'pending' | 'verified';
+export type TenantCustomDomainStatus = 'pending' | 'verified';
 
-interface TenantCustomDomainRecord {
+export interface TenantCustomDomainRecord {
   readonly domain: string;
   readonly tenantId: string;
   readonly verificationToken: string;
@@ -30,7 +30,7 @@ interface TenantCustomDomainRecord {
 
 export type ResolveTxtFn = (hostname: string) => Promise<string[][]>;
 
-interface TenantCustomDomainVerifyResult {
+export interface TenantCustomDomainVerifyResult {
   readonly verified: boolean;
   readonly record: TenantCustomDomainRecord;
   readonly expectedHost: string;
@@ -47,7 +47,7 @@ interface TenantCustomDomainStoreOptions {
   readonly now?: () => number;
 }
 
-export interface TenantCustomDomainStore {
+interface TenantCustomDomainStore {
   add(tenantId: string, domain: string): TenantCustomDomainRecord;
   list(tenantId?: string): readonly TenantCustomDomainRecord[];
   get(domain: string): TenantCustomDomainRecord | null;
@@ -59,16 +59,38 @@ export interface TenantCustomDomainStore {
   close(): void;
 }
 
+/** Unified contract satisfied by both SQLite `TenantCustomDomainStore` and PostgreSQL `PostgresTenantCustomDomainStore`. */
+export interface TenantCustomDomainStoreLike {
+  add(tenantId: string, domain: string): TenantCustomDomainRecord | Promise<TenantCustomDomainRecord>;
+  list(tenantId?: string): readonly TenantCustomDomainRecord[] | Promise<readonly TenantCustomDomainRecord[]>;
+  get(domain: string): TenantCustomDomainRecord | null | Promise<TenantCustomDomainRecord | null>;
+  verify(domain: string, options?: Readonly<{ resolveTxt?: ResolveTxtFn }>): Promise<TenantCustomDomainVerifyResult>;
+  remove(domain: string): boolean | Promise<boolean>;
+  resolveTenantByHost(host: string | undefined): string | undefined;
+  primaryDomainForTenant(tenantId: string): string | undefined;
+  onChange(listener: () => void | Promise<void>): () => void;
+  sync?(): Promise<void>;
+  close(): void | Promise<void>;
+}
+
 const TENANT_ID_RE = /^[a-z0-9][a-z0-9_-]{0,127}$/;
 const DNS_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
+
+/** Validate a tenant identifier used in custom domain mappings. */
+export function assertCustomDomainTenantId(tenantId: string): void {
+  if (typeof tenantId !== 'string' || !TENANT_ID_RE.test(tenantId)) {
+    throw new Error(`Invalid tenant id "${String(tenantId)}".`);
+  }
+}
 
 /** Sibling SQLite store path beside a tenant SQLite database file. */
 export function tenantCustomDomainStorePath(sqliteSourcePath: string): string {
   return `${sqliteSourcePath}.custom-domains.db`;
 }
 
-function normalizeDomain(raw: string): string {
+/** Normalize and validate a bare custom domain hostname (rejects IPs, loopback, wildcards, schemes). */
+export function normalizeCustomDomain(raw: string): string {
   if (typeof raw !== 'string') throw new Error('Custom domain must be a hostname.');
   const trimmed = raw.trim().toLowerCase().replace(/\.$/, '');
   if (!trimmed || trimmed.length > 253 || /[\s/:?#@\\*]/.test(trimmed)) {
@@ -84,7 +106,8 @@ function normalizeDomain(raw: string): string {
   return trimmed;
 }
 
-function normalizeHostHeader(raw: string | undefined): string | undefined {
+/** Normalize an incoming HTTP Host header into a bare custom domain hostname when eligible. */
+export function normalizeCustomHostHeader(raw: string | undefined): string | undefined {
   if (typeof raw !== 'string' || !raw.trim()) return undefined;
   const match = /^([a-z0-9.-]+)(?::([0-9]{1,5}))?$/i.exec(raw.trim());
   if (!match) return undefined;
@@ -98,11 +121,13 @@ function normalizeHostHeader(raw: string | undefined): string | undefined {
   return host;
 }
 
-function verificationHostOf(domain: string): string {
+/** DNS TXT lookup host for verifying ownership of a custom domain. */
+export function verificationHostOf(domain: string): string {
   return `_mistri-verify.${domain}`;
 }
 
-function verificationValueOf(token: string): string {
+/** DNS TXT record value expected at `_mistri-verify.<domain>`. */
+export function verificationValueOf(token: string): string {
   return `mistri-verify=${token}`;
 }
 
@@ -162,7 +187,7 @@ export function createTenantCustomDomainStore(options: TenantCustomDomainStoreOp
     assertOpen();
     let normalized: string;
     try {
-      normalized = normalizeDomain(domain);
+      normalized = normalizeCustomDomain(domain);
     } catch {
       return null;
     }
@@ -178,10 +203,8 @@ export function createTenantCustomDomainStore(options: TenantCustomDomainStoreOp
 
   const add = (tenantId: string, domain: string): TenantCustomDomainRecord => {
     assertOpen();
-    if (typeof tenantId !== 'string' || !TENANT_ID_RE.test(tenantId)) {
-      throw new Error(`Invalid tenant id "${String(tenantId)}".`);
-    }
-    const normalized = normalizeDomain(domain);
+    assertCustomDomainTenantId(tenantId);
+    const normalized = normalizeCustomDomain(domain);
     const existing = get(normalized);
     if (existing) {
       throw new Error(`Custom domain "${normalized}" is already registered.`);
@@ -210,9 +233,7 @@ export function createTenantCustomDomainStore(options: TenantCustomDomainStoreOp
 
   const list = (tenantId?: string): readonly TenantCustomDomainRecord[] => {
     assertOpen();
-    if (tenantId !== undefined && (typeof tenantId !== 'string' || !TENANT_ID_RE.test(tenantId))) {
-      throw new Error(`Invalid tenant id "${String(tenantId)}".`);
-    }
+    if (tenantId !== undefined) assertCustomDomainTenantId(tenantId);
     const rows = (
       tenantId !== undefined
         ? db
@@ -239,7 +260,7 @@ export function createTenantCustomDomainStore(options: TenantCustomDomainStoreOp
     verifyOptions?: Readonly<{ resolveTxt?: ResolveTxtFn }>,
   ): Promise<TenantCustomDomainVerifyResult> => {
     assertOpen();
-    const normalized = normalizeDomain(domain);
+    const normalized = normalizeCustomDomain(domain);
     const existing = get(normalized);
     if (!existing) {
       throw new Error(`Custom domain "${normalized}" is not registered.`);
@@ -294,7 +315,7 @@ export function createTenantCustomDomainStore(options: TenantCustomDomainStoreOp
 
   const remove = (domain: string): boolean => {
     assertOpen();
-    const normalized = normalizeDomain(domain);
+    const normalized = normalizeCustomDomain(domain);
     const removed = db.prepare(`DELETE FROM __mistri_tenant_custom_domains WHERE domain = ? COLLATE BINARY`).run(normalized).changes === 1;
     if (removed) emitChangeSync();
     return removed;
@@ -302,7 +323,7 @@ export function createTenantCustomDomainStore(options: TenantCustomDomainStoreOp
 
   const resolveTenantByHost = (host: string | undefined): string | undefined => {
     if (closed) return undefined;
-    const normalized = normalizeHostHeader(host);
+    const normalized = normalizeCustomHostHeader(host);
     if (!normalized) return undefined;
     const row = db
       .prepare(
@@ -378,25 +399,27 @@ export function resolveTenantByHost(store: TenantCustomDomainStore, host: string
 /**
  * Bridges verified custom domains into the dedicated tenant HTTP server's host
  * allowlist, `http/tenantHosts.ts` request intent map, and tenant link origin
- * renderer. Never creates a sibling SQLite file on disk unless one already
- * exists or an explicit store is supplied.
+ * renderer. Supports both SQLite and async PostgreSQL custom domain stores, and
+ * never creates a sibling SQLite file on disk unless one already exists or an
+ * explicit store is supplied.
  */
 export async function createTenantCustomDomainHostBridge(
   options: Readonly<{
     appId: string;
-    store?: TenantCustomDomainStore;
+    store?: TenantCustomDomainStoreLike;
     sourcePath?: string;
   }>,
 ) {
   const siblingPath = options.sourcePath ? tenantCustomDomainStorePath(options.sourcePath) : undefined;
+  let attachedStore: TenantCustomDomainStoreLike | undefined = options.store;
   let ownedStore: TenantCustomDomainStore | undefined;
   let unsubscribe: (() => void) | undefined;
   let router: ReturnType<typeof createTenantHostRouter> | undefined;
   let closed = false;
 
-  const currentStore = (): TenantCustomDomainStore | undefined => {
+  const currentStore = (): TenantCustomDomainStoreLike | undefined => {
     if (closed) return undefined;
-    if (options.store) return options.store;
+    if (attachedStore) return attachedStore;
     if (!ownedStore && siblingPath && existsSync(siblingPath)) {
       ownedStore = createTenantCustomDomainStore({ path: siblingPath });
     }
@@ -406,9 +429,9 @@ export async function createTenantCustomDomainHostBridge(
   const verifiedHostRows = async (): Promise<readonly TenantHostRow[]> => {
     const store = currentStore();
     if (!store) return Object.freeze([]);
+    const all = await store.list();
     return Object.freeze(
-      store
-        .list()
+      all
         .filter((record) => record.status === 'verified')
         .map((record) =>
           Object.freeze<TenantHostRow>({
@@ -437,17 +460,34 @@ export async function createTenantCustomDomainHostBridge(
     return router;
   };
 
-  if (options.store) {
-    await ensureRouter();
-    unsubscribe = options.store.onChange(async () => {
+  const subscribeToStore = async (store: TenantCustomDomainStoreLike): Promise<void> => {
+    unsubscribe?.();
+    if (store.sync) await store.sync();
+    const activeRouter = await ensureRouter();
+    await activeRouter.refresh(options.appId);
+    unsubscribe = store.onChange(async () => {
       if (closed || !router) return;
       await router.refresh(options.appId);
     });
+  };
+
+  if (options.store) {
+    await subscribeToStore(options.store);
   } else if (siblingPath && existsSync(siblingPath)) {
     await ensureRouter();
   }
 
   return Object.freeze({
+    /** Attach a lazily provisioned store (e.g. from `/api/tenant/custom-domains`) to the live host router. */
+    async attachStore(store: TenantCustomDomainStoreLike): Promise<void> {
+      if (closed || attachedStore === store) return;
+      attachedStore = store;
+      if (ownedStore) {
+        ownedStore.close();
+        ownedStore = undefined;
+      }
+      await subscribeToStore(store);
+    },
     /** True when `host` is a currently verified custom domain in the store. */
     allowsHost(host: string): boolean {
       const store = currentStore();
@@ -464,11 +504,15 @@ export async function createTenantCustomDomainHostBridge(
       if (!store.resolveTenantByHost(req.headers.host)) return;
       router.accept(req);
     },
-    /** Ensures cross-process CLI verifications are visible on the very next request. */
+    /** Ensures cross-process CLI or PostgreSQL verifications are visible on the very next request. */
     async ensureRequestIntent(req: IncomingMessage): Promise<void> {
       const store = currentStore();
       if (!store || getTenantHostIntent(req)) return;
-      const tenantId = store.resolveTenantByHost(req.headers.host);
+      let tenantId = store.resolveTenantByHost(req.headers.host);
+      if (!tenantId && store.sync && normalizeCustomHostHeader(req.headers.host)) {
+        await store.sync();
+        tenantId = store.resolveTenantByHost(req.headers.host);
+      }
       if (!tenantId) return;
       const activeRouter = await ensureRouter();
       if (!activeRouter.accept(req)) {

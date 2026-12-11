@@ -3,41 +3,27 @@ import { pausedTenantWriters } from './tenantWriterHealth.js';
 import { DEFAULT_SHUTDOWN_TIMINGS } from '@mistriwork/engine/server/cli/args.js';
 import { dirname } from 'node:path';
 import { namedTenants } from './tenantNames.js';
-import { createTenantBrandingService, brandingLogoHeaders, BRANDING_LOGO_PATH } from './tenantBranding.js';
+import { createTenantBrandingService, BRANDING_LOGO_PATH } from './tenantBranding.js';
 import { hasReplicas, readsAs } from '@mistriwork/engine/adapters/replicas.js';
 import { readFreshness } from '@mistriwork/engine/server/http/readRouting.js';
 import { MemoryCacheStore } from '@mistriwork/engine/adapters/cache/cacheStore.js';
-import type { BrandingPresentation } from '../http/recordBranding.js';
 import {
   APP_FLAG_VALUES_PATH,
   EXPERIMENT_EXPOSURES_PATH,
   EXPERIMENT_VISITOR_PATH,
   EXPERIMENT_FORM_HEADER,
 } from '../../shared/appFlagValues.js';
-import { experimentPublicSelection } from '../experiments/publicSelection.js';
-import { flagHttpRequest } from '../flags/httpRuntime.js';
 import { applyServerTimeouts } from '@mistriwork/engine/server/serverTimeouts.js';
 import { platformRequests, routedPath, servedApp } from '@mistriwork/engine/server/http/traceRequest.js';
 import { routeAddress } from '@mistriwork/engine/server/http/serverCore.js';
 import { arrivedUrls } from '@mistriwork/engine/server/http/context.js';
-import { appHome, mountJson, NO_MOUNT, type AddressMount } from '@mistriwork/engine/shared/mount.js';
-import {
-  appFaceHead,
-  groundsOf,
-  lookDensityFor,
-  lookFacesFor,
-  lookGroundsFor,
-  lookSchemeFor,
-  lookSheetsFor,
-} from '@mistriwork/engine/server/clientSurface.js';
-import { observerHome, observerMounted } from '../observe/mount.js';
-import { askedLocale, requestLocale } from '../app/readerLocale.js';
+import { NO_MOUNT, outward, type AddressMount } from '@mistriwork/engine/shared/mount.js';
 import { probe } from '@mistriwork/engine/server/http/probes.js';
 import { embedBoot } from '../embed/boot.js';
 import { observerRoute } from '../observe/mount.js';
 import type { TestControl } from '../http/testControl.js';
 import type { TenantDomainsService } from '../http/customDomains.js';
-import { signInOf, isPublicForm, type AppDef } from '../../shared/app.js';
+import { signInOf } from '../../shared/app.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { isDeepStrictEqual } from 'node:util';
 import { isPromise } from 'node:util/types';
@@ -55,15 +41,12 @@ import {
 import { appTenantDirectories, bindTenantDirectories } from '../auth/scimDirectory.js';
 import { hostSignInPath } from '../auth/hostHandoff.js';
 import { createTenantHostSignIn } from './tenantHostSignIn.js';
-import { nativeAccountEmailOf, nativeAccountProfileOf, nativeAccountProfilesOf, nativeMailAccount } from '../auth/authAccounts.js';
-import { auditsReads } from './tenantReadAudit.js';
-import type { TenantReadsService } from './tenantReadsRoute.js';
+import { nativeAccountEmailOf, nativeAccountProfileOf, nativeAccountProfilesOf } from '../auth/authAccounts.js';
 import { tenantTeamService } from './tenantTeamRoute.js';
-import { expandEnvReferences } from '@mistriwork/engine/server/auth/credentials.js';
 import { doorRefusal, writes, type Bound, type ProxyRange } from '@mistriwork/engine/server/http/trust.js';
 import { frontDoor } from '@mistriwork/engine/server/http/frontDoor.js';
 import { embedDoor } from '../embed/crossOrigin.js';
-import { PLATFORM_TENANT_ID, TENANT_HTTP_HEADERS as headers } from '../../shared/tenantContext.js';
+import { TENANT_HTTP_HEADERS as headers } from '../../shared/tenantContext.js';
 import {
   captureTenantData,
   databaseUnanswered,
@@ -97,87 +80,55 @@ import { createTenantHttpServer, tenantHttpBinding, tenantHttpHeader } from './t
 import { readRouteOf, withReadRoute } from '../readAudit.js';
 import type { PageLoader } from '../commands/pageLoaders.js';
 import { challengesOf, namedChallenge } from '../commands/challenges.js';
-import { tenantPublicChoices } from './tenantPublicChoices.js';
-import { tenantPublicAsked } from './tenantPublicAsked.js';
-import { openTenantInboundHost, openTenantJobHost, tenantDecisionProviders, tenantMailRuntime, type TenantJobHost } from './tenantJobs.js';
+import { openTenantInboundHost, openTenantJobHost, tenantDecisionProviders, type TenantJobHost } from './tenantJobs.js';
 import { tenantServiceActor } from './tenantServiceActor.js';
-import { openTenantMail, type TenantMail } from './tenantMail.js';
-import { openTenantNoticeMail } from './tenantNoticeMail.js';
-import { appSendsEmail } from '../email/outbox.js';
-import { appEmailsContacts, openContactMail, type ContactMail } from '../email/contactMail.js';
+import type { TenantMail } from './tenantMail.js';
+import type { openTenantNoticeMail } from './tenantNoticeMail.js';
+import type { ContactMail } from '../email/contactMail.js';
 import { UNSUBSCRIBE_PATH } from '../email/unsubscribe.js';
-import { contactEmailFindings } from '../integrations/integrationChecks.js';
-import { openTenantIntegrations, type TenantIntegrations } from './tenantIntegrations.js';
+import type { TenantIntegrations } from './tenantIntegrations.js';
 import { tenantRetirement } from './tenantRetirement.js';
-import { createTenantPublicHttp, isTenantPublicPath } from './tenantPublicHttp.js';
-import { publicPageCommands } from '../commands/commandContracts.js';
-import { tenantPublicPlacement } from './tenantPublicPlacement.js';
+import { isTenantPublicPath } from './tenantPublicHttp.js';
 import { publicHome } from '../../shared/appHome.js';
 import { withTenantApiRequests } from './tenantApiRequest.js';
-import type { AppHost } from '../app/apps.js';
-import { createTenantApiOwner, tenantApiScopeCatalog } from '../api/tenantApiReadOwner.js';
+import { tenantApiScopeCatalog } from '../api/tenantApiReadOwner.js';
 import { createTenantTokenService } from './tenantTokenService.js';
 import type { Registry } from '@mistriwork/engine/server/connections.js';
 import { LINK_PATH, linkDoor, type LinkStep } from '../links/linkDoor.js';
 import { servesLinks } from '../links/linkLookup.js';
-import { sayPublicLinks, tenantPublicLinks, withPublicUrls } from '../links/publicLink.js';
+import { tenantPublicLinks, withPublicUrls } from '../links/publicLink.js';
 import { openTenantSearch, type TenantSearch } from './tenantSearch.js';
-import { createAppMcpHttp } from '../api/appMcpHttp.js';
-import { answerOAuthWellKnown, bearerChallenge, bindOAuthTenancy } from '../auth/oauthResource.js';
-import { tenantAppMcpCommands, tenantAppMcpReads } from '../api/appMcpSession.js';
-import { runtimeVersion } from '@mistriwork/engine/server/packageVersion.js';
-import { createApiReadHandoffHttp } from '../api/postgresApiReadHttp.js';
-import { createTenantServiceLiveHttp } from './tenantServiceLive.js';
-import { createApiCommandHttp } from '../api/apiCommandHttp.js';
-import { apiAdmission, claimsApiNamespace } from '../api/apiHttpAdmission.js';
-import { createApiPublicSpec, renderAppApiOpenApi } from '../api/apiPublicSpec.js';
-import { serveClient, shellEgress, type SocialHead } from '@mistriwork/engine/server/clientHttp.js';
-import { CLIENT_FILES } from '../clientFiles.js';
-import { formHead, landingHead } from '../http/publicHead.js';
-import { requestOrigin } from '@mistriwork/engine/server/http/requestOrigin.js';
-import { cardRequest, SHARE_CARD_PATH, sendShareCard, shareCard, shareCardImage } from '../http/shareCard.js';
-import { outward } from '@mistriwork/engine/shared/mount.js';
-import { componentHrefs, uiKitHref } from '../app/appComponents.js';
+import { answerOAuthWellKnown, bindOAuthTenancy } from '../auth/oauthResource.js';
+import { claimsApiNamespace } from '../api/apiHttpAdmission.js';
+import { SHARE_CARD_PATH } from '../http/shareCard.js';
 import { captureCompiledComponents } from '../app/componentCapture.js';
-import { publicComponentIds } from '../../shared/appComponentPlaces.js';
-import { tenantComponentRoute } from '../http/componentRoutes.js';
-import { fontRoute } from '../http/fontRoutes.js';
-import { brandRoute } from '../http/brandRoutes.js';
 import { attachDevClient, closeDevClientHmr, SOURCE_CLIENT, retireDevClient } from '@mistriwork/engine/server/devclient.js';
 import { endAdmissionSession, noteAdmissionSession } from './tenantAdmissionCache.js';
 import { admitAs } from '@mistriwork/engine/adapters/poolAdmission.js';
 import { getTenantHostIntent, type TenantHostIntent } from '../http/tenantHosts.js';
-import { baseRecordBranding } from '../http/recordBranding.js';
 import { createSuiteLinkAccess } from './suiteLinkAccess.js';
 import { createTenantAssistant, type TenantAssistant } from './tenantAssistant.js';
 import { captureSuiteFlagAccess, captureSuiteFlagScopeProof, captureSuiteFlagScopes } from './suiteFlagAccess.js';
 import { tenantFilesSweep } from './tenantFilesSweep.js';
-import { wearing, type TenantLook } from './tenantLook.js';
-import { createTenantPublicReadHttp, resolvePublicPathPlacement } from './tenantPublicReadHttp.js';
+import type { TenantLook } from './tenantLook.js';
 import { isPublicReadRequest } from '../../shared/tenantPublicReads.js';
-import { publicAddress } from './tenantPublicRead.js';
-import { TenantPublicNotFound } from './tenantPublicReadRuntime.js';
-import type { TenantAddresses } from './tenantIntakeModel.js';
-import { emailConfigOf, emailOf, webhookConfigOf } from '../serviceConnections.js';
+import { emailOf } from '../serviceConnections.js';
 import { timeRequests } from '@mistriwork/engine/adapters/telemetry/serverTiming.js';
 import { notifyTenantLiveChanges } from './tenantLiveNotify.js';
 import type { LiveChangeNotification } from '../live/liveStore.js';
-
-import { sharedPgConnections, type PgQuery } from '@mistriwork/engine/adapters/postgresPool.js';
 import type { CacheStore } from '@mistriwork/engine/adapters/cache/cacheStore.js';
-import { createBillingWebhookHandler } from './tenantQuotaEnforcement.js';
 import type { TenantQuotaPolicy } from './tenantQuotas.js';
-import { createTenantWebhookRegistry } from './tenantWebhookRegistry.js';
-import { createPostgresTenantWebhookRegistry, provisionPostgresTenantWebhooks } from './tenantWebhookRegistryPostgres.js';
-import { createTenantWebhookHandler, type TenantWebhookCaller, type TenantWebhookRegistryLike } from './tenantWebhookRoutes.js';
-import { createTenantCustomDomainHostBridge, type TenantCustomDomainStore } from './tenantCustomDomains.js';
-import { createTenantPlatformEmailFallback } from './tenantPlatformEmail.js';
+import { createTenantCustomDomainHostBridge, type TenantCustomDomainStoreLike } from './tenantCustomDomains.js';
 import { burnClaimsOnSignOut } from '../forms/formLink.js';
 import { secureRequest } from '../forms/savedForms.js';
-
+import { mountTenantAuthHttpApi, type TenantAuthHttpApiMount } from './tenantAuthHttpApi.js';
+import { createTenantAuthCustomDomains, isCustomDomainStore } from './tenantAuthHttpDomains.js';
+import { createTenantAuthPublicHandlers } from './tenantAuthHttpPublic.js';
+import { createTenantReadAuditService, openTenantAuthOutbound, openTenantAuthPrimaryMail } from './tenantAuthHttpServices.js';
+import { createTenantAuthShell, resolveVisitorComponents } from './tenantAuthHttpShell.js';
+import { createTenantAuthWebhooksAndBilling } from './tenantAuthHttpWebhooks.js';
 import {
   AuthRequestRefusal,
-  createSavedFormLinkAccountResolver,
   createWhoamiAnswer,
   ownedAuth,
   pinnedRoute,
@@ -185,6 +136,7 @@ import {
   sendJson as send,
   type TenantAuthenticatedHttpOptions,
   type TenantBillingWebhookConfig,
+  type TenantCustomDomainMountOptions,
   type TenantWebhookMountOptions,
 } from './tenantAuthHttpHelpers.js';
 export { pinnedRoute } from './tenantAuthHttpHelpers.js';
@@ -200,7 +152,7 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
   let administration: TenantAdministration | undefined;
   let support: TenantSupport | undefined;
   let claimedAuth: AppAuthRuntime | undefined;
-  let apiOwner: Awaited<ReturnType<typeof createTenantApiOwner>> | undefined;
+  let apiOwner: TenantAuthHttpApiMount['owner'] | undefined;
   let jobHost: TenantJobHost | undefined;
   let standaloneInbound: Awaited<ReturnType<typeof openTenantInboundHost>> | undefined;
   let retentionTimer: { stop(): void } | undefined;
@@ -213,6 +165,7 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
   let contactMail: ContactMail | undefined;
   let customDomainBridge: Awaited<ReturnType<typeof createTenantCustomDomainHostBridge>> | undefined;
   let closeAutoWebhooks: (() => Promise<void> | void) | undefined;
+  let closeAutoCustomDomains: (() => Promise<void> | void) | undefined;
   /* The look a save changed in place (tenantLook.ts, G175): worn by the shell, the App payload, its faces and its public pages. */
   let look: TenantLook | undefined;
   try {
@@ -463,9 +416,14 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
     // stores attested again) now, started once the listener is up.
     /* With it, each tenant's bucket objects no row names are swept daily, one tenant to a run (tenantFilesSweep.ts). */
     const captured = captureTenantEnrollment(enrollment);
+    const rawCustomDomains = raw.customDomains as TenantCustomDomainStoreLike | TenantCustomDomainMountOptions | undefined;
+    const explicitCustomDomainStore = isCustomDomainStore(rawCustomDomains) ? rawCustomDomains : rawCustomDomains?.store;
+    const customDomainMountConfig: TenantCustomDomainMountOptions | undefined = isCustomDomainStore(rawCustomDomains)
+      ? { store: rawCustomDomains }
+      : rawCustomDomains;
     customDomainBridge = await createTenantCustomDomainHostBridge({
       appId: loaded.app.id,
-      ...(raw.customDomains ? { store: raw.customDomains as TenantCustomDomainStore } : {}),
+      ...(explicitCustomDomainStore ? { store: explicitCustomDomainStore } : {}),
       ...('path' in captured.source ? { sourcePath: captured.source.path } : {}),
     });
     const builtIn = tenantFilesSweep(loaded.app, captured.ownership, captured.source);
@@ -508,40 +466,16 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
           cache: brandingRegistry ? brandingRegistry.cache() : new MemoryCacheStore(),
         })
       : undefined;
-    /* The jobs module's mail: the webhook and link routes now, the send loop once the job host starts.
-       Its settings and transport are the config's email service, never the App's. */
-    const mailRuntime = tenantMailRuntime(enrollment);
-    if (mailRuntime) {
-      const jobsRegistry = raw.registry as Registry | undefined;
-      const service = jobsRegistry && emailConfigOf(jobsRegistry);
-      if (!service) throw new Error('The jobs module declares mail, and the config names no email service ("kind": "email").');
-      const base = raw.mount === undefined ? '' : (raw.mount as AddressMount).base;
-      mail = await openTenantMail({
-        runtime: mailRuntime,
-        service,
-        baseURL: `${String(raw.publicURL ?? `http://localhost`).replace(/\/+$/, '')}${base}`,
-        cache: (raw.registry as Registry).cache(),
-        ...(branding ? { branding } : {}),
-        // Its secrets resolve where its connections do: a suite App's own environment, not the process's.
-        ...((raw.registry as Registry).environment ? { environment: (raw.registry as Registry).environment } : {}),
-      });
-    }
-    const fallbackEmailService = !mailRuntime && raw.registry ? emailConfigOf(raw.registry as Registry) : undefined;
-    const preboundEmailTransport =
-      fallbackEmailService && raw.registry
-        ? (raw.registry as Registry).serviceState('email', () => ({ transport: undefined as ReturnType<typeof emailOf> })).transport
-        : undefined;
-    const platformEmailFallback = fallbackEmailService
-      ? createTenantPlatformEmailFallback({
-          ...(preboundEmailTransport
-            ? { transport: preboundEmailTransport, platformFrom: fallbackEmailService.from }
-            : { service: fallbackEmailService }),
-          appName: loaded.app.name,
-          hasTenantMailJobs: false,
-          environment: (raw.registry as Registry).environment,
-          tenantNameFor: async (id) => (await enrollment!.names([id]).catch((): Record<string, string> => ({})))[id],
-        })
-      : undefined;
+    const primaryMail = await openTenantAuthPrimaryMail({
+      loaded,
+      enrollment,
+      registry: raw.registry as Registry | undefined,
+      publicURL: raw.publicURL,
+      mount: raw.mount,
+      branding,
+    });
+    mail = primaryMail.mail;
+    const platformEmailFallback = primaryMail.platformEmailFallback;
     auth.assertCurrent();
     binding();
     /* Where a tenant's capability links are written: its own mapped host when the suite maps one to it, else a
@@ -571,42 +505,13 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
     const platformHost = raw.platformHost as ((host: string) => boolean) | undefined;
     if (raw.domains !== undefined && (typeof raw.domains !== 'object' || raw.domains === null)) return denyTenant();
     const domains = raw.domains as TenantDomainsService | undefined;
-    /* The tenant's read audit for its readers (`auth.tenancy.readAudit`, else the domains editors, else the branding
-       editors): read through the deployment's fenced reader, which takes the tenant as its own argument, with each
-       reader named from the sign-in store. */
-    const readsEditors = loaded.app.auth?.tenancy?.readAudit ?? domains?.editors ?? branding?.declaration.editors ?? [];
-    const readsAudited = Object.entries(loaded.app.resources ?? {})
-      .filter(([, resource]) => resource.audit?.reads !== undefined)
-      .map(([name]) => name);
-    const auditReader = enrollment.deployment.readAudit;
-    const reads: TenantReadsService | undefined =
-      auditsReads(loaded.app) && readsEditors.length
-        ? Object.freeze({
-            editors: readsEditors,
-            resources: Object.freeze(readsAudited),
-            read: (tenantId: string, query: Parameters<TenantReadsService['read']>[1]) => auditReader.read(tenantId, query),
-            people: async (accountIds: readonly string[]) => {
-              const named = new Map<string, { name?: string; email: string | null }>();
-              if (!accountIds.length) return named;
-              try {
-                const profiles = await nativeAccountProfilesOf(raw.auth as AppAuthRuntime, accountIds);
-                for (const [id, who] of profiles) named.set(id, who);
-                return named;
-              } catch {
-                /* Fall back to per-account lookup so one unreadable account never refuses the audit page. */
-              }
-              for (const id of accountIds) {
-                try {
-                  const who = await nativeAccountProfileOf(raw.auth as AppAuthRuntime, id);
-                  if (who) named.set(id, who);
-                } catch {
-                  /* An account the store cannot say is shown by its id: the page is never refused for it. */
-                }
-              }
-              return named;
-            },
-          })
-        : undefined;
+    const reads = createTenantReadAuditService({
+      loaded,
+      enrollment,
+      auth: raw.auth as AppAuthRuntime,
+      domains,
+      branding,
+    });
     /* The tenant's members by name, for any of its members: `useTeam()` for a reader who does not manage the team. */
     const team = tenantTeamService(
       loaded.app,
@@ -643,89 +548,26 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
       outward: (path) => outward(publicMount, path),
       addresses: enrollment.addresses,
     });
-    /* Notices that are emailed too (`notify` with `email: true`): sent after each write commits, from the outbox
-       beside each tenant's inbox, each read as its recipient's own membership (tenantNoticeMail.ts). Started
-       with the job host's loops; the transport is the config's email service, never the App's. */
-    if (appSendsEmail(loaded.app)) {
-      const noticeRegistry = raw.registry as Registry | undefined;
-      const transport = noticeRegistry && emailOf(noticeRegistry);
-      if (!transport)
-        throw new Error(`${loaded.app.name}: a notify rule says email: true, and the config names no email service ("kind": "email").`);
-      noticeMail = openTenantNoticeMail<IncomingMessage>({
-        loaded,
-        deployment: enrollment.deployment,
-        account: (email) => nativeMailAccount(raw.auth as AppAuthRuntime, email),
-        transport,
-        ...(platformEmailFallback ? { platformFallback: platformEmailFallback } : {}),
-        baseURL: String(raw.publicURL ?? `http://localhost`),
-        ...(raw.mount === undefined ? {} : { mount: captureTenantData(raw.mount) as AddressMount }),
-        names: enrollment.names,
-        publicLinks: publicUrl,
-      });
-    }
-    /* Effects and integrations: deliveries after commit, the signed webhooks, the channels and the settings
-       screen's secrets (tenantIntegrations.ts). Opened now, their loops started with the job host. An effect's
-       link renders for the link's own tenant: the delivery names none, and the link's row is what says it. */
-    {
-      const registry = raw.registry as Registry | undefined;
-      const base = raw.mount === undefined ? '' : (raw.mount as AddressMount).base;
-      const links = enrollment.deployment.links;
-      integrations = await openTenantIntegrations({
-        enrollment,
-        webhookConfig: (name) => registry && webhookConfigOf(registry, name),
-        webhookBase: `${String(raw.publicURL ?? `http://localhost`).replace(/\/+$/, '')}${base}`,
-        ...(links ? { links: (id: string) => links.render(id, undefined, linkBase) } : {}),
-        publicLinks: publicUrl,
-      });
-    }
-    auth.assertCurrent();
-    binding();
-    /* Mail to an address a record holds (`notify.via` email): each tenant's write queued it beside that tenant's
-       records, one loop over the deployment's source decides and sends it under that tenant's own opt-out, consent
-       and caps, and the link that stops it — its token naming the tenant — is answered under this deployment's
-       mount (email/contactMail.ts). Started with the job host's loops. */
-    if (appEmailsContacts(loaded.app)) {
-      const registry = raw.registry as Registry | undefined;
-      const service = registry && emailConfigOf(registry);
-      const findings = contactEmailFindings(loaded.app, {
-        email: service ? { links: Boolean(service.links?.secret) } : undefined,
-        ...(loaded.commands ? { commands: loaded.commands.registry } : {}),
-      });
-      for (const warning of findings.warnings) console.warn(`mistri: warning: ${warning}`);
-      if (findings.problems.length) throw new Error(`${loaded.app.name}: ${findings.problems[0]}`);
-      const base = raw.mount === undefined ? '' : (raw.mount as AddressMount).base;
-      contactMail = await openContactMail({
-        apps: [
-          {
-            id: loaded.app.id,
-            name: loaded.app.name,
-            target: 'path' in captured.source ? { sqlite: captured.source.path } : { postgres: captured.source.url },
-            publicLinks: publicUrl,
-          },
-        ],
-        transport: emailOf(registry!)!,
-        // A reference, read where the deployment's connections are: a suite App's own environment, else the process's.
-        secret: expandEnvReferences(service!.links!.secret, registry!.environment),
-        address: `${String(raw.publicURL ?? `http://localhost`).replace(/\/+$/, '')}${base}${UNSUBSCRIBE_PATH}`,
-      });
-    }
-    auth.assertCurrent();
-    binding();
-    const components = componentHrefs(loaded.app.id, loaded.components);
-    /* The components a signed-out visitor's public pages and public forms draw, and their files: served to a visitor too. */
-    const visitorComponents = publicComponentIds(loaded.app, loaded.pages);
-    const kit = loaded.components?.kit;
-    const visitorFiles = new Set([
-      ...Object.entries(loaded.components?.entries ?? {})
-        .filter(([id]) => visitorComponents.has(id))
-        .flatMap(([, entry]) => [entry.js, ...(entry.css ? [entry.css] : []), ...(entry.sharedCss ?? []), ...(entry.chunks ?? [])]),
-      // The control kit draws the sign-in screen too.
-      ...(kit ? [kit.js, ...(kit.css ? [kit.css] : []), ...(kit.chunks ?? [])] : []),
-    ]);
-    const visitorHrefs =
-      components && visitorComponents.size
-        ? Object.fromEntries(Object.entries(components).filter(([id]) => visitorComponents.has(id)))
-        : undefined;
+    const outboundServices = await openTenantAuthOutbound({
+      loaded,
+      enrollment,
+      auth: raw.auth as AppAuthRuntime,
+      registry: raw.registry as Registry | undefined,
+      publicURL: raw.publicURL,
+      mount: raw.mount,
+      source: captured.source,
+      platformEmailFallback,
+      linkBase,
+      publicUrl,
+      assertCurrent: () => auth.assertCurrent(),
+      checkBinding: () => {
+        binding();
+      },
+    });
+    noticeMail = outboundServices.noticeMail;
+    integrations = outboundServices.integrations;
+    contactMail = outboundServices.contactMail;
+    const { components, visitorFiles, visitorHrefs } = resolveVisitorComponents(loaded);
     // A member's own API tokens, wherever the App declares an API: issued here, used wherever it is served.
     // An API this deployment cannot serve (no command registry for its commands) offers no tokens either.
     let tokens: ReturnType<typeof createTenantTokenService> | undefined;
@@ -803,74 +645,6 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
     const quotaCache = raw.quotaCache as CacheStore | undefined;
     const quotaMeter = raw.quotaMeter as TenantAuthenticatedHttpOptions['quotaMeter'];
     const usedStorageBytes = raw.usedStorageBytes as TenantAuthenticatedHttpOptions['usedStorageBytes'];
-    const billingConfig = raw.billing as TenantBillingWebhookConfig | undefined;
-    const billingPath = billingConfig
-      ? (billingConfig.path ?? '/api/billing/webhook').replace(/\/+$/, '') || '/api/billing/webhook'
-      : undefined;
-    const billingHandler = billingConfig
-      ? createBillingWebhookHandler({
-          ...billingConfig,
-          policy: billingConfig.policy ?? effectiveQuotaPolicy,
-        })
-      : undefined;
-
-    const webhookConfig = (raw.webhooks as TenantWebhookMountOptions | undefined) ?? {};
-    const webhooksEnabled = webhookConfig.enabled !== false;
-    const webhooksBasePath = (webhookConfig.basePath ?? '/api/tenant/webhooks').replace(/\/+$/, '') || '/api/tenant/webhooks';
-    let lazyWebhookRegistryPromise: Promise<TenantWebhookRegistryLike> | undefined;
-    const resolveWebhookRegistry = (): Promise<TenantWebhookRegistryLike> => {
-      if (webhookConfig.registry) return Promise.resolve(webhookConfig.registry);
-      if (lazyWebhookRegistryPromise) return lazyWebhookRegistryPromise;
-      lazyWebhookRegistryPromise = (async () => {
-        const allowLocalhost = webhookConfig.allowLocalhost === true;
-        const customFetch = webhookConfig.fetch;
-        if ('path' in captured.source) {
-          // Keep the auto-provisioned SQLite webhook tables in a sibling store beside the business DB
-          // so creating them lazily never mutates the business store's schema fingerprint.
-          const sqliteRegistry = createTenantWebhookRegistry({
-            path: `${captured.source.path}.webhooks.db`,
-            allowLocalhost,
-            ...(customFetch ? { fetch: customFetch } : {}),
-          });
-          closeAutoWebhooks = () => sqliteRegistry.close();
-          return sqliteRegistry;
-        }
-        await provisionPostgresTenantWebhooks(captured.source.url);
-        const pgManager = sharedPgConnections(captured.source.url);
-        const pgQuery: PgQuery = {
-          query: ((sqlOrConfig: unknown, params?: unknown[]) =>
-            pgManager.withWriteClient((client) =>
-              typeof sqlOrConfig === 'string' ? client.query(sqlOrConfig, params) : client.query(sqlOrConfig as never),
-            )) as unknown as PgQuery['query'],
-        };
-        closeAutoWebhooks = () => pgManager.close();
-        return createPostgresTenantWebhookRegistry(pgQuery, {
-          allowLocalhost,
-          ...(customFetch ? { fetch: customFetch } : {}),
-        });
-      })().catch((err) => {
-        lazyWebhookRegistryPromise = undefined;
-        throw err;
-      });
-      return lazyWebhookRegistryPromise;
-    };
-    const lazyWebhookRegistryImpl: TenantWebhookRegistryLike = {
-      register: async (regInput) => (await resolveWebhookRegistry()).register(regInput),
-      list: async (tenantId) => (await resolveWebhookRegistry()).list(tenantId),
-      update: async (tenantId, endpointId, patch) => {
-        const reg = await resolveWebhookRegistry();
-        if (!reg.update) throw new Error('Webhook endpoint updates are not supported by this registry.');
-        return reg.update(tenantId, endpointId, patch);
-      },
-      rotateSecret: async (tenantId, endpointId, opts) => (await resolveWebhookRegistry()).rotateSecret(tenantId, endpointId, opts),
-      remove: async (tenantId, endpointId) => (await resolveWebhookRegistry()).remove(tenantId, endpointId),
-      listDeliveries: async (tenantId, endpointId, limit) => (await resolveWebhookRegistry()).listDeliveries(tenantId, endpointId, limit),
-      replayDelivery: async (tenantId, deliveryId) => (await resolveWebhookRegistry()).replayDelivery(tenantId, deliveryId),
-    };
-    const lazyWebhookRegistry: TenantWebhookRegistryLike = Object.freeze(lazyWebhookRegistryImpl);
-    const webhookAdminRoles = webhookConfig.adminRoles ?? [
-      ...new Set(['admin', 'owner', 'tenant_admin', ...(branding?.declaration.editors ?? []), ...(domains?.editors ?? [])]),
-    ];
 
     const pickedAt = loaded.app.choose ? captureTenantEnrollment(enrollment).source : undefined;
     data = createTenantHttpServer({
@@ -937,148 +711,20 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
     // The App API: the ordinary transports' admission, routes and statuses, over this deployment's own owner — its reader and writer,
     // never a second connection. Commands mount first, as createApp mounts
     // them; the read transport keeps the rest of the namespace.
-    let api:
-      | {
-          reads: ReturnType<typeof createApiReadHandoffHttp>;
-          commands?: ReturnType<typeof createApiCommandHttp>;
-          mcp: ReturnType<typeof createAppMcpHttp>;
-          live: ReturnType<typeof createTenantServiceLiveHttp>;
-        }
-      | undefined;
+    let api: TenantAuthHttpApiMount['api'] | undefined;
     let configuredApiBase: string | undefined;
     if (raw.api !== undefined) {
-      const chosen = tenantOptions(raw.api, [
-        'integers',
-        'requestsPerMinute',
-        'network',
-        'trustedProxies',
-        'basePath',
-      ]) as TenantAuthenticatedHttpOptions['api'] & object;
-      if (chosen.basePath !== undefined) {
-        if (typeof chosen.basePath !== 'string') return denyTenant();
-        configuredApiBase = chosen.basePath;
-      }
-      if (chosen.network !== undefined && (chosen.network !== true || loaded.app.api?.network !== true))
-        throw new Error('The App API serves beyond loopback only for an App whose api declares network: true.');
-      const owner = (apiOwner = await createTenantApiOwner({
+      const mounted = await mountTenantAuthHttpApi({
+        rawApi: raw.api,
+        loaded,
         enrollment,
         auth: raw.auth as AppAuthRuntime,
-        integers: chosen.integers,
+        bound: raw.bound as Bound,
         renderLinks: renderAnswerLinks,
-      }));
-      const apiHost = Object.freeze({
-        app: loaded,
-        auth: raw.auth,
-        pages: [],
-      }) as unknown as AppHost;
-      const routing = owner.routing;
-      const transport = {
-        bound: {
-          ...(raw.bound as Bound),
-          ...(chosen.trustedProxies?.length
-            ? {
-                trustedProxies: captureTenantData(chosen.trustedProxies) as readonly ProxyRange[],
-              }
-            : {}),
-        },
-        integers: chosen.integers,
-        requestsPerMinute: chosen.requestsPerMinute,
-        admission: apiAdmission(chosen.requestsPerMinute, {
-          network: chosen.network === true,
-        }),
-        ...(loaded.app.api?.publicSpec
-          ? {
-              publicSpec: createApiPublicSpec(async () => ({
-                from: routing,
-                document: () =>
-                  renderAppApiOpenApi(routing.app, routing.schema, {
-                    integers: chosen.integers,
-                    ...(routing.registry ? { commands: routing.registry } : {}),
-                    evidence: routing.evidence,
-                    tenant: {
-                      reads: routing.reads,
-                      ...(routing.commands ? { commands: routing.commands } : {}),
-                    },
-                  }),
-              })),
-            }
-          : {}),
-      };
-      const reads = createApiReadHandoffHttp(apiHost, transport, async () => owner);
-      const commands = routing.commands
-        ? createApiCommandHttp(apiHost, transport, {
-            acquire: async () => owner,
-            async deliver(active, kind, credential, envelope, signal, write) {
-              const send = (
-                answer: Readonly<{
-                  status: number;
-                  headers?: Readonly<Record<string, string>>;
-                  body: string;
-                }>,
-              ) =>
-                write({
-                  status: answer.status,
-                  headers: answer.headers ?? {},
-                  body: answer.body,
-                });
-              await (kind === 'spec'
-                ? active.readSpec(credential, send)
-                : kind === 'whoami'
-                  ? active.readWhoami(credential, send, signal)
-                  : kind === 'prepare'
-                    ? active.prepare(credential, envelope, send, signal)
-                    : kind === 'recover'
-                      ? active.recover(credential, envelope, send, signal)
-                      : active.execute(credential, envelope, send, signal));
-            },
-          })
-        : undefined;
-      // Ready before listening: a transport that cannot acquire refuses startup.
-      await reads.prepare();
-      await commands?.prepare();
-      /* The same API as MCP tools over HTTP, for an agent that speaks MCP
-         over the network rather than stdio: one owner, one token, the same
-         admission. Mounted before the reads, which claim the namespace. */
-      const mcp = createAppMcpHttp({
-        appId: loaded.app.id,
-        version: loaded.app.api!.version,
-        bound: transport.bound,
-        admission: transport.admission,
-        app: routing.app,
-        session: {
-          version: runtimeVersion(),
-          app: routing.app,
-          schema: routing.schema,
-          integers: chosen.integers,
-          deliver: tenantAppMcpReads(owner),
-          tenant: {
-            reads: routing.reads,
-            ...(routing.commands ? { commands: routing.commands } : {}),
-          },
-          ...(routing.commands
-            ? {
-                commands: {
-                  registry: routing.registry!,
-                  evidence: routing.evidence,
-                  deliver: tenantAppMcpCommands(owner),
-                },
-              }
-            : {}),
-        },
-        // A refused bearer names the authorization server an agent can get one from, where the deployment has one.
-        challenge: (presented: boolean) => bearerChallenge(raw.auth, 'mcp', presented),
       });
-      /* A tenant service token's change stream, admitted as the API admits it. Not in the API namespace the reads
-         claim: a member's `/api/live` (no bearer) still falls through to their lease. */
-      const live = createTenantServiceLiveHttp({
-        app: loaded.app,
-        ownership: captureTenantEnrollment(enrollment).ownership,
-        owner,
-        bound: transport.bound,
-        admission: transport.admission,
-        auth: raw.auth,
-      });
-      api = { reads, mcp, live, ...(commands ? { commands } : {}) };
+      apiOwner = mounted.owner;
+      api = mounted.api;
+      configuredApiBase = mounted.configuredApiBase;
     }
     let draining = false;
     let retired = false;
@@ -1149,193 +795,72 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
     });
     // The landing and public forms: the only data a signed-out visitor reaches here.
     const deployment = enrollment.deployment;
-    const addressesOf = enrollment.addresses;
     const home = publicHome(loaded.app);
     const mount: AddressMount = raw.mount === undefined ? NO_MOUNT : (captureTenantData(raw.mount) as AddressMount);
     const apiBase = configuredApiBase !== undefined ? configuredApiBase : mount.base;
     const separateApiReq = new WeakSet<IncomingMessage>();
     const suiteBase = (raw.suiteBase as string | undefined) ?? mount.base;
-    /* A mapped host's public pages wear its tenant's branding: the host names the tenant there, and these pages
-       show only what that tenant chose to publish about its look — never a member's private presentation. */
-    const hostBranding = async (req: IncomingMessage) => {
-      const host = getTenantHostIntent(req);
-      return branding && host && host.app === loaded.app.id
-        ? branding.presentation(host.tenant, { private: false, public: true })
-        : undefined;
-    };
-    /* A public form reached through a tenant's own intake address wears that tenant's published look: the address
-       places the tenant by the intake's one resolution and fence, and the platform's triage places none. An address
-       that places nobody reads a look too, the platform's, and drops it: otherwise skipping that read answered
-       an unknown address sooner than a real tenant's that published nothing, and the time told which was real. */
-    const placedBranding =
-      branding && deployment.intake && deployment.withPublicFlagIntake
-        ? async (address: string, form: string) => {
-            const tenant = await deployment.withPublicFlagIntake!(form, address, async (owner) => owner.tenantId);
-            const worn = await branding.presentation(tenant ?? PLATFORM_TENANT_ID, { private: false, public: true });
-            return tenant ? worn : undefined;
-          }
-        : undefined;
-    /* A tenant's own intake address, by which this App's mapped host places a public form and a page's flags. */
-    const hostAddress = deployment.intake ? async (tenant: string) => ((await addressesOf(tenant)) as TenantAddresses).intake : undefined;
-    /* A public page's visitor carries the public address its reads were placed by; its run goes to that tenant's
-       intake address, through the intake's own resolution and fence. An address that places nobody is no address,
-       and the run lands in triage; any other failure is the store's and is not turned into a placement. */
-    const pageAddress =
-      hostAddress && deployment.publicReads
-        ? async (carried: string) => {
-            const address = publicAddress(carried);
-            if (address === undefined) return undefined;
-            let tenant: string;
-            try {
-              tenant = await deployment.withPublicContext({ address }, (context) => context.principal.tenantId);
-            } catch (error) {
-              if (error instanceof TenantPublicNotFound) return undefined;
-              throw error;
-            }
-            return hostAddress(tenant);
-          }
-        : undefined;
-    const dispatchPublic = createTenantPublicHttp({
-      app: loaded.app,
-      pages: loaded.pages,
-      ...(loaded.components ? { components: loaded.components } : {}),
-      ...(challenge ? { challenge } : {}),
-      /* A form's choices from a table, read for the tenant its address or mapped host places it with, as that tenant's
-         visitor reads them (`auth.public`), and kept per tenant. */
-      ...(deployment.intake && deployment.publicReads && deployment.withPublicFlagIntake
-        ? {
-            choices: tenantPublicChoices({
-              app: loaded.app,
-              ownership: captured.ownership,
-              ...(captured.registry ? { commands: captured.registry } : {}),
-              withPublicContext: deployment.withPublicContext,
-              intakeTenant: (form, address) => deployment.withPublicFlagIntake!(form, address, async (owner) => owner.tenantId),
-            }),
-          }
-        : {}),
-      /* A form's inputs asked by its tenant's shared profile, judged for the tenant its address or mapped host places it
-         with, as its submission is; an address that places nobody places no profile, and those inputs are not asked. */
-      ...(deployment.intake && deployment.withPublicFlagIntake
-        ? {
-            asked: (address, form, input) =>
-              tenantPublicAsked(input, async () => {
-                if (!address) return undefined;
-                try {
-                  return await deployment.withPublicFlagIntake!(form, address, (owner) => owner.profile());
-                } catch {
-                  return undefined;
-                }
-              }),
-          }
-        : {}),
-      /* A mapped host places a form by its tenant's own intake address, so the read, the submission and every step
-         land where the host says, through the intake's one resolution and fence. */
-      ...(hostAddress ? { hostAddress } : {}),
-      ...(pageAddress ? { pageAddress } : {}),
-      /* A handler's public link said to its visitor as the URL of the tenant the submission was placed with, read by the
-         intake's own resolution; triage places no tenant, and the message is kept with its references said as nothing. */
-      ...(deployment.intake && deployment.withPublicFlagIntake
-        ? {
-            publicLinks: async (text: string, address: string | undefined, form: string) => {
-              if (!address) return undefined;
-              try {
-                const tenant = await deployment.withPublicFlagIntake!(form, address, async (owner) => owner.tenantId);
-                return tenant ? await sayPublicLinks(text, loaded.app.id, publicUrl, tenant) : undefined;
-              } catch {
-                return undefined;
-              }
-            },
-          }
-        : {}),
-      look: () => look,
-      ...(branding ? { branding: (req: IncomingMessage) => hostBranding(req) } : {}),
-      /* A form reached through a tenant's own intake address wears that tenant's published look. */
-      ...(placedBranding ? { placedBranding } : {}),
-      bound: publicBound,
-      assertActive: active,
-      basePath: mount.base,
-      ...(deployment.intake
-        ? { submit: deployment.submitIntake, resume: deployment.resumeIntake, hold: deployment.holdIntake, status: deployment.statusIntake }
-        : {}),
-      /* A status check's step-up code and email verification go out through the platform email fallback or host email service. */
-      mail: () => (raw.registry ? emailOf(raw.registry as Registry) : undefined),
-      ...(platformEmailFallback
-        ? {
-            mailForTenant: (tenantId: string) =>
-              tenantId !== PLATFORM_TENANT_ID ? platformEmailFallback.transportForTenant(tenantId) : undefined,
-          }
-        : {}),
-      linkAccount: createSavedFormLinkAccountResolver({
-        verify,
-        active,
-        now,
-        memberOf,
-        readerName,
-        verifiedEmailOf: async (accountId, who) => {
-          const found = await nativeMailAccount(raw.auth as AppAuthRuntime, who);
-          return found && found.id === accountId && found.verified ? who.trim().toLowerCase() : undefined;
-        },
-      }),
-      ...(captured.registry ? { commands: captured.registry } : {}),
-    });
-    /* A visitor's reads (`auth.public`): placed with one tenant by its public
-       address (`?via=`) or by this App's mapped host, and answered by the
-       deployment's public owner — never a session, a lease or a membership. */
-    const dispatchPublicReads = deployment.publicReads
-      ? createTenantPublicReadHttp({
-          app: loaded.app,
-          pages: loaded.pages,
-          withPublicContext: deployment.withPublicContext,
-          bound: publicBound,
-          now,
-          assertActive: active,
-          ...(branding
-            ? {
-                branding: (tenantId: string) => branding.presentation(tenantId, { private: false, public: true }),
-              }
-            : {}),
-          ...(search ? { search } : {}),
-          ...(pageLoaders === undefined ? {} : { loaders: pageLoaders as Readonly<Record<string, PageLoader>> }),
-          ...(visitorHrefs ? { components: visitorHrefs } : {}),
-          /* A public page's commands, sent through its door on the tenant host and taken by the intake that places them. */
-          ...(deployment.intake ? { publicCommands: publicPageCommands(loaded.app.views, captured.registry) } : {}),
-        })
-      : undefined;
     /* This App's own mapped host, which names the tenant a visitor there reads. */
     const mappedHost = (req: IncomingMessage) => {
       const host = getTenantHostIntent(req);
       return host && host.app === loaded.app.id ? host : undefined;
     };
-    const webhooksHandler = webhooksEnabled
-      ? createTenantWebhookHandler({
-          registry: lazyWebhookRegistry,
-          basePath: webhooksBasePath,
-          adminRoles: webhookAdminRoles,
-          allowLocalhost: webhookConfig.allowLocalhost === true,
-          ...(webhookConfig.maxBodyBytes !== undefined ? { maxBodyBytes: webhookConfig.maxBodyBytes } : {}),
-          authenticate: async (req: IncomingMessage): Promise<TenantWebhookCaller | null> => {
-            const proof = await verify(req);
-            active();
-            if (!proof || proof.expiresAt <= now()) return null;
-            const expectedAccount = tenantHttpHeader(req, headers.account);
-            if (expectedAccount !== undefined && expectedAccount !== proof.identity.id) return null;
-            const reqUrl = new URL(req.url ?? '/', 'http://127.0.0.1');
-            let tenantId =
-              tenantHttpHeader(req, headers.tenant) ?? reqUrl.searchParams.get('tenantId') ?? mappedHost(req)?.tenant ?? undefined;
-            if (tenantId === undefined) {
-              const found = await enrollment!.discover(req);
-              active();
-              if (found.status !== 'ready' || found.memberships.length !== 1) return null;
-              tenantId = found.memberships[0]!.tenantId;
-            }
-            const member = await memberOf(proof.identity.id, tenantId, 'webhooks').catch(() => null);
-            active();
-            return member
-              ? { tenantId: member.tenantId, actorId: proof.identity.id, roles: member.roles }
-              : { tenantId, actorId: proof.identity.id, roles: [] };
-          },
-        })
-      : undefined;
+    const publicHandlers = createTenantAuthPublicHandlers({
+      loaded,
+      policy: input.policy,
+      enrollment,
+      captured,
+      auth: raw.auth as AppAuthRuntime,
+      registry: raw.registry as Registry | undefined,
+      mount,
+      publicBound,
+      branding,
+      challenge,
+      search,
+      pageLoaders,
+      visitorHrefs,
+      publicUrl,
+      platformEmailFallback,
+      getLook: () => look,
+      verify,
+      active,
+      now,
+      memberOf,
+      readerName,
+      mappedHost,
+    });
+    const { hostBranding, placedBranding, dispatchPublic, dispatchPublicReads } = publicHandlers;
+    const webhooksAndBilling = createTenantAuthWebhooksAndBilling({
+      billingConfig: raw.billing as TenantBillingWebhookConfig | undefined,
+      effectiveQuotaPolicy,
+      webhookConfig: raw.webhooks as TenantWebhookMountOptions | undefined,
+      source: captured.source,
+      brandingEditors: branding?.declaration.editors,
+      domainEditors: domains?.editors,
+      enrollment,
+      verify,
+      active,
+      now,
+      mappedHost,
+      memberOf,
+    });
+    const { billingPath, billingHandler, webhooksBasePath, webhooksHandler } = webhooksAndBilling;
+    closeAutoWebhooks = webhooksAndBilling.close;
+    const customDomainsHttp = createTenantAuthCustomDomains({
+      domainConfig: customDomainMountConfig,
+      source: captured.source,
+      brandingEditors: branding?.declaration.editors,
+      domainEditors: domains?.editors,
+      enrollment,
+      verify,
+      active,
+      now,
+      mappedHost,
+      memberOf,
+      onStoreReady: (store) => customDomainBridge?.attachStore(store),
+    });
+    const { customDomainsBasePath, customDomainsHandler } = customDomainsHttp;
+    closeAutoCustomDomains = customDomainsHttp.close;
     /* Whether this request is a visitor's read: an address it carries, or this App's mapped host, on a read's route. */
     /* The requests on this App's mapped host that carry a session pinned to it (auth/hostHandoff.ts), noted once at
        the mapped host's gate: a member's reads there are a member's, never answered as the visitor's. */
@@ -1366,80 +891,21 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
        mounted, so the client reads and writes its addresses by the server's
        rule (client addressMount.js); the App's name, which the tab shows
        from the first byte; and the observer, when one runs. */
-    /* The landing's card: the App's landing in the host tenant's published look, never a member's (hostBranding). */
-    const landingCard = (path: string, hosted: BrandingPresentation | undefined) => {
-      const head = landingHead(loaded.app, path, hosted?.value.content.name ?? loaded.app.name);
-      if (!head?.headline || !head.site) return undefined;
-      const summary = head.page?.description?.slice(0, 300);
-      const card = shareCard({
-        site: head.site,
-        title: head.headline,
-        ...(summary ? { summary } : {}),
-        ui: worn().ui,
-        ...(hosted ? { branding: hosted } : {}),
-      });
-      return card && { head, card, summary };
-    };
-    /* What a link preview reads of the landing (clientHttp.ts socialMeta), as the ordinary host says it (handler.ts socialHead). */
-    const landingSocial = async (req: IncomingMessage, path: string, hosted: BrandingPresentation | undefined) => {
-      const landing = landingCard(path, hosted);
-      const origin = landing && requestOrigin(req, publicBound);
-      if (!landing || !origin) return {};
-      const image = await shareCardImage(origin, mount, path, landing.card).catch(() => undefined);
-      const social: SocialHead = {
-        url: origin + outward(mount, path),
-        title: landing.card.title,
-        site: landing.card.site,
-        type: 'website',
-        ...(landing.summary ? { description: landing.summary } : {}),
-        ...(image ? { image, imageAlt: landing.card.title } : {}),
-      };
-      return { canonical: outward(mount, path), social };
-    };
-    // Dressed once per look, not per page: wearing copies the App.
-    let dressed: { look: TenantLook | undefined; app: AppDef } = { look: undefined, app: loaded.app };
-    const worn = () => (dressed.look === look ? dressed.app : (dressed = { look, app: wearing(loaded.app, look) }).app);
-    const uiKit = uiKitHref(loaded.app.id, loaded.components, (href) => outward(mount, href));
-    const shell = (path: string, hosted?: BrandingPresentation, req?: IncomingMessage) => ({
-      ...(egress ? { egress } : {}),
-      /* A public form's page is titled by its form, as the ordinary host titles it (http/publicHead.ts);
-         every other page by the tenant's name. */
-      title:
-        formHead(
-          loaded.app,
-          /* A root-mounted host's inside address omits the App's segment; the head reads it with. */
-          path.startsWith(`/${loaded.app.id}/`) ? path : `/${loaded.app.id}${path}`,
-          hosted?.value.content.name ?? loaded.app.name,
-        )?.title ??
-        hosted?.value.content.name ??
-        loaded.app.name,
-      // A navigation has no admitted tenant read context. Selectors and host
-      // intent alone must never resurrect a previous tenant's presentation:
-      // only a mapped host's public branding, which its sign-in page wears.
-      branding: hosted ?? baseRecordBranding(loaded.app, null, true),
-      mount: { base: mount.base, json: mountJson(mount) },
-      path,
-      tenant: true as const,
-      ...(req && !getTenantHostIntent(req) ? { enters: true as const } : {}),
-      /* `ui.microphone` is the App's, whichever host serves it (http/handler.ts says the same of an ordinary App). */
-      ...(loaded.app.ui.microphone ? { microphone: true as const } : {}),
-      looks: lookSheetsFor(worn().ui, undefined, hosted?.value.theme),
-      faces: lookFacesFor(worn().ui, undefined, hosted?.value.theme),
-      appFaces: appFaceHead(worn().ui, (href) => outward(mount, href), undefined, hosted?.value.theme),
-      density: hosted?.value.theme.density ?? lookDensityFor(worn().ui),
-      scheme: hosted ? hosted.value.theme.scheme : lookSchemeFor(worn().ui),
-      grounds: hosted ? groundsOf(hosted.value.theme) : lookGroundsFor(worn().ui),
-      ...(req ? { locale: requestLocale(loaded.app, { visitor: true, req, asked: askedLocale(req) }) } : {}),
-      ...(observerMounted() ? { observe: observerHome(mount) } : {}),
-      // Its control kit (Preview), preloaded and installed before the first render (http/handler.ts says the same).
-      ...(uiKit ? { uiKit } : {}),
+    const authShell = createTenantAuthShell({
+      loaded,
+      mount,
+      publicBound,
+      branding,
+      challenge,
+      visitorFiles,
+      insidePaths,
+      getLook: () => look,
+      hostBranding,
+      placedBranding,
+      verify,
+      active,
+      now,
     });
-    /* The App's declared egress in the page's policy, as the ordinary host
-       writes it (clientHttp.ts shellEgress): a component may reach only the
-       origins the App declared, and its pictures only those; the human check's
-       provider may draw its widget. */
-    const widget = challenge?.widget?.script;
-    const egress = shellEgress([{ ui: loaded.app.ui, components: Boolean(loaded.components), ...(widget ? { widget } : {}) }]);
     /* Its pool checkouts wait in line as its client's (a forwarded address only from --trust-proxy) until its
        session names the account (verify, above; poolAdmission.ts). The data server runs inside this frame: it is
        dispatched to, never listened on, and its own binding takes no proxies. */
@@ -1622,215 +1088,34 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
             return;
           }
         }
-        if (visitorRead(req, path, url)) {
-          // A visitor names no lease, tenant or realm, and holds no bearer: a request that does is a member's, or no one's.
-          if (req.headers.authorization !== undefined) return refuse(403);
-          for (const name of Object.values(headers)) tenantHttpHeader(req, name);
-          const app = tenantHttpHeader(req, headers.app);
-          if (
-            (app !== undefined && app !== loaded.app.id) ||
-            Object.values(headers).some((name) => name !== headers.app && req.headers[name] !== undefined) ||
-            url.searchParams.has('tenant') ||
-            url.searchParams.has('realm') ||
-            url.searchParams.has('conn')
-          )
-            return refuse(400);
-          const host = mappedHost(req);
-          // A mapped host names its tenant; an address there would name a second.
-          if (host && url.searchParams.has('via')) return refuse(400);
-          const vias = url.searchParams.getAll('via');
-          /* Two addresses, or one that is not an address, place nobody: answered as an unknown one is. */
-          const placement = host
-            ? { tenant: host.tenant }
-            : {
-                address: vias.length === 1 ? (publicAddress(vias[0]!) ?? '') : '',
-              };
-          return dispatchPublicReads!(req, res, url, placement);
-        }
-        if (dispatchPublicReads && !mappedHost(req) && !url.searchParams.has('via')) {
-          const slugPlacement = resolvePublicPathPlacement(loaded.app, input.policy, path);
-          if (slugPlacement && isPublicReadRequest(req.method, slugPlacement.rewrittenPath)) {
-            return dispatchPublicReads(req, res, new URL(slugPlacement.rewrittenPath + url.search, 'http://localhost'), {
-              address: slugPlacement.address,
-            });
-          }
-        }
+        if (visitorRead(req, path, url)) return publicHandlers.handleVisitorRead(req, res, url);
+        if (await publicHandlers.handlePublicSlugRead(req, res, path, url)) return;
         /* A tenant's logo: public, as its sign-in page and its email need it, and named by the hash of its bytes,
            which only its tenant's pages say. Served as an image that runs nothing, whatever it holds. */
-        if (branding && path.startsWith(BRANDING_LOGO_PATH)) {
-          if (req.method !== 'GET' && req.method !== 'HEAD') return refuse(405);
-          const hash = path.slice(BRANDING_LOGO_PATH.length);
-          if (!/^[0-9a-f]{64}$/.test(hash) || url.search) return refuse(404);
-          const logo = await branding.logo(hash);
-          active();
-          if (!logo)
-            return send(req, res, 404, {
-              error: 'Not found.',
-              code: 'not_found',
-            });
-          res.writeHead(200, brandingLogoHeaders(logo));
-          res.end(req.method === 'HEAD' ? undefined : Buffer.from(logo.bytes));
-          return;
-        }
+        if (branding && path.startsWith(BRANDING_LOGO_PATH)) return authShell.handleBrandingLogo(req, res, path, url);
         /* The landing's share card (shareCard.ts): drawn from the landing's words in the host tenant's published
            look, whoever asks — the address names the landing and nothing else, and no query names a tenant. */
-        if (browser && path === SHARE_CARD_PATH) {
-          if (req.method !== 'GET' && req.method !== 'HEAD') return refuse(405);
-          const asked = cardRequest(url);
-          const hosted = asked ? await hostBranding(req) : undefined;
-          active();
-          const card = asked && !asked.inside.search ? landingCard(asked.inside.pathname, hosted)?.card : undefined;
-          return sendShareCard(req, res, card, asked?.version);
-        }
-        if (browser && path !== '/api' && !path.startsWith('/api/')) {
-          if (req.method !== 'GET' && req.method !== 'HEAD') return refuse(405);
-          // Encoded separators/names must not disguise an API path as a SPA
-          // deep link when the static middleware decodes it later.
-          let decodedPath: string;
-          try {
-            decodedPath = new URL(decodeURIComponent(path).replace(/\\/g, '/').replace(/\/+/g, '/'), 'http://localhost').pathname;
-          } catch {
-            return refuse();
-          }
-          if (decodedPath === '/api' || decodedPath.startsWith('/api/')) return refuse();
-          const inside = insidePaths.get(req) ?? path;
-          // The server's root, where the App is mounted elsewhere: its home.
-          if (inside === '/') {
-            res.writeHead(303, {
-              location: appHome(mount, loaded.app.id),
-              'cache-control': 'no-store',
-              'content-length': '0',
-            });
-            res.end();
-            return;
-          }
-          /* `/desk/` is `/desk`: the client refuses an empty segment in a tenant link, so a typed trailing
-             slash left a dead start screen. Relative, so it holds behind a proxy that strips the base. */
-          if (inside.length > 1 && inside.endsWith('/')) {
-            const [pathname, query] = (req.url ?? '/').split(/\?(.*)/s);
-            const trimmed = pathname.replace(/\/+$/, ''),
-              last = trimmed.split('/').pop();
-            if (last) {
-              const up = '../'.repeat(pathname.length - trimmed.length);
-              res.writeHead(308, {
-                location: `${up}${last}${query ? `?${query}` : ''}`,
-                'cache-control': 'no-store',
-                'content-length': '0',
-              });
-              res.end();
-              return;
-            }
-          }
-          /* A theme's font files: presentation the sign-in screen wears too, so to anyone (fontRoutes.ts). */
-          if (fontRoute({ req, res }, inside, (id) => (id === loaded.app.id ? (look ? look.fonts : loaded.fonts) : undefined))) return;
-          if (brandRoute({ req, res }, inside, (id) => (id === loaded.app.id ? loaded.brand : undefined))) return;
-          /* A custom component's code and the host modules it imports: code, never a row. Asked by its inside
-             address: an App at the root is asked for `/_components/…`, which names it as `/{app}/_components/…`. */
-          if (
-            await tenantComponentRoute(
-              { req, res },
-              inside,
-              loaded.app.id,
-              loaded.components?.files,
-              async () => {
-                const proof = await verify(req);
-                active();
-                return proof !== null && proof.expiresAt > now();
-              },
-              mount.base,
-              visitorFiles,
-              loaded.components,
-            )
-          )
-            return;
-          /* The sign-in page and every other page wear a tenant's name only when the host names the tenant. A public
-             form reached through a tenant's own intake address (`?via=`) wears it too: whose form it is is not in doubt. */
-          let hosted = await hostBranding(req).catch(() => undefined);
-          const via = url.searchParams.get('via');
-          const formPath = inside.startsWith(`/${loaded.app.id}/`) ? inside : `/${loaded.app.id}${inside}`;
-          if (!hosted && via && placedBranding && formHead(loaded.app, formPath, loaded.app.name)) {
-            const formKey = decodeURIComponent(formPath.split('/')[3] ?? '');
-            hosted = formKey ? await placedBranding(via, formKey).catch(() => undefined) : undefined;
-          }
-          // An OAuth consent page is framed by nobody, this origin included (http/handler.ts): a click there gives a token.
-          const consenting = url.searchParams.has('authorize');
-          if (consenting) res.setHeader('x-frame-options', 'DENY');
-          /* A tenant's look dresses a signed-out visitor's page and never refuses it: one that cannot be worn
-             leaves the App's own (a field report: a saved name answered every public form 403). */
-          const head = async (dress: BrandingPresentation | undefined) => ({
-            ...shell(inside, dress, req),
-            ...(await landingSocial(req, inside, dress)),
-          });
-          const page = hosted ? await head(hosted).catch(() => head(undefined)) : await head(undefined);
-          const framing = consenting ? { unframed: true } : {};
-          /* The look is written into the page as it is sent (clientHttp.ts brandingHead), after the catch above: a
-             look the head cannot write still leaves the App's own page, never the 403 a throw here would answer. */
-          try {
-            return await serveClient(CLIENT_FILES, req, res, { ...page, ...framing });
-          } catch (error) {
-            if (!hosted || res.headersSent) throw error;
-            return serveClient(CLIENT_FILES, req, res, { ...(await head(undefined)), ...framing });
-          }
-        }
+        if (browser && path === SHARE_CARD_PATH) return authShell.handleShareCard(req, res, url);
+        if (browser && path !== '/api' && !path.startsWith('/api/')) return authShell.handleBrowserRequest(req, res, path, url);
         if (
           [APP_FLAG_VALUES_PATH, EXPERIMENT_EXPOSURES_PATH, EXPERIMENT_VISITOR_PATH].includes(path) &&
           req.headers[EXPERIMENT_FORM_HEADER]
         ) {
-          const selection = experimentPublicSelection(req),
-            scope = flagHttpRequest();
-          if ([...url.searchParams.keys()].some((key) => key !== 'app')) return refuse(400);
-          /* Placed by the forms' one rule (tenantPublicPlacement.ts): the page's address on the shared host, the host's
-             tenant's own on this App's mapped host, where an address too would name a second tenant. */
-          const placement = tenantPublicPlacement(req, loaded.app.id, selection.address, hostAddress);
-          if (placement.conflict) return refuse(400);
-          if (
-            !scope ||
-            scope.request !== req ||
-            !selection.form ||
-            !isPublicForm(loaded.app.views[selection.form]) ||
-            !deployment.withPublicFlagIntake
-          )
-            return refuse(403);
-          if (req.headers.authorization || Object.values(headers).some((name) => name !== headers.app && req.headers[name] !== undefined))
-            return refuse(403);
-          const handler = scope.runtime.valuesHttp({
-            bound,
-            async withRequest(request, _response, guard, use) {
-              await deployment.withPublicFlagIntake!(selection.form!, await placement.address(), async (owner) => {
-                const assertCurrent = () => {
-                  active();
-                  guard();
-                  scope.lifetime.assertCurrent();
-                  owner.assertCurrent();
-                };
-                await use(
-                  await scope.runtime.public(request, {
-                    generation: scope.lifetime.generation,
-                    form: selection.form,
-                    tenantId: owner.tenantId,
-                    assertCurrent,
-                    async current() {
-                      assertCurrent();
-                      await owner.current();
-                      assertCurrent();
-                    },
-                  }),
-                );
-              });
-              active();
-              guard();
-            },
-          });
-          await handler(req, res);
+          await publicHandlers.handlePublicFlagValues(req, res, url, bound);
           return;
         }
         if (isTenantPublicPath(path)) return dispatchPublic(req, res, url);
         const whoami = path === '/api/whoami',
           native = path === '/api/auth' || path.startsWith('/api/auth/');
         if (tenantAssistant?.handles(path)) return tenantAssistant.handle(req, res, url, path);
-        if (webhooksHandler && (path === webhooksBasePath || path.startsWith(`${webhooksBasePath}/`))) {
+        const isWebhookRoute = Boolean(webhooksHandler && (path === webhooksBasePath || path.startsWith(`${webhooksBasePath}/`)));
+        const isCustomDomainRoute = Boolean(
+          customDomainsHandler && (path === customDomainsBasePath || path.startsWith(`${customDomainsBasePath}/`)),
+        );
+        if (isWebhookRoute || isCustomDomainRoute) {
           if (doorRefusal(req, bound, { writing: writes(req), origin: 'writes', sameSite: true, json: false })) return refuse(403);
-          if (await webhooksHandler(req, res)) return;
+          if (isWebhookRoute && (await webhooksHandler!(req, res))) return;
+          if (isCustomDomainRoute && (await customDomainsHandler!(req, res))) return;
         }
         if (!whoami && !native) {
           dispatchData(req, res);
@@ -2026,6 +1311,7 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
         async () => {
           customDomainBridge?.close();
           await closeAutoWebhooks?.();
+          await closeAutoCustomDomains?.();
         },
         ...(api?.commands ? [api.commands.retire] : []),
         ...(api ? [api.reads.retire, api.live.retire] : []),
@@ -2176,6 +1462,7 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
         async () => {
           customDomainBridge?.close();
           await closeAutoWebhooks?.();
+          await closeAutoCustomDomains?.();
         },
         ...(apiOwner ? [() => apiOwner!.retire()] : []),
         ...(data ? [data.retire] : enrollment ? [enrollment.retire] : []),

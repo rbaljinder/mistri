@@ -1,34 +1,16 @@
 import { postgresSandboxSession, sandboxRows, sandboxStorePresent } from './tenantSandboxStore.js';
-import { AsyncLocalStorage } from 'node:async_hooks';
-import { TransactionOutcomeUnknown, type ScopedReads } from '@mistriwork/engine/adapters/adapter.js';
-import type { PostgresAdapter, PostgresReadSnapshot } from '@mistriwork/engine/adapters/postgres.js';
-import { tenantAdapter, tenantBackstop } from './tenantConnections.js';
-import {
-  MAX_REPLICAS,
-  primaryReads,
-  ReplicaSet,
-  ReplicaUnavailable,
-  replicaFailure,
-  replicaReadWanted,
-} from '@mistriwork/engine/adapters/replicas.js';
-import { StatementStopped } from '@mistriwork/engine/adapters/statementControl.js';
-import { createScopedReads } from '@mistriwork/engine/adapters/scoped/scopedReads.js';
-import { assertScopeCatalog, captureScopeCatalog, isFixedScopeCatalog, mapScopeCatalog } from '@mistriwork/engine/shared/scopeCatalog.js';
-import { isRowScopeSnapshot, snapshotRowScope, type RowScope } from '@mistriwork/engine/shared/rowScope.js';
-import { mapAppScopedReads } from '../app/appResources.js';
-import {
-  captureTenantData,
-  denyTenant,
-  denyTenantFor,
-  recordRefusalCause,
-  TenantContextError,
-} from '@mistriwork/engine/server/evidence.js';
+import type { ScopedReads } from '@mistriwork/engine/adapters/adapter.js';
+import type { PostgresReadSnapshot } from '@mistriwork/engine/adapters/postgres.js';
+import { MAX_REPLICAS, replicaReadWanted } from '@mistriwork/engine/adapters/replicas.js';
+import { mapScopeCatalog } from '@mistriwork/engine/shared/scopeCatalog.js';
+import { snapshotRowScope, type RowScope } from '@mistriwork/engine/shared/rowScope.js';
+import { captureTenantData, denyTenant } from '@mistriwork/engine/server/evidence.js';
 import { parseTenantSelector, type TenantMembershipEvidence, type TenantMembershipLookup } from './tenantMembership.js';
 import { captureTenantOwnership, type TenantOwnershipSnapshot } from './tenantOwnership.js';
 import { PLATFORM_TENANT_ID, type PlatformMembershipEvidence, type PlatformMembershipLookup } from './tenantPlatform.js';
 import { assertServiceReadCurrent, captureServiceEvidence, composeServiceScope, type TenantServiceEvidence } from './tenantServiceModel.js';
 import { AppAccessDenied } from '../app/appAccess.js';
-import { composePlatformReadScope, composePublicReadScope, composeTenantReadScope, physicalRowScope } from './tenantReadScope.js';
+import { composePlatformReadScope, composePublicReadScope, composeTenantReadScope } from './tenantReadScope.js';
 import {
   assertPublicResolved,
   capturePublicEvidence,
@@ -51,8 +33,6 @@ import {
   assertPostgresPlatformMembershipSnapshot,
   assertPostgresTenantMembershipRows,
   assertPostgresTenantMembershipSnapshot,
-  assertPostgresTenantStore,
-  attestedPostgresTenantStore,
   postgresTenantMembershipLookupRows,
   postgresPlatformMembershipRows,
   postgresPlatformMembershipStatement,
@@ -64,18 +44,7 @@ import {
   readPostgresIntakeAnchors,
   readPostgresMembershipDisplayName,
 } from './tenantStorePostgres.js';
-import {
-  attestPostgresTenantRelations,
-  detectPostgresSchemaEpoch,
-  pinPostgresTenantRelationsStatement,
-  postgresCatalogFingerprintOf,
-  tenantCatalogTrust,
-} from './tenantPostgresCatalog.js';
-import { postgresCatalogDigestStatement } from '@mistriwork/engine/adapters/postgresCatalogDigest.js';
-import { SCHEMA_EPOCH_TABLE, schemaEpochOf, schemaEpochStatement, schemaMoved } from '@mistriwork/engine/adapters/postgresSchemaEpoch.js';
-import { SYSTEM_SCHEMAS } from '@mistriwork/engine/adapters/postgresCatalog.js';
-import { pipelinesAs, type PgQuery } from '@mistriwork/engine/adapters/postgresPool.js';
-import { suspectsStores } from '@mistriwork/engine/adapters/postgresTransactionHandle.js';
+import { pinPostgresTenantRelationsStatement, tenantCatalogTrust } from './tenantPostgresCatalog.js';
 import {
   captureAddressesLookup,
   captureIntakeEvidence,
@@ -120,7 +89,6 @@ import {
 } from '../../adapters/history/recordHistory.js';
 import { readPostgresRecordActivity, readPostgresRecordHistory } from '../../adapters/history/postgresRecordHistory.js';
 import { assertInboxQuery, type InboxQuery } from '../../adapters/inbox/inbox.js';
-
 import {
   assertBrandingLogoQuery,
   assertBrandingQuery,
@@ -142,10 +110,7 @@ import {
   namesLookup,
   sources,
   refusedBefore,
-  readBatch,
-  type PostgresLead as Lead,
   type PostgresReadFence as ReadFence,
-  type PostgresStoreLedger as StoreLedger,
   registerTenantRealmFencing,
   type TenantReadSource,
 } from './tenantReadSourceShared.js';
@@ -162,34 +127,12 @@ import {
   SANDBOX_STORE,
   assertFenceRowsFor,
   buildMarksAsked,
-  fenceKeyOf,
-  fenceSqlFor,
   ownAddresses,
   publicFenceRows as parsePublicFenceRows,
   publicFenceStatement as buildPublicFenceStatement,
 } from './tenantReadSourcePostgresHelpers.js';
-
-/* A whole snapshot begun under an attestation another has replaced since: asked again with the catalog attested. */
-const MOVED: unique symbol = Symbol('moved');
-/* A snapshot's route for what crosses tenants by design (openPostgresTenantReadSource's `snapshot`). */
-const OWNER: unique symbol = Symbol('owner');
-/* Where a PostgreSQL snapshot reads: for a tenant, for none (`null`), or as the owner. */
-type Route = string | null | typeof OWNER;
-/** A read snapshot as the PostgreSQL source hands it to its work: begun, where `fenced` says so, with
- * this evidence's fence read in the message that began it, its rows still on their way. */
-type Snapshot = PostgresReadSnapshot & {
-  readonly fenced?: Readonly<{ fence: ReadFence; rows: Promise<readonly Record<string, unknown>[]>; ahead: boolean }>;
-  /** The rows of the statement the snapshot was begun with (`on`'s `lead`), read once its catalog had stood. */
-  readonly lead?: readonly Record<string, unknown>[];
-  /** The rows of every statement it was begun with, in the order asked: `lead` is the first. */
-  readonly leads?: readonly (readonly Record<string, unknown>[])[];
-  /** For a fenced snapshot asked ahead: the reader itself, for a reserved store's read (the inbox's), sent at once
-   * behind the BEGIN still in flight and answered only once the catalog has stood. `client` waits to send. */
-  readonly behind?: PgQuery;
-  /** The reserved stores attested on this snapshot's database under the catalog attestation it began on, where one
-   * stood (`on`): absent otherwise, and every store read attests in full. */
-  readonly stores?: StoreLedger;
-};
+import { OWNER, createPostgresReadSnapshots, type Route, type Snapshot } from './tenantReadSourcePostgresSnapshots.js';
+import { createPostgresSharedReadSupport, sharedAddressSnapshot } from './tenantReadSourcePostgresShared.js';
 
 /**
  * The PostgreSQL counterpart of openSqliteTenantReadSource: the same source
@@ -221,15 +164,6 @@ type Snapshot = PostgresReadSnapshot & {
  * replica's reads after its replication lag, and every write and command
  * revalidates on the primary.
  */
-/* Cross-handle bridge for a boot's shared snapshot (`togetherFenced`): lets `discovery.readTenantAddresses`
-   on the exact same database/app/store/source (when no RLS backstop isolates OWNER) ride behind the boot's
-   BEGIN in Flight 1 instead of opening a second connection and round trip. */
-const sharedAddressSnapshot = new AsyncLocalStorage<{
-  readonly ownerKey: string;
-  readonly isOpen: () => boolean;
-  readonly queryRows: (sql: string) => Promise<Record<string, unknown>[]>;
-}>();
-
 export async function openPostgresTenantReadSource(
   url: string,
   ownership: TenantOwnershipSnapshot,
@@ -238,7 +172,7 @@ export async function openPostgresTenantReadSource(
   replicas: readonly string[] = [],
   trustFor: number = tenantCatalogTrust(),
 ): Promise<TenantReadSource> {
-  let opened: PostgresAdapter | undefined;
+  let snapshots: Awaited<ReturnType<typeof createPostgresReadSnapshots>> | undefined;
   try {
     const owned = captureTenantOwnership(ownership);
     const owner = captureTenantData(store);
@@ -258,9 +192,6 @@ export async function openPostgresTenantReadSource(
     )
       return denyTenant();
     const locator = postgresTenantLocator(url);
-    /* Its readers pipeline: a snapshot's BEGIN, its membership and its read
-       leave in one flight (`on`, below), where each was a round trip. */
-    const reader = (opened = tenantAdapter(url, 'Private tenant reader'));
     const physicalIds = new Map(Object.entries(owned.resources).map(([logical, physical]) => [physical, logical]));
     const logicalIds = new Map(Object.entries(owned.resources));
     const toPhysical = (id: string): string => logicalIds.get(id) ?? denyTenant();
@@ -275,585 +206,19 @@ export async function openPostgresTenantReadSource(
        snapshot. One round trip where BEGIN, LOCK and digest were three. */
     const pin = pinPostgresTenantRelationsStatement(pinned) ?? denyTenant();
     const pinProfile = owned.profile ? (pinPostgresTenantRelationsStatement([toPhysical(owned.profile)]) ?? pin) : pin;
-    // The runtime schema stays in: the tenant store attested in this snapshot is in it, and a change there must move the digest.
-    const digest = postgresCatalogDigestStatement(SYSTEM_SCHEMAS);
-    const prologue = `${pin}; ${digest}`;
-    const epochSql = schemaEpochStatement();
-    const epochPrologue = `${pin}; ${epochSql}`;
-    let definitions: string | undefined;
-    /* Each database this source reads — the primary, and each replica — with
-       the digest of its catalog as the last full attestation that passed
-       there saw it, read in that attestation's own snapshot
-       (adapters/postgresCatalogDigest.ts). Nothing a request says reaches it. */
-    type Target = {
-      readonly url: string;
-      reader: PostgresAdapter;
-      attested?: string;
-      checked?: number;
-      /** Whether mistri.schema_epoch is provisioned and active on this target; avoids full pg_catalog scans every trust window. */
-      epochStore?: boolean;
-      readonly owner?: true;
-      /* The snapshot reading the digest again now that the window has passed, on `pool`: settled once its
-         attestation lands, or once that snapshot ends without one. */
-      attesting?: Attesting;
-    };
-    type Attesting = { readonly pool: PostgresAdapter; readonly done: Promise<void>; readonly settle: () => void };
-    /* Lets every snapshot waiting on `target`'s attestation go: the one in flight has landed or ended. */
-    const settled = (target: Target, flight: Attesting | undefined = target.attesting) => {
-      if (flight === undefined) return;
-      if (target.attesting === flight) target.attesting = undefined;
-      flight.settle();
-    };
-    /* The digest walks every catalog row of the database, and read in every
-       snapshot it was most of the database's time under a tenant App (a field report,
-       on a remote PostgreSQL: three quarters of all statement time, 27,458
-       runs in the window its query insights covered). So an attestation that
-       passed, or a digest that proved it still stood, stands for the snapshots
-       begun within `trustFor` after it (tenantCatalogTrust, EPOCHLESS_TTL_MS unless a suite says
-       otherwise), as the adapter's own catalog answers stand
-       without the epoch store (postgresSchemaEpoch.ts): those snapshots take
-       the LOCK alone, which still holds DDL off the pinned relations while they
-       read, and the first one after the window reads the digest again. A
-       statement that fails on a table or column that is not there forgets the
-       attestation at once (schemaMoved). */
-    const trusted = (target: Target): string | undefined => {
-      const at = target.checked,
-        now = Date.now();
-      return target.attested !== undefined && at !== undefined && now >= at && now - at < trustFor ? target.attested : undefined;
-    };
-    const primary: Target = { url, reader };
-    /* Under the backstop the description attests the pinned policy too, on every pool, the owner's included: what
-       the runtime role is held to is the database's to say wherever it is read from. */
-    const backstop = tenantBackstop(url);
-    const security = backstop ? { rowSecurity: { role: backstop.role } } : {};
-    const standbys = new ReplicaSet<Target>(
-      replicas.map((replica) => ({
-        url: replica,
-        reader: tenantAdapter(replica, 'Private tenant replica reader', true),
-      })),
-    );
-    /* Returns the store handle this snapshot's membership reads go through:
-       the store is attested here with the catalog, so they need not repeat it. */
-    const assertCatalog = async (
-      snapshot: PostgresReadSnapshot,
-      target: Target = primary,
-      standing?: string,
-      pool: PostgresAdapter = target.reader,
-      usingEpoch = false,
-    ): Promise<PgQuery> => {
-      /* Begun with the LOCK alone, on an attestation that still stands: unless another snapshot has attested since,
-         which reads the digest here, after the LOCK and before any other query, where the snapshot is taken. */
-      if (standing !== undefined) {
-        if (snapshot.prologue?.length !== 1) return denyTenant();
-        if (target.attested === standing) return attestedPostgresTenantStore(snapshot.client);
-      } else if (snapshot.prologue?.length !== 2) return denyTenant();
-      let fingerprint: string;
-      if (standing === undefined && usingEpoch) {
-        const ep = schemaEpochOf(snapshot.prologue![1]);
-        if (ep !== undefined) {
-          fingerprint = `epoch:${ep}`;
-        } else {
-          if (target.reader === pool) target.epochStore = false;
-          fingerprint = postgresCatalogFingerprintOf(await snapshot.client.query(digest));
-        }
-      } else {
-        fingerprint = postgresCatalogFingerprintOf(standing === undefined ? snapshot.prologue![1] : await snapshot.client.query(digest));
-      }
-      if (fingerprint !== target.attested) {
-        /* `owned` was captured and recursively frozen at construction. The
-         * only fresh part of the former reconstructed ownership object is
-         * this snapshot's physical catalog, so re-capturing its unchanged
-         * ownership, logical schema and resource mapping is redundant.
-         * Catalog authority omits display names, but PostgreSQL's qualified
-         * physical identity is still an admission invariant: retain that
-         * canonical-ID fence before comparing the complete authority catalog. */
-        const actual = captureScopeCatalog(await snapshot.describe());
-        if (actual.dialect !== 'postgres' || actual.tables.some((table) => !table.schema || table.id !== `${table.schema}.${table.name}`))
-          return denyTenant();
-        assertScopeCatalog(owned.physicalSchema, actual);
-        // Catalog authority omits collations, indexes and triggers; pin the
-        // description too, as the SQLite reader pins its CREATE text.
-        const described = await attestPostgresTenantRelations(snapshot.client, owned, security);
-        if (definitions !== undefined && described !== definitions) return denyTenant();
-        await assertPostgresTenantStore(snapshot.client, owner);
-        definitions ??= described;
-        if (!usingEpoch && target.epochStore === undefined && target.reader === pool) {
-          const detected = await detectPostgresSchemaEpoch(snapshot.client, epochSql);
-          target.epochStore = detected !== undefined;
-          if (detected !== undefined) fingerprint = detected;
-        }
-        /* Kept only for the pool it was read on: a snapshot that began on a
-           pool since replaced (renew) does not hand its attestation to the
-           new one, which attests in full. */
-        if (target.reader === pool) target.attested = fingerprint;
-      }
-      if (target.reader === pool) {
-        target.checked = Date.now();
-        if (target.attesting?.pool === pool) settled(target);
-      }
-      return attestedPostgresTenantStore(snapshot.client);
-    };
-
-    // Construction must fail before publishing a capability, and close its
-    // owned pool even when catalog or durable store evidence refuses.
-    await reader.readSnapshot(
-      async (snapshot) => {
-        await assertCatalog(snapshot);
-      },
-      false,
-      prologue,
-      false,
-      false,
-      null,
-    );
-    // Asked once, at construction: row scopes inline on Postgres 12 and later (rowScope.ts).
-    const style = await reader.scopeStyle();
-    /* What crosses tenants by design — a public address resolved, the jobs' sweep, every tenant's names — reads on
-       the owner's pool under the backstop, which the policy does not bind; on the primary alone, as a write's fence
-       does. Attested in full on its first snapshot, as a renewed pool is. Opened once construction has stood. */
-    const ownerTarget: Target | undefined = backstop
-      ? { url, reader: tenantAdapter(url, 'Private tenant owner reader', false, 'owner'), owner: true }
-      : undefined;
-
-    let closing = false;
-    let closed: Promise<void> | undefined;
-    const pending = new Set<Promise<void>>();
-    const active = () => {
-      if (closing) denyTenant('This tenant read source has closed.');
-    };
-    const close = (): Promise<void> => {
-      if (!closed) {
-        closing = true;
-        closed = (async () => {
-          await Promise.allSettled([...pending]);
-          try {
-            await Promise.all(
-              [...standbys.pools.map((standby) => standby.reader), ...retired].map((standby) => standby.close().catch(() => {})),
-            );
-            await ownerTarget?.reader.close();
-            await primary.reader.close();
-          } catch {
-            return denyTenant();
-          }
-        })();
-      }
-      return closed;
-    };
-    /* A snapshot whose ROLLBACK could not be sent lost its connection: the
-       server has ended that transaction, and the client was discarded, not
-       pooled. Its request is refused as the database's fault (503), and
-       nothing else is. Until rc.1 this retired the whole source, so one
-       connection a pooler, failover or idle timeout ended left every sign-in,
-       read, stream, job and mail pass refused until a restart. Now the reader
-       is replaced, as the writer reopens after an uncertain write
-       (tenantWriterLifecycle.ts): a fresh adapter at the same URL, on the
-       database's shared pool (tenantConnections.ts) — the lost connection was
-       destroyed, not given back — its catalog attested in full again against
-       the baseline the source opened with, and the old adapter closed once the
-       snapshots still on it settle — closing it under them would turn their
-       wait for a connection into a refusal too. A read-only transaction has no outcome to
-       reconcile; what stays refused is the request that lost its answer. */
-    const lent = new Map<PostgresAdapter, number>();
-    const retired = new Set<PostgresAdapter>();
-    const renew = (target: Target, failed: PostgresAdapter) => {
-      if (closing || target.reader !== failed) return;
-      target.reader = target.owner
-        ? tenantAdapter(target.url, 'Private tenant owner reader', false, 'owner')
-        : tenantAdapter(target.url, target === primary ? 'Private tenant reader' : 'Private tenant replica reader', target !== primary);
-      target.attested = target.checked = target.epochStore = undefined;
-      if (lent.has(failed)) retired.add(failed);
-      else void failed.close().catch(() => {});
-    };
-    /* A reserved store's layout — the inbox's, the record history's — attested the first time this source reads it
-       and not again, as the adapter keeps its own (attestedStore, postgres.ts): described in full on every read, it
-       was three round trips of the five each inbox read took (a field deployment's bell asked two on every page). A
-       statement that fails the way a moved store fails one forgets them all, and the next read attests in full. */
-    /* Kept per pool — the primary's and each replica's, and a renewed pool starts with none — and under the catalog
-       fingerprint they were attested beside: the digest walks the runtime schema the stores live in, so a store
-       whose layout changed, column names kept or not, moves it, and a replica that has not replayed a store's
-       migration has a fingerprint of its own. Only a snapshot begun on a standing attestation reads with them. */
-    const storeLedgers = new WeakMap<PostgresAdapter, { readonly fingerprint: string; readonly stores: Set<string> }>();
-    const ledgerOf = (target: Target, pool: PostgresAdapter, fingerprint: string): StoreLedger =>
-      Object.freeze({
-        has: (store: string) => {
-          const kept = storeLedgers.get(pool);
-          return target.reader === pool && target.attested === fingerprint && kept?.fingerprint === fingerprint && kept.stores.has(store);
-        },
-        keep: (store: string) => {
-          if (target.reader !== pool || target.attested !== fingerprint) return;
-          let kept = storeLedgers.get(pool);
-          if (kept?.fingerprint !== fingerprint) storeLedgers.set(pool, (kept = { fingerprint, stores: new Set() }));
-          kept.stores.add(store);
-        },
-        forget: () => void storeLedgers.delete(pool),
-      });
-    const attestedStore = async <T>(lease: Snapshot, store: string, read: (attested: boolean) => Promise<T>): Promise<T> => {
-      const ledger = lease.stores;
-      const attested = ledger?.has(store) === true;
-      try {
-        const result = await read(attested);
-        if (!attested) ledger?.keep(store);
-        return result;
-      } catch (error) {
-        if (suspectsStores(error)) ledger?.forget();
-        throw error;
-      }
-    };
+    snapshots = await createPostgresReadSnapshots({
+      url,
+      owned,
+      owner,
+      pin,
+      pinProfile,
+      replicas,
+      trustFor,
+    });
+    const { style, ownerTarget, hasStandbys, active, close, trusted, attestedStore, invoke, targetForRoute } = snapshots;
     const publicFenceStatement = (lookup: TenantPublicLookup): string => buildPublicFenceStatement(owned, owner, lookup);
     const publicFenceRows = (lookup: TenantPublicLookup, rows: readonly Record<string, unknown>[]): TenantPublicResolution | null =>
       parsePublicFenceRows(owner, lookup, rows);
-    const fenceSql = (fence: ReadFence): string => fenceSqlFor(owned, owner, fence);
-    type WholeLock = 'all' | 'profile' | 'none';
-    const on = async <T>(
-      target: Target,
-      work: (snapshot: Snapshot) => Promise<T>,
-      fence?: ReadFence,
-      asked?: Lead,
-      /* The fence's check is the snapshot's whole question (assertCurrent et al.): nothing else is read on it. */
-      alone = false,
-      /* What the row policy reads under the backstop (tenantConnections.ts): the tenant this snapshot is for, `null`
-         where it reads no tenant's rows. Without a backstop nothing is sent for it. */
-      tenant?: string | null,
-      /* What this snapshot pins when the catalog attestation already stands and `question` answers the whole snapshot.
-         Store-only membership/fence snapshots touch no business relation at all, avoiding full-app LOCK TABLE contention. */
-      wholeLock: WholeLock = alone && fence !== undefined ? (fence.kind === 'public' ? 'profile' : 'none') : 'all',
-    ): Promise<T> => {
-      /* Once the window has passed, the first snapshot reads the digest again and the reads asked meanwhile wait for
-         it, holding no connection, and begin on the attestation it leaves: a page's reads asked at once each read the
-         digest — and, holding it ahead of their own statements, each paid a round trip more (a profile: every read
-         of a page at the window's turn). What a snapshot begun after it may trust is what it was: an attestation made
-         within the window, read in a snapshot of its own. One that ends without one leaves each to read its own. */
-      const due = target.attesting;
-      if (due !== undefined && due.pool === target.reader && trusted(target) === undefined) await due.done;
-      const pool = target.reader;
-      const standing = trusted(target);
-      const usingEpoch = standing === undefined && target.epochStore === true;
-      const activePrologue = usingEpoch ? epochPrologue : prologue;
-      /* Where the snapshot carries a fence (tenant, platform, support, or public), its check rides in the
-         message that begins it, after the LOCK (and the digest, where the attestation is due again), and the
-         snapshot is handed over with that message still in flight (`ahead`), so the read leaves behind it:
-         BEGIN, fence and read are one round trip where they were three or more. All of it is one snapshot, so
-         the order they are read in changes nothing they say; and nothing is released before the BEGIN's answer
-         has said the catalog stands — attested in full first, where its digest moved — and the fence holds. */
-      const membership = fence === undefined ? undefined : fenceSql(fence);
-      lent.set(pool, (lent.get(pool) ?? 0) + 1);
-      let flight: Attesting | undefined;
-      /* The ledger a chosen lead was chosen by: a statement of it that fails as a moved store fails one forgets them. */
-      let chosenBy: StoreLedger | undefined;
-      try {
-        let leads: readonly string[] | undefined;
-        if (typeof asked === 'function') {
-          chosenBy = standing === undefined ? undefined : ledgerOf(target, pool, standing);
-          leads = asked(chosenBy);
-          if (!leads?.length) leads = undefined;
-        } else if (asked !== undefined) leads = [asked];
-        const lead = leads?.join('; ');
-        if (standing === undefined && target.attesting === undefined) {
-          let settle!: () => void;
-          const done = new Promise<void>((resolve) => {
-            settle = resolve;
-          });
-          flight = target.attesting = { pool, done, settle };
-        }
-        /* A fence that is the snapshot's whole question — an admission's, a release fence's — on an attestation
-           that stands: BEGIN, optional LOCK, the fence and the COMMIT in one message (readSnapshot `whole`), one
-           round trip where they were two or more. Its rows reach the work only once the BEGIN's answer has said
-           the snapshot ran under the attestation it was asked on; another snapshot that attested a moved catalog
-           since has it asked again as below, where the catalog is attested in full first. */
-        const question = membership !== undefined ? (alone ? membership : undefined) : lead;
-        if (question !== undefined && standing !== undefined) {
-          const lockPrefix = wholeLock === 'none' ? undefined : wholeLock === 'profile' ? pinProfile : pin;
-          const leadStart = lockPrefix === undefined ? 0 : 1;
-          const answered = await pool.readSnapshot(
-            async (lease): Promise<T | typeof MOVED> => {
-              if (lease.prologue?.length !== leadStart + (membership !== undefined ? 1 : leads!.length)) return denyTenant();
-              if (target.attested !== standing) return MOVED;
-              const rows = lease.prologue[leadStart]!.rows;
-              const result = await work(
-                Object.freeze({
-                  client: lease.client,
-                  describe: lease.describe,
-                  execute: lease.execute,
-                  ...(membership !== undefined
-                    ? { fenced: Object.freeze({ fence: fence!, rows: Promise.resolve(rows), ahead: true }) }
-                    : { lead: rows, leads: lease.prologue.slice(leadStart).map((answer) => answer.rows) }),
-                }),
-              );
-              active();
-              return result;
-            },
-            false,
-            lockPrefix === undefined ? question : `${lockPrefix}; ${question}`,
-            false,
-            true,
-            tenant,
-          );
-          if (answered !== MOVED) return answered;
-        }
-        if (membership !== undefined)
-          return await pool.readSnapshot(
-            async (lease) => {
-              const opened = lease.opened!.then(async (results) => {
-                const begun = standing === undefined ? 2 : 1;
-                if (results.length !== begun + 1) return denyTenant();
-                const store = await assertCatalog(
-                  Object.freeze({
-                    client: lease.client,
-                    prologue: results.slice(0, begun),
-                    describe: lease.describe,
-                    execute: lease.execute,
-                  }),
-                  target,
-                  standing,
-                  pool,
-                  usingEpoch,
-                );
-                return { store, rows: results[begun]!.rows };
-              });
-              /* The work runs before this attestation lands: one that fails lets its waiters go at once rather
-                 than when the work ends, which a work that waits on one of them would never do. */
-              void opened.catch(() => settled(target, flight));
-              const client: PgQuery = Object.freeze({
-                query: ((...args: unknown[]) =>
-                  opened.then(({ store }) => (store.query as (...values: unknown[]) => unknown)(...args))) as PgQuery['query'],
-              });
-              const result = await work(
-                Object.freeze({
-                  client,
-                  describe: lease.describe,
-                  execute: lease.execute,
-                  ...(lease.finish ? { finish: lease.finish } : {}),
-                  ...(standing === undefined
-                    ? {}
-                    : {
-                        stores: ledgerOf(target, pool, standing),
-                        behind: Object.freeze({
-                          query: ((...args: unknown[]) => {
-                            const sent = (lease.client.query as (...values: unknown[]) => Promise<unknown>)(...args);
-                            void sent.catch(() => {});
-                            return opened.then(() => sent);
-                          }) as PgQuery['query'],
-                        }),
-                      }),
-                  /* The read goes ahead only on an attestation that stands: one that is due may find the
-                     catalog moved, and is made before anything is read that a moved catalog could fail. */
-                  fenced: Object.freeze({ fence: fence!, rows: opened.then(({ rows }) => rows), ahead: standing !== undefined }),
-                }),
-              );
-              active();
-              return result;
-            },
-            false,
-            `${standing === undefined ? activePrologue : pin}; ${membership}`,
-            true,
-            false,
-            tenant,
-          );
-        /* A membership read that is the snapshot's whole reason (discovery's, an admission's) rides in the message
-           that begins it, as a fence does above: one round trip where BEGIN and the read were two. Its rows
-           reach the work only once the catalog — and the store with it — has stood. */
-        if (lead !== undefined) {
-          if (fence !== undefined) return denyTenant();
-          return await pool.readSnapshot(
-            async (lease) => {
-              const begun = standing === undefined ? 2 : 1;
-              if (lease.prologue?.length !== begun + leads!.length) return denyTenant();
-              const store = await assertCatalog(
-                Object.freeze({ ...lease, prologue: lease.prologue.slice(0, begun) }),
-                target,
-                standing,
-                pool,
-                usingEpoch,
-              );
-              const rows = lease.prologue[begun]!.rows;
-              const result = await work(
-                Object.freeze({
-                  client: store,
-                  describe: lease.describe,
-                  execute: lease.execute,
-                  lead: rows,
-                  leads: lease.prologue.slice(begun).map((answer) => answer.rows),
-                  ...(standing === undefined ? {} : { stores: ledgerOf(target, pool, standing) }),
-                }),
-              );
-              active();
-              return result;
-            },
-            false,
-            `${standing === undefined ? activePrologue : pin}; ${lead}`,
-            false,
-            false,
-            tenant,
-          );
-        }
-        /* Any other snapshot on an attestation that stands is handed over with its BEGIN in flight (`ahead`), as a
-           fenced snapshot is: its first statements leave behind it, one round trip where BEGIN and they were two, and no
-           answer reaches the work before the BEGIN's has said the catalog stands. A tenant's names and addresses,
-           asked as a member enters, are such snapshots. */
-        if (standing !== undefined)
-          return await pool.readSnapshot(
-            async (lease) => {
-              const opened = lease.opened!.then((results) =>
-                assertCatalog(
-                  Object.freeze({ client: lease.client, prologue: results, describe: lease.describe, execute: lease.execute }),
-                  target,
-                  standing,
-                  pool,
-                ),
-              );
-              void opened.catch(() => {});
-              const held = <R>(sent: Promise<R>): Promise<R> => {
-                void sent.catch(() => {});
-                return opened.then(() => sent);
-              };
-              const result = await work(
-                Object.freeze({
-                  client: attestedPostgresTenantStore(
-                    Object.freeze({
-                      query: ((...args: unknown[]) =>
-                        held((lease.client.query as (...values: unknown[]) => Promise<unknown>)(...args))) as PgQuery['query'],
-                    }),
-                  ),
-                  describe: lease.describe,
-                  execute: ((...args: unknown[]) =>
-                    held((lease.execute as (...values: unknown[]) => Promise<unknown>)(...args))) as Snapshot['execute'],
-                  stores: ledgerOf(target, pool, standing),
-                }),
-              );
-              await opened;
-              active();
-              return result;
-            },
-            false,
-            pin,
-            true,
-            false,
-            tenant,
-          );
-        return await pool.readSnapshot(
-          async (lease) => {
-            const store = await assertCatalog(lease, target, standing, pool, usingEpoch);
-            const result = await work(Object.freeze({ client: store, describe: lease.describe, execute: lease.execute }));
-            active();
-            return result;
-          },
-          false,
-          activePrologue,
-          false,
-          false,
-          tenant,
-        );
-      } catch (error) {
-        if (usingEpoch) {
-          const failure = error as { code?: unknown; message?: unknown };
-          if ((failure.code === '42P01' || failure.code === '42501') && String(failure.message).includes(SCHEMA_EPOCH_TABLE)) {
-            target.epochStore = false;
-            target.attested = target.checked = undefined;
-            return await on(target, work, fence, asked, alone, tenant, wholeLock);
-          }
-        }
-        if (schemaMoved(error)) target.attested = target.checked = undefined;
-        if (chosenBy && suspectsStores(error)) chosenBy.forget();
-        if (error instanceof TransactionOutcomeUnknown) renew(target, pool);
-        throw error;
-      } finally {
-        settled(target, flight);
-        const left = lent.get(pool)! - 1;
-        if (left) lent.set(pool, left);
-        else {
-          lent.delete(pool);
-          if (retired.delete(pool)) void pool.close().catch(() => {});
-        }
-      }
-    };
-    /* A replica's failure is never the answer: the primary decides. Only a
-       stopped statement — the caller cancelled it — is not asked again. */
-    const onReplica = async <T>(
-      target: Target,
-      work: (snapshot: Snapshot) => Promise<T>,
-      fence?: ReadFence,
-      lead?: Lead,
-      alone = false,
-      tenant?: string | null,
-      wholeLock?: WholeLock,
-    ): Promise<T> => {
-      try {
-        return await on(target, work, fence, lead, alone, tenant, wholeLock);
-      } catch (error) {
-        if (error instanceof StatementStopped) throw error;
-        // Uncertain, as the primary's can be: `on` replaced that pool, not the source.
-        if (error instanceof TransactionOutcomeUnknown)
-          throw new ReplicaUnavailable('down', 'The replica reader is uncertain.', { cause: error });
-        throw new ReplicaUnavailable(replicaFailure(error) ?? 'retry', 'The replica could not answer this read.', { cause: error });
-      }
-    };
-    /* `route`: the tenant the snapshot reads for, `null` for none, or OWNER for what crosses tenants by design, which
-       under the backstop reads on the owner's pool, on the primary alone (tenantConnections.ts). Without a backstop
-       OWNER is today's read with no tenant, and no tenant is ever sent. */
-    const snapshot = async <T>(
-      work: (snapshot: Snapshot) => Promise<T>,
-      fence?: ReadFence,
-      lead?: Lead,
-      alone = false,
-      route?: Route,
-      wholeLock?: WholeLock,
-    ): Promise<T> => {
-      active();
-      if (route === OWNER && ownerTarget) return on(ownerTarget, work, fence, lead, alone, null, wholeLock);
-      const tenant = route === OWNER ? null : route;
-      return standbys.read(
-        (target) => onReplica(target, work, fence, lead, alone, tenant, wholeLock),
-        () => on(primary, work, fence, lead, alone, tenant, wholeLock),
-      );
-    };
-    /* `fence`: the realm evidence the work revalidates first, so the snapshot may read it as it begins. */
-    const invoke = <A, R>(
-      input: A,
-      work: (captured: A, lease: Snapshot) => R | Promise<R>,
-      fence?: (captured: A) => ReadFence,
-      /* The statement the snapshot begins with, its rows the work's `lease.lead` (`on`). */
-      lead?: (captured: A) => Lead,
-      /* The fence is all the work reads (`on`'s `alone`). */
-      alone = false,
-      /* Where the snapshot reads (`snapshot`'s `route`). Left out, a backstop's adapter refuses before anything is sent. */
-      route?: (captured: A) => Route,
-      wholeLock?: WholeLock,
-    ): Promise<R> => {
-      let value: A;
-      try {
-        active();
-        value = captureTenantData(input);
-      } catch (error) {
-        return refusedBefore(error);
-      }
-      let finish!: () => void;
-      const held = new Promise<void>((resolve) => {
-        finish = resolve;
-      });
-      pending.add(held);
-      return (async () => {
-        try {
-          const result = await snapshot(
-            async (lease) => work(value, lease),
-            fence?.(value),
-            lead?.(value),
-            alone,
-            route?.(value),
-            wholeLock,
-          );
-          active();
-          return result;
-        }
-        // A refusal inside stays one; a database that failed to answer —
-        // busy, gone, a statement that could not run — is a fault.
-        catch (error) {
-          return denyTenantFor(error);
-        } finally {
-          pending.delete(held);
-          finish();
-        }
-      })();
-    };
     const clock = () => {
       const instant = now();
       active();
@@ -948,521 +313,25 @@ export async function openPostgresTenantReadSource(
     const assertFenceRows = (fence: ReadFence, rows: readonly Record<string, unknown>[]): void =>
       assertFenceRowsFor(owned, owner, clock, fence, rows);
     const fenceRoute = (fence: ReadFence): Route => (fence.kind === 'platform' ? OWNER : fence.evidence.tenantId);
-    const targetForRoute = (route: Route): Target => (route === OWNER && ownerTarget ? ownerTarget : primary);
-
-    // One compiled reader per admitted scope, tenant, platform, support or public. Each call
-    // executes on the snapshot its own invocation leased, after revalidating
-    // there the principal it was bound for.
-    /* The physical scope each composed scope maps to. A composition is a snapshot, kept by the scope and the
-       evidence it was composed from (tenantReadScope.ts), so the same request shape hands the same object back;
-       a snapshot cannot change, and the mapping reads nothing else that can, so its mapped twin is kept with it.
-       Anything else is mapped and checked afresh, as before. */
-    const physicalScopes = new WeakMap<RowScope, RowScope>();
-    const scoped = (scope: RowScope) => {
-      /* Checked once here against the physical catalog, so the reader bound for each operation, and each of its
-         statements, finds it checked (rowScope.ts) rather than copying it again. */
-      let physicalScope = physicalScopes.get(scope);
-      if (!physicalScope) {
-        physicalScope = snapshotRowScope(physicalSchema, physicalRowScope(scope, toPhysical));
-        if (isRowScopeSnapshot(scope) && isFixedScopeCatalog(physicalSchema)) physicalScopes.set(scope, physicalScope);
-      }
-      return (lease: PostgresReadSnapshot) =>
-        mapAppScopedReads(
-          createScopedReads(physicalSchema, physicalScope, style, async (sql, hint) => lease.execute(sql, hint)),
-          { schema: owned.schema, toPhysical, toLogical },
-        );
-    };
-    /* The snapshot `together` shares, for the fence it was asked under: opened by the first read, held while its
-       work runs. Reads find it by the async context they were asked in, never by an argument, so nothing a request
-       says can point a read at another's snapshot; and only a read bound for the very same fence joins it. */
-    interface Shared {
-      readonly readFence: ReadFence;
-      readonly key: string;
-      open: boolean;
-      lease?: Promise<Snapshot>;
-      readonly running: Set<Promise<unknown>>;
-      /* Resolved once `together` has ended: the snapshot is let go then. */
-      readonly ended: Promise<void>;
-      /* `togetherFenced`'s: the release fence rides the message that ends the snapshot, once `ended` resolved. */
-      fence: boolean;
-      /* Settled once the snapshot is let go: whether the release fence rode its end, and held. */
-      closed?: Promise<boolean>;
-      /* `togetherFenced`'s alone: its fence may leave with the work's last wave of reads (`lastWave`). */
-      readonly closable: boolean;
-      /* Asked by `lastWave`: the fence leaves behind the next statement sent on the snapshot. */
-      closing?: boolean;
-      /* The fence, once it has left: the attestation it was sent under, and its answers. A read asked from then on
-         is refused, and the request with it. */
-      finishing?: { readonly standing: string; readonly answers: ReturnType<NonNullable<Snapshot['finish']>> };
-      /* A read was asked after the fence left: the request is denied even where its work caught the refusal. */
-      overrun?: boolean;
-    }
-    const sharing = new AsyncLocalStorage<Shared>();
-    /* The release fence in the message that ends the shared snapshot (PostgresReadSnapshot.finish): its COMMIT, then
-       the realm's fence in a fresh snapshot of its own, after every read on this one has settled. Store-only fences
-       (tenant, platform, support) read only mistri.tenant_* / support_* and need no business-table LOCK TABLE; a
-       public fence reads the tenant profile's intake column and locks only that profile table. Only on an attestation
-       that stands, as a whole snapshot is (`on`), and heard as one: a fence that no longer holds refuses here. Where
-       it cannot ride, the snapshot ends with a bare COMMIT and the caller fences as before. */
-    const fenceNeedsPin = (fence: ReadFence) => fence.kind === 'public';
-    const fenceStatement = (fence: ReadFence) => (fenceNeedsPin(fence) ? `${pinProfile}; ${fenceSql(fence)}` : fenceSql(fence));
-    /* The fence's answers, heard: an attestation replaced while it was out is no fence (the caller fences again). */
-    const fenceHeld = (
-      answers: Awaited<ReturnType<NonNullable<Snapshot['finish']>>>,
-      standing: string,
-      fence: ReadFence,
-      target: Target,
-    ): boolean => {
-      const expected = fenceNeedsPin(fence) ? 2 : 1;
-      if (answers.length !== expected) return denyTenant();
-      if (target.attested !== standing) return false;
-      assertFenceRows(fence, answers[expected - 1]!.rows);
-      active();
-      return true;
-    };
-    const releaseFence = async (lease: Snapshot, fence: ReadFence, target: Target): Promise<boolean> => {
-      const standing = trusted(target);
-      if (standing === undefined || target.attested !== standing || !lease.finish) return false;
-      return fenceHeld(await lease.finish(fenceStatement(fence)), standing, fence, target);
-    };
-    /* The shared snapshot, on the primary (or owner target for platform): begun as any fenced read begins (its fence
-       in the BEGIN's flight where the attestation stands), proved once, and each read's rows held for that proof as
-       `bind` holds them. */
-    const openShared = (shared: Shared): Promise<Snapshot> =>
-      new Promise<Snapshot>((resolve, reject) => {
-        const route = fenceRoute(shared.readFence);
-        const sharedTarget = targetForRoute(route);
-        const held = primaryReads(() =>
-          invoke(
-            shared.readFence,
-            async (fence, lease): Promise<boolean> => {
-              /* What the reads on it are handed: never the snapshot's end, which is its owner's. */
-              const { finish: _finish, behind: _behind, ...readable } = lease;
-              /* After `lastWave`, the fence leaves behind the wave's statements: scheduled once the first of them is
-                 sent, for when the turn that sent them is done, so the rest of the wave, asked in that same turn,
-                 is sent before it. Pipelined, the fence then shares their flight; it is still run after them. Only
-                 on an attestation that stands, as `releaseFence` is; where it cannot ride, nothing leaves here and
-                 the snapshot ends as before. */
-              let due: NodeJS.Immediate | undefined;
-              let settledFence = false;
-              const ride = () => {
-                if (!shared.closing || shared.finishing || due || settledFence) return;
-                due = setImmediate(() => {
-                  due = undefined;
-                  const standing = trusted(sharedTarget);
-                  if (settledFence || standing === undefined || sharedTarget.attested !== standing || !lease.finish) return;
-                  const answers = lease.finish(fenceStatement(fence));
-                  void answers.catch(() => {});
-                  shared.finishing = { standing, answers };
-                });
-              };
-              const sending =
-                <A extends unknown[], R>(send: (...args: A) => Promise<R>) =>
-                (...args: A): Promise<R> => {
-                  const asked = send(...args);
-                  ride();
-                  return asked;
-                };
-              /* The snapshot's end: the fence that left with the last wave, heard once the snapshot is let go, or the
-                 one `releaseFence` sends now. A failed read is no fence either way: its request is denied. */
-              const release = async (): Promise<boolean> => {
-                settledFence = true;
-                if (due) clearImmediate(due);
-                const left = shared.finishing;
-                if (!left) return shared.fence && (await releaseFence(lease, fence, sharedTarget));
-                const answers = await left.answers;
-                return shared.fence && fenceHeld(answers, left.standing, fence, sharedTarget);
-              };
-              if (!lease.fenced?.ahead) {
-                await revalidateFence(lease, fence);
-                const client: PgQuery = Object.freeze({
-                  query: sending((...args: unknown[]) =>
-                    (lease.client.query as (...values: unknown[]) => Promise<unknown>)(...args),
-                  ) as PgQuery['query'],
-                });
-                pipelinesAs(client, lease.client);
-                resolve(
-                  Object.freeze({
-                    ...readable,
-                    client,
-                    execute: sending(lease.execute as (...values: unknown[]) => Promise<unknown>) as Snapshot['execute'],
-                  }),
-                );
-                await shared.ended;
-                return release();
-              }
-              const proved = revalidateFence(lease, fence);
-              void proved.catch(() => {});
-              const gated = async <R>(asked: Promise<R>): Promise<R> => {
-                const [read, membership] = await Promise.allSettled([asked, proved]);
-                if (membership.status === 'rejected') throw membership.reason;
-                if (read.status === 'rejected') throw read.reason;
-                return read.value;
-              };
-              const query = sending((...args: unknown[]) =>
-                ((lease.behind ?? lease.client).query as (...values: unknown[]) => Promise<unknown>)(...args),
-              );
-              const execute = sending(lease.execute as (...values: unknown[]) => Promise<unknown>);
-              resolve(
-                Object.freeze({
-                  ...readable,
-                  /* A store's read (the inbox's) asks the client: sent behind the BEGIN, and held for the proof as
-                     every read is. */
-                  client: Object.freeze({
-                    query: ((...args: unknown[]) => gated(query(...args))) as PgQuery['query'],
-                  }),
-                  execute: ((...args: unknown[]) => gated(execute(...args))) as Snapshot['execute'],
-                }),
-              );
-              await shared.ended;
-              /* A fence that already left is heard before the proof's refusal is, so no answer is left unheard. */
-              const fencing = release();
-              void fencing.catch(() => {});
-              await proved;
-              return fencing;
-            },
-            (fence) => fence,
-            undefined,
-            false,
-            () => route,
-          ),
-        );
-        shared.closed = held;
-        held.catch(reject);
-      });
-    /* One read on the shared snapshot: its arguments captured as `invoke` captures them, counted until it settles
-       (the snapshot ends only after every read on it has), and its failure mapped as any snapshot's is. */
-    const onShared = <A, R>(shared: Shared, input: A, work: (captured: A, lease: Snapshot) => Promise<R>): Promise<R> => {
-      let value: A;
-      try {
-        active();
-        /* The fence left with what was asked as the last wave: a read asked after it would read past the state the
-           fence proved, so the request is refused rather than answered from it. */
-        if (shared.finishing) {
-          shared.overrun = true;
-          denyTenant(new Error('Tenant read snapshot ran a query after lastWave().'));
-        }
-        value = captureTenantData(input);
-      } catch (error) {
-        return refusedBefore(error);
-      }
-      const sharedTarget = targetForRoute(fenceRoute(shared.readFence));
-      const operation = (async () => {
-        try {
-          const result = await work(value, await (shared.lease ??= openShared(shared)));
-          active();
-          return result;
-        } catch (error) {
-          if (schemaMoved(error)) sharedTarget.attested = sharedTarget.checked = undefined;
-          return denyTenantFor(error);
-        }
-      })();
-      const settled = operation.then(
-        () => {},
-        () => {},
-      );
-      shared.running.add(settled);
-      void settled.then(() => shared.running.delete(settled));
-      return operation;
-    };
-    const togetherOf = async <T>(readFence: ReadFence, work: () => Promise<T>): Promise<T> => {
-      if (typeof work !== 'function') return Promise.reject(new TenantContextError());
-      /* Inside another `together` of this source: its snapshot is the one. */
-      if (sharing.getStore()) return work();
-      let captured: ReadFence;
-      try {
-        active();
-        captured = captureTenantData(readFence);
-      } catch (error) {
-        return refusedBefore(error);
-      }
-      let end!: () => void;
-      const shared: Shared = {
-        readFence: captured,
-        key: fenceKeyOf(captured),
-        open: true,
-        fence: false,
-        closable: false,
-        running: new Set(),
-        ended: new Promise<void>((resolve) => {
-          end = resolve;
-        }),
-      };
-      try {
-        return await sharing.run(shared, work);
-      } finally {
-        /* Asked from now on, a read takes a snapshot of its own; one already on this one is let finish first. */
-        shared.open = false;
-        while (shared.running.size) await Promise.allSettled([...shared.running]);
-        end();
-      }
-    };
-    const togetherFencedOf = async <T>(
-      readFence: ReadFence,
-      work: () => Promise<T>,
-      options?: { readonly lastWave?: boolean },
-    ): Promise<{ value: T; fenced: boolean }> => {
-      if (typeof work !== 'function') return Promise.reject(new TenantContextError());
-      /* Inside another `together` of this source: its snapshot is the one, and its owner fences. */
-      if (sharing.getStore()) return { value: await work(), fenced: false };
-      let captured: ReadFence;
-      try {
-        active();
-        captured = captureTenantData(readFence);
-      } catch (error) {
-        return refusedBefore(error);
-      }
-      let end!: () => void;
-      const shared: Shared = {
-        readFence: captured,
-        key: fenceKeyOf(captured),
-        open: true,
-        fence: false,
-        /* A boot or a composed page asks many waves, and a read of one saying "last" must not send the fence ahead
-           of the rest: only a request that declares its last wave (withBoundedReads) may. */
-        closable: options?.lastWave !== false,
-        running: new Set(),
-        ended: new Promise<void>((resolve) => {
-          end = resolve;
-        }),
-      };
-      const ownKey = `${url}\0${owner.appId}\0${owner.storeId}\0${owner.source.id}`;
-      const runShared = () =>
-        !ownerTarget
-          ? sharedAddressSnapshot.run(
-              {
-                ownerKey: ownKey,
-                isOpen: () => shared.open && !shared.finishing,
-                queryRows: (sql) => onShared(shared, undefined, async (_q, lease) => (await lease.client.query(sql)).rows),
-              },
-              work,
-            )
-          : work();
-      let value: T;
-      try {
-        value = await sharing.run(shared, runShared);
-        /* Only an answer is fenced: a failure lets the snapshot go with a bare COMMIT. */
-        shared.fence = true;
-      } finally {
-        shared.open = false;
-        while (shared.running.size) await Promise.allSettled([...shared.running]);
-        end();
-      }
-      /* Never opened (nothing read), or let go without the fence: the caller fences as before. A refused
-         fence, or a database that failed to answer it, is the answer. */
-      const fenced = shared.lease === undefined ? false : await shared.closed!;
-      /* It asked more than it said its last wave was: an answer built past what the fence proved fails closed. */
-      if (shared.overrun) return denyTenant(new Error('Tenant read snapshot ran a query after lastWave().'));
-      return { value, fenced };
-    };
-    const markLastWave = () => {
-      /* Only the fenced snapshot this context began, while its work runs: a nested `together`'s owner fences. */
-      const shared = sharing.getStore();
-      if (shared?.closable && shared.open) shared.closing = true;
-    };
-    /* A store's read the request's own context asks (its inbox: tenantHttp.ts names the lease's own): on the
-       request's shared snapshot where one is open — its rows held for the fence that snapshot proves, as every
-       read on it is — and on a snapshot of its own otherwise. It admits nobody either way; what it reads is named by
-       the caller, and the snapshot it joins is only ever found in the async context the request itself began. */
-    const inRequest = <A, R>(input: A, work: (captured: A, lease: Snapshot) => Promise<R>): Promise<R> => {
-      const shared = sharing.getStore();
-      if (shared?.open && !(standbys.pools.length && replicaReadWanted())) return onShared(shared, input, work);
-      // A store's rows, which no policy binds: no tenant is needed to read them.
-      return invoke(input, work, undefined, undefined, false, () => null);
-    };
-    const bind = (
-      scope: RowScope,
-      revalidate: (lease: Snapshot) => Promise<void>,
-      fence: ReadFence | undefined,
-      /* Where each of its snapshots reads (`snapshot`): the tenant its scope is for, or OWNER for the platform's. */
-      route: Route,
-    ): ScopedReads => {
-      const reads = scoped(scope);
-      const fenceKey = fence === undefined ? undefined : fenceKeyOf(fence);
-      const run = <A extends unknown[], R>(args: A, work: (bound: ScopedReads, ...args: A) => Promise<R>) => {
-        /* Asked inside `together` for this same fence: on its snapshot, which proved the fence once. One
-           that wants a replica keeps to one, on a snapshot of its own (the shared one is the primary's). */
-        const shared = fenceKey === undefined ? undefined : sharing.getStore();
-        if (shared?.open && shared.key === fenceKey && !(standbys.pools.length && replicaReadWanted()))
-          return onShared(shared, args, (capturedArgs, lease) => work(reads(lease), ...capturedArgs));
-        return invoke(
-          args,
-          async (capturedArgs, next) => {
-            if (!next.fenced?.ahead) {
-              await revalidate(next);
-              return work(reads(next), ...capturedArgs);
-            }
-            /* The fence is on its way with the BEGIN: the read is sent now, behind it in the same flight,
-               and its rows wait for the fence's answer. A refusal there is the answer, whatever the read
-               said; the read's own failure is heard only once the fence held. The SQL is the scope's,
-               compiled from this evidence alone, so what it reads is this realm's whatever the answer. */
-            const proved = revalidate(next);
-            void proved.catch(() => {});
-            const answer = Promise.resolve().then(() => work(reads(next), ...capturedArgs));
-            void answer.catch(() => {});
-            await proved;
-            return answer;
-          },
-          fence === undefined ? undefined : () => fence,
-          undefined,
-          false,
-          () => route,
-        );
-      };
-      return Object.freeze({
-        query: (request) => run([request] as [typeof request], (bound, value) => bound.query(value)),
-        count: (table, filter, limit) =>
-          run([table, filter, limit] as [typeof table, typeof filter, typeof limit], (bound, id, value, boundLimit) =>
-            bound.count(id, value, boundLimit),
-          ),
-        runView: (view, offset) =>
-          run([view, offset] as [typeof view, typeof offset], (bound, value, boundOffset) => bound.runView(value, boundOffset)),
-        // The bound reaches the statement: never counted past it.
-        countView: (view, limit) =>
-          run([view, limit] as [typeof view, typeof limit], (bound, value, boundLimit) => bound.countView(value, boundLimit)),
-        runBreakdown: (breakdown, offset) =>
-          run([breakdown, offset] as [typeof breakdown, typeof offset], (bound, value, boundOffset) =>
-            bound.runBreakdown(value, boundOffset),
-          ),
-        countBreakdown: (breakdown, limit) =>
-          run([breakdown, limit] as [typeof breakdown, typeof limit], (bound, value, boundLimit) =>
-            bound.countBreakdown(value, boundLimit),
-          ),
-        // On the same snapshot, under the same fence, as `count` is.
-        aggregate: (request) =>
-          run([request] as [typeof request], (bound, value) =>
-            bound.aggregate ? bound.aggregate(value) : Promise.reject(new TenantContextError()),
-          ),
-        cte: (request) =>
-          run([request] as [typeof request], (bound, value) => (bound.cte ? bound.cte(value) : Promise.reject(new TenantContextError()))),
-      } satisfies ScopedReads);
-    };
-    /* A batch is one leased snapshot, revalidated once, its reads on that lease. When `fenceRelease` is true, the
-       release fence rides the COMMIT that ends the snapshot, turning advisoryReads' 3 flights into 2. */
-    const batchCore = <C, T>(
-      input: C,
-      open: (captured: C, lease: Snapshot) => Promise<RowScope>,
-      work: (reads: ScopedReads) => T | Promise<T>,
-      fence: ((captured: C) => ReadFence) | undefined,
-      /* For a fenced batch whose check rides with its BEGIN (`fenced.ahead`): the scope, composed from the
-         evidence alone, and the revalidation, asked of the same flight rather than waited on before the reads. */
-      ahead: Readonly<{ scope: (captured: C) => RowScope; proof: (captured: C, lease: Snapshot) => Promise<void> }> | undefined,
-      route: (captured: C) => Route,
-      fenceRelease = false,
-      lastWave = false,
-    ): Promise<{ value: T; fenced: boolean }> => {
-      if (typeof work !== 'function') return Promise.reject(new TenantContextError());
-      let own: { error: unknown } | undefined;
-      const heard = (error: unknown) => {
-        own = { error };
-      };
-      return invoke(
-        input,
-        async (captured, lease) => {
-          const readFence = fenceRelease && fence ? fence(captured) : undefined;
-          const target = readFence ? targetForRoute(route(captured)) : undefined;
-          let finishing: { readonly standing: string; readonly answers: ReturnType<NonNullable<Snapshot['finish']>> } | undefined;
-          let due: NodeJS.Immediate | undefined;
-          let settledFence = false;
-          let overrun = false;
-          const finishWithFence = async (value: T): Promise<{ value: T; fenced: boolean }> => {
-            settledFence = true;
-            if (due) clearImmediate(due);
-            if (!readFence || !target) return { value, fenced: false };
-            if (overrun) return denyTenant(new Error('Tenant read snapshot ran a query after lastWave().'));
-            if (finishing) {
-              const answers = await finishing.answers;
-              return { value, fenced: fenceHeld(answers, finishing.standing, readFence, target) };
-            }
-            const fenced = await releaseFence(lease, readFence, target);
-            return { value, fenced };
-          };
-          if (!ahead || !lease.fenced?.ahead) {
-            const value = await readBatch(scoped(await open(captured, lease))(lease), active, work, heard);
-            return finishWithFence(value);
-          }
-          const ride = () => {
-            if (!lastWave || !readFence || !target || finishing || due || settledFence) return;
-            due = setImmediate(() => {
-              due = undefined;
-              const standing = trusted(target);
-              if (settledFence || standing === undefined || target.attested !== standing || !lease.finish) return;
-              const answers = lease.finish(fenceStatement(readFence));
-              void answers.catch(() => {});
-              finishing = { standing, answers };
-            });
-          };
-          /* `work` reads at once, behind the BEGIN and the fence in one flight, and no read's rows reach it
-             before the fence's answer has: a refusal there is every read's answer, whatever the read said,
-             and the batch's, though it asked nothing at all. */
-          const proved = ahead.proof(captured, lease);
-          void proved.catch(() => {});
-          const held = async <R>(asked: Promise<R>): Promise<R> => {
-            const [read, membership] = await Promise.allSettled([asked, proved]);
-            if (membership.status === 'rejected') throw membership.reason;
-            if (read.status === 'rejected') throw read.reason;
-            return read.value;
-          };
-          const gated: Snapshot = Object.freeze({
-            ...lease,
-            execute: ((...args: unknown[]) => {
-              if (finishing) {
-                overrun = true;
-                return Promise.reject(
-                  recordRefusalCause(new TenantContextError(), new Error('Tenant read snapshot ran a query after lastWave().')),
-                );
-              }
-              const asked = (lease.execute as (...values: unknown[]) => Promise<unknown>)(...args);
-              ride();
-              return held(asked);
-            }) as Snapshot['execute'],
-          });
-          const [answer, membership] = await Promise.allSettled([
-            readBatch(scoped(ahead.scope(captured))(gated), active, work, heard),
-            proved,
-          ]);
-          /* Whatever `work` made of a held read — availability turns a failed one into "temporarily unavailable" —
-             a refused fence is the answer, as it was when the fence was read first. */
-          if (membership.status === 'rejected') {
-            settledFence = true;
-            if (due) clearImmediate(due);
-            if (finishing) await finishing.answers.catch(() => {});
-            own = undefined;
-            throw membership.reason;
-          }
-          if (answer.status === 'rejected') {
-            settledFence = true;
-            if (due) clearImmediate(due);
-            if (finishing) await finishing.answers.catch(() => {});
-            throw answer.reason;
-          }
-          return finishWithFence(answer.value);
-        },
-        fence,
-        undefined,
-        false,
-        route,
-      ).catch((error: unknown) => {
-        throw own ? own.error : error;
-      });
-    };
-    const batch = <C, T>(
-      input: C,
-      open: (captured: C, lease: Snapshot) => Promise<RowScope>,
-      work: (reads: ScopedReads) => T | Promise<T>,
-      fence: ((captured: C) => ReadFence) | undefined,
-      ahead: Readonly<{ scope: (captured: C) => RowScope; proof: (captured: C, lease: Snapshot) => Promise<void> }> | undefined,
-      route: (captured: C) => Route,
-    ): Promise<T> => batchCore(input, open, work, fence, ahead, route, false).then((res) => res.value);
-    // Arguments captured now, as `invoke` captures them; no snapshot is leased.
-    const bindLater = <A>(input: A, make: (captured: A) => ScopedReads): Promise<ScopedReads> => {
-      try {
-        active();
-        return Promise.resolve(make(captureTenantData(input)));
-      } catch (error) {
-        return refusedBefore(error);
-      }
-    };
+    const { togetherOf, togetherFencedOf, markLastWave, inRequest, bind, batchCore, batch, bindLater } = createPostgresSharedReadSupport({
+      url,
+      owned,
+      owner,
+      physicalSchema,
+      style,
+      toPhysical,
+      toLogical,
+      pinProfile,
+      hasOwnerTarget: ownerTarget !== undefined,
+      hasStandbys,
+      active,
+      trusted,
+      targetForRoute,
+      invoke,
+      revalidateFence,
+      assertFenceRows,
+      fenceRoute,
+    });
     const source: TenantReadSource = Object.freeze({
       ownership: owned,
       /* Each read in the message that begins its snapshot (`on`'s `lead`), judged as the parameterized read judges its
@@ -1819,7 +688,7 @@ export async function openPostgresTenantReadSource(
       readTenantAddresses: (lookup: TenantAddressesLookup) => {
         const ownKey = `${url}\0${owner.appId}\0${owner.storeId}\0${owner.source.id}`;
         const bridge = !ownerTarget ? sharedAddressSnapshot.getStore() : undefined;
-        if (bridge && bridge.ownerKey === ownKey && bridge.isOpen() && !(standbys.pools.length && replicaReadWanted())) {
+        if (bridge && bridge.ownerKey === ownKey && bridge.isOpen() && !(hasStandbys() && replicaReadWanted())) {
           return (async () => {
             try {
               active();
@@ -2112,7 +981,7 @@ export async function openPostgresTenantReadSource(
     return source;
   } catch {
     try {
-      await opened?.close();
+      await snapshots?.close();
     } catch {
       /* Construction never publishes its pool. */
     }

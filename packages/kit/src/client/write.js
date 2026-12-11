@@ -720,6 +720,7 @@ export async function applyStaged(table, key, onDone = undefined, options = {}) 
       } else if (identity === sessionIdentity() && (result.kind !== 'uncertain' || !current())) toast(result.message, 'error');
       return;
     }
+    const queued = result.queued === true;
     const n = Object.keys(result.applied).length;
     const inputs = captured.inputs;
     // Settle the original draft even after navigation selected another record.
@@ -748,9 +749,10 @@ export async function applyStaged(table, key, onDone = undefined, options = {}) 
     }
     // What a refusal said was about the values it saw; these were written.
     clearServerErrors(captured);
-    acknowledged?.();
+    if (!queued) acknowledged?.();
     // History follows the original owner even if another record is now open.
     if (
+      !queued &&
       identity === sessionIdentity() &&
       connection === state.activeConnection &&
       schema === state.schema &&
@@ -760,12 +762,20 @@ export async function applyStaged(table, key, onDone = undefined, options = {}) 
     tell();
     if (!current()) {
       if (identity === sessionIdentity())
-        toast(say('updatedColumnsOnTheOriginal', { count: n, connection: connection ?? say('theOriginalConnection') }), 'ok');
+        toast(
+          queued
+            ? say('savedOfflineQueued')
+            : say('updatedColumnsOnTheOriginal', { count: n, connection: connection ?? say('theOriginalConnection') }),
+          queued ? 'info' : 'ok',
+        );
       return;
     }
 
-    // An App has no Undo: the dock says what was saved.
-    if (app) feedback.set(captured, { phase: 'saved', message: say('changesSaved'), identity, columns: Object.keys(values) });
+    // An App has no Undo: the dock says what was saved (or queued offline).
+    if (queued) {
+      if (app) feedback.set(captured, { phase: 'saved', message: say('savedOfflineQueued'), identity, columns: Object.keys(values) });
+      else toast(say('savedOfflineQueued'), 'info');
+    } else if (app) feedback.set(captured, { phase: 'saved', message: say('changesSaved'), identity, columns: Object.keys(values) });
     else
       toast(
         say('updatedColumns', { count: n, name: table.name }),

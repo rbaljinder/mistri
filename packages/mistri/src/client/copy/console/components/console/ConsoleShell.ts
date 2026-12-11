@@ -23,4 +23,5 @@ export const say = defineMessages({
   roomOperations: 'Operations',
   roomAnalytics: 'Analytics',
   roomGovernance: 'Governance',
+  roomAgents: 'Agents',
 });
