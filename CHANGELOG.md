@@ -7,7 +7,7 @@ Releases are tagged `v<version>`. The App framework is published to npm as
 `@mistriwork/search-typesense`, `@mistriwork/challenge-turnstile`,
 `@mistriwork/acp`, and `@mistriwork/agent-ui`.
 
-## Unreleased
+## 1.10.0 — 2026-12-11
 
 Ships 5 waves of structural runway, budget headroom recovery, and E2E reliability, self-serve tenant usage/billing and security audit log UIs, real-time record presence over `/api/live`, Suite Console cron & scheduled report operations, and `mistri deploy doctor` with multi-environment overlays.
 

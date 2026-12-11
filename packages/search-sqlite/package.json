@@ -1,6 +1,6 @@
 {
   "name": "@mistriwork/search-sqlite",
-  "version": "1.9.1",
+  "version": "1.10.0",
   "description": "SQLite FTS5 search provider pack for mistri Apps, over Node's built-in node:sqlite with zero extra dependencies.",
   "keywords": [
     "mistri",
@@ -41,7 +41,7 @@
     "postpack": "node ../../scripts/pack-manifest.mjs restore"
   },
   "peerDependencies": {
-    "@mistriwork/mistri": "1.9.1"
+    "@mistriwork/mistri": "1.10.0"
   },
   "engines": {
     "node": ">=24"
