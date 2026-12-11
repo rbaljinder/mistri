@@ -45,7 +45,17 @@ import { checkFlagCapabilityReferences, normalizeFlagCapabilities } from './appF
 import { normalizeFlagCatalog } from './appFlags.js';
 import { normalizeExperimentDeclarations } from './appExperiments.js';
 
-export const AUTHORED_OPERATIONS = ['readiness', 'bundle', 'workflows', 'jobs', 'deliveries', 'stores', 'analytics', 'support'] as const;
+export const AUTHORED_OPERATIONS = [
+  'readiness',
+  'bundle',
+  'workflows',
+  'jobs',
+  'deliveries',
+  'stores',
+  'analytics',
+  'support',
+  'agents',
+] as const;
 
 /** A whole-ceiling grant excludes platform resources outside the platform realm.
  * Shared by runtime access and its lock report; explicit grants validate separately. */
@@ -537,7 +547,7 @@ export function parseAuthGrants(
             value.some((action) => !(AUTHORED_OPERATIONS as readonly unknown[]).includes(action))
           ) {
             throw new Error(
-              `${here}, "operations" must be a nonempty list from "readiness", "bundle", "workflows", "jobs", "deliveries", "stores", "analytics" and "support".`,
+              `${here}, "operations" must be a nonempty list from "readiness", "bundle", "workflows", "jobs", "deliveries", "stores", "analytics", "support" and "agents".`,
             );
           }
           if (new Set(value).size !== value.length) throw new Error(`${here}, "operations" contains duplicate operations.`);
@@ -1041,7 +1051,7 @@ function operationsGrants(raw: unknown, where: string): OperationsGrantAction[] 
     Array.from(raw).some((action) => !(OPERATIONS_GRANT_ACTIONS as readonly unknown[]).includes(action))
   ) {
     throw new Error(
-      `${where} must be a nonempty list from "readiness", "bundle", "workflows", "jobs", "deliveries", "stores" and "analytics".`,
+      `${where} must be a nonempty list from "readiness", "bundle", "workflows", "jobs", "deliveries", "stores", "analytics" and "agents".`,
     );
   }
   if (new Set(raw).size !== raw.length) throw new Error(`${where} contains duplicate operations.`);

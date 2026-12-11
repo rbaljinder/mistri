@@ -154,6 +154,7 @@ const FindSection = onDemand(() => import('./DashboardFind.js'), 'FindSection');
 const BrandingForm = onDemand(() => import('./BrandingForm.js'), 'BrandingForm');
 const IntegrationsForm = onDemand(() => import('./IntegrationsForm.js'), 'IntegrationsForm');
 const TenantWebhooks = onDemand(() => import('./TenantWebhooks.js'), 'TenantWebhooks');
+const TenantCustomDomains = onDemand(() => import('./TenantCustomDomains.js'), 'TenantCustomDomains');
 const DashboardCommand = onDemand(() => import('./DashboardCommand.js'), 'DashboardCommand');
 /* A section's own period picker, with the rules of the heading row that holds it. */
 const SectionPeriod = onDemand(() => import('@mistriwork/kit/client/components/SectionPeriod.js'), 'SectionPeriod');
@@ -1597,7 +1598,12 @@ const Sections = memo(function Sections({
             <FindSection section={section} />
           </>
         );
-      } else if (section.kind === 'branding' || section.kind === 'integrations' || section.kind === 'webhooks') {
+      } else if (
+        section.kind === 'branding' ||
+        section.kind === 'integrations' ||
+        section.kind === 'webhooks' ||
+        section.kind === 'domains'
+      ) {
         /* Alone on its page, the form is the page: the page's heading already names it, and "Branding" said twice
          read as two things. A title of its own that the page does not say is still drawn. */
         const alone = allSections(dashboard).length === 1 && (!section.title || section.title === dashboard.label);
@@ -1611,15 +1617,19 @@ const Sections = memo(function Sections({
                     ? sayCopy('branding')
                     : section.kind === 'integrations'
                       ? sayCopy('integrations')
-                      : sayCopy('webhooks'))}
+                      : section.kind === 'webhooks'
+                        ? sayCopy('webhooks')
+                        : sayCopy('domains'))}
               </h2>
             )}
             {section.kind === 'branding' ? (
               <BrandingForm />
             ) : section.kind === 'integrations' ? (
               <IntegrationsForm {...(section.integrations ? { only: section.integrations } : {})} />
-            ) : (
+            ) : section.kind === 'webhooks' ? (
               <TenantWebhooks />
+            ) : (
+              <TenantCustomDomains />
             )}
           </>
         );

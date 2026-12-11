@@ -31,6 +31,7 @@ import type { AnalyticsStore } from '../analytics/store.js';
 import { analyticsReport, analyticsTotals, ANALYTICS_REPORT_DAYS } from '../analytics/report.js';
 import { HttpError, readJson, send } from '@mistriwork/engine/server/http/reply.js';
 import type { ConsoleGovernance } from './governance.js';
+import type { ConsoleAgentsProvider } from './agents.js';
 
 /** One store layout's status in one of the App's databases (`mistri migrate stores status`). */
 interface ConsoleStoreStatus {
@@ -60,6 +61,8 @@ export interface ConsoleOperationsOwner {
   readonly analytics?: () => AnalyticsStore | undefined;
   /** The Governance room: its audit, authority and accounts, for the App's own administrators (governance.ts). */
   readonly governance?: ConsoleGovernance;
+  /** The Agents room: spend, background runs, MCP/skills inventory, and eval scorecards (agents.ts). */
+  readonly agents?: ConsoleAgentsProvider;
 }
 
 type Section = 'jobs' | 'deliveries' | 'workflows' | 'stores';

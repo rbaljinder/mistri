@@ -78,6 +78,7 @@ export interface OfflineMutationInput {
   readonly body?: unknown;
   readonly requestKey?: string;
   readonly headers?: Record<string, string>;
+  readonly label?: string;
 }
 
 export interface OfflineMutationItem {
@@ -89,6 +90,7 @@ export interface OfflineMutationItem {
   readonly body?: unknown;
   readonly requestKey: string;
   readonly headers?: Record<string, string>;
+  readonly label?: string;
   readonly createdAt: number;
   readonly attempts: number;
 }
@@ -360,6 +362,7 @@ export function createOfflineMutationQueue(options: OfflineMutationQueueOptions)
         if (!url) throw new Error('Offline mutation requires a non-empty url.');
         const method = (input.method ?? 'POST').trim().toUpperCase();
         const requestKey = input.requestKey?.trim() || generateKey();
+        const label = typeof input.label === 'string' && input.label.trim() ? input.label.trim() : undefined;
         const item: OfflineMutationItem = {
           id: generateKey(),
           appId,
@@ -369,6 +372,7 @@ export function createOfflineMutationQueue(options: OfflineMutationQueueOptions)
           ...(input.body === undefined ? {} : { body: input.body }),
           requestKey,
           ...(input.headers ? { headers: { ...input.headers } } : {}),
+          ...(label ? { label } : {}),
           createdAt: now(),
           attempts: 0,
         };

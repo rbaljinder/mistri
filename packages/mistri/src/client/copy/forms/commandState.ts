@@ -8,6 +8,7 @@ export const say = defineMessages({
   refreshTheseRecordsBefore: 'Refresh these records before continuing.',
   checkingResult: 'Checking result…',
   completed: 'Completed.',
+  queuedOffline: 'Saved offline — queued to sync.',
   completedCloseAndRefresh: 'Completed. Close and refresh the record to see the changes.',
   theResultIsNotYet: 'The result is not yet confirmed. Check the result or retry this same submission. Keep this tab open.',
 });

@@ -29,6 +29,7 @@ import type { CompiledComponents } from '../app/appComponents.js';
 import { consoleComponents } from './components.js';
 import { consoleOperationsApi, type ConsoleOperationsOwner } from './operations.js';
 import { consoleGovernanceApi } from './governance.js';
+import { consoleAgentsApi } from './agents.js';
 
 /** Include this exact entry in openSuiteIdentity's deployments BEFORE creating
  * the identity owner. Its existing chooser/grant routes then know the App and
@@ -290,6 +291,20 @@ export async function openSuiteConsole(options: {
     )
       return;
     if (await consoleGovernanceApi({ request: lease.req, response, url, path, accountId: lease.accountId, owners: operations })) return;
+    if (
+      await consoleAgentsApi({
+        request: lease.req,
+        response,
+        url,
+        path,
+        accountId: lease.accountId,
+        owners: operations,
+        acknowledged: () => {
+          lease.mutationAcknowledged = true;
+        },
+      })
+    )
+      return;
     const parameters =
       path === '/catalog' ? ['scope'] : path.endsWith('/flags') ? ['flag'] : path.endsWith('/history') ? ['beforeRevision'] : [];
     if ([...url.searchParams.keys()].some((key) => !parameters.includes(key) || url.searchParams.getAll(key).length > 1))

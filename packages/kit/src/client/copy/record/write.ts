@@ -16,6 +16,7 @@ export const say = defineMessages({
     other: 'Updated {count} columns on the original record in {connection}.',
   },
   changesSaved: 'Changes saved',
+  savedOfflineQueued: 'Saved offline — queued to sync',
   updatedColumns: { one: 'Updated {count} column on {name}.', other: 'Updated {count} columns on {name}.' },
   applyThisChange: 'Apply this change?',
   applyChanges: { one: 'Apply {count} change?', other: 'Apply {count} changes?' },

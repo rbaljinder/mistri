@@ -20,7 +20,7 @@ import { keepsRoles, roleLabelsOf } from '../../shared/appModel.js';
 import { PLATFORM_TENANT_ID, TENANT_HTTP_HEADERS as headers } from '../../shared/tenantContext.js';
 import type { CacheStore } from '@mistriwork/engine/adapters/cache/cacheStore.js';
 import type { LinkAccount } from '../forms/formLinkHttp.js';
-import type { TenantCustomDomainStore } from './tenantCustomDomains.js';
+import type { ResolveTxtFn, TenantCustomDomainStoreLike } from './tenantCustomDomains.js';
 import type { TenantEnrollmentOptions } from './tenantEnrollment.js';
 import type { BillingWebhookHandlerOptions, EnforceTenantRequestQuotaInput } from './tenantQuotaEnforcement.js';
 import type { TenantQuotaPolicy } from './tenantQuotas.js';
@@ -43,6 +43,21 @@ export interface TenantWebhookMountOptions {
   readonly maxBodyBytes?: number;
   /** Optional custom HTTP fetcher used when auto-provisioning the registry. */
   readonly fetch?: typeof fetch;
+}
+
+export interface TenantCustomDomainMountOptions {
+  /** Mount the self-serve tenant custom domains HTTP API (default `true`). */
+  readonly enabled?: boolean;
+  /** Mount prefix (default `'/api/tenant/custom-domains'`). */
+  readonly basePath?: string;
+  /** Optional pre-created SQLite/PostgreSQL custom domain store (lazy-provisioned automatically when omitted). */
+  readonly store?: TenantCustomDomainStoreLike;
+  /** Roles authorized to administer tenant custom domains. */
+  readonly adminRoles?: readonly string[];
+  /** Maximum JSON body bytes accepted per request (default 64 KiB). */
+  readonly maxBodyBytes?: number;
+  /** Optional injectable DNS TXT resolver (for tests). */
+  readonly resolveTxt?: ResolveTxtFn;
 }
 
 export interface TenantBillingWebhookConfig extends Omit<BillingWebhookHandlerOptions, 'policy'> {
@@ -99,8 +114,8 @@ export interface TenantAuthenticatedHttpOptions {
   readonly usedStorageBytes?: (tenantId: string) => number | Promise<number>;
   /** Optional signed billing webhook configuration (mounts `createBillingWebhookHandler` at `/api/billing/webhook`). */
   readonly billing?: TenantBillingWebhookConfig;
-  /** Optional isolated custom domain store for host-based tenant routing and verified domain link rendering. */
-  readonly customDomains?: TenantCustomDomainStore;
+  /** Optional isolated custom domain store or self-serve `/api/tenant/custom-domains` mount configuration. */
+  readonly customDomains?: TenantCustomDomainStoreLike | TenantCustomDomainMountOptions;
 }
 
 export class AuthRequestRefusal extends Error {
@@ -143,6 +158,7 @@ const NOT_FOR_PINNED = [
   '/api/tenant/invitations',
   '/api/tenant/support',
   '/api/tenant/webhooks',
+  '/api/tenant/custom-domains',
   '/api/billing/webhook',
   '/api/integrations',
   '/api/branding',

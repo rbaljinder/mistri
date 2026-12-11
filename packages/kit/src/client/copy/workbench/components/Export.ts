@@ -25,4 +25,8 @@ export const say = defineMessages({
   rememberedForThisTable: 'Remembered for this table on this connection.',
   useTheseColumns: 'Use these columns',
   selectedOfDeclared: '{selected} of {declared}',
+  formatCsv: 'CSV',
+  formatXlsx: 'Excel (.xlsx)',
+  formatJson: 'JSON',
+  formatNdjson: 'NDJSON',
 });

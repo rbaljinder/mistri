@@ -33,12 +33,20 @@ const consoleGovernanceComponent = {
   module: './client/components/console/GovernanceRoom.tsx',
   props: { endpoint: { type: 'text' as const } },
 };
+/** Agents answers from each App's own `operations: ['agents']` grant or `admin` role. */
+const consoleAgentsComponent = {
+  id: 'console-agents',
+  kind: 'page' as const,
+  module: './client/components/console/AgentsRoom.tsx',
+  props: { endpoint: { type: 'text' as const } },
+};
 /** Every component the Console App draws, compiled together. */
 export const consoleComponentList = [
   consoleComponent,
   consoleOperationsComponent,
   consoleAnalyticsComponent,
   consoleGovernanceComponent,
+  consoleAgentsComponent,
 ] as const;
 export const consoleInternalApp = Object.freeze({
   id: CONSOLE_APP_ID,
@@ -126,10 +134,21 @@ export function createConsoleApp(basePath = CONSOLE_MOUNT_PATH) {
           reads: ['targets'],
           params: ['app', 'view', 'who', 'what', 'from', 'to'],
         },
+        agents: {
+          kind: 'page',
+          label: 'Agents',
+          heading: false,
+          icon: 'sparkle',
+          // AI token & USD spend, background runs, MCP servers & skills inventory, and eval scorecards.
+          component: consoleAgentsComponent,
+          props: { endpoint: `${basePath}/api/console` },
+          reads: ['targets'],
+          params: ['app', 'view'],
+        },
         flags: { kind: 'list', from: 'flags', label: 'Flags', show: ['flagId', 'owner', 'revision', 'disabled'] },
       },
       home: 'targets',
-      nav: ['targets', 'operations', 'analytics', 'governance'],
+      nav: ['targets', 'operations', 'analytics', 'governance', 'agents'],
     },
     'internal Console App',
   );

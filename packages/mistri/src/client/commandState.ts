@@ -219,6 +219,13 @@ export const commandOperations = {
       const value = await request(`/api/commands/${endpoint}`, operation.envelope);
       if (!current()) return;
       const data = value as Record<string, unknown> | null;
+      if (data?.queued === true && data?.outcome === 'queued') {
+        tenantMutationState.settle(tracked.get(operation));
+        operation.phase = 'success';
+        operation.message = say('queuedOffline');
+        changed();
+        return;
+      }
       // A group's receipt must name every key, in the order sent; one key is matched as before.
       const envelope = operation.envelope;
       const named = envelope.keys

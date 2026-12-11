@@ -19,7 +19,7 @@ export interface UpdateAttempt {
 }
 /** A refusal may name the fields it is about — shape-checked, never trusted. */
 type UpdateOutcome =
-  | { kind: 'applied'; applied: Values; undoId?: HistoryToken }
+  | { kind: 'applied'; applied: Values; undoId?: HistoryToken; queued?: true; queueId?: string; requestKey?: string }
   | { kind: 'rejected'; message: string; fields?: FieldError[] }
   | { kind: 'uncertain' | 'blocked'; message: string };
 
@@ -111,6 +111,20 @@ export function createUpdateAttempts(tenant = () => false) {
       return message && result.outcome === 'rejected'
         ? rejected(message, safeFieldErrors(result.errors.filter(object) as unknown as Parameters<typeof safeFieldErrors>[0]))
         : uncertain(message);
+    }
+    if (object(result) && result.queued === true && result.outcome === 'queued') {
+      shell().mutations.settle(tracked);
+      if (started === generation) {
+        attempts.delete(key);
+        tell();
+      }
+      return {
+        kind: 'applied',
+        applied: proposed,
+        queued: true,
+        queueId: typeof result.queueId === 'string' ? result.queueId : '',
+        requestKey: typeof result.requestKey === 'string' ? result.requestKey : '',
+      };
     }
     const applied = acknowledgement(result, proposed);
     if (!applied) return uncertain(say('theServerDidNotAcknowledge'));

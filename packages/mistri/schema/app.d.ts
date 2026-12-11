@@ -1349,7 +1349,7 @@ export interface AppRoleGrant<Resource extends string = string, Role extends str
       `stores` (the store layouts' status) and `analytics` (events over time, funnels and breakdowns; read-only).
       With the platform realm, `support` reads the support sessions of the role's own realm: a tenant role its own
       tenant's, a platform role every tenant's (the one view naming the operator). A feature never grants it. */
-  operations?: readonly ('readiness' | 'bundle' | 'workflows' | 'jobs' | 'deliveries' | 'stores' | 'analytics' | 'support')[];
+  operations?: readonly ('readiness' | 'bundle' | 'workflows' | 'jobs' | 'deliveries' | 'stores' | 'analytics' | 'support' | 'agents')[];
   /** Column narrowing per resource, within the resource's own `fields`. Omit `read` to narrow only `write`. */
   fields?: { [T in Resource]?: AppRoleFieldAccess };
   /** The realm the role grants in: a tenant's (the default) or the platform realm's. Required on every role once `auth.tenancy.platform` is declared; a platform role edits only the platform's own writable resources, never the profile's New, and changes a tenant's rows only through its commands. */
@@ -2343,6 +2343,14 @@ export interface WebhooksDashSection extends DashSectionCommon {
   icon?: AppIcon;
 }
 
+/** A tenant's own custom domains settings form: add domains, inspect DNS TXT verification records, trigger verification, and remove domains. */
+export interface DomainsDashSection extends DashSectionCommon {
+  kind: 'domains';
+  readonly [madeBy]: 'domainsForm';
+  /** A curated mark in the section's heading row. */
+  icon?: AppIcon;
+}
+
 /** A button that runs one of the App's commands, under a title and a sentence: a switch an owner throws once (turn
     texting on), which no record carries and no form asks anything for. The command names no record (`targets:
     'none'`) and needs no input: `check` refuses one with a required input (`dashboard-command`), since the button sends
@@ -2364,7 +2372,7 @@ export interface CommandDashSection extends DashSectionCommon {
 export type AppDashSection =
   | MetricDashSection | BreakdownDashSection | RowsDashSection | ChartDashSection
   | NoteDashSection | BannerDashSection | MatrixDashSection | FunnelDashSection | BoardDashSection | FirstRunDashSection | CustomDashSection | ActivityDashSection
-  | FindDashSection | BrandingDashSection | IntegrationsDashSection | WebhooksDashSection | CommandDashSection;
+  | FindDashSection | BrandingDashSection | IntegrationsDashSection | WebhooksDashSection | DomainsDashSection | CommandDashSection;
 
 /** A list view drawn read-only inside a dashboard: the rows its room opens on, drawn as it draws them.
     Its "open →" opens that view's room, which it has even when nav does not list it. */
@@ -4448,7 +4456,7 @@ export interface FeatureRoleGrant<Resource extends string = string> {
   commands?: readonly CommandName[];
   /** Fixed actions by resource and action id (`{ pay_run: ['submit'] }`), added to what the App grants. */
   actions?: { [T in Resource]?: readonly string[] };
-  operations?: readonly ('readiness' | 'bundle' | 'workflows' | 'jobs' | 'deliveries' | 'stores' | 'analytics')[];
+  operations?: readonly ('readiness' | 'bundle' | 'workflows' | 'jobs' | 'deliveries' | 'stores' | 'analytics' | 'agents')[];
   fields?: { [T in Resource]?: AppRoleFieldAccess };
 }
 
@@ -5099,6 +5107,10 @@ export declare function integrationsForm(
 export declare function webhooksForm(
   title?: string | AppMessageRef, opts?: Omit<WebhooksDashSection, Made | 'kind' | 'title'>,
 ): { kind: 'webhooks'; readonly [madeBy]: 'webhooksForm'; title?: string | AppMessageRef } & Omit<WebhooksDashSection, Made | 'kind' | 'title'>;
+/** dashboard section: a tenant's own custom domains settings form — `domainsForm('Custom domains')`. */
+export declare function domainsForm(
+  title?: string | AppMessageRef, opts?: Omit<DomainsDashSection, Made | 'kind' | 'title'>,
+): { kind: 'domains'; readonly [madeBy]: 'domainsForm'; title?: string | AppMessageRef } & Omit<DomainsDashSection, Made | 'kind' | 'title'>;
 /** dashboard section: a button that runs a command that names no record and asks nothing —
     `commandButton('enableTexting', { title: 'Texting', description: 'Send reminders by text.', label: 'Turn on texting' })`. */
 export declare function commandButton<const Name extends FormCommandName<false>>(

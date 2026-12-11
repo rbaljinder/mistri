@@ -1,5 +1,5 @@
 /**
- * Export the result you are looking at, as CSV or JSON.
+ * Export the result you are looking at, as CSV, Excel (.xlsx), JSON or NDJSON.
  *
  * Both scopes are offered with their row count spelled out, because the
  * default page is 20 rows and a file called `invoice-2026-08-22.csv` gives
@@ -16,6 +16,7 @@ import { minorToMajor, rowCurrency } from '@mistriwork/engine/shared/money.js';
 import {
   EXPORT_MAX_ROWS,
   declaredColumns,
+  exportXlsx,
   orderColumns,
   rememberColumns,
   sameList,
@@ -31,6 +32,11 @@ import { defaultCurrency, formatNumber } from '../locale.js';
 import { pageStepFor, stepList } from './pageStep.js';
 import { shell } from '../shellMode.js';
 import { say } from '../copy/workbench/components/Export.js';
+
+type ExportKind = 'csv' | 'xlsx' | 'json' | 'ndjson';
+
+const formatLabel = (kind: ExportKind): string =>
+  kind === 'csv' ? say('formatCsv') : kind === 'xlsx' ? say('formatXlsx') : kind === 'json' ? say('formatJson') : say('formatNdjson');
 
 interface ExportData {
   table: string;
@@ -64,7 +70,19 @@ export function ExportControl({ entry, data }: { entry: Entry; data: ExportData 
    * columns out of the rows already in hand would quietly export blanks for
    * any column the query never selected.
    */
-  const deliver = async (kind: 'csv' | 'json', all: boolean) => {
+  const deliver = async (kind: ExportKind, all: boolean) => {
+    if (kind === 'xlsx') {
+      setBusy('xlsx:true');
+      try {
+        const q = withColumns(entry.query, sameList(selected, declared) ? [] : selected);
+        if (await exportXlsx(data.table, q, selected)) setOpen(false);
+      } catch (err) {
+        toast((err as Error).message, 'error');
+      } finally {
+        setBusy(null);
+      }
+      return;
+    }
     const onScreen = sameList(selected, displayed);
     let rows = pageRows;
     if (all || !onScreen) {
@@ -109,9 +127,9 @@ export function ExportControl({ entry, data }: { entry: Entry; data: ExportData 
     if (all && total > (EXPORT_MAX_ROWS as number)) toast(say('stoppedAtTheCap', { max: formatNumber(EXPORT_MAX_ROWS as number) }));
   };
 
-  /* JSON and the agent hand-off are Workbench tools; an App's list offers the columns and the CSV. */
+  /* JSON, NDJSON and the agent hand-off are Workbench tools; an App's list offers spreadsheets (CSV and Excel). */
   const workbench = !shell().inApp();
-  const kinds = workbench ? (['csv', 'json'] as const) : (['csv'] as const);
+  const kinds: readonly ExportKind[] = workbench ? ['csv', 'xlsx', 'json', 'ndjson'] : ['csv', 'xlsx'];
   const pageLabel = say('thisPageRows', { count: pageRows.length });
   /* Every row: the server streams the file with no ceiling (exportRoute.ts); only its fallback stops at the cap. */
   const allLabel = say('allMatchingRows', { count: formatNumber(total) });
@@ -149,25 +167,38 @@ export function ExportControl({ entry, data }: { entry: Entry; data: ExportData 
         </div>
         {kinds.map((kind) => (
           <div key={kind} className="export-group">
-            <span className="export-kind">{kind.toUpperCase()}</span>
-            <DropItem
-              className="export-item"
-              disabled={busy === `${kind}:false`}
-              closeOnClick={false}
-              onClick={() => void deliver(kind, false)}
-            >
-              {busy === `${kind}:false` ? say('fetching') : pageLabel}
-            </DropItem>
-            {/* Only worth offering when it would actually differ from the page. */}
-            {total > pageRows.length && (
+            <span className="export-kind">{formatLabel(kind)}</span>
+            {kind === 'xlsx' ? (
               <DropItem
                 className="export-item"
-                disabled={busy === `${kind}:true`}
+                disabled={busy === 'xlsx:true'}
                 closeOnClick={false}
-                onClick={() => void deliver(kind, true)}
+                onClick={() => void deliver('xlsx', true)}
               >
-                {busy === `${kind}:true` ? say('fetching') : allLabel}
+                {busy === 'xlsx:true' ? say('fetching') : total > pageRows.length ? allLabel : pageLabel}
               </DropItem>
+            ) : (
+              <>
+                <DropItem
+                  className="export-item"
+                  disabled={busy === `${kind}:false`}
+                  closeOnClick={false}
+                  onClick={() => void deliver(kind, false)}
+                >
+                  {busy === `${kind}:false` ? say('fetching') : pageLabel}
+                </DropItem>
+                {/* Only worth offering when it would actually differ from the page. */}
+                {total > pageRows.length && (
+                  <DropItem
+                    className="export-item"
+                    disabled={busy === `${kind}:true`}
+                    closeOnClick={false}
+                    onClick={() => void deliver(kind, true)}
+                  >
+                    {busy === `${kind}:true` ? say('fetching') : allLabel}
+                  </DropItem>
+                )}
+              </>
             )}
           </div>
         ))}

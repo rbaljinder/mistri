@@ -28,6 +28,7 @@ import type { ApiPublicSpec } from './apiPublicSpec.js';
 import type { BusinessCommandRegistry } from '../commands/businessCommands.js';
 import { renderOpenApiYaml, wantsOpenApiYaml } from './apiYaml.js';
 import { sendApiExplorer } from './apiExplorer.js';
+import { formatApiReadExport, parseApiReadExportFormat } from './apiReadExportFormat.js';
 
 function own(value: object, key: string): unknown {
   if (!value || typeof value !== 'object' || isProxy(value)) throw new Error('API transport configuration is unavailable.');
@@ -251,6 +252,8 @@ export function createSqliteApiReadHttp(
             respond(res, 404, 'not_found');
             return true;
           }
+          const isList = (route.operationId.startsWith('list:') || route.operationId.startsWith('view:')) && route.rawKey === undefined;
+          const exportQuery = isList ? parseApiReadExportFormat(route.rawQuery) : {};
           // The token's own budget, before the owner does any work for it.
           const spent = admission.spend(credential);
           if (!spent.ok) {
@@ -282,7 +285,17 @@ export function createSqliteApiReadHttp(
           // Body serialization is already complete. Keep fresh consumption and
           // socket handoff on this stack with no intervening asynchronous work.
           const response = reader.consumeResult(result);
-          sendSpec(response.status, response.body, wantYaml, isSpec);
+          if (response.status === 200 && exportQuery.format) {
+            const formatted = formatApiReadExport(exportQuery.format, route.operationId, response.body, exportQuery.fields);
+            res.writeHead(200, {
+              'content-type': formatted.contentType,
+              'content-disposition': formatted.contentDisposition,
+              'content-length': formatted.body.length,
+            });
+            res.end(formatted.body);
+          } else {
+            sendSpec(response.status, response.body, wantYaml, isSpec);
+          }
           return true;
         } catch (error) {
           if (cancellation.signal.aborted) return true;

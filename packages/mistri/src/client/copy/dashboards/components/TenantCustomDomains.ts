@@ -1,0 +1,31 @@
+/** What TenantCustomDomains says, in the dashboards room (lazy-loaded with TenantCustomDomains.tsx). */
+import { defineMessages } from '@mistriwork/kit/client/messages.js';
+
+export const say = defineMessages({
+  loading: 'Loading custom domains…',
+  couldNotLoad: 'Custom domains could not be loaded.',
+  adminOnly: "Only this organization's admins can manage custom domains.",
+  none: 'No custom domains registered yet.',
+  domainLabel: 'Custom domain',
+  domainHint: 'Enter a hostname such as portal.acme.com.',
+  domainPlaceholder: 'portal.acme.com',
+  add: 'Add domain',
+  adding: 'Adding…',
+  added: 'Custom domain registered. Add the TXT record below and verify DNS.',
+  statusPending: 'Pending',
+  statusVerified: 'Verified',
+  txtHostLabel: 'TXT host',
+  txtValueLabel: 'TXT value',
+  copy: 'Copy',
+  copied: 'Copied',
+  copyHost: 'Copy TXT host',
+  copyValue: 'Copy TXT value',
+  verify: 'Verify DNS',
+  verifying: 'Verifying…',
+  verifiedNotice: 'Custom domain verified.',
+  notVerifiedYet: 'DNS TXT record not found yet.',
+  remove: 'Remove',
+  removing: 'Removing…',
+  removed: 'Custom domain removed.',
+  failed: 'Custom domain request failed.',
+});

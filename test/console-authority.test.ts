@@ -237,8 +237,8 @@ test('explicit private App uses existing DSL and read-only resource ceilings', a
   assert.equal(app.auth?.roles?.admitted.write, false);
   assert.equal(app.auth?.roles?.admitted.flags, undefined);
   assert.deepEqual(resolveResources(app, schema).problems, []);
-  // Feature flags, Operations, Analytics and the flags list.
-  assert.deepEqual(Object.keys(resolveViews(app, schema)).sort(), ['analytics', 'flags', 'governance', 'operations', 'targets']);
+  // Feature flags, Operations, Analytics, Governance, Agents and the flags list.
+  assert.deepEqual(Object.keys(resolveViews(app, schema)).sort(), ['agents', 'analytics', 'flags', 'governance', 'operations', 'targets']);
   for (const method of [
     'update',
     'insert',

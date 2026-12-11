@@ -319,6 +319,12 @@ narrows), `windows`, `icon`, `title` and `width` (`full`, `two-thirds`,
 | `views.*[kind=dashboard].sections[][kind=custom].rows.*.show` | array | Stable | The columns the component reads, label paths welcome; each row carries exactly these. |
 | `views.*[kind=dashboard].sections[][kind=custom].rows.*.sort` | string | Stable | Written like the query bar. |
 
+## `views.*[kind=dashboard].sections[][kind=domains]`
+
+| Key | Type | Status | What it does |
+| --- | --- | --- | --- |
+| `views.*[kind=dashboard].sections[][kind=domains].kind` |  | Stable |  One of `domains`. Used in `examples/apps/lintel/pages/maintenance_request.ts`. |
+
 ## `views.*[kind=dashboard].sections[][kind=find]`
 
 | Key | Type | Status | What it does |

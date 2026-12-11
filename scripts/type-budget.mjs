@@ -264,11 +264,15 @@ const require = createRequire(join(ROOT, 'package.json'));
    measures 206,136 symbols (+0.11% past 205,900); its symbols ceiling rises to ~1.5% above, and all others hold.
    1.6.0 (Wave B SaaS auth): `auth.twoFactor`, `auth.magicLink`, `auth.emailOtp`, and `auth.passkey` on `AppAuth`
    (fixed optional declarations read once, zero per-table growth). Compass measures 107,812 symbols (+12 past 107,800);
-   its symbols ceiling rises to ~1.5% above (109,400), and all others hold. */
+   its symbols ceiling rises to ~1.5% above (109,400), and all others hold.
+   1.9.1: `DomainsDashSection` / `domainsForm` in `app.d.ts`, `'agents'` in operations grants, and scheduled report
+   helpers (`formatReport`, `exportReport`, `defineScheduledReport`) in `@mistriwork/mistri/jobs` (fixed declarations
+   read once, zero per-table growth; synthetic and compass hold on all three metrics). Ignition measures 209,384
+   symbols (+184 past 209,200); its symbols ceiling rises to ~1.5% above (212,500), and all others hold. */
 export const BUDGET = {
   synthetic: { types: 184_400, instantiations: 991_600, symbols: 495_900 },
   compass: { types: 33_000, instantiations: 149_000, symbols: 109_400 },
-  ignition: { types: 69_700, instantiations: 258_800, symbols: 209_200 },
+  ignition: { types: 69_700, instantiations: 258_800, symbols: 212_500 },
 };
 
 /* Seconds of an unloaded core, scaled from the process's wall time (`calibrate`): a

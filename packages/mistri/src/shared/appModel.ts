@@ -468,7 +468,16 @@ export interface AppFieldAccess {
 /** A role's narrowing: `read` absent is the resource's own read ceiling, so the role narrows only `write`. */
 export type AppRoleFieldAccess = Omit<AppFieldAccess, 'read'> & { read?: string[]; create?: string[] };
 
-export const OPERATIONS_GRANT_ACTIONS = ['readiness', 'support', 'workflows', 'jobs', 'deliveries', 'stores', 'analytics'] as const;
+export const OPERATIONS_GRANT_ACTIONS = [
+  'readiness',
+  'support',
+  'workflows',
+  'jobs',
+  'deliveries',
+  'stores',
+  'analytics',
+  'agents',
+] as const;
 export type OperationsGrantAction = (typeof OPERATIONS_GRANT_ACTIONS)[number];
 
 /** The sign-in half of `auth`, without its grants: what the auth runtime
@@ -671,6 +680,7 @@ export interface AppDashSection {
     | 'branding'
     | 'integrations'
     | 'webhooks'
+    | 'domains'
     | 'command';
   /** command: the command its button runs, one that names no record and needs no input (appDashSections.ts). */
   command?: string;
@@ -1619,6 +1629,7 @@ export const DASH_KINDS = [
   'branding',
   'integrations',
   'webhooks',
+  'domains',
   'command',
 ] as const;
 /** How many changes an activity section draws before "Show more", at most, and how many one read answers. */
@@ -1958,6 +1969,7 @@ export const SECTION_KEYS: Record<AppDashSection['kind'] | 'banner', readonly st
   branding: ['kind', 'area', 'title', 'icon', 'width'],
   integrations: ['kind', 'area', 'title', 'icon', 'width', 'integrations'],
   webhooks: ['kind', 'area', 'title', 'icon', 'width'],
+  domains: ['kind', 'area', 'title', 'icon', 'width'],
   command: ['kind', 'area', 'title', 'description', 'icon', 'command', 'label', 'width'],
 };
 

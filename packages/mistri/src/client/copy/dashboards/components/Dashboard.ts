@@ -30,5 +30,6 @@ export const say = defineMessages({
   branding: 'Branding',
   integrations: 'Integrations',
   webhooks: 'Webhooks',
+  domains: 'Custom domains',
   dashboardContext: 'Dashboard context',
 });

@@ -1,7 +1,7 @@
 /**
  * An export, streamed: `POST /api/export { q, format, columns? }` answers
- * with the file itself — CSV, a JSON array or NDJSON — read in batches and
- * written as each arrives, compressed when the request accepts it.
+ * with the file itself — CSV, a JSON array, NDJSON or native Excel (.xlsx) —
+ * read in batches and written as each arrives, compressed when the request accepts it.
  *
  * "All matching rows" used to be one `/api/run` of up to 100,000 rows: the
  * whole result held as objects, serialized as one JSON string (about 19 MB
@@ -65,6 +65,7 @@ import { forwardedClient, type ProxyRange } from './trust.js';
 import { rollupReads } from '../../shared/rollups.js';
 import { TAGS_COLUMN } from '../../shared/tagLists.js';
 import { COVER_COLUMN } from '../../shared/coverPhotos.js';
+import { buildXlsx, XLSX_MIME } from './xlsxExport.js';
 
 const EXPORT_PATH = '/api/export';
 /** Rows read per statement, and so the most the server holds of a file at once:
@@ -74,6 +75,9 @@ export const EXPORT_BATCH = 1000;
 /** The most rows a file paged by offset holds, as many as the old one-read export did: past it the database reads
  * every row before each batch again, so a deeper file is refused (`export_too_large`) rather than ground out. */
 export const EXPORT_OFFSET_ROWS = 100_000;
+/** The most rows an XLSX export holds: the ZIP central directory is assembled over the workbook in memory, so
+ * larger exports are refused (`export_too_large`) cleanly before any bytes leave the server. */
+export const EXPORT_XLSX_MAX_ROWS = 100_000;
 /** Files one person streams at once. Each holds a connection and a statement at a time for as long as its client
  * reads, so a few clients that read slowly could otherwise hold every connection the pool has. */
 export const EXPORTS_IN_FLIGHT = 2;
@@ -82,6 +86,7 @@ const FORMATS = {
   csv: { type: 'text/csv', extension: 'csv' },
   json: { type: 'application/json', extension: 'json' },
   ndjson: { type: 'application/x-ndjson', extension: 'ndjson' },
+  xlsx: { type: XLSX_MIME, extension: 'xlsx' },
 } as const;
 type Format = keyof typeof FORMATS;
 
@@ -180,7 +185,7 @@ export async function exportFile(asked: ExportAsked): Promise<(() => void) | und
   try {
     const format = body.format ?? 'csv';
     if (typeof format !== 'string' || !Object.hasOwn(FORMATS, format)) {
-      answer(400, refusal('invalid_request', ['format must be "csv", "json" or "ndjson".']));
+      answer(400, refusal('invalid_request', ['format must be "csv", "json", "ndjson" or "xlsx".']));
       return undefined;
     }
     if (body.columns !== undefined && (!Array.isArray(body.columns) || body.columns.some((column) => typeof column !== 'string'))) {
@@ -240,7 +245,8 @@ export async function exportFile(asked: ExportAsked): Promise<(() => void) | und
           requested(body) ?? undefined,
           amountsOf(view.base),
           asked.headers,
-          byOffset ? answer : undefined,
+          answer,
+          byOffset,
         );
         if (finish && !res.closed && !res.destroyed) {
           handedOff = true;
@@ -319,7 +325,8 @@ export async function exportFile(asked: ExportAsked): Promise<(() => void) | und
       wanted,
       amountsOf(table.id),
       asked.headers,
-      byOffset ? answer : undefined,
+      answer,
+      Boolean(byOffset),
     );
     if (finish && !res.closed && !res.destroyed) {
       handedOff = true;
@@ -504,10 +511,12 @@ async function stream(
   total: number,
   read: (offset: number, size: number) => Promise<{ columns: string[]; rows: Array<Record<string, unknown>> }>,
   wanted: string[] | undefined,
-  amounts?: (row: Record<string, unknown>) => Record<string, unknown>,
+  amounts: ((row: Record<string, unknown>) => Record<string, unknown>) | undefined,
   headers: Record<string, string> = {},
-  /** Where the file pages by offset: how a file past `EXPORT_OFFSET_ROWS` is refused. */
-  byOffset?: (status: number, body: unknown) => void,
+  /** How a refusal before the first byte is answered (offset cap, XLSX row cap). */
+  answer?: (status: number, body: unknown) => void,
+  /** Whether the file pages by offset (capped at `EXPORT_OFFSET_ROWS`). */
+  isOffset = false,
 ): Promise<(() => void) | undefined> {
   /* A client that leaves stops the read in flight (the adapters watch this signal) and every one after it. */
   const stop = new AbortController();
@@ -515,15 +524,16 @@ async function stream(
     if (!res.writableFinished) stop.abort();
   };
   res.once('close', left);
-  const reading = (offset: number) => withCancellation(stop.signal, () => read(offset, Math.min(EXPORT_BATCH, total - offset)));
+  const reading = (offset: number, limit = total) =>
+    withCancellation(stop.signal, () => read(offset, Math.min(EXPORT_BATCH, limit - offset)));
   try {
     /* One row read past the ceiling says, before a byte is written, whether the file would go deeper than an offset
        read should: one read as deep as the ceiling, rather than a file that reads deeper with every batch. */
-    if (byOffset && total > EXPORT_OFFSET_ROWS) {
+    if (isOffset && answer && total > EXPORT_OFFSET_ROWS) {
       const beyond = await withCancellation(stop.signal, () => read(EXPORT_OFFSET_ROWS, 1));
       if (stop.signal.aborted) return undefined;
       if (beyond.rows.length) {
-        byOffset(422, {
+        answer(422, {
           code: 'export_too_large',
           error: `This export is more than ${EXPORT_OFFSET_ROWS.toLocaleString('en-US')} rows, and its rows are read by position. Narrow the question, or give it a limit.`,
         });
@@ -533,10 +543,45 @@ async function stream(
     /* The first batch is read before a byte is written: a refusal, a column
        that does not exist, a database that is down all still answer as the
        ordinary error they are, through the handler's own mapping. */
-    let batch = await reading(0);
+    const effectiveLimit = format === 'xlsx' ? Math.min(total, EXPORT_XLSX_MAX_ROWS + 1) : total;
+    let batch = await reading(0, effectiveLimit);
     if (stop.signal.aborted) return undefined;
     const columns = wanted ?? batch.columns;
     const spec = FORMATS[format];
+    if (format === 'xlsx') {
+      const collected: Array<Record<string, unknown>> = [];
+      let readCount = 0;
+      for (;;) {
+        for (const row of batch.rows) collected.push(amounts ? amounts(row) : row);
+        if (collected.length > EXPORT_XLSX_MAX_ROWS) {
+          answer?.(422, {
+            code: 'export_too_large',
+            error: `This Excel export is more than ${EXPORT_XLSX_MAX_ROWS.toLocaleString('en-US')} rows. Narrow the question, give it a limit, or export as CSV.`,
+          });
+          return undefined;
+        }
+        const size = Math.min(EXPORT_BATCH, effectiveLimit - readCount);
+        readCount += batch.rows.length;
+        if (batch.rows.length < size || readCount >= effectiveLimit) break;
+        batch = await reading(readCount, effectiveLimit);
+        if (stop.signal.aborted) return undefined;
+      }
+      const workbook = buildXlsx({ sheetName: table, columns, rows: collected });
+      const filename = `${table.replace(/[^\w.-]+/g, '_')}.${spec.extension}`;
+      /* Deferred until the caller's policy/context settles: not a byte leaves before then. */
+      return () => {
+        if (res.destroyed || res.writableEnded) return;
+        res.writeHead(200, {
+          'content-type': spec.type,
+          'content-disposition': `attachment; filename="${filename}"`,
+          'content-length': String(workbook.length),
+          'cache-control': 'private, no-store',
+          'x-content-type-options': 'nosniff',
+          ...headers,
+        });
+        res.end(workbook);
+      };
+    }
     const encoding = acceptedEncoding(res);
     res.writeHead(200, {
       'content-type': `${spec.type}; charset=utf-8`,

@@ -42,6 +42,8 @@ export async function startSessionApp(
     /** A PostgreSQL server's URL: the tickets (and their notes) live in a database of their own made on it, dropped at stop.
         Only the plain ticket fixture, with `live`, `history` and `notes`. */
     postgres?: string;
+    /** Opt-in PWA configuration (`ui.pwa`), e.g. `{ offline: { reads: true, queue: true } }`. */
+    pwa?: boolean | { offline?: { reads?: boolean; queue?: boolean; maxEntries?: number; maxAgeMs?: number } };
   } = {},
 ) {
   const directory = mkdtempSync(join(tmpdir(), 'mistri-session-browser-'));
@@ -156,7 +158,7 @@ export default defineApp({
   }${options.history ? ', history()' : ''}]) },
   home: '${options.portal ? 'help' : 'tickets'}',
   nav: [${options.portal ? "'help', 'articles', " : ''}navGroup('records', 'Records', ['tickets'${options.viewRoles ? ", 'queue'" : ''}])],
-  ui: { shell: { placement: ${options.portal ? "{ top: ['requester'] }" : "'top'"} }${options.stamps ? `, timezone: '${STAMP_ZONE}'` : ''} },
+  ui: { shell: { placement: ${options.portal ? "{ top: ['requester'] }" : "'top'"} }${options.stamps ? `, timezone: '${STAMP_ZONE}'` : ''}${options.pwa !== undefined ? `, pwa: ${JSON.stringify(options.pwa)}` : ''} },
 });
 `,
     );

@@ -1365,6 +1365,12 @@ export {
   type PostgresTenantWebhookRegistryOptions,
 } from './tenant/tenantWebhookRegistryPostgres.js';
 export {
+  createPostgresTenantCustomDomainStore,
+  provisionPostgresTenantCustomDomains,
+  type PostgresTenantCustomDomainStore,
+  type PostgresTenantCustomDomainStoreOptions,
+} from './tenant/tenantCustomDomainsPostgres.js';
+export {
   createTenantWebhookHandler,
   type TenantWebhookCaller,
   type TenantWebhookHandlerOptions,
