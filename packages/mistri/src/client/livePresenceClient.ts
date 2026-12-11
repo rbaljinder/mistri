@@ -38,7 +38,8 @@ function buildPresenceRequest(options: PresenceRequestOptions): { url: string; h
   const account = captureSessionIdentity();
   if (account.mode !== 'authenticated' || !account.accountId) return undefined;
   const lease = captureTenantLease(account);
-  if (lease && lease.tenantId !== PLATFORM_TENANT_ID && lease.realm === undefined) {
+  if (lease) {
+    if (lease.tenantId === PLATFORM_TENANT_ID || lease.realm !== undefined) return undefined;
     const query = new URLSearchParams({ app: lease.appId, tenant: lease.tenantId });
     return {
       url: `${PRESENCE_PATH}?${query.toString()}`,
@@ -86,7 +87,10 @@ async function postRecordPresence(options: PresenceRequestOptions): Promise<Live
       ...(options.keepalive ? { keepalive: true } : {}),
       ...(options.signal ? { signal: options.signal } : {}),
     });
-    if (!response.ok || response.status === 204) return undefined;
+    if (!response.ok || response.status === 204) {
+      await response.body?.cancel().catch(() => {});
+      return undefined;
+    }
     const payload = (await response.json()) as { viewers?: unknown };
     if (!Array.isArray(payload.viewers)) return undefined;
     return filterOwnTab(payload.viewers as LivePresenceViewer[], options.tabId);

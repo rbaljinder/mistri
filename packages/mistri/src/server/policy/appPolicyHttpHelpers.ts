@@ -76,6 +76,8 @@ const readPosts = new Set([
   '/api/assistant/evals/run',
   '/api/assistant/external/execute',
   '/api/assistant/mcp/discover',
+  /* Live record presence heartbeats: verified against this policy's own live scope (live/livePresenceRoute.ts). */
+  '/api/live/presence',
 ]);
 
 const readGets = new Set([
@@ -93,6 +95,7 @@ const readGets = new Set([
   '/api/file',
   /* Live sync's stream: its authority is this context's, its probes reads in contexts of their own (live/liveRoute.ts). */
   '/api/live',
+  '/api/live/presence',
   '/api/assistant',
   '/api/assistant/conversation',
   '/api/assistant/search',

@@ -40,6 +40,7 @@ import { SUPPORT_HTTP_OPERATIONS, SUPPORT_HTTP_ROOT } from '../packages/mistri/s
 import { SUPPORT_LOG_PATH, SUPPORT_SESSIONS_PATH } from '../packages/mistri/src/shared/tenantSupportLog.js';
 import { APP_FLAG_VALUES_PATH, EXPERIMENT_EXPOSURES_PATH } from '../packages/mistri/src/shared/appFlagValues.js';
 import { LIVE_PATH } from '../packages/mistri/src/server/live/liveRoute.js';
+import { LIVE_PRESENCE_PATH } from '../packages/mistri/src/server/live/livePresenceRoute.js';
 import { DECISION_PATHS } from '../packages/mistri/src/server/http/decisionRoutes.js';
 import { PAGE_LOAD_PATH } from '../packages/engine/src/shared/pageRoutes.js';
 import { TENANT_BOOT_PATH, TENANT_ENTER_PATH } from '../packages/mistri/src/shared/tenantBoot.js';
@@ -4336,6 +4337,12 @@ function fenceDoors(): Record<string, Door> {
     [LIVE_PATH]: {
       elsewhere: ['tenant-live.test.ts', 'a tenant member is told of changes in their own tenant and scope, and of none in another'],
     },
+    [LIVE_PRESENCE_PATH]: {
+      elsewhere: [
+        'wave-4-v110-live-presence.test.ts',
+        'handleTenantLivePresence strictly isolates tenants and enforces read grants and doorRefusal',
+      ],
+    },
     [`${SUPPORT_HTTP_ROOT}/open`]: {
       elsewhere: [
         'tenant-support-elevation.test.ts',
@@ -4377,6 +4384,7 @@ const fenceServed = () =>
     APP_FLAG_VALUES_PATH,
     EXPERIMENT_EXPOSURES_PATH,
     LIVE_PATH,
+    LIVE_PRESENCE_PATH,
     ...SUPPORT_HTTP_OPERATIONS.map((operation) => `${SUPPORT_HTTP_ROOT}/${operation}`),
   ]);
 const fenceGets = () =>
@@ -4388,6 +4396,7 @@ const fenceGets = () =>
     SUPPORT_SESSIONS_PATH,
     APP_FLAG_VALUES_PATH,
     LIVE_PATH,
+    LIVE_PRESENCE_PATH,
   ]);
 
 test('the tenant host serves exactly the routes its gate names, and each has a cross-tenant case', async (t) => {
@@ -4399,6 +4408,7 @@ test('the tenant host serves exactly the routes its gate names, and each has a c
   assert.deepEqual(terms(gateText[1]!), [
     'flagValues',
     'live',
+    'livePresenceGet',
     "path === '/api/schema'",
     "path === '/api/tenant/bootstrap'",
     'metadataGets.has(path)',
@@ -4419,6 +4429,7 @@ test('the tenant host serves exactly the routes its gate names, and each has a c
     'flagValues',
     'flagExposures',
     'live',
+    'livePresence',
   ]);
   for (const said of [
     'let control = controls.has(path);',
@@ -4426,6 +4437,7 @@ test('the tenant host serves exactly the routes its gate names, and each has a c
     'const flagValues = path === APP_FLAG_VALUES_PATH &&',
     'const flagExposures = path === EXPERIMENT_EXPOSURES_PATH &&',
     'const live = path === LIVE_PATH;',
+    'const livePresence = path === LIVE_PRESENCE_PATH;',
     'TENANT_COMMAND_ROUTES as commands',
     'TENANT_CONTROL_ROUTES as controls',
     'TENANT_METADATA_GETS as metadataGets',

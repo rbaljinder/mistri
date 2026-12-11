@@ -663,7 +663,8 @@ describe('M8: PostgresAdapter runView/countView clock-dependent cache skip and p
       instant = '2026-01-02T00:00:00Z';
       await adapter.runView(clockView, 0);
       await adapter.countView(clockView, 100);
-      const cacheMaps = adapter as unknown as { compiledViews: Map<string, unknown>; compiledViewCounts: Map<string, unknown> };
+      const cacheMaps = (adapter as unknown as { views: { compiledViews: Map<string, unknown>; compiledViewCounts: Map<string, unknown> } })
+        .views;
       assert.equal(cacheMaps.compiledViews.size, 0, 'clock-dependent runView must not be cached');
       assert.equal(cacheMaps.compiledViewCounts.size, 0, 'clock-dependent countView must not be cached');
       assert.match(seenSql[0]!, /2026-01-01T00:00:00Z/);

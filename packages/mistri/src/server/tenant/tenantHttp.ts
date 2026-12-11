@@ -326,10 +326,11 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
       const flagExposures = path === EXPERIMENT_EXPOSURES_PATH && flagHttpRequest()?.request === req;
       const live = path === LIVE_PATH;
       const livePresence = path === LIVE_PRESENCE_PATH;
+      const livePresenceGet = livePresence && (req.method === 'GET' || req.method === 'HEAD');
       const get =
         flagValues ||
         live ||
-        (livePresence && (req.method === 'GET' || req.method === 'HEAD')) ||
+        livePresenceGet ||
         path === '/api/schema' ||
         path === '/api/tenant/bootstrap' ||
         metadataGets.has(path) ||
@@ -380,6 +381,7 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
               ...(selected ? (platform ? ['realm'] : onSupport ? ['realm', 'tenant'] : ['tenant']) : []),
               ...(suggested ? ['table'] : []),
               ...(live ? ['after'] : []),
+              ...(livePresenceGet ? ['table', 'key', 'tabId'] : []),
             ].includes(key),
         ) ||
         url.searchParams.getAll('app').length !== 1 ||
@@ -416,7 +418,7 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
       let assertion: TenantContextAssertion | undefined = control ? undefined : leaseAssertion(req);
       if (!control && !assertion) return invalid();
       let input =
-        get || flagExposures
+        get || flagExposures || livePresence
           ? {}
           : await body(
               req,
@@ -434,7 +436,7 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
                           ? BRANDING_SAVE_BODY
                           : 262144,
             );
-      if (!get && !flagExposures) tenantRouteBody(path, input);
+      if (!get && !flagExposures && !livePresence) tenantRouteBody(path, input);
       assertActive();
       if (req.aborted || res.destroyed) return denyTenant();
       if (path === '/api/tenant/bootstrap') {
