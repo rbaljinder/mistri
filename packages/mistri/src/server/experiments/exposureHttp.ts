@@ -75,7 +75,11 @@ export function createExperimentExposureHttp(options: ExperimentExposureHttpOpti
   const { receipts, store, withOwner } = options;
   const appId = identifier(options.appId),
     environment = identifier(options.environment);
-  const bound = captureTenantData(options.bound),
+  const { allowsHost, ...plainBound } = options.bound;
+  const bound: Bound = Object.freeze({
+      ...captureTenantData(plainBound),
+      ...(typeof allowsHost === 'function' ? { allowsHost } : {}),
+    }),
     mount = options.mount ?? '';
   ensure(mount === '' || /^\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+$/.test(mount));
   ensure(typeof withOwner === 'function');

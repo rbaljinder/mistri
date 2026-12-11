@@ -155,7 +155,9 @@ describe('Wave 5b: ui.pwa DSL parsing, validation & schema', () => {
     const pwaSchema = schema.$defs.ui.properties.pwa;
     assert.equal(pwaSchema.oneOf.length, 2);
     assert.equal(pwaSchema.oneOf[0]?.type, 'boolean');
-    const offlineProps = (pwaSchema.oneOf[1]?.properties as { offline: { properties: Record<string, unknown> } }).offline.properties;
+    const objProps = pwaSchema.oneOf[1]?.properties as { offline?: { properties: Record<string, unknown> } } | undefined;
+    assert.ok(objProps?.offline);
+    const offlineProps = objProps.offline.properties;
     assert.deepEqual(Object.keys(offlineProps).sort(), ['maxAgeMs', 'maxEntries', 'queue', 'reads']);
   });
 });

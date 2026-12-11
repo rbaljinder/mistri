@@ -65,8 +65,12 @@ function mutation(body: unknown, id: string, route: string): FlagManagementChang
 /** Returns false only outside its reserved target mount. No experiment results
  * or decisions transport is installed before an evidence owner exists. */
 export function createFlagHttp(options: { target: FlagDeploymentTarget; bound: Bound; mount?: string }) {
+  const { allowsHost, ...plainBound } = options.bound;
   const target = options.target,
-    bound = captureTenantData(options.bound),
+    bound: Bound = Object.freeze({
+      ...captureTenantData(plainBound),
+      ...(typeof allowsHost === 'function' ? { allowsHost } : {}),
+    }),
     mount = options.mount ?? '';
   if (mount !== '' && !/^\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+$/.test(mount)) throw new FlagInputInvalid();
   const base = `${mount}/api/flags`;

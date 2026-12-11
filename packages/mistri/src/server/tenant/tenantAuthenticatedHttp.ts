@@ -309,18 +309,21 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
     const baseBound = originalBinding();
     const allowsWithCustomDomains = (host: string) =>
       Boolean(originalBinding().allowsHost?.(host)) || Boolean(customDomainBridge?.allowsHost(host));
-    const dataBound: Bound = Object.freeze({ ...baseBound, allowsHost: allowsWithCustomDomains });
-    const binding = (): Bound => {
-      originalBinding();
-      return dataBound;
-    };
+    const dataBound: Bound = { ...baseBound, allowsHost: allowsWithCustomDomains };
     /* The public doors' boundary: the host's, with the proxies whose forwarded address names a visitor, as the App API's
        is given its own (`api.trustedProxies`); the tenant binding itself takes none. */
     const publicBound: Bound = {
-      ...dataBound,
+      ...baseBound,
+      allowsHost: allowsWithCustomDomains,
       ...((raw.trustedProxies as readonly ProxyRange[] | undefined)?.length
         ? { trustedProxies: captureTenantData(raw.trustedProxies) as readonly ProxyRange[] }
         : {}),
+    };
+    const binding = (): Bound => {
+      const live = originalBinding();
+      if (dataBound.port !== live.port) dataBound.port = live.port;
+      if (publicBound.port !== live.port) publicBound.port = live.port;
+      return Object.freeze({ ...live, allowsHost: allowsWithCustomDomains });
     };
     // `platformSources` travels with the source it belongs to: an App that
     // declares one is refused without it (tenantEnrollment's capture).
@@ -524,9 +527,15 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
       });
     }
     const fallbackEmailService = !mailRuntime && raw.registry ? emailConfigOf(raw.registry as Registry) : undefined;
+    const preboundEmailTransport =
+      fallbackEmailService && raw.registry
+        ? (raw.registry as Registry).serviceState('email', () => ({ transport: undefined as ReturnType<typeof emailOf> })).transport
+        : undefined;
     const platformEmailFallback = fallbackEmailService
       ? createTenantPlatformEmailFallback({
-          service: fallbackEmailService,
+          ...(preboundEmailTransport
+            ? { transport: preboundEmailTransport, platformFrom: fallbackEmailService.from }
+            : { service: fallbackEmailService }),
           appName: loaded.app.name,
           hasTenantMailJobs: false,
           environment: (raw.registry as Registry).environment,
@@ -1469,6 +1478,7 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
       req.once('error', () => {});
       let dispatchedMutation = false;
       const work = async () => {
+        binding();
         await customDomainBridge?.ensureRequestIntent(req);
         /* A host's page on another origin (embed/crossOrigin.ts): its preflight
            answered, its bearer read as the session it stands for, and its

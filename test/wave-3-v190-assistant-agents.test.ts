@@ -1674,9 +1674,11 @@ describe('Wave 3.2 — @mistriwork/mistri/agents Runner, SQLite + PostgreSQL Per
 
   test('Live PostgreSQL agent session store persistence & auto-resume', { skip: liveSkip('postgres', LIVE_PG) }, async (t) => {
     const store = await openPostgresAgentSessionStore(LIVE_PG!, { provision: true });
-    t.after(() => store.close());
     const sid = `w3_live_${randomUUID().slice(0, 8)}`;
-    t.after(() => store.deleteSession(sid));
+    t.after(async () => {
+      await store.deleteSession(sid).catch(() => {});
+      await store.close();
+    });
     await store.saveSession({
       id: sid,
       cwd: '/workspace',

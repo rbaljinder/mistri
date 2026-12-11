@@ -53,7 +53,11 @@ interface FlagValuesHttpOptions {
 
 export function createFlagValuesHttp(options: FlagValuesHttpOptions) {
   const { appId, environment } = normalizeFlagScope({ appId: options.appId, environment: options.environment, tenantId: null });
-  const bound = captureTenantData(options.bound),
+  const { allowsHost, ...plainBound } = options.bound;
+  const bound: Bound = Object.freeze({
+      ...captureTenantData(plainBound),
+      ...(typeof allowsHost === 'function' ? { allowsHost } : {}),
+    }),
     withCapture = options.withCapture,
     mount = options.mount ?? '';
   if (mount !== '' && !/^\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+$/.test(mount)) throw new Error('Invalid flag values mount.');

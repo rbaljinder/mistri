@@ -417,7 +417,12 @@ export async function moveTenantShard(options: MoveTenantShardOptions): Promise<
     let fenceAcquired = false;
     let targetCommitted = false;
     let directoryFlipped = false;
-    const copiedEntries: Array<{ spec: ResolvedTenantTable; rows: Record<string, unknown>[] }> = [];
+    const targetSchema = await targetAdapter.introspect();
+    const targetTableIdByName = new Map<string, string>();
+    for (const table of targetSchema.tables) {
+      if (!table.isView) targetTableIdByName.set(table.name, table.id);
+    }
+    const copiedEntries: Array<{ spec: ResolvedTenantTable; targetTableId: string; rows: Record<string, unknown>[] }> = [];
 
     try {
       // (a) Mark tenant `migrating` in shard directory and acquire write fence.
@@ -431,7 +436,8 @@ export async function moveTenantShard(options: MoveTenantShardOptions): Promise<
       // Read all tenant rows per table from source (in FK-topological order).
       for (const spec of orderedTables) {
         const rows = await readAllTenantRows(sourceAdapter, spec, tenantId, batchSize);
-        copiedEntries.push({ spec, rows });
+        const targetTableId = targetTableIdByName.get(spec.table) ?? spec.tableId;
+        copiedEntries.push({ spec, targetTableId, rows });
       }
 
       // (b) Copy all tenant rows into target shard transactionally in FK-topological batches.
@@ -444,7 +450,7 @@ export async function moveTenantShard(options: MoveTenantShardOptions): Promise<
               for (const col of entry.spec.columns) {
                 if (row[col] !== undefined) values[col] = row[col] as string | number | boolean | null;
               }
-              await tx.insert({ table: entry.spec.tableId, values });
+              await tx.insert({ table: entry.targetTableId, values });
             }
           }
           await options.onAfterCopyTable?.(entry.spec.table, entry.rows.length);
@@ -458,7 +464,7 @@ export async function moveTenantShard(options: MoveTenantShardOptions): Promise<
       for (const entry of copiedEntries) {
         const filter = tenantFilter(entry.spec.tenantColumn, tenantId);
         const sourceCount = await sourceAdapter.count(entry.spec.tableId, filter);
-        const targetCount = await targetAdapter.count(entry.spec.tableId, filter);
+        const targetCount = await targetAdapter.count(entry.targetTableId, filter);
         if (targetCount !== sourceCount || targetCount !== entry.rows.length) {
           throw new Error(
             `Row count verification failed for table "${entry.spec.table}": source=${sourceCount}, copied=${entry.rows.length}, target=${targetCount}.`,
@@ -511,7 +517,13 @@ export async function moveTenantShard(options: MoveTenantShardOptions): Promise<
     } catch (error) {
       // (e) Clean rollback: remove copied target rows and restore source directory mapping/status.
       if (targetCommitted && targetAdapter) {
-        await deleteCopiedRows(targetAdapter, copiedEntries).catch(() => {});
+        await deleteCopiedRows(
+          targetAdapter,
+          copiedEntries.map((entry) => ({
+            spec: { ...entry.spec, tableId: entry.targetTableId },
+            rows: entry.rows,
+          })),
+        ).catch(() => {});
       }
       if (directoryFlipped) {
         await directory.moveTenantPlacement(tenantId, sourceShardId, originalStatus).catch(() => {});
