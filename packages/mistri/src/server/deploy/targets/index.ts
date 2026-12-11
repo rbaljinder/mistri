@@ -3,7 +3,7 @@
  */
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { CONFIG_FILE } from '../config.js';
+import { findBaseDeployConfigFile } from '../environments.js';
 import type { DeployConfig, DeployFlags, DeployTargetName } from '../types.js';
 import { cloudflareAdapter } from './cloudflare.js';
 import { cloudrunAdapter } from './cloudrun.js';
@@ -45,7 +45,7 @@ export function resolveDeployDir(flags: Pick<DeployFlags, 'dir' | 'dirExplicit' 
   if (flags.dirExplicit) return flags.dir;
   if (flags.target) return resolve(ADAPTERS[flags.target].defaultDir);
   const found = DEPLOY_TARGETS.map((name) => ({ name, dir: resolve(ADAPTERS[name].defaultDir) })).filter(({ dir }) =>
-    existsSync(join(dir, CONFIG_FILE)),
+    Boolean(findBaseDeployConfigFile(dir)),
   );
   if (found.length === 1) return found[0].dir;
   if (found.length > 1) {

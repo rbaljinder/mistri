@@ -49,7 +49,14 @@ import { decisionHandlers } from '../decide/decideHost.js';
 import { connectionFailure } from '../storeConnection.js';
 import { workflowJobId } from '../workflows/workflowKeys.js';
 import { createWorkflowOperator, type WorkflowOperator } from '../workflows/workflowOperator.js';
-import { deliveryQueueOperator, jobQueueOperator, type DeliveryQueueOperator, type JobQueueOperator } from '../operations/queueOperator.js';
+import {
+  deliveryQueueOperator,
+  jobQueueOperator,
+  jobScheduleOperator,
+  type DeliveryQueueOperator,
+  type JobQueueOperator,
+  type JobScheduleOperator,
+} from '../operations/queueOperator.js';
 import { RUNTIME_STORE_POOL } from '@mistriwork/engine/adapters/connectionBudget.js';
 import { sharedPgConnections } from '@mistriwork/engine/adapters/postgresPool.js';
 import type { CommandJournalAppScope } from '../../adapters/commands/commandJournalTypes.js';
@@ -170,6 +177,8 @@ export interface JobHost {
   readiness(): readonly ReadinessCheckInput[];
   /** The instances an operator may list, cancel and retry; present when the module declares workflows. */
   readonly workflows?: WorkflowOperator;
+  /** Declared recurring jobs (`every` / `defineScheduledReport`) and bounded manual triggering; present when the module declares `every` jobs. */
+  readonly schedules?: JobScheduleOperator;
   /** The job store and each delivery destination, as an operator lists and redrives them (the Console's Operations room). */
   readonly queue: Readonly<{ jobs: JobQueueOperator; deliveries: readonly DeliveryQueueOperator[] }>;
   /** One cycle: each publisher delivers what is due, then the runner claims. True when anything moved. */
@@ -921,8 +930,13 @@ export async function openJobHost(options: JobHostOptions): Promise<JobHost> {
     waited = 0;
   };
 
+  const hasDeclaredSchedules = [...module.jobs.values()].some((job) => job.every !== undefined);
+
   return Object.freeze({
     ...(workflows ? { workflows: createWorkflowOperator({ workflows, jobs, appId: deployment.appId, now, wake: () => wake() }) } : {}),
+    ...(hasDeclaredSchedules
+      ? { schedules: jobScheduleOperator({ appId: deployment.appId, module, store: jobs, now, wake: () => wake(), paused: manual }) }
+      : {}),
     queue: Object.freeze({
       jobs: jobQueueOperator(jobs, now, () => wake()),
       deliveries: Object.freeze(deliveries.map(({ kind, name, store }) => deliveryQueueOperator(kind, name, store, now, () => wake()))),

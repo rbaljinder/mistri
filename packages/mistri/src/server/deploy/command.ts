@@ -5,6 +5,7 @@
 import { resolve } from 'node:path';
 import { DEPLOY_USAGE, parseDeployArgs } from './args.js';
 import { readConfig, withProfile } from './config.js';
+import { formatDeployDoctorReport, runDeployDoctor, type DeployDoctorOptions } from './doctor.js';
 import { appNameOf, readConfigText, targetEnvNeeds, writeTargetFiles } from './init.js';
 import { logs, rollback, status, verify } from './manage.js';
 import { makePlan } from './plan.js';
@@ -22,6 +23,8 @@ export async function runDeployCommand(
     env?: (name: string) => string | undefined;
     /** The App's name, for the target service's name; absent, the App is loaded (init.ts appNameOf). */
     appName?: (request: { app: string; appEntry?: string }) => Promise<string | undefined>;
+    /** Optional test/caller overrides for `mistri deploy doctor` (processEnv, cwd, reachability seams). */
+    doctor?: Partial<DeployDoctorOptions>;
   } = {},
 ): Promise<number> {
   if (!argv.length || argv[0] === '--help' || argv[0] === '-h') {
@@ -105,6 +108,31 @@ export async function runDeployCommand(
       return 0;
     }
 
+    if (word === 'doctor') {
+      if (words.length > 2) {
+        console.error(`mistri deploy: doctor takes at most one target argument. ${DEPLOY_USAGE}`);
+        return 2;
+      }
+      const positionalTarget = targetWord !== undefined ? normalizeDeployTarget(targetWord) : undefined;
+      if (targetWord !== undefined && !positionalTarget) {
+        console.error(`mistri deploy: doctor takes target ${DEPLOY_TARGETS.join(', ')} (or cloud-run). ${DEPLOY_USAGE}`);
+        return 2;
+      }
+      if (positionalTarget && flags.target && positionalTarget !== flags.target) {
+        console.error(`mistri deploy: conflicting targets "${targetWord}" and "--target ${flags.target}".`);
+        return 2;
+      }
+      const report = await runDeployDoctor({
+        ...(flags.dirExplicit ? { dir: flags.dir, dirExplicit: true } : {}),
+        ...((positionalTarget ?? flags.target) ? { target: positionalTarget ?? flags.target } : {}),
+        ...(flags.env ? { env: flags.env } : {}),
+        ...(request.config ? { configPath: request.config } : {}),
+        ...seams.doctor,
+      });
+      console.log(flags.json ? JSON.stringify(report, null, 2) : formatDeployDoctorReport(report));
+      return report.ok ? 0 : 1;
+    }
+
     if (word === 'plan') {
       if (words.length > 2) {
         console.error(`mistri deploy: plan takes at most one target argument. ${DEPLOY_USAGE}`);
@@ -123,6 +151,7 @@ export async function runDeployCommand(
         positionalTarget ?? flags.target ?? detectTargetInDir(resolveDeployDir({ dir: flags.dir, dirExplicit: flags.dirExplicit }));
       const desired = readDesiredPlanSnapshot(resolvedTarget, {
         ...(flags.dirExplicit ? { dir: flags.dir, dirExplicit: true } : {}),
+        ...(flags.env ? { env: flags.env } : {}),
       });
       const current = flags.current !== undefined ? parseCurrentPlanSnapshot(flags.current) : undefined;
       const diff = computeDeployPlanDiff(desired, current);
@@ -139,7 +168,7 @@ export async function runDeployCommand(
       return 2;
     }
     const resolvedFlags: DeployFlags = { ...flags, dir: resolveDeployDir(flags) };
-    const config: DeployConfig = { ...readConfig(resolvedFlags.dir), ...request };
+    const config: DeployConfig = { ...readConfig(resolvedFlags.dir, process.env, resolvedFlags.env), ...request };
     const makeRunner = seams.runner ?? (async (f, c) => (await import('./effects.js')).realRunner(f, c));
     const runner = await makeRunner(resolvedFlags, config);
     if (word === 'status') return await status(runner, resolvedFlags);

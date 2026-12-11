@@ -161,6 +161,7 @@ export function openTenantLiveStream(options: {
   resolve: () => Promise<LiveAuthority>;
   headers: Readonly<Record<string, string>>;
   off?: readonly string[];
+  presence?: import('../live/liveStream.js').LiveStreamPresenceOptions;
 }): Promise<void> {
   return openLiveStream({
     req: options.req,
@@ -172,5 +173,6 @@ export function openTenantLiveStream(options: {
     resolve: async () => [await options.resolve()],
     headers: options.headers,
     ...(options.off?.length ? { off: options.off } : {}),
+    ...(options.presence ? { presence: options.presence } : {}),
   });
 }

@@ -303,6 +303,13 @@ interface RecordSlots {
     key: Readonly<Record<string, unknown>> | undefined,
     onLanded: () => void,
   ) => { adorn?: FieldAdornment; held: readonly string[]; notice?: ReactNode };
+  /** Live teammates viewing or editing this record (RecordPresence.tsx), fetched on demand only when live presence is active. */
+  RecordPresence?: ComponentType<{
+    table: string;
+    recordKey: Readonly<Record<string, unknown>>;
+    mode?: 'viewing' | 'editing';
+    connection?: string | null;
+  }>;
 }
 
 /** A command run on one record: its outcome, a refusal already said where it was refused. */

@@ -49,7 +49,7 @@ The first line of the help says it: *mistri — the App framework: a few lines o
 | `mistri decide eval <name>` | measure a decision on settled records, and pin its model (see below) |
 | `mistri tenant init|grant|brand` | a tenant App's first boot: its realms, tenants, first operators and branding (see below) |
 | `mistri tenant clone|import|clock` | a tenant App's sandboxes: clone, import plan, dev clock (see below) |
-| `mistri deploy [init <cloudflare|cloudrun|ecs>|plan|status|verify|rollback|logs]` | an App on Cloudflare Containers, Google Cloud Run or AWS ECS Fargate (see below) |
+| `mistri deploy [init <cloudflare|cloudrun|ecs>|doctor|plan|status|verify|rollback|logs]` | an App on Cloudflare Containers, Google Cloud Run or AWS ECS Fargate (see below) |
 | `mistri completion <bash|zsh|fish>` | emit shell completion script for bash, zsh, or fish |
 | `mistri docs [topic]` | the App reference, offline: access, relationships, dates, dashboards, reload and restart, … |
 | `mistri agent init|status` | install or inspect the agent skill in a project (see below) |
@@ -825,12 +825,13 @@ Cloudflare Containers, Google Cloud Run, or AWS ECS Fargate.
 mistri deploy init <cloudflare|cloudrun|ecs> [--app <dir>] [--config <path>] [--commands <file>] [--jobs <file>]
                 [--policy <file>] [--app-entry <file>] [--out <dir>] [--dir <dir>] [--force]
 mistri deploy init --target <cloudflare|cloud-run|ecs> [--out <dir>] [--force]
-mistri deploy plan --target <cloudflare|cloud-run|ecs> [--dir <dir>] [--json]
-mistri deploy [--target <cloudflare|cloudrun|ecs>] [--dry-run] [--yes] [--allow-contract] [--allow-dirty]
+mistri deploy doctor [--target <cloudflare|cloud-run|ecs>] [--env <name>] [--config <path>] [--dir <dir>] [--json]
+mistri deploy plan --target <cloudflare|cloud-run|ecs> [--env <name>] [--dir <dir>] [--json]
+mistri deploy [--target <cloudflare|cloudrun|ecs>] [--env <name>] [--dry-run] [--yes] [--allow-contract] [--allow-dirty]
                 [--migrate-url <url>] [--migrations <dir>] [--connection-limit <n>] [--verbose]
                 [--backup-check <cmd>] [--smoke <cmd>] [--roll-timeout <minutes>] [--dir <dir>]
-mistri deploy verify [--target <cloudflare|cloudrun|ecs>] [--roll] [--roll-timeout <minutes>] [--smoke <cmd>] [--dir <dir>]
-mistri deploy status | rollback [<deploy-id>] [--dry-run] | logs [--target <cloudflare|cloudrun|ecs>] [--dir <dir>]
+mistri deploy verify [--target <cloudflare|cloudrun|ecs>] [--env <name>] [--roll] [--roll-timeout <minutes>] [--smoke <cmd>] [--dir <dir>]
+mistri deploy status | rollback [<deploy-id>] [--dry-run] | logs [--target <cloudflare|cloudrun|ecs>] [--env <name>] [--dir <dir>]
 
 init writes deploy/<target>/ (Cloudflare: wrangler.jsonc, src/index.ts against
 @mistriwork/cloudflare, package.json; Cloud Run: cloudrun.json and service.yaml
@@ -838,7 +839,14 @@ with minInstances 1 and an 8s shutdown grace; ECS Fargate: ecs.json and
 task-definition.template.json with ARM64 and 30s stopTimeout) plus
 mistri-deploy.json, naming every secret mistri.json reads; with --target it
 generates a pinned GitHub Actions workflow (.github/workflows/deploy-mistri.yml)
-with OIDC/secret placeholders and /readyz smoke verification. plan computes a
+with OIDC/secret placeholders and /readyz smoke verification. doctor runs
+non-destructive preflight checks across Cloudflare, Cloud Run, and ECS (config
+and --env overlay validity, Dockerfile hardening hints, required secret presence
+with values redacted, database dialect/URL validation, target contracts, and
+/readyz + /healthz probes), exiting 0 on pass/warn or 1 on any failure. --env
+<name> (e.g. staging, production) deep-merges an inline "environments.<name>"
+block or companion mistri.deploy.<name>.json overlay onto the base deploy config
+while rejecting unknown keys and prototype pollution. plan computes a
 deterministic offline deployment diff (image/digest, compute, env/secret keys
 with values redacted, traffic) without requiring live cloud credentials. What
 mistri.json's app block names (the App, its config, entry, commands, jobs and
@@ -1164,6 +1172,7 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--dockerfile` | [Building an App for production](#building-an-app-for-production) |
 | `--drain-delay` | [Options](#options) |
 | `--dry-run` | [Changing the schema](#changing-the-schema), [Starting flows on records already there](#starting-flows-on-records-already-there), [Rotating sealing keys](#rotating-sealing-keys), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies), [Deploying an App](#deploying-an-app) |
+| `--env` | [Deploying an App](#deploying-an-app) |
 | `--errors` | [Watching what a --dev server did](#watching-what-a---dev-server-did) |
 | `--evals` | [Commands](#commands) |
 | `--explorer` | [Commands](#commands), [Scaffolding an App API declaration from an existing App](#scaffolding-an-app-api-declaration-from-an-existing-app) |

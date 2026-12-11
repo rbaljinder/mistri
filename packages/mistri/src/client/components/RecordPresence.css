@@ -1,0 +1,54 @@
+/* Compact record presence pill and soft-lock indicator, loaded lazily only when live presence is active. */
+@layer components {
+  .record-presence {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex: none;
+    max-width: 100%;
+    padding: var(--space-1) var(--space-3) var(--space-1) var(--space-1h);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--raised);
+    color: var(--ink-muted);
+    font: 500 var(--text-xs)/1 var(--sans);
+    white-space: nowrap;
+  }
+
+  .record-presence.is-editing {
+    border-color: color-mix(in srgb, var(--status-warning) 36%, var(--line));
+    background: color-mix(in srgb, var(--status-warning) 10%, var(--surface));
+    color: var(--status-warning);
+  }
+
+  .record-presence-badges {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    flex: none;
+  }
+
+  .record-presence-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: var(--space-5);
+    height: var(--space-5);
+    padding: 0 var(--space-1);
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+    font: 600 var(--text-2xs)/1 var(--sans);
+    letter-spacing: 0.02em;
+  }
+
+  .record-presence-badge.is-editing {
+    background: color-mix(in srgb, var(--status-warning) 18%, var(--surface));
+    color: var(--status-warning);
+  }
+
+  .record-presence-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}

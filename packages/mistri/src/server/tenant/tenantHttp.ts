@@ -95,6 +95,8 @@ import { handleTenantHttpError } from './tenantHttpError.js';
 import { attributeWrites } from '@mistriwork/engine/adapters/writeAttribution.js';
 import type { TenantTokenService } from './tenantTokenService.js';
 import { answerLiveOff, LIVE_PATH } from '../live/liveRoute.js';
+import { defaultLivePresenceRegistry, livePresenceEnabled, tenantScopeKey } from '../live/livePresence.js';
+import { handleTenantLivePresence, LIVE_PRESENCE_PATH } from '../live/livePresenceRoute.js';
 import { liveOffResources, liveSyncOn } from '../live/liveBinding.js';
 import { trackingReads } from '../live/liveReads.js';
 import type { RoomInput } from '../http/firstPaintRooms.js';
@@ -323,9 +325,12 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
       const flagValues = path === APP_FLAG_VALUES_PATH && flagHttpRequest()?.request === req;
       const flagExposures = path === EXPERIMENT_EXPOSURES_PATH && flagHttpRequest()?.request === req;
       const live = path === LIVE_PATH;
+      const livePresence = path === LIVE_PRESENCE_PATH;
+      const livePresenceGet = livePresence && (req.method === 'GET' || req.method === 'HEAD');
       const get =
         flagValues ||
         live ||
+        livePresenceGet ||
         path === '/api/schema' ||
         path === '/api/tenant/bootstrap' ||
         metadataGets.has(path) ||
@@ -344,7 +349,8 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
         supportSessions ||
         flagValues ||
         flagExposures ||
-        live
+        live ||
+        livePresence
       ))
         return invalid(403);
       if (get ? req.method !== 'GET' && req.method !== 'HEAD' : req.method !== 'POST') return invalid(405);
@@ -375,6 +381,7 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
               ...(selected ? (platform ? ['realm'] : onSupport ? ['realm', 'tenant'] : ['tenant']) : []),
               ...(suggested ? ['table'] : []),
               ...(live ? ['after'] : []),
+              ...(livePresenceGet ? ['table', 'key', 'tabId'] : []),
             ].includes(key),
         ) ||
         url.searchParams.getAll('app').length !== 1 ||
@@ -411,7 +418,7 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
       let assertion: TenantContextAssertion | undefined = control ? undefined : leaseAssertion(req);
       if (!control && !assertion) return invalid();
       let input =
-        get || flagExposures
+        get || flagExposures || livePresence
           ? {}
           : await body(
               req,
@@ -429,7 +436,7 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
                           ? BRANDING_SAVE_BODY
                           : 262144,
             );
-      if (!get && !flagExposures) tenantRouteBody(path, input);
+      if (!get && !flagExposures && !livePresence) tenantRouteBody(path, input);
       assertActive();
       if (req.aborted || res.destroyed) return denyTenant();
       if (path === '/api/tenant/bootstrap') {
@@ -543,6 +550,32 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
         await handler(req, res);
         return;
       }
+      if (livePresence) {
+        if (platform || onSupport) return invalid(404);
+        const session = await verified(req);
+        if (!session) return denyTenant();
+        const admitted = await withRequestInstant(appNow(), () =>
+          contexts.withContext(req, selectors, expected, (context: TenantReadContext) =>
+            tenantLiveGrants(context, app, ownership, appNow().getTime()),
+          ),
+        );
+        assertActive();
+        const readableTables = new Set<string>(admitted.value.tables.map((table) => table.id));
+        const displayName = session.identity.who || admitted.value.accountId;
+        await handleTenantLivePresence({
+          req,
+          res,
+          url,
+          bound,
+          app,
+          tenantId: admitted.value.tenantId,
+          accountId: admitted.value.accountId,
+          displayName,
+          readableTables,
+          headers: ownerHeaders(admitted.context),
+        });
+        return;
+      }
       if (live) {
         /* A member's own tenant only: the platform realm reads across tenants and a support visit is ledgered read by read, so neither follows changes. */
         if (platform || onSupport) return invalid(404);
@@ -581,6 +614,9 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
         assertActive();
         if (req.aborted || res.destroyed) return denyTenant();
         const cursor = url.searchParams.get('after') ?? undefined;
+        const tabHeader = typeof req.headers['x-mistri-tab'] === 'string' ? req.headers['x-mistri-tab'].trim() : undefined;
+        const tabQuery = url.searchParams.get('tabId')?.trim() || undefined;
+        const presenceTabId = tabHeader || tabQuery;
         await openTenantLiveStream({
           req,
           res,
@@ -596,6 +632,17 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
           },
           headers: ownerHeaders(first.context),
           off: liveOffResources(app),
+          ...(livePresenceEnabled(app)
+            ? {
+                presence: {
+                  registry: defaultLivePresenceRegistry(),
+                  appId: app.id,
+                  scopeKey: tenantScopeKey(first.grants.tenantId),
+                  accountId: first.grants.accountId,
+                  ...(presenceTabId ? { tabId: presenceTabId } : {}),
+                },
+              }
+            : {}),
         });
         /* The stream's probes and re-resolutions are this request's reads, verified against the account it named, until it closes. */
         if (res.destroyed || res.writableEnded) return;

@@ -2,16 +2,18 @@
  * `mistri deploy`'s words and flags. The App's own flags (the build request) override what `init` wrote.
  */
 import { resolve } from 'node:path';
+import { assertValidEnvironmentName } from './environments.js';
 import { DEFAULT_RESTART_TOKEN_ENV, DEFAULT_ROLL_TIMEOUT_MS, type DeployConfig, type DeployFlags } from './types.js';
 import { normalizeDeployTarget } from './workflow.js';
 
 export const DEPLOY_USAGE =
   'mistri deploy init <cloudflare|cloudrun|cloud-run|ecs> [--app <dir>] [--config <path>] [--commands <file>] [--jobs <file>] [--policy <file>] [--app-entry <file>] [--out <dir>] [--dir <dir>] [--force]\n' +
   '  mistri deploy init --target <cloudflare|cloud-run|ecs> [--out <dir>] [--force]\n' +
-  '  mistri deploy plan --target <cloudflare|cloud-run|ecs> [--current <json>] [--dir <dir>] [--json]\n' +
-  '  mistri deploy [--target <cloudflare|cloudrun|cloud-run|ecs>] [--dry-run] [--yes] [--allow-contract] [--allow-dirty] [--migrate-url <url>] [--migrations <dir>] [--connection-limit <n>] [--verbose] [--backup-check <cmd>] [--smoke <cmd>] [--roll-timeout <minutes>] [--dir <dir>]\n' +
-  '  mistri deploy verify [--target <cloudflare|cloudrun|cloud-run|ecs>] [--roll] [--roll-timeout <minutes>] [--smoke <cmd>] [--dir <dir>]\n' +
-  '  mistri deploy status | rollback [<deploy-id>] [--dry-run] | logs [--target <cloudflare|cloudrun|cloud-run|ecs>] [--dir <dir>]';
+  '  mistri deploy doctor [--target <cloudflare|cloud-run|ecs>] [--env <name>] [--config <path>] [--dir <dir>] [--json]\n' +
+  '  mistri deploy plan --target <cloudflare|cloud-run|ecs> [--env <name>] [--current <json>] [--dir <dir>] [--json]\n' +
+  '  mistri deploy [--target <cloudflare|cloudrun|cloud-run|ecs>] [--env <name>] [--dry-run] [--yes] [--allow-contract] [--allow-dirty] [--migrate-url <url>] [--migrations <dir>] [--connection-limit <n>] [--verbose] [--backup-check <cmd>] [--smoke <cmd>] [--roll-timeout <minutes>] [--dir <dir>]\n' +
+  '  mistri deploy verify [--target <cloudflare|cloudrun|cloud-run|ecs>] [--env <name>] [--roll] [--roll-timeout <minutes>] [--smoke <cmd>] [--dir <dir>]\n' +
+  '  mistri deploy status | rollback [<deploy-id>] [--dry-run] | logs [--target <cloudflare|cloudrun|cloud-run|ecs>] [--env <name>] [--dir <dir>]';
 
 /** The build request flags a deploy takes beside the command's own, by flag. */
 const REQUEST: Record<string, keyof DeployConfig> = {
@@ -65,6 +67,7 @@ export function parseDeployArgs(argv: string[], env: (name: string) => string | 
     else if (arg === '--json') flags.json = true;
     else if (arg === '--force') force = true;
     else if (arg === '--current') flags.current = value(i++, arg);
+    else if (arg === '--env') flags.env = assertValidEnvironmentName(value(i++, arg));
     else if (arg === '--dir') {
       flags.dir = resolve(value(i++, arg));
       flags.dirExplicit = true;

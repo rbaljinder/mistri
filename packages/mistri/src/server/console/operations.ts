@@ -23,7 +23,12 @@ import {
 } from '../../adapters/events/eventDeliveryTypes.js';
 import { JOB_STATES, JobRefusal, type JobInspection, type JobState } from '../../adapters/jobs/jobStoreTypes.js';
 import { captureAppAuthRuntime, type AppAuthRuntime } from '../auth/auth.js';
-import type { DeliveryQueueOperator, JobQueueOperator } from '../operations/queueOperator.js';
+import {
+  ScheduleRefusal,
+  type DeliveryQueueOperator,
+  type JobQueueOperator,
+  type JobScheduleOperator,
+} from '../operations/queueOperator.js';
 import { workflowOperationsReply } from '../operations/workflowOperationsHttp.js';
 import type { WorkflowOperator } from '../workflows/workflowOperator.js';
 import type { WorkflowState } from '../../adapters/workflows/workflowStoreTypes.js';
@@ -55,6 +60,8 @@ export interface ConsoleOperationsOwner {
   /** The App's own projection of the suite session. */
   readonly auth: AppAuthRuntime;
   readonly jobs?: JobQueueOperator;
+  /** Declared recurring `every` jobs & `defineScheduledReport` schedules, gated by `operations: ['jobs']`. */
+  readonly schedules?: JobScheduleOperator;
   readonly deliveries?: readonly DeliveryQueueOperator[];
   readonly workflows?: WorkflowOperator;
   readonly stores?: () => Promise<readonly ConsoleStoreStatus[]>;
@@ -157,6 +164,10 @@ export async function consoleOperationsApi(
   }>,
 ): Promise<boolean> {
   const { request, response, url, accountId, owners } = input;
+  const scheduleMatch = /^\/operations(?:\/apps)?\/([A-Za-z0-9_-]{1,64})\/schedules(?:\/([^/]+)\/run)?$/.exec(input.path);
+  if (scheduleMatch) {
+    return handleSchedulesApi(input, scheduleMatch[1]!, scheduleMatch[2]);
+  }
   const match =
     /^\/(operations|analytics)(?:\/([A-Za-z0-9_-]{1,64})(?:\/(jobs|deliveries|workflows|stores|summary)(?:\/(attempts|redrive|steps|cancel|retry))?)?)?$/.exec(
       input.path,
@@ -179,11 +190,13 @@ export async function consoleOperationsApi(
         continue;
       }
       const sections = SECTIONS.filter((name) => grants.has(name) && available(owner, name));
-      if (sections.length)
+      const hasSchedules = grants.has('jobs') && Boolean(owner.schedules);
+      if (sections.length || hasSchedules)
         apps.push({
           id: owner.appId,
           name: owner.name,
           sections,
+          ...(hasSchedules ? { schedules: true } : {}),
           ...(sections.includes('deliveries')
             ? { destinations: owner.deliveries!.map((item) => ({ id: item.id, kind: item.kind, name: item.name })) }
             : {}),
@@ -469,6 +482,130 @@ export async function consoleOperationsApi(
           : code === 'not_redrivable' || code === 'redrive_limit' || code === 'lease_held'
             ? 409
             : 400,
+        code === 'job_not_found' ? 'not_found' : code,
+      );
+    }
+    return refuse(response, 503, 'unavailable');
+  }
+}
+
+/**
+ * Schedules tab routes:
+ * - `GET /api/console/operations/apps/:appId/schedules` (and `/operations/:appId/schedules`)
+ * - `POST /api/console/operations/apps/:appId/schedules/:name/run` (and `/operations/:appId/schedules/:name/run`)
+ *
+ * Strictly gated by the target App's own `operations: ['jobs']` grant, never by
+ * Console `admitted` alone. Writes check `x-mistri-account`, re-verify the grant
+ * after reading the JSON body, and call `acknowledged()` on commit.
+ */
+async function handleSchedulesApi(
+  input: Readonly<{
+    request: IncomingMessage;
+    response: ServerResponse;
+    url: URL;
+    accountId: string;
+    owners: readonly ConsoleOperationsOwner[];
+    acknowledged: () => void;
+  }>,
+  appId: string,
+  rawName: string | undefined,
+): Promise<boolean> {
+  const { request, response, url, accountId, owners } = input;
+  const method = request.method ?? 'GET';
+  const reading = method === 'GET' || method === 'HEAD';
+  const owner = owners.find((item) => item.appId === appId);
+  if (!owner) return refuse(response, 403, 'not_granted');
+  const first = await grantsIn(owner, request, accountId);
+  if (!first.grants.has('jobs')) return refuse(response, 403, 'not_granted');
+  if (!owner.schedules) return refuse(response, 404, 'unavailable');
+
+  if (rawName === undefined) {
+    if (!reading) return refuse(response, 405, 'invalid_request');
+    if (!single(url, [])) return refuse(response, 400, 'invalid_request');
+    try {
+      const rows = await owner.schedules.list();
+      send(response, 200, {
+        ok: true,
+        schedules: rows.map((row) => ({
+          name: row.name,
+          every: row.every,
+          timezone: row.timezone,
+          command: row.command,
+          ...(row.reportFormat !== undefined ? { reportFormat: row.reportFormat } : {}),
+          ...(row.reportTarget !== undefined ? { reportTarget: row.reportTarget } : {}),
+          ...(row.realm !== undefined ? { realm: row.realm } : {}),
+          nextRunAt: row.nextRunAt,
+          lastRunAt: row.lastRunAt,
+          lastState: row.lastState,
+          ...(row.paused !== undefined ? { paused: row.paused } : {}),
+        })),
+      });
+      return true;
+    } catch {
+      return refuse(response, 503, 'unavailable');
+    }
+  }
+
+  if (method !== 'POST') return refuse(response, 405, 'invalid_request');
+  if (!single(url, [])) return refuse(response, 400, 'invalid_request');
+  if (request.headers['x-mistri-account'] !== accountId) return refuse(response, 409, 'account_changed');
+
+  let name: string;
+  try {
+    name = decodeURIComponent(rawName);
+  } catch {
+    return refuse(response, 400, 'invalid_request');
+  }
+  if (!KEY.test(name)) return refuse(response, 400, 'invalid_request');
+
+  let body: Record<string, unknown> = {};
+  try {
+    body = (await readJson(request, 4_096)) as Record<string, unknown>;
+  } catch (error) {
+    if (error instanceof HttpError) return refuse(response, 400, 'invalid_request');
+    throw error;
+  }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return refuse(response, 400, 'invalid_request');
+  const keys = Object.keys(body);
+  if (keys.some((key) => key !== 'tenantId')) return refuse(response, 400, 'invalid_request');
+  const tenantId = body.tenantId;
+  if (tenantId !== undefined && (typeof tenantId !== 'string' || !KEY.test(tenantId))) {
+    return refuse(response, 400, 'invalid_request');
+  }
+
+  // Re-verify the App's jobs grant after reading the request body so a revoked role cannot act on a held request.
+  const again = await grantsIn(owner, request, accountId);
+  if (!again.grants.has('jobs')) return refuse(response, 403, 'not_granted');
+
+  try {
+    const result = await owner.schedules.run(name, {
+      operator: accountId,
+      ...(tenantId !== undefined ? { tenantId } : {}),
+    });
+    input.acknowledged();
+    send(response, 200, {
+      ok: true,
+      jobId: result.jobId,
+      idempotencyKey: result.idempotencyKey,
+      enqueuedAt: result.enqueuedAt,
+      schedule: result.schedule,
+      ...(result.state !== undefined ? { state: result.state } : {}),
+      ...(result.code !== undefined ? { code: result.code } : {}),
+    });
+    return true;
+  } catch (error) {
+    if (error instanceof ScheduleRefusal) {
+      return refuse(
+        response,
+        error.code === 'not_found' ? 404 : error.code === 'paused' ? 409 : error.code === 'unavailable' ? 503 : 400,
+        error.code,
+      );
+    }
+    if (error instanceof JobRefusal) {
+      const code = error.code;
+      return refuse(
+        response,
+        code === 'job_not_found' ? 404 : code === 'lease_held' ? 409 : 400,
         code === 'job_not_found' ? 'not_found' : code,
       );
     }

@@ -1000,10 +1000,12 @@ mistri build [--app <dir>] [--app-entry <file>] [--out <dir>]
 
 mistri deploy init <cloudflare|cloudrun|ecs> [--app <dir>] [--config <path>] [--commands <file>] [--jobs <file>]
                 [--policy <file>] [--app-entry <file>] [--out <dir>] [--dir <dir>] [--force]
-mistri deploy [--target <cloudflare|cloudrun|ecs>] [--dry-run] [--yes] [--allow-contract] [--allow-dirty]
+mistri deploy doctor [--target <cloudflare|cloud-run|ecs>] [--env <name>] [--config <path>] [--dir <dir>] [--json]
+mistri deploy plan --target <cloudflare|cloud-run|ecs> [--env <name>] [--dir <dir>] [--json]
+mistri deploy [--target <cloudflare|cloudrun|ecs>] [--env <name>] [--dry-run] [--yes] [--allow-contract] [--allow-dirty]
                 [--migrate-url <url>] [--migrations <dir>] [--connection-limit <n>] [--verbose]
                 [--backup-check <cmd>] [--smoke <cmd>] [--roll-timeout <minutes>] [--dir <dir>]
-mistri deploy verify [--target <cloudflare|cloudrun|ecs>] [--roll] [--roll-timeout <minutes>] [--smoke <cmd>] [--dir <dir>]
+mistri deploy verify [--target <cloudflare|cloudrun|ecs>] [--env <name>] [--roll] [--roll-timeout <minutes>] [--smoke <cmd>] [--dir <dir>]
 mistri deploy status | rollback [<deploy-id>] [--dry-run] | logs [--target <cloudflare|cloudrun|ecs>] [--dir <dir>]
                               init writes deploy/<target>/ (Cloudflare Worker +
                               wrangler.jsonc, Cloud Run cloudrun.json +

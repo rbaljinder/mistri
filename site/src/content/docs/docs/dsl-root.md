@@ -195,7 +195,13 @@ or waiting for a redrive is never forgotten, however old.
 
 | Key | Type | Status | What it does |
 | --- | --- | --- | --- |
-| `live` | boolean | Stable | Whether the App's open pages follow other people's changes (live sync): a list, a record and a dashboard read again what a change touched, as it commits. Off unless true; then pages refresh on focus and after their own saves, and a dashboard reads every section again each minute while shown. The operator's --no-live wins. A resource leaves it with live: false. Default `false`. Used in `examples/apps/lintel/app.ts`. |
+| `live` | boolean \| object | Stable | Whether the App's open pages follow other people's changes (live sync) and optional live record presence: true, false (the default), or { presence?: boolean }. The operator's --no-live wins. A resource leaves it with live: false. Default `false`. Used in `examples/apps/lintel/app.ts`. |
+
+## `live.presence`
+
+| Key | Type | Status | What it does |
+| --- | --- | --- | --- |
+| `live.presence` | boolean | Stable | Whether signed-in viewers and editors of a record see live presence pills over /api/live (default true when live is enabled). |
 
 ## `name`
 

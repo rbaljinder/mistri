@@ -1619,6 +1619,11 @@
       "id": "cli-v19-wave-5-shard-command",
       "surface": ["cli: command shard"],
       "tests": [{ "file": "test/wave-5-v19-shard-uikit.test.ts" }]
+    },
+    {
+      "id": "cli-v110-wave-5-deploy-env",
+      "surface": ["cli: flag --env"],
+      "tests": [{ "file": "test/wave-5-v110-schedules-deploy-doctor.test.ts" }]
     }
   ],
   "unmapped": []

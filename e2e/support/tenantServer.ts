@@ -154,7 +154,7 @@ export async function startTenantApp(
         const exited = () =>
           done(
             Object.assign(new Error(`Tenant fixture exited during startup${options.tenantEvents ? '' : `: ${log}`}`), {
-              addressInUse: /EADDRINUSE/.test(log),
+              addressInUse: /EADDRINUSE|port .*already in use/.test(log),
             }),
           );
         const done = (error?: Error, value?: Ready) => {
@@ -177,7 +177,7 @@ export async function startTenantApp(
         ready = await launch();
         break;
       } catch (error) {
-        if (attempt >= 3 || !(error as { addressInUse?: boolean }).addressInUse) throw error;
+        if (attempt >= 5 || !(error as { addressInUse?: boolean }).addressInUse) throw error;
         // The lost attempt may have provisioned its stores already; the next one starts clean.
         rmSync(directory, { recursive: true, force: true });
         mkdirSync(directory);

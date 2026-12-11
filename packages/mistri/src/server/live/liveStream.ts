@@ -26,6 +26,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { LIVE_CHANGE_LIMITS, type LiveKey } from '../../adapters/live/liveChange.js';
 import type { LiveAuthority, LiveDelivery } from './liveFilter.js';
 import { guard, liveFault, type LiveHub, type LiveTap } from './liveHub.js';
+import type { LivePresenceRegistry } from './livePresence.js';
 import type { LivePosition } from './liveStore.js';
 import { registerGauge } from '@mistriwork/engine/adapters/telemetry/serverTiming.js';
 
@@ -72,6 +73,15 @@ export function livePerTenantLimit(env: NodeJS.ProcessEnv = process.env): number
   return Math.min(liveStreamLimit(env), Math.max(1, parsed));
 }
 
+/** Scoped presence subscription attached to an authenticated `/api/live` stream. */
+export interface LiveStreamPresenceOptions {
+  readonly registry: LivePresenceRegistry;
+  readonly appId: string;
+  readonly scopeKey: string;
+  readonly accountId?: string;
+  readonly tabId?: string;
+}
+
 interface LiveStreamOptions {
   readonly req: IncomingMessage;
   readonly res: ServerResponse;
@@ -88,6 +98,8 @@ interface LiveStreamOptions {
   readonly headers?: Readonly<Record<string, string>>;
   /** The App's resources kept out of live sync (`live: false`), said in `hello` so the page never treats them as followed. */
   readonly off?: readonly string[];
+  /** Scoped presence delivery and disconnect cleanup when record presence is enabled for this App. */
+  readonly presence?: LiveStreamPresenceOptions;
   readonly now?: () => number;
   readonly limits?: Partial<LiveLimits>;
 }
@@ -133,6 +145,7 @@ class LiveStream {
   private readonly limits: LiveLimits;
   private readonly now: () => number;
   private disconnectCleanups: Array<() => void> = [];
+  private unpresence?: () => void;
 
   get response(): ServerResponse {
     return this.options.res;
@@ -225,10 +238,34 @@ class LiveStream {
     /* Before a replay, hello holds the cursor asked for: a client that drops before the replay's change asks for it again. */
     const replaying = Boolean(this.pending || this.wantsReset) && this.cursorParts() !== undefined;
     const off = this.options.off ?? [];
+    const presence = this.options.presence;
     this.write('hello', {
       cursor: replaying ? this.options.cursor! : this.cursor(),
       ...(off.length ? { off } : {}),
+      ...(presence ? { presence: true } : {}),
     });
+    if (presence) {
+      this.unpresence = presence.registry.subscribe((event) => {
+        if (!this.opened || this.ended) return;
+        if (event.appId !== presence.appId || event.scopeKey !== presence.scopeKey) return;
+        if (!this.canReadPresenceTable(event.table)) return;
+        if (this.options.res.writableLength > this.limits.backlogBytes) return;
+        const viewers = presence.tabId
+          ? presence.registry.viewersFor({
+              appId: event.appId,
+              scopeKey: event.scopeKey,
+              table: event.table,
+              recordKey: event.recordKey,
+              excludeTabId: presence.tabId,
+            })
+          : event.viewers;
+        this.write('presence', {
+          table: event.table,
+          key: event.recordKey,
+          viewers,
+        });
+      });
+    }
     const jitter = (ms: number, min = 0.8, span = 0.4) =>
       ms >= 5_000 ? Math.max(1_000, Math.round(ms * (min + Math.random() * span))) : ms;
     this.lifetime = setTimeout(() => guard('stream', () => this.end('lifetime')), jitter(this.limits.lifetimeMs));
@@ -387,6 +424,15 @@ class LiveStream {
     }
   }
 
+  private canReadPresenceTable(tableId: string): boolean {
+    return this.authority.some((entry) => {
+      for (const grant of entry.tables.values()) {
+        if (grant.id === tableId || grant.aliases?.includes(tableId)) return true;
+      }
+      return false;
+    });
+  }
+
   private write(event: string, data: unknown): void {
     this.writeRaw(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   }
@@ -409,6 +455,8 @@ class LiveStream {
   end(reason: 'stopping' | 'lifetime' | 'authority' | 'unavailable' | undefined): void {
     if (this.ended) return;
     this.ended = true;
+    this.unpresence?.();
+    this.unpresence = undefined;
     for (const cleanup of this.disconnectCleanups) cleanup();
     this.disconnectCleanups = [];
     const wasAdmitted = streams.delete(this);
@@ -420,6 +468,36 @@ class LiveStream {
         const tenantLeft = (byTenant.get(this.tenant) ?? 1) - 1;
         if (tenantLeft > 0) byTenant.set(this.tenant, tenantLeft);
         else byTenant.delete(this.tenant);
+      }
+    }
+    const presence = this.options.presence;
+    if (presence?.accountId && reason !== 'lifetime') {
+      if (presence.tabId) {
+        guard('presence', () =>
+          presence.registry.leave({
+            appId: presence.appId,
+            scopeKey: presence.scopeKey,
+            accountId: presence.accountId!,
+            tabId: presence.tabId,
+          }),
+        );
+      } else {
+        const anotherOpen = [...streams].some(
+          (other) =>
+            other.options.presence?.registry === presence.registry &&
+            other.options.presence.appId === presence.appId &&
+            other.options.presence.scopeKey === presence.scopeKey &&
+            other.options.presence.accountId === presence.accountId,
+        );
+        if (!anotherOpen) {
+          guard('presence', () =>
+            presence.registry.leave({
+              appId: presence.appId,
+              scopeKey: presence.scopeKey,
+              accountId: presence.accountId!,
+            }),
+          );
+        }
       }
     }
     if (!streams.size && heartbeat) {

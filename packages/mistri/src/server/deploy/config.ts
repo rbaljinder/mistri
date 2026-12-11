@@ -4,6 +4,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { findConfig, readProfile } from '@mistriwork/engine/server/config/profile.js';
+import { findBaseDeployConfigFile, parseSafeJsonObject, resolveEnvironmentOverlay } from './environments.js';
 import type { DeployConfig } from './types.js';
 
 export const CONFIG_FILE = 'mistri-deploy.json';
@@ -94,10 +95,12 @@ export function readWorker(dir: string): WorkerFacts {
   };
 }
 
-export function readConfig(dir: string, env: NodeJS.ProcessEnv = process.env): DeployConfig {
-  const file = join(dir, CONFIG_FILE);
-  if (!existsSync(file)) throw new Error(`${file} does not exist. Write it with: mistri deploy init cloudflare`);
-  const { config } = withProfile(JSON.parse(readFileSync(file, 'utf8')) as Partial<DeployConfig>, env);
+export function readConfig(dir: string, env: NodeJS.ProcessEnv = process.env, deployEnv?: string): DeployConfig {
+  const file = findBaseDeployConfigFile(dir);
+  if (!file) throw new Error(`${join(dir, CONFIG_FILE)} does not exist. Write it with: mistri deploy init cloudflare`);
+  const raw = parseSafeJsonObject(readFileSync(file, 'utf8'), file);
+  const resolved = resolveEnvironmentOverlay(raw, dir, deployEnv, file);
+  const { config } = withProfile(resolved.config, env);
   if (typeof config.app !== 'string' || !Array.isArray(config.secrets))
     throw new Error(`${file} needs "secrets", and "app" unless mistri.json's app block names the App.`);
   return config as DeployConfig;

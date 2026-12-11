@@ -1,0 +1,120 @@
+/**
+ * RecordPresence pill component tests: empty when alone, single viewer, single
+ * editor soft-lock highlight, multi-viewer summary, and live SSE + heartbeat
+ * client hook updates.
+ */
+import { act, cleanup, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { announcePresence, liveKeyText, type LivePresenceViewer } from '../../../../kit/src/client/liveState.js';
+import { establishSessionIdentity, lockSessionIdentity } from '../../../../kit/src/client/sessionIdentity.js';
+import { RecordPresence } from './RecordPresence.js';
+
+const viewer = (overrides: Partial<LivePresenceViewer> = {}): LivePresenceViewer => ({
+  accountId: 'acc-alex',
+  tabId: 'tab-alex',
+  displayName: 'Alex',
+  initials: 'A',
+  mode: 'viewing',
+  updatedAt: 1_000,
+  expiresAt: 31_000,
+  ...overrides,
+});
+
+afterEach(() => {
+  cleanup();
+  lockSessionIdentity();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+describe('RecordPresence', () => {
+  test('renders nothing when no other viewers are present', () => {
+    const { container } = render(<RecordPresence table="ticket" recordKey={{ id: 1 }} viewers={[]} />);
+    expect(container.firstChild).toBeNull();
+  });
+
+  test('renders single viewer pill with initials and polite live region', () => {
+    render(<RecordPresence table="ticket" recordKey={{ id: 1 }} viewers={[viewer({ displayName: 'Alex', initials: 'AL' })]} />);
+    const pill = screen.getByRole('status');
+    expect(pill).toHaveAttribute('aria-live', 'polite');
+    expect(pill).toHaveAttribute('data-presence-mode', 'viewing');
+    expect(pill).not.toHaveClass('is-editing');
+    expect(pill).toHaveTextContent('Alex is viewing');
+    expect(pill.querySelector('.record-presence-badge')?.textContent).toBe('AL');
+  });
+
+  test('renders single editor pill with soft-lock editing highlight', () => {
+    render(
+      <RecordPresence table="ticket" recordKey={{ id: 1 }} viewers={[viewer({ displayName: 'Alex', initials: 'AL', mode: 'editing' })]} />,
+    );
+    const pill = screen.getByRole('status');
+    expect(pill).toHaveAttribute('data-presence-mode', 'editing');
+    expect(pill).toHaveClass('is-editing');
+    expect(pill).toHaveTextContent('Alex is editing');
+  });
+
+  test('renders multi-viewer summary and promotes active editor to lead', () => {
+    const { rerender } = render(
+      <RecordPresence
+        table="ticket"
+        recordKey={{ id: 1 }}
+        viewers={[
+          viewer({ accountId: 'acc-1', tabId: 't-1', displayName: 'Alex', initials: 'A', mode: 'viewing' }),
+          viewer({ accountId: 'acc-2', tabId: 't-2', displayName: 'Ben', initials: 'B', mode: 'viewing' }),
+          viewer({ accountId: 'acc-3', tabId: 't-3', displayName: 'Cara', initials: 'C', mode: 'viewing' }),
+        ]}
+      />,
+    );
+    expect(screen.getByRole('status')).toHaveTextContent('Alex and 2 others viewing');
+    expect(screen.getByRole('status')).toHaveAttribute('data-presence-mode', 'viewing');
+
+    rerender(
+      <RecordPresence
+        table="ticket"
+        recordKey={{ id: 1 }}
+        viewers={[
+          viewer({ accountId: 'acc-1', tabId: 't-1', displayName: 'Alex', initials: 'A', mode: 'viewing' }),
+          viewer({ accountId: 'acc-2', tabId: 't-2', displayName: 'Ben', initials: 'B', mode: 'editing' }),
+          viewer({ accountId: 'acc-3', tabId: 't-3', displayName: 'Cara', initials: 'C', mode: 'viewing' }),
+        ]}
+      />,
+    );
+    expect(screen.getByRole('status')).toHaveTextContent('Ben and 2 others editing');
+    expect(screen.getByRole('status')).toHaveAttribute('data-presence-mode', 'editing');
+  });
+
+  test('sends initial heartbeat, updates from SSE presence frames, and sends leave on unmount', async () => {
+    establishSessionIdentity({ signedIn: true, accountId: 'acc-me', appId: 'desk' });
+    const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+        calls.push({ url: String(url), body });
+        return new Response(
+          JSON.stringify({
+            viewers: body.mode === 'leave' ? [] : [viewer({ displayName: 'Alex', initials: 'AL', mode: 'viewing' })],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }),
+    );
+
+    const { unmount } = render(<RecordPresence table="ticket" recordKey={{ id: 7 }} connection="desk" />);
+    expect(await screen.findByText('Alex is viewing')).toBeInTheDocument();
+    expect(calls[0].url).toContain('/api/live/presence');
+    expect(calls[0].body.mode).toBe('viewing');
+
+    act(() => {
+      announcePresence({
+        table: 'ticket',
+        key: liveKeyText({ id: 7 }),
+        viewers: [viewer({ displayName: 'Alex', initials: 'AL', mode: 'editing' })],
+      });
+    });
+    expect(screen.getByRole('status')).toHaveTextContent('Alex is editing');
+
+    unmount();
+    expect(calls.some((call) => call.body.mode === 'leave')).toBe(true);
+  });
+});

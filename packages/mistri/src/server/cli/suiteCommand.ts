@@ -413,6 +413,7 @@ export async function startConfiguredSuite(file: string, environment: NodeJS.Pro
             // The Console's Operations room: this App's queues, workflows and store layouts, as its hosts hold them.
             const operations = {
               ...(hosted?.jobHost ? { jobs: hosted.jobHost.queue.jobs } : {}),
+              ...(hosted?.jobHost?.schedules ? { schedules: hosted.jobHost.schedules } : {}),
               ...(hosted?.jobHost?.workflows ? { workflows: hosted.jobHost.workflows } : {}),
               deliveries: [...(hosted?.jobHost?.queue.deliveries ?? []), ...(hosted?.effectHost?.deliveries ?? [])],
               stores: consoleStoreStatuses(() => [
