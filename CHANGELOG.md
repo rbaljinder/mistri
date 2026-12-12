@@ -7,7 +7,7 @@ Releases are tagged `v<version>`. The App framework is published to npm as
 `@mistriwork/search-typesense`, `@mistriwork/challenge-turnstile`,
 `@mistriwork/acp`, and `@mistriwork/agent-ui`.
 
-## Unreleased
+## 1.12.0 — 2026-12-12
 
 Ships 6 tracks of monolith runway & first-paint script headroom recovery, modern auth & account security UI, self-serve personal API keys, verifiable tenant GDPR/portability archive export, live cross-resource `Cmd+K` record search, native OOXML `.xlsx` import, and a self-serve assistant knowledge base.
 
