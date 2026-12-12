@@ -62,6 +62,8 @@ over your own database.
   mistri tenant init|grant|brand  a tenant App's first boot: its realms, tenants, first operators and branding (see below)
   mistri tenant clone|import|clock
                                   a tenant App's sandboxes: clone, import plan, dev clock (see below)
+  mistri tenant export|verify-archive
+                                  verifiable tenant data portability archives and offline verification (see below)
   mistri deploy [init <cloudflare|cloudrun|ecs|fly|k8s>|doctor|plan|status|verify|rollback|logs]
                                   an App on Cloudflare Containers, Google Cloud Run, AWS ECS Fargate, Fly.io or Kubernetes (see below)
   mistri completion <bash|zsh|fish>
@@ -931,6 +933,18 @@ A tenant's addresses — custom domains and suite tenantDomain / customDomains:
   --suite releases a custom domain's certificate. Each change writes a
   receipt; a running suite reads it within 30 seconds. Exit codes: 1 could
   not run.
+
+Verifiable tenant data portability archives — GDPR/SOC2 export and offline verification:
+  mistri tenant export <tenant> [--app <dir>] --policy <file> [--out <file>] [--sign-key-env <VAR>] [--json]
+                  [<db> | --db <target> | --config <path>]
+  mistri tenant verify-archive <file> [--sign-key-env <VAR>] [--previous-sign-key-env <VAR>] [--json]
+  export collects every tenant-owned table for <tenant> in deterministic primary-key
+  order, encoding each table as canonical NDJSON with per-table SHA-256 digests, a
+  root manifest SHA-256, and an optional HMAC-SHA256 signature read from --sign-key-env.
+  Platform-owned and global tables are never exported. verify-archive validates an
+  exported archive JSON file offline against every table digest, byte length, row
+  count, root hash, and optional HMAC signature (supporting dual-secret rotation via
+  --previous-sign-key-env). Exit codes: 0 verified or exported, 1 failed or tampered.
 
 Building an App for production — optional; an App also runs from its source:
 

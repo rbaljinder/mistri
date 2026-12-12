@@ -14,31 +14,19 @@ import {
   inFileWrite,
   writeToFile,
   prepareGuarded,
-  transactionEpoch,
   storeEpoch,
-  schemaFingerprint,
   cachedStatement,
 } from './sqliteHandles.js';
 /* The tenant sources keep their catalog and store-layout checks by these (tenantReadSource.ts, tenantStore.ts). */
 export { cachedStatement, schemaFingerprint } from './sqliteHandles.js';
-import {
-  catalogCacheOf,
-  frozen,
-  refuseOutsideTheFile,
-  resolverKey,
-  sqliteParams,
-  toJsonSafe,
-  valueSafe,
-  withBytes,
-} from './sqliteValues.js';
+import { catalogCacheOf, frozen, refuseOutsideTheFile, sqliteParams, toJsonSafe, valueSafe, withBytes } from './sqliteValues.js';
 export { sqliteParams, toJsonSafe, withBytes } from './sqliteValues.js';
-import { captureScopeCatalog, mapScopeCatalog } from '../shared/scopeCatalog.js';
 import { inlineRows, inlineWithin } from '../shared/anyRows.js';
 import { asksComputed, computedTable, readsCatalog, withComputedWhere } from '../shared/computedWhere.js';
 import { qualifiedTable } from '../shared/sqlRelation.js';
 import type { SqlFragment } from '../shared/filter.js';
 import { DatabaseSync } from 'node:sqlite';
-import { isPromise, isProxy } from 'node:util/types';
+import { isProxy } from 'node:util/types';
 import {
   ANSI_STYLE,
   buildWhere,
@@ -58,21 +46,13 @@ import {
   type SqlResult,
   type DeleteRequest,
   type DeleteResult,
-  type NoteRequest,
-  type TellRequest,
   type UpdateRequest,
   type UpdateResult,
   type ViewResult,
   type BreakdownResult,
   Refusal,
-  WriteConflict,
-  isAtomicAdd,
-  isConditionalExpected,
-  TransactionOutcomeUnknown,
   Serial,
-  TransactionOperations,
-  queueRecordLock,
-  recordLockFilter,
+  type TransactionOperations,
   type WriteTransaction,
   type InsertRequest,
   type InsertResult,
@@ -93,37 +73,21 @@ import {
   type AggregateResult,
   type CteRequest,
   type CteResult,
-  batchedRows,
-  chunked,
-  gathered,
-  refuseUpdateMatches,
-  runsOfColumns,
-  sameTable,
   type TableConstraint,
 } from './adapter.js';
 import { compileAggregate } from '../shared/aggregate.js';
 import { compileCte, cteTables } from '../shared/cte.js';
 import { readExactly, summed } from '../shared/decimals.js';
-import { buildUpdateGuard } from './scoped/updateGuard.js';
 import { createScopedReads } from './scoped/scopedReads.js';
-import { scopedCommandInvoker } from './scoped/scopedCommandOperations.js';
-import {
-  createScopedTransaction,
-  foreignKeyRefusal,
-  isForeignKeyViolation,
-  referencesStatement,
-  wholeWithin,
-} from './scoped/scopedTransaction.js';
-import type { TriggerAcceptance, TriggerChange } from './scoped/triggerProof.js';
-import type { TriggerWitness } from './scoped/sqliteTriggerSession.js';
-import { readSqliteScopeCatalog, sqliteBlockedTables, sqliteKeyFacts, type SqliteScopeCatalog } from './scoped/sqliteScopeCatalog.js';
+import type { TriggerAcceptance } from './scoped/triggerProof.js';
+import { sqliteBlockedTables, sqliteKeyFacts, type SqliteScopeCatalog } from './scoped/sqliteScopeCatalog.js';
 import { readSqliteTrigger } from './scoped/sqliteTriggers.js';
 import type { ScopeTrigger } from './scoped/scopeTriggers.js';
 import type { TriggerKeyFacts } from './scoped/triggerEffects.js';
 import { EpochCache } from './epochCache.js';
 import { captureRowScope, type RowScope } from '../shared/rowScope.js';
 import { isRuntimeTable } from '../shared/runtimeTables.js';
-import { beginWriteCapture, capturesWrites, committedWriteCapture, finishWriteCapture, type CaptureSource } from './writeCapture.js';
+import { capturesWrites, type CaptureSource } from './writeCapture.js';
 import {
   lendStoreHost,
   type JournalRun,
@@ -135,25 +99,24 @@ import { cancellation, statementCap, throwIfCancelled } from './statementControl
 import { refuseReservedText, reservedRefusal } from './reservedSql.js';
 import { runInStatementProcess } from './sqliteStatementProcess.js';
 import { heavyRelations, readInProcess, stalls } from './sqliteCostlyReads.js';
-import { sqliteAllBigInts, sqliteGetBigInts, sqliteRun } from './sqlitePrepared.js';
+import { sqliteAllBigInts } from './sqlitePrepared.js';
 import { scaleArrays, scaleRows, scalesOf } from './sqliteDecimals.js';
 import { introspectSqliteDatabase, profileSqliteTable } from './sqliteIntrospect.js';
+import {
+  sqliteInsertManyNow,
+  sqliteInsertNow,
+  sqliteLockRecordNow,
+  sqliteRemoveNow,
+  sqliteUpdateManyNow,
+  sqliteUpdateNow,
+  type SqliteColumnRow,
+  type SqliteWriteHost,
+} from './sqliteWrites.js';
+import { executeSqliteTransaction, type SqliteTransactionHost } from './sqliteTransactions.js';
 import { compileView, compileViewCount, markFixedViewCatalog, type ViewDef } from '../shared/view.js';
 import { roundTrip } from './dbLatency.js';
 import { compileBreakdown, compileBreakdownCount, type BreakdownDef } from '../shared/breakdown.js';
-import { coerceForColumn, columnKind, type DatabaseSchema } from '../shared/schema.js';
-
-interface SqliteColumnRow {
-  name: string;
-  type: string;
-  notnull: number;
-  dflt_value: string | null;
-  pk: number;
-  /** `table_xinfo`'s: 0 a plain column, 1 a virtual table's hidden one, 2 and 3 generated (virtual, stored). */
-  hidden: number;
-}
-/** A generated column, virtual (2) or stored (3): the database writes it from its expression. */
-const generated = (column: SqliteColumnRow) => column.hidden === 2 || column.hidden === 3;
+import type { DatabaseSchema } from '../shared/schema.js';
 
 const verifiedCommandAdapters = new WeakSet<object>();
 /** Identity-only native provenance; no caller can register a lookalike. */
@@ -720,188 +683,23 @@ export class SqliteAdapter implements Adapter {
     return this.queueWrite(() => this.updateNow(request));
   }
 
-  private async updateNow(request: UpdateRequest, read = this.db, scoped = false): Promise<UpdateResult> {
-    const { table, meta, pk, applied, deltas } = this.updatePlan(request, read);
-
-    const filter: Filter = {
-      groups: [pk.map((column) => ({ column, op: '=' as const, value: request.key[column] }))],
+  private writeHost(): SqliteWriteHost {
+    return {
+      readDb: this.db,
+      writeHandle: () => this.writeHandle(),
+      assertTable: (name, db) => this.assertTable(name, db),
+      isView: (table, db) => this.isView(table, db),
+      tableInfo: (table, db) => this.tableInfo(table, db),
+      count: (table, filter, limit) => this.count(table, filter, limit),
     };
-
-    /* Outside a transaction the count runs first, on the read handle, so the
-       check that decides whether to write cannot itself write. Inside one it
-       is the UPDATE's own count: the key is the whole primary key, so it
-       matches one row or none, and a refusal rolls the transaction back. */
-    const transactional = read !== this.db;
-    const matches = transactional ? 1 : await this.count(table, filter);
-    if (matches !== 1) refuseUpdateMatches(request, matches);
-
-    const where = buildWhere(filter, ANSI_STYLE);
-    const setParts: string[] = [];
-    const setParams: unknown[] = [];
-    for (const [c, v] of Object.entries(applied)) {
-      setParts.push(`${ANSI_STYLE.quote(c)} = ?`);
-      setParams.push(v);
-    }
-    const deltaCols = Object.keys(deltas);
-    for (const c of deltaCols) {
-      const q = ANSI_STYLE.quote(c);
-      setParts.push(`${q} = COALESCE(${q}, 0) + ?`);
-      setParams.push(deltas[c]);
-    }
-    const assignments = setParts.join(', ');
-    const guard = buildUpdateGuard(request, Object.fromEntries(meta.map((column) => [column.name, column.type])), ANSI_STYLE, 'sqlite', 1);
-    const returning = deltaCols.length ? ` RETURNING ${deltaCols.map((c) => ANSI_STYLE.quote(c)).join(', ')}` : '';
-    const text = `UPDATE ${scoped ? 'OR ABORT ' : ''}${ANSI_STYLE.quote(table)} SET ${assignments}${where.text}${guard.text}${returning}`;
-    const params = [...setParams, ...where.params, ...guard.params];
-
-    const write = read === this.db ? this.writeHandle() : read;
-    let changes: number;
-    if (deltaCols.length) {
-      const { rows, columns: described } = sqliteAllBigInts(write, text, sqliteParams(params));
-      changes = rows.length;
-      if (changes === 1) {
-        const safe = toJsonSafe(
-          scaleRows(
-            [{ ...rows[0]! }],
-            described.map((c) => c.name),
-            scalesOf(described),
-          )[0],
-        ) as Record<string, string | number | boolean | null>;
-        for (const c of deltaCols) applied[c] = safe[c] ?? null;
-      }
-    } else {
-      const result = sqliteRun(write, text, sqliteParams(params));
-      changes = Number(result.changes);
-    }
-    if (changes === 0 && isConditionalExpected(request.expected)) return { affected: 0, applied, sql: { text, params } };
-    if (request.expected !== undefined && changes === 0) throw new WriteConflict();
-    if (transactional && changes !== 1) refuseUpdateMatches(request, changes);
-    return { affected: changes, applied, sql: { text, params } };
   }
 
-  /**
-   * Several rows of one table changed by one statement inside a transaction, each as `updateNow` changes one: the
-   * same refusals before it, each row's own values and `expected`, one row a key. A `CASE` a column picks each
-   * row's value, the WHERE matches each key with its own guard, and RETURNING says which requests matched, so a
-   * row whose key or guard missed refuses the batch as it would have refused alone.
-   */
+  private async updateNow(request: UpdateRequest, read = this.db, scoped = false): Promise<UpdateResult> {
+    return sqliteUpdateNow(this.writeHost(), request, read, scoped);
+  }
+
   private updateManyNow(requests: readonly UpdateRequest[], handle: DatabaseSync): UpdateResult[] {
-    const plans = requests.map((request) => ({ request, ...this.updatePlan(request, handle) }));
-    const table = sameTable(plans.map((plan) => plan.table));
-    const pk = plans[0]!.pk;
-    const types = Object.fromEntries(plans[0]!.meta.map((column) => [column.name, column.type]));
-    const keys = new Set<string>();
-    for (const { request } of plans) {
-      const key = JSON.stringify(pk.map((column) => String(request.key[column])));
-      if (keys.has(key)) throw new Refusal(`A batch changes each row of ${table} once; that key appears twice.`);
-      keys.add(key);
-    }
-    const results: UpdateResult[] = [];
-    for (const chunk of chunked(
-      plans,
-      (plan) => pk.length * (Object.keys(plan.applied).length + 3) + 2 * Object.keys(plan.applied).length,
-    )) {
-      const match = (request: UpdateRequest) => {
-        const where = buildWhere({ groups: [pk.map((column) => ({ column, op: '=' as const, value: request.key[column] }))] }, ANSI_STYLE);
-        return { text: where.text.replace(/^ WHERE /, ''), params: where.params };
-      };
-      const params: unknown[] = [];
-      const columns = [...new Set(chunk.flatMap((plan) => Object.keys(plan.applied)))];
-      const assignments = columns.map((column) => {
-        const cases = chunk
-          .filter((plan) => Object.hasOwn(plan.applied, column))
-          .map((plan) => {
-            const key = match(plan.request);
-            params.push(...key.params, plan.applied[column]);
-            return `WHEN ${key.text} THEN ?`;
-          });
-        const quoted = ANSI_STYLE.quote(column);
-        return `${quoted} = CASE ${cases.join(' ')} ELSE ${quoted} END`;
-      });
-      const wheres = chunk.map((plan) => {
-        const key = match(plan.request);
-        const guard = buildUpdateGuard(plan.request, types, ANSI_STYLE, 'sqlite', 1);
-        params.push(...key.params, ...guard.params);
-        return `(${key.text}${guard.text})`;
-      });
-      const which = chunk.map((plan, index) => {
-        const key = match(plan.request);
-        params.push(...key.params);
-        return `WHEN ${key.text} THEN ${index}`;
-      });
-      const text =
-        `UPDATE ${ANSI_STYLE.quote(table)} SET ${assignments.join(', ')} WHERE ${wheres.join(' OR ')}` +
-        ` RETURNING CASE ${which.join(' ')} END AS ${ANSI_STYLE.quote('mistri_batch_row')}`;
-      const matched = new Set(
-        (handle.prepare(text).all(...sqliteParams(params)) as Array<Record<string, unknown>>).map((row) => Number(row.mistri_batch_row)),
-      );
-      chunk.forEach((plan, index) => {
-        if (!matched.has(index)) {
-          if (plan.request.expected !== undefined) throw new WriteConflict();
-          refuseUpdateMatches(plan.request, 0);
-        }
-        results.push({ affected: 1, applied: plan.applied, sql: { text, params } });
-      });
-    }
-    return results;
-  }
-
-  /** What `update` refuses before it writes, and the values it writes, coerced to their columns. */
-  private updatePlan(request: UpdateRequest, read: DatabaseSync) {
-    const table = this.assertTable(request.table, read);
-    /* A view with an INSTEAD OF trigger takes an UPDATE, and the trigger
-       decides what changes. Refused as the other dialects refuse it: what the
-       editor showed and what changed are then two different objects. Its
-       columns carry no key either, but that refusal named the wrong reason. */
-    if (this.isView(table, read)) throw new Refusal(`${table} is a view, so no single row can be identified.`);
-    const meta = this.tableInfo(table, read);
-
-    const pk = meta.filter((c) => c.pk > 0).map((c) => c.name);
-    if (!pk.length) throw new Refusal(`${table} has no primary key, so no single row can be identified.`);
-
-    const keyColumns = Object.keys(request.key);
-    /* The key must be the whole primary key and nothing else. Accepting a
-       partial key would let a two-column key match a whole group of rows,
-       and accepting extra columns would let the caller widen the match. */
-    const same = keyColumns.length === pk.length && pk.every((c) => keyColumns.includes(c));
-    if (!same) {
-      throw new Refusal(`Updating ${table} needs exactly its primary key (${pk.join(', ')}).`);
-    }
-
-    const entries = Object.entries(request.values ?? {});
-    if (!entries.length) throw new Refusal('Nothing to update.');
-
-    const applied: Record<string, string | number | boolean | null> = {};
-    const deltas: Record<string, number> = {};
-    for (const [column, raw] of entries) {
-      const declared = meta.find((c) => c.name === column);
-      if (!declared) throw new Refusal(`${table} has no column called "${column}".`);
-      if (pk.includes(column)) {
-        // Editing a key in place silently repoints every row that referenced
-        // it, or fails on the constraint. Neither belongs behind an editor.
-        throw new Refusal(`"${column}" is part of the primary key and cannot be edited here.`);
-      }
-      if (generated(declared)) throw new Refusal(`"${column}" is generated by the database and cannot be written.`);
-      if (isAtomicAdd(raw)) {
-        const type = declared.type || '';
-        if (columnKind(type) !== 'number') {
-          throw new Refusal(`Atomic add on "${column}" requires a numeric column (got ${type || 'untyped'}).`);
-        }
-        if (/int/i.test(type) && !Number.isSafeInteger(raw.add)) {
-          throw new Refusal(`Atomic add on integer column "${column}" requires a safe integer.`);
-        }
-        deltas[column] = raw.add;
-        continue;
-      }
-      /* Coerced against the declared type, because everything typed into a
-         text box arrives as a string — including "17901" for a REAL column. */
-      applied[column] = coerceForColumn(declared.type || '', raw);
-      if (applied[column] === null && declared.notnull === 1) {
-        throw new Refusal(`"${column}" is NOT NULL and cannot be emptied.`);
-      }
-    }
-
-    return { table, meta, pk, applied, deltas };
+    return sqliteUpdateManyNow(this.writeHost(), requests, handle);
   }
 
   /**
@@ -925,126 +723,11 @@ export class SqliteAdapter implements Adapter {
   }
 
   private async insertNow(request: InsertRequest, read = this.db, scoped = false): Promise<InsertResult> {
-    const { table, meta, applied } = this.insertPlan(request, read);
-
-    const columns = Object.keys(applied);
-    // A schema-level ON CONFLICT REPLACE must never turn creation/restoration
-    // into deletion of an existing row. This statement overrides that policy.
-    const text =
-      `INSERT OR ABORT INTO ${ANSI_STYLE.quote(table)}` +
-      (columns.length
-        ? ` (${columns.map((c) => ANSI_STYLE.quote(c)).join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`
-        : ' DEFAULT VALUES') +
-      ' RETURNING *';
-    const params = Object.values(applied);
-
-    const write = read === this.db ? this.writeHandle() : read;
-    /* The RETURNING row can carry a 64-bit id — most often exactly here, on a
-       table whose key is one — so it is read as BigInt rather than throwing,
-       and normalised on the way out like every other read. */
-    const { row: storedRow, columns: described } = sqliteGetBigInts(write, text, sqliteParams(params));
-    const stored = storedRow as Record<string, unknown>;
-    // The key as stored (a scoped write reads its row back by it); the row as a person reads it, a decimal with its scale.
-    const raw = toJsonSafe(stored);
-    const row = scaleRows(
-      [{ ...stored }],
-      described.map((c) => c.name),
-      scalesOf(described),
-    )[0];
-
-    const safe = toJsonSafe(row);
-    const pk = meta.filter((c) => c.pk > 0).map((c) => c.name);
-    if (
-      scoped &&
-      pk.some((column) => {
-        const value = stored[column];
-        return !(
-          typeof value === 'string' ||
-          (typeof value === 'number' && Number.isFinite(value)) ||
-          (typeof value === 'bigint' && value >= -9007199254740991n && value <= 9007199254740991n)
-        );
-      })
-    )
-      throw new Refusal('The stored key cannot be checked in this row scope.');
-    const key = Object.fromEntries(pk.map((c) => [c, (scoped ? raw : safe)[c] as string | number]));
-    return { key, row: safe, applied, sql: { text, params } };
+    return sqliteInsertNow(this.writeHost(), request, read, scoped);
   }
 
-  /** What `insert` refuses before it writes, and the values it writes, coerced to their columns. */
-  private insertPlan(request: InsertRequest, read: DatabaseSync) {
-    const table = this.assertTable(request.table, read);
-    const meta = this.tableInfo(table, read);
-    const applied: Record<string, string | number | boolean | null> = {};
-    for (const [column, raw] of Object.entries(request.values ?? {})) {
-      const declared = meta.find((c) => c.name === column);
-      if (!declared) throw new Refusal(`${table} has no column called "${column}".`);
-      if (generated(declared)) throw new Refusal(`"${column}" is generated by the database and cannot be written.`);
-      applied[column] = coerceForColumn(declared.type || '', raw);
-      if (applied[column] === null && declared.notnull === 1) {
-        throw new Refusal(`"${column}" is NOT NULL and cannot be null. Leave it out to use its default, if it has one.`);
-      }
-    }
-    return { table, meta, applied };
-  }
-
-  /**
-   * Several rows of one table added by one statement inside a transaction, each as `insertNow` adds one: one
-   * multi-row `INSERT OR ABORT … RETURNING *` for each run of rows naming the same columns. SQLite does not promise
-   * the order RETURNING answers in, so each row is matched back to the request whose values it holds (batchedRows).
-   */
   private insertManyNow(requests: readonly InsertRequest[], handle: DatabaseSync): InsertResult[] {
-    const plans = requests.map((request) => this.insertPlan(request, handle));
-    const table = sameTable(plans.map((plan) => plan.table));
-    const pk = plans[0]!.meta.filter((c) => c.pk > 0).map((c) => c.name);
-    const results: InsertResult[] = [];
-    for (const run of runsOfColumns(plans)) {
-      const columns = Object.keys(run[0]!.applied);
-      for (const chunk of chunked(run, () => Math.max(1, columns.length))) {
-        const params = chunk.flatMap((plan) => Object.values(plan.applied));
-        const text =
-          `INSERT OR ABORT INTO ${ANSI_STYLE.quote(table)}` +
-          (columns.length
-            ? ` (${columns.map((c) => ANSI_STYLE.quote(c)).join(', ')}) VALUES ${chunk.map(() => `(${columns.map(() => '?').join(', ')})`).join(', ')}`
-            : ` DEFAULT VALUES`) +
-          ' RETURNING *';
-        if (!columns.length && chunk.length > 1) {
-          /* DEFAULT VALUES is one row; rows that name no column are added one statement each. */
-          for (const plan of chunk) results.push(this.insertOne(pk, text, [], plan.applied, handle));
-          continue;
-        }
-        const { rows: stored, columns: described } = sqliteAllBigInts(handle, text, sqliteParams(params));
-        const rows = batchedRows(
-          chunk.map((plan) => plan.applied),
-          stored,
-        );
-        rows.forEach((row, index) => {
-          const safe = toJsonSafe(
-            scaleRows(
-              [{ ...row }],
-              described.map((c) => c.name),
-              scalesOf(described),
-            )[0],
-          );
-          const key = Object.fromEntries(pk.map((c) => [c, (safe as Record<string, unknown>)[c] as string | number]));
-          results.push({ key, row: safe, applied: chunk[index]!.applied, sql: { text, params } });
-        });
-      }
-    }
-    return results;
-  }
-
-  private insertOne(pk: string[], text: string, params: unknown[], applied: InsertResult['applied'], handle: DatabaseSync): InsertResult {
-    const { row: storedRow, columns: described } = sqliteGetBigInts(handle, text, sqliteParams(params));
-    const stored = storedRow as Record<string, unknown>;
-    const safe = toJsonSafe(
-      scaleRows(
-        [{ ...stored }],
-        described.map((c) => c.name),
-        scalesOf(described),
-      )[0],
-    );
-    const key = Object.fromEntries(pk.map((c) => [c, (safe as Record<string, unknown>)[c] as string | number]));
-    return { key, row: safe, applied, sql: { text, params } };
+    return sqliteInsertManyNow(this.writeHost(), requests, handle);
   }
 
   /**
@@ -1260,49 +943,11 @@ export class SqliteAdapter implements Adapter {
   }
 
   private async lockRecordNow(request: DeleteRequest, write: DatabaseSync): Promise<void> {
-    // BEGIN IMMEDIATE already fences every other writer, including absent keys.
-    // Still validate the exact main-catalog table and complete scalar primary key.
-    const table = this.assertTable(request.table, write);
-    const meta = this.tableInfo(table, write);
-    recordLockFilter(
-      request,
-      meta.filter((column) => column.pk > 0).map((column) => column.name),
-    );
+    return sqliteLockRecordNow(this.writeHost(), request, write);
   }
 
   private async removeNow(request: DeleteRequest, read = this.db): Promise<DeleteResult> {
-    const table = this.assertTable(request.table, read);
-    const meta = this.tableInfo(table, read);
-
-    const pk = meta.filter((c) => c.pk > 0).map((c) => c.name);
-    if (!pk.length) throw new Refusal(`${table} has no primary key, so no single row can be identified.`);
-
-    const keyColumns = Object.keys(request.key);
-    const same = keyColumns.length === pk.length && pk.every((c) => keyColumns.includes(c));
-    if (!same) {
-      throw new Refusal(`Deleting from ${table} needs exactly its primary key (${pk.join(', ')}).`);
-    }
-
-    const filter: Filter = {
-      groups: [pk.map((column) => ({ column, op: '=' as const, value: request.key[column] }))],
-    };
-
-    // As an update's: inside a transaction the DELETE's own count is the check.
-    const transactional = read !== this.db;
-    const refuseMatches = (count: number): never => {
-      throw new Refusal(
-        `Refused: that key matches ${count} rows, not 1. A delete is only allowed when it is certain which row it removes.`,
-      );
-    };
-    const matches = transactional ? 1 : await this.count(table, filter);
-    if (matches !== 1) refuseMatches(matches);
-
-    const where = buildWhere(filter, ANSI_STYLE);
-    const text = `DELETE FROM ${ANSI_STYLE.quote(table)}${where.text}`;
-    const write = read === this.db ? this.writeHandle() : read;
-    const result = sqliteRun(write, text, sqliteParams(where.params));
-    if (transactional && Number(result.changes) !== 1) refuseMatches(Number(result.changes));
-    return { affected: Number(result.changes), sql: { text, params: where.params } };
+    return sqliteRemoveNow(this.writeHost(), request, read);
   }
 
   private writeHandle(): DatabaseSync {
@@ -1423,6 +1068,38 @@ export class SqliteAdapter implements Adapter {
     );
   }
 
+  private transactionHost(): SqliteTransactionHost {
+    return {
+      adapter: this,
+      catalogCache: this.catalogCache,
+      isClosed: () => this.closed,
+      writeHandle: () => this.writeHandle(),
+      clearWriteHandle: (handle) => {
+        if (this.writeDb === handle) this.writeDb = null;
+      },
+      setTxEpoch: (entry, matching) => {
+        if (matching !== undefined) {
+          if (this.txEpoch?.handle === matching) this.txEpoch = entry;
+        } else {
+          this.txEpoch = entry;
+        }
+      },
+      queueWrite: (work) => this.queueWrite(work),
+      captureSource: (handle) => this.captureSource(handle),
+      queryOn: (r, db) => this.queryOn(r, db),
+      countOn: (table, filter, db) => this.countOn(table, filter, db),
+      aggregateOn: (r, db) => this.aggregateOn(r, db),
+      cteOn: (r, db) => this.cteOn(r, db),
+      readRows: (text, params, raw, db) => this.readRows(text, params, raw, db),
+      insertNow: (r, handle, scoped) => this.insertNow(r, handle, scoped),
+      removeNow: (r, handle) => this.removeNow(r, handle),
+      updateNow: (r, handle, scoped) => this.updateNow(r, handle, scoped),
+      insertManyNow: (rs, handle) => this.insertManyNow(rs, handle),
+      updateManyNow: (rs, handle) => this.updateManyNow(rs, handle),
+      lockRecordNow: (r, handle) => this.lockRecordNow(r, handle),
+    };
+  }
+
   private async transact<J, T>(
     run: JournalRun<J | undefined, T>,
     journal: SqliteTransactionJournal<J> | undefined,
@@ -1433,318 +1110,7 @@ export class SqliteAdapter implements Adapter {
     bound?: RowScope,
     triggers?: TriggerAcceptance,
   ): Promise<T> {
-    return this.queueWrite(async () => {
-      /* Inside the queued step, not before it: an await ahead of queueWrite lets a write asked for later take its place in the
-         queue, and a transaction asked for first must run first (row-scope-transaction.test.ts). */
-      /* Loaded where a transaction uses them, not at startup: the keyed-effect judge for a scoped write (its database
-         may hold keyed triggers), and the proof and its session witness where the App names triggers. */
-      const effects = scope !== undefined ? await import('./scoped/triggerEffects.js') : undefined;
-      const proving =
-        scope !== undefined && triggers
-          ? await Promise.all([import('./scoped/triggerProof.js'), import('./scoped/sqliteTriggerSession.js')])
-          : undefined;
-      const operations = new TransactionOperations();
-      let write: DatabaseSync | undefined;
-      let began = false;
-      let commitAttempted = false;
-      let witness: TriggerWitness | undefined;
-      try {
-        if (this.closed) throw new Refusal('This adapter is closed.');
-        write = this.writeHandle();
-        write.exec('BEGIN IMMEDIATE');
-        began = true;
-        const handle = write;
-        /* One statement for the epoch the whole transaction trusts: BEGIN
-           IMMEDIATE holds the file's write lock, so no connection can change
-           the schema until COMMIT, and what is cached under this epoch is
-           what the transaction will see. */
-        const meta = journal?.meta;
-        const read = transactionEpoch(
-          handle,
-          meta && { table: meta.table, version: meta.version, ...(meta.storeId ? { storeId: meta.storeId } : {}) },
-        );
-        const epoch = read.epoch;
-        /* A journal that names a meta row is attested once per epoch; one that does not, in every transaction. */
-        if (journal && !meta) journal.attest(handle);
-        if (meta && !(read.journal && this.catalogCache.get(epoch, `journal:${meta.name}`))) {
-          journal!.attest(handle);
-          this.catalogCache.set(epoch, `journal:${meta.name}`, true);
-        }
-        if (epoch !== undefined) this.txEpoch = { handle, epoch };
-        // Separate from scoped verification: no physical scope catalog is
-        // required, and ordinary CommandTransactionFailure outcomes remain.
-        const verifyOrdinary = () => {
-          if (!ordinaryVerify) return;
-          if (!handle.isTransaction) throw new Refusal('The verified command transaction is no longer active.');
-          const result = ordinaryVerify() as unknown;
-          if (isPromise(result)) void Promise.prototype.then.call(result, undefined, () => {});
-          if (result !== undefined || !handle.isTransaction) throw new Refusal('Transaction verification must be synchronous.');
-        };
-        /* Beneath every facade, so a scoped writer, a command and an Undo
-           record exactly as a Save does (history/recordHistory.ts). */
-        const history = maintenance ? undefined : beginWriteCapture(this, this.captureSource(handle));
-        const insert = (r: InsertRequest) => this.insertNow(r, handle, scope !== undefined);
-        const remove = (r: DeleteRequest) => this.removeNow(r, handle);
-        const update = (r: UpdateRequest) => this.updateNow(r, handle, scope !== undefined);
-        let records: WriteTransaction = {
-          query: (r) => this.queryOn(r, handle),
-          count: (table, filter) => this.countOn(table, filter, handle),
-          aggregate: (r) => this.aggregateOn(r, handle),
-          cte: (r) => this.cteOn(r, handle),
-          insert: history ? (r) => history.insert(r, insert) : insert,
-          remove: history ? (r) => history.remove(r, remove) : remove,
-          update: history ? (r) => history.update(r, update) : update,
-          /* A batch only beneath the plain facade: a row scope proves each row's statement on its own. History still
-             records each row, around the one statement (gathered). */
-          ...(scope === undefined
-            ? {
-                insertMany: (rs: readonly InsertRequest[]) => {
-                  const many = async (rs: readonly InsertRequest[]) => this.insertManyNow(rs, handle);
-                  return history ? gathered(rs, (r, write) => history.insert(r, write), many) : many(rs);
-                },
-                updateMany: (rs: readonly UpdateRequest[]) => {
-                  const many = async (rs: readonly UpdateRequest[]) => {
-                    if (rs.some((r) => Object.values(r.values ?? {}).some(isAtomicAdd))) {
-                      const out: UpdateResult[] = [];
-                      for (const r of rs) out.push(await this.updateNow(r, handle));
-                      return out;
-                    }
-                    return this.updateManyNow(rs, handle);
-                  };
-                  return history ? gathered(rs, (r, write) => history.update(r, write), many) : many(rs);
-                },
-              }
-            : {}),
-        };
-        let evidence: DatabaseSchema | undefined;
-        let physicalCatalog: SqliteScopeCatalog | undefined;
-        /* The schema the last whole verification saw (schemaFingerprint). Unset until one passes, and again while one
-           runs, so a verification that threw is never taken as passed. */
-        let settled: string | undefined;
-        const fingerprint = verify ? schemaFingerprint(handle) : undefined;
-        const verified = () => {
-          if (!verify) return;
-          if (!handle.isTransaction || !physicalCatalog) throw new Refusal('The verified transaction is no longer active.');
-          settled = undefined;
-          const result = verify(handle, physicalCatalog);
-          if (isPromise(result)) void Promise.prototype.then.call(result, undefined, () => {});
-          if (result !== undefined || !handle.isTransaction) throw new Refusal('Transaction verification must be synchronous.');
-          settled = fingerprint!();
-        };
-        /* Around each operation, the whole verification only when the schema moved since the last one passed. It runs
-           whole when the transaction opens and again before COMMIT, which is what decides; between, nothing a handler can
-           ask for changes what it attests. BEGIN IMMEDIATE holds the write lock, so no other connection changes the main
-           schema; an operation runs no DDL; and the attested rows (a store's meta row, a membership) are runtime tables a
-           handler cannot write. A schema change on this handle all the same (a TEMP shadow, an index, a trigger) moves the
-           fingerprint, and the next operation verifies whole and refuses before anything reaches COMMIT. Verifying whole
-           around every operation read the catalog twice a call: with forty tables, 100 to 150 ms of a command's every
-           database call (a field report). */
-        const verifiedStep = () => {
-          if (!verify) return;
-          if (!handle.isTransaction || !physicalCatalog) throw new Refusal('The verified transaction is no longer active.');
-          if (settled !== undefined && fingerprint!() === settled) return;
-          verified();
-        };
-        if (scope !== undefined) {
-          /* Its schema captured once here, so the evidence mapping below is the same object every write and is
-             made once per schema rather than copied and checked twice a command (mapScopeCatalog). */
-          const catalog = this.catalogCache.throughSync(epoch, resolverKey(effects?.resolveTriggerEffects), () => {
-            const read = readSqliteScopeCatalog(handle, effects?.resolveTriggerEffects);
-            return frozen({ ...read, schema: captureScopeCatalog(read.schema) });
-          }) as SqliteScopeCatalog;
-          physicalCatalog = catalog;
-          journal?.admit?.(handle, catalog, scope);
-          // Keep the complete physical graph for row/FK enforcement. Runtime
-          // state is not command-handler evidence, and an incident edge may
-          // not disappear merely because its endpoint belongs to the runtime.
-          evidence = journal
-            ? mapScopeCatalog(
-                catalog.schema,
-                new Map(catalog.schema.tables.filter((table) => !isRuntimeTable(table.id)).map((table) => [table.id, table.id])),
-              )
-            : captureScopeCatalog(catalog.schema);
-          const scopedReads = (guard: boolean, within: RowScope = scope) =>
-            createScopedReads(catalog.schema, within, ANSI_STYLE, async (sql, hint) => {
-              const started = performance.now();
-              const { rows: read, columns: described } = sqliteAllBigInts(handle, sql.text, sqliteParams(sql.params));
-              /* A guard's row is what a check names rows by: the value as stored, never said with a decimal's scale
-                 (19.987 said as "19.99" named another row). Only what a person reads is said so. */
-              const rows = guard
-                ? read
-                : scaleRows(
-                    read,
-                    described.map((c) => c.name),
-                    scalesOf(described),
-                  );
-              return {
-                columns: described.map((column) => column.name),
-                rows: rows.map((row) =>
-                  guard
-                    ? Object.fromEntries(
-                        Object.entries(row).map(([key, value]) => [
-                          key,
-                          typeof value === 'bigint' && value >= -9007199254740991n && value <= 9007199254740991n ? Number(value) : value,
-                        ]),
-                      )
-                    : hint?.binary
-                      ? withBytes(row)
-                      : toJsonSafe(row),
-                ),
-                ms: Math.round(performance.now() - started),
-                sql,
-              };
-            });
-          /* What the triggers it accepts wrote is seen again by a session before COMMIT (sqliteTriggerSession.ts). */
-          const seen = proving && !journal?.fixedRecords ? proving[1].sqliteTriggerWitness(handle, catalog.schema.tables) : undefined;
-          witness = seen;
-          const accepted = seen && {
-            acceptance: {
-              ...triggers!,
-              changed: async (change: TriggerChange) => {
-                seen.proven(change);
-                // Kept and announced as the transaction's own writes are (writeCapture.ts).
-                await history?.triggered?.(change);
-                await triggers!.changed?.(change);
-              },
-            },
-            scope,
-            watch: seen.watch,
-            prove: proving![0].createTriggerProof,
-          };
-          records = createScopedTransaction(
-            catalog,
-            records,
-            scopedReads(false),
-            scopedReads(true),
-            undefined,
-            bound && {
-              reads: scopedReads(true, bound),
-              whole: wholeWithin(scope, bound),
-              references: async (fk, key) => {
-                const statement = referencesStatement(catalog, fk, key, ANSI_STYLE);
-                const [row] = await this.readRows(statement.text, statement.params, true, handle);
-                return Number(row?.n ?? 0);
-              },
-            },
-            // A public intake writes exactly its fixed rows; only a principal's own transaction counts its new parents in.
-            journal?.fixedRecords ? undefined : { scope, reads: (within, guard) => scopedReads(guard, within) },
-            // Triggers the App names, on a principal's own transaction: their effects proven per write (triggerProof.ts).
-            accepted,
-            scope,
-            async (fk, key) => {
-              const statement = referencesStatement(catalog, fk, key, ANSI_STYLE);
-              const [row] = await this.readRows(statement.text, statement.params, true, handle);
-              return Number(row?.n ?? 0);
-            },
-          );
-          /* Each row the transaction's own statements write, told to the session after the statement and after the
-             proof has said what its triggers reached: a trigger the proof did not reach that writes it again later is
-             a change SQLite still calls direct. */
-          if (seen) {
-            const inner = records;
-            records = {
-              ...inner,
-              insert: async (r) => {
-                const result = await inner.insert(r);
-                seen.wrote(r.table, result.key);
-                return result;
-              },
-              update: async (r) => {
-                const result = await inner.update(r);
-                seen.wrote(r.table, r.key, r.values);
-                return result;
-              },
-              remove: async (r) => {
-                // Gone after the statement: its key as stored is read before it (sqliteTriggerSession.ts stored).
-                const key = seen.stored(r.table, r.key);
-                const result = await inner.remove(r);
-                seen.wrote(r.table, key);
-                return result;
-              },
-            };
-          }
-          if (journal?.fixedRecords) records = journal.fixedRecords(records);
-        }
-        verified();
-        verifyOrdinary();
-        const invoke = scopedCommandInvoker(operations, scope !== undefined, journal !== undefined, isRuntimeTable, verifiedStep);
-        const out = maintenance
-          ? await maintenance(handle, operations, verified)
-          : await run(
-              Object.freeze({
-                // The scoped policy facade deliberately has no generic lock capability.
-                ...(scope === undefined
-                  ? { lockRecord: (r: DeleteRequest) => queueRecordLock(operations, r, (request) => this.lockRecordNow(request, handle)) }
-                  : {}),
-                query: (r: QueryRequest) => invoke(r, (r) => records.query(r)),
-                count: (table: string, filter?: Filter) => invoke({ table, filter }, (r) => records.count(r.table, r.filter)),
-                ...(records.aggregate ? { aggregate: (r: AggregateRequest) => invoke(r, (r) => records.aggregate!(r)) } : {}),
-                ...(records.cte ? { cte: (r: CteRequest) => invoke(r, (r) => records.cte!(r)) } : {}),
-                insert: (r: InsertRequest) => invoke(r, (r) => records.insert(r)),
-                remove: (r: DeleteRequest) => invoke(r, (r) => records.remove(r)),
-                update: (r: UpdateRequest) => invoke(r, (r) => records.update(r)),
-                ...(scope === undefined && records.insertMany && records.updateMany
-                  ? {
-                      insertMany: (rs: readonly InsertRequest[]) => invoke(rs, (rs) => records.insertMany!(rs)),
-                      updateMany: (rs: readonly UpdateRequest[]) => invoke(rs, (rs) => records.updateMany!(rs)),
-                    }
-                  : {}),
-                // Beneath the row scope: the flows' command tells only of its own target, which it read through the scope.
-                ...(history ? { tell: (r: TellRequest) => invoke(r, (r) => history.tell(r)) } : {}),
-                ...(history?.noted ? { noted: (r: NoteRequest) => invoke(r, (r) => history.noted!(r)) } : {}),
-              }),
-              journal?.open(handle, operations, verify ? verifiedStep : undefined),
-              evidence,
-            );
-        await operations.finish();
-        witness?.settle();
-        await finishWriteCapture(history);
-        verified();
-        verifyOrdinary();
-        commitAttempted = true;
-        try {
-          write.exec('COMMIT');
-        } catch (error) {
-          /* A deferred foreign key the COMMIT found broken, in a scoped write: SQLite leaves the transaction open, so
-             nothing committed (the ROLLBACK below ends it), and the refusal is a hidden parent's (foreignKeyRefusal). */
-          if (scope === undefined || !isForeignKeyViolation(error) || !handle.isTransaction) throw error;
-          commitAttempted = false;
-          throw foreignKeyRefusal(error);
-        }
-        committedWriteCapture(history);
-        return out;
-      } catch (err) {
-        await operations.finish().catch(() => {});
-        witness?.close();
-        let rolledBack = false;
-        if (began) {
-          try {
-            write!.exec('ROLLBACK');
-            rolledBack = true;
-          } catch {
-            /* A failed acknowledgement cannot establish the outcome. */
-          }
-        }
-        const unknown = commitAttempted || (began && !rolledBack);
-        if (write && (unknown || !began)) {
-          // Never let queued writes inherit a transaction with an uncertain state.
-          try {
-            write!.close();
-          } catch {
-            /* Preserve the original failure. */
-          }
-          if (this.writeDb === write) this.writeDb = null;
-        }
-        // The private verified owner composes native transaction outcomes like
-        // ordinary tenant writes. Do not wrap its existing unknown marker in a
-        // legacy command refusal merely because the outer rollback succeeded.
-        if (journal && !verify) throw journal.failure(err, unknown ? 'unknown' : 'not_applied');
-        if (unknown) throw new TransactionOutcomeUnknown(err);
-        throw err;
-      } finally {
-        if (this.txEpoch?.handle === write) this.txEpoch = undefined;
-      }
-    });
+    return executeSqliteTransaction(this.transactionHost(), run, journal, scope, verify, maintenance, ordinaryVerify, bound, triggers);
   }
 
   async close(): Promise<void> {

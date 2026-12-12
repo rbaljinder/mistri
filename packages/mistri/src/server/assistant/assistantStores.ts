@@ -5,9 +5,19 @@
  * and holds no store is refused, naming the call that provisions it — at
  * startup (serve.ts), and on a request if it went missing since.
  */
+import { existsSync } from 'node:fs';
 import { AssistantStoreUnavailable, type AssistantStore } from '../../adapters/assistant/assistantStore.js';
 import { openPostgresAssistant } from '../../adapters/assistant/postgresAssistant.js';
 import { openSqliteAssistant } from '../../adapters/assistant/sqliteAssistant.js';
+import {
+  POSTGRES_KNOWLEDGE_DOCS_TABLE,
+  createPostgresKnowledgeStore,
+  createSqliteKnowledgeStore,
+  provisionPostgresKnowledgeStore,
+  type KnowledgeDocStore,
+} from './knowledgeStore.js';
+import { sharedPgConnections, type PgQuery } from '@mistriwork/engine/adapters/postgresPool.js';
+import { RUNTIME_SCHEMA } from '@mistriwork/engine/shared/runtimeTables.js';
 import type { AppDef } from '../../shared/appModel.js';
 import { appEntrypoint } from '../app/appEntrypoint.js';
 import type { AppHost } from '../app/apps.js';
@@ -16,6 +26,7 @@ import type { Registry } from '@mistriwork/engine/server/connections.js';
 import { HttpError } from '@mistriwork/engine/server/http/reply.js';
 
 const opened = new WeakMap<AppDef, Promise<AssistantStore>>();
+const openedKnowledge = new WeakMap<AppDef, Promise<KnowledgeDocStore | undefined>>();
 
 const GENERIC = new AssistantStoreUnavailable().message;
 /** Why the store did not open, as the operator acts on it: a store of another layout version says which way to go
@@ -63,6 +74,68 @@ export function assistantStoreFor(registry: Registry, host: AppHost): Promise<As
     opened.set(app, store);
     // A failed open is tried again on the next request: the operator may provision in between.
     store.catch(() => opened.delete(app));
+  }
+  return store;
+}
+
+/** Optional uploaded knowledge document store beside a plain App's database (lazy-provisioned once per load). */
+export async function knowledgeStoreFor(
+  registry: Registry,
+  host: AppHost,
+  options: { readonly createIfMissing?: boolean } = {},
+): Promise<KnowledgeDocStore | undefined> {
+  const { app } = host.app;
+  const existing = openedKnowledge.get(app);
+  if (existing) return existing;
+  const createIfMissing = options.createIfMissing !== false;
+  const connection = appEntrypoint(host, registry);
+  const url = connection ? registry.openableUrlOf(connection) : undefined;
+  if (!url || /^(mysql|mariadb):\/\//i.test(url)) return undefined;
+
+  if (!createIfMissing) {
+    if (/^postgres(ql)?:\/\//i.test(url)) {
+      const pgManager = sharedPgConnections(url);
+      let present = false;
+      try {
+        const res = await pgManager.withWriteClient((client) =>
+          client.query(`SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2 LIMIT 1`, [
+            RUNTIME_SCHEMA,
+            POSTGRES_KNOWLEDGE_DOCS_TABLE,
+          ]),
+        );
+        present = res.rows.length > 0;
+      } catch {
+        present = false;
+      } finally {
+        await pgManager.close().catch(() => {});
+      }
+      if (!present) return undefined;
+    } else {
+      const sqlitePath = url.replace(/^sqlite:(\/\/)?/i, '');
+      if (sqlitePath === ':memory:' || !existsSync(`${sqlitePath}.knowledge.db`)) return undefined;
+    }
+  }
+
+  let store = openedKnowledge.get(app);
+  if (!store) {
+    store = (async (): Promise<KnowledgeDocStore | undefined> => {
+      if (/^postgres(ql)?:\/\//i.test(url)) {
+        if (createIfMissing) await provisionPostgresKnowledgeStore(url);
+        const pgManager = sharedPgConnections(url);
+        const pgQuery: PgQuery = {
+          query: ((sqlOrConfig: unknown, params?: unknown[]) =>
+            pgManager.withWriteClient((client) =>
+              typeof sqlOrConfig === 'string' ? client.query(sqlOrConfig, params) : client.query(sqlOrConfig as never),
+            )) as unknown as PgQuery['query'],
+        };
+        return createPostgresKnowledgeStore(pgQuery, { autoProvision: false });
+      }
+      const sqlitePath = url.replace(/^sqlite:(\/\/)?/i, '');
+      if (sqlitePath === ':memory:') return createSqliteKnowledgeStore({ path: ':memory:' });
+      return createSqliteKnowledgeStore({ path: `${sqlitePath}.knowledge.db` });
+    })();
+    openedKnowledge.set(app, store);
+    store.catch(() => openedKnowledge.delete(app));
   }
   return store;
 }

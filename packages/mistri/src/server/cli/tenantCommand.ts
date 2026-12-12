@@ -37,7 +37,10 @@ const TENANT_USAGE = `mistri tenant init [<tenant>...] [--app <dir>] --policy <f
        mistri tenant clone <source> <sandbox> [--app <dir>] --policy <file> [--samples]
        mistri tenant import <sandbox> [--app <dir>] --policy <file>
        mistri tenant clock <sandbox> [--app <dir>] --policy <file> --ahead <duration> [--rate <n>]
-                 [--operator <name>] [--commands <file>] [--jobs <file>] [<db> | --db <target> | --config <path>]`;
+                 [--operator <name>] [--commands <file>] [--jobs <file>] [<db> | --db <target> | --config <path>]
+       mistri tenant export <tenant> [--app <dir>] --policy <file> [--out <file>] [--sign-key-env <VAR>] [--json]
+                 [<db> | --db <target> | --config <path>]
+       mistri tenant verify-archive <file> [--sign-key-env <VAR>] [--previous-sign-key-env <VAR>] [--json]`;
 
 const HELP = `${TENANT_USAGE}
 
@@ -101,6 +104,15 @@ const HELP = `${TENANT_USAGE}
           milliseconds) ahead of real time, and runs --rate times as fast
           from now (default 1). Its machine timers fall due on it. Only a
           sandbox has one; --ahead 0 sets it back to real time.
+  export  Exports <tenant>'s tenant-owned tables as a deterministic,
+          integrity-checked JSON archive (canonical NDJSON per table,
+          per-table SHA-256 digests, root manifest SHA-256, and optional
+          HMAC-SHA256 signature via --sign-key-env <VAR>). Never exports
+          platform or global tables.
+  verify-archive
+          Verifies an exported tenant archive JSON file offline: every table
+          digest, byte length, row count, file parity, root manifest SHA-256,
+          and optional HMAC-SHA256 signature (--sign-key-env / --previous-sign-key-env).
   --operator <name>  who ran the step, for the receipt (default: your login)
   --jobs <file>      the App's jobs module, read as its server reads it: an
                      App whose commands call an integration needs it. With a
@@ -111,7 +123,7 @@ const TENANT = /^[a-z0-9][a-z0-9_-]{0,127}$/;
 /** The sign-in store grant reads could not be opened: said as one refusal naming the next step, not a stack. */
 class GrantStoreRefusal extends Error {}
 
-const COMMANDS = new Set(['init', 'grant', 'brand', 'clone', 'import', 'clock', 'host', 'domain']);
+const COMMANDS = new Set(['init', 'grant', 'brand', 'clone', 'import', 'clock', 'host', 'domain', 'export', 'verify-archive']);
 const HOST_COMMANDS = new Set(['list', 'add', 'verify', 'remove', 'primary']);
 const DOMAIN_COMMANDS = new Set(['add', 'list', 'verify', 'remove']);
 const FLAGS = [
@@ -133,6 +145,9 @@ const FLAGS = [
   '--account',
   '--from',
   '--store',
+  '--out',
+  '--sign-key-env',
+  '--previous-sign-key-env',
 ];
 /** Flags that may be given more than once: grant's accounts and tenants. */
 const REPEATED = new Set(['--account', '--tenant']);
@@ -199,14 +214,19 @@ export async function runTenantCommand(
     const ids = sub === 'remove' ? [] : pair ? [tenants[0]] : tenants;
     if (tenants.length !== wanted || (sub === 'list' && wanted > 1) || ids.some((id) => !TENANT.test(id)))
       return fail(`host ${sub} names ${sub === 'remove' ? 'a host' : pair ? 'a tenant and its host' : 'a tenant'}.\n${TENANT_USAGE}`);
+  } else if (command === 'verify-archive') {
+    if (tenants.length !== 1 || !tenants[0] || tenants[0].startsWith('-')) {
+      return fail(`verify-archive names an archive JSON file.\n${TENANT_USAGE}`);
+    }
   } else if (tenants.length !== wanted || tenants.some((id) => !TENANT.test(id)))
     return fail(
-      `${command} names ${command === 'clone' ? 'the source tenant and the new sandbox' : command === 'init' ? 'its tenants' : command === 'brand' ? 'a tenant' : 'a sandbox'} by id: a–z, 0–9, "_" and "-".\n${TENANT_USAGE}`,
+      `${command} names ${command === 'clone' ? 'the source tenant and the new sandbox' : command === 'init' ? 'its tenants' : command === 'brand' || command === 'export' ? 'a tenant' : 'a sandbox'} by id: a–z, 0–9, "_" and "-".\n${TENANT_USAGE}`,
     );
   const flags: Record<string, string> = {};
   const repeated: Record<string, string[]> = {};
   let samples = false,
-    primary = false;
+    primary = false,
+    json = false;
   const rest: string[] = [];
   for (let i = offset + wanted; i < argv.length; i++) {
     const arg = argv[i];
@@ -216,6 +236,10 @@ export async function runTenantCommand(
     }
     if (arg === '--primary') {
       primary = true;
+      continue;
+    }
+    if (arg === '--json') {
+      json = true;
       continue;
     }
     if (FLAGS.includes(arg)) {
@@ -231,6 +255,12 @@ export async function runTenantCommand(
   }
   if (samples && command !== 'clone') return fail('--samples is for clone.');
   if (primary && !(command === 'host' && sub === 'add')) return fail('--primary is for host add.');
+  if (json && command !== 'export' && command !== 'verify-archive') return fail('--json is for export and verify-archive.');
+  if (flags['--out'] !== undefined && command !== 'export') return fail(`--out is export's.\n${TENANT_USAGE}`);
+  if (flags['--sign-key-env'] !== undefined && command !== 'export' && command !== 'verify-archive')
+    return fail(`--sign-key-env is export's and verify-archive's.\n${TENANT_USAGE}`);
+  if (flags['--previous-sign-key-env'] !== undefined && command !== 'verify-archive')
+    return fail(`--previous-sign-key-env is verify-archive's.\n${TENANT_USAGE}`);
   if (
     flags['--suite'] !== undefined &&
     !(command === 'init' || (command === 'host' && (sub === 'add' || sub === 'verify' || sub === 'remove')))
@@ -383,6 +413,21 @@ export async function runTenantCommand(
     const storePath = flags['--store'] === ':memory:' ? ':memory:' : resolve(flags['--store']);
     return runDomainAction(storePath);
   }
+  if (command === 'verify-archive') {
+    if (rest.length) return fail(`unknown option "${rest[0]}".\n${TENANT_USAGE}`);
+    if (flags['--app'] !== undefined || flags['--policy'] !== undefined || flags['--operator'] !== undefined) {
+      return fail(`verify-archive verifies a file offline and takes no --app, --policy or --operator.\n${TENANT_USAGE}`);
+    }
+    const { runTenantVerifyArchiveCli } = await import('./tenantExportCli.js');
+    return runTenantVerifyArchiveCli({
+      file: tenants[0],
+      ...(flags['--sign-key-env'] !== undefined ? { signKeyEnv: flags['--sign-key-env'] } : {}),
+      ...(flags['--previous-sign-key-env'] !== undefined ? { previousSignKeyEnv: flags['--previous-sign-key-env'] } : {}),
+      json,
+      write,
+      fail,
+    });
+  }
   const appDir = flags['--app'] !== undefined ? resolve(flags['--app']) : undefined;
   if (appDir === undefined || flags['--policy'] === undefined)
     return fail(`name the App with --app <dir> (or run it in the App's directory) and its policy with --policy <file>.\n${TENANT_USAGE}`);
@@ -465,6 +510,26 @@ export async function runTenantCommand(
       }
       const { tenantCustomDomainStorePath } = await import('../tenant/tenantCustomDomains.js');
       return runDomainAction(tenantCustomDomainStorePath(source.existingPath));
+    }
+    if (command === 'export') {
+      const [{ physicalBindings }, { runTenantExportCli }] = await Promise.all([
+        import('../../shared/appModel.js'),
+        import('./tenantExportCli.js'),
+      ]);
+      const archiveSource =
+        'url' in source && source.url ? { url: source.url } : { path: (source as { existingPath: string }).existingPath };
+      return runTenantExportCli({
+        app: loaded.app.id,
+        tenantId: tenants[0],
+        ownership: policy.ownership,
+        resources: physicalBindings(loaded.app, source.id),
+        source: archiveSource,
+        ...(flags['--out'] !== undefined ? { out: flags['--out'] } : {}),
+        ...(flags['--sign-key-env'] !== undefined ? { signKeyEnv: flags['--sign-key-env'] } : {}),
+        json,
+        write,
+        fail,
+      });
     }
     const where = 'url' in source && source.url ? { postgres: source.url } : { sqlite: (source as { existingPath: string }).existingPath };
     const binding = { appId: loaded.app.id, source: { id: source.id, connection: source.connection }, storeId: policy.storeId };

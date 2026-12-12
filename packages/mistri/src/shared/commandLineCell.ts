@@ -4,7 +4,7 @@
  * catalog it is served once a form's grid has loaded. Its own module, so that a
  * page with no lines grid — a public form's first page — carries none of it.
  */
-import { isIsoDate, isoInstant } from './command.js';
+import { isIsoDate, isoInstant } from './commandRuntime.js';
 import type { CommandInputReason } from './commandInput.js';
 import { columnKind, isFlagColumn, type TableMeta } from '@mistriwork/engine/shared/schema.js';
 

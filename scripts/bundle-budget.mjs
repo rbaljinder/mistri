@@ -131,12 +131,17 @@ const EMBED = join(ROOT, 'packages/mistri/dist/embed/react');
 
    Lowered for 1.8.2 CSS slimdown: extracted non-SSR room, workbench, and lazy-component CSS into `roomParts.css`
    (awaited via `visualTheme.ts`) and lazy component sheets. Measured: public style 423.9 KB / 55.4 KB br, site style
-   428.0 KB / 56.3 KB br, app style 428.7 KB / 56.6 KB br; lowered to ~4% above. */
+   428.0 KB / 56.3 KB br, app style 428.7 KB / 56.6 KB br; lowered to ~4% above.
+
+   Lowered for 1.12.0 Wave 1 script slimdown: split lightweight `commandRuntime.ts` out of `command.ts`, fixed the
+   `Dropdown` barrel import, and moved `CommandFields`, `PageTimeline`, `PageMetrics`, and `RecordPicker` behind
+   `onDemand()`. Measured: site script 865.2 KB / 241.9 KB br, app script 1,585.4 KB / 441.5 KB br (-58.1 KB raw);
+   lowered the >5%-under ceilings (`site.script`, `app.script.br`, `embed.provider`, `embed.shell.br`) to ~3.5% above. */
 export const BUDGET = {
   mistri: {
     public: { script: { raw: 889_000, br: 247_000 }, style: { raw: 452_000, br: 59_100 } },
-    site: { script: { raw: 946_000, br: 264_000 }, style: { raw: 456_000, br: 60_000 } },
-    app: { script: { raw: 1_701_000, br: 481_000 }, style: { raw: 457_000, br: 60_300 } },
+    site: { script: { raw: 915_000, br: 256_000 }, style: { raw: 456_000, br: 60_000 } },
+    app: { script: { raw: 1_701_000, br: 468_000 }, style: { raw: 457_000, br: 60_300 } },
   },
 };
 
@@ -160,7 +165,7 @@ export const BUDGET = {
    `headless` is @mistriwork/mistri/react/headless, built apart (`--mode headless`) and imported only by a front end
    that draws its own pages: its Provider, the SDK's hooks, TanStack Query and the host they read through. */
 export const EMBED_BUDGET = {
-  provider: { raw: 15_000, br: 5_300 },
+  provider: { raw: 14_300, br: 5_100 },
   /* The headless embed entry, new in rc.25: measured 127,890 / 33,995, its ceiling about 10% above.
      Raised at rc.50 (measured about 134,550 / 35,430): the SDK's form hooks now carry the visitor's language on
      each saved step and submit, and the per-answer choice narrowing the server serves.
@@ -186,8 +191,9 @@ export const EMBED_BUDGET = {
      Lowered for 1.2.0 CSS slimdown (Workbench CSS extracted out of index.html): measured 710.8 KB / 99.8 KB br; set
      ~3% above.
      Lowered for 1.8.2 CSS slimdown (`roomParts.css` + lazy component sheets extracted): measured 659.8 KB / 95.9 KB br;
-     set ~4% above. */
-  shell: { raw: 704_000, br: 102_200 },
+     set ~4% above.
+     Lowered for 1.12.0 Wave 1 script slimdown: measured 659.4 KB / 94.7 KB br; brotli lowered to ~3.5% above. */
+  shell: { raw: 704_000, br: 100_400 },
 };
 
 /* The chrome's words in a language besides English (vite.config.ts LOCALE_GROUP, src/client/copy/<lang>.ts), one chunk

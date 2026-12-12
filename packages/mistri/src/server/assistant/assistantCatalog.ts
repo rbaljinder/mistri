@@ -321,7 +321,7 @@ const QUERY_SYNTAX =
 export function toolSpecs(
   assistant: AppAssistant | undefined,
   activeAgent?: AppAssistantAgent,
-  options?: { canWriteSharedMemory?: boolean },
+  options?: { canWriteSharedMemory?: boolean; hasUploadedKnowledge?: boolean },
 ): ModelTool[] {
   const allowed = new Set(assistant?.tools ?? ['find', 'describe', 'query', 'show', 'run']);
   const customNames = Object.keys(assistant?.customBlocks ?? {});
@@ -413,16 +413,17 @@ export function toolSpecs(
   ];
   const filtered = tools.filter((tool) => allowed.has(tool.name as never));
   const knowledgeNames = Object.keys(assistant?.knowledge ?? {});
-  if (knowledgeNames.length) {
+  const knowledgeSourceIds = options?.hasUploadedKnowledge ? [...new Set([...knowledgeNames, 'knowledge_docs'])] : knowledgeNames;
+  if (knowledgeSourceIds.length) {
     filtered.push({
       name: 'search_knowledge',
       description:
-        'Search declared knowledge sources under this person’s permissions. Returns numbered citations ([1], [2], …) with excerpts and record addresses to cite inline.',
+        'Search declared knowledge sources and uploaded knowledge documents under this person’s permissions. Returns numbered citations ([1], [2], …) with excerpts and record addresses to cite inline.',
       input_schema: {
         type: 'object',
         properties: {
           query: { type: 'string', description: 'Keywords or question to search for.' },
-          source: { enum: knowledgeNames, description: 'Optional single knowledge source id.' },
+          source: { enum: knowledgeSourceIds, description: 'Optional single knowledge source id.' },
           limit: { type: 'integer', minimum: 1, maximum: 12 },
         },
         required: ['query'],

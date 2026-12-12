@@ -156,7 +156,7 @@ export const TENANT_ROUTE_FIELDS: Readonly<Record<string, readonly string[]>> = 
   [FILE_UPLOAD_PATH]: ['table', 'values', 'file', 'parent'],
   [FILE_READ_PATH]: ['table', 'key', 'variant', 'inline'],
   '/api/delete': ['table', 'key', 'confirm'],
-  '/api/import': ['table', 'view', 'name', 'csv', 'mapping', 'mode', 'skipRefused'],
+  '/api/import': ['table', 'view', 'name', 'csv', 'xlsx', 'sheet', 'mapping', 'mode', 'skipRefused'],
   '/api/revert': ['confirm', 'expectedId', 'limit'],
   '/api/tenant/context/open': [],
   [TENANT_ENTER_PATH]: ['path', 'search', 'loaders', 'tenant', 'kept', 'reenter'],

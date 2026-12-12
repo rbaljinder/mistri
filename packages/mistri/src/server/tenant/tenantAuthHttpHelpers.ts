@@ -28,6 +28,10 @@ import type { TenantWebhookRegistryLike } from './tenantWebhookRoutes.js';
 import type { TenantUsageMountOptions } from './tenantAuthHttpUsage.js';
 import type { TenantAuditLogMountOptions } from './tenantAuthHttpAuditLog.js';
 import type { TenantSsoStore } from './tenantAuthHttpSso.js';
+import type { TenantExportMountOptions } from './tenantAuthHttpExport.js';
+import type { TenantKnowledgeMountOptions } from './tenantAuthHttpKnowledge.js';
+
+export type { TenantExportMountOptions, TenantKnowledgeMountOptions };
 
 type EnrollmentOptions = Omit<TenantEnrollmentOptions<IncomingMessage>, 'app' | 'pages' | 'verifySession'>;
 
@@ -125,6 +129,10 @@ export interface TenantAuthenticatedHttpOptions {
   readonly auditLog?: TenantAuditLogMountOptions;
   /** Optional self-serve `/api/tenant/sso` and `/api/tenant/scim` mount configuration. */
   readonly sso?: TenantSsoMountOptions;
+  /** Optional self-serve `/api/tenant/export` verifiable GDPR archive mount configuration. */
+  readonly export?: TenantExportMountOptions;
+  /** Optional self-serve `/api/tenant/knowledge` assistant knowledge base mount configuration. */
+  readonly knowledge?: TenantKnowledgeMountOptions;
 }
 
 export interface TenantSsoMountOptions {
@@ -189,6 +197,8 @@ const NOT_FOR_PINNED = [
   '/api/tenant/audit-log',
   '/api/tenant/sso',
   '/api/tenant/scim',
+  '/api/tenant/export',
+  '/api/tenant/knowledge',
   '/api/billing/webhook',
   '/api/integrations',
   '/api/branding',

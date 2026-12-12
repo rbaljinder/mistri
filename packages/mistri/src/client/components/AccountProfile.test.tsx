@@ -215,3 +215,60 @@ test("a settings record named Your profile leaves the sign-in's own item as Your
     setMenuMode('workbench');
   }
 });
+
+test('AccountProfile lazy-loads Security & sessions and hides Personal API keys unless enabled by metadata', async () => {
+  const user = userEvent.setup();
+  fetcher.mockImplementation(async (url) => {
+    if (String(url).startsWith('/api/auth/profile')) return reply();
+    if (url === '/api/auth/list-sessions') {
+      return new Response(JSON.stringify([{ id: 's1', token: 't1', userAgent: 'Chrome', expiresAt: '2027-01-01T00:00:00.000Z' }]), {
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    if (url === '/api/auth/get-session') {
+      return new Response(JSON.stringify({ session: { id: 's1', token: 't1' } }), {
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    return new Response('{}', { headers: { 'content-type': 'application/json' } });
+  });
+
+  await draw();
+  expect(screen.queryByRole('button', { name: 'Personal API keys' })).toBeNull();
+  expect(fetcher).toHaveBeenCalledTimes(1);
+
+  await user.click(screen.getByRole('button', { name: 'Security & sessions' }));
+  expect(await screen.findByRole('heading', { name: 'Active sessions' })).toBeInTheDocument();
+  expect(await screen.findByText('Chrome')).toBeInTheDocument();
+});
+
+test('AccountProfile exposes and lazy-loads Personal API keys when personalApiTokens is enabled', async () => {
+  const user = userEvent.setup();
+  fetcher.mockImplementation(async (url) => {
+    if (String(url).startsWith('/api/auth/profile')) {
+      return new Response(
+        JSON.stringify({
+          profile: {
+            ...initial,
+            twoFactor: true,
+            passkey: true,
+            personalApiTokens: true,
+            personalApiTokenRoles: ['viewer'],
+          },
+        }),
+        { headers: { 'x-mistri-account': 'ada', 'content-type': 'application/json' } },
+      );
+    }
+    if (url === '/api/auth/api-tokens') {
+      return new Response(JSON.stringify({ tokens: [], eligibleRoles: ['viewer'] }), {
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    return new Response('{}', { headers: { 'content-type': 'application/json' } });
+  });
+
+  await draw();
+  await user.click(screen.getByRole('button', { name: 'Personal API keys' }));
+  expect(await screen.findByRole('heading', { name: 'Personal API keys' })).toBeInTheDocument();
+  expect(await screen.findByText('No personal API keys yet.')).toBeInTheDocument();
+});

@@ -8,6 +8,12 @@
  */
 import { validateHeaderValue } from 'node:http';
 import { authHoldsOwnProof, signInInfo } from '../auth/auth.js';
+import {
+  createSelfServiceApiTokensMount,
+  createSelfServiceTokenStoreFromAuthRuntime,
+  SELF_SERVICE_API_TOKENS_PATH,
+} from '../auth/selfServiceApiTokensStore.js';
+import { rolesOf } from '../../shared/accountAdministration.js';
 import { publicHome } from '../../shared/appHome.js';
 import { isPublicForm, type AppFormView } from '../../shared/app.js';
 import { AppAccessDenied } from '@mistriwork/engine/server/columnGrants.js';
@@ -325,6 +331,26 @@ async function appSession(
       // Signing out burns the claims a submit left in this browser (forms/formLink.ts).
       if (path === '/api/auth/sign-out')
         burnClaimsOnSignOut(res, signedIn.app.app, secureRequest(req, bound.trustedProxies), ctx.mount.base);
+      /* Self-serve personal API keys (`/api/auth/api-tokens`), strictly bounded to caller.roles ∩ app.api.roles. */
+      if (signedIn.app.app.api && (path === SELF_SERVICE_API_TOKENS_PATH || path.startsWith(`${SELF_SERVICE_API_TOKENS_PATH}/`))) {
+        const tokenStore = createSelfServiceTokenStoreFromAuthRuntime(signedIn.auth, signedIn.app.app.id);
+        if (tokenStore) {
+          const proto = secureRequest(req, bound.trustedProxies) ? 'https' : 'http';
+          const hostHeader = typeof req.headers.host === 'string' && req.headers.host ? req.headers.host : '127.0.0.1';
+          const mount = createSelfServiceApiTokensMount({
+            app: signedIn.app.app,
+            catalog: { operations: [] },
+            store: tokenStore,
+            bound,
+            trustedOrigins: [`${proto}://${hostHeader}`],
+            caller: async () => {
+              const s = await verifySession();
+              return s ? { accountId: s.id, roles: rolesOf(s.role) } : null;
+            },
+          });
+          if (await mount.handle(req, res)) return undefined;
+        }
+      }
       /* Better Auth routes by the whole address, the base path with it
          (auth.ts): given back what the browser sent (server.ts). It is
          answered here, so the door's write check after the session is not

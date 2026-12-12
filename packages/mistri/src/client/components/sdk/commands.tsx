@@ -48,7 +48,7 @@ import type { AppPayloadApp } from '../../../shared/appPayload.js';
 /** A signed-in form as the App serves it: the whole form, which the kit's room type reads only part of. */
 type ServedForm = RoomForm<AppPayloadApp>;
 import { onDemand } from '@mistriwork/kit/client/components/onDemand.js';
-import { commandInput, prefilledCommandValues, readyToJudge, refusedFields, type CommandValues } from '../CommandFields.js';
+import type { CommandValues } from '../CommandFields.js';
 import { mount, queryClient } from '@mistriwork/kit/client/components/mount.js';
 import type {
   UiChoice,
@@ -67,6 +67,13 @@ import { say } from '../../copy/components/components/sdk/commands.js';
 import { portalRoot } from '@mistriwork/kit/client/shellHost.js';
 
 const CommandForm = onDemand(() => import('../CommandForm.js'), 'CommandForm', { quiet: true });
+let commandFieldsLoaded: typeof import('../CommandFields.js') | undefined;
+let commandFieldsModule: Promise<typeof import('../CommandFields.js')> | undefined;
+const loadCommandFields = () =>
+  (commandFieldsModule ??= import('../CommandFields.js').then((mod) => {
+    commandFieldsLoaded = mod;
+    return mod;
+  }));
 
 interface ServedApp {
   resources?: Record<
@@ -411,6 +418,7 @@ function notKnown(
     await checkCommand(operation, owner, () => void queryClient.invalidateQueries());
     if (operation.phase === 'pending' || operation.phase === 'unknown')
       return notKnown(action, owner, operation, fields, values, options, true);
+    const { refusedFields } = commandFieldsLoaded ?? (await loadCommandFields());
     const outcome = outcomeOf(operation, values && refusedFields(operation.field, operation.message, fields, values));
     commandOperations.forget(owner);
     return outcome;
@@ -434,6 +442,7 @@ async function runCommand(
   row?: Readonly<Record<string, unknown>>,
 ): Promise<UiCommandOutcome> {
   const fields = action.command.input;
+  const { commandInput, prefilledCommandValues, readyToJudge, refusedFields } = commandFieldsLoaded ?? (await loadCommandFields());
   const judging = readyToJudge(fields);
   if (judging) await judging;
   let values: Record<string, unknown>;

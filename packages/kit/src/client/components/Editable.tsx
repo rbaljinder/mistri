@@ -50,7 +50,6 @@ import { RichTextField, mentionSearch, pictureKeeper } from './RichTextField.js'
 import { booleanWords, choiceWord, linkFor, type DisplayRule } from './valueModel.js';
 import { humanName } from '@mistriwork/engine/shared/model.js';
 import { Dropdown } from './Dropdown.js';
-import { RecordPicker } from './RecordPicker.js';
 import { sessionIdentity } from '../sessionIdentity.js';
 import type { DefinedFold } from '../recordDrafts.js';
 import { shell } from '../shellMode.js';
@@ -65,6 +64,7 @@ import { jsonValueOf } from './jsonModel.js';
 import { portalRoot } from '../shellHost.js';
 import { onDemand } from './onDemand.js';
 import { liveKeyText, registerEditing, releaseEditNotice, setRecordEditorOpen, useEditNotice } from '../liveState.js';
+import { RecordPicker } from './RecordPicker.js';
 
 const LiveEditNotice = onDemand(() => import('./LiveNotices.js'), 'LiveEditNotice', { quiet: true });
 

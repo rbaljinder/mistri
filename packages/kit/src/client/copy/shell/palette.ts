@@ -6,5 +6,6 @@ export const say = defineMessages({
   hideTheTableListB: 'Hide the table list (⌘B)',
   showTheTableList: 'Show the table list',
   recordTab: '{tab} — {record}',
+  searchingRecords: 'Searching…',
   showTheTableListB: 'Show the table list (⌘B)',
 });

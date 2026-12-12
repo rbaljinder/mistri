@@ -804,6 +804,15 @@ and --rate times as fast, which its machine timers fall due on; a live tenant
 has none. --operator names who ran it on the receipt (default: your login).
 Exit codes: 1 could not run.
 
+mistri tenant export <tenant> --app <dir> --policy <file> --config <file> [--out <file>] [--sign-key-env <VAR>] [--json]
+mistri tenant verify-archive <file> [--sign-key-env <VAR>] [--previous-sign-key-env <VAR>] [--json]
+Verifiable GDPR and data-portability export for a single tenant. export collects
+every tenant-owned table into canonical NDJSON with per-table and root SHA-256
+digests (and optional HMAC-SHA256 signing from --sign-key-env). verify-archive
+checks every table digest, the manifest root hash, and the HMAC signature
+offline (supporting dual-secret rotation via --previous-sign-key-env).
+Exit codes: 0 valid/exported, 1 invalid/failed.
+
 mistri tenant init [<tenant>...] [--app <dir>] --policy <file> --suite <suite.json> [--subdomain <label>]
 mistri tenant host list [<tenant>] [--app <dir>] --policy <file>
 mistri tenant host add <tenant> (--subdomain <label> --suite <suite.json> | --host <hostname>) [--primary]

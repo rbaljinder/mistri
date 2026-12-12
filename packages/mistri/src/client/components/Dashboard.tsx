@@ -41,6 +41,7 @@ import { boardCountText, dashboardListQuery, pickQuery } from '@mistriwork/engin
 import type { ColumnMeta, TableMeta } from '@mistriwork/engine/shared/schema.js';
 import { message, messageLanguage, subscribeMessages } from '@mistriwork/kit/client/messages.js';
 import { activeApp, inAppMode } from '../appState.js';
+import { tenantContextEntry } from '../tenantContextEntry.js';
 import { mayRunAny } from '@mistriwork/kit/client/actionGrants.js';
 import { isListRoom, offeredBy, resourceOf, viewRoom } from '@mistriwork/kit/client/components/appRooms.js';
 import { listEntry } from '@mistriwork/kit/client/components/viewLink.js';
@@ -128,6 +129,8 @@ const TenantCustomDomains = onDemand(() => import('./TenantCustomDomains.js'), '
 const TenantUsage = onDemand(() => import('./TenantUsage.js'), 'TenantUsage');
 const TenantAuditLog = onDemand(() => import('./TenantAuditLog.js'), 'TenantAuditLog');
 const TenantSso = onDemand(() => import('./TenantSso.js'), 'TenantSso');
+const TenantDataExport = onDemand(() => import('./TenantDataExport.js'), 'TenantDataExport');
+const TenantKnowledge = onDemand(() => import('./TenantKnowledge.js'), 'TenantKnowledge');
 const DashboardCommand = onDemand(() => import('./DashboardCommand.js'), 'DashboardCommand');
 /* A section's own period picker, with the rules of the heading row that holds it. */
 const SectionPeriod = onDemand(() => import('@mistriwork/kit/client/components/SectionPeriod.js'), 'SectionPeriod');
@@ -888,11 +891,14 @@ const Sections = memo(function Sections({
         section.kind === 'domains' ||
         section.kind === 'usage' ||
         section.kind === 'auditLog' ||
-        section.kind === 'sso'
+        section.kind === 'sso' ||
+        section.kind === 'dataExport' ||
+        section.kind === 'knowledge'
       ) {
         /* Alone on its page, the form is the page: the page's heading already names it, and "Branding" said twice
          read as two things. A title of its own that the page does not say is still drawn. */
         const alone = allSections(dashboard).length === 1 && (!section.title || section.title === dashboard.label);
+        const isTenantApp = Boolean(tenantContextEntry());
         body = (
           <>
             {alone ? null : (
@@ -911,7 +917,11 @@ const Sections = memo(function Sections({
                             ? sayCopy('usage')
                             : section.kind === 'auditLog'
                               ? sayCopy('auditLog')
-                              : sayCopy('sso'))}
+                              : section.kind === 'sso'
+                                ? sayCopy('sso')
+                                : section.kind === 'dataExport'
+                                  ? sayCopy('dataExport')
+                                  : sayCopy('knowledge'))}
               </h2>
             )}
             {section.kind === 'branding' ? (
@@ -926,8 +936,12 @@ const Sections = memo(function Sections({
               <TenantUsage />
             ) : section.kind === 'auditLog' ? (
               <TenantAuditLog />
-            ) : (
+            ) : section.kind === 'sso' ? (
               <TenantSso />
+            ) : section.kind === 'dataExport' ? (
+              <TenantDataExport />
+            ) : (
+              <TenantKnowledge basePath={isTenantApp ? '/api/tenant/knowledge' : '/api/assistant/knowledge'} />
             )}
           </>
         );

@@ -1249,3 +1249,133 @@ test("a saved form's account screen opens the door on creating an account where 
   draw(<SignIn info={{ ...info, signUp: 'invite' }} start="up" />);
   expect(screen.getByRole('heading', { name: 'Compass CRM' })).toBeInTheDocument();
 });
+
+describe('modern auth sign-in flows', () => {
+  test('hides passkey, magic link, and email OTP controls when disabled by metadata', () => {
+    draw(<SignIn info={info} />);
+    expect(screen.queryByRole('button', { name: 'Sign in with a passkey' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Sign in with a magic link' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Sign in with an email code' })).toBeNull();
+  });
+
+  test('magic link mode posts to /api/auth/sign-in/magic-link and shows confirmation notice', async () => {
+    const user = userEvent.setup();
+    draw(<SignIn info={{ ...info, magicLink: true }} />);
+    await user.click(screen.getByRole('button', { name: 'Sign in with a magic link' }));
+    expect(screen.getByRole('heading', { name: 'Sign in with a magic link' })).toBeInTheDocument();
+    await user.type(screen.getByLabelText('Email'), 'ada@example.test');
+    await user.click(screen.getByRole('button', { name: 'Send magic link' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('A sign-in link has been sent to ada@example.test');
+    expect(calls[0]).toEqual({
+      path: '/api/auth/sign-in/magic-link',
+      body: { email: 'ada@example.test', callbackURL: 'http://app.test/crm' },
+    });
+  });
+
+  test('email OTP mode sends verification code and submits 6-digit code to /api/auth/sign-in/email-otp', async () => {
+    const user = userEvent.setup();
+    draw(<SignIn info={{ ...info, emailOtp: true }} />);
+    await user.click(screen.getByRole('button', { name: 'Sign in with an email code' }));
+    await user.type(screen.getByLabelText('Email'), 'ada@example.test');
+    await user.click(screen.getByRole('button', { name: 'Send sign-in code' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Enter the verification code sent to ada@example.test.');
+    expect(calls[0]).toEqual({
+      path: '/api/auth/email-otp/send-verification-otp',
+      body: { email: 'ada@example.test', type: 'sign-in' },
+    });
+    await user.type(screen.getByLabelText('Verification code'), '654321');
+    await user.click(screen.getByRole('button', { name: 'Verify and sign in' }));
+    await vi.waitFor(() => expect(window.location.reload).toHaveBeenCalledTimes(1));
+    expect(calls[1]).toEqual({
+      path: '/api/auth/sign-in/email-otp',
+      body: { email: 'ada@example.test', otp: '654321' },
+    });
+  });
+
+  test('2FA challenge step transitions from twoFactorRedirect and supports TOTP and backup code toggle', async () => {
+    const user = userEvent.setup();
+    answer = { ok: true, status: 200, body: { twoFactorRedirect: true } };
+    draw(<SignIn info={{ ...info, twoFactor: true }} />);
+    await user.type(screen.getByLabelText('Email'), 'ada@example.test');
+    await user.type(screen.getByLabelText('Password'), 'StrongPassword123!');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    expect(await screen.findByRole('heading', { name: 'Two-factor verification' })).toBeInTheDocument();
+    expect(window.location.reload).not.toHaveBeenCalled();
+
+    // Toggle to backup code and verify
+    await user.click(screen.getByRole('button', { name: 'Use a backup code instead' }));
+    expect(screen.getByLabelText('Backup code')).toBeInTheDocument();
+    answer = { ok: true, status: 200, body: { status: true } };
+    await user.type(screen.getByLabelText('Backup code'), 'BACKUP-9999');
+    await user.click(screen.getByRole('button', { name: 'Verify' }));
+    await vi.waitFor(() => expect(window.location.reload).toHaveBeenCalledTimes(1));
+    expect(calls[1]).toEqual({
+      path: '/api/auth/two-factor/verify-backup-code',
+      body: { code: 'BACKUP-9999' },
+    });
+  });
+
+  test('2FA challenge submits TOTP code to /api/auth/two-factor/verify-totp', async () => {
+    const user = userEvent.setup();
+    answer = { ok: true, status: 200, body: { twoFactorRedirect: true } };
+    draw(<SignIn info={{ ...info, twoFactor: true }} />);
+    await user.type(screen.getByLabelText('Email'), 'ada@example.test');
+    await user.type(screen.getByLabelText('Password'), 'StrongPassword123!');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    await screen.findByRole('heading', { name: 'Two-factor verification' });
+
+    answer = { ok: true, status: 200, body: { status: true } };
+    await user.type(screen.getByLabelText('Verification code'), '123456');
+    await user.click(screen.getByRole('button', { name: 'Verify' }));
+    await vi.waitFor(() => expect(window.location.reload).toHaveBeenCalledTimes(1));
+    expect(calls[1]).toEqual({
+      path: '/api/auth/two-factor/verify-totp',
+      body: { code: '123456' },
+    });
+  });
+
+  test('passkey sign-in shows graceful error when WebAuthn is unsupported and completes ceremony when supported', async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal('PublicKeyCredential', undefined);
+    draw(<SignIn info={{ ...info, passkey: true }} />);
+    await user.click(screen.getByRole('button', { name: 'Sign in with a passkey' }));
+    await vi.waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('This browser does not support passkeys.'));
+
+    vi.stubGlobal('PublicKeyCredential', function PublicKeyCredential() {});
+    Object.defineProperty(navigator, 'credentials', {
+      configurable: true,
+      value: {
+        get: vi.fn(async () => ({
+          id: 'cred-1',
+          rawId: new Uint8Array([1, 2, 3]).buffer,
+          type: 'public-key',
+          response: {
+            authenticatorData: new Uint8Array([4, 5]).buffer,
+            clientDataJSON: new Uint8Array([6, 7]).buffer,
+            signature: new Uint8Array([8, 9]).buffer,
+            userHandle: null,
+          },
+          getClientExtensionResults: () => ({}),
+        })),
+      },
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (path: string, init: RequestInit) => {
+        calls.push({ path, body: JSON.parse(String(init.body)) });
+        if (path === '/api/auth/passkey/generate-authenticate-options') {
+          return { ok: true, status: 200, json: async () => ({ challenge: 'AQIDBA', rpId: 'app.test' }) };
+        }
+        return { ok: true, status: 200, json: async () => ({ verified: true }) };
+      }),
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Sign in with a passkey' }));
+    await vi.waitFor(() => expect(window.location.reload).toHaveBeenCalledTimes(1));
+    expect(calls.map((c) => c.path)).toEqual([
+      '/api/auth/passkey/generate-authenticate-options',
+      '/api/auth/passkey/verify-authentication',
+    ]);
+  });
+});

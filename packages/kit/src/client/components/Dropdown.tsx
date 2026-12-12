@@ -18,4 +18,4 @@ export function readsAsName(label: string): boolean {
   return !/[?？]/.test(label) && label.trim().split(/\s+/).length <= 2;
 }
 
-export { Dropdown } from '@mistriwork/ui';
+export { Dropdown } from '@mistriwork/ui/Dropdown.js';

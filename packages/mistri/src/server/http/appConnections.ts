@@ -13,6 +13,9 @@ import { principalOf, type RequestContext } from '@mistriwork/engine/server/http
 import { accountAdministrator } from './accountRoutes.js';
 import { appKeepsInbox } from '../inbox.js';
 import { keepsRoles, roleLabelsOf } from '../../shared/appModel.js';
+import { rolesOf } from '../../shared/accountAdministration.js';
+import { accountTokenRoles } from '../api/apiTokenScope.js';
+import { authCapabilitiesOf } from '../auth/auth.js';
 
 /** True when answered. */
 export function appConnectionRoutes(ctx: RequestContext): boolean {
@@ -57,6 +60,14 @@ export function appConnectionRoutes(ctx: RequestContext): boolean {
   /* Who the server thinks is asking, for a client that wants to say so. */
   if (path === '/api/whoami') {
     res.setHeader('cache-control', 'no-store');
+    const capabilities = signedIn?.auth
+      ? authCapabilitiesOf(signedIn.auth.spec, {
+          personalApiTokens: Boolean(
+            signedIn.app.app.api?.roles.length &&
+            accountTokenRoles(signedIn.app.app, rolesOf(identity.role)).some((role) => signedIn.app.app.api!.roles.includes(role)),
+          ),
+        })
+      : undefined;
     send(res, 200, {
       who: identity.who ?? null,
       header: signedIn?.auth ? null : (bound.identityHeader ?? null),
@@ -67,6 +78,11 @@ export function appConnectionRoutes(ctx: RequestContext): boolean {
       ...(signedIn?.auth ? keepsRoles(signedIn.app.app.auth) : {}),
       ...(signedIn?.auth?.suite ? { suite: signedIn.auth.suite } : {}),
       ...(signedIn?.auth?.accountProfile === true ? { accountProfile: true } : {}),
+      ...(capabilities?.twoFactor ? { twoFactor: true } : {}),
+      ...(capabilities?.passkey ? { passkey: true } : {}),
+      ...(capabilities?.magicLink ? { magicLink: true } : {}),
+      ...(capabilities?.emailOtp ? { emailOtp: true } : {}),
+      ...(capabilities?.personalApiTokens ? { personalApiTokens: true } : {}),
       // A headless App draws no screen of its own: its sign-in lands on a note, not the App's root (headlessLanding.js).
       ...(signedIn?.auth && signedIn.app.app.ui?.headless ? { headless: true } : {}),
       // Whether the account menu offers Accounts: the route asks the same question again.

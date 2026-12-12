@@ -197,6 +197,8 @@ export function parseDashboardView(
         s.kind !== 'usage' &&
         s.kind !== 'auditLog' &&
         s.kind !== 'sso' &&
+        s.kind !== 'dataExport' &&
+        s.kind !== 'knowledge' &&
         s.kind !== 'command' &&
         s.from === undefined,
     )
@@ -289,7 +291,7 @@ function parseDashSections(
       const kind = banner ? 'note' : authored;
       if (!(DASH_KINDS as readonly string[]).includes(authored)) {
         throw new Error(
-          `${here} has an unknown kind "${authored}". Use "metric", "breakdown", "rows", "chart", "note", "banner", "matrix", "funnel", "board", "firstRun", "custom", "activity", "find", "branding", "integrations", "webhooks", "domains", "usage", "auditLog", "sso", "command" or "view", each written with its helper: metric(), breakdown(), rows(), chart(), note(), banner(), matrix(), funnel(), board(), firstRun(), custom(), activity(), find(), brandingForm(), integrationsForm(), webhooksForm(), domainsForm(), usageForm(), auditLog(), ssoForm(), commandButton(), embed().`,
+          `${here} has an unknown kind "${authored}". Use "metric", "breakdown", "rows", "chart", "note", "banner", "matrix", "funnel", "board", "firstRun", "custom", "activity", "find", "branding", "integrations", "webhooks", "domains", "usage", "auditLog", "sso", "dataExport", "knowledge", "command" or "view", each written with its helper: metric(), breakdown(), rows(), chart(), note(), banner(), matrix(), funnel(), board(), firstRun(), custom(), activity(), find(), brandingForm(), integrationsForm(), webhooksForm(), domainsForm(), usageForm(), auditLog(), ssoForm(), exportForm(), knowledgeForm(), commandButton(), embed().`,
         );
       }
       if (kind === 'firstRun') {
@@ -320,7 +322,7 @@ function parseDashSections(
       if (kind === 'activity') return parseActivitySection(s, here, data);
       if (kind === 'find') return parseFindSection(s, here, data);
       /* The tenant's own Branding form: what it may change is the App's `branding` (checked at the root). The
-         integrations, tenant webhooks, custom domains, usage/quotas, security audit log, and SSO/SCIM sections share the same shape. */
+         integrations, tenant webhooks, custom domains, usage/quotas, security audit log, SSO/SCIM, data export, and knowledge sections share the same shape. */
       if (
         kind === 'branding' ||
         kind === 'integrations' ||
@@ -328,7 +330,9 @@ function parseDashSections(
         kind === 'domains' ||
         kind === 'usage' ||
         kind === 'auditLog' ||
-        kind === 'sso'
+        kind === 'sso' ||
+        kind === 'dataExport' ||
+        kind === 'knowledge'
       ) {
         if (s.title !== undefined && (typeof s.title !== 'string' || !s.title.trim()))
           throw new Error(`${here} has a "title" that is not text.`);

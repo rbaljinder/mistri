@@ -325,6 +325,12 @@ narrows), `windows`, `icon`, `title` and `width` (`full`, `two-thirds`,
 | `views.*[kind=dashboard].sections[][kind=custom].rows.*.show` | array | Stable | The columns the component reads, label paths welcome; each row carries exactly these. |
 | `views.*[kind=dashboard].sections[][kind=custom].rows.*.sort` | string | Stable | Written like the query bar. |
 
+## `views.*[kind=dashboard].sections[][kind=dataExport]`
+
+| Key | Type | Status | What it does |
+| --- | --- | --- | --- |
+| `views.*[kind=dashboard].sections[][kind=dataExport].kind` |  | Stable |  One of `dataExport`. Used in `examples/apps/lintel/pages/maintenance_request.ts`. |
+
 ## `views.*[kind=dashboard].sections[][kind=domains]`
 
 | Key | Type | Status | What it does |
@@ -369,6 +375,12 @@ narrows), `windows`, `icon`, `title` and `width` (`full`, `two-thirds`,
 | --- | --- | --- | --- |
 | `views.*[kind=dashboard].sections[][kind=integrations].integrations` | array | Stable | The integrations this form shows, by name, in this order; each one the jobs module lists. Without it, every one. |
 | `views.*[kind=dashboard].sections[][kind=integrations].kind` |  | Stable |  One of `integrations`. Used in `examples/apps/lintel/pages/maintenance_request.ts`. |
+
+## `views.*[kind=dashboard].sections[][kind=knowledge]`
+
+| Key | Type | Status | What it does |
+| --- | --- | --- | --- |
+| `views.*[kind=dashboard].sections[][kind=knowledge].kind` |  | Stable |  One of `knowledge`. Used in `examples/apps/lintel/pages/maintenance_request.ts`. |
 
 ## `views.*[kind=dashboard].sections[][kind=matrix]`
 

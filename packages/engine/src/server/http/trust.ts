@@ -623,6 +623,14 @@ export function doorRefusal(req: IncomingMessage, bound: Bound, rule: DoorRule):
   return null;
 }
 
+const XLSX_IMPORT_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
 function jsonBody(req: IncomingMessage): boolean {
-  return (req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase() === 'application/json';
+  const ct = (req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
+  if (ct === 'application/json') return true;
+  if (ct === XLSX_IMPORT_MIME) {
+    const pathname = (req.url ?? '').split('?')[0] ?? '';
+    return pathname === '/api/import' || pathname.endsWith('/api/import');
+  }
+  return false;
 }

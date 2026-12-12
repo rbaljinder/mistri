@@ -4,7 +4,7 @@ import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { api, state } from '@mistriwork/kit/client/core.js';
 import { appRequestScope, ownedBy } from '@mistriwork/kit/client/requestIdentity.js';
 import { recordKey } from '@mistriwork/kit/client/resourceRequests.js';
-import { commandKeyText } from '../shared/command.js';
+import { commandKeyText } from '../shared/commandRuntime.js';
 import { composeUnderway, composedCheck } from '@mistriwork/kit/client/composedReads.js';
 import {
   captureTenantLease,

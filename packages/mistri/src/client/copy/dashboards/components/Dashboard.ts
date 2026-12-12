@@ -19,5 +19,7 @@ export const say = defineMessages({
   usage: 'Usage & billing',
   auditLog: 'Audit log',
   sso: 'Single sign-on',
+  dataExport: 'Data export',
+  knowledge: 'Knowledge base',
   dashboardContext: 'Dashboard context',
 });

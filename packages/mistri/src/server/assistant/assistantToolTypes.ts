@@ -13,8 +13,9 @@ import type { CommandProposalRow, ProposalEvidence } from '../../adapters/comman
 import type { ProposalDraft } from '../commands/proposals.js';
 import type { AssistantCatalog, CatalogVerb } from './assistantCatalog.js';
 import type { AssistantOwner, AssistantStore } from '../../adapters/assistant/assistantStore.js';
+import type { KnowledgeDocStore, KnowledgeScope } from './knowledgeStore.js';
 
-/** A verifiable citation returned by `search_knowledge`, backed by a viewer-readable record. */
+/** A verifiable citation returned by `search_knowledge`, backed by a viewer-readable record or uploaded knowledge doc. */
 export interface Citation {
   ref: number;
   source: string;
@@ -24,6 +25,8 @@ export interface Citation {
   snippet: string;
   address?: string;
   key?: Record<string, unknown>;
+  documentId?: string;
+  filename?: string;
 }
 
 /** A block as the panel draws it: a dashboard section, KPI strip, timeline, gallery, calendar, callout, tabs, record card, or author block. */
@@ -131,6 +134,10 @@ export interface ToolSession {
   owner?: AssistantOwner;
   agentId?: string;
   canWriteSharedMemory?: boolean;
+  /** Optional uploaded knowledge document store searched by `search_knowledge` for the active `(appId, tenantId)` scope. */
+  knowledgeStore?: KnowledgeDocStore;
+  /** Optional explicit `(appId, tenantId)` scope for uploaded knowledge docs; must match `owner` when `owner` is present. */
+  knowledgeScope?: KnowledgeScope;
   /** Keeps a command's proposal for review as this person, under the grant and row policy their own run would meet
    * (http/assistantProposal.ts; a tenant App's host, tenant/tenantHttp.ts `propose`). */
   propose?: (draft: ProposalDraft) => Promise<CommandProposalRow>;

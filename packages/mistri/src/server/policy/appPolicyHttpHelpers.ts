@@ -96,6 +96,7 @@ const readGets = new Set([
   /* Live sync's stream: its authority is this context's, its probes reads in contexts of their own (live/liveRoute.ts). */
   '/api/live',
   '/api/live/presence',
+  '/api/search',
   '/api/assistant',
   '/api/assistant/conversation',
   '/api/assistant/search',
@@ -106,10 +107,14 @@ const readGets = new Set([
   '/api/assistant/runs/trace',
   '/api/assistant/automations',
   '/api/assistant/usage',
+  '/api/assistant/knowledge',
 ]);
 
 /** An allowlist makes new HTTP routes opt in to the policy review, not out. */
 export function httpRowPolicyAllows(method: string | undefined, path: string, commands = false): boolean {
+  if (path === '/api/assistant/knowledge' || path.startsWith('/api/assistant/knowledge/')) {
+    return method === 'GET' || method === 'POST' || method === 'DELETE';
+  }
   return method === 'POST'
     ? readPosts.has(path) ||
         ['/api/update', '/api/insert', '/api/file/upload', '/api/delete', '/api/revert', '/api/import'].includes(path) ||

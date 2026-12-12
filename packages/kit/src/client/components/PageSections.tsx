@@ -18,9 +18,7 @@ import { rootMatches, sectionClass, type PageDef, type PageEntry, type PageSecti
 import { PageRenderContext, inAppPage, spoken, usePageApi, type SlotProps } from './pageContext.js';
 import { Loading, SectionBox, historyWord } from './PageSectionBox.js';
 import { FieldsSection } from './PageFields.js';
-import { BreakdownSection, ChartSection, MetricSection } from './PageMetrics.js';
 import { DashboardNote } from './DashboardNote.js';
-import { TimelineSection } from './PageTimeline.js';
 import type { HistoryApi } from './PageHistory.js';
 import type { FlowsApi } from './PageFlows.js';
 import { ListSection, RelatedCount, relatedDoor, useRelatedCounts, type Counting } from './PageRelated.js';
@@ -44,6 +42,13 @@ const RecordHistory = onDemand(() => import('./PageHistory.js'), 'RecordHistory'
 const RecordFlows = onDemand(() => import('./PageFlows.js'), 'RecordFlows');
 /* A flow's steps drawn, fetched the first time a page holds one: no first page carries it. */
 const FlowDiagram = onDemand(() => import('./PageFlowDiagram.js'), 'FlowDiagram');
+/* A record's timeline, fetched the first time a page holds one: no first page carries it. */
+const TimelineSection = onDemand(() => import('./PageTimeline.js'), 'TimelineSection');
+/* A record page's metric, breakdown, and chart sections, fetched the first time a page holds one. */
+const loadPageMetrics = () => import('./PageMetrics.js');
+const MetricSection = onDemand(loadPageMetrics, 'MetricSection');
+const BreakdownSection = onDemand(loadPageMetrics, 'BreakdownSection');
+const ChartSection = onDemand(loadPageMetrics, 'ChartSection');
 
 /* The page's request and its section chrome, handed to the custom section: an author's component, and the page's
    side of @mistriwork/mistri/ui with it (sdk/CustomSection.tsx), drawn through the shell's slot. */
@@ -70,15 +75,15 @@ function Slot(props: SlotProps) {
     case 'fields':
       return <FieldsSection {...props} />;
     case 'metric':
-      return <MetricSection {...props} />;
+      return <LazySection part={MetricSection} {...props} />;
     case 'breakdown':
-      return <BreakdownSection {...props} />;
+      return <LazySection part={BreakdownSection} {...props} />;
     case 'chart':
-      return <ChartSection {...props} />;
+      return <LazySection part={ChartSection} {...props} />;
     case 'note':
       return <NoteSection {...props} />;
     case 'timeline':
-      return <TimelineSection {...props} />;
+      return <LazySection part={TimelineSection} {...props} />;
     case 'history':
       return <HistorySlot {...props} />;
     case 'flows':
@@ -92,6 +97,16 @@ function Slot(props: SlotProps) {
     default:
       return assertNever(section.kind);
   }
+}
+
+/* Waits in the section's own skeleton until an on-demand section module has landed. */
+function LazySection({
+  part: Part,
+  ...props
+}: SlotProps & { part: typeof MetricSection | typeof BreakdownSection | typeof ChartSection | typeof TimelineSection }) {
+  const here = useArrived(Part);
+  if (!here) return <Loading section={props.section} />;
+  return <Part {...props} />;
 }
 
 /* The history section is handed the page's reads and frame, so it need not

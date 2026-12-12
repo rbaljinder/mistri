@@ -17,7 +17,8 @@ import { quoteValue } from '@mistriwork/engine/shared/query.js';
 import { DATE_ARITHMETIC, shiftedDay } from '@mistriwork/engine/shared/queryDates.js';
 import type { TenantValue } from '@mistriwork/engine/shared/queryOperands.js';
 import type { CommandChoiceMatch, CommandChoiceOperand } from '@mistriwork/engine/schema/model.js';
-import { RECORD_HOPS, type AppCommandField } from './command.js';
+import { RECORD_HOPS } from './commandRuntime.js';
+import type { AppCommandField } from './command.js';
 
 type Field = AppCommandField;
 type Comparison = CompiledCondition[number][number];

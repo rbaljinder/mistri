@@ -272,10 +272,13 @@ const require = createRequire(join(ROOT, 'package.json'));
    1.10.0: `UsageDashSection` / `usageForm`, `AuditLogDashSection` / `auditLog`, and `live?: boolean | { presence?: boolean }`
    in `app.d.ts` (fixed declarations read once, zero per-table growth; compass holds on all three metrics). Synthetic
    measures 497,069 symbols (+0.24% past 495,900) and Ignition 259,825 instantiations (+0.40% past 258,800); those two
-   ceilings rise to ~1.5% above, and all others hold. */
+   ceilings rise to ~1.5% above, and all others hold.
+   1.12.0: `DataExportDashSection` / `exportForm` and `KnowledgeDashSection` / `knowledgeForm` in `app.d.ts` (fixed
+   declarations read once, zero per-table growth; synthetic and ignition hold on all three metrics). Compass measures
+   33,114 types (+0.35% past 33,000); its types ceiling rises to ~1.5% above (33,600), and all others hold. */
 export const BUDGET = {
   synthetic: { types: 184_400, instantiations: 991_600, symbols: 504_500 },
-  compass: { types: 33_000, instantiations: 149_000, symbols: 109_400 },
+  compass: { types: 33_600, instantiations: 149_000, symbols: 109_400 },
   ignition: { types: 69_700, instantiations: 263_700, symbols: 212_500 },
 };
 

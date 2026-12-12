@@ -6,7 +6,8 @@
  * clears nothing. The server trusts none of it: what is sent is judged as typed.
  */
 import { useEffect, useMemo, useRef } from 'react';
-import { choiceFills, type AppCommandField } from '../../shared/command.js';
+import { choiceFills } from '../../shared/commandRuntime.js';
+import type { AppCommandField } from '../../shared/command.js';
 import type { CommandValue } from '../commandState.js';
 import type { CommandValues } from './CommandFields.js';
 

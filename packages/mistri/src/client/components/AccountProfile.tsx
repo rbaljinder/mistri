@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { PROFILE_NAME_LIMIT, profileName, type AccountProfile as Profile } from '../../shared/accountProfile.js';
 import { AccountProfileError, loadAccountProfile, requestEmailChange, saveAccountProfile } from '../accountProfile.js';
 import { sessionIdentity, subscribeSessionIdentity } from '@mistriwork/kit/client/sessionIdentity.js';
@@ -8,6 +8,9 @@ import { Field } from '@mistriwork/ui/Field.js';
 import { ConnectedClients } from './ConnectedClients.js';
 import './AccountProfile.css';
 import { say } from '../copy/account/components/AccountProfile.js';
+
+const AccountSecurityPanel = lazy(() => import('./AccountSecurityPanel.js').then((mod) => ({ default: mod.AccountSecurityPanel })));
+const AccountApiTokensPanel = lazy(() => import('./AccountApiTokensPanel.js').then((mod) => ({ default: mod.AccountApiTokensPanel })));
 
 const PROVIDERS: Record<string, string> = { email: say('emailAndPassword'), github: 'GitHub', google: say('google') };
 
@@ -41,6 +44,8 @@ export function AccountProfile({
   const [newEmail, setNewEmail] = useState('');
   const [emailPhase, setEmailPhase] = useState<'idle' | 'sending' | 'sent' | 'failed'>('idle');
   const [emailMessage, setEmailMessage] = useState('');
+  const [showSecurity, setShowSecurity] = useState(false);
+  const [showApiTokens, setShowApiTokens] = useState(false);
   const current = () => alive.current && sessionIdentity() === owner && owner.mode === 'authenticated';
   const load = async (recovery = false) => {
     if (pending.current || !current()) return;
@@ -211,6 +216,34 @@ export function AccountProfile({
         </form>
       )}
       {data?.connectedClients && <ConnectedClients />}
+      {data && (
+        <>
+          <div className="account-profile-panels">
+            <Button variant="secondary" size="sm" aria-expanded={showSecurity} onClick={() => setShowSecurity((open) => !open)}>
+              {say('securityAndSessions')}
+            </Button>
+            {data.personalApiTokens && (
+              <Button variant="secondary" size="sm" aria-expanded={showApiTokens} onClick={() => setShowApiTokens((open) => !open)}>
+                {say('personalApiKeys')}
+              </Button>
+            )}
+          </div>
+          {showSecurity && (
+            <Suspense fallback={<p role="status">{say('loadingPanel')}</p>}>
+              <AccountSecurityPanel
+                twoFactor={Boolean(data.twoFactor)}
+                twoFactorEnabled={Boolean(data.twoFactorEnabled)}
+                passkey={Boolean(data.passkey)}
+              />
+            </Suspense>
+          )}
+          {showApiTokens && data.personalApiTokens && (
+            <Suspense fallback={<p role="status">{say('loadingPanel')}</p>}>
+              <AccountApiTokensPanel eligibleRoles={data.personalApiTokenRoles} />
+            </Suspense>
+          )}
+        </>
+      )}
       {message && <p role={uncertain || phase === 'failed' ? 'alert' : 'status'}>{message}</p>}
       {(uncertain || phase === 'failed') && (
         <Button
