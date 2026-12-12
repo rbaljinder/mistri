@@ -7,7 +7,7 @@ Releases are tagged `v<version>`. The App framework is published to npm as
 `@mistriwork/search-typesense`, `@mistriwork/challenge-turnstile`,
 `@mistriwork/acp`, and `@mistriwork/agent-ui`.
 
-## Unreleased
+## 1.11.0 — 2026-12-12
 
 Ships 5 waves of monolith runway & test hardening, self-serve tenant SSO (SAML/OIDC) & SCIM Settings UI, collaborative record soft-lock & 3-way field-level conflict resolution, multimodal assistant attachments & USD daily spend guardrails, and Fly.io + Kubernetes deploy targets with `mistri deploy verify --local`.
 
