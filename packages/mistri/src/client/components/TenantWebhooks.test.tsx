@@ -177,7 +177,8 @@ test('lists endpoints, creates an endpoint with one-time secret, rotates, toggle
   expect(await screen.findByText('https://hooks.north.example/existing')).toBeInTheDocument();
   expect(screen.getByText(/whsec_init…/)).toBeInTheDocument();
   expect(screen.getByText(/Existing hook/)).toBeInTheDocument();
-  expect(screen.getByText(/order\.created · failed \(502\) · #1/)).toBeInTheDocument();
+  expect(screen.getByText('502 Failed')).toBeInTheDocument();
+  expect(screen.getAllByText('#1').length).toBeGreaterThanOrEqual(1);
 
   // Create a new endpoint and verify signing secret is revealed once and can be copied
   await user.type(screen.getByPlaceholderText('https://hooks.example.com/mistri'), 'https://hooks.north.example/billing');
@@ -191,7 +192,8 @@ test('lists endpoints, creates an endpoint with one-time secret, rotates, toggle
   expect(secretBanner).toHaveTextContent('Signing secret (shown once)');
   expect(secretBanner).toHaveTextContent('whsec_new1_full_secret_value');
   expect(await screen.findByText('https://hooks.north.example/billing')).toBeInTheDocument();
-  expect(screen.getByText(/invoice\.paid, invoice\.voided/)).toBeInTheDocument();
+  expect(screen.getAllByText('invoice.paid').length).toBeGreaterThanOrEqual(1);
+  expect(screen.getByText('invoice.voided')).toBeInTheDocument();
   expect(screen.getByText(/Billing sync/)).toBeInTheDocument();
 
   await user.click(screen.getByRole('button', { name: 'Copy' }));
@@ -209,20 +211,21 @@ test('lists endpoints, creates an endpoint with one-time secret, rotates, toggle
   const pauseButtons = screen.getAllByRole('button', { name: 'Pause' });
   await user.click(pauseButtons[1]!);
   expect(await screen.findByText('Webhook endpoint updated.')).toBeInTheDocument();
-  expect(screen.getByText(/Paused/)).toBeInTheDocument();
+  expect(screen.getByText('Paused')).toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'Resume' }));
   expect(await screen.findByText('Webhook endpoint updated.')).toBeInTheDocument();
-  expect(screen.queryByText(/Paused/)).not.toBeInTheDocument();
+  expect(screen.queryByText('Paused')).not.toBeInTheDocument();
 
   // Inspect deliveries filtered to the existing endpoint, then replay failed delivery
-  const deliveryButtons = screen.getAllByRole('button', { name: 'Recent deliveries' });
+  const deliveryButtons = screen.getAllByRole('button', { name: 'Deliveries' });
   await user.click(deliveryButtons[0]!);
-  expect(await screen.findByText(/order\.created · failed \(502\) · #1/)).toBeInTheDocument();
-  expect(screen.queryByText(/invoice\.paid · delivered \(200\)/)).not.toBeInTheDocument();
+  expect(await screen.findByText('502 Failed')).toBeInTheDocument();
+  expect(screen.queryByText('200 Delivered')).not.toBeInTheDocument();
 
   await user.click(screen.getByRole('button', { name: 'Replay' }));
   expect(await screen.findByText('Delivery replayed.')).toBeInTheDocument();
-  expect(await screen.findByText(/order\.created · delivered \(200\) · #2/)).toBeInTheDocument();
+  expect(await screen.findByText('200 Delivered')).toBeInTheDocument();
+  expect(screen.getByText('#2')).toBeInTheDocument();
 
   // Delete the newly created endpoint
   const deleteButtons = screen.getAllByRole('button', { name: 'Delete' });

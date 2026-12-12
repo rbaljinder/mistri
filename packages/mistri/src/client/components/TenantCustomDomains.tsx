@@ -13,7 +13,8 @@ import { captureSessionIdentity, captureTenantLease } from '@mistriwork/kit/clie
 import { fetchServer } from '@mistriwork/kit/client/transport.js';
 import { formatDateTime } from '@mistriwork/kit/client/locale.js';
 import { Button } from '@mistriwork/ui/Button.js';
-import { Field } from '@mistriwork/ui/Field.js';
+import { Badge } from '@mistriwork/ui/HeroBlocks.js';
+import { TextField } from '@mistriwork/ui/TextField.js';
 import { TENANT_HTTP_HEADERS } from '../../shared/tenantContext.js';
 import './IntegrationsForm.css';
 import { say } from '../copy/dashboards/components/TenantCustomDomains.js';
@@ -163,19 +164,27 @@ export function TenantCustomDomains({ basePath = '/api/tenant/custom-domains' }:
 
   return (
     <div className="integrations-form">
-      <form className="integrations-form-card" onSubmit={(event) => void register(event)}>
-        <Field label={say('domainLabel')} hint={say('domainHint')}>
-          <input
-            type="text"
-            required
-            placeholder={say('domainPlaceholder')}
-            value={domainInput}
-            onChange={(e) => setDomainInput(e.target.value)}
-          />
-        </Field>
-        <Button type="submit" disabled={busy !== null || !domainInput.trim()}>
-          {busy === 'add' ? say('adding') : say('add')}
-        </Button>
+      <form className="integrations-form-card integrations-form-card-full" onSubmit={(event) => void register(event)}>
+        <TextField
+          label={say('domainLabel')}
+          hint={say('domainHint')}
+          required
+          placeholder={say('domainPlaceholder')}
+          value={domainInput}
+          disabled={busy !== null}
+          onValueChange={setDomainInput}
+        />
+        <div className="form-actions">
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={busy !== null || !domainInput.trim()}
+            loading={busy === 'add'}
+            loadingLabel={say('adding')}
+          >
+            {say('add')}
+          </Button>
+        </div>
       </form>
 
       {message ? (
@@ -185,36 +194,65 @@ export function TenantCustomDomains({ basePath = '/api/tenant/custom-domains' }:
       ) : null}
 
       {domains.length === 0 ? (
-        <p className="integrations-form-status">{say('none')}</p>
+        <div className="integrations-form-card integrations-form-card-full">
+          <p className="integrations-form-note">{say('none')}</p>
+        </div>
       ) : (
         domains.map((item) => (
-          <div key={item.domain} className="integrations-form-card">
-            <div>
-              <strong>{item.domain}</strong>
-              <span> · {item.status === 'verified' ? say('statusVerified') : say('statusPending')}</span>
-              {item.verifiedAt ? <span> · {when(item.verifiedAt)}</span> : null}
+          <div key={item.domain} className="integrations-form-card integrations-form-card-full">
+            <div className="integrations-form-head">
+              <div className="integrations-form-head-meta">
+                <div className="integrations-form-head-title">
+                  <strong className="integrations-form-address integrations-form-cell-wrap">{item.domain}</strong>
+                  <Badge tone={item.status === 'verified' ? 'good' : 'warning'} pill>
+                    {item.status === 'verified' ? say('statusVerified') : say('statusPending')}
+                  </Badge>
+                </div>
+                {item.verifiedAt ? <p className="integrations-form-note">{when(item.verifiedAt)}</p> : null}
+              </div>
+              <div className="integrations-form-actions">
+                <Button type="button" size="sm" disabled={busy !== null} onClick={() => void verify(item)}>
+                  {busy === `verify:${item.domain}` ? say('verifying') : say('verify')}
+                </Button>
+                <Button type="button" size="sm" variant="danger-soft" disabled={busy !== null} onClick={() => void remove(item)}>
+                  {busy === `remove:${item.domain}` ? say('removing') : say('remove')}
+                </Button>
+              </div>
             </div>
-            <div>
-              <span>{say('txtHostLabel')}: </span>
-              <code>{item.expectedHost}</code>{' '}
-              <Button type="button" ariaLabel={say('copyHost')} onClick={() => void copyText(`host:${item.domain}`, item.expectedHost)}>
-                {copiedKey === `host:${item.domain}` ? say('copied') : say('copy')}
-              </Button>
-            </div>
-            <div>
-              <span>{say('txtValueLabel')}: </span>
-              <code>{item.expectedValue}</code>{' '}
-              <Button type="button" ariaLabel={say('copyValue')} onClick={() => void copyText(`value:${item.domain}`, item.expectedValue)}>
-                {copiedKey === `value:${item.domain}` ? say('copied') : say('copy')}
-              </Button>
-            </div>
-            <div>
-              <Button type="button" disabled={busy !== null} onClick={() => void verify(item)}>
-                {busy === `verify:${item.domain}` ? say('verifying') : say('verify')}
-              </Button>
-              <Button type="button" disabled={busy !== null} onClick={() => void remove(item)}>
-                {busy === `remove:${item.domain}` ? say('removing') : say('remove')}
-              </Button>
+
+            <div className="integrations-form-code-grid">
+              <div className="integrations-form-code-item">
+                <span className="integrations-form-code-label">{say('txtHostLabel')}</span>
+                <div className="integrations-form-code-field">
+                  <code className="integrations-form-code-value" title={item.expectedHost}>
+                    {item.expectedHost}
+                  </code>
+                  <Button
+                    type="button"
+                    size="sm"
+                    ariaLabel={say('copyHost')}
+                    onClick={() => void copyText(`host:${item.domain}`, item.expectedHost)}
+                  >
+                    {copiedKey === `host:${item.domain}` ? say('copied') : say('copy')}
+                  </Button>
+                </div>
+              </div>
+              <div className="integrations-form-code-item">
+                <span className="integrations-form-code-label">{say('txtValueLabel')}</span>
+                <div className="integrations-form-code-field">
+                  <code className="integrations-form-code-value" title={item.expectedValue}>
+                    {item.expectedValue}
+                  </code>
+                  <Button
+                    type="button"
+                    size="sm"
+                    ariaLabel={say('copyValue')}
+                    onClick={() => void copyText(`value:${item.domain}`, item.expectedValue)}
+                  >
+                    {copiedKey === `value:${item.domain}` ? say('copied') : say('copy')}
+                  </Button>
+                </div>
+              </div>
             </div>
           </div>
         ))

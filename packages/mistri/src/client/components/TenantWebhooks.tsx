@@ -12,7 +12,8 @@ import { captureSessionIdentity, captureTenantLease } from '@mistriwork/kit/clie
 import { fetchServer } from '@mistriwork/kit/client/transport.js';
 import { formatDateTime } from '@mistriwork/kit/client/locale.js';
 import { Button } from '@mistriwork/ui/Button.js';
-import { Field } from '@mistriwork/ui/Field.js';
+import { Badge } from '@mistriwork/ui/HeroBlocks.js';
+import { TextField } from '@mistriwork/ui/TextField.js';
 import { TENANT_HTTP_HEADERS } from '../../shared/tenantContext.js';
 import './IntegrationsForm.css';
 import { say } from '../copy/dashboards/components/TenantWebhooks.js';
@@ -226,82 +227,179 @@ export function TenantWebhooks({ basePath = '/api/tenant/webhooks' }: { basePath
   if (endpoints === null) return <p className="integrations-form-status">{say('loading')}</p>;
   if (forbidden) return <p className="integrations-form-status">{say('adminOnly')}</p>;
 
+  const selectedEndpointItem = selectedEndpoint ? endpoints.find((ep) => ep.id === selectedEndpoint) : undefined;
+  const formatDeliveryStatus = (delivery: TenantWebhookDeliveryItem) => {
+    const label = delivery.status === 'delivered' ? say('statusDelivered') : say('statusFailed');
+    return delivery.httpStatus !== null ? say('statusWithCode', { code: delivery.httpStatus, status: label }) : label;
+  };
+
   return (
     <div className="integrations-form">
       {revealedSecret ? (
-        <div className="integrations-form-card" role="status">
+        <div className="integrations-form-card integrations-form-card-full" role="status">
           <strong>{say('secretTitle')}</strong>
-          <code>{revealedSecret}</code>
-          <Button type="button" onClick={() => void copySecret()}>
-            {copied ? say('copied') : say('copy')}
-          </Button>
+          <div className="integrations-form-code-field">
+            <code className="integrations-form-code-value" title={revealedSecret}>
+              {revealedSecret}
+            </code>
+            <Button type="button" size="sm" onClick={() => void copySecret()}>
+              {copied ? say('copied') : say('copy')}
+            </Button>
+          </div>
         </div>
       ) : null}
 
       <form className="integrations-form-card" onSubmit={(event) => void register(event)}>
-        <Field label={say('url')} hint={say('urlHint')}>
-          <input type="url" required placeholder={say('urlPlaceholder')} value={url} onChange={(e) => setUrl(e.target.value)} />
-        </Field>
-        <Field label={say('events')} hint={say('eventsHint')}>
-          <input type="text" required value={eventsText} onChange={(e) => setEventsText(e.target.value)} />
-        </Field>
-        <Field label={say('description')}>
-          <input type="text" value={description} onChange={(e) => setDescription(e.target.value)} />
-        </Field>
-        <Button type="submit" disabled={busy !== null || !url.trim()}>
-          {busy === 'add' ? say('adding') : say('add')}
-        </Button>
+        <div className="integrations-form-head-meta">
+          <h3>{say('add')}</h3>
+          <p className="integrations-form-note">{say('addNote')}</p>
+        </div>
+        <TextField
+          label={say('url')}
+          hint={say('urlHint')}
+          type="url"
+          required
+          placeholder={say('urlPlaceholder')}
+          value={url}
+          disabled={busy !== null}
+          onValueChange={setUrl}
+        />
+        <TextField
+          label={say('events')}
+          hint={say('eventsHint')}
+          required
+          value={eventsText}
+          disabled={busy !== null}
+          onValueChange={setEventsText}
+        />
+        <TextField
+          label={say('description')}
+          placeholder={say('descriptionPlaceholder')}
+          value={description}
+          disabled={busy !== null}
+          onValueChange={setDescription}
+        />
+        <div className="form-actions">
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={busy !== null || !url.trim()}
+            loading={busy === 'add'}
+            loadingLabel={say('adding')}
+          >
+            {say('add')}
+          </Button>
+        </div>
       </form>
 
-      {message ? <p className="integrations-form-status">{message}</p> : null}
+      <div className="integrations-form-stack">
+        {message ? <p className="integrations-form-status">{message}</p> : null}
 
-      {endpoints.length === 0 ? (
-        <p className="integrations-form-status">{say('none')}</p>
-      ) : (
-        endpoints.map((ep) => (
-          <div key={ep.id} className="integrations-form-card">
-            <div>
-              <strong>{ep.url}</strong>
-              <span> · {ep.active ? say('active') : say('paused')}</span>
-            </div>
-            <div>
-              <code>{ep.secretPrefix}…</code> · {ep.events.join(', ')}
-              {ep.description ? ` · ${ep.description}` : ''}
-            </div>
-            <div>
-              <Button type="button" disabled={busy !== null} onClick={() => void toggleActive(ep)}>
-                {ep.active ? say('pause') : say('resume')}
-              </Button>
-              <Button type="button" disabled={busy !== null} onClick={() => void rotate(ep)}>
-                {say('rotate')}
-              </Button>
-              <Button type="button" disabled={busy !== null} onClick={() => setSelectedEndpoint((cur) => (cur === ep.id ? '' : ep.id))}>
-                {say('deliveries')}
-              </Button>
-              <Button type="button" disabled={busy !== null} onClick={() => void remove(ep)}>
-                {say('remove')}
-              </Button>
-            </div>
+        {endpoints.length === 0 ? (
+          <div className="integrations-form-card">
+            <p className="integrations-form-note">{say('none')}</p>
           </div>
-        ))
-      )}
-
-      <div className="integrations-form-card">
-        <h3>{say('deliveries')}</h3>
-        {deliveries.length === 0 ? (
-          <p className="integrations-form-status">{say('noDeliveries')}</p>
         ) : (
-          deliveries.map((d) => (
-            <div key={d.id}>
-              <span>
-                {d.event} · {d.status}
-                {d.httpStatus !== null ? ` (${d.httpStatus})` : ''} · #{d.attempt} · {when(d.createdAt)}
-              </span>
-              <Button type="button" disabled={busy !== null} onClick={() => void replay(d)}>
-                {busy === `replay:${d.id}` ? say('replaying') : say('replay')}
-              </Button>
+          endpoints.map((ep) => (
+            <div key={ep.id} className="integrations-form-card">
+              <div className="integrations-form-head">
+                <div className="integrations-form-head-meta">
+                  <strong className="integrations-form-address integrations-form-cell-wrap">{ep.url}</strong>
+                  {ep.description ? <p className="integrations-form-note">{ep.description}</p> : null}
+                </div>
+                <Badge tone={ep.active ? 'good' : 'neutral'} pill>
+                  {ep.active ? say('active') : say('paused')}
+                </Badge>
+              </div>
+              <div className="integrations-form-chips">
+                <code className="integrations-form-chip">{`${ep.secretPrefix}…`}</code>
+                {ep.events.map((ev) => (
+                  <code key={ev} className="integrations-form-chip">
+                    {ev}
+                  </code>
+                ))}
+              </div>
+              <div className="integrations-form-actions">
+                <Button type="button" size="sm" disabled={busy !== null} onClick={() => void toggleActive(ep)}>
+                  {ep.active ? say('pause') : say('resume')}
+                </Button>
+                <Button type="button" size="sm" disabled={busy !== null} onClick={() => void rotate(ep)}>
+                  {say('rotate')}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={selectedEndpoint === ep.id ? 'soft' : 'secondary'}
+                  aria-pressed={selectedEndpoint === ep.id}
+                  disabled={busy !== null}
+                  onClick={() => setSelectedEndpoint((cur) => (cur === ep.id ? '' : ep.id))}
+                >
+                  {say('deliveriesButton')}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="danger-soft"
+                  className="integrations-form-actions-end"
+                  disabled={busy !== null}
+                  onClick={() => void remove(ep)}
+                >
+                  {say('remove')}
+                </Button>
+              </div>
             </div>
           ))
+        )}
+      </div>
+
+      <div className="integrations-form-card integrations-form-card-full">
+        <div className="integrations-form-head">
+          <h3>{say('deliveries')}</h3>
+          {selectedEndpointItem ? (
+            <code className="integrations-form-chip">{selectedEndpointItem.url.replace(/^https?:\/\//, '')}</code>
+          ) : null}
+        </div>
+        {deliveries.length === 0 ? (
+          <p className="integrations-form-note">{say('noDeliveries')}</p>
+        ) : (
+          <div className="integrations-form-table-wrap">
+            <table className="integrations-form-table" aria-label={say('deliveries')}>
+              <thead>
+                <tr>
+                  <th scope="col">{say('colEvent')}</th>
+                  <th scope="col">{say('colStatus')}</th>
+                  <th scope="col">{say('colAttempt')}</th>
+                  <th scope="col">{say('colTimestamp')}</th>
+                  <th scope="col" className="integrations-form-cell-actions">
+                    {say('colActions')}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {deliveries.map((d) => (
+                  <tr key={d.id}>
+                    <td className="integrations-form-cell-mono">
+                      <strong>{d.event}</strong>
+                    </td>
+                    <td className="integrations-form-cell-nowrap">
+                      <Badge tone={d.status === 'delivered' ? 'good' : 'critical'} pill>
+                        {formatDeliveryStatus(d)}
+                      </Badge>
+                    </td>
+                    <td className="integrations-form-cell-num">{say('attemptNumber', { attempt: d.attempt })}</td>
+                    <td className="integrations-form-cell-nowrap">
+                      <time dateTime={d.createdAt}>{when(d.createdAt)}</time>
+                    </td>
+                    <td className="integrations-form-cell-actions">
+                      <Button type="button" size="sm" disabled={busy !== null} onClick={() => void replay(d)}>
+                        {busy === `replay:${d.id}` ? say('replaying') : say('replay')}
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
     </div>

@@ -33,4 +33,5 @@ export const say = defineMessages({
   hintOpen: 'open',
   hintClose: 'close',
   keyEscape: 'esc',
+  recordHits: { one: '{count} record', other: '{count} records' },
 });

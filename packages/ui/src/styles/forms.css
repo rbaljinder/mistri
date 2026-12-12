@@ -364,4 +364,58 @@
   [data-slot='step-header'] :is(h1, h2, h3):focus {
     outline: 0;
   }
+
+  /* Linear form progress tracks: sleek pill caps and smooth fill updates. */
+  [data-slot='progress-track'] {
+    border-radius: var(--m-radius-pill, var(--pill-radius, 999px));
+    background: color-mix(in srgb, var(--m-ink) 9%, var(--m-surface));
+    overflow: hidden;
+  }
+
+  [data-slot='progress-indicator'] {
+    border-radius: inherit;
+    transition: width var(--m-enter) var(--m-ease-out);
+  }
+
+  /* Switch: crisp track/thumb contrast and hover, active, and focus-visible states across themes. */
+  [data-slot='switch'] {
+    background: color-mix(in srgb, var(--m-ink) 14%, var(--m-raised));
+    transition:
+      background-color var(--m-fast) var(--m-ease-out),
+      border-color var(--m-fast) var(--m-ease-out);
+
+    @media (hover: hover) {
+      &:hover:not([data-disabled], [data-busy]) {
+        border-color: var(--m-ink-muted);
+        background: color-mix(in srgb, var(--m-ink) 20%, var(--m-raised));
+      }
+
+      &[data-checked]:hover:not([data-disabled], [data-busy]) {
+        border-color: color-mix(in srgb, var(--m-accent) 88%, var(--m-ink));
+        background: color-mix(in srgb, var(--m-accent) 88%, var(--m-ink));
+      }
+    }
+
+    &:active:not([data-disabled], [data-busy]) [data-slot='switch-thumb'] {
+      transform: scale(0.92);
+    }
+
+    &:focus-visible {
+      outline: var(--focus-width, 2px) solid var(--focus, var(--m-accent));
+      outline-offset: var(--focus-offset, 2px);
+    }
+  }
+
+  [data-slot='switch-thumb'] {
+    background: light-dark(var(--m-surface), var(--m-ink));
+    box-shadow: var(--m-shadow-control);
+    transition:
+      transform var(--m-fast) var(--m-ease-out),
+      background-color var(--m-fast) var(--m-ease-out);
+
+    &[data-checked] {
+      background: var(--m-on-accent);
+    }
+  }
 }
+

@@ -742,8 +742,8 @@ body.app-nav-rail.sidebar-hidden #table-list li.nav-group:first-child { border-t
 }
 .table-wrap[data-more~="start"] { --fade-start: 24px; }
 .table-wrap[data-more~="end"] { --fade-end: 24px; }
-th:where(:not([data-slot], .nx-table *, .nx-csv-table *)):first-child,td:where(:not([data-slot], .nx-table *, .nx-csv-table *)):first-child { padding-inline-start: var(--space-4h); }
-th:where(:not([data-slot], .nx-table *, .nx-csv-table *)):last-child,td:where(:not([data-slot], .nx-table *, .nx-csv-table *)):last-child { padding-inline-end: var(--space-4h); }
+th:where(:not([data-slot], .nx-table *, .nx-csv-table *, .integrations-form-table *)):first-child,td:where(:not([data-slot], .nx-table *, .nx-csv-table *, .integrations-form-table *)):first-child { padding-inline-start: var(--space-4h); }
+th:where(:not([data-slot], .nx-table *, .nx-csv-table *, .integrations-form-table *)):last-child,td:where(:not([data-slot], .nx-table *, .nx-csv-table *, .integrations-form-table *)):last-child { padding-inline-end: var(--space-4h); }
 th:first-child .th-sort { padding-inline-start: 0; }
 /* A room-level grid: the gutter moves from the edge cells to the wrap,
    so the scroll region stops 14px short of both edges instead of running
@@ -766,14 +766,14 @@ thead .pinned { z-index: 3; background: var(--surface); }
 /* One seam, on the rightmost frozen column, rather than a line per column. */
 .pinned-edge { box-shadow: 1px 0 0 var(--line-strong); }
 .table-wrap:not([data-scrolled]) .pinned-edge { box-shadow: none; }
-table:where(:not([data-slot], [class^='nx-'], [class*=' nx-'])) { border-collapse: collapse; width: 100%; font: var(--text-sm) var(--mono); }
-th:where(:not([data-slot], .nx-table *, .nx-csv-table *)),td:where(:not([data-slot], .nx-table *, .nx-csv-table *)) {
+table:where(:not([data-slot], [class^='nx-'], [class*=' nx-'], .integrations-form-table)) { border-collapse: collapse; width: 100%; font: var(--text-sm) var(--mono); }
+th:where(:not([data-slot], .nx-table *, .nx-csv-table *, .integrations-form-table *)),td:where(:not([data-slot], .nx-table *, .nx-csv-table *, .integrations-form-table *)) {
   text-align: left; padding: var(--space-2h) var(--space-3h);
   border-bottom: 1px solid var(--line);
   white-space: nowrap; max-width: 30rem;
   overflow: hidden; text-overflow: ellipsis;
 }
-th:where(:not([data-slot], .nx-table *, .nx-csv-table *)) {
+th:where(:not([data-slot], .nx-table *, .nx-csv-table *, .integrations-form-table *)) {
   position: sticky; top: 0;
   /* Above the pinned body cells, which carry `z-index: 1` so they float over
      the columns they freeze past. Without this, scrolling down slid the

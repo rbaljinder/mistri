@@ -119,6 +119,7 @@ export {
   type PhotoTile,
   type PhotoTilesProps,
 } from './HeroBlocks.js';
+export { CopyField, type CopyFieldProps } from './primitives/display.js';
 export { digits, grouped, isoDay, maskNamed, masks, type Mask, type MaskName } from './masks.js';
 export { ComponentStyleScope } from './internal/ComponentStyleScope.js';
 export { dateFormat, isPickerDate, isPickerDateTime, splitDateTime } from './internal/datePickerModel.js';

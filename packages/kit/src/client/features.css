@@ -1528,14 +1528,14 @@ div.form-problems button {
 
 /* ---------- signing in ---------- */
 
-.signin { display: grid; justify-items: center; align-content: start; min-height: 70vh; padding: clamp(var(--space-7), 14vh, 140px) var(--space-5) var(--space-8); }
-/* One column at the optical centre (a little above the middle), 22rem wide and drawn in no box: the door is the
-   only thing on its screen, so a frame round it framed nothing, and on a phone it never had one. The App's mark,
-   the heading — "Payday" — the fields and the links share the column's left edge. */
-.signin-card { width: min(22rem, 100%); box-sizing: border-box; display: grid; gap: var(--space-5); }
+.signin { display: grid; justify-items: center; align-content: start; min-height: 70vh; padding: clamp(var(--space-7), 12vh, 120px) var(--space-5) var(--space-8); }
+/* Elevated hairline card centered on the canvas: brand head separated by a hairline, full-width fields and primary
+   action, then hairline-divided passwordless/passkey secondary methods below. */
+.signin-card { width: min(25rem, 100%); box-sizing: border-box; display: grid; gap: var(--space-5); padding: var(--space-6); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-pop); }
+.signin-head { padding-bottom: var(--space-4); border-bottom: 1px solid var(--line); }
 /* off-scale: the door's heading is the one headline on its screen, a display size as a landing's is, over 20px. */
 .signin-title { margin: 0 0 var(--space-2); font: var(--heading-weight, 600) calc(28px * var(--type-k))/1.2 var(--heading-font, var(--sans)); letter-spacing: var(--track-display, -0.022em); overflow-wrap: anywhere; text-wrap: balance; }
-.signin-form { display: grid; gap: var(--space-5); }
+.signin-form { display: grid; gap: var(--space-4h); }
 /* The fields and buttons are the primitives (Field, Button); what is left here
    is the card's own arrangement. */
 .signin-input { font-family: var(--sans); }
@@ -1551,23 +1551,28 @@ div.form-problems button {
    "Sign in" by weight as every other form says "next"; the accent where a theme names none, and in the Workbench. */
 :is(.signin-card, .confirm, .account-profile) { --form-primary: var(--primary, var(--accent)); --form-on-primary: var(--on-primary, var(--on-accent)); }
 :is(.signin-card, .confirm, .account-profile) [data-slot='button'][data-variant='solid'] { --accent: var(--form-primary); --on-accent: var(--form-on-primary); }
-.signin-social-row { display: grid; gap: var(--space-3); }
-/* "or", on a rule between another account's buttons and the App's own form. */
+.signin-social-row, .signin-methods { display: grid; gap: var(--space-2h); }
+/* "or" / "or continue with" on a hairline rule between credential and alternative sign-in methods. */
 .signin-or { display: flex; align-items: center; gap: var(--space-4); margin: 0; color: var(--ink-subtle); font: var(--text-sm)/1.4 var(--sans); }
 .signin-or::before, .signin-or::after { content: ''; flex: 1; height: 1px; background: var(--line); }
 .signin-social .signin-mark { flex: none; width: 18px; height: 18px; margin-right: var(--space-2); }
+.signin-method[data-slot='button'][data-size='lg'] { font-weight: 500; }
+.signin-method-icon { flex: none; width: 16px; height: 16px; margin-inline-end: var(--space-2); color: var(--ink-muted); }
 .signin-problem { margin: 0; font: var(--text-base) var(--sans); color: var(--status-critical); }
 /* The credentials form's line is held while empty, so a refusal arriving there moves nothing. It is held inside the
    gap between the password and the button, not as a row of its own between two gaps: empty, that row read as a hole
    in the form three times the space between its fields. */
-.signin-problem-held { min-height: calc(var(--text-base) * 1.4); margin-block: calc(var(--space-2) - var(--space-5)); line-height: 1.4; }
+.signin-problem-held { min-height: calc(var(--text-base) * 1.4); margin-block: calc(var(--space-2) - var(--space-4h)); line-height: 1.4; }
 /* The held line's other word, Caps Lock: a note, not a refusal. */
 .signin-note { color: var(--ink-muted); }
 .signin-lede { margin: 0; color: var(--ink-muted); font: var(--text-md)/1.5 var(--sans); }
-/* Switching mode, Forgot password? and Back to sign in are links in words, not
-   more outlined buttons beside Sign in: quiet Buttons, drawn as the link they read as. */
+/* Align Forgot password? cleanly on the Password label row. */
+.signin-card [data-slot='field-head']:has(.signin-forgot) { justify-content: space-between; align-items: baseline; }
+/* Switching mode and Back to sign in are links in words, not more outlined buttons beside Sign in: quiet Buttons. */
 .signin-card [data-slot='button'][data-variant='quiet'] { justify-self: start; min-height: 24px; padding: 0; font: 500 var(--text-base) var(--sans); text-decoration: underline; text-underline-offset: 3px; }
 @media (hover: hover) { .signin-card [data-slot='button'][data-variant='quiet']:hover:not(:disabled, [aria-disabled="true"]) { background: none; text-decoration-thickness: 2px; } }
+.signin-card [data-slot='button'][data-variant='quiet'].signin-forgot { justify-self: auto; margin-inline-start: auto; min-height: 0; color: var(--ink-muted); font-size: var(--text-sm); text-decoration: none; }
+@media (hover: hover) { .signin-card [data-slot='button'][data-variant='quiet'].signin-forgot:hover:not(:disabled, [aria-disabled="true"]) { color: var(--ink); background: none; text-decoration: underline; } }
 /* Show and Hide are the password box's own adornment, not a link out of the form: the muted ink, no underline. */
 .signin-card .signin-secret [data-slot='button'][data-variant='quiet'].signin-reveal { justify-self: auto; padding-inline: var(--space-2); color: var(--ink-muted); text-decoration: none; }
 
@@ -1579,8 +1584,8 @@ div.form-problems button {
 .oauth-consent-roles > legend { margin: 0 0 var(--space-1); padding: 0; }
 .oauth-consent-roles > [data-slot='field-description'] { margin: 0; }
 .oauth-consent-actions { display: flex; justify-content: flex-end; gap: var(--space-3h); margin-top: var(--space-2h); }
-/* The way back to the App's public pages sits over the card, on its edge. */
-.signin-home { width: min(22rem, 100%); box-sizing: border-box; margin-top: var(--space-4h); padding-block: var(--space-2); color: var(--link); font: 500 var(--text-base) var(--sans); text-decoration: none; }
+/* The way back to the App's public pages sits under the card, aligned to its edge. */
+.signin-home { width: min(25rem, 100%); box-sizing: border-box; margin-top: var(--space-4h); padding-block: var(--space-2); color: var(--link); font: 500 var(--text-base) var(--sans); text-decoration: none; }
 
 .signin-home:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; }
 /* Sign-in has no database or App navigation, including a persisted collapsed
@@ -2010,4 +2015,22 @@ button.account { display: inline-flex; align-items: center; gap: var(--space-3);
   .order-menu-list .more-item:hover:disabled { background: transparent; }
   .app-mode button.ghost.account:hover { background: var(--raised); }
 }
+}
+@layer components {
+  .palette-count {
+    position: absolute; inset-inline-end: var(--space-4); top: var(--space-3h);
+    display: inline-flex; align-items: center; padding: var(--space-1) var(--space-2h);
+    border-radius: 999px; background: var(--raised); border: 1px solid var(--line);
+    font: 500 var(--text-xs) var(--sans); color: var(--ink-muted); font-variant-numeric: tabular-nums;
+    pointer-events: none;
+  }
+  .palette:has(.palette-count) .palette-input { padding-inline-end: calc(var(--space-8) + var(--space-7)); }
+  .palette-resource-group + .palette-resource-group { margin-top: var(--space-2); padding-top: var(--space-2); border-top: 1px solid var(--line); }
+  .palette-resource-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); text-transform: uppercase; letter-spacing: var(--track-caps); }
+  .palette-group-count { font-variant-numeric: tabular-nums; font-weight: 500; color: var(--ink-subtle); }
+  .palette-item.active:not(:focus) { outline: none; background: color-mix(in srgb, var(--accent-soft) 55%, var(--raised)); box-shadow: inset 2px 0 0 var(--accent); }
+  .palette-item.active .palette-icon { color: var(--accent-ink); }
+  .palette-match { background: color-mix(in srgb, var(--accent-soft) 85%, transparent); color: var(--accent-ink); font-weight: 600; border-radius: min(3px, var(--radius)); padding-inline: var(--space-1); }
+  .palette-foot { background: var(--raised); block-size: auto; padding: var(--space-2h) var(--space-5); }
+  .palette-foot kbd { min-inline-size: 18px; padding: var(--space-1) var(--space-1h); background: var(--surface); border-color: var(--line); border-radius: min(4px, var(--radius)); box-shadow: var(--shadow-control); color: var(--ink-muted); }
 }

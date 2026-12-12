@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Button } from '@mistriwork/ui/Button.js';
 import { Field } from '@mistriwork/ui/Field.js';
+import { Badge } from '@mistriwork/ui/HeroBlocks.js';
 import { formatDateTime } from '@mistriwork/kit/client/locale.js';
 import { fetchServer } from '@mistriwork/kit/client/transport.js';
 import { AuthRefusal, post } from './authRequest.js';
@@ -349,9 +350,9 @@ export function AccountSecurityPanel({ twoFactor = false, twoFactorEnabled = fal
         <section className="account-security-section" aria-labelledby="account-security-2fa">
           <div className="account-security-head">
             <h3 id="account-security-2fa">{say('twoFactorHeading')}</h3>
-            <span className="account-security-badge" data-state={mfaEnabled ? 'active' : 'inactive'}>
+            <Badge tone={mfaEnabled ? 'good' : 'neutral'} pill>
               {mfaEnabled ? say('twoFactorActive') : say('twoFactorInactive')}
-            </span>
+            </Badge>
           </div>
           <p className="account-security-note">{say('twoFactorNote')}</p>
           {mfaSetup ? (
@@ -432,7 +433,7 @@ export function AccountSecurityPanel({ twoFactor = false, twoFactorEnabled = fal
               </form>
             </div>
           ) : mfaEnabled ? (
-            <form className="account-security-form" onSubmit={(e) => void disableMfa(e)} noValidate>
+            <form className="account-security-form account-security-form-inline" onSubmit={(e) => void disableMfa(e)} noValidate>
               <Field label={say('currentPassword')}>
                 <input
                   data-slot="input"
@@ -457,7 +458,7 @@ export function AccountSecurityPanel({ twoFactor = false, twoFactorEnabled = fal
               </div>
             </form>
           ) : (
-            <form className="account-security-form" onSubmit={(e) => void startEnableMfa(e)} noValidate>
+            <form className="account-security-form account-security-form-inline" onSubmit={(e) => void startEnableMfa(e)} noValidate>
               <Field label={say('currentPassword')}>
                 <input
                   data-slot="input"
@@ -497,9 +498,14 @@ export function AccountSecurityPanel({ twoFactor = false, twoFactorEnabled = fal
         <section className="account-security-section" aria-labelledby="account-security-passkeys">
           <div className="account-security-head">
             <h3 id="account-security-passkeys">{say('passkeysHeading')}</h3>
+            {passkeys && passkeys.length > 0 && (
+              <Badge tone="neutral" pill>
+                {passkeys.length}
+              </Badge>
+            )}
           </div>
           <p className="account-security-note">{say('passkeysNote')}</p>
-          <form className="account-security-form" onSubmit={(e) => void addPasskey(e)} noValidate>
+          <form className="account-security-form account-security-form-inline" onSubmit={(e) => void addPasskey(e)} noValidate>
             <Field label={say('passkeyNameLabel')}>
               <input
                 data-slot="input"
@@ -594,9 +600,9 @@ export function AccountSecurityPanel({ twoFactor = false, twoFactorEnabled = fal
                     <span className="account-security-row-title">
                       {item.userAgent?.trim() || say('unknownDevice')}
                       {current && (
-                        <span className="account-security-badge" data-state="active">
+                        <Badge tone="good" pill>
                           {say('currentSession')}
-                        </span>
+                        </Badge>
                       )}
                     </span>
                     {meta && <p className="account-security-row-meta">{meta}</p>}

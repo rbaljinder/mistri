@@ -2,9 +2,22 @@
 'use client';
 
 import { formatShortcut } from '@ui-sdk/react/shortcuts';
-import { Children, useId, useRef, type CSSProperties, type ComponentProps, type MouseEvent, type ReactNode, type Ref } from 'react';
+import {
+  Children,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ComponentProps,
+  type MouseEvent,
+  type ReactNode,
+  type Ref,
+} from 'react';
 import { AiBadge, type AiBadgeProps } from '../AiBadge.js';
 import { Avatar, type AvatarProps, type AvatarSize, type AvatarStatus } from '../Avatar.js';
+import { Button } from '../Button.js';
 import { Badge, IconRows, PhotoTiles, type BadgeProps, type IconRowsProps, type PhotoTile, type PhotoTilesProps } from '../HeroBlocks.js';
 import { Icon } from '../Icon.js';
 import { Popover } from '../Popover.js';
@@ -1037,6 +1050,100 @@ export function MediaCard({
   return (
     <div data-slot="media-card" aria-label={ariaLabel} className={cx('nx-media-card', className)} onClick={onClick} {...props}>
       {inner}
+    </div>
+  );
+}
+
+/* ============================================================================
+ * 8. CopyField
+ * ========================================================================== */
+
+/** Props for the `CopyField` read-only copyable value field. */
+export interface CopyFieldProps extends Omit<CleanElementProps<'div'>, 'children' | 'onCopy'> {
+  /** The string value displayed and copied to the clipboard. */
+  value: string;
+  /** Optional field label rendered above the copyable field. */
+  label?: string;
+  /** Trigger label before copy (`'Copy'` default). */
+  copyLabel?: string;
+  /** Trigger label shown briefly after copying (`'Copied'` default). */
+  copiedLabel?: string;
+  /** Render the displayed value in the monospace code face (`true` default). */
+  monospace?: boolean;
+  className?: string;
+  /** Invoked with `value` whenever the copy trigger is activated. */
+  onCopy?: (value: string) => void;
+}
+
+/** Hairline-bordered tinted read-only field with truncating text and an embedded Copy trigger that confirms for 1.8s. */
+export function CopyField({
+  value,
+  label,
+  copyLabel = 'Copy',
+  copiedLabel = 'Copied',
+  monospace = true,
+  ariaLabel,
+  className,
+  onCopy,
+  ref,
+  ...props
+}: CopyFieldProps) {
+  const [copied, setCopied] = useState(false);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const labelId = useId();
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) clearTimeout(timerRef.current);
+    };
+  }, []);
+
+  const handleCopy = useCallback(() => {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      void Promise.resolve(navigator.clipboard.writeText(value)).catch(() => {});
+    }
+    onCopy?.(value);
+    setCopied(true);
+    if (timerRef.current !== null) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => setCopied(false), 1800);
+  }, [value, onCopy]);
+
+  const field = (
+    <div
+      ref={label ? undefined : ref}
+      role="group"
+      aria-labelledby={label ? labelId : undefined}
+      aria-label={!label ? ariaLabel : undefined}
+      data-slot="copy-field"
+      data-copied={copied ? 'true' : undefined}
+      data-mono={monospace ? '' : undefined}
+      className={cx('nx-copy-field', !label && className)}
+      {...(!label ? props : undefined)}
+    >
+      <span className="nx-copy-field-value" title={value} data-mono={monospace ? '' : undefined}>
+        {value}
+      </span>
+      <Button
+        variant="secondary"
+        size="sm"
+        className="nx-copy-field-trigger"
+        data-copied={copied ? 'true' : undefined}
+        leadingIcon={<Icon name={copied ? 'check' : 'copy'} size={13} weight={copied ? 'bold' : 'regular'} />}
+        onClick={handleCopy}
+      >
+        {copied ? copiedLabel : copyLabel}
+      </Button>
+    </div>
+  );
+
+  if (!label) return field;
+
+  return (
+    <div ref={ref} aria-label={ariaLabel} className={cx('nx-copy-field-group', className)} {...props}>
+      <span id={labelId} className="nx-copy-field-label">
+        {label}
+      </span>
+      {field}
     </div>
   );
 }

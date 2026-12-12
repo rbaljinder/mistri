@@ -368,7 +368,7 @@ export function TenantKnowledge({ basePath = '/api/tenant/knowledge' }: { basePa
   if (loadError && snapshot === null) {
     return (
       <div className="integrations-form">
-        <div className="integrations-form-card">
+        <div className="integrations-form-card integrations-form-card-full">
           <p className="integrations-form-status" data-ok="false" role="alert">
             {loadError}
           </p>
@@ -392,9 +392,9 @@ export function TenantKnowledge({ basePath = '/api/tenant/knowledge' }: { basePa
         <h3>{say('quotaHeading')}</h3>
         <p className="integrations-form-note">{say('quotaNote')}</p>
         <div className="knowledge-quota-grid">
-          <div>
-            <div className="integrations-form-secret">
-              <span>{say('docCountLabel')}</span>
+          <div className="knowledge-quota-item">
+            <div className="knowledge-quota-row">
+              <strong>{say('docCountLabel')}</strong>
               <span>
                 {say('docCountSummary', {
                   count: formatNumber(snapshot.quota.count),
@@ -404,9 +404,9 @@ export function TenantKnowledge({ basePath = '/api/tenant/knowledge' }: { basePa
             </div>
             <QuotaBar percent={countPercent} label={say('docCountLabel')} />
           </div>
-          <div>
-            <div className="integrations-form-secret">
-              <span>{say('storageLabel')}</span>
+          <div className="knowledge-quota-item">
+            <div className="knowledge-quota-row">
+              <strong>{say('storageLabel')}</strong>
               <span>
                 {say('storageSummary', {
                   used: formatBytes(snapshot.quota.totalBytes),
@@ -417,15 +417,23 @@ export function TenantKnowledge({ basePath = '/api/tenant/knowledge' }: { basePa
             <QuotaBar percent={bytesPercent} label={say('storageLabel')} />
           </div>
         </div>
+        <p className="integrations-form-quota-foot">
+          {say('quotaLimitNote', {
+            maxCount: formatNumber(snapshot.quota.maxCount),
+            maxBytes: formatBytes(snapshot.quota.maxBytes),
+            maxUpload: formatBytes(maxUploadBytes),
+          })}
+        </p>
       </div>
 
       <form className="integrations-form-card" onSubmit={(event) => void handleSubmit(event)}>
         <h3>{say('uploadHeading')}</h3>
         <p className="integrations-form-note">{say('uploadNote')}</p>
 
-        <div className="knowledge-mode-tabs">
+        <div className="tk-mode-tabs">
           <Button
             type="button"
+            size="sm"
             variant={mode === 'file' ? 'primary' : 'ghost'}
             aria-pressed={mode === 'file'}
             disabled={busy !== null}
@@ -438,6 +446,7 @@ export function TenantKnowledge({ basePath = '/api/tenant/knowledge' }: { basePa
           </Button>
           <Button
             type="button"
+            size="sm"
             variant={mode === 'paste' ? 'primary' : 'ghost'}
             aria-pressed={mode === 'paste'}
             disabled={busy !== null}
@@ -485,6 +494,7 @@ export function TenantKnowledge({ basePath = '/api/tenant/knowledge' }: { basePa
               <p className="integrations-form-note">{say('dropzoneHint', { maxSize: formatBytes(maxUploadBytes) })}</p>
               <Button
                 type="button"
+                size="sm"
                 disabled={busy !== null}
                 onClick={(event) => {
                   event.stopPropagation();
@@ -495,9 +505,11 @@ export function TenantKnowledge({ basePath = '/api/tenant/knowledge' }: { basePa
               </Button>
             </div>
             {stagedFile ? (
-              <div className="integrations-form-secret">
-                <span>{say('selectedFile', { name: stagedFile.name, size: formatBytes(stagedFile.size) })}</span>
-                <Button type="button" variant="ghost" disabled={busy !== null} onClick={() => setStagedFile(null)}>
+              <div className="integrations-form-bar-toolbar">
+                <span className="integrations-form-cell-wrap">
+                  {say('selectedFile', { name: stagedFile.name, size: formatBytes(stagedFile.size) })}
+                </span>
+                <Button type="button" size="sm" variant="ghost" disabled={busy !== null} onClick={() => setStagedFile(null)}>
                   {say('clearFile')}
                 </Button>
               </div>
@@ -538,8 +550,15 @@ export function TenantKnowledge({ basePath = '/api/tenant/knowledge' }: { basePa
         </div>
       </form>
 
-      <div className="integrations-form-card">
-        <h3>{say('documentsHeading')}</h3>
+      <div className="integrations-form-card integrations-form-card-full">
+        <div className="integrations-form-head">
+          <div className="integrations-form-head-title">
+            <h3>{say('documentsHeading')}</h3>
+            <Badge tone="neutral" pill>
+              {formatNumber(snapshot.documents.length)}
+            </Badge>
+          </div>
+        </div>
         {listStatus ? (
           <p className="integrations-form-status" data-ok={listStatus.ok ? 'true' : 'false'} role={listStatus.ok ? 'status' : 'alert'}>
             {listStatus.text}
@@ -549,52 +568,90 @@ export function TenantKnowledge({ basePath = '/api/tenant/knowledge' }: { basePa
         {snapshot.documents.length === 0 ? (
           <p className="integrations-form-note">{say('documentsEmpty')}</p>
         ) : (
-          <div className="knowledge-doc-list">
-            {snapshot.documents.map((doc) => {
-              const confirming = confirmDeleteId === doc.id;
-              return (
-                <div key={doc.id} className="knowledge-doc-row">
-                  <div className="knowledge-doc-head">
-                    <div className="knowledge-doc-title">
-                      <strong>{doc.title}</strong>
-                      <Badge tone="neutral" pill>
-                        {mimeBadgeLabel(doc.mimeType)}
-                      </Badge>
-                    </div>
-                    {confirming ? (
-                      <div className="knowledge-confirm">
-                        <span>{say('confirmDeletePrompt', { title: doc.title })}</span>
-                        <Button
-                          type="button"
-                          variant="danger"
-                          disabled={busy !== null}
-                          loading={busy === `delete:${doc.id}`}
-                          loadingLabel={say('deleting')}
-                          onClick={() => void handleDelete(doc.id)}
-                        >
-                          {say('confirmDelete')}
-                        </Button>
-                        <Button type="button" variant="ghost" disabled={busy !== null} onClick={() => setConfirmDeleteId(null)}>
-                          {say('cancel')}
-                        </Button>
-                      </div>
-                    ) : (
-                      <Button type="button" variant="danger" disabled={busy !== null} onClick={() => setConfirmDeleteId(doc.id)}>
-                        {say('deleteButton')}
-                      </Button>
-                    )}
-                  </div>
-                  <p className="knowledge-doc-meta">
-                    {say('docMeta', {
-                      filename: doc.filename,
-                      size: formatBytes(doc.contentBytes),
-                      time: formatWhen(doc.updatedAt),
-                    })}
-                  </p>
-                  {doc.preview ? <p className="knowledge-doc-preview">{doc.preview}</p> : null}
-                </div>
-              );
-            })}
+          <div className="integrations-form-table-wrap">
+            <table className="integrations-form-table" aria-label={say('documentsHeading')}>
+              <thead>
+                <tr>
+                  <th scope="col">{say('colDocument')}</th>
+                  <th scope="col">{say('colFormat')}</th>
+                  <th scope="col" className="integrations-form-cell-num">
+                    {say('colSize')}
+                  </th>
+                  <th scope="col">{say('colUpdated')}</th>
+                  <th scope="col" className="integrations-form-cell-actions">
+                    {say('colActions')}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {snapshot.documents.map((doc) => {
+                  const confirming = confirmDeleteId === doc.id;
+                  return (
+                    <tr key={doc.id}>
+                      <td className="integrations-form-cell-wrap">
+                        <div className="knowledge-doc-cell">
+                          <strong className="knowledge-doc-title">{doc.title}</strong>
+                          <p className="knowledge-doc-meta">
+                            {say('docMeta', {
+                              filename: doc.filename,
+                              size: formatBytes(doc.contentBytes),
+                              time: formatWhen(doc.updatedAt),
+                            })}
+                          </p>
+                          {doc.preview ? <p className="knowledge-doc-preview">{doc.preview}</p> : null}
+                        </div>
+                      </td>
+                      <td className="integrations-form-cell-nowrap">
+                        <Badge tone="neutral" pill>
+                          {mimeBadgeLabel(doc.mimeType)}
+                        </Badge>
+                      </td>
+                      <td className="integrations-form-cell-num">{formatBytes(doc.contentBytes)}</td>
+                      <td className="integrations-form-cell-nowrap">
+                        <time dateTime={doc.updatedAt}>{formatWhen(doc.updatedAt)}</time>
+                      </td>
+                      <td className="integrations-form-cell-actions">
+                        {confirming ? (
+                          <div className="knowledge-confirm">
+                            <span>{say('confirmDeletePrompt', { title: doc.title })}</span>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="danger"
+                              disabled={busy !== null}
+                              loading={busy === `delete:${doc.id}`}
+                              loadingLabel={say('deleting')}
+                              onClick={() => void handleDelete(doc.id)}
+                            >
+                              {say('confirmDelete')}
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              disabled={busy !== null}
+                              onClick={() => setConfirmDeleteId(null)}
+                            >
+                              {say('cancel')}
+                            </Button>
+                          </div>
+                        ) : (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="danger-soft"
+                            disabled={busy !== null}
+                            onClick={() => setConfirmDeleteId(doc.id)}
+                          >
+                            {say('deleteButton')}
+                          </Button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         )}
       </div>

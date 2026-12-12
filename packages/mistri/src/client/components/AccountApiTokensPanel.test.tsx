@@ -74,6 +74,7 @@ describe('AccountApiTokensPanel', () => {
 
     render(<AccountApiTokensPanel eligibleRoles={['viewer', 'editor']} />);
     expect(await screen.findByText('Nightly sync')).toBeInTheDocument();
+    expect(document.querySelector('.account-api-tokens-prefix')?.textContent).toBe('tok-existing');
 
     // Narrow role subset by unchecking "editor"
     await user.click(screen.getByRole('checkbox', { name: 'editor' }));

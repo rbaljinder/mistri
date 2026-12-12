@@ -14,9 +14,11 @@ export type BadgeTone = Tone;
 export interface BadgeProps extends Omit<HTMLAttributes<HTMLElement>, 'children' | 'onChange' | 'aria-label' | 'inlist'> {
   /** The few words. */
   children?: ReactNode;
-  /** Semantic tone; when omitted without pill/onRemove, draws as the quiet hero badge (`data-kind="hero"`). */
+  /** Semantic tone; when omitted without pill/dot/onRemove, draws as the quiet hero badge (`data-kind="hero"`). */
   tone?: Tone;
   pill?: boolean;
+  /** Draw a 6px semantic dot indicator before the label (`data-dot="true"`). */
+  dot?: boolean;
   /** A picture before the words, already sized by the caller. */
   icon?: ReactNode;
   onRemove?: () => void;
@@ -25,11 +27,12 @@ export interface BadgeProps extends Omit<HTMLAttributes<HTMLElement>, 'children'
   ref?: Ref<HTMLElement>;
 }
 
-/** A badge: quiet hero eyebrow when untoned, or a semantic status/tag chip when `tone`, `pill`, or `onRemove` is given. */
+/** A badge: quiet hero eyebrow when untoned, or a semantic status/tag chip when `tone`, `pill`, `dot`, or `onRemove` is given. */
 function DefaultBadge({
   children,
   tone,
   pill = false,
+  dot = false,
   icon,
   onRemove,
   removeLabel = 'Remove',
@@ -40,7 +43,7 @@ function DefaultBadge({
 }: BadgeProps) {
   const legacyAriaLabel = (rest as Record<string, unknown>)['aria-label'] as string | undefined;
   const resolvedAriaLabel = ariaLabel ?? legacyAriaLabel;
-  const isChip = tone !== undefined || pill || onRemove !== undefined;
+  const isChip = tone !== undefined || pill || dot || onRemove !== undefined;
   if (!isChip) {
     return (
       <p
@@ -65,6 +68,7 @@ function DefaultBadge({
       data-slot="badge"
       data-tone={resolvedTone}
       data-pill={pill ? '' : undefined}
+      data-dot={dot ? 'true' : undefined}
       className={cx('nx-badge', className)}
     >
       {icon ? (

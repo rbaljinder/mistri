@@ -108,6 +108,33 @@
     }
   }
 
+  /* Connected theme-accent stepper rhythm: progress bar motion, vertical connector rail, and current-step halo. */
+  .multi-step-progress [data-slot='progress-track'][data-kind='bar'] {
+    border-radius: var(--pill-radius, 999px);
+    background: color-mix(in srgb, var(--ink) 8%, transparent);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .multi-step-progress :is([data-slot='progress-track'][data-kind='bar'] > [data-slot='progress-indicator']) {
+      transition: width var(--t-popover) var(--ease-out);
+    }
+    .multi-step-mark {
+      transition: background-color var(--t-hover) var(--ease-out), border-color var(--t-hover) var(--ease-out);
+    }
+  }
+  .multi-step-list > li { position: relative; }
+  .multi-step-list > li:not(:last-child)::before {
+    content: '';
+    position: absolute;
+    inset-inline-start: 7.5px;
+    top: 24px;
+    bottom: calc(-1 * var(--space-2));
+    width: 1px;
+    background: var(--line);
+  }
+  .multi-step-list > li.is-done:not(:last-child)::before { background: var(--accent); }
+  .multi-step-mark { position: relative; z-index: 1; background: var(--surface); }
+  .is-current .multi-step-mark { box-shadow: 0 0 0 3px var(--accent-soft); }
+
   /* The review's sections, rows and Change are every stepped form's (FormSurface.css, .intake-review); a section's
      fields opened in place keep the intake's room. */
   .intake-review { display: grid; gap: 0; }

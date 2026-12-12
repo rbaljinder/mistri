@@ -28,7 +28,7 @@ import { IMPORT_LIMITS, type AppImportDef } from '../../shared/appImportDeclarat
 import type { TableMeta } from '@mistriwork/engine/shared/schema.js';
 import { Modal } from '@mistriwork/ui/Modal.js';
 import { Button } from '@mistriwork/ui/Button.js';
-import { Field } from '@mistriwork/ui/Field.js';
+import { Badge } from '@mistriwork/ui/HeroBlocks.js';
 import { Dropdown } from '@mistriwork/kit/client/components/Dropdown.js';
 import './ImportDialog.css';
 import { say } from '../copy/lists/components/ImportDialog.js';
@@ -344,20 +344,31 @@ export function ImportDialog({
       <h2>{title}</h2>
       <nav className="multi-step-nav import-steps" aria-label={say('importSteps')}>
         <ol>
-          {STEPS.map((item, index) => (
-            <li key={item.id}>
-              <span
-                className="multi-step-nav-item"
-                aria-current={index === current ? 'step' : undefined}
-                data-done={index < current || undefined}
-              >
-                <span className="multi-step-number" aria-hidden="true">
-                  {index + 1}
+          {STEPS.map((item, index) => {
+            const done = index < current;
+            return (
+              <li key={item.id} data-done={done || undefined}>
+                <span className="multi-step-nav-item" aria-current={index === current ? 'step' : undefined} data-done={done || undefined}>
+                  <span className="multi-step-number" aria-hidden="true">
+                    {done ? (
+                      <svg className="multi-step-check" viewBox="0 0 12 12" fill="none">
+                        <path
+                          d="M2.25 6.25L4.75 8.75L9.75 3.5"
+                          stroke="currentColor"
+                          strokeWidth="1.75"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                    ) : (
+                      index + 1
+                    )}
+                  </span>
+                  <span className="multi-step-label">{item.label}</span>
                 </span>
-                <span className="multi-step-label">{item.label}</span>
-              </span>
-            </li>
-          ))}
+              </li>
+            );
+          })}
         </ol>
       </nav>
 
@@ -407,48 +418,64 @@ export function ImportDialog({
 
       {step === 'columns' && file && (
         <div className="import-step">
-          <p className="import-lede">
-            <strong>{file.name}</strong> {say('rowsChooseTheField', { count: file.rows.length })}
-          </p>
-          {sheets.length > 1 && (
-            <div className="import-sheet">
-              <Field label={say('sheet')} group>
-                {(control) => (
-                  <Dropdown
-                    ariaLabel={say('selectSheet')}
-                    id={control.id}
-                    ariaDescribedBy={control['aria-describedby']}
-                    value={String(sheetIndex)}
-                    items={sheets.map((sheet, idx) => ({
-                      value: String(idx),
-                      label: sheet.name,
-                      detail: say('sheetRows', { count: sheet.rows.length }),
-                    }))}
-                    onValueChange={(next) => selectSheet(Number(next))}
+          <div className="import-file-bar">
+            <div className="import-file-summary">
+              <span className="import-file-badge" aria-hidden="true">
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
+                  <path
+                    d="M4 2.25h5.5L12.75 5.5v8.25H4a1 1 0 0 1-1-1v-9.5a1 1 0 0 1 1-1Z"
+                    stroke="currentColor"
+                    strokeWidth="1.35"
+                    strokeLinejoin="round"
                   />
-                )}
-              </Field>
+                  <path d="M5.5 8.5h5M5.5 11h5M8 8.5v2.5" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" />
+                </svg>
+              </span>
+              <strong className="import-file-name">{file.name}</strong>
+              <span className="import-file-meta">· {say('sheetRows', { count: file.rows.length })}</span>
             </div>
-          )}
-          <ol className="import-map">
-            {file.header.map((heading, index) => {
-              const sample = file.rows.find((row) => (row[index] ?? '').trim())?.[index];
-              return (
-                <li key={index} className="import-map-row">
-                  <Field
-                    label={heading || say('column', { index: index + 1 })}
-                    hint={
-                      sample
-                        ? say('forExample', { sample: sample.length > 40 ? `${sample.slice(0, 40)}…` : sample })
-                        : say('emptyInEveryRow')
-                    }
-                    group
-                  >
-                    {(control) => (
+            {sheets.length > 1 && (
+              <div className="import-sheet-picker">
+                <span className="import-sheet-label">{say('sheet')}</span>
+                <Badge tone="neutral" pill>
+                  {say('sheetCount', { count: sheets.length })}
+                </Badge>
+                <Dropdown
+                  ariaLabel={say('selectSheet')}
+                  value={String(sheetIndex)}
+                  items={sheets.map((sheet, idx) => ({
+                    value: String(idx),
+                    label: sheet.name,
+                    detail: say('sheetRows', { count: sheet.rows.length }),
+                  }))}
+                  onValueChange={(next) => selectSheet(Number(next))}
+                />
+              </div>
+            )}
+          </div>
+          <div className="import-map-card">
+            <div className="import-map-head" aria-hidden="true">
+              <span>{say('sourceColumnHeading')}</span>
+              <span>{say('sampleValueHeading')}</span>
+              <span>{say('targetFieldHeading')}</span>
+              <span />
+            </div>
+            <ol className="import-map">
+              {file.header.map((heading, index) => {
+                const sample = file.rows.find((row) => (row[index] ?? '').trim())?.[index];
+                const sourceName = heading || say('column', { index: index + 1 });
+                const matched = mapping[index] !== null && mapping[index] !== undefined;
+                return (
+                  <li key={index} className="import-map-row">
+                    <span className="import-map-source" title={sourceName}>
+                      {sourceName}
+                    </span>
+                    <span className={`import-map-sample${sample ? '' : ' is-empty'}`} title={sample ?? undefined}>
+                      {sample ? (sample.length > 48 ? `${sample.slice(0, 48)}…` : sample) : say('emptyInEveryRow')}
+                    </span>
+                    <div className="import-map-control">
                       <Dropdown
                         ariaLabel={say('field', { heading: heading || say('columnLower', { index: index + 1 }) })}
-                        id={control.id}
-                        ariaDescribedBy={control['aria-describedby']}
                         value={mapping[index] ?? ''}
                         items={[
                           { value: '', label: say('leaveOut') },
@@ -464,18 +491,32 @@ export function ImportDialog({
                           setProblem('');
                         }}
                       />
-                    )}
-                  </Field>
-                </li>
-              );
-            })}
-          </ol>
+                    </div>
+                    <span className="import-map-check" data-matched={matched ? 'true' : undefined} aria-hidden="true">
+                      {matched ? (
+                        <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
+                          <path
+                            d="M2.25 6.25L4.75 8.75L9.75 3.5"
+                            stroke="currentColor"
+                            strokeWidth="1.75"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                        </svg>
+                      ) : null}
+                    </span>
+                  </li>
+                );
+              })}
+            </ol>
+          </div>
           {problem && (
             <p className="import-problem" role="alert">
               {problem}
             </p>
           )}
           <div className="confirm-actions import-actions">
+            <p className="import-map-hint">{say('chooseTheFieldHint')}</p>
             <Button
               variant="secondary"
               onClick={() => {

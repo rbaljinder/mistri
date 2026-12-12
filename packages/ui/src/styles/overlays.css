@@ -1,10 +1,22 @@
 /* A modal and a side panel are one sheet: a head, a body that scrolls, a foot that does not. */
 @layer m-components {
+  /* Subtle backdrop blur on modal and drawer scrims, honoring reduced-transparency preferences. */
+  :is([data-slot='dialog-backdrop'], [data-slot='drawer-backdrop'], [data-slot='alert-dialog-backdrop']):not([data-kind='plain']) {
+    backdrop-filter: blur(2px);
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    :is([data-slot='dialog-backdrop'], [data-slot='drawer-backdrop'], [data-slot='alert-dialog-backdrop']):not([data-kind='plain']) {
+      backdrop-filter: none;
+    }
+  }
+
   :is([data-slot='dialog-content'], [data-slot='drawer-content'])[data-kind='sheet'] {
     display: flex;
     flex-direction: column;
     gap: 0;
     padding: 0;
+    border: 1px solid var(--m-line);
     overflow: hidden;
   }
 
@@ -32,6 +44,8 @@
   }
 
   [data-slot='dialog-content'][data-kind='modal'] {
+    border: 1px solid var(--m-line);
+
     &[data-size='sm'] {
       width: min(24rem, calc(100% - 2rem));
     }
@@ -74,7 +88,8 @@
     align-items: flex-start;
     justify-content: space-between;
     gap: var(--m-space-5);
-    padding: var(--m-space-5) var(--m-space-5h) var(--m-space-5);
+    padding: var(--m-space-5) var(--m-space-5h) var(--m-space-4);
+    border-block-end: 1px solid var(--m-line);
 
     & :is([data-slot='dialog-title'], [data-slot='drawer-title']) {
       margin: 0;
@@ -97,9 +112,32 @@
   [data-slot='sheet-body'] {
     flex: 1;
     min-height: 0;
-    padding: var(--m-space-2) var(--m-space-5h) calc(var(--m-space-6) + env(safe-area-inset-bottom, 0px));
+    padding: var(--m-space-5) var(--m-space-5h) calc(var(--m-space-7) + env(safe-area-inset-bottom, 0px));
     overflow-y: auto;
     overscroll-behavior: contain;
+  }
+
+  /* Sticky sheet and modal footers: raised hairline surface with generous button spacing. */
+  [data-slot='sheet-foot'],
+  :is([data-slot='dialog-content'], [data-slot='drawer-content'])[data-kind='sheet'] > [data-slot='action-bar'] {
+    position: sticky;
+    inset-block-end: 0;
+    z-index: 2;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--m-space-2h);
+    padding: var(--m-space-4) var(--m-space-5h) calc(var(--m-space-4) + env(safe-area-inset-bottom, 0px));
+    border-block-start: 1px solid var(--m-line);
+    background: var(--m-raised);
+  }
+
+  [data-slot='dialog-content'][data-kind='modal'] [data-part='dialog-actions'] {
+    gap: var(--m-space-2h);
+    margin-block-start: var(--m-space-4);
+    padding-block-start: var(--m-space-4);
+    border-block-start: 1px solid var(--m-line);
   }
 
   /* The one filled critical button: the answer that destroys, and only inside its confirmation. */

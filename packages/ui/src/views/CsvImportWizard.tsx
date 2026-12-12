@@ -1010,6 +1010,9 @@ export function CsvImportWizard({
           {workbookSheets.length > 1 && (
             <div className="nx-csv-sheet-bar">
               <span className="nx-csv-schema-label">Worksheet</span>
+              <Badge tone="neutral" pill>
+                {workbookSheets.length} sheets
+              </Badge>
               <Select<string>
                 size="sm"
                 ariaLabel="Select worksheet"
@@ -1095,6 +1098,39 @@ export function CsvImportWizard({
               Auto-Match
             </Button>
           </div>
+
+          {(uploadedFileName || workbookSheets.length > 1) && (
+            <div className="nx-csv-schema-bar">
+              <div className="nx-csv-schema-summary">
+                <span className="nx-csv-schema-label">
+                  {uploadedFileName ?? 'Imported data'} · {parsed.rows.length} {parsed.rows.length === 1 ? 'row' : 'rows'}
+                </span>
+                {workbookSheets.length > 1 && (
+                  <div className="nx-csv-sheet-bar">
+                    <Badge tone="neutral" pill>
+                      {workbookSheets.length} sheets
+                    </Badge>
+                    <Select<string>
+                      size="sm"
+                      ariaLabel="Select worksheet"
+                      options={sheetSelectOptions}
+                      value={String(selectedSheetIndex)}
+                      onValueChange={(next) => {
+                        if (next === null) return;
+                        const idx = Number(next);
+                        const sheet = workbookSheets[idx];
+                        if (!sheet) return;
+                        setSelectedSheetIndex(idx);
+                        setCsvText(sheet.csv);
+                        setCommittedResult(null);
+                        setStagedPlan(null);
+                      }}
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
 
           {/* Schema Field Coverage Bar */}
           <div className="nx-csv-schema-bar">
@@ -1196,7 +1232,11 @@ export function CsvImportWizard({
                               }
                             }}
                           />
-                          {matchedSchema && <Badge tone="accent">{matchedSchema.type ?? 'string'}</Badge>}
+                          {matchedSchema && (
+                            <Badge tone="good" pill icon={<Icon name="check" size={11} weight="bold" />}>
+                              {matchedSchema.type ?? 'string'}
+                            </Badge>
+                          )}
                         </div>
                       </td>
                     </tr>

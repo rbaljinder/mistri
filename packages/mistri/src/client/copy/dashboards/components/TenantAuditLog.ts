@@ -6,6 +6,8 @@ export const say = defineMessages({
   couldNotLoad: 'Security and audit log could not be loaded.',
   adminOnlyTitle: 'Administrator access required',
   adminOnly: "Only this organization's admins can view and export the security and audit log.",
+  heading: 'Security & Activity Audit Log',
+  description: 'Immutable record of administrative actions, data exports, commands, and support access.',
   emptyTitle: 'No audit log entries',
   emptyDescription: 'No security or activity events match the active filters.',
   actorLabel: 'Actor',

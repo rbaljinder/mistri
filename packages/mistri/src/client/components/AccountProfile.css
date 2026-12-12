@@ -7,6 +7,8 @@
 .account-profile-field { display: grid; gap: var(--space-2h); margin-bottom: var(--field-gap); }
 .account-profile-field > span { color: var(--ink); font-size: var(--text-base); font-weight: 500; }
 .account-profile-field > p { margin: 0; overflow-wrap: anywhere; }
+.account-profile-providers { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.account-profile-embedded > form { padding: var(--space-5); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); }
 /* Under the profile form, set off by a rule: the same dialog, a different request. */
 .account-profile-email { margin-top: var(--space-5); padding-top: var(--space-5); border-top: 1px solid var(--line); }
 .account-profile-email .note { margin: 0 0 var(--space-4h); font-size: var(--text-base); }
@@ -23,7 +25,13 @@
 .account-profile-client-roles, .account-profile-clients-none { margin: 0; color: var(--ink-muted); font-size: var(--text-base); }
 .account-profile button:disabled { opacity: 0.5; cursor: not-allowed; }
 .account-profile > [role="alert"] { color: var(--status-critical); }
-.account-profile-panels { display: flex; flex-wrap: wrap; gap: var(--space-2h); margin-top: var(--space-5); padding-top: var(--space-5); border-top: 1px solid var(--line); }
+.account-profile-panels-bar { margin-top: var(--space-5); }
+.account-profile-panels { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); padding: var(--space-1); background: var(--raised); border: 1px solid var(--line); border-radius: var(--radius); }
+.account-profile-panels [data-slot='button'] { border-color: transparent; background: transparent; box-shadow: none; color: var(--ink-muted); font-weight: 500; }
+@media (hover: hover) {
+  .account-profile-panels [data-slot='button']:hover:not(:disabled, [aria-expanded='true']) { color: var(--ink); background: color-mix(in srgb, var(--surface) 60%, transparent); }
+}
+.account-profile-panels [data-slot='button'][aria-expanded='true'] { background: var(--surface); color: var(--ink); border-color: var(--line); box-shadow: var(--shadow-control); font-weight: 600; }
 @media (max-width: 760px) {
   [data-slot='dialog-content'][data-kind='modal'].account-profile { padding: var(--space-5); }
   .account-profile-clients li { flex-direction: column; align-items: stretch; gap: var(--space-3); }

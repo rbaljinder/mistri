@@ -5,29 +5,41 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-width: 1.3em;
+    min-width: 1.35em;
     min-height: 0;
-    height: 1.3em;
+    height: 1.35em;
     padding: 0 var(--space-1);
     margin-inline: var(--space-1);
-    vertical-align: 0.12em;
-    font-family: var(--sans);
+    vertical-align: 0.1em;
+    font-family: var(--mono);
     font-size: var(--text-xs);
     font-weight: 600;
+    font-variant-numeric: tabular-nums;
     line-height: 1;
-    color: var(--accent-ink, var(--accent));
-    background: color-mix(in srgb, var(--accent) 13%, transparent);
-    border: 0;
-    border-radius: var(--radius-pill);
+    color: var(--ink-muted);
+    background: var(--surface-2, var(--raised));
+    border: 1px solid var(--line);
+    border-radius: min(4px, var(--radius));
     cursor: pointer;
   }
+  @media (prefers-reduced-motion: no-preference) {
+    .assistant-cite-pill,
+    .assistant-citation-item {
+      transition:
+        background-color var(--t-hover) var(--ease-out),
+        border-color var(--t-hover) var(--ease-out),
+        color var(--t-hover) var(--ease-out);
+    }
+  }
   .assistant-cite-pill:focus-visible {
-    outline: var(--focus-width) solid var(--accent);
+    outline: var(--focus-width) solid var(--focus);
     outline-offset: 1px;
   }
   @media (hover: hover) {
     .assistant-cite-pill:hover {
-      background: color-mix(in srgb, var(--accent) 22%, transparent);
+      color: var(--accent-ink, var(--accent));
+      background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+      border-color: color-mix(in srgb, var(--accent) 42%, var(--line));
     }
   }
 
@@ -35,8 +47,8 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
-    padding-top: var(--space-2h);
-    border-top: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--line);
   }
   .assistant-citations-head {
     display: flex;
@@ -47,59 +59,66 @@
   .assistant-citations-title {
     font-size: var(--text-xs);
     font-weight: 600;
-    letter-spacing: 0.02em;
-    color: var(--ink-muted);
+    letter-spacing: var(--track-caps);
+    text-transform: uppercase;
+    color: var(--ink-subtle);
   }
   .assistant-citations-list {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
-    gap: var(--space-1h) var(--space-3);
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+    gap: var(--space-1h) var(--space-2h);
   }
   .assistant-citation-item {
     display: flex;
     align-items: flex-start;
-    gap: var(--space-2);
+    gap: var(--space-2h);
     min-width: 0;
     min-height: 0;
-    padding: var(--space-2) var(--space-2h);
+    padding: var(--space-2) var(--space-3);
     text-align: left;
     font: inherit;
     color: var(--ink);
-    background: color-mix(in srgb, var(--raised) 65%, transparent);
-    border: 0;
+    background: var(--surface);
+    border: 1px solid var(--line);
     border-radius: var(--radius);
   }
   .assistant-citation-clickable {
     cursor: pointer;
   }
   .assistant-citation-clickable:focus-visible {
-    outline: var(--focus-width) solid var(--accent);
+    outline: var(--focus-width) solid var(--focus);
     outline-offset: 1px;
   }
   @media (hover: hover) {
     .assistant-citation-clickable:hover {
-      background: var(--raised);
+      border-color: var(--line-strong);
+      background: var(--surface-2, var(--raised));
     }
     .assistant-citation-clickable:hover .assistant-citation-arrow {
       color: var(--accent-ink, var(--accent));
     }
   }
   .assistant-citation-highlighted {
-    background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 8%, var(--surface));
   }
   .assistant-citation-ref {
     flex: none;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-width: 1.3rem;
-    height: 1.3rem;
+    min-width: 1.4rem;
+    height: 1.35rem;
     margin-top: 1px;
+    padding: 0 var(--space-1);
+    font-family: var(--mono);
     font-size: var(--text-xs);
     font-weight: 600;
-    color: var(--accent-ink, var(--accent));
-    background: color-mix(in srgb, var(--accent) 13%, transparent);
-    border-radius: var(--radius-pill);
+    font-variant-numeric: tabular-nums;
+    color: var(--ink);
+    background: var(--surface-2, var(--raised));
+    border: 1px solid var(--line);
+    border-radius: min(4px, var(--radius));
   }
   .assistant-citation-copy {
     flex: 1;

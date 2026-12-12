@@ -5,5 +5,33 @@
 .board-list { min-width: 0; }
 /* Rows outside the lanes are counted, not hidden: a board that shows nine of
    ten records should say so where the tenth would have been. */
-.board-elsewhere { margin: 0; padding: var(--space-3) 0; color: var(--ink-muted); font-size: var(--text-base); }
+.board-elsewhere { margin: 0; padding: var(--space-3) 0; color: var(--ink-muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+}
+
+@layer components {
+  .board-list .triage-lane-head { align-items: center; gap: var(--space-2); padding: 0 var(--space-1) var(--space-2h); }
+  .board-list .triage-lane-count {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: 1.4rem; padding: 1px var(--space-2);
+    border-radius: var(--pill-radius, 999px);
+    background: var(--surface-2, var(--raised)); color: var(--ink-muted);
+    font-weight: 600; font-variant-numeric: tabular-nums;
+  }
+  .board-list .triage-lane-count.is-over {
+    background: color-mix(in srgb, var(--status-warning) 12%, var(--surface));
+    color: var(--status-warning);
+  }
+  .board-list .triage-card {
+    background: var(--surface); border-color: var(--line);
+    border-radius: var(--radius-card, var(--radius));
+    padding: var(--space-3) var(--space-3h);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .board-list .triage-card { transition: border-color var(--t-hover) var(--ease-out), box-shadow var(--t-hover) var(--ease-out); }
+  }
+  @media (hover: hover) {
+    .board-list .triage-card:hover { border-color: var(--line-strong); box-shadow: var(--shadow-control); }
+  }
+  .board-list .triage-card-title { font-weight: 600; line-height: 1.35; letter-spacing: var(--track-title); color: var(--ink); }
+  .board-list .triage-card-facts { font-size: var(--text-xs); color: var(--ink-muted); }
 }
