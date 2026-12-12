@@ -216,9 +216,9 @@ named in the changelog ([compatibility](/docs/compatibility/#stable)). The same
 package importing a Preview package (`@mistriwork/cloudflare`) or an Internal one (`@mistriwork/engine/*`) has no such
 promise, and may break in any 1.x release.
 
-The database browser (SQLite, PostgreSQL) is read-only by
+The database browser and `@mistriwork/engine` support SQLite, PostgreSQL, MySQL 8 / MariaDB (read+write), and read-only DuckDB / Parquet, SQL Server, and ClickHouse — read-only by
 default, held by the adapter; writes are opt-in per connection with
-`"writable": true`, checked by the server before a statement reaches it. Apps run on PostgreSQL and SQLite; MySQL and MariaDB are not supported.
+`"writable": true`, checked by the server before a statement reaches it. Apps run on PostgreSQL and SQLite.
 
 ## Still refused
 

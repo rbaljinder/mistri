@@ -2061,36 +2061,6 @@ body.app-mode .page-head.has-record + .page-body { padding-bottom: calc(132px + 
 /* Quiet by the faint ink, which reads at 4.5:1; faded to .72 it was 3.1:1. */
 .record-trail-at { min-width: 7ch; padding-inline: var(--space-2h); text-align: center; font-variant-numeric: tabular-nums; color: var(--ink-subtle); }
 .help-here { font-weight: 400; opacity: .6; }
-/* ---------- deleting a row ---------- */
-
-.record-delete { color: var(--status-critical); font-size: var(--text-xs); padding: var(--space-1h) var(--space-3h); }
-
-/* The impact report. Each line leads with the consequence rather than the
-   count, because "3 rows in invoice_line" is not an answer to "what happens if
-   I delete this" and "3 rows will be deleted too" is. */
-.delete-impact { margin: var(--space-3h) 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-2h); }
-.delete-impact li {
-  display: flex; align-items: baseline; gap: var(--space-3h);
-  padding: var(--space-3) var(--space-3h); border-radius: var(--radius);
-  border-left: 3px solid var(--line);
-  background: var(--raised);
-  font: var(--text-sm)/1.5 var(--mono);
-}
-.impact-what { flex: 1; }
-.impact-rule { font-size: var(--text-xs); color: var(--ink-subtle); white-space: nowrap; }
-/* Three tones for three outcomes, so the shape of the answer reads before the
-   words do. */
-.impact-bad { border-left-color: var(--status-critical); }
-.impact-bad .impact-what { color: var(--status-critical); }
-.impact-warn { border-left-color: var(--status-info); }
-.impact-stop { border-left-color: var(--ink-muted); }
-.impact-unknown { border-left-color: var(--ink-subtle); }
-
-.delete-note, .delete-blocked {
-  margin: var(--space-3h) 0 0; font-size: var(--text-xs); color: var(--ink-muted); line-height: 1.5;
-}
-.delete-blocked { color: var(--status-info); }
-.delete-confirm { max-width: 34rem; }
 
 /* A toast can carry one thing to do about it — see `toast` in core.js. */
 .toast { display: flex; align-items: center; gap: var(--space-4); }

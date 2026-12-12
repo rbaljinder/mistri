@@ -13,15 +13,25 @@
  * row-policy wrapper (`underPolicy`) stays here whole: it is the one piece
  * that sees the reply before the client does.
  */
-import {
-  renderHtmlPage,
-  sendHtmlPage,
-  serveClient,
-  shellEgress,
-  type ShellTitle,
-  type SocialHead,
-} from '@mistriwork/engine/server/clientHttp.js';
+import { renderHtmlPage, sendHtmlPage, serveClient, type ShellTitle } from '@mistriwork/engine/server/clientHttp.js';
 import { CLIENT_FILES } from '../clientFiles.js';
+import {
+  anonymousLoopback,
+  anonymousRequest,
+  appGeneration,
+  canonicalCacheSearch,
+  loopback,
+  pageAssetFor,
+  publicComponentIdsFor,
+  readStaticBootCache,
+  resolveSingleConnectionId,
+  shareCardRoute,
+  shellEgressFor,
+  socialHead,
+  ssrLoopback,
+  webhookLoopback,
+  writeStaticBootCache,
+} from './handlerLoopback.js';
 import { AppValidationDenied } from '../app/appValidationDenied.js';
 import { appError, namedRequired } from '../app/appErrors.js';
 import { lookHeadFor } from '@mistriwork/engine/server/clientSurface.js';
@@ -29,9 +39,8 @@ import { fontRoute } from './fontRoutes.js';
 import { brandRoute } from './brandRoutes.js';
 import { pwaRoute } from './pwaRoutes.js';
 import { pwaUrls } from '../app/appPwa.js';
-import { pageAssetHref, uiKitHref } from '../app/appComponents.js';
-import { publicComponentIds } from '../../shared/appComponentPlaces.js';
-import { publicHead, type ShellHead } from './publicHead.js';
+import { uiKitHref } from '../app/appComponents.js';
+import { publicHead } from './publicHead.js';
 import { hasLocaleCookie, hasSessionCookie, publicPageCacheFor, resolvePublicCachePlan } from './publicPageCache.js';
 import { cacheWindowSeconds } from '../../shared/appPublicCache.js';
 import { personAddress } from './personAddress.js';
@@ -39,19 +48,10 @@ import { matchedRedirect, rewrittenTo } from '../../shared/appRedirects.js';
 let customRouteDispatchMod: Promise<typeof import('./customRouteDispatch.js')> | undefined;
 const loadCustomRouteDispatch = () => (customRouteDispatchMod ??= import('./customRouteDispatch.js'));
 const SHARE_CARD_PATH = '/api/og';
-let shareCardMod: Promise<typeof import('./shareCard.js')> | undefined;
-let loadedShareCard: typeof import('./shareCard.js') | undefined;
-const loadShareCard = () =>
-  (shareCardMod ??= import('./shareCard.js').then((mod) => {
-    loadedShareCard = mod;
-    return mod;
-  }));
 import { publicPane, publicPaneStream } from '../publicRender.js';
 import { requestOrigin } from '@mistriwork/engine/server/http/requestOrigin.js';
-import { firstPaint, firstPaintBlock, loopbackRequest, type Loop } from '@mistriwork/engine/server/http/firstPaint.js';
+import { firstPaint, firstPaintBlock } from '@mistriwork/engine/server/http/firstPaint.js';
 import { APP_PAINT_ROOMS, placedPublicFormPage } from './firstPaintRooms.js';
-import { inheritTenantHostIntent } from './tenantHosts.js';
-import { CapturedReply } from '@mistriwork/engine/server/http/captured.js';
 import { FIRST_PAINT_ELEMENT } from '@mistriwork/engine/shared/firstPaint.js';
 import { EMBED_BOOT_PATH } from '../../shared/embedProtocol.js';
 import { embedBootRoute } from '../embed/boot.js';
@@ -59,12 +59,11 @@ import { embedDoorFor } from '../embed/crossOrigin.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Registry } from '@mistriwork/engine/server/connections.js';
 import { Refusal, TransactionOutcomeUnknown, WriteConflict } from '@mistriwork/engine/adapters/adapter.js';
-import { filterAddressWord } from '@mistriwork/engine/shared/listFilters.js';
 import type { PageDef } from '@mistriwork/engine/shared/page.js';
-import { isRowPolicyApp, isTenantApp, type AppDef } from '../../shared/app.js';
-import { resolveHome, type HomePrincipal } from '../../shared/appHome.js';
+import { isRowPolicyApp, isTenantApp } from '../../shared/app.js';
+import type { HomePrincipal } from '../../shared/appHome.js';
 import type { AppHost } from '../app/apps.js';
-import { askedLocale, catalogLocales, requestLocale, unvaryOnLanguage } from '../app/readerLocale.js';
+import { askedLocale, catalogLocales, requestLocale } from '../app/readerLocale.js';
 import type { ConfigLayout } from '@mistriwork/engine/shared/recordview.js';
 import { accountOf } from '../app/appStamps.js';
 import { attributeWrites } from '@mistriwork/engine/adapters/writeAttribution.js';
@@ -110,7 +109,7 @@ import {
 import { SURFACE_HEADER } from '../../shared/appSurfaces.js';
 import { landingRoute, LANDING_PATH } from './landingRoutes.js';
 import { seoRoutes } from './sitemap.js';
-import { recordBrandingSpec, requestRecordBranding, publicBrandingSurface, type BrandingPresentation } from './recordBranding.js';
+import { recordBrandingSpec, requestRecordBranding, publicBrandingSurface } from './recordBranding.js';
 import { appConnectionRoutes } from './appConnections.js';
 import { accountRoutes } from './accountRoutes.js';
 import { componentRoutes } from './componentRoutes.js';
@@ -127,7 +126,7 @@ const loadAssistantRoutes = () => (assistantRoutesMod ??= import('./assistantRou
 let assistantAutomationsMod: Promise<typeof import('../assistant/assistantAutomations.js')> | undefined;
 const loadAssistantAutomations = () =>
   (assistantAutomationsMod ??= import('../assistant/assistantAutomations.js').then((mod) => {
-    mod.registerAssistantRecordLoopFactory((ctx) => loopback(ctx, ctx.configPages, undefined, true));
+    mod.registerAssistantRecordLoopFactory((ctx) => loopback(handle, ctx, ctx.configPages, undefined, true));
     return mod;
   }));
 import { currentReadRoute, readRouteOf, withReadRoute } from '../readAudit.js';
@@ -269,7 +268,7 @@ async function door(req: IncomingMessage, res: ServerResponse, url: URL, serving
         registry,
         appHosts,
         bound,
-        bgLoop: () => webhookLoopback(req, serving, appHosts, configPages),
+        bgLoop: () => webhookLoopback(handle, req, serving, appHosts, configPages),
       })
     ) {
       return undefined;
@@ -403,8 +402,8 @@ const OPEN_ROUTES: readonly Route<Admitted>[] = [
     loadAssistantRoutes().then(({ assistantRoutes }) =>
       assistantRoutes(
         ctx,
-        () => loopback(ctx, ctx.configPages),
-        () => loopback(ctx, ctx.configPages, undefined, true),
+        () => loopback(handle, ctx, ctx.configPages),
+        () => loopback(handle, ctx, ctx.configPages, undefined, true),
       ),
     ),
   /* The embed's boot, with its first answers (embed/boot.ts): asked through
@@ -432,9 +431,9 @@ const OPEN_ROUTES: readonly Route<Admitted>[] = [
           const registry = ctx.commands?.appId === app.id ? ctx.commands.registry : undefined;
           return { surface: named, commands: surfaceCommands(app, named, registry, roles) };
         },
-        surfaceLoop: () => loopback(ctx, ctx.configPages, surfaceBootAsks),
+        surfaceLoop: () => loopback(handle, ctx, ctx.configPages, surfaceBootAsks),
       },
-      () => loopback(ctx, ctx.configPages),
+      () => loopback(handle, ctx, ctx.configPages),
     )),
   // Public forms have their own deployment capability and always a public
   // principal, even for signed-in callers. They must not borrow account rows.
@@ -938,7 +937,7 @@ async function serveShell(ctx: RequestContext, rewrittenPath?: string): Promise<
           appId: served.id,
           search: ctx.url.search,
           components: servedHost.app.components,
-          read: ssrLoopback(ctx, pages),
+          read: ssrLoopback(handle, ctx, pages),
           visitor: audience.public,
           ...(ssrAbort ? { signal: ssrAbort.signal } : {}),
         }
@@ -1062,8 +1061,8 @@ async function serveShell(ctx: RequestContext, rewrittenPath?: string): Promise<
     const rwKey = !staticHtml && rewrittenPath ? '|rw' : '';
     const cacheKey = `${served.id}#${appGeneration(served)}|${origin}|${ctx.mount.base}|${ctx.path}${canonicalSearch}${rwKey}|${multiLocale ? (resolvedLocale ?? '') : ''}`;
     const anonReq = anonymousRequest(ctx, `${ctx.path}${canonicalSearch}`);
-    const anonLoop = anonymousLoopback(ctx, pages);
-    const anonSsrRead = ssrLoopback(ctx, pages, true);
+    const anonLoop = anonymousLoopback(handle, ctx, pages);
+    const anonSsrRead = ssrLoopback(handle, ctx, pages, true);
     const anonPane = placedFormPage
       ? undefined
       : publicPane(
@@ -1179,7 +1178,7 @@ async function serveShell(ctx: RequestContext, rewrittenPath?: string): Promise<
                   const page = await firstPaint({
                     path: ctx.path,
                     search: ctx.url.search,
-                    loop: loopback(ctx, pages),
+                    loop: loopback(handle, ctx, pages),
                     rooms: APP_PAINT_ROOMS,
                     cookie: ctx.req.headers.cookie,
                   });
@@ -1203,7 +1202,7 @@ async function serveShell(ctx: RequestContext, rewrittenPath?: string): Promise<
               const page = await firstPaint({
                 path: ctx.path,
                 search: ctx.url.search,
-                loop: loopback(ctx, pages),
+                loop: loopback(handle, ctx, pages),
                 rooms: APP_PAINT_ROOMS,
                 cookie: ctx.req.headers.cookie,
               });
@@ -1221,544 +1220,4 @@ async function serveShell(ctx: RequestContext, rewrittenPath?: string): Promise<
   } finally {
     if (onSsrClose) res.off('close', onSsrClose);
   }
-}
-
-const shellEgressCache = new WeakMap<
-  readonly AppHost[],
-  { readonly apps: readonly object[]; readonly result: ReturnType<typeof shellEgress> }
->();
-function shellEgressFor(appHosts: readonly AppHost[] | undefined): ReturnType<typeof shellEgress> {
-  if (!appHosts?.length) return undefined;
-  const cached = shellEgressCache.get(appHosts);
-  if (cached && cached.apps.length === appHosts.length) {
-    let same = true;
-    for (let i = 0; i < appHosts.length; i++) {
-      if (cached.apps[i] !== appHosts[i]!.app) {
-        same = false;
-        break;
-      }
-    }
-    if (same) return cached.result;
-  }
-  const apps: object[] = [];
-  const result = shellEgress(
-    appHosts.map((host) => {
-      apps.push(host.app);
-      const challengeName = host.app.app.auth?.challenge;
-      const widget =
-        challengeName && host.app.challenges && Object.hasOwn(host.app.challenges, challengeName)
-          ? host.app.challenges[challengeName]?.widget?.script
-          : undefined;
-      return { ui: host.app.app.ui, components: Boolean(host.app.components), ...(widget ? { widget } : {}) };
-    }),
-  );
-  shellEgressCache.set(appHosts, { apps, result });
-  return result;
-}
-
-const publicComponentIdsCache = new WeakMap<AppDef, { readonly pages: readonly PageDef[]; readonly ids: Set<string> }>();
-function publicComponentIdsFor(served: AppDef, appPages: readonly PageDef[]): Set<string> {
-  const cached = publicComponentIdsCache.get(served);
-  if (cached && cached.pages === appPages) return cached.ids;
-  const ids = publicComponentIds(served, appPages);
-  publicComponentIdsCache.set(served, { pages: appPages, ids });
-  return ids;
-}
-
-interface StaticBootEntry {
-  readonly appEpoch: number;
-  readonly schema: object;
-  readonly pagesRef: readonly PageDef[];
-  readonly hostPagesRef: readonly PageDef[];
-  readonly blockOnly: { readonly block: string };
-  readonly withAnswers: { readonly block: string; readonly answers?: Readonly<Record<string, { body: unknown }>> };
-}
-const staticBootCaches = new WeakMap<Registry, Map<string, StaticBootEntry>>();
-const STATIC_BOOT_CACHE_CAP = 64;
-
-function resolveSingleConnectionId(registry: Registry, configured: string | undefined): string | undefined {
-  if (!configured) return registry.active ?? undefined;
-  const list = registry.list();
-  for (let i = 0; i < list.length; i++) {
-    const item = list[i]!;
-    if (item.id === configured || item.name === configured) return item.id;
-  }
-  return undefined;
-}
-
-function readStaticBootCache(
-  registry: Registry,
-  key: string,
-  appEpoch: number,
-  schema: object,
-  pagesRef: readonly PageDef[],
-  hostPagesRef: readonly PageDef[],
-): StaticBootEntry | undefined {
-  const map = staticBootCaches.get(registry);
-  if (!map) return undefined;
-  const hit = map.get(key);
-  if (!hit) return undefined;
-  if (hit.appEpoch !== appEpoch || hit.schema !== schema || hit.pagesRef !== pagesRef || hit.hostPagesRef !== hostPagesRef) {
-    map.delete(key);
-    return undefined;
-  }
-  return hit;
-}
-
-function writeStaticBootCache(registry: Registry, key: string, entry: StaticBootEntry): void {
-  let map = staticBootCaches.get(registry);
-  if (!map) {
-    map = new Map();
-    staticBootCaches.set(registry, map);
-  }
-  if (map.size >= STATIC_BOOT_CACHE_CAP) map.delete(map.keys().next().value!);
-  map.set(key, entry);
-}
-
-/* Auto-incrementing generation per loaded AppDef object so hot-reloads never hit stale cached HTML. */
-let nextAppGen = 1;
-const appGens = new WeakMap<object, number>();
-function appGeneration(app: object): number {
-  let gen = appGens.get(app);
-  if (gen === undefined) {
-    gen = nextAppGen++;
-    appGens.set(app, gen);
-  }
-  return gen;
-}
-
-/** Strip undeclared query parameters and sort canonically so arbitrary query strings cannot bust or evict L1 LRU. */
-function canonicalCacheSearch(served: AppDef, viewKey: string | undefined, searchParams: URLSearchParams): string {
-  if (!searchParams.size) return '';
-  const view = viewKey && Object.hasOwn(served.views, viewKey) ? (served.views[viewKey] as unknown as Record<string, unknown>) : undefined;
-  if (!view) return '';
-  const allowed = new Set<string>();
-  const page = view.page as { params?: readonly string[] } | undefined;
-  if (page) {
-    for (const p of page.params ?? []) allowed.add(p);
-  } else if (Array.isArray(view.sections)) {
-    if (Array.isArray(view.windows) && view.windows.length) allowed.add('period');
-    if (Array.isArray(view.filters)) for (const f of view.filters) if (typeof f === 'string') allowed.add(f);
-    for (const list of [view.sections, view.aside]) {
-      if (!Array.isArray(list)) continue;
-      for (const sec of list as Array<{ windowKey?: unknown }>) {
-        if (typeof sec?.windowKey === 'string') allowed.add(`period.${sec.windowKey}`);
-      }
-    }
-  } else if (typeof view.table === 'string') {
-    if (Array.isArray(view.tabs) && view.tabs.length) allowed.add('tab');
-    if (Array.isArray(view.filters)) {
-      for (const f of view.filters) if (typeof f === 'string') allowed.add(filterAddressWord(f));
-    }
-    allowed.add('search');
-    allowed.add('sort');
-    allowed.add('q');
-  }
-  if (!allowed.size) return '';
-  const kept: Array<[string, string]> = [];
-  for (const [k, v] of searchParams.entries()) {
-    if (allowed.has(k)) kept.push([k, v]);
-  }
-  if (!kept.length) return '';
-  kept.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0));
-  const canonical = new URLSearchParams(kept).toString();
-  return canonical ? `?${canonical}` : '';
-}
-
-/** A detached, credential-free request snapshot for rendering publicly cacheable HTML and SWR refreshes. */
-function anonymousRequest(ctx: GatedContext, urlOverride?: string): IncomingMessage {
-  const headers: Record<string, string | string[] | undefined> = { ...ctx.req.headers };
-  delete headers.cookie;
-  delete headers.authorization;
-  if (ctx.bound.identityHeader) delete headers[ctx.bound.identityHeader.toLowerCase()];
-  return {
-    method: 'GET',
-    url: urlOverride ?? ctx.req.url ?? ctx.path,
-    headers,
-    httpVersion: ctx.req.httpVersion,
-    httpVersionMajor: ctx.req.httpVersionMajor,
-    httpVersionMinor: ctx.req.httpVersionMinor,
-    socket: {
-      remoteAddress: ctx.req.socket?.remoteAddress,
-      remotePort: ctx.req.socket?.remotePort,
-      remoteFamily: ctx.req.socket?.remoteFamily,
-    },
-  } as unknown as IncomingMessage;
-}
-
-/** Detached, credential-free loopback so first-paint reads on cached public pages never carry session cookies. */
-function anonymousLoopback(ctx: GatedContext, pages: PageDef[]): Loop {
-  const anonCtx = { ...ctx, req: anonymousRequest(ctx) } as GatedContext;
-  return loopback(anonCtx, pages, undefined, true);
-}
-
-/**
- * What a link preview reads of a public page (clientHttp.ts socialMeta):
- * absolute addresses, from the origin this request was made to — a
- * white-label host's page names its own host. The picture is the page's
- * share card (shareCard.ts), drawn from these same words in the App's look,
- * except on a record with a photo of its own, which is the better picture of
- * it; where this server draws no card, the page's first photo, at the width
- * previews draw, or none.
- */
-async function socialHead(
-  ctx: RequestContext,
-  head: ShellHead | undefined,
-  branding: BrandingPresentation | undefined,
-): Promise<{ social?: SocialHead }> {
-  const origin = head?.canonical && head.title && head.site ? requestOrigin(ctx.req, ctx.bound) : undefined;
-  if (!origin || !head?.canonical || !head.title || !head.site) return {};
-  const image = head.page?.image;
-  const title = socialTitle(head);
-  const description = head.page?.description?.slice(0, 300);
-  const explicitImage = head.seoImage
-    ? {
-        image: head.seoImage.src.startsWith('/') ? `${origin}${head.seoImage.src}` : head.seoImage.src,
-        ...(head.seoImage.alt ? { imageAlt: head.seoImage.alt } : {}),
-      }
-    : undefined;
-  const photo = image ? { image: `${origin}${image.src.replace(/&variant=[^&]*/, '')}&w=1280`, imageAlt: image.alt } : undefined;
-  const app = ctx.signedIn?.app.app;
-  const card =
-    app && !explicitImage && !(photo && head.page?.room?.kind === 'record') && !loadedShareCard?.shareCardUnavailable()
-      ? await (loadedShareCard ? Promise.resolve(loadedShareCard) : loadShareCard())
-          .then(({ shareCard, shareCardImage, shareCardUnavailable }) =>
-            shareCardUnavailable()
-              ? undefined
-              : shareCardImage(
-                  origin,
-                  ctx.mount,
-                  head.canonical!,
-                  shareCard({
-                    site: head.site!,
-                    title,
-                    ...(description ? { summary: description } : {}),
-                    ui: app.ui,
-                    ...(branding ? { branding } : {}),
-                  }),
-                  catalogLocales(app).length > 1 ? requestLocale(app, { visitor: true, req: ctx.req }) : undefined,
-                ),
-          )
-          .catch(() => undefined)
-      : undefined;
-  return {
-    social: {
-      url: origin + outward(ctx.mount, head.canonical),
-      title,
-      site: head.site,
-      type: head.seoType ?? (head.page?.room?.kind === 'record' ? 'article' : 'website'),
-      ...(description ? { description } : {}),
-      ...(explicitImage ?? (card ? { image: card, imageAlt: title } : (photo ?? {}))),
-    },
-  };
-}
-
-/** A page's name as a preview says it: the landing's heading, else the title without the site after it, which the preview says on its own line. */
-const socialTitle = (head: ShellHead) =>
-  head.headline ?? (head.title!.endsWith(` · ${head.site}`) ? head.title!.slice(0, -(head.site!.length + 3)) : head.title!);
-
-/**
- * `/api/og?path=…&v=…`: the card of the public page at `path`, read as the
- * public principal whoever asks — the head the page's signed-out visitor is
- * given, and the branding they are shown — so a signed-in member's grants
- * never reach a picture anyone may fetch.
- */
-async function shareCardRoute(ctx: GatedContext): Promise<void> {
-  const { cardRequest, sendShareCard, shareCard } = await loadShareCard();
-  const asked = ctx.req.method === 'GET' || ctx.req.method === 'HEAD' ? cardRequest(ctx.url) : undefined;
-  const app = ctx.signedIn?.app.app;
-  let card;
-  if (asked && app) {
-    /* Said in the locale the card's address names, or the App's own: never the fetcher's Accept-Language, so one
-       address is one picture to every cache (shareCard.ts shareCardImage). The request itself is asked, as its host
-       mapping is kept by it; its headers are its own again once the card's words are read. */
-    const sent = ctx.req.headers;
-    const { 'accept-language': _asked, ...headers } = sent;
-    ctx.req.headers = asked.locale ? { ...headers, 'accept-language': asked.locale } : headers;
-    try {
-      const visitor = { ...ctx, identity: {}, path: asked.inside.pathname, url: asked.inside };
-      const head = await publicHead(visitor, true).catch(() => undefined);
-      if (head?.title && head.site && head.canonical && !head.redirect) {
-        const branding = await requestRecordBranding(visitor, undefined, true).catch(() => undefined);
-        const description = head.page?.description?.slice(0, 300);
-        card = shareCard({
-          site: head.site,
-          title: socialTitle(head),
-          ...(description ? { summary: description } : {}),
-          ui: app.ui,
-          ...(branding ? { branding } : {}),
-        });
-      }
-    } finally {
-      ctx.req.headers = sent;
-      unvaryOnLanguage(ctx.res);
-    }
-  }
-  if (ctx.res.destroyed || ctx.res.writableEnded) return;
-  return sendShareCard(ctx.req, ctx.res, card, asked?.version);
-}
-
-/**
- * The dispatcher, asked by the server on a page's behalf (firstPaint.ts):
- * the whole of `handle` — the gate, the row policy, the routes — for the
- * request a fetch from that page would make, answered into memory.
- */
-function loopback(ctx: GatedContext, pages: PageDef[], mark?: WeakSet<IncomingMessage>, detached = false): Loop {
-  // Snapshot headers and peer socket info upfront so detached background runs stay valid after the 202 response closes.
-  const sourceReq: IncomingMessage = detached
-    ? ({
-        headers: { ...ctx.req.headers },
-        httpVersion: ctx.req.httpVersion,
-        httpVersionMajor: ctx.req.httpVersionMajor,
-        httpVersionMinor: ctx.req.httpVersionMinor,
-        socket: {
-          remoteAddress: ctx.req.socket?.remoteAddress,
-          remotePort: ctx.req.socket?.remotePort,
-          remoteFamily: ctx.req.socket?.remoteFamily,
-        },
-      } as unknown as IncomingMessage)
-    : ctx.req;
-  return async (method, target, body, signal) => {
-    if (signal?.aborted || (!detached && ctx.res.destroyed)) return undefined;
-    const form = /^\/api\/forms\/([a-z0-9][a-z0-9-]{0,63})(?:\?|$)/.exec(target);
-    if (method === 'GET' && form && ctx.policy?.publicPlacement?.isPlacedForm(form[1])) return undefined;
-    const request = loopbackRequest(sourceReq, method, target, body);
-    mark?.add(request);
-    inheritTenantHostIntent(ctx.req, request);
-    const reply = new CapturedReply();
-    // Routes cancel their reads on response close, just as for a disconnected fetch.
-    const cancel = () => {
-      request.destroy();
-      reply.destroy();
-    };
-    signal?.addEventListener('abort', cancel, { once: true });
-    if (!detached) ctx.res.once('close', cancel);
-    try {
-      await handle(request, reply.asResponse(), new URL(target, 'http://localhost'), {
-        registry: ctx.registry,
-        views: ctx.configViews,
-        configPath: ctx.configPath,
-        bound: ctx.bound,
-        queries: ctx.configQueries,
-        pages,
-        layouts: ctx.configLayouts,
-        apps: ctx.appHosts,
-        commands: ctx.commands,
-        policy: ctx.policy,
-        policyUnavailable: ctx.policyUnavailable,
-        diagnostics: ctx.diagnostics,
-        jobs: ctx.jobs,
-        mount: ctx.mount,
-      });
-    } catch {
-      return undefined;
-    } finally {
-      signal?.removeEventListener('abort', cancel);
-      if (!detached) ctx.res.off('close', cancel);
-    }
-    if (reply.destroyed || signal?.aborted) return undefined;
-    const answer = reply.answer();
-    if (!answer) return undefined;
-    const account = reply.getHeader('x-mistri-account');
-    return {
-      ...answer,
-      ...(typeof account === 'string' ? { account } : {}),
-      carriable: !reply.hasHeader('set-cookie') && !reply.hasHeader('x-mistri-search'),
-    };
-  };
-}
-
-/** Detached unauthenticated loopback for signed inbound webhooks (carries host only, never session cookies). */
-function webhookLoopback(req: IncomingMessage, serving: Serving, appHosts: AppHost[] | undefined, pages: PageDef[]): Loop {
-  const bound = serving.bound ?? { host: '127.0.0.1', port: 4111 };
-  const sourceReq = {
-    headers: { host: req.headers.host ?? `${bound.host}:${bound.port}` },
-    httpVersion: req.httpVersion,
-    httpVersionMajor: req.httpVersionMajor,
-    httpVersionMinor: req.httpVersionMinor,
-    socket: {
-      remoteAddress: req.socket?.remoteAddress ?? '127.0.0.1',
-      remotePort: req.socket?.remotePort ?? 0,
-      remoteFamily: req.socket?.remoteFamily ?? 'IPv4',
-    },
-  } as unknown as IncomingMessage;
-  return async (method, target, body, signal) => {
-    if (signal?.aborted) return undefined;
-    const request = loopbackRequest(sourceReq, method, target, body);
-    const reply = new CapturedReply();
-    const cancel = () => {
-      request.destroy();
-      reply.destroy();
-    };
-    signal?.addEventListener('abort', cancel, { once: true });
-    try {
-      await handle(request, reply.asResponse(), new URL(target, 'http://localhost'), {
-        ...serving,
-        pages,
-        apps: appHosts,
-      });
-    } catch {
-      return undefined;
-    } finally {
-      signal?.removeEventListener('abort', cancel);
-    }
-    if (reply.destroyed || signal?.aborted) return undefined;
-    const answer = reply.answer();
-    return answer ? { ...answer, carriable: false } : undefined;
-  };
-}
-
-/** Match decoded inside-App path segments against a free-form page's `path` pattern (`:param`, `*rest`, static, or record suffix). */
-function matchPagePattern(pattern: string, segments: readonly string[], hasRecord: boolean): boolean {
-  const clean = pattern.replace(/^\/+|\/+$/g, '');
-  if (!clean) return false;
-  const pat = clean.split('/').filter(Boolean);
-  if (!pat.length) return false;
-  const catchAll = pat[pat.length - 1]!.startsWith('*');
-  const hasParam = pat.some((seg) => seg.startsWith(':') || seg.startsWith('*'));
-  if (catchAll) {
-    const minLen = pat.length >= 2 ? pat.length - 1 : pat.length;
-    if (segments.length < minLen) return false;
-  } else if (hasRecord && !hasParam) {
-    if (segments.length !== pat.length && segments.length !== pat.length + 1) return false;
-  } else if (segments.length !== pat.length) {
-    return false;
-  }
-  for (let i = 0; i < pat.length; i++) {
-    const expected = pat[i]!;
-    if (expected.startsWith('*')) return segments.slice(i).every(Boolean);
-    if (expected.startsWith(':')) {
-      if (!segments[i]) return false;
-      continue;
-    }
-    if (segments[i] !== expected) return false;
-  }
-  return true;
-}
-
-/** Resolve the compiled JS/CSS assets for a free-form page and its nested layouts matching this path, for `<head>` preloading. */
-function pageAssetFor(
-  served: Pick<AppDef, 'id' | 'views' | 'home'>,
-  components: Parameters<typeof pageAssetHref>[1],
-  path: string,
-  outwardFn: (inside: string) => string,
-  principal: HomePrincipal,
-  allowedIds?: ReadonlySet<string>,
-  viewKey?: string,
-):
-  | {
-      pageAsset?: { id: string; js: string; css?: string; sharedCss?: readonly string[] };
-      layoutAssets?: Array<{ id: string; js: string; css?: string; sharedCss?: readonly string[] }>;
-    }
-  | undefined {
-  if (!components) return undefined;
-  let matched: unknown;
-  if (viewKey && Object.hasOwn(served.views, viewKey)) {
-    const candidate = served.views[viewKey] as { page?: unknown } | undefined;
-    if (candidate?.page) matched = candidate;
-  }
-  if (!matched) {
-    const segments = path.split('/').filter(Boolean).slice(1).map(decodeSegment);
-    if (!segments.length) {
-      const homeKey = served.home?.length ? resolveHome(served, principal) : undefined;
-      if (homeKey && Object.hasOwn(served.views, homeKey)) matched = served.views[homeKey];
-    } else {
-      let bestScore = -1;
-      for (const [key, view] of Object.entries(served.views)) {
-        const v = view as { path?: string; page?: { recordQuery?: unknown } };
-        if (!v?.page) continue;
-        const rawPattern = v.path ?? key;
-        if (!matchPagePattern(rawPattern, segments, Boolean(v.page.recordQuery))) continue;
-        const pat = rawPattern
-          .replace(/^\/+|\/+$/g, '')
-          .split('/')
-          .filter(Boolean);
-        const catchAll = pat[pat.length - 1]?.startsWith('*') ? 1 : 0;
-        const hasParams = pat.some((seg) => seg.startsWith(':') || seg.startsWith('*')) ? 1 : 0;
-        const literals = pat.filter((seg) => !seg.startsWith(':') && !seg.startsWith('*')).length;
-        const score = (1 - catchAll) * 10_000 + (1 - hasParams) * 1_000 + literals * 10 + pat.length;
-        if (score > bestScore) {
-          bestScore = score;
-          matched = v;
-        }
-      }
-    }
-  }
-  const page = (matched as { page?: { public?: true; layouts?: ReadonlyArray<{ id?: string }> } } | undefined)?.page;
-  if (allowedIds && page && page.public !== true) return undefined;
-  const sections = (matched as { sections?: Array<{ component?: { id?: string } }> } | undefined)?.sections;
-  const componentId = sections?.[0]?.component?.id;
-  if (!componentId || (allowedIds && !allowedIds.has(componentId))) return undefined;
-  const pageAsset = pageAssetHref(served.id, components, componentId, outwardFn);
-  const layoutAssets = (page?.layouts ?? [])
-    .map((decl) =>
-      decl.id && (!allowedIds || allowedIds.has(decl.id)) ? pageAssetHref(served.id, components, decl.id, outwardFn) : undefined,
-    )
-    .filter((asset): asset is { id: string; js: string; css?: string; sharedCss?: readonly string[] } => asset !== undefined);
-  return {
-    ...(pageAsset ? { pageAsset } : {}),
-    ...(layoutAssets.length ? { layoutAssets } : {}),
-  };
-}
-
-/** In-process loopback reader for SSR of public custom pages, forwarding per-page headers like `x-mistri-page`. */
-function ssrLoopback(ctx: GatedContext, pages: PageDef[], anonymous = false) {
-  const sourceReq = anonymous ? anonymousRequest(ctx) : ctx.req;
-  return async (
-    method: 'GET' | 'POST',
-    target: string,
-    body?: unknown,
-    headers?: Record<string, string>,
-    signal?: AbortSignal,
-  ): Promise<{ status: number; body: unknown }> => {
-    if ((!anonymous && ctx.res.destroyed) || signal?.aborted) return { status: 503, body: {} };
-    const request = loopbackRequest(sourceReq, method, target, body as Record<string, unknown> | undefined);
-    if (headers) {
-      for (const [name, value] of Object.entries(headers)) request.headers[name.toLowerCase()] = value;
-    }
-    inheritTenantHostIntent(ctx.req, request);
-    const reply = new CapturedReply();
-    let onAbort: (() => void) | undefined;
-    try {
-      const work = handle(request, reply.asResponse(), new URL(target, 'http://localhost'), {
-        registry: ctx.registry,
-        views: ctx.configViews,
-        configPath: ctx.configPath,
-        bound: ctx.bound,
-        queries: ctx.configQueries,
-        pages,
-        layouts: ctx.configLayouts,
-        apps: ctx.appHosts,
-        commands: ctx.commands,
-        policy: ctx.policy,
-        policyUnavailable: ctx.policyUnavailable,
-        diagnostics: ctx.diagnostics,
-        jobs: ctx.jobs,
-        mount: ctx.mount,
-      });
-      if (signal) {
-        const aborted = new Promise<'aborted'>((resolve) => {
-          if (signal.aborted) {
-            resolve('aborted');
-            return;
-          }
-          onAbort = () => resolve('aborted');
-          signal.addEventListener('abort', onAbort, { once: true });
-        });
-        const winner = await Promise.race([work.then(() => 'done' as const), aborted]);
-        if (winner === 'aborted') {
-          void work.catch(() => {});
-          return { status: 503, body: {} };
-        }
-      } else {
-        await work;
-      }
-    } catch {
-      return { status: 500, body: {} };
-    } finally {
-      if (onAbort && signal) signal.removeEventListener('abort', onAbort);
-    }
-    const answer = reply.answer();
-    return answer ? { status: answer.status, body: answer.body } : { status: 500, body: {} };
-  };
 }

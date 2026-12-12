@@ -27,7 +27,6 @@
 import { useMessageLanguage } from './useMessageLanguage.js';
 import {
   Fragment,
-  memo,
   useCallback,
   useContext,
   useEffect,
@@ -53,34 +52,19 @@ import {
   viewportBox,
   viewportScale,
 } from '../core.js';
-import { opensRecord } from '../recordIntent.js';
-import { SumsAway, TotalsRow, TotalValue, totalWords, type AwaySum } from './GridTotals.js';
+import { TotalsRow, totalWords, type AwaySum } from './GridTotals.js';
 import { ListSubtitles } from './listSubtitles.js';
 import { datesAmong, dressFor, leadTonePath, subtitlePath, type DisplayRule } from './valueModel.js';
 import { currencyPath } from '@mistriwork/engine/shared/money.js';
 import { LABEL_SEGMENT } from '@mistriwork/engine/shared/recordLabel.js';
 import { headingOf, recordNoun } from '@mistriwork/engine/shared/appNoun.js';
-import { dueOpen } from './dueOpen.js';
-import { formatNumber } from '../locale.js';
-import { sortDirection } from '../clauses.js';
-import { planColumn, sortableFromHeader } from '../columns.js';
+import { planColumn } from '../columns.js';
 import { pinnedFor, pinsVersion, subscribePins } from '../pins.js';
 import { hasChildren } from '../nested.js';
-import { openFilterMenu, sortBy } from '../thmenu.js';
-import { AppColumnMenuButton, useAppColumnMenu } from './AppColumnMenu.js';
+import { useAppColumnMenu } from './AppColumnMenu.js';
 import type { TableMeta } from '@mistriwork/engine/shared/schema.js';
-import { DetailRow, Expander } from './Nested.js';
-import { Icon } from './Icon.js';
-import {
-  createRowHosts,
-  RowDecoration,
-  RowHostScope,
-  RowTrailScope,
-  rowKeyString,
-  useRowHostScope,
-  useRowTrailScope,
-  type RowHostStore,
-} from './RowHost.js';
+import { Expander } from './Nested.js';
+import { createRowHosts, RowDecoration, rowKeyString, useRowHostScope, useRowTrailScope } from './RowHost.js';
 import type { TrailList } from '../recordTrail.js';
 import { useGridKeyboard } from './useGridKeyboard.js';
 import { useChangedRows } from '../liveState.js';
@@ -107,15 +91,13 @@ import {
   applyVisibleColumns,
   clampColumnWidth,
   clearGridArrangement,
-  columnResizeStep,
   isCustomArrangement,
-  MIN_COLUMN_WIDTH,
   moveColumn,
   readGridArrangement,
   writeGridArrangement,
 } from './gridArrange.js';
 import { VISUAL_THEME_EVENT } from '../visualTheme.js';
-import { AvatarPhotoContext, AvatarPhotos, avatarOwner } from './avatarPhotos.js';
+import { AvatarPhotos, avatarOwner } from './avatarPhotos.js';
 import { jsonValueOf, previewOf } from './jsonModel.js';
 import { shell } from '../shellMode.js';
 import type { CellDraw } from './gridCellModel.js';
@@ -123,6 +105,8 @@ import { say } from '../copy/lists/components/Grid.js';
 import { TAGS_TYPE, tagChips } from '@mistriwork/engine/shared/tagLists.js';
 import { addHostListener, removeHostListener } from '../shellHost.js';
 import { rowOpensTarget, useRowOpens } from './rowOpens.js';
+import { GridHeaderCell, type ResizeDragState } from './GridHeaderCell.js';
+import { GridRow, GroupHeadRow } from './GridRows.js';
 
 /* A column narrower than this does not take a folded detail line: it would wrap inside it. */
 const FOLD_ROOM = 150;
@@ -229,26 +213,10 @@ const OVERSCAN = 12;
 const BATCH = 4;
 const BREATH_MS = 60;
 
-import {
-  besideWords,
-  Cell,
-  drawnWords,
-  drawsWords,
-  foldedOf,
-  keyName,
-  leadOf,
-  numberShown,
-  rowNameColumn,
-  useKeptColumns,
-  type CellColumn,
-  type Plan,
-  type Row,
-} from './GridCell.js';
+import { besideWords, drawnWords, drawsWords, numberShown, rowNameColumn, useKeptColumns, type Plan, type Row } from './GridCell.js';
 export { foldedOf, rowNameColumn, type Row } from './GridCell.js';
 
 const NO_ROWS: Row[] = [];
-
-type RowHostRef = ReturnType<RowHostStore['ref']>;
 
 /* A vocabulary column that says where a row stands, kept when a narrow grid leaves columns out. */
 const STATUS_NAME = /(^|_)(status|state|stage|phase)$/i;
@@ -850,15 +818,7 @@ export function Grid({
      back exactly what was there — including no override at all. `seed` is
      the measured row of a scrolled grid not yet arranged, spent by the
      first move (a press that never moves arranges nothing). */
-  const resizeDrag = useRef<{
-    name: string;
-    startX: number;
-    startWidth: number;
-    hadOverride: boolean;
-    prevWidth: number | undefined;
-    seed: Record<string, number> | null;
-    seeded: boolean;
-  } | null>(null);
+  const resizeDrag = useRef<ResizeDragState | null>(null);
   const pinChange = useSyncExternalStore(subscribePins, pinsVersion);
   const pinned = useMemo(
     () => (interactive ? (pinnedFor(table, ordered, pinList) as string[]) : []),
@@ -1156,254 +1116,44 @@ export function Grid({
         +{dropped.length}
       </span>
     ) : null;
-  const header = (name: string, index: number) => {
-    const meta = byName.get(name);
-    const plan = plans.get(name)!;
-    const headLabel = headCaption(name);
-    /* The width this head's column is actually drawn at: its fitted width
-       in a fitted grid, its dragged width in a scrolled one once it has
-       one — a scrolled column with no dragged width is drawn by its
-       content, so it has no width to say. */
-    const appliedWidth = sizing === 'fit' ? colWidths[index] : columnWidths[name];
-    /* Sorting from the header is offered only on columns the database can
-       sort cheaply: indexed, or small enough that it does not matter. Over an
-       API, only on the columns its documented sort values name (`sortable`). */
-    const sortable = table
-      ? table.sortable
-        ? table.sortable.includes(name)
-        : !table.indexed || table.indexed.includes(name) || sortableFromHeader(table)
-      : false;
-    const explicit = language ? (sortDirection(query, name) as 'asc' | 'desc' | null) : null;
-    const implied = !explicit && data.order?.implicit ? (data.order.order.find((o) => o.column === name)?.direction ?? null) : null;
-    const sorted = explicit ?? implied;
-    const pin = lefts.get(name);
-    return (
-      <th
-        key={name}
-        scope="col"
-        className={`align-${plan.align}${explicit ? ' sorted' : ''}${implied ? ' sorted-default' : ''}${pin !== undefined ? ` pinned${name === lastPinned ? ' pinned-edge' : ''}` : ''}`}
-        style={pin !== undefined ? { left: `${pin}px` } : undefined}
-        data-col={name}
-        /* Alt+arrows move the column, as they move a field in the
-           arranger (FieldArranger.tsx): the head already owns its click
-           for sorting, so a drag would fight it, and a drag's drop target
-           is geometry a test cannot see. */
-        onKeyDown={(e) => {
-          if (!interactive) return;
-          if (e.altKey && e.key === '0' && hasCustomArrangement) {
-            e.preventDefault();
-            resetArrangement();
-            return;
-          }
-          if (!e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 'Home' || e.key === 'End')) {
-            const buttons = [...(e.currentTarget.closest('thead')?.querySelectorAll<HTMLElement>('th[data-col] button') ?? [])];
-            if (buttons.length > 1) {
-              e.preventDefault();
-              (e.key === 'Home' ? buttons[0] : buttons[buttons.length - 1])?.focus();
-            }
-            return;
-          }
-          if (!e.altKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
-          e.preventDefault();
-          stepColumn(name, e.key === 'ArrowLeft' ? 'left' : 'right');
-        }}
-        aria-sort={explicit ? (explicit === 'desc' ? 'descending' : 'ascending') : undefined}
-        title={
-          inApp
-            ? implied
-              ? say('defaultOrderRowsHaveToCome')
-              : undefined
-            : implied
-              ? `${meta ? `${meta.type} · ` : ''}${say('defaultOrderRowsHaveToCome')}`
-              : meta?.type
-                ? `${meta.type}${meta.nullable ? '' : ' NOT NULL'}`
-                : name
-        }
-      >
-        <span className="th-controls">
-          <button
-            type="button"
-            className={`th-sort${language && !sortable ? ' not-sortable' : ''}`}
-            aria-disabled={!language || !sortable}
-            /* An App has no statement to edit and no query bar to type into: its words say what is so. */
-            title={
-              !language
-                ? say(inApp ? 'notSortableHere' : 'sortingAResultLike', {
-                    name: inApp ? headLabel : name,
-                  })
-                : sortable
-                  ? say('sortBy', { name: inApp ? headLabel : name })
-                  : table?.sortable
-                    ? say('theApiDocumentsNoSort', { name: inApp ? headLabel : name })
-                    : say(inApp ? 'isNotIndexedSortingInApp' : 'isNotIndexedSorting', { name: inApp ? headLabel : name })
-            }
-            onClick={(e) => {
-              if (!language || !sortable) return;
-              if (e.shiftKey) sortBy(name, sortDirection(currentEntry()?.query ?? '', name) === 'asc' ? 'desc' : 'asc', true);
-              else sortBy(name);
-            }}
-          >
-            <span className="th-label">{headLabel}</span>
-            {meta?.primaryKey && <span className="pk">{say('common.key')}</span>}
-            {meta?.references && !inApp && <span className="fk">{REFERENCE_MARK}</span>}
-            {sorted && <span className="th-arrow">{sorted === 'desc' ? '↓' : '↑'}</span>}
-          </button>
-          {/* The column's own order, beside its sort: one step at a time,
-             at either edge — and at the edge of the pinned block — the
-             step that way is not offered. Quiet until the head is hovered
-             or holds focus, and out of the head's flow there (style.css),
-             as the filter caret is — a row of marks down every head
-             otherwise. The arrows are drawn by the stylesheet, so the
-             head's text stays its label. They are out of the tab order: a
-             head already costs a stop for its sort, one for its filter and
-             one for its resizer, and five per head is sixty Tabs across a
-             twelve-column grid. A keyboard moves a column with Alt+arrows
-             on the head (below); a pointer and a screen reader's cursor
-             still reach the buttons. */}
-          {interactive && (
-            <span className="th-moves">
-              <button
-                type="button"
-                className="th-move th-move-left"
-                tabIndex={-1}
-                disabled={!canMove(name, 'left')}
-                title={say('moveColumnLeft', { name: headLabel })}
-                aria-label={say('moveColumnLeft', { name: headLabel })}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  stepColumn(name, 'left');
-                }}
-              />
-              <button
-                type="button"
-                className="th-move th-move-right"
-                tabIndex={-1}
-                disabled={!canMove(name, 'right')}
-                title={say('moveColumnRight', { name: headLabel })}
-                aria-label={say('moveColumnRight', { name: headLabel })}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  stepColumn(name, 'right');
-                }}
-              />
-            </span>
-          )}
-          {language && appMenu && (
-            <AppColumnMenuButton
-              host={appMenu}
-              name={name}
-              label={headLabel}
-              kind={plan.kind}
-              meta={meta}
-              sortable={sortable}
-              current={sorted}
-              columns={ordered}
-              drawnBy={referenceLabels?.[name]}
-            />
-          )}
-          {/* Over an API, only where it documents a filter (`filterable`): a menu the source refuses is a control that lies. */}
-          {language && !appMenu && (!table?.filterable || table.filterable.includes(name)) && (
-            <button
-              type="button"
-              className="th-filter"
-              title={say('filterOn', { name })}
-              aria-label={say('filterOn', { name })}
-              onClick={(e) => {
-                e.stopPropagation();
-                openFilterMenu(e.currentTarget, meta, name, rows, plan);
-              }}
-            >
-              <span className="th-filter-icon" aria-hidden="true" />
-            </button>
-          )}
-          {!trailing && index === ordered.length - 1 && droppedBadge}
-        </span>
-        {/* The column's width, on its trailing edge: dragged with a
-            pointer, stepped with arrow keys, restored with a double-click
-            or Alt+Backspace. No transition and no slide: a width lands
-            where it is put, so reduced motion needs nothing special. */}
-        {interactive && (
-          <span
-            role="separator"
-            aria-orientation="vertical"
-            aria-label={say('resizeColumn', { name: headLabel })}
-            title={say('resizeColumnHint', { name: headLabel })}
-            tabIndex={0}
-            className="th-resizer"
-            {...(appliedWidth !== undefined ? { 'aria-valuenow': appliedWidth, 'aria-valuemin': MIN_COLUMN_WIDTH } : {})}
-            onPointerDown={(e) => {
-              if (e.pointerType === 'mouse' && e.button !== 0) return;
-              const seed = sizing !== 'fit' && !hasWidthOverrides ? measureDrawn(e.currentTarget) : null;
-              resizeDrag.current = {
-                name,
-                startX: e.clientX,
-                startWidth: seed?.[name] ?? appliedWidth ?? colWidths[index] ?? 0,
-                hadOverride: name in columnWidths,
-                prevWidth: columnWidths[name],
-                seed,
-                seeded: false,
-              };
-              try {
-                e.currentTarget.setPointerCapture(e.pointerId);
-              } catch {
-                /* A renderer without capture still delivers the moves to the handle. */
-              }
-            }}
-            onPointerMove={(e) => {
-              const drag = resizeDrag.current;
-              if (!drag || drag.name !== name) return;
-              /* The pointer speaks screen pixels; the column's width
-                 speaks layout pixels (ruler.ts), so the drag is divided
-                 by the root's zoom before it becomes a width. */
-              const width = drag.startWidth + (e.clientX - drag.startX) / viewportScale();
-              if (drag.seed) {
-                const seed = drag.seed;
-                drag.seed = null;
-                drag.seeded = true;
-                setColumnWidths({ ...seed, [name]: clampColumnWidth(width, floors[name]) });
-                return;
-              }
-              setColumnWidth(name, width);
-            }}
-            onPointerUp={() => {
-              if (resizeDrag.current?.name === name) resizeDrag.current = null;
-            }}
-            onPointerCancel={() => {
-              const drag = resizeDrag.current;
-              if (drag?.name !== name) return;
-              resizeDrag.current = null;
-              /* A drag that arranged a scrolled grid undoes all of it: the grid goes back to no arrangement. */
-              if (drag.seeded) {
-                setColumnWidths({});
-                return;
-              }
-              setColumnWidths((current) => {
-                const next = { ...current };
-                if (drag.hadOverride && drag.prevWidth !== undefined) next[name] = drag.prevWidth;
-                else delete next[name];
-                return next;
-              });
-            }}
-            onKeyDown={(e) => {
-              if (e.altKey && e.key === 'Backspace') {
-                e.preventDefault();
-                resetColumnWidth(name);
-                return;
-              }
-              if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-              e.preventDefault();
-              const seed = sizing !== 'fit' && !hasWidthOverrides ? measureDrawn(e.currentTarget) : null;
-              const current = seed?.[name] ?? appliedWidth ?? colWidths[index] ?? 0;
-              const width = current + (e.key === 'ArrowRight' ? 1 : -1) * columnResizeStep(e.shiftKey);
-              if (seed) setColumnWidths({ ...seed, [name]: clampColumnWidth(width, floors[name]) });
-              else setColumnWidth(name, width);
-            }}
-            onDoubleClick={() => resetColumnWidth(name)}
-          />
-        )}
-      </th>
-    );
-  };
+  const header = (name: string, index: number) => (
+    <GridHeaderCell
+      key={name}
+      name={name}
+      index={index}
+      ordered={ordered}
+      meta={byName.get(name)}
+      plan={plans.get(name)!}
+      headLabel={headCaption(name)}
+      table={table}
+      rows={rows}
+      query={query}
+      implicitOrder={data.order?.implicit ? data.order.order : undefined}
+      language={language}
+      interactive={interactive}
+      inApp={inApp}
+      sizing={sizing}
+      colWidths={colWidths}
+      columnWidths={columnWidths}
+      floors={floors}
+      hasWidthOverrides={hasWidthOverrides}
+      hasCustomArrangement={hasCustomArrangement}
+      pin={lefts.get(name)}
+      lastPinned={lastPinned}
+      trailing={trailing}
+      droppedBadge={droppedBadge}
+      appMenu={appMenu}
+      referenceLabels={referenceLabels}
+      resizeDrag={resizeDrag}
+      canMove={canMove}
+      stepColumn={stepColumn}
+      resetArrangement={resetArrangement}
+      measureDrawn={measureDrawn}
+      setColumnWidth={setColumnWidth}
+      setColumnWidths={setColumnWidths}
+      resetColumnWidth={resetColumnWidth}
+    />
+  );
 
   const colSpan = ordered.length + shift + (trailing ? 1 : 0);
   return (
@@ -1466,7 +1216,7 @@ export function Grid({
             const key = rowKeys[i];
             const open = expandable && key !== null && expanded.has(key);
             return (
-              <Row
+              <GridRow
                 key={key === null ? `at:${i}` : `key:${key}`}
                 index={i}
                 rowKey={key}
@@ -1486,6 +1236,7 @@ export function Grid({
                 columns={cellColumns}
                 editCell={editCell}
                 adornCell={adornCell}
+                gridComponent={Grid}
               />
             );
           };
@@ -1593,176 +1344,3 @@ export function Grid({
     </div>
   );
 }
-
-/**
- * A group's head (a list view's `group`): a hairline row, not a box, that says the value, how many rows it holds and,
- * under each `totals` column, its subtotal — the breakdown's figures, so a group a page divides is counted whole. The
- * value is a button that folds the group's rows away and opens them again.
- */
-function GroupHeadRow({
-  head,
-  hostRef,
-  folded,
-  onToggle,
-  slot,
-  trail,
-  columns,
-  away,
-  table,
-}: {
-  head: GroupHead;
-  /** The head's leading cell is a host as a row's is, under the group's key (`groupHostKey`): a selection puts its
-      "all in this group" box there. */
-  hostRef: (element: HTMLElement | null) => (() => void) | undefined;
-  folded: boolean;
-  onToggle: () => void;
-  slot: boolean;
-  trail: boolean;
-  columns: string[];
-  /** The totalled columns folded under the row's name: their subtotals are said beside the count. */
-  away: readonly AwaySum[];
-  table: TableMeta | undefined;
-}) {
-  const sums = head.sums ?? {};
-  /* The value spans the columns before the first subtotal, so each figure stands under the column it sums. */
-  const first = columns.findIndex((name) => Object.hasOwn(sums, name));
-  const lead = first < 0 ? columns.length : Math.max(1, first);
-  return (
-    <tr className={`grid-group-head${folded ? ' is-folded' : ''}`}>
-      {slot && <td className="expander-cell row-host" ref={hostRef} />}
-      <td colSpan={lead} className="grid-group-cell">
-        <button type="button" className="grid-group-toggle" aria-expanded={!folded} onClick={onToggle}>
-          <Icon name={folded ? 'caret-right' : 'caret-down'} size={14} className="grid-group-caret" />
-          <span className="grid-group-name">{head.label}</span>
-          {head.count !== undefined && <span className="grid-group-count">{formatNumber(head.count)}</span>}
-          {head.sums && away.length > 0 && (
-            <span>
-              <SumsAway sums={sums} away={away} table={table} />
-            </span>
-          )}
-        </button>
-      </td>
-      {columns.slice(lead).map((name) =>
-        Object.hasOwn(sums, name) ? (
-          <td key={name} className="align-right num grid-group-sum">
-            <TotalValue value={sums[name]} display={columnDisplay(table?.id, name) as DisplayRule | null} />
-          </td>
-        ) : (
-          <td key={name} />
-        ),
-      )}
-      {trail && <td />}
-    </tr>
-  );
-}
-
-/**
- * One row, and its detail row when it is open. The leading cell, when the
- * grid draws one, is the row's host: React never gives it children of its
- * own, so what a decoration portals there is left alone by every repaint.
- */
-const Row = memo(function Row({
-  index,
-  rowKey,
-  slot,
-  hostRef,
-  trail = false,
-  trailRef,
-  record,
-  navigable,
-  opensPage = false,
-  onOpen,
-  open,
-  current = false,
-  changed,
-  table,
-  colSpan,
-  columns,
-  editCell,
-  adornCell,
-}: {
-  index: number;
-  rowKey: string | null;
-  slot: boolean;
-  hostRef?: RowHostRef;
-  trail?: boolean;
-  trailRef?: RowHostRef;
-  record: Row;
-  navigable: boolean;
-  onOpen: (row: Row) => void;
-  open: boolean;
-  /** The row opens its record (not a caller's own click): a press on it begins reading the record's page (recordCompose.ts). */
-  opensPage?: boolean;
-  /** The record shown beside the list (a split's detail). */
-  current?: boolean;
-  /** Another person's change to this row, just announced: which of two tints it wears. */
-  changed?: 1 | 2;
-  table: TableMeta | undefined;
-  colSpan: number;
-  columns: CellColumn[];
-  editCell?: GridProps['editCell'];
-  adornCell?: GridProps['adornCell'];
-}) {
-  const photoOf = useContext(AvatarPhotoContext);
-  /* A click inside a dialog one of its cells opened reaches the row through
-     React's tree, not the page's: only a click on the row opens it. */
-  const row = (
-    <tr
-      className={
-        `${navigable ? 'clickable' : ''}${open ? ' expanded' : ''}${current ? ' is-current' : ''}${changed ? ` row-changed-${changed}` : ''}`.trim() ||
-        undefined
-      }
-      aria-current={current ? 'true' : undefined}
-      data-row={index}
-      data-row-key={rowKey ?? undefined}
-      data-opens={opensPage && table ? opensRecord(table.id, keyOf(table, record)) : undefined}
-      onClick={
-        navigable
-          ? (e) => {
-              if (e.currentTarget.contains(e.target as Node)) onOpen(record);
-            }
-          : undefined
-      }
-    >
-      {slot && <td className="expander-cell row-host" ref={hostRef} />}
-      {columns.map((column) => (
-        <Cell
-          key={column.name}
-          meta={column.meta}
-          plan={column.plan}
-          value={column.named ? keyName(column.named, record[column.name]) : record[column.name]}
-          label={column.label ? record[column.label] : undefined}
-          display={column.display}
-          pin={column.pin}
-          edge={column.edge}
-          more={column.more ? foldedOf(column.more, record) : undefined}
-          sub={column.subtitle && Object.hasOwn(record, column.subtitle) ? record[column.subtitle] : undefined}
-          currency={column.currency ? record[column.currency] : undefined}
-          open={(column.display as DisplayRule | null)?.format === 'relative' && dueOpen(table?.id, column.name, record) ? true : undefined}
-          lead={leadOf(column, record)}
-          name={column.name}
-          editCell={editCell}
-          adornCell={adornCell}
-          record={editCell || adornCell ? record : undefined}
-          photo={column.photoOwner ? photoOf(column.name, record[column.photoOwner]) : undefined}
-          row={column.display?.component ? record : undefined}
-          table={table?.id}
-        />
-      ))}
-      {trail && <td className="row-trail" ref={trailRef} />}
-    </tr>
-  );
-  if (!open || !table) return row;
-  return (
-    <>
-      {row}
-      {/* Its grids publish nowhere: a presentation decorating this grid must
-          never find a nested row under one of its keys. */}
-      <RowHostScope store={null}>
-        <RowTrailScope store={null}>
-          <DetailRow table={table} row={record} colSpan={colSpan} grid={Grid} />
-        </RowTrailScope>
-      </RowHostScope>
-    </>
-  );
-});
