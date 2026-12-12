@@ -124,6 +124,56 @@ export function checkVocabulary(expression: string, column: string): string[] | 
 }
 
 /**
+ * Parse a MySQL/MariaDB `enum('a','b')` or `set('x','y')` COLUMN_TYPE string
+ * into its declared list of allowed string values. Supports both doubled `''`
+ * and backslash `\'` string escapes used by MySQL/MariaDB catalogs.
+ */
+export function mysqlEnumVocabulary(columnType: string): string[] | undefined {
+  const match = /^(?:enum|set)\s*\(([\s\S]*)\)$/i.exec(columnType.trim());
+  if (!match) return undefined;
+  const body = match[1].trim();
+  if (!body) return undefined;
+  const values: string[] = [];
+  let i = 0;
+  const n = body.length;
+  while (i < n) {
+    while (i < n && /\s/.test(body[i]!)) i += 1;
+    if (i >= n || body[i] !== "'") return undefined;
+    i += 1;
+    let value = '';
+    let closed = false;
+    while (i < n) {
+      const ch = body[i]!;
+      if (ch === '\\' && i + 1 < n) {
+        value += body[i + 1]!;
+        i += 2;
+        continue;
+      }
+      if (ch === "'" && body[i + 1] === "'") {
+        value += "'";
+        i += 2;
+        continue;
+      }
+      if (ch === "'") {
+        i += 1;
+        closed = true;
+        break;
+      }
+      value += ch;
+      i += 1;
+    }
+    if (!closed) return undefined;
+    values.push(value);
+    while (i < n && /\s/.test(body[i]!)) i += 1;
+    if (i < n) {
+      if (body[i] !== ',') return undefined;
+      i += 1;
+    }
+  }
+  return values.length ? values : undefined;
+}
+
+/**
  * Whether a single CHECK expression pins a column to 0 and 1 — the flag a
  * dialect without a boolean type spells as an integer. The shapes that say
  * exactly that and nothing more:

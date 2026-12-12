@@ -67,6 +67,8 @@ export function measureRefusal(fn: MeasureFn, dialect: string | undefined): stri
   if (fn !== 'median') return undefined;
   if (dialect === 'sqlite')
     return '`median` is not available on SQLite: it has no median aggregate (no percentile_cont). Use `avg`, or a PostgreSQL source.';
+  if (dialect === 'mysql') return '`median` is not available on MySQL/MariaDB: it has no percentile_cont aggregate. Use `avg` instead.';
+  if (dialect === 'mssql') return '`median` is not available on SQL Server: grouped percentile_cont is window-only. Use `avg` instead.';
   return undefined;
 }
 
@@ -515,7 +517,12 @@ function compileBreakdownFresh(
       return { sql: sum.text, path: resolved.path, type: resolved.column.type, order: sum.total };
     }
     return {
-      sql: term.fn === 'median' ? `percentile_cont(0.5) WITHIN GROUP (ORDER BY ${read})` : `${term.fn.toUpperCase()}(${read})`,
+      sql:
+        term.fn === 'median'
+          ? style.dialect === 'clickhouse'
+            ? `median(${read})`
+            : `percentile_cont(0.5) WITHIN GROUP (ORDER BY ${read})`
+          : `${term.fn.toUpperCase()}(${read})`,
       path: resolved.path,
       /* `avg` and `median` are fractions of whatever they read — an average
          of integers is not an integer, and saying otherwise makes the
@@ -685,7 +692,12 @@ function compileBreakdownFresh(
   if (where.text) lines.push(where.text);
   if (grouping.length) lines.push(` GROUP BY ${grouping.join(', ')}`);
   if (order.length) lines.push(` ORDER BY ${order.join(', ')}`);
-  lines.push(` LIMIT ${style.placeholder(n + 1)} OFFSET ${style.placeholder(n + 2)}`);
+  else if (style.pageClause) lines.push(' ORDER BY (SELECT NULL)');
+  lines.push(
+    style.pageClause
+      ? style.pageClause(style.placeholder(n + 1), style.placeholder(n + 2))
+      : ` LIMIT ${style.placeholder(n + 1)} OFFSET ${style.placeholder(n + 2)}`,
+  );
 
   return { text: prefix.text + lines.join('\n'), params: [...prefix.params, ...whenParams, ...where.params, limit, skip], columns, limit };
 }

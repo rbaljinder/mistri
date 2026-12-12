@@ -174,6 +174,16 @@ function appendFilter(query: URLSearchParams, filter: HttpFilter, values: unknow
 
 export class HttpAdapter implements Adapter {
   readonly dialect = 'http' as const;
+
+  dialectCapabilities() {
+    return {
+      supportsExplainJson: false,
+      supportsReturning: false,
+      supportsConcurrentIndex: false,
+      supportsSsh: false,
+      supportsWrites: false,
+    } as const;
+  }
   private readonly walks = new Map<string, string[]>();
   private readonly cacheScope: string;
   private catalog?: DatabaseSchema;

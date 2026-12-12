@@ -770,7 +770,9 @@ function compileViewFresh(
         prefix.text +
         `SELECT ${columns.map((column) => `${outer}.${style.quote(column.name)}`).join(', ')}\n  FROM (\n${inner.join('\n')}\n) AS ${outer}` +
         ` WHERE ${outer}.${number} <= ${style.placeholder(n + 1)} ORDER BY ${outer}.${number}` +
-        ` LIMIT ${style.placeholder(n + 2)} OFFSET ${style.placeholder(n + 3)}`,
+        (style.pageClause
+          ? style.pageClause(style.placeholder(n + 2), style.placeholder(n + 3))
+          : ` LIMIT ${style.placeholder(n + 2)} OFFSET ${style.placeholder(n + 3)}`),
       params: [...prefix.params, ...within.params, ...filtered.params, lanes.most, limit, skip],
       columns,
       joins: plan.joins,
@@ -794,7 +796,12 @@ function compileViewFresh(
   const lines = [`SELECT ${select.join(',\n       ')}`, `  FROM ${baseRelation} ${style.quote(plan.baseAlias)}`, ...joins];
   if (where.text) lines.push(where.text.replace(/^ WHERE /, ' WHERE '));
   if (sorted.text) lines.push(sorted.text);
-  lines.push(` LIMIT ${style.placeholder(n + 1)} OFFSET ${style.placeholder(n + 2)}`);
+  else if (style.pageClause) lines.push(' ORDER BY (SELECT NULL)');
+  lines.push(
+    style.pageClause
+      ? style.pageClause(style.placeholder(n + 1), style.placeholder(n + 2))
+      : ` LIMIT ${style.placeholder(n + 1)} OFFSET ${style.placeholder(n + 2)}`,
+  );
 
   return {
     text: prefix.text + lines.join('\n'),

@@ -1,5 +1,5 @@
 /** What RecordConflictDialog says when a record save hits a 409 optimistic concurrency conflict. */
-import { defineMessages } from '@mistriwork/kit/client/messages.js';
+import { defineMessages } from '../../../messages.js';
 
 export const say = defineMessages({
   title: 'Resolve save conflict',

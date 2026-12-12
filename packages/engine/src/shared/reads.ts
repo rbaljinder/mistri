@@ -75,10 +75,11 @@ export interface CountResult {
  * scoped compiler — a driver may send a bound number as a DOUBLE, which
  * `LIMIT` refuses, and the scoped compiler does not know its driver.
  */
-export function countStatement(relation: string, limit?: number): string {
+export function countStatement(relation: string, limit?: number, style?: SqlStyle): string {
   if (limit === undefined) return `SELECT COUNT(*) AS n FROM ${relation}`;
   checkBound(limit);
-  return `SELECT COUNT(*) AS n FROM (SELECT 1 AS one FROM ${relation} LIMIT ${limit}) AS bounded`;
+  const inner = style?.boundedSelect ? style.boundedSelect(relation, '', limit) : `SELECT 1 AS one FROM ${relation} LIMIT ${limit}`;
+  return `SELECT COUNT(*) AS n FROM (${inner}) AS bounded`;
 }
 
 function checkBound(limit: number): void {
@@ -139,7 +140,7 @@ export function countEachStatement(
     const counted =
       limit === undefined
         ? `${item.relation}${where.text}`
-        : `(SELECT 1 AS one FROM ${item.relation}${where.text} LIMIT ${limit}) AS ${style.quote(`c${i}`)}`;
+        : `(${style.boundedSelect ? style.boundedSelect(item.relation, where.text, limit) : `SELECT 1 AS one FROM ${item.relation}${where.text} LIMIT ${limit}`}) AS ${style.quote(`c${i}`)}`;
     return `SELECT ${i} AS i, COUNT(*) AS n FROM ${counted}`;
   });
   return { text: branches.join('\nUNION ALL\n'), params };

@@ -125,6 +125,17 @@ export const isSqliteVerifiedCommandSource = (value: unknown): value is SqliteAd
 
 export class SqliteAdapter implements Adapter {
   readonly dialect = 'sqlite' as const;
+
+  dialectCapabilities() {
+    return {
+      supportsExplainJson: false,
+      supportsReturning: true,
+      supportsConcurrentIndex: false,
+      supportsSsh: false,
+      supportsWrites: true,
+    } as const;
+  }
+
   private db: DatabaseSync;
 
   /** Opened lazily, only when an edit is actually applied. */

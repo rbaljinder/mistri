@@ -3,12 +3,19 @@
  *
  * There is exactly one place that decides which dialect a string means, so
  * adding a database later is a case here rather than a search through
- * the server.
+ * the server. For lazy loading so cold starts parse only the requested
+ * dialect, prefer `connectAsync()`.
  */
 import type { Adapter } from './adapter.js';
 import { SqliteAdapter } from './sqlite.js';
 import { PostgresAdapter } from './postgres.js';
+import { MysqlAdapter } from './mysql.js';
+import { DuckdbAdapter } from './duckdb.js';
+import { MssqlAdapter } from './mssql.js';
+import { ClickhouseAdapter } from './clickhouse.js';
+import type { MysqlConnectionOptions } from './mysqlPool.js';
 import { MYSQL_REFUSAL, type ConnectOptions } from './connectAsync.js';
+import { findRegisteredAdapter, isDuckdbOrParquetTarget } from './registry.js';
 export { MYSQL_REFUSAL };
 
 export function connect(target: string, options: ConnectOptions = {}): Adapter {
@@ -23,9 +30,60 @@ export function connect(target: string, options: ConnectOptions = {}): Adapter {
   if (options.network) {
     throw new Error('Untrusted connections may only use PostgreSQL (postgres://…).');
   }
-  /* Said by name rather than as an unknown scheme: MySQL and MariaDB were never in 1.0, and a config that
-     still names one should hear that, not "don't know how to open". */
-  if (/^(mysql|mariadb):\/\//i.test(target)) throw new Error(MYSQL_REFUSAL);
+  if (/^(mysql|mariadb):\/\//i.test(target)) {
+    if (replicas?.some((url) => !/^(mysql|mariadb):\/\//i.test(url)))
+      throw new Error("A MySQL/MariaDB connection's replicas are mysql://… or mariadb://… URLs.");
+    const mysqlOptions: MysqlConnectionOptions | undefined =
+      options.mysql || options.pool || replicas
+        ? {
+            ...(options.pool?.readers !== undefined ? { readers: options.pool.readers } : {}),
+            ...(options.pool?.writers !== undefined ? { writers: options.pool.writers } : {}),
+            ...(options.pool?.idleSeconds !== undefined ? { idleSeconds: options.pool.idleSeconds } : {}),
+            ...(options.pool?.connectTimeoutMs !== undefined ? { connectTimeoutMs: options.pool.connectTimeoutMs } : {}),
+            ...(options.pool?.queryTimeoutMs !== undefined ? { queryTimeoutMs: options.pool.queryTimeoutMs } : {}),
+            ...(replicas ? { replicas } : {}),
+            ...options.mysql,
+          }
+        : undefined;
+    return new MysqlAdapter(target, options.label, options.schemas ?? [], mysqlOptions);
+  }
+  const registered = findRegisteredAdapter(target);
+  if (registered) {
+    if (replicas) throw new Error('Read replicas are only supported for PostgreSQL and MySQL/MariaDB connections.');
+    const adapter = registered.connect(target, options);
+    if (adapter instanceof Promise) {
+      throw new Error(`Adapter "${registered.id}" initializes asynchronously; use connectAsync() instead of connect().`);
+    }
+    return adapter;
+  }
+  if (isDuckdbOrParquetTarget(target)) {
+    if (replicas) throw new Error('Read replicas are only supported for PostgreSQL and MySQL/MariaDB connections.');
+    return new DuckdbAdapter(target, {
+      ...(options.label !== undefined ? { label: options.label } : {}),
+      ...(options.schemas !== undefined ? { schemas: options.schemas } : {}),
+      ...(options.pool?.readers !== undefined ? { readers: options.pool.readers } : {}),
+    });
+  }
+  if (/^(?:mssql|sqlserver):\/\//i.test(target)) {
+    if (replicas) throw new Error('Read replicas are only supported for PostgreSQL and MySQL/MariaDB connections.');
+    return new MssqlAdapter(target, {
+      ...(options.label !== undefined ? { label: options.label } : {}),
+      ...(options.schemas !== undefined ? { schemas: options.schemas } : {}),
+      ...(options.pool?.readers !== undefined ? { readers: options.pool.readers } : {}),
+      ...(options.pool?.idleSeconds !== undefined ? { idleSeconds: options.pool.idleSeconds } : {}),
+      ...(options.pool?.connectTimeoutMs !== undefined ? { connectTimeoutMs: options.pool.connectTimeoutMs } : {}),
+      ...(options.pool?.queryTimeoutMs !== undefined ? { queryTimeoutMs: options.pool.queryTimeoutMs } : {}),
+    });
+  }
+  if (/^(?:clickhouse|ch)(?:\+https?)?:\/\//i.test(target)) {
+    if (replicas) throw new Error('Read replicas are only supported for PostgreSQL and MySQL/MariaDB connections.');
+    return new ClickhouseAdapter(target, {
+      ...(options.label !== undefined ? { label: options.label } : {}),
+      ...(options.schemas !== undefined ? { schemas: options.schemas } : {}),
+      ...(options.pool?.readers !== undefined ? { readers: options.pool.readers } : {}),
+      ...(options.pool?.queryTimeoutMs !== undefined ? { queryTimeoutMs: options.pool.queryTimeoutMs } : {}),
+    });
+  }
   /* Said before the file is opened: a SQLite file is read where it lies,
      and a copy of it elsewhere would be another database, not a replica. */
   if (replicas && (/^sqlite:/i.test(target) || !target.includes('://')))
@@ -49,6 +107,6 @@ export function connect(target: string, options: ConnectOptions = {}): Adapter {
   const scheme = target.match(/^([a-z][\w+.-]*):\/\//i)?.[1];
   throw new Error(
     `Don't know how to open ${scheme ? `a "${scheme}://" connection` : 'that connection'}. ` +
-      'Supported: a SQLite file path, sqlite:<path>, or postgres://…',
+      'Supported: a SQLite file path, sqlite:<path>, postgres://…, mysql://…, mariadb://…, mssql://…, clickhouse://…, duckdb:<path>, or .parquet.',
   );
 }

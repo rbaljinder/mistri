@@ -6,7 +6,7 @@ export function buildUpdateGuard(
   request: UpdateRequest,
   types: Record<string, string>,
   style: SqlStyle,
-  dialect: 'sqlite' | 'postgres',
+  dialect: 'sqlite' | 'postgres' | 'mysql',
   startIndex: number,
 ): SqlFragment {
   if (request.expected === undefined) return { text: '', params: [] };
@@ -43,9 +43,13 @@ export function buildUpdateGuard(
     }
     const placeholder = style.placeholder(startIndex + params.length);
     // Preserve decimal/integer strings: Number() could round the original value.
-    params.push(dialect === 'sqlite' && typeof value === 'boolean' ? Number(value) : value);
+    params.push((dialect === 'sqlite' || dialect === 'mysql') && typeof value === 'boolean' ? Number(value) : value);
     // SQLite can store text even without a declared type; its collation still applies.
     if (dialect === 'sqlite') return `${quoted} COLLATE BINARY = ${placeholder}`;
+    if (dialect === 'mysql') {
+      if (/char|text|clob|enum|set/i.test(type)) return `${quoted} COLLATE utf8mb4_bin = ${placeholder}`;
+      return `${quoted} = ${placeholder}`;
+    }
     if (/char|text|clob|citext/i.test(type)) return `${quoted}::text COLLATE "C" = ${placeholder}`;
     return `${quoted} = ${placeholder}`;
   });

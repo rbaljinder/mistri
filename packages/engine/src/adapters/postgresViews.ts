@@ -9,6 +9,7 @@
  */
 import { POSTGRES_STYLE, type BreakdownResult, type ViewResult } from './adapter.js';
 import type { PgQuery } from './postgresPool.js';
+import { supportsArrayRowMode } from './postgresPrepared.js';
 import { buildPgViewRows, toJsonSafe } from './postgresValues.js';
 import { readsOf } from '../shared/query.js';
 import type { DatabaseSchema } from '../shared/schema.js';
@@ -107,6 +108,8 @@ export class PostgresViewRunner {
     { compiled: ReturnType<typeof compileView>; columnNames: string[]; tailParams: readonly unknown[] }
   >();
   private readonly compiledParamViewCounts = new Map<string, { text: string; tailParams: readonly unknown[] }>();
+  private readonly compiledBreakdowns = new Map<string, { compiled: ReturnType<typeof compileBreakdown>; columnNames: string[] }>();
+  private readonly compiledBreakdownCounts = new Map<string, ReturnType<typeof compileBreakdownCount>>();
 
   private ensureCache(schema: DatabaseSchema): void {
     if (this.compiledViewSchema !== schema) {
@@ -114,6 +117,8 @@ export class PostgresViewRunner {
       this.compiledViewCounts.clear();
       this.compiledParamViews.clear();
       this.compiledParamViewCounts.clear();
+      this.compiledBreakdowns.clear();
+      this.compiledBreakdownCounts.clear();
       this.compiledViewSchema = schema;
     }
   }
@@ -177,21 +182,52 @@ export class PostgresViewRunner {
   }
 
   async runBreakdown(db: PgQuery, schema: DatabaseSchema, breakdown: BreakdownDef, offset = 0): Promise<BreakdownResult> {
-    const compiled = compileBreakdown(schema, breakdown, POSTGRES_STYLE, offset);
+    this.ensureCache(schema);
+    const key = `${offset}\u0000${JSON.stringify(breakdown)}`;
+    let entry = this.compiledBreakdowns.get(key);
+    if (!entry) {
+      const read = readsOf(() => compileBreakdown(schema, breakdown, POSTGRES_STYLE, offset));
+      entry = { compiled: read.value, columnNames: read.value.columns.map((c) => c.name) };
+      if (read.clock === 0 && !read.reader) {
+        if (this.compiledBreakdowns.size >= 256) this.compiledBreakdowns.delete(this.compiledBreakdowns.keys().next().value!);
+        this.compiledBreakdowns.set(key, entry);
+      }
+    }
+    const { compiled, columnNames } = entry;
+    const params = [...compiled.params];
     const started = performance.now();
-    const result = await db.query(compiled.text, compiled.params);
+    const rows = supportsArrayRowMode(db)
+      ? buildPgViewRows((await db.query({ text: compiled.text, values: params, rowMode: 'array' })).rows, columnNames, undefined)
+      : (await db.query(compiled.text, params)).rows.map(toJsonSafe);
     return {
-      columns: compiled.columns.map((c) => c.name),
-      rows: result.rows.map(toJsonSafe),
+      columns: columnNames,
+      rows,
       ms: Math.round(performance.now() - started),
-      sql: { text: compiled.text, params: compiled.params },
+      sql: { text: compiled.text, params },
       resolved: compiled.columns,
     };
   }
 
   async countBreakdown(db: PgQuery, schema: DatabaseSchema, breakdown: BreakdownDef, limit?: number): Promise<number> {
-    const compiled = compileBreakdownCount(schema, breakdown, POSTGRES_STYLE, undefined, limit);
-    const result = await db.query(compiled.text, compiled.params);
+    this.ensureCache(schema);
+    const key = `${limit ?? ''}\u0000${JSON.stringify(breakdown)}`;
+    let compiled = this.compiledBreakdownCounts.get(key);
+    if (!compiled) {
+      const read = readsOf(() => compileBreakdownCount(schema, breakdown, POSTGRES_STYLE, undefined, limit));
+      compiled = read.value;
+      if (read.clock === 0 && !read.reader) {
+        if (this.compiledBreakdownCounts.size >= 256)
+          this.compiledBreakdownCounts.delete(this.compiledBreakdownCounts.keys().next().value!);
+        this.compiledBreakdownCounts.set(key, compiled);
+      }
+    }
+    const params = [...compiled.params];
+    if (supportsArrayRowMode(db)) {
+      const result = await db.query({ text: compiled.text, values: params, rowMode: 'array' });
+      const first = result.rows[0];
+      return Number((Array.isArray(first) ? first[0] : (first as { n?: string })?.n) ?? 0);
+    }
+    const result = await db.query(compiled.text, params);
     return Number((result.rows[0] as { n?: string })?.n ?? 0);
   }
 

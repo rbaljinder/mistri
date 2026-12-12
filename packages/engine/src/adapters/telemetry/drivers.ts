@@ -25,7 +25,7 @@ import { DatabaseSync, StatementSync } from 'node:sqlite';
 import { startSpan, observing, currentSpan, type Span } from './trace.js';
 import { summarizeStatement } from './statement.js';
 
-type Dialect = 'sqlite' | 'postgresql';
+type Dialect = 'sqlite' | 'postgresql' | 'mysql' | 'duckdb' | 'mssql' | 'clickhouse' | 'http';
 
 /** How to EXPLAIN a statement the observer shows, by its span. Bounded, and filled only while observing. */
 const explainers = new Map<string, () => Promise<string[]>>();
@@ -44,7 +44,8 @@ const EXPLAINABLE = new Set(['SELECT', 'WITH']);
 /* A catalog read or a PRAGMA: the engine's own checks, which run by the dozen
    around every command, and each span cost two random ids even in a trace the
    exporter drops (a field report). They are spans only in a sampled trace. */
-const INTERNAL = /^\s*PRAGMA\b|\b(?:sqlite_schema|sqlite_master|sqlite_temp_schema|sqlite_temp_master|pg_catalog|information_schema)\b/i;
+const INTERNAL =
+  /^\s*PRAGMA\b|\b(?:sqlite_schema|sqlite_master|sqlite_temp_schema|sqlite_temp_master|pg_catalog|information_schema|performance_schema|duckdb_tables|duckdb_columns|duckdb_constraints)\b|\bsys\.(?:tables|views|columns|objects|indexes|foreign_keys|dm_db_partition_stats)\b|\bsystem\.(?:tables|columns)\b/i;
 
 /** A statement's span, begun but not made current: a statement has no children. The caller ends it. */
 function beginStatement(
@@ -76,6 +77,31 @@ function beginStatement(
     }
   }
   return span;
+}
+
+/**
+ * Observe a statement executed by any built-in or external `@mistriwork/adapter-*`
+ * adapter. Zero overhead when neither tracing nor the dev observer has an active
+ * parent span: runs `work()` directly without allocating a span.
+ */
+export function observeStatement<T>(
+  dialect: Dialect,
+  text: string,
+  params: unknown,
+  work: () => Promise<T>,
+  explain?: () => Promise<string[]>,
+): Promise<T> {
+  if (!currentSpan() && !observing()) return work();
+  const span = beginStatement(dialect, text, params, explain ? () => explain : undefined);
+  let out: Promise<T>;
+  try {
+    out = work();
+  } catch (error) {
+    span.fail(errorKind(error), error);
+    span.end();
+    throw error;
+  }
+  return settle(span, out);
 }
 
 /** Settle a statement's span with its promise. */

@@ -36,7 +36,10 @@
     "../packages/search-typesense/src",
     "../packages/challenge-turnstile/src",
     "../packages/acp/src",
-    "../packages/agent-ui/src"
+    "../packages/agent-ui/src",
+    "../packages/adapter-duckdb/src",
+    "../packages/adapter-mssql/src",
+    "../packages/adapter-clickhouse/src"
   ],
   "exclude": [
     "../packages/*/src/client",

@@ -531,12 +531,13 @@ export async function postgresColumnsOf(
   const result = await db.query(
     `SELECT a.attname AS name,
               format_type(a.atttypid, a.atttypmod) AS type,
-              ${writtenType('a.atttypid', 'a.atttypmod')} AS written,
+              CASE WHEN ty.typtype = 'd' THEN ${writtenType('a.atttypid', 'a.atttypmod')} ELSE format_type(a.atttypid, a.atttypmod) END AS written,
               a.attnotnull AS notnull,
               COALESCE(k.is_pk, false) AS is_pk
          FROM pg_attribute a
          JOIN pg_class c ON c.oid = a.attrelid
          JOIN pg_namespace n ON n.oid = c.relnamespace
+         LEFT JOIN pg_catalog.pg_type ty ON ty.oid = a.atttypid
          LEFT JOIN LATERAL (
            SELECT true AS is_pk FROM pg_index i
             WHERE i.indrelid = c.oid AND i.indisprimary AND a.attnum = ANY (i.indkey)

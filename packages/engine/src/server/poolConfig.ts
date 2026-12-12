@@ -113,7 +113,8 @@ export function poolOf(entry: Record<string, unknown>, http: boolean, path: stri
   }
   const url = String(entry.url);
   if (!url.includes('$')) {
-    if (!/^postgres(ql)?:\/\//i.test(url)) throw new Error(`${where} is not a PostgreSQL connection; SQLite has no pool. Remove "pool".`);
+    if (!/^(?:postgres(?:ql)?|mysql|mariadb|mssql|sqlserver):\/\//i.test(url))
+      throw new Error(`${where} is not a PostgreSQL connection; SQLite has no pool. Remove "pool".`);
   }
   return {
     ...(pool.read !== undefined ? { read: pool.read } : {}),
@@ -405,7 +406,8 @@ export function shardsOf(entry: Record<string, unknown>, http: boolean, path: st
 }
 
 /** Which engine a URL names, for a replica's agreement with its primary; undefined for anything else. */
-export function replicaEngine(url: string): 'PostgreSQL' | undefined {
+export function replicaEngine(url: string): 'PostgreSQL' | 'MySQL' | undefined {
   if (/^postgres(ql)?:\/\//i.test(url)) return 'PostgreSQL';
+  if (/^(?:mysql|mariadb):\/\//i.test(url)) return 'MySQL';
   return undefined;
 }

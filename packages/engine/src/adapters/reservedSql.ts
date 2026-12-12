@@ -37,10 +37,19 @@ export const RESERVED_SCHEMAS: readonly string[] = [RUNTIME_SCHEMA];
    histograms from reserved runtime/sign-in tables even when those tables are blocked. */
 const STATS_RELATIONS = new Set(['pg_stats', 'pg_statistic', 'pg_statistic_ext_data', 'pg_stats_ext', 'pg_stats_ext_exprs']);
 
+/* MySQL/MariaDB system schemas that hold account credentials, privileges, or
+   live statement digests and must stay off-limits under reserved-SQL guards. */
+const MYSQL_RESERVED_SCHEMAS: readonly string[] = ['mysql', 'performance_schema'];
+
 /** Whether a relation, as the engine names it, is tablewalk's own. */
 export function isReservedRelation(schema: string | undefined, name: string): boolean {
   const lower = name.toLowerCase();
-  return isRuntimeTable(name) || STATS_RELATIONS.has(lower) || (schema !== undefined && RESERVED_SCHEMAS.includes(schema.toLowerCase()));
+  const schemaLower = schema?.toLowerCase();
+  return (
+    isRuntimeTable(name) ||
+    STATS_RELATIONS.has(lower) ||
+    (schemaLower !== undefined && (RESERVED_SCHEMAS.includes(schemaLower) || MYSQL_RESERVED_SCHEMAS.includes(schemaLower)))
+  );
 }
 
 /** The refusal for a statement found to touch `name`, by whichever half found it. */
@@ -113,6 +122,12 @@ function tokenize(sql: string, dialect: Dialect): Token[] | string {
       i = end < 0 ? n : end + 1;
       continue;
     }
+    if (ch === '#' && dialect === 'mysql') {
+      const end = sql.indexOf('\n', i);
+      tokens.push({ kind: 'text', value: sql.slice(i, end < 0 ? n : end) });
+      i = end < 0 ? n : end + 1;
+      continue;
+    }
     if (ch === '/' && next === '*') {
       /* Postgres nests block comments; the others end at the first close. */
       let depth = 0;
@@ -159,10 +174,10 @@ function tokenize(sql: string, dialect: Dialect): Token[] | string {
       continue;
     }
     if (ch === "'") {
-      /* E'…' is Postgres's backslash-escaped string. */
-      const escaped = dialect === 'postgres' && /[eE]$/.test(sql.slice(Math.max(0, i - 1), i));
+      /* E'…' is Postgres's backslash-escaped string; MySQL also treats backslash as an escape by default. */
+      const escaped = dialect === 'mysql' || (dialect === 'postgres' && /[eE]$/.test(sql.slice(Math.max(0, i - 1), i)));
       const { value, undecodedEscape } = quoted("'", escaped);
-      if (undecodedEscape) {
+      if (undecodedEscape && dialect === 'postgres') {
         return (
           "This statement uses octal, hex or Unicode escapes in E'…', which the reserved-table check does not decode, " +
           'so it is refused rather than run. Spell the text plainly.'
@@ -172,14 +187,14 @@ function tokenize(sql: string, dialect: Dialect): Token[] | string {
       continue;
     }
     if (ch === '"') {
-      tokens.push({ kind: 'quoted', value: quoted('"', false).value });
+      tokens.push({ kind: 'quoted', value: quoted('"', dialect === 'mysql').value });
       continue;
     }
     if (ch === '`' && dialect !== 'postgres') {
       tokens.push({ kind: 'quoted', value: quoted('`', false).value });
       continue;
     }
-    if (ch === '[' && dialect === 'sqlite') {
+    if (ch === '[' && (dialect === 'sqlite' || dialect === 'mssql')) {
       tokens.push({ kind: 'quoted', value: quoted(']', false).value });
       continue;
     }
@@ -198,6 +213,7 @@ function tokenize(sql: string, dialect: Dialect): Token[] | string {
 // takes the rest of the name, so the refusal names the table, not the prefix.
 const RESERVED_TEXT = new RegExp(`(?:${RUNTIME_TABLE_PREFIXES.join('|')})[\\w$]*|\\b(?:${RESERVED_SCHEMAS.join('|')})\\b`, 'i');
 const STATS_TEXT = /\b(?:pg_stats|pg_statistic|pg_statistic_ext_data|pg_stats_ext|pg_stats_ext_exprs)\b/i;
+const MYSQL_RESERVED_TEXT = /\b(?:mysql|performance_schema)\s*\./i;
 
 /**
  * Why this statement must not run under the guard, or null when nothing in
@@ -206,15 +222,24 @@ const STATS_TEXT = /\b(?:pg_stats|pg_statistic|pg_statistic_ext_data|pg_stats_ex
 export function reservedInText(sql: string, dialect: Dialect): string | null {
   const tokens = tokenize(sql, dialect);
   if (typeof tokens === 'string') return tokens;
-  for (const token of tokens) {
+  for (let idx = 0; idx < tokens.length; idx += 1) {
+    const token = tokens[idx]!;
     if (token.kind === 'text') {
-      const found = RESERVED_TEXT.exec(token.value) ?? (dialect === 'postgres' ? STATS_TEXT.exec(token.value) : null);
+      const found =
+        RESERVED_TEXT.exec(token.value) ??
+        (dialect === 'postgres' ? STATS_TEXT.exec(token.value) : null) ??
+        (dialect === 'mysql' ? MYSQL_RESERVED_TEXT.exec(token.value) : null);
       if (found) return reservedRefusal(found[0]).message;
       continue;
     }
     const name = token.value;
     const lower = name.toLowerCase();
-    if (isRuntimeTable(name) || (dialect === 'postgres' && (RESERVED_SCHEMAS.includes(lower) || STATS_RELATIONS.has(lower)))) {
+    if (
+      isRuntimeTable(name) ||
+      ((dialect === 'postgres' || dialect === 'mysql') && RESERVED_SCHEMAS.includes(lower)) ||
+      (dialect === 'postgres' && STATS_RELATIONS.has(lower)) ||
+      (dialect === 'mysql' && MYSQL_RESERVED_SCHEMAS.includes(lower))
+    ) {
       return reservedRefusal(name).message;
     }
     if (dialect === 'postgres' && COMPUTED_RELATION.test(name)) {

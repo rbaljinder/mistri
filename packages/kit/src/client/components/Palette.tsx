@@ -16,7 +16,7 @@ import { findAcross, searchedTables, type Findable } from './recordSearch.js';
 import { appRooms, isListRoom } from './appRooms.js';
 import { Icon } from './Icon.js';
 import { whenMenuChanges } from '../menu.js';
-import { entries } from '../palette.js';
+import { entries, paletteRecordSearchProviders } from '../palette.js';
 import { createPaletteSearcher, PALETTE_SEARCH_DEBOUNCE_MS, PALETTE_SEARCH_MIN_LENGTH, type PaletteRecordEntry } from '../paletteSearch.js';
 import { recentVisits } from '../paletteRecents.js';
 import { score } from './paletteModel.js';
@@ -246,16 +246,59 @@ export function Palette({
   }, []);
 
   /* Live cross-resource record hits (`GET /api/search`, debounced 180ms with
-     AbortController), falling back to per-table `findAcross` when `/api/search`
-     is unavailable. Every keystroke or palette close aborts in-flight work. */
+     AbortController) in App mode, or registered `registerPaletteRecordSearch`
+     providers in Workbench mode. Every keystroke or palette close aborts in-flight work. */
   useEffect(() => {
     const inAppNow = shell().inApp();
     const term = query.trim();
     const mine = ++recordToken.current;
-    if (!inAppNow || term.length < PALETTE_SEARCH_MIN_LENGTH) {
+    if (term.length < PALETTE_SEARCH_MIN_LENGTH) {
       setSearching(false);
       setRecords({ term, items: [] });
       return;
+    }
+    if (!inAppNow) {
+      const customProviders = paletteRecordSearchProviders();
+      if (!customProviders.length) {
+        setSearching(false);
+        setRecords({ term, items: [] });
+        return;
+      }
+      const controller = new AbortController();
+      const immediate = Boolean(prefill && query === prefill);
+      setSearching(true);
+      const timer = setTimeout(
+        () => {
+          void Promise.allSettled(customProviders.map((provider) => provider(term, controller.signal))).then((results) => {
+            if (mine !== recordToken.current || controller.signal.aborted) return;
+            const items: PaletteItem[] = [];
+            for (const settled of results) {
+              if (settled.status !== 'fulfilled' || !Array.isArray(settled.value)) continue;
+              for (const entry of settled.value) {
+                if (!entry || typeof entry.label !== 'string' || typeof entry.run !== 'function') continue;
+                items.push({
+                  kind: entry.kind || 'record',
+                  label: entry.label,
+                  search: entry.search ?? '',
+                  detail: entry.detail,
+                  icon: entry.icon,
+                  room: entry.room,
+                  run: entry.run,
+                });
+                if (items.length >= MOST_TYPED.records) break;
+              }
+              if (items.length >= MOST_TYPED.records) break;
+            }
+            setSearching(false);
+            setRecords({ term, items });
+          });
+        },
+        immediate ? 0 : PALETTE_SEARCH_DEBOUNCE_MS,
+      );
+      return () => {
+        clearTimeout(timer);
+        controller.abort();
+      };
     }
     const { tables } = recordTables();
     const searchHeaders = (): Record<string, string> => {
@@ -342,6 +385,7 @@ export function Palette({
 
   const term = query.trim();
   const inApp = shell().inApp();
+  const hasWorkbenchSearch = !inApp && paletteRecordSearchProviders().length > 0;
   const ranked = all
     .map((item) => ({ item, points: score(item.search, term) as number }))
     .filter(({ points }) => points > 0)
@@ -355,7 +399,7 @@ export function Palette({
      is not yet true either. */
   const hits = offeredChoices({ typed: term, asked: records.term, rows: records.items, label: (item) => item.label });
   const { tables: searched, left } = recordTables();
-  const settled = !searching && (hits.answered || term.length < PALETTE_SEARCH_MIN_LENGTH || !inApp);
+  const settled = !searching && (hits.answered || term.length < PALETTE_SEARCH_MIN_LENGTH || (!inApp && !hasWorkbenchSearch));
   /* An App's rows stand in groups, each ranked within itself: where the reader was (only before they type — typing is
      asking for something else), the pages, what they can make, the commands, and the records the words found. A room
      they were just in is under Recent and not again under Pages. */

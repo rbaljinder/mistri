@@ -47,7 +47,7 @@ import {
 } from './poolMetrics.js';
 import { PoolAdmission } from './poolAdmission.js';
 import { holdConnections, managerConnections } from './connectionBudget.js';
-import { watchSilence } from './postgresSilence.js';
+import { watchSocketSilence, type SilenceStream } from './socketSilence.js';
 import { pgConnectionOptions } from './postgresValues.js';
 import { sealedPgOptions } from './net/untrustedDatabase.js';
 import type { NetworkPolicy } from './net/networkPolicy.js';
@@ -580,6 +580,7 @@ export class PgConnectionManager {
         : primary();
     };
     this.reads = { query: statement as PgQuery['query'] };
+    if (this.load === loadPg) markArrayRowMode(this.reads);
   }
 
   /**
@@ -775,9 +776,20 @@ export class PgConnectionManager {
             'mistri: the installed "pg" driver does not support query pipelining (upgrade pg to >= 8.20, e.g. pg@^8.23.0); parallel queries on a shared read snapshot will run sequentially.',
           );
         }
-        /* A server gone silent under a statement is closed here, not waited out (postgresSilence.ts): before the
+        /* A server gone silent under a statement is closed here, not waited out (socketSilence.ts): before the
            session's own settings, which are statements too. */
-        watchSilence(client, this.silenceMs);
+        const watched = client as unknown as {
+          connection?: { stream?: SilenceStream };
+          _getActiveQuery?(): unknown;
+          _activeQuery?: unknown;
+        };
+        if (typeof watched._getActiveQuery === 'function' || '_activeQuery' in watched) {
+          watchSocketSilence(
+            watched.connection?.stream,
+            () => Boolean(typeof watched._getActiveQuery === 'function' ? watched._getActiveQuery() : watched._activeQuery),
+            this.silenceMs,
+          );
+        }
         if (!session) return;
         /* One message: all session settings leave in a single round trip on connect. */
         await client.query(

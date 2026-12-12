@@ -67,6 +67,12 @@ beforeEach(bridgeShell);
 vi.mock('../menu.js', () => ({ whenMenuChanges: () => () => {} }));
 /* The rows below say their own Create lines; the App's lists offer none of their own here (newMenuModel.test.ts says those). */
 vi.mock('../insert.js', () => ({ canInsert: () => false }));
+type MockRecordSearch = (
+  query: string,
+  signal: AbortSignal,
+) => Promise<Array<{ kind: string; label: string; search: string; detail?: string; run: () => void }>>;
+const workbenchProviders: MockRecordSearch[] = [];
+
 vi.mock('../palette.js', () => {
   const item = (kind: string, label: string, search = label, more: object = {}) => ({
     kind,
@@ -93,6 +99,14 @@ vi.mock('../palette.js', () => {
             item('table', 'site_visit_note'),
             item('filter', 'Open orders', 'Open orders purchase_order status = open'),
           ],
+    paletteRecordSearchProviders: () => [...workbenchProviders],
+    registerPaletteRecordSearch: (fn: MockRecordSearch) => {
+      workbenchProviders.push(fn);
+      return () => {
+        const at = workbenchProviders.indexOf(fn);
+        if (at >= 0) workbenchProviders.splice(at, 1);
+      };
+    },
   };
 });
 
@@ -105,6 +119,7 @@ afterEach(() => {
   ran.length = 0;
   opened.length = 0;
   calls.length = 0;
+  workbenchProviders.length = 0;
   appMode = false;
   morePages = [];
   extraLists = 0;
@@ -396,4 +411,38 @@ test('a menu with more lists than one search asks says how many are searched', a
   expect(screen.getByRole('note')).toHaveTextContent('Records are searched in 24 of 30 lists.');
   await user.type(screen.getByRole('combobox'), 'yard');
   await vi.waitFor(() => expect(calls.filter((q) => q.includes('contains "yard"'))).toHaveLength(24));
+});
+
+test('in workbench mode, registered palette record search providers return live hits and honor AbortSignal', async () => {
+  const user = userEvent.setup();
+  const onClose = vi.fn();
+  const signals: AbortSignal[] = [];
+  const chosen: string[] = [];
+  workbenchProviders.push(async (q, signal) => {
+    signals.push(signal);
+    if (q === 'acme') {
+      return [
+        {
+          kind: 'record',
+          label: 'Acme Corp',
+          search: 'Acme Corp',
+          detail: 'customers · 42',
+          run: () => chosen.push('customers:42'),
+        },
+      ];
+    }
+    return [];
+  });
+
+  render(<Palette onClose={onClose} />);
+  await user.type(screen.getByRole('combobox'), 'acme');
+  const hit = await screen.findByText('Acme Corp');
+  expect(hit).toBeInTheDocument();
+  expect(screen.getByText('customers · 42')).toBeInTheDocument();
+  expect(signals.length).toBeGreaterThanOrEqual(1);
+  expect(signals.at(-1)?.aborted).toBe(false);
+
+  fireEvent.keyDown(document, { key: 'Enter' });
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(chosen).toEqual(['customers:42']);
 });

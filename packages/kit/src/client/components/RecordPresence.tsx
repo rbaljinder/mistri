@@ -2,18 +2,16 @@
  * Real-time record presence and soft-lock pill rendered in a record's header
  * when live presence is active.
  *
- * Renders nothing when the reader is alone on the record. When one or more
- * other teammates are present, shows compact initials badges beside an
- * accessible `aria-live="polite"` summary ("Alex is viewing", "Alex is
- * editing", "Alex and 2 others viewing"), softly highlighted when someone is
- * actively editing to help teams avoid concurrent write collisions.
+ * Exported from `@mistriwork/kit/client/components/RecordPresence.js` so both
+ * Mistri Apps and the `tablewalk` Workbench (behind `--auth-proxy-header`)
+ * share live "who is editing this row" soft-locks out of the box.
  */
-import { liveKeyText, useRecordPresenceViewers, type LivePresenceViewer } from '@mistriwork/kit/client/liveState.js';
+import { liveKeyText, useRecordPresenceViewers, type LivePresenceViewer } from '../liveState.js';
 import { useRecordPresence, type RecordPresenceMode } from '../livePresenceClient.js';
 import { say } from '../copy/record/components/RecordPresence.js';
 import './RecordPresence.css';
 
-interface RecordPresenceProps {
+export interface RecordPresenceProps {
   /** Logical table id of the open record. */
   readonly table: string;
   /** Primary key object of the open record. */
@@ -85,7 +83,7 @@ export function RecordPresence({ table, recordKey, mode = 'viewing', connection,
   );
 }
 
-interface RecordSoftLockBannerProps {
+export interface RecordSoftLockBannerProps {
   /** Logical table id of the open record. */
   readonly table: string;
   /** Primary key object of the open record. */

@@ -16,16 +16,12 @@
  * outcome unknown, and the pool dials another.
  */
 import type { PgQuery } from './postgresPool.js';
+import { watchSocketSilence, type SilenceStream } from './socketSilence.js';
 
 /** What of a node-postgres client this reads: its socket, and whether a statement is waiting on the server. */
 interface Watched {
   connection?: {
-    stream?: {
-      bytesWritten?: number;
-      destroyed?: boolean;
-      on?(event: 'data' | 'close', listener: () => void): unknown;
-      destroy?(error?: Error): unknown;
-    };
+    stream?: SilenceStream;
   };
   _getActiveQuery?(): unknown;
   _activeQuery?: unknown;
@@ -38,38 +34,8 @@ interface Watched {
  */
 export function watchSilence(client: PgQuery, silenceMs: number, now: () => number = () => performance.now()): boolean {
   const watched = client as unknown as Watched;
-  const stream = watched.connection?.stream;
   const asks = typeof watched._getActiveQuery === 'function' || '_activeQuery' in watched;
-  if (!stream || typeof stream.on !== 'function' || typeof stream.destroy !== 'function' || !asks) return false;
+  if (!asks) return false;
   const waiting = () => Boolean(typeof watched._getActiveQuery === 'function' ? watched._getActiveQuery() : watched._activeQuery);
-  let heard = now();
-  let written = stream.bytesWritten ?? 0;
-  stream.on('data', () => {
-    heard = now();
-  });
-  /* Checked a few times within the window, so the connection goes within a quarter of it past the limit. The timer
-     never holds the process open, and ends with the socket. */
-  const timer = setInterval(
-    () => {
-      if (stream.destroyed) return clearInterval(timer);
-      const sent = stream.bytesWritten ?? 0;
-      if (sent !== written || !waiting()) {
-        written = sent;
-        heard = now();
-        return;
-      }
-      if (now() - heard < silenceMs) return;
-      clearInterval(timer);
-      stream.destroy!(
-        Object.assign(
-          new Error(`Connection terminated: the server said nothing for ${Math.round(silenceMs)} ms with a statement waiting on it.`),
-          { code: 'ETIMEDOUT' },
-        ),
-      );
-    },
-    Math.max(50, Math.min(5_000, Math.floor(silenceMs / 4))),
-  );
-  timer.unref?.();
-  stream.on('close', () => clearInterval(timer));
-  return true;
+  return watchSocketSilence(watched.connection?.stream, waiting, silenceMs, now);
 }

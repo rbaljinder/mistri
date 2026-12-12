@@ -1,5 +1,5 @@
 /** What RecordPresence says in a record's header when teammates are viewing or editing the same record. */
-import { defineMessages } from '@mistriwork/kit/client/messages.js';
+import { defineMessages } from '../../../messages.js';
 
 export const say = defineMessages({
   viewingOne: '{name} is viewing',

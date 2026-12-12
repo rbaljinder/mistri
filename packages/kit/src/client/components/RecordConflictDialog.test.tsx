@@ -8,7 +8,7 @@
  */
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import type { RecordConflictResolution } from '../../../../kit/src/client/shellMode.js';
+import type { RecordConflictResolution } from '../shellMode.js';
 import { buildMergedRecordPayload, computeRecordFieldDiffs } from '../recordConflictModel.js';
 import { RecordConflictDialog } from './RecordConflictDialog.js';
 

@@ -310,7 +310,24 @@ export interface SqlStyle {
    * The engine, for what a style's hooks cannot say one at a time: a computed
    * column's date arithmetic and its yes-or-no (computed.ts). Absent is SQLite's.
    */
-  dialect?: 'sqlite' | 'postgres';
+  dialect?: 'sqlite' | 'postgres' | 'mysql' | 'duckdb' | 'mssql' | 'clickhouse';
+  /**
+   * Optional custom case-insensitive LIKE expression builder when neither `LIKE`
+   * nor `ILIKE` is case-insensitive on its own (e.g., MySQL/MSSQL using
+   * `LOWER(col) LIKE LOWER(?) ESCAPE '#'`).
+   */
+  like?(column: string, placeholder: string, escape: string): string;
+  /**
+   * Optional paging clause builder (default ` LIMIT <limit> OFFSET <offset>`).
+   * SQL Server uses ` OFFSET <offset> ROWS FETCH NEXT <limit> ROWS ONLY`.
+   */
+  pageClause?(limit: string, offset: string): string;
+  /**
+   * Optional bounded probe SELECT builder used by `countStatement` and
+   * `countEachStatement` (default `SELECT 1 AS one FROM <relation><where> LIMIT <limit>`).
+   * SQL Server uses `SELECT TOP (<limit>) 1 AS one FROM <relation><where>`.
+   */
+  boundedSelect?(relation: string, where: string, limit: number): string;
   /**
    * One key of a JSON column (`specs.capacity`, definedFields.ts): as its JSON
    * value (a select or a sort), as text (an equality, a pattern, emptiness;
@@ -454,6 +471,106 @@ const POSTGRES_BUILTIN: Readonly<Record<string, string>> = Object.assign(Object.
  */
 export const POSTGRES_INLINE_STYLE: SqlStyle = { ...POSTGRES_STYLE, cteHint: ' NOT MATERIALIZED' };
 
+/** MySQL 8 / MariaDB style: backtick quoting, `?` placeholders, case-insensitive LOWER LIKE, and ISO period labels. */
+export const MYSQL_STYLE: SqlStyle = {
+  dialect: 'mysql',
+  quote: (id) => `\`${id.replace(/`/g, '``')}\``,
+  placeholder: () => '?',
+  likeOp: 'LIKE',
+  like: (col, hole, escape) => `LOWER(${col}) LIKE LOWER(${hole}) ESCAPE '${escape}'`,
+  /* WEEKDAY() returns 0=Monday..6=Sunday, so ISO weekday is WEEKDAY(e)+1. */
+  dateBucket: (e, unit, weekStart) =>
+    unit === 'week'
+      ? `DATE_FORMAT(DATE_SUB(DATE(${e}), INTERVAL (WEEKDAY(${e}) + ${8 - weekStartDay(weekStart)}) % 7 DAY), '%Y-%m-%d')`
+      : unit === 'quarter'
+        ? `CONCAT(YEAR(${e}), '-Q', QUARTER(${e}))`
+        : unit === 'weekday'
+          ? `CAST(WEEKDAY(${e}) + 1 AS CHAR)`
+          : unit === 'hour'
+            ? `DATE_FORMAT(${e}, '%H')`
+            : `LEFT(${e}, ${{ day: 10, month: 7, year: 4 }[unit]})`,
+  binaryText: ' COLLATE utf8mb4_bin',
+  text: (e) => `CAST(${e} AS CHAR)`,
+  concat: (parts) => `CONCAT(${parts.join(', ')})`,
+  jsonKey: (e, key, as) =>
+    as === 'value'
+      ? `JSON_EXTRACT(${e}, '$.${key}')`
+      : as === 'number'
+        ? `CASE WHEN JSON_TYPE(JSON_EXTRACT(${e}, '$.${key}')) IN ('INTEGER', 'DOUBLE', 'DECIMAL') THEN CAST(JSON_UNQUOTE(JSON_EXTRACT(${e}, '$.${key}')) AS DECIMAL(38,10)) END`
+        : `JSON_UNQUOTE(JSON_EXTRACT(${e}, '$.${key}'))`,
+};
+
+/** DuckDB style: ANSI double-quote identifiers, `$1` placeholders, ILIKE, FILTER aggregate, and ISO period labels. */
+export const DUCKDB_STYLE: SqlStyle = {
+  dialect: 'duckdb',
+  quote: ANSI_STYLE.quote,
+  placeholder: (i) => `$${i}`,
+  likeOp: 'ILIKE',
+  /* DuckDB `isodow` returns 1=Monday..7=Sunday; DATE - INTEGER yields DATE. */
+  dateBucket: (e, unit, weekStart) =>
+    unit === 'week'
+      ? `strftime(CAST(${e} AS DATE) - CAST(${intoWeek(`CAST(isodow(CAST(${e} AS DATE)) AS INTEGER)`, weekStartDay(weekStart))} AS INTEGER), '%Y-%m-%d')`
+      : unit === 'quarter'
+        ? `strftime(CAST(${e} AS TIMESTAMP), '%Y') || '-Q' || CAST(quarter(CAST(${e} AS TIMESTAMP)) AS VARCHAR)`
+        : unit === 'weekday'
+          ? `CAST(isodow(CAST(${e} AS TIMESTAMP)) AS VARCHAR)`
+          : `strftime(CAST(${e} AS TIMESTAMP), '${{ day: '%Y-%m-%d', month: '%Y-%m', year: '%Y', hour: '%H' }[unit]}')`,
+  binaryText: ' COLLATE POSIX',
+  text: (e) => `CAST(${e} AS VARCHAR)`,
+  concat: (parts) => `(${parts.join(' || ')})`,
+  countWhere: (predicate) => `COUNT(*) FILTER (WHERE ${predicate})`,
+};
+
+/** SQL Server (T-SQL) style: bracket quoting, `@p1` placeholders, OFFSET…FETCH paging, and ISO period labels. */
+export const MSSQL_STYLE: SqlStyle = {
+  dialect: 'mssql',
+  quote: (id) => `[${id.replace(/\]/g, ']]')}]`,
+  placeholder: (i) => `@p${i}`,
+  likeOp: 'LIKE',
+  like: (col, hole, escape) => `LOWER(${col}) LIKE LOWER(${hole}) ESCAPE '${escape}'`,
+  pageClause: (limit, offset) => ` OFFSET ${offset} ROWS FETCH NEXT ${limit} ROWS ONLY`,
+  boundedSelect: (relation, where, limit) => `SELECT TOP (${limit}) 1 AS one FROM ${relation}${where}`,
+  /* `((DATEPART(WEEKDAY, e) + @@DATEFIRST + 5) % 7) + 1` yields ISO 1=Monday..7=Sunday regardless of @@DATEFIRST. */
+  dateBucket: (e, unit, weekStart) => {
+    const isoDay = `(((DATEPART(WEEKDAY, ${e}) + @@DATEFIRST + 5) % 7) + 1)`;
+    return unit === 'week'
+      ? `CONVERT(VARCHAR(10), DATEADD(DAY, -(${intoWeek(isoDay, weekStartDay(weekStart))}), CAST(${e} AS DATE)), 23)`
+      : unit === 'day'
+        ? `CONVERT(VARCHAR(10), ${e}, 23)`
+        : unit === 'month'
+          ? `CONVERT(VARCHAR(7), ${e}, 23)`
+          : unit === 'quarter'
+            ? `CONCAT(YEAR(${e}), '-Q', DATEPART(QUARTER, ${e}))`
+            : unit === 'year'
+              ? `CAST(YEAR(${e}) AS VARCHAR(4))`
+              : unit === 'weekday'
+                ? `CAST(${isoDay} AS VARCHAR(1))`
+                : `RIGHT('0' + CAST(DATEPART(HOUR, ${e}) AS VARCHAR(2)), 2)`;
+  },
+  text: (e) => `CAST(${e} AS NVARCHAR(MAX))`,
+  concat: (parts) => `CONCAT(${parts.join(', ')})`,
+};
+
+/** ClickHouse style: backtick quoting, `?` placeholders (bound as typed ClickHouse HTTP params), ILIKE, and ISO period labels. */
+export const CLICKHOUSE_STYLE: SqlStyle = {
+  dialect: 'clickhouse',
+  quote: (id) => `\`${id.replace(/`/g, '``')}\``,
+  placeholder: () => '?',
+  likeOp: 'ILIKE',
+  /* ClickHouse `toDayOfWeek(d)` returns 1=Monday..7=Sunday. */
+  dateBucket: (e, unit, weekStart) =>
+    unit === 'week'
+      ? `formatDateTime(subtractDays(toDate(${e}), ${intoWeek(`toDayOfWeek(${e})`, weekStartDay(weekStart))}), '%Y-%m-%d')`
+      : unit === 'quarter'
+        ? `concat(toString(toYear(${e})), '-Q', toString(toQuarter(${e})))`
+        : unit === 'weekday'
+          ? `toString(toDayOfWeek(${e}))`
+          : `formatDateTime(${e}, '${{ day: '%Y-%m-%d', month: '%Y-%m', year: '%Y', hour: '%H' }[unit]}')`,
+  text: (e) => `toString(${e})`,
+  concat: (parts) => `concat(${parts.join(', ')})`,
+  countWhere: (predicate) => `countIf(${predicate})`,
+};
+
 /** One ORDER BY term: an expression and its direction, and the vocabulary it sorts by where it has one. */
 interface OrderTerm {
   expression: string;
@@ -563,9 +680,11 @@ export function buildWhere(
   const operator = (op: string) => `OPERATOR(pg_catalog.${op === '!=' ? '<>' : op})`;
   /* ILIKE … ESCAPE is `~~*` of like_escape, as the parser rewrites it; spelled so, the operator can be named. */
   const pattern = (col: string, name: string) =>
-    style.likeOp === 'ILIKE' && builtin(name)?.text
-      ? `${col} ${operator('~~*')} pg_catalog.like_escape(${next()}, '${LIKE_ESCAPE}')`
-      : `${col} ${style.likeOp} ${next()} ESCAPE '${LIKE_ESCAPE}'`;
+    style.like
+      ? style.like(col, next(), LIKE_ESCAPE)
+      : style.likeOp === 'ILIKE' && builtin(name)?.text
+        ? `${col} ${operator('~~*')} pg_catalog.like_escape(${next()}, '${LIKE_ESCAPE}')`
+        : `${col} ${style.likeOp} ${next()} ESCAPE '${LIKE_ESCAPE}'`;
 
   /* A condition every group holds is said once, before the OR: the same
      rows (AND distributes over OR in SQL's three-valued logic too), and the

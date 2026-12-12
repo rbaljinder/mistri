@@ -46,6 +46,10 @@ import { addHostListener, navPush, portalRoot, shellBody, shellById, shellQuery 
 const sources = { places: [], databases: [] };
 
 /** @typedef {{ kind: string, label: string, search: string, detail?: string, icon?: string, room?: string, run: () => unknown }} PaletteItem */
+/** @typedef {(query: string, signal: AbortSignal) => Promise<PaletteItem[]>} PaletteRecordSearchProvider */
+
+/** @type {PaletteRecordSearchProvider[]} */
+const recordSearchProviders = [];
 
 /**
  * @param {'places' | 'databases'} where @param {() => PaletteItem[]} source
@@ -53,6 +57,29 @@ const sources = { places: [], databases: [] };
  */
 export function addPaletteSource(where, source) {
   sources[where].push(source);
+}
+
+/**
+ * Register a live cross-table record search provider for Workbench `Cmd+K`.
+ * Returns an unsubscribe function so hosts can tear down or swap providers cleanly.
+ * @param {PaletteRecordSearchProvider} fn
+ * @returns {() => void}
+ * @public the database browser's (scripts/boundary/entries.json, "host")
+ */
+export function registerPaletteRecordSearch(fn) {
+  if (!recordSearchProviders.includes(fn)) recordSearchProviders.push(fn);
+  return () => {
+    const at = recordSearchProviders.indexOf(fn);
+    if (at >= 0) recordSearchProviders.splice(at, 1);
+  };
+}
+
+/**
+ * Snapshot of currently registered Workbench palette record search providers.
+ * @returns {PaletteRecordSearchProvider[]}
+ */
+export function paletteRecordSearchProviders() {
+  return [...recordSearchProviders];
 }
 
 /** Everything the palette can take you to, before filtering. */

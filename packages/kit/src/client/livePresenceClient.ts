@@ -12,18 +12,12 @@
  * / `removeHostListener`) so embedded hosts remain isolated.
  */
 import { useEffect, useRef, useState } from 'react';
-import {
-  liveKeyText,
-  liveTabId,
-  setRecordPresenceViewers,
-  subscribePresenceFrames,
-  type LivePresenceViewer,
-} from '@mistriwork/kit/client/liveState.js';
-import { scopeApiRequest } from '@mistriwork/kit/client/requestIdentity.js';
-import { captureSessionIdentity, captureTenantLease } from '@mistriwork/kit/client/sessionIdentity.js';
-import { addHostListener, removeHostListener } from '@mistriwork/kit/client/shellHost.js';
-import { fetchServer } from '@mistriwork/kit/client/transport.js';
-import { PLATFORM_TENANT_ID, TENANT_HTTP_HEADERS } from '../shared/tenantContext.js';
+import { PLATFORM_TENANT_ID } from '@mistriwork/engine/shared/sessionLease.js';
+import { liveKeyText, liveTabId, setRecordPresenceViewers, subscribePresenceFrames, type LivePresenceViewer } from './liveState.js';
+import { scopeApiRequest } from './requestIdentity.js';
+import { captureSessionIdentity, captureTenantLease } from './sessionIdentity.js';
+import { addHostListener, removeHostListener } from './shellHost.js';
+import { fetchServer } from './transport.js';
 
 export type RecordPresenceMode = 'viewing' | 'editing';
 
@@ -51,11 +45,11 @@ function buildPresenceRequest(options: PresenceRequestOptions): { url: string; h
       url: `${PRESENCE_PATH}?${query.toString()}`,
       headers: {
         'content-type': 'application/json',
-        [TENANT_HTTP_HEADERS.account]: account.accountId,
-        [TENANT_HTTP_HEADERS.app]: lease.appId,
-        [TENANT_HTTP_HEADERS.tab]: lease.tabId,
-        [TENANT_HTTP_HEADERS.context]: lease.context,
-        [TENANT_HTTP_HEADERS.revision]: String(lease.revision),
+        'x-mistri-account': account.accountId,
+        'x-mistri-app': lease.appId,
+        'x-mistri-tab': lease.tabId,
+        'x-mistri-context': lease.context,
+        'x-mistri-revision': String(lease.revision),
       },
     };
   }
@@ -131,7 +125,7 @@ function createRecordPresenceSession(options: RecordPresenceSessionOptions): Rec
   let mode: RecordPresenceMode = options.initialMode;
   let stopped = false;
   let leftSent = false;
-  let controller = new AbortController();
+  const controller = new AbortController();
 
   const publish = (viewers: LivePresenceViewer[]) => {
     setRecordPresenceViewers(options.table, options.key, viewers);

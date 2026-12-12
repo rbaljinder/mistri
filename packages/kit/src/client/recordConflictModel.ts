@@ -11,7 +11,7 @@
  * per-field `'yours' | 'theirs'` choices so the retry `/api/update` applies
  * cleanly against the latest server row and version token.
  */
-import type { RecordConflictResolution } from '@mistriwork/kit/client/shellMode.js';
+import type { RecordConflictResolution } from './shellMode.js';
 
 type RecordFieldDiffKind = 'auto_theirs' | 'auto_yours' | 'conflict';
 export type ConflictResolutionChoice = 'yours' | 'theirs';
@@ -120,7 +120,6 @@ export function computeRecordFieldDiffs(
     const theyChanged = !conflictValuesEqual(theirVal, baseVal);
     if (!youChanged && !theyChanged) continue;
 
-    // Both sides independently changed this field to the exact same value: no conflict and no write needed.
     if (youChanged && theyChanged && conflictValuesEqual(yourVal, theirVal)) continue;
 
     const kind: RecordFieldDiffKind = youChanged && theyChanged ? 'conflict' : youChanged ? 'auto_yours' : 'auto_theirs';
@@ -150,12 +149,6 @@ export function computeRecordFieldDiffs(
 
 /**
  * Build the merged retry update payload from 3-way diffs and the reader's per-conflict choices.
- *
- * - Every `auto_yours` field is included in `values` and guarded against `theirs` in `expected`.
- * - Every `conflict` field with choice `'yours'` is included in `values` and guarded against `theirs` in `expected`.
- * - Every `conflict` field with choice `'theirs'` keeps the latest server value (included in `resolved`, omitted from `values`).
- * - Every `auto_theirs` field is preserved from the server (included in `resolved`, omitted from `values`).
- * - `expected` always matches the exact columns written in `values` (Mistri's `expectedCovers` contract).
  */
 export function buildMergedRecordPayload(
   diffResult: RecordFieldDiffResult,

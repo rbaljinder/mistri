@@ -5,14 +5,8 @@
  */
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import {
-  announcePresence,
-  liveKeyText,
-  resetLiveState,
-  setRecordPresenceViewers,
-  type LivePresenceViewer,
-} from '../../../../kit/src/client/liveState.js';
-import { establishSessionIdentity, lockSessionIdentity } from '../../../../kit/src/client/sessionIdentity.js';
+import { announcePresence, liveKeyText, resetLiveState, setRecordPresenceViewers, type LivePresenceViewer } from '../liveState.js';
+import { establishSessionIdentity, lockSessionIdentity } from '../sessionIdentity.js';
 import { RecordPresence, RecordSoftLockBanner } from './RecordPresence.js';
 
 const viewer = (overrides: Partial<LivePresenceViewer> = {}): LivePresenceViewer => ({

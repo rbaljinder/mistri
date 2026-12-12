@@ -1,6 +1,6 @@
 {
   "name": "@mistriwork/kit",
-  "version": "1.13.0",
+  "version": "1.14.0",
   "description": "The shared React client both shells are drawn with: the walk and the address, Grid, Value, the record page, lists, filters and charts.",
   "homepage": "https://mistriwork.dev",
   "bugs": {
@@ -249,9 +249,17 @@
       "mistri-built": "./dist/client/components/Record.js",
       "default": "./src/client/components/Record.tsx"
     },
+    "./client/components/RecordConflictDialog.js": {
+      "mistri-built": "./dist/client/components/RecordConflictDialog.js",
+      "default": "./src/client/components/RecordConflictDialog.tsx"
+    },
     "./client/components/RecordPicker.js": {
       "mistri-built": "./dist/client/components/RecordPicker.js",
       "default": "./src/client/components/RecordPicker.tsx"
+    },
+    "./client/components/RecordPresence.js": {
+      "mistri-built": "./dist/client/components/RecordPresence.js",
+      "default": "./src/client/components/RecordPresence.tsx"
     },
     "./client/components/RecordTrailNav.js": {
       "mistri-built": "./dist/client/components/RecordTrailNav.js",
@@ -653,6 +661,10 @@
       "mistri-built": "./dist/client/insert.js",
       "default": "./src/client/insert.js"
     },
+    "./client/livePresenceClient.js": {
+      "mistri-built": "./dist/client/livePresenceClient.js",
+      "default": "./src/client/livePresenceClient.ts"
+    },
     "./client/liveReads.js": {
       "mistri-built": "./dist/client/liveReads.js",
       "default": "./src/client/liveReads.ts"
@@ -724,6 +736,10 @@
     "./client/recordCompose.js": {
       "mistri-built": "./dist/client/recordCompose.js",
       "default": "./src/client/recordCompose.ts"
+    },
+    "./client/recordConflictModel.js": {
+      "mistri-built": "./dist/client/recordConflictModel.js",
+      "default": "./src/client/recordConflictModel.ts"
     },
     "./client/recordEditValidation.js": {
       "mistri-built": "./dist/client/recordEditValidation.js",
@@ -877,8 +893,8 @@
     "postpack": "node ../../scripts/pack-manifest.mjs restore"
   },
   "dependencies": {
-    "@mistriwork/engine": "1.13.0",
-    "@mistriwork/ui": "1.13.0",
+    "@mistriwork/engine": "1.14.0",
+    "@mistriwork/ui": "1.14.0",
     "intl-messageformat": "12.2.1",
     "qrcode-generator": "^2.0.4"
   },

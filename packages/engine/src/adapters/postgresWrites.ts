@@ -25,7 +25,8 @@ import { buildUpdateGuard } from './scoped/updateGuard.js';
 import * as batchWrites from './postgresBatchWrites.js';
 import { qualified, toJsonSafe } from './postgresValues.js';
 import type { PgQuery } from './postgresPool.js';
-import type { Located, PgColumnRow } from './postgresCatalog.js';
+import { supportsConcurrentQueries, type Located, type PgColumnRow } from './postgresCatalog.js';
+import { RESERVED_SCHEMAS } from './reservedSql.js';
 
 export interface PostgresWriteHost {
   assertTable(id: string, db?: PgQuery): Promise<Located>;
@@ -34,16 +35,42 @@ export interface PostgresWriteHost {
   count(table: string, filter: Filter): Promise<number>;
 }
 
-/** What `update` refuses before it writes, and the values it writes, coerced to their columns. */
-export async function planPostgresUpdate(host: PostgresWriteHost, request: UpdateRequest, read: PgQuery) {
-  const found = await host.assertTable(request.table, read);
+async function loadWriteTableMeta(
+  host: PostgresWriteHost,
+  table: string,
+  read: PgQuery,
+  viewRefusal: (id: string) => string,
+  parallel: boolean,
+): Promise<{ found: Located; id: string; meta: PgColumnRow[] }> {
+  if (parallel) {
+    const dot = table.indexOf('.');
+    const schema = dot === -1 ? 'public' : table.slice(0, dot);
+    const name = dot === -1 ? table : table.slice(dot + 1);
+    if (RESERVED_SCHEMAS.includes(schema)) throw new Refusal('Reserved resources are runtime-only.');
+    const [found, meta] = await Promise.all([host.assertTable(table, read), host.columnsOf(schema, name, read)]);
+    const id = `${found.schema}.${found.name}`;
+    if (found.isView) throw new Refusal(viewRefusal(id));
+    return { found, id, meta };
+  }
+  const found = await host.assertTable(table, read);
   const id = `${found.schema}.${found.name}`;
+  if (found.isView) throw new Refusal(viewRefusal(id));
+  const meta = await host.columnsOf(found.schema, found.name, read);
+  return { found, id, meta };
+}
+
+/** What `update` refuses before it writes, and the values it writes, coerced to their columns. */
+export async function planPostgresUpdate(host: PostgresWriteHost, request: UpdateRequest, read: PgQuery, parallel = false) {
   /* Postgres updates through a simple view, and the update lands on the
      table underneath. Refused: what the editor showed and what changed are
      then two different objects. */
-  if (found.isView) throw new Refusal(`${id} is a view, so no single row can be identified.`);
-
-  const meta = await host.columnsOf(found.schema, found.name, read);
+  const { found, id, meta } = await loadWriteTableMeta(
+    host,
+    request.table,
+    read,
+    (tableId) => `${tableId} is a view, so no single row can be identified.`,
+    parallel,
+  );
   const pk = meta.filter((c) => c.is_pk).map((c) => c.name);
   if (!pk.length) throw new Refusal(`${id} has no primary key, so no single row can be identified.`);
 
@@ -98,7 +125,12 @@ export async function runPostgresUpdate(
 ): Promise<UpdateResult> {
   const transactional = read !== undefined;
   read ??= await host.conn();
-  const { found, meta, pk, applied, deltas } = await planPostgresUpdate(host, request, read);
+  const { found, meta, pk, applied, deltas } = await planPostgresUpdate(
+    host,
+    request,
+    read,
+    !transactional || supportsConcurrentQueries(read),
+  );
   const id = `${found.schema}.${found.name}`;
 
   const filter: Filter = {
@@ -168,12 +200,14 @@ export async function runPostgresUpdate(
 }
 
 /** What `insert` refuses before it writes, and the values it writes, coerced to their columns. */
-export async function planPostgresInsert(host: PostgresWriteHost, request: InsertRequest, read: PgQuery) {
-  const found = await host.assertTable(request.table, read);
-  const id = `${found.schema}.${found.name}`;
-  if (found.isView) throw new Refusal(`${id} is a view. Insert into the table underneath it.`);
-
-  const meta = await host.columnsOf(found.schema, found.name, read);
+export async function planPostgresInsert(host: PostgresWriteHost, request: InsertRequest, read: PgQuery, parallel = false) {
+  const { found, id, meta } = await loadWriteTableMeta(
+    host,
+    request.table,
+    read,
+    (tableId) => `${tableId} is a view. Insert into the table underneath it.`,
+    parallel,
+  );
   const applied: Record<string, string | number | boolean | null> = {};
   for (const [column, raw] of Object.entries(request.values ?? {})) {
     const declared = meta.find((c) => c.name === column);
@@ -193,8 +227,9 @@ export async function runPostgresInsert(
   read?: PgQuery,
   scoped = false,
 ): Promise<InsertResult> {
+  const transactional = read !== undefined;
   read ??= await host.conn();
-  const { found, meta, applied } = await planPostgresInsert(host, request, read);
+  const { found, meta, applied } = await planPostgresInsert(host, request, read, !transactional || supportsConcurrentQueries(read));
 
   const columns = Object.keys(applied);
   const text =
@@ -237,11 +272,13 @@ export async function runPostgresRemove(
 ): Promise<DeleteResult> {
   const transactional = read !== undefined;
   read ??= await host.conn();
-  const found = await host.assertTable(request.table, read);
-  const id = `${found.schema}.${found.name}`;
-  if (found.isView) throw new Refusal(`${id} is a view, so no single row can be identified.`);
-
-  const meta = await host.columnsOf(found.schema, found.name, read);
+  const { found, id, meta } = await loadWriteTableMeta(
+    host,
+    request.table,
+    read,
+    (tableId) => `${tableId} is a view, so no single row can be identified.`,
+    !transactional || supportsConcurrentQueries(read),
+  );
   const pk = meta.filter((c) => c.is_pk).map((c) => c.name);
   if (!pk.length) throw new Refusal(`${id} has no primary key, so no single row can be identified.`);
 

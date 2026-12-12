@@ -329,7 +329,7 @@ export function foldConstants(
 /* ---------- the statement ---------- */
 
 type Dialect = 'sqlite' | 'postgres';
-const dialectOf = (style: SqlStyle): Dialect => style.dialect ?? 'sqlite';
+const dialectOf = (style: SqlStyle): Dialect => (style.dialect === 'postgres' ? 'postgres' : 'sqlite');
 
 /**
  * The expression as SQL on one engine. `column` writes a path the way the

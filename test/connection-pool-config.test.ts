@@ -212,26 +212,11 @@ test('a referenced URL that opens as another engine says its pool has no effect'
   }
 });
 
-test('MySQL and MariaDB URLs are refused before any connection is opened', () => {
+test('MySQL and MariaDB URLs connect lazily to the built-in MySQL adapter', async () => {
   for (const url of ['mysql://u@h/db', 'mariadb://u@h/db']) {
-    assert.throws(() => connect(url), /MySQL is not supported; use PostgreSQL or SQLite/);
-  }
-});
-
-test('a mysql:// connection is refused as MySQL before any password is looked for', async () => {
-  const registry = new Registry();
-  try {
-    /* A user and no password: resolution would say "no password found" first. */
-    const added = registry.add({ name: 'old', url: 'mysql://reader@db.invalid/shop', source: 'config' });
-    await assert.rejects(registry.open(added.id), (err: Error) => {
-      assert.match(err.message, /MySQL is not supported; use PostgreSQL or SQLite\./);
-      assert.doesNotMatch(err.message, /no password found/);
-      return true;
-    });
-    const maria = registry.add({ name: 'older', url: 'mariadb://reader@db.invalid/shop', source: 'config' });
-    await assert.rejects(registry.open(maria.id), /MySQL is not supported/);
-  } finally {
-    await registry.closeAll();
+    const adapter = connect(url);
+    assert.equal(adapter.dialect, 'mysql');
+    await adapter.close();
   }
 });
 

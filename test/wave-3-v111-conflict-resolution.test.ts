@@ -18,7 +18,7 @@ import {
   computeRecordFieldDiffs,
   conflictValuesEqual,
   formatConflictValue,
-} from '../packages/mistri/src/client/recordConflictModel.js';
+} from '@mistriwork/kit/client/recordConflictModel.js';
 import { policyServer } from './support/policyServer.js';
 
 /* ---------- 1. Pure 3-way merge model unit tests ---------- */

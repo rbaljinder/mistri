@@ -1,6 +1,6 @@
 {
   "name": "@mistriwork/engine",
-  "version": "1.13.0",
+  "version": "1.14.0",
   "description": "The engine both products stand on: the adapters (SQLite, Postgres), the catalog, the query language, keyset pages, the HTTP kit and the shared rules. No React.",
   "homepage": "https://mistriwork.dev",
   "bugs": {
@@ -50,6 +50,10 @@
       "mistri-built": "./dist/adapters/catalogSnapshotCache.js",
       "default": "./src/adapters/catalogSnapshotCache.ts"
     },
+    "./adapters/clickhouse.js": {
+      "mistri-built": "./dist/adapters/clickhouse.js",
+      "default": "./src/adapters/clickhouse.ts"
+    },
     "./adapters/commands/canonicalJson.js": {
       "mistri-built": "./dist/adapters/commands/canonicalJson.js",
       "default": "./src/adapters/commands/canonicalJson.ts"
@@ -65,6 +69,10 @@
     "./adapters/connectionBudget.js": {
       "mistri-built": "./dist/adapters/connectionBudget.js",
       "default": "./src/adapters/connectionBudget.ts"
+    },
+    "./adapters/duckdb.js": {
+      "mistri-built": "./dist/adapters/duckdb.js",
+      "default": "./src/adapters/duckdb.ts"
     },
     "./adapters/http/egress.js": {
       "mistri-built": "./dist/adapters/http/egress.js",
@@ -86,6 +94,18 @@
       "mistri-built": "./dist/adapters/layoutRefusal.js",
       "default": "./src/adapters/layoutRefusal.ts"
     },
+    "./adapters/mssql.js": {
+      "mistri-built": "./dist/adapters/mssql.js",
+      "default": "./src/adapters/mssql.ts"
+    },
+    "./adapters/mysql.js": {
+      "mistri-built": "./dist/adapters/mysql.js",
+      "default": "./src/adapters/mysql.ts"
+    },
+    "./adapters/mysqlPool.js": {
+      "mistri-built": "./dist/adapters/mysqlPool.js",
+      "default": "./src/adapters/mysqlPool.ts"
+    },
     "./adapters/net/networkPolicy.js": {
       "mistri-built": "./dist/adapters/net/networkPolicy.js",
       "default": "./src/adapters/net/networkPolicy.ts"
@@ -101,6 +121,22 @@
     "./adapters/poolMetrics.js": {
       "mistri-built": "./dist/adapters/poolMetrics.js",
       "default": "./src/adapters/poolMetrics.ts"
+    },
+    "./adapters/poolRuntime.js": {
+      "mistri-built": "./dist/adapters/poolRuntime.js",
+      "default": "./src/adapters/poolRuntime.ts"
+    },
+    "./adapters/registry.js": {
+      "mistri-built": "./dist/adapters/registry.js",
+      "default": "./src/adapters/registry.ts"
+    },
+    "./adapters/socketSilence.js": {
+      "mistri-built": "./dist/adapters/socketSilence.js",
+      "default": "./src/adapters/socketSilence.ts"
+    },
+    "./adapters/viewCache.js": {
+      "mistri-built": "./dist/adapters/viewCache.js",
+      "default": "./src/adapters/viewCache.ts"
     },
     "./adapters/postgres.js": {
       "mistri-built": "./dist/adapters/postgres.js",
@@ -1080,6 +1116,10 @@
       "mistri-built": "./dist/shared/viewtext.js",
       "default": "./src/shared/viewtext.ts"
     },
+    "./shared/vocabulary.js": {
+      "mistri-built": "./dist/shared/vocabulary.js",
+      "default": "./src/shared/vocabulary.ts"
+    },
     "./shared/weekStart.js": {
       "mistri-built": "./dist/shared/weekStart.js",
       "default": "./src/shared/weekStart.ts"
@@ -1097,6 +1137,22 @@
   },
   "optionalDependencies": {
     "pg": "^8.23.1"
+  },
+  "peerDependencies": {
+    "@duckdb/node-api": ">=1.2.0 || >=2.0.0-0",
+    "mssql": ">=11.0.0",
+    "mysql2": "^3.14.0"
+  },
+  "peerDependenciesMeta": {
+    "@duckdb/node-api": {
+      "optional": true
+    },
+    "mssql": {
+      "optional": true
+    },
+    "mysql2": {
+      "optional": true
+    }
   },
   "engines": {
     "node": ">=24"

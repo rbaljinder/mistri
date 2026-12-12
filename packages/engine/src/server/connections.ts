@@ -19,7 +19,7 @@
  */
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
-import { connectAsync, MYSQL_REFUSAL } from '../adapters/connectAsync.js';
+import { connectAsync } from '../adapters/connectAsync.js';
 import { UNTRUSTED_NETWORK } from '../adapters/net/untrustedDatabase.js';
 import { configLocations } from './config/locations.js';
 import { redact, scrubSecrets } from './connectionRedaction.js';
@@ -654,10 +654,6 @@ export class Registry {
         warning = opened.warning;
         adapter = opened.adapter;
       } else {
-        /* Before any secret is looked for: a mysql:// address has no password worth resolving, and "no password
-           found" said first hid the refusal that is the actual answer. connect() says it again for a reference
-           that only resolves to one. */
-        if (/^(mysql|mariadb):\/\//i.test(entry.config.url)) throw new Error(MYSQL_REFUSAL);
         resolved = await resolveConnection(entry.config.name, entry.config.url, {
           secrets: !entry.untrustedUrl,
           environment: this.environment,
@@ -667,26 +663,32 @@ export class Registry {
         /* A literal URL was checked against its "pool" when the file was
            read; one that was a reference is only known now. Said rather than
            refused: the connection still works, on the default pool. */
-        if (entry.config.pool && !/^postgres(ql)?:\/\//i.test(resolved.url)) {
+        if (entry.config.pool && !/^(?:postgres(?:ql)?|mysql|mariadb|mssql|sqlserver):\/\//i.test(resolved.url)) {
           this.onWarning(
             `"${entry.config.name}" has "pool", which sizes PostgreSQL connections; it names another engine, so "pool" has no effect.`,
           );
         }
         const replicas = entry.config.replicas?.length ? await this.resolveReplicas(entry, resolved.url) : undefined;
+        const sharedPool = entry.config.pool
+          ? {
+              ...(entry.config.pool.read !== undefined ? { readers: entry.config.pool.read } : {}),
+              ...(entry.config.pool.write !== undefined ? { writers: entry.config.pool.write } : {}),
+              ...(entry.config.pool.idleSeconds !== undefined ? { idleSeconds: entry.config.pool.idleSeconds } : {}),
+              ...(entry.config.pool.minIdle !== undefined ? { minIdle: entry.config.pool.minIdle } : {}),
+              ...(entry.config.pool.connectTimeoutMs !== undefined ? { connectTimeoutMs: entry.config.pool.connectTimeoutMs } : {}),
+              ...(entry.config.pool.queryTimeoutMs !== undefined ? { queryTimeoutMs: entry.config.pool.queryTimeoutMs } : {}),
+            }
+          : undefined;
         adapter = await connectAsync(resolved.url, {
           ...(replicas ? { replicas } : {}),
           schemas: entry.config.schemas ?? [],
           label: entry.config.name,
           // An address a browser beyond this machine typed reaches the public network only, with nothing filled in.
           ...(entry.sealed ? { network: UNTRUSTED_NETWORK } : {}),
+          ...(sharedPool ? { pool: sharedPool } : {}),
           postgres: {
             pipelineReads: true,
-            ...(entry.config.pool?.read !== undefined ? { readers: entry.config.pool.read } : {}),
-            ...(entry.config.pool?.write !== undefined ? { writers: entry.config.pool.write } : {}),
-            ...(entry.config.pool?.idleSeconds !== undefined ? { idleSeconds: entry.config.pool.idleSeconds } : {}),
-            ...(entry.config.pool?.minIdle !== undefined ? { minIdle: entry.config.pool.minIdle } : {}),
-            ...(entry.config.pool?.connectTimeoutMs !== undefined ? { connectTimeoutMs: entry.config.pool.connectTimeoutMs } : {}),
-            ...(entry.config.pool?.queryTimeoutMs !== undefined ? { queryTimeoutMs: entry.config.pool.queryTimeoutMs } : {}),
+            ...(sharedPool ?? {}),
           },
         });
       }

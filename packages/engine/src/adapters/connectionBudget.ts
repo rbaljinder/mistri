@@ -53,11 +53,23 @@ export const SMALL_STORE_POOL = Object.freeze({ readers: 1, writers: 1 });
  */
 export const RUNTIME_STORE_POOL = Object.freeze({ readers: 2, writers: 2 });
 
+const DEFAULT_PORTS: Readonly<Record<string, string>> = {
+  'postgres:': '5432',
+  'postgresql:': '5432',
+  'mysql:': '3306',
+  'mariadb:': '3306',
+  'mssql:': '1433',
+  'sqlserver:': '1433',
+  'clickhouse:': '8123',
+  'clickhouses:': '8443',
+};
+
 /** `host:port/database` of a connection string, without its credentials: what two URLs share when they name one database. */
 export function databaseOf(url: string): string {
   try {
     const parsed = new URL(url);
-    return `${parsed.hostname}:${parsed.port || '5432'}${parsed.pathname.replace(/\/+$/, '') || '/'}`;
+    const defaultPort = DEFAULT_PORTS[parsed.protocol.toLowerCase()] ?? '5432';
+    return `${parsed.hostname}:${parsed.port || defaultPort}${parsed.pathname.replace(/\/+$/, '') || '/'}`;
   } catch {
     return url;
   }

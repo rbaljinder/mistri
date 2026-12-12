@@ -87,7 +87,8 @@ import {
   type PostgresReadDependency,
 } from './postgresReadCatalog.js';
 import * as batchWrites from './postgresBatchWrites.js';
-import { isRuntimeRelation, qualified, redact, withBytes, toJsonSafe } from './postgresValues.js';
+import { buildPgRows, isRuntimeRelation, qualified, redact, withBytes, toJsonSafe } from './postgresValues.js';
+import { supportsArrayRowMode } from './postgresPrepared.js';
 import { beginWriteCapture, capturesWrites, committedWriteCapture, finishWriteCapture } from './writeCapture.js';
 import {
   lendStoreHost,
@@ -96,7 +97,7 @@ import {
   type PostgresTransactionJournal,
   type StoreMeta,
 } from './storeHost.js';
-import type { DatabaseSchema } from '../shared/schema.js';
+import { findTable, type DatabaseSchema, type TableMeta } from '../shared/schema.js';
 import { markFixedViewCatalog, type ViewDef } from '../shared/view.js';
 import type { BreakdownDef } from '../shared/breakdown.js';
 import { PgConnectionManager, sharedPgConnections, type PgConnectionOptions, type PgQuery, type SharedPoolShape } from './postgresPool.js';
@@ -145,6 +146,16 @@ export type { PostgresReadSnapshot } from './postgresReadSnapshot.js';
 export type { PostgresTransactionVerifier } from './postgresTransactionOpening.js';
 
 const SCOPED_CATALOG_DIGEST = postgresCatalogDigestStatement(SYSTEM_SCHEMAS);
+
+const pgQuotedColumns = new WeakMap<TableMeta, string>();
+function quotedPgColumns(table: TableMeta): string {
+  let cached = pgQuotedColumns.get(table);
+  if (cached === undefined) {
+    cached = table.columns.map((c) => POSTGRES_STYLE.quote(c.name)).join(', ');
+    pgQuotedColumns.set(table, cached);
+  }
+  return cached;
+}
 
 /* Every adapter of one database in this process describes the same catalog, and a tenant App's start made a dozen
    of them, each describing it afresh in a snapshot of its own: startup's two checks, its trial enrollment and the
@@ -284,8 +295,24 @@ export class PostgresAdapter implements Adapter {
     return isPostgresVerifiedCommandSource(this) && pinnedReaders.get(this) === this.connections;
   }
 
+  /** Static dialect capabilities for PostgreSQL. */
+  dialectCapabilities() {
+    return {
+      supportsExplainJson: true,
+      supportsReturning: true,
+      supportsConcurrentIndex: true,
+      supportsSsh: true,
+      supportsWrites: true,
+    } as const;
+  }
+
   /** The pools' meters, for the operator surface. */
   poolStats(): readonly PoolRoleStats[] {
+    return this.connections.stats();
+  }
+
+  /** Alias of `poolStats()` for uniform pool telemetry inspection. */
+  poolMetrics(): readonly PoolRoleStats[] {
     return this.connections.stats();
   }
 
@@ -613,10 +640,16 @@ export class PostgresAdapter implements Adapter {
       // Resolve the reader per operation so capabilities cannot bypass shutdown.
       const db = await this.conn();
       const started = performance.now();
-      const result = await db.query(compiled.text, compiled.params);
+      const useArrayMode = supportsArrayRowMode(db);
+      const result = useArrayMode
+        ? await db.query({ text: compiled.text, values: compiled.params, rowMode: 'array' })
+        : await db.query(compiled.text, compiled.params);
+      const columns = result.fields.map((field) => field.name);
       return {
-        columns: result.fields.map((field) => field.name),
-        rows: result.rows.map(hint?.binary ? withBytes : toJsonSafe),
+        columns,
+        rows: useArrayMode
+          ? buildPgRows(result.rows, columns, hint?.binary === true)
+          : (result.rows as Record<string, unknown>[]).map(hint?.binary ? withBytes : toJsonSafe),
         ms: Math.round(performance.now() - started),
         sql: { text: compiled.text, params: compiled.params },
       };
@@ -657,13 +690,20 @@ export class PostgresAdapter implements Adapter {
     const where = readsCatalog(request.filter)
       ? await this.whereOf(request.table, qualified, request.filter)
       : buildWhere(request.filter, POSTGRES_STYLE);
-    const cols = request.columns?.length ? request.columns.map((c) => POSTGRES_STYLE.quote(c)).join(', ') : '*';
-    const order = orderClause(
-      request.orderBy,
-      request.orderBy?.length ? (await this.schema()).tables.find((t) => t.id === request.table) : undefined,
-      POSTGRES_STYLE,
-      where.params.length + 1,
-    );
+    const cachedMeta = this.cachedSchema
+      ? (findTable(this.cachedSchema, request.table) ?? findTable(this.cachedSchema, `${schema}.${name}`))
+      : undefined;
+    /* Expand bare `SELECT *` to explicit catalog columns on warm reads so direct
+       clients can cache named prepared statements (`postgresPrepared.ts` skips
+       wildcard projections to avoid 0A000 plan invalidation after DDL). */
+    const autoExpanded = Boolean(read && !request.columns?.length && cachedMeta?.columns.length);
+    const cols = request.columns?.length
+      ? request.columns.map((c) => POSTGRES_STYLE.quote(c)).join(', ')
+      : autoExpanded
+        ? quotedPgColumns(cachedMeta!)
+        : '*';
+    const orderTable = request.orderBy?.length ? (cachedMeta ?? findTable(await this.schema(), request.table)) : undefined;
+    const order = orderClause(request.orderBy, orderTable, POSTGRES_STYLE, where.params.length + 1);
     /* Every read is bounded. There is no code path that reaches the database
        without a LIMIT, including one that forgot to ask for one. */
     const limit = clampLimit(request.limit);
@@ -671,24 +711,42 @@ export class PostgresAdapter implements Adapter {
        started, which is the one thing Postgres needs that SQLite does not. */
     const n = where.params.length + order.params.length;
     const lanes = request.lanes;
-    const text = lanes
-      ? lanesStatement(
-          POSTGRES_STYLE,
-          { columns: cols, source: `${qualified}${where.text}`, lane: POSTGRES_STYLE.quote(lanes.by), order: order.text },
-          n,
-        )
-      : `SELECT ${cols} FROM ${qualified}${where.text}${order.text} LIMIT $${n + 1} OFFSET $${n + 2}`;
+    const buildText = (projection: string) =>
+      lanes
+        ? lanesStatement(
+            POSTGRES_STYLE,
+            { columns: projection, source: `${qualified}${where.text}`, lane: POSTGRES_STYLE.quote(lanes.by), order: order.text },
+            n,
+          )
+        : `SELECT ${projection} FROM ${qualified}${where.text}${order.text} LIMIT $${n + 1} OFFSET $${n + 2}`;
+    let text = buildText(cols);
     const params = [...where.params, ...order.params, ...(lanes ? [clampLimit(lanes.limit)] : []), limit, clampOffset(request.offset)];
 
+    const useArrayMode = supportsArrayRowMode(db);
+    const runQuery = (sql: string) => (useArrayMode ? db.query({ text: sql, values: params, rowMode: 'array' }) : db.query(sql, params));
     const started = performance.now();
-    const result = await db.query(text, params);
+    let result: Awaited<ReturnType<typeof runQuery>>;
+    try {
+      result = await runQuery(text);
+    } catch (error) {
+      if (autoExpanded && (error as { code?: unknown } | null)?.code === '42703') {
+        this.cachedSchema = null;
+        text = buildText('*');
+        result = await runQuery(text);
+      } else {
+        throw error;
+      }
+    }
     const ms = Math.round(performance.now() - started);
 
+    // Taking columns from `fields` rather than the first row means an empty
+    // result still renders its headers instead of collapsing to nothing.
+    const columns = result.fields.map((f) => f.name);
     const answer = {
-      // Taking columns from `fields` rather than the first row means an empty
-      // result still renders its headers instead of collapsing to nothing.
-      columns: result.fields.map((f) => f.name),
-      rows: result.rows.map(request.binary ? withBytes : toJsonSafe),
+      columns,
+      rows: useArrayMode
+        ? buildPgRows(result.rows, columns, request.binary === true)
+        : (result.rows as Record<string, unknown>[]).map(request.binary ? withBytes : toJsonSafe),
       ms,
       sql: { text, params },
     };
@@ -1322,7 +1380,7 @@ export class PostgresAdapter implements Adapter {
     const dot = id.indexOf('.');
     const schema = dot === -1 ? 'public' : id.slice(0, dot);
     if (RESERVED_SCHEMAS.includes(schema)) throw new Refusal('Reserved resources are runtime-only.');
-    const known = this.cachedSchema?.tables.find((table) => table.id === id);
+    const known = this.cachedSchema ? findTable(this.cachedSchema, id) : undefined;
     if (known?.schema && !RESERVED_SCHEMAS.includes(known.schema)) {
       return { schema: known.schema, name: known.name, kind: known.isView ? 'v' : 'r', isView: known.isView };
     }

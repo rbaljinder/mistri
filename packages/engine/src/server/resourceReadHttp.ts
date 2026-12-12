@@ -1,4 +1,5 @@
-import { ANSI_STYLE, POSTGRES_STYLE, type Adapter, type Filter, type SqlStyle } from '../adapters/adapter.js';
+import { type Adapter, type Filter, type SqlStyle } from '../adapters/adapter.js';
+import { styleForDialect } from '../adapters/registry.js';
 import { findTable, tableDialect, type DatabaseSchema, type Order } from '../shared/schema.js';
 import type { Condition } from '../shared/filter.js';
 import { andQuery, parseQuery, explain, type QueryPerson } from '../shared/query.js';
@@ -831,8 +832,7 @@ async function runViewForBar(
  * @public the database browser's (scripts/boundary/entries.json, "host")
  */
 export function styleFor(schema: DatabaseSchema): SqlStyle {
-  if (schema.dialect === 'postgres') return POSTGRES_STYLE;
-  return ANSI_STYLE;
+  return styleForDialect(schema.dialect);
 }
 
 /**

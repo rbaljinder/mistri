@@ -41,10 +41,20 @@ import { addHostListener, removeHostListener } from '@mistriwork/kit/client/shel
 /* A command's form is a dialog opened by a click: its chunk is fetched then, not with the first page. */
 const CommandForm = onDemand(() => import('./CommandForm.js'), 'CommandForm', { quiet: true });
 /* Live record presence pill and soft-lock banner: fetched on demand only on record pages where live presence is active. */
-export const LazyRecordPresence = onDemand(() => import('./RecordPresence.js'), 'RecordPresence', { quiet: true });
-export const LazyRecordSoftLockBanner = onDemand(() => import('./RecordPresence.js'), 'RecordSoftLockBanner', { quiet: true });
+export const LazyRecordPresence = onDemand(() => import('@mistriwork/kit/client/components/RecordPresence.js'), 'RecordPresence', {
+  quiet: true,
+});
+export const LazyRecordSoftLockBanner = onDemand(
+  () => import('@mistriwork/kit/client/components/RecordPresence.js'),
+  'RecordSoftLockBanner',
+  { quiet: true },
+);
 /* 3-way conflict resolution modal: fetched on demand only when a record save hits a 409 conflict. */
-export const LazyRecordConflictDialog = onDemand(() => import('./RecordConflictDialog.js'), 'RecordConflictDialog', { quiet: true });
+export const LazyRecordConflictDialog = onDemand(
+  () => import('@mistriwork/kit/client/components/RecordConflictDialog.js'),
+  'RecordConflictDialog',
+  { quiet: true },
+);
 
 export type { ActionBarProps } from '@mistriwork/kit/client/components/pageContext.js';
 

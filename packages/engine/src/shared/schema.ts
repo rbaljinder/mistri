@@ -386,7 +386,7 @@ export interface DatabaseSchema {
 }
 
 /** `http` is an API read through its description (src/adapters/http), not a database: no SQL reaches it. */
-export type Dialect = 'postgres' | 'sqlite' | 'mssql' | 'http';
+export type Dialect = 'postgres' | 'sqlite' | 'mysql' | 'duckdb' | 'mssql' | 'clickhouse' | 'http';
 
 /** Diagrams and exports also accept authored shapes without introspection
     metadata: the tables and keys, the rest optional. Named for what it is —

@@ -2,13 +2,13 @@
  * 3-way field-level conflict diff & merge dialog rendered when a record save
  * fails with HTTP 409 (optimistic concurrency conflict).
  *
- * Uses `@mistriwork/ui` `Modal` and `Button` primitives and reads every word
- * from the copy catalog so themes, control kits, and translations stay aligned.
+ * Exported from `@mistriwork/kit/client/components/RecordConflictDialog.js` so
+ * both Mistri Apps and the `tablewalk` Workbench share 3-way conflict merges.
  */
 import { useEffect, useMemo, useState } from 'react';
-import type { RecordConflictDialogProps } from '@mistriwork/kit/client/shellMode.js';
 import { Button } from '@mistriwork/ui/Button.js';
 import { Modal } from '@mistriwork/ui/Modal.js';
+import type { RecordConflictDialogProps } from '../shellMode.js';
 import {
   buildMergedRecordPayload,
   computeRecordFieldDiffs,
@@ -45,7 +45,6 @@ export function RecordConflictDialog({
     Object.fromEntries(diffResult.conflicts.map((diff) => [diff.field, 'yours' as const])),
   );
 
-  // Keep choices aligned when a newer server conflict refreshes `theirs` in place.
   useEffect(() => {
     setChoices((prev) => {
       const next: Record<string, ConflictResolutionChoice> = {};

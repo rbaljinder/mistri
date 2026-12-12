@@ -29,6 +29,10 @@ import type { TriggerKeyFacts } from './scoped/triggerEffects.js';
    and server code keep reaching them through this contract. */
 export {
   ANSI_STYLE,
+  CLICKHOUSE_STYLE,
+  DUCKDB_STYLE,
+  MSSQL_STYLE,
+  MYSQL_STYLE,
   OPS,
   POSTGRES_STYLE,
   buildWhere,
@@ -131,7 +135,9 @@ export function lanesStatement(
     `${parts.prefix ?? ''}SELECT ${parts.columns} FROM (SELECT ${rows}.*, ROW_NUMBER() OVER (PARTITION BY ${rows}.${parts.lane}${parts.order}) AS ${number}` +
     ` FROM (SELECT * FROM ${parts.source}) AS ${rows}) AS ${lanes}` +
     ` WHERE ${lanes}.${number} <= ${style.placeholder(n + 1)} ORDER BY ${lanes}.${number}` +
-    ` LIMIT ${style.placeholder(n + 2)} OFFSET ${style.placeholder(n + 3)}`
+    (style.pageClause
+      ? style.pageClause(style.placeholder(n + 2), style.placeholder(n + 3))
+      : ` LIMIT ${style.placeholder(n + 2)} OFFSET ${style.placeholder(n + 3)}`)
   );
 }
 
@@ -413,11 +419,12 @@ export interface ProfileLimits {
  */
 export function refuseStacked(text: string, dialect: DatabaseSchema['dialect'] = 'postgres'): string | null {
   const postgres = dialect === 'postgres';
+  const mysql = dialect === 'mysql';
   let i = 0;
   const n = text.length;
   /* A quoted run that starts at `i`, read to just past its close. A doubled
      close is an escaped close; a backslash escapes only where the dialect
-     says so (Postgres's E'…'). Everywhere else a backslash is a character:
+     says so (Postgres's E'…', MySQL strings). Everywhere else a backslash is a character:
      Postgres (standard-conforming strings, the default since 9.1) and SQLite
      both read `'\'` as a one-character string, and reading it as an escape
      would scan `'\'; drop table x; --'` as one long string. */
@@ -444,12 +451,12 @@ export function refuseStacked(text: string, dialect: DatabaseSchema['dialect'] =
     const ch = text[i];
 
     // Line comment, to end of line.
-    if (ch === '-' && text[i + 1] === '-') {
+    if ((ch === '-' && text[i + 1] === '-') || (mysql && ch === '#')) {
       const nl = text.indexOf('\n', i);
       i = nl < 0 ? n : nl + 1;
       continue;
     }
-    // Block comment. Postgres nests them; SQLite ends at the first close.
+    // Block comment. Postgres nests them; SQLite/MySQL/others end at the first close.
     if (ch === '/' && text[i + 1] === '*') {
       let depth = 1;
       i += 2;
@@ -498,12 +505,12 @@ export function refuseStacked(text: string, dialect: DatabaseSchema['dialect'] =
         continue;
       }
     }
-    // A backquote quotes a name in SQLite and is an operator character in Postgres.
+    // A backquote quotes a name in SQLite/MySQL/ClickHouse and is an operator character in Postgres.
     if (ch === "'" || ch === '"' || (ch === '`' && !postgres)) {
-      quoted(ch, false);
+      quoted(ch, mysql && (ch === "'" || ch === '"'));
       continue;
     }
-    if (ch === '[' && !postgres) {
+    if (ch === '[' && (dialect === 'sqlite' || dialect === 'mssql')) {
       quoted(']', false);
       continue;
     }
@@ -1088,8 +1095,25 @@ export interface RolePrivileges {
   create: boolean;
 }
 
+/** Static dialect capabilities so callers avoid hardcoded `dialect === ...` switches. */
+export interface DialectCapabilities {
+  /** Supports structured JSON query plan output (`EXPLAIN (FORMAT JSON)`, `EXPLAIN FORMAT=JSON`, `EXPLAIN json = 1`). */
+  readonly supportsExplainJson: boolean;
+  /** Supports `RETURNING` clauses on DML writes (`INSERT/UPDATE ... RETURNING`). */
+  readonly supportsReturning: boolean;
+  /** Supports online non-blocking index builds (`CREATE INDEX CONCURRENTLY`). */
+  readonly supportsConcurrentIndex: boolean;
+  /** Supports remote TCP / SSH tunnel connections (false for local file engines). */
+  readonly supportsSsh: boolean;
+  /** Adapter implements structured writes (`insert`, `update`, `remove`, `transaction`). */
+  readonly supportsWrites: boolean;
+}
+
 export interface Adapter {
   readonly dialect: DatabaseSchema['dialect'];
+
+  /** Static dialect capabilities so callers do not switch on dialect names directly. */
+  dialectCapabilities?(): DialectCapabilities;
 
   /** Optional explicit capability, never fall back to ordinary reads when absent.
    * This read-only foundation does not authorize writes or resolve identity. */
@@ -1141,6 +1165,12 @@ export interface Adapter {
    * Absent where the adapter keeps no pool: SQLite, an HTTP source.
    */
   poolStats?(): readonly PoolRoleStats[];
+
+  /**
+   * Alias of `poolStats()` for pool telemetry consumers inspecting pooled
+   * adapters (PostgreSQL, MySQL, SQL Server) uniformly.
+   */
+  poolMetrics?(): readonly PoolRoleStats[];
 
   /**
    * What the database thinks a table holds, without counting.
