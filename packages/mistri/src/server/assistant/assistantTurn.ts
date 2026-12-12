@@ -11,6 +11,7 @@
  * is kept exactly as it came, thinking and its signatures too, so every call
  * after the first is the previous one's prefix.
  */
+import { inSpan } from '@mistriwork/engine/adapters/telemetry/trace.js';
 import { DEFAULT_ASSISTANT_STEPS, resolveAgentAssistant, type AppAssistant, type AppAssistantAgent } from '../../shared/appAssistant.js';
 import type { AssistantAttachment, AssistantAttachmentMeta } from '../../shared/appAssistantAttachments.js';
 import { estimateModelCostUsd } from '../../shared/appAssistantRouting.js';
@@ -651,37 +652,60 @@ export async function continueTurn(context: TurnContext): Promise<ConversationSt
       streamed = '';
       const reasoningDurations: Array<number | undefined> = [];
       const emittedPartialBlocks = new Map<string, string>();
-      const reply = await context.model.stream(
+      const reply = await inSpan(
+        `gen_ai.chat ${context.assistant.model}`,
         {
-          model: context.assistant.model,
-          system: context.system,
-          tools: context.tools,
-          messages: messagesOf(events, context.assistant.model, context.attachments),
-          maxTokens: MAX_OUTPUT,
-          ...(effort ? { effort } : {}),
-          ...(last ? { answerOnly: true as const } : {}),
-        },
-        {
-          onText: (delta) => {
-            streamed += delta;
-            emit('text', { delta });
-          },
-          onReasoning: (event) => {
-            if (event.done) reasoningDurations.push(event.durationMs);
-            if (!showReasoning) return;
-            emit('reasoning', { ...event, id: `s${step}_${event.id}` });
-          },
-          onToolDelta: (event) => {
-            if (event.name !== 'show') return;
-            const partial = partialBlockFromJson(context.assistant, event.inputJson);
-            if (!partial) return;
-            const sig = JSON.stringify(partial);
-            if (emittedPartialBlocks.get(event.id) === sig) return;
-            emittedPartialBlocks.set(event.id, sig);
-            emit('block_delta', { id: event.id, block: partial, streaming: true });
+          kind: 'client',
+          attributes: {
+            'gen_ai.operation.name': 'chat',
+            'gen_ai.request.model': context.assistant.model,
+            'gen_ai.step': step,
           },
         },
-        session.signal,
+        async (span) => {
+          const out = await context.model.stream(
+            {
+              model: context.assistant.model,
+              system: context.system,
+              tools: context.tools,
+              messages: messagesOf(events, context.assistant.model, context.attachments),
+              maxTokens: MAX_OUTPUT,
+              ...(effort ? { effort } : {}),
+              ...(last ? { answerOnly: true as const } : {}),
+            },
+            {
+              onText: (delta) => {
+                streamed += delta;
+                emit('text', { delta });
+              },
+              onReasoning: (event) => {
+                if (event.done) reasoningDurations.push(event.durationMs);
+                if (!showReasoning) return;
+                emit('reasoning', { ...event, id: `s${step}_${event.id}` });
+              },
+              onToolDelta: (event) => {
+                if (event.name !== 'show') return;
+                const partial = partialBlockFromJson(context.assistant, event.inputJson);
+                if (!partial) return;
+                const sig = JSON.stringify(partial);
+                if (emittedPartialBlocks.get(event.id) === sig) return;
+                emittedPartialBlocks.set(event.id, sig);
+                emit('block_delta', { id: event.id, block: partial, streaming: true });
+              },
+            },
+            session.signal,
+          );
+          const costUsd = estimateModelCostUsd(context.assistant.model, out.usage);
+          span.setAttributes({
+            'gen_ai.response.finish_reason': out.stopReason,
+            'gen_ai.usage.input_tokens': out.usage.input,
+            'gen_ai.usage.output_tokens': out.usage.output,
+            ...(out.usage.cacheRead ? { 'gen_ai.usage.cache_read_input_tokens': out.usage.cacheRead } : {}),
+            ...(out.usage.cacheWrite ? { 'gen_ai.usage.cache_creation_input_tokens': out.usage.cacheWrite } : {}),
+            ...(costUsd > 0 ? { 'gen_ai.usage.cost_usd': Math.round(costUsd * 1_000_000) / 1_000_000 } : {}),
+          });
+          return out;
+        },
       );
       spent += turnWeight(reply.usage);
       await context.store.spend(context.owner, today(), total(reply.usage), costMicrosOf(context.assistant.model, reply.usage));
@@ -719,7 +743,11 @@ export async function continueTurn(context: TurnContext): Promise<ConversationSt
         if (session.signal.aborted) break;
         emit('running', { id: use.id, tool: use.name, label: runningLabel(use.name, use.input) });
         if (use.name === 'delegate') {
-          const delegated = await runDelegation(context, use, spent, 1);
+          const delegated = await inSpan(
+            'gen_ai.tool delegate',
+            { kind: 'internal', attributes: { 'gen_ai.operation.name': 'execute_tool', 'gen_ai.tool.name': 'delegate' } },
+            () => runDelegation(context, use, spent, 1),
+          );
           spent += delegated.spent;
           results.push({
             id: use.id,
@@ -739,7 +767,22 @@ export async function continueTurn(context: TurnContext): Promise<ConversationSt
           results.push({ id: use.id, content: refusal, isError: true });
           continue;
         }
-        const answer = await answerTool(session, use.name, use.input, use.id);
+        const answer = await inSpan(
+          `gen_ai.tool ${use.name}`,
+          {
+            kind: 'internal',
+            attributes: {
+              'gen_ai.operation.name': 'execute_tool',
+              'gen_ai.tool.name': use.name,
+            },
+          },
+          async (toolSpan) => {
+            const out = await answerTool(session, use.name, use.input, use.id);
+            if (out.isError) toolSpan.fail('tool_error');
+            if (out.proposal) toolSpan.setAttribute('gen_ai.tool.proposed', true);
+            return out;
+          },
+        );
         if (answer.proposal) proposed = true;
         results.push({
           id: use.id,

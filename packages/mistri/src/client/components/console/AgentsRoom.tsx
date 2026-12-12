@@ -209,7 +209,7 @@ export default function AgentsRoom({ props }: { props: { endpoint: string } }) {
   );
 }
 
-function AgentsPanel({
+export function AgentsPanel({
   request,
   appId,
   view,
@@ -726,9 +726,32 @@ function InventoryView({ inventory }: { inventory: AgentInventory }) {
   );
 }
 
+function evalBaselineDeltas(evals: readonly EvalScorecard[]): Map<string, { readonly passRatePp: number; readonly avgScorePp: number }> {
+  const bySuite = new Map<string, EvalScorecard[]>();
+  for (const card of evals) {
+    const list = bySuite.get(card.suite) ?? [];
+    list.push(card);
+    bySuite.set(card.suite, list);
+  }
+  const deltas = new Map<string, { readonly passRatePp: number; readonly avgScorePp: number }>();
+  for (const list of bySuite.values()) {
+    const ordered = [...list].sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
+    for (let i = 1; i < ordered.length; i++) {
+      const prev = ordered[i - 1]!;
+      const cur = ordered[i]!;
+      deltas.set(`${cur.suite}:${cur.runId}`, {
+        passRatePp: Math.round((cur.passRate - prev.passRate) * 1000) / 10,
+        avgScorePp: Math.round((cur.avgScore - prev.avgScore) * 1000) / 10,
+      });
+    }
+  }
+  return deltas;
+}
+
 function EvalsView({ evals }: { evals: readonly EvalScorecard[] }) {
   useMessageLanguage();
   const format = useFormat();
+  const deltas = useMemo(() => evalBaselineDeltas(evals), [evals]);
   if (!evals.length) return <EmptyState title={say('noEvals')} description={say('noEvalsDetail')} />;
   return (
     <Card title={say('evalsTitle')}>
@@ -751,36 +774,54 @@ function EvalsView({ evals }: { evals: readonly EvalScorecard[] }) {
               <th scope="col" className="console-num">
                 {say('colAvgScore')}
               </th>
+              <th scope="col">{say('colDelta')}</th>
               <th scope="col">{say('colResult')}</th>
             </tr>
           </thead>
           <tbody>
-            {evals.map((card) => (
-              <tr key={`${card.suite}:${card.runId}`}>
-                <td>
-                  <span className="console-strong">{card.suite}</span>
-                  {card.agentId && (
-                    <span className="console-work-source">
-                      <code className="console-code">{card.agentId}</code>
-                    </span>
-                  )}
-                </td>
-                <td className="console-wide">
-                  <code className="console-code">{card.runId}</code>
-                </td>
-                <td>
-                  <When at={card.timestamp} />
-                </td>
-                <td className="console-num">{format.percent(card.passRate * 100)}</td>
-                <td className="console-num">{say('passedRatio', { passed: card.passed, total: card.total })}</td>
-                <td className="console-num">{format.percent(card.avgScore * 100)}</td>
-                <td>
-                  <Badge tone={card.regression ? 'critical' : 'good'} dot pill>
-                    {card.regression ? say('evalRegression') : say('evalPass')}
-                  </Badge>
-                </td>
-              </tr>
-            ))}
+            {evals.map((card) => {
+              const key = `${card.suite}:${card.runId}`;
+              const diff = deltas.get(key);
+              const deltaTone: ToneName = !diff || diff.passRatePp === 0 ? 'neutral' : diff.passRatePp > 0 ? 'good' : 'critical';
+              return (
+                <tr key={key}>
+                  <td>
+                    <span className="console-strong">{card.suite}</span>
+                    {card.agentId && (
+                      <span className="console-work-source">
+                        <code className="console-code">{card.agentId}</code>
+                      </span>
+                    )}
+                  </td>
+                  <td className="console-wide">
+                    <code className="console-code">{card.runId}</code>
+                  </td>
+                  <td>
+                    <When at={card.timestamp} />
+                  </td>
+                  <td className="console-num">{format.percent(card.passRate * 100)}</td>
+                  <td className="console-num">{say('passedRatio', { passed: card.passed, total: card.total })}</td>
+                  <td className="console-num">{format.percent(card.avgScore * 100)}</td>
+                  <td>
+                    {diff ? (
+                      <Badge tone={deltaTone} pill>
+                        {say('evalDeltaPp', {
+                          sign: diff.passRatePp > 0 ? '+' : '',
+                          pp: diff.passRatePp.toFixed(1),
+                        })}
+                      </Badge>
+                    ) : (
+                      <span className="console-faint">{say('evalBaseline')}</span>
+                    )}
+                  </td>
+                  <td>
+                    <Badge tone={card.regression ? 'critical' : 'good'} dot pill>
+                      {card.regression ? say('evalRegression') : say('evalPass')}
+                    </Badge>
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>

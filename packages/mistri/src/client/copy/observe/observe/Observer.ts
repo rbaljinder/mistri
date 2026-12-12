@@ -89,4 +89,6 @@ export const say = defineMessages({
   access: 'Access',
   devOnly: 'Dev only · this machine · in memory',
   clear: 'Clear',
+  genAiTokens: '{input}→{output} tok',
+  genAiTokensCost: '{input}→{output} tok · ${cost}',
 });
