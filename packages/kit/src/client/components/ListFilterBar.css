@@ -11,7 +11,7 @@
   border-bottom-color: var(--accent);
 }
 .applist-controls .tab:is([aria-selected="true"], [aria-pressed="true"]) .tab-count {
-  color: var(--accent-ink);
+  color: inherit;
   font-weight: 600;
 }
 .applist-controls .tab-count { font-variant-numeric: tabular-nums; }

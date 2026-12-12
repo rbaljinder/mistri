@@ -685,6 +685,7 @@ test('provisional experiment evidence shows maturity and delivery blockers witho
   // Each variant on one scale: its rate, its interval, and its lift against control.
   expect(screen.getByText('Baseline')).toBeInTheDocument();
   expect(screen.getByText('+20.00 pts')).toBeInTheDocument();
+  expect(screen.getByText('95% Confidence Interval')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Record and apply winner' })).toBeDisabled();
   expect(screen.getByText(/Exposures measure feature consumption/)).toBeInTheDocument();
 });

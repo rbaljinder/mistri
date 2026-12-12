@@ -231,7 +231,10 @@ export function TreeList({ table, spec, entry, interactive = true, label, refere
               aria-selected={node === current}
               tabIndex={node === current ? 0 : -1}
               className="tree-item"
-              style={{ paddingInlineStart: `${(node.depth - 1) * 20 + 4}px` }}
+              style={{
+                paddingInlineStart: `${(node.depth - 1) * 20 + 4}px`,
+                ['--tree-depth' as string]: node.depth - 1,
+              }}
               onFocus={() => setActive(node.id)}
               data-key={bulkKey(table, node.key)}
             >

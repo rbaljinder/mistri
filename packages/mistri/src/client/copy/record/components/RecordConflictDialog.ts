@@ -7,6 +7,7 @@ export const say = defineMessages({
   subtitleVersion:
     'Someone else saved version {version} of this {table} while you were editing. Choose which values to keep before saving.',
   conflictCount: { one: '{count} conflicting field', other: '{count} conflicting fields' },
+  autoMergedSummary: { one: '{count} auto-merged field ({fields})', other: '{count} auto-merged fields ({fields})' },
   noFieldConflicts: 'No fields conflict directly, but the record changed on the server while you were editing.',
   keepMine: 'Keep mine',
   takeTheirs: 'Take theirs',

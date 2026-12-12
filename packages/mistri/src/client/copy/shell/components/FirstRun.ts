@@ -5,4 +5,6 @@ export const say = defineMessages({
   getStarted: 'Get started',
   done: '(done)',
   open: 'Open',
+  progressCount: '{done} of {total} completed',
+  progressLabel: 'Setup progress',
 });

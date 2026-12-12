@@ -15,13 +15,14 @@
   .record-conflict-title {
     margin: 0;
     color: var(--ink);
-    font: 600 var(--text-lg)/1.3 var(--sans);
+    font: 600 var(--text-xl)/1.25 var(--sans);
+    letter-spacing: var(--track-title);
   }
 
   .record-conflict-subtitle {
     margin: 0;
     color: var(--ink-muted);
-    font: 400 var(--text-sm)/1.45 var(--sans);
+    font: 400 var(--text-sm)/1.5 var(--sans);
   }
 
   .record-conflict-toolbar {
@@ -29,14 +30,32 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: var(--space-2);
-    padding-bottom: var(--space-3);
+    gap: var(--space-3);
+    padding: var(--space-3) 0;
+    border-top: 1px solid var(--line);
     border-bottom: 1px solid var(--line);
   }
 
+  .record-conflict-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+
   .record-conflict-count {
-    color: var(--status-warning);
+    color: var(--ink);
     font: 600 var(--text-sm)/1.3 var(--sans);
+  }
+
+  .record-conflict-sep {
+    color: var(--ink-subtle);
+  }
+
+  .record-conflict-auto-summary {
+    color: var(--ink-muted);
+    font: 400 var(--text-sm)/1.3 var(--sans);
   }
 
   .record-conflict-bulk {
@@ -48,23 +67,23 @@
 
   .record-conflict-body {
     display: grid;
-    gap: var(--space-3);
+    gap: var(--space-3h);
     max-height: 55dvh;
     overflow-y: auto;
+    padding-block: var(--space-1);
   }
 
   .record-conflict-list {
     display: grid;
-    gap: var(--space-3);
+    gap: var(--space-3h);
   }
 
   .record-conflict-field {
     display: grid;
-    gap: var(--space-2h);
-    padding: var(--space-3);
     border: 1px solid var(--line);
-    border-radius: var(--radius);
-    background: var(--raised);
+    border-radius: var(--radius-panel, var(--radius));
+    background: var(--surface);
+    overflow: hidden;
   }
 
   .record-conflict-field-head {
@@ -73,6 +92,9 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--space-2);
+    padding: var(--space-2h) var(--space-4);
+    border-bottom: 1px solid var(--line);
+    background: var(--raised);
   }
 
   .record-conflict-field-label {
@@ -86,41 +108,80 @@
     gap: var(--space-1h);
   }
 
+  .record-conflict-field-body {
+    display: grid;
+    gap: var(--space-2h);
+    padding: var(--space-3h) var(--space-4);
+  }
+
   .record-conflict-values {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--space-2h);
+    gap: var(--space-3);
   }
 
   .record-conflict-card {
     display: grid;
-    gap: var(--space-1);
+    gap: var(--space-2);
+    align-content: start;
     min-width: 0;
-    padding: var(--space-2h);
+    padding: var(--space-3h) var(--space-4);
     border: 1px solid var(--line);
     border-radius: var(--radius);
     background: var(--surface);
+    cursor: pointer;
   }
 
   .record-conflict-card.is-selected {
     border-color: var(--accent);
-    background: color-mix(in srgb, var(--accent-soft) 50%, var(--surface));
+    box-shadow: inset 0 0 0 1px var(--accent);
+    background: color-mix(in srgb, var(--accent) 5%, var(--surface));
+  }
+
+  .record-conflict-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
   }
 
   .record-conflict-card-label {
     color: var(--ink-muted);
-    font: 600 var(--text-xs)/1.2 var(--sans);
+    font: 500 var(--text-xs)/1.25 var(--sans);
+  }
+
+  .record-conflict-card.is-selected .record-conflict-card-label {
+    color: var(--accent-ink);
+    font-weight: 600;
+  }
+
+  .record-conflict-check {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 18px;
+    height: 18px;
+    border: 1px solid var(--line-strong);
+    border-radius: 50%;
+    background: var(--surface);
+    color: var(--on-accent);
+  }
+
+  .record-conflict-check.is-selected {
+    border-color: var(--accent);
+    background: var(--accent);
   }
 
   .record-conflict-card-value {
     color: var(--ink);
-    font: 400 var(--text-sm)/1.4 var(--sans);
+    font: 600 var(--text-md)/1.4 var(--sans);
     overflow-wrap: anywhere;
     white-space: pre-wrap;
   }
 
   .record-conflict-card-value.is-empty {
     color: var(--ink-subtle);
+    font-weight: 400;
     font-style: italic;
   }
 
@@ -129,7 +190,7 @@
     flex-wrap: wrap;
     align-items: baseline;
     gap: var(--space-1h);
-    color: var(--ink-muted);
+    color: var(--ink-subtle);
     font: 400 var(--text-xs)/1.35 var(--sans);
   }
 
@@ -144,10 +205,10 @@
   .record-conflict-auto {
     display: grid;
     gap: var(--space-2);
-    padding: var(--space-3);
+    padding: var(--space-3) var(--space-4);
     border: 1px solid var(--line);
-    border-radius: var(--radius);
-    background: var(--surface);
+    border-radius: var(--radius-panel, var(--radius));
+    background: color-mix(in srgb, var(--raised) 55%, var(--surface));
   }
 
   .record-conflict-auto-heading {
@@ -189,21 +250,42 @@
 
   .record-conflict-error {
     margin: 0;
-    padding: var(--space-2) var(--space-3);
-    border: 1px solid color-mix(in srgb, var(--status-danger) 40%, var(--line));
+    padding: var(--space-2h) var(--space-3h);
+    border: 1px solid color-mix(in srgb, var(--status-critical) 40%, var(--line));
     border-radius: var(--radius);
-    background: color-mix(in srgb, var(--status-danger) 10%, var(--surface));
-    color: var(--status-danger);
+    background: color-mix(in srgb, var(--status-critical) 10%, var(--surface));
+    color: var(--status-critical);
     font: 500 var(--text-sm)/1.4 var(--sans);
   }
 
   .record-conflict-footer {
+    position: sticky;
+    bottom: calc(-1 * var(--space-5));
+    z-index: 1;
     display: flex;
     flex-wrap: wrap;
     justify-content: flex-end;
-    gap: var(--space-2);
-    padding-top: var(--space-3);
+    gap: var(--space-2h);
+    margin: 0 calc(-1 * var(--space-5)) calc(-1 * var(--space-5));
+    padding: var(--space-4) var(--space-5);
     border-top: 1px solid var(--line);
+    background: color-mix(in srgb, var(--raised) 65%, var(--surface));
+  }
+
+  @media (hover: hover) {
+    .record-conflict-card:not(.is-selected):hover {
+      border-color: var(--line-strong);
+      background: color-mix(in srgb, var(--raised) 50%, var(--surface));
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .record-conflict-card,
+    .record-conflict-check {
+      transition:
+        background var(--t-hover) var(--ease-out),
+        border-color var(--t-hover) var(--ease-out);
+    }
   }
 
   @media (max-width: 600px) {

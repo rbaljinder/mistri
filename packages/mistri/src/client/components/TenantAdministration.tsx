@@ -11,12 +11,16 @@ import type {
 } from '../../shared/tenantAdministration.js';
 import { consentReference, TenantAdministrationController, type AdministrationView } from '../tenantAdministration.js';
 import { ASSISTANT_CONSENT_MOST } from '../../shared/tenantAdministration.js';
+import { Badge } from '@mistriwork/ui/HeroBlocks.js';
 import { Modal } from '@mistriwork/ui/Modal.js';
 import { DateField } from '@mistriwork/kit/client/components/DateField.js';
 import './TenantAdministration.css';
 import { formatDateTime, formatMoney, formatNumber } from '@mistriwork/kit/client/locale.js';
 import { say } from '../copy/tenancy/components/TenantAdministration.js';
 import { roleName } from '../tenantNames.js';
+
+const statusTone = (status: string | undefined): 'good' | 'warning' | 'critical' | 'neutral' =>
+  status === 'active' ? 'good' : status === 'suspended' ? 'warning' : status === 'closed' ? 'critical' : 'neutral';
 
 const names: Record<AdministrationOperation, string> = {
   createTenant: say('createTenant'),
@@ -64,7 +68,7 @@ export function TenantAdministration({ controller, onClose }: { controller: Tena
         </button>
       </header>
       <p className="note">{say('manageAuthorizedTenantsAndMemberships')}</p>
-      <p className="note">
+      <p className="administration-meta-bar">
         {say('accessExpiresMaximumMembership', { expiresAt: formatDateTime(view.session.expiresAt) })}{' '}
         {view.session.maxMembershipLifetimeMs / 60_000} {say('minutes')}
       </p>
@@ -182,10 +186,12 @@ export function TenantAdministration({ controller, onClose }: { controller: Tena
                     disabled={expired}
                     onClick={() => controller.select(target.tenantId)}
                   >
-                    <span>
+                    <span className="administration-target-name">
                       <bdi>{target.name ?? target.tenantId}</bdi>
                     </span>
-                    <span>{target.tenant?.status ?? say('notCreated')}</span>
+                    <Badge dot pill tone={statusTone(target.tenant?.status)}>
+                      {target.tenant?.status ?? say('notCreated')}
+                    </Badge>
                   </button>
                 </li>
               ))}
@@ -425,8 +431,8 @@ function Target({
                   disabled={expired || item.status === 'revoked' || (operation === 'replaceMembership' && item.status !== 'active')}
                   onClick={() => setMember(item)}
                 >
-                  <span>{item.accountId}</span>
-                  <span>
+                  <span className="administration-target-name">{item.accountId}</span>
+                  <span className="administration-member-meta">
                     {item.membershipId} · {item.status} · {item.roles.map(roleName).join(', ')}
                   </span>
                 </button>
@@ -849,26 +855,28 @@ function Usage({ view, disabled, onRefresh }: { view: AdministrationView; disabl
       {view.usage && !shown.length && <p>{say('noAssistantUsageYet')}</p>}
       {view.usage?.truncated && <p className="note">{say('usageTruncated', { count: String(rows.length) })}</p>}
       {shown.length > 0 && (
-        <table className="administration-usage-table">
-          <thead>
-            <tr>
-              <th scope="col">{by === 'day' ? say('day') : say('month')}</th>
-              <th scope="col">{say('tenant')}</th>
-              <th scope="col">{say('tokens')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((row) => (
-              <tr key={`${row.day}\n${row.tenantId}`}>
-                <td>{row.day}</td>
-                <td>
-                  <bdi>{named(row.tenantId)}</bdi>
-                </td>
-                <td>{formatNumber(row.tokens)}</td>
+        <div className="administration-usage-wrap">
+          <table className="administration-usage-table">
+            <thead>
+              <tr>
+                <th scope="col">{by === 'day' ? say('day') : say('month')}</th>
+                <th scope="col">{say('tenant')}</th>
+                <th scope="col">{say('tokens')}</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {shown.map((row) => (
+                <tr key={`${row.day}\n${row.tenantId}`}>
+                  <td>{row.day}</td>
+                  <td>
+                    <bdi>{named(row.tenantId)}</bdi>
+                  </td>
+                  <td>{formatNumber(row.tokens)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </section>
   );
@@ -925,30 +933,32 @@ function DecisionUsage({ view, disabled, onRefresh }: { view: AdministrationView
       {view.decisionUsage && !shown.length && <p>{say('noDecisionUsageYet')}</p>}
       {view.decisionUsage?.truncated && <p className="note">{say('usageTruncated', { count: String(rows.length) })}</p>}
       {shown.length > 0 && (
-        <table className="administration-usage-table">
-          <thead>
-            <tr>
-              <th scope="col">{by === 'day' ? say('day') : say('month')}</th>
-              <th scope="col">{say('tenant')}</th>
-              <th scope="col">{say('calls')}</th>
-              <th scope="col">{say('units')}</th>
-              <th scope="col">{say('cost')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((row) => (
-              <tr key={`${row.day}\n${row.tenantId}`}>
-                <td>{row.day}</td>
-                <td>
-                  <bdi>{named(row.tenantId)}</bdi>
-                </td>
-                <td>{formatNumber(row.calls)}</td>
-                <td>{formatNumber(row.units)}</td>
-                <td>{dollars(row.costMicros)}</td>
+        <div className="administration-usage-wrap">
+          <table className="administration-usage-table">
+            <thead>
+              <tr>
+                <th scope="col">{by === 'day' ? say('day') : say('month')}</th>
+                <th scope="col">{say('tenant')}</th>
+                <th scope="col">{say('calls')}</th>
+                <th scope="col">{say('units')}</th>
+                <th scope="col">{say('cost')}</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {shown.map((row) => (
+                <tr key={`${row.day}\n${row.tenantId}`}>
+                  <td>{row.day}</td>
+                  <td>
+                    <bdi>{named(row.tenantId)}</bdi>
+                  </td>
+                  <td>{formatNumber(row.calls)}</td>
+                  <td>{formatNumber(row.units)}</td>
+                  <td>{dollars(row.costMicros)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </section>
   );

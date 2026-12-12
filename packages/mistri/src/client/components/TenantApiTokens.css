@@ -1,36 +1,225 @@
 /* A component's own rules, brought with it: after the base, before any look (style.css names the order).
    The screen is loaded on demand (AccountControl.tsx), so none of it stands in a first paint. */
 @layer components {
-/* One box, hairlines inside, as the support log: a token is a row, the form a section after a rule. */
-[data-slot='dialog-content'][data-kind='modal'].api-tokens { width: min(46rem, calc(100vw - 28px)); max-height: calc(100dvh - 28px); overflow-y: auto; box-sizing: border-box;
-  padding: var(--space-6); font-family: var(--sans); background: var(--surface); color: var(--ink);
-  border: 1px solid var(--line-strong); border-radius: var(--radius-dialog, var(--radius)); box-shadow: var(--shadow-modal); }
-.api-tokens > header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3h); }
-.api-tokens h2 { margin: 0; font-size: var(--text-xl); }
-.api-tokens h3 { margin: 0 0 var(--space-3h); font-size: var(--text-md); }
-.api-tokens .note { margin: var(--space-2h) 0 0; color: var(--ink-muted); line-height: 1.5; }
-.api-tokens [role="alert"] { color: var(--status-critical); }
-.api-tokens-scroll { overflow-x: auto; margin-top: var(--space-5); }
-.api-tokens table { width: 100%; min-width: 30rem; border-collapse: collapse; font-size: var(--text-base); }
-.api-tokens th { text-align: left; font-weight: 600; color: var(--ink-muted); padding: var(--space-2h) var(--space-3h) var(--space-2h) 0; border-bottom: 1px solid var(--line); }
-.api-tokens td { padding: var(--space-3) var(--space-3h) var(--space-3) 0; border-bottom: 1px solid var(--line); vertical-align: middle; overflow-wrap: anywhere; }
-.api-tokens td:last-child { text-align: right; padding-right: 0; }
-.api-tokens-dim { color: var(--ink-muted); }
-.api-tokens-make { display: grid; gap: var(--space-4); margin-top: var(--space-5); padding-top: var(--space-5); border-top: 1px solid var(--line); }
-.api-tokens-roles { display: flex; flex-wrap: wrap; gap: var(--space-2h) var(--space-4h); }
-.api-tokens-roles label { display: inline-flex; align-items: center; gap: var(--space-2h); }
-.api-tokens-days { width: 6rem; }
-.api-tokens-actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-3); }
-/* The secret, once: mono, selectable whole, with its one instruction beside it. */
-.api-tokens-secret { display: grid; gap: var(--space-2h); margin-top: var(--space-5); padding: var(--space-4); border: 1px solid var(--line-strong); border-radius: var(--radius); }
-.api-tokens-secret p { margin: 0; }
-.api-tokens-secret div { display: flex; gap: var(--space-3); align-items: center; }
-.api-tokens-secret input { flex: 1; min-width: 0; font-family: var(--mono); }
-@media (pointer: coarse) {
-  .api-tokens-roles label { min-height: 44px; }
-}
-@media (max-width: 760px) {
-  [data-slot='dialog-content'][data-kind='modal'].api-tokens { padding: var(--space-5); }
-  .api-tokens-secret div { flex-direction: column; align-items: stretch; }
-}
+  /* Hairline-bordered token directory and issue form, aligned with the Members & Access design. */
+  [data-slot='dialog-content'][data-kind='modal'].api-tokens {
+    width: min(48rem, calc(100vw - 28px));
+    max-height: calc(100dvh - 28px);
+    overflow-y: auto;
+    box-sizing: border-box;
+    padding: var(--space-6);
+    font-family: var(--sans);
+    background: var(--surface);
+    color: var(--ink);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-dialog, var(--radius));
+    box-shadow: var(--shadow-modal);
+  }
+
+  .api-tokens > header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3h);
+    padding-bottom: var(--space-3h);
+    border-bottom: 1px solid var(--line);
+  }
+
+  .api-tokens h2 {
+    margin: 0;
+    font-size: var(--text-xl);
+    font-weight: 600;
+  }
+
+  .api-tokens h3 {
+    margin: 0;
+    font-size: var(--text-md);
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .api-tokens .note {
+    margin: var(--space-3) 0 0;
+    color: var(--ink-muted);
+    line-height: 1.5;
+  }
+
+  .api-tokens [role='alert'] {
+    margin: var(--space-3h) 0 0;
+    padding: var(--space-2h) var(--space-3h);
+    border: 1px solid color-mix(in srgb, var(--status-critical) 30%, var(--line));
+    border-radius: var(--radius);
+    background: color-mix(in srgb, var(--status-critical) 8%, var(--surface));
+    color: var(--status-critical);
+  }
+
+  .api-tokens-scroll {
+    overflow-x: auto;
+    margin-top: var(--space-4h);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card, var(--radius));
+    background: var(--surface);
+    min-width: 0;
+  }
+
+  .api-tokens table {
+    width: 100%;
+    min-width: 30rem;
+    border-collapse: collapse;
+    font-size: var(--text-base);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .api-tokens th {
+    text-align: left;
+    font-size: var(--text-sm);
+    font-weight: 500;
+    color: var(--ink-muted);
+    padding: var(--space-2h) var(--space-3);
+    background: var(--surface-2, var(--raised));
+    border-bottom: 1px solid var(--line);
+    white-space: nowrap;
+  }
+
+  .api-tokens td {
+    padding: var(--space-3);
+    border-bottom: 1px solid var(--line);
+    vertical-align: middle;
+    overflow-wrap: anywhere;
+  }
+
+  .api-tokens tbody tr:last-child td {
+    border-bottom: 0;
+  }
+
+  .api-tokens td:last-child,
+  .api-tokens th:last-child {
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  .api-tokens-label {
+    font-weight: 500;
+    color: var(--ink);
+  }
+
+  .api-tokens-dim {
+    color: var(--ink-muted);
+    font-size: var(--text-sm);
+  }
+
+  .api-tokens-make {
+    display: grid;
+    gap: var(--space-4);
+    margin-top: var(--space-5);
+    padding: var(--space-5);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card, var(--radius));
+    background: var(--surface-2, var(--raised));
+    min-width: 0;
+  }
+
+  .api-tokens-make > * {
+    min-width: 0;
+  }
+
+  .api-tokens-pair {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space-3h);
+    align-items: start;
+    min-width: 0;
+  }
+
+  .api-tokens-roles {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-4);
+  }
+
+  .api-tokens-roles label {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    cursor: pointer;
+  }
+
+  .api-tokens-days {
+    width: 6.5rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .api-tokens-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--space-2h);
+    padding-top: var(--space-2);
+    border-top: 1px solid var(--line);
+  }
+
+  /* The secret, once: mono, selectable whole, with its one instruction beside it. */
+  .api-tokens-secret {
+    display: grid;
+    gap: var(--space-2h);
+    margin-top: var(--space-4h);
+    padding: var(--space-4);
+    border: 1px solid color-mix(in srgb, var(--status-warning) 40%, var(--line));
+    border-radius: var(--radius);
+    background: color-mix(in srgb, var(--status-warning) 8%, var(--surface));
+    min-width: 0;
+  }
+
+  .api-tokens-secret p {
+    margin: 0;
+    font-size: var(--text-sm);
+    font-weight: 500;
+    color: var(--ink);
+  }
+
+  .api-tokens-secret div {
+    display: flex;
+    gap: var(--space-2h);
+    align-items: center;
+    min-width: 0;
+  }
+
+  .api-tokens-secret input {
+    flex: 1 1 0;
+    min-width: 0;
+    font-family: var(--mono);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .api-tokens tbody td {
+      transition: background-color var(--t-hover) var(--ease-out);
+    }
+  }
+
+  @media (hover: hover) {
+    .api-tokens tbody tr:hover td {
+      background: color-mix(in srgb, var(--surface-2, var(--raised)) 55%, transparent);
+    }
+  }
+
+  @media (pointer: coarse) {
+    .api-tokens-roles label {
+      min-height: 44px;
+    }
+  }
+
+  @media (max-width: 760px) {
+    [data-slot='dialog-content'][data-kind='modal'].api-tokens {
+      padding: var(--space-5);
+    }
+
+    .api-tokens-pair {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .api-tokens-secret div {
+      flex-direction: column;
+      align-items: stretch;
+    }
+  }
 }

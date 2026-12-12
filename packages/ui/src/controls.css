@@ -133,26 +133,33 @@
 
   .pct-fill {
     border-radius: inherit;
-    transition: width var(--m-enter) var(--m-ease-out);
   }
 
-  /* Subtle danger buttons (`data-tone="danger"`, `danger-soft`, `destructive`): crisp hover/active/focus states. */
+  @media (prefers-reduced-motion: no-preference) {
+    .pct-fill {
+      transition: width var(--m-enter) var(--m-ease-out);
+    }
+  }
+
+  /* Subtle danger buttons (`data-tone="danger"`, `danger-soft`, `destructive`): crisp hover/active/focus states with WCAG AA contrast. */
   [data-slot='button']:is([data-tone='danger'], [data-variant='danger-soft'], [data-variant='destructive']) {
-    border-color: color-mix(in srgb, var(--m-critical) 24%, transparent);
-    background: color-mix(in srgb, var(--m-critical) 12%, var(--m-surface));
-    color: var(--m-critical);
+    border-color: color-mix(in srgb, var(--m-critical) 26%, transparent);
+    background: color-mix(in srgb, var(--m-critical) 7%, var(--m-surface));
+    color: color-mix(in srgb, var(--m-critical) 84%, var(--m-ink));
     box-shadow: none;
 
     @media (hover: hover) {
       &:hover:not([data-disabled], [data-busy]) {
         border-color: color-mix(in srgb, var(--m-critical) 38%, transparent);
-        background: color-mix(in srgb, var(--m-critical) 20%, var(--m-surface));
+        background: color-mix(in srgb, var(--m-critical) 11%, var(--m-surface));
+        color: color-mix(in srgb, var(--m-critical) 72%, var(--m-ink));
       }
     }
 
     &:active:not([data-disabled], [data-busy]) {
       border-color: color-mix(in srgb, var(--m-critical) 46%, transparent);
-      background: color-mix(in srgb, var(--m-critical) 26%, var(--m-surface));
+      background: color-mix(in srgb, var(--m-critical) 14%, var(--m-surface));
+      color: color-mix(in srgb, var(--m-critical) 66%, var(--m-ink));
     }
 
     &:focus-visible {

@@ -517,6 +517,53 @@ export declare const Input: typeof InputRoot & {
     Group: typeof InputGroupPart;
     Clear: typeof InputClearPart;
 };
+/** Props for the `FileDropzone` drag-and-drop upload area. */
+export interface FileDropzoneProps extends CleanElementProps<'div', 'title' | 'defaultValue'>, FieldFrameProps {
+    value?: File[];
+    defaultValue?: File[];
+    onValueChange?: (files: File[]) => void;
+    /** Invoked with the native `FileList` when files are picked or dropped onto the dropzone. */
+    onFiles?: (files: FileList) => void;
+    accept?: string | string[];
+    /** Format pill badges displayed inside the dropzone (for example, `['.xlsx', '.csv', '.pdf']`). */
+    acceptBadges?: readonly string[];
+    maxSize?: number;
+    maxFiles?: number;
+    multiple?: boolean;
+    disabled?: boolean;
+    name?: string;
+    title?: React.ReactNode;
+    dropzoneDescription?: React.ReactNode;
+    triggerLabel?: React.ReactNode;
+    /** Alias for `triggerLabel` naming the keyboard-accessible file picker button (`'Choose file'` default). */
+    buttonLabel?: React.ReactNode;
+    /** Optional controlled filename readout pill displayed inside the dropzone. */
+    fileName?: string;
+    compact?: boolean;
+    showFileList?: boolean;
+    invalid?: boolean;
+    words?: {
+        removeFile?: (name: string) => string;
+        dropHint?: string;
+    };
+    fieldClassName?: string;
+    className?: string;
+}
+declare function FileDropzoneBoxPart({ ariaLabel, className, ...props }: CleanElementProps<'div'>): React.JSX.Element;
+declare function FileDropzoneTriggerPart({ ariaLabel, className, ...props }: CleanElementProps<'button'>): React.JSX.Element;
+declare function FileDropzoneListPart({ ariaLabel, className, ...props }: CleanElementProps<'div'>): React.JSX.Element;
+declare function FileDropzoneItemPart({ ariaLabel, className, ...props }: CleanElementProps<'div'>): React.JSX.Element;
+declare function FileDropzoneItemRemovePart({ ariaLabel, className, ...props }: CleanElementProps<'button'>): React.JSX.Element;
+declare function FileDropzoneRoot(props: FileDropzoneProps): React.JSX.Element;
+/** Drag-and-drop file upload surface with accept pills, drag-over feedback, and removable file queue. */
+export declare const FileDropzone: typeof FileDropzoneRoot & {
+    Root: typeof FileDropzoneRoot;
+    Dropzone: typeof FileDropzoneBoxPart;
+    Trigger: typeof FileDropzoneTriggerPart;
+    List: typeof FileDropzoneListPart;
+    Item: typeof FileDropzoneItemPart;
+    ItemRemove: typeof FileDropzoneItemRemovePart;
+};
 /** Option descriptor for `ChoiceCards`. */
 export interface ChoiceOption {
     value: string;
@@ -1505,6 +1552,25 @@ export interface TabsProps<T extends string = string> {
 declare function DefaultTabs<T extends string = string>({ tabs, items, value, defaultValue, param, width, onValueChange, variant, orientation, activationMode, fitted, className, ariaLabel, children, ref, }: TabsProps<T>): import("react").JSX.Element;
 /** Accessible tabbed panel switcher with arrow-key roving focus, indicator bar, and optional URL query param sync. */
 export declare const Tabs: typeof DefaultTabs;
+/** Single step descriptor for the connected `Stepper` progress indicator. */
+export interface StepperStep {
+    id: string;
+    label: string;
+    description?: string;
+    status?: 'done' | 'active' | 'upcoming';
+}
+/** Props for the connected `Stepper` multi-step progress indicator. */
+export interface StepperProps extends CleanElementProps<'nav', 'children'> {
+    /** Ordered steps rendered along the connected progress rail. */
+    steps: readonly StepperStep[];
+    /** Zero-based index of the current step used when an item omits `status`. */
+    current?: number;
+    ariaLabel?: string;
+    className?: string;
+}
+declare function DefaultStepper({ steps, current, ariaLabel, className, ref, ...props }: StepperProps): import("react").JSX.Element;
+/** Connected numbered and checkmark multi-step progress indicator marking the active step with `aria-current="step"`. */
+export declare const Stepper: typeof DefaultStepper;
 /** Props for the `AiBadge` provenance indicator. */
 export interface AiBadgeProps extends Omit<ComponentProps<'span'>, 'onChange' | 'aria-label' | 'inlist'> {
     ariaLabel?: string;
@@ -1539,9 +1605,11 @@ export declare const Avatar: typeof DefaultAvatar;
 export interface BadgeProps extends Omit<HTMLAttributes<HTMLElement>, 'children' | 'onChange' | 'aria-label' | 'inlist'> {
     /** The few words. */
     children?: ReactNode;
-    /** Semantic tone; when omitted without pill/onRemove, draws as the quiet hero badge (`data-kind="hero"`). */
+    /** Semantic tone; when omitted without pill/dot/onRemove, draws as the quiet hero badge (`data-kind="hero"`). */
     tone?: Tone;
     pill?: boolean;
+    /** Draw a 6px semantic dot indicator before the label (`data-dot="true"`). */
+    dot?: boolean;
     /** A picture before the words, already sized by the caller. */
     icon?: ReactNode;
     onRemove?: () => void;
@@ -1549,8 +1617,8 @@ export interface BadgeProps extends Omit<HTMLAttributes<HTMLElement>, 'children'
     ariaLabel?: string;
     ref?: Ref<HTMLElement>;
 }
-/** A badge: quiet hero eyebrow when untoned, or a semantic status/tag chip when `tone`, `pill`, or `onRemove` is given. */
-declare function DefaultBadge({ children, tone, pill, icon, onRemove, removeLabel, ariaLabel, className, ref, ...rest }: BadgeProps): import("react").JSX.Element;
+/** A badge: quiet hero eyebrow when untoned, or a semantic status/tag chip when `tone`, `pill`, `dot`, or `onRemove` is given. */
+declare function DefaultBadge({ children, tone, pill, dot, icon, onRemove, removeLabel, ariaLabel, className, ref, ...rest }: BadgeProps): import("react").JSX.Element;
 /** Image tile descriptor for `PhotoTiles`. */
 export interface PhotoTile {
     src: string;
@@ -1661,7 +1729,16 @@ export interface StatCardDelta {
 export interface StatCardProps extends CleanElementProps<'div', 'children' | 'ref'> {
     label: ReactNode;
     value: ReactNode;
-    delta?: StatCardDelta;
+    /** Optional secondary figure shown beside `value` (for example, `"/ $50"`). */
+    secondaryValue?: ReactNode;
+    /** Period-over-period delta descriptor or compact formatted delta string (for example, `"+12.4%"`). */
+    delta?: StatCardDelta | string;
+    /** Explicit semantic tone for the delta pill or progress bar fill. */
+    deltaTone?: Tone;
+    /** Optional 0–100 completion percentage rendered as an inline hairline progress bar. */
+    percent?: number;
+    /** Optional caption rendered beneath the metric figure or progress bar. */
+    caption?: ReactNode;
     trend?: ReadonlyArray<number | {
         key?: string;
         value: number;
@@ -1672,10 +1749,23 @@ export interface StatCardProps extends CleanElementProps<'div', 'children' | 're
     icon?: ReactNode;
     href?: string;
     locale?: string;
+    className?: string;
     ref?: Ref<HTMLElement>;
 }
-/** KPI metric figure with period delta badge, comparison note, and inline trend sparkline. */
-export declare function StatCard({ label, value, delta, trend, sparkline, formatValue, hint, icon, href, locale, ariaLabel, className, ref, ...props }: StatCardProps): import("react").JSX.Element;
+declare function DefaultStatCard({ label, value, secondaryValue, delta, deltaTone, percent, caption, trend, sparkline, formatValue, hint, icon, href, locale, ariaLabel, className, ref, ...props }: StatCardProps): import("react").JSX.Element;
+/** KPI metric figure with optional secondary figure, delta pill, progress meter, caption, and inline trend sparkline. */
+export declare const StatCard: typeof DefaultStatCard;
+/** Props for the `KpiStrip` responsive metric card strip. */
+export interface KpiStripProps extends CleanElementProps<'div'> {
+    /** `StatCard` items arranged across the responsive KPI strip. */
+    children: ReactNode;
+    /** Number of equal columns on desktop (`2`, `3`, or `4`; default `3`). */
+    columns?: 2 | 3 | 4;
+    className?: string;
+}
+declare function DefaultKpiStrip({ children, columns, ariaLabel, className, ref, ...props }: KpiStripProps): import("react").JSX.Element;
+/** Responsive hairline-bordered metric strip arranging `StatCard` figures in 2, 3, or 4 tabular columns. */
+export declare const KpiStrip: typeof DefaultKpiStrip;
 /** Explicit label/value pair item for `DescriptionList`. */
 export interface DescriptionListItem {
     id?: string;
@@ -1802,6 +1892,25 @@ export interface MediaCardProps extends CleanElementProps<'div', 'title'> {
  * floating badge, serif/look heading title, and tabular footer figures — zero custom CSS required.
  */
 export declare function MediaCard({ href, media, alt, aspect, badge, eyebrow, title, subtitle, value, was, note, meta, priority, ariaLabel, className, onClick, ...props }: MediaCardProps): import("react").JSX.Element;
+/** Props for the `CopyField` read-only copyable value field. */
+export interface CopyFieldProps extends CleanElementProps<'div', 'children' | 'onCopy'> {
+    /** The string value displayed and copied to the clipboard. */
+    value: string;
+    /** Optional field label rendered above the copyable field. */
+    label?: string;
+    /** Trigger label before copy (`'Copy'` default). */
+    copyLabel?: string;
+    /** Trigger label shown briefly after copying (`'Copied'` default). */
+    copiedLabel?: string;
+    /** Render the displayed value in the monospace code face (`true` default). */
+    monospace?: boolean;
+    className?: string;
+    /** Invoked with `value` whenever the copy trigger is activated. */
+    onCopy?: (value: string) => void;
+}
+declare function DefaultCopyField({ value, label, copyLabel, copiedLabel, monospace, ariaLabel, className, onCopy, ref, ...props }: CopyFieldProps): import("react").JSX.Element;
+/** Hairline-bordered tinted read-only field with truncating text and an embedded Copy trigger that confirms for 1.8s. */
+export declare const CopyField: typeof DefaultCopyField;
 /** Display preset for `FormattedValue`. */
 export type ValueFormat = 'text' | 'number' | 'currency' | 'percent' | 'date' | 'datetime' | 'bytes' | 'id';
 /** Props for the `FormattedValue` inline scalar display. */
@@ -1912,7 +2021,7 @@ export declare function LineItemsEditor<TRow extends LineItemRow = LineItemRow>(
  * an App's own typecheck follows the import and has no JSX to read a primitive's module with.
  */
 /** Every slot a kit may fill, in the order the docs list them. */
-declare const SLOT_NAMES: readonly ['Button', 'ButtonLink', 'TextField', 'MaskedField', 'MoneyField', 'SensitiveField', 'Select', 'MultiSelect', 'Dropdown', 'MultiDropdown', 'Typeahead', 'DateField', 'Checkbox', 'YesNo', 'ChoiceCards', 'CheckCards', 'Consent', 'Switch', 'Slider', 'Modal', 'Drawer', 'Popover', 'Tooltip', 'DropMenu', 'DropGroup', 'DropItem', 'DropSeparator', 'Tabs', 'Pagination', 'Avatar', 'Field', 'TextArea', 'FileField', 'ValidMark', 'HelpTip', 'ProgressBar', 'StepHeader', 'ActionBar', 'Columns', 'ReviewList', 'Badge', 'PhotoTiles', 'IconRows', 'Carousel', 'Resizable', 'ScrollArea'];
+declare const SLOT_NAMES: readonly ['Button', 'ButtonLink', 'TextField', 'MaskedField', 'MoneyField', 'SensitiveField', 'Select', 'MultiSelect', 'Dropdown', 'MultiDropdown', 'Typeahead', 'DateField', 'Checkbox', 'YesNo', 'ChoiceCards', 'CheckCards', 'Consent', 'Switch', 'Slider', 'Modal', 'Drawer', 'Popover', 'Tooltip', 'DropMenu', 'DropGroup', 'DropItem', 'DropSeparator', 'Tabs', 'Pagination', 'Avatar', 'Field', 'TextArea', 'FileField', 'ValidMark', 'HelpTip', 'ProgressBar', 'StepHeader', 'ActionBar', 'Columns', 'ReviewList', 'Badge', 'PhotoTiles', 'IconRows', 'Carousel', 'Resizable', 'ScrollArea', 'CopyField', 'StatCard', 'KpiStrip', 'Stepper', 'FileDropzone'];
 export type SlotName = (typeof SLOT_NAMES)[number];
 /**
  * A control kit (Preview): another drawing of the primitives here, slot by slot. Every slotted primitive reads the
@@ -1989,6 +2098,11 @@ export interface UiKitSlots {
     Carousel: Slot<typeof Carousel>;
     Resizable: Slot<typeof Resizable>;
     ScrollArea: Slot<typeof ScrollArea>;
+    CopyField: Slot<typeof CopyField>;
+    StatCard: Slot<typeof StatCard>;
+    KpiStrip: Slot<typeof KpiStrip>;
+    Stepper: Slot<typeof Stepper>;
+    FileDropzone: Slot<typeof FileDropzone>;
 }
 /** The props a slot is drawn with. */
 export type SlotProps<Name extends SlotName> = UiKitSlots[Name] extends (props: infer Props) => unknown ? Props : UiKitSlots[Name] extends ComponentType<infer Props> ? Props : never;

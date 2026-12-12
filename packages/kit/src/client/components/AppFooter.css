@@ -5,13 +5,21 @@
    the end of the page instead of a second surface. Quiet by construction —
    dimmed text at 13px, the same step the landing's footer uses. */
 .app-footer {
-  display: grid; gap: var(--space-3h);
-  margin-top: var(--space-7); padding: var(--field-gap) var(--space-4h) var(--space-7);
+  box-sizing: border-box; max-width: 100%; overflow-wrap: anywhere;
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-3h) var(--space-6);
+  margin-top: var(--space-7); padding: var(--field-gap) var(--space-4h) max(var(--space-7), env(safe-area-inset-bottom));
   border-top: 1px solid var(--line);
   color: var(--ink-muted); font-size: var(--text-base);
 }
-.app-footer-text { margin: 0; max-width: 70ch; line-height: 1.6; }
-.app-footer-links { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--field-gap); margin: 0; padding: 0; list-style: none; }
-.app-footer-links a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
-@media (hover: hover) { .app-footer-links a:hover { color: var(--ink); } }
+.app-footer-text { margin: 0; max-width: 70ch; line-height: 1.6; min-width: 0; }
+.app-footer-links { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--field-gap); margin: 0; padding: 0; list-style: none; min-width: 0; }
+.app-footer-links a {
+  color: inherit; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+  text-underline-offset: 3px;
+}
+.app-footer-links a:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; border-radius: var(--radius-item, var(--radius)); }
+@media (prefers-reduced-motion: no-preference) {
+  .app-footer-links a { transition: color var(--t-hover) var(--ease-out), text-decoration-color var(--t-hover) var(--ease-out); }
+}
+@media (hover: hover) { .app-footer-links a:hover { color: var(--ink); text-decoration-color: currentColor; } }
 }

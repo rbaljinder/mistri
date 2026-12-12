@@ -13,6 +13,7 @@ import { personFacing } from '@mistriwork/kit/client/audience.js';
 import { say } from '@mistriwork/kit/client/copy/shell/components/MobileNavDrawer.js';
 import type { ShownApp } from '@mistriwork/kit/client/components/appRooms.js';
 import { shellQuery } from '@mistriwork/kit/client/shellHost.js';
+import './MobileNavDrawer.css';
 
 interface MobileNavDrawerProps {
   app: Partial<Pick<AppPayloadApp, 'name' | 'ui' | 'nav' | 'views' | 'resources' | 'home'>>;

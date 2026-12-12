@@ -255,14 +255,14 @@ a.dash-step-card { text-decoration: none; }
   .dash-delta.good .dash-delta-figure {
     display: inline-flex; align-items: center; padding: 1px var(--space-2);
     border-radius: var(--pill-radius, 999px);
-    background: color-mix(in srgb, var(--status-good) 11%, var(--surface));
-    color: var(--status-good); font-weight: 600;
+    background: color-mix(in srgb, var(--status-good) 9%, var(--surface));
+    color: color-mix(in srgb, var(--status-good) 78%, var(--ink)); font-weight: 600;
   }
   .dash-delta.bad .dash-delta-figure {
     display: inline-flex; align-items: center; padding: 1px var(--space-2);
     border-radius: var(--pill-radius, 999px);
-    background: color-mix(in srgb, var(--status-critical) 11%, var(--surface));
-    color: var(--status-critical); font-weight: 600;
+    background: color-mix(in srgb, var(--status-critical) 9%, var(--surface));
+    color: color-mix(in srgb, var(--status-critical) 78%, var(--ink)); font-weight: 600;
   }
   /* A change names what it is a change from, a step quieter than the change. */
   .dash-delta-period { color: var(--ink-muted); font-family: var(--sans); }

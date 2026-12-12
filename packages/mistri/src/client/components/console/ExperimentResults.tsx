@@ -1,6 +1,6 @@
 /** Aggregate evidence only; identities and conversion facts never reach this room. */
-import { useEffect, useRef, useState } from 'react';
-import { Button, Dropdown, Row, Stack, StatusDot } from '@mistriwork/mistri/ui';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { Badge, Button, Dropdown, Row, Stack } from '@mistriwork/mistri/ui';
 import type { ConsoleExperimentResult } from '../../../shared/consoleExperiment.js';
 import { Field } from '@mistriwork/ui/Field.js';
 import { JsonView } from '@mistriwork/kit/client/components/JsonView.js';
@@ -211,109 +211,198 @@ function Results({ data, request, id, revision }: { data: ConsoleExperiment; req
   const planned = horizon ? Math.max(1, Math.round((horizon.endsAtMs - horizon.startsAtMs) / day)) : undefined;
   const points = (value: number | null) =>
     value === null ? '—' : `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value * 100).toFixed(2)}`;
+  const verdictBadgeTone =
+    verdict.tone === 'good' ? 'good' : verdict.tone === 'warn' ? 'warning' : verdict.tone === 'bad' ? 'critical' : 'neutral';
+  const ciRows = primary.filter((comparison) => comparison.adjustedInterval !== null || comparison.difference !== null);
+  const ciBounds = (() => {
+    if (!ciRows.length) return undefined;
+    const lo = Math.min(0, ...ciRows.map((c) => Math.min(c.adjustedInterval?.lower ?? 0, c.difference ?? 0)));
+    const hi = Math.max(0, ...ciRows.map((c) => Math.max(c.adjustedInterval?.upper ?? 0, c.difference ?? 0)));
+    const pad = Math.max(0.01, (hi - lo) * 0.14);
+    const minVal = lo - pad;
+    const maxVal = hi + pad;
+    const span = Math.max(0.0001, maxVal - minVal);
+    const pos = (v: number) => `${Math.min(100, Math.max(0, ((v - minVal) / span) * 100))}%`;
+    const ticks = [0, 0.25, 0.5, 0.75, 1].map((t) => {
+      const v = minVal + span * t;
+      const pct = v * 100;
+      return `${pct > 0.05 ? '+' : ''}${pct.toFixed(1)}%`;
+    });
+    return { pos, ticks };
+  })();
+  const factCells = running !== undefined && planned !== undefined ? 4 : 3;
   return (
     <Stack className="console-results" gap="field">
       <section className="page-section dash-banner console-verdict" data-tone={verdict.tone} aria-label={say('verdict')}>
         <div className="dashboard-note is-banner">
           <div className="dashboard-note-words">
-            <span className="dashboard-note-eyebrow">{verdict.eyebrow}</span>
+            <Badge tone={verdictBadgeTone} dot pill>
+              {verdict.eyebrow}
+            </Badge>
             <p className="dashboard-note-title">{verdict.title}</p>
             <p className="dashboard-note-text">{verdict.text}</p>
           </div>
         </div>
       </section>
-      <dl className="console-facts">
-        <div>
+      <dl className="console-strip" style={{ '--cells': factCells } as CSSProperties}>
+        <div className="console-strip-cell">
           <dt>{say('matureUnits')}</dt>
-          <dd>{stats.mature.toLocaleString()}</dd>
-          <dd className="console-caption">{say('immatureUnits', { count: stats.immature })}</dd>
+          <dd className="console-strip-figure">{stats.mature.toLocaleString()}</dd>
+          <dd className="console-strip-change">{say('immatureUnits', { count: stats.immature })}</dd>
         </div>
         {running !== undefined && planned !== undefined && (
-          <div>
+          <div className="console-strip-cell">
             <dt>{say('running')}</dt>
-            <dd>{say('days', { count: running })}</dd>
-            <dd className="console-caption">{say('ofDays', { count: planned })}</dd>
+            <dd className="console-strip-figure">{say('days', { count: running })}</dd>
+            <dd className="console-strip-change">{say('ofDays', { count: planned })}</dd>
           </div>
         )}
-        <div>
+        <div className="console-strip-cell">
           <dt>{say('finalizes')}</dt>
-          <dd>{new Date(stats.finalizesAtMs).toLocaleDateString()}</dd>
-          <dd className="console-caption">{new Date(stats.finalizesAtMs).toLocaleTimeString()}</dd>
+          <dd className="console-strip-figure">{new Date(stats.finalizesAtMs).toLocaleDateString()}</dd>
+          <dd className="console-strip-change">{new Date(stats.finalizesAtMs).toLocaleTimeString()}</dd>
         </div>
-        <div>
+        <div className="console-strip-cell">
           <dt>{say('deliveryHealth')}</dt>
-          <dd>{stats.complete ? say('complete') : say('incomplete')}</dd>
-          <dd className="console-caption">{say('delivery', stats.completeness)}</dd>
+          <dd className="console-strip-figure">{stats.complete ? say('complete') : say('incomplete')}</dd>
+          <dd className="console-strip-change">{say('delivery', stats.completeness)}</dd>
         </div>
       </dl>
-      <section className="console-section" aria-labelledby={`${id}-compare`}>
+      <section className="console-section console-exp-panel" aria-labelledby={`${id}-compare`}>
         <h3 className="console-section-title" id={`${id}-compare`}>
           {say('comparisons')}
         </h3>
-        <ol className="console-compare">
-          {stats.arms.map((arm) => {
-            const comparison = lift(arm.id);
-            const rate = arm.primary.rate,
-              band = arm.primary.interval95;
-            const relative = comparison?.difference != null && control?.primary.rate ? comparison.difference / control.primary.rate : null;
-            return (
-              <li key={arm.id} data-control={arm.id === stats.control || undefined}>
-                <span className="console-compare-name">
-                  <code className="console-value">{label(arm.id)}</code>
-                  {arm.id === stats.control && <span className="console-kind-pill">{say('control')}</span>}
-                  <span className="console-caption">
-                    {say('allocation', { weight: arm.weight })} ·{' '}
-                    {say('conversion', {
-                      converted: arm.primary.converted ?? '—',
-                      total: arm.primary.total.toLocaleString(),
-                    })}
+        <div className={ciBounds ? 'console-exp-grid' : undefined}>
+          <ol className="console-compare">
+            {stats.arms.map((arm) => {
+              const comparison = lift(arm.id);
+              const rate = arm.primary.rate,
+                band = arm.primary.interval95;
+              const relative =
+                comparison?.difference != null && control?.primary.rate ? comparison.difference / control.primary.rate : null;
+              return (
+                <li
+                  key={arm.id}
+                  data-control={arm.id === stats.control || undefined}
+                  data-winner={comparison?.significance === 'positive' || undefined}
+                  data-loser={comparison?.significance === 'negative' || undefined}
+                >
+                  <span className="console-compare-name">
+                    <code className="console-value">{label(arm.id)}</code>
+                    {arm.id === stats.control && <span className="console-kind-pill">{say('control')}</span>}
+                    <span className="console-caption">
+                      {say('allocation', { weight: arm.weight })} ·{' '}
+                      {say('conversion', {
+                        converted: arm.primary.converted ?? '—',
+                        total: arm.primary.total.toLocaleString(),
+                      })}
+                    </span>
                   </span>
-                </span>
-                <span className="console-compare-figures">
-                  <span className="console-compare-rate">
-                    <strong>{percent(rate)}</strong>
-                    <span className="console-caption">{interval(band)}</span>
+                  <span className="console-compare-figures">
+                    <span className="console-compare-rate">
+                      <strong>{percent(rate)}</strong>
+                      <span className="console-caption">{interval(band)}</span>
+                    </span>
+                    <span className="console-compare-lift">
+                      {arm.id === stats.control ? (
+                        <span className="console-faint">{say('baseline')}</span>
+                      ) : comparison ? (
+                        <>
+                          <strong data-significance={comparison.significance}>
+                            {say('liftPoints', {
+                              points: points(comparison.difference),
+                            })}
+                          </strong>
+                          <span className="console-caption">
+                            {relative === null
+                              ? interval(comparison.adjustedInterval)
+                              : say('liftRelative', {
+                                  relative: points(relative),
+                                })}
+                          </span>
+                        </>
+                      ) : (
+                        <span className="console-faint">—</span>
+                      )}
+                    </span>
                   </span>
-                  <span className="console-compare-lift">
-                    {arm.id === stats.control ? (
-                      <span className="console-faint">{say('baseline')}</span>
-                    ) : comparison ? (
-                      <>
-                        <strong data-significance={comparison.significance}>
-                          {say('liftPoints', {
-                            points: points(comparison.difference),
-                          })}
-                        </strong>
-                        <span className="console-caption">
-                          {relative === null
-                            ? interval(comparison.adjustedInterval)
-                            : say('liftRelative', {
-                                relative: points(relative),
-                              })}
-                        </span>
-                      </>
-                    ) : (
-                      <span className="console-faint">—</span>
+                  <span className="console-compare-track" aria-hidden="true">
+                    <span className="console-compare-rail" />
+                    {rate !== null && <span className="console-compare-bar" style={{ width: at(rate) }} />}
+                    {band && (
+                      <span
+                        className="console-compare-whisker"
+                        style={{
+                          left: at(band.lower),
+                          right: `calc(100% - ${at(band.upper)})`,
+                        }}
+                      />
+                    )}
+                    {control?.primary.rate != null && (
+                      <span className="console-compare-control" style={{ left: at(control.primary.rate) }} />
                     )}
                   </span>
-                </span>
-                <span className="console-compare-track" aria-hidden="true">
-                  {rate !== null && <span className="console-compare-bar" style={{ width: at(rate) }} />}
-                  {band && (
-                    <span
-                      className="console-compare-whisker"
-                      style={{
-                        left: at(band.lower),
-                        right: `calc(100% - ${at(band.upper)})`,
-                      }}
-                    />
-                  )}
-                  {control?.primary.rate != null && <span className="console-compare-control" style={{ left: at(control.primary.rate) }} />}
-                </span>
-              </li>
-            );
-          })}
-        </ol>
+                </li>
+              );
+            })}
+          </ol>
+          {ciBounds && (
+            <div className="console-ci-panel">
+              <div className="console-ci-head">
+                <span className="console-ci-title">{say('ci95Title')}</span>
+                {ciRows.length === 1 && (
+                  <span className="console-ci-readout" data-significance={ciRows[0]!.significance}>
+                    {say('liftPoints', { points: points(ciRows[0]!.difference) })}
+                    {ciRows[0]!.adjustedInterval ? ` [${interval(ciRows[0]!.adjustedInterval)}]` : ''}
+                  </span>
+                )}
+              </div>
+              {ciRows.map((entry) => {
+                const band = entry.adjustedInterval;
+                const diff = entry.difference;
+                return (
+                  <div key={entry.arm} className="console-ci-row">
+                    {ciRows.length > 1 && (
+                      <div className="console-ci-row-head">
+                        <code className="console-value">{label(entry.arm)}</code>
+                        <span className="console-ci-readout" data-significance={entry.significance}>
+                          {say('liftPoints', { points: points(diff) })}
+                          {band ? ` [${interval(band)}]` : ''}
+                        </span>
+                      </div>
+                    )}
+                    <div className="console-ci-track" aria-hidden="true">
+                      <span className="console-ci-rail" />
+                      <span className="console-ci-zero" style={{ insetInlineStart: ciBounds.pos(0) }} />
+                      {band && (
+                        <span
+                          className="console-ci-range"
+                          data-significance={entry.significance}
+                          style={{
+                            insetInlineStart: ciBounds.pos(band.lower),
+                            insetInlineEnd: `calc(100% - ${ciBounds.pos(band.upper)})`,
+                          }}
+                        />
+                      )}
+                      {diff !== null && (
+                        <span
+                          className="console-ci-point"
+                          data-significance={entry.significance}
+                          style={{ insetInlineStart: ciBounds.pos(diff) }}
+                        />
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+              <div className="console-ci-ticks" aria-hidden="true">
+                {ciBounds.ticks.map((tick, idx) => (
+                  <span key={idx}>{tick}</span>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
         <p className="console-caption">
           {say('chartHint')}{' '}
           {say('srm', {
@@ -354,9 +443,13 @@ function Results({ data, request, id, revision }: { data: ConsoleExperiment; req
                     <td className="console-num">{eText(entry.eValue)}</td>
                     <td className="console-num">{pText(entry.alwaysValidPValue)}</td>
                     <td>
-                      <StatusDot tone={entry.decision === 'positive' ? 'good' : entry.decision === 'negative' ? 'critical' : 'neutral'}>
+                      <Badge
+                        tone={entry.decision === 'positive' ? 'good' : entry.decision === 'negative' ? 'critical' : 'neutral'}
+                        dot
+                        pill
+                      >
                         {SEQUENTIAL_STATE[entry.decision]()}
-                      </StatusDot>
+                      </Badge>
                     </td>
                   </tr>
                 ))}
@@ -419,9 +512,13 @@ function Results({ data, request, id, revision }: { data: ConsoleExperiment; req
                     </td>
                     <td className="console-num">{pText(row.pValue)}</td>
                     <td>
-                      <StatusDot tone={row.significance === 'positive' ? 'good' : row.significance === 'negative' ? 'critical' : 'neutral'}>
+                      <Badge
+                        tone={row.significance === 'positive' ? 'good' : row.significance === 'negative' ? 'critical' : 'neutral'}
+                        dot
+                        pill
+                      >
                         {CONTINUOUS_STATE[row.significance]()}
-                      </StatusDot>
+                      </Badge>
                     </td>
                   </tr>
                 ))}
@@ -461,11 +558,13 @@ function Results({ data, request, id, revision }: { data: ConsoleExperiment; req
                         })}
                       </td>
                       <td>
-                        <StatusDot
+                        <Badge
                           tone={comparison.guardrail === 'safe' ? 'good' : comparison.guardrail === 'breached' ? 'critical' : 'neutral'}
+                          dot
+                          pill
                         >
                           {GUARDRAIL[comparison.guardrail as keyof typeof GUARDRAIL]?.() ?? comparison.guardrail}
-                        </StatusDot>
+                        </Badge>
                       </td>
                     </tr>
                   ))}

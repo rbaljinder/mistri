@@ -1,0 +1,156 @@
+/* Notification inbox popover and room polish matching the v1.13.0 editorial craft design. */
+@layer components {
+  .inbox-popup {
+    width: min(23rem, var(--available-width, calc(100vw - var(--space-5))));
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-pop, var(--radius));
+    background: var(--surface);
+    box-shadow: var(--shadow-panel, var(--shadow-pop));
+  }
+  .inbox-menu {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .inbox-menu-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+    min-height: 0;
+    padding: var(--space-4) var(--space-5);
+    border-bottom: 1px solid var(--line);
+    background: var(--surface);
+  }
+  .inbox-menu-title {
+    font: 600 var(--text-md)/1.3 var(--sans);
+    letter-spacing: var(--track-title);
+    color: var(--ink);
+  }
+  .inbox-menu-mark {
+    padding: var(--space-1h) var(--space-2h);
+    border-radius: var(--radius-item, var(--radius));
+    color: var(--accent-ink, var(--accent));
+    font: 500 var(--text-sm)/1.3 var(--sans);
+  }
+  .inbox-menu-list {
+    display: flex;
+    flex-direction: column;
+    max-height: 24rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .inbox-menu-group {
+    padding: var(--space-2) var(--space-5);
+    background: var(--raised);
+    border-bottom: 1px solid var(--line);
+    font: 600 var(--text-2xs)/1.3 var(--sans);
+    letter-spacing: var(--track-caps);
+    text-transform: uppercase;
+    color: var(--ink-muted);
+  }
+  .inbox-item {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-3);
+    width: 100%;
+    padding: var(--space-4) var(--space-5);
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+    background: var(--surface);
+    text-align: left;
+    font: var(--text-base)/1.4 var(--sans);
+  }
+  .inbox-item + .inbox-item {
+    margin-top: 0;
+  }
+  .inbox-item.unread {
+    background: color-mix(in srgb, var(--accent) 4%, var(--surface));
+  }
+  .inbox-dot {
+    flex: none;
+    width: 7px;
+    height: 7px;
+    margin-top: var(--space-2h);
+    border-radius: 50%;
+    background: transparent;
+  }
+  .unread > .inbox-dot,
+  .unread .inbox-dot {
+    background: var(--accent);
+  }
+  .inbox-title {
+    font-weight: 500;
+    color: var(--ink-muted);
+    overflow-wrap: anywhere;
+  }
+  .unread .inbox-title {
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .inbox-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--ink-muted);
+    font-size: var(--text-xs);
+    line-height: 1.4;
+    font-variant-numeric: tabular-nums;
+  }
+  .inbox-meta-sep {
+    color: var(--ink-subtle);
+  }
+  .inbox-meta-source {
+    overflow-wrap: anywhere;
+  }
+  .inbox-menu-all {
+    display: block;
+    width: 100%;
+    margin-top: 0;
+    padding: var(--space-3h) var(--space-5);
+    border-radius: 0;
+    background: var(--raised);
+    color: var(--ink-muted);
+    font: 500 var(--text-sm)/1.3 var(--sans);
+    text-align: center;
+  }
+  .inbox-item[data-highlighted],
+  .inbox-menu-mark[data-highlighted],
+  .inbox-menu-all[data-highlighted] {
+    background: var(--raised);
+  }
+  .inbox-item:focus-visible,
+  .inbox-menu-mark:focus-visible,
+  .inbox-menu-all:focus-visible,
+  .inbox-open:focus-visible {
+    outline: var(--focus-width) solid var(--focus);
+    outline-offset: -2px;
+  }
+  .inbox-row.unread {
+    background: color-mix(in srgb, var(--accent) 4%, transparent);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .inbox-item,
+    .inbox-menu-mark,
+    .inbox-menu-all {
+      transition: background-color var(--t-hover) var(--ease-out), color var(--t-hover) var(--ease-out);
+    }
+  }
+  @media (hover: hover) {
+    .inbox-item:hover {
+      background: var(--raised);
+    }
+    .inbox-menu-mark:hover {
+      background: var(--accent-soft);
+      color: var(--accent-ink, var(--accent));
+    }
+    .inbox-menu-all:hover {
+      background: color-mix(in srgb, var(--ink) 6%, var(--raised));
+      color: var(--ink);
+    }
+  }
+}

@@ -1,8 +1,10 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { SUPPORT_WARNING_MS, type SupportSessionView } from '../../shared/tenantSupport.js';
 import { formatDateTime } from '@mistriwork/kit/client/locale.js';
+import { Button } from '@mistriwork/ui/Button.js';
 import { Modal } from '@mistriwork/ui/Modal.js';
 import './TenantSupport.css';
+import './SupportBanner.css';
 import { say } from '../copy/tenancy/components/SupportBanner.js';
 import { roleName } from '../tenantNames.js';
 
@@ -52,7 +54,7 @@ export function SupportBanner({
   return (
     <section className="support-banner" aria-label={say('supportSession')} data-warning={warning || undefined}>
       <span className="support-banner-mark" aria-hidden="true" />
-      <p>
+      <p className="support-banner-summary">
         {/* The dealer's own brand is around this banner; this says whose eyes are on it. */}
         <span className="support-banner-label">{say('supportSession')}</span> ·{' '}
         <span className="support-banner-viewing" data-viewing="provider">
@@ -66,16 +68,18 @@ export function SupportBanner({
         {warning ? say('endsInTwoMinutes') : ''}
       </p>
       {error && <p role="alert">{error}</p>}
-      <button
-        type="button"
-        className="ghost"
-        aria-disabled={busy}
+      <Button
+        variant="secondary"
+        size="sm"
+        className="support-banner-exit"
+        disabled={busy}
+        focusableWhenDisabled
         onClick={() => {
           if (!busy) onExit();
         }}
       >
         {say('exit')}
-      </button>
+      </Button>
     </section>
   );
 }
@@ -121,16 +125,17 @@ export function SupportScreen(props: SupportScreenProps) {
           </p>
           {error && <p role="alert">{error}</p>}
           <footer>
-            <button
+            <Button
               ref={returning}
-              type="button"
-              aria-disabled={busy}
+              variant="primary"
+              disabled={busy}
+              focusableWhenDisabled
               onClick={() => {
                 if (!busy) onReturn();
               }}
             >
               {say('return', { platformLabel })}
-            </button>
+            </Button>
           </footer>
         </Modal>
       )}

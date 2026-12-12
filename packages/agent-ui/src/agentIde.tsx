@@ -24,6 +24,7 @@ export interface AgentThreadToolCall {
   readonly name: string;
   readonly label?: string;
   readonly status: 'running' | 'completed' | 'failed';
+  readonly durationMs?: number;
   readonly input?: Readonly<Record<string, unknown>>;
   readonly output?: string;
 }
@@ -183,6 +184,7 @@ const AgentThreadToolRow = memo(function AgentThreadToolRow({ tool, maxOutputCha
       <div className="kit-agent-tool-head">
         <span>{tool.label ?? tool.name}</span>
         <Badge tone={toolTone(tool.status)}>{tool.status}</Badge>
+        {tool.durationMs !== undefined ? <span className="aui-trace-duration">{`${tool.durationMs}ms`}</span> : null}
       </div>
       {tool.input ? (
         <details
@@ -599,6 +601,7 @@ const AgentThreadQuietToolRow = memo(function AgentThreadQuietToolRow({ tool, ma
           {traceStatusGlyph(tool.status)}
         </span>
         <span className="aui-trace-tool-name">{tool.label ?? tool.name}</span>
+        {tool.durationMs !== undefined ? <span className="aui-trace-duration">{`${tool.durationMs}ms`}</span> : null}
       </div>
     );
   }
@@ -610,6 +613,7 @@ const AgentThreadQuietToolRow = memo(function AgentThreadQuietToolRow({ tool, ma
           {traceStatusGlyph(tool.status)}
         </span>
         <span className="aui-trace-tool-name">{tool.label ?? tool.name}</span>
+        {tool.durationMs !== undefined ? <span className="aui-trace-duration">{`${tool.durationMs}ms`}</span> : null}
       </summary>
       <div className="aui-trace-tool-detail">
         {tool.input ? (

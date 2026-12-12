@@ -9,7 +9,8 @@
     padding: var(--space-1) var(--space-3) var(--space-1) var(--space-1h);
     border: 1px solid var(--line);
     border-radius: 999px;
-    background: var(--raised);
+    background: var(--surface);
+    box-shadow: var(--shadow-control);
     color: var(--ink-muted);
     font: 500 var(--text-xs)/1 var(--sans);
     white-space: nowrap;
@@ -24,7 +25,6 @@
   .record-presence-badges {
     display: inline-flex;
     align-items: center;
-    gap: var(--space-1);
     flex: none;
   }
 
@@ -32,9 +32,10 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-width: var(--space-5);
-    height: var(--space-5);
+    min-width: 20px;
+    height: 20px;
     padding: 0 var(--space-1);
+    border: 1px solid var(--surface);
     border-radius: 999px;
     background: var(--accent-soft);
     color: var(--accent-ink);
@@ -42,9 +43,25 @@
     letter-spacing: 0.02em;
   }
 
+  .record-presence-badge + .record-presence-badge {
+    margin-inline-start: calc(-1 * var(--space-2));
+  }
+
   .record-presence-badge.is-editing {
     background: color-mix(in srgb, var(--status-warning) 18%, var(--surface));
     color: var(--status-warning);
+  }
+
+  .record-presence-dot {
+    flex: none;
+    width: var(--space-2h);
+    height: var(--space-2h);
+    border-radius: 50%;
+    background: var(--status-good);
+  }
+
+  .record-presence.is-editing .record-presence-dot {
+    background: var(--status-warning);
   }
 
   .record-presence-text {
@@ -55,14 +72,15 @@
   .record-soft-lock {
     display: flex;
     align-items: center;
-    gap: var(--space-2);
-    margin-top: var(--space-2);
-    padding: var(--space-2) var(--space-3);
+    gap: var(--space-2h);
+    margin-top: var(--space-2h);
+    padding: var(--space-2h) var(--space-3h);
     border: 1px solid color-mix(in srgb, var(--status-warning) 36%, var(--line));
-    border-radius: var(--radius);
-    background: color-mix(in srgb, var(--status-warning) 10%, var(--surface));
+    border-inline-start: 3px solid var(--status-warning);
+    border-radius: var(--radius-panel, var(--radius));
+    background: color-mix(in srgb, var(--status-warning) 9%, var(--surface));
     color: var(--ink);
-    font: 500 var(--text-sm)/1.4 var(--sans);
+    font: 500 var(--text-sm)/1.45 var(--sans);
   }
 
   .record-soft-lock-dot {

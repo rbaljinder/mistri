@@ -98,4 +98,8 @@ export const say = defineMessages({
   passedRatio: '{passed} / {total}',
   evalPass: 'Pass',
   evalRegression: 'Regression',
+  budgetPercent: '{percent}%',
+  activeRuns: 'Active runs',
+  completedRuns: 'Completed',
+  failedRuns: 'Failed',
 });

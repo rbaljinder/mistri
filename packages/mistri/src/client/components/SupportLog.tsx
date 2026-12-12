@@ -15,6 +15,8 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { api } from '@mistriwork/kit/client/core.js';
 import { formatDateTime } from '@mistriwork/kit/client/locale.js';
 import { SUPPORT_LOG_PATH, type SupportLogChange, type SupportLogReply, type SupportLogSession } from '../../shared/tenantSupportLog.js';
+import { Button } from '@mistriwork/ui/Button.js';
+import { Badge } from '@mistriwork/ui/HeroBlocks.js';
 import { Modal } from '@mistriwork/ui/Modal.js';
 import './SupportLog.css';
 import { say } from '../copy/tenancy/components/SupportLog.js';
@@ -76,15 +78,16 @@ export function Visit({ session, children }: { session: SupportLogSession; child
     <li className="support-log-visit">
       {children}
       <p className="support-log-who">
-        <bdi>{session.operatorName}</bdi>
-        {' · '}
-        <bdi>{session.realmLabel}</bdi>
-        {say('dotAs')} <bdi>{roleName(session.dealerRole)}</bdi>
+        <span>
+          <bdi>{session.operatorName}</bdi>
+          {' · '}
+          <bdi>{session.realmLabel}</bdi>
+          {say('dotAs')} <bdi>{roleName(session.dealerRole)}</bdi>
+        </span>
         {session.state === 'active' && (
-          <span className="support-log-live">
-            {' '}
-            · <span aria-hidden="true">●</span> {say('hereNow')}
-          </span>
+          <Badge dot pill tone="good" className="support-log-live">
+            {say('hereNow')}
+          </Badge>
         )}
       </p>
       <p className="support-log-when">
@@ -138,9 +141,9 @@ export function SupportLog({ onClose }: { onClose: () => void }) {
     <Modal className="support-log" ariaLabel={say('supportVisits')} fullscreen="mobile" onClose={onClose}>
       <header>
         <h2>{say('supportVisits')}</h2>
-        <button type="button" className="ghost" aria-label={say('closeSupportVisits')} onClick={onClose}>
+        <Button variant="ghost" size="sm" ariaLabel={say('closeSupportVisits')} onClick={onClose}>
           ×
-        </button>
+        </Button>
       </header>
       <p className="note">{say('everyTimeSupportEntered')}</p>
       {error && <p role="alert">{error}</p>}

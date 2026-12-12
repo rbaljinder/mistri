@@ -115,7 +115,7 @@ export function OfflineSyncIndicator() {
                 {snapshot.conflicts.map((conflict) => {
                   const busy = busyId === conflict.id || snapshot.syncing;
                   return (
-                    <li key={conflict.id} className="offline-sync-item">
+                    <li key={conflict.id} className="offline-sync-item is-conflict">
                       <div className="offline-sync-item-head">
                         <span className="offline-sync-item-label">{conflict.item.label || conflict.item.url}</span>
                         <Badge tone="critical" pill>
@@ -143,7 +143,7 @@ export function OfflineSyncIndicator() {
               <h3 className="offline-sync-section-title">{say('pendingHeading')}</h3>
               <ul className="offline-sync-list">
                 {snapshot.pending.map((item) => (
-                  <li key={item.id} className="offline-sync-item">
+                  <li key={item.id} className="offline-sync-item is-pending">
                     <div className="offline-sync-item-head">
                       <span className="offline-sync-item-label">{item.label || item.url}</span>
                       <Badge tone="neutral" pill>

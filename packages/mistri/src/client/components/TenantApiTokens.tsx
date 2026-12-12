@@ -17,6 +17,7 @@ import { roleName } from '../tenantNames.js';
 import { Modal } from '@mistriwork/ui/Modal.js';
 import { Button } from '@mistriwork/ui/Button.js';
 import { Field } from '@mistriwork/ui/Field.js';
+import { Badge } from '@mistriwork/ui/HeroBlocks.js';
 import './TenantApiTokens.css';
 import { say } from '../copy/tenancy/components/TenantApiTokens.js';
 
@@ -42,8 +43,12 @@ const when = (value: string) => {
   const at = Date.parse(value);
   return Number.isFinite(at) ? formatDateTime(at) : value;
 };
-const stateOf = (token: Token) =>
-  token.revokedAt ? say('revoked') : Date.parse(token.expiresAt) <= Date.now() ? say('expired') : say('active');
+const stateOf = (token: Token): { label: string; tone: 'good' | 'critical' | 'warning' } =>
+  token.revokedAt
+    ? { label: say('revoked'), tone: 'critical' }
+    : Date.parse(token.expiresAt) <= Date.now()
+      ? { label: say('expired'), tone: 'warning' }
+      : { label: say('active'), tone: 'good' };
 
 export function TenantApiTokens({ onClose }: { onClose: () => void }) {
   const [listing, setListing] = useState<Listing | null>(null);
@@ -121,9 +126,9 @@ export function TenantApiTokens({ onClose }: { onClose: () => void }) {
     <Modal className="api-tokens" ariaLabel={say('title')} fullscreen="mobile" onClose={onClose}>
       <header>
         <h2>{say('title')}</h2>
-        <button type="button" className="ghost" aria-label={say('close')} onClick={onClose}>
+        <Button variant="ghost" size="sm" ariaLabel={say('close')} onClick={onClose}>
           ×
-        </button>
+        </Button>
       </header>
       <p className="note">{say('note')}</p>
       {error && <p role="alert">{error}</p>}
@@ -160,34 +165,41 @@ export function TenantApiTokens({ onClose }: { onClose: () => void }) {
               </tr>
             </thead>
             <tbody>
-              {listing.tokens.map((token) => (
-                <tr key={token.id}>
-                  <td>
-                    <bdi>{token.label}</bdi>
-                    {token.service !== undefined ? (
-                      <span className="api-tokens-dim"> · {say('serviceKind')}</span>
-                    ) : (
-                      !token.mine && <span className="api-tokens-dim"> · {say('someoneElse')}</span>
-                    )}
-                  </td>
-                  <td>{token.service !== undefined ? roleName(token.service) : token.roles.map(roleName).join(', ')}</td>
-                  <td className="api-tokens-dim">{when(token.expiresAt)}</td>
-                  <td>{stateOf(token)}</td>
-                  <td>
-                    {!token.revokedAt && (
-                      <Button
-                        variant="danger"
-                        size="sm"
-                        loading={busy === token.id}
-                        loadingLabel={say('revoking')}
-                        onClick={() => void revoke(token.id)}
-                      >
-                        {say('revoke')}
-                      </Button>
-                    )}
-                  </td>
-                </tr>
-              ))}
+              {listing.tokens.map((token) => {
+                const status = stateOf(token);
+                return (
+                  <tr key={token.id}>
+                    <td>
+                      <bdi className="api-tokens-label">{token.label}</bdi>
+                      {token.service !== undefined ? (
+                        <span className="api-tokens-dim"> · {say('serviceKind')}</span>
+                      ) : (
+                        !token.mine && <span className="api-tokens-dim"> · {say('someoneElse')}</span>
+                      )}
+                    </td>
+                    <td>{token.service !== undefined ? roleName(token.service) : token.roles.map(roleName).join(', ')}</td>
+                    <td className="api-tokens-dim">{when(token.expiresAt)}</td>
+                    <td>
+                      <Badge dot pill tone={status.tone}>
+                        {status.label}
+                      </Badge>
+                    </td>
+                    <td>
+                      {!token.revokedAt && (
+                        <Button
+                          variant="danger-soft"
+                          size="sm"
+                          loading={busy === token.id}
+                          loadingLabel={say('revoking')}
+                          onClick={() => void revoke(token.id)}
+                        >
+                          {say('revoke')}
+                        </Button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -218,9 +230,22 @@ export function TenantApiTokens({ onClose }: { onClose: () => void }) {
                 </Field>
               )}
               {service && making === 'service' && <p className="note">{say('serviceNote', { name: service.label })}</p>}
-              <Field label={say('label')} hint={say('labelHint')} size="sm" required>
-                <input data-slot="input" value={label} maxLength={200} onChange={(event) => setLabel(event.target.value)} />
-              </Field>
+              <div className="api-tokens-pair">
+                <Field label={say('label')} hint={say('labelHint')} size="sm" required>
+                  <input data-slot="input" value={label} maxLength={200} onChange={(event) => setLabel(event.target.value)} />
+                </Field>
+                <Field label={say('days')} hint={say('daysHint', { most: listing.choices.maxDays })} size="sm">
+                  <input
+                    data-slot="input"
+                    className="api-tokens-days"
+                    type="number"
+                    min={1}
+                    max={listing.choices.maxDays}
+                    value={days}
+                    onChange={(event) => setDays(event.target.value)}
+                  />
+                </Field>
+              </div>
               {service && making === 'service' && service.roles.length > 1 && (
                 <Field label={say('serviceRole')} size="sm" group>
                   {(control) => (
@@ -255,17 +280,6 @@ export function TenantApiTokens({ onClose }: { onClose: () => void }) {
                   )}
                 </Field>
               )}
-              <Field label={say('days')} hint={say('daysHint', { most: listing.choices.maxDays })} size="sm">
-                <input
-                  data-slot="input"
-                  className="api-tokens-days"
-                  type="number"
-                  min={1}
-                  max={listing.choices.maxDays}
-                  value={days}
-                  onChange={(event) => setDays(event.target.value)}
-                />
-              </Field>
               <div className="api-tokens-actions">
                 <Button
                   variant="primary"

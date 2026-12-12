@@ -3,7 +3,7 @@ import * as React from 'react';
 import type { CSSProperties, ComponentProps, HTMLAttributes, KeyboardEventHandler, MouseEvent, ReactNode, Ref, RefObject } from 'react';
 import { Avatar, type AvatarSize, type AvatarStatus, Button, type ButtonProps, type ButtonVariant, Checkbox, type CheckboxProps, type CleanElementProps, type ControlSize, type EmptyStateSpec, type FieldFrameProps, Input, Modal, SegmentedControl, Select, type Slot, type SpaceScale, type Tone } from './kit.js';
 
-export { ActionBar, type ActionBarProps, AiBadge, type AiBadgeProps, type AnswerKind, Avatar, type AvatarProps, type AvatarSize, type AvatarStatus, Badge, type BadgeProps, Beside, type BesideProps, Button, ButtonLink, type ButtonLinkProps, type ButtonProps, type ButtonSize, type ButtonVariant, Card, CardBody, type CardBodyProps, CardDescription, type CardDescriptionProps, CardFooter, type CardFooterProps, CardHeader, type CardHeaderProps, type CardProps, CardTitle, type CardTitleProps, type CardVariant, Carousel, type CarouselProps, type CarouselSlide, type ChangeDetails, Checkbox, type CheckboxProps, type CheckCard, CheckCards, type CheckCardsProps, Chip, type ChipProps, ChoiceCards, type ChoiceCardsProps, type ChoiceOption, Cluster, type ClusterProps, Consent, type ConsentProps, type ControlSize, DateField, type DateFieldOpenReason, type DateFieldProps, type DateFieldWords, type DescriptionField, DescriptionList, type DescriptionListItem, type DescriptionListItemsProps, type DescriptionListProps, type DescriptionListRecordProps, Drawer, type DrawerProps, type DrawerSide, Dropdown, type DropdownAction, type DropdownChange, type DropdownItem, type DropdownProps, DropGroup, type DropGroupProps, DropItem, type DropItemProps, DropMenu, type DropMenuProps, DropSeparator, type DropSeparatorProps, EmptyState, type EmptyStateProps, type EmptyStateSpec, Eyebrow, type EyebrowProps, Field, type FieldControlProps, type FieldFrameProps, type FieldProps, Figure, type FigureProps, FileField, type FileFieldProps, FormattedValue, type FormattedValueProps, Grid, type GridProps, Heading, type HeadingLevel, type HeadingProps, type HeadingSize, HelpTip, type HelpTipProps, IconRows, type IconRowsProps, Input, type ItemGroup, ItemList, type ItemListProps, ItemRow, type ItemRowProps, Label, type LabelProps, type LayoutGap, type LineItemColumn, type LineItemColumnKind, type LineItemRow, type LineItemsAdjustment, LineItemsEditor, type LineItemsEditorProps, type LineItemSelectOption, MaskedField, type MaskedFieldProps, type MediaAspect, MediaCard, type MediaCardProps, Meter, type MeterProps, Modal, type ModalHandle, type ModalProps, type ModalSize, MoneyField, type MoneyFieldProps, MultiDropdown, type MultiDropdownProps, MultiSelect, type MultiSelectProps, Pagination, type PaginationProps, Person, type PersonProps, type PhotoTile, PhotoTiles, type PhotoTilesProps, Popover, type PopoverProps, ProgressBar, type ProgressBarProps, Resizable, type ResizablePanel, type ResizableProps, ReviewList, type ReviewListProps, Row, type RowProps, ScrollArea, type ScrollAreaProps, SegmentedControl, type SegmentedControlOption, type SegmentedControlProps, type SegmentOption, Select, type SelectOption, type SelectProps, SensitiveField, type SensitiveFieldProps, Skeleton, type SkeletonProps, Slider, type SliderProps, type SpaceScale, SplitLayout, type SplitLayoutProps, Stack, type StackProps, StatCard, type StatCardDelta, type StatCardProps, StatusDot, type StatusDotProps, StepHeader, type StepHeaderProps, Switch, type SwitchProps, type TabItem, type TabItemDefinition, Tabs, type TabsProps, type TabsVariant, Text, TextArea, type TextAreaProps, TextField, type TextFieldProps, type TextHierarchy, type TextInputProps, type TextProps, type TextSize, type TextWeight, type Tone, Tooltip, type TooltipProps, Typeahead, type TypeaheadProps, type TypeaheadReason, ValidMark, type ValidMarkProps, type ValueFormat, VisuallyHidden, type VisuallyHiddenProps, YesNo, type YesNoProps } from './kit.js';
+export { ActionBar, type ActionBarProps, AiBadge, type AiBadgeProps, type AnswerKind, Avatar, type AvatarProps, type AvatarSize, type AvatarStatus, Badge, type BadgeProps, Beside, type BesideProps, Button, ButtonLink, type ButtonLinkProps, type ButtonProps, type ButtonSize, type ButtonVariant, Card, CardBody, type CardBodyProps, CardDescription, type CardDescriptionProps, CardFooter, type CardFooterProps, CardHeader, type CardHeaderProps, type CardProps, CardTitle, type CardTitleProps, type CardVariant, Carousel, type CarouselProps, type CarouselSlide, type ChangeDetails, Checkbox, type CheckboxProps, type CheckCard, CheckCards, type CheckCardsProps, Chip, type ChipProps, ChoiceCards, type ChoiceCardsProps, type ChoiceOption, Cluster, type ClusterProps, Consent, type ConsentProps, type ControlSize, CopyField, type CopyFieldProps, DateField, type DateFieldOpenReason, type DateFieldProps, type DateFieldWords, type DescriptionField, DescriptionList, type DescriptionListItem, type DescriptionListItemsProps, type DescriptionListProps, type DescriptionListRecordProps, Drawer, type DrawerProps, type DrawerSide, Dropdown, type DropdownAction, type DropdownChange, type DropdownItem, type DropdownProps, DropGroup, type DropGroupProps, DropItem, type DropItemProps, DropMenu, type DropMenuProps, DropSeparator, type DropSeparatorProps, EmptyState, type EmptyStateProps, type EmptyStateSpec, Eyebrow, type EyebrowProps, Field, type FieldControlProps, type FieldFrameProps, type FieldProps, Figure, type FigureProps, FileDropzone, type FileDropzoneProps, FileField, type FileFieldProps, FormattedValue, type FormattedValueProps, Grid, type GridProps, Heading, type HeadingLevel, type HeadingProps, type HeadingSize, HelpTip, type HelpTipProps, IconRows, type IconRowsProps, Input, type ItemGroup, ItemList, type ItemListProps, ItemRow, type ItemRowProps, KpiStrip, type KpiStripProps, Label, type LabelProps, type LayoutGap, type LineItemColumn, type LineItemColumnKind, type LineItemRow, type LineItemsAdjustment, LineItemsEditor, type LineItemsEditorProps, type LineItemSelectOption, MaskedField, type MaskedFieldProps, type MediaAspect, MediaCard, type MediaCardProps, Meter, type MeterProps, Modal, type ModalHandle, type ModalProps, type ModalSize, MoneyField, type MoneyFieldProps, MultiDropdown, type MultiDropdownProps, MultiSelect, type MultiSelectProps, Pagination, type PaginationProps, Person, type PersonProps, type PhotoTile, PhotoTiles, type PhotoTilesProps, Popover, type PopoverProps, ProgressBar, type ProgressBarProps, Resizable, type ResizablePanel, type ResizableProps, ReviewList, type ReviewListProps, Row, type RowProps, ScrollArea, type ScrollAreaProps, SegmentedControl, type SegmentedControlOption, type SegmentedControlProps, type SegmentOption, Select, type SelectOption, type SelectProps, SensitiveField, type SensitiveFieldProps, Skeleton, type SkeletonProps, Slider, type SliderProps, type SpaceScale, SplitLayout, type SplitLayoutProps, Stack, type StackProps, StatCard, type StatCardDelta, type StatCardProps, StatusDot, type StatusDotProps, StepHeader, type StepHeaderProps, Stepper, type StepperProps, type StepperStep, Switch, type SwitchProps, type TabItem, type TabItemDefinition, Tabs, type TabsProps, type TabsVariant, Text, TextArea, type TextAreaProps, TextField, type TextFieldProps, type TextHierarchy, type TextInputProps, type TextProps, type TextSize, type TextWeight, type Tone, Tooltip, type TooltipProps, Typeahead, type TypeaheadProps, type TypeaheadReason, ValidMark, type ValidMarkProps, type ValueFormat, VisuallyHidden, type VisuallyHiddenProps, YesNo, type YesNoProps } from './kit.js';
 /** Props for the `IconButton` square icon-only action button. */
 export interface IconButtonProps extends Omit<ButtonProps, 'leadingIcon' | 'trailingIcon' | 'shortcut' | 'loadingLabel' | 'block' | 'children' | 'data-icon-only' | 'iconOnly' | 'ariaLabel'> {
     /** Required accessible name for the icon-only button. */
@@ -326,44 +326,6 @@ export declare const TagInput: typeof TokenInputRoot & {
     Editor: typeof TokenEditorPart;
     Token: typeof TokenChipPart;
     TokenRemove: typeof TokenChipRemovePart;
-};
-/** Props for the `FileDropzone` drag-and-drop upload area. */
-export interface FileDropzoneProps extends CleanElementProps<'div', 'title' | 'defaultValue'>, FieldFrameProps {
-    value?: File[];
-    defaultValue?: File[];
-    onValueChange?: (files: File[]) => void;
-    accept?: string | string[];
-    maxSize?: number;
-    maxFiles?: number;
-    multiple?: boolean;
-    disabled?: boolean;
-    name?: string;
-    title?: React.ReactNode;
-    dropzoneDescription?: React.ReactNode;
-    triggerLabel?: React.ReactNode;
-    compact?: boolean;
-    showFileList?: boolean;
-    invalid?: boolean;
-    words?: {
-        removeFile?: (name: string) => string;
-        dropHint?: string;
-    };
-    fieldClassName?: string;
-}
-declare function FileDropzoneBoxPart({ ariaLabel, className, ...props }: CleanElementProps<'div'>): React.JSX.Element;
-declare function FileDropzoneTriggerPart({ ariaLabel, className, ...props }: CleanElementProps<'button'>): React.JSX.Element;
-declare function FileDropzoneListPart({ ariaLabel, className, ...props }: CleanElementProps<'div'>): React.JSX.Element;
-declare function FileDropzoneItemPart({ ariaLabel, className, ...props }: CleanElementProps<'div'>): React.JSX.Element;
-declare function FileDropzoneItemRemovePart({ ariaLabel, className, ...props }: CleanElementProps<'button'>): React.JSX.Element;
-declare function FileDropzoneRoot(props: FileDropzoneProps): React.JSX.Element;
-/** Drag-and-drop file upload surface with accept/size constraints and removable file queue. */
-export declare const FileDropzone: typeof FileDropzoneRoot & {
-    Root: typeof FileDropzoneRoot;
-    Dropzone: typeof FileDropzoneBoxPart;
-    Trigger: typeof FileDropzoneTriggerPart;
-    List: typeof FileDropzoneListPart;
-    Item: typeof FileDropzoneItemPart;
-    ItemRemove: typeof FileDropzoneItemRemovePart;
 };
 /** Single and multi-value selection controls: checkboxes, radio groups, choice cards, selects, switches, range sliders, and ratings. */
 /** Single option item for `CheckboxGroup`. */

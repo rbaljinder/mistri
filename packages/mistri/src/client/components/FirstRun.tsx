@@ -48,22 +48,41 @@ export function useFirstRun(section: Section | undefined): { stage: FirstRunStag
 export function FirstRun({ section, done, fresh }: { section: Section; done: boolean[]; fresh: boolean }) {
   const steps = section.steps ?? [];
   const next = done.indexOf(false);
+  const completed = done.filter(Boolean).length;
+  const total = steps.length;
+  const percent = total ? Math.round((completed / total) * 100) : 0;
+  const progressText = say('progressCount', { done: completed, total });
   return (
     <section className={`page-section width-full dash-first-run${fresh ? ' is-fresh' : ''}`} aria-labelledby="first-run-title">
-      <h2 className="page-section-title" id="first-run-title">
-        {section.title ?? say('getStarted')}
-      </h2>
+      <div className="first-run-head">
+        <h2 className="page-section-title" id="first-run-title">
+          {section.title ?? say('getStarted')}
+        </h2>
+        <span className="first-run-count">{progressText}</span>
+      </div>
       {section.text && <p className="first-run-text">{section.text}</p>}
+      <div
+        className="first-run-progress"
+        role="progressbar"
+        aria-label={say('progressLabel')}
+        aria-valuenow={completed}
+        aria-valuemin={0}
+        aria-valuemax={total}
+        aria-valuetext={progressText}
+      >
+        <span className="first-run-progress-fill" style={{ width: `${percent}%` }} />
+      </div>
       <ol className="first-run-steps">
         {steps.map((step, i) => {
           const table = findTable(step.table ?? '') as TableMeta | undefined;
           /* The New form where the reader may add; the list itself where they may only read. */
           const adding = !done[i] && Boolean(table && canInsert(table, true));
           const link = viewLink(step.view, 'push', { adding });
+          const isNext = !done[i] && i === next;
           return (
-            <li key={step.view} className={`first-run-step${done[i] ? ' is-done' : ''}`}>
+            <li key={step.view} className={`first-run-step${done[i] ? ' is-done' : ''}${isNext ? ' is-next' : ''}`}>
               <span className="first-run-mark" aria-hidden="true">
-                {done[i] ? <Icon name="check-circle" size={20} weight="bold" /> : <span className="first-run-number">{i + 1}</span>}
+                {done[i] ? <Icon name="check" size={14} weight="bold" /> : <span className="first-run-number">{i + 1}</span>}
               </span>
               <span className="first-run-words">
                 <span className="first-run-label">
@@ -78,7 +97,7 @@ export function FirstRun({ section, done, fresh }: { section: Section; done: boo
                     {say('open')}
                   </ButtonLink>
                 ) : (
-                  <ButtonLink variant={i === next ? 'primary' : 'secondary'} size="sm" {...link}>
+                  <ButtonLink variant={isNext ? 'primary' : 'secondary'} size="sm" {...link}>
                     {adding ? say('common.add') : say('open')}
                   </ButtonLink>
                 ))}

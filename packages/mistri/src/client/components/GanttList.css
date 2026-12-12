@@ -1,50 +1,255 @@
 /* Brought by a gantt list (GanttList.tsx), loaded only where a list is drawn as one. Tokens only. */
 @layer components {
-.gantt { min-width: 0; }
-/* As tall as its rows: the room's pane is the one thing that scrolls (docs/design.md, Standing layout rules). Capped
-   at 32rem it cut its last row in half over an empty pane and was a second scroll bar inside the first. */
-.gantt-chart { display: grid; min-width: 0; overflow-x: clip; padding: var(--space-2) 0 var(--space-3); }
-.gantt-ruler, .gantt-row { display: grid; grid-template-columns: minmax(96px, 22%) minmax(0, 1fr); align-items: center; gap: var(--space-4); }
-.gantt-ruler { height: 40px; border-bottom: 1px solid var(--line); overflow: hidden; }
-.gantt-row { min-height: calc(var(--lanes, 1) * 28px + 6px); border-bottom: 1px solid color-mix(in srgb, var(--line) 50%, transparent); }
-@media (hover: hover) and (pointer: fine) {
-  .gantt-row:hover { background: var(--raised); }
-}
-.gantt-name { min-width: 0; padding-inline-start: var(--space-4); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: var(--text-base) var(--sans); color: var(--ink); }
-.gantt-track { position: relative; align-self: stretch; min-height: 28px; margin-inline-end: var(--space-4); overflow: hidden; }
-.gantt-tick { position: absolute; bottom: 4px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; padding-inline-start: var(--space-2); font: var(--text-xs) var(--sans); color: var(--ink-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.gantt-grid { position: absolute; top: 0; bottom: 0; width: 1px; background: color-mix(in srgb, var(--line) 60%, transparent); }
-.gantt-today { position: absolute; top: 0; bottom: 0; width: 2px; margin-inline-start: -1px; background: var(--accent); opacity: .6; }
-.gantt-today-head { position: absolute; bottom: 0; width: 8px; height: 8px; margin-inline-start: calc(-1 * var(--space-2)); border-radius: 50%; background: var(--accent); }
-.gantt-bar {
-  position: absolute; top: 16px; height: 24px; min-width: 6px; margin: 0; padding: 0 var(--space-2h); transform: translateY(-50%);
-  display: flex; align-items: center; overflow: hidden; border-radius: min(4px, var(--radius)); cursor: pointer;
-  /* Tinted rather than solid, so a group's bar can carry its title in the ink on any look; the done share the deeper tint. */
-  background: linear-gradient(to right, color-mix(in srgb, var(--chart-1, var(--accent)) 55%, var(--surface)) var(--done, 100%), color-mix(in srgb, var(--chart-1, var(--accent)) 22%, var(--surface)) var(--done, 100%));
-  border: 1px solid color-mix(in srgb, var(--chart-1, var(--accent)) 60%, transparent);
-}
-.gantt-bar-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 var(--text-xs)/1 var(--sans); color: var(--ink); }
-@media (hover: hover) and (pointer: fine) {
-  .gantt-bar:hover { border-color: var(--chart-1, var(--accent)); }
-}
-.gantt-bar:focus-visible { outline: var(--focus-width, 2px) solid var(--focus); outline-offset: 2px; }
-.gantt-bar:disabled { cursor: default; }
-.gantt-bar.is-mark { width: 12px; min-width: 0; height: 12px; padding: 0; margin-inline-start: calc(-1 * var(--space-2h)); border-radius: min(2px, var(--radius)); transform: translateY(-50%) rotate(45deg); }
-/* The ruler's two tiers: the year over where it begins, and under it the months (thinned to what fits). */
-.gantt-year { position: absolute; top: 2px; padding-inline-start: var(--space-2); font: 600 var(--text-xs) var(--sans); color: var(--ink); font-variant-numeric: tabular-nums; }
-/* A group is a band over its homes; the band holds the top of the room while its rows pass beneath it. */
-.gantt-band {
-  position: sticky; top: var(--sticky-top, 0); z-index: 2; padding: var(--space-2h) var(--space-4) var(--space-2); background: var(--surface);
-  border-bottom: 1px solid var(--line); font: 600 var(--text-sm)/1.3 var(--sans); color: var(--ink-muted);
-}
-@media (pointer: coarse) {
-  .gantt-bar::after { content: ''; position: absolute; left: 50%; top: 50%; width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%); }
-}
-@media (max-width: 720px) {
-  .gantt-ruler, .gantt-row { gap: var(--space-3); }
-  .gantt-name { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: var(--text-sm); line-height: 1.25; padding-inline-start: var(--space-3); padding-inline-end: var(--space-2); }
-}
-.gantt-note { margin: var(--space-3) var(--space-4); font: var(--text-sm) var(--sans); color: var(--ink-muted); }
+  .gantt {
+    min-width: 0;
+  }
+
+  /* As tall as its rows: the room's pane is the one thing that scrolls (docs/design.md, Standing layout rules). Capped
+     at 32rem it cut its last row in half over an empty pane and was a second scroll bar inside the first. */
+  .gantt-chart {
+    display: grid;
+    min-width: 0;
+    overflow-x: auto;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-panel, var(--radius));
+    background: var(--surface);
+  }
+
+  .gantt-ruler,
+  .gantt-row {
+    display: grid;
+    grid-template-columns: minmax(116px, 24%) minmax(0, 1fr);
+    align-items: center;
+    gap: 0;
+  }
+
+  .gantt-ruler {
+    height: 44px;
+    border-bottom: 1px solid var(--line);
+    background: var(--raised);
+    overflow: hidden;
+  }
+
+  .gantt-row {
+    min-height: calc(var(--lanes, 1) * 32px + 14px);
+    border-bottom: 1px solid color-mix(in srgb, var(--line) 65%, transparent);
+    background: var(--surface);
+  }
+
+  .gantt-group:last-child .gantt-row:last-child {
+    border-bottom: 0;
+  }
+
+  .gantt-name {
+    position: sticky;
+    inset-inline-start: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    align-self: stretch;
+    min-width: 0;
+    padding: var(--space-2h) var(--space-4);
+    border-inline-end: 1px solid var(--line);
+    background: var(--surface);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font: 500 var(--text-base)/1.3 var(--sans);
+    color: var(--ink);
+  }
+
+  .gantt-ruler .gantt-name {
+    background: var(--raised);
+    font: 600 var(--text-xs)/1.2 var(--sans);
+    color: var(--ink-muted);
+  }
+
+  .gantt-track {
+    position: relative;
+    align-self: stretch;
+    min-height: 34px;
+    margin-inline: var(--space-3);
+    overflow: hidden;
+  }
+
+  .gantt-tick {
+    position: absolute;
+    bottom: 6px;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding-inline-start: var(--space-2);
+    font: 500 var(--text-xs)/1.2 var(--sans);
+    color: var(--ink-muted);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .gantt-grid {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 1px;
+    background: color-mix(in srgb, var(--line) 60%, transparent);
+  }
+
+  .gantt-today {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    z-index: 1;
+    width: 2px;
+    margin-inline-start: -1px;
+    background: var(--accent);
+    opacity: 0.72;
+    pointer-events: none;
+  }
+
+  .gantt-today-head {
+    position: absolute;
+    bottom: 0;
+    z-index: 2;
+    width: 8px;
+    height: 8px;
+    margin-inline-start: calc(-1 * var(--space-2));
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 2px var(--raised);
+  }
+
+  .gantt-bar {
+    position: absolute;
+    top: 18px;
+    z-index: 2;
+    height: 22px;
+    min-width: 8px;
+    margin: 0;
+    padding: 0 var(--space-2h);
+    transform: translateY(-50%);
+    display: flex;
+    align-items: center;
+    overflow: hidden;
+    border-radius: var(--radius-item, var(--radius));
+    cursor: pointer;
+    /* Crisp two-tone progress fill: done share accented over a quiet raised track, keeping bar label ink high-contrast. */
+    background: linear-gradient(
+      to right,
+      color-mix(in srgb, var(--chart-1, var(--accent)) 44%, var(--surface)) var(--done, 100%),
+      color-mix(in srgb, var(--chart-1, var(--accent)) 14%, var(--raised)) var(--done, 100%)
+    );
+    border: 1px solid color-mix(in srgb, var(--chart-1, var(--accent)) 52%, var(--line));
+  }
+
+  .gantt-bar-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font: 600 var(--text-xs)/1 var(--sans);
+    color: var(--ink);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .gantt-row,
+    .gantt-name,
+    .gantt-bar {
+      transition:
+        background var(--t-hover) var(--ease-out),
+        border-color var(--t-hover) var(--ease-out);
+    }
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .gantt-row:hover,
+    .gantt-row:hover .gantt-name {
+      background: color-mix(in srgb, var(--raised) 70%, var(--surface));
+    }
+
+    .gantt-bar:hover {
+      border-color: var(--chart-1, var(--accent));
+    }
+  }
+
+  .gantt-bar:focus-visible {
+    outline: var(--focus-width, 2px) solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  .gantt-bar:disabled {
+    cursor: default;
+  }
+
+  /* Milestone diamond marker, framed with a surface halo and hairline stroke. */
+  .gantt-bar.is-mark {
+    width: 12px;
+    min-width: 0;
+    height: 12px;
+    padding: 0;
+    margin-inline-start: calc(-1 * var(--space-2h));
+    border: 2px solid var(--surface);
+    border-radius: min(2px, var(--radius));
+    background: var(--accent);
+    box-shadow: 0 0 0 1px var(--ink);
+    transform: translateY(-50%) rotate(45deg);
+  }
+
+  /* The ruler's two tiers: the year over where it begins, and under it the months (thinned to what fits). */
+  .gantt-year {
+    position: absolute;
+    top: 4px;
+    padding-inline-start: var(--space-2);
+    font: 600 var(--text-xs)/1.2 var(--sans);
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* A group is a band over its homes; the band holds the top of the room while its rows pass beneath it. */
+  .gantt-band {
+    position: sticky;
+    top: var(--sticky-top, 0);
+    z-index: 3;
+    padding: var(--space-2h) var(--space-4) var(--space-2);
+    background: var(--raised);
+    border-bottom: 1px solid var(--line);
+    font: 600 var(--text-xs)/1.3 var(--sans);
+    letter-spacing: 0.02em;
+    color: var(--ink-muted);
+  }
+
+  @media (pointer: coarse) {
+    .gantt-bar::after {
+      content: '';
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: max(100%, 44px);
+      height: max(100%, 44px);
+      transform: translate(-50%, -50%);
+    }
+  }
+
+  @media (max-width: 720px) {
+    .gantt-ruler,
+    .gantt-row {
+      grid-template-columns: minmax(104px, 30%) minmax(0, 1fr);
+    }
+
+    .gantt-name {
+      white-space: normal;
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      font-size: var(--text-sm);
+      line-height: 1.25;
+      padding: var(--space-2) var(--space-2h) var(--space-2) var(--space-3);
+    }
+  }
+
+  .gantt-note {
+    margin: var(--space-3) var(--space-4);
+    font: var(--text-sm) var(--sans);
+    color: var(--ink-muted);
+  }
 }
 
 @layer structure {

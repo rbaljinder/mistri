@@ -27,8 +27,6 @@ import {
 import { invalidateSession } from '@mistriwork/kit/client/sessionLifecycle.js';
 import { railed, workspaceSwitcher } from '@mistriwork/kit/client/components/sidebarModel.js';
 import { AppIssues } from '@mistriwork/kit/client/components/AppIssues.js';
-import { MobileNavDrawer } from './components/MobileNavDrawer.js';
-import { WorkspaceSwitcher } from './components/WorkspaceSwitcher.js';
 import { applyHeaderShell } from './appHeader.js';
 import { dockBar, headerInSidebar } from './sidebarShell.js';
 import { $, allowMutationExit, el, state } from '@mistriwork/kit/client/core.js';
@@ -70,6 +68,8 @@ sayUnknownIcons(() => appFollowsSaves() || /** @type {{ __mistriAuthoring?: bool
    layout. Keep their menus and styles with the control that actually draws. */
 const AccountControl = onDemand(() => import('./components/AccountControl.js'), 'AccountControl', { quiet: true });
 const TopNav = onDemand(() => import('./components/TopNav.js'), 'TopNav', { quiet: true });
+const MobileNavDrawer = onDemand(() => import('./components/MobileNavDrawer.js'), 'MobileNavDrawer', { quiet: true });
+const WorkspaceSwitcher = onDemand(() => import('./components/WorkspaceSwitcher.js'), 'WorkspaceSwitcher', { quiet: true });
 const SiteHeader = onDemand(() => import('./components/SiteHeader.js'), 'SiteHeader', { quiet: true });
 const ChoiceControl = onDemand(() => import('./components/ChoiceControl.js'), 'ChoiceControl', { quiet: true });
 

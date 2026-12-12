@@ -20,4 +20,5 @@ export const say = defineMessages({
   deny: 'Deny',
   expired: 'This request has expired. Start again from the application.',
   failed: 'The request could not be loaded. Start again from the application.',
+  eyebrow: 'OAuth 2.0 consent',
 });

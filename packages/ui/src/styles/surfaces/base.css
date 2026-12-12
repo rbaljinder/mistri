@@ -313,9 +313,8 @@
 
   /* === Skeleton Shimmer === */
   @keyframes nx-shimmer {
-    0% { opacity: 0.5; }
-    50% { opacity: 0.92; }
-    100% { opacity: 0.5; }
+    0% { background-position: 200% 0; }
+    100% { background-position: -200% 0; }
   }
 
   .nx-skeleton {
@@ -328,6 +327,13 @@
 
   @media (prefers-reduced-motion: no-preference) {
     .nx-skeleton:not([data-nx-motion="reduced"], [data-nx-motion="reduced"] *) {
+      background-image: linear-gradient(
+        90deg,
+        color-mix(in srgb, var(--ink) 7%, var(--surface)) 25%,
+        color-mix(in srgb, var(--ink) 13%, var(--surface)) 50%,
+        color-mix(in srgb, var(--ink) 7%, var(--surface)) 75%
+      );
+      background-size: 200% 100%;
       /* motion-ok: continuous loading or status indicator loop */
       animation: nx-shimmer 1.6s ease-in-out infinite;
     }

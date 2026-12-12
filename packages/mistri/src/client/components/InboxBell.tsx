@@ -96,11 +96,7 @@ export function InboxBell() {
       label={
         <>
           <Icon name="bell" />
-          {unread > 0 && (
-            <span className="inbox-count" aria-hidden="true">
-              {unreadWord(unread)}
-            </span>
-          )}
+          {unread > 0 && <span className="inbox-indicator" aria-hidden="true" />}
         </>
       }
       popupClassName="more-list inbox-popup"

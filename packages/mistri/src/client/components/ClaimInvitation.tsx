@@ -11,6 +11,7 @@ import { parseInvitationTokenId } from '../tenantInvitations.js';
 import { Button } from '@mistriwork/ui/Button.js';
 import { Field as FormField } from '@mistriwork/ui/Field.js';
 import { say } from '../copy/public/components/ClaimInvitation.js';
+import './ClaimInvitation.css';
 
 type Field = 'token' | 'name' | 'password' | 'confirm';
 const SAID: Record<Exclude<ClaimOutcome['kind'], 'claimed' | 'limited'>, string> = {
@@ -75,8 +76,8 @@ export function ClaimInvitation({
   const said = (field: Field) => (problem?.field === field ? problem.text : undefined);
 
   return (
-    <form className="signin-form" onSubmit={(event) => void submit(event)} aria-describedby="claim-note" noValidate>
-      <p id="claim-note" className="note">
+    <form className="signin-form claim-invitation" onSubmit={(event) => void submit(event)} aria-describedby="claim-note" noValidate>
+      <p id="claim-note" className="note claim-invitation-note">
         {say('pasteTheOneTime')}
       </p>
       <FormField label={say('invitationToken')} required problem={said('token')}>
@@ -85,7 +86,7 @@ export function ClaimInvitation({
           type="password"
           name="token"
           data-slot="input"
-          className="signin-input"
+          className="signin-input claim-invitation-token"
           autoComplete="off"
           spellCheck={false}
           required

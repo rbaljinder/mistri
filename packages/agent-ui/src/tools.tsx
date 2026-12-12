@@ -91,9 +91,9 @@ const ToolCallCard = memo(function ToolCallCard({ call, defaultOpen, maxOutputCh
     >
       <summary className="aui-tool-card-summary">
         <StatusDot tone={callTone(call.status)} pulse={call.status === 'running'} />
-        <span>{call.label ?? call.name}</span>
+        <span className="aui-tool-card-name">{call.label ?? call.name}</span>
         <Badge tone={callTone(call.status)}>{call.status}</Badge>
-        {call.durationMs !== undefined ? <span className="kit-agent-msg-meta">{`${call.durationMs}ms`}</span> : null}
+        {call.durationMs !== undefined ? <span className="kit-agent-msg-meta aui-tool-duration">{`${call.durationMs}ms`}</span> : null}
       </summary>
       {open ? (
         <div className="aui-tool-card-body">

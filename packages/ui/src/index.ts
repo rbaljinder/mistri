@@ -119,7 +119,17 @@ export {
   type PhotoTile,
   type PhotoTilesProps,
 } from './HeroBlocks.js';
-export { CopyField, type CopyFieldProps } from './primitives/display.js';
+export {
+  CopyField,
+  KpiStrip,
+  StatCard,
+  type CopyFieldProps,
+  type KpiStripProps,
+  type StatCardDelta,
+  type StatCardProps,
+} from './primitives/display.js';
+export { Stepper, type StepperProps, type StepperStep } from './primitives/navigation.js';
+export { FileDropzone, type FileDropzoneProps } from './primitives/numericAndTokenInputs.js';
 export { digits, grouped, isoDay, maskNamed, masks, type Mask, type MaskName } from './masks.js';
 export { ComponentStyleScope } from './internal/ComponentStyleScope.js';
 export { dateFormat, isPickerDate, isPickerDateTime, splitDateTime } from './internal/datePickerModel.js';

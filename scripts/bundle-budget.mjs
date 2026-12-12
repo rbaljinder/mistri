@@ -237,10 +237,12 @@ export function localeSizes(client = CLIENTS.mistri) {
    Raised for 1.7.0 on-demand composite views (`RecordQuickView`, `ResourceScheduleBoard`, `ProvenanceBar`, enriched
    `ReviewQueueView`, `FileLightbox`, `CsvImportWizard`) and ergonomics primitives (`PageHead`, `Waiting`, `WhyNot`,
    `ToneMark`, `CountedLabel`, `LinkEndedCard`, `GhostTrigger`, `ScopeChoice`): views measured 421,900 / 46,900;
-   set ~3% above. First-paint, embed, charts, and primitives targets held. */
+   set ~3% above. First-paint, embed, charts, and primitives targets held.
+   Raised for 1.13.0 `@mistriwork/ui` primitives (`CopyField`, `StatCard`/`KpiStrip`, `Stepper`, `FileDropzone`,
+   calendar/toast/timeline/skeleton polish): primitives measured 230.8 KB raw / 26.5 KB br; brotli ceiling set ~2.5% above. */
 export const ON_DEMAND_STYLE_BUDGET = {
   charts: { raw: 32_200, br: 5_030 },
-  primitives: { raw: 238_000, br: 27_000 },
+  primitives: { raw: 238_000, br: 27_800 },
   views: { raw: 434_500, br: 48_300 },
 };
 

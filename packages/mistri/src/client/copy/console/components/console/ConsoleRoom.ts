@@ -20,4 +20,9 @@ export const say = defineMessages({
   noMatches: 'No flags match your search.',
   flags: 'Flags',
   flagDetails: 'Flag details',
+  summaryLabel: 'Flag summary',
+  kpiActive: 'Active flags',
+  kpiRolling: 'Rolling out',
+  kpiExperiments: 'Experiments',
+  kpiTotal: 'Total flags',
 });

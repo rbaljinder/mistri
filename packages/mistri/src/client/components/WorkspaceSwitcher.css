@@ -1,0 +1,70 @@
+/* Workspace switcher polish: crisp elevated drawer selector cards with left accent rail, generous touch targets, and dark-mode fidelity. */
+@layer components {
+  .workspace-tab {
+    font-weight: 500;
+  }
+  .workspace-tab[aria-current='page'] {
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .workspace-tabs-drawer {
+    padding: var(--space-3) var(--space-4);
+    border-bottom: 1px solid var(--line);
+    overflow-x: hidden;
+  }
+  .workspace-list {
+    gap: var(--space-2);
+  }
+  .workspace-list .workspace-tab {
+    position: relative;
+    box-sizing: border-box;
+    min-height: var(--control-h-lg, 2.75rem);
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid transparent;
+    border-radius: var(--radius);
+    background: transparent;
+    color: var(--ink-muted);
+    font: 500 var(--type-ui)/1.35 var(--sans);
+  }
+  .workspace-list .workspace-tab[aria-current='page'] {
+    border-color: var(--line);
+    background: var(--surface);
+    color: var(--ink);
+    font-weight: 600;
+    box-shadow: var(--shadow-control);
+  }
+  .workspace-list .workspace-tab[aria-current='page']::before {
+    content: '';
+    position: absolute;
+    inset-inline-start: 0;
+    top: var(--space-2);
+    bottom: var(--space-2);
+    width: 3px;
+    border-radius: 999px;
+    background: var(--accent);
+  }
+  .workspace-list .workspace-tab[aria-current='page'] .nav-icon {
+    color: var(--accent-ink, var(--accent));
+  }
+  .workspace-list .workspace-tab > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .workspace-tab {
+      transition: background-color var(--t-hover) var(--ease-out), border-color var(--t-hover) var(--ease-out), color var(--t-hover) var(--ease-out);
+    }
+  }
+  @media (hover: hover) {
+    .workspace-tabs:not(.workspace-tabs-drawer) .workspace-tab:hover {
+      background: var(--raised);
+      color: var(--ink);
+    }
+    .workspace-list .workspace-tab:not([aria-current='page']):hover {
+      background: color-mix(in srgb, var(--surface) 70%, transparent);
+      color: var(--ink);
+    }
+  }
+}

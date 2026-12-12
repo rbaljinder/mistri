@@ -126,6 +126,7 @@ test('each row gets a checkbox in its host cell, and choosing a row does not ope
   expect(box).toBeChecked();
   expect(mocks.open).not.toHaveBeenCalled();
   expect(screen.getByRole('toolbar', { name: 'Selected records' })).toHaveTextContent('1 selected');
+  expect(document.querySelector('.grid-select-bar')).toHaveAttribute('data-bulk-dock', 'active');
 });
 
 test('select all takes every loaded row, and the bulk action writes each key once, big ids as sent', async () => {

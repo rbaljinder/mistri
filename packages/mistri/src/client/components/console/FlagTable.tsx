@@ -9,7 +9,7 @@
  * refused. On a phone each line is a card (ConsoleRoom.css).
  */
 import { useState, type ReactNode } from 'react';
-import { Button, Dropdown, SegmentedControl, StatusDot, useSectionSize } from '@mistriwork/mistri/ui';
+import { Badge, Button, Dropdown, SegmentedControl, useSectionSize } from '@mistriwork/mistri/ui';
 import { useMessageLanguage } from '@mistriwork/kit/client/components/useMessageLanguage.js';
 import { say } from '../../copy/console/components/console/FlagTable.js';
 import { controlDraft, editedOverride, valueText } from './OverrideEditor.js';
@@ -130,7 +130,15 @@ export const KIND = {
 /** A flag's state in a scope that is not the one open: a dot and its word, as every status here is said. */
 function ScopeState({ row }: { row: FlagRow | undefined }) {
   if (!row || row.disabled === undefined) return <span className="console-faint">—</span>;
-  return row.disabled ? <StatusDot tone="neutral">{say('off')}</StatusDot> : <StatusDot tone="good">{say('on')}</StatusDot>;
+  return row.disabled ? (
+    <Badge tone="neutral" dot pill>
+      {say('off')}
+    </Badge>
+  ) : (
+    <Badge tone="good" dot pill>
+      {say('on')}
+    </Badge>
+  );
 }
 
 /** One flag per line: key, kind, state per scope (a switch in the open scope where it can change), rollout, owner, last change. */
@@ -260,9 +268,13 @@ function FlagLine({
       </button>
     ) : known ? (
       on ? (
-        <StatusDot tone="good">{say('on')}</StatusDot>
+        <Badge tone="good" dot pill>
+          {say('on')}
+        </Badge>
       ) : (
-        <StatusDot tone="neutral">{say('off')}</StatusDot>
+        <Badge tone="neutral" dot pill>
+          {say('off')}
+        </Badge>
       )
     ) : (
       <span className="console-faint">{canOn ? '—' : canOff ? say('offOnly') : say('viewOnly')}</span>

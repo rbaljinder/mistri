@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { themePreset } from '../../../../engine/src/shared/themePresets.js';
+import { THEME_PRESETS, themePreset } from '../../../../engine/src/shared/themePresets.js';
 
 const api = vi.hoisted(() => vi.fn());
 vi.mock('../../../../kit/src/client/core.js', () => ({ api }));
@@ -118,4 +118,33 @@ test('a form whose App does not allow a font shows none', async () => {
   render(<BrandingForm />);
   await screen.findByRole('textbox', { name: /Name/ });
   expect(screen.queryByRole('button', { name: /^Font\b/ })).toBeNull();
+});
+
+test('the live mini-preview toggles between Desktop and Sign-in modes and reflects draft swatches and themes before saving', async () => {
+  const user = userEvent.setup();
+  const [firstTheme, secondTheme] = THEME_PRESETS;
+  api.mockResolvedValueOnce({
+    ...state(true),
+    allow: ['name', 'accent', 'preset'],
+    themes: [firstTheme!, secondTheme!],
+  });
+  render(<BrandingForm />);
+  const name = await screen.findByRole('textbox', { name: /Name/ });
+  fireEvent.change(name, { target: { value: 'Northstar Ops' } });
+
+  const preview = screen.getByRole('region', { name: 'Preview' });
+  expect(within(preview).getByText('Northstar Ops')).toBeInTheDocument();
+  expect(within(preview).getByRole('button', { name: 'Desktop' })).toHaveAttribute('aria-pressed', 'true');
+
+  await user.click(screen.getByRole('button', { name: 'Use accent color #1d4ed8' }));
+  expect(preview.style.getPropertyValue('--bp-accent')).toBe('#1d4ed8');
+
+  await user.click(within(preview).getByRole('button', { name: 'Sign-in' }));
+  expect(within(preview).getByRole('button', { name: 'Sign-in' })).toHaveAttribute('aria-pressed', 'true');
+  expect(within(preview).getByText('Sign in to Northstar Ops')).toBeInTheDocument();
+
+  const secondBtn = screen.getByRole('button', { name: secondTheme!.label });
+  await user.click(secondBtn);
+  expect(secondBtn).toHaveAttribute('aria-pressed', 'true');
+  expect(within(preview).getByText(new RegExp(`Theme: ${secondTheme!.label}`))).toBeInTheDocument();
 });

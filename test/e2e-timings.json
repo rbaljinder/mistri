@@ -159,6 +159,7 @@
  "e2e/service-catalog-filters.spec.ts": 8.8,
  "e2e/service-desk.spec.ts": 51.6,
  "e2e/session-isolation.spec.ts": 21.9,
+ "e2e/settings-layout-integrity.spec.ts": 22.0,
  "e2e/shot-live.spec.ts": 7.6,
  "e2e/shot-settle.spec.ts": 9.1,
  "e2e/shot-text.spec.ts": 47.1,

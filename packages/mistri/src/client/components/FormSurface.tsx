@@ -36,6 +36,7 @@ import { commandFieldAt } from '../../shared/commandInput.js';
 import { COMMAND_REFUSAL_MESSAGES, type CommandRefusalCode } from '../../shared/commandRefusals.js';
 import { onDemand, useArrived } from '@mistriwork/kit/client/components/onDemand.js';
 import { Button } from '@mistriwork/ui/Button.js';
+import { Icon } from '@mistriwork/kit/client/components/Icon.js';
 import { armLeaveGuard } from './formLeaveGuard.js';
 import { IntakeNote } from './IntakeNote.js';
 import { answered, maskedLast4, sensitiveText, stepSaid, type NameOf } from './reviewValues.js';
@@ -667,40 +668,50 @@ export function FormSurface({
       form.done?.description ??
       (reference ? appWord('mistri.receipt.keepReference', say('keepThisReference')) : undefined);
     return (
-      <section ref={surface} className="form-page form-page-done" aria-labelledby={`${id}-done`}>
-        {!intake && <p className="eyebrow">{appName}</p>}
-        <DoneHeading id={`${id}-done`} tabIndex={-1}>
-          {form.done?.title ?? appWord('mistri.receipt.received', say('received'))}
-        </DoneHeading>
-        {reference && (
-          <>
-            <p className="form-page-reference-label">{appWord('mistri.form.reference', say('yourReference'))}</p>
-            <p className="form-page-reference">
-              <strong>{reference}</strong>
+      <section
+        ref={surface}
+        className="form-page form-page-done"
+        data-presentation={inDialog ? 'dialog' : 'page'}
+        aria-labelledby={`${id}-done`}
+      >
+        <div className="form-receipt-card">
+          <span className="form-receipt-badge" aria-hidden="true">
+            <Icon name="check" size={18} weight="bold" />
+          </span>
+          {!intake && <p className="eyebrow">{appName}</p>}
+          <DoneHeading id={`${id}-done`} tabIndex={-1}>
+            {form.done?.title ?? appWord('mistri.receipt.received', say('received'))}
+          </DoneHeading>
+          {reference && (
+            <>
+              <p className="form-page-reference-label">{appWord('mistri.form.reference', say('yourReference'))}</p>
+              <p className="form-page-reference">
+                <strong>{reference}</strong>
+              </p>
+            </>
+          )}
+          {message && <p className="form-page-done-message">{message}</p>}
+          {again && !attempt && form.input.length > 0 && (
+            <p>
+              <Button variant="secondary" onClick={startAgain}>
+                {appWord('mistri.receipt.another', say('fillInAnother'))}
+              </Button>
             </p>
-          </>
-        )}
-        {message && <p className="form-page-done-message">{message}</p>}
-        {again && !attempt && form.input.length > 0 && (
-          <p>
-            <Button variant="secondary" onClick={startAgain}>
-              {appWord('mistri.receipt.another', say('fillInAnother'))}
-            </Button>
-          </p>
-        )}
-        {onDismiss && (
-          <div className="form-actions">
-            <Button variant="primary" onClick={onDismiss}>
-              {say('common.done')}
-            </Button>
-          </div>
-        )}
-        {/* A page has nowhere to be dismissed to: the receipt ends in a quiet way back, never a dead end. */}
-        {!onDismiss && home && form.done?.home !== false && (
-          <p className="form-page-done-home">
-            <a href={home}>{appWord('mistri.receipt.backTo', say('backToApp', { name: appName }), { name: appName })}</a>
-          </p>
-        )}
+          )}
+          {onDismiss && (
+            <div className="form-actions">
+              <Button variant="primary" onClick={onDismiss}>
+                {say('common.done')}
+              </Button>
+            </div>
+          )}
+          {/* A page has nowhere to be dismissed to: the receipt ends in a quiet way back, never a dead end. */}
+          {!onDismiss && home && form.done?.home !== false && (
+            <p className="form-page-done-home">
+              <a href={home}>{appWord('mistri.receipt.backTo', say('backToApp', { name: appName }), { name: appName })}</a>
+            </p>
+          )}
+        </div>
         {!onDismiss && <LanguageSwitch appId={visitor?.app} languages={form.languages} />}
       </section>
     );
@@ -946,6 +957,7 @@ export function FormSurface({
     <section
       ref={surface}
       className="form-page"
+      data-presentation={inDialog ? 'dialog' : 'page'}
       {...(intake ? { 'data-style': 'intake', 'aria-label': form.label } : { 'aria-labelledby': `${id}-title` })}
     >
       {/* An intake form has no heading of its own: the step's title is the room's h1 (the dialog's, in a dialog), the

@@ -305,6 +305,8 @@ function FileTreeList({
               }}
               type="button"
               className="aui-file-tree-row"
+              data-depth={row.depth}
+              data-kind={row.node.kind}
               aria-selected={selected}
               style={{ paddingInlineStart: `calc(var(--space-2) + ${row.depth} * var(--space-3))` }}
               onClick={() => (isDir ? toggleDir(row.node.path) : selectFile(row.node.path))}
@@ -314,7 +316,11 @@ function FileTreeList({
                 {isDir ? (isOpen ? '▾' : '▸') : '·'}
               </span>
               <span className="aui-file-tree-name">{row.node.name}</span>
-              {row.node.gitStatus ? <Badge tone={gitTone(row.node.gitStatus)}>{row.node.gitStatus}</Badge> : null}
+              {row.node.gitStatus ? (
+                <span className="aui-file-tree-status">
+                  <Badge tone={gitTone(row.node.gitStatus)}>{row.node.gitStatus}</Badge>
+                </span>
+              ) : null}
             </button>
           </li>
         );

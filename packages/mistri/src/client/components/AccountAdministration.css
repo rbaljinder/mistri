@@ -1,74 +1,461 @@
 /* A component's own rules, brought with it: after the base, before any look (style.css names the order). */
 @layer components {
-/* The accounts screen: one panel, rules not boxes inside it. A look dresses
-   its fields, buttons and table heads as everywhere else. */
-[data-slot='dialog-content'][data-kind='modal'].account-administration { width: min(46rem, calc(100vw - 28px)); max-height: calc(100dvh - 28px); overflow-y: auto; box-sizing: border-box;
-  padding: var(--space-6); font-family: var(--sans); background: var(--surface); color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--radius-dialog, var(--radius)); box-shadow: var(--shadow-modal); }
-.account-administration > header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4h); min-height: 34px; }
-.account-administration h2 { margin: 0; font-size: var(--text-xl); overflow-wrap: anywhere; }
-.account-administration h2:focus { outline: none; }
-.account-administration h3 { margin: 0 0 var(--space-4h); font-size: var(--text-lg); }
-.account-administration .note { margin: var(--space-4h) 0 var(--space-5); padding: 0; color: var(--ink-muted); line-height: 1.5; max-width: 70ch; }
-.account-admin-said { margin: var(--space-4h) 0 0; line-height: 1.5; overflow-wrap: anywhere; }
-.account-admin-said.alert, .account-admin-problem { color: var(--status-critical); }
-.account-admin-problem { margin: calc(var(--space-3) * -1) 0 var(--space-5); font-size: var(--text-base); }
+  /* The accounts screen: hairline-bordered member table and structured editor cards. */
+  [data-slot='dialog-content'][data-kind='modal'].account-administration {
+    width: min(50rem, calc(100vw - 28px));
+    max-height: calc(100dvh - 28px);
+    overflow-y: auto;
+    box-sizing: border-box;
+    padding: var(--space-6);
+    font-family: var(--sans);
+    background: var(--surface);
+    color: var(--ink);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-dialog, var(--radius));
+    box-shadow: var(--shadow-modal);
+  }
 
-/* The search box and Add account share one row. */
-.account-admin-bar { display: flex; align-items: center; gap: var(--space-3h); margin-bottom: var(--space-5); }
-.account-admin-bar form { flex: 1 1 auto; min-width: 0; }
-.account-admin-bar input { width: 100%; max-width: 22rem; }
+  .account-administration > header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+    min-height: 34px;
+    padding-bottom: var(--space-3h);
+    border-bottom: 1px solid var(--line);
+  }
 
-/* Three columns under the table's rule, the rows parted by hairlines; on a phone each row stacks. */
-.account-admin-heads, .account-admin-list li { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1.4fr) minmax(0, 1fr); gap: var(--space-4h); }
-.account-admin-heads { font-size: var(--text-sm); font-weight: 600; color: var(--ink-muted); padding-bottom: var(--space-3); border-bottom: var(--rules-weight, 2px) solid var(--rules-head, var(--ink)); }
-.account-admin-list { list-style: none; margin: 0; padding: 0; font-size: var(--text-md); }
-.account-admin-list li { padding: var(--space-3h) 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
-/* At a desk the column heads say it, so each fact's caption is for assistive tech alone; a phone shows it. */
-.account-admin-caption { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; color: var(--ink-muted); font-size: var(--text-sm); }
-.account-admin-list li.inactive .account-admin-fact, .account-admin-list li.inactive .account-admin-name { color: var(--ink-muted); }
-/* The name is the row's one target: a link in the link ink, its email a quiet line under it. */
-.account-admin-open { display: grid; gap: var(--space-1); width: 100%; padding: 0; text-align: left; font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
-.account-admin-open .account-admin-name { color: var(--link); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
-.account-admin-open:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; border-radius: var(--radius); }
-.account-admin-email { color: var(--ink-muted); font-size: var(--text-base); }
-/* The history: when, what changed, by whom — the same rule and hairlines, the time the narrow column. */
-.account-trail-heads, .account-trail li { grid-template-columns: minmax(0, 1.1fr) minmax(0, 2fr) minmax(0, 1.3fr); }
-.account-trail .account-admin-email { display: block; margin-top: var(--space-1); }
-.account-trail time { font-variant-numeric: tabular-nums; }
-.account-admin-pager { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-3h); margin-top: var(--space-4h); font-size: var(--text-base); color: var(--ink-muted); }
+  .account-administration h2 {
+    margin: 0;
+    font-size: var(--text-xl);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
 
-.account-admin-editor { margin-top: var(--space-4h); }
-/* The 20px field gap; the last field's and the actions' margin make the 24px under it (style.css, .form-actions). */
-.account-administration [data-slot='field'] { margin-bottom: var(--field-gap); }
-.account-admin-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-2h) var(--space-4h); margin: var(--space-4h) 0 var(--space-6); font-size: var(--text-md); }
-.account-admin-facts dt { color: var(--ink-muted); }
-.account-admin-facts dd { margin: 0; overflow-wrap: anywhere; }
-.account-admin-roles { border: 0; padding: 0; margin: 0 0 var(--field-gap); min-width: 0; }
-.account-admin-roles legend { padding: 0; margin-bottom: var(--space-3h); font-size: var(--text-base); font-weight: 500; }
-.account-admin-roles label { display: flex; align-items: center; gap: var(--space-3); min-height: 24px; margin-bottom: var(--space-2h); }
-.account-admin-hint { color: var(--ink-muted); }
-.account-admin-password, .account-admin-access { margin-top: var(--space-6); padding-top: var(--space-5); border-top: 1px solid var(--line); }
-.account-administration .form-actions { display: flex; justify-content: flex-end; gap: var(--space-3h); margin-top: var(--space-2); }
-.account-admin-access .note { margin-top: 0; }
+  .account-administration h2:focus {
+    outline: none;
+  }
 
-@media (pointer: coarse) {
-  .account-admin-roles label { min-height: 44px; }
-}
-/* On a phone the dialog fills the screen and each account is two lines:
-   its name and email, then its roles and status, captions beside values. */
-@media (max-width: 760px) {
-  [data-slot='dialog-content'][data-kind='modal'].account-administration { padding: var(--space-5); }
-  .account-admin-bar { flex-wrap: wrap; }
-  .account-admin-bar input { max-width: none; }
-  .account-admin-bar [data-slot='button'] { width: 100%; min-height: 44px; }
-  .account-admin-heads { display: none; }
-  .account-admin-list li { grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2) var(--space-4h); }
-  .account-admin-open { grid-column: 1 / -1; }
-  /* A history row is three short lines: the time, quiet; the change; who made it. Only "By" needs saying. */
-  .account-trail li { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
-  .account-trail .account-admin-fact:first-child { color: var(--ink-muted); font-size: var(--text-base); }
-  .account-trail .account-admin-fact:not(:last-child) .account-admin-caption { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .account-admin-caption { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
-  .account-administration .form-actions [data-slot='button'], .account-admin-access [data-slot='button'] { width: 100%; min-height: 44px; }
-}
+  .account-administration h3 {
+    margin: 0 0 var(--space-3);
+    font-size: var(--text-md);
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .account-administration .note {
+    margin: var(--space-3h) 0 var(--space-4h);
+    padding: 0;
+    color: var(--ink-muted);
+    line-height: 1.5;
+    max-width: 70ch;
+  }
+
+  .account-admin-said {
+    margin: var(--space-3h) 0 0;
+    padding: var(--space-2h) var(--space-3h);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface-2, var(--raised));
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+
+  .account-admin-said.alert {
+    border-color: color-mix(in srgb, var(--status-critical) 30%, var(--line));
+    background: color-mix(in srgb, var(--status-critical) 8%, var(--surface));
+    color: var(--status-critical);
+  }
+
+  .account-admin-problem {
+    margin: calc(var(--space-3) * -1) 0 var(--space-4h);
+    font-size: var(--text-base);
+    color: var(--status-critical);
+  }
+
+  /* The search box, History and Add account share one balanced toolbar row. */
+  .account-admin-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-2h);
+    margin-bottom: var(--space-4h);
+    min-width: 0;
+  }
+
+  .account-admin-bar form {
+    flex: 1 1 14rem;
+    min-width: 0;
+  }
+
+  .account-admin-bar input {
+    width: 100%;
+    max-width: 22rem;
+    box-sizing: border-box;
+  }
+
+  /* Hairline-bordered member directory frame matching the Members & Access design. */
+  .account-admin-table {
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card, var(--radius));
+    background: var(--surface);
+    overflow: hidden;
+    min-width: 0;
+  }
+
+  /* Three columns under a tinted header bar, rows parted by hairlines; on a phone each row stacks. */
+  .account-admin-heads,
+  .account-admin-list li {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1.3fr) minmax(0, 0.9fr);
+    gap: var(--space-4);
+    align-items: center;
+    min-width: 0;
+  }
+
+  .account-admin-heads {
+    padding: var(--space-2h) var(--space-4);
+    font-size: var(--text-sm);
+    font-weight: 500;
+    color: var(--ink-muted);
+    background: var(--surface-2, var(--raised));
+    border-bottom: 1px solid var(--line);
+  }
+
+  .account-admin-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    font-size: var(--text-base);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .account-admin-list li {
+    padding: var(--space-3) var(--space-4);
+    border-bottom: 1px solid var(--line);
+    overflow-wrap: anywhere;
+  }
+
+  .account-admin-list li:last-child {
+    border-bottom: 0;
+  }
+
+  /* At a desk the column heads say it, so each fact's caption is for assistive tech alone; a phone shows it. */
+  .account-admin-caption {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    color: var(--ink-muted);
+    font-size: var(--text-sm);
+  }
+
+  .account-admin-list li.inactive .account-admin-fact,
+  .account-admin-list li.inactive .account-admin-name {
+    color: var(--ink-muted);
+  }
+
+  /* The name is the row's one target with an editorial initials monogram via pseudo-element. */
+  .account-admin-open {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: var(--space-3);
+    row-gap: var(--space-1);
+    align-items: center;
+    width: 100%;
+    min-width: 0;
+    padding: 0;
+    text-align: left;
+    font: inherit;
+    color: inherit;
+    background: none;
+    border: 0;
+    cursor: pointer;
+  }
+
+  .account-admin-open[data-monogram]::before {
+    content: attr(data-monogram);
+    grid-row: 1 / span 2;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border: 1px solid var(--line);
+    border-radius: 50%;
+    background: var(--surface-2, var(--raised));
+    color: var(--ink);
+    font: 600 var(--text-xs) var(--sans);
+  }
+
+  .account-admin-open .account-admin-name {
+    color: var(--ink);
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .account-admin-open:focus-visible {
+    outline: var(--focus-width) solid var(--focus);
+    outline-offset: 2px;
+    border-radius: var(--radius);
+  }
+
+  .account-admin-email {
+    color: var(--ink-muted);
+    font-size: var(--text-sm);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .account-admin-fact {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-1h);
+    min-width: 0;
+  }
+
+  /* The history: when, what changed, by whom — hairline-bordered table card with tabular timestamps. */
+  .account-trail-heads,
+  .account-trail li {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 2fr) minmax(0, 1.3fr);
+    align-items: start;
+  }
+
+  .account-trail .account-admin-email {
+    display: block;
+    margin-top: var(--space-1);
+    white-space: normal;
+  }
+
+  .account-trail time {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .account-admin-pager {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--space-2h);
+    margin-top: var(--space-4);
+    font-size: var(--text-sm);
+    color: var(--ink-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .account-admin-editor {
+    display: grid;
+    gap: var(--space-4h);
+    margin-top: var(--space-4h);
+    min-width: 0;
+  }
+
+  .account-admin-editor > * {
+    min-width: 0;
+  }
+
+  .account-admin-card {
+    display: grid;
+    gap: var(--space-3h);
+    min-width: 0;
+    padding: var(--space-4h);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card, var(--radius));
+    background: var(--surface);
+  }
+
+  .account-administration [data-slot='field'] {
+    margin-bottom: var(--space-3);
+  }
+
+  .account-admin-facts {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: var(--space-2h) var(--space-5);
+    margin: 0;
+    padding: var(--space-4);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface-2, var(--raised));
+    font-size: var(--text-base);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .account-admin-facts dt {
+    color: var(--ink-muted);
+    font-size: var(--text-sm);
+  }
+
+  .account-admin-facts dd {
+    margin: 0;
+    color: var(--ink);
+    overflow-wrap: anywhere;
+  }
+
+  .account-admin-roles {
+    border: 0;
+    padding: 0;
+    margin: 0 0 var(--space-3);
+    min-width: 0;
+  }
+
+  .account-admin-roles legend {
+    padding: 0;
+    margin-bottom: var(--space-3);
+    font-size: var(--text-xs);
+    font-weight: 600;
+    letter-spacing: var(--track-caps);
+    text-transform: uppercase;
+    color: var(--ink-muted);
+  }
+
+  .account-admin-roles label {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-height: 28px;
+    padding: var(--space-1h) var(--space-2);
+    border-radius: var(--radius);
+    margin-bottom: var(--space-1);
+    cursor: pointer;
+  }
+
+  .account-admin-hint {
+    color: var(--ink-muted);
+    font-size: var(--text-sm);
+  }
+
+  .account-admin-password {
+    display: grid;
+    gap: var(--space-3);
+    margin: 0;
+    padding: var(--space-4h);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card, var(--radius));
+    background: var(--surface);
+  }
+
+  /* Separated destructive access card. */
+  .account-admin-access {
+    display: grid;
+    gap: var(--space-3);
+    margin: 0;
+    padding: var(--space-4h);
+    border: 1px solid color-mix(in srgb, var(--status-critical) 28%, var(--line));
+    border-radius: var(--radius-card, var(--radius));
+    background: color-mix(in srgb, var(--status-critical) 4%, var(--surface));
+  }
+
+  .account-admin-access .note {
+    margin: 0;
+  }
+
+  .account-admin-access [data-slot='button'] {
+    justify-self: start;
+  }
+
+  .account-administration .form-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--space-2h);
+    margin-top: var(--space-1);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .account-admin-list li,
+    .account-admin-roles label {
+      transition: background-color var(--t-hover) var(--ease-out);
+    }
+  }
+
+  @media (hover: hover) {
+    .account-admin-list li:hover {
+      background: color-mix(in srgb, var(--surface-2, var(--raised)) 60%, transparent);
+    }
+
+    .account-admin-open:hover .account-admin-name {
+      color: var(--link);
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }
+
+    .account-admin-roles label:hover {
+      background: var(--surface-2, var(--raised));
+    }
+  }
+
+  @media (pointer: coarse) {
+    .account-admin-roles label {
+      min-height: 44px;
+    }
+  }
+
+  /* On a phone the dialog fills the screen and each account stacks cleanly. */
+  @media (max-width: 760px) {
+    [data-slot='dialog-content'][data-kind='modal'].account-administration {
+      padding: var(--space-5);
+    }
+
+    .account-admin-bar input {
+      max-width: none;
+    }
+
+    .account-admin-bar [data-slot='button'] {
+      width: 100%;
+      min-height: 44px;
+    }
+
+    .account-admin-heads {
+      display: none;
+    }
+
+    .account-admin-list li {
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: var(--space-2) var(--space-4);
+      padding: var(--space-3h);
+    }
+
+    .account-admin-open {
+      grid-column: 1 / -1;
+    }
+
+    .account-trail li {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-1);
+    }
+
+    .account-trail .account-admin-fact:first-child {
+      color: var(--ink-muted);
+      font-size: var(--text-base);
+    }
+
+    .account-trail .account-admin-fact:not(:last-child) .account-admin-caption {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    .account-admin-caption {
+      position: static;
+      width: auto;
+      height: auto;
+      overflow: visible;
+      clip-path: none;
+    }
+
+    .account-administration .form-actions [data-slot='button'],
+    .account-admin-access [data-slot='button'] {
+      width: 100%;
+      min-height: 44px;
+    }
+  }
 }

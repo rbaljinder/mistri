@@ -17,6 +17,7 @@ import { subscribeWalk } from '@mistriwork/kit/client/core.js';
 import { say } from '@mistriwork/kit/client/copy/shell/components/WorkspaceSwitcher.js';
 import { message, messageLanguage, subscribeMessages } from '@mistriwork/kit/client/messages.js';
 import { DropItem, DropMenu } from '@mistriwork/ui/DropMenu.js';
+import './WorkspaceSwitcher.css';
 
 interface WorkspaceSwitcherProps {
   app: ShownApp;

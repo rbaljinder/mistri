@@ -1,27 +1,157 @@
 /* Brought by a tree list (TreeList.tsx), loaded only where a list is drawn as one. Tokens only. */
 @layer components {
-.tree-list { min-width: 0; }
-.tree-items { margin: 0; padding: var(--space-2) 0; list-style: none; }
-.tree-item {
-  display: flex; align-items: center; gap: var(--space-2h); min-height: 32px; padding-inline-end: var(--space-4);
-  border-radius: min(6px, var(--radius)); font: var(--text-base) var(--sans); color: var(--ink); cursor: default;
-}
-@media (hover: hover) and (pointer: fine) {
-  .tree-item:hover { background: var(--hover, color-mix(in srgb, var(--ink) 5%, transparent)); }
-  .tree-caret:not(.is-leaf):hover { color: var(--ink); }
-  .tree-title:hover { text-decoration: underline; text-underline-offset: 3px; }
-}
-.tree-item:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: -2px; }
-/* Under a finger a row is a 44px target, as a list's rows and a breakdown's are: its rows touch, so a hit area drawn
-   past a 32px row would reach into its neighbor's. A field report's grade found the rows 32px on the account tree. */
-@media (pointer: coarse) {
-  .tree-item { min-height: 44px; }
-  .tree-caret { width: 36px; height: 36px; }
-}
-.tree-caret { display: inline-grid; place-items: center; flex: none; width: 20px; height: 20px; color: var(--ink-muted); cursor: pointer; border-radius: min(4px, var(--radius)); }
-.tree-caret.is-leaf { cursor: default; }
-.tree-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
-.tree-line { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ink-muted); font-size: var(--text-sm); }
-.tree-count { margin-inline-start: auto; flex: none; font: var(--text-xs) var(--sans); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
-.tree-note { margin: var(--space-3) var(--space-4); font: var(--text-sm) var(--sans); color: var(--ink-muted); }
+  .tree-list {
+    min-width: 0;
+  }
+
+  .tree-items {
+    margin: 0;
+    padding: var(--space-2) 0;
+    list-style: none;
+  }
+
+  .tree-item {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2h);
+    min-height: 34px;
+    padding-inline-end: var(--space-4);
+    border-radius: var(--radius-item, var(--radius));
+    font: var(--text-base) var(--sans);
+    color: var(--ink);
+    cursor: default;
+  }
+
+  /* Subtle vertical indent guide rails across each ancestor level in the indentation gutter. */
+  .tree-item[aria-level]:not([aria-level='1'])::before {
+    content: '';
+    position: absolute;
+    inset-inline-start: 0;
+    top: 0;
+    bottom: 0;
+    width: calc(var(--tree-depth, 0) * 20px);
+    background-image: repeating-linear-gradient(
+      to right,
+      transparent 0 13px,
+      color-mix(in srgb, var(--line) 85%, transparent) 13px 14px,
+      transparent 14px 20px
+    );
+    pointer-events: none;
+  }
+
+  [dir='rtl'] .tree-item[aria-level]:not([aria-level='1'])::before {
+    background-image: repeating-linear-gradient(
+      to left,
+      transparent 0 13px,
+      color-mix(in srgb, var(--line) 85%, transparent) 13px 14px,
+      transparent 14px 20px
+    );
+  }
+
+  .tree-item[aria-selected='true'] {
+    background: color-mix(in srgb, var(--accent-soft) 55%, transparent);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .tree-item,
+    .tree-caret {
+      transition:
+        background var(--t-hover) var(--ease-out),
+        color var(--t-hover) var(--ease-out);
+    }
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .tree-item:hover {
+      background: var(--hover, color-mix(in srgb, var(--ink) 5%, transparent));
+    }
+
+    .tree-item[aria-selected='true']:hover {
+      background: var(--accent-soft);
+    }
+
+    .tree-caret:not(.is-leaf):hover {
+      background: color-mix(in srgb, var(--ink) 7%, transparent);
+      color: var(--ink);
+    }
+
+    .tree-title:hover {
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+  }
+
+  .tree-item:focus-visible {
+    outline: var(--focus-width) solid var(--focus);
+    outline-offset: -2px;
+  }
+
+  /* Under a finger a row is a 44px target, as a list's rows and a breakdown's are: its rows touch, so a hit area drawn
+     past a 32px row would reach into its neighbor's. A field report's grade found the rows 32px on the account tree. */
+  @media (pointer: coarse) {
+    .tree-item {
+      min-height: 44px;
+    }
+
+    .tree-caret {
+      width: 36px;
+      height: 36px;
+    }
+  }
+
+  .tree-caret {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 20px;
+    height: 20px;
+    color: var(--ink-muted);
+    cursor: pointer;
+    border-radius: min(4px, var(--radius));
+  }
+
+  .tree-caret.is-leaf {
+    cursor: default;
+  }
+
+  .tree-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .tree-line {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: var(--ink-muted);
+    font-size: var(--text-sm);
+  }
+
+  .tree-count {
+    margin-inline-start: auto;
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 22px;
+    min-height: 18px;
+    padding: 0 var(--space-2);
+    border-radius: 999px;
+    background: var(--raised);
+    font: 500 var(--text-xs)/1 var(--sans);
+    color: var(--ink-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tree-note {
+    margin: var(--space-3) var(--space-4);
+    font: var(--text-sm) var(--sans);
+    color: var(--ink-muted);
+  }
 }

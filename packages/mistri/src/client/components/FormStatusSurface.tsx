@@ -405,7 +405,10 @@ export function FormStatusSurface({
       </p>
       {answer && (
         <section aria-labelledby={`${id}-answer`} className="form-status-answer">
-          <h2 id={`${id}-answer`}>{say('common.status')}</h2>
+          <div className="form-status-head">
+            <span className="form-status-dot" aria-hidden="true" />
+            <h2 id={`${id}-answer`}>{say('common.status')}</h2>
+          </div>
           <Status status={answer} />
           {linkable &&
             !added &&

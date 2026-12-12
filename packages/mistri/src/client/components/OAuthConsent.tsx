@@ -19,6 +19,16 @@ import { served } from '@mistriwork/kit/client/addressMount.js';
 import { fetchServer } from '@mistriwork/kit/client/transport.js';
 import { roleLabel } from '@mistriwork/kit/client/roleLabels.js';
 import { say } from '../copy/public/components/OAuthConsent.js';
+import './OAuthConsent.css';
+
+function clientMonogram(name: string): string {
+  const words = name
+    .trim()
+    .split(/[\s_-]+/)
+    .filter(Boolean);
+  if (words.length >= 2) return `${words[0]![0] ?? ''}${words[1]![0] ?? ''}`.toUpperCase();
+  return (name.trim().slice(0, 3) || 'APP').toUpperCase();
+}
 
 export interface ConsentView {
   request: string;
@@ -123,6 +133,9 @@ export function OAuthConsent({ view }: { view: ConsentView }) {
   return (
     <div className="signin oauth-consent">
       <div className="signin-card">
+        <p className="oauth-consent-eyebrow" data-monogram={clientMonogram(client)}>
+          {say('eyebrow')}
+        </p>
         <h1 className="signin-title">{say('title', { client, app: view.app.name })}</h1>
         <p className="signin-lede">{say('asks', { client, app: view.app.name, account: view.account })}</p>
         <form className="signin-form" method="post" action={served('/api/auth/oauth/consent')} onSubmit={submit}>
@@ -172,7 +185,7 @@ export function OAuthConsent({ view }: { view: ConsentView }) {
           ) : (
             <p className="signin-notice">{say('noRoles')}</p>
           )}
-          <p className="signin-lede">
+          <p className="oauth-consent-meta">
             {web ? say('sendsBack', { host: view.redirect.host }) : say('sendsBackApp', { scheme: view.redirect.scheme })} {say('lasts')}
           </p>
           <p className="signin-problem" role="alert" hidden={!problem}>

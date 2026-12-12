@@ -16,6 +16,7 @@ import type { CSSProperties, ComponentProps, MouseEvent, ReactNode, Ref } from '
 import { cx } from '../internal/cx.js';
 import { safeHref } from '../internal/safeHref.js';
 import { useSurfaceSeam } from '../internal/surfaceSeam.js';
+import { slotted } from '../internal/uiKitContext.js';
 import { Pagination, type PaginationProps } from '../Pagination.js';
 import { Tabs, type TabItem, type TabItemDefinition, type TabsProps, type TabsVariant } from '../Tabs.js';
 
@@ -276,3 +277,65 @@ export function Breadcrumbs(props: BreadcrumbsProps) {
  * ========================================================================== */
 
 export { Pagination, type PaginationProps };
+
+/* ============================================================================
+ * 5. Stepper
+ * ========================================================================== */
+
+/** Single step descriptor for the connected `Stepper` progress indicator. */
+export interface StepperStep {
+  id: string;
+  label: string;
+  description?: string;
+  status?: 'done' | 'active' | 'upcoming';
+}
+
+/** Props for the connected `Stepper` multi-step progress indicator. */
+export interface StepperProps extends Omit<CleanElementProps<'nav'>, 'children'> {
+  /** Ordered steps rendered along the connected progress rail. */
+  steps: readonly StepperStep[];
+  /** Zero-based index of the current step used when an item omits `status`. */
+  current?: number;
+  ariaLabel?: string;
+  className?: string;
+}
+
+function DefaultStepper({ steps, current, ariaLabel, className, ref, ...props }: StepperProps) {
+  return (
+    <nav ref={ref} data-slot="stepper" aria-label={ariaLabel ?? 'Progress'} className={cx('nx-stepper', className)} {...props}>
+      <ol className="nx-stepper-list">
+        {steps.map((step, index) => {
+          const status: 'done' | 'active' | 'upcoming' =
+            step.status ??
+            (current !== undefined
+              ? index < current
+                ? 'done'
+                : index === current
+                  ? 'active'
+                  : 'upcoming'
+              : index === 0
+                ? 'active'
+                : 'upcoming');
+          const isLast = index === steps.length - 1;
+          return (
+            <li key={step.id} className="nx-stepper-item" data-status={status} aria-current={status === 'active' ? 'step' : undefined}>
+              <div className="nx-stepper-node">
+                <span className="nx-stepper-indicator" data-status={status} aria-hidden="true">
+                  {status === 'done' ? <Icon name="check" size={12} weight="bold" /> : index + 1}
+                </span>
+                <div className="nx-stepper-copy">
+                  <span className="nx-stepper-title">{step.label}</span>
+                  {step.description !== undefined && <span className="nx-stepper-description">{step.description}</span>}
+                </div>
+              </div>
+              {!isLast && <span className="nx-stepper-connector" data-status={status} aria-hidden="true" />}
+            </li>
+          );
+        })}
+      </ol>
+    </nav>
+  );
+}
+
+/** Connected numbered and checkmark multi-step progress indicator marking the active step with `aria-current="step"`. */
+export const Stepper = slotted('Stepper', DefaultStepper);

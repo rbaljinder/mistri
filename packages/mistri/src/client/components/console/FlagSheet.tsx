@@ -14,7 +14,7 @@
  * for this flag; the server checks them again at commit.
  */
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { Button, EmptyState, Stack, StatusDot } from '@mistriwork/mistri/ui';
+import { Badge, Button, EmptyState, Stack } from '@mistriwork/mistri/ui';
 import { Field } from '@mistriwork/ui/Field.js';
 import { JsonView } from '@mistriwork/kit/client/components/JsonView.js';
 import { useMessageLanguage } from '@mistriwork/kit/client/components/useMessageLanguage.js';
@@ -243,9 +243,13 @@ export function FlagRecord({ request, id, onChanged }: { request: ConsoleRequest
         {detail.disabled === undefined ? (
           <span className="console-faint">{say('stateHidden')}</span>
         ) : off ? (
-          <StatusDot tone="neutral">{say('stateOff')}</StatusDot>
+          <Badge tone="neutral" dot pill>
+            {say('stateOff')}
+          </Badge>
         ) : (
-          <StatusDot tone="good">{say('stateOn')}</StatusDot>
+          <Badge tone="good" dot pill>
+            {say('stateOn')}
+          </Badge>
         )}
         <span className="console-sheet-actions">
           {lifecycle.map((operation) => (

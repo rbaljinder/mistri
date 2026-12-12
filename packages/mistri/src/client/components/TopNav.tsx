@@ -62,6 +62,7 @@ import { favoriteId, favoritesVersion, subscribeFavorites } from '@mistriwork/ki
 import { say } from '@mistriwork/kit/client/copy/shell/components/TopNav.js';
 import { shellById, shellRoot } from '@mistriwork/kit/client/shellHost.js';
 import { shell } from '@mistriwork/kit/client/shellMode.js';
+import './TopNav.css';
 
 /** Preload only the static JS chunk for a lazy room on hover/focus; never sends data queries. */
 function preloadRoomChunk(entry: MenuEntry): void {

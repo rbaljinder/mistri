@@ -4,6 +4,15 @@ import { PLATFORM_TENANT_ID } from '../../shared/tenantContext.js';
 import { say } from '../copy/tenancy/components/TenantChooser.js';
 import { tenancyNoun } from '../tenancyNoun.js';
 import { setTenantContextEntry } from '../tenantContextEntry.js';
+import './TenantChooser.css';
+
+function monogramFor(label: string): string {
+  const trimmed = label.trim();
+  if (!trimmed) return 'W';
+  const words = trimmed.split(/[\s_-]+/).filter(Boolean);
+  if (words.length >= 2) return `${words[0]![0] ?? ''}${words[1]![0] ?? ''}`.toUpperCase();
+  return trimmed.slice(0, 2).toUpperCase();
+}
 
 export interface TenantChooserProps {
   appName: string;
@@ -112,7 +121,9 @@ export function TenantChooser({
   const named = (tenantId: string) => nameOf(tenantId, names, platformLabel);
   return (
     <section className="tenant-chooser" aria-labelledby={heading}>
-      <p className="tenant-chooser-app">{appName}</p>
+      <p className="tenant-chooser-app" data-monogram={monogramFor(appName).slice(0, 1)}>
+        {appName}
+      </p>
       <h1 id={heading}>{words.choose}</h1>
       {requestedTenant !== undefined && (
         <p className="tenant-chooser-note">
@@ -138,24 +149,28 @@ export function TenantChooser({
       {!busy && !error && tenantIds.length === 0 && <p className="tenant-chooser-note">{words.none}</p>}
       {tenantIds.length > 0 && (
         <ul className="tenant-chooser-list" aria-label={words.choices} aria-busy={busy}>
-          {tenantIds.map((tenantId) => (
-            <li key={tenantId}>
-              <button
-                type="button"
-                className="ghost tenant-chooser-choice"
-                disabled={busy}
-                data-tenant={tenantId}
-                aria-current={tenantId === currentTenant ? 'true' : undefined}
-                onClick={() => {
-                  if (!busy) onSelect(tenantId);
-                }}
-              >
-                <bdi>{named(tenantId)}</bdi>
-                {sandboxes?.has(tenantId) && <SandboxMark />}
-                {tenantId === currentTenant && <span className="tenant-chooser-current-mark">{say('current')}</span>}
-              </button>
-            </li>
-          ))}
+          {tenantIds.map((tenantId) => {
+            const label = named(tenantId);
+            return (
+              <li key={tenantId}>
+                <button
+                  type="button"
+                  className="ghost tenant-chooser-choice"
+                  disabled={busy}
+                  data-tenant={tenantId}
+                  data-monogram={monogramFor(label)}
+                  aria-current={tenantId === currentTenant ? 'true' : undefined}
+                  onClick={() => {
+                    if (!busy) onSelect(tenantId);
+                  }}
+                >
+                  <bdi>{label}</bdi>
+                  {sandboxes?.has(tenantId) && <SandboxMark />}
+                  {tenantId === currentTenant && <span className="tenant-chooser-current-mark">{say('current')}</span>}
+                </button>
+              </li>
+            );
+          })}
         </ul>
       )}
       {onRetry && (

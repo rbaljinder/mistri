@@ -79,9 +79,14 @@ test('an empty App is fresh: the welcome, the first step primary, each opening i
   expect(await screen.findByRole('heading', { name: 'Welcome to Compass' })).toBeInTheDocument();
   expect(document.querySelector('.dash-first-run')).toHaveClass('is-fresh');
   expect(screen.getByText('The companies you sell to.')).toBeInTheDocument();
+  const bar = screen.getByRole('progressbar', { name: 'Setup progress' });
+  expect(bar).toHaveAttribute('aria-valuenow', '0');
+  expect(bar).toHaveAttribute('aria-valuemax', '2');
+  expect(screen.getByText('0 of 2 completed')).toBeInTheDocument();
   const [first, second] = screen.getAllByRole('link', { name: 'Add' });
   expect(first).toHaveAttribute('href', '/crm/accounts!new');
   expect(first).toHaveAttribute('data-variant', 'solid');
+  expect(first.closest('li')).toHaveClass('is-next');
   expect(second).not.toHaveAttribute('data-variant');
 });
 
@@ -90,10 +95,16 @@ test('a step with a row is done, quiet, and opens its list; the rest still ask',
   draw();
   await screen.findByRole('heading', { name: 'Welcome to Compass' });
   expect(document.querySelector('.dash-first-run')).not.toHaveClass('is-fresh');
+  const bar = screen.getByRole('progressbar', { name: 'Setup progress' });
+  expect(bar).toHaveAttribute('aria-valuenow', '1');
+  expect(bar).toHaveAttribute('aria-valuemax', '2');
+  expect(screen.getByText('1 of 2 completed')).toBeInTheDocument();
   expect(screen.getByText('(done)')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Open' })).toHaveAttribute('href', '/crm/accounts');
   // The next step not taken is the primary one.
-  expect(screen.getByRole('link', { name: 'Add' })).toHaveAttribute('data-variant', 'solid');
+  const nextLink = screen.getByRole('link', { name: 'Add' });
+  expect(nextLink).toHaveAttribute('data-variant', 'solid');
+  expect(nextLink.closest('li')).toHaveClass('is-next');
 });
 
 test('every step done, the dashboard is itself again', async () => {

@@ -51,6 +51,11 @@ export const SLOT_NAMES = [
   'Carousel',
   'Resizable',
   'ScrollArea',
+  'CopyField',
+  'StatCard',
+  'KpiStrip',
+  'Stepper',
+  'FileDropzone',
 ] as const;
 export type SlotName = (typeof SLOT_NAMES)[number];
 

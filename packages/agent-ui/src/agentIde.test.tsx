@@ -219,4 +219,35 @@ describe('AgentThread long-session performance', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
     expect(screen.getByText('Turn message #1')).toBeTruthy();
   });
+
+  test('renders tabular durationMs pills on quiet and card tool call rows', () => {
+    render(
+      <AgentThread
+        defaultExpandTrace
+        messages={[
+          {
+            id: 'm-dur',
+            role: 'assistant',
+            content: 'Audited export handler.',
+            toolCalls: [
+              { id: 't-1', name: 'read_file', label: 'Read TenantAuditLog.tsx', status: 'completed', durationMs: 142 },
+              {
+                id: 't-2',
+                name: 'search',
+                label: 'Search IntegrationsForm.css',
+                status: 'completed',
+                durationMs: 38,
+                output: 'Matched 2 lines',
+              },
+            ],
+          },
+        ]}
+      />,
+    );
+
+    expect(screen.getByText('Read TenantAuditLog.tsx')).toBeTruthy();
+    expect(screen.getByText('142ms')).toBeTruthy();
+    expect(screen.getByText('Search IntegrationsForm.css')).toBeTruthy();
+    expect(screen.getByText('38ms')).toBeTruthy();
+  });
 });

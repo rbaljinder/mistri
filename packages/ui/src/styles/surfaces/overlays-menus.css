@@ -385,12 +385,23 @@
     width: 23rem;
   }
 
+  @keyframes nx-toast-in {
+    from {
+      opacity: 0;
+      transform: translateY(var(--space-2));
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
   .nx-toast {
     display: flex;
     flex-wrap: nowrap;
-    align-items: flex-start;
+    align-items: center;
     gap: var(--space-3h);
-    padding: var(--space-4) var(--space-4h);
+    padding: var(--space-3h) var(--space-4h);
     border-radius: var(--radius-card);
     border: 1px solid var(--line);
     background: var(--surface);
@@ -405,6 +416,12 @@
     }
     &[data-type="warning"] {
       border-color: color-mix(in srgb, var(--status-warning) 28%, transparent);
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .nx-toast:not([data-nx-motion="reduced"], [data-nx-motion="reduced"] *) {
+      animation: nx-toast-in var(--t-popover) var(--ease-out);
     }
   }
 
