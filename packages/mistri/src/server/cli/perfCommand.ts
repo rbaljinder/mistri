@@ -264,8 +264,53 @@ async function probePostgresReplicaLag(url: string): Promise<ReplicaLagProbeSamp
   });
 }
 
+async function probeMysqlReplicaLag(url: string): Promise<ReplicaLagProbeSample> {
+  const mod = (await import('mysql2/promise').catch(() => null)) as {
+    createConnection?: (uri: string) => Promise<{
+      query: (sql: string) => Promise<[Array<Record<string, unknown>>]>;
+      end: () => Promise<void>;
+    }>;
+  } | null;
+  if (!mod?.createConnection) {
+    throw new Error('Optional MySQL driver "mysql2" is not installed; install mysql2 to probe MySQL replica lag.');
+  }
+  const conn = await mod.createConnection(url);
+  try {
+    let rows: Array<Record<string, unknown>> = [];
+    try {
+      [rows] = await conn.query('SHOW REPLICA STATUS');
+    } catch {
+      [rows] = await conn.query('SHOW SLAVE STATUS');
+    }
+    const row = rows[0];
+    if (!row) return { inRecovery: false, lagBytes: null, lagMs: null };
+    const secBehind = row.Seconds_Behind_Source ?? row.Seconds_Behind_Master;
+    const lagMs = secBehind === null || secBehind === undefined ? null : round2(Number(secBehind) * 1000);
+    return { inRecovery: true, lagBytes: 0, lagMs };
+  } finally {
+    await conn.end().catch(() => {});
+  }
+}
+
+async function probeReplicaLagByDialect(url: string): Promise<ReplicaLagProbeSample> {
+  if (/^postgres(ql)?:\/\//i.test(url)) return probePostgresReplicaLag(url);
+  if (/^(?:mysql|mariadb):\/\//i.test(url)) return probeMysqlReplicaLag(url);
+  if (/^(?:mssql|sqlserver):\/\//i.test(url)) {
+    throw new Error(
+      'SQL Server read-replica lag probing requires an Availability Group DMV query; pass a custom probe or use SQL Server AG monitoring.',
+    );
+  }
+  if (/^clickhouses?:\/\//i.test(url)) {
+    throw new Error('ClickHouse uses MergeTree replication (system.replicas) rather than WAL streaming replicas.');
+  }
+  if (/^(?:sqlite|duckdb):/i.test(url) || /\.(?:db|sqlite|sqlite3|duckdb|parquet|csv|tsv|jsonl|ndjson)$/i.test(url)) {
+    throw new Error('Embedded/file databases (SQLite, DuckDB) do not have streaming read replicas.');
+  }
+  return probePostgresReplicaLag(url);
+}
+
 /**
- * Probe one or more read replicas for WAL replay lag and verify whether each
+ * Probe one or more read replicas for replication lag and verify whether each
  * satisfies `maxLagBytes` and is eligible for lag-tolerant read routing via `ReplicaSet`.
  */
 export async function runReplicaLagCheck(options: ReplicaLagCheckOptions): Promise<ReplicaLagCheckResult> {
@@ -273,7 +318,7 @@ export async function runReplicaLagCheck(options: ReplicaLagCheckOptions): Promi
   if (!Number.isSafeInteger(maxLagBytes) || maxLagBytes < 0) {
     throw new Error('maxLagBytes must be a non-negative integer.');
   }
-  const probe = options.probe ?? ((url) => probePostgresReplicaLag(url));
+  const probe = options.probe ?? ((url) => probeReplicaLagByDialect(url));
   const entries: ReplicaLagEntry[] = [];
 
   for (let i = 0; i < options.replicas.length; i++) {

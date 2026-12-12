@@ -251,14 +251,30 @@ export async function runDeployVerify(options: DeployVerifyOptions = {}): Promis
       } else {
         const problems: string[] = [];
         if (res.status !== 200) problems.push(`expected HTTP 200, got ${res.status}`);
-        let validJson = false;
+        let parsedBody: Record<string, unknown> | undefined;
         try {
           const parsed = JSON.parse(res.body);
-          validJson = parsed !== null && typeof parsed === 'object';
+          if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            parsedBody = parsed as Record<string, unknown>;
+          }
         } catch {
-          validJson = false;
+          parsedBody = undefined;
         }
-        if (!validJson) problems.push('body is not a JSON object');
+        if (!parsedBody) {
+          problems.push('body is not a JSON object');
+        } else {
+          if (parsedBody.ok === false || parsedBody.ready === false) {
+            problems.push('readiness payload reports not ready');
+          }
+          if (parsedBody.stores && typeof parsedBody.stores === 'object' && !Array.isArray(parsedBody.stores)) {
+            const badStores = Object.entries(parsedBody.stores as Record<string, unknown>)
+              .filter(([, state]) => state === false || state === 'behind' || state === 'refused' || state === 'error')
+              .map(([name, state]) => `${name}=${String(state)}`);
+            if (badStores.length) {
+              problems.push(`unhealthy store(s): ${badStores.join(', ')}`);
+            }
+          }
+        }
         if (!hasNosniff(res.headers)) problems.push('missing X-Content-Type-Options: nosniff');
 
         checks.push(
@@ -273,7 +289,13 @@ export async function runDeployVerify(options: DeployVerifyOptions = {}): Promis
             message: problems.length
               ? `GET /readyz failed contract: ${problems.join('; ')}.`
               : `HTTP 200 JSON with X-Content-Type-Options: nosniff (${res.latencyMs}ms).`,
-            ...(problems.length ? { hint: 'Verify /readyz returns 200 JSON with X-Content-Type-Options: nosniff.' } : {}),
+            ...(problems.length
+              ? {
+                  hint: problems.some((p) => p.includes('store'))
+                    ? 'Run `mistri migrate stores up` before serving traffic and re-verify /readyz.'
+                    : 'Verify /readyz returns 200 JSON with X-Content-Type-Options: nosniff.',
+                }
+              : {}),
           }),
         );
       }

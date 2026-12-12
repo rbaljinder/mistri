@@ -23,6 +23,10 @@ export interface Plan {
   /** The connection math `check --deploy` printed, one line a database. */
   connections: string[];
   migrations: { pending: string[]; contract: string[]; breaking: string[] };
+  /** Internal platform stores that will be upgraded by `migrate stores up` during this deploy. */
+  stores?: { behind: string[] };
+  /** Structural schema-parity gate result when configured on the runner. */
+  schemaParity?: { ok: boolean; summary: string[] };
   backup: string | undefined;
   refusals: string[];
   warnings: string[];
@@ -82,6 +86,34 @@ export async function makePlan(runner: DeployRunner, flags: DeployFlags, request
     );
   }
 
+  let stores: Plan['stores'];
+  if (runner.migrations.storesPending) {
+    try {
+      const storeCheck = await runner.migrations.storesPending();
+      stores = { behind: [...storeCheck.behind] };
+      for (const problem of storeCheck.problems) refusals.push(`stores: ${problem}`);
+    } catch (error) {
+      refusals.push(`store migration readiness could not be checked: ${(error as Error).message}`);
+    }
+  }
+
+  let schemaParity: Plan['schemaParity'];
+  if (runner.migrations.schemaParity) {
+    try {
+      const parity = await runner.migrations.schemaParity();
+      schemaParity = { ok: parity.ok, summary: [...parity.summary] };
+      if (!parity.ok) {
+        if (parity.summary.length) {
+          for (const drift of parity.summary) refusals.push(`schema parity: ${drift}`);
+        } else {
+          refusals.push('schema parity check failed; run `mistri migrate check --against <config>` to inspect drift.');
+        }
+      }
+    } catch (error) {
+      refusals.push(`schema parity could not be checked: ${(error as Error).message}`);
+    }
+  }
+
   const targetCheck = await adapter.checkPlan(runner, descriptor, config, flags);
   refusals.push(...targetCheck.refusals);
   warnings.push(...targetCheck.warnings);
@@ -101,6 +133,8 @@ export async function makePlan(runner: DeployRunner, flags: DeployFlags, request
     connections,
     secrets: targetCheck.secrets,
     migrations,
+    ...(stores ? { stores } : {}),
+    ...(schemaParity ? { schemaParity } : {}),
     backup: config.backupCheck,
     refusals,
     warnings,
@@ -127,6 +161,12 @@ export function planLines(plan: Plan, flags: DeployFlags): string[] {
     ...plan.connections.map((each) => `  connections   ${each}`),
     `  secrets       ${plan.secrets.present.length} set${plan.secrets.missing.length ? `, MISSING ${plan.secrets.missing.join(', ')}` : ''}${plan.secrets.optionalUnset.length ? ` (optional, not set: ${plan.secrets.optionalUnset.join(', ')})` : ''}`,
     `  migrations    ${plan.migrations.pending.length ? plan.migrations.pending.join(', ') : 'none pending'}${plan.migrations.contract.length ? ` (contract: ${plan.migrations.contract.join(', ')})` : ''}`,
+    ...(plan.stores
+      ? [`  stores        ${plan.stores.behind.length ? `upgrade pending: ${plan.stores.behind.join(', ')}` : 'up to date'}`]
+      : []),
+    ...(plan.schemaParity
+      ? [`  schema parity ${plan.schemaParity.ok ? 'ok' : `drift (${plan.schemaParity.summary.length || 1} issue(s))`}`]
+      : []),
     `  migrate over  ${flags.migrateUrl ? 'the --migrate-url database' : 'the App connection'}`,
     `  backup check  ${plan.backup ?? 'not configured'}`,
     `  server timing ${descriptor.serverTiming ? 'on' : 'off'}`,

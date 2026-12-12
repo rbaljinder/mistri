@@ -66,7 +66,7 @@ export interface DeployDoctorOptions {
   readonly exec?: (command: string, args: string[], options: { readonly cwd: string }) => Promise<Exec>;
   /** Optional seam for database reachability verification (offline/skipped by default when omitted). */
   readonly checkDatabaseReachable?: (target: {
-    readonly dialect: 'postgres' | 'sqlite';
+    readonly dialect: 'postgres' | 'sqlite' | 'mysql' | 'mssql' | 'clickhouse' | 'duckdb';
     readonly redactedUrl: string;
   }) => Promise<{ readonly reachable: boolean; readonly detail?: string }>;
   /** Optional seam for live health endpoint check (offline contract check when omitted). */
@@ -909,7 +909,9 @@ export async function runDeployDoctor(options: DeployDoctorOptions = {}): Promis
     dbSourceLabel = 'mistri.json';
   }
 
-  let validatedDb: { readonly dialect: 'postgres' | 'sqlite'; readonly redactedUrl: string } | undefined;
+  let validatedDb:
+    | { readonly dialect: 'postgres' | 'sqlite' | 'mysql' | 'mssql' | 'clickhouse' | 'duckdb'; readonly redactedUrl: string }
+    | undefined;
   if (!rawDbUrl) {
     if (dbRef) {
       add(
@@ -949,6 +951,60 @@ export async function runDeployDoctor(options: DeployDoctorOptions = {}): Promis
         'Use a valid postgres:// or postgresql:// connection URL.',
       );
     }
+  } else if (/^(?:mysql|mariadb):\/\//i.test(rawDbUrl)) {
+    const redacted = redactDatabaseUrl(rawDbUrl);
+    try {
+      const parsed = new URL(rawDbUrl);
+      if (!parsed.hostname) throw new Error('missing hostname');
+      validatedDb = { dialect: 'mysql', redactedUrl: redacted };
+      add('database.config', 'pass', `MySQL/MariaDB connection URL valid (${redacted}).`);
+    } catch {
+      add(
+        'database.config',
+        'fail',
+        `Invalid MySQL/MariaDB database URL from ${dbSourceLabel} (${redacted}).`,
+        'Use a valid mysql:// or mariadb:// connection URL.',
+      );
+    }
+  } else if (/^(?:mssql|sqlserver):\/\//i.test(rawDbUrl)) {
+    const redacted = redactDatabaseUrl(rawDbUrl);
+    try {
+      const parsed = new URL(rawDbUrl);
+      if (!parsed.hostname) throw new Error('missing hostname');
+      validatedDb = { dialect: 'mssql', redactedUrl: redacted };
+      add('database.config', 'pass', `SQL Server connection URL valid (${redacted}).`);
+    } catch {
+      add(
+        'database.config',
+        'fail',
+        `Invalid SQL Server database URL from ${dbSourceLabel} (${redacted}).`,
+        'Use a valid mssql:// or sqlserver:// connection URL.',
+      );
+    }
+  } else if (/^clickhouses?:\/\//i.test(rawDbUrl)) {
+    const redacted = redactDatabaseUrl(rawDbUrl);
+    try {
+      const parsed = new URL(rawDbUrl);
+      if (!parsed.hostname) throw new Error('missing hostname');
+      validatedDb = { dialect: 'clickhouse', redactedUrl: redacted };
+      add('database.config', 'pass', `ClickHouse connection URL valid (${redacted}).`);
+    } catch {
+      add(
+        'database.config',
+        'fail',
+        `Invalid ClickHouse URL from ${dbSourceLabel} (${redacted}).`,
+        'Use a valid clickhouse:// or clickhouses:// connection URL.',
+      );
+    }
+  } else if (/^duckdb:/i.test(rawDbUrl) || /\.(?:duckdb|parquet|csv|tsv|jsonl|ndjson)$/i.test(rawDbUrl)) {
+    const redacted = redactDatabaseUrl(rawDbUrl);
+    validatedDb = { dialect: 'duckdb', redactedUrl: redacted };
+    add(
+      'database.config',
+      'warn',
+      `DuckDB/lakehouse source configured (${redacted}); mount persistent storage or remote object URLs for container deployments.`,
+      'Use a managed database or remote object-storage URL (s3:// or https://) for stateless containers.',
+    );
   } else if (/^sqlite:/i.test(rawDbUrl) || /\.(?:db|sqlite|sqlite3)$/i.test(rawDbUrl)) {
     const redacted = redactDatabaseUrl(rawDbUrl);
     validatedDb = { dialect: 'sqlite', redactedUrl: redacted };
@@ -963,7 +1019,7 @@ export async function runDeployDoctor(options: DeployDoctorOptions = {}): Promis
       'database.config',
       'fail',
       `Unsupported database dialect/URL from ${dbSourceLabel}.`,
-      'Configure a postgres://, postgresql://, or SQLite database URL.',
+      'Configure a postgres://, mysql://, mssql://, clickhouse://, duckdb://, or SQLite database URL.',
     );
   }
 
