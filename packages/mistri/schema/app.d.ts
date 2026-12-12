@@ -4819,6 +4819,8 @@ export interface ApiExposureOptions<Field extends string = string> {
   create?: true;
   update?: true;
   delete?: true;
+  /** Opt in to bounded single-hop cross-source stitched read projections for this exposed resource. */
+  stitch?: true;
 }
 export interface ApiResourceExposure<Field extends string = string> extends ApiExposureOptions<Field> {
   fields: readonly Field[];
@@ -4868,6 +4870,8 @@ export interface DraftApiConfig {
   /** The commands' events the event feed (`…/v{n}/$events`) serves, each its own token operation
       (`event:<name>`); a token sees an event only about a record its roles read. Absent: no feed. */
   events?: readonly string[];
+  /** Opt in to row-policy-scoped API event feeds on `auth.rows: 'policy'` Apps (events are filtered by the token's row scope). */
+  eventScope?: 'policy';
   /** Tenant Apps only: the service roles (`service: true`) a tenant's administrator may hand to a program in a tenant
       service token, and the name the tenant's audit shows for its writes. */
   service?: { roles: readonly string[]; label: string };
