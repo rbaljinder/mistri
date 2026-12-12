@@ -7,7 +7,7 @@ Releases are tagged `v<version>`. The App framework is published to npm as
 `@mistriwork/search-typesense`, `@mistriwork/challenge-turnstile`,
 `@mistriwork/acp`, and `@mistriwork/agent-ui`.
 
-## Unreleased
+## 1.13.0 — 2026-12-12
 
 Ships a platform-wide UI/UX craft & component-system overhaul backed by 28 reference-linked Juice-1 design passes across every built-in Settings room, Auth / Account Security / `Cmd+K` / `.xlsx` Import flow, Suite Console & Observe operator UI, everyday Data Views & Collaborative Conflict Merge, `@mistriwork/ui` & `@mistriwork/agent-ui` primitives/workbench, Public Landing / Intake / Notification Inbox / Mobile Drawer, and an automated Playwright zero-overflow layout guard.
 
