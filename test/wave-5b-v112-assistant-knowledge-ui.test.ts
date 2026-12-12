@@ -1,6 +1,6 @@
 /**
  * Wave 5B (v1.12.0) — Self-Serve Assistant Knowledge Base:
- * - SQLite & PostgreSQL (`mistri.assistant_knowledge_docs`) store parity
+ * - SQLite & PostgreSQL (`mistri.knowledge_docs`) store parity
  * - Lazy idempotent table & `(app_id, tenant_id)` index provisioning
  * - Strict cross-tenant isolation across CRUD & search
  * - Filename sanitization (strip directories, leading dots, control/bidi chars)
@@ -80,7 +80,7 @@ function buildFlatePdf(text: string): Buffer {
 
 /**
  * Deterministic SQLite-backed `PgQuery` emulator translating PostgreSQL `$1..$N`
- * queries against `"mistri"."assistant_knowledge_docs"` so PG contract parity
+ * queries against `"mistri"."knowledge_docs"` so PG contract parity
  * runs offline without an external PostgreSQL daemon.
  */
 function createInMemoryPgEmulator(): { readonly pool: PgQuery; readonly statements: string[]; close(): void } {
@@ -89,7 +89,7 @@ function createInMemoryPgEmulator(): { readonly pool: PgQuery; readonly statemen
 
   const rewriteSql = (sql: string): string => {
     let rewritten = sql
-      .replace(/"mistri"\."assistant_knowledge_docs"/g, `"assistant_knowledge_docs"`)
+      .replace(/"mistri"\."knowledge_docs"/g, `"knowledge_docs"`)
       .replace(/\bEXCLUDED\./g, 'excluded.')
       .replace(/\$\d+/g, '?');
     return rewritten;
@@ -241,10 +241,10 @@ describe('KnowledgeDocStore SQLite & PostgreSQL parity', () => {
   test('emits PostgreSQL DDL in the mistri runtime schema and provisions idempotently', async () => {
     const ddl = postgresKnowledgeSchemaStatements();
     assert.equal(ddl.length, 3);
-    assert.match(ddl[0]!, /CREATE TABLE IF NOT EXISTS "mistri"\."assistant_knowledge_docs"/);
+    assert.match(ddl[0]!, /CREATE TABLE IF NOT EXISTS "mistri"\."knowledge_docs"/);
     assert.match(ddl[0]!, /PRIMARY KEY \(app_id, tenant_id, id\)/);
-    assert.match(ddl[1]!, /CREATE INDEX IF NOT EXISTS "assistant_knowledge_docs_scope_idx"/);
-    assert.equal(POSTGRES_KNOWLEDGE_DOCS_TABLE, 'assistant_knowledge_docs');
+    assert.match(ddl[1]!, /CREATE INDEX IF NOT EXISTS "knowledge_docs_scope_idx"/);
+    assert.equal(POSTGRES_KNOWLEDGE_DOCS_TABLE, 'knowledge_docs');
 
     const pg = createInMemoryPgEmulator();
     try {

@@ -3,6 +3,8 @@
  * cancellation, stale-response drop, error resilience, and item formatting.
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { establishSessionIdentity } from './sessionIdentity.js';
+import { configureSessionLifecycle } from './sessionLifecycle.js';
 import {
   buildSearchUrl,
   createPaletteSearcher,
@@ -13,10 +15,10 @@ import {
   type PaletteSearchState,
 } from './paletteSearch.js';
 
-function jsonResponse(body: unknown, status = 200): Response {
+function jsonResponse(body: unknown, status = 200, headers?: Record<string, string>): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...headers },
   });
 }
 
@@ -86,9 +88,13 @@ describe('paletteSearch formatting helpers', () => {
 describe('createPaletteSearcher', () => {
   beforeEach(() => {
     vi.useFakeTimers();
+    establishSessionIdentity({ signedIn: false });
+    configureSessionLifecycle({ onLock: () => {} });
   });
 
   afterEach(() => {
+    establishSessionIdentity({ signedIn: false });
+    configureSessionLifecycle({ onLock: () => {} });
     vi.useRealTimers();
   });
 
@@ -249,5 +255,37 @@ describe('createPaletteSearcher', () => {
       throw new TypeError('Failed to fetch');
     });
     expect(offline).toMatchObject({ query: 'acme', pending: false, items: [], available: false, failure: 'unavailable' });
+  });
+
+  test('invalidates authenticated session on 401 or mismatched x-mistri-account header', async () => {
+    const reasons: string[] = [];
+    configureSessionLifecycle({ onLock: (reason) => reasons.push(reason) });
+    establishSessionIdentity({ signedIn: true, accountId: 'acct-alice', appId: 'crm' });
+
+    const sentHeaders: Array<Record<string, string> | undefined> = [];
+    const expiredSearcher = createPaletteSearcher({
+      debounceMs: 10,
+      fetcher: async (_url, init) => {
+        sentHeaders.push(init.headers);
+        return jsonResponse({ error: 'Sign in' }, 401);
+      },
+      onState: () => {},
+    });
+    expiredSearcher.search('Another');
+    await vi.advanceTimersByTimeAsync(10);
+    expect(sentHeaders[0]?.['x-mistri-account']).toBe('acct-alice');
+    expect(reasons).toEqual(['expired']);
+
+    // Re-establish session and verify account-changed header mismatch locks the session too.
+    reasons.length = 0;
+    establishSessionIdentity({ signedIn: true, accountId: 'acct-alice', appId: 'crm' });
+    const swappedSearcher = createPaletteSearcher({
+      debounceMs: 10,
+      fetcher: async () => jsonResponse({ query: 'acme', truncated: false, groups: [] }, 200, { 'x-mistri-account': 'acct-bob' }),
+      onState: () => {},
+    });
+    swappedSearcher.search('acme');
+    await vi.advanceTimersByTimeAsync(10);
+    expect(reasons).toEqual(['account-changed']);
   });
 });

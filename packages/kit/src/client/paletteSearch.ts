@@ -6,6 +6,8 @@
  * out-of-order responses. Fails silently on 401/403/404/offline so static
  * navigation search in `Cmd+K` never breaks.
  */
+import { assertSessionCurrent, captureSessionIdentity } from './sessionIdentity.js';
+import { invalidateSession } from './sessionLifecycle.js';
 import { fetchServer } from './transport.js';
 
 export const PALETTE_SEARCH_DEBOUNCE_MS = 180;
@@ -156,18 +158,49 @@ export function createPaletteSearcher(options: PaletteSearcherOptions): PaletteS
   };
 
   const run = async (mine: number, query: string) => {
+    const identity = captureSessionIdentity();
+    if (identity.mode === 'locked') return;
     const ctrl = new AbortController();
     controller = ctrl;
     const url = buildSearchUrl(query, limit, options.appId?.());
     const extraHeaders = options.headers?.();
+    const requestHeaders: Record<string, string> = {
+      ...(identity.mode === 'authenticated' && identity.accountId ? { 'x-mistri-account': identity.accountId } : {}),
+      ...extraHeaders,
+    };
     try {
       const res = await fetcher(url, {
         signal: ctrl.signal,
         credentials: 'same-origin',
         cache: 'no-store',
-        ...(extraHeaders && Object.keys(extraHeaders).length ? { headers: extraHeaders } : {}),
+        ...(Object.keys(requestHeaders).length ? { headers: requestHeaders } : {}),
       });
       if (mine !== seq || ctrl.signal.aborted) return;
+      if (identity.mode === 'authenticated' || identity.mode === 'anonymous') {
+        try {
+          assertSessionCurrent(identity);
+        } catch {
+          return;
+        }
+        if (res.status === 401 && identity.mode === 'authenticated') {
+          invalidateSession('expired');
+          options.onState({ query, pending: false, items: [], truncated: false, available: false, failure: 'unauthorized' });
+          return;
+        }
+        const responseAccount = res.headers?.get('x-mistri-account');
+        if (res.ok || responseAccount) {
+          try {
+            assertSessionCurrent(identity, responseAccount);
+            if (identity.mode === 'anonymous' && responseAccount) {
+              throw new Error('account-changed');
+            }
+          } catch {
+            invalidateSession('account-changed');
+            options.onState({ query, pending: false, items: [], truncated: false, available: false, failure: 'unauthorized' });
+            return;
+          }
+        }
+      }
       if (!res.ok) {
         const failure: PaletteSearchFailure = res.status === 401 || res.status === 403 ? 'unauthorized' : 'unavailable';
         options.onState({ query, pending: false, items: [], truncated: false, available: false, failure });
@@ -182,6 +215,13 @@ export function createPaletteSearcher(options: PaletteSearcherOptions): PaletteS
         return;
       }
       if (mine !== seq || ctrl.signal.aborted) return;
+      if (identity.mode === 'authenticated' || identity.mode === 'anonymous') {
+        try {
+          assertSessionCurrent(identity);
+        } catch {
+          return;
+        }
+      }
       const items = flattenSearchGroups(data);
       const truncated = Boolean(data && typeof data === 'object' && (data as { truncated?: unknown }).truncated);
       options.onState({ query, pending: false, items, truncated, available: true });

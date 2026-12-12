@@ -259,6 +259,16 @@ interface AssistantScope {
   readonly knowledgeStore?: KnowledgeDocStore;
 }
 
+async function hasUploadedKnowledgeDocs(store: KnowledgeDocStore | undefined, owner: AssistantOwner): Promise<boolean> {
+  if (!store) return false;
+  try {
+    const quota = await store.quota({ appId: owner.app, tenantId: owner.tenant });
+    return quota.count > 0;
+  } catch {
+    return false;
+  }
+}
+
 export async function assistantRoutes(ctx: Base, loop: () => Loop, backgroundLoop?: () => Loop): Promise<boolean> {
   const { req, res, url, path, appHosts, registry } = ctx;
   if (!ASSISTANT_PATHS.has(path)) return false;
@@ -276,7 +286,7 @@ export async function assistantRoutes(ctx: Base, loop: () => Loop, backgroundLoo
     } catch (error) {
       throw storeUnavailableReply(error);
     }
-    const knowledgeStore = await knowledgeStoreFor(registry, host).catch(() => undefined);
+    const knowledgeStore = await knowledgeStoreFor(registry, host, { createIfMissing: false }).catch(() => undefined);
     return {
       app: host.app.app,
       owner,
@@ -486,9 +496,10 @@ export async function answerAssistant(
           runAssistant.memory ? { memories, canWriteSharedMemory: canWriteShared } : undefined,
         );
         const system = systemPrompt(catalog);
+        const hasUploadedKnowledge = await hasUploadedKnowledgeDocs(scope.knowledgeStore, owner);
         const tools = toolSpecs(runAssistant, activeAgent, {
           canWriteSharedMemory: canWriteShared,
-          hasUploadedKnowledge: Boolean(scope.knowledgeStore),
+          hasUploadedKnowledge,
         });
         const createSession = (signal: AbortSignal): ToolSession => ({
           loop: bgLoop,
@@ -1352,6 +1363,7 @@ export async function answerAssistant(
       ...(activeAgent ? { agent: activeAgent.id } : {}),
       ...(text !== undefined ? { person: after[after.length - 1].seq } : {}),
     });
+    const hasUploadedKnowledge = await hasUploadedKnowledgeDocs(scope.knowledgeStore, owner);
     await continueTurn({
       store,
       owner,
@@ -1365,7 +1377,7 @@ export async function answerAssistant(
       system: systemPrompt(catalog, session.ask ? 'ask' : undefined),
       tools: toolSpecs(effectiveAssistant, activeAgent, {
         canWriteSharedMemory: canWriteShared,
-        hasUploadedKnowledge: Boolean(scope.knowledgeStore),
+        hasUploadedKnowledge,
       }),
       session,
       emit,

@@ -47,10 +47,10 @@ const SCHEMA_IDENT_RE = /^[A-Za-z_][A-Za-z0-9_]{0,62}$/;
 const DOC_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 const BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
 
-/** SQLite physical table name in Mistri's reserved runtime namespace. */
-export const SQLITE_KNOWLEDGE_DOCS_TABLE = runtimeRelation('sqlite', 'assistant_knowledge_docs').relname;
-/** PostgreSQL unqualified table name inside the `mistri` runtime schema. */
-export const POSTGRES_KNOWLEDGE_DOCS_TABLE = runtimeRelation('postgres', 'assistant_knowledge_docs').relname;
+/** SQLite physical table name in Mistri's reserved runtime namespace (distinct from ASSISTANT_PREFIX). */
+export const SQLITE_KNOWLEDGE_DOCS_TABLE = runtimeRelation('sqlite', 'knowledge_docs').relname;
+/** PostgreSQL unqualified table name inside the `mistri` runtime schema (distinct from ASSISTANT_PREFIX). */
+export const POSTGRES_KNOWLEDGE_DOCS_TABLE = runtimeRelation('postgres', 'knowledge_docs').relname;
 
 const SQLITE_SCOPE_INDEX = `${SQLITE_KNOWLEDGE_DOCS_TABLE}_scope_idx`;
 const SQLITE_SHA_INDEX = `${SQLITE_KNOWLEDGE_DOCS_TABLE}_sha_idx`;
@@ -1090,7 +1090,7 @@ export function createSqliteKnowledgeStore(options: SqliteKnowledgeStoreOptions 
   });
 }
 
-/** Build idempotent PostgreSQL DDL statements for `mistri.assistant_knowledge_docs`. */
+/** Build idempotent PostgreSQL DDL statements for `mistri.knowledge_docs`. */
 export function postgresKnowledgeSchemaStatements(schema: string = RUNTIME_SCHEMA): readonly string[] {
   const table = qualifyPostgres(schema, POSTGRES_KNOWLEDGE_DOCS_TABLE);
   return Object.freeze([
@@ -1117,7 +1117,7 @@ export function postgresKnowledgeSchemaStatements(schema: string = RUNTIME_SCHEM
 }
 
 /**
- * Provision the PostgreSQL `mistri.assistant_knowledge_docs` table and indexes
+ * Provision the PostgreSQL `mistri.knowledge_docs` table and indexes
  * idempotently. Accepts either a `postgres://` URL or a `PgQuery` client/pool.
  */
 export async function provisionPostgresKnowledgeStore(
@@ -1152,7 +1152,7 @@ export async function provisionPostgresKnowledgeStore(
 }
 
 interface PostgresKnowledgeStoreOptions extends KnowledgeStoreLimits {
-  /** PostgreSQL schema containing `assistant_knowledge_docs` (default `RUNTIME_SCHEMA`, i.e. `mistri`). */
+  /** PostgreSQL schema containing `knowledge_docs` (default `RUNTIME_SCHEMA`, i.e. `mistri`). */
   readonly schema?: string;
   /** Injectable clock seam for deterministic timestamps (defaults to `Date.now`). */
   readonly now?: () => number;

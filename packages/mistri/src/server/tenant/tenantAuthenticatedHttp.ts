@@ -976,7 +976,7 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
     });
     const { basePath: knowledgeBasePath, knowledgeHandler } = knowledgeHttp;
     closeAutoKnowledge = knowledgeHttp.close;
-    resolveKnowledgeStore = knowledgeHttp.resolveStore;
+    resolveKnowledgeStore = knowledgeHttp.peekStore;
     /* Whether this request is a visitor's read: an address it carries, or this App's mapped host, on a read's route. */
     /* The requests on this App's mapped host that carry a session pinned to it (auth/hostHandoff.ts), noted once at
        the mapped host's gate: a member's reads there are a member's, never answered as the visitor's. */

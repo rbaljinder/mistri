@@ -14,11 +14,14 @@
  * - Strictly partitions storage and deletion by `(appId, tenantId)`.
  * - Always emits `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`.
  */
+import { existsSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { sharedPgConnections, type PgQuery } from '@mistriwork/engine/adapters/postgresPool.js';
 import type { Bound } from '@mistriwork/engine/server/http/trust.js';
+import { RUNTIME_SCHEMA } from '@mistriwork/engine/shared/runtimeTables.js';
 import { TENANT_HTTP_HEADERS as headers } from '../../shared/tenantContext.js';
 import {
+  POSTGRES_KNOWLEDGE_DOCS_TABLE,
   createPostgresKnowledgeStore,
   createSqliteKnowledgeStore,
   provisionPostgresKnowledgeStore,
@@ -84,12 +87,13 @@ interface CreateTenantAuthKnowledgeInput {
 
 /**
  * Build the lazy-provisioned `/api/tenant/knowledge` mount for `tenantAuthenticatedHttp.ts`.
- * Exposes `resolveStore()` so `tenantAssistant.ts` can attach the same store to `ToolSession.knowledgeStore`.
+ * Exposes `peekStore()` so `tenantAssistant.ts` can read an already-provisioned store
+ * without running DDL or creating files during ordinary assistant turns.
  */
 export function createTenantAuthKnowledge(input: CreateTenantAuthKnowledgeInput): {
   readonly basePath: string;
   readonly knowledgeHandler: ((req: IncomingMessage, res: ServerResponse, bound: Bound) => Promise<boolean>) | undefined;
-  readonly resolveStore: () => Promise<KnowledgeDocStore>;
+  readonly peekStore: () => Promise<KnowledgeDocStore | undefined>;
   readonly close: () => Promise<void>;
 } {
   const {
@@ -114,7 +118,7 @@ export function createTenantAuthKnowledge(input: CreateTenantAuthKnowledgeInput)
   let closeAutoStore: (() => Promise<void> | void) | undefined;
   let lazyStorePromise: Promise<KnowledgeDocStore> | undefined;
 
-  const resolveStore = (): Promise<KnowledgeDocStore> => {
+  const openStore = (provision: boolean): Promise<KnowledgeDocStore> => {
     if (knowledgeConfig.store) return Promise.resolve(knowledgeConfig.store);
     if (lazyStorePromise) return lazyStorePromise;
     lazyStorePromise = (async (): Promise<KnowledgeDocStore> => {
@@ -129,7 +133,7 @@ export function createTenantAuthKnowledge(input: CreateTenantAuthKnowledgeInput)
         closeAutoStore = () => sqliteStore.close?.();
         return sqliteStore;
       }
-      await provisionPostgresKnowledgeStore(source.url);
+      if (provision) await provisionPostgresKnowledgeStore(source.url);
       const pgManager = sharedPgConnections(source.url);
       const pgQuery: PgQuery = {
         query: ((sqlOrConfig: unknown, params?: unknown[]) =>
@@ -148,6 +152,33 @@ export function createTenantAuthKnowledge(input: CreateTenantAuthKnowledgeInput)
       throw err;
     });
     return lazyStorePromise;
+  };
+
+  const resolveStore = (): Promise<KnowledgeDocStore> => openStore(true);
+
+  const peekStore = async (): Promise<KnowledgeDocStore | undefined> => {
+    if (knowledgeConfig.store) return knowledgeConfig.store;
+    if (lazyStorePromise) return lazyStorePromise;
+    if ('path' in source) {
+      if (!existsSync(`${source.path}.knowledge.db`)) return undefined;
+      return openStore(false);
+    }
+    const pgManager = sharedPgConnections(source.url);
+    let present = false;
+    try {
+      const res = await pgManager.withWriteClient((client) =>
+        client.query(`SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2 LIMIT 1`, [
+          RUNTIME_SCHEMA,
+          POSTGRES_KNOWLEDGE_DOCS_TABLE,
+        ]),
+      );
+      present = res.rows.length > 0;
+    } catch {
+      present = false;
+    } finally {
+      await pgManager.close().catch(() => {});
+    }
+    return present ? openStore(false) : undefined;
   };
 
   const authenticate = async (req: IncomingMessage): Promise<KnowledgeCaller | null> => {
@@ -185,7 +216,7 @@ export function createTenantAuthKnowledge(input: CreateTenantAuthKnowledgeInput)
   return {
     basePath,
     knowledgeHandler,
-    resolveStore,
+    peekStore,
     close: async () => {
       if (closeAutoStore) {
         const closer = closeAutoStore;

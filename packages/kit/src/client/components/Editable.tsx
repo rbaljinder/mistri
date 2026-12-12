@@ -64,9 +64,9 @@ import { jsonValueOf } from './jsonModel.js';
 import { portalRoot } from '../shellHost.js';
 import { onDemand } from './onDemand.js';
 import { liveKeyText, registerEditing, releaseEditNotice, setRecordEditorOpen, useEditNotice } from '../liveState.js';
+import { RecordPicker } from './RecordPicker.js';
 
 const LiveEditNotice = onDemand(() => import('./LiveNotices.js'), 'LiveEditNotice', { quiet: true });
-const RecordPicker = onDemand(() => import('./RecordPicker.js'), 'RecordPicker', { quiet: true });
 
 function cancelBlur() {
   cancelEditInteractions();
