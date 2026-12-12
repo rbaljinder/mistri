@@ -874,7 +874,8 @@ describe('the schemas repeat the parser, and the tests keep them honest', () => 
     // 1.9.1: self-serve tenant custom domains dashboard section (`domainsForm()`: `kind`, `title`, `icon`, `area`, `width`: 5 entries, 0 new names): 2084/648.
     // 1.10.0: self-serve tenant usage/billing (`usageForm()`: 5 entries, 0 new names), security audit log (`auditLog()`: 5 entries, 0 new names), and live record presence (`live.presence`: 1 entry, 1 new name): 2095/649.
     // 1.11.0: self-serve tenant SSO/SCIM (`ssoForm()`: 5 entries, 0 new names), multimodal assistant attachments (`assistant.attachments` + `maxFiles`, `maxBytesPerFile`, `accept`: 4 entries, 4 new names), and assistant USD daily spend caps (`usdPerPersonPerDay`, `usdPerTenantPerDay`, `usdPerDay`: 3 entries, 3 new names): 2107/656.
-    assert.deepEqual({ entries, names: names.size }, { entries: 2107, names: 656 });
+    // 1.12.0: verifiable tenant GDPR export (`exportForm()`: 5 entries, 0 new names) and self-serve assistant knowledge base (`knowledgeForm()`: 5 entries, 0 new names): 2117/656.
+    assert.deepEqual({ entries, names: names.size }, { entries: 2117, names: 656 });
   });
 
   test('every enumeration in the app schema is the parser constant', () => {

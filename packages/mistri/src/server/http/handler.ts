@@ -136,6 +136,9 @@ import { ensureAppInbox } from '../inbox.js';
 import { ensureAppLive } from '../live/liveBinding.js';
 import { LIVE_PATH, liveRoute } from '../live/liveRoute.js';
 import { LIVE_PRESENCE_PATH, livePresenceRoute } from '../live/livePresenceRoute.js';
+import { GLOBAL_SEARCH_PATH, globalSearchRoute } from './globalSearchRoute.js';
+import { ASSISTANT_KNOWLEDGE_BASE_PATH, handleKnowledgeRequest } from '../assistant/knowledgeHttp.js';
+import { knowledgeStoreFor } from '../assistant/assistantStores.js';
 import { agentStreamRoute } from './agentStreamRoute.js';
 import { readFreshness } from '@mistriwork/engine/server/http/readRouting.js';
 import { hasReplicas, readsAs } from '@mistriwork/engine/adapters/replicas.js';
@@ -462,6 +465,51 @@ const ROUTES: readonly Route<RequestContext>[] = [
   (ctx) => ctx.path === LIVE_PATH && liveRoute(ctx),
   /* Live record presence & soft-lock heartbeats (`POST/GET /api/live/presence`), scoped by session and read grants. */
   (ctx) => ctx.path === LIVE_PRESENCE_PATH && livePresenceRoute(ctx),
+  /* Live cross-resource record search (`GET /api/search?q=...`) for Cmd+K palette. */
+  (ctx) => ctx.path === GLOBAL_SEARCH_PATH && globalSearchRoute(ctx),
+  /* Self-serve assistant knowledge base (`GET/POST/DELETE /api/assistant/knowledge`) on plain Apps. */
+  (ctx) => {
+    if (ctx.path !== ASSISTANT_KNOWLEDGE_BASE_PATH && !ctx.path.startsWith(`${ASSISTANT_KNOWLEDGE_BASE_PATH}/`)) return false;
+    return (async () => {
+      const app = addressedApp(ctx);
+      const host = ctx.appHosts?.find((each) => each.app.app.id === app?.id) ?? ctx.appHosts?.[0];
+      if (!host) {
+        send(ctx.res, 404, { error: 'This App has no knowledge base.' });
+        return true;
+      }
+      const store = await knowledgeStoreFor(ctx.registry, host).catch(() => undefined);
+      if (!store) {
+        send(ctx.res, 503, { error: 'The knowledge base store is unavailable.' });
+        return true;
+      }
+      const targetApp = host.app.app;
+      return handleKnowledgeRequest({
+        req: ctx.req,
+        res: ctx.res,
+        bound: ctx.bound,
+        basePath: ASSISTANT_KNOWLEDGE_BASE_PATH,
+        requireTenant: false,
+        store,
+        authenticate: async () => {
+          if (targetApp.auth) {
+            if (!ctx.identity.id) return null;
+            return {
+              appId: targetApp.id,
+              tenantId: '',
+              actorId: ctx.identity.id,
+              roles: sessionRoles(ctx.identity.role),
+            };
+          }
+          return {
+            appId: targetApp.id,
+            tenantId: '',
+            actorId: ctx.identity.who?.trim() || 'local',
+            roles: ['admin'],
+          };
+        },
+      });
+    })();
+  },
   /* Live agent event stream (`GET /api/agent-stream?session=<id>`), fed by `publishAgentEvent`. */
   (ctx) => ctx.path === '/api/agent-stream' && agentStreamRoute(ctx),
   /* A command a free-form page runs says so (x-mistri-page): one its page does not declare is refused (pageLoad.ts).

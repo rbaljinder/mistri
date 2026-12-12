@@ -28,7 +28,7 @@ import { Value } from '@mistriwork/kit/client/components/Value.js';
 import { onDemand } from '@mistriwork/kit/client/components/onDemand.js';
 import { commandOperations, type CommandOperation, type CommandOwner } from '../commandState.js';
 import { readyCommand, sendCommand } from '../commandSend.js';
-import { commandFieldsDeep } from '../../shared/command.js';
+import { commandFieldsDeep } from '../../shared/commandRuntime.js';
 import { sessionIdentity, subscribeSessionIdentity } from '@mistriwork/kit/client/sessionIdentity.js';
 import { useCommandAnswers } from '../commandAvailability.js';
 import { pageBridge } from '@mistriwork/kit/client/uiBridge.js';

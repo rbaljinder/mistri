@@ -1084,6 +1084,10 @@
       "mistri-built": "./dist/shared/weekStart.js",
       "default": "./src/shared/weekStart.ts"
     },
+    "./shared/xlsxImport.js": {
+      "mistri-built": "./dist/shared/xlsxImport.js",
+      "default": "./src/shared/xlsxImport.ts"
+    },
     "./package.json": "./package.json"
   },
   "scripts": {

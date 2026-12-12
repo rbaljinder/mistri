@@ -169,6 +169,10 @@ export const usageForm = (title, opts = {}) => ({ kind: 'usage', ...(title === u
 export const auditLog = (title, opts = {}) => ({ kind: 'auditLog', ...(title === undefined ? {} : { title }), ...opts });
 /** dashboard section: a tenant's own SSO (SAML/OIDC) and SCIM provisioning settings form — `ssoForm('Single sign-on')`. */
 export const ssoForm = (title, opts = {}) => ({ kind: 'sso', ...(title === undefined ? {} : { title }), ...opts });
+/** dashboard section: verifiable tenant GDPR/portability archive export settings form — `exportForm('Data export')`. */
+export const exportForm = (title, opts = {}) => ({ kind: 'dataExport', ...(title === undefined ? {} : { title }), ...opts });
+/** dashboard section: self-serve assistant knowledge base upload & management settings form — `knowledgeForm('Knowledge base')`. */
+export const knowledgeForm = (title, opts = {}) => ({ kind: 'knowledge', ...(title === undefined ? {} : { title }), ...opts });
 /** dashboard section: a button that runs a command that names no record and asks nothing — `commandButton('enableTexting', { title })`. */
 export const commandButton = (command, opts = {}) => ({ kind: 'command', command, ...opts });
 /** A list view drawn read-only inside a dashboard, as its room draws it — `embed('projects', { width: 'half', limit: 6 })` —

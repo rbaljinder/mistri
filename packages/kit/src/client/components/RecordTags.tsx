@@ -16,7 +16,9 @@ import { canDelete } from '../delete.js';
 import { primaryKey, type TableMeta } from '@mistriwork/engine/shared/schema.js';
 import { DISPLAY_TONES, humanName } from '@mistriwork/engine/shared/model.js';
 import type { AppTagRule } from '@mistriwork/engine/shared/servedApp.js';
-import { RecordPicker } from './RecordPicker.js';
+import { onDemand } from './onDemand.js';
+
+const RecordPicker = onDemand(() => import('./RecordPicker.js'), 'RecordPicker', { quiet: true });
 import { shell } from '../shellMode.js';
 import { say } from '../copy/record/components/RecordTags.js';
 

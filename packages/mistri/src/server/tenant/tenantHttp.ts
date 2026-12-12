@@ -97,6 +97,9 @@ import type { TenantTokenService } from './tenantTokenService.js';
 import { answerLiveOff, LIVE_PATH } from '../live/liveRoute.js';
 import { defaultLivePresenceRegistry, livePresenceEnabled, tenantScopeKey } from '../live/livePresence.js';
 import { handleTenantLivePresence, LIVE_PRESENCE_PATH } from '../live/livePresenceRoute.js';
+import { GLOBAL_SEARCH_PATH } from '../http/globalSearchRoute.js';
+import { handleTenantGlobalSearch } from './tenantGlobalSearch.js';
+import { tenantSearchColumns } from './tenantSearch.js';
 import { liveOffResources, liveSyncOn } from '../live/liveBinding.js';
 import { trackingReads } from '../live/liveReads.js';
 import type { RoomInput } from '../http/firstPaintRooms.js';
@@ -327,10 +330,12 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
       const live = path === LIVE_PATH;
       const livePresence = path === LIVE_PRESENCE_PATH;
       const livePresenceGet = livePresence && (req.method === 'GET' || req.method === 'HEAD');
+      const globalSearch = path === GLOBAL_SEARCH_PATH;
       const get =
         flagValues ||
         live ||
         livePresenceGet ||
+        globalSearch ||
         path === '/api/schema' ||
         path === '/api/tenant/bootstrap' ||
         metadataGets.has(path) ||
@@ -350,7 +355,8 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
         flagValues ||
         flagExposures ||
         live ||
-        livePresence
+        livePresence ||
+        globalSearch
       ))
         return invalid(403);
       if (get ? req.method !== 'GET' && req.method !== 'HEAD' : req.method !== 'POST') return invalid(405);
@@ -382,6 +388,7 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
               ...(suggested ? ['table'] : []),
               ...(live ? ['after'] : []),
               ...(livePresenceGet ? ['table', 'key', 'tabId'] : []),
+              ...(globalSearch ? ['q', 'limit'] : []),
             ].includes(key),
         ) ||
         url.searchParams.getAll('app').length !== 1 ||
@@ -574,6 +581,29 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
           readableTables,
           headers: ownerHeaders(admitted.context),
         });
+        return;
+      }
+      if (globalSearch) {
+        if (platform || onSupport) return invalid(404);
+        const session = await verified(req);
+        if (!session) return denyTenant();
+        await withRequestInstant(appNow(), () =>
+          withBoundedReads(() =>
+            contexts.withContext(req, selectors, expected, async (context: TenantReadContext, lease: TenantContextReply) => {
+              await handleTenantGlobalSearch({
+                req,
+                res,
+                url,
+                bound,
+                app,
+                context,
+                pages,
+                tenantColumns: tenantSearchColumns(ownership.ownership),
+                headers: ownerHeaders(lease),
+              });
+            }),
+          ),
+        );
         return;
       }
       if (live) {

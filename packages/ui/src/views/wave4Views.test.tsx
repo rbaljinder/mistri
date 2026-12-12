@@ -127,4 +127,118 @@ describe('Wave 4 @mistriwork/ui extended views', () => {
     expect(screen.getByText(/Invalid URL "javascript:bad"/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Commit import \(1 row\)/i })).toBeInTheDocument();
   });
+
+  it('CsvImportWizard lazily loads .xlsx workbooks, supports multi-sheet switching, and commits parsed rows', async () => {
+    const { Buffer } = await import('node:buffer');
+    const { deflateRawSync } = await import('node:zlib');
+    const crcTable = (() => {
+      const t = new Int32Array(256);
+      for (let n = 0; n < 256; n++) {
+        let c = n;
+        for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+        t[n] = c;
+      }
+      return t;
+    })();
+    const crc = (buf: Buffer) => {
+      let c = 0xffffffff;
+      for (let i = 0; i < buf.length; i++) c = crcTable[(c ^ buf[i]!) & 255]! ^ (c >>> 8);
+      return (c ^ 0xffffffff) >>> 0;
+    };
+    const zip = (entries: Array<{ name: string; xml: string }>) => {
+      const locals: Buffer[] = [];
+      const centrals: Buffer[] = [];
+      let offset = 0;
+      for (const entry of entries) {
+        const name = Buffer.from(entry.name, 'utf8');
+        const raw = Buffer.from(entry.xml, 'utf8');
+        const comp = deflateRawSync(raw);
+        const sum = crc(raw);
+        const lh = Buffer.alloc(30);
+        lh.writeUInt32LE(0x04034b50, 0);
+        lh.writeUInt16LE(20, 4);
+        lh.writeUInt16LE(0x0800, 6);
+        lh.writeUInt16LE(8, 8);
+        lh.writeUInt32LE(sum, 14);
+        lh.writeUInt32LE(comp.length, 18);
+        lh.writeUInt32LE(raw.length, 22);
+        lh.writeUInt16LE(name.length, 26);
+        locals.push(lh, name, comp);
+        const ch = Buffer.alloc(46);
+        ch.writeUInt32LE(0x02014b50, 0);
+        ch.writeUInt16LE(20, 4);
+        ch.writeUInt16LE(20, 6);
+        ch.writeUInt16LE(0x0800, 8);
+        ch.writeUInt16LE(8, 10);
+        ch.writeUInt32LE(sum, 16);
+        ch.writeUInt32LE(comp.length, 20);
+        ch.writeUInt32LE(raw.length, 24);
+        ch.writeUInt16LE(name.length, 28);
+        ch.writeUInt32LE(offset, 42);
+        centrals.push(ch, name);
+        offset += lh.length + name.length + comp.length;
+      }
+      const cd = Buffer.concat(centrals);
+      const eocd = Buffer.alloc(22);
+      eocd.writeUInt32LE(0x06054b50, 0);
+      eocd.writeUInt16LE(entries.length, 8);
+      eocd.writeUInt16LE(entries.length, 10);
+      eocd.writeUInt32LE(cd.length, 12);
+      eocd.writeUInt32LE(offset, 16);
+      return Buffer.concat([...locals, cd, eocd]);
+    };
+
+    const xlsxBytes = zip([
+      {
+        name: '_rels/.rels',
+        xml: '<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
+      },
+      {
+        name: 'xl/workbook.xml',
+        xml: '<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Cover" sheetId="1" r:id="rId1"/><sheet name="Accounts" sheetId="2" r:id="rId2"/></sheets></workbook>',
+      },
+      {
+        name: 'xl/_rels/workbook.xml.rels',
+        xml: '<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/></Relationships>',
+      },
+      {
+        name: 'xl/worksheets/sheet1.xml',
+        xml: '<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Notes</t></is></c></row><row r="2"><c r="A2" t="inlineStr"><is><t>Read me</t></is></c></row></sheetData></worksheet>',
+      },
+      {
+        name: 'xl/worksheets/sheet2.xml',
+        xml: '<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>name</t></is></c><c r="B1" t="inlineStr"><is><t>amount</t></is></c></row><row r="2"><c r="A2" t="inlineStr"><is><t>Acme Corp</t></is></c><c r="B2"><v>450</v></c></row></sheetData></worksheet>',
+      },
+    ]);
+
+    const committed: unknown[] = [];
+    const { container } = render(
+      <CsvImportWizard
+        schemaFields={[
+          { key: 'name', label: 'Name', required: true },
+          { key: 'amount', label: 'Amount', type: 'number', required: true },
+        ]}
+        onCommitImport={(res) => committed.push(res)}
+      />,
+    );
+
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    expect(input.accept).toContain('.xlsx');
+
+    const file = new File([xlsxBytes], 'accounts.xlsx', {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    });
+    fireEvent.change(input, { target: { files: [file] } });
+
+    const sheetSelect = await screen.findByRole('button', { name: /Select worksheet/i });
+    fireEvent.click(sheetSelect);
+    fireEvent.click(await screen.findByRole('option', { name: /Accounts/i }));
+
+    fireEvent.click(screen.getByRole('button', { name: /Map columns/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Run dry-run validation/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Commit import \(1 row\)/i }));
+
+    expect(committed).toHaveLength(1);
+    expect((committed[0] as { records: Array<Record<string, unknown>> }).records).toEqual([{ name: 'Acme Corp', amount: 450 }]);
+  });
 });

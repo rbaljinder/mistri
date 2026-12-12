@@ -6,7 +6,7 @@ import {
 } from '@mistriwork/kit/client/sessionIdentity.js';
 import { writesOf } from '@mistriwork/kit/client/liveReads.js';
 import type { AppCommandAction } from '../shared/app.js';
-import { BULK_LIMIT, commandKeyText } from '../shared/command.js';
+import { BULK_LIMIT, commandKeyText } from '../shared/commandRuntime.js';
 import { tenantMutationState, type TenantMutationAttempt } from './tenantMutationState.js';
 import { say } from './copy/forms/commandState.js';
 

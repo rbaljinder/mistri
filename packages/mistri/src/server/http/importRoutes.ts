@@ -27,7 +27,8 @@ import { clockNow } from '@mistriwork/engine/server/http/clock.js';
 import { appIndexed } from './appRecordWrites.js';
 import { recordedWrites } from '@mistriwork/engine/server/http/recordWrites.js';
 import { writeRefusal } from '@mistriwork/engine/server/http/writeRefusal.js';
-import { readJson, send } from '@mistriwork/engine/server/http/reply.js';
+import { readBounded, readJson, send } from '@mistriwork/engine/server/http/reply.js';
+import { isXlsxFileName, XLSX_MIME } from '@mistriwork/engine/shared/xlsxImport.js';
 import { resolveSource } from './source.js';
 import { headlessHeld } from './surfaceGate.js';
 import type { RequestContext } from '@mistriwork/engine/server/http/context.js';
@@ -42,6 +43,29 @@ const IMPORT_BODY = IMPORT_LIMITS.bytes * 2 + 64 * 1024;
 
 /** Thrown into a trial's transaction so it always rolls back. */
 const TRIAL = new Error('import trial');
+
+function parseBinaryMapping(raw: string | null): unknown {
+  if (raw === null) return undefined;
+  const trimmed = raw.trim();
+  if (trimmed.startsWith('[')) {
+    try {
+      return JSON.parse(trimmed);
+    } catch {
+      throw new ImportUnavailable(400, "An import's mapping must be a valid JSON array.");
+    }
+  }
+  return trimmed.split(',').map((item) => {
+    const clean = item.trim();
+    return clean ? clean : null;
+  });
+}
+
+function parseBinarySkipRefused(raw: string | null): unknown {
+  if (raw === null) return undefined;
+  if (raw === 'true' || raw === '1') return true;
+  if (raw === 'false' || raw === '0') return false;
+  throw new ImportUnavailable(400, '"skipRefused" is true or false.');
+}
 
 export async function importRoutes(ctx: RequestContext): Promise<boolean> {
   const { req, res, url, path, registry, appHosts, commands, identity, signedIn, policy, policyContext } = ctx;
@@ -59,22 +83,59 @@ export async function importRoutes(ctx: RequestContext): Promise<boolean> {
   req.once('aborted', abort);
   res.once('close', abort);
   try {
-    const body = await readJson(req, IMPORT_BODY);
-    if (Object.hasOwn(body, 'conn')) {
-      send(res, 400, { error: 'Application requests identify an app, not a connection.' });
-      return true;
-    }
-    const inBody = typeof body.app === 'string' ? body.app : undefined;
+    const contentType = String(req.headers['content-type'] ?? '')
+      .split(';')[0]!
+      .trim()
+      .toLowerCase();
     const inQuery = url.searchParams.get('app');
-    if (body.app !== undefined && typeof body.app !== 'string') {
-      send(res, 400, { error: 'Invalid request identity.' });
-      return true;
+    const queryName = url.searchParams.get('name') ?? undefined;
+    const isBinaryXlsx =
+      contentType === XLSX_MIME ||
+      contentType === 'application/octet-stream' ||
+      (contentType !== 'application/json' && contentType !== '' && isXlsxFileName(queryName));
+
+    let inBody: string | undefined;
+    let request: ReturnType<typeof readImportRequest>;
+
+    if (isBinaryXlsx) {
+      if (url.searchParams.has('conn')) {
+        send(res, 400, { error: 'Application requests identify an app, not a connection.' });
+        return true;
+      }
+      const rawBuf = await readBounded(req, IMPORT_LIMITS.bytes);
+      if (!rawBuf) {
+        send(res, 413, {
+          error: `The file is larger than ${IMPORT_LIMITS.bytes / 1024 / 1024} MB. Split it and import each part.`,
+        });
+        return true;
+      }
+      const queryMeta: Record<string, unknown> = {
+        table: url.searchParams.get('table') ?? undefined,
+        ...(url.searchParams.has('view') ? { view: url.searchParams.get('view') } : {}),
+        ...(queryName ? { name: queryName } : {}),
+        ...(url.searchParams.has('sheet') ? { sheet: url.searchParams.get('sheet') } : {}),
+        mapping: parseBinaryMapping(url.searchParams.get('mapping')),
+        mode: url.searchParams.get('mode') ?? undefined,
+        ...(url.searchParams.has('skipRefused') ? { skipRefused: parseBinarySkipRefused(url.searchParams.get('skipRefused')) } : {}),
+      };
+      request = readImportRequest(queryMeta, new Uint8Array(rawBuf.buffer, rawBuf.byteOffset, rawBuf.byteLength));
+    } else {
+      const body = await readJson(req, IMPORT_BODY);
+      if (Object.hasOwn(body, 'conn')) {
+        send(res, 400, { error: 'Application requests identify an app, not a connection.' });
+        return true;
+      }
+      inBody = typeof body.app === 'string' ? body.app : undefined;
+      if (body.app !== undefined && typeof body.app !== 'string') {
+        send(res, 400, { error: 'Invalid request identity.' });
+        return true;
+      }
+      if (inBody && inQuery && inBody !== inQuery) {
+        send(res, 400, { error: 'This request names two different applications.' });
+        return true;
+      }
+      request = readImportRequest(body);
     }
-    if (inBody && inQuery && inBody !== inQuery) {
-      send(res, 400, { error: 'This request names two different applications.' });
-      return true;
-    }
-    const request = readImportRequest(body);
     const source = await resolveSource(ctx, inBody ?? inQuery);
     if (res.destroyed) return true;
     const host = source.selectedHost!;

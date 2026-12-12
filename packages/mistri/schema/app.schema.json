@@ -6336,6 +6336,32 @@
         {
           "type": "object",
           "additionalProperties": false,
+          "required": ["kind"],
+          "description": "A tenant's verifiable GDPR/portability data export settings form.",
+          "properties": {
+            "kind": { "const": "dataExport" },
+            "title": { "oneOf": [{ "type": "string", "minLength": 1 }, { "$ref": "page.schema.json#/$defs/messageRef" }] },
+            "icon": { "$ref": "#/$defs/appIcon", "description": "A curated mark in the section’s heading row." },
+            "area": { "$ref": "#/$defs/dashArea" },
+            "width": { "enum": ["full", "two-thirds", "half", "third"] }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind"],
+          "description": "A self-serve assistant knowledge base upload and management settings form.",
+          "properties": {
+            "kind": { "const": "knowledge" },
+            "title": { "oneOf": [{ "type": "string", "minLength": 1 }, { "$ref": "page.schema.json#/$defs/messageRef" }] },
+            "icon": { "$ref": "#/$defs/appIcon", "description": "A curated mark in the section’s heading row." },
+            "area": { "$ref": "#/$defs/dashArea" },
+            "width": { "enum": ["full", "two-thirds", "half", "third"] }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
           "required": ["kind", "command"],
           "description": "A button that runs one of the App's commands: one that names no record and needs no input (check refuses one with a required input, dashboard-command). Drawn only for a reader granted the command.",
           "properties": {

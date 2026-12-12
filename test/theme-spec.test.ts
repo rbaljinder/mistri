@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { THEME_PRESETS, effectiveThemePalette, themePreset } from '../packages/engine/src/shared/themePresets.js';
 import { LOOKS } from '../packages/engine/src/shared/themeLooks.js';
-import { PRESETS_FILE, changes, render } from '../scripts/theme-presets.mjs';
+import { changes, renderFiles } from '../scripts/theme-presets.mjs';
 import { readFileSync } from 'node:fs';
 import { authoredRoles, checkTheme } from '../packages/mistri/src/shared/themeCheck.js';
 import { DEFAULT_RECIPES, recipeAttributes } from '../packages/engine/src/shared/themeRecipes.js';
@@ -290,11 +290,9 @@ test('every built-in compiles from its spec with the recipes it wears', () => {
 // The built-ins are built ahead of time and unchecked, so the browser carries neither builder nor validator
 // at first paint; these are the checks.
 test('the built-in looks the browser wears are what their specs build to', async () => {
-  assert.equal(
-    readFileSync(PRESETS_FILE, 'utf8'),
-    await render(),
-    `${PRESETS_FILE} is stale: run node --import tsx scripts/theme-presets.mjs`,
-  );
+  for (const [file, expected] of Object.entries(await renderFiles())) {
+    assert.equal(readFileSync(file, 'utf8'), expected, `${file} is stale: run node --import tsx scripts/theme-presets.mjs`);
+  }
 });
 
 // The built file writes a palette as what it changes from the look's own colors; the checked build says each whole.

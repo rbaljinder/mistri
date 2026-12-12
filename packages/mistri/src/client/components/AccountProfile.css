@@ -23,6 +23,7 @@
 .account-profile-client-roles, .account-profile-clients-none { margin: 0; color: var(--ink-muted); font-size: var(--text-base); }
 .account-profile button:disabled { opacity: 0.5; cursor: not-allowed; }
 .account-profile > [role="alert"] { color: var(--status-critical); }
+.account-profile-panels { display: flex; flex-wrap: wrap; gap: var(--space-2h); margin-top: var(--space-5); padding-top: var(--space-5); border-top: 1px solid var(--line); }
 @media (max-width: 760px) {
   [data-slot='dialog-content'][data-kind='modal'].account-profile { padding: var(--space-5); }
   .account-profile-clients li { flex-direction: column; align-items: stretch; gap: var(--space-3); }

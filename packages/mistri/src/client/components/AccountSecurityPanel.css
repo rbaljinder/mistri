@@ -1,0 +1,28 @@
+/* Lazy-loaded account security panel styles (2FA, passkeys, active sessions). */
+@layer components {
+.account-security { display: grid; gap: var(--space-5); margin-top: var(--space-4); }
+.account-security-section { display: grid; gap: var(--space-3); padding-top: var(--space-4); border-top: 1px solid var(--line); }
+.account-security-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
+.account-security-head h3 { margin: 0; font-size: var(--text-md); font-weight: 600; }
+.account-security-badge { display: inline-flex; align-items: center; padding: var(--space-1) var(--space-2h); border-radius: 999px; font-size: var(--text-sm); font-weight: 500; background: var(--ground); color: var(--ink-muted); border: 1px solid var(--line); }
+.account-security-badge[data-state='active'] { color: var(--status-good); border-color: var(--status-good); }
+.account-security-note { margin: 0; color: var(--ink-muted); font-size: var(--text-base); line-height: 1.5; }
+.account-security-form { display: grid; gap: var(--space-3); }
+.account-security-actions { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+.account-security-setup { display: grid; gap: var(--space-3h); padding: var(--space-4); background: var(--ground); border: 1px solid var(--line); border-radius: var(--radius); }
+.account-security-copy-row { display: flex; align-items: center; gap: var(--space-2); }
+.account-security-copy-row input { flex: 1; min-width: 0; font-family: var(--mono); font-size: var(--text-sm); }
+.account-security-codes { display: grid; grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr)); gap: var(--space-2); margin: 0; padding: 0; list-style: none; font-family: var(--mono); font-size: var(--text-sm); }
+.account-security-codes li { padding: var(--space-1h) var(--space-2); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); text-align: center; }
+.account-security-list { display: grid; margin: 0; padding: 0; list-style: none; }
+.account-security-list li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) 0; border-top: 1px solid var(--line); }
+.account-security-row-info { display: grid; gap: var(--space-1); min-width: 0; }
+.account-security-row-title { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; font-weight: 500; overflow-wrap: anywhere; }
+.account-security-row-meta { margin: 0; color: var(--ink-muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.account-security-empty { margin: 0; color: var(--ink-muted); font-size: var(--text-base); }
+.account-security-alert { margin: 0; color: var(--status-critical); font-size: var(--text-base); }
+.account-security-status { margin: 0; color: var(--ink-muted); font-size: var(--text-base); }
+@media (max-width: 760px) {
+  .account-security-list li { flex-direction: column; align-items: stretch; gap: var(--space-2h); }
+}
+}

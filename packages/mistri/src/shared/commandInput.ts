@@ -25,7 +25,7 @@ import {
   isoInstant,
   maskPattern,
   STAGED_FILE_ID,
-} from './command.js';
+} from './commandRuntime.js';
 import { RICH_TEXT_MOST, richTextPlain } from '@mistriwork/engine/shared/richText.js';
 import { DEFINED_KEY, DEFINITIONS_MOST } from '@mistriwork/engine/shared/definedFields.js';
 

@@ -71,6 +71,8 @@ export interface AppDashSection {
     | 'usage'
     | 'auditLog'
     | 'sso'
+    | 'dataExport'
+    | 'knowledge'
     | 'command';
   /** command: the command its button runs, one that names no record and needs no input (appDashSections.ts). */
   command?: string;
@@ -386,6 +388,8 @@ export const DASH_KINDS = [
   'usage',
   'auditLog',
   'sso',
+  'dataExport',
+  'knowledge',
   'command',
 ] as const;
 
@@ -528,6 +532,8 @@ export const SECTION_KEYS: Record<AppDashSection['kind'] | 'banner', readonly st
   usage: ['kind', 'area', 'title', 'icon', 'width'],
   auditLog: ['kind', 'area', 'title', 'icon', 'width'],
   sso: ['kind', 'area', 'title', 'icon', 'width'],
+  dataExport: ['kind', 'area', 'title', 'icon', 'width'],
+  knowledge: ['kind', 'area', 'title', 'icon', 'width'],
   command: ['kind', 'area', 'title', 'description', 'icon', 'command', 'label', 'width'],
 };
 

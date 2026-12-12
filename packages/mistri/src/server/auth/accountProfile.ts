@@ -83,6 +83,14 @@ export function createAccountProfileHandler(options: {
   connectedClients?: boolean;
   /** When false (`auth.profile.name: false`), refuse self-renaming. */
   allowNameChange?: boolean;
+  /** TOTP two-factor authentication is enabled (`auth.twoFactor`). */
+  twoFactor?: boolean;
+  /** WebAuthn passkeys are enabled (`auth.passkey`). */
+  passkey?: boolean;
+  /** Explicit flag for personal API token availability when caller role resolution is handled externally. */
+  personalApiTokens?: boolean;
+  /** Resolves the caller's API-eligible roles (`caller.roles ∩ app.api.roles`) from the Better Auth user record. */
+  eligibleApiRoles?: (user: Record<string, unknown>) => readonly string[];
 }) {
   const { appId, absoluteMs } = options;
   const profilePath = `${(options.basePath ?? '').replace(/\/+$/, '')}/api/auth/profile`;
@@ -167,7 +175,9 @@ export function createAccountProfileHandler(options: {
         res.setHeader('x-mistri-account', user.id);
         if (user.id !== expected) return refuse(409, 'stale_account', 'The signed-in account changed.');
         if (typeof user.name !== 'string' || typeof user.email !== 'string') throw new Error('Invalid profile provider data');
-        return { accountId: user.id, appId, name: user.name, email: user.email };
+        const twoFactorEnabled = options.twoFactor === true && (user.twoFactorEnabled === true || user.twoFactorEnabled === 1);
+        const eligibleRoles = options.eligibleApiRoles ? [...options.eligibleApiRoles(user)] : undefined;
+        return { accountId: user.id, appId, name: user.name, email: user.email, twoFactorEnabled, eligibleRoles };
       };
       let user = await current();
       if (pending.has(user.accountId)) return busy();
@@ -196,11 +206,22 @@ export function createAccountProfileHandler(options: {
       // not offer a stale value as recovery while an accepted save is pending.
       user = await current();
       if (!held && pending.has(user.accountId)) return busy();
+      const personalApiTokens = Boolean(
+        options.eligibleApiRoles ? user.eligibleRoles && user.eligibleRoles.length > 0 : options.personalApiTokens,
+      );
       const profile: AccountProfile = {
-        ...user,
+        accountId: user.accountId,
+        appId: user.appId,
+        name: user.name,
+        email: user.email,
         providers,
         ...(options.emailChange && providers.includes('email') ? { emailChange: true as const } : {}),
         ...(options.connectedClients ? { connectedClients: true as const } : {}),
+        ...(options.twoFactor ? { twoFactor: true as const } : {}),
+        ...(user.twoFactorEnabled ? { twoFactorEnabled: true as const } : {}),
+        ...(options.passkey ? { passkey: true as const } : {}),
+        ...(personalApiTokens ? { personalApiTokens: true as const } : {}),
+        ...(personalApiTokens && user.eligibleRoles?.length ? { personalApiTokenRoles: user.eligibleRoles } : {}),
       };
       send(200, { profile, ...(dispatched ? { outcome: 'applied' } : {}) });
     } catch (error) {

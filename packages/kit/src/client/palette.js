@@ -20,7 +20,7 @@
 import { createElement } from 'react';
 import { TABLET_QUERY } from '@mistriwork/ui';
 import { message, subscribeMessages } from './messages.js';
-import { $, currentEntry, el, findTable, go, pageView, state, subscribeWalk, tableView, svgEl } from './core.js';
+import { $, currentEntry, el, findTable, go, openRecord, pageView, primaryKey, state, subscribeWalk, tableView, svgEl } from './core.js';
 import { allSavedFilters } from './views.js';
 import { historyFor } from './history.js';
 import { detailOf, menuItems, menuMode } from './menu.js';
@@ -33,7 +33,8 @@ import { navigationPaths } from './components/navigationTree.js';
 import { plural } from './locale.js';
 import { say } from './copy/shell/palette.js';
 import { noteVisit } from './paletteRecents.js';
-import { addHostListener, portalRoot, shellBody, shellById, shellQuery } from './shellHost.js';
+import { shown } from './addressMount.js';
+import { addHostListener, navPush, portalRoot, shellBody, shellById, shellQuery } from './shellHost.js';
 
 /**
  * What a shell adds to the palette beyond the kit's own: places among the
@@ -167,6 +168,45 @@ export function entries() {
   return items;
 }
 
+/**
+ * Open a live search hit via the App's canonical address router, falling back
+ * to `openRecord` (when the table metadata is loaded) or shell-hosted push
+ * navigation for custom paths.
+ * @param {{ path: string, resource: string, key: string, label: string }} item
+ */
+function openSearchPath(item) {
+  const appId = /** @type {{ id?: string } | null} */ (shell().app())?.id ?? state.activeConnection;
+  const fullPath =
+    item.path?.startsWith('/') && appId && !item.path.startsWith(`/${encodeURIComponent(appId)}/`)
+      ? `/${encodeURIComponent(appId)}${item.path}`
+      : item.path;
+  if (fullPath?.startsWith('/') && shell().addresses?.stackFrom) {
+    const parsed = shell().addresses.stackFrom(fullPath);
+    if (parsed?.stack?.length) {
+      go(parsed.stack[parsed.stack.length - 1], 'reset');
+      return;
+    }
+  }
+  const table = findTable(item.resource);
+  const pk = table ? primaryKey(table) : [];
+  if (table && pk.length && item.key) {
+    const keyObj =
+      pk.length === 1
+        ? { [pk[0]]: item.key }
+        : Object.fromEntries(
+            item.key.split(',').flatMap((part) => {
+              const eq = part.indexOf('=');
+              return eq > 0 ? [[part.slice(0, eq), part.slice(eq + 1)]] : [];
+            }),
+          );
+    if (pk.every((col) => keyObj[col] !== undefined)) {
+      void openRecord(table.id, keyObj, item.label);
+      return;
+    }
+  }
+  if (fullPath?.startsWith('/')) navPush(shown(fullPath));
+}
+
 let host = null;
 let returnFocus = null;
 /** @type {Promise<void> | null} */
@@ -200,7 +240,15 @@ function show(surface, prefill, opener) {
   host = document.createElement('div');
   host.className = 'palette-host';
   portalRoot().append(host);
-  mount(host, createElement(surface, { prefill, onClose: closePalette }));
+  mount(
+    host,
+    createElement(surface, {
+      prefill,
+      onClose: closePalette,
+      onOpenPath: openSearchPath,
+      searchingLabel: say('searchingRecords'),
+    }),
+  );
 }
 
 function closePalette() {

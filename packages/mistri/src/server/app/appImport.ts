@@ -49,11 +49,12 @@ import { textToView } from '@mistriwork/engine/shared/viewtext.js';
 import { readView } from '@mistriwork/engine/server/resourceReadOperations.js';
 import { appError } from './appErrors.js';
 import { narrowedFixedColumns } from '../../shared/appNarrowed.js';
+import { isXlsxBytes, parseXlsxWorkbook, XlsxImportError, type XlsxSheet } from '@mistriwork/engine/shared/xlsxImport.js';
 
-/** The request is not an import this reader may run: said as a 403 or 404, never as a row. */
+/** The request is not an import this reader may run: said as a 400, 403, 404 or 422, never as a row. */
 export class ImportUnavailable extends Error {
   constructor(
-    readonly status: 400 | 403 | 404,
+    readonly status: 400 | 403 | 404 | 422,
     message: string,
   ) {
     super(message);
@@ -94,18 +95,72 @@ interface ImportRuntime {
   commandLabel?: string;
 }
 
-/** Why the request's own shape is refused, before any file is read. */
-export function readImportRequest(body: Record<string, unknown>): ImportRequest {
-  const allowed = new Set(['app', 'table', 'view', 'name', 'csv', 'mapping', 'mode', 'skipRefused']);
-  const unknown = Object.keys(body).find((key) => !allowed.has(key));
-  if (unknown) throw new ImportUnavailable(400, `An import request has no "${unknown}".`);
-  const { table, view, name, csv, mapping, mode, skipRefused } = body;
-  if (typeof table !== 'string' || !table) throw new ImportUnavailable(400, 'An import names the table it fills.');
-  if (view !== undefined && (typeof view !== 'string' || !view)) throw new ImportUnavailable(400, "An import's view is a view key.");
-  if (typeof csv !== 'string') throw new ImportUnavailable(400, 'An import carries the file as text.');
-  if (Buffer.byteLength(csv, 'utf8') > IMPORT_LIMITS.bytes) {
+const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
+
+function decodeBase64Workbook(raw: string): Uint8Array {
+  const cleaned = raw.replace(/\s+/g, '');
+  if (!cleaned || cleaned.length % 4 !== 0 || !BASE64_RE.test(cleaned)) {
+    throw new ImportUnavailable(400, 'The XLSX workbook is not valid base64 data.');
+  }
+  const estimated = Math.floor((cleaned.length * 3) / 4) - (cleaned.endsWith('==') ? 2 : cleaned.endsWith('=') ? 1 : 0);
+  if (estimated > IMPORT_LIMITS.bytes) {
     throw new ImportUnavailable(400, `The file is larger than ${IMPORT_LIMITS.bytes / 1024 / 1024} MB. Split it and import each part.`);
   }
+  const buf = Buffer.from(cleaned, 'base64');
+  if (buf.byteLength === 0) throw new ImportUnavailable(400, 'The uploaded workbook is empty.');
+  if (buf.byteLength > IMPORT_LIMITS.bytes) {
+    throw new ImportUnavailable(400, `The file is larger than ${IMPORT_LIMITS.bytes / 1024 / 1024} MB. Split it and import each part.`);
+  }
+  return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+}
+
+/** Why the request's own shape is refused, before any file is read. */
+export function readImportRequest(body: Record<string, unknown>, rawXlsxBytes?: Uint8Array): ImportRequest {
+  const allowed = new Set(['app', 'table', 'view', 'name', 'csv', 'xlsx', 'sheet', 'mapping', 'mode', 'skipRefused']);
+  const unknown = Object.keys(body).find((key) => !allowed.has(key));
+  if (unknown) throw new ImportUnavailable(400, `An import request has no "${unknown}".`);
+  const { table, view, name, csv, xlsx, sheet, mapping, mode, skipRefused } = body;
+  if (typeof table !== 'string' || !table) throw new ImportUnavailable(400, 'An import names the table it fills.');
+  if (view !== undefined && (typeof view !== 'string' || !view)) throw new ImportUnavailable(400, "An import's view is a view key.");
+  if (
+    sheet !== undefined &&
+    !(
+      (typeof sheet === 'string' && sheet.trim().length > 0 && sheet.length <= 128) ||
+      (typeof sheet === 'number' && Number.isInteger(sheet) && sheet >= 0 && sheet < 1000)
+    )
+  ) {
+    throw new ImportUnavailable(400, "An import's sheet must be a worksheet name or non-negative index.");
+  }
+
+  let resolvedCsv: string | undefined;
+  let resolvedXlsx: string | undefined;
+  let resolvedXlsxBytes: Uint8Array | undefined;
+
+  if (rawXlsxBytes !== undefined) {
+    if (csv !== undefined || xlsx !== undefined) {
+      throw new ImportUnavailable(400, 'An import carries either a binary workbook or a JSON file payload, not both.');
+    }
+    if (rawXlsxBytes.byteLength === 0) throw new ImportUnavailable(400, 'The uploaded workbook is empty.');
+    if (rawXlsxBytes.byteLength > IMPORT_LIMITS.bytes) {
+      throw new ImportUnavailable(400, `The file is larger than ${IMPORT_LIMITS.bytes / 1024 / 1024} MB. Split it and import each part.`);
+    }
+    resolvedXlsxBytes = rawXlsxBytes;
+  } else if (xlsx !== undefined) {
+    if (csv !== undefined) throw new ImportUnavailable(400, 'An import carries either "csv" or "xlsx", not both.');
+    if (typeof xlsx !== 'string') throw new ImportUnavailable(400, 'An XLSX import carries the workbook as base64 text.');
+    resolvedXlsxBytes = decodeBase64Workbook(xlsx);
+    resolvedXlsx = xlsx;
+  } else {
+    if (typeof csv !== 'string') throw new ImportUnavailable(400, 'An import carries the file as CSV text or base64 XLSX.');
+    if (Buffer.byteLength(csv, 'utf8') > IMPORT_LIMITS.bytes) {
+      throw new ImportUnavailable(400, `The file is larger than ${IMPORT_LIMITS.bytes / 1024 / 1024} MB. Split it and import each part.`);
+    }
+    if (csv.startsWith('PK\x03\x04')) {
+      throw new ImportUnavailable(422, 'Excel (.xlsx) files must be uploaded as binary or base64 in the "xlsx" field.');
+    }
+    resolvedCsv = csv;
+  }
+
   if (
     !Array.isArray(mapping) ||
     mapping.length > IMPORT_LIMITS.columns ||
@@ -127,11 +182,38 @@ export function readImportRequest(body: Record<string, unknown>): ImportRequest 
     table,
     ...(view ? { view } : {}),
     ...(named ? { name: named } : {}),
-    csv,
+    ...(resolvedCsv !== undefined ? { csv: resolvedCsv } : {}),
+    ...(resolvedXlsx !== undefined ? { xlsx: resolvedXlsx } : {}),
+    ...(resolvedXlsxBytes !== undefined ? { xlsxBytes: resolvedXlsxBytes } : {}),
+    ...(sheet !== undefined ? { sheet: typeof sheet === 'string' ? sheet.trim() : sheet } : {}),
     mapping: mapping as Array<string | null>,
     mode,
     ...(skipRefused ? { skipRefused: true } : {}),
   };
+}
+
+function selectWorkbookSheet(sheets: readonly XlsxSheet[], sheet: string | number | undefined): XlsxSheet {
+  if (sheet === undefined) return sheets[0]!;
+  if (typeof sheet === 'number') {
+    const found = sheets[sheet];
+    if (!found) {
+      throw new ImportUnavailable(
+        422,
+        `Worksheet index ${sheet} does not exist (workbook has ${sheets.length} sheet${sheets.length === 1 ? '' : 's'}).`,
+      );
+    }
+    return found;
+  }
+  const exact = sheets.find((candidate) => candidate.name === sheet);
+  if (exact) return exact;
+  const lower = sheet.toLowerCase();
+  const ci = sheets.find((candidate) => candidate.name.toLowerCase() === lower);
+  if (ci) return ci;
+  if (/^\d+$/.test(sheet)) {
+    const byIndex = sheets[Number(sheet)];
+    if (byIndex) return byIndex;
+  }
+  throw new ImportUnavailable(422, `Worksheet "${sheet}" was not found in the workbook.`);
 }
 
 /** A row as read from its cells: values, references still to find, and what is already wrong. */
@@ -198,14 +280,58 @@ export async function runImport(runtime: ImportRuntime, request: ImportRequest):
   );
   const fieldLabel = (name: string) => fields.find((field) => field.name === name)?.label ?? humanName(name);
 
-  let parsed: ReturnType<typeof parseCsv>;
-  try {
-    parsed = parseCsv(request.csv, { maxRows: IMPORT_LIMITS.rows, maxColumns: IMPORT_LIMITS.columns, maxField: IMPORT_LIMITS.field });
-  } catch (error) {
-    if (!(error instanceof CsvError)) throw error;
-    return { outcome: 'not_applied', rows: 0, ready: 0, refused: [], error: `Line ${error.line}: ${error.message}` };
+  let header: string[];
+  let rows: string[][];
+  let lines: number[];
+
+  if (request.xlsxBytes !== undefined || request.xlsx !== undefined) {
+    const bytes = request.xlsxBytes ?? decodeBase64Workbook(request.xlsx!);
+    if (bytes.byteLength > IMPORT_LIMITS.bytes) {
+      throw new ImportUnavailable(400, `The file is larger than ${IMPORT_LIMITS.bytes / 1024 / 1024} MB. Split it and import each part.`);
+    }
+    if (!isXlsxBytes(bytes)) {
+      throw new ImportUnavailable(422, 'The uploaded file is not a valid Excel (.xlsx) workbook.');
+    }
+    let sheet: XlsxSheet;
+    try {
+      const workbook = await parseXlsxWorkbook(bytes, {
+        maxArchiveBytes: IMPORT_LIMITS.bytes,
+        maxRows: IMPORT_LIMITS.rows,
+        maxColumns: IMPORT_LIMITS.columns,
+        maxCellChars: IMPORT_LIMITS.field,
+      });
+      sheet = selectWorkbookSheet(workbook.sheets, request.sheet);
+    } catch (error) {
+      if (error instanceof ImportUnavailable) throw error;
+      if (error instanceof XlsxImportError) {
+        throw new ImportUnavailable(error.code === 'ARCHIVE_TOO_LARGE' ? 400 : 422, error.message);
+      }
+      throw error;
+    }
+    if (!sheet.headers.length) {
+      throw new ImportUnavailable(422, 'The workbook sheet is empty: it needs a header row naming its columns.');
+    }
+    if (!sheet.rows.length) {
+      throw new ImportUnavailable(422, 'The workbook sheet has a header and no rows.');
+    }
+    header = [...sheet.headers];
+    rows = sheet.rows.map((row) => [...row]);
+    lines = sheet.rows.map((_, idx) => idx + 2);
+  } else {
+    let parsed: ReturnType<typeof parseCsv>;
+    try {
+      parsed = parseCsv(request.csv ?? '', {
+        maxRows: IMPORT_LIMITS.rows,
+        maxColumns: IMPORT_LIMITS.columns,
+        maxField: IMPORT_LIMITS.field,
+      });
+    } catch (error) {
+      if (!(error instanceof CsvError)) throw error;
+      return { outcome: 'not_applied', rows: 0, ready: 0, refused: [], error: `Line ${error.line}: ${error.message}` };
+    }
+    ({ header, rows, lines } = parsed);
   }
-  const { header, rows, lines } = parsed;
+
   const mappingIssue = mappingProblem(request.mapping, fields, header.length);
   if (mappingIssue) return { outcome: 'not_applied', rows: rows.length, ready: 0, refused: [], error: mappingIssue };
   if (!rows.length) return { outcome: 'not_applied', rows: 0, ready: 0, refused: [], error: 'The file has a header and no rows.' };

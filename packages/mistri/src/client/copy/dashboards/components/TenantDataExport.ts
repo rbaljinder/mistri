@@ -1,0 +1,37 @@
+/** What TenantDataExport says, in the dashboards room (lazy-loaded with TenantDataExport.tsx). */
+import { defineMessages } from '@mistriwork/kit/client/messages.js';
+
+export const say = defineMessages({
+  loading: 'Loading exportable tenant data…',
+  couldNotLoad: 'Tenant data export inventory could not be loaded.',
+  adminOnlyTitle: 'Administrator access required',
+  adminOnly: "Only this organization's admins can export verifiable tenant archives.",
+  emptyTitle: 'No exportable tables',
+  emptyDescription: 'This workspace does not declare any tenant-owned tables available for archive export.',
+  retry: 'Retry',
+  retrying: 'Retrying…',
+  heading: 'Verifiable tenant data export',
+  description:
+    'Download a canonical JSON archive of your organization’s tenant-owned tables with per-table SHA-256 digests and a root manifest hash for GDPR/SOC2 data portability.',
+  signedBadge: 'HMAC-SHA256 signed',
+  unsignedBadge: 'SHA-256 integrity',
+  tablesLabel: 'Exportable tenant tables',
+  selectAll: 'Select all',
+  selectNone: 'Clear selection',
+  rowCount: '{count} rows',
+  summary: '{selected} of {total} tables selected ({rows} rows)',
+  download: 'Download verifiable archive',
+  downloading: 'Building archive…',
+  downloadFailed: 'Tenant archive export failed.',
+  downloaded: 'Verifiable archive downloaded.',
+  receiptHeading: 'Latest archive verification receipt',
+  manifestShaLabel: 'Manifest SHA-256',
+  receiptSummary: '{tables} tables · {rows} rows',
+  verifyCliLabel: 'Verify offline with Mistri CLI',
+  verifyCommandUnsigned: 'mistri tenant verify-archive {file}',
+  verifyCommandSigned: 'mistri tenant verify-archive {file} --sign-key-env MISTRI_ARCHIVE_SIGNING_KEY',
+  copy: 'Copy',
+  copied: 'Copied',
+  copySha: 'Copy manifest SHA-256',
+  copyCommand: 'Copy verification command',
+});

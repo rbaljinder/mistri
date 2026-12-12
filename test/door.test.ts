@@ -217,6 +217,22 @@ const SURFACES: Record<string, { rules: string[]; why: string }> = {
     rules: ["{ writing: method !== 'GET' }"],
     why: 'Self-serve tenant SSO and SCIM settings: GET reads check Host; POST/DELETE mutations check Host, same-origin Origin, and JSON content-type.',
   },
+  'packages/mistri/src/server/tenant/tenantAuthHttpExport.ts': {
+    rules: ["{ writing: method !== 'GET' }"],
+    why: 'Self-serve verifiable tenant data export: GET inventory reads check Host; POST archive generation checks Host, same-origin Origin, and JSON content-type.',
+  },
+  'packages/mistri/src/server/assistant/knowledgeHttp.ts': {
+    rules: ["{ writing: method !== 'GET' }"],
+    why: 'Self-serve assistant knowledge base: GET reads check Host; POST/DELETE mutations check Host, same-origin Origin, and JSON content-type.',
+  },
+  'packages/mistri/src/server/auth/selfServiceApiTokensStore.ts': {
+    rules: ["{ writing: writes(req), origin: 'always', sameSite: true, json: method === 'POST' }"],
+    why: 'Self-serve personal API tokens: every request checks Host, same-origin Origin, and Sec-Fetch-Site; POST creation also checks JSON content-type.',
+  },
+  'packages/mistri/src/server/http/globalSearchRoute.ts': {
+    rules: ['{ writing: false }'],
+    why: 'Cmd+K global cross-resource record search: GET-only read route checking Host via the door.',
+  },
 };
 
 /**

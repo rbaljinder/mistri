@@ -63,7 +63,8 @@ import {
 import { catalogFromPayload, mayRunAction, nowLine, systemPrompt, toolSpecs } from '../assistant/assistantCatalog.js';
 import { resolveAssistantModel } from '../assistant/assistantModel.js';
 import { cancelBackgroundRun, isBackgroundRunLive, launchBackgroundRun, subscribeBackgroundRun } from '../assistant/assistantRuns.js';
-import { assistantStoreFor, storeUnavailableReply } from '../assistant/assistantStores.js';
+import { assistantStoreFor, knowledgeStoreFor, storeUnavailableReply } from '../assistant/assistantStores.js';
+import type { KnowledgeDocStore } from '../assistant/knowledgeStore.js';
 import { aboutRecord, recordContext, type ToolSession } from '../assistant/assistantTools.js';
 import type { CommandProposalRow } from '../../adapters/commands/commandJournalTypes.js';
 import type { ProposalDraft } from '../commands/proposals.js';
@@ -254,6 +255,8 @@ interface AssistantScope {
   /** Keeps a command's proposal for review as this person, under their grant and rows (assistantProposal.ts; a
    * tenant App's, tenantHttp.ts `propose`). */
   readonly propose?: (draft: ProposalDraft) => Promise<CommandProposalRow>;
+  /** Optional uploaded knowledge document store searched alongside declared `assistant.knowledge` sources. */
+  readonly knowledgeStore?: KnowledgeDocStore;
 }
 
 export async function assistantRoutes(ctx: Base, loop: () => Loop, backgroundLoop?: () => Loop): Promise<boolean> {
@@ -273,6 +276,7 @@ export async function assistantRoutes(ctx: Base, loop: () => Loop, backgroundLoo
     } catch (error) {
       throw storeUnavailableReply(error);
     }
+    const knowledgeStore = await knowledgeStoreFor(registry, host).catch(() => undefined);
     return {
       app: host.app.app,
       owner,
@@ -280,6 +284,7 @@ export async function assistantRoutes(ctx: Base, loop: () => Loop, backgroundLoo
       roles: host.app.app.auth ? roles : undefined,
       loop,
       ...(backgroundLoop ? { backgroundLoop } : {}),
+      ...(knowledgeStore ? { knowledgeStore } : {}),
       propose: (draft) => createAssistantProposal(ctx, draft),
     };
   });
@@ -481,7 +486,10 @@ export async function answerAssistant(
           runAssistant.memory ? { memories, canWriteSharedMemory: canWriteShared } : undefined,
         );
         const system = systemPrompt(catalog);
-        const tools = toolSpecs(runAssistant, activeAgent, { canWriteSharedMemory: canWriteShared });
+        const tools = toolSpecs(runAssistant, activeAgent, {
+          canWriteSharedMemory: canWriteShared,
+          hasUploadedKnowledge: Boolean(scope.knowledgeStore),
+        });
         const createSession = (signal: AbortSignal): ToolSession => ({
           loop: bgLoop,
           app: app.id,
@@ -490,6 +498,7 @@ export async function answerAssistant(
           catalog,
           signal,
           ...(runAssistant.memory ? { store, owner, agentId: activeAgent?.id ?? '', canWriteSharedMemory: canWriteShared } : {}),
+          ...(scope.knowledgeStore ? { owner, knowledgeStore: scope.knowledgeStore } : {}),
           ...(scope.propose ? { propose: scope.propose } : {}),
         });
         return { payload, viewerRoles, runAssistant, activeAgent, system, tools, createSession };
@@ -1273,6 +1282,7 @@ export async function answerAssistant(
       catalog,
       signal: controller.signal,
       ...(effectiveAssistant.memory ? { store, owner, agentId: activeAgent?.id ?? '', canWriteSharedMemory: canWriteShared } : {}),
+      ...(scope.knowledgeStore ? { owner, knowledgeStore: scope.knowledgeStore } : {}),
       ...(scope.propose ? { propose: scope.propose } : {}),
       ...(body.mode === 'ask' ? { ask: true as const } : {}),
     };
@@ -1353,7 +1363,10 @@ export async function answerAssistant(
       ...(activeAgent ? { activeAgent } : {}),
       ...(viewerRoles ? { viewerRoles } : {}),
       system: systemPrompt(catalog, session.ask ? 'ask' : undefined),
-      tools: toolSpecs(effectiveAssistant, activeAgent, { canWriteSharedMemory: canWriteShared }),
+      tools: toolSpecs(effectiveAssistant, activeAgent, {
+        canWriteSharedMemory: canWriteShared,
+        hasUploadedKnowledge: Boolean(scope.knowledgeStore),
+      }),
       session,
       emit,
       ...(validatedAttachments.length ? { attachments: validatedAttachments } : {}),

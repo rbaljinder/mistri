@@ -45,13 +45,56 @@ const SHOWN = 100;
 
 interface ReadFile {
   name: string;
-  text: string;
+  format: 'csv' | 'xlsx';
+  text?: string;
+  xlsxBase64?: string;
+  sheetName?: string;
   header: string[];
   rows: string[][];
   lines: number[];
 }
 
+interface SheetSummary {
+  readonly name: string;
+  readonly headers: readonly string[];
+  readonly rows: ReadonlyArray<readonly string[]>;
+}
+
+const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const FILE_ACCEPT = `.csv,.xlsx,text/csv,text/plain,${XLSX_MIME}`;
+
 const stem = (name: string) => name.replace(/[^\w.-]+/g, '_');
+
+async function readBlobBytes(blob: Blob): Promise<Uint8Array> {
+  if (typeof blob.arrayBuffer === 'function') {
+    return new Uint8Array(await blob.arrayBuffer());
+  }
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(new Uint8Array(reader.result as ArrayBuffer));
+    reader.onerror = () => reject(reader.error ?? new Error('read'));
+    reader.readAsArrayBuffer(blob);
+  });
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  const parts: string[] = [];
+  for (let i = 0; i < bytes.byteLength; i += 0x8000) {
+    parts.push(String.fromCharCode(...bytes.subarray(i, i + 0x8000)));
+  }
+  return btoa(parts.join(''));
+}
+
+async function isXlsxFile(chosen: File): Promise<boolean> {
+  if (/\.xlsx$/i.test(chosen.name) || chosen.type === XLSX_MIME) return true;
+  if (chosen.size < 4) return false;
+  try {
+    const head = await readBlobBytes(chosen.slice(0, 4));
+    return head.byteLength >= 4 && head[0] === 0x50 && head[1] === 0x4b && head[2] === 0x03 && head[3] === 0x04;
+  } catch {
+    return false;
+  }
+}
 
 export function ImportDialog({
   table,
@@ -90,6 +133,8 @@ export function ImportDialog({
   }));
   const [step, setStep] = useState<Step>('file');
   const [file, setFile] = useState<ReadFile>();
+  const [sheets, setSheets] = useState<readonly SheetSummary[]>([]);
+  const [sheetIndex, setSheetIndex] = useState(0);
   const [mapping, setMapping] = useState<Array<string | null>>([]);
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
@@ -106,6 +151,53 @@ export function ImportDialog({
       setProblem(say('isLargerThanMb', { name: chosen.name, bytes: IMPORT_LIMITS.bytes / 1024 / 1024 }));
       return;
     }
+    const xlsx = await isXlsxFile(chosen);
+    if (xlsx) {
+      try {
+        const [{ parseXlsxWorkbook, XlsxImportError }, bytes] = await Promise.all([
+          import('@mistriwork/engine/shared/xlsxImport.js'),
+          readBlobBytes(chosen),
+        ]);
+        try {
+          const workbook = await parseXlsxWorkbook(bytes, {
+            maxArchiveBytes: IMPORT_LIMITS.bytes,
+            maxRows: IMPORT_LIMITS.rows,
+            maxColumns: IMPORT_LIMITS.columns,
+            maxCellChars: IMPORT_LIMITS.field,
+          });
+          const initialIdx = Math.max(
+            0,
+            workbook.sheets.findIndex((sheet) => sheet.headers.length > 0 && sheet.rows.length > 0),
+          );
+          const selected = workbook.sheets[initialIdx];
+          if (!selected || !selected.rows.length) {
+            setProblem(say('hasAHeaderAndNoRows', { name: chosen.name }));
+            return;
+          }
+          const header = [...selected.headers];
+          const rows = selected.rows.map((row) => [...row]);
+          setSheets(workbook.sheets);
+          setSheetIndex(initialIdx);
+          setChecked(undefined);
+          setFile({
+            name: chosen.name,
+            format: 'xlsx',
+            xlsxBase64: bytesToBase64(bytes),
+            sheetName: selected.name,
+            header,
+            rows,
+            lines: rows.map((_, idx) => idx + 2),
+          });
+          setMapping(suggestMapping(header, fields));
+          setStep('columns');
+        } catch (error) {
+          setProblem(error instanceof XlsxImportError ? error.message : say('couldNotReadWorkbook', { name: chosen.name }));
+        }
+      } catch {
+        setProblem(say('couldNotReadWorkbook', { name: chosen.name }));
+      }
+      return;
+    }
     try {
       const text = await chosen.text();
       const parsed = parseCsv(text, { maxRows: IMPORT_LIMITS.rows, maxColumns: IMPORT_LIMITS.columns, maxField: IMPORT_LIMITS.field });
@@ -113,7 +205,10 @@ export function ImportDialog({
         setProblem(say('hasAHeaderAndNoRows', { name: chosen.name }));
         return;
       }
-      setFile({ name: chosen.name, text, header: parsed.header, rows: parsed.rows, lines: parsed.lines });
+      setSheets([]);
+      setSheetIndex(0);
+      setChecked(undefined);
+      setFile({ name: chosen.name, format: 'csv', text, header: parsed.header, rows: parsed.rows, lines: parsed.lines });
       setMapping(suggestMapping(parsed.header, fields));
       setStep('columns');
     } catch (error) {
@@ -125,18 +220,42 @@ export function ImportDialog({
     }
   };
 
+  const selectSheet = (nextIndex: number) => {
+    const selected = sheets[nextIndex];
+    if (!selected || !file) return;
+    const header = [...selected.headers];
+    const rows = selected.rows.map((row) => [...row]);
+    setSheetIndex(nextIndex);
+    setChecked(undefined);
+    setFile({
+      ...file,
+      sheetName: selected.name,
+      header,
+      rows,
+      lines: rows.map((_, idx) => idx + 2),
+    });
+    setMapping(suggestMapping(header, fields));
+    setProblem(rows.length ? '' : say('sheetHasNoRows', { sheet: selected.name }));
+  };
+
   const send = async (mode: 'check' | 'commit') =>
     (await api('/api/import', {
       table: table.id,
       ...(view ? { view } : {}),
       name: file!.name,
-      csv: file!.text,
+      ...(file!.format === 'xlsx'
+        ? { xlsx: file!.xlsxBase64, ...(file!.sheetName ? { sheet: file!.sheetName } : {}) }
+        : { csv: file!.text }),
       mapping,
       mode,
       ...(mode === 'commit' ? { skipRefused: true } : {}),
     })) as ImportReport;
 
   const check = async () => {
+    if (!file!.rows.length) {
+      setProblem(file!.sheetName ? say('sheetHasNoRows', { sheet: file!.sheetName }) : say('hasAHeaderAndNoRows', { name: file!.name }));
+      return;
+    }
     const issue = mappingProblem(mapping, fields, file!.header.length);
     if (issue) {
       setProblem(issue);
@@ -259,7 +378,7 @@ export function ImportDialog({
           >
             <input
               type="file"
-              accept=".csv,text/csv,text/plain"
+              accept={FILE_ACCEPT}
               className="import-file"
               onChange={(event) => {
                 void choose(event.target.files?.[0]);
@@ -291,6 +410,26 @@ export function ImportDialog({
           <p className="import-lede">
             <strong>{file.name}</strong> {say('rowsChooseTheField', { count: file.rows.length })}
           </p>
+          {sheets.length > 1 && (
+            <div className="import-sheet">
+              <Field label={say('sheet')} group>
+                {(control) => (
+                  <Dropdown
+                    ariaLabel={say('selectSheet')}
+                    id={control.id}
+                    ariaDescribedBy={control['aria-describedby']}
+                    value={String(sheetIndex)}
+                    items={sheets.map((sheet, idx) => ({
+                      value: String(idx),
+                      label: sheet.name,
+                      detail: say('sheetRows', { count: sheet.rows.length }),
+                    }))}
+                    onValueChange={(next) => selectSheet(Number(next))}
+                  />
+                )}
+              </Field>
+            </div>
+          )}
           <ol className="import-map">
             {file.header.map((heading, index) => {
               const sample = file.rows.find((row) => (row[index] ?? '').trim())?.[index];
@@ -346,7 +485,13 @@ export function ImportDialog({
             >
               {say('common.back')}
             </Button>
-            <Button variant="primary" loading={busy} loadingLabel={say('common.checking')} onClick={() => void check()}>
+            <Button
+              variant="primary"
+              disabled={!file.rows.length}
+              loading={busy}
+              loadingLabel={say('common.checking')}
+              onClick={() => void check()}
+            >
               {say('checkRows', { count: file.rows.length })}
             </Button>
           </div>

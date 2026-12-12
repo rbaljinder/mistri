@@ -23,7 +23,7 @@
  *
  * States keep their declared order: it is the record's order.
  */
-import { fieldLabel } from './command.js';
+import { fieldLabel } from './commandRuntime.js';
 import { DURATION_WORDS, parseDuration } from '@mistriwork/engine/shared/duration.js';
 import type { MachineStates } from '@mistriwork/engine/shared/schema.js';
 

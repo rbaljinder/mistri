@@ -23,7 +23,7 @@ type Contexts = ReturnType<typeof createTenantContexts<IncomingMessage>>;
 
 export function tenantImporter({ app, contexts, appNow }: { app: AppDef; contexts: Contexts; appNow: () => Date }) {
   /**
-   * A CSV file imported into a resource the member writes (app/appImport.ts),
+   * A CSV or XLSX file imported into a resource the member writes (app/appImport.ts),
    * on this tab's lease: every read it makes is a read in the member's own
    * context, and its rows are written in one transaction of that context, the
    * tenant's ownership injected on each (tenantRecordHistory.ts importRows), or

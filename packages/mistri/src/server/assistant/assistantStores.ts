@@ -8,6 +8,13 @@
 import { AssistantStoreUnavailable, type AssistantStore } from '../../adapters/assistant/assistantStore.js';
 import { openPostgresAssistant } from '../../adapters/assistant/postgresAssistant.js';
 import { openSqliteAssistant } from '../../adapters/assistant/sqliteAssistant.js';
+import {
+  createPostgresKnowledgeStore,
+  createSqliteKnowledgeStore,
+  provisionPostgresKnowledgeStore,
+  type KnowledgeDocStore,
+} from './knowledgeStore.js';
+import { sharedPgConnections, type PgQuery } from '@mistriwork/engine/adapters/postgresPool.js';
 import type { AppDef } from '../../shared/appModel.js';
 import { appEntrypoint } from '../app/appEntrypoint.js';
 import type { AppHost } from '../app/apps.js';
@@ -16,6 +23,7 @@ import type { Registry } from '@mistriwork/engine/server/connections.js';
 import { HttpError } from '@mistriwork/engine/server/http/reply.js';
 
 const opened = new WeakMap<AppDef, Promise<AssistantStore>>();
+const openedKnowledge = new WeakMap<AppDef, Promise<KnowledgeDocStore | undefined>>();
 
 const GENERIC = new AssistantStoreUnavailable().message;
 /** Why the store did not open, as the operator acts on it: a store of another layout version says which way to go
@@ -63,6 +71,36 @@ export function assistantStoreFor(registry: Registry, host: AppHost): Promise<As
     opened.set(app, store);
     // A failed open is tried again on the next request: the operator may provision in between.
     store.catch(() => opened.delete(app));
+  }
+  return store;
+}
+
+/** Optional uploaded knowledge document store beside a plain App's database (lazy-provisioned once per load). */
+export function knowledgeStoreFor(registry: Registry, host: AppHost): Promise<KnowledgeDocStore | undefined> {
+  const { app } = host.app;
+  let store = openedKnowledge.get(app);
+  if (!store) {
+    store = (async (): Promise<KnowledgeDocStore | undefined> => {
+      const connection = appEntrypoint(host, registry);
+      const url = connection ? registry.openableUrlOf(connection) : undefined;
+      if (!url || /^(mysql|mariadb):\/\//i.test(url)) return undefined;
+      if (/^postgres(ql)?:\/\//i.test(url)) {
+        await provisionPostgresKnowledgeStore(url);
+        const pgManager = sharedPgConnections(url);
+        const pgQuery: PgQuery = {
+          query: ((sqlOrConfig: unknown, params?: unknown[]) =>
+            pgManager.withWriteClient((client) =>
+              typeof sqlOrConfig === 'string' ? client.query(sqlOrConfig, params) : client.query(sqlOrConfig as never),
+            )) as unknown as PgQuery['query'],
+        };
+        return createPostgresKnowledgeStore(pgQuery, { autoProvision: false });
+      }
+      const sqlitePath = url.replace(/^sqlite:(\/\/)?/i, '');
+      if (sqlitePath === ':memory:') return createSqliteKnowledgeStore({ path: ':memory:' });
+      return createSqliteKnowledgeStore({ path: `${sqlitePath}.knowledge.db` });
+    })();
+    openedKnowledge.set(app, store);
+    store.catch(() => openedKnowledge.delete(app));
   }
   return store;
 }

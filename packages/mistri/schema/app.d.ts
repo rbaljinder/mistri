@@ -2375,6 +2375,22 @@ export interface SsoDashSection extends DashSectionCommon {
   icon?: AppIcon;
 }
 
+/** A tenant's verifiable GDPR/portability data export settings form. */
+export interface DataExportDashSection extends DashSectionCommon {
+  kind: 'dataExport';
+  readonly [madeBy]: 'exportForm';
+  /** A curated mark in the section's heading row. */
+  icon?: AppIcon;
+}
+
+/** A self-serve assistant knowledge base upload and management settings form. */
+export interface KnowledgeDashSection extends DashSectionCommon {
+  kind: 'knowledge';
+  readonly [madeBy]: 'knowledgeForm';
+  /** A curated mark in the section's heading row. */
+  icon?: AppIcon;
+}
+
 /** A button that runs one of the App's commands, under a title and a sentence: a switch an owner throws once (turn
     texting on), which no record carries and no form asks anything for. The command names no record (`targets:
     'none'`) and needs no input: `check` refuses one with a required input (`dashboard-command`), since the button sends
@@ -2396,7 +2412,7 @@ export interface CommandDashSection extends DashSectionCommon {
 export type AppDashSection =
   | MetricDashSection | BreakdownDashSection | RowsDashSection | ChartDashSection
   | NoteDashSection | BannerDashSection | MatrixDashSection | FunnelDashSection | BoardDashSection | FirstRunDashSection | CustomDashSection | ActivityDashSection
-  | FindDashSection | BrandingDashSection | IntegrationsDashSection | WebhooksDashSection | DomainsDashSection | UsageDashSection | AuditLogDashSection | SsoDashSection | CommandDashSection;
+  | FindDashSection | BrandingDashSection | IntegrationsDashSection | WebhooksDashSection | DomainsDashSection | UsageDashSection | AuditLogDashSection | SsoDashSection | DataExportDashSection | KnowledgeDashSection | CommandDashSection;
 
 /** A list view drawn read-only inside a dashboard: the rows its room opens on, drawn as it draws them.
     Its "open →" opens that view's room, which it has even when nav does not list it. */
@@ -5174,6 +5190,14 @@ export declare function auditLog(
 export declare function ssoForm(
   title?: string | AppMessageRef, opts?: Omit<SsoDashSection, Made | 'kind' | 'title'>,
 ): { kind: 'sso'; readonly [madeBy]: 'ssoForm'; title?: string | AppMessageRef } & Omit<SsoDashSection, Made | 'kind' | 'title'>;
+/** dashboard section: verifiable tenant GDPR/portability archive export settings form — `exportForm('Data export')`. */
+export declare function exportForm(
+  title?: string | AppMessageRef, opts?: Omit<DataExportDashSection, Made | 'kind' | 'title'>,
+): { kind: 'dataExport'; readonly [madeBy]: 'exportForm'; title?: string | AppMessageRef } & Omit<DataExportDashSection, Made | 'kind' | 'title'>;
+/** dashboard section: self-serve assistant knowledge base upload and management settings form — `knowledgeForm('Knowledge base')`. */
+export declare function knowledgeForm(
+  title?: string | AppMessageRef, opts?: Omit<KnowledgeDashSection, Made | 'kind' | 'title'>,
+): { kind: 'knowledge'; readonly [madeBy]: 'knowledgeForm'; title?: string | AppMessageRef } & Omit<KnowledgeDashSection, Made | 'kind' | 'title'>;
 /** dashboard section: a button that runs a command that names no record and asks nothing —
     `commandButton('enableTexting', { title: 'Texting', description: 'Send reminders by text.', label: 'Turn on texting' })`. */
 export declare function commandButton<const Name extends FormCommandName<false>>(

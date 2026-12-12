@@ -128,6 +128,14 @@ import { createTenantAuthAuditLogHandler, TENANT_AUDIT_LOG_PATH } from './tenant
 import type { TenantUsageMountOptions } from './tenantAuthHttpUsage.js';
 import type { TenantAuditLogMountOptions } from './tenantAuthHttpAuditLog.js';
 import { createTenantAuthSso } from './tenantAuthHttpSsoMount.js';
+import { createTenantAuthExport } from './tenantAuthHttpExport.js';
+import { createTenantAuthKnowledge } from './tenantAuthHttpKnowledge.js';
+import type { KnowledgeDocStore } from '../assistant/knowledgeStore.js';
+import {
+  createSelfServiceApiTokensMount,
+  createSelfServiceTokenStoreFromAuthRuntime,
+  SELF_SERVICE_API_TOKENS_PATH,
+} from '../auth/selfServiceApiTokensStore.js';
 import { createTenantAuthPublicHandlers } from './tenantAuthHttpPublic.js';
 import { createTenantReadAuditService, openTenantAuthOutbound, openTenantAuthPrimaryMail } from './tenantAuthHttpServices.js';
 import { createTenantAuthShell, resolveVisitorComponents } from './tenantAuthHttpShell.js';
@@ -142,6 +150,8 @@ import {
   type TenantAuthenticatedHttpOptions,
   type TenantBillingWebhookConfig,
   type TenantCustomDomainMountOptions,
+  type TenantExportMountOptions,
+  type TenantKnowledgeMountOptions,
   type TenantSsoMountOptions,
   type TenantWebhookMountOptions,
 } from './tenantAuthHttpHelpers.js';
@@ -173,6 +183,8 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
   let closeAutoWebhooks: (() => Promise<void> | void) | undefined;
   let closeAutoCustomDomains: (() => Promise<void> | void) | undefined;
   let closeAutoSso: (() => Promise<void> | void) | undefined;
+  let closeAutoKnowledge: (() => Promise<void> | void) | undefined;
+  let resolveKnowledgeStore: (() => Promise<KnowledgeDocStore | undefined>) | undefined;
   /* The look a save changed in place (tenantLook.ts, G175): worn by the shell, the App payload, its faces and its public pages. */
   let look: TenantLook | undefined;
   try {
@@ -208,6 +220,8 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
       'usage',
       'auditLog',
       'sso',
+      'export',
+      'knowledge',
     ]);
     if (raw.jobsMode !== undefined && raw.jobsMode !== 'auto' && raw.jobsMode !== 'manual' && raw.jobsMode !== 'disabled')
       return denyTenant();
@@ -712,6 +726,7 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
         ...(held.assistant ? { policy: held.assistant } : {}),
         now,
         propose: (req, draft, signal) => (data ? data.propose(req, draft, signal) : denyTenant()),
+        knowledgeStore: () => resolveKnowledgeStore?.() ?? Promise.resolve(undefined),
       });
       await tenantAssistant.attest();
       auth.assertCurrent();
@@ -930,6 +945,38 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
     });
     const { ssoBasePath, scimBasePath, ssoHandler } = ssoHttp;
     closeAutoSso = ssoHttp.close;
+    const exportHttp = createTenantAuthExport({
+      exportConfig: raw.export as TenantExportMountOptions | undefined,
+      appId: loaded.app.id,
+      ownership: captured.ownership.ownership,
+      resources: captured.ownership.resources,
+      source: captured.source,
+      brandingEditors: branding?.declaration.editors,
+      domainEditors: domains?.editors,
+      enrollment,
+      verify,
+      active,
+      now,
+      mappedHost,
+      memberOf,
+    });
+    const { exportBasePath, exportHandler } = exportHttp;
+    const knowledgeHttp = createTenantAuthKnowledge({
+      appId: loaded.app.id,
+      knowledgeConfig: raw.knowledge as TenantKnowledgeMountOptions | undefined,
+      source: captured.source,
+      brandingEditors: branding?.declaration.editors,
+      domainEditors: domains?.editors,
+      enrollment,
+      verify,
+      active,
+      now,
+      mappedHost,
+      memberOf,
+    });
+    const { basePath: knowledgeBasePath, knowledgeHandler } = knowledgeHttp;
+    closeAutoKnowledge = knowledgeHttp.close;
+    resolveKnowledgeStore = knowledgeHttp.resolveStore;
     /* Whether this request is a visitor's read: an address it carries, or this App's mapped host, on a read's route. */
     /* The requests on this App's mapped host that carry a session pinned to it (auth/hostHandoff.ts), noted once at
        the mapped host's gate: a member's reads there are a member's, never answered as the visitor's. */
@@ -1187,13 +1234,25 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
           ssoHandler &&
           (path === ssoBasePath || path.startsWith(`${ssoBasePath}/`) || path === scimBasePath || path.startsWith(`${scimBasePath}/`)),
         );
-        if (isWebhookRoute || isCustomDomainRoute || isUsageRoute || isAuditLogRoute || isSsoOrScimRoute) {
+        const isExportRoute = Boolean(exportHandler && (path === exportBasePath || path.startsWith(`${exportBasePath}/`)));
+        const isKnowledgeRoute = Boolean(knowledgeHandler && (path === knowledgeBasePath || path.startsWith(`${knowledgeBasePath}/`)));
+        if (
+          isWebhookRoute ||
+          isCustomDomainRoute ||
+          isUsageRoute ||
+          isAuditLogRoute ||
+          isSsoOrScimRoute ||
+          isExportRoute ||
+          isKnowledgeRoute
+        ) {
           if (doorRefusal(req, bound, { writing: writes(req), origin: 'writes', sameSite: true, json: false })) return refuse(403);
           if (isWebhookRoute && (await webhooksHandler!(req, res))) return;
           if (isCustomDomainRoute && (await customDomainsHandler!(req, res))) return;
           if (isUsageRoute && (await usageHandler!(req, res))) return;
           if (isAuditLogRoute && (await auditLogHandler(req, res))) return;
           if (isSsoOrScimRoute && (await ssoHandler!(req, res, bound))) return;
+          if (isExportRoute && (await exportHandler!(req, res, bound))) return;
+          if (isKnowledgeRoute && (await knowledgeHandler!(req, res, bound))) return;
         }
         if (!whoami && !native) {
           dispatchData(req, res);
@@ -1217,6 +1276,42 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
         const ownProof = authHoldsOwnProof(path, auth.embed !== undefined);
         if (doorRefusal(req, bound, { writing: writes(req), origin: ownProof ? 'none' : 'writes', sameSite: true, json: false }))
           return refuse(403);
+        /* Self-serve personal API keys (`/api/auth/api-tokens`), strictly bounded to active membership roles ∩ app.api.roles. */
+        if (native && loaded.app.api && (path === SELF_SERVICE_API_TOKENS_PATH || path.startsWith(`${SELF_SERVICE_API_TOKENS_PATH}/`))) {
+          const tokenStore = createSelfServiceTokenStoreFromAuthRuntime(raw.auth as AppAuthRuntime, loaded.app.id);
+          if (tokenStore) {
+            const proto = secureRequest(req, publicBound.trustedProxies) ? 'https' : 'http';
+            const hostHeader = typeof req.headers.host === 'string' && req.headers.host ? req.headers.host : '127.0.0.1';
+            const publicOrigin =
+              typeof raw.publicURL === 'string' && raw.publicURL ? new URL(raw.publicURL).origin : `${proto}://${hostHeader}`;
+            if (!enrollment) return refuse(503);
+            const enrolled = enrollment;
+            const tokensMount = createSelfServiceApiTokensMount({
+              app: loaded.app,
+              catalog: () => tenantApiScopeCatalog(enrolled),
+              store: tokenStore,
+              bound,
+              trustedOrigins: [publicOrigin, `${proto}://${hostHeader}`],
+              caller: async (r) => {
+                const proof = await verify(r);
+                active();
+                if (!proof || proof.expiresAt <= now()) return null;
+                let tenantId = tenantHttpHeader(r, headers.tenant) ?? mappedHost(r)?.tenant;
+                if (!tenantId) {
+                  const found = await enrolled.discover(r);
+                  active();
+                  if (found.status === 'ready' && found.memberships.length === 1) tenantId = found.memberships[0]!.tenantId;
+                }
+                if (!tenantId) return { accountId: proof.identity.id, roles: [] };
+                const member = await memberOf(proof.identity.id, tenantId, 'api-tokens');
+                active();
+                if (!member) return { accountId: proof.identity.id, roles: [] };
+                return { accountId: proof.identity.id, roles: member.roles, tenant: member };
+              },
+            });
+            if (await tokensMount.handle(req, res)) return;
+          }
+        }
         for (const name of Object.values(headers)) tenantHttpHeader(req, name);
         const expected = tenantHttpHeader(req, headers.account),
           app = tenantHttpHeader(req, headers.app);
@@ -1391,6 +1486,7 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
           await closeAutoWebhooks?.();
           await closeAutoCustomDomains?.();
           await closeAutoSso?.();
+          await closeAutoKnowledge?.();
         },
         ...(api?.commands ? [api.commands.retire] : []),
         ...(api ? [api.reads.retire, api.live.retire] : []),
@@ -1543,6 +1639,7 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
           await closeAutoWebhooks?.();
           await closeAutoCustomDomains?.();
           await closeAutoSso?.();
+          await closeAutoKnowledge?.();
         },
         ...(apiOwner ? [() => apiOwner!.retire()] : []),
         ...(data ? [data.retire] : enrollment ? [enrollment.retire] : []),

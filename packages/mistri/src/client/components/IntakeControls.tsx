@@ -24,8 +24,8 @@ import {
   choiceMatchText,
   choiceOptions,
   choiceRowHolds,
-  type AppCommandField,
-} from '../../shared/command.js';
+} from '../../shared/commandRuntime.js';
+import type { AppCommandField } from '../../shared/command.js';
 import type { CommandValue } from '../commandState.js';
 import { defaultCurrency, formatLocale } from '@mistriwork/kit/client/locale.js';
 import { currencyDigits } from '@mistriwork/engine/shared/money.js';

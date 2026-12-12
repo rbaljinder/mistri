@@ -13,6 +13,8 @@
     "packages/engine/src/shared/iconWeights.ts",
     "packages/kit/src/client/components/chromeIcons.ts",
     "packages/engine/src/shared/builtInThemes.ts",
+    "packages/engine/src/shared/builtInThemePack.ts",
+    "packages/engine/src/shared/builtInThemesExtended.ts",
     "packages/*/schema/**",
     "**/dist/**",
     "**/storybook-static/**",

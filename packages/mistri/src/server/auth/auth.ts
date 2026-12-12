@@ -28,7 +28,8 @@ import { loadBetterAuthModules, sessionCookieName, type AuthLike, type LoadedBet
 import { buildModernAuthPlugins, hasModernAuthPlugins } from './authModernPlugins.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { dirname, join, resolve } from 'node:path';
-import { signInOf } from '../../shared/appModel.js';
+import { signInOf, type AppSignIn } from '../../shared/appModel.js';
+import { accountTokenRoles } from '../api/apiTokenScope.js';
 import { isAuthProvider } from '../../shared/appAuthGrants.js';
 import type { FederatedProviderConfig } from './identityConfig.js';
 import type { FederatedSignIn } from './identityRoles.js';
@@ -210,11 +211,34 @@ export function authHoldsOwnProof(path: string, embedded: boolean): boolean {
   );
 }
 
+interface AuthCapabilities {
+  readonly twoFactor: boolean;
+  readonly passkey: boolean;
+  readonly magicLink: boolean;
+  readonly emailOtp: boolean;
+  readonly personalApiTokens: boolean;
+}
+
+/** Boolean auth capability flags for an App, defaulting to `false` unless explicitly configured. */
+export function authCapabilitiesOf(
+  spec: Pick<AppSignIn, 'twoFactor' | 'passkey' | 'magicLink' | 'emailOtp'>,
+  options?: { personalApiTokens?: boolean },
+): AuthCapabilities {
+  return Object.freeze({
+    twoFactor: Boolean(spec.twoFactor),
+    passkey: Boolean(spec.passkey),
+    magicLink: Boolean(spec.magicLink),
+    emailOtp: Boolean(spec.emailOtp),
+    personalApiTokens: Boolean(options?.personalApiTokens),
+  });
+}
+
 /** What the client needs to draw the sign-in screen. Never the store, the roles, an identity provider's
     configuration or which domains may sign up: a provider's button words, and whether accounts are made at a
     first sign-in through one (`provider`). A tenant's own provider is found by an email's domain, never listed. */
 export function signInInfo(runtime: AppAuthRuntime, appName: string): Record<string, unknown> {
   const signUp = runtime.spec.signUp;
+  const capabilities = authCapabilitiesOf(runtime.spec);
   return {
     app: appName,
     providers: runtime.spec.providers,
@@ -222,6 +246,10 @@ export function signInInfo(runtime: AppAuthRuntime, appName: string): Record<str
     ...(runtime.suite ? { suite: runtime.suite } : {}),
     ...(runtime.labels && Object.keys(runtime.labels).length ? { labels: runtime.labels } : {}),
     ...(runtime.passwordReset ? { reset: runtime.passwordReset } : {}),
+    ...(capabilities.twoFactor ? { twoFactor: true } : {}),
+    ...(capabilities.passkey ? { passkey: true } : {}),
+    ...(capabilities.magicLink ? { magicLink: true } : {}),
+    ...(capabilities.emailOtp ? { emailOtp: true } : {}),
   };
 }
 
@@ -371,7 +399,20 @@ export async function createAppAuth(
   /* The sign-in settings only: the role grants are the App's, re-read per
      request, and a reload may change them without a restart. */
   const spec = captureTenantData(signInOf(loaded.app.auth));
-  tenantRecord(spec, ['mode', 'providers', 'signUp', 'store', 'defaultRole', 'session', 'profile', 'password']);
+  tenantRecord(spec, [
+    'mode',
+    'providers',
+    'signUp',
+    'store',
+    'defaultRole',
+    'session',
+    'twoFactor',
+    'magicLink',
+    'emailOtp',
+    'passkey',
+    'profile',
+    'password',
+  ]);
   const { idleSeconds, absoluteMs } = resolveSessionPolicy(spec.session);
   tenantIdentifier(loaded.app.id, 1024);
   tenantIdentifier(loaded.app.name, 1024);
@@ -692,6 +733,16 @@ export async function createAppAuth(
             emailChange: Boolean(mail && spec.providers.includes('email')),
             connectedClients: Boolean(oauth),
             allowNameChange: spec.profile?.name !== false,
+            twoFactor: Boolean(spec.twoFactor),
+            passkey: Boolean(spec.passkey),
+            ...(loaded.app.api?.roles.length
+              ? {
+                  eligibleApiRoles: (user: Record<string, unknown>) =>
+                    accountTokenRoles(loaded.app, rolesOf(typeof user.role === 'string' ? user.role : undefined)).filter((role) =>
+                      loaded.app.api!.roles.includes(role),
+                    ),
+                }
+              : {}),
           });
           const audit = createAccountAuditStore(authCtx.adapter as AuditAdapter, mods.transactions);
           auditRef = audit;

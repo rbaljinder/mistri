@@ -10,12 +10,14 @@ import { useEffect, useRef, useState } from 'react';
 import { humanName } from '@mistriwork/engine/shared/model.js';
 import { isAppIcon } from '@mistriwork/engine/shared/appIcons.js';
 import { shell } from '../shellMode.js';
-import { findTable, openRecord } from '../core.js';
+import { findTable, openRecord, state } from '../core.js';
+import { captureTenantLease, sessionIdentity } from '../sessionIdentity.js';
 import { findAcross, searchedTables, type Findable } from './recordSearch.js';
 import { appRooms, isListRoom } from './appRooms.js';
 import { Icon } from './Icon.js';
 import { whenMenuChanges } from '../menu.js';
 import { entries } from '../palette.js';
+import { createPaletteSearcher, PALETTE_SEARCH_DEBOUNCE_MS, PALETTE_SEARCH_MIN_LENGTH, type PaletteRecordEntry } from '../paletteSearch.js';
 import { recentVisits } from '../paletteRecents.js';
 import { score } from './paletteModel.js';
 import { offeredChoices } from './pickerStaleness.js';
@@ -167,7 +169,17 @@ function interleaved<T>(lists: readonly (readonly T[])[], most: number): T[] {
   return out;
 }
 
-export function Palette({ prefill = '', onClose }: { prefill?: string; onClose: () => void }) {
+export function Palette({
+  prefill = '',
+  onClose,
+  onOpenPath,
+  searchingLabel,
+}: {
+  prefill?: string;
+  onClose: () => void;
+  onOpenPath?: (item: PaletteRecordEntry) => void;
+  searchingLabel?: string;
+}) {
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const [listed, setAll] = useState<PaletteItem[]>(() => entries() as PaletteItem[]);
@@ -194,6 +206,7 @@ export function Palette({ prefill = '', onClose }: { prefill?: string; onClose: 
   const [query, setQuery] = useState(prefill);
   // The hits and the term they answer, which lags what is typed by a pause and a request.
   const [records, setRecords] = useState<{ term: string; items: PaletteItem[] }>({ term: '', items: [] });
+  const [searching, setSearching] = useState(false);
   const [active, setActive] = useState(0);
   const recordToken = useRef(0);
 
@@ -204,19 +217,73 @@ export function Palette({ prefill = '', onClose }: { prefill?: string; onClose: 
     input.current?.focus();
   }, []);
 
-  /* Record hits, fetched as you type: the palette answers from memory
-     instantly and from the database a beat later. */
+  /* Live cross-resource record hits (`GET /api/search`, debounced 180ms with
+     AbortController), falling back to per-table `findAcross` when `/api/search`
+     is unavailable. Every keystroke or palette close aborts in-flight work. */
   useEffect(() => {
+    const inAppNow = shell().inApp();
     const term = query.trim();
     const mine = ++recordToken.current;
-    const { tables } = recordTables();
-    if (term.length < 2 || !tables.length) {
+    if (!inAppNow || term.length < PALETTE_SEARCH_MIN_LENGTH) {
+      setSearching(false);
       setRecords({ term, items: [] });
       return;
     }
-    const timer = setTimeout(
-      () => {
-        void findAcross(tables, term, perList(tables.length)).then((found) => {
+    const { tables } = recordTables();
+    const searchHeaders = (): Record<string, string> => {
+      const headers: Record<string, string> = {};
+      const identity = sessionIdentity();
+      if (identity.mode === 'authenticated' && identity.accountId) headers['x-mistri-account'] = identity.accountId;
+      const chosen = new URLSearchParams(shell().chosen()).toString();
+      if (chosen) headers['x-mistri-chosen'] = chosen;
+      const lease = captureTenantLease();
+      if (lease) {
+        headers['x-mistri-tenant'] = lease.tenantId;
+        headers['x-mistri-tab'] = lease.tabId;
+        headers['x-mistri-context'] = lease.context;
+        headers['x-mistri-revision'] = String(lease.revision);
+      }
+      return headers;
+    };
+    const openMatch = (each: PaletteRecordEntry) => {
+      if (onOpenPath) {
+        onOpenPath(each);
+        return;
+      }
+      const table = findTable(each.resource) as { id: string } | undefined;
+      if (table) void openRecord(table.id, { id: each.key }, each.label);
+    };
+    const searcher = createPaletteSearcher({
+      debounceMs: PALETTE_SEARCH_DEBOUNCE_MS,
+      minLength: PALETTE_SEARCH_MIN_LENGTH,
+      limit: MOST_TYPED.records,
+      appId: () => (shell().app() as { id?: string } | null)?.id ?? state.activeConnection ?? null,
+      headers: searchHeaders,
+      onState: (next) => {
+        if (mine !== recordToken.current) return;
+        if (next.pending) {
+          setSearching(true);
+          return;
+        }
+        if (next.available) {
+          setSearching(false);
+          const items = next.items.map((each): PaletteItem => ({
+            kind: 'record',
+            label: each.label,
+            search: '',
+            detail: each.detail,
+            icon: iconOfTable(each.resource),
+            run: () => openMatch(each),
+          }));
+          setRecords({ term: next.query, items });
+          return;
+        }
+        if (next.failure === 'unauthorized' || !tables.length) {
+          setSearching(false);
+          setRecords({ term: next.query, items: [] });
+          return;
+        }
+        void findAcross(tables, next.query, perList(tables.length)).then((found) => {
           if (mine !== recordToken.current) return;
           const hits = found.map((own, at) =>
             own.map((each): PaletteItem => ({
@@ -228,12 +295,15 @@ export function Palette({ prefill = '', onClose }: { prefill?: string; onClose: 
               run: each.open,
             })),
           );
-          setRecords({ term, items: interleaved(hits, MOST_TYPED.records) });
+          setSearching(false);
+          setRecords({ term: next.query, items: interleaved(hits, MOST_TYPED.records) });
         });
       },
-      prefill && query === prefill ? 0 : 180,
-    );
-    return () => clearTimeout(timer);
+    });
+    searcher.search(term, Boolean(prefill && query === prefill));
+    return () => {
+      searcher.cancel();
+    };
   }, [query]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const term = query.trim();
@@ -251,7 +321,7 @@ export function Palette({ prefill = '', onClose }: { prefill?: string; onClose: 
      is not yet true either. */
   const hits = offeredChoices({ typed: term, asked: records.term, rows: records.items, label: (item) => item.label });
   const { tables: searched, left } = recordTables();
-  const settled = hits.answered || term.length < 2 || !searched.length;
+  const settled = !searching && (hits.answered || term.length < PALETTE_SEARCH_MIN_LENGTH || !inApp);
   /* An App's rows stand in groups, each ranked within itself: where the reader was (only before they type — typing is
      asking for something else), the pages, what they can make, the commands, and the records the words found. A room
      they were just in is under Recent and not again under Pages. */
@@ -431,6 +501,11 @@ export function Palette({ prefill = '', onClose }: { prefill?: string; onClose: 
                   </div>
                 ))}
         </div>
+        {inApp && searching ? (
+          <p className="palette-note palette-searching" role="status">
+            {searchingLabel ?? say('searchingRecords')}
+          </p>
+        ) : null}
         {inApp && left > 0 ? (
           /* Said whether or not a word is typed, so it is there before the first record is asked for and nothing moves
              when it is: a search past its ceiling is told as one, never mistaken for every list answering. */

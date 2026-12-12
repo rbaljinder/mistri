@@ -44,6 +44,7 @@ import { TenantLeaseError } from './tenantContexts.js';
 import { tenantHttpHeader } from './tenantHttp.js';
 import { inheritTenantHostIntent } from '../http/tenantHosts.js';
 import { subscribe } from '../processBus.js';
+import type { KnowledgeDocStore } from '../assistant/knowledgeStore.js';
 
 const OFFERED_TTL_MS = 30_000;
 const OFFERED_MAX = 2000;
@@ -59,6 +60,8 @@ interface TenantAssistantOptions {
   readonly now?: () => number;
   /** The data server's proposal for review, built by it (tenantHttp.ts `propose`) on the request's lease. */
   readonly propose?: (req: IncomingMessage, draft: ProposalDraft, signal: AbortSignal) => Promise<CommandProposalRow>;
+  /** Optional tenant-scoped uploaded knowledge base store searched alongside declared knowledge sources. */
+  readonly knowledgeStore?: () => Promise<KnowledgeDocStore | undefined>;
 }
 
 interface Lease {
@@ -298,6 +301,7 @@ export function createTenantAssistant(options: TenantAssistantOptions) {
     }
     const tenantId = lease.tenantId;
     if (!(await offeredLive(tenantId))) throw new HttpError(403, 'The assistant is not offered to you here.');
+    const resolvedKnowledge = options.knowledgeStore ? await options.knowledgeStore().catch(() => undefined) : undefined;
     return {
       app,
       owner: { app: app.id, tenant: tenantId, account },
@@ -305,6 +309,7 @@ export function createTenantAssistant(options: TenantAssistantOptions) {
       roles: payload.viewerRoles ?? [],
       loop: () => loop,
       ...(propose ? { propose } : {}),
+      ...(resolvedKnowledge ? { knowledgeStore: resolvedKnowledge } : {}),
       ...(policy?.tokensPerTenantPerDay === undefined ? {} : { tokensPerTenantPerDay: policy.tokensPerTenantPerDay }),
       ...(policy?.usdPerTenantPerDay === undefined ? {} : { usdPerTenantPerDay: policy.usdPerTenantPerDay }),
       withdrawn: async () => ((await offeredLive(tenantId)) ? undefined : 'The assistant was turned off for this customer.'),

@@ -36,7 +36,7 @@ export interface SelfServiceTokenStore {
   revoke(plan: ReturnType<typeof planApiTokenRevocation>): Promise<boolean>;
 }
 
-interface SelfServiceCaller {
+export interface SelfServiceCaller {
   readonly accountId: string;
   readonly roles: readonly string[];
   /** For tenant Apps: the caller's active membership binding & roles. */
@@ -273,11 +273,30 @@ function readJsonSmall(req: IncomingMessage, maxBytes = 8192): Promise<Record<st
   });
 }
 
+/** Extracts the `:id` segment from `/api/auth/api-tokens/:id` (with optional mount prefix). */
+function extractPathTokenId(pathname: string): string | undefined {
+  const match = /(?:^|\/)api\/auth\/api-tokens\/([^/]+)$/.exec(pathname);
+  if (!match) return undefined;
+  try {
+    const decoded = decodeURIComponent(match[1]);
+    return decoded && !decoded.includes('/') && decoded !== '.' && decoded !== '..' ? decoded : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Computes the caller's API-eligible roles (`caller.roles ∩ app.api.roles`). */
+function eligiblePersonalApiRoles(app: AppDef, caller: SelfServiceCaller): readonly string[] {
+  if (!app.api?.roles.length) return Object.freeze([]);
+  const held = caller.tenant ? caller.tenant.roles : accountTokenRoles(app, caller.roles);
+  return Object.freeze(held.filter((role) => app.api!.roles.includes(role)));
+}
+
 /**
- * HTTP handler for `/api/auth/api-tokens`:
- * - `GET`    → list caller's own personal API tokens
- * - `POST`   → mint a new personal API token
- * - `DELETE` → revoke one of caller's own personal API tokens (`{ tokenId }` or `?id=...`)
+ * HTTP handler for `/api/auth/api-tokens` and `/api/auth/api-tokens/:id`:
+ * - `GET /api/auth/api-tokens`        → list caller's own personal API tokens + eligibleRoles
+ * - `POST /api/auth/api-tokens`       → mint a new personal API token
+ * - `DELETE /api/auth/api-tokens/:id` → revoke one of caller's own personal API tokens (also accepts `?id=...` or `{ tokenId }`)
  */
 export function createSelfServiceApiTokenHandler(options: {
   app: AppDef;
@@ -317,11 +336,16 @@ export function createSelfServiceApiTokenHandler(options: {
     if (!caller) {
       return reply(res, 401, { code: 'unauthenticated', error: 'Sign in to manage personal API tokens.' });
     }
+    const url = new URL(req.url ?? '/', 'http://tokens.invalid');
+    const pathId = extractPathTokenId(url.pathname);
     if (method === 'GET') {
+      if (pathId !== undefined) return reply(res, 404, { code: 'not_found', error: 'Not found.' });
       const tokens = await listPersonalApiTokens(options.store, options.app.id, caller);
-      return reply(res, 200, { tokens });
+      const eligibleRoles = eligiblePersonalApiRoles(options.app, caller);
+      return reply(res, 200, { tokens, eligibleRoles });
     }
     if (method === 'POST') {
+      if (pathId !== undefined) return reply(res, 404, { code: 'not_found', error: 'Not found.' });
       const body = await readJsonSmall(req);
       if (!body) return reply(res, 400, { code: 'invalid_json', error: 'Request body must be a JSON object.' });
       const created = await createPersonalApiToken(
@@ -331,9 +355,9 @@ export function createSelfServiceApiTokenHandler(options: {
       if ('error' in created) return reply(res, created.status, created);
       return reply(res, 201, created);
     }
-    const url = new URL(req.url ?? '/', 'http://tokens.invalid');
-    const body = url.searchParams.get('id') ? undefined : await readJsonSmall(req);
-    const tokenId = url.searchParams.get('id') ?? body?.tokenId ?? body?.id;
+    const queryId = url.searchParams.get('id');
+    const body = pathId || queryId ? undefined : await readJsonSmall(req);
+    const tokenId = pathId ?? queryId ?? body?.tokenId ?? body?.id;
     const revoked = await revokePersonalApiToken(options.store, options.app.id, caller, tokenId, (options.now ?? Date.now)());
     if ('error' in revoked) return reply(res, revoked.status, revoked);
     return reply(res, 200, revoked);

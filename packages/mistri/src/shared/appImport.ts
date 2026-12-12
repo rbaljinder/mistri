@@ -521,14 +521,21 @@ export function namingColumns(table: TableMeta, key: string, recordLabel?: strin
 
 /* ---------- the exchange ---------- */
 
-/** What the dialog sends: the file as text, and which field each column fills. */
+/** What the dialog sends: the file as CSV text or XLSX workbook, and which field each column fills. */
 export interface ImportRequest {
   app?: string;
   table: string;
   view?: string;
   /** The file's name, for the history's words; never a path the server opens. */
   name?: string;
-  csv: string;
+  /** Raw CSV text (when importing a `.csv` file). */
+  csv?: string;
+  /** Base64-encoded OOXML `.xlsx` workbook (when importing a `.xlsx` file via JSON). */
+  xlsx?: string;
+  /** Raw binary OOXML `.xlsx` bytes (when uploaded directly with the XLSX MIME type). */
+  xlsxBytes?: Uint8Array;
+  /** Optional worksheet name or 0-based index for multi-sheet `.xlsx` workbooks. */
+  sheet?: string | number;
   mapping: Array<string | null>;
   /** `check` writes nothing; `commit` writes. */
   mode: 'check' | 'commit';

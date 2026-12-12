@@ -38,7 +38,8 @@
 .import-drop strong { color: var(--link); font-weight: 600; }
 .import-file { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 
-/* The mapping: each column of the file, its example under its name, and the field it fills. */
+/* The mapping: optional worksheet picker for multi-sheet workbooks, then each column of the file. */
+.import-sheet { margin: 0 0 var(--space-4h); max-width: 22rem; }
 .import-map { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: var(--space-4h) var(--field-gap); margin: 0; padding: 0; list-style: none; }
 .import-map-row { min-width: 0; }
 .import-map [data-slot='field-description'] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

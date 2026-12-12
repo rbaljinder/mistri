@@ -25,4 +25,7 @@ export const say = defineMessages({
   managedAccount: 'Managed account',
   saveName: 'Save name',
   checkCurrentProfile: 'Check current profile',
+  securityAndSessions: 'Security & sessions',
+  personalApiKeys: 'Personal API keys',
+  loadingPanel: 'Loading…',
 });

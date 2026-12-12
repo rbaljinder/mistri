@@ -258,6 +258,10 @@ export function signInOf(auth: AppSignIn | undefined): AppSignIn | undefined {
     ...(auth.store === undefined ? {} : { store: auth.store }),
     defaultRole: auth.defaultRole,
     ...(auth.session === undefined ? {} : { session: auth.session }),
+    ...(auth.twoFactor === undefined ? {} : { twoFactor: auth.twoFactor }),
+    ...(auth.magicLink === undefined ? {} : { magicLink: auth.magicLink }),
+    ...(auth.emailOtp === undefined ? {} : { emailOtp: auth.emailOtp }),
+    ...(auth.passkey === undefined ? {} : { passkey: auth.passkey }),
     ...(auth.profile === undefined ? {} : { profile: auth.profile }),
     ...(auth.password === undefined ? {} : { password: auth.password }),
   };

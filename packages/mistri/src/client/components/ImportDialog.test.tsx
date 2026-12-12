@@ -230,3 +230,132 @@ test("a command import's check says each run: what it would create or refuse, an
   // Three rows made two orders: the sentence counts records, by run.
   expect((await screen.findByRole('status')).textContent).toBe('Imported 2 orders.');
 });
+
+test('an .xlsx workbook is parsed lazily, supports switching sheets, and posts base64 xlsx + sheet to /api/import', async () => {
+  const { Buffer } = await import('node:buffer');
+  const { deflateRawSync } = await import('node:zlib');
+  const { XLSX_MIME } = await import('../../../../engine/src/server/http/xlsxExport.js');
+
+  const crcTable = (() => {
+    const t = new Int32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+      t[n] = c;
+    }
+    return t;
+  })();
+  const crc = (buf: Buffer) => {
+    let c = 0xffffffff;
+    for (let i = 0; i < buf.length; i++) c = crcTable[(c ^ buf[i]!) & 255]! ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const zip = (entries: Array<{ name: string; xml: string }>) => {
+    const locals: Buffer[] = [];
+    const centrals: Buffer[] = [];
+    let offset = 0;
+    for (const entry of entries) {
+      const name = Buffer.from(entry.name, 'utf8');
+      const raw = Buffer.from(entry.xml, 'utf8');
+      const comp = deflateRawSync(raw);
+      const sum = crc(raw);
+      const lh = Buffer.alloc(30);
+      lh.writeUInt32LE(0x04034b50, 0);
+      lh.writeUInt16LE(20, 4);
+      lh.writeUInt16LE(0x0800, 6);
+      lh.writeUInt16LE(8, 8);
+      lh.writeUInt32LE(sum, 14);
+      lh.writeUInt32LE(comp.length, 18);
+      lh.writeUInt32LE(raw.length, 22);
+      lh.writeUInt16LE(name.length, 26);
+      locals.push(lh, name, comp);
+      const ch = Buffer.alloc(46);
+      ch.writeUInt32LE(0x02014b50, 0);
+      ch.writeUInt16LE(20, 4);
+      ch.writeUInt16LE(20, 6);
+      ch.writeUInt16LE(0x0800, 8);
+      ch.writeUInt16LE(8, 10);
+      ch.writeUInt32LE(sum, 16);
+      ch.writeUInt32LE(comp.length, 20);
+      ch.writeUInt32LE(raw.length, 24);
+      ch.writeUInt16LE(name.length, 28);
+      ch.writeUInt32LE(offset, 42);
+      centrals.push(ch, name);
+      offset += lh.length + name.length + comp.length;
+    }
+    const cd = Buffer.concat(centrals);
+    const eocd = Buffer.alloc(22);
+    eocd.writeUInt32LE(0x06054b50, 0);
+    eocd.writeUInt16LE(entries.length, 8);
+    eocd.writeUInt16LE(entries.length, 10);
+    eocd.writeUInt32LE(cd.length, 12);
+    eocd.writeUInt32LE(offset, 16);
+    return Buffer.concat([...locals, cd, eocd]);
+  };
+
+  const workbookBuf = zip([
+    {
+      name: '_rels/.rels',
+      xml: '<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
+    },
+    {
+      name: 'xl/workbook.xml',
+      xml: '<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Overview" sheetId="1" r:id="rId1"/><sheet name="Products" sheetId="2" r:id="rId2"/></sheets></workbook>',
+    },
+    {
+      name: 'xl/_rels/workbook.xml.rels',
+      xml: '<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/></Relationships>',
+    },
+    {
+      name: 'xl/worksheets/sheet1.xml',
+      xml: '<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Note</t></is></c></row><row r="2"><c r="A2" t="inlineStr"><is><t>Summary row</t></is></c></row></sheetData></worksheet>',
+    },
+    {
+      name: 'xl/worksheets/sheet2.xml',
+      xml: '<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>SKU</t></is></c><c r="B1" t="inlineStr"><is><t>Vendor</t></is></c><c r="C1" t="inlineStr"><is><t>Unit cost</t></is></c></row><row r="2"><c r="A2" t="inlineStr"><is><t>XL-100</t></is></c><c r="B2" t="inlineStr"><is><t>Summit</t></is></c><c r="C2"><v>42.5</v></c></row></sheetData></worksheet>',
+    },
+  ]);
+
+  const user = userEvent.setup();
+  draw(<ImportDialog table={table} def={{}} noun={noun} onClose={() => {}} />);
+  const input = document.querySelector('input[type=file]') as HTMLInputElement;
+  expect(input.accept).toContain('.xlsx');
+
+  const xlsxFile = new File([workbookBuf], 'catalog.xlsx', { type: XLSX_MIME });
+  fireEvent.change(input, { target: { files: [xlsxFile] } });
+
+  await screen.findByText(/Choose the field each column fills/);
+  // Sheet selector is shown for multi-sheet workbooks; switch from Overview to Products.
+  const sheetTrigger = screen.getByRole('button', { name: /^Select worksheet\b/ });
+  expect(sheetTrigger.textContent).toContain('Overview');
+  await user.click(sheetTrigger);
+  await user.click(await screen.findByRole('option', { name: /Products/ }));
+
+  expect(screen.getByRole('button', { name: /^Field for SKU\b/ }).textContent).toContain('SKU');
+  expect(screen.getByRole('button', { name: /^Field for Vendor\b/ }).textContent).toContain('Supplier');
+
+  api.mockResolvedValueOnce({ outcome: 'checked', rows: 1, ready: 1, refused: [] });
+  await user.click(screen.getByRole('button', { name: 'Check 1 row' }));
+  expect(api).toHaveBeenLastCalledWith(
+    '/api/import',
+    expect.objectContaining({
+      table: 'product',
+      name: 'catalog.xlsx',
+      sheet: 'Products',
+      xlsx: workbookBuf.toString('base64'),
+      mapping: ['sku', 'supplier_id', 'unit_cost'],
+      mode: 'check',
+    }),
+  );
+});
+
+test('a corrupt .xlsx file shows an error alert and never calls /api/import', async () => {
+  draw(<ImportDialog table={table} def={{}} noun={noun} onClose={() => {}} />);
+  const input = document.querySelector('input[type=file]') as HTMLInputElement;
+  const corrupt = new File([new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x00, 0x01])], 'broken.xlsx', {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
+  fireEvent.change(input, { target: { files: [corrupt] } });
+  expect((await screen.findByRole('alert')).textContent).toMatch(/Invalid XLSX/i);
+  expect(api).not.toHaveBeenCalled();
+});

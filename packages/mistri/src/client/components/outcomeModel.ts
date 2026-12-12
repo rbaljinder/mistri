@@ -15,7 +15,7 @@
  * The body is the App's: the handler's `message`, its `refuse(...)` sentence,
  * a public form's `done` words. The title and the next step are the platform's.
  */
-import { fieldLabel as humanized } from '../../shared/command.js';
+import { fieldLabel as humanized } from '../../shared/commandRuntime.js';
 import { say } from '../copy/forms/components/outcomeModel.js';
 import { resultLinks } from './commandResult.js';
 

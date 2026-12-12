@@ -35,6 +35,14 @@ export interface SignInInfo {
   /** `'link'`: a forgotten password is reset by a one-time link the server
       delivers. Absent: an administrator resets it, and the screen says so. */
   reset?: 'link';
+  /** TOTP + backup-code two-factor authentication is enabled on this App. */
+  twoFactor?: boolean;
+  /** WebAuthn passkey sign-in is enabled on this App. */
+  passkey?: boolean;
+  /** Passwordless email magic-link sign-in is enabled on this App. */
+  magicLink?: boolean;
+  /** One-time email verification code sign-in is enabled on this App. */
+  emailOtp?: boolean;
 }
 
 /** Where the signed-out App lives beside this door — its landing or public pages — for the way back. */
@@ -163,8 +171,8 @@ function arrivedRefusal(app: string): string {
 }
 const MIN_PASSWORD = 8;
 
-type Mode = 'in' | 'up' | 'claim' | 'forgot' | 'reset' | 'work';
-type Problems = Partial<Record<'name' | 'email' | 'password' | 'confirm', string>>;
+type Mode = 'in' | 'up' | 'claim' | 'forgot' | 'reset' | 'work' | 'magic' | 'otp' | 'twoFactor';
+type Problems = Partial<Record<'name' | 'email' | 'password' | 'confirm' | 'code', string>>;
 
 /* A server refusal that is about one field is said beside that field. The
    rest — a wrong email or password, which must not say which — stays the
@@ -245,6 +253,8 @@ export function SignIn({
   const [problems, setProblems] = useState<Problems>({});
   const [formProblem, setFormProblem] = useState(() => (arrived?.failed ? say('thatLinkHasExpired') : arrivedRefusal(info.app)));
   const [sentTo, setSentTo] = useState('');
+  const [otpEmail, setOtpEmail] = useState('');
+  const [twoFactorBackup, setTwoFactorBackup] = useState(false);
   const email = info.providers.includes('email');
   const flips = info.signUp === 'open' && email;
   const claims = email && typeof info.invitationClaim === 'string' && !!info.invitationClaim;
@@ -253,6 +263,7 @@ export function SignIn({
     email: useRef<HTMLInputElement>(null),
     password: useRef<HTMLInputElement>(null),
     confirm: useRef<HTMLInputElement>(null),
+    code: useRef<HTMLInputElement>(null),
   };
 
   useEffect(() => {
@@ -260,12 +271,13 @@ export function SignIn({
   }, [arrived]);
   useEffect(() => {
     first.current?.focus();
-  }, [mode]);
+  }, [mode, otpEmail, twoFactorBackup]);
 
   const go = (next: Mode) => {
     setProblems({});
     setFormProblem('');
     setSentTo('');
+    setOtpEmail('');
     setNotice('');
     setRevealed(false);
     setMode(next);
@@ -278,7 +290,7 @@ export function SignIn({
   }, [fix]);
   const refuse = (found: Problems) => {
     setProblems(found);
-    const at = (['name', 'email', 'password', 'confirm'] as const).find((key) => found[key]);
+    const at = (['name', 'email', 'password', 'confirm', 'code'] as const).find((key) => found[key]);
     // Once drawn, so the field is heard already saying it is invalid (docs/design.md, Access).
     if (at) setFix({ key: at });
     return !at;
@@ -298,6 +310,60 @@ export function SignIn({
       mode === 'up'
         ? post('/api/auth/sign-up/email', form)
         : post('/api/auth/sign-in/email', { email: form.email, password: form.password, rememberMe: true }),
+    onSuccess: (data) => {
+      if (data && data.twoFactorRedirect === true) {
+        setTwoFactorBackup(false);
+        go('twoFactor');
+        return;
+      }
+      reload();
+    },
+    onError: refused,
+  });
+
+  const passkeySignIn = useMutation({
+    mutationFn: async () => {
+      const { authenticateWithPasskey } = await import('./webAuthnHelper.js');
+      return authenticateWithPasskey();
+    },
+    onSuccess: reload,
+    onError: (error) => {
+      const code = (error as { code?: unknown } | null)?.code;
+      if (code === 'unsupported') setFormProblem(say('passkeyUnsupported'));
+      else if (code === 'cancelled') setFormProblem(say('passkeyCancelled'));
+      else {
+        const msg = error instanceof Error && error.message && error.message !== 'failed' ? error.message : say('passkeyFailed');
+        setFormProblem(msg);
+      }
+    },
+  });
+
+  const magicLink = useMutation({
+    mutationFn: (address: string) => post('/api/auth/sign-in/magic-link', { email: address, callbackURL: window.location.href }),
+    onSuccess: (_data, address) => setSentTo(address),
+    onError: refused,
+  });
+
+  const otpSend = useMutation({
+    mutationFn: (address: string) => post('/api/auth/email-otp/send-verification-otp', { email: address, type: 'sign-in' }),
+    onSuccess: (_data, address) => {
+      setProblems({});
+      setFormProblem('');
+      setOtpEmail(address);
+    },
+    onError: refused,
+  });
+
+  const otpVerify = useMutation({
+    mutationFn: ({ address, code }: { address: string; code: string }) =>
+      post('/api/auth/sign-in/email-otp', { email: address, otp: code }),
+    onSuccess: reload,
+    onError: refused,
+  });
+
+  const twoFactorVerify = useMutation({
+    mutationFn: ({ code, backup }: { code: string; backup: boolean }) =>
+      post(backup ? '/api/auth/two-factor/verify-backup-code' : '/api/auth/two-factor/verify-totp', { code }),
     onSuccess: reload,
     onError: refused,
   });
@@ -400,6 +466,44 @@ export function SignIn({
     recovery.mutate(address);
   };
 
+  const askMagic = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (magicLink.isPending) return;
+    const address = String(new FormData(e.currentTarget).get('email') ?? '').trim();
+    setFormProblem('');
+    if (!refuse(!address ? { email: say('enterYourEmailAddress') } : !looksLikeEmail(address) ? { email: say('enterAnEmailAddress') } : {}))
+      return;
+    magicLink.mutate(address);
+  };
+
+  const askOtp = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (otpSend.isPending) return;
+    const address = String(new FormData(e.currentTarget).get('email') ?? '').trim();
+    setFormProblem('');
+    if (!refuse(!address ? { email: say('enterYourEmailAddress') } : !looksLikeEmail(address) ? { email: say('enterAnEmailAddress') } : {}))
+      return;
+    otpSend.mutate(address);
+  };
+
+  const submitOtpCode = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (otpVerify.isPending) return;
+    const code = String(new FormData(e.currentTarget).get('code') ?? '').trim();
+    setFormProblem('');
+    if (!refuse(!code ? { code: say('enterVerificationCode') } : {})) return;
+    otpVerify.mutate({ address: otpEmail, code });
+  };
+
+  const submitTwoFactor = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (twoFactorVerify.isPending) return;
+    const code = String(new FormData(e.currentTarget).get('code') ?? '').trim();
+    setFormProblem('');
+    if (!refuse(!code ? { code: twoFactorBackup ? say('enterBackupCode') : say('enterVerificationCode') } : {})) return;
+    twoFactorVerify.mutate({ code, backup: twoFactorBackup });
+  };
+
   const choose = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (choosing.isPending) return;
@@ -440,10 +544,26 @@ export function SignIn({
             ? say('chooseANewPassword')
             : mode === 'work'
               ? say('workEmail')
-              : say('sign', { app: info.app });
-  const pending = credentials.isPending || recovery.isPending || choosing.isPending || realm.isPending;
+              : mode === 'magic'
+                ? say('magicLinkTitle')
+                : mode === 'otp'
+                  ? say('emailOtpTitle')
+                  : mode === 'twoFactor'
+                    ? say('twoFactorTitle')
+                    : say('sign', { app: info.app });
+  const pending =
+    credentials.isPending ||
+    recovery.isPending ||
+    choosing.isPending ||
+    realm.isPending ||
+    passkeySignIn.isPending ||
+    magicLink.isPending ||
+    otpSend.isPending ||
+    otpVerify.isPending ||
+    twoFactorVerify.isPending;
   const listed = info.providers.filter((provider) => provider !== 'email' && !TENANT_PROVIDERS.includes(provider));
   const organizations = info.providers.some((provider) => TENANT_PROVIDERS.includes(provider));
+  const showPasskey = mode === 'in' && Boolean(info.passkey);
 
   return (
     <div className="signin">
@@ -468,7 +588,7 @@ export function SignIn({
           </p>
         )}
         {lead && !notice && (mode === 'in' || mode === 'up') && <p className="signin-notice">{lead}</p>}
-        {(mode === 'in' || mode === 'up') && (listed.length > 0 || organizations) && (
+        {(mode === 'in' || mode === 'up') && (listed.length > 0 || organizations || showPasskey) && (
           <div className="signin-social-row">
             {listed.map((provider) => (
               <Button
@@ -493,10 +613,25 @@ export function SignIn({
                 {say('workEmail')}
               </Button>
             )}
+            {showPasskey && (
+              <Button
+                variant="secondary"
+                size="lg"
+                block
+                className="signin-social"
+                loading={passkeySignIn.isPending}
+                onClick={() => {
+                  setFormProblem('');
+                  passkeySignIn.mutate();
+                }}
+              >
+                {say('signInWithPasskey')}
+              </Button>
+            )}
           </div>
         )}
         {/* "or", on a rule, only where both ways in are offered: another account first, the App's own under it. */}
-        {email && (mode === 'in' || mode === 'up') && (listed.length > 0 || organizations) && (
+        {email && (mode === 'in' || mode === 'up') && (listed.length > 0 || organizations || showPasskey) && (
           <p className="signin-or">
             <span>{say('or')}</span>
           </p>
@@ -679,14 +814,137 @@ export function SignIn({
             </Button>
           </form>
         )}
+        {mode === 'magic' &&
+          (sentTo ? (
+            <p className="signin-notice" role="status">
+              {say('magicLinkSent', { sentTo })}
+            </p>
+          ) : (
+            <form className="signin-form" onSubmit={askMagic} noValidate>
+              <p className="signin-lede">{say('magicLinkLede')}</p>
+              <Field label={say('common.email')} problem={problems.email}>
+                <input
+                  ref={bind('email', true)}
+                  type="email"
+                  name="email"
+                  data-slot="input"
+                  className="signin-input"
+                  autoComplete="email"
+                  required
+                  placeholder={say('youExampleCom')}
+                  onInput={clear('email')}
+                />
+              </Field>
+              <Button variant="primary" size="lg" block type="submit" loading={magicLink.isPending}>
+                {say('sendMagicLink')}
+              </Button>
+            </form>
+          ))}
+        {mode === 'otp' &&
+          (otpEmail ? (
+            <form className="signin-form" onSubmit={submitOtpCode} noValidate key="otp-verify">
+              <p className="signin-notice" role="status">
+                {say('otpCodeSent', { sentTo: otpEmail })}
+              </p>
+              <Field label={say('verificationCode')} problem={problems.code}>
+                <input
+                  ref={bind('code', true)}
+                  type="text"
+                  name="code"
+                  data-slot="input"
+                  className="signin-input"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  required
+                  onInput={clear('code')}
+                />
+              </Field>
+              <Button variant="primary" size="lg" block type="submit" loading={otpVerify.isPending}>
+                {say('verifyAndSignIn')}
+              </Button>
+              <Button
+                variant="ghost"
+                className="signin-flip"
+                onClick={() => {
+                  setOtpEmail('');
+                  setProblems({});
+                  setFormProblem('');
+                }}
+              >
+                {say('useDifferentEmail')}
+              </Button>
+            </form>
+          ) : (
+            <form className="signin-form" onSubmit={askOtp} noValidate key="otp-request">
+              <p className="signin-lede">{say('emailOtpLede')}</p>
+              <Field label={say('common.email')} problem={problems.email}>
+                <input
+                  ref={bind('email', true)}
+                  type="email"
+                  name="email"
+                  data-slot="input"
+                  className="signin-input"
+                  autoComplete="email"
+                  required
+                  placeholder={say('youExampleCom')}
+                  onInput={clear('email')}
+                />
+              </Field>
+              <Button variant="primary" size="lg" block type="submit" loading={otpSend.isPending}>
+                {say('sendOtpCode')}
+              </Button>
+            </form>
+          ))}
+        {mode === 'twoFactor' && (
+          <form className="signin-form" onSubmit={submitTwoFactor} noValidate key={twoFactorBackup ? '2fa-backup' : '2fa-totp'}>
+            <p className="signin-lede">{twoFactorBackup ? say('twoFactorBackupLede') : say('twoFactorTotpLede')}</p>
+            <Field label={twoFactorBackup ? say('backupCodeLabel') : say('verificationCode')} problem={problems.code}>
+              <input
+                ref={bind('code', true)}
+                type="text"
+                name="code"
+                data-slot="input"
+                className="signin-input"
+                inputMode={twoFactorBackup ? 'text' : 'numeric'}
+                autoComplete="one-time-code"
+                required
+                onInput={clear('code')}
+              />
+            </Field>
+            <Button variant="primary" size="lg" block type="submit" loading={twoFactorVerify.isPending}>
+              {say('verifyCode')}
+            </Button>
+            <Button
+              variant="ghost"
+              className="signin-flip"
+              onClick={() => {
+                setProblems({});
+                setFormProblem('');
+                setTwoFactorBackup((prev) => !prev);
+              }}
+            >
+              {twoFactorBackup ? say('useAuthenticatorCode') : say('useBackupCode')}
+            </Button>
+          </form>
+        )}
         {mode !== 'claim' && !(email && (mode === 'in' || mode === 'up')) && (
           <p className="signin-problem" role="alert" hidden={!formProblem || pending}>
             {formProblem}
           </p>
         )}
-        {(mode === 'forgot' || mode === 'reset' || mode === 'work') && (
+        {(mode === 'forgot' || mode === 'reset' || mode === 'work' || mode === 'magic' || mode === 'otp' || mode === 'twoFactor') && (
           <Button variant="ghost" className="signin-flip" onClick={() => go('in')}>
             {say('common.backToSign')}
+          </Button>
+        )}
+        {mode === 'in' && info.magicLink && (
+          <Button variant="ghost" className="signin-flip" onClick={() => go('magic')}>
+            {say('magicLinkButton')}
+          </Button>
+        )}
+        {mode === 'in' && info.emailOtp && (
+          <Button variant="ghost" className="signin-flip" onClick={() => go('otp')}>
+            {say('emailOtpButton')}
           </Button>
         )}
         {claims && (mode === 'in' || mode === 'up') && (

@@ -358,9 +358,10 @@ const TENANT_IMPORTERS = [
   'packages/mistri/src/server/cli/reindex.ts',
   'packages/mistri/src/server/cli/serve.ts',
   'packages/mistri/src/server/cli/tenant.ts',
-  // `mistri tenant clone|import|clock` is an operator's entry point: it validates the deployment as a start
+  // `mistri tenant clone|import|clock|export|verify-archive` is an operator's entry point: it validates the deployment as a start
   // does, and runs the sandbox steps of tenant maintenance. A tenant App's `--export openapi` comes through it too.
   'packages/mistri/src/server/cli/tenantCommand.ts',
+  'packages/mistri/src/server/cli/tenantExportCli.ts',
   // `mistri jobs run <name> --tenant <id>` is an operator's entry point: it runs one tenant's job as the schedule does.
   'packages/mistri/src/server/cli/jobsCommand.ts',
   'packages/mistri/src/server/cli/testInitTenant.ts',

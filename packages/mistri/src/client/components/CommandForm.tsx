@@ -12,7 +12,8 @@ import { interpolateConfirm } from '../../shared/appMachine.js';
 import { api, go, rowView, state } from '@mistriwork/kit/client/core.js';
 import { commandOperations, type CommandOperation, type CommandOwner } from '../commandState.js';
 import { countedLabel, prepareBulkCommand, type PreparedTarget } from '@mistriwork/kit/client/bulkActions.js';
-import { commandFieldsDeep, commandKeyText, recordColumnsIn, type AppCommandField } from '../../shared/command.js';
+import { commandFieldsDeep, commandKeyText, recordColumnsIn } from '../../shared/commandRuntime.js';
+import type { AppCommandField } from '../../shared/command.js';
 import { sessionIdentity, subscribeSessionIdentity } from '@mistriwork/kit/client/sessionIdentity.js';
 import {
   CommandFields,

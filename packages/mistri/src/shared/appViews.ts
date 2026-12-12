@@ -1125,3 +1125,27 @@ export function ssoForm(
     ...opts,
   };
 }
+
+/** Dashboard section helper: verifiable tenant GDPR/portability archive export Settings room (`exportForm('Data export')`). */
+export function exportForm(
+  title?: string,
+  opts: Partial<Pick<AppDashSection, 'icon' | 'width'>> & { area?: string } = {},
+): { kind: 'dataExport'; title?: string; icon?: AppDashSection['icon']; width?: SectionWidth; area?: string } {
+  return {
+    kind: 'dataExport',
+    ...(title === undefined ? {} : { title }),
+    ...opts,
+  };
+}
+
+/** Dashboard section helper: self-serve assistant knowledge base upload & management Settings room (`knowledgeForm('Knowledge base')`). */
+export function knowledgeForm(
+  title?: string,
+  opts: Partial<Pick<AppDashSection, 'icon' | 'width'>> & { area?: string } = {},
+): { kind: 'knowledge'; title?: string; icon?: AppDashSection['icon']; width?: SectionWidth; area?: string } {
+  return {
+    kind: 'knowledge',
+    ...(title === undefined ? {} : { title }),
+    ...opts,
+  };
+}

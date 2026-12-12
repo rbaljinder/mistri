@@ -81,28 +81,42 @@ function excerptAround(texts: readonly string[], queryText: string, terms: reado
   return `${start > 0 ? '…' : ''}${chosen.slice(start, end).trim()}${end < chosen.length ? '…' : ''}`;
 }
 
+export const UPLOADED_KNOWLEDGE_SOURCE = 'knowledge_docs';
+const UPLOADED_KNOWLEDGE_LABEL = 'Knowledge base';
+
+function resolveKnowledgeScope(session: ToolSession): { readonly appId: string; readonly tenantId: string } {
+  const ownerScope = session.owner ? { appId: session.owner.app, tenantId: session.owner.tenant } : { appId: session.app, tenantId: '' };
+  if (!session.knowledgeScope) return ownerScope;
+  if (session.owner && (session.knowledgeScope.appId !== session.owner.app || session.knowledgeScope.tenantId !== session.owner.tenant)) {
+    throw new ToolRefusal('Knowledge scope does not match the active session.');
+  }
+  return session.knowledgeScope;
+}
+
 export async function searchKnowledge(
   context: ToolContext,
   session: ToolSession,
   input: Record<string, unknown>,
   id: string,
 ): Promise<ToolAnswer> {
-  const declared = session.assistant.knowledge;
-  if (!declared || !Object.keys(declared).length) {
+  const declared = session.assistant.knowledge ?? {};
+  const declaredKeys = Object.keys(declared);
+  const hasUploadedStore = Boolean(session.knowledgeStore);
+  if (!declaredKeys.length && !hasUploadedStore) {
     throw new ToolRefusal('No knowledge sources are configured for this assistant.');
   }
   const queryText = String(input.query ?? '').trim();
   if (!queryText) throw new ToolRefusal('search_knowledge takes query.');
+  const availableSources = [...declaredKeys, ...(hasUploadedStore ? [UPLOADED_KNOWLEDGE_SOURCE] : [])];
   const requestedSource = typeof input.source === 'string' && input.source.trim() ? input.source.trim() : undefined;
-  if (requestedSource && !Object.hasOwn(declared, requestedSource)) {
-    throw new ToolRefusal(`Unknown knowledge source "${requestedSource}". Available: ${Object.keys(declared).join(', ')}.`);
+  if (requestedSource && !availableSources.includes(requestedSource)) {
+    throw new ToolRefusal(`Unknown knowledge source "${requestedSource}". Available: ${availableSources.join(', ')}.`);
   }
   const limit = Math.max(1, Math.min(KNOWLEDGE_MAX_LIMIT, Number.isInteger(input.limit) ? (input.limit as number) : 6));
   const terms = searchTerms(queryText);
   const lowerPhrase = queryText.replace(/\s+/g, ' ').trim().toLowerCase();
-  const sources = requestedSource ? [declared[requestedSource]!] : Object.values(declared);
-  const schema = await context.catalogSchema();
-  const allowedResources = new Set(session.catalog.resources.map((each) => each.name));
+  const sources =
+    requestedSource === UPLOADED_KNOWLEDGE_SOURCE ? [] : requestedSource ? [declared[requestedSource]!] : Object.values(declared);
 
   interface ScoredCandidate {
     score: number;
@@ -112,6 +126,8 @@ export async function searchKnowledge(
     tableId: string;
     pk?: string;
     key?: Record<string, unknown>;
+    documentId?: string;
+    filename?: string;
     title: string;
     snippet: string;
   }
@@ -119,102 +135,126 @@ export async function searchKnowledge(
   const candidates: ScoredCandidate[] = [];
   const topTerms = [...terms].sort((a, b) => b.length - a.length).slice(0, 2);
 
-  for (const src of sources) {
-    if (!allowedResources.has(src.resource)) continue;
-    const table = schema.tables.find((each) => each.id === src.resource || each.name === src.resource);
-    if (!table) continue;
-    const visibleCols = new Set(table.columns.map((col) => col.name));
-    const searchable = src.fields.filter((field) => visibleCols.has(field));
-    if (!searchable.length) continue;
-    const [pk, ...extraPk] = primaryKey(table);
-    const singlePk = pk && extraPk.length === 0 ? pk : undefined;
-    const titleCol = src.title && visibleCols.has(src.title) ? src.title : ((await context.naming(table)) ?? searchable[0]);
-    const cols = [...new Set([singlePk, titleCol, ...searchable].filter((c): c is string => Boolean(c)))];
-    const sourceCap = Math.min(MAX_ROWS, Math.max(limit * 3, src.limit ?? 8));
-    const rowMap = new Map<string, Record<string, unknown>>();
-    const addRows = (rows: Array<Record<string, unknown>>) => {
-      for (const row of rows) {
-        const dedupKey = singlePk && row[singlePk] !== undefined ? String(row[singlePk]) : JSON.stringify(row);
-        if (!rowMap.has(dedupKey)) rowMap.set(dedupKey, row);
-      }
-    };
+  if (sources.length) {
+    const schema = await context.catalogSchema();
+    const allowedResources = new Set(session.catalog.resources.map((each) => each.name));
 
-    // 1. Targeted viewer-scoped contains probes for the most specific query terms (handles larger tables).
-    for (const term of topTerms) {
-      const safeTerm = term.replaceAll('"', '');
-      if (!safeTerm) continue;
-      for (const field of searchable.slice(0, 3)) {
-        try {
-          const cond = src.where
-            ? `where (${src.where}) and (${field} contains ${JSON.stringify(safeTerm)})`
-            : `${field} contains ${JSON.stringify(safeTerm)}`;
-          const { rows } = await context.run(`${table.id} ${cond} show ${cols.join(', ')} limit ${sourceCap}`, sourceCap);
-          addRows(rows);
-        } catch {
-          /* Skip fields that cannot be compared with contains. */
+    for (const src of sources) {
+      if (!allowedResources.has(src.resource)) continue;
+      const table = schema.tables.find((each) => each.id === src.resource || each.name === src.resource);
+      if (!table) continue;
+      const visibleCols = new Set(table.columns.map((col) => col.name));
+      const searchable = src.fields.filter((field) => visibleCols.has(field));
+      if (!searchable.length) continue;
+      const [pk, ...extraPk] = primaryKey(table);
+      const singlePk = pk && extraPk.length === 0 ? pk : undefined;
+      const titleCol = src.title && visibleCols.has(src.title) ? src.title : ((await context.naming(table)) ?? searchable[0]);
+      const cols = [...new Set([singlePk, titleCol, ...searchable].filter((c): c is string => Boolean(c)))];
+      const sourceCap = Math.min(MAX_ROWS, Math.max(limit * 3, src.limit ?? 8));
+      const rowMap = new Map<string, Record<string, unknown>>();
+      const addRows = (rows: Array<Record<string, unknown>>) => {
+        for (const row of rows) {
+          const dedupKey = singlePk && row[singlePk] !== undefined ? String(row[singlePk]) : JSON.stringify(row);
+          if (!rowMap.has(dedupKey)) rowMap.set(dedupKey, row);
         }
-      }
-    }
+      };
 
-    // 2. Bounded scan through viewer-scoped loopback if targeted probes returned few rows.
-    if (rowMap.size < limit) {
-      try {
-        const whereClause = src.where ? ` where ${src.where}` : '';
-        const { rows } = await context.run(`${table.id}${whereClause} show ${cols.join(', ')} limit ${MAX_ROWS}`, MAX_ROWS);
-        addRows(rows);
-      } catch {
-        /* Skip if source cannot be queried by this viewer. */
-      }
-    }
-
-    const sourceLabel = humaneSource(src.id);
-    for (const row of rowMap.values()) {
-      const rawTitle =
-        titleCol && row[titleCol] !== null && row[titleCol] !== undefined && String(row[titleCol]).trim()
-          ? String(row[titleCol]).trim()
-          : singlePk && row[singlePk] !== undefined
-            ? `${table.id} ${String(row[singlePk])}`
-            : sourceLabel;
-      const bodyTexts = searchable
-        .filter((f) => f !== titleCol)
-        .map((f) => (row[f] === null || row[f] === undefined ? '' : String(row[f])))
-        .filter(Boolean);
-      const allTexts = searchable.map((f) => (row[f] === null || row[f] === undefined ? '' : String(row[f]))).filter(Boolean);
-      const combinedLower = `${rawTitle} ${allTexts.join(' ')}`.toLowerCase();
-      const titleLower = rawTitle.toLowerCase();
-
-      let score = 0;
-      if (lowerPhrase && combinedLower.includes(lowerPhrase)) {
-        score += 10;
-        if (titleLower.includes(lowerPhrase)) score += 5;
-      }
-      for (const term of terms) {
-        if (!term) continue;
-        let idx = combinedLower.indexOf(term);
-        if (idx >= 0) {
-          score += 3;
-          if (titleLower.includes(term)) score += 2;
-          let extra = 0;
-          while ((idx = combinedLower.indexOf(term, idx + term.length)) >= 0 && extra < 4) {
-            score += 0.5;
-            extra++;
+      // 1. Targeted viewer-scoped contains probes for the most specific query terms (handles larger tables).
+      for (const term of topTerms) {
+        const safeTerm = term.replaceAll('"', '');
+        if (!safeTerm) continue;
+        for (const field of searchable.slice(0, 3)) {
+          try {
+            const cond = src.where
+              ? `where (${src.where}) and (${field} contains ${JSON.stringify(safeTerm)})`
+              : `${field} contains ${JSON.stringify(safeTerm)}`;
+            const { rows } = await context.run(`${table.id} ${cond} show ${cols.join(', ')} limit ${sourceCap}`, sourceCap);
+            addRows(rows);
+          } catch {
+            /* Skip fields that cannot be compared with contains. */
           }
         }
       }
-      if (score <= 0) continue;
 
-      const snippet = excerptAround(bodyTexts.length ? [...bodyTexts, rawTitle] : allTexts, queryText, terms);
-      const key = singlePk && row[singlePk] !== undefined ? { [singlePk]: row[singlePk] } : undefined;
+      // 2. Bounded scan through viewer-scoped loopback if targeted probes returned few rows.
+      if (rowMap.size < limit) {
+        try {
+          const whereClause = src.where ? ` where ${src.where}` : '';
+          const { rows } = await context.run(`${table.id}${whereClause} show ${cols.join(', ')} limit ${MAX_ROWS}`, MAX_ROWS);
+          addRows(rows);
+        } catch {
+          /* Skip if source cannot be queried by this viewer. */
+        }
+      }
+
+      const sourceLabel = humaneSource(src.id);
+      for (const row of rowMap.values()) {
+        const rawTitle =
+          titleCol && row[titleCol] !== null && row[titleCol] !== undefined && String(row[titleCol]).trim()
+            ? String(row[titleCol]).trim()
+            : singlePk && row[singlePk] !== undefined
+              ? `${table.id} ${String(row[singlePk])}`
+              : sourceLabel;
+        const bodyTexts = searchable
+          .filter((f) => f !== titleCol)
+          .map((f) => (row[f] === null || row[f] === undefined ? '' : String(row[f])))
+          .filter(Boolean);
+        const allTexts = searchable.map((f) => (row[f] === null || row[f] === undefined ? '' : String(row[f]))).filter(Boolean);
+        const combinedLower = `${rawTitle} ${allTexts.join(' ')}`.toLowerCase();
+        const titleLower = rawTitle.toLowerCase();
+
+        let score = 0;
+        if (lowerPhrase && combinedLower.includes(lowerPhrase)) {
+          score += 10;
+          if (titleLower.includes(lowerPhrase)) score += 5;
+        }
+        for (const term of terms) {
+          if (!term) continue;
+          let idx = combinedLower.indexOf(term);
+          if (idx >= 0) {
+            score += 3;
+            if (titleLower.includes(term)) score += 2;
+            let extra = 0;
+            while ((idx = combinedLower.indexOf(term, idx + term.length)) >= 0 && extra < 4) {
+              score += 0.5;
+              extra++;
+            }
+          }
+        }
+        if (score <= 0) continue;
+
+        const snippet = excerptAround(bodyTexts.length ? [...bodyTexts, rawTitle] : allTexts, queryText, terms);
+        const key = singlePk && row[singlePk] !== undefined ? { [singlePk]: row[singlePk] } : undefined;
+        candidates.push({
+          score,
+          source: src.id,
+          sourceLabel,
+          resource: src.resource,
+          tableId: table.id,
+          pk: singlePk,
+          key,
+          title: plain(rawTitle, 120) || sourceLabel,
+          snippet: plain(snippet, KNOWLEDGE_EXCERPT_CHARS + 8),
+        });
+      }
+    }
+  }
+
+  // 3. Search uploaded self-serve knowledge documents strictly scoped to (appId, tenantId).
+  if (session.knowledgeStore && (!requestedSource || requestedSource === UPLOADED_KNOWLEDGE_SOURCE)) {
+    const scope = resolveKnowledgeScope(session);
+    const uploadedHits = await session.knowledgeStore.search(scope, queryText, limit);
+    for (const hit of uploadedHits) {
       candidates.push({
-        score,
-        source: src.id,
-        sourceLabel,
-        resource: src.resource,
-        tableId: table.id,
-        pk: singlePk,
-        key,
-        title: plain(rawTitle, 120) || sourceLabel,
-        snippet: plain(snippet, KNOWLEDGE_EXCERPT_CHARS + 8),
+        score: hit.score,
+        source: UPLOADED_KNOWLEDGE_SOURCE,
+        sourceLabel: UPLOADED_KNOWLEDGE_LABEL,
+        resource: UPLOADED_KNOWLEDGE_SOURCE,
+        tableId: '',
+        documentId: hit.id,
+        filename: hit.filename,
+        title: plain(hit.title, 120) || plain(hit.filename, 120) || UPLOADED_KNOWLEDGE_LABEL,
+        snippet: plain(hit.excerpt, KNOWLEDGE_EXCERPT_CHARS + 8),
       });
     }
   }
@@ -223,8 +263,8 @@ export async function searchKnowledge(
   const top = candidates.slice(0, limit);
   const citations: Citation[] = await Promise.all(
     top.map(async (hit, index) => {
-      const address = hit.key ? await context.addressOf(hit.tableId, hit.key) : undefined;
-      if (hit.key) context.read(hit.tableId, hit.key, hit.title);
+      const address = hit.key && hit.tableId ? await context.addressOf(hit.tableId, hit.key) : undefined;
+      if (hit.key && hit.tableId) context.read(hit.tableId, hit.key, hit.title);
       return {
         ref: index + 1,
         source: hit.source,
@@ -234,6 +274,8 @@ export async function searchKnowledge(
         snippet: hit.snippet,
         ...(address ? { address } : {}),
         ...(hit.key ? { key: hit.key } : {}),
+        ...(hit.documentId ? { documentId: hit.documentId } : {}),
+        ...(hit.filename ? { filename: hit.filename } : {}),
       };
     }),
   );
@@ -258,10 +300,13 @@ export async function searchKnowledge(
       citations: citations.map((c) => ({
         ref: c.ref,
         source: c.source,
+        sourceLabel: c.sourceLabel,
         resource: c.resource,
         title: c.title,
         snippet: c.snippet,
         ...(c.address ? { address: c.address } : {}),
+        ...(c.documentId ? { documentId: c.documentId } : {}),
+        ...(c.filename ? { filename: c.filename } : {}),
       })),
     }),
     display,

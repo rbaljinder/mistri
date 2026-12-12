@@ -583,6 +583,9 @@ export function CsvImportWizard({
   const [csvText, setCsvText] = useState<string>(initialCsv);
   const deferredCsvText = useDeferredValue(csvText);
   const [uploadedFileName, setUploadedFileName] = useState<string | null>(null);
+  const [workbookSheets, setWorkbookSheets] = useState<ReadonlyArray<{ name: string; rowCount: number; csv: string }>>([]);
+  const [selectedSheetIndex, setSelectedSheetIndex] = useState(0);
+  const [xlsxError, setXlsxError] = useState<string | null>(null);
   const [dragActive, setDragActive] = useState(false);
 
   const [mapping, setMapping] = useState<CsvColumnMapping>({});
@@ -611,9 +614,70 @@ export function CsvImportWizard({
     setCsvText(nextText);
     setUploadedFileName(fileName);
     setCommittedResult(null);
+    setStagedPlan(null);
+    setXlsxError(null);
   }, []);
 
-  const readCsvFile = (file: File) => {
+  const readBlobBytes = (blob: Blob): Promise<Uint8Array> => {
+    if (typeof blob.arrayBuffer === 'function') {
+      return blob.arrayBuffer().then((buf) => new Uint8Array(buf));
+    }
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(new Uint8Array(reader.result as ArrayBuffer));
+      reader.onerror = () => reject(reader.error ?? new Error('Unable to read file.'));
+      reader.readAsArrayBuffer(blob);
+    });
+  };
+
+  const readImportFile = async (file: File) => {
+    setXlsxError(null);
+    const isXlsxType = /\.xlsx$/i.test(file.name) || file.type === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    let isXlsx = isXlsxType;
+    if (!isXlsx && file.size >= 4) {
+      try {
+        const head = await readBlobBytes(file.slice(0, 4));
+        isXlsx = head.byteLength >= 4 && head[0] === 0x50 && head[1] === 0x4b && head[2] === 0x03 && head[3] === 0x04;
+      } catch {
+        isXlsx = false;
+      }
+    }
+
+    if (isXlsx) {
+      try {
+        const [{ parseXlsxWorkbook, xlsxSheetToCsv, XlsxImportError }, bytes] = await Promise.all([
+          import('./xlsxImport.js'),
+          readBlobBytes(file),
+        ]);
+        try {
+          const workbook = await parseXlsxWorkbook(bytes);
+          const sheets = workbook.sheets.map((sheet) => ({
+            name: sheet.name,
+            rowCount: sheet.rows.length,
+            csv: xlsxSheetToCsv(sheet),
+          }));
+          const initialIdx = Math.max(
+            0,
+            sheets.findIndex((sheet) => sheet.rowCount > 0),
+          );
+          setWorkbookSheets(sheets);
+          setSelectedSheetIndex(initialIdx);
+          applyCsvSource(sheets[initialIdx]?.csv ?? '', file.name);
+        } catch (err) {
+          setWorkbookSheets([]);
+          setSelectedSheetIndex(0);
+          setXlsxError(err instanceof XlsxImportError ? err.message : `Unable to read "${file.name}" as an Excel workbook.`);
+        }
+      } catch {
+        setWorkbookSheets([]);
+        setSelectedSheetIndex(0);
+        setXlsxError(`Unable to read "${file.name}" as an Excel workbook.`);
+      }
+      return;
+    }
+
+    setWorkbookSheets([]);
+    setSelectedSheetIndex(0);
     const reader = new FileReader();
     reader.onload = () => {
       const content = typeof reader.result === 'string' ? reader.result : '';
@@ -622,10 +686,20 @@ export function CsvImportWizard({
     reader.readAsText(file);
   };
 
+  const sheetSelectOptions = useMemo<SelectOption<string>[]>(
+    () =>
+      workbookSheets.map((sheet, idx) => ({
+        value: String(idx),
+        label: `${sheet.name} (${sheet.rowCount} ${sheet.rowCount === 1 ? 'row' : 'rows'})`,
+        textLabel: sheet.name,
+      })),
+    [workbookSheets],
+  );
+
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
-      readCsvFile(file);
+      void readImportFile(file);
     }
     e.target.value = '';
   };
@@ -635,7 +709,7 @@ export function CsvImportWizard({
     setDragActive(false);
     const file = e.dataTransfer.files?.[0];
     if (file) {
-      readCsvFile(file);
+      void readImportFile(file);
     }
   };
 
@@ -805,6 +879,9 @@ export function CsvImportWizard({
   const resetWizard = () => {
     setCsvText('');
     setUploadedFileName(null);
+    setWorkbookSheets([]);
+    setSelectedSheetIndex(0);
+    setXlsxError(null);
     setMapping({});
     setShowIssuesOnly(false);
     setCommittedResult(null);
@@ -832,20 +909,21 @@ export function CsvImportWizard({
         />
       </div>
 
-      {/* STEP 1: SOURCE CSV */}
+      {/* STEP 1: SOURCE CSV / XLSX */}
       {step === 0 && (
         <div className="nx-csv-step">
           <div className="nx-csv-source-toolbar">
             <div className="nx-csv-source-copy">
-              <h3 className="nx-csv-step-title">Provide source CSV data</h3>
+              <h3 className="nx-csv-step-title">Provide source data</h3>
               <p className="nx-csv-step-desc">
                 {sampleCsv ? (
                   <>
-                    Upload a <Code>.csv</Code> file, paste comma-separated rows directly, or load sample records to test dry-run validation.
+                    Upload a <Code>.csv</Code> or <Code>.xlsx</Code> file, paste comma-separated rows directly, or load sample records to
+                    test dry-run validation.
                   </>
                 ) : (
                   <>
-                    Upload a <Code>.csv</Code> file or paste comma-separated rows directly.
+                    Upload a <Code>.csv</Code> or <Code>.xlsx</Code> file or paste comma-separated rows directly.
                   </>
                 )}
               </p>
@@ -857,13 +935,26 @@ export function CsvImportWizard({
                   size="sm"
                   variant="soft"
                   leadingIcon={<Icon name="sparkle" size={14} weight="bold" />}
-                  onClick={() => applyCsvSource(sampleCsv, 'sample.csv')}
+                  onClick={() => {
+                    setWorkbookSheets([]);
+                    setSelectedSheetIndex(0);
+                    applyCsvSource(sampleCsv, 'sample.csv');
+                  }}
                 >
                   Load sample dataset
                 </Button>
               ) : null}
-              {csvText.length > 0 && (
-                <Button size="sm" variant="ghost" leadingIcon={<Icon name="trash" size={14} />} onClick={() => applyCsvSource('', null)}>
+              {(csvText.length > 0 || uploadedFileName !== null) && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  leadingIcon={<Icon name="trash" size={14} />}
+                  onClick={() => {
+                    setWorkbookSheets([]);
+                    setSelectedSheetIndex(0);
+                    applyCsvSource('', null);
+                  }}
+                >
                   Clear
                 </Button>
               )}
@@ -890,7 +981,14 @@ export function CsvImportWizard({
             }}
             className="nx-csv-dropzone nx-focusable"
           >
-            <input ref={fileInputRef} type="file" accept=".csv,text/csv" onChange={handleFileChange} className="nx-sr-only" tabIndex={-1} />
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+              onChange={handleFileChange}
+              className="nx-sr-only"
+              tabIndex={-1}
+            />
             <div className="nx-csv-dropzone-icon" aria-hidden="true">
               {uploadedFileName ? <Icon name="file-csv" size={22} weight="bold" /> : <Icon name="upload-simple" size={20} weight="bold" />}
             </div>
@@ -898,16 +996,40 @@ export function CsvImportWizard({
               {uploadedFileName ? (
                 <>
                   <span className="nx-csv-dropzone-primary">Loaded {uploadedFileName}</span>
-                  <span className="nx-csv-dropzone-sub">Click or drop another .csv file to replace</span>
+                  <span className="nx-csv-dropzone-sub">Click or drop another .csv or .xlsx file to replace</span>
                 </>
               ) : (
                 <>
-                  <span className="nx-csv-dropzone-primary">Drop a .csv file here, or click to browse</span>
-                  <span className="nx-csv-dropzone-sub">RFC-4180 compliant — supports quoted commas &amp; UTF-8 text</span>
+                  <span className="nx-csv-dropzone-primary">Drop a .csv or .xlsx file here, or click to browse</span>
+                  <span className="nx-csv-dropzone-sub">Supports Excel (.xlsx) workbooks and RFC-4180 CSV text</span>
                 </>
               )}
             </div>
           </div>
+
+          {workbookSheets.length > 1 && (
+            <div className="nx-csv-sheet-bar">
+              <span className="nx-csv-schema-label">Worksheet</span>
+              <Select<string>
+                size="sm"
+                ariaLabel="Select worksheet"
+                options={sheetSelectOptions}
+                value={String(selectedSheetIndex)}
+                onValueChange={(next) => {
+                  if (next === null) return;
+                  const idx = Number(next);
+                  const sheet = workbookSheets[idx];
+                  if (!sheet) return;
+                  setSelectedSheetIndex(idx);
+                  setCsvText(sheet.csv);
+                  setCommittedResult(null);
+                  setStagedPlan(null);
+                }}
+              />
+            </div>
+          )}
+
+          {xlsxError ? <Alert tone="critical" title="This workbook could not be read" description={xlsxError} /> : null}
 
           <TextArea
             label="Raw CSV Content"

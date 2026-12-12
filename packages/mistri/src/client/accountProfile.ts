@@ -29,6 +29,12 @@ function profile(value: unknown, owner: SessionIdentitySnapshot): AccountProfile
     p.providers.some((provider) => typeof provider !== 'string' || provider.length > 256)
   )
     throw new Error(say('invalidProfile'));
+  const personalApiTokenRoles =
+    Array.isArray(p.personalApiTokenRoles) &&
+    p.personalApiTokenRoles.length <= 128 &&
+    p.personalApiTokenRoles.every((role) => typeof role === 'string' && role.length > 0 && role.length <= 256)
+      ? [...(p.personalApiTokenRoles as string[])]
+      : undefined;
   return {
     accountId: p.accountId as string,
     appId: p.appId as string,
@@ -37,6 +43,11 @@ function profile(value: unknown, owner: SessionIdentitySnapshot): AccountProfile
     providers: [...p.providers],
     ...(p.emailChange === true ? { emailChange: true as const } : {}),
     ...(p.connectedClients === true ? { connectedClients: true as const } : {}),
+    ...(p.twoFactor === true ? { twoFactor: true as const } : {}),
+    ...(p.twoFactorEnabled === true ? { twoFactorEnabled: true as const } : {}),
+    ...(p.passkey === true ? { passkey: true as const } : {}),
+    ...(p.personalApiTokens === true ? { personalApiTokens: true as const } : {}),
+    ...(personalApiTokenRoles?.length ? { personalApiTokenRoles } : {}),
   };
 }
 
