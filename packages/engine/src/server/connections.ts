@@ -683,6 +683,7 @@ export class Registry {
           ...(replicas ? { replicas } : {}),
           schemas: entry.config.schemas ?? [],
           label: entry.config.name,
+          ...(entry.config.writable ? { writable: true } : {}),
           // An address a browser beyond this machine typed reaches the public network only, with nothing filled in.
           ...(entry.sealed ? { network: UNTRUSTED_NETWORK } : {}),
           ...(sharedPool ? { pool: sharedPool } : {}),

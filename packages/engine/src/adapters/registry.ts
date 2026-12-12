@@ -79,21 +79,32 @@ export function styleForDialect(dialect: Dialect): SqlStyle {
   }
 }
 
-/** Whether a bare filesystem path names a `.duckdb`, `.parquet`, or directory containing `.parquet` files. */
+const DUCKDB_DATA_EXTENSIONS = new Set(['.parquet', '.pq', '.csv', '.tsv', '.jsonl', '.ndjson']);
+
+/** Whether a directory holds an Apache Iceberg table (`metadata/*.metadata.json`). */
+function isIcebergDir(dirPath: string): boolean {
+  try {
+    const meta = `${dirPath}/metadata`;
+    if (!existsSync(meta) || !statSync(meta).isDirectory()) return false;
+    return readdirSync(meta).some((name) => name.toLowerCase().endsWith('.metadata.json'));
+  } catch {
+    return false;
+  }
+}
+
+/** Whether a bare filesystem path names a `.duckdb`, `.parquet`/`.csv`/`.jsonl`/`.ndjson`, Iceberg table, or directory of data files. */
 export function isDuckdbOrParquetTarget(target: string): boolean {
   if (/^duckdb:/i.test(target)) return true;
   if (target.includes('://')) return false;
   const clean = target.trim();
   if (!clean) return false;
   const ext = extname(clean).toLowerCase();
-  if (ext === '.duckdb' || ext === '.ddb' || ext === '.parquet' || ext === '.pq') return true;
+  if (ext === '.duckdb' || ext === '.ddb' || DUCKDB_DATA_EXTENSIONS.has(ext)) return true;
   if (existsSync(clean)) {
     try {
       if (statSync(clean).isDirectory()) {
-        return readdirSync(clean).some((name) => {
-          const lower = name.toLowerCase();
-          return lower.endsWith('.parquet') || lower.endsWith('.pq');
-        });
+        if (isIcebergDir(clean)) return true;
+        return readdirSync(clean).some((name) => DUCKDB_DATA_EXTENSIONS.has(extname(name).toLowerCase()));
       }
     } catch {
       return false;

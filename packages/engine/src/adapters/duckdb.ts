@@ -28,26 +28,41 @@ import {
   trimStatement,
   withoutLaneRow,
   type Adapter,
+  type AggregateRequest,
+  type AggregateResult,
   type BreakdownResult,
   type CountItem,
+  type CteRequest,
+  type CteResult,
+  type DeleteRequest,
+  type DeleteResult,
   type DialectCapabilities,
   type ExplainRequest,
   type ExplainResult,
   type Filter,
+  type InsertRequest,
+  type InsertResult,
   type ProfileResult,
   type QueryRequest,
   type QueryResult,
+  type ScopedReads,
   type SqlRequest,
   type SqlResult,
+  type UpdateRequest,
+  type UpdateResult,
   type ViewResult,
+  type WriteTransaction,
 } from './adapter.js';
 import type { PoolRoleStats } from './poolMetrics.js';
 import { AdapterCatalogCache, ManagedLane } from './poolRuntime.js';
+import { createDialectScopedReads, runDialectAggregate, runDialectCte } from './dialectAnalytics.js';
 import { refuseReservedText } from './reservedSql.js';
 import { throwIfCancelled } from './statementControl.js';
 import { observeStatement } from './telemetry/drivers.js';
 import { CompiledQueryCache } from './viewCache.js';
+import { WriteLanes, keyedLane } from './writeLanes.js';
 import type { BreakdownDef } from '../shared/breakdown.js';
+import type { RowScope } from '../shared/rowScope.js';
 import { findTable, type DatabaseSchema, type TableMeta } from '../shared/schema.js';
 import { markFixedViewCatalog, type ViewDef } from '../shared/view.js';
 import {
@@ -58,6 +73,7 @@ import {
   type DuckdbRunner,
 } from './duckdbIntrospect.js';
 import { duckdbRowSafe, duckdbValueSafe, escapeSqlString, qualifiedDuckdb } from './duckdbValues.js';
+import { executeDuckdbTransaction, runDuckdbInsert, runDuckdbRemove, runDuckdbUpdate } from './duckdbWrites.js';
 
 interface RawDuckDBReader {
   columnNames(): string[];
@@ -88,15 +104,43 @@ export interface DuckdbAdapterOptions {
   readonly schemas?: readonly string[];
   /** Maximum concurrent read queries (default 4, clamped 1..64). */
   readonly readers?: number;
+  /** Opt-in write support for `.duckdb` / `:memory:` targets (ignored for Parquet/CSV/JSONL/Iceberg files). */
+  readonly writable?: boolean;
   /** Optional custom runner for tests without loading `@duckdb/node-api`. */
   readonly runner?: DuckdbRunner & { close?(): Promise<void> | void };
 }
 
 const sharedDuckdbCatalogs = new AdapterCatalogCache(64, 5 * 60_000);
 
+type LakehouseFormat = 'parquet' | 'csv' | 'json' | 'iceberg';
+
+interface LakehouseEntry {
+  readonly viewName: string;
+  readonly filePath: string;
+  readonly format: LakehouseFormat;
+}
+
 type TargetMode =
   | { readonly kind: 'duckdb'; readonly path: string; readonly readOnly: boolean }
-  | { readonly kind: 'parquet'; readonly files: ReadonlyArray<{ readonly viewName: string; readonly filePath: string }> };
+  | { readonly kind: 'parquet'; readonly files: readonly LakehouseEntry[] };
+
+function formatForExtension(ext: string): LakehouseFormat | undefined {
+  if (ext === '.parquet' || ext === '.pq') return 'parquet';
+  if (ext === '.csv' || ext === '.tsv') return 'csv';
+  if (ext === '.jsonl' || ext === '.ndjson') return 'json';
+  return undefined;
+}
+
+function isIcebergTableDir(dirPath: string): boolean {
+  const metaDir = join(dirPath, 'metadata');
+  if (!existsSync(metaDir)) return false;
+  try {
+    if (!statSync(metaDir).isDirectory()) return false;
+    return readdirSync(metaDir).some((name) => name.toLowerCase().endsWith('.metadata.json'));
+  } catch {
+    return false;
+  }
+}
 
 function sanitizeViewName(filename: string, used: Set<string>): string {
   const stem =
@@ -114,35 +158,54 @@ function sanitizeViewName(filename: string, used: Set<string>): string {
   return candidate;
 }
 
-function classifyTarget(rawTarget: string): TargetMode {
+function classifyTarget(rawTarget: string, writable = false): TargetMode {
   if (/^duckdb:/i.test(rawTarget)) {
     const stripped = rawTarget.replace(/^duckdb:(\/\/)?/i, '') || ':memory:';
     const isMemory = stripped === ':memory:' || stripped === '';
-    return { kind: 'duckdb', path: isMemory ? ':memory:' : stripped, readOnly: !isMemory };
+    return { kind: 'duckdb', path: isMemory ? ':memory:' : stripped, readOnly: !isMemory && !writable };
   }
   const resolved = resolve(rawTarget);
   const ext = extname(resolved).toLowerCase();
-  if (ext === '.parquet' || ext === '.pq') {
+  const singleFormat = formatForExtension(ext);
+  if (singleFormat) {
     const used = new Set<string>();
     return {
       kind: 'parquet',
-      files: [{ viewName: sanitizeViewName(resolved, used), filePath: resolved }],
+      files: [{ viewName: sanitizeViewName(resolved, used), filePath: resolved, format: singleFormat }],
     };
   }
   if (existsSync(resolved) && statSync(resolved).isDirectory()) {
     const used = new Set<string>();
-    const entries = readdirSync(resolved)
-      .filter((name) => {
-        const lower = name.toLowerCase();
-        return lower.endsWith('.parquet') || lower.endsWith('.pq');
-      })
-      .sort()
-      .map((name) => ({ viewName: sanitizeViewName(name, used), filePath: join(resolved, name) }));
-    if (!entries.length) throw new Error(`Directory "${rawTarget}" contains no .parquet files.`);
+    if (isIcebergTableDir(resolved)) {
+      return {
+        kind: 'parquet',
+        files: [{ viewName: sanitizeViewName(resolved, used), filePath: resolved, format: 'iceberg' }],
+      };
+    }
+    const entries: LakehouseEntry[] = [];
+    for (const name of readdirSync(resolved).sort()) {
+      const fmt = formatForExtension(extname(name).toLowerCase());
+      if (fmt) entries.push({ viewName: sanitizeViewName(name, used), filePath: join(resolved, name), format: fmt });
+    }
+    if (!entries.length) throw new Error(`Directory "${rawTarget}" contains no .parquet, .csv, .jsonl, or Iceberg data files.`);
     return { kind: 'parquet', files: entries };
   }
   const isMemory = rawTarget === ':memory:';
-  return { kind: 'duckdb', path: isMemory ? ':memory:' : resolved, readOnly: !isMemory };
+  return { kind: 'duckdb', path: isMemory ? ':memory:' : resolved, readOnly: !isMemory && !writable };
+}
+
+function lakehouseReaderExpr(file: LakehouseEntry): string {
+  const escaped = escapeSqlString(file.filePath);
+  switch (file.format) {
+    case 'parquet':
+      return `read_parquet(${escaped})`;
+    case 'csv':
+      return `read_csv_auto(${escaped})`;
+    case 'json':
+      return `read_json_auto(${escaped})`;
+    case 'iceberg':
+      return `iceberg_scan(${escaped})`;
+  }
 }
 
 function fileVersionStamp(mode: TargetMode): string | null {
@@ -203,10 +266,12 @@ function readerToResult(reader: RawDuckDBReader): DuckdbQueryResult {
 export class DuckdbAdapter implements Adapter {
   readonly dialect = 'duckdb' as const;
   private readonly mode: TargetMode;
+  private readonly canWrite: boolean;
   private readonly label: string;
   private readonly schemas: readonly string[];
   private readonly injectedRunner?: DuckdbRunner & { close?(): Promise<void> | void };
   private readonly readLane: ManagedLane;
+  private readonly writes = new WriteLanes();
   private readonly compiledCache = new CompiledQueryCache(DUCKDB_STYLE);
   private readonly catalogKey: string | null;
   private instance: RawDuckDBInstance | null = null;
@@ -217,7 +282,8 @@ export class DuckdbAdapter implements Adapter {
   private closed = false;
 
   constructor(target: string, options: DuckdbAdapterOptions = {}) {
-    this.mode = classifyTarget(target);
+    this.mode = classifyTarget(target, options.writable === true);
+    this.canWrite = options.writable === true && this.mode.kind === 'duckdb';
     this.label = options.label ?? (basename(target.replace(/^duckdb:(\/\/)?/i, '')) || 'duckdb');
     this.schemas = options.schemas ?? [];
     this.injectedRunner = options.runner;
@@ -236,10 +302,10 @@ export class DuckdbAdapter implements Adapter {
   dialectCapabilities(): DialectCapabilities {
     return {
       supportsExplainJson: true,
-      supportsReturning: false,
+      supportsReturning: this.canWrite,
       supportsConcurrentIndex: false,
       supportsSsh: false,
-      supportsWrites: false,
+      supportsWrites: this.canWrite,
     };
   }
 
@@ -288,14 +354,23 @@ export class DuckdbAdapter implements Adapter {
         this.mode.kind === 'duckdb' && this.mode.readOnly ? { access_mode: 'READ_ONLY' } : undefined;
       this.instance = await mod.DuckDBInstance.create(dbPath, createOpts);
 
-      /* Open one bootstrap connection to mount database-scoped Parquet views (visible to every pooled connection). */
+      /* Open one bootstrap connection to mount database-scoped lakehouse views (visible to every pooled connection). */
       const bootstrap = await this.instance.connect();
       this.allConnections.add(bootstrap);
       if (this.mode.kind === 'parquet') {
+        if (this.mode.files.some((f) => f.format === 'iceberg')) {
+          try {
+            await bootstrap.runAndReadAll('INSTALL iceberg; LOAD iceberg;');
+          } catch {
+            try {
+              await bootstrap.runAndReadAll('LOAD iceberg;');
+            } catch {
+              /* Surface the actual DuckDB extension error when iceberg_scan executes. */
+            }
+          }
+        }
         for (const file of this.mode.files) {
-          await bootstrap.runAndReadAll(
-            `CREATE VIEW ${DUCKDB_STYLE.quote(file.viewName)} AS SELECT * FROM read_parquet(${escapeSqlString(file.filePath)})`,
-          );
+          await bootstrap.runAndReadAll(`CREATE VIEW ${DUCKDB_STYLE.quote(file.viewName)} AS SELECT * FROM ${lakehouseReaderExpr(file)}`);
         }
       }
       this.idleConnections.push(bootstrap);
@@ -606,6 +681,64 @@ export class DuckdbAdapter implements Adapter {
     const db = await this.ensureRunner();
     const table = await this.resolveTable(tableId);
     return profileDuckdbTable(db, table);
+  }
+
+  async aggregate(request: AggregateRequest): Promise<AggregateResult> {
+    throwIfCancelled();
+    const db = await this.ensureRunner();
+    const schema = await this.ensureSchema();
+    return runDialectAggregate(schema, request, DUCKDB_STYLE, (sql, params) => db.query(sql, params), duckdbRowSafe);
+  }
+
+  async cte(request: CteRequest): Promise<CteResult> {
+    throwIfCancelled();
+    const db = await this.ensureRunner();
+    const schema = await this.ensureSchema();
+    return runDialectCte(schema, request, DUCKDB_STYLE, (sql, params) => db.query(sql, params), duckdbRowSafe);
+  }
+
+  async scopeReads(scope: RowScope): Promise<ScopedReads> {
+    const db = await this.ensureRunner();
+    const schema = await this.ensureSchema();
+    return createDialectScopedReads(schema, scope, DUCKDB_STYLE, (sql, params) => db.query(sql, params), duckdbRowSafe);
+  }
+
+  private assertWritable(): void {
+    if (!this.canWrite) {
+      throw new Refusal(
+        this.mode.kind === 'duckdb'
+          ? 'DuckDB connection is read-only; set "writable": true to permit writes.'
+          : 'Parquet, CSV, JSONL, and Iceberg file connections are read-only.',
+      );
+    }
+  }
+
+  async insert(request: InsertRequest): Promise<InsertResult> {
+    this.assertWritable();
+    const db = await this.ensureRunner();
+    const schema = await this.ensureSchema();
+    return this.writes.run([], () => runDuckdbInsert(schema, request, (sql, params) => db.query(sql, params ?? [])));
+  }
+
+  async update(request: UpdateRequest): Promise<UpdateResult> {
+    this.assertWritable();
+    const db = await this.ensureRunner();
+    const schema = await this.ensureSchema();
+    return this.writes.run(keyedLane(request), () => runDuckdbUpdate(schema, request, (sql, params) => db.query(sql, params ?? [])));
+  }
+
+  async remove(request: DeleteRequest): Promise<DeleteResult> {
+    this.assertWritable();
+    const db = await this.ensureRunner();
+    const schema = await this.ensureSchema();
+    return this.writes.run(keyedLane(request), () => runDuckdbRemove(schema, request, (sql, params) => db.query(sql, params ?? [])));
+  }
+
+  async transaction<T>(run: (tx: WriteTransaction) => Promise<T>): Promise<T> {
+    this.assertWritable();
+    const db = await this.ensureRunner();
+    const schema = await this.ensureSchema();
+    return this.writes.run([], () => executeDuckdbTransaction(schema, (sql, params) => db.query(sql, params ?? []), run));
   }
 
   async close(): Promise<void> {

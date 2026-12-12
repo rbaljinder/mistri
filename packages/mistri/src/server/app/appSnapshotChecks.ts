@@ -19,15 +19,19 @@ export function snapshotCommandChecks(
   for (const [id, command] of Object.entries(commands ?? {})) {
     if (command.snapshot !== true) continue;
     const dialect = dialectOf(command.target);
-    if (dialect === 'http')
+    if (dialect === 'http' || dialect === 'clickhouse')
       problems.push(
-        `command "${id}" asks for snapshot: true on "${command.target}", which an HTTP source serves [command-snapshot]: ` +
+        `command "${id}" asks for snapshot: true on "${command.target}", which ${dialect === 'http' ? 'an HTTP source' : 'a ClickHouse source'} serves [command-snapshot]: ` +
           'it has no transaction to read one snapshot in. Drop snapshot.',
       );
     else if (dialect === 'sqlite')
       warnings.push(
         `command "${id}" asks for snapshot: true on SQLite [command-snapshot]: its writer reads one snapshot already, ` +
           'so this changes nothing here; on PostgreSQL it opens the transaction REPEATABLE READ.',
+      );
+    else if (dialect === 'mysql')
+      warnings.push(
+        `command "${id}" asks for snapshot: true on MySQL/MariaDB [command-snapshot]: InnoDB transactions already default to REPEATABLE READ.`,
       );
   }
   return { problems, warnings };

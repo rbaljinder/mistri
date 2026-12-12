@@ -256,6 +256,10 @@ export function createScopedReads(
       const order = plan.order ?? orderClause(request.orderBy, plan.table, style, plan.params.length + 1, plan.column);
       const baseParams = lanes ? plan.params : [...plan.params, ...order.params];
       const n = baseParams.length;
+      const limitVal = clampLimit(request.limit);
+      const offsetVal = clampOffset(request.offset);
+      const pagingParams = style.pageClause && style.dialect === 'mssql' ? [offsetVal, limitVal] : [limitVal, offsetVal];
+      const orderText = !lanes && style.dialect === 'mssql' && !order.text ? ' ORDER BY (SELECT NULL)' : order.text;
       const text = lanes
         ? lanesStatement(
             style,
@@ -268,12 +272,17 @@ export function createScopedReads(
             },
             n,
           )
-        : `${plan.prefix.text}SELECT ${columns.join(', ')} FROM ${plan.relation}${plan.where.text}${order.text}` +
-          ` LIMIT ${style.placeholder(n + 1)} OFFSET ${style.placeholder(n + 2)}`;
+        : style.pageClause
+          ? `${plan.prefix.text}SELECT ${columns.join(', ')} FROM ${plan.relation}${plan.where.text}${orderText}` +
+            (style.dialect === 'mssql'
+              ? ` OFFSET ${style.placeholder(n + 1)} ROWS FETCH NEXT ${style.placeholder(n + 2)} ROWS ONLY`
+              : style.pageClause(style.placeholder(n + 1), style.placeholder(n + 2)))
+          : `${plan.prefix.text}SELECT ${columns.join(', ')} FROM ${plan.relation}${plan.where.text}${order.text}` +
+            ` LIMIT ${style.placeholder(n + 1)} OFFSET ${style.placeholder(n + 2)}`;
       const result = await execute(
         {
           text,
-          params: [...baseParams, ...(lanes ? [clampLimit(lanes.limit)] : []), clampLimit(request.limit), clampOffset(request.offset)],
+          params: [...baseParams, ...(lanes ? [clampLimit(lanes.limit), limitVal, offsetVal] : pagingParams)],
         },
         request.binary ? { binary: true } : undefined,
       );

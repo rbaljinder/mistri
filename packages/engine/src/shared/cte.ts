@@ -59,6 +59,7 @@ function checkIdent(name: unknown, what: string): string {
 
 function bucketExpr(expr: string, unit: DateUnit, style: SqlStyle): string {
   if (!DATE_UNITS.includes(unit)) throw new RequestFault(`Unknown date period "${String(unit)}".`);
+  if (style.dateBucket) return style.dateBucket(expr, unit);
   if (style.dialect === 'postgres') {
     if (unit === 'weekday') return `EXTRACT(ISODOW FROM (${expr})::timestamp)::integer`;
     const fmt: Record<Exclude<DateUnit, 'weekday'>, string> = {
@@ -590,11 +591,27 @@ export function compileCte(
       }
     }
 
-    const limitSql = spec.limit !== undefined ? ` LIMIT ${clampLimit(spec.limit)}` : bounded ? ` LIMIT ${clampLimit(UNEXPORTED_MOST)}` : '';
-    const offsetSql = spec.offset ? ` OFFSET ${clampOffset(spec.offset)}` : '';
+    const effectiveLimit = spec.limit !== undefined ? clampLimit(spec.limit) : bounded ? clampLimit(UNEXPORTED_MOST) : undefined;
+    const effectiveOffset = spec.offset ? clampOffset(spec.offset) : 0;
     const groupSql = groupClauses.length ? ` GROUP BY ${groupClauses.join(', ')}` : '';
-    const orderSql = orderClauses.length ? ` ORDER BY ${orderClauses.join(', ')}` : '';
-    const sql = `SELECT ${selectClauses.join(', ')} ${fromClause}${whereBuilt.text}${groupSql}${orderSql}${limitSql}${offsetSql}`;
+    let orderSql = orderClauses.length ? ` ORDER BY ${orderClauses.join(', ')}` : '';
+    let pageSql = '';
+    if (effectiveLimit !== undefined) {
+      if (style.pageClause) {
+        if (!orderSql && style.dialect === 'mssql') orderSql = ' ORDER BY (SELECT NULL)';
+        pageSql = style.pageClause(String(effectiveLimit), String(effectiveOffset));
+      } else {
+        pageSql = ` LIMIT ${effectiveLimit}${effectiveOffset ? ` OFFSET ${effectiveOffset}` : ''}`;
+      }
+    } else if (effectiveOffset) {
+      if (style.dialect === 'mssql') {
+        if (!orderSql) orderSql = ' ORDER BY (SELECT NULL)';
+        pageSql = ` OFFSET ${effectiveOffset} ROWS`;
+      } else {
+        pageSql = ` OFFSET ${effectiveOffset}`;
+      }
+    }
+    const sql = `SELECT ${selectClauses.join(', ')} ${fromClause}${whereBuilt.text}${groupSql}${orderSql}${pageSql}`;
     return { sql, columns: outputCols };
   };
 

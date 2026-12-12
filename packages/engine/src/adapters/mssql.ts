@@ -25,28 +25,43 @@ import {
   trimStatement,
   withoutLaneRow,
   type Adapter,
+  type AggregateRequest,
+  type AggregateResult,
   type BreakdownResult,
   type CountItem,
+  type CteRequest,
+  type CteResult,
+  type DeleteRequest,
+  type DeleteResult,
   type DialectCapabilities,
   type ExplainRequest,
   type ExplainResult,
   type Filter,
+  type InsertRequest,
+  type InsertResult,
   type ProfileLimits,
   type ProfileResult,
   type QueryRequest,
   type QueryResult,
+  type ScopedReads,
   type SqlRequest,
   type SqlResult,
+  type UpdateRequest,
+  type UpdateResult,
   type ViewResult,
+  type WriteTransaction,
 } from './adapter.js';
 import { holdConnections } from './connectionBudget.js';
+import { createDialectScopedReads, runDialectAggregate, runDialectCte } from './dialectAnalytics.js';
 import type { PoolRoleStats } from './poolMetrics.js';
 import { ManagedLane } from './poolRuntime.js';
 import { refuseReservedText } from './reservedSql.js';
 import { STATEMENT_TIMEOUT_MS, statementCap } from './statementControl.js';
 import { observeStatement } from './telemetry/drivers.js';
 import { CompiledQueryCache } from './viewCache.js';
+import { WriteLanes, keyedLane } from './writeLanes.js';
 import type { BreakdownDef } from '../shared/breakdown.js';
+import type { RowScope } from '../shared/rowScope.js';
 import { findTable, type DatabaseSchema } from '../shared/schema.js';
 import { markFixedViewCatalog, type ViewDef } from '../shared/view.js';
 import {
@@ -58,6 +73,7 @@ import {
   type MssqlQueryResult,
   type MssqlRunner,
 } from './mssqlIntrospect.js';
+import { executeMssqlTransaction, runMssqlInsert, runMssqlRemove, runMssqlUpdate } from './mssqlWrites.js';
 
 export { mssqlValueSafe };
 
@@ -128,6 +144,8 @@ export interface MssqlAdapterOptions {
   readonly idleSeconds?: number;
   readonly connectTimeoutMs?: number;
   readonly queryTimeoutMs?: number;
+  /** Opt-in write support (`insert`, `update`, `remove`, `transaction`). Defaults to false (read-only). */
+  readonly writable?: boolean;
   readonly runner?: MssqlRunner & { close?(): Promise<void> | void };
 }
 
@@ -140,8 +158,10 @@ export class MssqlAdapter implements Adapter {
   private readonly idleSeconds: number;
   private readonly connectTimeoutMs: number;
   private readonly queryTimeoutMs: number;
+  private readonly writable: boolean;
   private readonly injectedRunner?: MssqlRunner & { close?(): Promise<void> | void };
   private readonly readLane: ManagedLane;
+  private readonly writes = new WriteLanes();
   private readonly compiledCache = new CompiledQueryCache(MSSQL_STYLE);
   private readonly releaseBudget: () => void;
   private poolPromise: Promise<RawMssqlPool> | null = null;
@@ -157,6 +177,7 @@ export class MssqlAdapter implements Adapter {
     this.idleSeconds = options.idleSeconds ?? 300;
     this.connectTimeoutMs = options.connectTimeoutMs ?? 10_000;
     this.queryTimeoutMs = options.queryTimeoutMs ?? STATEMENT_TIMEOUT_MS;
+    this.writable = options.writable === true;
     this.injectedRunner = options.runner;
     this.readLane = new ManagedLane({ role: 'read', size: this.readerLimit });
     this.releaseBudget = holdConnections(connectionString, this.readerLimit);
@@ -165,10 +186,10 @@ export class MssqlAdapter implements Adapter {
   dialectCapabilities(): DialectCapabilities {
     return {
       supportsExplainJson: false,
-      supportsReturning: false,
+      supportsReturning: this.writable,
       supportsConcurrentIndex: false,
       supportsSsh: true,
-      supportsWrites: false,
+      supportsWrites: this.writable,
     };
   }
 
@@ -208,7 +229,7 @@ export class MssqlAdapter implements Adapter {
         options: {
           encrypt: this.parsed.encrypt,
           trustServerCertificate: this.parsed.trustServerCertificate,
-          readOnlyIntent: true,
+          readOnlyIntent: !this.writable,
         },
       });
       await pool.connect();
@@ -497,6 +518,49 @@ export class MssqlAdapter implements Adapter {
     const table = findTable(schema, tableId);
     if (!table) throw new Error(`No table or view called "${tableId}" in this SQL Server database.`);
     return profileMssqlTable(this.runner(), table, { schema: table.schema ?? 'dbo', name: table.name }, limits);
+  }
+
+  async aggregate(request: AggregateRequest): Promise<AggregateResult> {
+    const schema = await this.ensureSchema();
+    return runDialectAggregate(schema, request, MSSQL_STYLE, (sql, params) => this.runQuery(sql, params), mssqlRowSafe);
+  }
+
+  async cte(request: CteRequest): Promise<CteResult> {
+    const schema = await this.ensureSchema();
+    return runDialectCte(schema, request, MSSQL_STYLE, (sql, params) => this.runQuery(sql, params), mssqlRowSafe);
+  }
+
+  async scopeReads(scope: RowScope): Promise<ScopedReads> {
+    const schema = await this.ensureSchema();
+    return createDialectScopedReads(schema, scope, MSSQL_STYLE, (sql, params) => this.runQuery(sql, params), mssqlRowSafe);
+  }
+
+  private assertWritable(): void {
+    if (!this.writable) throw new Refusal('SQL Server connection is read-only; set "writable": true to permit writes.');
+  }
+
+  async insert(request: InsertRequest): Promise<InsertResult> {
+    this.assertWritable();
+    const schema = await this.ensureSchema();
+    return this.writes.run([], () => runMssqlInsert(schema, request, (sql, params) => this.runQuery(sql, params ?? [])));
+  }
+
+  async update(request: UpdateRequest): Promise<UpdateResult> {
+    this.assertWritable();
+    const schema = await this.ensureSchema();
+    return this.writes.run(keyedLane(request), () => runMssqlUpdate(schema, request, (sql, params) => this.runQuery(sql, params ?? [])));
+  }
+
+  async remove(request: DeleteRequest): Promise<DeleteResult> {
+    this.assertWritable();
+    const schema = await this.ensureSchema();
+    return this.writes.run(keyedLane(request), () => runMssqlRemove(schema, request, (sql, params) => this.runQuery(sql, params ?? [])));
+  }
+
+  async transaction<T>(run: (tx: WriteTransaction) => Promise<T>): Promise<T> {
+    this.assertWritable();
+    const schema = await this.ensureSchema();
+    return this.writes.run([], () => executeMssqlTransaction(schema, (sql, params) => this.runQuery(sql, params ?? []), run));
   }
 
   async close(): Promise<void> {
