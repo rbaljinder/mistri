@@ -1,7 +1,8 @@
 /* Vertical rail rhythm, avatar framing, and note card polish for PageTimeline (PageTimeline.tsx). */
 @layer components {
   .timeline-day-label {
-    font: 600 var(--text-xs)/1.2 var(--sans);
+    font-size: var(--text-xs);
+    font-weight: 600;
     letter-spacing: 0.02em;
     color: var(--ink-muted);
   }

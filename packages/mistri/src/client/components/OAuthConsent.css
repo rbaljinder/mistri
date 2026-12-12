@@ -30,7 +30,7 @@
   }
 
   .oauth-consent-eyebrow[data-monogram]::before {
-    content: attr(data-monogram);
+    content: attr(data-monogram) / '';
     display: inline-flex;
     align-items: center;
     justify-content: center;

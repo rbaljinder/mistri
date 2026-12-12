@@ -44,7 +44,7 @@
   }
 
   .tenant-chooser-app[data-monogram]::before {
-    content: attr(data-monogram);
+    content: attr(data-monogram) / '';
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -127,9 +127,9 @@
     cursor: pointer;
   }
 
-  /* Monogram square drawn via pseudo-element so the button's DOM text and firstChild stay clean. */
+  /* Monogram square drawn via pseudo-element with empty alt text so the button's DOM text and accessible name stay clean. */
   .tenant-chooser-choice[data-monogram]::before {
-    content: attr(data-monogram);
+    content: attr(data-monogram) / '';
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -145,7 +145,7 @@
   }
 
   .tenant-chooser-choice::after {
-    content: '›';
+    content: '›' / '';
     flex: none;
     color: var(--ink-subtle);
     font-size: var(--text-md);

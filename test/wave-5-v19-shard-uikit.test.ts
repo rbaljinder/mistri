@@ -674,13 +674,13 @@ function buildReferenceExternalUiKit() {
 const referenceExternalUiKit = buildReferenceExternalUiKit();
 
 describe('Wave 5.4 — External uiKit reference adapter metadata & slot coverage', () => {
-  it('covers every slot in UiKitSlots (46/46), freezes cleanly, and has zero uiKitProblems', () => {
+  it('covers every slot in UiKitSlots (51/51), freezes cleanly, and has zero uiKitProblems', () => {
     assert.equal(Object.isFrozen(referenceExternalUiKit), true);
     assert.deepEqual(uiKitProblems(referenceExternalUiKit), []);
     const declared = Object.keys(referenceExternalUiKit).sort();
     const expected = [...SLOT_NAMES].sort();
     assert.deepEqual(declared, expected);
-    assert.equal(declared.length, 46);
+    assert.equal(declared.length, 51);
   });
 });
 

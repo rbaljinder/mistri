@@ -43,6 +43,9 @@ import { TextArea } from './TextArea.js';
 import { MaskedField, MoneyField, TextField, ValidMark } from './TextField.js';
 import { Tooltip } from './Tooltip.js';
 import { Typeahead } from './Typeahead.js';
+import { CopyField, KpiStrip, StatCard } from './primitives/display.js';
+import { Stepper } from './primitives/navigation.js';
+import { FileDropzone } from './primitives/numericAndTokenInputs.js';
 import { UiKitProvider, type UiKit } from './UiKit.js';
 import type { ChangeDetails } from './changeDetails.js';
 import { checkPatterns } from './conformancePatterns.js';
@@ -957,5 +960,39 @@ export function uiKitConformance(kit: UiKit, test: ConformanceTest): void {
       all('region').find((one) => nameOf(one) === 'Recent payments') ?? all('group').find((one) => nameOf(one) === 'Recent payments');
     check(scroller, 'ScrollArea: nothing under its name is drawn');
     check(scroller.textContent?.includes('Payment one'), 'ScrollArea: what it holds is not inside it');
+  });
+
+  it('CopyField, StatCard, KpiStrip, Stepper and FileDropzone draw their values, steps and file trigger', async (mount) => {
+    const copied = heard<[string]>();
+    await mount(
+      <>
+        <CopyField label="Webhook endpoint" value="https://example.test/hook" copyLabel="Copy URL" onCopy={copied} />
+        <KpiStrip columns={2} ariaLabel="Key metrics">
+          <StatCard label="Active tenants" value="42" delta="+12%" />
+        </KpiStrip>
+        <Stepper
+          ariaLabel="Onboarding"
+          current={1}
+          steps={[
+            { id: 'account', label: 'Account' },
+            { id: 'workspace', label: 'Workspace' },
+            { id: 'launch', label: 'Launch' },
+          ]}
+        />
+        <FileDropzone label="Import spreadsheet" buttonLabel="Choose file" acceptBadges={['.xlsx', '.csv']} />
+      </>,
+    );
+    showsText('https://example.test/hook', 'CopyField');
+    await click(get('button', 'Copy URL', 'CopyField'));
+    check(copied.calls.at(-1)?.[0] === 'https://example.test/hook', 'CopyField: copy trigger did not call onCopy with its value');
+    showsText('Active tenants', 'StatCard');
+    showsText('42', 'StatCard');
+    check(
+      [...document.querySelectorAll('nav, [role="navigation"]')].some((one) => nameOf(one) === 'Onboarding'),
+      'Stepper: no navigation landmark under its name is drawn',
+    );
+    showsText('Workspace', 'Stepper');
+    showsText('Choose file', 'FileDropzone');
+    check(document.querySelector('input[type="file"]'), 'FileDropzone: no file input is drawn');
   });
 }

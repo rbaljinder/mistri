@@ -6,8 +6,8 @@
    and the primary button. A public form is the whole page and nothing else
    of the shell; a signed-in form sits in the content pane beside the menu. */
 .form-page { box-sizing: border-box; width: min(42rem, 100%); margin: 0 auto; padding: var(--space-7) var(--field-gap) calc(var(--space-8) + var(--space-3)); display: grid; gap: var(--space-4h); min-width: 0; }
-/* The App's name over the heading: a crisp editorial eyebrow over the form title; a theme's `kicker` in the theme layer stands above this one. */
-.form-page .eyebrow { margin: 0; font: 600 var(--text-xs)/1.4 var(--sans); letter-spacing: var(--track-caps); text-transform: uppercase; color: var(--ink-muted); }
+/* The App's name over the heading: sentence case by default; a theme's `kicker` in the theme layer stands above this one. */
+.form-page .eyebrow { margin: 0; font: 600 var(--text-xs)/1.4 var(--sans); color: var(--ink-muted); }
 .form-page h1, .form-page-done > h2, .form-receipt-card > h1, .form-receipt-card > h2 { margin: 0; font: var(--heading-weight, 700) calc(var(--text-xl) * 1.3)/1.18 var(--heading-font, var(--sans)); letter-spacing: var(--track-display); color: var(--ink); text-wrap: balance; }
 .form-page-description { margin: 0 0 var(--space-3); color: var(--ink-muted); font-size: var(--text-md); line-height: 1.55; max-width: 65ch; }
 /* Crisp hairline surface framing shared across standalone forms, receipts, status answers, and account cards. */

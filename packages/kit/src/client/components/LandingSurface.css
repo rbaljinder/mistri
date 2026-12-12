@@ -77,7 +77,7 @@
    "Show vehicles" in the photo's white on white read as plain text. */
 .front-hero-overlay .front-hero-text .front-action-primary { background: var(--lightbox-ink); color: var(--lightbox-ground); border-color: transparent; }
 @media (hover: hover) { .front-hero-overlay .front-hero-text .front-action-primary:hover { background: color-mix(in srgb, var(--lightbox-ink) 82%, var(--lightbox-ground)); } }
-.front-hero-overlay .front-hero-text .front-action-secondary { color: var(--lightbox-ink); border-color: var(--lightbox-line); }
+.front-hero-overlay .front-hero-text .front-action-secondary { background: transparent; color: var(--lightbox-ink); border-color: var(--lightbox-line); }
 @media (hover: hover) { .front-hero-overlay .front-hero-text .front-action-secondary:hover { background: var(--lightbox-line); border-color: var(--lightbox-ink); } }
 .front-hero-overlay .front-hero-search { grid-row: 2; position: relative; z-index: 1; margin: calc(-1 * var(--space-8)) var(--space-7) 0; }
 .front-hero-overlay .front-hero-search .front-search-form { box-shadow: var(--shadow-pop); }
@@ -188,7 +188,7 @@ body.landing-mode .brand { min-width: 0; max-width: 100%; pointer-events: none; 
   .front-hero-overlay .front-hero-media::after { display: none; }
   .front-hero-overlay .front-hero-text { max-width: none; min-height: 0; padding: 0; color: var(--ink); }
   .front-hero-overlay .eyebrow, .front-hero-overlay .front-lede, .front-hero-overlay .front-highlights { color: var(--ink-muted); }
-  .front-hero-overlay .front-hero-text .front-action-secondary { color: var(--ink); border-color: var(--line-strong); }
+  .front-hero-overlay .front-hero-text .front-action-secondary { background: var(--surface); color: var(--ink); border-color: var(--line-strong); }
   /* Under the photo, on the page's ground, the primary is the page's again. */
   .front-hero-overlay .front-hero-text .front-action-primary { background: var(--primary, var(--accent)); color: var(--on-primary, var(--on-accent)); }
   @media (hover: hover) { .front-hero-overlay .front-hero-text .front-action-primary:hover { background: color-mix(in srgb, var(--primary, var(--accent)) 86%, var(--ink)); } }
