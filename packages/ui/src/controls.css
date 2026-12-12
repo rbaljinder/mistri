@@ -34,3 +34,159 @@
 
 /* The Icon primitive (Icon.tsx): a glyph that sits on the line beside its words and is never squeezed by them. */
 .mistri-icon { display: inline-block; flex: none; vertical-align: middle; }
+
+@layer m-components {
+  /* Semantic dot-pill Badge (`<Badge tone="..." dot>`): crisp 6px indicator matching tone ink. */
+  :is([data-slot='badge'], .nx-badge)[data-dot='true'] {
+    gap: var(--m-space-2h);
+    border-radius: var(--m-radius-pill, var(--pill-radius, 999px));
+
+    &::before {
+      content: '';
+      width: 0.375rem;
+      height: 0.375rem;
+      border-radius: 50%;
+      background: currentColor;
+      flex: none;
+    }
+  }
+
+  /* CopyField: hairline-bordered tinted read-only field with truncating text and embedded Copy button. */
+  .nx-copy-field-group {
+    display: flex;
+    flex-direction: column;
+    gap: var(--m-space-2);
+    min-width: 0;
+  }
+
+  .nx-copy-field-label {
+    color: var(--m-ink);
+    font-size: var(--m-size-sm);
+    font-weight: var(--type-label-weight, var(--m-weight-medium));
+    line-height: var(--m-lead-sm);
+  }
+
+  .nx-copy-field {
+    display: flex;
+    align-items: center;
+    gap: var(--m-space-2h);
+    min-width: 0;
+    min-height: var(--form-control-h, var(--control-h));
+    padding: var(--m-space-1) var(--m-space-1) var(--m-space-1) var(--m-space-3h);
+    border: var(--control-border-w, 1px) solid var(--m-line-strong);
+    border-radius: var(--m-radius-field, var(--m-radius));
+    background: var(--m-raised);
+    overflow: hidden;
+    transition: border-color var(--m-fast) var(--m-ease-out);
+
+    &:focus-within {
+      border-color: var(--focus, var(--m-accent));
+    }
+  }
+
+  .nx-copy-field-value {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--m-ink);
+    font-size: var(--m-size-xs);
+    line-height: var(--m-lead-xs);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    user-select: all;
+
+    &[data-mono] {
+      font-family: var(--m-mono);
+    }
+  }
+
+  .nx-copy-field-trigger {
+    flex: none;
+    min-height: calc(var(--control-h-sm) - 2px);
+    padding-inline: var(--m-space-3);
+
+    &[data-copied='true'] {
+      color: var(--m-good);
+      border-color: color-mix(in srgb, var(--m-good) 38%, var(--m-line-strong));
+    }
+  }
+
+  /* Progress meters: sleek pill tracks, smooth fill transitions, and tabular numeric readouts. */
+  :is([data-slot='meter'], .meter-wrap) {
+    font-variant-numeric: tabular-nums;
+
+    & :is(.nx-meter-track, .pct-bar, .nx-gauge-track) {
+      border-radius: var(--m-radius-pill, var(--pill-radius, 999px));
+      overflow: hidden;
+    }
+
+    & :is(.pct-fill, .nx-gauge-indicator) {
+      border-radius: inherit;
+      transition: width var(--m-enter) var(--m-ease-out);
+    }
+  }
+
+  .nx-meter-track,
+  .pct-bar {
+    border-radius: var(--m-radius-pill, var(--pill-radius, 999px));
+  }
+
+  .pct-fill {
+    border-radius: inherit;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .pct-fill {
+      transition: width var(--m-enter) var(--m-ease-out);
+    }
+  }
+
+  /* Subtle danger buttons (`data-tone="danger"`, `danger-soft`, `destructive`): crisp hover/active/focus states with WCAG AA contrast. */
+  [data-slot='button']:is([data-tone='danger'], [data-variant='danger-soft'], [data-variant='destructive']) {
+    border-color: color-mix(in srgb, var(--m-critical) 26%, transparent);
+    background: color-mix(in srgb, var(--m-critical) 7%, var(--m-surface));
+    color: color-mix(in srgb, var(--m-critical) 84%, var(--m-ink));
+    box-shadow: none;
+
+    @media (hover: hover) {
+      &:hover:not([data-disabled], [data-busy]) {
+        border-color: color-mix(in srgb, var(--m-critical) 38%, transparent);
+        background: color-mix(in srgb, var(--m-critical) 11%, var(--m-surface));
+        color: color-mix(in srgb, var(--m-critical) 72%, var(--m-ink));
+      }
+    }
+
+    &:active:not([data-disabled], [data-busy]) {
+      border-color: color-mix(in srgb, var(--m-critical) 46%, transparent);
+      background: color-mix(in srgb, var(--m-critical) 14%, var(--m-surface));
+      color: color-mix(in srgb, var(--m-critical) 66%, var(--m-ink));
+    }
+
+    &:focus-visible {
+      outline: var(--focus-width, 2px) solid var(--m-critical);
+      outline-offset: var(--focus-offset, 2px);
+    }
+  }
+
+  /* SegmentedControl interaction polish across themes. */
+  [data-slot='segmented-control-item'] {
+    &:focus-visible {
+      outline: var(--focus-width, 2px) solid var(--focus, var(--m-accent));
+      outline-offset: -1px;
+    }
+
+    @media (hover: hover) {
+      &:hover:not([data-disabled], [data-checked], [aria-checked='true'], [data-active], [aria-selected='true']) {
+        background: color-mix(in srgb, var(--m-ink) 5%, transparent);
+        color: var(--m-ink);
+      }
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    [data-slot='segmented-control-item']:active:not([data-disabled]) {
+      transform: scale(0.98);
+    }
+  }
+}
+

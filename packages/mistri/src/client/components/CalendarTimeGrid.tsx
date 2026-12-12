@@ -315,6 +315,11 @@ export function CalendarTimeGrid({
               {hourWords.format(clockAt(hour * 60))}
             </span>
           ))}
+          {days.includes(now.day) && now.minute >= top && now.minute <= top + length && (
+            <span className="calendar-time-now-label" style={{ top: at(now.minute) }}>
+              {clock.format(clockAt(now.minute))}
+            </span>
+          )}
         </div>
         {days.map((day) => {
           const here = byDay.get(day)!;

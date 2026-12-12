@@ -5,34 +5,55 @@
 /* A command form is one measure, centred, the App's accent on the stepper
    and the primary button. A public form is the whole page and nothing else
    of the shell; a signed-in form sits in the content pane beside the menu. */
-.form-page { width: min(40rem, 100%); margin: 0 auto; padding: var(--space-7) var(--field-gap) calc(var(--space-8) + var(--space-3)); display: grid; gap: var(--space-4h); }
-/* The App's name over the heading, said as a person says it: a sentence-case line, not a capitalized tag. A theme sets it
-   by its `kicker` part (`case: 'upper'` is the old look); the `theme` layer's rule is above this one. */
-.form-page .eyebrow { margin: 0; font: 500 var(--text-sm)/1.4 var(--sans); color: var(--ink-muted); }
-.form-page h1, .form-page-done > h2 { margin: 0; font: var(--heading-weight, 600) calc(var(--text-xl) * 1.2) var(--heading-font, var(--sans)); letter-spacing: var(--track-display, -0.015em); }
-.form-page-description { margin: 0 0 var(--space-4); color: var(--ink-muted); font-size: var(--text-md); line-height: 1.5; max-width: 70rem; }
-.form-page-steps { padding-top: var(--space-2h); }
+.form-page { box-sizing: border-box; width: min(42rem, 100%); margin: 0 auto; padding: var(--space-7) var(--field-gap) calc(var(--space-8) + var(--space-3)); display: grid; gap: var(--space-4h); min-width: 0; }
+/* The App's name over the heading: sentence case by default; a theme's `kicker` in the theme layer stands above this one. */
+.form-page .eyebrow { margin: 0; font: 600 var(--text-xs)/1.4 var(--sans); color: var(--ink-muted); }
+.form-page h1, .form-page-done > h2, .form-receipt-card > h1, .form-receipt-card > h2 { margin: 0; font: var(--heading-weight, 700) calc(var(--text-xl) * 1.3)/1.18 var(--heading-font, var(--sans)); letter-spacing: var(--track-display); color: var(--ink); text-wrap: balance; }
+.form-page-description { margin: 0 0 var(--space-3); color: var(--ink-muted); font-size: var(--text-md); line-height: 1.55; max-width: 65ch; }
+/* Crisp hairline surface framing shared across standalone forms, receipts, status answers, and account cards. */
+:is(.form-page:not([data-presentation='dialog']) > form, .form-receipt-card, .form-status-answer, .form-status-more, .form-account li) {
+  display: grid; gap: var(--space-4); min-width: 0;
+  border: 1px solid var(--line); border-radius: var(--radius-lg, var(--radius));
+  background: var(--surface); box-shadow: var(--shadow-control);
+}
+.form-page:not([data-presentation='dialog']) > form, .form-receipt-card { padding: var(--space-7); }
+.form-page:not([data-presentation='dialog']) .form-actions {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-3);
+  margin-top: var(--space-5); padding-top: var(--space-5); border-top: 1px solid var(--line);
+}
+.form-page-steps { padding-top: var(--space-2); min-width: 0; }
 .form-page .command-field input[type="checkbox"] { width: auto; }
 .form-page-failure { margin: 0; font: var(--text-base) var(--sans); line-height: 1.45; color: var(--status-critical); overflow-wrap: anywhere; }
 /* Above the actions (docs/design.md): a one-page form's line stands 18px
    under its fields, and the actions keep their 24px over it; a stepper's
    grid gap gives it the same. */
 .form-page form > .form-page-failure { margin-top: var(--field-gap); }
-.form-page-done { padding-top: calc(var(--space-8) + var(--space-3)); }
-.form-page-reference-label { margin: var(--space-3) 0 0; font: 500 var(--text-xs) var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-muted); }
-.form-page-reference { margin: 0; }
-.form-page-reference strong { display: inline-block; padding: var(--space-3) var(--space-4); border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); font: 600 var(--text-xl) var(--mono); letter-spacing: .04em; }
-.form-page-done-message { margin: 0; color: var(--ink-muted); font-size: var(--text-md); line-height: 1.5; }
+.form-page-done { padding-top: var(--space-7); }
+.form-receipt-card { justify-items: start; }
+.form-receipt-badge {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 36px; height: 36px; border-radius: 999px;
+  background: color-mix(in srgb, var(--status-good) 14%, transparent);
+  color: var(--status-good);
+}
+.form-page-reference-label { margin: var(--space-2) 0 0; font: 600 var(--text-xs) var(--mono); letter-spacing: var(--track-caps); text-transform: uppercase; color: var(--ink-muted); }
+.form-page-reference { margin: 0; max-width: 100%; }
+.form-page-reference strong {
+  display: inline-block; max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere;
+  padding: var(--space-3) var(--space-4h); border: 1px solid var(--line-strong); border-radius: var(--radius);
+  background: var(--raised); color: var(--ink); font: 600 var(--text-xl) var(--mono); letter-spacing: var(--track-caps);
+}
+.form-page-done-message { margin: 0; color: var(--ink-muted); font-size: var(--text-md); line-height: 1.55; }
 /* The way back after a receipt: a quiet link in the link ink, a step below the message, never a second button. */
-.form-page-done-home { margin: var(--space-6) 0 0; font-size: var(--text-md); }
-.form-page-done-home a { color: var(--accent-ink, var(--accent)); text-underline-offset: 3px; }
+.form-page-done-home { margin: var(--space-4) 0 0; padding-top: var(--space-4); width: 100%; border-top: 1px solid var(--line); font-size: var(--text-md); }
+.form-page-done-home a { color: var(--accent-ink, var(--accent)); font-weight: 500; text-underline-offset: 3px; }
 /* The language switch at a public page's foot (LanguageSwitch.tsx): quiet text links, the current one in ink, wrapping before it ever scrolls. */
 .form-page-languages { margin-top: var(--space-6); padding-top: var(--space-3); border-top: 1px solid var(--line); }
 .form-page-languages nav { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); font-size: var(--text-sm); }
 .form-page-languages a { color: var(--ink-muted); text-underline-offset: 3px; }
 .form-page-languages a[aria-current] { color: var(--ink); text-decoration: none; font-weight: 500; }
 /* A public form's review, drawn from the page's memory, and a saved form's note before its first step. */
-.form-note { margin: 0; padding: var(--space-3h) var(--space-4); border: 1px solid var(--line); border-radius: var(--radius); color: var(--ink-muted); font-size: var(--text-base); line-height: 1.5; }
+.form-note { margin: 0; padding: var(--space-3h) var(--space-4); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--ink-muted); font-size: var(--text-base); line-height: 1.5; }
 /* A saved draft's note on a phone (SavedFormSurface.tsx): one line, the sentence clipped before Start over is pushed off. */
 .form-note-compact { display: flex; align-items: center; gap: var(--space-3); padding-block: var(--space-2h); }
 .form-note-compact > .form-note-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -72,27 +93,31 @@
   .form-page .multi-step-form:not([data-style='intake']):has(> .multi-step-actions) { flex: 1; display: flex; flex-direction: column; }
   .form-page .multi-step-form:not([data-style='intake']) > .multi-step-actions {
     position: sticky; bottom: 0; z-index: 1; margin-top: auto;
-    padding: var(--space-3) 0 max(var(--space-3), env(safe-area-inset-bottom)); background: var(--ground);
+    padding: var(--space-3) 0 max(var(--space-3), env(safe-area-inset-bottom)); background: var(--surface);
   }
   .form-page .multi-step-form:not([data-style='intake']) > .multi-step-actions::before {
     content: ''; position: absolute; inset-inline: 0; bottom: 100%; height: var(--space-5);
-    background: linear-gradient(to bottom, transparent, var(--ground)); pointer-events: none;
+    background: linear-gradient(to bottom, transparent, var(--surface)); pointer-events: none;
   }
 }
 /* A status check's answer, an account's own applications, and the done screen's offer to follow it in an account. */
-.form-page h2 { margin: 0; font: 600 var(--text-lg) var(--sans); }
-.form-status { margin: 0; display: grid; gap: var(--space-1h); }
-.form-status > div { display: grid; grid-template-columns: minmax(6rem, auto) 1fr; column-gap: var(--space-4); font-size: var(--text-md); line-height: 1.45; }
-.form-status dt { color: var(--ink-muted); }
-.form-status dd { margin: 0; font-weight: 600; }
-.form-status-answer, .form-account, .form-claim, .form-status-more { display: grid; gap: var(--space-3); padding: var(--space-4h) 0 0; border-top: 1px solid var(--line); }
+.form-page h2 { margin: 0; font: 600 var(--text-lg) var(--sans); color: var(--ink); }
+.form-status-head { display: flex; align-items: center; gap: var(--space-3); padding-bottom: var(--space-3h); border-bottom: 1px solid var(--line); }
+.form-status-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--status-good); border: 3px solid color-mix(in srgb, var(--status-good) 18%, transparent); background-clip: padding-box; }
+.form-status { margin: 0; display: grid; }
+.form-status > div { display: grid; grid-template-columns: minmax(7rem, 36%) minmax(0, 1fr); column-gap: var(--space-4); padding-block: var(--space-3); border-bottom: 1px solid var(--line); font-size: var(--text-md); line-height: 1.45; }
+.form-status > div:last-child { border-bottom: 0; padding-bottom: 0; }
+.form-status dt { color: var(--ink-muted); overflow-wrap: anywhere; }
+.form-status dd { margin: 0; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.form-status-answer, .form-status-more { padding: var(--space-6); }
+.form-account, .form-claim { display: grid; gap: var(--space-3h); padding: var(--space-5) 0 0; border-top: 1px solid var(--line); min-width: 0; }
 /* The review's optional address proof: the review's own rule and rhythm, never a card. */
 .form-proof { display: grid; gap: var(--space-3); padding: var(--space-4) 0 0; border-top: 1px solid var(--line); }
 .form-proof h3 { margin: 0; font-size: var(--text-md); }
 .form-proof p { margin: 0; color: var(--ink-muted); font-size: var(--text-base); }
 .form-account ul { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--space-3h); }
-.form-account li { display: grid; gap: var(--space-1h); }
-.form-account strong { font: 600 var(--text-base) var(--mono); letter-spacing: .04em; }
+.form-account li { gap: var(--space-3); padding: var(--space-5); border-radius: var(--radius-card, var(--radius)); }
+.form-account strong { font: 600 var(--text-base) var(--mono); letter-spacing: var(--track-caps); color: var(--ink); }
 .form-claim { margin-top: var(--space-3h); justify-items: start; }
 .form-claim-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); }
 .form-claim-actions > a { text-decoration: none; }
@@ -106,8 +131,13 @@ body.public-form-mode .brand { flex: 0 1 auto; }
 body.public-form-mode .brand-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 body.public-form-mode .public-sign-in { margin-left: auto; flex: none; }
 @media (max-width: 600px) {
-  .form-page { padding: var(--field-gap) var(--space-4h) var(--section-seam); }
-  .form-page h1, .form-page-done > h2 { font-size: var(--text-xl); }
+  .form-page { padding: var(--field-gap) var(--space-4h) max(var(--section-seam), env(safe-area-inset-bottom)); }
+  .form-page h1, .form-page-done > h2, .form-receipt-card > h1, .form-receipt-card > h2 { font-size: var(--text-xl); }
+  .form-page:not([data-presentation='dialog']) > form,
+  .form-receipt-card,
+  .form-status-answer,
+  .form-status-more { padding: var(--space-5); }
+  .form-status > div { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
 }
 /* An intake form: its progress bar and the step's title are the page, so there is no eyebrow or form heading. The
    brand row keeps the App's mark and its name, as every public page's does: with the mark alone a reader on a

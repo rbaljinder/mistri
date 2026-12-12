@@ -6,7 +6,7 @@
  * ranking (`score`) and the list of everything nameable (`entries`) stay in
  * `palette.js`; this is the surface.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { humanName } from '@mistriwork/engine/shared/model.js';
 import { isAppIcon } from '@mistriwork/engine/shared/appIcons.js';
 import { shell } from '../shellMode.js';
@@ -29,11 +29,39 @@ interface PaletteItem {
   label: string;
   search: string;
   detail?: string | null;
+  /** The source resource identifier and display label for cross-resource record hits. */
+  resource?: string;
+  resourceLabel?: string;
   /** An App's mark for the room, the line or the table behind it, one of the App icons. */
   icon?: string;
   /** The room a page entry opens, by its view key: how the Recent group finds the entry again (paletteRecents.ts). */
   room?: string;
   run: () => void;
+}
+
+/** Highlight case-insensitive query matches with `<mark>` via pure string slicing (zero raw HTML). */
+function highlightMatch(text: string, query: string): ReactNode {
+  const needle = query.trim();
+  if (!needle) return text;
+  const lower = text.toLowerCase();
+  const target = needle.toLowerCase();
+  let start = 0;
+  let at = lower.indexOf(target, start);
+  if (at < 0) return text;
+  const parts: ReactNode[] = [];
+  let key = 0;
+  while (at >= 0) {
+    if (at > start) parts.push(text.slice(start, at));
+    parts.push(
+      <mark key={key++} className="palette-match">
+        {text.slice(at, at + target.length)}
+      </mark>,
+    );
+    start = at + target.length;
+    at = lower.indexOf(target, start);
+  }
+  if (start < text.length) parts.push(text.slice(start));
+  return parts;
 }
 
 /**
@@ -272,6 +300,8 @@ export function Palette({
             label: each.label,
             search: '',
             detail: each.detail,
+            resource: each.resource,
+            resourceLabel: each.resourceLabel,
             icon: iconOfTable(each.resource),
             run: () => openMatch(each),
           }));
@@ -285,16 +315,20 @@ export function Palette({
         }
         void findAcross(tables, next.query, perList(tables.length)).then((found) => {
           if (mine !== recordToken.current) return;
-          const hits = found.map((own, at) =>
-            own.map((each): PaletteItem => ({
+          const hits = found.map((own, at) => {
+            const roomLabel = (tables[at].room as { label?: string }).label;
+            const resourceLabel = typeof roomLabel === 'string' && roomLabel.trim() ? roomLabel.trim() : humanName(tables[at].table.name);
+            return own.map((each): PaletteItem => ({
               kind: 'record',
               label: each.label,
               search: '',
               detail: recordDetail(tables[at].table.name, each.key),
+              resource: tables[at].table.id,
+              resourceLabel,
               icon: tables[at].room.icon as string | undefined,
               run: each.open,
-            })),
-          );
+            }));
+          });
           setSearching(false);
           setRecords({ term: next.query, items: interleaved(hits, MOST_TYPED.records) });
         });
@@ -328,18 +362,55 @@ export function Palette({
   const recent = inApp && !term ? recentItems(listed) : [];
   const recentRooms = new Set(recent.flatMap((item) => (item.room === undefined ? [] : [item.room])));
   const pageCount = ranked.filter((item) => groupOf(item) === 'pages' && !(item.room !== undefined && recentRooms.has(item.room))).length;
-  const grouped = GROUPS.map((group) => ({
-    group,
-    items:
+  interface PaletteSection {
+    key: string;
+    group: Group;
+    label: string;
+    count?: number;
+    isResource?: boolean;
+    items: PaletteItem[];
+    from: number;
+  }
+  const rawSections: Omit<PaletteSection, 'from'>[] = [];
+  for (const group of GROUPS) {
+    const items =
       group === 'recent'
         ? recent
         : (group === 'records'
             ? hits.choices
             : ranked.filter((item) => groupOf(item) === group && !(item.room !== undefined && recentRooms.has(item.room)))
-          ).slice(0, group === 'pages' && !term && pageCount > MOST.pages ? FIRST_PAGES : term ? MOST_TYPED[group] : MOST[group]),
-  }))
-    .filter(({ items }) => items.length)
-    .map((entry, at, every) => ({ ...entry, from: every.slice(0, at).reduce((sum, { items }) => sum + items.length, 0) }));
+          ).slice(0, group === 'pages' && !term && pageCount > MOST.pages ? FIRST_PAGES : term ? MOST_TYPED[group] : MOST[group]);
+    if (!items.length) continue;
+    if (group === 'records') {
+      const byResource = new Map<string, { label: string; items: PaletteItem[] }>();
+      for (const item of items) {
+        const resKey = item.resource ?? 'records';
+        const resLabel = item.resourceLabel ?? groupWord('records');
+        const bucket = byResource.get(resKey);
+        if (bucket) bucket.items.push(item);
+        else byResource.set(resKey, { label: resLabel, items: [item] });
+      }
+      if (byResource.size > 1) {
+        for (const [resKey, bucket] of byResource) {
+          rawSections.push({
+            key: `records-${resKey}`,
+            group: 'records',
+            label: bucket.label,
+            count: bucket.items.length,
+            isResource: true,
+            items: bucket.items,
+          });
+        }
+        continue;
+      }
+    }
+    rawSections.push({ key: group, group, label: groupWord(group), items });
+  }
+  const grouped: PaletteSection[] = rawSections.map((entry, at, every) => ({
+    ...entry,
+    from: every.slice(0, at).reduce((sum, { items }) => sum + items.length, 0),
+  }));
+  const recordHitCount = grouped.filter((section) => section.group === 'records').reduce((sum, section) => sum + section.items.length, 0);
   /* Record hits ride below the named things: a table you typed exactly still wins the top. */
   const rows = inApp
     ? grouped.flatMap(({ group, items }) => items.map((item) => ({ item, group })))
@@ -429,6 +500,11 @@ export function Palette({
             setActive(0);
           }}
         />
+        {inApp && recordHitCount > 0 ? (
+          <span className="palette-count" aria-live="polite">
+            {say('recordHits', { count: recordHitCount })}
+          </span>
+        ) : null}
         <div
           ref={list}
           className="palette-list"
@@ -443,18 +519,36 @@ export function Palette({
                 </p>
               )
             : inApp
-              ? grouped.map(({ group, items, from: first }) => {
+              ? grouped.map(({ key: sectionKey, group, label: sectionLabel, count, isResource, items, from: first }) => {
+                  const headId = `palette-g-${sectionKey}`;
                   return (
-                    <div key={group} className="palette-group" role="group" aria-labelledby={`palette-g-${group}`}>
-                      <div className="palette-group-head" id={`palette-g-${group}`}>
-                        {groupWord(group)}
+                    <div
+                      key={sectionKey}
+                      className={`palette-group${isResource ? ' palette-resource-group' : ''}`}
+                      role="group"
+                      aria-labelledby={headId}
+                    >
+                      <div
+                        className={`palette-group-head${isResource ? ' palette-resource-head' : ''}`}
+                        id={isResource ? undefined : headId}
+                      >
+                        {isResource ? (
+                          <>
+                            <span id={headId}>{sectionLabel}</span>
+                            <span className="palette-group-count" aria-hidden="true">
+                              {count}
+                            </span>
+                          </>
+                        ) : (
+                          sectionLabel
+                        )}
                       </div>
                       {items.map((item, at) => {
                         const i = first + at;
                         const detail = detailOf(item);
                         return (
                           <div
-                            key={`${group}:${item.kind}:${item.label}:${at}`}
+                            key={`${sectionKey}:${item.kind}:${item.label}:${at}`}
                             className={`palette-item${i === current ? ' active' : ''}`}
                             id={`palette-o${i}`}
                             role="option"
@@ -472,11 +566,11 @@ export function Palette({
                               {isAppIcon(item.icon) ? <Icon name={item.icon} size={16} /> : null}
                             </span>
                             <span className="palette-label" id={`palette-o${i}-name`}>
-                              {item.label}
+                              {group === 'records' && term ? highlightMatch(item.label, term) : item.label}
                             </span>
                             {detail ? (
                               <span className="palette-detail" id={`palette-o${i}-line`}>
-                                {detail}
+                                {group === 'records' && term ? highlightMatch(detail, term) : detail}
                               </span>
                             ) : null}
                           </div>

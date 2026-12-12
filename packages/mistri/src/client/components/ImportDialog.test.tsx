@@ -325,6 +325,10 @@ test('an .xlsx workbook is parsed lazily, supports switching sheets, and posts b
   fireEvent.change(input, { target: { files: [xlsxFile] } });
 
   await screen.findByText(/Choose the field each column fills/);
+  // Combined file summary + sheet picker bar shows filename, sheet count badge, and sheet selector.
+  expect(screen.getByText('catalog.xlsx')).toBeInTheDocument();
+  expect(screen.getByText('2 sheets')).toBeInTheDocument();
+  expect(document.querySelector('.import-steps li[data-done] .multi-step-check')).not.toBeNull();
   // Sheet selector is shown for multi-sheet workbooks; switch from Overview to Products.
   const sheetTrigger = screen.getByRole('button', { name: /^Select worksheet\b/ });
   expect(sheetTrigger.textContent).toContain('Overview');
@@ -333,6 +337,7 @@ test('an .xlsx workbook is parsed lazily, supports switching sheets, and posts b
 
   expect(screen.getByRole('button', { name: /^Field for SKU\b/ }).textContent).toContain('SKU');
   expect(screen.getByRole('button', { name: /^Field for Vendor\b/ }).textContent).toContain('Supplier');
+  expect(document.querySelectorAll('.import-map-check[data-matched="true"]')).toHaveLength(3);
 
   api.mockResolvedValueOnce({ outcome: 'checked', rows: 1, ready: 1, refused: [] });
   await user.click(screen.getByRole('button', { name: 'Check 1 row' }));

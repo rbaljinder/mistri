@@ -1,3 +1,27 @@
 /* Imported by features.css: part of the tool's own rules (style.css names the order). */
 @layer base {
+  [data-slot='dialog-content'][data-kind='modal'] {
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+  }
+  [data-slot='dialog-content'][data-kind='modal'] > *,
+  [data-slot='drawer-content'][data-kind='sheet'] > * { min-width: 0; }
+  [data-slot='sheet-head'] {
+    border-bottom: 1px solid var(--line);
+    padding-block: var(--space-4h);
+  }
+  [data-slot='sheet-body'] {
+    padding-top: var(--space-5);
+    overflow-x: hidden;
+  }
+  [data-slot='sheet-foot'] {
+    display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2h);
+    padding: var(--space-3h) var(--space-5);
+    background: var(--surface-2, var(--raised));
+    border-top: 1px solid var(--line);
+  }
+  :is([data-slot='dialog-content'][data-kind='modal'], [data-slot='drawer-content'][data-kind='sheet']) .form-actions {
+    padding-top: var(--space-4);
+    border-top: 1px solid var(--line);
+  }
 }

@@ -1,0 +1,186 @@
+/* Floating bottom pill dock for grid bulk selection (GridSelection.tsx).
+   Overrides @layer base defaults from features.css cleanly while keeping zero layout shift. */
+@layer components {
+  .grid-select-bar {
+    position: sticky;
+    bottom: var(--space-5);
+    z-index: 20;
+    display: flex;
+    justify-content: center;
+    align-items: flex-end;
+    height: 0;
+    pointer-events: none;
+  }
+
+  .grid-select-float {
+    --float-ground: var(--ink);
+    --float-ink: var(--surface);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    box-sizing: border-box;
+    max-width: min(100%, 48rem);
+    pointer-events: auto;
+    padding: var(--space-2) var(--space-2h) var(--space-2) var(--space-4h);
+    border: 1px solid color-mix(in srgb, var(--float-ink) 14%, var(--float-ground));
+    border-radius: 999px;
+    background: var(--float-ground);
+    color: var(--float-ink);
+    box-shadow: var(--shadow-panel);
+  }
+
+  /* When a multi-line status or bulk report is displayed inside the dock, relax the pill corners to a panel radius. */
+  .grid-select-float:has(.queue-status, .queue-result:not([hidden])) {
+    border-radius: var(--radius-pop, var(--radius));
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .grid-select-bar .queue-bulk {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1h);
+    flex-wrap: nowrap;
+  }
+
+  .grid-select-bar .queue-count {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin-inline-end: var(--space-1);
+    padding-inline-end: var(--space-3h);
+    border-inline-end: 1px solid color-mix(in srgb, var(--float-ink) 20%, transparent);
+    font: 600 var(--text-sm)/1.2 var(--sans);
+    font-variant-numeric: tabular-nums;
+    color: var(--float-ink);
+    white-space: nowrap;
+  }
+
+  /* Live accent indicator dot before the selection count, matching the floating pill dock craft. */
+  .grid-select-bar .queue-count::before {
+    content: '';
+    width: var(--space-2h);
+    height: var(--space-2h);
+    border-radius: 50%;
+    background: var(--accent);
+    flex: none;
+  }
+
+  .grid-select-bar .queue-bulk button.ghost {
+    min-height: var(--control-h-sm);
+    padding: var(--space-1h) var(--space-3);
+    border: 1px solid transparent;
+    border-radius: 999px;
+    background: transparent;
+    color: color-mix(in srgb, var(--float-ink) 92%, var(--float-ground));
+    font: 500 var(--text-sm)/1.2 var(--sans);
+    white-space: nowrap;
+  }
+
+  .grid-select-bar .queue-bulk button.queue-clear {
+    position: relative;
+    margin-inline-start: var(--space-1);
+    padding-inline-start: var(--space-3h);
+    color: color-mix(in srgb, var(--float-ink) 74%, var(--float-ground));
+  }
+
+  .grid-select-bar .queue-bulk button.queue-clear::before {
+    content: '';
+    position: absolute;
+    inset-inline-start: 0;
+    top: 22%;
+    bottom: 22%;
+    width: 1px;
+    background: color-mix(in srgb, var(--float-ink) 20%, transparent);
+    pointer-events: none;
+  }
+
+  .grid-select-bar .queue-progress {
+    padding-inline: var(--space-2);
+    font: 500 var(--text-xs)/1.2 var(--sans);
+    font-variant-numeric: tabular-nums;
+    color: color-mix(in srgb, var(--float-ink) 78%, var(--float-ground));
+    white-space: nowrap;
+  }
+
+  .grid-select-bar .queue-report {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-3);
+  }
+
+  .grid-select-bar .queue-result {
+    font: 400 var(--text-sm)/1.4 var(--sans);
+  }
+
+  .grid-select-bar .queue-result p {
+    margin: 0;
+  }
+
+  .grid-select-bar .queue-result ul {
+    margin: var(--space-1h) 0 0;
+    padding-inline-start: var(--space-4);
+  }
+
+  @media (hover: hover) {
+    .grid-select-bar .queue-bulk button.ghost:hover:not(:disabled) {
+      background: color-mix(in srgb, var(--float-ink) 14%, var(--float-ground));
+      color: var(--float-ink);
+    }
+
+    .grid-select-bar .queue-bulk button.queue-clear:hover:not(:disabled) {
+      color: var(--float-ink);
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .grid-select-float {
+      transition:
+        transform var(--t-popover) var(--ease-out),
+        opacity var(--t-popover) var(--ease-out);
+      @starting-style {
+        transform: translateY(8px);
+        opacity: 0;
+      }
+    }
+
+    .grid-select-bar .queue-bulk button.ghost {
+      transition:
+        background var(--t-hover) var(--ease-out),
+        color var(--t-hover) var(--ease-out);
+    }
+  }
+
+  @media (max-width: 640px) {
+    .grid-select-bar {
+      bottom: var(--space-3);
+      padding-inline: var(--space-3);
+    }
+
+    .grid-select-float {
+      border-radius: var(--radius-pop, var(--radius));
+      padding: var(--space-2h) var(--space-3);
+      max-width: 100%;
+    }
+
+    .grid-select-bar .queue-bulk {
+      flex-wrap: wrap;
+      justify-content: center;
+      row-gap: var(--space-1h);
+    }
+
+    .grid-select-bar .queue-count {
+      border-inline-end: 0;
+      padding-inline-end: var(--space-2);
+    }
+
+    .grid-select-bar .queue-bulk button.queue-clear {
+      margin-inline-start: 0;
+      padding-inline-start: var(--space-3);
+    }
+
+    .grid-select-bar .queue-bulk button.queue-clear::before {
+      display: none;
+    }
+  }
+}

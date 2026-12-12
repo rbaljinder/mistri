@@ -324,6 +324,32 @@ export function ConsolePanel({
               ) : (
                 flags.data && (
                   <div ref={listRef} className="console-list-keys">
+                    {items.length > 0 && (
+                      <dl className="console-strip" aria-label={say('summaryLabel')}>
+                        <div className="console-strip-cell">
+                          <dt>{say('kpiActive')}</dt>
+                          <dd className="console-strip-figure">{items.filter((item) => item.disabled === false).length}</dd>
+                        </div>
+                        <div className="console-strip-cell">
+                          <dt>{say('kpiRolling')}</dt>
+                          <dd className="console-strip-figure">
+                            {
+                              items.filter(
+                                (item) => item.disabled !== true && item.rollout !== undefined && item.rollout > 0 && item.rollout < 100,
+                              ).length
+                            }
+                          </dd>
+                        </div>
+                        <div className="console-strip-cell">
+                          <dt>{say('kpiExperiments')}</dt>
+                          <dd className="console-strip-figure">{items.filter((item) => item.kind === 'experiment').length}</dd>
+                        </div>
+                        <div className="console-strip-cell">
+                          <dt>{say('kpiTotal')}</dt>
+                          <dd className="console-strip-figure">{items.length}</dd>
+                        </div>
+                      </dl>
+                    )}
                     <ConsoleSplit
                       className="console-split"
                       sentenceTitle

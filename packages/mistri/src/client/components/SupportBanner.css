@@ -1,0 +1,114 @@
+/* A component's own rules, brought with it: after the base, before any look (style.css names the order). */
+@layer components {
+  /* High-clarity slim amber support visit strip with right-aligned exit button. */
+  .support-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2h) var(--space-4);
+    padding: var(--space-2h) var(--space-5);
+    border-bottom: 1px solid color-mix(in srgb, var(--status-warning) 30%, var(--line));
+    background: color-mix(in srgb, var(--status-warning) 10%, var(--surface));
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: var(--text-sm);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .support-banner[data-warning='true'] {
+    border-bottom-color: var(--status-warning);
+    background: color-mix(in srgb, var(--status-warning) 16%, var(--surface));
+  }
+
+  .support-banner-summary {
+    flex: 1 1 18rem;
+    min-width: 0;
+    margin: 0;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+
+  .support-banner-summary bdi {
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .support-banner-mark {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    background: var(--status-warning);
+  }
+
+  .support-banner-label {
+    color: var(--status-warning);
+    font-weight: 600;
+  }
+
+  .support-banner-viewing {
+    color: var(--ink-muted);
+  }
+
+  .support-banner-live {
+    margin: 0;
+    color: var(--status-warning);
+    font-weight: 600;
+  }
+
+  .support-banner-live:empty {
+    display: none;
+  }
+
+  .support-banner-exit {
+    margin-inline-start: auto;
+    flex: none;
+    background: var(--surface);
+  }
+
+  /* Editorial hairline-bordered notice card when support view is paused. */
+  .support-notice {
+    display: grid;
+    gap: var(--space-3h);
+    max-width: 34rem;
+    width: 100%;
+    box-sizing: border-box;
+    margin: var(--space-8) auto;
+    padding: var(--space-6);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card, var(--radius));
+    background: var(--surface);
+    color: var(--ink);
+    font-family: var(--sans);
+  }
+
+  .support-notice h1 {
+    margin: 0;
+    font-size: var(--text-xl);
+    font-weight: 600;
+  }
+
+  .support-notice p {
+    margin: 0;
+    color: var(--ink-muted);
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+  }
+
+  .support-notice bdi,
+  .support-notice q {
+    color: var(--ink);
+    font-weight: 500;
+  }
+
+  @media (max-width: 760px) {
+    .support-banner {
+      padding: var(--space-2h) var(--space-4);
+    }
+
+    .support-notice {
+      margin: var(--space-5) auto;
+      padding: var(--space-5);
+    }
+  }
+}

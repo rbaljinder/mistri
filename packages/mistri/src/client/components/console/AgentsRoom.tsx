@@ -8,7 +8,7 @@
  * grant or `admin` role — never from the Console's `admitted` role alone.
  */
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { Button, Card, EmptyState, Stack, StatusDot, useFormat, useViewer } from '@mistriwork/mistri/ui';
+import { Badge, Button, Card, EmptyState, Stack, useFormat, useViewer } from '@mistriwork/mistri/ui';
 import { useAddressState } from '@mistriwork/mistri/page';
 import { useMessageLanguage } from '@mistriwork/kit/client/components/useMessageLanguage.js';
 import { say } from '../../copy/console/components/console/AgentsRoom.js';
@@ -375,6 +375,10 @@ function SpendView({ spend }: { spend: SpendSummary }) {
   const budgetTone: ToneName = budget?.status === 'exceeded' ? 'critical' : budget?.status === 'warning' ? 'warning' : 'good';
   const budgetWord =
     budget?.status === 'exceeded' ? say('budgetExceeded') : budget?.status === 'warning' ? say('budgetWarning') : say('budgetOk');
+  const budgetPct =
+    budget && budgetLimit && budgetLimit > 0
+      ? Math.min(100, Math.max(0, Math.round(budget.percentUsed ?? (budget.spentUsdToday / budgetLimit) * 100)))
+      : undefined;
   return (
     <Stack>
       <dl className="console-strip" style={{ '--cells': budget && budgetLimit !== undefined ? 4 : 3 } as CSSProperties}>
@@ -395,12 +399,24 @@ function SpendView({ spend }: { spend: SpendSummary }) {
         </div>
         {budget && budgetLimit !== undefined && (
           <div className="console-strip-cell">
-            <dt>{say('dailyBudget')}</dt>
+            <div className="console-strip-head">
+              <dt>{say('dailyBudget')}</dt>
+              {budgetPct !== undefined && <span className="console-strip-pct">{say('budgetPercent', { percent: budgetPct })}</span>}
+            </div>
             <dd className="console-strip-figure">
-              <StatusDot tone={budgetTone}>{budgetWord}</StatusDot>
+              <span>{formatUsd(budget.spentUsdToday)}</span>
+              <span className="console-strip-sub">/ {formatUsd(budgetLimit)}</span>
             </dd>
+            {budgetPct !== undefined && (
+              <dd className="console-strip-meter" aria-hidden="true">
+                <span data-tone={budgetTone} style={{ inlineSize: `${budgetPct}%` }} />
+              </dd>
+            )}
             <dd className="console-strip-change">
-              {say('budgetDetail', { spent: formatUsd(budget.spentUsdToday), limit: formatUsd(budgetLimit) })}
+              <Badge tone={budgetTone} dot pill>
+                {budgetWord}
+              </Badge>{' '}
+              <span>{say('budgetDetail', { spent: formatUsd(budget.spentUsdToday), limit: formatUsd(budgetLimit) })}</span>
             </dd>
           </div>
         )}
@@ -472,12 +488,31 @@ function RunsView({
 }) {
   useMessageLanguage();
   const format = useFormat();
+  const activeCount = runs.filter((run) => run.status === 'running' || run.status === 'queued' || run.status === 'awaiting').length;
+  const completedCount = runs.filter((run) => run.status === 'completed').length;
+  const failedCount = runs.filter((run) => run.status === 'failed').length;
   return (
     <Stack gap="tight">
       {notice && (
         <p className={notice.ok ? 'console-said' : 'console-problem'} role={notice.ok ? 'status' : 'alert'}>
           {notice.text}
         </p>
+      )}
+      {runs.length > 0 && (
+        <dl className="console-strip" style={{ '--cells': 3 } as CSSProperties}>
+          <div className="console-strip-cell">
+            <dt>{say('activeRuns')}</dt>
+            <dd className="console-strip-figure">{format.number(activeCount)}</dd>
+          </div>
+          <div className="console-strip-cell">
+            <dt>{say('completedRuns')}</dt>
+            <dd className="console-strip-figure">{format.number(completedCount)}</dd>
+          </div>
+          <div className="console-strip-cell">
+            <dt>{say('failedRuns')}</dt>
+            <dd className="console-strip-figure">{format.number(failedCount)}</dd>
+          </div>
+        </dl>
       )}
       {!runs.length ? (
         <EmptyState title={say('noRuns')} description={say('noRunsDetail')} />
@@ -527,7 +562,9 @@ function RunsView({
                       </span>
                     </td>
                     <td>
-                      <StatusDot tone={RUN_TONE[run.status]}>{RUN_WORD[run.status]()}</StatusDot>
+                      <Badge tone={RUN_TONE[run.status]} dot pill>
+                        {RUN_WORD[run.status]()}
+                      </Badge>
                     </td>
                     <td className="console-wide">
                       {run.model ? <code className="console-code">{run.model}</code> : <span className="console-faint">—</span>}
@@ -620,7 +657,9 @@ function InventoryView({ inventory }: { inventory: AgentInventory }) {
                       <code className="console-code">{server.transport}</code>
                     </td>
                     <td>
-                      <StatusDot tone={MCP_TONE[server.status]}>{MCP_WORD[server.status]()}</StatusDot>
+                      <Badge tone={MCP_TONE[server.status]} dot pill>
+                        {MCP_WORD[server.status]()}
+                      </Badge>
                     </td>
                     <td className="console-num">{format.number(server.toolCount)}</td>
                     <td className="console-wide">
@@ -736,9 +775,9 @@ function EvalsView({ evals }: { evals: readonly EvalScorecard[] }) {
                 <td className="console-num">{say('passedRatio', { passed: card.passed, total: card.total })}</td>
                 <td className="console-num">{format.percent(card.avgScore * 100)}</td>
                 <td>
-                  <StatusDot tone={card.regression ? 'critical' : 'good'}>
+                  <Badge tone={card.regression ? 'critical' : 'good'} dot pill>
                     {card.regression ? say('evalRegression') : say('evalPass')}
-                  </StatusDot>
+                  </Badge>
                 </td>
               </tr>
             ))}

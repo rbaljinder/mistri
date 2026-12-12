@@ -5,6 +5,7 @@ import { sessionIdentity, subscribeSessionIdentity } from '@mistriwork/kit/clien
 import { Modal } from '@mistriwork/ui/Modal.js';
 import { Button } from '@mistriwork/ui/Button.js';
 import { Field } from '@mistriwork/ui/Field.js';
+import { Badge } from '@mistriwork/ui/HeroBlocks.js';
 import { ConnectedClients } from './ConnectedClients.js';
 import './AccountProfile.css';
 import { say } from '../copy/account/components/AccountProfile.js';
@@ -158,10 +159,19 @@ export function AccountProfile({
           </Field>
           <div className="account-profile-field">
             <span>{say('signInMethods')}</span>
-            <p>
-              {data.providers.map((provider) => (Object.hasOwn(PROVIDERS, provider) ? PROVIDERS[provider] : provider)).join(', ') ||
-                say('managedAccount')}
-            </p>
+            <div className="account-profile-providers">
+              {data.providers.length > 0 ? (
+                data.providers.map((provider) => (
+                  <Badge key={provider} tone="neutral" pill>
+                    {Object.hasOwn(PROVIDERS, provider) ? PROVIDERS[provider] : provider}
+                  </Badge>
+                ))
+              ) : (
+                <Badge tone="neutral" pill>
+                  {say('managedAccount')}
+                </Badge>
+              )}
+            </div>
           </div>
           <footer className="form-actions">
             {!embedded && (
@@ -218,15 +228,17 @@ export function AccountProfile({
       {data?.connectedClients && <ConnectedClients />}
       {data && (
         <>
-          <div className="account-profile-panels">
-            <Button variant="secondary" size="sm" aria-expanded={showSecurity} onClick={() => setShowSecurity((open) => !open)}>
-              {say('securityAndSessions')}
-            </Button>
-            {data.personalApiTokens && (
-              <Button variant="secondary" size="sm" aria-expanded={showApiTokens} onClick={() => setShowApiTokens((open) => !open)}>
-                {say('personalApiKeys')}
+          <div className="account-profile-panels-bar">
+            <div className="account-profile-panels">
+              <Button variant="secondary" size="sm" aria-expanded={showSecurity} onClick={() => setShowSecurity((open) => !open)}>
+                {say('securityAndSessions')}
               </Button>
-            )}
+              {data.personalApiTokens && (
+                <Button variant="secondary" size="sm" aria-expanded={showApiTokens} onClick={() => setShowApiTokens((open) => !open)}>
+                  {say('personalApiKeys')}
+                </Button>
+              )}
+            </div>
           </div>
           {showSecurity && (
             <Suspense fallback={<p role="status">{say('loadingPanel')}</p>}>

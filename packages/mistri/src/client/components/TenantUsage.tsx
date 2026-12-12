@@ -168,7 +168,7 @@ function formatMeterAmount(value: number, unit?: string): string {
   return unit ? `${formatted} ${unit}` : formatted;
 }
 
-function QuotaProgress({ percent, label }: { percent: number; label: string }) {
+function QuotaProgress({ percent, label, showPercent = true }: { percent: number; label: string; showPercent?: boolean }) {
   return (
     <div
       className={`meter-wrap meter-fluid ${meterToneClass(percent)}`}
@@ -181,7 +181,7 @@ function QuotaProgress({ percent, label }: { percent: number; label: string }) {
       <span className="pct-bar">
         <span className="pct-fill" style={{ width: `${percent}%` }} />
       </span>
-      <span>{formatPercent(percent, { maximumFractionDigits: 0 })}</span>
+      {showPercent ? <span className="integrations-form-cell-num">{formatPercent(percent, { maximumFractionDigits: 0 })}</span> : null}
     </div>
   );
 }
@@ -225,7 +225,7 @@ export function TenantUsage({ basePath = '/api/tenant/usage' }: { basePath?: str
   if (failed && snapshot === null) {
     return (
       <div className="integrations-form">
-        <div className="integrations-form-card">
+        <div className="integrations-form-card integrations-form-card-full">
           <p className="integrations-form-status" data-ok="false" role="alert">
             {failed}
           </p>
@@ -248,105 +248,153 @@ export function TenantUsage({ basePath = '/api/tenant/usage' }: { basePath?: str
   const uploadsPercent = uploads ? utilizationPercent(uploads.usedBytes, uploads.limitBytes) : 0;
   const aiBudgetPercent = aiBudget ? Math.min(100, Math.max(0, Math.round(aiBudget.percentUsed))) : 0;
   const formatUsd = (amount: number) => say('usdAmount', { amount: amount > 0 && amount < 0.01 ? amount.toFixed(4) : amount.toFixed(2) });
+  const hasQuotas = Boolean(requests || uploads || aiBudget);
 
   return (
     <div className="integrations-form">
-      <div className="integrations-form-card">
-        <h3>{say('planHeading')}</h3>
-        <div className="integrations-form-secret">
-          <strong>{snapshot.plan.name}</strong>
-          {snapshot.plan.status ? (
-            <Badge tone={planStatusTone(snapshot.plan.status)} pill>
-              {planStatusLabel(snapshot.plan.status)}
-            </Badge>
-          ) : null}
+      <div className="integrations-form-card integrations-form-card-full">
+        <div className="integrations-form-head">
+          <div className="integrations-form-head-meta">
+            <span className="integrations-form-eyebrow">{say('planHeading')}</span>
+            <div className="integrations-form-head-title">
+              <strong className="integrations-form-plan-title">{snapshot.plan.name}</strong>
+              {snapshot.plan.status ? (
+                <Badge tone={planStatusTone(snapshot.plan.status)} pill>
+                  {planStatusLabel(snapshot.plan.status)}
+                </Badge>
+              ) : null}
+            </div>
+            <p className="integrations-form-note">{say('observedAt', { time: when(snapshot.observedAt) })}</p>
+          </div>
+          <div className="integrations-form-actions">
+            <Button type="button" loading={refreshing} loadingLabel={say('refreshing')} onClick={() => void load(true)}>
+              {say('refresh')}
+            </Button>
+            {portalUrl ? (
+              <ButtonLink href={portalUrl} target="_blank" rel="noopener noreferrer" variant="primary">
+                {say('manageBilling')}
+              </ButtonLink>
+            ) : null}
+          </div>
         </div>
-        <p className="integrations-form-note">{say('observedAt', { time: when(snapshot.observedAt) })}</p>
         {failed ? (
           <p className="integrations-form-status" data-ok="false" role="alert">
             {failed}
           </p>
         ) : null}
-        <div className="form-actions">
-          {portalUrl ? (
-            <ButtonLink href={portalUrl} target="_blank" rel="noopener noreferrer" variant="primary">
-              {say('manageBilling')}
-            </ButtonLink>
-          ) : null}
-          <Button type="button" loading={refreshing} loadingLabel={say('refreshing')} onClick={() => void load(true)}>
-            {say('refresh')}
-          </Button>
-        </div>
       </div>
 
-      {requests ? (
-        <div className="integrations-form-card">
-          <h3>{say('requestsHeading')}</h3>
-          <p className="integrations-form-note">
-            {say('usageOfLimit', { used: formatNumber(requests.used), limit: formatNumber(requests.limit) })}
-          </p>
-          <QuotaProgress percent={requestsPercent} label={say('requestsProgressLabel')} />
-          {requests.resetAt ? <p className="integrations-form-note">{say('resetsAt', { time: when(requests.resetAt) })}</p> : null}
-        </div>
-      ) : null}
+      {hasQuotas ? (
+        <div className="integrations-form-quota-grid">
+          {requests ? (
+            <div className="integrations-form-quota-card">
+              <div className="integrations-form-head">
+                <h3>{say('requestsHeading')}</h3>
+                <span className="integrations-form-metric-pct">{formatPercent(requestsPercent, { maximumFractionDigits: 0 })}</span>
+              </div>
+              <p className="integrations-form-metric-value">
+                {say('usageOfLimit', { used: formatNumber(requests.used), limit: formatNumber(requests.limit) })}
+              </p>
+              <QuotaProgress percent={requestsPercent} label={say('requestsProgressLabel')} showPercent={false} />
+              {requests.resetAt ? (
+                <p className="integrations-form-quota-foot">{say('resetsAt', { time: when(requests.resetAt) })}</p>
+              ) : null}
+            </div>
+          ) : null}
 
-      {uploads ? (
-        <div className="integrations-form-card">
-          <h3>{say('uploadsHeading')}</h3>
-          <p className="integrations-form-note">
-            {say('usageOfLimit', { used: formatBytes(uploads.usedBytes), limit: formatBytes(uploads.limitBytes) })}
-          </p>
-          <QuotaProgress percent={uploadsPercent} label={say('uploadsProgressLabel')} />
-          {uploads.count !== undefined ? (
-            <p className="integrations-form-note">{say('uploadCount', { count: formatNumber(uploads.count) })}</p>
+          {uploads ? (
+            <div className="integrations-form-quota-card">
+              <div className="integrations-form-head">
+                <h3>{say('uploadsHeading')}</h3>
+                <span className="integrations-form-metric-pct">{formatPercent(uploadsPercent, { maximumFractionDigits: 0 })}</span>
+              </div>
+              <p className="integrations-form-metric-value">
+                {say('usageOfLimit', { used: formatBytes(uploads.usedBytes), limit: formatBytes(uploads.limitBytes) })}
+              </p>
+              <QuotaProgress percent={uploadsPercent} label={say('uploadsProgressLabel')} showPercent={false} />
+              {uploads.count !== undefined ? (
+                <p className="integrations-form-quota-foot">{say('uploadCount', { count: formatNumber(uploads.count) })}</p>
+              ) : null}
+            </div>
+          ) : null}
+
+          {aiBudget ? (
+            <div className="integrations-form-quota-card">
+              <div className="integrations-form-head">
+                <h3>{say('aiBudgetHeading')}</h3>
+                <div className="integrations-form-head-title">
+                  {aiBudget.exceeded ? (
+                    <Badge tone="critical" pill>
+                      {say('aiBudgetExceeded')}
+                    </Badge>
+                  ) : aiBudgetPercent >= 80 ? (
+                    <Badge tone="warning" pill>
+                      {say('aiBudgetNearLimit')}
+                    </Badge>
+                  ) : null}
+                  <span className="integrations-form-metric-pct">{formatPercent(aiBudgetPercent, { maximumFractionDigits: 0 })}</span>
+                </div>
+              </div>
+              <p className="integrations-form-metric-value">
+                {say('usageOfLimit', { used: formatUsd(aiBudget.spentUsdToday), limit: formatUsd(aiBudget.limitUsdPerDay) })}
+              </p>
+              <QuotaProgress percent={aiBudgetPercent} label={say('aiBudgetProgressLabel')} showPercent={false} />
+              {!aiBudget.exceeded && aiBudgetPercent < 80 ? (
+                <p className="integrations-form-quota-foot">{say('aiBudgetWithinCap')}</p>
+              ) : null}
+            </div>
           ) : null}
         </div>
       ) : null}
 
-      {aiBudget ? (
-        <div className="integrations-form-card">
-          <h3>{say('aiBudgetHeading')}</h3>
-          <div className="integrations-form-secret">
-            <span>{say('usageOfLimit', { used: formatUsd(aiBudget.spentUsdToday), limit: formatUsd(aiBudget.limitUsdPerDay) })}</span>
-            {aiBudget.exceeded ? (
-              <Badge tone="critical" pill>
-                {say('aiBudgetExceeded')}
-              </Badge>
-            ) : aiBudgetPercent >= 80 ? (
-              <Badge tone="warning" pill>
-                {say('aiBudgetNearLimit')}
-              </Badge>
-            ) : null}
-          </div>
-          <QuotaProgress percent={aiBudgetPercent} label={say('aiBudgetProgressLabel')} />
-        </div>
-      ) : null}
-
-      <div className="integrations-form-card">
+      <div className="integrations-form-card integrations-form-card-full">
         <h3>{say('metersHeading')}</h3>
         {snapshot.meters.length === 0 ? (
           <p className="integrations-form-note">{say('noMeters')}</p>
         ) : (
-          <table>
-            <thead>
-              <tr>
-                <th>{say('meterColumn')}</th>
-                <th>{say('usedColumn')}</th>
-                <th>{say('limitColumn')}</th>
-                <th>{say('resetColumn')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {snapshot.meters.map((meter) => (
-                <tr key={meter.id}>
-                  <td>{meter.label}</td>
-                  <td>{formatMeterAmount(meter.used, meter.unit)}</td>
-                  <td>{meter.limit !== undefined ? formatMeterAmount(meter.limit, meter.unit) : say('unlimited')}</td>
-                  <td>{meter.resetAt ? when(meter.resetAt) : say('noReset')}</td>
+          <div className="integrations-form-table-wrap">
+            <table className="integrations-form-table">
+              <thead>
+                <tr>
+                  <th scope="col">{say('meterColumn')}</th>
+                  <th scope="col">{say('utilizationColumn')}</th>
+                  <th scope="col" className="integrations-form-cell-num">
+                    {say('usedColumn')}
+                  </th>
+                  <th scope="col" className="integrations-form-cell-num">
+                    {say('limitColumn')}
+                  </th>
+                  <th scope="col" className="integrations-form-cell-num">
+                    {say('resetColumn')}
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {snapshot.meters.map((meter) => {
+                  const meterPercent = meter.limit !== undefined && meter.limit > 0 ? utilizationPercent(meter.used, meter.limit) : null;
+                  return (
+                    <tr key={meter.id}>
+                      <td>{meter.label}</td>
+                      <td className="integrations-form-cell-meter">
+                        {meterPercent !== null ? (
+                          <QuotaProgress percent={meterPercent} label={meter.label} />
+                        ) : (
+                          <span>{say('noReset')}</span>
+                        )}
+                      </td>
+                      <td className="integrations-form-cell-num">
+                        <strong>{formatMeterAmount(meter.used, meter.unit)}</strong>
+                      </td>
+                      <td className="integrations-form-cell-num">
+                        {meter.limit !== undefined ? formatMeterAmount(meter.limit, meter.unit) : say('unlimited')}
+                      </td>
+                      <td className="integrations-form-cell-num">{meter.resetAt ? when(meter.resetAt) : say('noReset')}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
     </div>

@@ -12,12 +12,16 @@ import type {
   InvitationTarget,
 } from '../../shared/tenantInvitations.js';
 import { recipientStep, TenantInvitationsController } from '../tenantInvitations.js';
+import { Badge } from '@mistriwork/ui/HeroBlocks.js';
 import { Modal } from '@mistriwork/ui/Modal.js';
 import { DateField } from '@mistriwork/kit/client/components/DateField.js';
 import './TenantAdministration.css';
 import { formatDateTime } from '@mistriwork/kit/client/locale.js';
 import { say } from '../copy/tenancy/components/TenantInvitations.js';
 import { roleName } from '../tenantNames.js';
+
+const statusTone = (status: string | undefined): 'good' | 'warning' | 'critical' | 'neutral' =>
+  status === 'active' ? 'good' : status === 'suspended' ? 'warning' : status === 'closed' ? 'critical' : 'neutral';
 
 type View = ReturnType<TenantInvitationsController['snapshot']>;
 const names: Record<InvitationOperation, string> = {
@@ -80,11 +84,18 @@ export function TenantInvitations({
         </p>
       )}
       {view.handoffToken && (
-        <section aria-label={say('oneTimeInvitationHandoff')}>
+        <section className="administration-handoff" aria-label={say('oneTimeInvitationHandoff')}>
           <p className="note">{say('localFixtureHandoffOnly')}</p>
           <label className="administration-field">
             <span>{say('oneTimeInvitationToken')}</span>
-            <input readOnly autoComplete="off" spellCheck={false} value={view.handoffToken} onFocus={(e) => e.target.select()} />
+            <input
+              data-slot="input"
+              readOnly
+              autoComplete="off"
+              spellCheck={false}
+              value={view.handoffToken}
+              onFocus={(e) => e.target.select()}
+            />
           </label>
           <button type="button" className="ghost" onClick={() => controller.clearSecret()}>
             {say('clearToken')}
@@ -135,6 +146,7 @@ function RecipientForm({ controller, disabled }: { controller: TenantInvitations
       <label className="administration-field">
         <span>{say('invitationToken')}</span>
         <input
+          data-slot="input"
           type="password"
           autoComplete="off"
           spellCheck={false}
@@ -274,10 +286,12 @@ function Issuer({ view, controller, disabled }: { view: View; controller: Tenant
                   aria-pressed={view.target?.tenantId === target.tenantId}
                   onClick={() => controller.select(target.tenantId)}
                 >
-                  <span>
+                  <span className="administration-target-name">
                     <bdi>{target.name ?? target.tenantId}</bdi>
                   </span>
-                  <span>{target.tenant?.status ?? say('unavailable')}</span>
+                  <Badge dot pill tone={statusTone(target.tenant?.status)}>
+                    {target.tenant?.status ?? say('unavailable')}
+                  </Badge>
                 </button>
               </li>
             ))}
@@ -343,8 +357,8 @@ function Target({
                   aria-pressed={pair === item}
                   onClick={() => setPair(item)}
                 >
-                  <span>{item.invitation.accountId}</span>
-                  <span>
+                  <span className="administration-target-name">{item.invitation.accountId}</span>
+                  <span className="administration-member-meta">
                     {item.invitation.invitationId} · {item.invitation.status} · {item.invitation.roles.map(roleName).join(', ')}
                   </span>
                 </button>
@@ -465,6 +479,7 @@ function InvitationForm({
           <label className="administration-field">
             <span>{say('nativeAccountId')}</span>
             <input
+              data-slot="input"
               required
               autoComplete="off"
               spellCheck={false}
@@ -479,6 +494,7 @@ function InvitationForm({
             <label className="administration-field">
               <span>{say('emailAddress')}</span>
               <input
+                data-slot="input"
                 type="email"
                 required
                 autoComplete="off"
@@ -514,30 +530,32 @@ function InvitationForm({
                 ))}
             </fieldset>
             {/* Local wall times, read by Date.parse in the browser's zone, so the calendar's today is the browser's too. */}
-            <label className="administration-field">
-              <span>{say('redeemBeforeLocalTime')}</span>
-              <DateField
-                id={`${fieldId}-redeem`}
-                withTime
-                required
-                value={redeem}
-                ariaLabel={say('redeemBeforeLocalTime')}
-                max={localTime(Date.now() + session.maxRedemptionLifetimeMs)}
-                onValueChange={setRedeem}
-              />
-            </label>
-            <label className="administration-field">
-              <span>{say('membershipValidUntilLocal')}</span>
-              <DateField
-                id={`${fieldId}-until`}
-                withTime
-                required
-                value={until}
-                ariaLabel={say('membershipValidUntilLocal')}
-                max={localTime(Date.now() + session.maxMembershipLifetimeMs)}
-                onValueChange={setUntil}
-              />
-            </label>
+            <div className="administration-field-pair">
+              <label className="administration-field">
+                <span>{say('redeemBeforeLocalTime')}</span>
+                <DateField
+                  id={`${fieldId}-redeem`}
+                  withTime
+                  required
+                  value={redeem}
+                  ariaLabel={say('redeemBeforeLocalTime')}
+                  max={localTime(Date.now() + session.maxRedemptionLifetimeMs)}
+                  onValueChange={setRedeem}
+                />
+              </label>
+              <label className="administration-field">
+                <span>{say('membershipValidUntilLocal')}</span>
+                <DateField
+                  id={`${fieldId}-until`}
+                  withTime
+                  required
+                  value={until}
+                  ariaLabel={say('membershipValidUntilLocal')}
+                  max={localTime(Date.now() + session.maxMembershipLifetimeMs)}
+                  onValueChange={setUntil}
+                />
+              </label>
+            </div>
           </>
         )}
         <button type="submit" className="primary">

@@ -39,6 +39,7 @@ import {
 import { Icon } from '../Icon.js';
 import { cx, type ControlSize } from '../internal/cx.js';
 import { resolveLocale } from '../internal/locale.js';
+import { slotted } from '../internal/uiKitContext.js';
 import { FieldControlBridge, wrapWithField, type FieldFrameProps } from './fieldShell.js';
 
 type CleanElementProps<T extends keyof React.JSX.IntrinsicElements> = Omit<
@@ -932,7 +933,11 @@ export interface FileDropzoneProps extends Omit<CleanElementProps<'div'>, 'title
   value?: File[];
   defaultValue?: File[];
   onValueChange?: (files: File[]) => void;
+  /** Invoked with the native `FileList` when files are picked or dropped onto the dropzone. */
+  onFiles?: (files: FileList) => void;
   accept?: string | string[];
+  /** Format pill badges displayed inside the dropzone (for example, `['.xlsx', '.csv', '.pdf']`). */
+  acceptBadges?: readonly string[];
   maxSize?: number;
   maxFiles?: number;
   multiple?: boolean;
@@ -941,11 +946,16 @@ export interface FileDropzoneProps extends Omit<CleanElementProps<'div'>, 'title
   title?: React.ReactNode;
   dropzoneDescription?: React.ReactNode;
   triggerLabel?: React.ReactNode;
+  /** Alias for `triggerLabel` naming the keyboard-accessible file picker button (`'Choose file'` default). */
+  buttonLabel?: React.ReactNode;
+  /** Optional controlled filename readout pill displayed inside the dropzone. */
+  fileName?: string;
   compact?: boolean;
   showFileList?: boolean;
   invalid?: boolean;
   words?: { removeFile?: (name: string) => string; dropHint?: string };
   fieldClassName?: string;
+  className?: string;
 }
 
 function FileDropzoneBoxPart({ ariaLabel, className, ...props }: CleanElementProps<'div'>) {
@@ -981,7 +991,10 @@ function FileDropzoneRoot(props: FileDropzoneProps): React.JSX.Element {
     fieldClassName,
     title = 'Drop files here, or click to browse',
     dropzoneDescription,
-    triggerLabel = 'Browse files',
+    triggerLabel,
+    buttonLabel,
+    acceptBadges,
+    fileName,
     compact = false,
     showFileList = true,
     invalid,
@@ -989,6 +1002,7 @@ function FileDropzoneRoot(props: FileDropzoneProps): React.JSX.Element {
     value,
     defaultValue,
     onValueChange,
+    onFiles,
     accept,
     maxSize,
     maxFiles,
@@ -1001,12 +1015,15 @@ function FileDropzoneRoot(props: FileDropzoneProps): React.JSX.Element {
     ...rest
   } = props;
 
+  const [dragOver, setDragOver] = React.useState(false);
   const resolvedAriaLabel = ariaLabel ?? (props as unknown as { 'aria-label'?: string })['aria-label'];
   const resolvedError = problem ?? error;
   const isInvalid = invalid ?? Boolean(resolvedError);
+  const resolvedButtonLabel = buttonLabel ?? triggerLabel ?? 'Choose file';
 
   const autoConstraintText = React.useMemo(() => {
     if (dropzoneDescription !== undefined) return dropzoneDescription;
+    if (acceptBadges && acceptBadges.length > 0) return null;
     const parts: string[] = [];
     if (accept) {
       parts.push(Array.isArray(accept) ? accept.join(', ') : String(accept));
@@ -1018,7 +1035,43 @@ function FileDropzoneRoot(props: FileDropzoneProps): React.JSX.Element {
       parts.push(`max ${maxFiles} files`);
     }
     return parts.length > 0 ? parts.join(' • ') : (words?.dropHint ?? 'Supports drag & drop or clipboard paste');
-  }, [dropzoneDescription, accept, maxSize, maxFiles, multiple, words]);
+  }, [dropzoneDescription, acceptBadges, accept, maxSize, maxFiles, multiple, words]);
+
+  const handleInputChangeCapture = React.useCallback(
+    (event: React.FormEvent<HTMLDivElement>) => {
+      if (disabled || !onFiles) return;
+      const target = event.target;
+      if (target instanceof HTMLInputElement && target.type === 'file' && target.files && target.files.length > 0) {
+        onFiles(target.files);
+      }
+    },
+    [disabled, onFiles],
+  );
+
+  const handleDragOver = React.useCallback(
+    (event: React.DragEvent<HTMLDivElement>) => {
+      if (disabled) return;
+      event.preventDefault();
+      setDragOver(true);
+    },
+    [disabled],
+  );
+
+  const handleDragLeave = React.useCallback(() => {
+    setDragOver(false);
+  }, []);
+
+  const handleDrop = React.useCallback(
+    (event: React.DragEvent<HTMLDivElement>) => {
+      setDragOver(false);
+      if (disabled || !onFiles) return;
+      const files = event.dataTransfer?.files;
+      if (files && files.length > 0) {
+        onFiles(files);
+      }
+    },
+    [disabled, onFiles],
+  );
 
   const fileControl = (
     <SdkFileInput
@@ -1026,6 +1079,7 @@ function FileDropzoneRoot(props: FileDropzoneProps): React.JSX.Element {
       value={value}
       defaultValue={defaultValue}
       onValueChange={onValueChange ? (files) => onValueChange(files) : undefined}
+      onChangeCapture={handleInputChangeCapture}
       accept={accept}
       maxSize={maxSize}
       maxFiles={maxFiles}
@@ -1038,16 +1092,39 @@ function FileDropzoneRoot(props: FileDropzoneProps): React.JSX.Element {
     >
       {children ?? (
         <>
-          <SdkFileInputDropzone data-compact={compact ? '' : undefined} data-invalid={isInvalid ? '' : undefined} className="nx-dropzone">
+          <SdkFileInputDropzone
+            data-compact={compact ? '' : undefined}
+            data-invalid={isInvalid ? '' : undefined}
+            data-drag-over={dragOver ? 'true' : undefined}
+            onDragOver={handleDragOver}
+            onDragLeave={handleDragLeave}
+            onDrop={handleDrop}
+            className="nx-dropzone"
+          >
             <span className="nx-dropzone-icon" aria-hidden="true">
-              <Icon name="upload-simple" size={compact ? 18 : 22} />
+              <Icon name="upload-simple" size={compact ? 18 : 20} />
             </span>
             <div className="nx-dropzone-copy">
               <span className="nx-dropzone-title">{title}</span>
+              {acceptBadges && acceptBadges.length > 0 ? (
+                <div className="nx-dropzone-badges" aria-label="Accepted file formats">
+                  {acceptBadges.map((badge) => (
+                    <span key={badge} className="nx-dropzone-badge">
+                      {badge}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
               {autoConstraintText ? <span className="nx-dropzone-hint">{autoConstraintText}</span> : null}
+              {fileName ? (
+                <span className="nx-dropzone-filename" title={fileName}>
+                  <Icon name="file-text" size={13} />
+                  <span>{fileName}</span>
+                </span>
+              ) : null}
             </div>
-            <SdkFileInputTrigger data-slot="button" data-size="sm" className="nx-dropzone-trigger">
-              {triggerLabel}
+            <SdkFileInputTrigger data-slot="button" data-variant="secondary" data-size="sm" className="nx-dropzone-trigger">
+              {resolvedButtonLabel}
             </SdkFileInputTrigger>
           </SdkFileInputDropzone>
 
@@ -1096,8 +1173,10 @@ function FileDropzoneRoot(props: FileDropzoneProps): React.JSX.Element {
   });
 }
 
-/** Drag-and-drop file upload surface with accept/size constraints and removable file queue. */
-export const FileDropzone = Object.assign(FileDropzoneRoot, {
+const SlottedFileDropzone = slotted('FileDropzone', FileDropzoneRoot);
+
+/** Drag-and-drop file upload surface with accept pills, drag-over feedback, and removable file queue. */
+export const FileDropzone = Object.assign(SlottedFileDropzone, {
   Root: FileDropzoneRoot,
   Dropzone: FileDropzoneBoxPart,
   Trigger: FileDropzoneTriggerPart,

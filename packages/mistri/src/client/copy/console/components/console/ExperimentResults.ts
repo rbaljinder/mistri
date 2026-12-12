@@ -97,4 +97,5 @@ export const say = defineMessages({
   contNegative: 'Significant drop',
   contNotEstablished: 'Not established',
   contInsufficient: 'Insufficient data',
+  ci95Title: '95% Confidence Interval',
 });

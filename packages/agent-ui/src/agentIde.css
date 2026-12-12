@@ -246,6 +246,9 @@
     display: inline-flex;
     align-items: center;
     gap: var(--space-1h);
+    padding: var(--space-1) var(--space-2);
+    margin-inline-start: calc(-1 * var(--space-2));
+    border-radius: var(--radius);
     cursor: pointer;
     color: var(--ink-muted);
     font-weight: 500;
@@ -253,14 +256,15 @@
   }
   @media (hover: hover) {
     .aui-trace-summary:hover {
+      background: color-mix(in srgb, var(--ink) 4%, transparent);
       color: var(--ink);
     }
   }
   .aui-trace-body {
     display: flex;
     flex-direction: column;
-    gap: var(--space-1h);
-    margin-top: var(--space-1h);
+    gap: var(--space-2);
+    margin-top: var(--space-2);
     margin-inline-start: var(--space-1);
     padding-inline-start: var(--space-3);
     border-inline-start: 1.5px solid var(--line);
@@ -270,28 +274,68 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     color: var(--ink-muted);
-    line-height: 1.45;
+    line-height: 1.5;
   }
   .aui-trace-tools {
     display: flex;
     flex-direction: column;
-    gap: var(--space-1);
+    gap: var(--space-1h);
+  }
+  .aui-trace-tool {
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+    overflow: hidden;
   }
   .aui-trace-tool-plain,
   .aui-trace-tool-row {
-    display: inline-flex;
+    display: flex;
     align-items: center;
-    gap: var(--space-1h);
+    gap: var(--space-2);
+    width: 100%;
+    padding: var(--space-1h) var(--space-2h);
     font-family: var(--mono);
     font-size: var(--text-xs);
     color: var(--ink-muted);
     cursor: pointer;
+    list-style: none;
   }
   .aui-trace-tool-plain {
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
     cursor: default;
+  }
+  @media (hover: hover) {
+    .aui-trace-tool-row:hover {
+      background: var(--raised);
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .aui-trace-summary,
+    .aui-trace-tool-row {
+      transition: background-color var(--t-hover) var(--ease-out), color var(--t-hover) var(--ease-out);
+    }
   }
   .aui-trace-tool-name {
     color: var(--ink);
+    font-weight: 500;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .aui-trace-duration {
+    margin-inline-start: auto;
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--pill-radius, 999px);
+    background: var(--raised);
+    color: var(--ink-subtle);
+    font-family: var(--mono);
+    font-size: var(--text-2xs);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.2;
+    flex-shrink: 0;
   }
   .aui-trace-status[data-status='completed'] {
     color: var(--status-good);
@@ -300,14 +344,15 @@
     color: var(--status-critical);
   }
   .aui-trace-status[data-status='running'] {
-    color: var(--status-info);
+    color: var(--status-warning);
   }
   .aui-trace-tool-detail {
     display: flex;
     flex-direction: column;
-    gap: var(--space-1);
-    margin-top: var(--space-1);
-    padding-inline-start: var(--space-3);
+    gap: var(--space-1h);
+    padding: var(--space-2) var(--space-2h);
+    border-top: 1px solid var(--line);
+    background: var(--raised);
   }
   .aui-trace-input > summary {
     cursor: pointer;
@@ -443,8 +488,9 @@
   }
   .kit-diff-file {
     border: 1px solid var(--line);
-    border-radius: var(--radius-lg, var(--radius));
+    border-radius: var(--radius-card, var(--radius));
     background: var(--surface);
+    box-shadow: var(--shadow-control);
     overflow: hidden;
   }
   .kit-diff-file-head {
@@ -452,7 +498,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
-    padding: var(--space-2) var(--space-3);
+    padding: var(--space-2h) var(--space-3h);
     border-bottom: 1px solid var(--line);
     background: var(--raised);
     font-family: var(--mono);
@@ -468,35 +514,47 @@
     align-items: center;
     gap: var(--space-2);
     margin-inline-start: auto;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
   }
   .kit-diff-stat-add {
-    color: color-mix(in srgb, var(--status-good) 85%, var(--ink));
+    color: var(--status-good);
   }
   .kit-diff-stat-del {
-    color: color-mix(in srgb, var(--status-critical) 85%, var(--ink));
+    color: var(--status-critical);
   }
   .kit-diff-table {
     width: 100%;
     border-collapse: collapse;
     font-family: var(--mono);
     font-size: var(--text-xs);
-    line-height: 1.45;
+    line-height: 1.55;
   }
   .kit-diff-line[data-kind='add'] {
-    background: color-mix(in srgb, var(--status-good) 12%, var(--surface));
+    background: color-mix(in srgb, var(--status-good) 11%, var(--surface));
+  }
+  .kit-diff-line[data-kind='add'] .kit-diff-ln {
+    background: color-mix(in srgb, var(--status-good) 16%, var(--surface));
+    color: color-mix(in srgb, var(--status-good) 78%, var(--ink));
   }
   .kit-diff-line[data-kind='del'] {
-    background: color-mix(in srgb, var(--status-critical) 12%, var(--surface));
+    background: color-mix(in srgb, var(--status-critical) 10%, var(--surface));
+  }
+  .kit-diff-line[data-kind='del'] .kit-diff-ln {
+    background: color-mix(in srgb, var(--status-critical) 15%, var(--surface));
+    color: color-mix(in srgb, var(--status-critical) 78%, var(--ink));
   }
   .kit-diff-line[data-kind='hunk'] {
-    background: color-mix(in srgb, var(--status-info) 10%, var(--raised));
+    background: var(--raised);
     color: var(--ink-muted);
+    border-top: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
   }
   .kit-diff-line[data-kind='hunk'][data-hunk-status='accepted'] {
-    background: color-mix(in srgb, var(--status-good) 14%, var(--raised));
+    background: color-mix(in srgb, var(--status-good) 12%, var(--raised));
   }
   .kit-diff-line[data-kind='hunk'][data-hunk-status='rejected'] {
-    background: color-mix(in srgb, var(--status-critical) 14%, var(--raised));
+    background: color-mix(in srgb, var(--status-critical) 12%, var(--raised));
   }
   .aui-diff-hunk-bar {
     display: flex;
@@ -504,12 +562,13 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--space-2);
-    padding: var(--space-1) 0;
+    padding: var(--space-1h) 0;
   }
   .aui-diff-hunk-header {
     font-family: var(--mono);
     font-size: var(--text-xs);
     color: var(--ink-muted);
+    font-variant-numeric: tabular-nums;
   }
   .aui-diff-hunk-controls {
     display: inline-flex;
@@ -519,10 +578,13 @@
   }
   .kit-diff-ln {
     width: 1%;
+    min-width: 2.75ch;
     white-space: nowrap;
     padding: 0 var(--space-2);
     text-align: right;
-    color: var(--ink-muted);
+    color: var(--ink-subtle);
+    font-size: var(--text-2xs);
+    font-variant-numeric: tabular-nums;
     user-select: none;
     border-inline-end: 1px solid var(--line);
   }
@@ -538,7 +600,7 @@
   }
   @media (hover: hover) {
     .kit-diff-line:hover {
-      background: color-mix(in srgb, var(--accent-soft) 55%, var(--surface));
+      background: color-mix(in srgb, var(--accent-soft) 45%, var(--surface));
     }
   }
 }

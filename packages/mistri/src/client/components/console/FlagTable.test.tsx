@@ -66,6 +66,11 @@ test('the views count the scope and filter the table to what they name, beside t
       .getAllByRole('radio')
       .map((view) => view.textContent),
   ).toEqual(['All3', 'On2', 'Off1', 'Rolling out1', 'Needs cleanup1']);
+  const summary = screen.getByLabelText('Flag summary');
+  expect(within(summary).getByText('Active flags')).toBeInTheDocument();
+  expect(within(summary).getByText('Rolling out')).toBeInTheDocument();
+  expect(within(summary).getByText('Experiments')).toBeInTheDocument();
+  expect(within(summary).getByText('Total flags')).toBeInTheDocument();
   fireEvent.click(within(views).getByRole('radio', { name: /Needs cleanup/ }));
   expect(screen.getByText('1 of 3')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'layout' })).toBeInTheDocument();

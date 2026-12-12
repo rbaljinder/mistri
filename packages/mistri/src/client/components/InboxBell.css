@@ -7,8 +7,28 @@
    and the room's are in their own chunk (Inbox.css). */
 @layer components {
 .account-with-inbox, .inbox-trigger { display: inline-flex; align-items: center; gap: var(--space-2); }
-.inbox-trigger, .settings-trigger { position: relative; justify-content: center; min-width: 32px; min-height: 32px; padding: 0; }
+.inbox-trigger, .settings-trigger {
+  position: relative; justify-content: center; min-width: 34px; min-height: 34px; padding: 0;
+  border-radius: var(--radius);
+}
+.inbox-trigger { border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
 :is(.inbox-trigger, .settings-trigger) .mistri-icon { width: 18px; height: 18px; }
-.inbox-count { position: absolute; top: 0; inset-inline-end: 0; translate: 25% -25%; min-width: 16px; box-sizing: border-box; padding: 0 var(--space-2); border-radius: 999px; background: var(--accent); color: var(--on-accent); font: 600 var(--text-xs)/16px var(--sans); text-align: center; }
+.inbox-indicator {
+  position: absolute; top: var(--space-2); inset-inline-end: var(--space-2);
+  width: 8px; height: 8px; border-radius: 50%;
+  background: var(--accent); box-shadow: 0 0 0 2px var(--surface);
+}
+.inbox-count {
+  position: absolute; top: 0; inset-inline-end: 0; translate: 25% -25%; min-width: 16px; box-sizing: border-box;
+  padding: 0 var(--space-2); border-radius: 999px; background: var(--accent); color: var(--on-accent);
+  font: 600 var(--text-xs)/16px var(--sans); text-align: center;
+}
+.inbox-trigger:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; }
+@media (prefers-reduced-motion: no-preference) {
+  .inbox-trigger { transition: background-color var(--t-hover) var(--ease-out), border-color var(--t-hover) var(--ease-out); }
+}
+@media (hover: hover) {
+  .inbox-trigger:hover { background: var(--raised); border-color: var(--line-strong); }
+}
 @media (pointer: coarse) { .inbox-trigger, .settings-trigger { min-width: 44px; min-height: 44px; } }
 }

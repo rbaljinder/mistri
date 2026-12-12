@@ -1,0 +1,175 @@
+/* Refined saved-filter tabs, dashed save affordance, and active clause chips (SavedViews.tsx). */
+@layer components {
+  .views {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+    padding: var(--space-3) var(--space-4h) var(--space-1);
+  }
+
+  .view-tab-wrap {
+    display: inline-flex;
+    align-items: stretch;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--surface);
+    overflow: hidden;
+  }
+
+  .view-tab-wrap.active {
+    border-color: color-mix(in srgb, var(--accent) 48%, var(--line));
+    background: var(--accent-soft);
+    box-shadow: var(--shadow-control);
+  }
+
+  .view-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1h);
+    min-height: 28px;
+    padding: var(--space-1) var(--space-3h);
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    color: var(--ink-muted);
+    font: 500 var(--text-sm)/1.2 var(--sans);
+    cursor: pointer;
+  }
+
+  .views > .view-tab {
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--surface);
+  }
+
+  .views > .view-tab[aria-pressed='true'] {
+    border-color: color-mix(in srgb, var(--accent) 48%, var(--line));
+    background: var(--accent-soft);
+    box-shadow: var(--shadow-control);
+  }
+
+  .view-tab[aria-pressed='true'] {
+    color: var(--accent-ink);
+    font-weight: 600;
+  }
+
+  .view-tab[aria-pressed='true']::before {
+    content: '';
+    width: var(--space-2h);
+    height: var(--space-2h);
+    border-radius: 50%;
+    background: var(--accent);
+    flex: none;
+  }
+
+  .view-remove {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 24px;
+    padding: var(--space-1) var(--space-2h) var(--space-1) var(--space-1);
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    color: var(--ink-subtle);
+    font-size: var(--text-base);
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .view-save {
+    display: inline-flex;
+    align-items: center;
+    min-height: 28px;
+    padding: var(--space-1) var(--space-3h);
+    background: var(--surface);
+    border: 1px dashed var(--line-strong);
+    border-radius: 999px;
+    color: var(--ink-muted);
+    font: 500 var(--text-sm)/1.2 var(--sans);
+    cursor: pointer;
+  }
+
+  .clause {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 26px;
+    padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--raised);
+    max-width: 22rem;
+  }
+
+  .clause-label {
+    font: 600 var(--text-2xs)/1 var(--mono);
+    text-transform: uppercase;
+    letter-spacing: var(--track-caps);
+    color: var(--ink-subtle);
+    flex: none;
+  }
+
+  .clause-text {
+    font: 500 var(--text-xs)/1.2 var(--sans);
+    color: var(--ink);
+  }
+
+  .clause-remove {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--ink-subtle);
+    font-size: var(--text-sm);
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  @media (hover: hover) {
+    .view-tab-wrap:not(.active):hover,
+    .views > .view-tab:not([aria-pressed='true']):hover {
+      border-color: var(--line-strong);
+      background: var(--raised);
+    }
+
+    .view-tab:hover {
+      color: var(--ink);
+    }
+
+    .view-remove:hover {
+      color: var(--status-critical);
+    }
+
+    .view-save:hover {
+      border-style: solid;
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent-ink);
+    }
+
+    .clause-remove:hover {
+      background: color-mix(in srgb, var(--ink) 8%, transparent);
+      color: var(--ink);
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .view-tab-wrap,
+    .view-tab,
+    .view-remove,
+    .view-save,
+    .clause-remove {
+      transition:
+        background var(--t-hover) var(--ease-out),
+        border-color var(--t-hover) var(--ease-out),
+        color var(--t-hover) var(--ease-out);
+    }
+  }
+}

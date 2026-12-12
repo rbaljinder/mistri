@@ -10,6 +10,7 @@
  * bytes are added to the client bundle, and triggers downloads via `shellHost.ts`.
  */
 import { useCallback, useEffect, useState } from 'react';
+import { formatNumber } from '@mistriwork/kit/client/locale.js';
 import { captureSessionIdentity, captureTenantLease } from '@mistriwork/kit/client/sessionIdentity.js';
 import { portalRoot } from '@mistriwork/kit/client/shellHost.js';
 import { fetchServer } from '@mistriwork/kit/client/transport.js';
@@ -233,7 +234,7 @@ export function TenantDataExport({ basePath = '/api/tenant/export' }: { basePath
   if (loadError && inventory === null) {
     return (
       <div className="integrations-form">
-        <div className="integrations-form-card">
+        <div className="integrations-form-card integrations-form-card-full">
           <p className="integrations-form-status" data-ok="false" role="alert">
             {loadError}
           </p>
@@ -269,42 +270,54 @@ export function TenantDataExport({ basePath = '/api/tenant/export' }: { basePath
 
   return (
     <div className="integrations-form">
-      <div className="integrations-form-card">
-        <div className="integrations-form-secret">
-          <h3>{say('heading')}</h3>
+      <div className="integrations-form-card integrations-form-card-full">
+        <div className="integrations-form-head">
+          <div className="integrations-form-head-meta">
+            <h3>{say('heading')}</h3>
+            <p className="integrations-form-note">{say('description')}</p>
+          </div>
           <Badge tone={inventory.signed ? 'good' : 'neutral'} pill>
             {inventory.signed ? say('signedBadge') : say('unsignedBadge')}
           </Badge>
         </div>
 
-        <p className="integrations-form-note">{say('description')}</p>
-
-        <div className="integrations-form-secret">
-          <span>
+        <div className="integrations-form-bar-toolbar">
+          <strong>
             {say('summary', {
-              selected: selected.size,
-              total: inventory.tables.length,
-              rows: selectedRows,
+              selected: formatNumber(selected.size),
+              total: formatNumber(inventory.tables.length),
+              rows: formatNumber(selectedRows),
             })}
-          </span>
-          <div>
-            <Button type="button" variant="ghost" disabled={busy || selected.size === inventory.tables.length} onClick={selectAllTables}>
+          </strong>
+          <div className="integrations-form-actions">
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={busy || selected.size === inventory.tables.length}
+              onClick={selectAllTables}
+            >
               {say('selectAll')}
-            </Button>{' '}
-            <Button type="button" variant="ghost" disabled={busy || selected.size === 0} onClick={clearSelection}>
+            </Button>
+            <Button type="button" size="sm" variant="ghost" disabled={busy || selected.size === 0} onClick={clearSelection}>
               {say('selectNone')}
             </Button>
           </div>
         </div>
 
-        <div role="group" aria-label={say('tablesLabel')}>
+        <div className="integrations-form-list" role="group" aria-label={say('tablesLabel')}>
           {inventory.tables.map((table) => (
-            <div key={table.name} className="integrations-form-secret">
-              <label>
-                <input type="checkbox" checked={selected.has(table.name)} disabled={busy} onChange={() => toggleTable(table.name)} />{' '}
-                <code className="integrations-form-address">{table.name}</code>
-              </label>
-              <span>{say('rowCount', { count: table.rowCount })}</span>
+            <div key={table.name} className="integrations-form-list-row">
+              <div className="integrations-form-actions">
+                <label className="integrations-form-list-label">
+                  <input type="checkbox" checked={selected.has(table.name)} disabled={busy} onChange={() => toggleTable(table.name)} />
+                  <code className="integrations-form-address">{table.name}</code>
+                </label>
+                <code className="integrations-form-chip">{table.tenantColumn}</code>
+              </div>
+              <span className="integrations-form-note integrations-form-cell-num">
+                {say('rowCount', { count: formatNumber(table.rowCount) })}
+              </span>
             </div>
           ))}
         </div>
@@ -315,7 +328,8 @@ export function TenantDataExport({ basePath = '/api/tenant/export' }: { basePath
           </p>
         ) : null}
 
-        <div className="form-actions">
+        <div className="integrations-form-head">
+          <p className="integrations-form-note">{say('footerNote')}</p>
           <Button
             type="button"
             variant="primary"
@@ -330,42 +344,56 @@ export function TenantDataExport({ basePath = '/api/tenant/export' }: { basePath
       </div>
 
       {receipt ? (
-        <div className="integrations-form-card" role="status">
-          <div className="integrations-form-secret">
-            <h3>{say('receiptHeading')}</h3>
-            <Badge tone={receipt.signed ? 'good' : 'neutral'} pill>
-              {receipt.signed ? say('signedBadge') : say('unsignedBadge')}
-            </Badge>
+        <div className="integrations-form-card integrations-form-card-full" role="status">
+          <div className="integrations-form-head">
+            <div className="integrations-form-head-title">
+              <h3>{say('receiptHeading')}</h3>
+              <Badge tone={receipt.signed ? 'good' : 'neutral'} pill>
+                {receipt.signed ? say('signedBadge') : say('unsignedBadge')}
+              </Badge>
+            </div>
+            <span className="integrations-form-note integrations-form-cell-num">
+              {say('receiptSummary', { tables: formatNumber(receipt.tableCount), rows: formatNumber(receipt.totalRows) })}
+            </span>
           </div>
 
           <p className="integrations-form-status" data-ok="true">
             {say('downloaded')}
           </p>
 
-          <p className="integrations-form-note">{say('receiptSummary', { tables: receipt.tableCount, rows: receipt.totalRows })}</p>
-
-          <div className="integrations-form-secret">
-            <div>
-              <strong>{say('manifestShaLabel')}</strong>
-              <div>
-                <code className="integrations-form-address">{receipt.manifestSha256}</code>
+          <div className="integrations-form-code-grid">
+            <div className="integrations-form-code-item">
+              <span className="integrations-form-code-label">{say('archiveFilenameLabel')}</span>
+              <div className="integrations-form-code-field">
+                <code className="integrations-form-code-value" title={receipt.filename}>
+                  {receipt.filename}
+                </code>
               </div>
             </div>
-            <Button type="button" ariaLabel={say('copySha')} onClick={() => void copyValue('sha', receipt.manifestSha256)}>
-              {copiedKey === 'sha' ? say('copied') : say('copy')}
-            </Button>
+
+            <div className="integrations-form-code-item">
+              <span className="integrations-form-code-label">{say('manifestShaLabel')}</span>
+              <div className="integrations-form-code-field">
+                <code className="integrations-form-code-value" title={receipt.manifestSha256}>
+                  {receipt.manifestSha256}
+                </code>
+                <Button type="button" size="sm" ariaLabel={say('copySha')} onClick={() => void copyValue('sha', receipt.manifestSha256)}>
+                  {copiedKey === 'sha' ? say('copied') : say('copy')}
+                </Button>
+              </div>
+            </div>
           </div>
 
-          <div className="integrations-form-secret">
-            <div>
-              <strong>{say('verifyCliLabel')}</strong>
-              <div>
-                <code className="integrations-form-address">{verifyCommand}</code>
-              </div>
+          <div className="integrations-form-code-item">
+            <span className="integrations-form-code-label">{say('verifyCliLabel')}</span>
+            <div className="integrations-form-code-field">
+              <code className="integrations-form-code-value" title={verifyCommand}>
+                {verifyCommand}
+              </code>
+              <Button type="button" size="sm" ariaLabel={say('copyCommand')} onClick={() => void copyValue('cmd', verifyCommand)}>
+                {copiedKey === 'cmd' ? say('copied') : say('copy')}
+              </Button>
             </div>
-            <Button type="button" ariaLabel={say('copyCommand')} onClick={() => void copyValue('cmd', verifyCommand)}>
-              {copiedKey === 'cmd' ? say('copied') : say('copy')}
-            </Button>
           </div>
         </div>
       ) : null}

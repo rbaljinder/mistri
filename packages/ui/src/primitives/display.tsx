@@ -2,9 +2,22 @@
 'use client';
 
 import { formatShortcut } from '@ui-sdk/react/shortcuts';
-import { Children, useId, useRef, type CSSProperties, type ComponentProps, type MouseEvent, type ReactNode, type Ref } from 'react';
+import {
+  Children,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ComponentProps,
+  type MouseEvent,
+  type ReactNode,
+  type Ref,
+} from 'react';
 import { AiBadge, type AiBadgeProps } from '../AiBadge.js';
 import { Avatar, type AvatarProps, type AvatarSize, type AvatarStatus } from '../Avatar.js';
+import { Button } from '../Button.js';
 import { Badge, IconRows, PhotoTiles, type BadgeProps, type IconRowsProps, type PhotoTile, type PhotoTilesProps } from '../HeroBlocks.js';
 import { Icon } from '../Icon.js';
 import { Popover } from '../Popover.js';
@@ -13,6 +26,7 @@ import { CopyIconButton } from '../internal/CopyIconButton.js';
 import { cx, isEmptyStateSpec, toDataTone, toKitTone, type ControlSize, type EmptyStateSpec, type Tone } from '../internal/cx.js';
 import { safeHref } from '../internal/safeHref.js';
 import { useInCard, useSurfaceSeam } from '../internal/surfaceSeam.js';
+import { slotted } from '../internal/uiKitContext.js';
 
 type CleanElementProps<T extends keyof React.JSX.IntrinsicElements> = Omit<ComponentProps<T>, 'onChange' | 'aria-label' | 'inlist'> & {
   ariaLabel?: string;
@@ -394,7 +408,16 @@ export interface StatCardDelta {
 export interface StatCardProps extends Omit<CleanElementProps<'div'>, 'children' | 'ref'> {
   label: ReactNode;
   value: ReactNode;
-  delta?: StatCardDelta;
+  /** Optional secondary figure shown beside `value` (for example, `"/ $50"`). */
+  secondaryValue?: ReactNode;
+  /** Period-over-period delta descriptor or compact formatted delta string (for example, `"+12.4%"`). */
+  delta?: StatCardDelta | string;
+  /** Explicit semantic tone for the delta pill or progress bar fill. */
+  deltaTone?: Tone;
+  /** Optional 0–100 completion percentage rendered as an inline hairline progress bar. */
+  percent?: number;
+  /** Optional caption rendered beneath the metric figure or progress bar. */
+  caption?: ReactNode;
   trend?: ReadonlyArray<number | { key?: string; value: number }>;
   sparkline?: ReactNode;
   formatValue?: (value: number) => string;
@@ -402,14 +425,18 @@ export interface StatCardProps extends Omit<CleanElementProps<'div'>, 'children'
   icon?: ReactNode;
   href?: string;
   locale?: string;
+  className?: string;
   ref?: Ref<HTMLElement>;
 }
 
-/** KPI metric figure with period delta badge, comparison note, and inline trend sparkline. */
-export function StatCard({
+function DefaultStatCard({
   label,
   value,
+  secondaryValue,
   delta,
+  deltaTone,
+  percent,
+  caption,
   trend,
   sparkline,
   formatValue,
@@ -432,12 +459,18 @@ export function StatCard({
     ((num: number) => seam?.formatPreset?.(num, 'number', locale) ?? (locale ? new Intl.NumberFormat(locale).format(num) : String(num)));
 
   let resolvedText: string | undefined;
-  let resolvedDir: 'up' | 'down' | 'flat' | undefined = delta?.direction;
-  let resolvedTone: Tone | undefined = delta?.tone;
-  const againstText = delta?.against;
+  let resolvedDir: 'up' | 'down' | 'flat' | undefined = typeof delta === 'object' ? delta?.direction : undefined;
+  let resolvedTone: Tone | undefined = deltaTone ?? (typeof delta === 'object' ? delta?.tone : undefined);
+  const againstText = typeof delta === 'object' ? delta?.against : undefined;
+  const isStringDelta = typeof delta === 'string';
 
   if (delta !== undefined) {
-    if (typeof delta.value === 'string') {
+    if (typeof delta === 'string') {
+      resolvedText = delta;
+      const trimmed = delta.trim();
+      if (trimmed.startsWith('+')) resolvedDir = 'up';
+      else if (trimmed.startsWith('-') || trimmed.startsWith('\u2212')) resolvedDir = 'down';
+    } else if (typeof delta.value === 'string') {
       resolvedText = delta.value;
       const trimmed = delta.value.trim();
       if (!resolvedDir) {
@@ -450,7 +483,7 @@ export function StatCard({
       resolvedText = `${prefix}${fmt(Math.abs(delta.value))}`;
     }
     if (!resolvedTone) {
-      if (resolvedDir && resolvedDir !== 'flat' && delta.good) {
+      if (typeof delta === 'object' && resolvedDir && resolvedDir !== 'flat' && delta.good) {
         resolvedTone = resolvedDir === delta.good ? 'good' : 'critical';
       } else if (resolvedDir === 'up') {
         resolvedTone = 'good';
@@ -464,6 +497,8 @@ export function StatCard({
 
   const kitDeltaTone = toKitTone(resolvedTone);
   const dataDeltaTone = toDataTone(resolvedTone) ?? 'neutral';
+  const clampedPercent = percent !== undefined && Number.isFinite(percent) ? Math.min(100, Math.max(0, Math.round(percent))) : undefined;
+  const progressTone = toDataTone(deltaTone) ?? 'good';
 
   const sparkNode =
     sparkline !== undefined ? (
@@ -471,6 +506,9 @@ export function StatCard({
     ) : points.length >= 1 ? (
       <Sparkline data={points} formatValue={formatValue} tone={resolvedTone} />
     ) : undefined;
+
+  const inlineStringDelta =
+    isStringDelta && resolvedText !== undefined && againstText === undefined && !given(hint) && sparkNode === undefined;
 
   const content = (
     <>
@@ -483,16 +521,41 @@ export function StatCard({
         )}
       </div>
       <div className="kit-stat-row nx-stat-middle">
-        <div className="kit-stat-figure nx-stat-value">{value}</div>
-        {sparkNode !== undefined && (
+        <div className="nx-stat-value-group">
+          <div className="kit-stat-figure nx-stat-value">{value}</div>
+          {given(secondaryValue) && <span className="nx-stat-secondary">{secondaryValue}</span>}
+        </div>
+        {sparkNode !== undefined ? (
           <div className="spark-host kit-stat-spark nx-stat-sparkline" aria-hidden="true">
             {sparkNode}
           </div>
-        )}
+        ) : inlineStringDelta ? (
+          <span
+            data-tone={dataDeltaTone}
+            data-dot="true"
+            className={cx('nx-badge nx-stat-delta nx-stat-delta-pill', kitDeltaTone && `kit-stat-${kitDeltaTone}`)}
+          >
+            <span>{resolvedText}</span>
+          </span>
+        ) : clampedPercent !== undefined && resolvedText === undefined ? (
+          <span className="nx-stat-percent">{`${clampedPercent}%`}</span>
+        ) : null}
       </div>
-      {(resolvedText !== undefined || againstText !== undefined || given(hint)) && (
+      {clampedPercent !== undefined && (
+        <div
+          className="nx-stat-progress"
+          role="progressbar"
+          aria-valuenow={clampedPercent}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-label={typeof label === 'string' ? label : ariaLabel}
+        >
+          <span className="nx-stat-progress-fill" data-tone={progressTone} style={{ width: `${clampedPercent}%` }} />
+        </div>
+      )}
+      {((!inlineStringDelta && resolvedText !== undefined) || againstText !== undefined || given(hint) || given(caption)) && (
         <div className={cx('kit-stat-change nx-stat-bottom', kitDeltaTone && `kit-stat-${kitDeltaTone}`)}>
-          {resolvedText !== undefined && (
+          {!inlineStringDelta && resolvedText !== undefined && (
             <span data-tone={dataDeltaTone} className="nx-badge nx-stat-delta">
               {resolvedDir === 'up' && <Icon name="arrow-up-right" size={12} weight="bold" />}
               {resolvedDir === 'down' && <Icon name="arrow-down-right" size={12} weight="bold" />}
@@ -502,6 +565,7 @@ export function StatCard({
           )}
           {againstText !== undefined && <span className="kit-stat-against nx-stat-hint">{againstText}</span>}
           {given(hint) && <span className="kit-stat-against nx-stat-hint">{hint}</span>}
+          {given(caption) && <span className="nx-stat-caption">{caption}</span>}
         </div>
       )}
     </>
@@ -519,6 +583,7 @@ export function StatCard({
     return (
       <a
         ref={ref as Ref<HTMLAnchorElement>}
+        data-slot="stat-card"
         aria-label={ariaLabel}
         href={safeHref(linkProps.href) ?? cleanHref}
         onClick={linkProps.onClick}
@@ -530,11 +595,34 @@ export function StatCard({
   }
 
   return (
-    <div ref={ref as Ref<HTMLDivElement>} aria-label={ariaLabel} className={rootClass} {...props}>
+    <div ref={ref as Ref<HTMLDivElement>} data-slot="stat-card" aria-label={ariaLabel} className={rootClass} {...props}>
       {content}
     </div>
   );
 }
+
+/** KPI metric figure with optional secondary figure, delta pill, progress meter, caption, and inline trend sparkline. */
+export const StatCard = slotted('StatCard', DefaultStatCard);
+
+/** Props for the `KpiStrip` responsive metric card strip. */
+export interface KpiStripProps extends CleanElementProps<'div'> {
+  /** `StatCard` items arranged across the responsive KPI strip. */
+  children: ReactNode;
+  /** Number of equal columns on desktop (`2`, `3`, or `4`; default `3`). */
+  columns?: 2 | 3 | 4;
+  className?: string;
+}
+
+function DefaultKpiStrip({ children, columns = 3, ariaLabel, className, ref, ...props }: KpiStripProps) {
+  return (
+    <div ref={ref} data-slot="kpi-strip" data-columns={columns} aria-label={ariaLabel} className={cx('nx-kpi-strip', className)} {...props}>
+      {children}
+    </div>
+  );
+}
+
+/** Responsive hairline-bordered metric strip arranging `StatCard` figures in 2, 3, or 4 tabular columns. */
+export const KpiStrip = slotted('KpiStrip', DefaultKpiStrip);
 
 /* ============================================================================
  * 5. DescriptionList
@@ -1040,3 +1128,99 @@ export function MediaCard({
     </div>
   );
 }
+
+/* ============================================================================
+ * 8. CopyField
+ * ========================================================================== */
+
+/** Props for the `CopyField` read-only copyable value field. */
+export interface CopyFieldProps extends Omit<CleanElementProps<'div'>, 'children' | 'onCopy'> {
+  /** The string value displayed and copied to the clipboard. */
+  value: string;
+  /** Optional field label rendered above the copyable field. */
+  label?: string;
+  /** Trigger label before copy (`'Copy'` default). */
+  copyLabel?: string;
+  /** Trigger label shown briefly after copying (`'Copied'` default). */
+  copiedLabel?: string;
+  /** Render the displayed value in the monospace code face (`true` default). */
+  monospace?: boolean;
+  className?: string;
+  /** Invoked with `value` whenever the copy trigger is activated. */
+  onCopy?: (value: string) => void;
+}
+
+function DefaultCopyField({
+  value,
+  label,
+  copyLabel = 'Copy',
+  copiedLabel = 'Copied',
+  monospace = true,
+  ariaLabel,
+  className,
+  onCopy,
+  ref,
+  ...props
+}: CopyFieldProps) {
+  const [copied, setCopied] = useState(false);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const labelId = useId();
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) clearTimeout(timerRef.current);
+    };
+  }, []);
+
+  const handleCopy = useCallback(() => {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      void Promise.resolve(navigator.clipboard.writeText(value)).catch(() => {});
+    }
+    onCopy?.(value);
+    setCopied(true);
+    if (timerRef.current !== null) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => setCopied(false), 1800);
+  }, [value, onCopy]);
+
+  const field = (
+    <div
+      ref={label ? undefined : ref}
+      role="group"
+      aria-labelledby={label ? labelId : undefined}
+      aria-label={!label ? ariaLabel : undefined}
+      data-slot="copy-field"
+      data-copied={copied ? 'true' : undefined}
+      data-mono={monospace ? '' : undefined}
+      className={cx('nx-copy-field', !label && className)}
+      {...(!label ? props : undefined)}
+    >
+      <span className="nx-copy-field-value" title={value} data-mono={monospace ? '' : undefined}>
+        {value}
+      </span>
+      <Button
+        variant="secondary"
+        size="sm"
+        className="nx-copy-field-trigger"
+        data-copied={copied ? 'true' : undefined}
+        leadingIcon={<Icon name={copied ? 'check' : 'copy'} size={13} weight={copied ? 'bold' : 'regular'} />}
+        onClick={handleCopy}
+      >
+        {copied ? copiedLabel : copyLabel}
+      </Button>
+    </div>
+  );
+
+  if (!label) return field;
+
+  return (
+    <div ref={ref} aria-label={ariaLabel} className={cx('nx-copy-field-group', className)} {...props}>
+      <span id={labelId} className="nx-copy-field-label">
+        {label}
+      </span>
+      {field}
+    </div>
+  );
+}
+
+/** Hairline-bordered tinted read-only field with truncating text and an embedded Copy trigger that confirms for 1.8s. */
+export const CopyField = slotted('CopyField', DefaultCopyField);

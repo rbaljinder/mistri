@@ -23,6 +23,7 @@ export const say = defineMessages({
   resetsAt: 'Resets {time}',
   metersHeading: 'Usage meters',
   meterColumn: 'Meter',
+  utilizationColumn: 'Utilization',
   usedColumn: 'Used',
   limitColumn: 'Limit',
   resetColumn: 'Resets',
@@ -34,5 +35,6 @@ export const say = defineMessages({
   aiBudgetProgressLabel: 'AI daily spend budget utilization',
   aiBudgetExceeded: 'Limit reached',
   aiBudgetNearLimit: 'Near limit',
+  aiBudgetWithinCap: 'Within daily cap',
   usdAmount: '${amount}',
 });

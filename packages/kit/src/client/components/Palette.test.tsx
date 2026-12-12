@@ -171,9 +171,12 @@ test('in an app, rows the term finds ride below the named things and open as rec
   render(<Palette onClose={onClose} />);
   expect(screen.getByRole('combobox')).toHaveAttribute('placeholder', 'Search records, pages and commands…');
   await user.type(screen.getByRole('combobox'), 'north');
-  const hit = await screen.findByText('North yard');
+  const hit = await screen.findByRole('option', { name: 'North yard' });
   expect(screen.getByText('Site · 7')).toBeInTheDocument();
   expect(calls).toEqual(['site name contains "north" show name, id sort name']);
+  // Matching substring is highlighted with <mark class="palette-match"> and live count pill shows hit count.
+  expect(hit.querySelector('mark.palette-match')?.textContent).toBe('North');
+  expect(document.querySelector('.palette-count')?.textContent).toBe('1 record');
   // A record stands under Records and says its table in its line; the kind is no badge in an App.
   expect(hit.closest('[role="option"]')).toHaveAttribute('data-group', 'records');
   expect(hit.closest('[role="option"]')!.querySelector('.palette-kind')).toBeNull();
@@ -206,7 +209,7 @@ test('until the hits answer what is typed, only the rows it names can be lit and
   render(<Palette onClose={vi.fn()} />);
   const input = screen.getByRole('combobox');
   await user.type(input, 'yard');
-  await screen.findByText('North yard');
+  await screen.findByRole('option', { name: 'North yard' });
   await user.type(input, 'l');
   await vi.waitFor(() => expect(held.has('yardl')).toBe(true));
   const options = screen.getAllByRole('option');
@@ -364,8 +367,11 @@ test('the term is searched in every list the menu holds, not the first six, a fe
     expect.arrayContaining(['site', 't1', 't2', 't3', 't4', 't5', 't6', 't7']),
   );
   expect(most).toBeLessThanOrEqual(6);
-  // The nine it shows are one from each table before a second from any, so the last lists are not crowded out.
-  await screen.findByText('Yard of t7');
+  // Multiple resources group visually under per-resource headers with hit counts and preserve keyboard selection.
+  await screen.findByRole('option', { name: 'Yard of t7' });
+  expect(document.querySelector('.palette-count')?.textContent).toBe('8 records');
+  expect(screen.getByRole('group', { name: 'Sites' }).querySelector('.palette-group-count')?.textContent).toBe('1');
+  expect(screen.getByRole('group', { name: 'List 7' }).querySelector('.palette-group-count')?.textContent).toBe('1');
   expect(screen.queryByRole('note')).toBeNull();
 });
 
@@ -376,9 +382,10 @@ test('a word that names many rows in one list shows twenty of them, not the nine
   reply = () => ({ rows: Array.from({ length: 25 }, (_, at) => ({ id: at + 1, name: `Yard ${at + 1}` })) });
   render(<Palette onClose={vi.fn()} />);
   await user.type(screen.getByRole('combobox'), 'yard');
-  await screen.findByText('Yard 20');
+  await screen.findByRole('option', { name: 'Yard 20' });
   expect(screen.getByRole('group', { name: 'Records' }).querySelectorAll('[role="option"]')).toHaveLength(20);
-  expect(screen.queryByText('Yard 21')).toBeNull();
+  expect(document.querySelector('.palette-count')?.textContent).toBe('20 records');
+  expect(screen.queryByRole('option', { name: 'Yard 21' })).toBeNull();
 });
 
 test('a menu with more lists than one search asks says how many are searched', async () => {

@@ -13,6 +13,7 @@
 import { useCallback, useSyncExternalStore, type ReactNode } from 'react';
 import { BesideDetail } from '@mistriwork/kit/client/components/besideDetail.js';
 import { Modal } from '@mistriwork/ui/Modal.js';
+import './SplitListDetail.css';
 import { say } from '../copy/lists/components/SplitListDetail.js';
 
 const MOBILE_QUERY = '(max-width: 760px)';

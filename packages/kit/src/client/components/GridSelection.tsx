@@ -49,7 +49,7 @@ export function GridSelection({
   return (
     <>
       {/* At the foot of the rows it acts on, over them (features.css): choosing a row moves nothing. */}
-      <div className="grid-select-bar">
+      <div className="grid-select-bar" data-bulk-dock={selection.length > 0 ? 'active' : undefined}>
         <div className="grid-select-float">{bar}</div>
       </div>
       {keyed.length > 0 && (

@@ -73,6 +73,16 @@ export function RecordConflictDialog({
     void onApply(resolution);
   };
 
+  const autoMergedFields = useMemo(
+    () => [...diffResult.autoYours, ...diffResult.autoTheirs],
+    [diffResult.autoYours, diffResult.autoTheirs],
+  );
+  const autoMergedSummary = useMemo(() => {
+    if (!autoMergedFields.length) return null;
+    const labels = autoMergedFields.map((diff) => diff.label).join(', ');
+    return say('autoMergedSummary', { count: autoMergedFields.length, fields: labels });
+  }, [autoMergedFields]);
+
   const emptyWord = say('emptyValue');
   const subtitle =
     latestVersion !== undefined && latestVersion !== null && latestVersion !== ''
@@ -88,7 +98,17 @@ export function RecordConflictDialog({
 
       {diffResult.hasConflicts ? (
         <div className="record-conflict-toolbar">
-          <span className="record-conflict-count">{say('conflictCount', { count: diffResult.conflicts.length })}</span>
+          <div className="record-conflict-summary">
+            <span className="record-conflict-count">{say('conflictCount', { count: diffResult.conflicts.length })}</span>
+            {autoMergedSummary && (
+              <>
+                <span className="record-conflict-sep" aria-hidden="true">
+                  ·
+                </span>
+                <span className="record-conflict-auto-summary">{autoMergedSummary}</span>
+              </>
+            )}
+          </div>
           <div className="record-conflict-bulk">
             <Button variant="outline" size="sm" disabled={saving} onClick={() => setAllChoices('yours')}>
               {say('keepAllMine')}
@@ -132,23 +152,71 @@ export function RecordConflictDialog({
                       </Button>
                     </div>
                   </div>
-                  <div className="record-conflict-values">
-                    <div className={`record-conflict-card${choice === 'yours' ? ' is-selected' : ''}`} data-conflict-side="yours">
-                      <span className="record-conflict-card-label">{say('yourValue')}</span>
-                      <span className={`record-conflict-card-value${isEmptyValue(diff.yours) ? ' is-empty' : ''}`}>
-                        {formatConflictValue(diff.yours, emptyWord)}
-                      </span>
+                  <div className="record-conflict-field-body">
+                    <div className="record-conflict-values">
+                      <div
+                        className={`record-conflict-card${choice === 'yours' ? ' is-selected' : ''}`}
+                        data-conflict-side="yours"
+                        data-selected={choice === 'yours' ? 'true' : 'false'}
+                        onClick={() => {
+                          if (!saving) setFieldChoice(diff.field, 'yours');
+                        }}
+                      >
+                        <div className="record-conflict-card-head">
+                          <span className="record-conflict-card-label">{say('yourValue')}</span>
+                          <span className={`record-conflict-check${choice === 'yours' ? ' is-selected' : ''}`} aria-hidden="true">
+                            {choice === 'yours' && (
+                              <svg viewBox="0 0 12 12" width="10" height="10" focusable="false">
+                                <path
+                                  d="M2.5 6.2 4.9 8.6 9.5 3.6"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="1.8"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                />
+                              </svg>
+                            )}
+                          </span>
+                        </div>
+                        <span className={`record-conflict-card-value${isEmptyValue(diff.yours) ? ' is-empty' : ''}`}>
+                          {formatConflictValue(diff.yours, emptyWord)}
+                        </span>
+                      </div>
+                      <div
+                        className={`record-conflict-card${choice === 'theirs' ? ' is-selected' : ''}`}
+                        data-conflict-side="theirs"
+                        data-selected={choice === 'theirs' ? 'true' : 'false'}
+                        onClick={() => {
+                          if (!saving) setFieldChoice(diff.field, 'theirs');
+                        }}
+                      >
+                        <div className="record-conflict-card-head">
+                          <span className="record-conflict-card-label">{say('latestSavedValue')}</span>
+                          <span className={`record-conflict-check${choice === 'theirs' ? ' is-selected' : ''}`} aria-hidden="true">
+                            {choice === 'theirs' && (
+                              <svg viewBox="0 0 12 12" width="10" height="10" focusable="false">
+                                <path
+                                  d="M2.5 6.2 4.9 8.6 9.5 3.6"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="1.8"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                />
+                              </svg>
+                            )}
+                          </span>
+                        </div>
+                        <span className={`record-conflict-card-value${isEmptyValue(diff.theirs) ? ' is-empty' : ''}`}>
+                          {formatConflictValue(diff.theirs, emptyWord)}
+                        </span>
+                      </div>
                     </div>
-                    <div className={`record-conflict-card${choice === 'theirs' ? ' is-selected' : ''}`} data-conflict-side="theirs">
-                      <span className="record-conflict-card-label">{say('latestSavedValue')}</span>
-                      <span className={`record-conflict-card-value${isEmptyValue(diff.theirs) ? ' is-empty' : ''}`}>
-                        {formatConflictValue(diff.theirs, emptyWord)}
-                      </span>
+                    <div className="record-conflict-original" data-conflict-side="base">
+                      <span className="record-conflict-original-label">{say('originalValue')}:</span>
+                      <span className="record-conflict-original-value">{formatConflictValue(diff.base, emptyWord)}</span>
                     </div>
-                  </div>
-                  <div className="record-conflict-original" data-conflict-side="base">
-                    <span className="record-conflict-original-label">{say('originalValue')}:</span>
-                    <span className="record-conflict-original-value">{formatConflictValue(diff.base, emptyWord)}</span>
                   </div>
                 </div>
               );
@@ -192,7 +260,7 @@ export function RecordConflictDialog({
       )}
 
       <div className="record-conflict-footer">
-        <Button variant="ghost" disabled={saving} onClick={onCancel}>
+        <Button variant="outline" disabled={saving} onClick={onCancel}>
           {say('common.cancel')}
         </Button>
         <Button variant="primary" loading={saving} loadingLabel={say('saving')} onClick={handleApply}>

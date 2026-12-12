@@ -280,21 +280,22 @@
     height: 1.75rem;
     border-radius: var(--pill-radius, 999px);
     border: 1px solid var(--line);
-    background: var(--accent-soft);
+    background: var(--raised);
     overflow: hidden;
   }
 
   .nx-activity-avatar-fallback {
     font-size: var(--text-2xs);
-    font-weight: 650;
-    color: var(--accent-ink);
+    font-weight: 600;
+    color: var(--ink-muted);
+    letter-spacing: 0.02em;
   }
 
   .nx-activity-connector {
     flex: 1 1 auto;
     width: 1px;
     min-height: 0.875rem;
-    margin-block: var(--space-2);
+    margin-block: var(--space-1);
     background: var(--line);
   }
 
@@ -304,8 +305,21 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--space-3);
-    padding: var(--space-2) 0 var(--space-4h);
+    padding: var(--space-2) var(--space-2) var(--space-4h);
+    border-radius: var(--radius);
     font-size: var(--text-sm);
+
+    @media (hover: hover) {
+      &:hover {
+        background: color-mix(in srgb, var(--ink) 3%, transparent);
+      }
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .nx-activity-event-row {
+      transition: background-color var(--t-hover) var(--ease-out);
+    }
   }
 
   .nx-activity-event-title {
@@ -320,6 +334,7 @@
   .nx-activity-time {
     font-size: var(--text-xs);
     color: var(--ink-subtle);
+    font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
 

@@ -79,6 +79,7 @@ export function RecordPresence({ table, recordKey, mode = 'viewing', connection,
           </span>
         ))}
       </span>
+      <span className="record-presence-dot" aria-hidden="true" />
       <span className="record-presence-text">{text}</span>
     </span>
   );

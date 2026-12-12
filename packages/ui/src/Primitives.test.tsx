@@ -1,7 +1,7 @@
 /** The new standalone primitives: Switch, Tabs, Drawer, Popover, Avatar and Pagination. */
 import '@testing-library/jest-dom/vitest';
 import { afterEach, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { Switch, type SwitchProps } from './Switch.js';
 import { Tabs } from './Tabs.js';
@@ -13,6 +13,26 @@ import { Carousel } from './Carousel.js';
 import { Resizable } from './Resizable.js';
 import { ScrollArea } from './ScrollArea.js';
 import { Tooltip } from './Tooltip.js';
+import {
+  CopyField,
+  FileDropzone,
+  KpiStrip,
+  StatCard,
+  Stepper,
+  type CopyFieldProps,
+  type FileDropzoneProps,
+  type KpiStripProps,
+  type StatCardProps,
+  type StepperProps,
+  type StepperStep,
+} from './index.js';
+import {
+  CopyField as PrimitiveCopyField,
+  FileDropzone as PrimitiveFileDropzone,
+  KpiStrip as PrimitiveKpiStrip,
+  StatCard as PrimitiveStatCard,
+  Stepper as PrimitiveStepper,
+} from './primitives.js';
 
 afterEach(cleanup);
 
@@ -374,4 +394,203 @@ test('tabs start on the first tab that is not disabled', () => {
     />,
   );
   expect(screen.getByRole('tab', { name: 'Two' })).toHaveAttribute('aria-selected', 'true');
+});
+
+test('CopyField renders a labeled truncating field, copies to clipboard, confirms briefly for 1.8s, and is unified across exports', () => {
+  expect(CopyField).toBe(PrimitiveCopyField);
+  const propsCheck: CopyFieldProps = {
+    value: 'https://api.northstarops.io/v1/webhooks/wh_9f8a2c',
+    label: 'Webhook signing endpoint',
+    copyLabel: 'Copy',
+    copiedLabel: 'Copied',
+    monospace: true,
+    className: 'custom-copy',
+  };
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  const originalClipboard = navigator.clipboard;
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText },
+  });
+  vi.useFakeTimers();
+  try {
+    const onCopy = vi.fn();
+    const { container } = render(<CopyField {...propsCheck} onCopy={onCopy} />);
+    const group = screen.getByRole('group', { name: 'Webhook signing endpoint' });
+    expect(group).toHaveClass('nx-copy-field');
+    expect(container.firstElementChild).toHaveClass('nx-copy-field-group', 'custom-copy');
+    const valueEl = container.querySelector('.nx-copy-field-value')!;
+    expect(valueEl).toHaveTextContent(propsCheck.value);
+    expect(valueEl).toHaveAttribute('data-mono');
+
+    const trigger = screen.getByRole('button', { name: 'Copy' });
+    fireEvent.click(trigger);
+    expect(writeText).toHaveBeenCalledWith(propsCheck.value);
+    expect(onCopy).toHaveBeenCalledWith(propsCheck.value);
+    expect(screen.getByRole('button', { name: 'Copied' })).toHaveAttribute('data-copied', 'true');
+
+    act(() => {
+      vi.advanceTimersByTime(1799);
+    });
+    expect(screen.getByRole('button', { name: 'Copied' })).toBeInTheDocument();
+
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(screen.getByRole('button', { name: 'Copy' })).not.toHaveAttribute('data-copied');
+  } finally {
+    vi.useRealTimers();
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: originalClipboard,
+    });
+  }
+});
+
+test('CopyField supports omitting label, disabling monospace, custom labels, and missing clipboard', () => {
+  const originalClipboard = navigator.clipboard;
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: undefined,
+  });
+  const onCopy = vi.fn();
+  try {
+    const { container } = render(
+      <CopyField value="plain-token" monospace={false} copyLabel="Copy key" copiedLabel="Saved" className="bare-copy" onCopy={onCopy} />,
+    );
+    expect(container.firstElementChild).toHaveClass('nx-copy-field', 'bare-copy');
+    expect(container.querySelector('.nx-copy-field-value')).not.toHaveAttribute('data-mono');
+    fireEvent.click(screen.getByRole('button', { name: 'Copy key' }));
+    expect(onCopy).toHaveBeenCalledWith('plain-token');
+    expect(screen.getByRole('button', { name: 'Saved' })).toBeInTheDocument();
+  } finally {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: originalClipboard,
+    });
+  }
+});
+
+test('StatCard and KpiStrip render tabular figures, string deltas, secondary values, progress bars, and unified exports', () => {
+  expect(StatCard).toBe(PrimitiveStatCard);
+  expect(KpiStrip).toBe(PrimitiveKpiStrip);
+
+  const cardProps: StatCardProps = {
+    label: 'AI daily budget',
+    value: '$18.45',
+    secondaryValue: '/ $50',
+    percent: 37,
+    deltaTone: 'good',
+    caption: 'Resets at 00:00 UTC',
+    className: 'budget-stat',
+  };
+  const stripProps: KpiStripProps = {
+    columns: 3,
+    className: 'ops-strip',
+    children: null,
+  };
+
+  const { container } = render(
+    <KpiStrip columns={stripProps.columns} className={stripProps.className} ariaLabel="Key metrics">
+      <StatCard label="Monthly recurring revenue" value="$148,200" delta="+12.4%" deltaTone="good" />
+      <StatCard label="Open SLA breaches" value={2} delta="-60%" deltaTone="good" />
+      <StatCard {...cardProps} />
+    </KpiStrip>,
+  );
+
+  const strip = container.querySelector('[data-slot="kpi-strip"]')!;
+  expect(strip).toHaveClass('nx-kpi-strip', 'ops-strip');
+  expect(strip).toHaveAttribute('data-columns', '3');
+  expect(screen.getByText('$148,200')).toBeVisible();
+  expect(screen.getByText('+12.4%')).toBeVisible();
+  expect(screen.getByText('-60%')).toBeVisible();
+  expect(screen.getByText('$18.45')).toBeVisible();
+  expect(screen.getByText('/ $50')).toBeVisible();
+  expect(screen.getByText('37%')).toBeVisible();
+  expect(screen.getByText('Resets at 00:00 UTC')).toBeVisible();
+
+  const bar = screen.getByRole('progressbar', { name: 'AI daily budget' });
+  expect(bar).toHaveAttribute('aria-valuenow', '37');
+  expect(bar.querySelector('.nx-stat-progress-fill')).toHaveAttribute('data-tone', 'good');
+});
+
+test('Stepper renders connected numbered and checkmark steps from current index or explicit status', () => {
+  expect(Stepper).toBe(PrimitiveStepper);
+
+  const steps: readonly StepperStep[] = [
+    { id: 'upload', label: 'Upload file', description: 'Select CSV or XLSX' },
+    { id: 'map', label: 'Map columns', description: 'Match schema fields' },
+    { id: 'import', label: 'Import rows' },
+  ];
+  const propsCheck: StepperProps = {
+    steps,
+    current: 1,
+    ariaLabel: 'Import steps',
+    className: 'custom-stepper',
+  };
+
+  const { container, rerender } = render(<Stepper {...propsCheck} />);
+  const nav = screen.getByRole('navigation', { name: 'Import steps' });
+  expect(nav).toHaveClass('nx-stepper', 'custom-stepper');
+
+  const items = [...container.querySelectorAll('.nx-stepper-item')];
+  expect(items).toHaveLength(3);
+  expect(items[0]).toHaveAttribute('data-status', 'done');
+  expect(items[1]).toHaveAttribute('data-status', 'active');
+  expect(items[1]).toHaveAttribute('aria-current', 'step');
+  expect(items[2]).toHaveAttribute('data-status', 'upcoming');
+  expect(container.querySelectorAll('.nx-stepper-connector')).toHaveLength(2);
+  expect(screen.getByText('Match schema fields')).toBeVisible();
+
+  // Explicit per-step statuses override `current`.
+  rerender(
+    <Stepper
+      steps={[
+        { id: 'a', label: 'Draft', status: 'done' },
+        { id: 'b', label: 'Review', status: 'done' },
+        { id: 'c', label: 'Publish', status: 'active' },
+      ]}
+    />,
+  );
+  const updated = [...container.querySelectorAll('.nx-stepper-item')];
+  expect(updated[0]).toHaveAttribute('data-status', 'done');
+  expect(updated[1]).toHaveAttribute('data-status', 'done');
+  expect(updated[2]).toHaveAttribute('data-status', 'active');
+  expect(updated[2]).toHaveAttribute('aria-current', 'step');
+});
+
+test('FileDropzone renders accept format badges, filename readout, drag-over highlight, and invokes onFiles', () => {
+  expect(FileDropzone).toBe(PrimitiveFileDropzone);
+  const onFiles = vi.fn();
+  const propsCheck: FileDropzoneProps = {
+    label: 'Archive upload',
+    title: 'Drop .xlsx, .csv, or .pdf here',
+    accept: '.xlsx,.csv,.pdf',
+    acceptBadges: ['.xlsx', '.csv', '.pdf'],
+    buttonLabel: 'Choose file',
+    fileName: 'q4-ledger.csv',
+    onFiles,
+    className: 'custom-dropzone',
+  };
+
+  const { container } = render(<FileDropzone {...propsCheck} />);
+  expect(screen.getByText('Archive upload')).toBeVisible();
+  expect(screen.getByText('Drop .xlsx, .csv, or .pdf here')).toBeVisible();
+  expect(screen.getByText('.xlsx')).toBeVisible();
+  expect(screen.getByText('.csv')).toBeVisible();
+  expect(screen.getByText('.pdf')).toBeVisible();
+  expect(screen.getByText('q4-ledger.csv')).toBeVisible();
+  expect(screen.getByRole('button', { name: /Choose file/ })).toBeVisible();
+
+  const dropzone = container.querySelector('.nx-dropzone')!;
+  fireEvent.dragOver(dropzone);
+  expect(dropzone).toHaveAttribute('data-drag-over', 'true');
+  fireEvent.dragLeave(dropzone);
+  expect(dropzone).not.toHaveAttribute('data-drag-over');
+
+  const file = new File(['a,b\n1,2'], 'report.csv', { type: 'text/csv' });
+  const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+  fireEvent.change(input, { target: { files: [file] } });
+  expect(onFiles).toHaveBeenCalledTimes(1);
+  expect(onFiles.mock.calls[0]?.[0]?.[0]?.name).toBe('report.csv');
 });

@@ -4,6 +4,8 @@ import { defineMessages } from '@mistriwork/kit/client/messages.js';
 export const say = defineMessages({
   google: 'Google',
   or: 'or',
+  orContinueWith: 'or continue with',
+  enterYourPasswordPlaceholder: 'Enter your password',
   anAccountAlreadyUsesThisEmail: 'An account already uses this email address. Sign in instead.',
   enterAnEmailAddress: 'Enter an email address, like name@example.com.',
   useAtLeastCharacters: 'Use at least {min} characters.',

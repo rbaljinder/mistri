@@ -12,10 +12,15 @@
   box-sizing: border-box;
   border: 1px solid var(--field-edge, var(--line-control));
   border-radius: var(--field-radius, var(--radius));
-  background: transparent;
+  background: var(--surface);
+  box-shadow: var(--shadow-control);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .timeline-box { transition: border-color var(--t-hover) var(--ease-out); }
+  .timeline-box {
+    transition:
+      border-color var(--t-hover) var(--ease-out),
+      background var(--t-hover) var(--ease-out);
+  }
 }
 @media (hover: hover) and (pointer: fine) {
   .timeline-box:hover:not(:focus-within) {
@@ -29,7 +34,7 @@
 }
 /* An internal note is not a reply: its whole box wears the warning wash the Note segment wears. */
 .timeline-composer.is-note .timeline-box {
-  background: color-mix(in srgb, var(--status-warning) 8%, transparent);
+  background: color-mix(in srgb, var(--status-warning) 8%, var(--surface));
 }
 /* The plain box: no edge, no ring, no fill of its own, and a comfortable height (about four lines) before a word is typed. */
 .timeline-box .timeline-input {
@@ -59,6 +64,7 @@
 }
 /* Templates at the foot's start, Send at its end, inside the box under the words. */
 .timeline-box .timeline-composer-foot {
-  padding: var(--space-2) var(--space-2h) var(--space-2h);
+  padding: var(--space-2) var(--space-3) var(--space-2h);
+  border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
 }
 }

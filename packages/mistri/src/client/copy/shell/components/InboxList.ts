@@ -17,4 +17,6 @@ export const say = defineMessages({
   whenSomeoneRepliesToYouAssigns: 'When someone replies to you, assigns you something or acts on a record of yours, it is listed here.',
   markRead: 'Mark read',
   showOlder: 'Show older',
+  today: 'Today',
+  earlier: 'Earlier',
 });

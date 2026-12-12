@@ -7,26 +7,26 @@
 /* The column is 68rem up to a 1440px desk, then grows with the window to 80rem at 1920, as a wide App frame is: held
    at 68rem, a 1920px desk drew the page in its middle half, 450px of ground either side. At or under 1440 the clamp
    is its floor, so a laptop and a phone draw exactly what they did. */
-.front { width: min(var(--front-width, clamp(68rem, 40vw + 32rem, 80rem)), 100%); margin: 0 auto; padding: calc(var(--space-8) + var(--space-6)) var(--space-7) var(--space-8); overflow-wrap: anywhere; }
+.front { box-sizing: border-box; width: min(var(--front-width, clamp(68rem, 40vw + 32rem, 80rem)), 100%); margin: 0 auto; padding: calc(var(--space-8) + var(--space-6)) var(--space-7) var(--space-8); overflow-wrap: anywhere; }
 .front p { margin: 0; max-width: 65ch; line-height: 1.6; }
-.front .eyebrow { font: 500 var(--text-xs) var(--mono); letter-spacing: var(--track-caps); text-transform: uppercase; color: var(--ink-muted); }
+.front .eyebrow { font: 600 var(--text-xs) var(--mono); letter-spacing: var(--track-caps); text-transform: uppercase; color: var(--ink-muted); }
 /* The headline is the display step of the type scale (style.css), in the
    look's heading face at its heading weight. */
 .front h1 {
-  margin: 0; max-width: 22ch; font-family: var(--heading-font, var(--sans)); font-size: var(--type-display); line-height: 1.1;
-  font-weight: var(--heading-weight); letter-spacing: var(--track-display); text-wrap: balance;
+  margin: 0; max-width: 22ch; font-family: var(--heading-font, var(--sans)); font-size: var(--type-display); line-height: 1.08;
+  font-weight: var(--heading-weight); letter-spacing: var(--track-display); color: var(--ink); text-wrap: balance;
 }
-.front h2 { margin: 0; font: 600 calc(var(--text-xl) * 1.1)/1.25 var(--sans); letter-spacing: var(--track-title); text-wrap: balance; }
-.front h3, .front-items h2 { margin: 0 0 var(--space-2h); font: 600 var(--text-lg)/1.35 var(--sans); letter-spacing: 0; }
+.front h2 { margin: 0; font: 600 calc(var(--text-xl) * 1.1)/1.22 var(--heading-font, var(--sans)); letter-spacing: var(--track-title); color: var(--ink); text-wrap: balance; }
+.front h3, .front-items h2 { margin: 0 0 var(--space-2); font: 600 var(--text-lg)/1.32 var(--sans); letter-spacing: var(--track-title); color: var(--ink); }
 
-.front-hero { display: grid; gap: var(--space-5); padding-bottom: calc(var(--space-8) + var(--space-5)); }
+.front-hero { display: grid; gap: var(--space-5); padding-bottom: calc(var(--space-8) + var(--space-5)); min-width: 0; }
 .front-hero-text { display: grid; gap: var(--space-5); align-content: center; min-width: 0; }
 /* The facts under the headline, a dot between each two. A line that wraps
    starts with a fact, not a dot: every fact leads with its dot, and the list
    is drawn one dot's width to the left with that strip clipped, so the dot
    that would open a line falls outside it. */
 .front-highlights {
-  list-style: none; margin: 0 0 0 calc(-1 * var(--space-6)); padding: 0; display: flex; flex-wrap: wrap; clip-path: inset(0 0 0 var(--space-6));
+  list-style: none; margin: 0 0 0 calc(-1 * var(--space-6)); padding: 0; display: flex; flex-wrap: wrap; max-width: calc(100% + var(--space-6)); clip-path: inset(0 0 0 var(--space-6));
   color: var(--ink-muted); font: 500 var(--text-base) var(--sans);
 }
 .front-highlights li { white-space: nowrap; }
@@ -42,7 +42,7 @@
    book face's headline pushed the stat line's light ink onto the page, where
    it could not be read. The scrim is at its deepest across the words'
    column, however much of the hero that is. */
-.front-hero-media { overflow: hidden; border-radius: var(--panel-radius, var(--radius-lg, var(--radius))); background: var(--raised); min-width: 0; }
+.front-hero-media { overflow: hidden; border: 1px solid var(--line); border-radius: var(--panel-radius, var(--radius-lg, var(--radius))); background: var(--raised); min-width: 0; }
 .front-hero-media img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .front-hero-split { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: var(--section-seam); align-items: center; }
 .front-hero-split .front-hero-media { grid-column: 2; grid-row: 1; aspect-ratio: 4 / 3; }
@@ -59,7 +59,7 @@
 }
 .front-hero-overlay { grid-template-columns: minmax(0, 1fr); container: front-hero / inline-size; }
 .front-hero-overlay .front-hero-media, .front-hero-overlay .front-hero-text { grid-column: 1; grid-row: 1; }
-.front-hero-overlay .front-hero-media { position: relative; align-self: stretch; }
+.front-hero-overlay .front-hero-media { position: relative; align-self: stretch; border-color: transparent; }
 .front-hero-overlay .front-hero-media img { position: absolute; inset: 0; }
 .front-hero-overlay .front-hero-media::after {
   content: ''; position: absolute; inset: 0;
@@ -77,55 +77,65 @@
    "Show vehicles" in the photo's white on white read as plain text. */
 .front-hero-overlay .front-hero-text .front-action-primary { background: var(--lightbox-ink); color: var(--lightbox-ground); border-color: transparent; }
 @media (hover: hover) { .front-hero-overlay .front-hero-text .front-action-primary:hover { background: color-mix(in srgb, var(--lightbox-ink) 82%, var(--lightbox-ground)); } }
-.front-hero-overlay .front-hero-text .front-action-secondary { color: var(--lightbox-ink); border-color: var(--lightbox-line); }
+.front-hero-overlay .front-hero-text .front-action-secondary { background: transparent; color: var(--lightbox-ink); border-color: var(--lightbox-line); }
 @media (hover: hover) { .front-hero-overlay .front-hero-text .front-action-secondary:hover { background: var(--lightbox-line); border-color: var(--lightbox-ink); } }
 .front-hero-overlay .front-hero-search { grid-row: 2; position: relative; z-index: 1; margin: calc(-1 * var(--space-8)) var(--space-7) 0; }
 .front-hero-overlay .front-hero-search .front-search-form { box-shadow: var(--shadow-pop); }
-.front-lede { font-size: var(--text-lg); color: var(--ink-muted); }
-.front-hero .front-actions { margin-top: var(--space-4); }
-.front-actions { display: flex; flex-wrap: wrap; gap: var(--space-4); }
+.front-lede { font-size: var(--text-lg); line-height: 1.55; max-width: 56ch; color: var(--ink-muted); }
+.front-hero .front-actions { margin-top: var(--space-3); }
+.front-actions { display: flex; flex-wrap: wrap; gap: var(--space-3h); }
 .front-action {
   display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 var(--space-5);
   border: 1px solid transparent; border-radius: var(--control-radius, var(--radius));
-  font: 500 var(--text-md) var(--sans); text-decoration: none;
+  font: 600 var(--text-md) var(--sans); text-decoration: none; box-shadow: var(--shadow-control);
 }
 .front-action-primary { background: var(--primary, var(--accent)); color: var(--on-primary, var(--on-accent)); }
 
-.front-action-secondary { background: transparent; color: var(--ink); border-color: var(--line-strong); }
+.front-action-secondary { background: var(--surface); color: var(--ink); border-color: var(--line-strong); }
 
 .front a:focus-visible, .front summary:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; }
 @media (prefers-reduced-motion: no-preference) {
   /* Hover is colour, 120ms, and nothing else. */
-  .front-action { transition: background-color var(--t-hover) var(--ease-out), border-color var(--t-hover) var(--ease-out); }
+  .front-action { transition: background-color var(--t-hover) var(--ease-out), border-color var(--t-hover) var(--ease-out), color var(--t-hover) var(--ease-out); }
+  .front-questions .accordion-trigger { transition: color var(--t-hover) var(--ease-out); }
 }
 
 /* The 40px-and-up seam between sections is the hierarchy. */
-.front-section { display: grid; gap: var(--space-6); padding: var(--space-8) 0; border-top: 1px solid var(--line); }
+.front-section { display: grid; gap: var(--space-6); padding: var(--space-8) 0; border-top: 1px solid var(--line); min-width: 0; }
 .front-section > p { color: var(--ink-muted); }
-.front-items { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: var(--space-7) var(--section-seam); }
+.front-items { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr)); gap: var(--space-5); }
+:is(.front-items > li, .front-questions, .front-callToAction, .front-search .front-search-form, .front-hero-search .front-search-form) {
+  min-width: 0; border: 1px solid var(--line); border-radius: var(--radius-card, var(--radius));
+  background: var(--surface); box-shadow: var(--shadow-control);
+}
+.front-items > li { display: grid; align-content: start; gap: var(--space-2); padding: var(--space-6); }
 .front-items p { color: var(--ink-muted); }
 .front-steps .front-items { counter-reset: front-step; }
 .front-steps .front-items > li { counter-increment: front-step; }
 .front-steps .front-items > li::before {
-  content: counter(front-step, decimal-leading-zero); display: block;
-  margin-bottom: var(--space-4); padding-bottom: var(--space-3h); border-bottom: 1px solid var(--line);
-  font: 500 var(--text-base) var(--mono); letter-spacing: .04em; color: var(--accent-ink);
+  content: counter(front-step, decimal-leading-zero); display: inline-flex; align-items: center; justify-content: center; justify-self: start;
+  min-width: 28px; height: 28px; padding: 0 var(--space-2h); margin-bottom: var(--space-3); border-radius: 999px;
+  background: var(--accent-soft); font: 600 var(--text-xs)/1 var(--mono); letter-spacing: var(--track-caps); color: var(--accent-ink, var(--accent));
 }
 .front-prose { display: grid; gap: var(--space-4h); }
 
-/* The questions are the house accordion (page.css), held to the prose measure. */
-.front-questions { max-width: 65ch; }
-.front-questions .accordion-trigger { font-weight: 500; padding: var(--space-5) 0; }
-.front-answer { display: grid; gap: var(--space-4); color: var(--ink-muted); }
+/* The questions are the house accordion (page.css), held to the prose measure inside a crisp hairline frame. */
+.front-questions { max-width: 65ch; width: 100%; box-sizing: border-box; padding: 0 var(--space-6); }
+.front-questions .accordion-trigger { font-weight: 600; padding: var(--space-5) 0; }
+.front-answer { display: grid; gap: var(--space-4); padding-bottom: var(--space-4); color: var(--ink-muted); }
+
+/* Editorial call-to-action band framed with a quiet hairline card. */
+.front-callToAction { padding: var(--space-7); border-radius: var(--radius-lg, var(--radius)); }
+.front-section + .front-callToAction { margin-top: var(--space-5); }
 
 /* A search straight under the hero is part of it: one box, the page's one
    form, its fields in a row that wraps, the call to action at the end. */
 .front-search .front-search-form, .front-hero-search .front-search-form {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: var(--space-5) var(--field-gap);
-  padding: var(--field-gap); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface);
+  padding: var(--field-gap);
 }
 .front-hero + .front-search { border-top: 0; padding-top: 0; margin-top: calc(-1 * var(--space-5)); }
-.front-search-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: var(--space-4h) var(--space-5); min-width: 0; }
+.front-search-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr)); gap: var(--space-4h) var(--space-5); min-width: 0; }
 .front-search-field { display: grid; gap: var(--space-2h); min-width: 0; }
 .front-search-label { font: 500 var(--text-sm) var(--sans); color: var(--ink-muted); }
 /* A text box and a Select in one row are one kind of field: the same edge,
@@ -147,7 +157,7 @@
 .front-links a { color: var(--link); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .front-contact .front-links a { font-size: var(--text-md); }
 
-.front-footer { display: grid; gap: var(--space-4); padding-top: var(--space-7); border-top: 1px solid var(--line); color: var(--ink-muted); font-size: var(--text-base); }
+.front-footer { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-4) var(--space-6); padding-top: var(--space-7); border-top: 1px solid var(--line); color: var(--ink-muted); font-size: var(--text-base); min-width: 0; }
 .front-footer .front-links { gap: var(--space-3) var(--field-gap); }
 
 body.landing-mode .sidebar, body.landing-mode .sidebar-reveal, body.landing-mode #topnav, body.landing-mode .querybar,
@@ -156,13 +166,18 @@ body.landing-mode .brand { min-width: 0; max-width: 100%; pointer-events: none; 
 
 @media (hover: hover) {
   .front-action-primary:hover { background: color-mix(in srgb, var(--primary, var(--accent)) 86%, var(--ink)); }
-  .front-action-secondary:hover { background: var(--surface); border-color: var(--ink-muted); }
+  .front-action-secondary:hover { background: var(--raised); border-color: var(--ink-muted); }
+  .front-questions .accordion-trigger:hover { color: var(--accent-ink, var(--accent)); }
 }
 @media (max-width: 600px) {
-  .front { padding: var(--section-seam) var(--space-5) var(--space-7); }
+  .front { padding: var(--section-seam) var(--space-5) max(var(--space-7), env(safe-area-inset-bottom)); }
   .front-lede { font-size: var(--text-lg); }
-  .front-hero { padding-bottom: var(--space-8); }
+  .front-hero { padding-bottom: var(--space-7); }
+  .front-highlights li { white-space: normal; overflow-wrap: anywhere; }
   .front-section { padding: var(--section-seam) 0; }
+  .front-items > li { padding: var(--space-5); }
+  .front-questions { padding: 0 var(--space-4); }
+  .front-callToAction { padding: var(--space-5); }
   .front-action { flex: 1 1 100%; }
   .front-search .front-search-form, .front-hero-search .front-search-form { grid-template-columns: minmax(0, 1fr); padding: var(--space-5); }
   /* A phone reads the photo first and the words under it, on the page's own ground. */
@@ -173,7 +188,7 @@ body.landing-mode .brand { min-width: 0; max-width: 100%; pointer-events: none; 
   .front-hero-overlay .front-hero-media::after { display: none; }
   .front-hero-overlay .front-hero-text { max-width: none; min-height: 0; padding: 0; color: var(--ink); }
   .front-hero-overlay .eyebrow, .front-hero-overlay .front-lede, .front-hero-overlay .front-highlights { color: var(--ink-muted); }
-  .front-hero-overlay .front-hero-text .front-action-secondary { color: var(--ink); border-color: var(--line-strong); }
+  .front-hero-overlay .front-hero-text .front-action-secondary { background: var(--surface); color: var(--ink); border-color: var(--line-strong); }
   /* Under the photo, on the page's ground, the primary is the page's again. */
   .front-hero-overlay .front-hero-text .front-action-primary { background: var(--primary, var(--accent)); color: var(--on-primary, var(--on-accent)); }
   @media (hover: hover) { .front-hero-overlay .front-hero-text .front-action-primary:hover { background: color-mix(in srgb, var(--primary, var(--accent)) 86%, var(--ink)); } }

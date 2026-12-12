@@ -216,4 +216,42 @@ describe('RecordConflictDialog', () => {
       hasChangesToSave: true,
     });
   });
+
+  test('supports clicking side-by-side diff cards directly and summarizes auto-merged fields in toolbar', () => {
+    const onApply = vi.fn<(resolution: RecordConflictResolution) => void>();
+
+    render(
+      <RecordConflictDialog
+        tableName="ticket"
+        base={base}
+        yours={yours}
+        theirs={theirs}
+        fieldLabels={fieldLabels}
+        versionColumn="version"
+        latestVersion={2}
+        onApply={onApply}
+        onCancel={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('2 auto-merged fields (Notes, Priority)')).toBeInTheDocument();
+
+    const titleField = document.querySelector('[data-conflict-field="title"]') as HTMLElement;
+    const theirsCard = titleField.querySelector('[data-conflict-side="theirs"]') as HTMLElement;
+    const yoursCard = titleField.querySelector('[data-conflict-side="yours"]') as HTMLElement;
+    expect(yoursCard).toHaveAttribute('data-selected', 'true');
+    expect(theirsCard).toHaveAttribute('data-selected', 'false');
+
+    fireEvent.click(theirsCard);
+    expect(theirsCard).toHaveAttribute('data-selected', 'true');
+    expect(yoursCard).toHaveAttribute('data-selected', 'false');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Apply & save' }));
+    expect(onApply).toHaveBeenCalledWith({
+      values: { notes: 'My note', summary: 'My summary' },
+      expected: { notes: 'Original note', summary: 'Saved summary' },
+      resolved: { notes: 'My note', priority: 'high', title: 'Saved title', summary: 'My summary' },
+      hasChangesToSave: true,
+    });
+  });
 });

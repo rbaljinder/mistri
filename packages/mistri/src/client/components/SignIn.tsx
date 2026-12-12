@@ -83,6 +83,45 @@ const MARKS: Record<string, ReactNode> = {
     </>
   ),
 };
+const METHOD_ICONS: Record<'passkey' | 'magic' | 'otp', ReactNode> = {
+  passkey: (
+    <>
+      <circle cx="8.5" cy="15.5" r="4.25" fill="none" stroke="currentColor" strokeWidth="1.75" />
+      <path
+        d="M11.6 12.4L20 4M17.5 6.5L20 9M15 9l2 2"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </>
+  ),
+  magic: (
+    <>
+      <path
+        d="M10 13a5 5 0 0 0 7.07 0l2.12-2.12a5 5 0 0 0-7.07-7.07L10.5 5.43"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+      />
+      <path
+        d="M14 11a5 5 0 0 0-7.07 0L4.81 13.12a5 5 0 1 0 7.07 7.07l1.6-1.6"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+      />
+    </>
+  ),
+  otp: (
+    <>
+      <rect x="3" y="5" width="18" height="14" rx="2" fill="none" stroke="currentColor" strokeWidth="1.75" />
+      <path d="M4 7l8 5.5L20 7" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
+    </>
+  ),
+};
 /** A picture this much wider than tall is a wordmark, and stays over the heading; a squarer one is a mark, and sits beside it. */
 const WORDMARK_RATIO = 1.25;
 
@@ -564,6 +603,9 @@ export function SignIn({
   const listed = info.providers.filter((provider) => provider !== 'email' && !TENANT_PROVIDERS.includes(provider));
   const organizations = info.providers.some((provider) => TENANT_PROVIDERS.includes(provider));
   const showPasskey = mode === 'in' && Boolean(info.passkey);
+  const showMagicLink = mode === 'in' && Boolean(info.magicLink);
+  const showEmailOtp = mode === 'in' && Boolean(info.emailOtp);
+  const hasAltMethods = showPasskey || showMagicLink || showEmailOtp;
 
   return (
     <div className="signin">
@@ -588,7 +630,7 @@ export function SignIn({
           </p>
         )}
         {lead && !notice && (mode === 'in' || mode === 'up') && <p className="signin-notice">{lead}</p>}
-        {(mode === 'in' || mode === 'up') && (listed.length > 0 || organizations || showPasskey) && (
+        {(mode === 'in' || mode === 'up') && (listed.length > 0 || organizations) && (
           <div className="signin-social-row">
             {listed.map((provider) => (
               <Button
@@ -613,25 +655,10 @@ export function SignIn({
                 {say('workEmail')}
               </Button>
             )}
-            {showPasskey && (
-              <Button
-                variant="secondary"
-                size="lg"
-                block
-                className="signin-social"
-                loading={passkeySignIn.isPending}
-                onClick={() => {
-                  setFormProblem('');
-                  passkeySignIn.mutate();
-                }}
-              >
-                {say('signInWithPasskey')}
-              </Button>
-            )}
           </div>
         )}
         {/* "or", on a rule, only where both ways in are offered: another account first, the App's own under it. */}
-        {email && (mode === 'in' || mode === 'up') && (listed.length > 0 || organizations || showPasskey) && (
+        {email && (mode === 'in' || mode === 'up') && (listed.length > 0 || organizations) && (
           <p className="signin-or">
             <span>{say('or')}</span>
           </p>
@@ -679,6 +706,13 @@ export function SignIn({
               id="signin-password"
               problem={problems.password}
               hint={mode === 'up' ? say('atLeastCharacters', { min: MIN_PASSWORD }) : undefined}
+              labelAside={
+                mode === 'in' ? (
+                  <Button variant="ghost" className="signin-forgot" onClick={() => go('forgot')}>
+                    {say('forgotPassword')}
+                  </Button>
+                ) : undefined
+              }
             >
               {(control) => (
                 <span className="signin-secret">
@@ -690,6 +724,7 @@ export function SignIn({
                     data-slot="input"
                     className="signin-input"
                     autoComplete={mode === 'up' ? 'new-password' : 'current-password'}
+                    placeholder={mode === 'in' ? say('enterYourPasswordPlaceholder') : undefined}
                     required
                     onInput={clear('password')}
                     onKeyDown={readCapsLock}
@@ -725,12 +760,50 @@ export function SignIn({
             <Button variant="primary" size="lg" block type="submit" className="signin-submit" loading={credentials.isPending}>
               {mode === 'up' ? say('createAccount') : say('common.signIn')}
             </Button>
-            {mode === 'in' && (
-              <Button variant="ghost" className="signin-forgot" onClick={() => go('forgot')}>
-                {say('forgotPassword')}
+          </form>
+        )}
+        {hasAltMethods && (email || listed.length > 0 || organizations) && (
+          <p className="signin-or">
+            <span>{say('orContinueWith')}</span>
+          </p>
+        )}
+        {hasAltMethods && (
+          <div className="signin-methods">
+            {showPasskey && (
+              <Button
+                variant="secondary"
+                size="lg"
+                block
+                className="signin-social signin-method"
+                loading={passkeySignIn.isPending}
+                onClick={() => {
+                  setFormProblem('');
+                  passkeySignIn.mutate();
+                }}
+              >
+                <svg className="signin-method-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                  {METHOD_ICONS.passkey}
+                </svg>
+                {say('signInWithPasskey')}
               </Button>
             )}
-          </form>
+            {showMagicLink && (
+              <Button variant="secondary" size="lg" block className="signin-social signin-method" onClick={() => go('magic')}>
+                <svg className="signin-method-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                  {METHOD_ICONS.magic}
+                </svg>
+                {say('magicLinkButton')}
+              </Button>
+            )}
+            {showEmailOtp && (
+              <Button variant="secondary" size="lg" block className="signin-social signin-method" onClick={() => go('otp')}>
+                <svg className="signin-method-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                  {METHOD_ICONS.otp}
+                </svg>
+                {say('emailOtpButton')}
+              </Button>
+            )}
+          </div>
         )}
         {mode === 'forgot' &&
           (info.reset === 'link' ? (
@@ -935,16 +1008,6 @@ export function SignIn({
         {(mode === 'forgot' || mode === 'reset' || mode === 'work' || mode === 'magic' || mode === 'otp' || mode === 'twoFactor') && (
           <Button variant="ghost" className="signin-flip" onClick={() => go('in')}>
             {say('common.backToSign')}
-          </Button>
-        )}
-        {mode === 'in' && info.magicLink && (
-          <Button variant="ghost" className="signin-flip" onClick={() => go('magic')}>
-            {say('magicLinkButton')}
-          </Button>
-        )}
-        {mode === 'in' && info.emailOtp && (
-          <Button variant="ghost" className="signin-flip" onClick={() => go('otp')}>
-            {say('emailOtpButton')}
           </Button>
         )}
         {claims && (mode === 'in' || mode === 'up') && (

@@ -1,0 +1,105 @@
+/* Sharper sticky header rhythm and field scan hierarchy for PeekPanel (PeekPanel.tsx). */
+@layer components {
+  .peekpanel-glance .peekpanel-head {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-4) var(--space-5);
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+  }
+
+  .peekpanel-glance .peekpanel-title {
+    margin: 0;
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font: 600 var(--text-lg)/1.3 var(--sans);
+    letter-spacing: var(--track-title);
+    color: var(--ink);
+  }
+
+  .peekpanel-glance .peekpanel-open {
+    flex: none;
+    min-height: var(--control-h-sm);
+    padding: 0 var(--space-3);
+    border-radius: var(--radius);
+    font: 500 var(--text-sm)/1.2 var(--sans);
+    color: var(--ink-muted);
+  }
+
+  .peekpanel-glance .peekpanel-close {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: var(--radius);
+    background: transparent;
+    color: var(--ink-muted);
+    font-size: var(--text-xl);
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .peekpanel-glance .peekpanel-body {
+    padding: var(--space-5);
+  }
+
+  .peekpanel-glance .peekpanel-fields {
+    display: grid;
+    gap: var(--space-4) var(--field-gap);
+    grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  }
+
+  .peekpanel-glance .peekpanel-fields .field {
+    gap: var(--space-1h);
+    padding-bottom: var(--space-3);
+    border-bottom: 1px solid color-mix(in srgb, var(--line) 65%, transparent);
+  }
+
+  .peekpanel-glance .peekpanel-fields dt {
+    margin: 0;
+    font: 600 var(--text-xs)/1.3 var(--sans);
+    letter-spacing: 0.02em;
+    color: var(--ink-muted);
+  }
+
+  .peekpanel-glance .peekpanel-fields dd {
+    margin: 0;
+    min-width: 0;
+    font: 400 var(--text-base)/1.45 var(--sans);
+    color: var(--ink);
+    overflow-wrap: anywhere;
+  }
+
+  @media (hover: hover) {
+    .peekpanel-glance .peekpanel-open:hover {
+      background: var(--raised);
+      color: var(--ink);
+    }
+
+    .peekpanel-glance .peekpanel-close:hover {
+      background: var(--raised);
+      border-color: var(--line);
+      color: var(--ink);
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .peekpanel-glance .peekpanel-open,
+    .peekpanel-glance .peekpanel-close {
+      transition:
+        background var(--t-hover) var(--ease-out),
+        border-color var(--t-hover) var(--ease-out),
+        color var(--t-hover) var(--ease-out);
+    }
+  }
+}

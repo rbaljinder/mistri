@@ -1,9 +1,15 @@
 /* Lazy-loaded styles for TenantKnowledge.tsx; uses Mistri design tokens and @layer components. */
 @layer components {
-  .knowledge-mode-tabs {
-    display: flex;
+  .tk-mode-tabs {
+    display: inline-flex;
     flex-wrap: wrap;
-    gap: var(--space-2);
+    align-items: center;
+    gap: var(--space-1);
+    padding: var(--space-1);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface-2, var(--raised));
+    justify-self: start;
   }
 
   .knowledge-dropzone {
@@ -12,14 +18,21 @@
     justify-items: center;
     text-align: center;
     padding: var(--space-5);
-    border: 1px dashed var(--line);
+    border: 1px dashed var(--line-strong);
     border-radius: var(--radius);
-    background: var(--surface);
+    background: var(--surface-2, var(--raised));
     cursor: pointer;
   }
 
+  @media (prefers-reduced-motion: no-preference) {
+    .knowledge-dropzone {
+      transition: border-color var(--t-hover) var(--ease-out), background-color var(--t-hover) var(--ease-out);
+    }
+  }
+
   .knowledge-dropzone[data-dragging='true'] {
-    border-color: var(--ink);
+    border-color: var(--accent);
+    background: var(--accent-soft);
   }
 
   @media (hover: hover) {
@@ -36,54 +49,66 @@
     clip-path: inset(50%);
   }
 
-  .knowledge-doc-list {
+  .knowledge-quota-grid {
     display: grid;
-    gap: var(--space-3);
+    gap: var(--space-4);
   }
 
-  .knowledge-doc-row {
+  .knowledge-quota-item {
     display: grid;
     gap: var(--space-2);
-    padding: var(--space-3) 0 0;
-    border-top: 1px solid var(--line);
   }
 
-  .knowledge-doc-head {
+  .knowledge-quota-row {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
+    align-items: baseline;
     justify-content: space-between;
-    gap: var(--space-2);
+    gap: var(--space-3);
+    font-size: var(--text-base);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .knowledge-quota-row strong {
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .knowledge-quota-row span {
+    color: var(--ink-muted);
+    font-size: var(--text-sm);
+  }
+
+  .knowledge-doc-cell {
+    display: grid;
+    gap: var(--space-1);
+    min-width: 0;
   }
 
   .knowledge-doc-title {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2);
+    font-weight: 600;
+    color: var(--ink);
   }
 
   .knowledge-doc-meta {
     margin: 0;
     color: var(--ink-muted);
     font-size: var(--text-sm);
+    overflow-wrap: anywhere;
   }
 
   .knowledge-doc-preview {
     margin: 0;
     color: var(--ink-muted);
-    font-size: var(--text-base);
+    font-size: var(--text-sm);
+    overflow-wrap: anywhere;
   }
 
   .knowledge-confirm {
-    display: flex;
+    display: inline-flex;
     flex-wrap: wrap;
     align-items: center;
+    justify-content: flex-end;
     gap: var(--space-2);
-  }
-
-  .knowledge-quota-grid {
-    display: grid;
-    gap: var(--space-3);
+    white-space: normal;
   }
 }

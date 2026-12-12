@@ -5,7 +5,7 @@
  * key the operation store keeps, for one record or a queue's selection.
  */
 import { ownedBy } from '@mistriwork/kit/client/requestIdentity.js';
-import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AppCommandAction } from '../../shared/app.js';
 import { interpolateConfirm } from '../../shared/appMachine.js';
@@ -239,6 +239,18 @@ export function CommandForm({
      whose answer, arriving after the unmount, failed as "no longer current" and stood in the cache as the answer a
      form opened again at once was handed: "The record could not be prepared". */
   const closed = useRef(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const [focusInvalidTick, setFocusInvalidTick] = useState(0);
+  useLayoutEffect(() => {
+    if (focusInvalidTick === 0) return;
+    const formEl = formRef.current;
+    if (!formEl) return;
+    const invalid = formEl.querySelector<HTMLElement>('[aria-invalid="true"]');
+    if (!invalid) return;
+    const focusable =
+      'input:not(:disabled),select:not(:disabled),textarea:not(:disabled),button:not(:disabled),[tabindex]:not([tabindex="-1"])';
+    (invalid.matches(focusable) ? invalid : (invalid.querySelector<HTMLElement>(focusable) ?? invalid)).focus();
+  }, [focusInvalidTick]);
   const current = () => {
     try {
       return (
@@ -568,6 +580,7 @@ export function CommandForm({
   const drawnNames = new Set(drawn.map((field) => field.name));
   const form = (
     <form
+      ref={formRef}
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
@@ -578,14 +591,7 @@ export function CommandForm({
           /* Do not duplicate a drawn field-level error in the form footer; only surface undrawn field problems there. */
           const undrawnProblem = Object.entries(found).find(([path]) => !drawnNames.has(path.split(/[.[]/)[0] ?? ''))?.[1] ?? '';
           setProblem(undrawnProblem);
-          const formEl = event.currentTarget;
-          requestAnimationFrame(() => {
-            const invalid = formEl.querySelector<HTMLElement>('[aria-invalid="true"]');
-            if (!invalid) return;
-            const focusable =
-              'input:not(:disabled),select:not(:disabled),textarea:not(:disabled),button:not(:disabled),[tabindex]:not([tabindex="-1"])';
-            (invalid.matches(focusable) ? invalid : (invalid.querySelector<HTMLElement>(focusable) ?? invalid)).focus();
-          });
+          setFocusInvalidTick((n) => n + 1);
           return;
         }
         try {

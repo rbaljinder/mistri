@@ -24,32 +24,105 @@
    height is its words'; a picture fills the right column behind them and is clipped to the corner, so a picture
    arriving moves nothing. */
 .page-section.dash-banner {
-  position: relative; overflow: hidden; padding: var(--field-gap) var(--space-6);
-  border: var(--panel-border-width, 1px) solid color-mix(in srgb, var(--accent) 14%, var(--line)); border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
+  position: relative; overflow: hidden; padding: var(--space-4h) var(--space-5);
+  border: var(--panel-border-width, 1px) solid var(--line);
+  border-inline-start: 3px solid var(--accent);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
 }
 .page-section.dash-banner:has(.has-image) { padding-right: 0; padding-block: 0; }
 .dashboard-note.is-banner { max-width: none; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; }
 .dashboard-note.is-banner.has-image { grid-template-columns: minmax(0, 1fr) minmax(0, 34%); min-height: 148px; }
 .dashboard-note.is-banner.has-image .dashboard-note-words { padding-block: var(--field-gap); padding-right: var(--space-6); }
 .dashboard-note-words { min-width: 0; max-width: 46rem; }
+/* Without an image, align copy on the left and the primary action cleanly on the right so no half-row sits empty. */
+.dashboard-note.is-banner:not(.has-image) .dashboard-note-words {
+  max-width: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--space-6);
+  row-gap: var(--space-1h);
+}
+.dashboard-note.is-banner:not(.has-image) .dashboard-note-words > :not(.dashboard-note-action) {
+  grid-column: 1;
+  justify-self: start;
+}
+.dashboard-note.is-banner:not(.has-image) .dashboard-note-action {
+  grid-column: 2;
+  grid-row: 1 / span 4;
+  align-self: center;
+  justify-self: end;
+  margin-top: 0;
+  white-space: nowrap;
+}
+.page-section.dash-note .dashboard-note.is-callout {
+  border: 1px solid var(--line);
+  border-inline-start: 3px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
 .dashboard-note-picture { position: relative; align-self: stretch; }
 .dashboard-note-picture > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .dashboard-note-eyebrow {
-  display: inline-block; margin-bottom: var(--space-3); padding: var(--space-1) var(--space-3); border-radius: var(--radius-item);
-  background: color-mix(in srgb, var(--accent) 12%, var(--surface)); color: var(--accent-ink);
-  font: 600 var(--text-xs)/16px var(--sans); letter-spacing: 0.01em;
+  display: inline-flex; align-items: center; gap: var(--space-1h); margin-bottom: var(--space-1); padding: var(--space-1) var(--space-2h);
+  border-radius: var(--pill-radius, 999px);
+  background: color-mix(in srgb, var(--accent) 11%, var(--surface)); color: var(--accent-ink);
+  font: 600 var(--text-xs)/1.3 var(--sans); letter-spacing: 0.01em;
 }
-.dashboard-note.is-banner .dashboard-note-title { font-size: var(--text-xl); line-height: 1.3; }
-.dashboard-note.is-banner .dashboard-note-text { margin-top: var(--space-2h); font-size: var(--text-base); }
-.dashboard-note.is-banner .dashboard-note-action { gap: var(--space-2h); margin-top: var(--space-4h); }
-/* On a phone the picture leads, a band over the words. */
+.dashboard-note.is-banner .dashboard-note-title { font-size: var(--text-lg); line-height: 1.3; }
+.dashboard-note.is-banner .dashboard-note-text { margin-top: var(--space-1); font-size: var(--text-base); }
+.dashboard-note.is-banner .dashboard-note-action { gap: var(--space-2h); margin-top: var(--space-4); }
+/* On a phone the picture leads, a band over the words, and the banner action stacks cleanly under the copy. */
 @media (max-width: 720px) {
   .page-section.dash-banner:has(.has-image) { padding: 0; }
   .dashboard-note.is-banner.has-image { grid-template-columns: minmax(0, 1fr); }
-  .dashboard-note.is-banner.has-image .dashboard-note-words { padding: var(--space-5) var(--space-5) var(--space-5); }
+  .dashboard-note.is-banner.has-image .dashboard-note-words { padding: var(--space-5); }
+  .dashboard-note.is-banner:not(.has-image) .dashboard-note-words { grid-template-columns: minmax(0, 1fr); }
+  .dashboard-note.is-banner:not(.has-image) .dashboard-note-action {
+    grid-column: 1;
+    grid-row: auto;
+    justify-self: start;
+    margin-top: var(--space-3);
+  }
   .dashboard-note-picture { order: -1; height: 120px; }
 }
+
+/* KPI strip framing & chart/section card rhythm (looks in @layer look may still restyle). */
+.dash-body > .page-section:not(.dash-strip, .dash-cards-section, .dash-banner, .dash-custom) {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  padding: var(--space-4h) var(--space-5);
+}
+.dash-strip .home-cards {
+  gap: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow: hidden;
+}
+.dash-strip .home-card {
+  padding: var(--space-4h) var(--space-5);
+  border-bottom: 0;
+  border-inline-start: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+}
+.dash-strip .home-card:first-child { border-inline-start: 0; }
+.dash-strip .home-card-value { font-variant-numeric: tabular-nums; }
+@media (max-width: 760px) {
+  .dash-strip .home-card { border-inline-start: 0; border-top: 1px solid var(--line); }
+  .dash-strip .home-card:first-child { border-top: 0; }
+}
+.dash-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-3);
+}
+.dash-section-head > .page-section-title { margin: 0; min-width: 0; }
 
 /* Steps: a breakdown as a row of cards, one per value in the column's order, an arrow between each. Every card is as
    wide as the next and the row is laid out before the counts arrive (a blank figure holds the line), so nothing moves
@@ -174,11 +247,23 @@ a.dash-step-card { text-decoration: none; }
   /* The period pills and the filters stand together in one group; a filter pushed to the far edge read as another bar. */
   .dash-picks { display: flex; flex-wrap: wrap; gap: var(--space-3); }
   .dash-pick [data-slot='select-trigger'] { font-size: var(--text-sm); padding: var(--space-1h) var(--space-3); }
-  .dash-delta { font-size: var(--text-sm); color: var(--ink-muted); font-family: var(--mono); }
+  .dash-delta { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1h); font-size: var(--text-sm); color: var(--ink-muted); font-family: var(--mono); font-variant-numeric: tabular-nums; }
   /* Only when the author said which way is better: a fall in "won" is bad,
      a fall in "overdue" is good, and the card cannot know without being told. */
   .dash-delta.good { color: var(--status-good); }
   .dash-delta.bad { color: var(--status-critical); }
+  .dash-delta.good .dash-delta-figure {
+    display: inline-flex; align-items: center; padding: 1px var(--space-2);
+    border-radius: var(--pill-radius, 999px);
+    background: color-mix(in srgb, var(--status-good) 9%, var(--surface));
+    color: color-mix(in srgb, var(--status-good) 78%, var(--ink)); font-weight: 600;
+  }
+  .dash-delta.bad .dash-delta-figure {
+    display: inline-flex; align-items: center; padding: 1px var(--space-2);
+    border-radius: var(--pill-radius, 999px);
+    background: color-mix(in srgb, var(--status-critical) 9%, var(--surface));
+    color: color-mix(in srgb, var(--status-critical) 78%, var(--ink)); font-weight: 600;
+  }
   /* A change names what it is a change from, a step quieter than the change. */
   .dash-delta-period { color: var(--ink-muted); font-family: var(--sans); }
   /* The period phrase is one unit: a line breaks before "vs", never inside "prior 30 days", and never inside the change
@@ -198,7 +283,7 @@ a.dash-step-card { text-decoration: none; }
   /* The arrow is drawn, not said: the button's name stays "View all" (alt text after the slash). */
   button.ghost.dash-open::after { content: ' →' / ''; }
   @media (hover: hover) { button.ghost.dash-open:hover { color: var(--ink); background: none; text-decoration: underline; } }
-  .dash-count { font-size: var(--text-sm); color: var(--ink-muted); font-family: var(--mono); }
+  .dash-count { font-size: var(--text-sm); color: var(--ink-muted); font-family: var(--mono); font-variant-numeric: tabular-nums; }
   .dash-target-meter { flex: 0 0 64px; height: 4px; border-radius: min(2px, var(--radius)); background: var(--raised); overflow: hidden; }
   .dash-target-meter > span { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
   @media (pointer: coarse) {

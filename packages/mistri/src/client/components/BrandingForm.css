@@ -1,49 +1,787 @@
 /* A component's own rules, brought with it: after the base, before any look (style.css names the order).
    The Branding form is loaded on demand (Dashboard.tsx), so none of it stands in a first paint. */
 @layer components {
-/* The fields on the left, the preview beside them: quiet and dense, one column on a phone. */
-.branding-form { display: grid; grid-template-columns: minmax(0, 22rem) minmax(0, 1fr); gap: var(--space-6); align-items: start; }
-@media (max-width: 720px) { .branding-form { grid-template-columns: minmax(0, 1fr); } }
-.branding-form-fields { display: grid; gap: var(--space-4h); min-width: 0; }
-.branding-form-note { margin: 0; color: var(--ink-muted); font-size: var(--text-base); }
-.branding-form-logo, .branding-form-accent { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
-.branding-form-logo { flex-wrap: wrap; }
-/* The logo's box is the bar's, 96 by 24 at least, so what is seen here is what the bar holds. With no logo the sentence
-   that stands in for it wraps inside the box, which grows to hold it, rather than spilling onto the label above. */
-.branding-form-logo-box { display: inline-flex; align-items: center; min-width: 96px; max-width: 12rem; min-height: 24px; flex: 0 1 auto; color: var(--ink-subtle); font-size: var(--text-sm); line-height: 1.3; }
-/* The dark logo is judged on a dark ground, as it will be drawn. */
-.branding-form-logo-box--dark { background: var(--ink); color: var(--surface); padding: var(--space-2) var(--space-3); }
-.branding-form-logo-box img, .branding-preview img { display: block; width: 96px; height: 24px; object-fit: contain; object-position: left center; }
-.branding-form-accent input[type="color"] { width: 32px; height: 32px; flex: none; padding: var(--space-1); border: 1px solid var(--line-control); border-radius: var(--radius); background: var(--surface); }
-.branding-form-accent :is([data-slot='input'], [data-slot='textarea']) { width: 8rem; font-family: var(--mono); }
-.branding-form .form-actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-3); margin-top: var(--space-2); }
-.branding-form-status { flex: 1; margin: 0; color: var(--ink-muted); font-size: var(--text-base); }
-/* The preview wears the tenant's colors through its own properties, never the page's: what is drawn is the draft. */
-.branding-preview { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: var(--space-4); min-width: 0; }
-.branding-preview figure { display: grid; gap: var(--space-2); align-content: start; margin: 0; min-width: 0; }
-.branding-preview figcaption { color: var(--ink-muted); font: 600 var(--text-xs) var(--sans); text-transform: uppercase; letter-spacing: 0.04em; }
-.branding-preview figure > div { min-width: 0; min-height: 64px; box-sizing: border-box; border: 1px solid var(--bp-line); border-radius: var(--bp-radius); background: var(--bp-surface); color: var(--bp-ink); font: var(--text-base) var(--sans); }
-/* The bar is the width of a page, so it takes the preview's whole row; on a narrow one the name gives way, never the menu. */
-.branding-preview figure:first-child { grid-column: 1 / -1; }
-.branding-preview .branding-preview-shell { display: flex; align-items: center; gap: var(--space-3h); padding: 0 var(--space-4); overflow: hidden; background: var(--bp-nav); color: var(--bp-nav-ink); }
-.branding-preview-mark { flex: none; }
-.branding-preview-mark:empty { display: none; }
-.branding-preview-shell strong { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.branding-preview-nav { flex: none; white-space: nowrap; padding: var(--space-1h) var(--space-3); border-radius: var(--bp-radius); color: var(--bp-nav-ink); }
-.branding-preview-nav[data-current] { background: var(--bp-accent-soft); color: var(--bp-nav-accent); font-weight: 600; }
-.branding-preview-record { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3h) var(--space-4); }
-/* The name takes what is left of the row and may not shrink past a few words; when the pill and the button do not fit
-   beside it they wrap beneath, so no card is wider than its cell and none is cut by the next. */
-.branding-preview-record strong { flex: 1 1 7rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-md); }
-.branding-preview-pill { padding: var(--space-1) var(--space-3); border-radius: 999px; background: var(--bp-accent-soft); color: var(--bp-accent); font-size: var(--text-sm); font-weight: 600; }
-.branding-preview-button { display: inline-block; padding: var(--space-2) var(--space-3h); border-radius: var(--bp-radius); background: var(--bp-accent); color: var(--bp-surface); font-size: var(--text-sm); font-weight: 600; }
-.branding-preview-stat { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: var(--space-1) var(--space-4); padding: var(--space-3h) var(--space-4); }
-.branding-preview-stat > span:first-child { grid-column: 1 / -1; color: var(--bp-muted); font-size: var(--text-sm); }
-.branding-preview-stat strong { font-size: calc(var(--text-xl) * 1.1); font-variant-numeric: tabular-nums; }
-.branding-preview-bars { display: flex; align-items: end; gap: var(--space-1h); height: 28px; }
-.branding-preview-bars i { width: 6px; background: var(--bp-chart); }
-.branding-preview .branding-preview-email { display: grid; gap: var(--space-3); padding: 0 0 var(--space-4); background: var(--bp-ground); }
-.branding-preview-email-head { display: flex; align-items: center; height: 40px; padding: 0 var(--space-4); border-bottom: 3px solid var(--bp-accent); background: var(--bp-surface); }
-.branding-preview-email p { margin: 0; padding: 0 var(--space-4); }
-.branding-preview-email .branding-preview-button { justify-self: start; margin-left: var(--space-4); }
+  /* Balanced 2-column layout: Workspace Identity form on the left, Live Workspace Mini-Preview on the right. */
+  .branding-form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    gap: var(--space-5);
+    align-items: start;
+    min-width: 0;
+  }
+
+  @media (max-width: 860px) {
+    .branding-form {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  .branding-form-fields,
+  .branding-preview {
+    display: grid;
+    gap: var(--space-4h);
+    min-width: 0;
+    overflow: hidden;
+    padding: var(--space-5);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card, var(--radius));
+    background: var(--surface);
+  }
+
+  .branding-form-fields > *,
+  .branding-preview > * {
+    min-width: 0;
+  }
+
+  .branding-card-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-3);
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  .branding-card-head-meta {
+    display: grid;
+    gap: var(--space-1);
+    min-width: 0;
+    flex: 1 1 12rem;
+  }
+
+  .branding-card-head h3 {
+    margin: 0;
+    font: 600 var(--text-md) var(--sans);
+    color: var(--ink);
+  }
+
+  .branding-form-note {
+    margin: 0;
+    color: var(--ink-muted);
+    font-size: var(--text-base);
+    line-height: 1.5;
+  }
+
+  /* Framed upload tray for workspace logo, dark logo, and favicon. */
+  .branding-form-logo {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    min-width: 0;
+    padding: var(--space-3) var(--space-3h);
+    border: 1px dashed var(--line-strong, var(--line));
+    border-radius: var(--radius);
+    background: var(--surface-2, var(--raised));
+  }
+
+  .branding-form-logo-preview {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-width: 0;
+    flex: 1 1 10rem;
+  }
+
+  .branding-form-monogram {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 32px;
+    height: 32px;
+    border-radius: var(--radius);
+    background: var(--bp-accent, var(--accent));
+    color: var(--bp-surface, var(--surface));
+    font: 600 var(--text-sm) var(--sans);
+    letter-spacing: 0.02em;
+  }
+
+  .branding-form-logo-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    flex: none;
+  }
+
+  /* The logo's box is the bar's, 96 by 24 at least, so what is seen here is what the bar holds. */
+  .branding-form-logo-box {
+    display: inline-flex;
+    align-items: center;
+    min-width: 0;
+    max-width: 14rem;
+    min-height: 24px;
+    flex: 0 1 auto;
+    color: var(--ink-muted);
+    font-size: var(--text-sm);
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+
+  /* The dark logo is judged on a dark ground, as it will be drawn. */
+  .branding-form-logo-box--dark {
+    background: var(--ink);
+    color: var(--surface);
+    padding: var(--space-1h) var(--space-2h);
+    border-radius: var(--radius);
+  }
+
+  .branding-form-logo-box img,
+  .branding-preview img {
+    display: block;
+    max-width: 96px;
+    height: 24px;
+    width: auto;
+    object-fit: contain;
+    object-position: left center;
+  }
+
+  /* Accent color swatches paired with custom picker and hex input. */
+  .branding-form-accent-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    min-width: 0;
+  }
+
+  .branding-form-swatches {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .branding-form-swatch {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 1px solid var(--line-strong, var(--line));
+    border-radius: var(--radius);
+    background: var(--swatch);
+    color: var(--surface);
+    cursor: pointer;
+  }
+
+  .branding-form-swatch[aria-pressed='true'] {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
+  }
+
+  .branding-form-swatch:focus-visible {
+    outline: var(--focus-width) solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  .branding-form-swatch:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+
+  .branding-form-accent {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+
+  .branding-form-accent input[type='color'] {
+    width: 32px;
+    height: 32px;
+    flex: none;
+    padding: var(--space-1);
+    border: 1px solid var(--line-control, var(--line));
+    border-radius: var(--radius);
+    background: var(--surface);
+    cursor: pointer;
+  }
+
+  .branding-form-accent :is([data-slot='input'], [data-slot='textarea']) {
+    width: 7.5rem;
+    min-width: 0;
+    font-family: var(--mono);
+  }
+
+  /* Visual theme cards when presets are selectable. */
+  .branding-theme-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.5rem), 1fr));
+    gap: var(--space-2h);
+    min-width: 0;
+  }
+
+  .branding-theme-tile {
+    display: grid;
+    gap: var(--space-2);
+    min-width: 0;
+    padding: var(--space-2);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: var(--ink);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .branding-theme-tile[aria-pressed='true'] {
+    border-color: var(--ink);
+    box-shadow: 0 0 0 1px var(--ink);
+  }
+
+  .branding-theme-tile:focus-visible {
+    outline: var(--focus-width) solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  .branding-theme-tile:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+
+  .branding-theme-swatch {
+    display: grid;
+    grid-template-columns: 1fr 2fr;
+    height: 28px;
+    border-radius: var(--radius);
+    border: 1px solid var(--line);
+    overflow: hidden;
+  }
+
+  .branding-theme-swatch-nav {
+    background: var(--tile-nav, var(--surface-2, var(--raised)));
+  }
+
+  .branding-theme-swatch-body {
+    background: var(--tile-surface, var(--surface));
+  }
+
+  .branding-theme-label {
+    font-size: var(--text-xs);
+    font-weight: 500;
+    color: var(--ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .branding-form-grid-pair {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+    gap: var(--space-3h);
+    min-width: 0;
+  }
+
+  .branding-form-grid-pair > * {
+    min-width: 0;
+  }
+
+  .branding-form .form-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    margin-top: var(--space-2);
+    padding-top: var(--space-4);
+    border-top: 1px solid var(--line);
+  }
+
+  .branding-form-action-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2h);
+    margin-inline-start: auto;
+  }
+
+  .branding-form-status {
+    flex: 1 1 10rem;
+    margin: 0;
+    color: var(--ink-muted);
+    font-size: var(--text-sm);
+  }
+
+  /* Live Preview segmented switcher (Desktop / Sign-in). */
+  .branding-preview-tabs {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding: var(--space-1);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface-2, var(--raised));
+    flex: none;
+  }
+
+  .branding-preview-tab {
+    padding: var(--space-1) var(--space-2h);
+    border: 0;
+    border-radius: var(--radius);
+    background: transparent;
+    color: var(--ink-muted);
+    font: 500 var(--text-xs) var(--sans);
+    cursor: pointer;
+  }
+
+  .branding-preview-tab[aria-pressed='true'] {
+    background: var(--surface);
+    color: var(--ink);
+    box-shadow: 0 0 0 1px var(--line);
+  }
+
+  .branding-preview-tab:focus-visible {
+    outline: var(--focus-width) solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  /* The preview wears the tenant's colors through its own properties, never the page's: what is drawn is the draft. */
+  .branding-preview-canvas {
+    display: grid;
+    min-width: 0;
+    border: 1px solid var(--bp-line);
+    border-radius: var(--bp-radius);
+    background: var(--bp-ground);
+    color: var(--bp-ink);
+    overflow: hidden;
+    font-family: var(--bp-font, var(--sans));
+  }
+
+  .branding-preview-chrome {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-2) var(--space-3);
+    border-bottom: 1px solid var(--bp-line);
+    background: var(--bp-surface);
+  }
+
+  .branding-preview-dots {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    flex: none;
+  }
+
+  .branding-preview-dots i {
+    display: block;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--bp-line);
+  }
+
+  .branding-preview-url {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin: 0 auto;
+    max-width: 15rem;
+    padding: var(--space-1) var(--space-2h);
+    border: 1px solid var(--bp-line);
+    border-radius: var(--bp-radius);
+    background: var(--bp-ground);
+    color: var(--bp-muted);
+    font: var(--text-xs) var(--mono);
+    text-align: center;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Mini desktop workspace shell inside the live preview frame. */
+  .branding-preview-workspace {
+    display: grid;
+    grid-template-columns: minmax(7.5rem, 32%) minmax(0, 1fr);
+    min-width: 0;
+  }
+
+  @media (max-width: 520px) {
+    .branding-preview-workspace {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  .branding-preview-sidebar {
+    display: grid;
+    align-content: start;
+    gap: var(--space-3);
+    min-width: 0;
+    padding: var(--space-3);
+    border-right: 1px solid var(--bp-line);
+    background: var(--bp-nav);
+    color: var(--bp-nav-ink);
+  }
+
+  @media (max-width: 520px) {
+    .branding-preview-sidebar {
+      border-right: 0;
+      border-bottom: 1px solid var(--bp-line);
+    }
+  }
+
+  .branding-preview-brand {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+
+  .branding-preview-mark {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .branding-preview-monogram {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 22px;
+    height: 22px;
+    border-radius: var(--bp-radius);
+    background: var(--bp-accent);
+    color: var(--bp-surface);
+    font: 600 var(--text-xs) var(--sans);
+  }
+
+  .branding-preview-brand strong {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--text-xs);
+    font-weight: 600;
+    color: var(--bp-nav-ink);
+  }
+
+  .branding-preview-nav-list {
+    display: grid;
+    gap: var(--space-1);
+    min-width: 0;
+  }
+
+  .branding-preview-nav {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    padding: var(--space-1h) var(--space-2);
+    border-radius: var(--bp-radius);
+    font-size: var(--text-xs);
+    color: var(--bp-nav-ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .branding-preview-nav[data-current] {
+    background: var(--bp-accent-soft);
+    color: var(--bp-nav-accent);
+    font-weight: 600;
+    box-shadow: inset 2px 0 0 var(--bp-accent);
+  }
+
+  .branding-preview-main {
+    display: grid;
+    gap: var(--space-3);
+    align-content: start;
+    min-width: 0;
+    padding: var(--space-3h);
+    background: var(--bp-ground);
+  }
+
+  .branding-preview-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    min-width: 0;
+    padding-bottom: var(--space-2);
+    border-bottom: 1px solid var(--bp-line);
+  }
+
+  .branding-preview-topbar-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--text-xs);
+    font-weight: 500;
+    color: var(--bp-muted);
+  }
+
+  .branding-preview-search {
+    flex: none;
+    padding: var(--space-1) var(--space-2);
+    border: 1px solid var(--bp-line);
+    border-radius: var(--bp-radius);
+    background: var(--bp-surface);
+    color: var(--bp-muted);
+    font-size: var(--text-xs);
+  }
+
+  .branding-preview-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+
+  .branding-preview-head strong {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--text-md);
+    font-weight: 600;
+    color: var(--bp-ink);
+  }
+
+  .branding-preview-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    padding: var(--space-1h) var(--space-2h);
+    border-radius: var(--bp-radius);
+    background: var(--bp-accent);
+    color: var(--bp-surface);
+    font-size: var(--text-xs);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .branding-preview-stat {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    gap: var(--space-1) var(--space-3);
+    min-width: 0;
+    padding: var(--space-2h) var(--space-3);
+    border: 1px solid var(--bp-line);
+    border-radius: var(--bp-radius);
+    background: var(--bp-surface);
+  }
+
+  .branding-preview-stat > span:first-child {
+    grid-column: 1 / -1;
+    color: var(--bp-muted);
+    font-size: var(--text-xs);
+  }
+
+  .branding-preview-stat strong {
+    font-size: var(--text-lg);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--bp-ink);
+  }
+
+  .branding-preview-bars {
+    display: flex;
+    align-items: end;
+    gap: var(--space-1);
+    height: 24px;
+  }
+
+  .branding-preview-bars i {
+    width: 5px;
+    border-radius: var(--bp-radius);
+    background: var(--bp-chart);
+  }
+
+  .branding-preview-records {
+    display: grid;
+    min-width: 0;
+    border: 1px solid var(--bp-line);
+    border-radius: var(--bp-radius);
+    background: var(--bp-surface);
+    overflow: hidden;
+  }
+
+  .branding-preview-records-head,
+  .branding-preview-record-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    min-width: 0;
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .branding-preview-records-head {
+    background: var(--bp-ground);
+    border-bottom: 1px solid var(--bp-line);
+    font-size: var(--text-xs);
+    font-weight: 500;
+    color: var(--bp-muted);
+  }
+
+  .branding-preview-record-row {
+    border-bottom: 1px solid var(--bp-line);
+    font-size: var(--text-xs);
+  }
+
+  .branding-preview-record-row:last-child {
+    border-bottom: 0;
+  }
+
+  .branding-preview-record-row strong {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 500;
+    color: var(--bp-ink);
+  }
+
+  .branding-preview-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    flex: none;
+    padding: var(--space-1) var(--space-2);
+    border-radius: 999px;
+    background: var(--bp-accent-soft);
+    color: var(--bp-accent);
+    font-size: var(--text-xs);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .branding-preview-pill::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+
+  /* Sign-in + Email secondary preview pane. */
+  .branding-preview-signin-pane {
+    display: grid;
+    gap: var(--space-3h);
+    padding: var(--space-4);
+    background: var(--bp-ground);
+  }
+
+  .branding-preview-signin-card {
+    display: grid;
+    gap: var(--space-2h);
+    width: min(19rem, 100%);
+    margin: 0 auto;
+    padding: var(--space-4);
+    border: 1px solid var(--bp-line);
+    border-radius: var(--bp-radius);
+    background: var(--bp-surface);
+  }
+
+  .branding-preview-signin-card strong {
+    font-size: var(--text-md);
+    font-weight: 600;
+    color: var(--bp-ink);
+  }
+
+  .branding-preview-signin-card p {
+    margin: 0;
+    font-size: var(--text-xs);
+    color: var(--bp-muted);
+    line-height: 1.4;
+  }
+
+  .branding-preview-signin-input {
+    padding: var(--space-2) var(--space-2h);
+    border: 1px solid var(--bp-line);
+    border-radius: var(--bp-radius);
+    background: var(--bp-ground);
+    color: var(--bp-muted);
+    font-size: var(--text-xs);
+  }
+
+  .branding-preview-email {
+    display: grid;
+    gap: var(--space-2h);
+    padding: 0 0 var(--space-3);
+    border: 1px solid var(--bp-line);
+    border-radius: var(--bp-radius);
+    background: var(--bp-surface);
+    overflow: hidden;
+  }
+
+  .branding-preview-email-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 36px;
+    padding: var(--space-2) var(--space-3);
+    border-bottom: 2px solid var(--bp-accent);
+    background: var(--bp-surface);
+    font-size: var(--text-sm);
+  }
+
+  .branding-preview-email p {
+    margin: 0;
+    padding: 0 var(--space-3);
+    font-size: var(--text-xs);
+    color: var(--bp-muted);
+  }
+
+  .branding-preview-email .branding-preview-button {
+    justify-self: start;
+    margin-inline-start: var(--space-3);
+  }
+
+  /* Footer metadata strip below the preview canvas. */
+  .branding-preview-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-4);
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--line);
+    font-size: var(--text-xs);
+    color: var(--ink-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .branding-preview-foot-meta {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-1h);
+  }
+
+  .branding-preview-foot code {
+    font-family: var(--mono);
+    font-size: var(--text-xs);
+    color: var(--ink);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .branding-form-swatch,
+    .branding-theme-tile,
+    .branding-preview-tab {
+      transition:
+        border-color var(--t-hover) var(--ease-out),
+        background-color var(--t-hover) var(--ease-out),
+        color var(--t-hover) var(--ease-out);
+    }
+  }
+
+  @media (hover: hover) {
+    .branding-theme-tile:not(:disabled):hover {
+      border-color: var(--line-strong, var(--ink-muted));
+    }
+
+    .branding-preview-tab:not([aria-pressed='true']):hover {
+      color: var(--ink);
+    }
+  }
 }

@@ -10,10 +10,43 @@ test('a badge is a pill of words, with the icon before them when there is one', 
   const { container } = render(<Badge icon={<svg data-testid="mark" />}>Open to new clients</Badge>);
   const pill = container.querySelector('p[data-slot="badge"]')!;
   expect(pill).toHaveTextContent('Open to new clients');
+  expect(pill).not.toHaveAttribute('data-dot');
   expect(pill.firstElementChild).toBe(screen.getByTestId('mark'));
   cleanup();
   const bare = render(<Badge>Just words</Badge>).container.querySelector('p[data-slot="badge"]')!;
   expect(bare.querySelector('svg')).toBeNull();
+  expect(bare).not.toHaveAttribute('data-dot');
+});
+
+test('a semantic dot-pill badge sets data-dot="true" across tones and leaves untoned badges unchanged when omitted', () => {
+  const { container } = render(
+    <>
+      <Badge tone="good" dot>
+        Active
+      </Badge>
+      <Badge tone="warning" dot>
+        Pending
+      </Badge>
+      <Badge tone="critical" dot>
+        502 Failed
+      </Badge>
+      <Badge dot>Neutral dot</Badge>
+      <Badge tone="info">No dot</Badge>
+    </>,
+  );
+  const badges = [...container.querySelectorAll<HTMLSpanElement>('span[data-slot="badge"]')];
+  expect(badges).toHaveLength(5);
+  expect(badges[0]).toHaveAttribute('data-tone', 'good');
+  expect(badges[0]).toHaveAttribute('data-dot', 'true');
+  expect(badges[0]).toHaveTextContent('Active');
+  expect(badges[1]).toHaveAttribute('data-tone', 'warning');
+  expect(badges[1]).toHaveAttribute('data-dot', 'true');
+  expect(badges[2]).toHaveAttribute('data-tone', 'critical');
+  expect(badges[2]).toHaveAttribute('data-dot', 'true');
+  expect(badges[3]).toHaveAttribute('data-tone', 'neutral');
+  expect(badges[3]).toHaveAttribute('data-dot', 'true');
+  expect(badges[4]).toHaveAttribute('data-tone', 'info');
+  expect(badges[4]).not.toHaveAttribute('data-dot');
 });
 
 test.each([2, 3, 4])('%i tiles make a mosaic of that many, the first awaited and the rest lazy', (n) => {

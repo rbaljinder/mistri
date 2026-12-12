@@ -40,6 +40,9 @@ import type { TextArea } from './TextArea.js';
 import type { MaskedField, MoneyField, TextField, ValidMark } from './TextField.js';
 import type { Tooltip } from './Tooltip.js';
 import type { TypeaheadProps } from './Typeahead.js';
+import type { CopyField, KpiStrip, StatCard } from './primitives/display.js';
+import type { Stepper } from './primitives/navigation.js';
+import type { FileDropzone } from './primitives/numericAndTokenInputs.js';
 import { ComponentStyleScope } from './internal/ComponentStyleScope.js';
 import { configuredPopupContainer, popupContainer, useDialogContainer } from './internal/popups.js';
 import { UiKitContext, defaultSlots, installUiKit } from './internal/uiKitContext.js';
@@ -111,6 +114,11 @@ export interface UiKitSlots {
   Carousel: Slot<typeof Carousel>;
   Resizable: Slot<typeof Resizable>;
   ScrollArea: Slot<typeof ScrollArea>;
+  CopyField: Slot<typeof CopyField>;
+  StatCard: Slot<typeof StatCard>;
+  KpiStrip: Slot<typeof KpiStrip>;
+  Stepper: Slot<typeof Stepper>;
+  FileDropzone: Slot<typeof FileDropzone>;
 }
 
 /** The props a slot is drawn with. */

@@ -383,7 +383,7 @@ export function TenantSso({
   if (loadError && snapshot === null) {
     return (
       <div className="integrations-form">
-        <div className="integrations-form-card">
+        <div className="integrations-form-card integrations-form-card-full">
           <p className="integrations-form-status" data-ok="false" role="alert">
             {loadError}
           </p>
@@ -414,26 +414,35 @@ export function TenantSso({
 
   return (
     <div className="integrations-form">
-      <div className="integrations-form-card">
-        <h3>{say('spHeading')}</h3>
-        <p className="integrations-form-note">{say('spNote')}</p>
-        {spRows.map((row) => (
-          <div key={row.key} className="integrations-form-secret">
-            <div>
-              <strong>{row.label}</strong>
-              <div>
-                <code className="integrations-form-address">{row.value}</code>
+      <div className="integrations-form-card integrations-form-card-full">
+        <div className="integrations-form-head">
+          <div className="integrations-form-head-meta">
+            <h3>{say('spHeading')}</h3>
+            <p className="integrations-form-note">{say('spNote')}</p>
+          </div>
+          <Badge tone="neutral" pill>
+            {say('readOnlyBadge')}
+          </Badge>
+        </div>
+        <div className="integrations-form-code-grid">
+          {spRows.map((row) => (
+            <div key={row.key} className="integrations-form-code-item">
+              <span className="integrations-form-code-label">{row.label}</span>
+              <div className="integrations-form-code-field">
+                <code className="integrations-form-code-value" title={row.value}>
+                  {row.value}
+                </code>
+                <Button type="button" size="sm" ariaLabel={row.copyAria} onClick={() => void copyValue(row.key, row.value)}>
+                  {copiedKey === row.key ? say('copied') : say('copy')}
+                </Button>
               </div>
             </div>
-            <Button type="button" ariaLabel={row.copyAria} onClick={() => void copyValue(row.key, row.value)}>
-              {copiedKey === row.key ? say('copied') : say('copy')}
-            </Button>
-          </div>
-        ))}
+          ))}
+        </div>
       </div>
 
       <form className="integrations-form-card" onSubmit={(event) => void saveProvider(event)}>
-        <div className="integrations-form-secret">
+        <div className="integrations-form-head">
           <h3>{say('providerHeading')}</h3>
           <Badge tone={hasSavedProvider ? (snapshot.provider!.enabled ? 'good' : 'warning') : 'neutral'} pill>
             {hasSavedProvider ? (snapshot.provider!.enabled ? say('statusEnabled') : say('statusDisabled')) : say('statusNotConfigured')}
@@ -570,9 +579,9 @@ export function TenantSso({
         ) : null}
 
         {testResult ? (
-          <div>
+          <div className="integrations-form-divider-list">
             {testResult.checks.map((check) => (
-              <div key={check.id} className="integrations-form-secret">
+              <div key={check.id} className="integrations-form-divider-item">
                 <div>
                   <strong>{check.label}</strong>
                   <p className="integrations-form-note">{check.detail}</p>
@@ -585,11 +594,11 @@ export function TenantSso({
           </div>
         ) : null}
 
-        <div className="form-actions">
+        <div className="integrations-form-actions">
           {hasSavedProvider ? (
             <Button
               type="button"
-              variant="danger"
+              variant="danger-soft"
               disabled={busy !== null}
               loading={busy === 'remove'}
               loadingLabel={say('removing')}
@@ -598,60 +607,63 @@ export function TenantSso({
               {say('removeProvider')}
             </Button>
           ) : null}
-          <Button
-            type="button"
-            disabled={busy !== null || !hasSavedProvider}
-            loading={busy === 'test'}
-            loadingLabel={say('testing')}
-            onClick={() => void runTest()}
-          >
-            {say('testConnection')}
-          </Button>
-          <Button type="submit" variant="primary" disabled={busy !== null} loading={busy === 'save'} loadingLabel={say('saving')}>
-            {say('save')}
-          </Button>
+          <div className="integrations-form-actions integrations-form-actions-end">
+            <Button
+              type="button"
+              disabled={busy !== null || !hasSavedProvider}
+              loading={busy === 'test'}
+              loadingLabel={say('testing')}
+              onClick={() => void runTest()}
+            >
+              {say('testConnection')}
+            </Button>
+            <Button type="submit" variant="primary" disabled={busy !== null} loading={busy === 'save'} loadingLabel={say('saving')}>
+              {say('save')}
+            </Button>
+          </div>
         </div>
       </form>
 
       <div className="integrations-form-card">
-        <div className="integrations-form-secret">
+        <div className="integrations-form-head">
           <h3>{say('scimHeading')}</h3>
           <Badge tone={snapshot.scim.hasToken ? 'good' : 'neutral'} pill>
             {snapshot.scim.hasToken ? say('scimActive') : say('scimInactive')}
           </Badge>
         </div>
         <p className="integrations-form-note">{say('scimNote')}</p>
-        <div className="integrations-form-secret">
-          <span>{say('scimEndpointLabel')}</span>
-          <code className="integrations-form-address">{snapshot.scim.endpointUrl}</code>
+
+        <div className="integrations-form-token-box">
+          <span className="integrations-form-eyebrow">{say('scimBearerLabel')}</span>
+          {snapshot.scim.hasToken && snapshot.scim.tokenPrefix ? (
+            <>
+              <p className="integrations-form-token-prefix">{say('scimTokenPrefix', { prefix: snapshot.scim.tokenPrefix })}</p>
+              {snapshot.scim.rotatedAt ? (
+                <p className="integrations-form-note">{say('scimRotatedAt', { time: formatWhen(snapshot.scim.rotatedAt) })}</p>
+              ) : null}
+            </>
+          ) : (
+            <p className="integrations-form-note">{say('scimNoToken')}</p>
+          )}
         </div>
 
-        {snapshot.scim.hasToken && snapshot.scim.tokenPrefix ? (
-          <div>
-            <p className="integrations-form-note">{say('scimTokenPrefix', { prefix: snapshot.scim.tokenPrefix })}</p>
-            {snapshot.scim.rotatedAt ? (
-              <p className="integrations-form-note">{say('scimRotatedAt', { time: formatWhen(snapshot.scim.rotatedAt) })}</p>
-            ) : null}
-          </div>
-        ) : (
-          <p className="integrations-form-note">{say('scimNoToken')}</p>
-        )}
-
         {revealedToken ? (
-          <div role="status">
+          <div className="integrations-form-token-box" role="status">
             <p className="integrations-form-status" data-ok="true">
               {say('scimOneTimeNotice')}
             </p>
-            <div className="integrations-form-secret">
-              <code className="integrations-form-address">{revealedToken}</code>
-              <div>
-                <Button type="button" ariaLabel={say('copyScimToken')} onClick={() => void copyValue('scimToken', revealedToken)}>
-                  {copiedKey === 'scimToken' ? say('copied') : say('copy')}
-                </Button>{' '}
-                <Button type="button" variant="ghost" onClick={() => setRevealedToken(null)}>
-                  {say('dismiss')}
-                </Button>
-              </div>
+            <div className="integrations-form-code-field">
+              <code className="integrations-form-code-value" title={revealedToken}>
+                {revealedToken}
+              </code>
+              <Button type="button" size="sm" ariaLabel={say('copyScimToken')} onClick={() => void copyValue('scimToken', revealedToken)}>
+                {copiedKey === 'scimToken' ? say('copied') : say('copy')}
+              </Button>
+            </div>
+            <div className="integrations-form-actions">
+              <Button type="button" size="sm" variant="ghost" onClick={() => setRevealedToken(null)}>
+                {say('dismiss')}
+              </Button>
             </div>
           </div>
         ) : null}
@@ -662,11 +674,21 @@ export function TenantSso({
           </p>
         ) : null}
 
-        <div className="form-actions">
+        <div className="integrations-form-actions">
+          <Button
+            type="button"
+            variant={snapshot.scim.hasToken ? 'secondary' : 'primary'}
+            disabled={busy !== null}
+            loading={busy === 'rotate'}
+            loadingLabel={say('rotatingToken')}
+            onClick={() => void rotateScimToken()}
+          >
+            {snapshot.scim.hasToken ? say('rotateToken') : say('generateToken')}
+          </Button>
           {snapshot.scim.hasToken ? (
             <Button
               type="button"
-              variant="danger"
+              variant="danger-soft"
               disabled={busy !== null}
               loading={busy === 'revoke'}
               loadingLabel={say('revokingToken')}
@@ -675,17 +697,9 @@ export function TenantSso({
               {say('revokeToken')}
             </Button>
           ) : null}
-          <Button
-            type="button"
-            variant="primary"
-            disabled={busy !== null}
-            loading={busy === 'rotate'}
-            loadingLabel={say('rotatingToken')}
-            onClick={() => void rotateScimToken()}
-          >
-            {snapshot.scim.hasToken ? say('rotateToken') : say('generateToken')}
-          </Button>
         </div>
+
+        <p className="integrations-form-note">{say('scimRotateHint')}</p>
       </div>
     </div>
   );

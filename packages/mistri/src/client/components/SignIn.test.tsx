@@ -1256,6 +1256,22 @@ describe('modern auth sign-in flows', () => {
     expect(screen.queryByRole('button', { name: 'Sign in with a passkey' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Sign in with a magic link' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Sign in with an email code' })).toBeNull();
+    expect(screen.queryByText('or continue with')).toBeNull();
+    // Forgot password? sits cleanly in the Password field header row.
+    const passwordField = screen.getByLabelText('Password').closest<HTMLElement>('[data-slot="field"]')!;
+    expect(within(passwordField).getByRole('button', { name: 'Forgot password?' })).toBeInTheDocument();
+  });
+
+  test('renders enabled passkey, magic link, and email OTP options as secondary buttons under the hairline divider', () => {
+    draw(<SignIn info={{ ...info, passkey: true, magicLink: true, emailOtp: true }} />);
+    expect(screen.getByText('or continue with')).toBeInTheDocument();
+    for (const label of ['Sign in with a passkey', 'Sign in with a magic link', 'Sign in with an email code']) {
+      const btn = screen.getByRole('button', { name: label });
+      expect(btn).toHaveAttribute('data-slot', 'button');
+      expect(btn).not.toHaveAttribute('data-variant', 'quiet');
+      expect(btn).toHaveClass('signin-method');
+      expect(btn.querySelector('svg.signin-method-icon')).not.toBeNull();
+    }
   });
 
   test('magic link mode posts to /api/auth/sign-in/magic-link and shows confirmation notice', async () => {

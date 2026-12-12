@@ -1676,5 +1676,90 @@
     display: inline-block;
     margin-inline-start: var(--space-1);
   }
+
+  /* Connected horizontal stepper polish (CsvImportWizard & multi-step workflows) */
+  .nx-stepper {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .nx-stepper[data-orientation='horizontal'] .nx-stepper-item:not(:last-child)::after {
+    content: '';
+    flex: 1 1 1.5rem;
+    min-width: 1rem;
+    height: 1px;
+    background: var(--line);
+    transition: background-color var(--t-hover) var(--ease-out);
+  }
+
+  .nx-stepper[data-orientation='horizontal'] .nx-stepper-item[data-status='complete']:not(:last-child)::after {
+    background: color-mix(in srgb, var(--status-good) 45%, var(--line));
+  }
+
+  .nx-stepper-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 1.5rem;
+    height: 1.5rem;
+    border: 1px solid var(--line-strong);
+    border-radius: 50%;
+    background: var(--surface);
+    color: var(--ink-muted);
+    font-size: var(--text-xs);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+    transition:
+      background-color var(--t-hover) var(--ease-out),
+      border-color var(--t-hover) var(--ease-out),
+      color var(--t-hover) var(--ease-out);
+
+    &[data-status='active'],
+    &[data-status='current'] {
+      border-color: var(--accent);
+      background: var(--accent);
+      color: var(--on-accent);
+    }
+
+    &[data-status='complete'] {
+      border-color: color-mix(in srgb, var(--status-good) 32%, transparent);
+      background: color-mix(in srgb, var(--status-good) 14%, var(--surface));
+      color: var(--status-good);
+    }
+  }
+
+  .nx-stepper-item[data-status='active'] .nx-stepper-title {
+    color: var(--ink);
+    font-weight: 600;
+  }
+
+  /* Surface progress meter & segmented control refinements */
+  :is([data-slot='meter'], .meter-wrap) {
+    font-variant-numeric: tabular-nums;
+
+    & :is(.pct-bar, .nx-meter-track, .nx-gauge-track) {
+      border-radius: var(--pill-radius, 999px);
+      overflow: hidden;
+    }
+
+    & :is(.pct-fill, .nx-gauge-indicator) {
+      border-radius: inherit;
+      transition: width var(--t-popover) var(--ease-out);
+    }
+  }
+
+  @media (hover: hover) {
+    [data-slot='segmented-control-item']:hover:not([data-disabled], [data-checked], [aria-checked='true'], [data-active], [aria-selected='true']) {
+      background: color-mix(in srgb, var(--ink) 5%, transparent);
+    }
+  }
 }
 }
+

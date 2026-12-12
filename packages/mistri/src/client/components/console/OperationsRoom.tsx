@@ -18,6 +18,7 @@
  */
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
+  Badge,
   Button,
   Dropdown,
   EmptyState,
@@ -25,7 +26,6 @@ import {
   SegmentedControl,
   Stack,
   StatCard,
-  StatusDot,
   useSectionSize,
   useViewer,
 } from '@mistriwork/mistri/ui';
@@ -610,7 +610,11 @@ function Facets({
 }
 
 function StateTone({ state }: { state: string }) {
-  return <StatusDot tone={STATE_TONE[state] ?? 'neutral'}>{STATE_WORD[state]?.() ?? state}</StatusDot>;
+  return (
+    <Badge tone={STATE_TONE[state] ?? 'neutral'} dot pill>
+      {STATE_WORD[state]?.() ?? state}
+    </Badge>
+  );
 }
 /** An outcome in words, its code beside them in the code face. */
 function Outcome({ code }: { code: string | null }) {
@@ -1190,13 +1194,17 @@ function Stores({
                 {row.title && <span className="console-caption">{row.title}</span>}
                 <span className="console-store-state">
                   {row.refused ? (
-                    <StatusDot tone="critical">{say('refusedStore', { reason: row.refused })}</StatusDot>
+                    <Badge tone="critical" dot pill>
+                      {say('refusedStore', { reason: row.refused })}
+                    </Badge>
                   ) : row.pending.length ? (
-                    <StatusDot tone="warning">
+                    <Badge tone="warning" dot pill>
                       {say('pending', { steps: row.pending.map((from) => say('versionStep', { from, to: from + 1 })).join(', ') })}
-                    </StatusDot>
+                    </Badge>
                   ) : (
-                    <StatusDot tone="good">{say('upToDate')}</StatusDot>
+                    <Badge tone="good" dot pill>
+                      {say('upToDate')}
+                    </Badge>
                   )}
                   {row.id && !row.refused && (
                     <span className="console-num console-caption">{say('layoutVersion', { version: row.found ?? row.current })}</span>
@@ -1316,7 +1324,9 @@ function Workflows({
                       </button>
                     </td>
                     <td className="console-work-state">
-                      <StatusDot tone={WF_TONE[row.state]}>{WF_WORD[row.state]()}</StatusDot>
+                      <Badge tone={WF_TONE[row.state]} dot pill>
+                        {WF_WORD[row.state]()}
+                      </Badge>
                     </td>
                     <td className="console-key console-work-outcome">{row.key}</td>
                     <td className="console-wide">{row.currentStep ?? <span className="console-faint">—</span>}</td>
@@ -1382,16 +1392,24 @@ function WorkflowDetail({
   }
   const stepStatus = (step: Step) =>
     step.status === 'completed' ? (
-      <StatusDot tone="good">{say('stepCompleted')}</StatusDot>
+      <Badge tone="good" dot pill>
+        {say('stepCompleted')}
+      </Badge>
     ) : step.status === 'pending' ? (
-      <StatusDot tone="neutral">{say('stepPending')}</StatusDot>
+      <Badge tone="neutral" dot pill>
+        {say('stepPending')}
+      </Badge>
     ) : (
-      <StatusDot tone="critical">{step.status === 'refused' ? say('stepRefused') : say('stepFailed')}</StatusDot>
+      <Badge tone="critical" dot pill>
+        {step.status === 'refused' ? say('stepRefused') : say('stepFailed')}
+      </Badge>
     );
   return (
     <Stack className="console-detail">
       <Row gap="tight" align="baseline">
-        <StatusDot tone={WF_TONE[instance.state]}>{WF_WORD[instance.state]()}</StatusDot>
+        <Badge tone={WF_TONE[instance.state]} dot pill>
+          {WF_WORD[instance.state]()}
+        </Badge>
         <span className="console-caption">
           {say('startedAt', { version: instance.version, when: '' })}
           <When at={instance.createdAt} />
@@ -1598,7 +1616,9 @@ function Schedules({
                   </td>
                   <td className="console-work-state">
                     {row.paused ? (
-                      <StatusDot tone="warning">{say('schedulePaused')}</StatusDot>
+                      <Badge tone="warning" dot pill>
+                        {say('schedulePaused')}
+                      </Badge>
                     ) : row.lastState ? (
                       <StateTone state={row.lastState} />
                     ) : (

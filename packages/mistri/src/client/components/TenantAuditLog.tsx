@@ -9,7 +9,7 @@
  * are added to the client bundle, and triggers downloads through `shellHost.ts`.
  */
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { formatDateTime } from '@mistriwork/kit/client/locale.js';
+import { formatDateTime, formatNumber } from '@mistriwork/kit/client/locale.js';
 import { captureSessionIdentity, captureTenantLease } from '@mistriwork/kit/client/sessionIdentity.js';
 import { portalRoot } from '@mistriwork/kit/client/shellHost.js';
 import { fetchServer } from '@mistriwork/kit/client/transport.js';
@@ -291,130 +291,158 @@ export function TenantAuditLog({ basePath = '/api/tenant/audit-log' }: { basePat
   const rows = entries ?? [];
 
   return (
-    <div className="integrations-form-card">
-      <form className="integrations-form" onSubmit={handleApply}>
-        <Field label={say('actorLabel')}>
-          <input
-            type="text"
-            placeholder={say('actorPlaceholder')}
-            value={draft.actor}
-            onChange={(event) => setDraft((prev) => ({ ...prev, actor: event.target.value }))}
-          />
-        </Field>
-        <Field label={say('resourceLabel')}>
-          <input
-            type="text"
-            placeholder={say('resourcePlaceholder')}
-            value={draft.resource}
-            onChange={(event) => setDraft((prev) => ({ ...prev, resource: event.target.value }))}
-          />
-        </Field>
-        <Field label={say('kindLabel')}>
-          <select value={draft.kind} onChange={(event) => setDraft((prev) => ({ ...prev, kind: event.target.value as '' | AuditKind }))}>
-            <option value="">{say('kindAll')}</option>
-            <option value="read">{say('kindRead')}</option>
-            <option value="command">{say('kindCommand')}</option>
-            <option value="support">{say('kindSupport')}</option>
-            <option value="account">{say('kindAccount')}</option>
-            <option value="admin">{say('kindAdmin')}</option>
-          </select>
-        </Field>
-        <Field label={say('sinceLabel')}>
-          <input type="date" value={draft.since} onChange={(event) => setDraft((prev) => ({ ...prev, since: event.target.value }))} />
-        </Field>
-        <Field label={say('untilLabel')}>
-          <input type="date" value={draft.until} onChange={(event) => setDraft((prev) => ({ ...prev, until: event.target.value }))} />
-        </Field>
-        <div className="form-actions">
-          <Button type="submit" variant="primary" disabled={busy !== null}>
-            {say('apply')}
-          </Button>
-          <Button type="button" disabled={busy !== null} onClick={handleReset}>
-            {say('reset')}
-          </Button>
+    <div className="integrations-form">
+      <div className="integrations-form-card integrations-form-card-full">
+        <div className="integrations-form-head">
+          <div className="integrations-form-head-meta">
+            <h3>{say('heading')}</h3>
+            <p className="integrations-form-note">{say('description')}</p>
+          </div>
+          <div className="integrations-form-actions">
+            <Button type="button" size="sm" disabled={busy !== null} onClick={() => void handleExport('csv')}>
+              {busy === 'csv' ? say('exporting') : say('exportCsv')}
+            </Button>
+            <Button type="button" size="sm" disabled={busy !== null} onClick={() => void handleExport('ndjson')}>
+              {busy === 'ndjson' ? say('exporting') : say('exportNdjson')}
+            </Button>
+            <Button type="button" size="sm" disabled={busy !== null} onClick={() => void handleExport('xlsx')}>
+              {busy === 'xlsx' ? say('exporting') : say('exportXlsx')}
+            </Button>
+          </div>
         </div>
-      </form>
 
-      <div className="form-actions">
-        <Button type="button" disabled={busy !== null} onClick={() => void handleExport('csv')}>
-          {busy === 'csv' ? say('exporting') : say('exportCsv')}
-        </Button>
-        <Button type="button" disabled={busy !== null} onClick={() => void handleExport('ndjson')}>
-          {busy === 'ndjson' ? say('exporting') : say('exportNdjson')}
-        </Button>
-        <Button type="button" disabled={busy !== null} onClick={() => void handleExport('xlsx')}>
-          {busy === 'xlsx' ? say('exporting') : say('exportXlsx')}
-        </Button>
+        <form className="integrations-form-filter-grid" onSubmit={handleApply}>
+          <Field label={say('actorLabel')}>
+            <input
+              data-slot="input"
+              type="text"
+              placeholder={say('actorPlaceholder')}
+              value={draft.actor}
+              onChange={(event) => setDraft((prev) => ({ ...prev, actor: event.target.value }))}
+            />
+          </Field>
+          <Field label={say('resourceLabel')}>
+            <input
+              data-slot="input"
+              type="text"
+              placeholder={say('resourcePlaceholder')}
+              value={draft.resource}
+              onChange={(event) => setDraft((prev) => ({ ...prev, resource: event.target.value }))}
+            />
+          </Field>
+          <Field label={say('kindLabel')}>
+            <select
+              data-slot="input"
+              value={draft.kind}
+              onChange={(event) => setDraft((prev) => ({ ...prev, kind: event.target.value as '' | AuditKind }))}
+            >
+              <option value="">{say('kindAll')}</option>
+              <option value="read">{say('kindRead')}</option>
+              <option value="command">{say('kindCommand')}</option>
+              <option value="support">{say('kindSupport')}</option>
+              <option value="account">{say('kindAccount')}</option>
+              <option value="admin">{say('kindAdmin')}</option>
+            </select>
+          </Field>
+          <Field label={say('sinceLabel')}>
+            <input
+              data-slot="input"
+              type="date"
+              value={draft.since}
+              onChange={(event) => setDraft((prev) => ({ ...prev, since: event.target.value }))}
+            />
+          </Field>
+          <Field label={say('untilLabel')}>
+            <input
+              data-slot="input"
+              type="date"
+              value={draft.until}
+              onChange={(event) => setDraft((prev) => ({ ...prev, until: event.target.value }))}
+            />
+          </Field>
+          <div className="integrations-form-filter-actions">
+            <Button type="button" disabled={busy !== null} onClick={handleReset}>
+              {say('reset')}
+            </Button>
+            <Button type="submit" variant="primary" disabled={busy !== null}>
+              {say('apply')}
+            </Button>
+          </div>
+        </form>
+
+        {error ? (
+          <p className="integrations-form-status" data-ok="false" role="alert">
+            {error}
+          </p>
+        ) : null}
+
+        {notice ? (
+          <p className="integrations-form-status" data-ok="true" role="status">
+            {notice}
+          </p>
+        ) : null}
+
+        {rows.length === 0 ? (
+          <EmptyState title={say('emptyTitle')} description={say('emptyDescription')} />
+        ) : (
+          <div className="integrations-form-table-wrap">
+            <table className="integrations-form-table" aria-label={say('tableLabel')}>
+              <thead>
+                <tr>
+                  <th scope="col">{say('colTime')}</th>
+                  <th scope="col">{say('colKind')}</th>
+                  <th scope="col">{say('colActor')}</th>
+                  <th scope="col">{say('colResource')}</th>
+                  <th scope="col">{say('colAction')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((entry) => (
+                  <tr key={entry.id}>
+                    <td className="integrations-form-cell-mono integrations-form-cell-nowrap">
+                      <time dateTime={entry.at}>{formatWhen(entry.at)}</time>
+                    </td>
+                    <td className="integrations-form-cell-nowrap">
+                      <Badge tone={KIND_TONES[entry.kind]} pill>
+                        {kindLabel(entry.kind)}
+                      </Badge>
+                    </td>
+                    <td>
+                      <div className="integrations-form-cell-wrap">{entry.actor}</div>
+                      {entry.roles && entry.roles.length > 0 ? (
+                        <div className="integrations-form-note">{entry.roles.join(', ')}</div>
+                      ) : null}
+                    </td>
+                    <td>
+                      {entry.resource ? <strong>{entry.resource}</strong> : <span>{say('noneValue')}</span>}
+                      {entry.record ? (
+                        <div className="integrations-form-chips">
+                          <code className="integrations-form-chip">{entry.record}</code>
+                        </div>
+                      ) : null}
+                    </td>
+                    <td className="integrations-form-cell-wrap">
+                      <strong className="integrations-form-cell-mono">{entry.action}</strong>
+                      <div className="integrations-form-note integrations-form-cell-wrap">{entry.summary}</div>
+                      {entry.count !== undefined ? (
+                        <div className="integrations-form-note">{say('rowCount', { count: formatNumber(entry.count) })}</div>
+                      ) : null}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {nextCursor ? (
+          <div className="form-actions">
+            <Button type="button" loading={busy === 'more'} loadingLabel={say('loadingMore')} onClick={() => void handleLoadMore()}>
+              {say('loadMore')}
+            </Button>
+          </div>
+        ) : null}
       </div>
-
-      {error ? (
-        <p className="integrations-form-status" data-ok="false" role="alert">
-          {error}
-        </p>
-      ) : null}
-
-      {notice ? (
-        <p className="integrations-form-status" data-ok="true" role="status">
-          {notice}
-        </p>
-      ) : null}
-
-      {rows.length === 0 ? (
-        <EmptyState title={say('emptyTitle')} description={say('emptyDescription')} />
-      ) : (
-        <table aria-label={say('tableLabel')}>
-          <thead>
-            <tr>
-              <th scope="col">{say('colTime')}</th>
-              <th scope="col">{say('colKind')}</th>
-              <th scope="col">{say('colActor')}</th>
-              <th scope="col">{say('colResource')}</th>
-              <th scope="col">{say('colAction')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((entry) => (
-              <tr key={entry.id}>
-                <td>
-                  <time dateTime={entry.at}>{formatWhen(entry.at)}</time>
-                </td>
-                <td>
-                  <Badge tone={KIND_TONES[entry.kind]} pill>
-                    {kindLabel(entry.kind)}
-                  </Badge>
-                </td>
-                <td>
-                  <span>{entry.actor}</span>
-                  {entry.roles && entry.roles.length > 0 ? <div className="integrations-form-note">{entry.roles.join(', ')}</div> : null}
-                </td>
-                <td>
-                  {entry.resource ? <span>{entry.resource}</span> : <span>{say('noneValue')}</span>}
-                  {entry.record ? (
-                    <div>
-                      <code>{entry.record}</code>
-                    </div>
-                  ) : null}
-                </td>
-                <td>
-                  <strong>{entry.action}</strong>
-                  <div className="integrations-form-note">{entry.summary}</div>
-                  {entry.count !== undefined ? (
-                    <div className="integrations-form-note">{say('rowCount', { count: entry.count })}</div>
-                  ) : null}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-
-      {nextCursor ? (
-        <div className="form-actions">
-          <Button type="button" loading={busy === 'more'} loadingLabel={say('loadingMore')} onClick={() => void handleLoadMore()}>
-            {say('loadMore')}
-          </Button>
-        </div>
-      ) : null}
     </div>
   );
 }

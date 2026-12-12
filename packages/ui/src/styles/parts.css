@@ -155,13 +155,19 @@
 
   [data-slot][data-variant='danger-soft'] {
     border-color: transparent;
-    background: color-mix(in srgb, var(--m-critical) 14%, var(--m-surface));
-    color: var(--m-critical);
+    background: color-mix(in srgb, var(--m-critical) 8%, var(--m-surface));
+    color: color-mix(in srgb, var(--m-critical) 84%, var(--m-ink));
 
     @media (hover: hover) {
       &:hover:not([data-disabled]) {
-        background: color-mix(in srgb, var(--m-critical) 22%, var(--m-surface));
+        background: color-mix(in srgb, var(--m-critical) 12%, var(--m-surface));
+        color: color-mix(in srgb, var(--m-critical) 72%, var(--m-ink));
       }
+    }
+
+    &:active:not([data-disabled]) {
+      background: color-mix(in srgb, var(--m-critical) 15%, var(--m-surface));
+      color: color-mix(in srgb, var(--m-critical) 66%, var(--m-ink));
     }
   }
 

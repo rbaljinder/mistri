@@ -1,0 +1,68 @@
+/* Component polish for SplitListDetail (SplitListDetail.tsx): sticky detail header, crisp active selection, and empty state rhythm. */
+@layer components {
+  .split-list-detail-pane {
+    position: relative;
+  }
+
+  .split-list-detail-head {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-height: 44px;
+    padding: var(--space-2) 0 var(--space-3);
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+  }
+
+  .split-list-detail-close {
+    display: inline-grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border-radius: var(--radius);
+    font-size: var(--text-lg);
+    line-height: 1;
+  }
+
+  .split-list-detail-list tbody tr[aria-current='true'] td {
+    background: color-mix(in srgb, var(--accent-soft) 90%, var(--surface));
+    color: var(--accent-ink);
+    font-weight: 500;
+  }
+
+  .split-list-detail-empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 16rem;
+    margin: var(--space-4) 0 0;
+    padding: var(--space-6);
+    border: 1px dashed var(--line);
+    border-radius: var(--radius-panel, var(--radius));
+    background: color-mix(in srgb, var(--raised) 50%, var(--surface));
+    color: var(--ink-muted);
+    font: 400 var(--text-base)/1.5 var(--sans);
+    text-align: center;
+  }
+
+  @media (hover: hover) {
+    .split-list-detail-close:hover {
+      background: var(--raised);
+      border-color: var(--line-strong);
+      color: var(--ink);
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .split-list-detail-close {
+      transition:
+        background var(--t-hover) var(--ease-out),
+        border-color var(--t-hover) var(--ease-out),
+        color var(--t-hover) var(--ease-out);
+    }
+  }
+}

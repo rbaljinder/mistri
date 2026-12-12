@@ -1,7 +1,9 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { SUPPORT_REASON_MAX_BYTES, type SupportStatusReply } from '../../shared/tenantSupport.js';
+import { Button } from '@mistriwork/ui/Button.js';
 import { Modal } from '@mistriwork/ui/Modal.js';
 import './TenantSupport.css';
+import './EnterDealerDialog.css';
 import { say } from '../copy/tenancy/components/EnterDealerDialog.js';
 import { roleName } from '../tenantNames.js';
 import { tenancyNoun } from '../tenancyNoun.js';
@@ -90,7 +92,7 @@ export function EnterDealerDialog({
   };
   return (
     <Modal className="enter-dealer" ariaLabel={title} fullscreen="mobile" closeDisabled={busy} onClose={onClose}>
-      <form onSubmit={submit} noValidate aria-labelledby={heading}>
+      <form className="enter-dealer-form" onSubmit={submit} noValidate aria-labelledby={heading}>
         <h2 id={heading}>{title}</h2>
         <p className="note">{say('youSeeTheTenants', words)}</p>
         {status === null && <p role="status">{say('checkingWhichTenantsYouMay', words)}</p>}
@@ -129,20 +131,22 @@ export function EnterDealerDialog({
             <legend>
               {say('role')} <bdi>{chosen?.name ?? tenantId}</bdi>
             </legend>
-            {roles.map((role, index) => (
-              <label key={role}>
-                <input
-                  ref={index === 0 ? refs.role : undefined}
-                  type="radio"
-                  name="support-role"
-                  value={role}
-                  checked={dealerRole === role}
-                  disabled={locked}
-                  onChange={() => setRole(role)}
-                />
-                <bdi>{roleName(role)}</bdi>
-              </label>
-            ))}
+            <div className="enter-dealer-list">
+              {roles.map((role, index) => (
+                <label key={role}>
+                  <input
+                    ref={index === 0 ? refs.role : undefined}
+                    type="radio"
+                    name="support-role"
+                    value={role}
+                    checked={dealerRole === role}
+                    disabled={locked}
+                    onChange={() => setRole(role)}
+                  />
+                  <bdi>{roleName(role)}</bdi>
+                </label>
+              ))}
+            </div>
             {problem === 'role' && (
               <p className="enter-dealer-problem" role="alert">
                 {say('chooseTheRoleToEnter')}
@@ -194,16 +198,17 @@ export function EnterDealerDialog({
             ) : status?.reauthenticate ? (
               <>
                 <p className="note">{say('yourProviderAsksAgain', words)}</p>
-                <button
-                  type="button"
-                  className="ghost"
-                  aria-disabled={locked}
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={locked}
+                  focusableWhenDisabled
                   onClick={() => {
                     if (!locked) onReauthenticate?.(status.reauthenticate!);
                   }}
                 >
                   {say('confirmAtYourProvider')}
-                </button>
+                </Button>
               </>
             ) : (
               <p className="note">{say('signOutAndSign', words)}</p>
@@ -217,34 +222,35 @@ export function EnterDealerDialog({
         )}
         {error && <p role="alert">{error}</p>}
         {unconfirmed && (
-          <div>
+          <div className="enter-dealer-unconfirmed">
             <p role="status">{say('theLastAttemptsResult')}</p>
-            <button
-              type="button"
-              className="ghost"
-              aria-disabled={busy}
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={busy}
+              focusableWhenDisabled
               onClick={() => {
                 if (!busy) onCheck?.();
               }}
             >
               {say('checkTheAttempt')}
-            </button>
+            </Button>
           </div>
         )}
         <footer>
-          <button
-            type="button"
-            className="ghost"
-            aria-disabled={busy}
+          <Button
+            variant="secondary"
+            disabled={busy}
+            focusableWhenDisabled
             onClick={() => {
               if (!busy) onClose();
             }}
           >
             {say('common.cancel')}
-          </button>
-          <button type="submit" aria-disabled={locked || blocked}>
+          </Button>
+          <Button variant="primary" type="submit" disabled={locked || blocked} focusableWhenDisabled>
             {say('enterTenant', words)}
-          </button>
+          </Button>
         </footer>
       </form>
     </Modal>

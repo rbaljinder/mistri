@@ -21,6 +21,7 @@ import { DropItem } from '@mistriwork/ui/DropMenu.js';
 import { INBOX_QUERY, unreadWord } from './inboxModel.js';
 import { Empty, Problem } from '@mistriwork/kit/client/components/Notes.js';
 import './Inbox.css';
+import './InboxList.css';
 import { say } from '../copy/shell/components/InboxList.js';
 
 export interface InboxNotice {
@@ -50,6 +51,13 @@ const when = (at: string): string => {
   return Number.isNaN(moment.getTime()) ? at : formatDateTime(moment);
 };
 
+const isToday = (at: string): boolean => {
+  const moment = new Date(at);
+  if (Number.isNaN(moment.getTime())) return false;
+  const now = new Date();
+  return moment.getFullYear() === now.getFullYear() && moment.getMonth() === now.getMonth() && moment.getDate() === now.getDate();
+};
+
 /** Mark notices read (these ids, or every one), then let every inbox read ask again. */
 function useMarkRead() {
   const client = useQueryClient();
@@ -71,7 +79,7 @@ function useOpenNotice() {
   };
 }
 
-/** One notice's words: what happened, then who and when, quieter. */
+/** One notice's words: what happened, then timestamp and source, quieter. */
 function NoticeText({ notice }: { notice: InboxNotice }) {
   return (
     <>
@@ -80,8 +88,15 @@ function NoticeText({ notice }: { notice: InboxNotice }) {
         {!notice.read && <span className="visually-hidden">{say('unread')} </span>}
         <span className="inbox-title">{notice.title}</span>
         <span className="inbox-meta">
-          {notice.by ? `${notice.by} · ` : ''}
           <time dateTime={notice.at}>{when(notice.at)}</time>
+          {notice.by ? (
+            <>
+              <span className="inbox-meta-sep" aria-hidden="true">
+                ·
+              </span>
+              <span className="inbox-meta-source">{notice.by}</span>
+            </>
+          ) : null}
         </span>
       </span>
     </>
@@ -99,6 +114,20 @@ export function InboxMenu({ onClose }: { onClose: () => void }) {
   const mark = useMarkRead();
   const notices = latest.data?.notices ?? [];
   const unread = latest.data?.unread ?? 0;
+  const todayNotices = notices.filter((notice) => isToday(notice.at));
+  const earlierNotices = notices.filter((notice) => !isToday(notice.at));
+  const renderItem = (notice: InboxNotice) => (
+    <DropItem
+      key={notice.id}
+      className={`inbox-item${notice.read ? '' : ' unread'}`}
+      onClick={() => {
+        onClose();
+        open(notice);
+      }}
+    >
+      <NoticeText notice={notice} />
+    </DropItem>
+  );
   return (
     <div className="inbox-menu">
       <div className="inbox-menu-head">
@@ -120,18 +149,24 @@ export function InboxMenu({ onClose }: { onClose: () => void }) {
       ) : !notices.length ? (
         <p className="inbox-menu-note">{say('nothingYetWhenSomeone')}</p>
       ) : (
-        notices.map((notice) => (
-          <DropItem
-            key={notice.id}
-            className={`inbox-item${notice.read ? '' : ' unread'}`}
-            onClick={() => {
-              onClose();
-              open(notice);
-            }}
-          >
-            <NoticeText notice={notice} />
-          </DropItem>
-        ))
+        <div className="inbox-menu-list">
+          {todayNotices.length > 0 && (
+            <>
+              <div className="inbox-menu-group" role="presentation">
+                {say('today')}
+              </div>
+              {todayNotices.map(renderItem)}
+            </>
+          )}
+          {earlierNotices.length > 0 && (
+            <>
+              <div className="inbox-menu-group" role="presentation">
+                {say('earlier')}
+              </div>
+              {earlierNotices.map(renderItem)}
+            </>
+          )}
+        </div>
       )}
       <DropItem
         className="inbox-menu-all"

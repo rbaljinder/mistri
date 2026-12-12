@@ -1,0 +1,99 @@
+/* Vertical rail rhythm, avatar framing, and note card polish for PageTimeline (PageTimeline.tsx). */
+@layer components {
+  .timeline-day-label {
+    font-size: var(--text-xs);
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    color: var(--ink-muted);
+  }
+
+  .timeline-row {
+    position: relative;
+  }
+
+  /* Subtle vertical rail connecting chronological entries down the 24px avatar column, skipping sided chat bubbles. */
+  .timeline-rows > .timeline-row:not(.is-compact):not(.is-other):not(:last-child)::before {
+    content: '';
+    position: absolute;
+    inset-inline-start: 11px;
+    top: 28px;
+    bottom: calc(-1 * var(--space-4h) - 2px);
+    width: 1px;
+    background: var(--line);
+    pointer-events: none;
+  }
+
+  .timeline-row.is-tinted:not(.is-other)::before {
+    inset-inline-start: calc(var(--space-3h) + 11px);
+  }
+
+  .timeline-avatar {
+    position: relative;
+    z-index: 1;
+    box-shadow: 0 0 0 2px var(--surface);
+  }
+
+  .timeline-by {
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .timeline-when {
+    font-size: var(--text-xs);
+    font-variant-numeric: tabular-nums;
+    color: var(--ink-subtle);
+  }
+
+  .timeline-row.is-tinted {
+    border-radius: var(--radius);
+    border-inline-start: 3px solid var(--tone, var(--accent));
+    border-left: 3px solid var(--tone, var(--accent));
+    background: color-mix(in srgb, var(--tone, var(--accent)) 8%, var(--surface));
+  }
+
+  .timeline-row.is-compact {
+    position: relative;
+    font-size: var(--text-sm);
+    color: var(--ink-muted);
+  }
+
+  .timeline-row.is-compact::before {
+    content: '';
+    position: absolute;
+    inset-inline-start: 9px;
+    top: 7px;
+    width: var(--space-2h);
+    height: var(--space-2h);
+    border-radius: 50%;
+    background: var(--line-strong);
+    box-shadow: 0 0 0 2px var(--surface);
+    pointer-events: none;
+  }
+
+  .timeline-fold-toggle {
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-2h);
+    margin-inline-start: calc(-1 * var(--space-1));
+    border-radius: 999px;
+    font: 500 var(--text-xs)/1.2 var(--sans);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .timeline-fold-toggle {
+      transition:
+        background var(--t-hover) var(--ease-out),
+        color var(--t-hover) var(--ease-out);
+    }
+
+    .timeline-fold-toggle svg {
+      transition: transform var(--t-hover) var(--ease-out);
+    }
+  }
+
+  @media (hover: hover) {
+    .timeline-fold-toggle:hover {
+      background: var(--raised);
+      color: var(--ink);
+    }
+  }
+}

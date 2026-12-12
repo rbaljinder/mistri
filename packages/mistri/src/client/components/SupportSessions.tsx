@@ -9,6 +9,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '@mistriwork/kit/client/core.js';
 import { SUPPORT_SESSIONS_PATH, type SupportAuditReply } from '../../shared/tenantSupportLog.js';
+import { Button } from '@mistriwork/ui/Button.js';
 import { Modal } from '@mistriwork/ui/Modal.js';
 import { Visit } from './SupportLog.js';
 import './SupportLog.css';
@@ -38,9 +39,9 @@ export function SupportSessions({ onClose }: { onClose: () => void }) {
     <Modal className="support-log" ariaLabel={say('supportSessions')} fullscreen="mobile" onClose={onClose}>
       <header>
         <h2>{say('supportSessions')}</h2>
-        <button type="button" className="ghost" aria-label={say('closeSupportSessions')} onClick={onClose}>
+        <Button variant="ghost" size="sm" ariaLabel={say('closeSupportSessions')} onClick={onClose}>
           ×
-        </button>
+        </Button>
       </header>
       <p className="note">{say('everySession')}</p>
       {error && <p role="alert">{error}</p>}

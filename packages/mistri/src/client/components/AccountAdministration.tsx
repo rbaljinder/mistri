@@ -25,9 +25,18 @@ import { formatDateTime } from '@mistriwork/kit/client/locale.js';
 import { Modal } from '@mistriwork/ui/Modal.js';
 import { Button } from '@mistriwork/ui/Button.js';
 import { Field } from '@mistriwork/ui/Field.js';
+import { Badge } from '@mistriwork/ui/HeroBlocks.js';
 import { AccountTrail, roleName } from './AccountTrail.js';
 import './AccountAdministration.css';
 import { say } from '../copy/account/components/AccountAdministration.js';
+
+function monogramFor(label: string): string {
+  const trimmed = label.trim();
+  if (!trimmed) return '?';
+  const words = trimmed.split(/[\s@._-]+/).filter(Boolean);
+  if (words.length >= 2) return `${words[0]![0] ?? ''}${words[1]![0] ?? ''}`.toUpperCase();
+  return trimmed.slice(0, 2).toUpperCase();
+}
 
 type Place = { kind: 'list' } | { kind: 'account'; id: string } | { kind: 'new' } | { kind: 'trail'; id?: string };
 type Said = { text: string; tone: 'status' | 'alert' } | null;
@@ -177,7 +186,7 @@ export function AccountAdministration({ onClose }: { onClose: () => void }) {
           )}
           {/* A list, not a table: each account is one row of three facts, the name its one target. */}
           {page && page.accounts.length > 0 && (
-            <>
+            <div className="account-admin-table">
               <div className="account-admin-heads" aria-hidden="true">
                 <span>{say('common.name')}</span>
                 <span>{say('rolesHeading')}</span>
@@ -192,6 +201,7 @@ export function AccountAdministration({ onClose }: { onClose: () => void }) {
                     <button
                       type="button"
                       className="account-admin-open"
+                      data-monogram={monogramFor(item.name || item.email)}
                       onClick={() => {
                         setSaid(null);
                         setPlace({ kind: 'account', id: item.id });
@@ -205,16 +215,24 @@ export function AccountAdministration({ onClose }: { onClose: () => void }) {
                     </button>
                     <span className="account-admin-fact">
                       <span className="account-admin-caption">{say('rolesHeading')} </span>
-                      {item.roles.map(roleName).join(', ') || '—'}
+                      {item.roles.length > 0 ? (
+                        <Badge pill tone="neutral">
+                          {item.roles.map(roleName).join(', ')}
+                        </Badge>
+                      ) : (
+                        '—'
+                      )}
                     </span>
                     <span className="account-admin-fact">
                       <span className="account-admin-caption">{say('common.status')} </span>
-                      {item.active ? say('active') : say('deactivated')}
+                      <Badge dot pill tone={item.active ? 'good' : 'neutral'}>
+                        {item.active ? say('active') : say('deactivated')}
+                      </Badge>
                     </span>
                   </li>
                 ))}
               </ul>
-            </>
+            </div>
           )}
           {page && page.total > ACCOUNTS_PAGE && (
             <nav className="account-admin-pager" aria-label={say('accountPages')}>
@@ -377,7 +395,11 @@ function AccountEditor({
         <dt>{say('common.email')}</dt>
         <dd>{account.email}</dd>
         <dt>{say('common.status')}</dt>
-        <dd>{account.active ? say('active') : say('deactivatedCannotSign')}</dd>
+        <dd>
+          <Badge dot pill tone={account.active ? 'good' : 'neutral'}>
+            {account.active ? say('active') : say('deactivatedCannotSign')}
+          </Badge>
+        </dd>
         {account.createdAt && (
           <>
             <dt>{say('common.added')}</dt>
@@ -392,6 +414,7 @@ function AccountEditor({
         </dd>
       </dl>
       <form
+        className="account-admin-card"
         onSubmit={(event: FormEvent) => {
           event.preventDefault();
           if (chosen.length && !same)

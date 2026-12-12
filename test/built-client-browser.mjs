@@ -68,8 +68,11 @@ const IMMUTABLE = 'public, max-age=31536000, immutable';
    public landing (533.0 KB its list), 651.1 KB Tick's list; set about 3% above.
    Moved with bundle-budget.mjs's 1.1.0 targets (UI/UX polish stylesheets + splitting `parts.sdk` out of `shell` so
    cold public custom pages never download the 662 KB staff shell): measured cold 317.2 KB the staff sign-in (held),
-   562.6 KB Forecourt's public landing (553.0 KB its list), 675.4 KB Tick's list; set about 3% above. */
-const FIRST_PAINT_WIRE_KB = { public: 324, app: 579, workshop: 696 };
+   562.6 KB Forecourt's public landing (553.0 KB its list), 675.4 KB Tick's list; set about 3% above.
+   Moved for 1.13.0 (`public` only): modern auth flows (passkey/magic-link/OTP/2FA) plus Sign-In and FormSurface
+   editorial craft took Forecourt staff sign-in cold first-visit wire to 326.6 KB (app 573.0 KB and workshop 665.5 KB
+   both held); `public` set ~3% above at 336 KB. */
+const FIRST_PAINT_WIRE_KB = { public: 336, app: 579, workshop: 696 };
 const NEVER = {
   public: ['/assets/shell', '/assets/chrome', '/assets/tenant'],
   app: ['/assets/tenant', '/assets/public'],

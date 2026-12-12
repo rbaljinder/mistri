@@ -89,56 +89,58 @@ export function FormClaimSurface({
             : form.label;
   return (
     <section className="form-page form-page-done" aria-labelledby={`${id}-title`}>
-      <p className="eyebrow">{appName}</p>
-      <h1
-        id={`${id}-title`}
-        tabIndex={-1}
-        ref={(node) => {
-          if (phase.kind !== 'asking') node?.focus();
-        }}
-      >
-        {title}
-      </h1>
-      {phase.kind === 'asking' && (
-        <p className="form-page-description" role="status">
-          {say('lookingForTheApplication')}
-        </p>
-      )}
-      {phase.kind === 'question' && (
-        <>
-          <p className="form-page-done-message">
-            {say('addApplication')} <strong>{phase.reference}</strong> {say('toTheAccountYouAreSigned')}
+      <div className="form-receipt-card">
+        <p className="eyebrow">{appName}</p>
+        <h1
+          id={`${id}-title`}
+          tabIndex={-1}
+          ref={(node) => {
+            if (phase.kind !== 'asking') node?.focus();
+          }}
+        >
+          {title}
+        </h1>
+        {phase.kind === 'asking' && (
+          <p className="form-page-description" role="status">
+            {say('lookingForTheApplication')}
           </p>
-          <div className="form-claim-actions">
-            <Button variant="primary" onClick={() => void answer('yes')} loading={pending}>
-              {say('yesAdd')}
-            </Button>
-            <Button variant="secondary" onClick={() => void answer('no')} disabled={pending}>
-              {say('common.no')}
-            </Button>
-          </div>
-        </>
-      )}
-      {phase.kind === 'added' && (
-        <p className="form-page-done-message" role="status">
-          {say('isInYourAccount', { reference: phase.reference })}
-          {statusHref && (
-            <>
-              {' '}
-              <a href={statusHref}>{say('seeItsStatus')}</a>.
-            </>
-          )}
+        )}
+        {phase.kind === 'question' && (
+          <>
+            <p className="form-page-done-message">
+              {say('addApplication')} <strong>{phase.reference}</strong> {say('toTheAccountYouAreSigned')}
+            </p>
+            <div className="form-claim-actions">
+              <Button variant="primary" onClick={() => void answer('yes')} loading={pending}>
+                {say('yesAdd')}
+              </Button>
+              <Button variant="secondary" onClick={() => void answer('no')} disabled={pending}>
+                {say('common.no')}
+              </Button>
+            </div>
+          </>
+        )}
+        {phase.kind === 'added' && (
+          <p className="form-page-done-message" role="status">
+            {say('isInYourAccount', { reference: phase.reference })}
+            {statusHref && (
+              <>
+                {' '}
+                <a href={statusHref}>{say('seeItsStatus')}</a>.
+              </>
+            )}
+          </p>
+        )}
+        {phase.kind === 'declined' && (
+          <p className="form-page-done-message" role="status">
+            {say('itWasNotAdded')}
+          </p>
+        )}
+        {phase.kind === 'none' && !failure && <p className="form-page-done-message">{say('thereIsNoApplication')}</p>}
+        <p className="form-page-failure" role="alert" aria-live="assertive" hidden={!failure}>
+          {failure}
         </p>
-      )}
-      {phase.kind === 'declined' && (
-        <p className="form-page-done-message" role="status">
-          {say('itWasNotAdded')}
-        </p>
-      )}
-      {phase.kind === 'none' && !failure && <p className="form-page-done-message">{say('thereIsNoApplication')}</p>}
-      <p className="form-page-failure" role="alert" aria-live="assertive" hidden={!failure}>
-        {failure}
-      </p>
+      </div>
     </section>
   );
 }

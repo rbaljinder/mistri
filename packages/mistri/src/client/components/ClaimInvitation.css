@@ -1,0 +1,17 @@
+/* A component's own rules, brought with it: after the base, before any look (style.css names the order). */
+@layer components {
+  .claim-invitation-note {
+    margin: 0;
+    padding: var(--space-3) var(--space-3h);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface-2, var(--raised));
+    color: var(--ink-muted);
+    font-size: var(--text-sm);
+    line-height: 1.5;
+  }
+
+  .claim-invitation-token {
+    font-family: var(--mono);
+  }
+}

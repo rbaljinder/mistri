@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Button } from '@mistriwork/ui/Button.js';
 import { Field } from '@mistriwork/ui/Field.js';
+import { Badge } from '@mistriwork/ui/HeroBlocks.js';
 import { formatDateTime } from '@mistriwork/kit/client/locale.js';
 import { roleLabel } from '@mistriwork/kit/client/roleLabels.js';
 import { fetchServer } from '@mistriwork/kit/client/transport.js';
@@ -206,9 +207,19 @@ export function AccountApiTokensPanel({ eligibleRoles = [] }: AccountApiTokensPa
     }
   };
 
+  const activeCount = tokens ? tokens.filter((t) => tokenState(t).kind === 'active').length : 0;
+  const tokenPrefix = (id: string) => (id.length > 14 ? `${id.slice(0, 12)}…` : id);
+
   return (
     <section className="account-api-tokens" aria-labelledby="account-api-tokens-heading">
-      <h3 id="account-api-tokens-heading">{say('heading')}</h3>
+      <div className="account-api-tokens-head">
+        <h3 id="account-api-tokens-heading">{say('heading')}</h3>
+        {tokens && activeCount > 0 && (
+          <Badge tone="neutral" pill>
+            {activeCount}
+          </Badge>
+        )}
+      </div>
       <p className="account-api-tokens-note">{say('note')}</p>
 
       {revealedToken && (
@@ -233,34 +244,36 @@ export function AccountApiTokensPanel({ eligibleRoles = [] }: AccountApiTokensPa
       )}
 
       <form className="account-api-tokens-form" onSubmit={(e) => void createToken(e)} noValidate>
-        <Field label={say('labelField')}>
-          <input
-            data-slot="input"
-            type="text"
-            name="label"
-            maxLength={100}
-            value={label}
-            placeholder={say('labelPlaceholder')}
-            onChange={(e) => setLabel(e.target.value)}
-            disabled={busy !== null}
-            required
-          />
-        </Field>
-        <Field label={say('expiryField')}>
-          <select
-            data-slot="input"
-            name="ttlSeconds"
-            value={ttlSeconds}
-            onChange={(e) => setTtlSeconds(e.target.value)}
-            disabled={busy !== null}
-          >
-            {expiryPresets().map((preset) => (
-              <option key={preset.seconds} value={String(preset.seconds)}>
-                {preset.label}
-              </option>
-            ))}
-          </select>
-        </Field>
+        <div className="account-api-tokens-fields">
+          <Field label={say('labelField')}>
+            <input
+              data-slot="input"
+              type="text"
+              name="label"
+              maxLength={100}
+              value={label}
+              placeholder={say('labelPlaceholder')}
+              onChange={(e) => setLabel(e.target.value)}
+              disabled={busy !== null}
+              required
+            />
+          </Field>
+          <Field label={say('expiryField')}>
+            <select
+              data-slot="input"
+              name="ttlSeconds"
+              value={ttlSeconds}
+              onChange={(e) => setTtlSeconds(e.target.value)}
+              disabled={busy !== null}
+            >
+              {expiryPresets().map((preset) => (
+                <option key={preset.seconds} value={String(preset.seconds)}>
+                  {preset.label}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </div>
         {availableRoles.length > 0 && (
           <fieldset className="account-api-tokens-roles">
             <legend>{say('rolesField')}</legend>
@@ -305,9 +318,10 @@ export function AccountApiTokensPanel({ eligibleRoles = [] }: AccountApiTokensPa
                 <div className="account-api-tokens-row-info">
                   <span className="account-api-tokens-row-title">
                     {token.label}
-                    <span className="account-api-tokens-badge" data-state={state.kind}>
+                    <code className="account-api-tokens-prefix">{tokenPrefix(token.id)}</code>
+                    <Badge tone={state.kind === 'active' ? 'good' : state.kind === 'revoked' ? 'critical' : 'neutral'} pill>
                       {state.label}
-                    </span>
+                    </Badge>
                   </span>
                   <p className="account-api-tokens-meta">{meta}</p>
                 </div>

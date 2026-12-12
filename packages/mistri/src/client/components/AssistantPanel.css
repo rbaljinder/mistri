@@ -298,12 +298,12 @@
   }
   .assistant-person p {
     margin: 0;
-    padding: var(--space-3) var(--space-3h);
+    padding: var(--space-3) var(--space-4);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
-    background: var(--raised);
+    background: var(--surface-2, var(--raised));
     border: 1px solid var(--line);
-    border-radius: var(--radius);
+    border-radius: var(--radius-card, var(--radius));
   }
   .assistant-person-editing p {
     border-color: var(--accent);
@@ -333,6 +333,7 @@
     overflow-wrap: anywhere;
     min-width: 0;
     max-width: 100%;
+    line-height: 1.55;
   }
   .assistant-body a {
     color: var(--accent-ink);
@@ -356,73 +357,115 @@
   }
   .assistant-text code {
     font: var(--text-sm) var(--mono);
-    padding: 0 var(--space-1h);
-    background: var(--raised);
+    padding: 1px var(--space-1h);
+    background: var(--surface-2, var(--raised));
+    border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
     border-radius: min(3px, var(--radius));
   }
-  /* A table the model wrote in words: drawn as one, scrolling sideways in its own box rather than widening the panel. */
+  /* A table the model wrote in words: framed as a crisp hairline card, scrolling sideways in its own box. */
   .assistant-words-table {
     overflow-x: auto;
     max-width: 100%;
     min-width: 0;
-    margin: 0 0 var(--space-2h);
+    margin: 0 0 var(--space-3);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card, var(--radius));
   }
   .assistant-words-table:last-child {
     margin-bottom: 0;
   }
   .assistant-words-table table {
+    width: 100%;
     border-collapse: collapse;
     font-size: var(--text-sm);
     font-variant-numeric: tabular-nums;
   }
   .assistant-words-table th,
   .assistant-words-table td {
-    padding: var(--space-1) var(--space-2h);
+    padding: var(--space-2h) var(--space-3);
     border-bottom: 1px solid var(--line);
     text-align: left;
     vertical-align: top;
     overflow-wrap: normal;
   }
   .assistant-words-table th {
+    padding-block: var(--space-2);
+    background: var(--surface-2, var(--raised));
     color: var(--ink-muted);
+    font-size: var(--text-xs);
     font-weight: 600;
+    letter-spacing: 0.01em;
     position: static;
     top: auto;
   }
+  .assistant-words-table tbody tr:last-child td {
+    border-bottom: 0;
+  }
+  @media (hover: hover) {
+    .assistant-words-table tbody tr:hover td {
+      background: color-mix(in srgb, var(--surface-2, var(--raised)) 60%, transparent);
+    }
+  }
+  /* Whisper-quiet borderless tool-step disclosure matching the reasoning toggle. */
   .assistant-steps {
     color: var(--ink-muted);
     font-size: var(--text-sm);
   }
   .assistant-steps summary {
-    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1h);
     width: fit-content;
+    max-width: 100%;
+    padding: var(--space-1) var(--space-2);
+    margin-inline-start: calc(-1 * var(--space-2));
+    border-radius: var(--radius);
+    cursor: pointer;
     color: var(--ink-subtle);
+    font-weight: 500;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .assistant-steps summary {
+      transition: background-color var(--t-hover) var(--ease-out), color var(--t-hover) var(--ease-out);
+    }
   }
   @media (hover: hover) {
     .assistant-steps summary:hover {
+      background: var(--surface-2, var(--raised));
       color: var(--ink-muted);
     }
   }
+  .assistant-steps summary:focus-visible {
+    outline: var(--focus-width) solid var(--focus);
+    outline-offset: 1px;
+  }
   .assistant-steps ol {
-    margin: var(--space-2h) 0 0;
-    padding-left: var(--space-5);
+    margin: var(--space-1h) 0 0;
+    padding: var(--space-1) 0 var(--space-1) var(--space-4h);
+    border-inline-start: 2px solid var(--line);
   }
   .assistant-step-failed {
     color: var(--status-critical);
   }
   /* A block holds its height while its read is out (a table's rows, a chart), so the words under it do not jump. */
   .assistant-block {
+    background: var(--surface);
     border: 1px solid var(--line);
-    border-radius: var(--radius);
-    padding: var(--space-3h);
+    border-radius: var(--radius-card, var(--radius));
+    padding: var(--space-3h) var(--space-4);
     min-width: 0;
     max-width: 100%;
+  }
+  .assistant-block:not(.assistant-section) {
+    overflow: hidden;
   }
   .assistant-section {
     min-height: 6rem;
     overflow-x: auto;
     border: 0;
     padding: 0;
+    background: transparent;
   }
   .assistant-section :is(.dash-list, .result-table, .table-wrap) {
     min-width: 0;
@@ -444,11 +487,15 @@
     padding: 0;
   }
   .assistant-record-title {
-    margin-bottom: var(--space-3h);
+    margin: calc(-1 * var(--space-3h)) calc(-1 * var(--space-4)) var(--space-3h);
+    padding: var(--space-2h) var(--space-4);
+    background: var(--surface-2, var(--raised));
+    border-bottom: 1px solid var(--line);
     font-weight: 600;
+    color: var(--ink);
   }
   .assistant-record {
-    padding: var(--space-4) var(--space-4h);
+    padding: var(--space-3h) var(--space-4);
   }
   /* Never fewer than two fields a row, so a phone's card is a compact grid, not a field per line. */
   .assistant-record .peekpanel-fields {
@@ -473,53 +520,78 @@
     white-space: nowrap;
     overflow-wrap: normal;
   }
+  /* Authoritative Proposed Action approval card with crisp left accent rail. */
   .assistant-proposal {
-    border: 1px solid var(--accent);
-    border-radius: var(--radius);
-    padding: var(--space-3h) var(--space-4);
+    border: 1px solid var(--line);
+    border-inline-start: 3px solid var(--accent);
+    border-radius: var(--radius-card, var(--radius));
+    background: var(--surface);
+    box-shadow: var(--shadow-control);
+    padding: var(--space-4);
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
   }
-  .assistant-proposal-done,
+  .assistant-proposal-done {
+    border-color: color-mix(in srgb, var(--status-good) 32%, var(--line));
+    border-inline-start-color: var(--status-good);
+    background: color-mix(in srgb, var(--status-good) 4%, var(--surface));
+  }
   .assistant-proposal-declined {
-    border-color: var(--line-strong);
+    border-color: var(--line);
+    border-inline-start-color: var(--line-strong);
+    background: var(--surface-2, var(--raised));
   }
   .assistant-proposal-failed {
-    border-color: var(--status-critical);
+    border-color: color-mix(in srgb, var(--status-critical) 35%, var(--line));
+    border-inline-start-color: var(--status-critical);
+    background: color-mix(in srgb, var(--status-critical) 4%, var(--surface));
   }
   .assistant-proposal-head {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
-    gap: var(--space-2) var(--space-3);
+    justify-content: space-between;
+    gap: var(--space-1h) var(--space-3);
   }
   .assistant-proposal-verb {
+    font-size: var(--text-md);
     font-weight: 600;
+    letter-spacing: var(--track-title);
+    color: var(--ink);
   }
   .assistant-proposal-why {
     margin: 0;
+    font-size: var(--text-sm);
+    line-height: 1.5;
     color: var(--ink-muted);
   }
   .assistant-proposal-values {
     margin: 0;
+    padding: var(--space-2h) var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface-2, var(--raised));
     display: grid;
     gap: var(--space-2);
+    font-variant-numeric: tabular-nums;
   }
   .assistant-proposal-values div {
     display: grid;
     grid-template-columns: minmax(6rem, 35%) 1fr;
     gap: var(--space-3);
+    align-items: baseline;
   }
   .assistant-proposal-values dt {
     color: var(--ink-subtle);
-    font: var(--text-xs) var(--mono);
+    font: 600 var(--text-xs) var(--mono);
     text-transform: uppercase;
-    letter-spacing: 0.04em;
-    padding-top: var(--space-1);
+    letter-spacing: var(--track-caps);
   }
   .assistant-proposal-values dd {
     margin: 0;
+    font-size: var(--text-sm);
+    color: var(--ink);
     overflow-wrap: anywhere;
   }
   .assistant-proposal-reason {
@@ -529,9 +601,9 @@
   }
   .assistant-proposal-reason span {
     color: var(--ink-subtle);
-    font: var(--text-xs) var(--mono);
+    font: 600 var(--text-xs) var(--mono);
     text-transform: uppercase;
-    letter-spacing: 0.04em;
+    letter-spacing: var(--track-caps);
   }
   .assistant-proposal-reason textarea {
     font: inherit;
@@ -539,11 +611,19 @@
   }
   .assistant-proposal-actions {
     display: flex;
-    gap: var(--space-3);
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2h);
+    padding-top: var(--space-1);
   }
   .assistant-proposal-outcome {
     margin: 0;
+    font-size: var(--text-sm);
+    font-weight: 500;
     color: var(--ink-muted);
+  }
+  .assistant-proposal-done .assistant-proposal-outcome {
+    color: var(--status-good);
   }
   .assistant-proposal-failed .assistant-proposal-outcome {
     color: var(--status-critical);
@@ -830,7 +910,8 @@
   }
   .assistant-foot {
     border-top: 1px solid var(--line);
-    padding: var(--space-3h) var(--space-4h) var(--space-4h);
+    background: var(--surface);
+    padding: var(--space-3h) var(--space-4) var(--space-4);
     display: flex;
     flex-direction: column;
     gap: var(--space-2h);
@@ -858,7 +939,7 @@
     padding: var(--space-1) var(--space-2);
     border: 1px solid var(--line);
     border-radius: var(--radius);
-    background: var(--raised);
+    background: var(--surface-2, var(--raised));
     font-size: var(--text-xs);
     color: var(--ink);
   }
@@ -902,21 +983,34 @@
     align-items: flex-end;
     gap: var(--space-2h);
     padding: var(--space-2) var(--space-2h) var(--space-2) var(--space-3h);
-    border: 1px solid var(--line-control);
-    border-radius: var(--radius-card);
-    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-card, var(--radius));
+    background: var(--surface-2, var(--raised));
     box-shadow: var(--shadow-control);
   }
+  @media (prefers-reduced-motion: no-preference) {
+    .assistant-compose-box {
+      transition:
+        border-color var(--t-hover) var(--ease-out),
+        background-color var(--t-hover) var(--ease-out);
+    }
+  }
+  @media (hover: hover) {
+    .assistant-compose-box:hover:not(:focus-within) {
+      border-color: var(--line-control);
+    }
+  }
   .assistant-compose-box:focus-within {
+    background: var(--surface);
     border-color: var(--accent);
-    outline: var(--focus-width) solid color-mix(in srgb, var(--accent) 28%, transparent);
+    outline: var(--focus-width) solid color-mix(in srgb, var(--accent) 26%, transparent);
     outline-offset: -1px;
   }
   .assistant-compose-rich {
     flex-direction: column;
     align-items: stretch;
-    gap: var(--space-2);
-    padding: var(--space-3) var(--space-3) var(--space-2h) var(--space-3h);
+    gap: var(--space-2h);
+    padding: var(--space-3) var(--space-3h) var(--space-2h);
   }
   .assistant-compose-box textarea {
     flex: 1;
@@ -939,13 +1033,15 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: var(--space-2h);
+    gap: var(--space-2);
+    min-width: 0;
   }
   .assistant-compose-actions {
     display: flex;
     align-items: center;
     gap: var(--space-2);
     margin-left: auto;
+    flex-shrink: 0;
   }
   .assistant-effort {
     width: 8.5rem;
@@ -1169,8 +1265,17 @@
     gap: var(--space-2);
     margin-bottom: var(--space-3);
   }
+  .assistant-block:not(.assistant-section) > .assistant-block-bar {
+    margin: calc(-1 * var(--space-3h)) calc(-1 * var(--space-4)) var(--space-3h);
+    padding: var(--space-2h) var(--space-4);
+    background: var(--surface-2, var(--raised));
+    border-bottom: 1px solid var(--line);
+  }
   .assistant-block-bar .assistant-block-heading {
     margin: 0;
+    font-size: var(--text-sm);
+    font-weight: 600;
+    color: var(--ink);
   }
   .assistant-block-bar-actions {
     display: inline-flex;
@@ -1392,6 +1497,53 @@
     .assistant-convs-clear {
       width: 44px;
       height: 44px;
+    }
+  }
+}
+
+/* Whisper-quiet borderless reasoning disclosure inside AssistantPanel / AssistantRoom
+   (overrides the boxed @mistriwork/ui views-ai.css surface in the same m-surfaces.views layer). */
+@layer m-surfaces {
+  @layer views {
+    :is(.assistant-panel, .assistant-room) .nx-ai-reasoning {
+      border: 0;
+      border-radius: var(--radius);
+      background: transparent;
+      overflow: visible;
+    }
+    :is(.assistant-panel, .assistant-room) .nx-ai-reasoning-trigger,
+    :is(.assistant-panel, .assistant-room) .nx-ai-reasoning-head {
+      width: fit-content;
+      max-width: 100%;
+      padding: var(--space-1) var(--space-2);
+      margin-inline-start: calc(-1 * var(--space-2));
+      border-radius: var(--radius);
+      color: var(--ink-subtle);
+      font-size: var(--text-sm);
+      font-weight: 500;
+    }
+    @media (hover: hover) {
+      :is(.assistant-panel, .assistant-room) .nx-ai-reasoning-trigger:hover {
+        background: var(--surface-2, var(--raised));
+        color: var(--ink-muted);
+      }
+    }
+    :is(.assistant-panel, .assistant-room) .nx-ai-reasoning-icon,
+    :is(.assistant-panel, .assistant-room) .nx-ai-reasoning-chevron {
+      color: var(--ink-subtle);
+    }
+    :is(.assistant-panel, .assistant-room) .nx-ai-reasoning-body-wrap {
+      margin-top: var(--space-1h);
+      padding: var(--space-1h) 0 var(--space-1h) var(--space-3h);
+      border-top: 0;
+      border-inline-start: 2px solid var(--line);
+      background: transparent;
+    }
+    :is(.assistant-panel, .assistant-room) .nx-ai-reasoning-body {
+      padding: 0;
+      font-size: var(--text-sm);
+      line-height: 1.5;
+      color: var(--ink-muted);
     }
   }
 }
