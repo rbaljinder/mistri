@@ -123,13 +123,19 @@ async function localPart(catalog: StitchedCatalog, view: ViewDef, readFar: (edge
       if (condition.op !== '=' || !target || !primaryKey(target).includes(rest)) farRefusal(stitch, condition.path, 'filter');
       rooted.set(stitch.prefix, [...(rooted.get(stitch.prefix) ?? []), condition]);
     }
-    for (const [prefix, conditions] of rooted) {
-      const stitch = stitches.get(prefix)!;
-      const target = schema.tables.find((table) => table.id === stitch.edge.to.table)!;
-      if (primaryKey(target).some((key) => !conditions.some((condition) => condition.path === `${prefix}.${key}`))) {
-        farRefusal(stitch, conditions[0].path, 'filter');
-      }
-      kept.push(await keyOf(stitch, conditions, readFar(stitch.edge)));
+    const rootedEntries = [...rooted.entries()];
+    if (rootedEntries.length) {
+      const resolvedKeys = await Promise.all(
+        rootedEntries.map(([prefix, conditions]) => {
+          const stitch = stitches.get(prefix)!;
+          const target = schema.tables.find((table) => table.id === stitch.edge.to.table)!;
+          if (primaryKey(target).some((key) => !conditions.some((condition) => condition.path === `${prefix}.${key}`))) {
+            farRefusal(stitch, conditions[0].path, 'filter');
+          }
+          return keyOf(stitch, conditions, readFar(stitch.edge));
+        }),
+      );
+      kept.push(...resolvedKeys);
     }
     groups.push(kept);
   }
@@ -169,12 +175,9 @@ export async function runStitchedView(
   const near = await run(local, offset);
   const nameOf = (result: ViewResult, path: string) =>
     result.resolved.find((column) => column.path === path && column.aggregate === undefined)?.name ?? path;
-  const reads: string[] = [];
-  /* A target that could not be read: its edge's labels are the raw keys, and the page says so (`partial`). */
-  const partial: NonNullable<ViewResult['partial']> = [];
-  const failed = new Set<string>();
-  const found = new Map<string, { rows: Map<string, Record<string, unknown> | null>; names: Map<string, string> }>();
-  for (const stitch of stitches) {
+
+  /* Validate key cardinality caps up front before launching parallel cross-source batches. */
+  const planned = stitches.map((stitch) => {
     const { edge, prefix } = stitch;
     const key = nameOf(near, edge.from.columns[0]);
     const values = [...new Set(near.rows.map((row) => row[key]).filter((value) => value !== null && value !== undefined && value !== ''))];
@@ -198,57 +201,100 @@ export async function runStitchedView(
       );
       return kept.length ? Object.fromEntries(kept) : undefined;
     };
-    const labels = strip(view.labels),
-      computed = strip(view.computed);
-    const rows = new Map<string, Record<string, unknown> | null>();
-    const names = new Map<string, string>();
-    if (values.length) {
-      try {
-        const far = await readFar(edge)({
-          id: `${view.id}:${prefix}`,
-          name: view.name,
-          base: edge.to.table,
-          columns: paths.map((path) => ({ path })),
-          filter: { groups: [[{ path: toColumn, op: 'in', value: values as Array<string | number> }]] },
-          // One past each key, so a key two rows share is seen as shared.
-          limit: values.length * 2,
-          ...(labels ? { labels } : {}),
-          ...(computed ? { computed } : {}),
-        });
-        for (const path of paths) names.set(path, nameOf(far, path));
-        for (const row of far.rows) {
-          const value = String(row[names.get(toColumn)!]);
-          // A key the target holds twice names no one record: no label, rather than whichever came first.
-          rows.set(value, rows.has(value) ? null : row);
+    return {
+      stitch,
+      key,
+      values,
+      toColumn,
+      paths,
+      labels: strip(view.labels),
+      computed: strip(view.computed),
+    };
+  });
+
+  const batchResults = await Promise.all(
+    planned.map(async ({ stitch, values, toColumn, paths, labels, computed }) => {
+      const { edge, prefix } = stitch;
+      const rows = new Map<string, Record<string, unknown> | null>();
+      const names = new Map<string, string>();
+      let readSql: string | undefined;
+      let partialEntry: { reference: string; reason: string } | undefined;
+      if (values.length) {
+        try {
+          const far = await readFar(edge)({
+            id: `${view.id}:${prefix}`,
+            name: view.name,
+            base: edge.to.table,
+            columns: paths.map((path) => ({ path })),
+            filter: { groups: [[{ path: toColumn, op: 'in', value: values as Array<string | number> }]] },
+            // One past each key, so a key two rows share is seen as shared.
+            limit: values.length * 2,
+            ...(labels ? { labels } : {}),
+            ...(computed ? { computed } : {}),
+          });
+          for (const path of paths) names.set(path, nameOf(far, path));
+          for (const row of far.rows) {
+            const value = String(row[names.get(toColumn)!]);
+            // A key the target holds twice names no one record: no label, rather than whichever came first.
+            rows.set(value, rows.has(value) ? null : row);
+          }
+          readSql = far.sql.text;
+        } catch (error) {
+          /* A Refusal is a declaration or a grant speaking, and stays loud; a source that is down is not this list's
+             fault, so the rows stand with the keys where the labels would be. */
+          if (error instanceof Refusal) throw error;
+          partialEntry = { reference: edge.from.columns[0], reason: error instanceof HttpSourceError ? error.reason : 'unavailable' };
         }
-        reads.push(far.sql.text);
-      } catch (error) {
-        /* A Refusal is a declaration or a grant speaking, and stays loud; a source that is down is not this list's
-           fault, so the rows stand with the keys where the labels would be. */
-        if (error instanceof Refusal) throw error;
-        partial.push({ reference: edge.from.columns[0], reason: error instanceof HttpSourceError ? error.reason : 'unavailable' });
-        failed.add(prefix);
       }
+      return { prefix, rows, names, readSql, partialEntry };
+    }),
+  );
+
+  const reads: string[] = [];
+  /* A target that could not be read: its edge's labels are the raw keys, and the page says so (`partial`). */
+  const partial: NonNullable<ViewResult['partial']> = [];
+  const failed = new Set<string>();
+  const found = new Map<string, { rows: Map<string, Record<string, unknown> | null>; names: Map<string, string> }>();
+  for (const res of batchResults) {
+    if (res.readSql !== undefined) reads.push(res.readSql);
+    if (res.partialEntry) {
+      partial.push(res.partialEntry);
+      failed.add(res.prefix);
     }
-    found.set(prefix, { rows, names });
+    found.set(res.prefix, { rows: res.rows, names: res.names });
   }
+
   const columns = whole.columns;
+  const nearKeyByPrefix = new Map(planned.map((entry) => [entry.stitch.prefix, entry.key]));
+  const resolvers = columns.map((column) => {
+    const stitch = stitches.find(({ prefix }) => under(column.path, prefix));
+    if (!stitch) return { name: column.name, kind: 'near' as const };
+    const { rows, names } = found.get(stitch.prefix)!;
+    const nearKey = nearKeyByPrefix.get(stitch.prefix)!;
+    if (failed.has(stitch.prefix)) return { name: column.name, kind: 'failed' as const, nearKey };
+    const targetName = names.get(column.path.slice(stitch.prefix.length + 1));
+    return { name: column.name, kind: 'stitched' as const, nearKey, rows, targetName };
+  });
+
   return {
     ...near,
     columns: columns.map((column) => column.name),
-    rows: near.rows.map((row) =>
-      Object.fromEntries(
-        columns.map((column) => {
-          const stitch = stitches.find(({ prefix }) => under(column.path, prefix));
-          if (!stitch) return [column.name, row[column.name] ?? null];
-          const { rows, names } = found.get(stitch.prefix)!;
-          const value = row[nameOf(near, stitch.edge.from.columns[0])];
-          if (failed.has(stitch.prefix)) return [column.name, value ?? null];
-          const target = value === null || value === undefined ? undefined : rows.get(String(value));
-          return [column.name, target?.[names.get(column.path.slice(stitch.prefix.length + 1))!] ?? null];
-        }),
-      ),
-    ),
+    rows: near.rows.map((row) => {
+      const out: Record<string, unknown> = {};
+      for (let i = 0; i < resolvers.length; i++) {
+        const resolver = resolvers[i]!;
+        if (resolver.kind === 'near') {
+          out[resolver.name] = row[resolver.name] ?? null;
+        } else if (resolver.kind === 'failed') {
+          out[resolver.name] = row[resolver.nearKey] ?? null;
+        } else {
+          const value = row[resolver.nearKey];
+          const target = value === null || value === undefined ? undefined : resolver.rows.get(String(value));
+          out[resolver.name] = target && resolver.targetName !== undefined ? (target[resolver.targetName] ?? null) : null;
+        }
+      }
+      return out;
+    }),
     ms: Math.round(performance.now() - started),
     sql: { text: [near.sql.text, ...reads].join('\n'), params: near.sql.params },
     resolved: columns,
