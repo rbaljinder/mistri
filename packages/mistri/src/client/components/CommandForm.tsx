@@ -239,6 +239,18 @@ export function CommandForm({
      whose answer, arriving after the unmount, failed as "no longer current" and stood in the cache as the answer a
      form opened again at once was handed: "The record could not be prepared". */
   const closed = useRef(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const [focusInvalidTick, setFocusInvalidTick] = useState(0);
+  useLayoutEffect(() => {
+    if (focusInvalidTick === 0) return;
+    const formEl = formRef.current;
+    if (!formEl) return;
+    const invalid = formEl.querySelector<HTMLElement>('[aria-invalid="true"]');
+    if (!invalid) return;
+    const focusable =
+      'input:not(:disabled),select:not(:disabled),textarea:not(:disabled),button:not(:disabled),[tabindex]:not([tabindex="-1"])';
+    (invalid.matches(focusable) ? invalid : (invalid.querySelector<HTMLElement>(focusable) ?? invalid)).focus();
+  }, [focusInvalidTick]);
   const current = () => {
     try {
       return (
@@ -565,18 +577,6 @@ export function CommandForm({
       )}
     </>
   );
-  const formRef = useRef<HTMLFormElement>(null);
-  const [focusInvalidTick, setFocusInvalidTick] = useState(0);
-  useLayoutEffect(() => {
-    if (focusInvalidTick === 0) return;
-    const formEl = formRef.current;
-    if (!formEl) return;
-    const invalid = formEl.querySelector<HTMLElement>('[aria-invalid="true"]');
-    if (!invalid) return;
-    const focusable =
-      'input:not(:disabled),select:not(:disabled),textarea:not(:disabled),button:not(:disabled),[tabindex]:not([tabindex="-1"])';
-    (invalid.matches(focusable) ? invalid : (invalid.querySelector<HTMLElement>(focusable) ?? invalid)).focus();
-  }, [focusInvalidTick]);
   const drawnNames = new Set(drawn.map((field) => field.name));
   const form = (
     <form
