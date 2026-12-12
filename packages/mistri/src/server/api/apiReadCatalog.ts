@@ -136,30 +136,36 @@ export function scopedReadCatalog(
       }
       dependencies.set(resource, current);
     };
-    const path = (field: string, sort = false) => {
+    const path = (field: string, use: 'field' | 'filter' | 'sort' = 'field') => {
       if (!exposure.fields.includes(field)) fail(at, `dependency "${field}" is not an exposed field of "${base}"`);
       const resolved = resolvePath(schema, base, field);
       /* A stitched reference is the one edge between two connections
-         (appSourceCatalog.ts): following it would read a second database in
-         the same request, outside the snapshot the first one is read in. */
+         (appSourceCatalog.ts): following it reads a second database in the
+         same request. Opt-in `stitch: true` permits bounded single-hop read
+         projections (executed through runStitchedView); filters, sorts, and
+         multi-hop traversals remain refused. */
       const crossing = resolved.hops.find((hop) => hop.stitched);
-      if (crossing)
-        fail(
-          at,
-          `"${field}" reaches "${crossing.to.table}", on another connection; one App API request reads one connection [api-multi-source]`,
-        );
+      if (crossing) {
+        const allowStitchedProjection = exposure.stitch === true && use === 'field' && resolved.hops.length === 1;
+        if (!allowStitchedProjection) {
+          fail(
+            at,
+            `"${field}" reaches "${crossing.to.table}", on another connection; one App API request reads one connection [api-multi-source]`,
+          );
+        }
+      }
       add(resolved.table.id, [resolved.column.name]);
       for (const hop of resolved.hops) {
         add(hop.from.table, hop.from.columns);
         add(hop.to.table, hop.to.columns);
       }
       // A nullable column sorts with its nulls last (apiReadView); a path does not sort at all.
-      if (sort && resolved.hops.length) fail(at, `sort "${field}" goes through a reference join; sort by a column of "${base}"`);
+      if (use === 'sort' && resolved.hops.length) fail(at, `sort "${field}" goes through a reference join; sort by a column of "${base}"`);
       return resolved;
     };
     /* The wire codec runs here too, so a column the API cannot say is refused when the App is checked, not when the spec is exported. */
-    const represent = (field: string, use: string) => {
-      const resolved = path(field, use === 'sort'),
+    const represent = (field: string, use: 'field' | 'filter' | 'sort') => {
+      const resolved = path(field, use),
         column = resolved.column;
       let kind: string;
       try {
@@ -187,14 +193,14 @@ export function scopedReadCatalog(
         for (const condition of group) {
           // The rows that point at a record are another resource's, which one App API operation does not read.
           if (condition.any) fail(at, `"${condition.path}" asks about rows of another resource, which an App API question does not read`);
-          path(condition.path);
+          path(condition.path, 'filter');
         }
-      for (const sort of parsed.orderBy) path(sort.path, true);
+      for (const sort of parsed.orderBy) path(sort.path, 'sort');
       return parsed;
     };
     if (list) {
       // A `has` filter is about the rows that point at the record (listFilters.ts): no field of this resource.
-      for (const field of list.filters ?? []) if (!hasFilterOf(field)) path(field);
+      for (const field of list.filters ?? []) if (!hasFilterOf(field)) path(field, 'filter');
       for (const field of list.totals ?? []) {
         if (columnKind(path(field).column.type) !== 'number') fail(at, `total "${field}" is not numeric`);
       }
@@ -212,7 +218,7 @@ export function scopedReadCatalog(
     for (const check of checks) {
       if (!check.orderBy?.length)
         check.orderBy = resolveOrder(table, undefined).order.map((order) => ({ path: order.column, direction: order.direction }));
-      for (const order of check.orderBy) path(order.path, true);
+      for (const order of check.orderBy) path(order.path, 'sort');
     }
     // Check the API-narrowed graph too: pruning a relationship must not make
     // the full compiler resolve an ambiguous hop differently.

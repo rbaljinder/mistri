@@ -11,7 +11,9 @@
 import { DatabaseSync } from 'node:sqlite';
 import { homeSourceOf, logicalResource, resolveAppAccess, type AppDef } from '../../shared/app.js';
 import type { RuntimeResources } from '../app/appRuntimeResources.js';
-import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
+import { findTable, primaryKey, type DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
+import type { ScopedReads } from '@mistriwork/engine/adapters/adapter.js';
+import type { Condition } from '@mistriwork/engine/shared/filter.js';
 import { COMMAND_EVENT_TABLES, assertSqliteCommandEventStore } from '../../adapters/events/commandEventSchema.js';
 import { assertPostgresCommandEventStore } from '../../adapters/events/postgresCommandEventStore.js';
 import type { LayoutTrust } from '../../adapters/commands/postgresRelations.js';
@@ -27,15 +29,15 @@ import { runtimeTable } from '@mistriwork/engine/shared/runtimeTables.js';
 export function apiEventProblems(app: AppDef, registry: BusinessCommandRegistry | undefined): string[] {
   const named = app.api?.events ?? [];
   if (!named.length) return [];
-  /* A row policy scopes what each reader may see; the feed serves every
-     event of the App to whoever holds the token. Its events reach effects,
-     jobs and workflows on the server, never a reader. */
+  /* A row policy scopes what each reader may see; unless `api.eventScope: 'policy'` is explicitly opted into
+     (which filters every event's target record through the caller's row policy), the feed stays refused. */
   if (app.auth?.rows === 'policy') {
-    return [
-      "api.events: the event feed serves every event of the App, and a row-policy App's rows are scoped per reader [policy-events-feed]. Its commands' events reach its effects, jobs and workflows on the server; deliver them outward through an effect's webhook.",
-    ];
-  }
-  if (app.auth?.rows !== 'all') {
+    if (app.api?.eventScope !== 'policy') {
+      return [
+        "api.events: the event feed serves every event of the App, and a row-policy App's rows are scoped per reader [policy-events-feed]. Set api.eventScope: 'policy' to filter events per caller's row policy, or deliver them outward through an effect's webhook.",
+      ];
+    }
+  } else if (app.auth?.rows !== 'all') {
     return [
       'api.events: the event feed serves an App whose roles read all rows [api-event-unsupported]. A tenant App delivers its events through webhooks.',
     ];
@@ -292,4 +294,128 @@ export async function readPostgresEventFeed(
     rows = raw.filter((row) => row.event_id !== null) as Row[];
   }
   return page(rows, app, admit, query.limit, integers, query.after);
+}
+
+/**
+ * Filter candidate event envelopes against a caller's row-policy `ScopedReads` adapter.
+ * Batches distinct target record keys per resource into one scoped `query()` per resource
+ * (bounded by `EVENT_FEED_LIMIT.scan`) and returns the set of `eventId`s whose target row
+ * is currently visible to the caller.
+ */
+export async function filterEventsByRowScope(
+  envelopes: readonly Envelope[],
+  scopedReads: Pick<ScopedReads, 'query'>,
+  schema: DatabaseSchema,
+): Promise<Set<string>> {
+  const allowed = new Set<string>();
+  if (!envelopes.length) return allowed;
+
+  const byResource = new Map<string, Envelope[]>();
+  for (const env of envelopes) {
+    let list = byResource.get(env.resource);
+    if (!list) {
+      list = [];
+      byResource.set(env.resource, list);
+    }
+    list.push(env);
+  }
+
+  await Promise.all(
+    [...byResource.entries()].map(async ([resource, list]) => {
+      const table = findTable(schema, resource);
+      if (!table) return;
+      const pk = primaryKey(table);
+      if (!pk.length) return;
+      const keySignature = (record: Readonly<Record<string, unknown>>): string =>
+        pk.map((col) => `${col}=${String(record[col] ?? '')}`).join('\0');
+
+      const visibleKeys = new Set<string>();
+      if (pk.length === 1) {
+        const pkCol = pk[0]!;
+        const distinct = [
+          ...new Set(list.map((env) => env.key[pkCol]).filter((v): v is string | number => typeof v === 'string' || typeof v === 'number')),
+        ];
+        if (!distinct.length) return;
+        const res = await scopedReads.query({
+          table: table.id,
+          columns: [pkCol],
+          filter: { groups: [[{ column: pkCol, op: 'in', value: distinct }]] },
+          limit: distinct.length,
+          offset: 0,
+        });
+        for (const row of res.rows) visibleKeys.add(keySignature(row));
+      } else {
+        const groups: Condition[][] = [];
+        const seen = new Set<string>();
+        for (const env of list) {
+          const sig = keySignature(env.key);
+          if (seen.has(sig)) continue;
+          seen.add(sig);
+          const group: Condition[] = [];
+          let valid = true;
+          for (const col of pk) {
+            const v = env.key[col];
+            if (typeof v !== 'string' && typeof v !== 'number') {
+              valid = false;
+              break;
+            }
+            group.push({ column: col, op: '=', value: v });
+          }
+          if (valid) groups.push(group);
+        }
+        if (!groups.length) return;
+        const res = await scopedReads.query({
+          table: table.id,
+          columns: [...pk],
+          filter: { groups },
+          limit: groups.length,
+          offset: 0,
+        });
+        for (const row of res.rows) visibleKeys.add(keySignature(row));
+      }
+
+      for (const env of list) {
+        if (visibleKeys.has(keySignature(env.key))) allowed.add(env.eventId);
+      }
+    }),
+  );
+
+  return allowed;
+}
+
+/**
+ * Read one page of an App's SQLite event store filtered through both `eventFeedAudience`
+ * (operation + field grants) and `filterEventsByRowScope` (per-caller row policy).
+ */
+export async function readPolicySqliteEventFeed(
+  file: string,
+  app: AppDef,
+  query: { after?: string; limit: number },
+  admit: (envelope: Envelope) => boolean,
+  scopedReads: Pick<ScopedReads, 'query'>,
+  schema: DatabaseSchema,
+  integers: 'decimal-string' | 'number',
+  sourceId: string,
+): Promise<Page> {
+  const db = new DatabaseSync(file, { readOnly: true });
+  let rawRows: Row[];
+  try {
+    assertSqliteCommandEventStore(db, appCommandEventStore(app.id, sourceId));
+    const table = `main."${COMMAND_EVENT_TABLES.event}"`;
+    let position = 0;
+    if (query.after !== undefined) {
+      const found = db.prepare(`SELECT rowid AS position FROM ${table} WHERE event_id=? COLLATE BINARY`).get(query.after);
+      if (!found) return invalid();
+      position = Number(found.position);
+    }
+    rawRows = db
+      .prepare(`SELECT event_id, envelope_json FROM ${table} WHERE rowid>? ORDER BY rowid LIMIT ?`)
+      .all(position, EVENT_FEED_LIMIT.scan) as Row[];
+  } finally {
+    db.close();
+  }
+  const envelopes = rawRows.map((row) => envelopeOf(row, app));
+  const candidates = envelopes.filter(admit);
+  const visible = await filterEventsByRowScope(candidates, scopedReads, schema);
+  return page(rawRows, app, (env) => admit(env) && visible.has(env.eventId), query.limit, integers, query.after);
 }

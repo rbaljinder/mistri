@@ -121,8 +121,8 @@ export async function createPolicyApiOwner(input: {
     const { policy, app: rawServed, registry, integers } = input;
     if (!['decimal-string', 'number'].includes(integers) || !rawServed.api || !isRowPolicyApp(rawServed) || !policy.matches(rawServed))
       return refuse();
-    // A row-policy App writes through its commands; its feed's events are not re-read through the policy.
-    if (apiWrites(rawServed.api).length || rawServed.api.events?.length) return refuse();
+    // A row-policy App writes through its commands; its event feed requires explicit `eventScope: 'policy'` opt-in.
+    if (apiWrites(rawServed.api).length || (rawServed.api.events?.length && rawServed.api.eventScope !== 'policy')) return refuse();
     // Its commands run from the registry the deployment itself was built with.
     const declared = policy.commands;
     if (rawServed.api.commands.length > 0 && !declared) return refuse();
