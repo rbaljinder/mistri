@@ -7,4 +7,6 @@ export const say = defineMessages({
   viewingMany: '{name} and {others} viewing',
   editingMany: '{name} and {others} editing',
   others: { one: '{count} other', other: '{count} others' },
+  softLockOne: '{name} is currently editing this record. Saving may overwrite or conflict with their changes.',
+  softLockMany: '{name} and {others} are currently editing this record. Saving may overwrite or conflict with their changes.',
 });

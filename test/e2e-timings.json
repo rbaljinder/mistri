@@ -138,6 +138,7 @@
  "e2e/recipe-alike.spec.ts": 21.3,
  "e2e/record-autosave.spec.ts": 80.7,
  "e2e/record-compose.spec.ts": 13.3,
+ "e2e/record-conflict-v111.spec.ts": 26.3,
  "e2e/record-drafts.spec.ts": 12.9,
  "e2e/record-header-scale.spec.ts": 8.3,
  "e2e/record-history.spec.ts": 6.5,

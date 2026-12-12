@@ -138,3 +138,29 @@ test('shows admin-only notice when server returns 403', async () => {
 
   expect(await screen.findByText("Only this organization's admins can view usage and billing.")).toBeInTheDocument();
 });
+
+test('renders AI daily USD budget meter and exceeded badge when aiBudget is configured', async () => {
+  fetchServer.mockResolvedValue(
+    jsonResponse({
+      tenantId: 'north',
+      plan: { id: 'pro', name: 'Pro Plan', status: 'active' },
+      quotas: {},
+      aiBudget: {
+        spentUsdToday: 10.5,
+        limitUsdPerDay: 10,
+        percentUsed: 100,
+        exceeded: true,
+      },
+      meters: [],
+      billingPortalUrl: null,
+      observedAt: '2026-12-11T17:30:15.000Z',
+    }),
+  );
+
+  render(<TenantUsage />);
+
+  expect(await screen.findByText('AI daily spend')).toBeInTheDocument();
+  expect(screen.getByText('$10.50 / $10.00')).toBeInTheDocument();
+  expect(screen.getByText('Limit reached')).toBeInTheDocument();
+  expect(screen.getByRole('progressbar', { name: 'AI daily spend budget utilization' })).toHaveAttribute('aria-valuenow', '100');
+});

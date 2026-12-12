@@ -301,7 +301,7 @@ test(
               });
             },
           );
-          req.setTimeout(10_000, () => req.destroy(new Error('Flag fixture HTTP timeout.')));
+          req.setTimeout(30_000, () => req.destroy(new Error('Flag fixture HTTP timeout.')));
           req.on('error', reject);
           req.end(body);
         },

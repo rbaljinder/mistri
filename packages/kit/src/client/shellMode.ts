@@ -310,6 +310,40 @@ interface RecordSlots {
     mode?: 'viewing' | 'editing';
     connection?: string | null;
   }>;
+  /** Soft-lock warning banner rendered while editing a record that another teammate is also editing (RecordPresence.tsx). */
+  RecordSoftLockBanner?: ComponentType<{
+    table: string;
+    recordKey: Readonly<Record<string, unknown>>;
+  }>;
+  /** 3-way conflict resolution modal opened when a record save hits a 409 conflict (RecordConflictDialog.tsx). */
+  RecordConflictDialog?: ComponentType<RecordConflictDialogProps>;
+}
+
+/** Resolved payload emitted by `RecordConflictDialog` when the reader clicks Apply & save. */
+export interface RecordConflictResolution {
+  /** Columns to write in the retry `/api/update` request. */
+  readonly values: Readonly<Record<string, unknown>>;
+  /** Expected server values (against latest server row + version) for the retry update guard. */
+  readonly expected: Readonly<Record<string, unknown>>;
+  /** Final resolved value per changed column (including `'theirs'` selections). */
+  readonly resolved: Readonly<Record<string, unknown>>;
+  /** True when at least one column differs from the latest server row and requires a retry write. */
+  readonly hasChangesToSave: boolean;
+}
+
+/** Props for the shell-injected `RecordConflictDialog` slot. */
+export interface RecordConflictDialogProps {
+  readonly tableName: string;
+  readonly base: Readonly<Record<string, unknown>>;
+  readonly yours: Readonly<Record<string, unknown>>;
+  readonly theirs: Readonly<Record<string, unknown>>;
+  readonly fieldLabels: Readonly<Record<string, string>>;
+  readonly versionColumn?: string;
+  readonly latestVersion?: unknown;
+  readonly saving?: boolean;
+  readonly error?: string | null;
+  readonly onApply: (resolution: RecordConflictResolution) => void | Promise<void>;
+  readonly onCancel: () => void;
 }
 
 /** A command run on one record: its outcome, a refusal already said where it was refused. */

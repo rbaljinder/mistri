@@ -13,6 +13,7 @@ import { computeDeployPlanDiff, formatDeployPlanDiff, parseCurrentPlanSnapshot, 
 import { deploy } from './run.js';
 import { DEPLOY_TARGETS, detectTargetInDir, getAdapter, resolveDeployDir } from './targets/index.js';
 import type { DeployConfig, DeployFlags, DeployRunner } from './types.js';
+import { formatDeployVerifyReport, runDeployVerify, type DeployVerifyOptions } from './verify.js';
 import { normalizeDeployTarget, renderDeployWorkflow, workflowFilePath, workflowNextSteps } from './workflow.js';
 
 /** The exit codes: 0 done, 1 could not (or declined, or failed on the way), 2 invalid arguments, 7 refused by the plan. */
@@ -23,13 +24,15 @@ export async function runDeployCommand(
     env?: (name: string) => string | undefined;
     /** The App's name, for the target service's name; absent, the App is loaded (init.ts appNameOf). */
     appName?: (request: { app: string; appEntry?: string }) => Promise<string | undefined>;
-    /** Optional test/caller overrides for `mistri deploy doctor` (processEnv, cwd, reachability seams). */
+    /** Optional test/caller overrides for `mistri deploy doctor` (processEnv, cwd, exec, reachability seams). */
     doctor?: Partial<DeployDoctorOptions>;
+    /** Optional test/caller overrides for `mistri deploy verify --local` (fetch, bootLocal, cwd). */
+    verify?: Partial<DeployVerifyOptions>;
   } = {},
 ): Promise<number> {
   if (!argv.length || argv[0] === '--help' || argv[0] === '-h') {
     console.log(
-      `mistri deploy: check, migrate, deploy and verify an App on Cloudflare Containers, Google Cloud Run, or AWS ECS Fargate.\n  ${DEPLOY_USAGE}\n\n  --migrate-url (or MISTRI_MIGRATE_URL) is the database the versioned migrations run over. The App's own stores\n  (migrate stores up) use the store URLs its config names, read from this machine's environment, not --migrate-url.\n  wrangler reads its login from $XDG_CONFIG_HOME/.wrangler when that is set: a shell whose XDG_CONFIG_HOME differs from the one used at \`wrangler login\` reports "not logged in".`,
+      `mistri deploy: check, migrate, deploy and verify an App on Cloudflare Containers, Google Cloud Run, AWS ECS Fargate, Fly.io, or Kubernetes.\n  ${DEPLOY_USAGE}\n\n  --migrate-url (or MISTRI_MIGRATE_URL) is the database the versioned migrations run over. The App's own stores\n  (migrate stores up) use the store URLs its config names, read from this machine's environment, not --migrate-url.\n  wrangler reads its login from $XDG_CONFIG_HOME/.wrangler when that is set: a shell whose XDG_CONFIG_HOME differs from the one used at \`wrangler login\` reports "not logged in".`,
     );
     return 0;
   }
@@ -46,7 +49,7 @@ export async function runDeployCommand(
     if (word === 'init') {
       const positionalTarget = targetWord !== undefined ? normalizeDeployTarget(targetWord) : undefined;
       if (targetWord !== undefined && !positionalTarget) {
-        console.error(`mistri deploy: init takes the target: ${DEPLOY_TARGETS.join(', ')} (or cloud-run). ${DEPLOY_USAGE}`);
+        console.error(`mistri deploy: init takes the target: ${DEPLOY_TARGETS.join(', ')} (or cloud-run, kubernetes). ${DEPLOY_USAGE}`);
         return 2;
       }
       if (words.length > 2) {
@@ -63,7 +66,7 @@ export async function runDeployCommand(
         return 2;
       }
 
-      // `mistri deploy init --target <cloudflare|cloud-run|ecs> [--out <dir>]`: GitHub Actions workflow scaffold.
+      // `mistri deploy init --target <cloudflare|cloud-run|ecs|fly|k8s> [--out <dir>]`: GitHub Actions workflow scaffold.
       if (!positionalTarget && flags.target && request.app === undefined) {
         const workflowRoot = request.out ? resolve(request.out) : flags.dirExplicit ? flags.dir : process.cwd();
         const wfPath = workflowFilePath(workflowRoot);
@@ -115,7 +118,7 @@ export async function runDeployCommand(
       }
       const positionalTarget = targetWord !== undefined ? normalizeDeployTarget(targetWord) : undefined;
       if (targetWord !== undefined && !positionalTarget) {
-        console.error(`mistri deploy: doctor takes target ${DEPLOY_TARGETS.join(', ')} (or cloud-run). ${DEPLOY_USAGE}`);
+        console.error(`mistri deploy: doctor takes target ${DEPLOY_TARGETS.join(', ')} (or cloud-run, kubernetes). ${DEPLOY_USAGE}`);
         return 2;
       }
       if (positionalTarget && flags.target && positionalTarget !== flags.target) {
@@ -140,7 +143,7 @@ export async function runDeployCommand(
       }
       const positionalTarget = targetWord !== undefined ? normalizeDeployTarget(targetWord) : undefined;
       if (targetWord !== undefined && !positionalTarget) {
-        console.error(`mistri deploy: plan takes target ${DEPLOY_TARGETS.join(', ')} (or cloud-run). ${DEPLOY_USAGE}`);
+        console.error(`mistri deploy: plan takes target ${DEPLOY_TARGETS.join(', ')} (or cloud-run, kubernetes). ${DEPLOY_USAGE}`);
         return 2;
       }
       if (positionalTarget && flags.target && positionalTarget !== flags.target) {
@@ -157,6 +160,24 @@ export async function runDeployCommand(
       const diff = computeDeployPlanDiff(desired, current);
       console.log(flags.json ? JSON.stringify(diff, null, 2) : formatDeployPlanDiff(diff));
       return 0;
+    }
+
+    if (word === 'verify' && (flags.local || flags.url !== undefined)) {
+      if (words.length > 1) {
+        console.error(`mistri deploy: verify takes no positional argument. ${DEPLOY_USAGE}`);
+        return 2;
+      }
+      const report = await runDeployVerify({
+        ...(flags.url ? { url: flags.url } : {}),
+        ...(flags.local ? { local: true } : {}),
+        ...(flags.env ? { env: flags.env } : {}),
+        ...(flags.dirExplicit ? { dir: flags.dir, dirExplicit: true } : {}),
+        ...(flags.target ? { target: flags.target } : {}),
+        ...(flags.timeoutMs !== undefined ? { timeoutMs: flags.timeoutMs } : {}),
+        ...seams.verify,
+      });
+      console.log(flags.json ? JSON.stringify(report, null, 2) : formatDeployVerifyReport(report));
+      return report.ok ? 0 : 1;
     }
 
     if (word !== undefined && !['status', 'verify', 'rollback', 'logs'].includes(word)) {

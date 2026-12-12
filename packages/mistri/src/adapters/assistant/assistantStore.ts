@@ -179,10 +179,13 @@ export interface AssistantStore {
   rename(owner: AssistantOwner, id: string, title: string): Promise<boolean>;
   /** The owner's conversations whose words — theirs or the model's, never a tool's result — hold `words`, newest first, each with the words it was found in. */
   search(owner: AssistantOwner, words: string, limit: number): Promise<Array<{ conversation: StoredConversation; text: string }>>;
-  /** Count tokens spent on a UTC day. */
-  spend(owner: AssistantOwner, day: string, tokens: number): Promise<void>;
-  /** A day's tokens: this person's, every person's in their tenant, and every person's in the App across tenants. */
-  spent(owner: AssistantOwner, day: string): Promise<{ person: number; tenant: number; app: number }>;
+  /** Count tokens and estimated cost (in micro-dollars) spent on a UTC day. */
+  spend(owner: AssistantOwner, day: string, tokens: number, costMicros?: number): Promise<void>;
+  /** A day's tokens and estimated USD spend: this person's, every person's in their tenant, and every person's in the App across tenants. */
+  spent(
+    owner: AssistantOwner,
+    day: string,
+  ): Promise<{ person: number; tenant: number; app: number; personUsd: number; tenantUsd: number; appUsd: number }>;
   /** Durable memories visible to this owner (`person` scoped to this account + `app` shared across this app/tenant). */
   memories(
     owner: AssistantOwner,
@@ -471,39 +474,66 @@ export function createAssistantStore(
       }
       return [...found.values()];
     },
-    async spend(owner, day, tokens) {
+    async spend(owner, day, tokens, costMicros = 0) {
       assertOwner(owner);
-      if (!Number.isSafeInteger(tokens) || tokens <= 0) return;
+      const validTokens = Number.isSafeInteger(tokens) && tokens > 0 ? tokens : 0;
+      const validMicros = typeof costMicros === 'number' && Number.isFinite(costMicros) && costMicros > 0 ? Math.round(costMicros) : 0;
+      if (!validTokens && !validMicros) return;
       // One statement, so two turns finishing together both count.
       await transaction((db) =>
         db.run(
           `INSERT INTO ${t(usage)} (kind, app, tenant, account, day, calls, tokens, units, cost_micros)
-          VALUES ('assistant', ?, ?, ?, ?, 0, ?, 0, 0)
-          ON CONFLICT (kind, app, tenant, account, day) DO UPDATE SET tokens = ${t(usage)}.tokens + excluded.tokens`,
+          VALUES ('assistant', ?, ?, ?, ?, 1, ?, 0, ?)
+          ON CONFLICT (kind, app, tenant, account, day) DO UPDATE SET
+            calls = ${t(usage)}.calls + 1,
+            tokens = ${t(usage)}.tokens + excluded.tokens,
+            cost_micros = ${t(usage)}.cost_micros + excluded.cost_micros`,
           owner.app,
           owner.tenant,
           owner.account,
           day,
-          tokens,
+          validTokens,
+          validMicros,
         ),
       );
     },
     async spent(owner, day) {
       assertOwner(owner);
       const rows = await read((db) =>
-        db.all(`SELECT tenant, account, tokens FROM ${t(usage)} WHERE kind = 'assistant' AND app = ? AND day = ?`, owner.app, day),
+        db.all(
+          `SELECT tenant, account, tokens, cost_micros FROM ${t(usage)} WHERE kind = 'assistant' AND app = ? AND day = ?`,
+          owner.app,
+          day,
+        ),
       );
       let person = 0;
       let tenant = 0;
       let app = 0;
+      let personMicros = 0;
+      let tenantMicros = 0;
+      let appMicros = 0;
       for (const row of rows) {
         const tokens = num(row.tokens);
+        const micros = num(row.cost_micros ?? 0);
         app += tokens;
+        appMicros += micros;
         if (row.tenant !== owner.tenant) continue;
         tenant += tokens;
-        if (row.account === owner.account) person += tokens;
+        tenantMicros += micros;
+        if (row.account === owner.account) {
+          person += tokens;
+          personMicros += micros;
+        }
       }
-      return { person, tenant, app };
+      const roundUsd = (micros: number) => Math.round(micros) / 1_000_000;
+      return {
+        person,
+        tenant,
+        app,
+        personUsd: roundUsd(personMicros),
+        tenantUsd: roundUsd(tenantMicros),
+        appUsd: roundUsd(appMicros),
+      };
     },
     async memories(owner, options = {}) {
       assertOwner(owner);

@@ -23,6 +23,8 @@ import {
   validateEnvironmentOverlay,
 } from './environments.js';
 import { readConfigText, slugName, targetEnvNeeds } from './init.js';
+import { FLY_TOML_FILE, parseFlyToml } from './targets/fly.js';
+import { K8S_SPEC_FILE } from './targets/k8s.js';
 import type { DeployConfig, DeployTargetName } from './types.js';
 import { displayTargetName } from './workflow.js';
 
@@ -60,7 +62,7 @@ export interface DeployPlanDiff {
   readonly command: 'deploy-plan';
   readonly dryRun: true;
   readonly target: DeployTargetName;
-  readonly targetAlias: 'cloudflare' | 'cloud-run' | 'ecs';
+  readonly targetAlias: 'cloudflare' | 'cloud-run' | 'ecs' | 'fly' | 'k8s';
   readonly environment?: string;
   readonly service: string;
   readonly hasChanges: boolean;
@@ -184,11 +186,17 @@ function applyOverlayToSnapshot(
   if (!overlay) return base;
   const next = { ...base, env: { ...base.env } };
   if (overlay.service) {
-    next.service = target === 'ecs' && overlay.cluster ? `${overlay.cluster}/${overlay.service}` : overlay.service;
+    if (target === 'ecs' && overlay.cluster) next.service = `${overlay.cluster}/${overlay.service}`;
+    else if (target === 'k8s' && overlay.namespace) next.service = `${overlay.namespace}/${overlay.service}`;
+    else next.service = overlay.service;
   } else if (target === 'ecs' && overlay.cluster) {
     const svcPart = next.service.includes('/') ? next.service.split('/').slice(1).join('/') : next.service;
     next.service = `${overlay.cluster}/${svcPart}`;
+  } else if (target === 'k8s' && overlay.namespace) {
+    const svcPart = next.service.includes('/') ? next.service.split('/').slice(1).join('/') : next.service;
+    next.service = `${overlay.namespace}/${svcPart}`;
   }
+  if (target === 'k8s' && overlay.namespace) next.region = overlay.namespace;
   if (overlay.region) next.region = overlay.region;
   if (overlay.image) next.image = overlay.image;
   const instanceSize = overlay.instanceSize ?? overlay.instanceType;
@@ -196,8 +204,13 @@ function applyOverlayToSnapshot(
     next.cpu = instanceSize;
     next.memory = instanceSize === 'standard-1' ? '4GiB' : instanceSize === 'lite' ? '256MiB' : '1GiB';
   }
+  if (target === 'fly' && (overlay.vmSize ?? instanceSize)) {
+    next.cpu = (overlay.vmSize ?? instanceSize)!;
+  }
   if (overlay.cpu) next.cpu = String(overlay.cpu);
+  if (overlay.cpuLimit) next.cpu = String(overlay.cpuLimit);
   if (overlay.memory) next.memory = String(overlay.memory);
+  if (overlay.memoryLimit) next.memory = String(overlay.memoryLimit);
   if (overlay.replicas !== undefined) {
     next.minScale = overlay.replicas;
     next.maxScale = target === 'cloudrun' ? Math.max(overlay.replicas, next.maxScale) : overlay.replicas;
@@ -206,13 +219,18 @@ function applyOverlayToSnapshot(
     next.minScale = overlay.desiredCount;
     next.maxScale = overlay.desiredCount;
   }
+  if (overlay.minMachinesRunning !== undefined) {
+    next.minScale = overlay.minMachinesRunning;
+    next.maxScale = Math.max(next.maxScale, overlay.minMachinesRunning);
+  }
   if (overlay.minInstances !== undefined) next.minScale = overlay.minInstances;
   if (overlay.minScale !== undefined) next.minScale = overlay.minScale;
   if (overlay.maxInstances !== undefined) next.maxScale = overlay.maxInstances;
   if (overlay.maxScale !== undefined) next.maxScale = overlay.maxScale;
-  if (overlay.domain) {
-    const hasScheme = /^https?:\/\//i.test(overlay.domain);
-    const url = (hasScheme ? overlay.domain : `https://${overlay.domain}`).replace(/\/+$/, '');
+  const hostOrDomain = overlay.domain ?? overlay.host;
+  if (hostOrDomain) {
+    const hasScheme = /^https?:\/\//i.test(hostOrDomain);
+    const url = (hasScheme ? hostOrDomain : `https://${hostOrDomain}`).replace(/\/+$/, '');
     const host = new URL(url).host;
     next.env.MISTRI_PUBLIC_URL = url;
     next.env.MISTRI_ALLOWED_HOSTS = host;
@@ -342,6 +360,125 @@ export function readDesiredPlanSnapshot(
       if (spec.memory) memory = String(spec.memory);
       if (typeof spec.minInstances === 'number') minScale = spec.minInstances;
       if (typeof spec.maxInstances === 'number') maxScale = spec.maxInstances;
+      if (spec.vars) env = sortedRecord(spec.vars);
+    }
+    const merged = applyOverlayToSnapshot(target, { service, image, region, cpu, memory, minScale, maxScale, env }, deployCfg);
+    const compute = {
+      region: merged.region,
+      cpu: merged.cpu,
+      memory: merged.memory,
+      minScale: merged.minScale,
+      maxScale: merged.maxScale,
+    };
+    return Object.freeze({
+      target,
+      ...(environment ? { environment } : {}),
+      service: merged.service,
+      image: merged.image,
+      digest: deterministicDigest(target, merged.service, merged.image, compute, Object.keys(merged.env), secrets, cwd, environment),
+      ...compute,
+      env: Object.freeze(sortedRecord(merged.env)),
+      secrets: Object.freeze(secrets),
+      traffic: Object.freeze([{ revision: 'latest', percent: 100 }]),
+    });
+  }
+
+  if (target === 'fly') {
+    const tomlPath = join(dir, FLY_TOML_FILE);
+    let service = fallbackService;
+    let region = 'iad';
+    let image = '../../Dockerfile';
+    let cpu = 'shared-cpu-1x';
+    let memory = '1gb';
+    let minScale = 1;
+    let maxScale = 1;
+    let env: Record<string, string> = {
+      NODE_ENV: 'production',
+      PORT: '3000',
+      MISTRI_PUBLIC_URL: `https://${service}.fly.dev`,
+      MISTRI_ALLOWED_HOSTS: `${service}.fly.dev`,
+      MISTRI_TRUST_PROXY_HOPS: '1',
+      MISTRI_DRAIN_DELAY: '2',
+      MISTRI_SHUTDOWN_GRACE: '10',
+    };
+    if (existsSync(tomlPath)) {
+      const parsed = parseFlyToml(readFileSync(tomlPath, 'utf8'));
+      if (parsed.app) service = parsed.app;
+      if (parsed.primaryRegion) region = parsed.primaryRegion;
+      if (parsed.dockerfile) image = parsed.dockerfile;
+      if (parsed.vmSize) cpu = parsed.vmSize;
+      else if (parsed.vmCpuKind && parsed.vmCpus) cpu = `${parsed.vmCpuKind}-${parsed.vmCpus}x`;
+      if (parsed.vmMemory) memory = parsed.vmMemory;
+      if (typeof parsed.minMachinesRunning === 'number') {
+        minScale = parsed.minMachinesRunning;
+        maxScale = Math.max(maxScale, parsed.minMachinesRunning);
+      }
+      if (Object.keys(parsed.env).length > 0) env = sortedRecord(parsed.env);
+    }
+    const merged = applyOverlayToSnapshot(target, { service, image, region, cpu, memory, minScale, maxScale, env }, deployCfg);
+    const compute = {
+      region: merged.region,
+      cpu: merged.cpu,
+      memory: merged.memory,
+      minScale: merged.minScale,
+      maxScale: merged.maxScale,
+    };
+    return Object.freeze({
+      target,
+      ...(environment ? { environment } : {}),
+      service: merged.service,
+      image: merged.image,
+      digest: deterministicDigest(target, merged.service, merged.image, compute, Object.keys(merged.env), secrets, cwd, environment),
+      ...compute,
+      env: Object.freeze(sortedRecord(merged.env)),
+      secrets: Object.freeze(secrets),
+      traffic: Object.freeze([{ revision: 'latest', percent: 100 }]),
+    });
+  }
+
+  if (target === 'k8s') {
+    const specPath = join(dir, K8S_SPEC_FILE);
+    let namespace = 'default';
+    let svcName = fallbackService;
+    let service = `${namespace}/${svcName}`;
+    let region = namespace;
+    let image = `ghcr.io/YOUR_ORG/${svcName}`;
+    let cpu = '1000m';
+    let memory = '1Gi';
+    let minScale = 2;
+    let maxScale = 2;
+    let env: Record<string, string> = {
+      NODE_ENV: 'production',
+      PORT: '3000',
+      MISTRI_PUBLIC_URL: 'https://app.example.com',
+      MISTRI_ALLOWED_HOSTS: 'app.example.com',
+      MISTRI_TRUST_PROXY_HOPS: '1',
+      MISTRI_DRAIN_DELAY: '5',
+      MISTRI_SHUTDOWN_GRACE: '15',
+    };
+    if (existsSync(specPath)) {
+      const spec = JSON.parse(readFileSync(specPath, 'utf8')) as {
+        service?: string;
+        namespace?: string;
+        image?: string;
+        cpuLimit?: string;
+        cpu?: string;
+        memoryLimit?: string;
+        memory?: string;
+        replicas?: number;
+        vars?: Record<string, string>;
+      };
+      if (spec.namespace) namespace = spec.namespace;
+      if (spec.service) svcName = spec.service;
+      service = `${namespace}/${svcName}`;
+      region = namespace;
+      if (spec.image) image = spec.image;
+      if (spec.cpuLimit ?? spec.cpu) cpu = String(spec.cpuLimit ?? spec.cpu);
+      if (spec.memoryLimit ?? spec.memory) memory = String(spec.memoryLimit ?? spec.memory);
+      if (typeof spec.replicas === 'number') {
+        minScale = spec.replicas;
+        maxScale = spec.replicas;
+      }
       if (spec.vars) env = sortedRecord(spec.vars);
     }
     const merged = applyOverlayToSnapshot(target, { service, image, region, cpu, memory, minScale, maxScale, env }, deployCfg);

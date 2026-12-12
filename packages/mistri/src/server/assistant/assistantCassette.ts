@@ -101,7 +101,11 @@ function lastSaid(messages: readonly ModelMessage[]): string | undefined {
     if (message.role !== 'user') continue;
     if (typeof message.content === 'string') return message.content;
     const text = message.content.filter((block: ModelBlock) => block.type === 'text').map((block) => String(block.text));
-    if (text.length) return text.join('\n');
+    const attachments = message.content
+      .filter((block: ModelBlock) => block.type === 'image' || block.type === 'document')
+      .map((block) => String(block.name ?? block.type));
+    const parts = [...text, ...(attachments.length ? [`[attachments: ${attachments.join(', ')}]`] : [])];
+    if (parts.length) return parts.join('\n');
   }
   return undefined;
 }

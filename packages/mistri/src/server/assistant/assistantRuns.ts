@@ -61,6 +61,7 @@ interface LaunchRunParams {
   createSession: (signal: AbortSignal) => ToolSession;
   effort?: AppAssistant['effort'];
   tokensPerTenantPerDay?: number;
+  usdPerTenantPerDay?: number;
   withdrawn?: () => Promise<string | undefined>;
 }
 
@@ -206,6 +207,7 @@ export function launchBackgroundRun(params: LaunchRunParams): void {
         emit,
         ...(params.effort ? { effort: params.effort } : {}),
         ...(params.tokensPerTenantPerDay === undefined ? {} : { tokensPerTenantPerDay: params.tokensPerTenantPerDay }),
+        ...(params.usdPerTenantPerDay === undefined ? {} : { usdPerTenantPerDay: params.usdPerTenantPerDay }),
         ...(params.withdrawn ? { withdrawn: params.withdrawn } : {}),
       });
 

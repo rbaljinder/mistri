@@ -2024,3 +2024,80 @@ test('Wave 5: useAssistantContext chips, lazy gallery/calendar blocks, and Run M
   expect(screen.getByText('openai · gpt-4.1 · $0.0142')).toBeInTheDocument();
   expect(screen.getByText('anthropic · claude-sonnet-4-5 · $0.0044')).toBeInTheDocument();
 });
+
+test('multimodal attachments: attaches PNG & PDF chips, removes a chip, sends attachments on submit, and rejects disallowed MIME or oversize files', async () => {
+  const user = userEvent.setup();
+  mocks.app = {
+    id: 'compass',
+    name: 'Compass',
+    resources: {},
+    views: {},
+    assistant: {
+      icon: 'chat-circle',
+      attachments: {
+        maxFiles: 2,
+        maxBytesPerFile: 1024,
+        accept: ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'application/pdf'],
+      },
+    },
+  };
+  const turnBodies: Array<Record<string, unknown>> = [];
+  fetcher.mockImplementation(async (url, init) => {
+    const path = String(url);
+    if (path.startsWith('/api/assistant?')) return json({ conversations: [], ready: true });
+    if (path === '/api/assistant/turn') {
+      turnBodies.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+      return events(
+        ['conversation', { id: 'c-att', title: 'Attachments', person: 1 }],
+        ['text', { delta: 'Got the PDF.' }],
+        ['done', { state: 'idle' }],
+      );
+    }
+    return json({ error: 'unexpected' }, 404);
+  });
+
+  draw(<AssistantPanel app="compass" record={false} onClose={() => {}} />);
+  expect(await screen.findByRole('button', { name: 'Attach image or PDF' })).toBeInTheDocument();
+  const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+  expect(input).toBeTruthy();
+
+  // Reject disallowed MIME (SVG)
+  const svgFile = new File(['<svg></svg>'], 'vector.svg', { type: 'image/svg+xml' });
+  await userEvent.upload(input, svgFile, { applyAccept: false });
+  expect(await screen.findByRole('alert')).toHaveTextContent(/Only PNG, JPEG, WEBP, GIF, and PDF/);
+  expect(screen.queryByText('vector.svg')).toBeNull();
+
+  // Reject oversize file (> 1024 bytes)
+  const bigPng = new File([new Uint8Array(2048)], 'huge.png', { type: 'image/png' });
+  await user.upload(input, bigPng);
+  expect(await screen.findByRole('alert')).toHaveTextContent(/exceeds the .* attachment limit/);
+  expect(screen.queryByText('huge.png')).toBeNull();
+
+  // Attach a valid PNG and PDF
+  const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const pdfBytes = new TextEncoder().encode('%PDF-1.7\n');
+  const pngFile = new File([pngBytes], 'receipt.png', { type: 'image/png' });
+  const pdfFile = new File([pdfBytes], 'invoice.pdf', { type: 'application/pdf' });
+  await user.upload(input, [pngFile, pdfFile]);
+  expect(await screen.findByText('receipt.png')).toBeInTheDocument();
+  expect(screen.getByText('invoice.pdf')).toBeInTheDocument();
+
+  // Remove the PNG chip
+  await user.click(screen.getByRole('button', { name: 'Remove receipt.png' }));
+  expect(screen.queryByText('receipt.png')).toBeNull();
+  expect(screen.getByText('invoice.pdf')).toBeInTheDocument();
+
+  // Submit sends only the remaining PDF attachment with base64 content
+  const box = screen.getByRole('textbox', { name: 'Message the assistant' });
+  await user.type(box, 'Summarize this invoice{Enter}');
+  expect(await screen.findByText('Got the PDF.')).toBeInTheDocument();
+  expect(turnBodies).toHaveLength(1);
+  expect(turnBodies[0]?.attachments).toEqual([
+    {
+      name: 'invoice.pdf',
+      mediaType: 'application/pdf',
+      dataBase64: btoa('%PDF-1.7\n'),
+      sizeBytes: pdfBytes.length,
+    },
+  ]);
+});

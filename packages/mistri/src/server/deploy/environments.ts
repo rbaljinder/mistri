@@ -15,7 +15,8 @@ import type { DeployConfig, DeployTargetName } from './types.js';
 
 function normalizeDeployTarget(value: string | undefined): DeployTargetName | undefined {
   if (value === 'cloud-run') return 'cloudrun';
-  if (value === 'cloudflare' || value === 'cloudrun' || value === 'ecs') return value;
+  if (value === 'kubernetes') return 'k8s';
+  if (value === 'cloudflare' || value === 'cloudrun' || value === 'ecs' || value === 'fly' || value === 'k8s') return value;
   return undefined;
 }
 
@@ -76,6 +77,18 @@ export interface DeployEnvironmentOverlay {
   readonly securityGroups?: readonly string[];
   readonly image?: string;
   readonly secretPrefix?: string;
+  readonly vmSize?: string;
+  readonly autoStopMachines?: boolean | 'off' | 'stop' | 'suspend';
+  readonly minMachinesRunning?: number;
+  readonly namespace?: string;
+  readonly host?: string;
+  readonly tlsSecret?: string;
+  readonly ingressClass?: string;
+  readonly cpuRequest?: string;
+  readonly cpuLimit?: string;
+  readonly memoryRequest?: string;
+  readonly memoryLimit?: string;
+  readonly secretName?: string;
 }
 
 const ALLOWED_OVERLAY_KEYS = new Set<string>([
@@ -121,6 +134,18 @@ const ALLOWED_OVERLAY_KEYS = new Set<string>([
   'securityGroups',
   'image',
   'secretPrefix',
+  'vmSize',
+  'autoStopMachines',
+  'minMachinesRunning',
+  'namespace',
+  'host',
+  'tlsSecret',
+  'ingressClass',
+  'cpuRequest',
+  'cpuLimit',
+  'memoryRequest',
+  'memoryLimit',
+  'secretName',
 ]);
 
 const ALLOWED_BASE_KEYS = new Set<string>([...ALLOWED_OVERLAY_KEYS, 'environments']);
@@ -249,12 +274,17 @@ export function validateEnvironmentOverlay(raw: unknown, where: string): DeployE
     switch (key) {
       case 'target': {
         const normalized = typeof value === 'string' ? normalizeDeployTarget(value) : undefined;
-        if (!normalized) throw new Error(`${where}.target must be "cloudflare", "cloudrun" ("cloud-run"), or "ecs".`);
+        if (!normalized)
+          throw new Error(`${where}.target must be "cloudflare", "cloudrun" ("cloud-run"), "ecs", "fly", or "k8s" ("kubernetes").`);
         out.target = normalized;
         break;
       }
       case 'cpu':
-      case 'memory': {
+      case 'memory':
+      case 'cpuRequest':
+      case 'cpuLimit':
+      case 'memoryRequest':
+      case 'memoryLimit': {
         if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
           out[key] = String(value);
         } else {
@@ -270,8 +300,17 @@ export function validateEnvironmentOverlay(raw: unknown, where: string): DeployE
       case 'maxInstances':
       case 'minScale':
       case 'maxScale':
+      case 'minMachinesRunning':
         out[key] = assertPositiveInt(value, `${where}.${key}`, 0);
         break;
+      case 'autoStopMachines': {
+        if (typeof value === 'boolean' || value === 'off' || value === 'stop' || value === 'suspend') {
+          out.autoStopMachines = value;
+        } else {
+          throw new Error(`${where}.autoStopMachines must be a boolean or one of "off", "stop", "suspend".`);
+        }
+        break;
+      }
       case 'port': {
         const port = assertPositiveInt(value, `${where}.port`, 1);
         if (port > 65535) throw new Error(`${where}.port must be between 1 and 65535.`);

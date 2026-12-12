@@ -2,679 +2,1396 @@
    Placement and sizing across sidebar, floating, fullscreen, and page modes live on AiAssistantSurface
    (@mistriwork/ui/styles/surfaces/views-ai.css). */
 @layer components {
-.assistant-panel {
-  color: var(--ink);
-}
-.assistant-panel-floating .assistant-head {
-  gap: var(--space-1h);
-  padding: var(--space-2h) var(--space-3) var(--space-2h) var(--space-3h);
-  background: var(--raised);
-}
-.assistant-panel-floating .assistant-head .icon-button {
-  font-size: var(--text-xs);
-  padding-inline: var(--space-1h);
-}
-.assistant-panel-floating .assistant-body {
-  padding: var(--space-3h);
-}
-.assistant-panel-floating .assistant-foot {
-  padding: var(--space-2h) var(--space-3h) var(--space-3h);
-}
-.assistant-panel-floating .nx-ai-floating-resize::before {
-  content: '';
-  position: absolute;
-  inset: var(--space-1h);
-  border-radius: 50%;
-  background: var(--ink-subtle);
-  opacity: 0;
-}
-.assistant-panel-floating .nx-ai-floating-resize:focus-visible {
-  outline: var(--focus-width) solid var(--focus);
-  outline-offset: -2px;
-}
-.assistant-panel-floating .nx-ai-floating-resize:focus-visible::before {
-  opacity: 0.85;
-  background: var(--focus);
-}
-@media (hover: hover) {
-  .assistant-panel-floating .nx-ai-floating-resize:hover::before {
-    opacity: 0.65;
+  .assistant-panel {
+    color: var(--ink);
   }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .assistant-panel .nx-ai-reasoning[data-streaming]:not([data-nx-motion='reduced'], [data-nx-motion='reduced'] *) .nx-ai-reasoning-icon,
-  .assistant-room .nx-ai-reasoning[data-streaming]:not([data-nx-motion='reduced'], [data-nx-motion='reduced'] *) .nx-ai-reasoning-icon {
-    /* motion-ok: continuous loading or status indicator loop */
-    animation: nx-ai-blink 1.6s var(--ease-out) infinite;
+  .assistant-panel-floating .assistant-head {
+    gap: var(--space-1h);
+    padding: var(--space-2h) var(--space-3) var(--space-2h) var(--space-3h);
+    background: var(--raised);
   }
-}
-.assistant-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
-:is(.assistant-panel, .assistant-room) .nx-ai-surface-main {
-  width: 100%;
-  max-width: 100%;
-  height: 100%;
-  overflow: hidden;
-}
-:is(.assistant-panel, .assistant-room) .nx-ai-surface-split > [data-slot='resizable-panel'] {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  min-height: 0;
-  min-width: 0;
-}
+  .assistant-panel-floating .assistant-head .icon-button {
+    font-size: var(--text-xs);
+    padding-inline: var(--space-1h);
+  }
+  .assistant-panel-floating .assistant-body {
+    padding: var(--space-3h);
+  }
+  .assistant-panel-floating .assistant-foot {
+    padding: var(--space-2h) var(--space-3h) var(--space-3h);
+  }
+  .assistant-panel-floating .nx-ai-floating-resize::before {
+    content: '';
+    position: absolute;
+    inset: var(--space-1h);
+    border-radius: 50%;
+    background: var(--ink-subtle);
+    opacity: 0;
+  }
+  .assistant-panel-floating .nx-ai-floating-resize:focus-visible {
+    outline: var(--focus-width) solid var(--focus);
+    outline-offset: -2px;
+  }
+  .assistant-panel-floating .nx-ai-floating-resize:focus-visible::before {
+    opacity: 0.85;
+    background: var(--focus);
+  }
+  @media (hover: hover) {
+    .assistant-panel-floating .nx-ai-floating-resize:hover::before {
+      opacity: 0.65;
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .assistant-panel .nx-ai-reasoning[data-streaming]:not([data-nx-motion='reduced'], [data-nx-motion='reduced'] *) .nx-ai-reasoning-icon,
+    .assistant-room .nx-ai-reasoning[data-streaming]:not([data-nx-motion='reduced'], [data-nx-motion='reduced'] *) .nx-ai-reasoning-icon {
+      /* motion-ok: continuous loading or status indicator loop */
+      animation: nx-ai-blink 1.6s var(--ease-out) infinite;
+    }
+  }
+  .assistant-main {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  :is(.assistant-panel, .assistant-room) .nx-ai-surface-main {
+    width: 100%;
+    max-width: 100%;
+    height: 100%;
+    overflow: hidden;
+  }
+  :is(.assistant-panel, .assistant-room) .nx-ai-surface-split > [data-slot='resizable-panel'] {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    min-height: 0;
+    min-width: 0;
+  }
 
-/* The assistant's room (placement: 'page'): the conversations a resizable rail beside it at a desk, a drawer on a
+  /* The assistant's room (placement: 'page'): the conversations a resizable rail beside it at a desk, a drawer on a
    phone; the composer at its foot, the room standing to the window's foot (its height measured). */
-.assistant-room {
-  color: var(--ink);
-  overflow: hidden;
-}
-.assistant-room .assistant-title { font-size: var(--text-lg); }
-.assistant-rail-toggle { display: none; }
-@media (max-width: 640px) {
-  .assistant-room .assistant-rail-toggle { display: inline-flex; flex: none; width: 32px; padding: 0; }
-}
+  .assistant-room {
+    color: var(--ink);
+    overflow: hidden;
+  }
+  .assistant-room .assistant-title {
+    font-size: var(--text-lg);
+  }
+  .assistant-rail-toggle {
+    display: none;
+  }
+  @media (max-width: 640px) {
+    .assistant-room .assistant-rail-toggle {
+      display: inline-flex;
+      flex: none;
+      width: 32px;
+      padding: 0;
+    }
+  }
 
-/* Wide — full screen, or the room — reads in one column of at most 760px, centred: the words, the person's
+  /* Wide — full screen, or the room — reads in one column of at most 760px, centred: the words, the person's
    messages, a table, a chart, a record card and a proposal all stand between the same two edges. A wide table
    scrolls inside the column rather than leaving it. The composer is the column's width too. */
-.assistant-wide .assistant-body { align-items: center; padding: var(--space-6) var(--field-gap); }
-.assistant-wide .assistant-body > * { width: 100%; max-width: 760px; }
-.assistant-wide .assistant-person { align-self: center; display: flex; flex-direction: column; align-items: flex-end; }
-.assistant-wide .assistant-person p { max-width: 85%; }
-.assistant-wide .assistant-foot { padding-inline: var(--field-gap); }
-.assistant-wide .assistant-foot > * { width: 100%; max-width: 760px; margin-inline: auto; }
-
-/* An empty conversation: the intro, the starters and the composer one group in the middle of the pane, as a
-   new chat opens — the free height split above and below it, none left as a dead field over the composer. */
-.assistant-starting .assistant-body { flex: 0 1 auto; margin-top: auto; padding-bottom: var(--space-4); }
-.assistant-starting .assistant-foot { margin-bottom: auto; border-top: 0; padding-bottom: var(--space-6); }
-.assistant-start { display: flex; flex-direction: column; align-items: center; gap: var(--space-5); text-align: center; }
-.assistant-start .assistant-empty { max-width: 34rem; font-size: var(--text-md); line-height: 1.55; }
-.assistant-starters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: var(--space-3); width: 100%; }
-.assistant-starter {
-  padding: var(--space-3h) var(--space-4); font: inherit; font-size: var(--text-base); line-height: 1.4; text-align: left; color: var(--ink); cursor: pointer;
-  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
-}
-@media (prefers-reduced-motion: no-preference) {
-  .assistant-starter { transition: background-color var(--t-hover) var(--ease-out); }
-}
-@media (hover: hover) { .assistant-starter:hover { background: var(--raised); } }
-.assistant-starter:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 1px; }
-.assistant-record-actions {
-  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2h);
-  margin-top: var(--space-4); padding-top: var(--space-3h); border-top: 1px solid var(--line);
-}
-.assistant-head {
-  display: flex; align-items: center; gap: var(--space-2);
-  padding: var(--space-3h) var(--space-3h) var(--space-3h) var(--space-4h); border-bottom: 1px solid var(--line);
-}
-.assistant-head .icon-button, .assistant-subbar .icon-button { white-space: nowrap; flex-shrink: 0; gap: var(--space-1h); }
-.assistant-subbar {
-  display: flex; align-items: center; gap: var(--space-1); overflow-x: auto;
-  padding: var(--space-1h) var(--space-3h); border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
-}
-.assistant-title { flex: 1; min-width: 0; margin: 0; font: 600 var(--text-md) var(--sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* The room's heading is the open conversation's title: one line, cut, its whole in the title. */
-.assistant-room .assistant-title { flex: 0 1 auto; display: flex; align-items: baseline; gap: var(--space-3); }
-.assistant-title-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.assistant-title-menu { flex: none; }
-.assistant-room .assistant-head > .assistant-conv-rename { flex: 1; font-size: var(--text-md); }
-.assistant-body {
-  flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain;
-  container-type: inline-size; container-name: assistant-pane;
-  padding: var(--space-4h); display: flex; flex-direction: column; gap: var(--space-4);
-  font-size: var(--text-base); line-height: 1.5;
-}
-/* The body scrolls, its items never shrink: a block that scrolls sideways (a table) has no content minimum, and was squeezed to its floor. */
-.assistant-body > * { flex-shrink: 0; min-width: 0; max-width: 100%; }
-.assistant-empty, .assistant-note, .assistant-working, .assistant-waiting { margin: 0; color: var(--ink-muted); }
-.assistant-note { font-size: var(--text-sm); }
-.assistant-problem { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); color: var(--status-critical); }
-.assistant-problem p { margin: 0; }
-/* The way on from a problem is a quiet word in the ink, not a second alarm. */
-.assistant-problem button {
-  padding: 1px var(--space-2); border: 1px solid var(--line); border-radius: var(--radius);
-  background: none; font: inherit; font-size: var(--text-sm); color: var(--ink); cursor: pointer;
-}
-@media (hover: hover) {
-  .assistant-problem button:hover { background: var(--raised); }
-}
-.assistant-person { align-self: flex-end; max-width: 85%; }
-.assistant-person p {
-  margin: 0; padding: var(--space-3) var(--space-3h); white-space: pre-wrap; overflow-wrap: anywhere;
-  background: var(--raised); border: 1px solid var(--line); border-radius: var(--radius);
-}
-.assistant-person-editing p { border-color: var(--accent); }
-/* Edit and Retry keep their line whether or not they are shown, so a message never jumps when a turn ends. */
-.assistant-person-tools { display: flex; justify-content: flex-end; gap: var(--space-2); min-height: 22px; font-size: var(--text-sm); }
-.assistant-person-tools button { padding: 1px var(--space-2); border: 0; background: none; font: inherit; color: var(--ink-subtle); cursor: pointer; }
-@media (hover: hover) { .assistant-person-tools button:hover { color: var(--ink); } }
-.assistant-text { overflow-wrap: anywhere; min-width: 0; max-width: 100%; }
-.assistant-body a { color: var(--accent-ink); text-decoration: none; }
-@media (hover: hover) { .assistant-body a:hover { text-decoration: underline; } }
-.assistant-text p, .assistant-text ul { margin: 0 0 var(--space-2h); }
-.assistant-text p:last-child, .assistant-text ul:last-child { margin-bottom: 0; }
-.assistant-text ul { padding-left: var(--space-5); }
-.assistant-text code { font: var(--text-sm) var(--mono); padding: 0 var(--space-1h); background: var(--raised); border-radius: min(3px, var(--radius)); }
-/* A table the model wrote in words: drawn as one, scrolling sideways in its own box rather than widening the panel. */
-.assistant-words-table { overflow-x: auto; max-width: 100%; min-width: 0; margin: 0 0 var(--space-2h); }
-.assistant-words-table:last-child { margin-bottom: 0; }
-.assistant-words-table table { border-collapse: collapse; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
-.assistant-words-table th, .assistant-words-table td { padding: var(--space-1) var(--space-2h); border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; overflow-wrap: normal; }
-.assistant-words-table th { color: var(--ink-muted); font-weight: 600; position: static; top: auto; }
-.assistant-steps { color: var(--ink-muted); font-size: var(--text-sm); }
-.assistant-steps summary { cursor: pointer; width: fit-content; color: var(--ink-subtle); }
-@media (hover: hover) { .assistant-steps summary:hover { color: var(--ink-muted); } }
-.assistant-steps ol { margin: var(--space-2h) 0 0; padding-left: var(--space-5); }
-.assistant-step-failed { color: var(--status-critical); }
-/* A block holds its height while its read is out (a table's rows, a chart), so the words under it do not jump. */
-.assistant-block { border: 1px solid var(--line); border-radius: var(--radius); padding: var(--space-3h); min-width: 0; max-width: 100%; }
-.assistant-section { min-height: 6rem; overflow-x: auto; border: 0; padding: 0; }
-.assistant-section :is(.dash-list, .result-table, .table-wrap) { min-width: 0; max-width: 100%; }
-.assistant-section .table-wrap { overflow-x: auto; }
-.assistant-section th { position: static; top: auto; }
-.assistant-section .page-section-title { font-size: var(--text-base); }
-/* A dashboard's body leaves a gutter round its sections and room under the last for the page's end; in a
-   conversation the section stands on the column's own edges and the next turn follows. */
-.assistant-section .page-body { padding: 0; }
-.assistant-record-title { margin-bottom: var(--space-3h); font-weight: 600; }
-.assistant-record { padding: var(--space-4) var(--space-4h); }
-/* Never fewer than two fields a row, so a phone's card is a compact grid, not a field per line. */
-.assistant-record .peekpanel-fields { gap: var(--space-3h) var(--space-5); grid-template-columns: repeat(auto-fit, minmax(min(9rem, calc(50% - 8px)), 1fr)); }
-/* A card is a glance: a long value keeps one line, cut with an ellipsis, its whole in the title — as a grid cell does. */
-/* A card's fields stand on its title's edge, not inset as a record page's are; a glance is not edited, so no hover. */
-.assistant-record .peekpanel-fields .field { padding: 0; border-left: 0; }
-@media (hover: hover) { .assistant-record .peekpanel-fields .field:hover { background: none; } }
-.assistant-record .peekpanel-fields dd { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
-.assistant-proposal {
-  border: 1px solid var(--accent); border-radius: var(--radius); padding: var(--space-3h) var(--space-4);
-  display: flex; flex-direction: column; gap: var(--space-3);
-}
-.assistant-proposal-done, .assistant-proposal-declined { border-color: var(--line-strong); }
-.assistant-proposal-failed { border-color: var(--status-critical); }
-.assistant-proposal-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2) var(--space-3); }
-.assistant-proposal-verb { font-weight: 600; }
-.assistant-proposal-why { margin: 0; color: var(--ink-muted); }
-.assistant-proposal-values { margin: 0; display: grid; gap: var(--space-2); }
-.assistant-proposal-values div { display: grid; grid-template-columns: minmax(6rem, 35%) 1fr; gap: var(--space-3); }
-.assistant-proposal-values dt { color: var(--ink-subtle); font: var(--text-xs) var(--mono); text-transform: uppercase; letter-spacing: 0.04em; padding-top: var(--space-1); }
-.assistant-proposal-values dd { margin: 0; overflow-wrap: anywhere; }
-.assistant-proposal-reason { display: flex; flex-direction: column; gap: var(--space-1h); }
-.assistant-proposal-reason span { color: var(--ink-subtle); font: var(--text-xs) var(--mono); text-transform: uppercase; letter-spacing: 0.04em; }
-.assistant-proposal-reason textarea { font: inherit; resize: vertical; }
-.assistant-proposal-actions { display: flex; gap: var(--space-3); }
-.assistant-proposal-outcome { margin: 0; color: var(--ink-muted); }
-.assistant-proposal-failed .assistant-proposal-outcome { color: var(--status-critical); }
-/* The conversations (ConversationList.tsx): a flat inbox, one quiet line each — no box, no fill at rest. What
-   needs the person sits first under its own heading; the current one wears the look's selected fill. */
-.assistant-convs { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
-.assistant-convs-head { display: flex; flex-direction: column; gap: var(--space-2h); padding: 0 0 var(--space-2h); }
-.assistant-convs-new {
-  display: inline-flex; align-items: center; gap: var(--space-2h); align-self: flex-start;
-  padding: var(--space-2) var(--space-3); font: 500 var(--text-base)/1.3 var(--sans); color: var(--ink);
-  background: none; border: 0; border-radius: var(--radius); cursor: pointer;
-}
-@media (hover: hover) { .assistant-convs-new:hover { background: var(--raised); } }
-.assistant-convs-new .icon { color: var(--ink-muted); }
-.assistant-convs-find { position: relative; display: flex; align-items: center; min-width: 0; }
-/* A filter for this list, not the App's search: smaller, inset to the rows' text, on the rail's own ground. */
-.assistant-convs-find { margin-inline: var(--space-3) var(--space-1); }
-.assistant-convs-find-icon { position: absolute; left: 8px; width: 12px; height: 12px; color: var(--ink-subtle); pointer-events: none; }
-.assistant-convs-search {
-  width: 100%; min-width: 0; font: var(--text-sm)/1.3 var(--sans); padding: var(--space-2) var(--space-6) var(--space-2) var(--space-6);
-  border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--ink);
-}
-/* The browser's own clear mark is drawn bold in its own colour; ours is the muted icon ink, darker on hover. */
-.assistant-convs-search::-webkit-search-cancel-button { appearance: none; display: none; }
-.assistant-convs-clear {
-  position: absolute; right: 4px; display: inline-flex; align-items: center; justify-content: center;
-  width: 20px; height: 20px; padding: 0; border: 0; background: none; color: var(--ink-subtle); cursor: pointer;
-  border-radius: var(--radius);
-}
-@media (hover: hover) { .assistant-convs-clear:hover { color: var(--ink); } }
-@media (prefers-reduced-motion: no-preference) {
-  .assistant-convs-new { transition: background-color var(--t-hover) var(--ease-out); }
-  .assistant-convs-clear { transition: color var(--t-hover) var(--ease-out); }
-}
-.assistant-convs-clear:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: -2px; }
-.assistant-convs-search:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: -1px; }
-.assistant-conv-group { display: flex; flex-direction: column; }
-.assistant-conv-heading {
-  margin: var(--space-3h) 0 var(--space-1); padding: 0 var(--space-3); font: 500 var(--text-xs)/1.4 var(--sans); color: var(--ink-subtle);
-  font-variant-caps: all-small-caps; letter-spacing: 0.04em;
-}
-.assistant-conv-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.assistant-conv { position: relative; display: flex; align-items: center; min-width: 0; border-radius: var(--radius); }
-@media (hover: hover) { .assistant-conv:hover { background: var(--raised); } }
-/* The current one: a quiet tint of the accent and a medium title (docs/design.md: a tint, never a bar). */
-.assistant-conv-current { background: color-mix(in srgb, var(--accent-soft) 60%, transparent); }
-@media (hover: hover) { .assistant-conv-current:hover { background: color-mix(in srgb, var(--accent-soft) 60%, transparent); } }
-.assistant-conv-open {
-  flex: 1; min-width: 0; min-height: 34px; padding: var(--space-2h) var(--space-3); display: flex; flex-direction: column; justify-content: center; gap: 1px;
-  text-align: left; font: var(--text-base)/1.35 var(--sans); color: var(--ink); background: none; border: 0; border-radius: inherit; cursor: pointer;
-}
-.assistant-conv-open:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: -2px; }
-.assistant-conv-current .assistant-conv-title { font-weight: 500; }
-.assistant-conv-line { display: flex; align-items: center; gap: var(--space-2h); min-width: 0; }
-.assistant-conv-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.assistant-conv-when { flex: none; font-size: var(--text-sm); color: var(--ink-subtle); font-variant-numeric: tabular-nums; }
-.assistant-conv-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
-.assistant-conv-snippet {
-  display: block; min-width: 0; font-size: var(--text-sm); color: var(--ink-muted);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.assistant-conv mark { background: var(--accent-soft); color: inherit; }
-/* A row's own menu is hidden, not dimmed, until its row is hovered or holds the focus — always there on touch. */
-.assistant-conv-menu { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); display: none; }
-.assistant-conv:focus-within .assistant-conv-menu { display: block; }
-@media (hover: hover) { .assistant-conv:hover .assistant-conv-menu { display: block; } }
-.assistant-conv:focus-within .assistant-conv-when { visibility: hidden; }
-@media (hover: hover) { .assistant-conv:hover .assistant-conv-when { visibility: hidden; } }
-@media (hover: none) {
-  .assistant-conv-menu { display: block; }
-  .assistant-conv-when { margin-right: var(--space-7); }
-}
-/* A row's ⋯ is one quiet trailing mark, not a box: on touch, where it always shows, a row of boxes was noise. */
-.assistant-conv-more {
-  padding: var(--space-1) var(--space-2h); line-height: 1; font: inherit; font-size: var(--text-md); letter-spacing: 0.05em;
-  color: var(--ink-subtle); background: none; border: 0; border-radius: var(--radius); cursor: pointer;
-}
-.assistant-conv-more[aria-expanded="true"] { color: var(--ink); background: var(--raised); }
-@media (hover: hover) { .assistant-conv-more:hover { color: var(--ink); background: var(--raised); } }
-.assistant-conv-rename {
-  flex: 1; min-width: 0; margin: var(--space-1h) 0; font: var(--text-base)/1.35 var(--sans); padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--ground); color: var(--ink);
-}
-.assistant-convs .assistant-empty { padding: var(--space-3) var(--space-3); font-size: var(--text-base); }
-.assistant-body > .assistant-convs { padding: var(--space-1) 0; }
-.assistant-foot { border-top: 1px solid var(--line); padding: var(--space-3h) var(--space-4h) var(--space-4h); display: flex; flex-direction: column; gap: var(--space-2h); }
-.assistant-context { display: flex; align-items: center; gap: var(--space-2h); font-size: var(--text-sm); color: var(--ink-muted); }
-.assistant-context button { padding: 0 var(--space-2h); }
-/* The composer: a unified elevated card — auto-growing borderless field on top, quiet effort picker and Send/Stop
-   in its footer bar when effort picking is offered, or inline in one row when compact. */
-.assistant-compose { display: flex; flex-direction: column; gap: var(--space-2h); min-width: 0; }
-.assistant-compose-box {
-  display: flex; align-items: flex-end; gap: var(--space-2h);
-  padding: var(--space-2) var(--space-2h) var(--space-2) var(--space-3h);
-  border: 1px solid var(--line-control); border-radius: var(--radius-card);
-  background: var(--surface); box-shadow: var(--shadow-control);
-}
-.assistant-compose-box:focus-within {
-  border-color: var(--accent);
-  outline: var(--focus-width) solid color-mix(in srgb, var(--accent) 28%, transparent);
-  outline-offset: -1px;
-}
-.assistant-compose-rich {
-  flex-direction: column; align-items: stretch; gap: var(--space-2);
-  padding: var(--space-3) var(--space-3) var(--space-2h) var(--space-3h);
-}
-.assistant-compose-box textarea {
-  flex: 1; min-width: 0; min-height: 24px; resize: none; overflow-y: hidden; margin: 0; padding: var(--space-1) 0;
-  border: 0; outline: none; background: transparent; color: var(--ink); font: var(--text-md)/1.45 var(--sans);
-}
-.assistant-compose-box textarea::placeholder { color: var(--ink-subtle); }
-.assistant-compose-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2h); }
-.assistant-compose-actions { display: flex; align-items: center; gap: var(--space-2); margin-left: auto; }
-.assistant-effort { width: 8.5rem; }
-/* Waiting for the person: said over the field it shuts, a dot and its words, and the field names it as the reason. */
-.assistant-waiting { display: flex; align-items: center; gap: var(--space-3); font-size: var(--text-base); color: var(--ink); }
-.assistant-waiting-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
-/* An Ask's read: the line it ran, quiet and set as code, then the rows it read as the review queue lists evidence. */
-.assistant-ask-read { display: grid; gap: var(--space-2h); min-width: 0; }
-.assistant-ask-query { margin: 0; font-size: var(--text-sm); color: var(--ink-muted); overflow-wrap: anywhere; }
-.assistant-ask-query code { font: var(--text-sm) var(--mono); color: var(--ink); padding: 0 var(--space-1h); background: var(--raised); border-radius: min(3px, var(--radius)); }
-.assistant-ask-evidence { gap: var(--space-2); }
-
-/* Expanded generative UI blocks (metrics, timeline, callout, tabs, custom) and container-query adaptation across
-   floating, sidebar, fullscreen, and page widths. */
-.assistant-block-heading {
-  margin: 0 0 var(--space-3);
-  font: 600 var(--text-base) var(--sans);
-  color: var(--ink);
-}
-.assistant-metrics { padding: var(--space-3h) var(--space-4); }
-.assistant-metrics-grid .page-body { padding: 0; }
-.assistant-metrics-grid .home-cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
-  gap: var(--space-3);
-}
-/* Semantic callout card (mirrors @mistriwork/ui Alert tokens without pulling the full primitives sheet). */
-.assistant-callout {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-3);
-  width: 100%;
-  padding: var(--space-3h) var(--space-4);
-  border-radius: var(--radius-card);
-  border: 1px solid var(--line);
-  background: var(--raised);
-  color: var(--ink);
-  font-size: var(--text-base);
-}
-.assistant-callout .nx-alert-icon {
-  display: inline-flex;
-  align-items: center;
-  flex-shrink: 0;
-  margin-top: var(--space-1);
-  color: var(--ink-muted);
-}
-.assistant-callout .nx-alert-content {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-.assistant-callout .nx-alert-title {
-  font-weight: 600;
-  line-height: 1.35;
-  color: var(--ink);
-}
-.assistant-callout .assistant-text {
-  font-size: var(--text-sm);
-  color: color-mix(in srgb, var(--ink) 84%, var(--surface));
-}
-.assistant-callout:is([data-tone='info'], [data-tone='accent']) {
-  background: color-mix(in srgb, var(--status-info) 10%, var(--surface));
-  border-color: color-mix(in srgb, var(--status-info) 28%, transparent);
-}
-.assistant-callout:is([data-tone='info'], [data-tone='accent']) .nx-alert-icon { color: var(--status-info); }
-.assistant-callout:is([data-tone='good'], [data-tone='success']) {
-  background: color-mix(in srgb, var(--status-good) 10%, var(--surface));
-  border-color: color-mix(in srgb, var(--status-good) 28%, transparent);
-}
-.assistant-callout:is([data-tone='good'], [data-tone='success']) .nx-alert-icon { color: var(--status-good); }
-.assistant-callout[data-tone='warning'] {
-  background: color-mix(in srgb, var(--status-warning) 10%, var(--surface));
-  border-color: color-mix(in srgb, var(--status-warning) 30%, transparent);
-}
-.assistant-callout[data-tone='warning'] .nx-alert-icon { color: var(--status-warning); }
-.assistant-callout:is([data-tone='critical'], [data-tone='danger']) {
-  background: color-mix(in srgb, var(--status-critical) 10%, var(--surface));
-  border-color: color-mix(in srgb, var(--status-critical) 28%, transparent);
-}
-.assistant-callout:is([data-tone='critical'], [data-tone='danger']) .nx-alert-icon { color: var(--status-critical); }
-
-.assistant-timeline { padding: var(--space-3h) var(--space-4); }
-.assistant-timeline-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3h);
-}
-.assistant-timeline-item {
-  position: relative;
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-3);
-  min-width: 0;
-}
-.assistant-timeline-item:not(:last-child)::before {
-  content: '';
-  position: absolute;
-  left: 3.5px;
-  top: 16px;
-  bottom: calc(var(--space-3h) * -1);
-  width: 1px;
-  background: var(--line);
-}
-.assistant-timeline-dot {
-  position: relative;
-  z-index: 1;
-  flex: none;
-  width: 8px;
-  height: 8px;
-  margin-top: var(--space-2);
-  border-radius: 50%;
-  background: var(--accent);
-}
-.assistant-timeline-content { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-1); }
-.assistant-timeline-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); min-width: 0; }
-.assistant-timeline-label { font-weight: 500; color: var(--ink); }
-.assistant-timeline-badge {
-  padding: var(--space-1h) var(--space-3);
-  border-radius: var(--radius);
-  background: var(--raised);
-  border: 1px solid var(--line);
-  font-size: var(--text-xs);
-  line-height: 1.25;
-  color: var(--ink-muted);
-}
-.assistant-timeline-when {
-  margin-left: auto;
-  font: var(--text-xs) var(--mono);
-  font-variant-numeric: tabular-nums;
-  color: var(--ink-subtle);
-}
-.assistant-timeline-detail { margin: 0; font-size: var(--text-sm); color: var(--ink-muted); overflow-wrap: anywhere; }
-.assistant-tabs { padding: var(--space-3h) var(--space-4); }
-.assistant-tabs .assistant-block { margin-top: var(--space-3); }
-.assistant-custom { padding: var(--space-3h) var(--space-4); }
-.assistant-custom-host { min-width: 0; }
-.assistant-block-streaming {
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
-}
-.assistant-block-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  margin-bottom: var(--space-3);
-}
-.assistant-block-bar .assistant-block-heading {
-  margin: 0;
-}
-.assistant-block-bar-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin-left: auto;
-  flex-shrink: 0;
-}
-.assistant-streaming-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1h);
-  padding: var(--space-1h) var(--space-3);
-  border-radius: var(--radius);
-  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
-  color: var(--accent-ink);
-  font-size: var(--text-xs);
-  font-weight: 500;
-  line-height: 1.25;
-}
-.assistant-streaming-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--accent);
-}
-@media (prefers-reduced-motion: no-preference) {
-  .assistant-streaming-dot {
-    /* motion-ok: continuous loading or status indicator loop */
-    animation: nx-ai-blink 1.4s var(--ease-out) infinite;
+  .assistant-wide .assistant-body {
+    align-items: center;
+    padding: var(--space-6) var(--field-gap);
   }
-}
+  .assistant-wide .assistant-body > * {
+    width: 100%;
+    max-width: 760px;
+  }
+  .assistant-wide .assistant-person {
+    align-self: center;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+  }
+  .assistant-wide .assistant-person p {
+    max-width: 85%;
+  }
+  .assistant-wide .assistant-foot {
+    padding-inline: var(--field-gap);
+  }
+  .assistant-wide .assistant-foot > * {
+    width: 100%;
+    max-width: 760px;
+    margin-inline: auto;
+  }
 
-/* Agent switcher in composer bar & active agent intro in empty state */
-.assistant-compose-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-}
-.assistant-agent-picker {
-  flex: 0 1 auto;
-  min-width: 0;
-}
-.assistant-agent-trigger {
-  font-size: var(--text-xs);
-  font-weight: 500;
-  max-width: 12rem;
-}
-.assistant-agent-intro {
-  margin: 0;
-  font-size: var(--text-sm);
-  color: var(--ink-subtle);
-  max-width: 34rem;
-}
+  /* An empty conversation: the intro, the starters and the composer one group in the middle of the pane, as a
+   new chat opens — the free height split above and below it, none left as a dead field over the composer. */
+  .assistant-starting .assistant-body {
+    flex: 0 1 auto;
+    margin-top: auto;
+    padding-bottom: var(--space-4);
+  }
+  .assistant-starting .assistant-foot {
+    margin-bottom: auto;
+    border-top: 0;
+    padding-bottom: var(--space-6);
+  }
+  .assistant-start {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-5);
+    text-align: center;
+  }
+  .assistant-start .assistant-empty {
+    max-width: 34rem;
+    font-size: var(--text-md);
+    line-height: 1.55;
+  }
+  .assistant-starters {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+    gap: var(--space-3);
+    width: 100%;
+  }
+  .assistant-starter {
+    padding: var(--space-3h) var(--space-4);
+    font: inherit;
+    font-size: var(--text-base);
+    line-height: 1.4;
+    text-align: left;
+    color: var(--ink);
+    cursor: pointer;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .assistant-starter {
+      transition: background-color var(--t-hover) var(--ease-out);
+    }
+  }
+  @media (hover: hover) {
+    .assistant-starter:hover {
+      background: var(--raised);
+    }
+  }
+  .assistant-starter:focus-visible {
+    outline: var(--focus-width) solid var(--focus);
+    outline-offset: 1px;
+  }
+  .assistant-record-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2h);
+    margin-top: var(--space-4);
+    padding-top: var(--space-3h);
+    border-top: 1px solid var(--line);
+  }
+  .assistant-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-3h) var(--space-3h) var(--space-3h) var(--space-4h);
+    border-bottom: 1px solid var(--line);
+  }
+  .assistant-head .icon-button,
+  .assistant-subbar .icon-button {
+    white-space: nowrap;
+    flex-shrink: 0;
+    gap: var(--space-1h);
+  }
+  .assistant-subbar {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    overflow-x: auto;
+    padding: var(--space-1h) var(--space-3h);
+    border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  }
+  .assistant-title {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    font: 600 var(--text-md) var(--sans);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* The room's heading is the open conversation's title: one line, cut, its whole in the title. */
+  .assistant-room .assistant-title {
+    flex: 0 1 auto;
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-3);
+  }
+  .assistant-title-words {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .assistant-title-menu {
+    flex: none;
+  }
+  .assistant-room .assistant-head > .assistant-conv-rename {
+    flex: 1;
+    font-size: var(--text-md);
+  }
+  .assistant-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    container-type: inline-size;
+    container-name: assistant-pane;
+    padding: var(--space-4h);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    font-size: var(--text-base);
+    line-height: 1.5;
+  }
+  /* The body scrolls, its items never shrink: a block that scrolls sideways (a table) has no content minimum, and was squeezed to its floor. */
+  .assistant-body > * {
+    flex-shrink: 0;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .assistant-empty,
+  .assistant-note,
+  .assistant-working,
+  .assistant-waiting {
+    margin: 0;
+    color: var(--ink-muted);
+  }
+  .assistant-note {
+    font-size: var(--text-sm);
+  }
+  .assistant-problem {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-1) var(--space-3);
+    color: var(--status-critical);
+  }
+  .assistant-problem p {
+    margin: 0;
+  }
+  /* The way on from a problem is a quiet word in the ink, not a second alarm. */
+  .assistant-problem button {
+    padding: 1px var(--space-2);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: none;
+    font: inherit;
+    font-size: var(--text-sm);
+    color: var(--ink);
+    cursor: pointer;
+  }
+  @media (hover: hover) {
+    .assistant-problem button:hover {
+      background: var(--raised);
+    }
+  }
+  .assistant-person {
+    align-self: flex-end;
+    max-width: 85%;
+  }
+  .assistant-person p {
+    margin: 0;
+    padding: var(--space-3) var(--space-3h);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    background: var(--raised);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+  }
+  .assistant-person-editing p {
+    border-color: var(--accent);
+  }
+  /* Edit and Retry keep their line whether or not they are shown, so a message never jumps when a turn ends. */
+  .assistant-person-tools {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--space-2);
+    min-height: 22px;
+    font-size: var(--text-sm);
+  }
+  .assistant-person-tools button {
+    padding: 1px var(--space-2);
+    border: 0;
+    background: none;
+    font: inherit;
+    color: var(--ink-subtle);
+    cursor: pointer;
+  }
+  @media (hover: hover) {
+    .assistant-person-tools button:hover {
+      color: var(--ink);
+    }
+  }
+  .assistant-text {
+    overflow-wrap: anywhere;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .assistant-body a {
+    color: var(--accent-ink);
+    text-decoration: none;
+  }
+  @media (hover: hover) {
+    .assistant-body a:hover {
+      text-decoration: underline;
+    }
+  }
+  .assistant-text p,
+  .assistant-text ul {
+    margin: 0 0 var(--space-2h);
+  }
+  .assistant-text p:last-child,
+  .assistant-text ul:last-child {
+    margin-bottom: 0;
+  }
+  .assistant-text ul {
+    padding-left: var(--space-5);
+  }
+  .assistant-text code {
+    font: var(--text-sm) var(--mono);
+    padding: 0 var(--space-1h);
+    background: var(--raised);
+    border-radius: min(3px, var(--radius));
+  }
+  /* A table the model wrote in words: drawn as one, scrolling sideways in its own box rather than widening the panel. */
+  .assistant-words-table {
+    overflow-x: auto;
+    max-width: 100%;
+    min-width: 0;
+    margin: 0 0 var(--space-2h);
+  }
+  .assistant-words-table:last-child {
+    margin-bottom: 0;
+  }
+  .assistant-words-table table {
+    border-collapse: collapse;
+    font-size: var(--text-sm);
+    font-variant-numeric: tabular-nums;
+  }
+  .assistant-words-table th,
+  .assistant-words-table td {
+    padding: var(--space-1) var(--space-2h);
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+    vertical-align: top;
+    overflow-wrap: normal;
+  }
+  .assistant-words-table th {
+    color: var(--ink-muted);
+    font-weight: 600;
+    position: static;
+    top: auto;
+  }
+  .assistant-steps {
+    color: var(--ink-muted);
+    font-size: var(--text-sm);
+  }
+  .assistant-steps summary {
+    cursor: pointer;
+    width: fit-content;
+    color: var(--ink-subtle);
+  }
+  @media (hover: hover) {
+    .assistant-steps summary:hover {
+      color: var(--ink-muted);
+    }
+  }
+  .assistant-steps ol {
+    margin: var(--space-2h) 0 0;
+    padding-left: var(--space-5);
+  }
+  .assistant-step-failed {
+    color: var(--status-critical);
+  }
+  /* A block holds its height while its read is out (a table's rows, a chart), so the words under it do not jump. */
+  .assistant-block {
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: var(--space-3h);
+    min-width: 0;
+    max-width: 100%;
+  }
+  .assistant-section {
+    min-height: 6rem;
+    overflow-x: auto;
+    border: 0;
+    padding: 0;
+  }
+  .assistant-section :is(.dash-list, .result-table, .table-wrap) {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .assistant-section .table-wrap {
+    overflow-x: auto;
+  }
+  .assistant-section th {
+    position: static;
+    top: auto;
+  }
+  .assistant-section .page-section-title {
+    font-size: var(--text-base);
+  }
+  /* A dashboard's body leaves a gutter round its sections and room under the last for the page's end; in a
+   conversation the section stands on the column's own edges and the next turn follows. */
+  .assistant-section .page-body {
+    padding: 0;
+  }
+  .assistant-record-title {
+    margin-bottom: var(--space-3h);
+    font-weight: 600;
+  }
+  .assistant-record {
+    padding: var(--space-4) var(--space-4h);
+  }
+  /* Never fewer than two fields a row, so a phone's card is a compact grid, not a field per line. */
+  .assistant-record .peekpanel-fields {
+    gap: var(--space-3h) var(--space-5);
+    grid-template-columns: repeat(auto-fit, minmax(min(9rem, calc(50% - 8px)), 1fr));
+  }
+  /* A card is a glance: a long value keeps one line, cut with an ellipsis, its whole in the title — as a grid cell does. */
+  /* A card's fields stand on its title's edge, not inset as a record page's are; a glance is not edited, so no hover. */
+  .assistant-record .peekpanel-fields .field {
+    padding: 0;
+    border-left: 0;
+  }
+  @media (hover: hover) {
+    .assistant-record .peekpanel-fields .field:hover {
+      background: none;
+    }
+  }
+  .assistant-record .peekpanel-fields dd {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    overflow-wrap: normal;
+  }
+  .assistant-proposal {
+    border: 1px solid var(--accent);
+    border-radius: var(--radius);
+    padding: var(--space-3h) var(--space-4);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+  .assistant-proposal-done,
+  .assistant-proposal-declined {
+    border-color: var(--line-strong);
+  }
+  .assistant-proposal-failed {
+    border-color: var(--status-critical);
+  }
+  .assistant-proposal-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-2) var(--space-3);
+  }
+  .assistant-proposal-verb {
+    font-weight: 600;
+  }
+  .assistant-proposal-why {
+    margin: 0;
+    color: var(--ink-muted);
+  }
+  .assistant-proposal-values {
+    margin: 0;
+    display: grid;
+    gap: var(--space-2);
+  }
+  .assistant-proposal-values div {
+    display: grid;
+    grid-template-columns: minmax(6rem, 35%) 1fr;
+    gap: var(--space-3);
+  }
+  .assistant-proposal-values dt {
+    color: var(--ink-subtle);
+    font: var(--text-xs) var(--mono);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding-top: var(--space-1);
+  }
+  .assistant-proposal-values dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  .assistant-proposal-reason {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1h);
+  }
+  .assistant-proposal-reason span {
+    color: var(--ink-subtle);
+    font: var(--text-xs) var(--mono);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .assistant-proposal-reason textarea {
+    font: inherit;
+    resize: vertical;
+  }
+  .assistant-proposal-actions {
+    display: flex;
+    gap: var(--space-3);
+  }
+  .assistant-proposal-outcome {
+    margin: 0;
+    color: var(--ink-muted);
+  }
+  .assistant-proposal-failed .assistant-proposal-outcome {
+    color: var(--status-critical);
+  }
+  /* The conversations (ConversationList.tsx): a flat inbox, one quiet line each — no box, no fill at rest. What
+   needs the person sits first under its own heading; the current one wears the look's selected fill. */
+  .assistant-convs {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    min-width: 0;
+  }
+  .assistant-convs-head {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2h);
+    padding: 0 0 var(--space-2h);
+  }
+  .assistant-convs-new {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2h);
+    align-self: flex-start;
+    padding: var(--space-2) var(--space-3);
+    font: 500 var(--text-base)/1.3 var(--sans);
+    color: var(--ink);
+    background: none;
+    border: 0;
+    border-radius: var(--radius);
+    cursor: pointer;
+  }
+  @media (hover: hover) {
+    .assistant-convs-new:hover {
+      background: var(--raised);
+    }
+  }
+  .assistant-convs-new .icon {
+    color: var(--ink-muted);
+  }
+  .assistant-convs-find {
+    position: relative;
+    display: flex;
+    align-items: center;
+    min-width: 0;
+  }
+  /* A filter for this list, not the App's search: smaller, inset to the rows' text, on the rail's own ground. */
+  .assistant-convs-find {
+    margin-inline: var(--space-3) var(--space-1);
+  }
+  .assistant-convs-find-icon {
+    position: absolute;
+    left: 8px;
+    width: 12px;
+    height: 12px;
+    color: var(--ink-subtle);
+    pointer-events: none;
+  }
+  .assistant-convs-search {
+    width: 100%;
+    min-width: 0;
+    font: var(--text-sm)/1.3 var(--sans);
+    padding: var(--space-2) var(--space-6) var(--space-2) var(--space-6);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: var(--ink);
+  }
+  /* The browser's own clear mark is drawn bold in its own colour; ours is the muted icon ink, darker on hover. */
+  .assistant-convs-search::-webkit-search-cancel-button {
+    appearance: none;
+    display: none;
+  }
+  .assistant-convs-clear {
+    position: absolute;
+    right: 4px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ink-subtle);
+    cursor: pointer;
+    border-radius: var(--radius);
+  }
+  @media (hover: hover) {
+    .assistant-convs-clear:hover {
+      color: var(--ink);
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .assistant-convs-new {
+      transition: background-color var(--t-hover) var(--ease-out);
+    }
+    .assistant-convs-clear {
+      transition: color var(--t-hover) var(--ease-out);
+    }
+  }
+  .assistant-convs-clear:focus-visible {
+    outline: var(--focus-width) solid var(--focus);
+    outline-offset: -2px;
+  }
+  .assistant-convs-search:focus-visible {
+    outline: var(--focus-width) solid var(--focus);
+    outline-offset: -1px;
+  }
+  .assistant-conv-group {
+    display: flex;
+    flex-direction: column;
+  }
+  .assistant-conv-heading {
+    margin: var(--space-3h) 0 var(--space-1);
+    padding: 0 var(--space-3);
+    font: 500 var(--text-xs)/1.4 var(--sans);
+    color: var(--ink-subtle);
+    font-variant-caps: all-small-caps;
+    letter-spacing: 0.04em;
+  }
+  .assistant-conv-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .assistant-conv {
+    position: relative;
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    border-radius: var(--radius);
+  }
+  @media (hover: hover) {
+    .assistant-conv:hover {
+      background: var(--raised);
+    }
+  }
+  /* The current one: a quiet tint of the accent and a medium title (docs/design.md: a tint, never a bar). */
+  .assistant-conv-current {
+    background: color-mix(in srgb, var(--accent-soft) 60%, transparent);
+  }
+  @media (hover: hover) {
+    .assistant-conv-current:hover {
+      background: color-mix(in srgb, var(--accent-soft) 60%, transparent);
+    }
+  }
+  .assistant-conv-open {
+    flex: 1;
+    min-width: 0;
+    min-height: 34px;
+    padding: var(--space-2h) var(--space-3);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 1px;
+    text-align: left;
+    font: var(--text-base)/1.35 var(--sans);
+    color: var(--ink);
+    background: none;
+    border: 0;
+    border-radius: inherit;
+    cursor: pointer;
+  }
+  .assistant-conv-open:focus-visible {
+    outline: var(--focus-width) solid var(--focus);
+    outline-offset: -2px;
+  }
+  .assistant-conv-current .assistant-conv-title {
+    font-weight: 500;
+  }
+  .assistant-conv-line {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2h);
+    min-width: 0;
+  }
+  .assistant-conv-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .assistant-conv-when {
+    flex: none;
+    font-size: var(--text-sm);
+    color: var(--ink-subtle);
+    font-variant-numeric: tabular-nums;
+  }
+  .assistant-conv-dot {
+    flex: none;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+  .assistant-conv-snippet {
+    display: block;
+    min-width: 0;
+    font-size: var(--text-sm);
+    color: var(--ink-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .assistant-conv mark {
+    background: var(--accent-soft);
+    color: inherit;
+  }
+  /* A row's own menu is hidden, not dimmed, until its row is hovered or holds the focus — always there on touch. */
+  .assistant-conv-menu {
+    position: absolute;
+    right: 4px;
+    top: 50%;
+    transform: translateY(-50%);
+    display: none;
+  }
+  .assistant-conv:focus-within .assistant-conv-menu {
+    display: block;
+  }
+  @media (hover: hover) {
+    .assistant-conv:hover .assistant-conv-menu {
+      display: block;
+    }
+  }
+  .assistant-conv:focus-within .assistant-conv-when {
+    visibility: hidden;
+  }
+  @media (hover: hover) {
+    .assistant-conv:hover .assistant-conv-when {
+      visibility: hidden;
+    }
+  }
+  @media (hover: none) {
+    .assistant-conv-menu {
+      display: block;
+    }
+    .assistant-conv-when {
+      margin-right: var(--space-7);
+    }
+  }
+  /* A row's ⋯ is one quiet trailing mark, not a box: on touch, where it always shows, a row of boxes was noise. */
+  .assistant-conv-more {
+    padding: var(--space-1) var(--space-2h);
+    line-height: 1;
+    font: inherit;
+    font-size: var(--text-md);
+    letter-spacing: 0.05em;
+    color: var(--ink-subtle);
+    background: none;
+    border: 0;
+    border-radius: var(--radius);
+    cursor: pointer;
+  }
+  .assistant-conv-more[aria-expanded='true'] {
+    color: var(--ink);
+    background: var(--raised);
+  }
+  @media (hover: hover) {
+    .assistant-conv-more:hover {
+      color: var(--ink);
+      background: var(--raised);
+    }
+  }
+  .assistant-conv-rename {
+    flex: 1;
+    min-width: 0;
+    margin: var(--space-1h) 0;
+    font: var(--text-base)/1.35 var(--sans);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    background: var(--ground);
+    color: var(--ink);
+  }
+  .assistant-convs .assistant-empty {
+    padding: var(--space-3) var(--space-3);
+    font-size: var(--text-base);
+  }
+  .assistant-body > .assistant-convs {
+    padding: var(--space-1) 0;
+  }
+  .assistant-foot {
+    border-top: 1px solid var(--line);
+    padding: var(--space-3h) var(--space-4h) var(--space-4h);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2h);
+  }
+  .assistant-context {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2h);
+    font-size: var(--text-sm);
+    color: var(--ink-muted);
+  }
+  .assistant-context button {
+    padding: 0 var(--space-2h);
+  }
+  .assistant-attachments {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1h);
+  }
+  .assistant-attachment-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1h);
+    max-width: 100%;
+    padding: var(--space-1) var(--space-2);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--raised);
+    font-size: var(--text-xs);
+    color: var(--ink);
+  }
+  .assistant-attachment-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 12rem;
+  }
+  .assistant-attachment-size {
+    color: var(--ink-subtle);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .assistant-attachment-chip button {
+    padding: 0 var(--space-1);
+    line-height: 1;
+  }
+  .assistant-attachment-error {
+    margin: 0;
+    font-size: var(--text-xs);
+    color: var(--status-critical);
+  }
+  .assistant-person-attachments {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--space-1h);
+    margin-bottom: var(--space-1h);
+  }
+  /* The composer: a unified elevated card — auto-growing borderless field on top, quiet effort picker and Send/Stop
+   in its footer bar when effort picking is offered, or inline in one row when compact. */
+  .assistant-compose {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2h);
+    min-width: 0;
+  }
+  .assistant-compose-box {
+    display: flex;
+    align-items: flex-end;
+    gap: var(--space-2h);
+    padding: var(--space-2) var(--space-2h) var(--space-2) var(--space-3h);
+    border: 1px solid var(--line-control);
+    border-radius: var(--radius-card);
+    background: var(--surface);
+    box-shadow: var(--shadow-control);
+  }
+  .assistant-compose-box:focus-within {
+    border-color: var(--accent);
+    outline: var(--focus-width) solid color-mix(in srgb, var(--accent) 28%, transparent);
+    outline-offset: -1px;
+  }
+  .assistant-compose-rich {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-3) var(--space-2h) var(--space-3h);
+  }
+  .assistant-compose-box textarea {
+    flex: 1;
+    min-width: 0;
+    min-height: 24px;
+    resize: none;
+    overflow-y: hidden;
+    margin: 0;
+    padding: var(--space-1) 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: var(--ink);
+    font: var(--text-md)/1.45 var(--sans);
+  }
+  .assistant-compose-box textarea::placeholder {
+    color: var(--ink-subtle);
+  }
+  .assistant-compose-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2h);
+  }
+  .assistant-compose-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin-left: auto;
+  }
+  .assistant-effort {
+    width: 8.5rem;
+  }
+  /* Waiting for the person: said over the field it shuts, a dot and its words, and the field names it as the reason. */
+  .assistant-waiting {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    font-size: var(--text-base);
+    color: var(--ink);
+  }
+  .assistant-waiting-dot {
+    flex: none;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+  /* An Ask's read: the line it ran, quiet and set as code, then the rows it read as the review queue lists evidence. */
+  .assistant-ask-read {
+    display: grid;
+    gap: var(--space-2h);
+    min-width: 0;
+  }
+  .assistant-ask-query {
+    margin: 0;
+    font-size: var(--text-sm);
+    color: var(--ink-muted);
+    overflow-wrap: anywhere;
+  }
+  .assistant-ask-query code {
+    font: var(--text-sm) var(--mono);
+    color: var(--ink);
+    padding: 0 var(--space-1h);
+    background: var(--raised);
+    border-radius: min(3px, var(--radius));
+  }
+  .assistant-ask-evidence {
+    gap: var(--space-2);
+  }
 
-/* Subagent delegation trace card (parent -> child) */
-.assistant-delegation {
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--raised);
-  padding: var(--space-2h) var(--space-3h);
-  min-width: 0;
-}
-.assistant-delegation[data-status='running'] {
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
-}
-.assistant-delegation[data-status='error'] {
-  border-color: color-mix(in srgb, var(--status-critical) 40%, var(--line));
-}
-.assistant-delegation-summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  cursor: pointer;
-  list-style: none;
-  font-size: var(--text-sm);
-  color: var(--ink);
-}
-.assistant-delegation-summary::-webkit-details-marker {
-  display: none;
-}
-.assistant-delegation-route {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1h);
-  padding: var(--space-1h) var(--space-3);
-  border-radius: var(--radius);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  line-height: 1.25;
-  color: var(--ink);
-  white-space: nowrap;
-}
-.assistant-delegation-arrow {
-  color: var(--accent-ink);
-}
-.assistant-delegation-task {
-  flex: 1 1 12rem;
-  min-width: 0;
-  color: var(--ink-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.assistant-delegation-meta {
-  margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1h);
-  font: var(--text-xs) var(--mono);
-  font-variant-numeric: tabular-nums;
-  color: var(--ink-subtle);
-  white-space: nowrap;
-}
-.assistant-delegation[data-status='error'] .assistant-delegation-meta {
-  color: var(--status-critical);
-}
-.assistant-delegation-body {
-  margin-top: var(--space-3);
-  padding-top: var(--space-3);
-  border-top: 1px solid var(--line);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-.assistant-delegation-blocks {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
+  /* Expanded generative UI blocks (metrics, timeline, callout, tabs, custom) and container-query adaptation across
+   floating, sidebar, fullscreen, and page widths. */
+  .assistant-block-heading {
+    margin: 0 0 var(--space-3);
+    font: 600 var(--text-base) var(--sans);
+    color: var(--ink);
+  }
+  .assistant-metrics {
+    padding: var(--space-3h) var(--space-4);
+  }
+  .assistant-metrics-grid .page-body {
+    padding: 0;
+  }
+  .assistant-metrics-grid .home-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+    gap: var(--space-3);
+  }
+  /* Semantic callout card (mirrors @mistriwork/ui Alert tokens without pulling the full primitives sheet). */
+  .assistant-callout {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-3);
+    width: 100%;
+    padding: var(--space-3h) var(--space-4);
+    border-radius: var(--radius-card);
+    border: 1px solid var(--line);
+    background: var(--raised);
+    color: var(--ink);
+    font-size: var(--text-base);
+  }
+  .assistant-callout .nx-alert-icon {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+    margin-top: var(--space-1);
+    color: var(--ink-muted);
+  }
+  .assistant-callout .nx-alert-content {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+  }
+  .assistant-callout .nx-alert-title {
+    font-weight: 600;
+    line-height: 1.35;
+    color: var(--ink);
+  }
+  .assistant-callout .assistant-text {
+    font-size: var(--text-sm);
+    color: color-mix(in srgb, var(--ink) 84%, var(--surface));
+  }
+  .assistant-callout:is([data-tone='info'], [data-tone='accent']) {
+    background: color-mix(in srgb, var(--status-info) 10%, var(--surface));
+    border-color: color-mix(in srgb, var(--status-info) 28%, transparent);
+  }
+  .assistant-callout:is([data-tone='info'], [data-tone='accent']) .nx-alert-icon {
+    color: var(--status-info);
+  }
+  .assistant-callout:is([data-tone='good'], [data-tone='success']) {
+    background: color-mix(in srgb, var(--status-good) 10%, var(--surface));
+    border-color: color-mix(in srgb, var(--status-good) 28%, transparent);
+  }
+  .assistant-callout:is([data-tone='good'], [data-tone='success']) .nx-alert-icon {
+    color: var(--status-good);
+  }
+  .assistant-callout[data-tone='warning'] {
+    background: color-mix(in srgb, var(--status-warning) 10%, var(--surface));
+    border-color: color-mix(in srgb, var(--status-warning) 30%, transparent);
+  }
+  .assistant-callout[data-tone='warning'] .nx-alert-icon {
+    color: var(--status-warning);
+  }
+  .assistant-callout:is([data-tone='critical'], [data-tone='danger']) {
+    background: color-mix(in srgb, var(--status-critical) 10%, var(--surface));
+    border-color: color-mix(in srgb, var(--status-critical) 28%, transparent);
+  }
+  .assistant-callout:is([data-tone='critical'], [data-tone='danger']) .nx-alert-icon {
+    color: var(--status-critical);
+  }
 
-/* Side-by-side Resizable Canvas pane (fullscreen/page) & inline Canvas sheet (sidebar/floating) */
-.assistant-workspace {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  position: relative;
-}
-.assistant-split {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  height: 100%;
-}
-.assistant-thread-column {
-  flex: 1;
-  width: 100%;
-  height: 100%;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-.assistant-canvas {
-  height: 100%;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  background: var(--surface);
-  border-left: 1px solid var(--line);
-}
-.assistant-canvas-sheet {
-  position: absolute;
-  inset: 0;
-  z-index: 4;
-  border-left: 0;
-}
-.assistant-canvas-head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2h) var(--space-3h);
-  border-bottom: 1px solid var(--line);
-  background: var(--raised);
-}
-.assistant-canvas-title {
-  margin: 0;
-  flex: 1;
-  min-width: 0;
-  font: 600 var(--text-base) var(--sans);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.assistant-canvas-body {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: var(--space-4h);
-}
-.assistant-canvas-body > .assistant-block {
-  max-width: none;
-  width: 100%;
-}
+  .assistant-timeline {
+    padding: var(--space-3h) var(--space-4);
+  }
+  .assistant-timeline-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3h);
+  }
+  .assistant-timeline-item {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-3);
+    min-width: 0;
+  }
+  .assistant-timeline-item:not(:last-child)::before {
+    content: '';
+    position: absolute;
+    left: 3.5px;
+    top: 16px;
+    bottom: calc(var(--space-3h) * -1);
+    width: 1px;
+    background: var(--line);
+  }
+  .assistant-timeline-dot {
+    position: relative;
+    z-index: 1;
+    flex: none;
+    width: 8px;
+    height: 8px;
+    margin-top: var(--space-2);
+    border-radius: 50%;
+    background: var(--accent);
+  }
+  .assistant-timeline-content {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+  }
+  .assistant-timeline-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+  .assistant-timeline-label {
+    font-weight: 500;
+    color: var(--ink);
+  }
+  .assistant-timeline-badge {
+    padding: var(--space-1h) var(--space-3);
+    border-radius: var(--radius);
+    background: var(--raised);
+    border: 1px solid var(--line);
+    font-size: var(--text-xs);
+    line-height: 1.25;
+    color: var(--ink-muted);
+  }
+  .assistant-timeline-when {
+    margin-left: auto;
+    font: var(--text-xs) var(--mono);
+    font-variant-numeric: tabular-nums;
+    color: var(--ink-subtle);
+  }
+  .assistant-timeline-detail {
+    margin: 0;
+    font-size: var(--text-sm);
+    color: var(--ink-muted);
+    overflow-wrap: anywhere;
+  }
+  .assistant-tabs {
+    padding: var(--space-3h) var(--space-4);
+  }
+  .assistant-tabs .assistant-block {
+    margin-top: var(--space-3);
+  }
+  .assistant-custom {
+    padding: var(--space-3h) var(--space-4);
+  }
+  .assistant-custom-host {
+    min-width: 0;
+  }
+  .assistant-block-streaming {
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  }
+  .assistant-block-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    margin-bottom: var(--space-3);
+  }
+  .assistant-block-bar .assistant-block-heading {
+    margin: 0;
+  }
+  .assistant-block-bar-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin-left: auto;
+    flex-shrink: 0;
+  }
+  .assistant-streaming-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1h);
+    padding: var(--space-1h) var(--space-3);
+    border-radius: var(--radius);
+    background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+    color: var(--accent-ink);
+    font-size: var(--text-xs);
+    font-weight: 500;
+    line-height: 1.25;
+  }
+  .assistant-streaming-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .assistant-streaming-dot {
+      /* motion-ok: continuous loading or status indicator loop */
+      animation: nx-ai-blink 1.4s var(--ease-out) infinite;
+    }
+  }
 
-@container assistant-pane (max-width: 440px) {
-  .assistant-metrics-grid .home-cards { grid-template-columns: 1fr; }
-  .assistant-timeline-when { margin-left: 0; width: 100%; }
-}
-@media (pointer: coarse) {
-  .assistant-conv-open, .assistant-conv-more, .assistant-convs-new, .assistant-starter { min-height: 44px; }
-  .assistant-convs-clear { width: 44px; height: 44px; }
-}
+  /* Agent switcher in composer bar & active agent intro in empty state */
+  .assistant-compose-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+  .assistant-agent-picker {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+  .assistant-agent-trigger {
+    font-size: var(--text-xs);
+    font-weight: 500;
+    max-width: 12rem;
+  }
+  .assistant-agent-intro {
+    margin: 0;
+    font-size: var(--text-sm);
+    color: var(--ink-subtle);
+    max-width: 34rem;
+  }
+
+  /* Subagent delegation trace card (parent -> child) */
+  .assistant-delegation {
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--raised);
+    padding: var(--space-2h) var(--space-3h);
+    min-width: 0;
+  }
+  .assistant-delegation[data-status='running'] {
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  }
+  .assistant-delegation[data-status='error'] {
+    border-color: color-mix(in srgb, var(--status-critical) 40%, var(--line));
+  }
+  .assistant-delegation-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    cursor: pointer;
+    list-style: none;
+    font-size: var(--text-sm);
+    color: var(--ink);
+  }
+  .assistant-delegation-summary::-webkit-details-marker {
+    display: none;
+  }
+  .assistant-delegation-route {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1h);
+    padding: var(--space-1h) var(--space-3);
+    border-radius: var(--radius);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    font-size: var(--text-xs);
+    font-weight: 600;
+    line-height: 1.25;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+  .assistant-delegation-arrow {
+    color: var(--accent-ink);
+  }
+  .assistant-delegation-task {
+    flex: 1 1 12rem;
+    min-width: 0;
+    color: var(--ink-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .assistant-delegation-meta {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1h);
+    font: var(--text-xs) var(--mono);
+    font-variant-numeric: tabular-nums;
+    color: var(--ink-subtle);
+    white-space: nowrap;
+  }
+  .assistant-delegation[data-status='error'] .assistant-delegation-meta {
+    color: var(--status-critical);
+  }
+  .assistant-delegation-body {
+    margin-top: var(--space-3);
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+  .assistant-delegation-blocks {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  /* Side-by-side Resizable Canvas pane (fullscreen/page) & inline Canvas sheet (sidebar/floating) */
+  .assistant-workspace {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    position: relative;
+  }
+  .assistant-split {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+  }
+  .assistant-thread-column {
+    flex: 1;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .assistant-canvas {
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--surface);
+    border-left: 1px solid var(--line);
+  }
+  .assistant-canvas-sheet {
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    border-left: 0;
+  }
+  .assistant-canvas-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2h) var(--space-3h);
+    border-bottom: 1px solid var(--line);
+    background: var(--raised);
+  }
+  .assistant-canvas-title {
+    margin: 0;
+    flex: 1;
+    min-width: 0;
+    font: 600 var(--text-base) var(--sans);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .assistant-canvas-body {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: var(--space-4h);
+  }
+  .assistant-canvas-body > .assistant-block {
+    max-width: none;
+    width: 100%;
+  }
+
+  @container assistant-pane (max-width: 440px) {
+    .assistant-metrics-grid .home-cards {
+      grid-template-columns: 1fr;
+    }
+    .assistant-timeline-when {
+      margin-left: 0;
+      width: 100%;
+    }
+  }
+  @media (pointer: coarse) {
+    .assistant-conv-open,
+    .assistant-conv-more,
+    .assistant-convs-new,
+    .assistant-starter {
+      min-height: 44px;
+    }
+    .assistant-convs-clear {
+      width: 44px;
+      height: 44px;
+    }
+  }
 }

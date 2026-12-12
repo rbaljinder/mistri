@@ -5,9 +5,15 @@
  */
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { announcePresence, liveKeyText, type LivePresenceViewer } from '../../../../kit/src/client/liveState.js';
+import {
+  announcePresence,
+  liveKeyText,
+  resetLiveState,
+  setRecordPresenceViewers,
+  type LivePresenceViewer,
+} from '../../../../kit/src/client/liveState.js';
 import { establishSessionIdentity, lockSessionIdentity } from '../../../../kit/src/client/sessionIdentity.js';
-import { RecordPresence } from './RecordPresence.js';
+import { RecordPresence, RecordSoftLockBanner } from './RecordPresence.js';
 
 const viewer = (overrides: Partial<LivePresenceViewer> = {}): LivePresenceViewer => ({
   accountId: 'acc-alex',
@@ -22,6 +28,7 @@ const viewer = (overrides: Partial<LivePresenceViewer> = {}): LivePresenceViewer
 
 afterEach(() => {
   cleanup();
+  resetLiveState();
   lockSessionIdentity();
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -116,5 +123,55 @@ describe('RecordPresence', () => {
 
     unmount();
     expect(calls.some((call) => call.body.mode === 'leave')).toBe(true);
+  });
+});
+
+describe('RecordSoftLockBanner', () => {
+  test('renders nothing when teammates are only viewing', () => {
+    const { container } = render(
+      <RecordSoftLockBanner table="ticket" recordKey={{ id: 1 }} viewers={[viewer({ displayName: 'Alice', mode: 'viewing' })]} />,
+    );
+    expect(container.firstChild).toBeNull();
+  });
+
+  test('renders soft-lock warning banner when one or more teammates are editing', () => {
+    const { rerender } = render(
+      <RecordSoftLockBanner table="ticket" recordKey={{ id: 1 }} viewers={[viewer({ displayName: 'Alice', mode: 'editing' })]} />,
+    );
+    const banner = screen.getByRole('status');
+    expect(banner).toHaveAttribute('data-soft-lock', 'active');
+    expect(banner).toHaveTextContent('Alice is currently editing this record. Saving may overwrite or conflict with their changes.');
+
+    rerender(
+      <RecordSoftLockBanner
+        table="ticket"
+        recordKey={{ id: 1 }}
+        viewers={[
+          viewer({ accountId: 'acc-1', tabId: 't-1', displayName: 'Alice', mode: 'editing' }),
+          viewer({ accountId: 'acc-2', tabId: 't-2', displayName: 'Bob', mode: 'editing' }),
+          viewer({ accountId: 'acc-3', tabId: 't-3', displayName: 'Cara', mode: 'viewing' }),
+        ]}
+      />,
+    );
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Alice and 1 other are currently editing this record. Saving may overwrite or conflict with their changes.',
+    );
+  });
+
+  test('subscribes reactively to shared live presence viewers store', () => {
+    const key = { id: 9 };
+    const { container } = render(<RecordSoftLockBanner table="ticket" recordKey={key} />);
+    expect(container.firstChild).toBeNull();
+
+    act(() => {
+      setRecordPresenceViewers('ticket', liveKeyText(key), [viewer({ displayName: 'Alice', mode: 'editing' })]);
+    });
+    expect(screen.getByRole('status')).toHaveAttribute('data-soft-lock', 'active');
+    expect(screen.getByRole('status')).toHaveTextContent('Alice is currently editing this record.');
+
+    act(() => {
+      setRecordPresenceViewers('ticket', liveKeyText(key), []);
+    });
+    expect(container.firstChild).toBeNull();
   });
 });

@@ -48,7 +48,7 @@ import { recordNotFound } from './RecordGone.js';
 import { drawnLayout } from '@mistriwork/engine/shared/pageLayouts.js';
 import { useCrumbSlots } from './crumbSlot.js';
 import { onDemand } from './onDemand.js';
-import { liveKeyText, useLiveActive, useLivePresence, useRecentChange } from '../liveState.js';
+import { liveKeyText, useHasOpenEditor, useLiveActive, useLivePresence, useRecentChange } from '../liveState.js';
 
 /* "Updated by Ana just now", once another person's change to this record has been told (liveState.ts). */
 const LiveUpdatedLine = onDemand(() => import('./LiveNotices.js'), 'LiveUpdatedLine', { quiet: true });
@@ -84,11 +84,13 @@ export function PageHead({
   const { isCurrent } = useContext(PageRenderContext);
   const authoring = !shell().inApp() && !host;
   const key = entry.key;
-  const changedElsewhere = useRecentChange(base.id, key ? liveKeyText(key) : '');
+  const recordKeyText = key ? liveKeyText(key) : '';
+  const changedElsewhere = useRecentChange(base.id, recordKeyText);
   /* A draft of this record under live sync: the notice that may come over it has its row reserved from the first
      edit, so its arrival moves nothing (LiveNotices.css). */
   useSyncExternalStore(subscribeStaged, stagedVersion, stagedVersion);
-  const isEditingRecord = Boolean(key) && sameRow(base.id, key) && pendingCount() > 0;
+  const openEditor = useHasOpenEditor(base.id, recordKeyText);
+  const isEditingRecord = Boolean(key) && ((sameRow(base.id, key) && pendingCount() > 0) || openEditor);
   const liveDraft = useLiveActive(base.id) && isEditingRecord;
   const presenceOn = useLivePresence(base.id) && shell().inApp() && !shell().publicVisitor();
   const [pinned, setPinned] = useState(() => isPinned(page.id) as boolean);
@@ -184,7 +186,7 @@ export function PageHead({
   const documents = key && !gone ? documentsOf(base.id) : [];
   /* A record that is gone has nothing to be done to it: no verbs, no Delete. */
   /* The verbs, the documents and Delete stand in the App's bar (Actions.tsx), drawn through the shell's slot. */
-  const { ActionBar, RecordPresence } = shell().slots;
+  const { ActionBar, RecordPresence, RecordSoftLockBanner } = shell().slots;
   /* Revoking the record's links is a write to it, offered where the server says this reader may (appProjection.ts);
      the item stands from the first paint, so the head row never changes size for it; the count is asked when its dialog opens. */
   const revokesLinks = Boolean(key && !gone && shell().inApp() && shell().app()?.revokesLinks?.includes(base.id));
@@ -341,6 +343,9 @@ export function PageHead({
       {key && said.facts}
       {key && tagRule && <RecordTags rule={tagRule} recordKey={key} isCurrent={isCurrent} />}
       {deleting.dialog}
+      {key && !gone && !preview && presenceOn && isEditingRecord && RecordSoftLockBanner && (
+        <RecordSoftLockBanner table={base.id} recordKey={key} />
+      )}
       {key && (
         <div className={`page-pending${liveDraft ? ' has-live-draft' : ''}`}>
           <PendingBar

@@ -432,6 +432,12 @@ narrows), `windows`, `icon`, `title` and `width` (`full`, `two-thirds`,
 | `views.*[kind=dashboard].sections[][kind=rows].sizing` | `"fit"` · `"scroll"` | Stable | Fit available width (default), or preserve content widths with horizontal scrolling. One of `fit`, `scroll`. |
 | `views.*[kind=dashboard].sections[][kind=rows].sort` | string | Stable | Written like the query bar. |
 
+## `views.*[kind=dashboard].sections[][kind=sso]`
+
+| Key | Type | Status | What it does |
+| --- | --- | --- | --- |
+| `views.*[kind=dashboard].sections[][kind=sso].kind` |  | Stable |  One of `sso`. Used in `examples/apps/lintel/pages/maintenance_request.ts`. |
+
 ## `views.*[kind=dashboard].sections[][kind=usage]`
 
 | Key | Type | Status | What it does |

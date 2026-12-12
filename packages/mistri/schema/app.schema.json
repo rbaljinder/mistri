@@ -430,8 +430,18 @@
             "tokensPerTurn": { "type": "integer", "minimum": 1000 },
             "tokensPerPersonPerDay": { "type": "integer", "minimum": 1000 },
             "tokensPerDay": { "type": "integer", "minimum": 1000 },
+            "usdPerPersonPerDay": { "type": "number", "exclusiveMinimum": 0, "description": "Estimated daily USD spend cap per signed-in person." },
+            "usdPerTenantPerDay": { "type": "number", "exclusiveMinimum": 0, "description": "Estimated daily USD spend cap per tenant." },
+            "usdPerDay": { "type": "number", "exclusiveMinimum": 0, "description": "Estimated daily USD spend cap across the entire App." },
             "steps": { "type": "integer", "minimum": 1, "maximum": 32, "description": "Rounds of tool calls one answer may take before it is written; 8 when absent. A round whose every call was refused is not counted." }
           }
+        },
+        "attachments": {
+          "description": "Multimodal image and PDF attachments for assistant turns (true enables defaults: max 4 files, 5 MiB each).",
+          "oneOf": [
+            { "type": "boolean" },
+            { "$ref": "#/$defs/assistantAttachments" }
+          ]
         },
         "agents": {
           "type": "object",
@@ -700,6 +710,22 @@
         "prompt": { "type": "string", "minLength": 1, "maxLength": 2000 },
         "agent": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,39}$" },
         "enabled": { "type": "boolean" }
+      }
+    },
+    "assistantAttachments": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Multimodal attachment policy for the assistant.",
+      "properties": {
+        "maxFiles": { "type": "integer", "minimum": 1, "maximum": 8, "description": "Maximum files allowed per turn (default 4)." },
+        "maxBytesPerFile": { "type": "integer", "minimum": 1, "maximum": 10485760, "description": "Maximum decoded bytes per file (default 5 MiB)." },
+        "accept": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "enum": ["image/png", "image/jpeg", "image/webp", "image/gif", "application/pdf"] },
+          "description": "Allowed attachment MIME types."
+        }
       }
     },
     "assistantMemory": {
@@ -6288,6 +6314,19 @@
           "description": "A tenant's own security and audit log viewer with actor, resource, event kind, and date filters plus CSV, NDJSON, and XLSX export.",
           "properties": {
             "kind": { "const": "auditLog" },
+            "title": { "oneOf": [{ "type": "string", "minLength": 1 }, { "$ref": "page.schema.json#/$defs/messageRef" }] },
+            "icon": { "$ref": "#/$defs/appIcon", "description": "A curated mark in the section’s heading row." },
+            "area": { "$ref": "#/$defs/dashArea" },
+            "width": { "enum": ["full", "two-thirds", "half", "third"] }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind"],
+          "description": "A tenant's own SSO (SAML/OIDC) and SCIM provisioning settings form.",
+          "properties": {
+            "kind": { "const": "sso" },
             "title": { "oneOf": [{ "type": "string", "minLength": 1 }, { "$ref": "page.schema.json#/$defs/messageRef" }] },
             "icon": { "$ref": "#/$defs/appIcon", "description": "A curated mark in the section’s heading row." },
             "area": { "$ref": "#/$defs/dashArea" },

@@ -418,9 +418,9 @@ function createEphemeralEvalStore(backing: AssistantStore): {
     remove: async () => false,
     search: async () => [],
     spent: (o, day) => backing.spent(o, day),
-    spend: async (o, day, add) => {
+    spend: async (o, day, add, costMicros) => {
       spentTokens += add;
-      await backing.spend(o, day, add);
+      await backing.spend(o, day, add, costMicros);
     },
     purge: async () => 0,
     tenantEnabled: async () => true,
@@ -503,6 +503,7 @@ export async function runAppEvalSuite(params: {
   loop: Loop;
   viewerRoles?: readonly string[];
   tokensPerTenantPerDay?: number;
+  usdPerTenantPerDay?: number;
   withdrawn?: () => Promise<string | undefined>;
   evalId?: string;
   signal: AbortSignal;
@@ -606,6 +607,7 @@ export async function runAppEvalSuite(params: {
       ...(activeAgent ? { activeAgent } : {}),
       ...(viewerRoles ? { viewerRoles } : {}),
       ...(params.tokensPerTenantPerDay === undefined ? {} : { tokensPerTenantPerDay: params.tokensPerTenantPerDay }),
+      ...(params.usdPerTenantPerDay === undefined ? {} : { usdPerTenantPerDay: params.usdPerTenantPerDay }),
       ...(params.withdrawn ? { withdrawn: params.withdrawn } : {}),
       system,
       tools,

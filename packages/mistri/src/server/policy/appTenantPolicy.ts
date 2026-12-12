@@ -126,6 +126,7 @@ export interface TenantDecisionPolicy {
 }
 export interface TenantAssistantPolicy {
   readonly tokensPerTenantPerDay?: number;
+  readonly usdPerTenantPerDay?: number;
   readonly retentionDays?: number;
 }
 /** How long a tenant's conversation is kept when the policy does not say: an ordinary App's period. */
@@ -318,7 +319,7 @@ export function defineAppTenantPolicy<S extends Record<string, string> = Record<
     if (Object.hasOwn(raw, 'assistant')) {
       const value = section('assistant', () => {
         const captured = captureTenantData(raw.assistant);
-        tenantRecord(captured, ['tokensPerTenantPerDay', 'retentionDays']);
+        tenantRecord(captured, ['tokensPerTenantPerDay', 'usdPerTenantPerDay', 'retentionDays']);
         return captured;
       });
       const whole = (name: string, most: number) => {
@@ -329,9 +330,15 @@ export function defineAppTenantPolicy<S extends Record<string, string> = Record<
         return number as number;
       };
       const perDay = whole('tokensPerTenantPerDay', 1_000_000_000);
+      const rawUsd = value.usdPerTenantPerDay;
+      if (rawUsd !== undefined && (typeof rawUsd !== 'number' || !Number.isFinite(rawUsd) || rawUsd <= 0 || rawUsd > 1_000_000)) {
+        return invalid("The tenant policy's assistant.usdPerTenantPerDay is a positive number of US dollars.");
+      }
+      const usdPerDay = rawUsd as number | undefined;
       const retention = whole('retentionDays', 3650);
       assistant = Object.freeze({
         ...(perDay === undefined ? {} : { tokensPerTenantPerDay: perDay }),
+        ...(usdPerDay === undefined ? {} : { usdPerTenantPerDay: usdPerDay }),
         ...(retention === undefined ? {} : { retentionDays: retention }),
       });
     }

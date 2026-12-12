@@ -30,4 +30,9 @@ export const say = defineMessages({
   unlimited: 'Unlimited',
   noReset: '—',
   failed: 'Usage request failed.',
+  aiBudgetHeading: 'AI daily spend',
+  aiBudgetProgressLabel: 'AI daily spend budget utilization',
+  aiBudgetExceeded: 'Limit reached',
+  aiBudgetNearLimit: 'Near limit',
+  usdAmount: '${amount}',
 });

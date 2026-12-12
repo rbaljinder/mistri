@@ -42,6 +42,9 @@ test('navigation retains a draft for explicit resume and stale originals cannot 
     await expect(input).toHaveValue('My retained draft');
     expect(writes).toEqual([expect.objectContaining({ expected: { name: original } })]);
     expect(scalar(CRM_DB, 'SELECT name FROM opportunity WHERE id=1')).toBe('Other writer');
+    const conflictDialog = page.getByRole('dialog', { name: 'Resolve save conflict' });
+    await expect(conflictDialog).toBeVisible();
+    await conflictDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
     await page.getByRole('button', { name: 'Discard', exact: true }).click();
   } finally {
     await update(original);

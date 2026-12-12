@@ -22,6 +22,7 @@ import type {
 } from './appAssistant.js';
 import type { ServedAssistantExternalTool, ServedAssistantMcpServer, ServedAssistantWebhook } from './appAssistantExternal.js';
 import type { ServedAssistantSkill } from './appAssistantSkills.js';
+import type { AppAssistantAttachments } from './appAssistantAttachments.js';
 import type { AppShell } from './appModel.js';
 import { appZone } from './appZone.js';
 import type { AppFormCommandReference } from './command.js';
@@ -215,6 +216,8 @@ export interface AppPayloadApp extends ServedApp<ResolvedListView | AppDashboard
     skills?: Array<ServedAssistantSkill & { roles?: string[] }>;
     /** Viewer-safe signed inbound webhook summaries (`secretEnv` stripped). */
     webhooks?: ServedAssistantWebhook[];
+    /** Multimodal image & PDF attachment capability when enabled on `assistant.attachments`. */
+    attachments?: AppAssistantAttachments;
   };
   /** Set when the App declares an assistant for this viewer's role, but no model or tenant switch is enabled. */
   assistantUnavailable?: 'unconfigured';
@@ -340,6 +343,15 @@ export function servedApp(app: AppDef, schema: DatabaseSchema, pages: readonly P
             ...servedMcpServers(app.assistant.mcpServers),
             ...servedSkills(app.assistant.skills),
             ...servedWebhooks(app.assistant.webhooks),
+            ...(app.assistant.attachments
+              ? {
+                  attachments: {
+                    maxFiles: app.assistant.attachments.maxFiles,
+                    maxBytesPerFile: app.assistant.attachments.maxBytesPerFile,
+                    accept: [...app.assistant.attachments.accept],
+                  },
+                }
+              : {}),
           },
         }
       : {}),

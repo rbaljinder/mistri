@@ -12,6 +12,7 @@ import { assistantHeaders } from './assistantRequest.js';
 import { scopeApiRequest } from '@mistriwork/kit/client/requestIdentity.js';
 import { state } from '@mistriwork/kit/client/core.js';
 import { fetchServer } from '@mistriwork/kit/client/transport.js';
+import type { AssistantAttachmentMeta } from '../../shared/appAssistantAttachments.js';
 
 export type ProposalOutcome = { status: 'done' | 'declined' | 'failed'; detail?: string };
 export interface Proposal {
@@ -98,7 +99,7 @@ export interface MemoryEventItem {
 
 export type PanelItem =
   /** `seq` is the stored event's, once the server has said it; edit names it. */
-  | { type: 'person'; seq?: number; text: string }
+  | { type: 'person'; seq?: number; text: string; attachments?: readonly AssistantAttachmentMeta[] }
   /** Model reasoning / thinking trace; `open` while still streaming. */
   | { type: 'reasoning'; id: string; text: string; open?: true; redacted?: true; durationMs?: number }
   /** `open` while the model is still writing it. */

@@ -8,7 +8,7 @@
  * editing", "Alex and 2 others viewing"), softly highlighted when someone is
  * actively editing to help teams avoid concurrent write collisions.
  */
-import type { LivePresenceViewer } from '@mistriwork/kit/client/liveState.js';
+import { liveKeyText, useRecordPresenceViewers, type LivePresenceViewer } from '@mistriwork/kit/client/liveState.js';
 import { useRecordPresence, type RecordPresenceMode } from '../livePresenceClient.js';
 import { say } from '../copy/record/components/RecordPresence.js';
 import './RecordPresence.css';
@@ -81,5 +81,35 @@ export function RecordPresence({ table, recordKey, mode = 'viewing', connection,
       </span>
       <span className="record-presence-text">{text}</span>
     </span>
+  );
+}
+
+interface RecordSoftLockBannerProps {
+  /** Logical table id of the open record. */
+  readonly table: string;
+  /** Primary key object of the open record. */
+  readonly recordKey: Readonly<Record<string, unknown>>;
+  /** Optional explicit viewers list (for pure rendering/tests). */
+  readonly viewers?: readonly LivePresenceViewer[];
+}
+
+/**
+ * Non-blocking soft-lock warning banner displayed while the current user is editing a record
+ * that one or more teammates also have open in `'editing'` mode.
+ */
+export function RecordSoftLockBanner({ table, recordKey, viewers }: RecordSoftLockBannerProps) {
+  const liveViewers = useRecordPresenceViewers(table, liveKeyText(recordKey));
+  const editors = sortViewers((viewers ?? liveViewers).filter((viewer) => viewer.mode === 'editing'));
+  if (!editors.length) return null;
+  const lead = editors[0];
+  const text =
+    editors.length === 1
+      ? say('softLockOne', { name: lead.displayName })
+      : say('softLockMany', { name: lead.displayName, others: say('others', { count: editors.length - 1 }) });
+  return (
+    <div className="record-soft-lock" role="status" aria-live="polite" data-soft-lock="active">
+      <span className="record-soft-lock-dot" aria-hidden="true" />
+      <span className="record-soft-lock-text">{text}</span>
+    </div>
   );
 }

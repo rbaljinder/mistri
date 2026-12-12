@@ -49,6 +49,13 @@ interface UsageMeter {
   readonly resetAt?: string;
 }
 
+interface UsageAiBudget {
+  readonly spentUsdToday: number;
+  readonly limitUsdPerDay: number;
+  readonly percentUsed: number;
+  readonly exceeded: boolean;
+}
+
 interface UsageSnapshot {
   readonly tenantId: string;
   readonly plan: UsagePlan;
@@ -56,6 +63,7 @@ interface UsageSnapshot {
     readonly requests?: UsageRequestQuota;
     readonly uploads?: UsageUploadQuota;
   };
+  readonly aiBudget?: UsageAiBudget;
   readonly meters: readonly UsageMeter[];
   readonly billingPortalUrl: string | null;
   readonly observedAt: string;
@@ -235,8 +243,11 @@ export function TenantUsage({ basePath = '/api/tenant/usage' }: { basePath?: str
   const portalUrl = safeHttpsPortalUrl(snapshot.billingPortalUrl);
   const requests = snapshot.quotas.requests;
   const uploads = snapshot.quotas.uploads;
+  const aiBudget = snapshot.aiBudget;
   const requestsPercent = requests ? utilizationPercent(requests.used, requests.limit) : 0;
   const uploadsPercent = uploads ? utilizationPercent(uploads.usedBytes, uploads.limitBytes) : 0;
+  const aiBudgetPercent = aiBudget ? Math.min(100, Math.max(0, Math.round(aiBudget.percentUsed))) : 0;
+  const formatUsd = (amount: number) => say('usdAmount', { amount: amount > 0 && amount < 0.01 ? amount.toFixed(4) : amount.toFixed(2) });
 
   return (
     <div className="integrations-form">
@@ -289,6 +300,25 @@ export function TenantUsage({ basePath = '/api/tenant/usage' }: { basePath?: str
           {uploads.count !== undefined ? (
             <p className="integrations-form-note">{say('uploadCount', { count: formatNumber(uploads.count) })}</p>
           ) : null}
+        </div>
+      ) : null}
+
+      {aiBudget ? (
+        <div className="integrations-form-card">
+          <h3>{say('aiBudgetHeading')}</h3>
+          <div className="integrations-form-secret">
+            <span>{say('usageOfLimit', { used: formatUsd(aiBudget.spentUsdToday), limit: formatUsd(aiBudget.limitUsdPerDay) })}</span>
+            {aiBudget.exceeded ? (
+              <Badge tone="critical" pill>
+                {say('aiBudgetExceeded')}
+              </Badge>
+            ) : aiBudgetPercent >= 80 ? (
+              <Badge tone="warning" pill>
+                {say('aiBudgetNearLimit')}
+              </Badge>
+            ) : null}
+          </div>
+          <QuotaProgress percent={aiBudgetPercent} label={say('aiBudgetProgressLabel')} />
         </div>
       ) : null}
 

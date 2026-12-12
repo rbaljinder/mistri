@@ -1624,6 +1624,11 @@
       "id": "cli-v110-wave-5-deploy-env",
       "surface": ["cli: flag --env"],
       "tests": [{ "file": "test/wave-5-v110-schedules-deploy-doctor.test.ts" }]
+    },
+    {
+      "id": "cli-v111-wave-5-deploy-verify",
+      "surface": ["cli: flag --local", "cli: flag --timeout"],
+      "tests": [{ "file": "test/wave-5-v111-deploy-fly-k8s-verify.test.ts" }]
     }
   ],
   "unmapped": []

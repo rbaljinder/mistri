@@ -12,7 +12,13 @@
  * / `removeHostListener`) so embedded hosts remain isolated.
  */
 import { useEffect, useRef, useState } from 'react';
-import { liveKeyText, liveTabId, subscribePresenceFrames, type LivePresenceViewer } from '@mistriwork/kit/client/liveState.js';
+import {
+  liveKeyText,
+  liveTabId,
+  setRecordPresenceViewers,
+  subscribePresenceFrames,
+  type LivePresenceViewer,
+} from '@mistriwork/kit/client/liveState.js';
 import { scopeApiRequest } from '@mistriwork/kit/client/requestIdentity.js';
 import { captureSessionIdentity, captureTenantLease } from '@mistriwork/kit/client/sessionIdentity.js';
 import { addHostListener, removeHostListener } from '@mistriwork/kit/client/shellHost.js';
@@ -127,6 +133,11 @@ function createRecordPresenceSession(options: RecordPresenceSessionOptions): Rec
   let leftSent = false;
   let controller = new AbortController();
 
+  const publish = (viewers: LivePresenceViewer[]) => {
+    setRecordPresenceViewers(options.table, options.key, viewers);
+    options.onViewers(viewers);
+  };
+
   const beat = async (overrideMode?: RecordPresenceMode) => {
     if (stopped) return;
     const activeMode = overrideMode ?? mode;
@@ -138,7 +149,7 @@ function createRecordPresenceSession(options: RecordPresenceSessionOptions): Rec
       connection: options.connection,
       signal: controller.signal,
     });
-    if (!stopped && viewers !== undefined) options.onViewers(viewers);
+    if (!stopped && viewers !== undefined) publish(viewers);
   };
 
   const leave = () => {
@@ -167,7 +178,7 @@ function createRecordPresenceSession(options: RecordPresenceSessionOptions): Rec
   const unframe = subscribePresenceFrames((frame) => {
     if (stopped) return;
     if (frame.table !== options.table || frame.key !== options.key) return;
-    options.onViewers(filterOwnTab(frame.viewers, tabId));
+    publish(filterOwnTab(frame.viewers, tabId));
   });
 
   addHostListener(window, 'pagehide', onPageHide);
@@ -194,6 +205,7 @@ function createRecordPresenceSession(options: RecordPresenceSessionOptions): Rec
       unframe();
       removeHostListener(window, 'pagehide', onPageHide);
       removeHostListener(document, 'visibilitychange', onVisibilityChange);
+      setRecordPresenceViewers(options.table, options.key, []);
       leave();
     },
   };
