@@ -1662,7 +1662,6 @@
     .nx-kanban-card-top { min-height: 1.125rem; }
     .nx-kanban-card-grip { height: 1.125rem; }
     .nx-kanban-card-grip:focus-visible { outline: 2px solid var(--focus); }
-    .nx-kanban-card-title { min-width: 0; }
     .nx-kanban-card {
       gap: var(--space-3h);
       padding: var(--space-4h);
@@ -1676,7 +1675,7 @@
       min-width: 0;
     }
     .nx-kanban-card-code { font-family: var(--sans); font-size: var(--text-sm); }
-    .nx-kanban-card-title { font-size: var(--text-md); font-weight: 570; letter-spacing: -0.021em; line-height: 1.43; }
+    .nx-kanban-card-title { min-width: 0; font-size: var(--text-md); font-weight: 570; letter-spacing: -0.021em; line-height: 1.43; }
     .nx-kanban-card-tags .nx-badge {
       border-color: transparent;
       font-size: var(--text-sm);

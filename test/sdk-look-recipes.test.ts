@@ -101,3 +101,18 @@ test('the SDK look rules dress only the on-demand parts: a declarative page keep
   }
   assert.deepEqual(stray, []);
 });
+
+test('only standalone surfaces load the kit fallback, while the SDK host supplies the same blocks', () => {
+  const styles = 'packages/ui/src/styles';
+  const fallback = readFileSync(join(styles, 'surfaces/kit-standalone.css'), 'utf8');
+  const host = readFileSync(join(SDK, 'kit.css'), 'utf8');
+  assert.match(readFileSync(join(SDK, 'host.tsx'), 'utf8'), /import ['"]\.\/kit\.css['"]/);
+  assert.match(readFileSync(join(styles, 'surfaces.css'), 'utf8'), /@import ['"]\.\/surfaces\/kit-standalone\.css['"]/);
+  for (const name of ['base', 'charts', 'primitives', 'views']) {
+    const sheet = readFileSync(join(styles, 'surfaces', name + '.css'), 'utf8');
+    assert.doesNotMatch(sheet, /kit-standalone\.css['"]|\.kit-(?:bars|card|segmented)\s*\{/, name);
+  }
+  for (const block of ['.kit-card', '.kit-segmented', '.kit-bars', '.kit-spark', '.kit-minibars']) {
+    for (const sheet of [fallback, host]) assert.ok(sheet.includes(block + ' {'), block);
+  }
+});

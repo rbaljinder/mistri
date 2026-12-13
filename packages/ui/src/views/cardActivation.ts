@@ -1,3 +1,4 @@
+/** Decides whether a click should activate a board or grid card, respecting nested controls and portals. */
 import type { MouseEvent } from 'react';
 
 // Custom card slots can contain controls, including SVG icons inside a button.
