@@ -125,7 +125,9 @@ jobs:
       # Apps), and the acceptance suites over two fixtures — Loaner Desk over
       # SQLite and a real disposable Keystone PostgreSQL deployment.
       - if: matrix.shard == 1
-        run: npx playwright install --with-deps chromium
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
+          npx playwright install --with-deps chromium
       - if: matrix.shard == 1
         run: npx playwright test --config examples/apps/lintel/tests/playwright.config.ts
       - if: matrix.shard == 1
@@ -170,8 +172,12 @@ jobs:
           cache: npm
       - run: npm ci
       # Only the one browser the suite uses. `--with-deps` because the runner
-      # has none of the shared libraries Chromium needs.
-      - run: npx playwright install --with-deps chromium
+      # has none of the shared libraries Chromium needs. Drop the runner's
+      # unused Microsoft apt list first so transient packages.microsoft.com 403s
+      # cannot fail `apt-get update`.
+      - run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
+          npx playwright install --with-deps chromium
       # The suite serves the App framework's client from its `dist/client`: one
       # `vite build` per shard (the runner would do it too, but a step names it in
       # the log), then the servers of every spec send the build. Specs that need
@@ -220,7 +226,9 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      - run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
+          npx playwright install --with-deps chromium
       - run: npx vite build --config config/vite.mistri.config.ts --logLevel warn
       - run: npx vite build --config config/vite.ssr.config.ts --logLevel warn
       - run: node scripts/visual-matrix.mjs --smoke --only apps --shard ${{ matrix.shard }}/6
@@ -239,7 +247,9 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      - run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
+          npx playwright install --with-deps chromium
       # The suite's legs serve the build's client from tsx servers; this serves
       # the whole package, as users get it — compressed, content-named, split —
       # in the browser.
@@ -290,7 +300,9 @@ jobs:
       - run: npm ci
         working-directory: storybook
       - run: npm run build:site
-      - run: npx playwright install --with-deps chromium
+      - run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
+          npx playwright install --with-deps chromium
       - run: npm run test:site:browser
 
   # What a user installs, not what a contributor does: the production
