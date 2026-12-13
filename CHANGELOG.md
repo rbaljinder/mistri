@@ -7,6 +7,15 @@ Releases are tagged `v<version>`. The App framework is published to npm as
 `@mistriwork/search-typesense`, `@mistriwork/challenge-turnstile`,
 `@mistriwork/acp`, and `@mistriwork/agent-ui`.
 
+## 1.15.1 — 2026-12-13
+
+Ships collaborative rich text drafts in the Page SDK & server sync helper, themed workspaces with richer Kanban/card-grid/split views, preserved offline queued command outcomes with configurable queue expiry, desktop workbench polish in `@mistriwork/agent-ui`, and CI reliability improvements.
+
+- **Collaborative rich text drafts in `@mistriwork/kit` and `@mistriwork/mistri` (#225).** Added `<CollaborativeRichText>` and `openDraft()` (`CollaborativeRichText.tsx`, `richTextSession.ts`) powered by Yjs with live peer presence/awareness diffs (`added`/`updated`/`removed`), retry-preserving reconnects, and server-side room synchronization via `createRichTextSync()` (`richTextSync.ts`, exported from `@mistriwork/mistri/commands`) with throttled idle room pruning, capacity reclaim, and case-insensitive JSON media type handling.
+- **Themed workspaces & Kanban / Card Grid / Split view improvements (#223).** Added workspace theming support, detailed Kanban card metadata without empty footer groups, independent card grid actions, synchronized split-view search, and a fix preventing duplicate standalone `@mistriwork/kit` CSS loads in hosted views.
+- **Offline queued command outcomes & desktop workbench polish (#224).** Preserved queued offline command outcomes with configurable `ui.pwa.offline.queueMaxAgeMs` expiry (with full `app.schema.json`, DSL docs, and public-surface parity) and online-only command headers; improved desktop workbench behavior across `FormRoom` and `@mistriwork/agent-ui` (`AgentComposer` value-based attachment revision tracking + unmount guard, `CommandPalette` focus restoration that respects intentional `onSelect` focus transfers).
+- **CI runner resilience.** Removed unused Microsoft apt source lists before `playwright install --with-deps chromium` across all browser jobs in `.github/workflows/ci.yml` to prevent transient `packages.microsoft.com` 403 failures.
+
 ## 1.15.0 — 2026-12-13
 
 Ships 6 waves of bundle/monolith headroom, Universal App Data Sources across MySQL/DuckDB/MSSQL/ClickHouse, +54% faster uncached dynamic SSR & parallel stitched reads, opt-in policy-scoped API event feeds and real-time record comments, human-in-the-loop workflow approvals & correlated `gen_ai` OTel observability, and pre-deploy store/schema-parity safety gates.
