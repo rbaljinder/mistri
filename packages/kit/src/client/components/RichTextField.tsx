@@ -21,6 +21,9 @@ import type { MentionPerson, RichTextEditorProps } from './RichTextEditor.js';
 
 const Editor = onDemand(() => import('./RichTextEditor.js'), 'RichTextEditor', { quiet: true });
 
+/* Collaboration and Yjs load only when a page explicitly requests a shared field. */
+export const CollaborativeRichText = onDemand(() => import('./CollaborativeRichText.js'), 'CollaborativeRichText');
+
 export function RichTextField(props: RichTextEditorProps) {
   return (
     <div className="rich-field">

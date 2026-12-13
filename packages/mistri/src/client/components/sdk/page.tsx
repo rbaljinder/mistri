@@ -66,6 +66,7 @@ export { fillBuckets } from '@mistriwork/engine/shared/autoBucket.js';
 export { defineUiKit } from '@mistriwork/ui';
 export { Avatar, CheckCards, Drawer, Modal, Pagination, Popover, Tabs, Tooltip } from '@mistriwork/ui';
 export { PageHeader } from '@mistriwork/ui/views.js';
+export { CollaborativeRichText } from '@mistriwork/kit/client/components/RichTextField.js';
 export { DateNav } from './DateNav.js';
 export {
   useAgentStream,

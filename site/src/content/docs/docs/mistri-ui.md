@@ -91,6 +91,73 @@ Inside an App, composite views, SVG charts and operational controls are imported
 | `@mistriwork/mistri/charts` | Responsive SVG charts: `Sparkline`, `AreaChart`, `LineChart`, `BarChart`, `StackedBarChart`, `MiniBars`, `DonutChart`, `BreakdownList`, `FunnelChart`, `FunnelSteps`, `HeatmapMatrix`, `RadarChart` and `RadialGauge` |
 | `@mistriwork/mistri/primitives` | Operational controls, pickers (`Combobox`, `EntityPicker`, `TreeSelect`, `DatePicker`, `DateTimePicker`, `ColorPicker`), `CalendarGrid` (inline month grid), `StepHeader` (step indicator; the multi-step command form block `Steps` is exported from `@mistriwork/mistri/page`), `CommandPalette`, layout and form primitives (`Grid`, `Stack`, `Row`, `Card`, `FormColumns`) and display primitives (`SegmentedControl`, `StatusDot`, `Badge`, `StatCard`, `EmptyState`, `DescriptionList`, `ItemList`, `ItemRow`, `FormattedValue`, `AiBadge`) |
 
+## Edit a shared draft
+
+Use `CollaborativeRichText` from `@mistriwork/mistri/page` when several signed-in editors need to write together. Open the same route in two sessions to see each other's selections, cursors and changes. Undo applies to the current editor's own changes. Ordinary rich text fields keep their existing behavior.
+
+```tsx
+import { CollaborativeRichText } from '@mistriwork/mistri/page';
+
+export function TeamNotes() {
+  return <CollaborativeRichText label="Team notes" endpoint="/draft" placeholder="Add a note…" />;
+}
+```
+
+Use the mounted URL of the app route. Changing `endpoint` opens a different session. The default transport sends same-origin JSON POST requests. For a custom client, supply `exchange(endpoint, body, signal)` and return a fetch `Response`.
+
+### Authorize each request and store the draft
+
+This single-team example uses `routes/draft.route.ts`. Set `DRAFT_DB` to a writable SQLite file outside the public directory. Replace the example account IDs and public names with your app's membership lookup. An editor needs both the role and membership for this document.
+
+```ts
+import { DatabaseSync } from 'node:sqlite';
+import { createRichTextSync, defineRoute } from '@mistriwork/mistri/commands';
+
+const path = process.env.DRAFT_DB;
+if (!path) throw new Error('Set DRAFT_DB to a private SQLite file');
+const db = new DatabaseSync(path);
+db.exec('CREATE TABLE IF NOT EXISTS drafts (room TEXT PRIMARY KEY, version TEXT NOT NULL, state BLOB NOT NULL)');
+const read = db.prepare('SELECT version, state FROM drafts WHERE room = ?');
+const insert = db.prepare('INSERT INTO drafts VALUES (?, ?, ?) ON CONFLICT(room) DO NOTHING');
+const update = db.prepare('UPDATE drafts SET version = ?, state = ? WHERE room = ? AND version = ?');
+
+const sync = createRichTextSync({
+  async read(room) {
+    const row = read.get(room);
+    if (!row) return undefined;
+    if (typeof row.version !== 'string' || !(row.state instanceof Uint8Array)) throw new Error('Invalid draft');
+    return { version: row.version, state: row.state };
+  },
+  async compareAndSet(room, expected, next) {
+    const result = expected === null
+      ? insert.run(room, next.version, next.state)
+      : update.run(next.version, next.state, room, expected);
+    return result.changes === 1;
+  },
+});
+
+const members = new Map([['account-1', 'Ada'], ['account-2', 'Sam']]);
+export default defineRoute({
+  methods: ['POST'],
+  auth: 'signedIn',
+  handle(ctx) {
+    const name = ctx.actor.roles.includes('editor') && members.get(ctx.actor.account ?? '');
+    return sync(ctx, name ? { room: 'team-a/notes/v1', name } : null);
+  },
+});
+```
+
+Create the sync handler once. Resolve access, room and public name on the server for every request, including retries. Include the tenant, document ID and generation in the room key. Change the generation when replacing or recreating a document so old tabs cannot replay edits into it. Return a null grant to deny access. All participants in the room can edit the whole draft.
+
+Keep the binary Yjs state and opaque version together. The store must atomically insert if absent or update only the expected version. Return `false` on a conflict so the handler can reload and merge. Use a shared store across workers. Treat drafts as private data and apply your app's retention policy.
+
+### Saving and reconnecting
+
+- `onValueChange(html)` emits the initial HTML and subsequent local and remote changes. Publish through a separate command that checks permissions and sanitizes the HTML. Syncing a draft leaves application records untouched.
+- `onStatusChange` reports `connecting`, `saving`, `synced`, `offline`, `denied` or `rejected`. Keep the editor mounted while changes are pending. Offline edits live in the open tab and retry on reconnect. Losing access hides the editor. A rejected update leaves the draft available to copy.
+- The editor polls about once per second while idle. Changes send sooner. Presence expires after 12 seconds without contact and is local to each server process. Route a room to one worker for a complete participant list.
+- Each process tracks up to 1,024 active rooms and 50 sessions per room. Both the encoded document and each update have a 512 KiB limit. Shared drafts support rich text, lists and tables. Images and mentions remain available in ordinary fields.
+
 ## A full-page project board
 
 Use a workspace frame when the screen belongs to one project. The standard card can carry an image and an activity summary while keeping its priority, labels and keyboard handle. Use `tabActions` for controls beside the tabs, outside the arrow-key navigation. The tab row disappears when `tabs` is empty or omitted. Put controls that should always be visible in `actions`.

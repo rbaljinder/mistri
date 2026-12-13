@@ -65,6 +65,21 @@ import type { GroupBy } from './query.js';
    again below, typed from the schema, and a module's own declaration stands over the one `export *` brings. */
 export * from './ui.js';
 
+/** A shared draft lives at one signed-in route. Change the endpoint to change documents.
+ * The stored HTML is a snapshot for an explicit command, never the synchronization format. */
+export declare function CollaborativeRichText(props: {
+  endpoint: string;
+  label: string;
+  id?: string;
+  describedBy?: string;
+  placeholder?: string;
+  className?: string;
+  onValueChange?: (html: string) => void;
+  onStatusChange?: (status: 'connecting' | 'saving' | 'synced' | 'offline' | 'denied' | 'rejected') => void;
+  /** Override the same-origin POST transport. Return a standard fetch response. */
+  exchange?: (endpoint: string, body: string, signal: AbortSignal) => Promise<Response>;
+}): ReactTypes.ReactElement;
+
 /** A day or a week at a time: previous, Today, next and the date field. `T` goes to today from anywhere on the page that is not a box
  * being typed in (a page with its own use for `T` prevents the key first). `skip` names days not to land on when stepping. */
 export declare function DateNav(props: {

@@ -145,7 +145,8 @@ export function RichTextEditor({
   onKey,
   onProblem,
   onPopupChange,
-}: RichTextEditorProps) {
+  shared,
+}: RichTextEditorProps & { shared?: import('@tiptap/core').Extensions }) {
   const [suggesting, setSuggesting] = useState<Suggesting>();
   const [linking, setLinking] = useState<string>();
   const [linkProblem, setLinkProblem] = useState(false);
@@ -185,9 +186,11 @@ export function RichTextEditor({
     shouldRerenderOnTransaction: true,
     editable: !disabled,
     autofocus: autoFocus ? 'end' : false,
-    content: value || '',
+    content: shared ? undefined : value || '',
     extensions: [
+      ...(shared ?? []),
       StarterKit.configure({
+        ...(shared ? { undoRedo: false as const } : {}),
         heading: { levels: [2, 3, 4] },
         horizontalRule: false,
         link: {
@@ -205,7 +208,7 @@ export function RichTextEditor({
       TableRow,
       TableHeader,
       TableCell,
-      Image.configure({ inline: false, allowBase64: false }),
+      ...(shared ? [] : [Image.configure({ inline: false, allowBase64: false })]),
       ...(placeholder ? [Placeholder.configure({ placeholder })] : []),
       ...(mentions
         ? [
@@ -326,6 +329,7 @@ export function RichTextEditor({
       const initial = stored(editor);
       opened.current = { html: initial, edited: false };
       lastEmitted.current = initial;
+      if (shared) latest.current.onChange(initial);
     },
     onUpdate: ({ editor }) => {
       const html = stored(editor);
@@ -343,7 +347,7 @@ export function RichTextEditor({
 
   /* A value set from outside — a form reset, a reply sent — replaces what is written; one the editor wrote is already here. */
   useEffect(() => {
-    if (!editor || value === lastEmitted.current) return;
+    if (shared || !editor || value === lastEmitted.current) return;
     if (value === stored(editor)) {
       lastEmitted.current = value;
       return;
@@ -352,7 +356,7 @@ export function RichTextEditor({
     const next = stored(editor);
     opened.current = { html: next, edited: false };
     lastEmitted.current = next;
-  }, [editor, value]);
+  }, [editor, value, shared]);
   useEffect(() => {
     editor?.setEditable(!disabled);
   }, [editor, disabled]);

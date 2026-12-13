@@ -1,0 +1,66 @@
+/* Remote carets, selections and participant initials use the same palette slot.
+   Names are text nodes. A peer cannot supply colors or markup. */
+@layer components {
+  .rich-shared [data-peer='1'] { --peer-ink: var(--chart-1, var(--accent)); }
+  .rich-shared [data-peer='2'] { --peer-ink: var(--chart-2, var(--accent)); }
+  .rich-shared [data-peer='3'] { --peer-ink: var(--chart-3, var(--accent)); }
+  .rich-shared [data-peer='4'] { --peer-ink: var(--chart-4, var(--accent)); }
+  .rich-shared [data-peer='5'] { --peer-ink: var(--chart-5, var(--accent)); }
+  .rich-shared [data-peer='6'] { --peer-ink: var(--chart-6, var(--accent)); }
+  .rich-session, .rich-participants, .rich-participants > span {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .rich-session {
+    justify-content: space-between;
+    padding-block: var(--space-2);
+    font-size: var(--text-sm);
+    color: var(--ink-muted);
+  }
+  .rich-session [data-status='synced'] { color: var(--status-good); }
+  .rich-session [data-status='rejected'], .rich-session [data-status='offline'] { color: var(--status-warning); }
+  .rich-participants > span { flex-wrap: nowrap; }
+  .rich-participants span span {
+    max-width: 12ch;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .rich-participants bdi {
+    display: grid;
+    place-content: center;
+    border-radius: 50%;
+    width: 1.7em;
+    height: 1.7em;
+    font-weight: 600;
+    text-transform: uppercase;
+    background: color-mix(in srgb, var(--peer-ink) 20%, var(--surface));
+    color: var(--ink);
+  }
+  .rich-peer-caret {
+    position: relative;
+    border-inline-start: 2px solid var(--peer-ink);
+    margin-inline-start: -2px; /* off-scale: cancel the exact width of the cursor border */
+    pointer-events: none;
+    user-select: none;
+  }
+  .rich-peer-caret > span {
+    position: absolute;
+    inset-inline-start: -2px;
+    bottom: 100%;
+    max-width: 16ch;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    overflow: hidden;
+    font: 500 var(--text-xs)/1.4 var(--sans);
+    color: var(--ink);
+    background: color-mix(in srgb, var(--peer-ink) 24%, var(--surface));
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius);
+    z-index: 1;
+  }
+  .rich-peer-selection { background-color: color-mix(in srgb, var(--peer-ink) 24%, transparent); }
+}

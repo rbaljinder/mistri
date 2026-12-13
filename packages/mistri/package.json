@@ -203,7 +203,8 @@
     "intl-messageformat": "12.2.1",
     "marked": "^18.4.0",
     "sanitize-html": "^2.18.2",
-    "subset-font": "^2.9.0"
+    "subset-font": "^2.9.0",
+    "yjs": "^13.6.33"
   },
   "devDependencies": {
     "@testing-library/react": "^16.3.3",
