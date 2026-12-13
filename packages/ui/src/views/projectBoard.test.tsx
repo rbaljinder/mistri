@@ -35,6 +35,26 @@ it('keeps the standard grip, fields and click behavior when extending a card', (
   expect(view.getByText('Override')).toBeTruthy();
 });
 
+it('keeps detailed tags above the footer without adding empty flex items', () => {
+  const card = { id: 'a', title: 'Design', tags: [{ label: 'Art' }] };
+  const assignee = { name: 'Ana Smith' };
+  const view = render(<KanbanBoard {...base} cardLayout="detailed" cards={[card]} />);
+  const bottom = () => view.container.querySelector('.nx-kanban-card-bottom');
+  expect(bottom()).toBeNull();
+  for (const extra of [{ assignee }, { metadata: 'Comments' }, { assignee, metadata: 'Comments' }]) {
+    view.rerender(<KanbanBoard {...base} cardLayout="detailed" cards={[{ ...card, ...extra }]} />);
+    expect(bottom()).toBeTruthy();
+    expect(bottom()!.querySelector('.nx-kanban-card-tags')).toBeNull();
+    expect(view.getAllByText('Art')).toHaveLength(1);
+  }
+  view.rerender(<KanbanBoard {...base} cardLayout="detailed" cards={[{ ...card, metric: 0 }]} />);
+  expect(bottom()!.textContent).toBe('0');
+  view.rerender(<KanbanBoard {...base} cardLayout="detailed" cards={[{ ...card, dueDate: 'Dec 16' }]} />);
+  expect(bottom()!.textContent).toBe('Dec 16');
+  view.rerender(<KanbanBoard {...base} cards={[card]} />);
+  expect(bottom()!.textContent).toBe('Art');
+});
+
 it('allows one host submission in flight and accepts only the canonical card', async () => {
   let resolve!: (ok: boolean) => void;
   const pending = new Promise<boolean>((done) => {
@@ -119,6 +139,16 @@ it('keeps trailing actions outside arrow navigation and the default layout opt-i
   fireEvent.keyDown(last, { key: 'ArrowRight' });
   expect(document.activeElement).toBe(view.getByRole('tab', { name: 'Board' }));
   expect(view.container.querySelector('[data-layout="workspace"]')).toBeNull();
+});
+
+it('shows only the main actions when the header has no tabs', () => {
+  const props = { title: 'Work', actions: <button>Create</button>, tabActions: <button>Filter</button> };
+  const view = render(<PageHeader {...props} />);
+  expect(view.queryByText('Filter')).toBeNull();
+  view.rerender(<PageHeader {...props} tabs={[]} />);
+  expect(view.queryByText('Filter')).toBeNull();
+  expect(view.queryByRole('tablist')).toBeNull();
+  expect(view.getByRole('button', { name: 'Create' })).toBeTruthy();
 });
 
 it('distinguishes palette categories from status badges', () => {

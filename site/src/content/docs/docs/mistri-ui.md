@@ -93,7 +93,7 @@ Inside an App, composite views, SVG charts and operational controls are imported
 
 ## A full-page project board
 
-Use a workspace frame when the screen belongs to one project. The standard card can carry an image and an activity summary while keeping its priority, labels and keyboard handle. Put filter controls beside the tabs, outside the arrow-key navigation.
+Use a workspace frame when the screen belongs to one project. The standard card can carry an image and an activity summary while keeping its priority, labels and keyboard handle. Use `tabActions` for controls beside the tabs, outside the arrow-key navigation. The tab row disappears when `tabs` is empty or omitted. Put controls that should always be visible in `actions`.
 
 ```tsx
 import { AppShell, KanbanBoard, PageHeader } from '@mistriwork/mistri/views';

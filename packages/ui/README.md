@@ -40,6 +40,11 @@ import '@mistriwork/ui/style.css';
 import { Button, Modal } from '@mistriwork/ui';
 ```
 
+For a standalone page, import `@mistriwork/ui/style.css` as above. It includes
+the kit styles for controls and charts. The split sheets under `styles/surfaces/`
+are workspace-only entries for the hosted SDK, which loads its kit styles once
+before loading individual views. The published package omits those entries.
+
 `style.css` is the single stylesheet for `@mistriwork/ui`: the tokens (`tokens.css`),
 what the controls wear (`controls.css` and `behaviors.css`), the answers to the
 reader's contrast and transparency settings (`preferences.css`) in a `mistri-ui`

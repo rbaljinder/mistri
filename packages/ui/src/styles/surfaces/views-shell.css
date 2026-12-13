@@ -697,6 +697,7 @@
 
   /* A full-page frame can grow with the document, including an uncapped board. */
   .nx-app-shell[data-layout='workspace'] {
+    --nx-workspace-pad: var(--space-7);
     min-height: 100dvh;
     border: 0;
     border-radius: 0;
@@ -712,8 +713,8 @@
     .nx-sidebar-item[data-active] { color: var(--nav-on-current, var(--accent-ink)); background: var(--nav-current, var(--accent-soft)); }
     .nx-sidebar-section-head, .nx-sidebar-section-btn { font-size: var(--text-sm); }
     .nx-sidebar-item-count { padding: var(--space-1) var(--space-2h); color: var(--accent-ink); background: var(--accent-soft); border-radius: var(--radius); }
-    .nx-topbar { height: 3.625rem; padding-inline: var(--space-7); }
-    .nx-page-header { padding: calc(var(--space-6) + var(--space-2)) var(--space-7) 0; gap: var(--space-6); }
+    .nx-topbar { height: 3.625rem; padding-inline: var(--nx-workspace-pad); }
+    .nx-page-header { padding: calc(var(--space-6) + var(--space-2)) var(--nx-workspace-pad) 0; gap: var(--space-6); }
     .nx-page-header-title { font-size: var(--type-title-size, var(--type-record-title)); font-weight: var(--type-title-weight, 700); letter-spacing: var(--type-title-tracking, -0.04em); }
     .nx-page-header-icon { width: 2.25rem; height: 2.25rem; border-radius: var(--panel-radius, var(--radius)); background: var(--accent); color: var(--on-accent); }
     .nx-page-header-tab { font-size: var(--text-md); height: 2.75rem; }
@@ -722,15 +723,15 @@
       display: flex;
       flex-direction: column;
       background: var(--surface);
-      padding: var(--space-6) var(--space-7);
+      padding: var(--space-6) var(--nx-workspace-pad);
       > .nx-kanban-board[data-lane-height='content'] { flex: 1 0 auto; }
     }
     @media (min-width: 769px) and (max-width: 1280px) {
       .nx-sidebar:not([data-collapsed]) { width: 13.25rem; }
-      .nx-topbar, .nx-page-header, .nx-app-shell-main { padding-inline: calc(var(--space-6) - var(--space-1)); }
+      --nx-workspace-pad: calc(var(--space-6) - var(--space-1));
     }
     @media (max-width: 768px) {
-      .nx-topbar, .nx-page-header, .nx-app-shell-main { padding-inline: var(--space-5); }
+      --nx-workspace-pad: var(--space-5);
       .nx-topbar { height: 3.125rem; }
       .nx-page-header-title { font-size: var(--text-xl); }
       .nx-page-header-main { flex-direction: row; align-items: center; }

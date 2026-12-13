@@ -595,6 +595,7 @@ export function KanbanBoard({
                       {tag.label}
                     </span>
                   ));
+              const hasBottomTags = (!detailed && !!tags?.length) || !!card.dueDate || card.metric !== undefined;
               return (
                 <TransferItem
                   key={card.id}
@@ -625,22 +626,20 @@ export function KanbanBoard({
                       {card.description && <div className="nx-kanban-card-desc">{card.description}</div>}
 
                       {detailed && !!tags?.length && <div className="nx-kanban-card-tags">{tags}</div>}
-                      {((!detailed && !!tags?.length) ||
-                        card.dueDate ||
-                        card.assignee ||
-                        card.metric !== undefined ||
-                        card.metadata != null) && (
+                      {(hasBottomTags || card.assignee || card.metadata != null) && (
                         <div className="nx-kanban-card-bottom">
-                          <div className="nx-kanban-card-tags">
-                            {!detailed && tags}
-                            {card.dueDate && (
-                              <span className="nx-kanban-card-due">
-                                <Icon name="calendar-blank" size={12} />
-                                <span>{card.dueDate}</span>
-                              </span>
-                            )}
-                            {card.metric !== undefined && <span className="nx-kanban-card-metric">{card.metric}</span>}
-                          </div>
+                          {hasBottomTags && (
+                            <div className="nx-kanban-card-tags">
+                              {!detailed && tags}
+                              {card.dueDate && (
+                                <span className="nx-kanban-card-due">
+                                  <Icon name="calendar-blank" size={12} />
+                                  <span>{card.dueDate}</span>
+                                </span>
+                              )}
+                              {card.metric !== undefined && <span className="nx-kanban-card-metric">{card.metric}</span>}
+                            </div>
+                          )}
 
                           {card.metadata != null && <div className="nx-kanban-metadata">{card.metadata}</div>}
                           {card.assignee && (
