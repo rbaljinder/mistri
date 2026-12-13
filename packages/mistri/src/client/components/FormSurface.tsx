@@ -1,4 +1,3 @@
-import { say as outcomeWords } from '../copy/forms/components/outcomeModel.js';
 /**
  * A command form, drawn: one form running one command. The same surface
  * draws a public form — the whole page, in the App's name and dress, for
@@ -11,6 +10,7 @@ import { say as outcomeWords } from '../copy/forms/components/outcomeModel.js';
  * in memory: a retry after a lost answer replays the same receipt, and
  * nothing typed is ever written to browser storage.
  */
+import { say as outcomeWords } from '../copy/forms/components/outcomeModel.js';
 import { personFacing } from '@mistriwork/kit/client/audience.js';
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { AppCommandField } from '../../shared/command.js';

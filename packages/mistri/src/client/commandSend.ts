@@ -1,4 +1,3 @@
-import { commandRequest } from './commandDelivery.js';
 /**
  * A record's command sent without its form, as the form's submit would send it: prepared for the record's revision,
  * started, and sent once. The prepare may already have been asked (`readyCommand`), when the pointer or focus came to
@@ -6,6 +5,7 @@ import { commandRequest } from './commandDelivery.js';
  * whose command asks nothing, which runs on one click (components/Actions.tsx). What happens after —
  * a notice, the form opened over an answer that never arrived — is the caller's.
  */
+import { commandRequest } from './commandDelivery.js';
 import type { AppCommandAction } from '../shared/app.js';
 import { api } from '@mistriwork/kit/client/core.js';
 import { ownedBy } from '@mistriwork/kit/client/requestIdentity.js';

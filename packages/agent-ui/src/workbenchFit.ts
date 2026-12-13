@@ -1,3 +1,4 @@
+/** Fit the workbench rails around a minimum center width without changing saved preferences. */
 type Rail = 'sidebar' | 'inspector';
 
 interface RailSize {

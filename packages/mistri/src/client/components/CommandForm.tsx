@@ -1,10 +1,10 @@
-import { commandRequest } from '../commandDelivery.js';
 /**
  * A record action's command form: the modal that prepares the record — its
  * revision, and the starting values the command serves — draws the
  * command's inputs through CommandFields, and submits once under a request
  * key the operation store keeps, for one record or a queue's selection.
  */
+import { commandRequest } from '../commandDelivery.js';
 import { ownedBy } from '@mistriwork/kit/client/requestIdentity.js';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';

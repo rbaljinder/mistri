@@ -1,3 +1,4 @@
+/** Apply the offline policy to command writes while keeping receipt checks available. */
 import { api } from '@mistriwork/kit/client/core.js';
 import { requiresConnection } from './commandState.js';
 
