@@ -391,6 +391,9 @@ test('enterprise settings rooms have zero horizontal overflow and zero clipped c
     await assertLayoutIntegrity(page, `${room.slug} (desktop, dark)`, true);
 
     await page.setViewportSize({ width: 390, height: 844 });
+    // `appChrome.js` swaps the desktop sidebar shell to the mobile drawer via a `matchMedia` change listener,
+    // which Chromium dispatches asynchronously on the next frame after `setViewportSize`.
+    await expect(page.locator('body')).toHaveClass(/\bapp-mobile-nav\b/);
     await assertLayoutIntegrity(page, `${room.slug} (mobile, dark)`, false);
 
     await page.emulateMedia({ colorScheme: 'light' });

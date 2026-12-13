@@ -265,6 +265,22 @@ export function PageView(props: PageProps) {
   const [goneKey, setGone] = useState<string | null>(null);
   const gone = goneKey === keyText;
   const onGone = useCallback(() => setGone(keyText), [keyText]);
+  /* Keep every hook ahead of the stale-host bailout so closing or swapping a hosted modal never triggers React #300. */
+  const renderContextValue = useMemo(
+    () => ({
+      ...(adornment?.adorn && !props.preview ? { adorn: adornment.adorn } : {}),
+      ...(adornment?.held.length && !props.preview ? { adornHeld: adornment.held } : {}),
+      preview: Boolean(props.preview),
+      connection: props.preview?.connection ?? host?.owner.connection,
+      isCurrent: host ? isCurrent : undefined,
+      openRelated: host ? openRelated : undefined,
+      actions: props.preview || gone ? undefined : props.actions,
+      onGone,
+      recordName: entry.label,
+      ...(host ? { onActionDone: host.onActionDone } : {}),
+    }),
+    [adornment, props.preview, props.actions, host, isCurrent, openRelated, gone, onGone, entry.label],
+  );
   if (host && !isCurrent()) return null;
   /* The archetype (shared/pageLayouts.ts) is on the page the payload carries, so its columns are drawn on the first
      render, before any section has answered. */
@@ -299,21 +315,6 @@ export function PageView(props: PageProps) {
           figure: figure ? ((columnLabel(base.id, figure) as string | null) ?? humanName(figure.split('.').pop() ?? figure)) : undefined,
         }
       : undefined;
-  const renderContextValue = useMemo(
-    () => ({
-      ...(adornment?.adorn && !props.preview ? { adorn: adornment.adorn } : {}),
-      ...(adornment?.held.length && !props.preview ? { adornHeld: adornment.held } : {}),
-      preview: Boolean(props.preview),
-      connection: props.preview?.connection ?? host?.owner.connection,
-      isCurrent: host ? isCurrent : undefined,
-      openRelated: host ? openRelated : undefined,
-      actions: props.preview || gone ? undefined : props.actions,
-      onGone,
-      recordName: entry.label,
-      ...(host ? { onActionDone: host.onActionDone } : {}),
-    }),
-    [adornment, props.preview, props.actions, host, isCurrent, openRelated, gone, onGone, entry.label],
-  );
   return (
     <PageRenderContext.Provider value={renderContextValue}>
       <ProblemScopeProvider>
