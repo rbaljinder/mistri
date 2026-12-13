@@ -87,6 +87,9 @@
   .kit-card-title-info {
     color: color-mix(in srgb, var(--status-info) 78%, var(--ink));
   }
+  .kit-card-title-accent {
+    color: var(--accent-ink);
+  }
   .kit-card-title-neutral {
     color: var(--ink-muted);
   }
@@ -449,6 +452,10 @@
   :root[data-look-tabs='inverted'] .kit-segment[aria-checked='true'] {
     --kit-segment-fill: var(--ink);
   }
+  .kit-segment:disabled {
+    opacity: 0.48;
+    cursor: not-allowed;
+  }
   .kit-segment:focus-visible {
     outline: var(--focus-width, 2px) solid var(--focus);
     outline-offset: -2px;
@@ -564,6 +571,7 @@
   /* Bars: the label, the bar across what is left, the figure and its note, a row per group. The label's column
      is as wide as the widest label up to a third of the row; on a phone the label sits above its bar. */
   .kit-bars {
+    min-width: 0;
     container: kit-bars / inline-size;
     display: grid;
     grid-template-columns: minmax(0, max-content) minmax(4rem, 1fr) max-content max-content;
@@ -580,6 +588,9 @@
     min-width: 0;
   }
   .kit-bars-label {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
     max-width: 33cqi;
     overflow: hidden;
     color: var(--ink);
@@ -656,6 +667,7 @@
     min-width: 0;
   }
   .kit-minibars-bars {
+    min-width: 0;
     position: relative;
     display: flex;
     align-items: flex-end;

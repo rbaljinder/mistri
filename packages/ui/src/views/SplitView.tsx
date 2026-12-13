@@ -290,9 +290,9 @@ function ItemsSplitView<T = unknown>(props: SplitViewItemsProps<T>) {
   const itemKeys = useMemo(() => filteredItems.map((i) => i.id), [filteredItems]);
   const itemMap = useMemo(() => {
     const m = new Map<string, SplitViewItem<T>>();
-    for (const item of items) m.set(item.id, item);
+    for (const item of filteredItems) m.set(item.id, item);
     return m;
-  }, [items]);
+  }, [filteredItems]);
 
   const selectedItem = selectedId ? (itemMap.get(selectedId) ?? null) : null;
 
@@ -403,9 +403,15 @@ function ItemsSplitView<T = unknown>(props: SplitViewItemsProps<T>) {
       ref={setContainerRef}
       className={cx('nx-split-view', className)}
       data-narrow={!isWide ? '' : undefined}
-      style={height !== undefined ? { height } : undefined}
+      style={height !== undefined ? { height, minHeight: 0, maxHeight: 'none' } : undefined}
     >
-      <Pick keys={itemKeys} value={selectedId} onValueChange={handlePickChange} follow={isWide} className="nx-split-pick-root">
+      <Pick
+        keys={itemKeys}
+        value={selectedItem?.id ?? null}
+        onValueChange={handlePickChange}
+        follow={isWide}
+        className="nx-split-pick-root"
+      >
         {isWide ? (
           <Resizable orientation="horizontal" autoSaveId={autoSaveId} className="nx-split-resizable">
             <ResizablePanel

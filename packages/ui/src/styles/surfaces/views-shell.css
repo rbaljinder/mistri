@@ -23,7 +23,7 @@
     width: 15.25rem;
     flex-shrink: 0;
     border-right: 1px solid var(--nav-line, var(--line));
-    background: var(--nav-bg, var(--raised));
+    background: var(--nav-bg, var(--nav-ground, var(--raised)));
     color: var(--nav-ink, var(--ink));
     transition: width var(--t-popover) var(--ease-out);
 
@@ -675,4 +675,74 @@
     }
   }
 }
+}
+
+@layer m-surfaces.views {
+  .nx-page-header-tabrow {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    align-items: center;
+    .nx-page-header-tabs { width: auto; }
+  }
+  .nx-page-header-tab-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin-inline-start: auto;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  /* A full-page frame can grow with the document, including an uncapped board. */
+  .nx-app-shell[data-layout='workspace'] {
+    --nx-workspace-pad: var(--space-7);
+    min-height: 100dvh;
+    border: 0;
+    border-radius: 0;
+    overflow: clip;
+    .nx-sidebar:not([data-collapsed]) { width: 14.5rem; }
+    .nx-sidebar { position: sticky; top: 0; height: 100dvh; }
+    .nx-sidebar-top { padding: var(--space-5) var(--space-4h); }
+    .nx-workspace-name { font-size: var(--text-xl); letter-spacing: -0.04em; font-weight: 700; }
+    .nx-sidebar-search-wrap { padding: var(--space-2h) var(--space-4h) var(--space-5); }
+    .nx-sidebar-search-btn { height: 2.25rem; font-size: var(--text-base); }
+    .nx-sidebar-nav { gap: calc(var(--space-6) + var(--space-2)); padding-inline: var(--space-4h); }
+    .nx-sidebar-item { height: 2.25rem; font-size: var(--text-md); padding-inline: var(--space-3h); }
+    .nx-sidebar-item[data-active] { color: var(--nav-on-current, var(--accent-ink)); background: var(--nav-current, var(--accent-soft)); }
+    .nx-sidebar-section-head, .nx-sidebar-section-btn { font-size: var(--text-sm); }
+    .nx-sidebar-item-count { padding: var(--space-1) var(--space-2h); color: var(--accent-ink); background: var(--accent-soft); border-radius: var(--radius); }
+    .nx-topbar { height: 3.625rem; padding-inline: var(--nx-workspace-pad); }
+    .nx-page-header { padding: calc(var(--space-6) + var(--space-2)) var(--nx-workspace-pad) 0; gap: var(--space-6); }
+    .nx-page-header-title { font-size: var(--type-title-size, var(--type-record-title)); font-weight: var(--type-title-weight, 700); letter-spacing: var(--type-title-tracking, -0.04em); }
+    .nx-page-header-icon { width: 2.25rem; height: 2.25rem; border-radius: var(--panel-radius, var(--radius)); background: var(--accent); color: var(--on-accent); }
+    .nx-page-header-tab { font-size: var(--text-md); height: 2.75rem; }
+    .nx-page-header-tab[data-active] { color: var(--accent-ink); }
+    .nx-app-shell-main {
+      display: flex;
+      flex-direction: column;
+      background: var(--surface);
+      padding: var(--space-6) var(--nx-workspace-pad);
+      > .nx-kanban-board[data-lane-height='content'] { flex: 1 0 auto; }
+    }
+    @media (min-width: 769px) and (max-width: 1280px) {
+      .nx-sidebar:not([data-collapsed]) { width: 13.25rem; }
+      --nx-workspace-pad: calc(var(--space-6) - var(--space-1));
+    }
+    @media (max-width: 768px) {
+      --nx-workspace-pad: var(--space-5);
+      .nx-topbar { height: 3.125rem; }
+      .nx-page-header-title { font-size: var(--text-xl); }
+      .nx-page-header-main { flex-direction: row; align-items: center; }
+      .nx-page-header-actions { width: auto; }
+      .nx-page-header { padding-top: calc(var(--space-6) - var(--space-1)); gap: var(--space-3); }
+      .nx-page-header-icon { width: 1.875rem; height: 1.875rem; }
+      .nx-page-header-tabrow { gap: var(--space-2); }
+      .nx-page-header-tab-actions { margin-inline-start: 0; }
+      .nx-app-shell-main { padding-top: var(--space-5); }
+      .nx-page-header-tabs { flex-wrap: nowrap; overflow-x: auto; width: 100%; }
+      .nx-page-header-tab { padding-inline: var(--space-2h); font-size: var(--text-sm); }
+    }
+  }
 }

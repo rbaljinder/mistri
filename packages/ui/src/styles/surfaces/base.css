@@ -468,3 +468,12 @@
   }
 }
 }
+
+/* Respect reduced motion on nested surfaces as well as the root. */
+@layer m-tokens {
+  [data-nx-motion='reduced'],
+  [data-nx-motion='reduced'] body {
+    --m-fast: 0ms;
+    --m-enter: 0ms;
+  }
+}

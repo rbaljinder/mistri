@@ -546,6 +546,8 @@ export interface WorkspaceOption {
     name: string;
     plan?: string;
     monogram?: string;
+    /** Brand mark in place of the generated initial. */
+    logo?: ReactNode;
     accentColor?: string;
 }
 /** Navigation item entry rendered in `Sidebar`. */
@@ -616,6 +618,8 @@ export interface AppShellProps {
     collapsed?: boolean;
     defaultCollapsed?: boolean;
     onCollapsedChange?: (collapsed: boolean) => void;
+    /** A borderless, full-height application frame. The default is an embedded panel. */
+    layout?: 'panel' | 'workspace';
     mobileBreakpoint?: number;
     children: ReactNode;
     className?: string;
@@ -626,7 +630,7 @@ export declare function Sidebar({ workspaces, activeWorkspaceId, onWorkspaceChan
 /** Top workspace header bar with sidebar toggle, breadcrumbs, and trailing actions. */
 export declare function TopBar({ breadcrumbs, onToggleSidebar, sidebarCollapsed, isMobile, actions, className, ref }: TopBarProps): import("react").JSX.Element;
 /** Responsive application workspace shell with desktop rail, mobile drawer, topbar, and main stage. */
-export declare function AppShell({ sidebarProps, breadcrumbs, topBarActions, header, collapsed: controlledCollapsed, defaultCollapsed, onCollapsedChange, mobileBreakpoint, children, className, ref: externalRef, }: AppShellProps): import("react").JSX.Element;
+export declare function AppShell({ sidebarProps, breadcrumbs, topBarActions, header, collapsed: controlledCollapsed, defaultCollapsed, onCollapsedChange, layout, mobileBreakpoint, children, className, ref: externalRef, }: AppShellProps): import("react").JSX.Element;
 /** Authentication method tab in `SignInCard`. */
 export type SignInMode = 'password' | 'magic-link' | 'passkey' | 'otp';
 /** External SSO or OAuth provider button option in `SignInCard`. */
@@ -874,6 +878,8 @@ export interface CardGridItem<T = unknown> {
     tags?: ReadonlyArray<CardGridTag>;
     assignee?: CardGridAssignee;
     meta?: ReactNode;
+    /** Full-width footer replacing the default assignee and meta row. */
+    footer?: ReactNode;
     actions?: ReadonlyArray<MenuEntry>;
     tone?: Tone;
     data?: T;
@@ -882,6 +888,8 @@ export interface CardGridItem<T = unknown> {
 export interface CardGridViewProps<T = unknown> {
     items: ReadonlyArray<CardGridItem<T>>;
     columns?: CardGridColumns;
+    /** Let the page scroll through every card instead of bounding the grid. */
+    gridHeight?: 'bounded' | 'content';
     selectable?: boolean;
     selectedIds?: ReadonlyArray<string>;
     defaultSelectedIds?: ReadonlyArray<string>;
@@ -1366,6 +1374,8 @@ export type KanbanPriority = 'urgent' | 'high' | 'medium' | 'low' | 'none';
 /** Tag badge attached to a `KanbanCard`. */
 export interface KanbanTag {
     label: string;
+    /** Optional category from the theme's chart palette. Overrides the tone's colors. */
+    series?: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
     tone?: Tone;
 }
 /** Assignee identity summary on a `KanbanCard`. */
@@ -1383,6 +1393,10 @@ export interface KanbanCard {
     priority?: KanbanPriority;
     tags?: KanbanTag[];
     assignee?: KanbanAssignee;
+    /** Optional non-interactive media above the title, e.g. an image with an alt attribute. */
+    cover?: ReactNode;
+    /** Trailing information or actions, such as linked records or comment counts. */
+    metadata?: ReactNode;
     dueDate?: string;
     metric?: number;
     tone?: Tone;
@@ -1400,6 +1414,8 @@ export type KanbanLaneMap = Record<string, string[]>;
 /** Localized UI strings for `KanbanBoard` lanes and quick-add controls. */
 export interface KanbanBoardWords {
     ariaLabel?: string;
+    createError?: string;
+    creating?: string;
     newCardLabel?: string;
     newCardPlaceholder?: string;
     wipReached?: string;
@@ -1431,6 +1447,14 @@ export interface KanbanBoardProps {
     onCardClick?: (card: KanbanCard) => void;
     allowCreate?: boolean;
     onCreateCard?: (columnId: string, title: string, createdCard: KanbanCard) => void;
+    /** The host owns insertion and IDs. Reject or return false to retain the draft. Takes precedence over onCreateCard. */
+    onCreateRequest?: (columnId: string, title: string) => void | boolean | Promise<void | boolean>;
+    /** Detailed cards separate labels from the assignee and activity row. */
+    cardLayout?: 'compact' | 'detailed';
+    /** Content lanes grow with their cards instead of scrolling inside a capped list. */
+    laneHeight?: 'bounded' | 'content';
+    /** Arrange lanes vertically on phones by default, or keep a horizontally scrollable row. */
+    mobileLayout?: 'stack' | 'scroll';
     formatMetric?: (sum: number, column: KanbanColumn) => string;
     renderCard?: (card: KanbanCard) => ReactNode;
     empty?: EmptyStateSpec | ReactNode;
@@ -1439,7 +1463,7 @@ export interface KanbanBoardProps {
     className?: string;
 }
 /** Multi-lane drag-and-drop Kanban board with WIP limits, priority tags, and inline card creation. */
-export declare function KanbanBoard({ columns, cards, value: controlledLanes, defaultValue, onValueChange, accepts, collapsedLanes: controlledCollapsed, defaultCollapsedLanes, onToggleLaneCollapse, onCardClick, allowCreate: allowCreateProp, onCreateCard, formatMetric, renderCard, empty, words, ariaLabel, className, }: KanbanBoardProps): import("react").JSX.Element;
+export declare function KanbanBoard({ columns, cards, value: controlledLanes, defaultValue, onValueChange, accepts, collapsedLanes: controlledCollapsed, defaultCollapsedLanes, onToggleLaneCollapse, onCardClick, allowCreate: allowCreateProp, onCreateCard, onCreateRequest, cardLayout, laneHeight, mobileLayout, formatMetric, renderCard, empty, words, ariaLabel, className, }: KanbanBoardProps): import("react").JSX.Element;
 /** Procedural SVG artwork motif index (`1..6`) for media fallbacks. */
 export type MediaArtworkVariant = 1 | 2 | 3 | 4 | 5 | 6;
 /** Supported attachment document or media kind in `AttachmentList`, `MediaGallery`, and `FileLightbox`. */

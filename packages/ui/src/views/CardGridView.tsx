@@ -1,6 +1,7 @@
 /** Responsive multi-column record card grid with selection checkboxes, status badges, and bulk actions. */
 'use client';
 
+import { activatesCard } from './cardActivation.js';
 import { Icon } from '../Icon.js';
 import { type KeyboardEvent, type MouseEvent, type ReactNode, type Ref, isValidElement, useMemo, useState } from 'react';
 import { BulkActionBar, Button, IconButton } from '../primitives/actions.js';
@@ -77,6 +78,8 @@ export interface CardGridItem<T = unknown> {
   tags?: ReadonlyArray<CardGridTag>;
   assignee?: CardGridAssignee;
   meta?: ReactNode;
+  /** Full-width footer replacing the default assignee and meta row. */
+  footer?: ReactNode;
   actions?: ReadonlyArray<MenuEntry>;
   tone?: Tone;
   data?: T;
@@ -86,6 +89,8 @@ export interface CardGridItem<T = unknown> {
 export interface CardGridViewProps<T = unknown> {
   items: ReadonlyArray<CardGridItem<T>>;
   columns?: CardGridColumns;
+  /** Let the page scroll through every card instead of bounding the grid. */
+  gridHeight?: 'bounded' | 'content';
   /* Selection & Bulk Actions */
   selectable?: boolean;
   selectedIds?: ReadonlyArray<string>;
@@ -134,6 +139,7 @@ export function CardGridView<T = unknown>(props: CardGridViewProps<T>) {
   const {
     items,
     columns = 3,
+    gridHeight,
     selectable = false,
     selectedIds: controlledSelectedIds,
     defaultSelectedIds = [],
@@ -226,9 +232,9 @@ export function CardGridView<T = unknown>(props: CardGridViewProps<T>) {
 
   return (
     <div ref={ref} className={cx('nx-card-grid-view', className)}>
-      {(toolbar !== undefined || selectable) && items.length > 0 && (
+      {(toolbar !== undefined || (selectable && items.length > 0)) && (
         <div className="nx-card-grid-header">
-          {selectable ? (
+          {selectable && items.length > 0 ? (
             <div className="nx-card-grid-select-bar">
               <Checkbox
                 size="sm"
@@ -264,7 +270,7 @@ export function CardGridView<T = unknown>(props: CardGridViewProps<T>) {
       {items.length === 0 ? (
         emptyContent
       ) : (
-        <div role="list" aria-label={ariaLabel} data-columns={columns} className="nx-card-grid">
+        <div role="list" aria-label={ariaLabel} data-columns={columns} data-grid-height={gridHeight} className="nx-card-grid">
           {items.map((item) => {
             const isSelected = selectedSet.has(item.id);
             const isInteractive = Boolean(onCardClick);
@@ -287,7 +293,13 @@ export function CardGridView<T = unknown>(props: CardGridViewProps<T>) {
                 data-selected={isSelected ? '' : undefined}
                 data-interactive={isInteractive ? '' : undefined}
                 data-tone={toDataTone(item.tone)}
-                onClick={isInteractive ? () => onCardClick?.(item) : undefined}
+                onClick={
+                  isInteractive
+                    ? (event) => {
+                        if (activatesCard(event)) onCardClick?.(item);
+                      }
+                    : undefined
+                }
                 onKeyDown={isInteractive ? (e) => handleCardKeyDown(e, item) : undefined}
                 className="nx-card-grid-card nx-focusable"
               >
@@ -362,22 +374,26 @@ export function CardGridView<T = unknown>(props: CardGridViewProps<T>) {
                 )}
 
                 {/* Footer: Assignee & Meta */}
-                {(item.assignee !== undefined || item.meta !== undefined) && (
-                  <div className="nx-card-grid-footer">
-                    {item.assignee ? (
-                      <Person
-                        size="xs"
-                        name={item.assignee.name}
-                        role={item.assignee.role}
-                        email={item.assignee.email}
-                        src={item.assignee.src ?? item.assignee.avatarUrl}
-                        status={item.assignee.status}
-                      />
-                    ) : (
-                      <span />
-                    )}
-                    {item.meta !== undefined && <span className="nx-card-grid-meta">{item.meta}</span>}
-                  </div>
+                {item.footer !== undefined ? (
+                  <div className="nx-card-grid-footer">{item.footer}</div>
+                ) : (
+                  (item.assignee !== undefined || item.meta !== undefined) && (
+                    <div className="nx-card-grid-footer">
+                      {item.assignee ? (
+                        <Person
+                          size="xs"
+                          name={item.assignee.name}
+                          role={item.assignee.role}
+                          email={item.assignee.email}
+                          src={item.assignee.src ?? item.assignee.avatarUrl}
+                          status={item.assignee.status}
+                        />
+                      ) : (
+                        <span />
+                      )}
+                      {item.meta !== undefined && <span className="nx-card-grid-meta">{item.meta}</span>}
+                    </div>
+                  )
                 )}
               </article>
             );

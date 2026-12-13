@@ -2224,6 +2224,8 @@ export interface PageHeaderProps {
     activeTab?: string;
     defaultTab?: string;
     onTabChange?: (tabId: string) => void;
+    /** Shown only when tabs are present, outside the tablist and its arrow-key navigation. Use actions for always-visible controls. */
+    tabActions?: ReactNode;
     actions?: ReactNode;
     className?: string;
     ref?: Ref<HTMLDivElement>;

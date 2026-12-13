@@ -81,109 +81,134 @@
     letter-spacing: var(--part-bar-search-tracking);
   }
   :root[data-parts~="nav:ground"] .app-mode .sidebar,
-    :root[data-parts~="nav:ground"] .app-mode .tn-wide {
+    :root[data-parts~="nav:ground"] .app-mode .tn-wide,
+    :root[data-parts~="nav:ground"] .app-mode .nx-sidebar {
     background-color: var(--part-nav-ground);
   }
   :root[data-parts~="nav:ink"] .app-mode .sidebar,
-    :root[data-parts~="nav:ink"] .app-mode .tn-wide {
+    :root[data-parts~="nav:ink"] .app-mode .tn-wide,
+    :root[data-parts~="nav:ink"] .app-mode .nx-sidebar {
     color: var(--part-nav-ink);
   }
   :root[data-parts~="nav:edge"] .app-mode .sidebar,
-    :root[data-parts~="nav:edge"] .app-mode .tn-wide {
+    :root[data-parts~="nav:edge"] .app-mode .tn-wide,
+    :root[data-parts~="nav:edge"] .app-mode .nx-sidebar {
     border-color: var(--part-nav-edge);
   }
   :root[data-parts~="nav:radius"] .app-mode .sidebar,
-    :root[data-parts~="nav:radius"] .app-mode .tn-wide {
+    :root[data-parts~="nav:radius"] .app-mode .tn-wide,
+    :root[data-parts~="nav:radius"] .app-mode .nx-sidebar {
     border-radius: var(--part-nav-radius);
   }
   :root[data-parts~="nav:lift"] .app-mode .sidebar,
-    :root[data-parts~="nav:lift"] .app-mode .tn-wide {
+    :root[data-parts~="nav:lift"] .app-mode .tn-wide,
+    :root[data-parts~="nav:lift"] .app-mode .nx-sidebar {
     box-shadow: var(--part-nav-lift);
   }
   :root[data-parts~="nav:face"] .app-mode .sidebar,
-    :root[data-parts~="nav:face"] .app-mode .tn-wide {
+    :root[data-parts~="nav:face"] .app-mode .tn-wide,
+    :root[data-parts~="nav:face"] .app-mode .nx-sidebar {
     font-family: var(--part-nav-face);
   }
   :root[data-parts~="nav:weight"] .app-mode .sidebar,
-    :root[data-parts~="nav:weight"] .app-mode .tn-wide {
+    :root[data-parts~="nav:weight"] .app-mode .tn-wide,
+    :root[data-parts~="nav:weight"] .app-mode .nx-sidebar {
     font-weight: var(--part-nav-weight);
   }
   :root[data-parts~="nav:case"] .app-mode .sidebar,
-    :root[data-parts~="nav:case"] .app-mode .tn-wide {
+    :root[data-parts~="nav:case"] .app-mode .tn-wide,
+    :root[data-parts~="nav:case"] .app-mode .nx-sidebar {
     text-transform: var(--part-nav-transform);
     font-variant-caps: var(--part-nav-caps);
     letter-spacing: var(--part-nav-tracking);
   }
   :root[data-parts~="nav.item:ground"] .app-mode #table-list li:not(.nav-group) > :not([aria-current="true"]),
-    :root[data-parts~="nav.item:ground"] .app-mode .tn-item:not([aria-current="true"]) {
+    :root[data-parts~="nav.item:ground"] .app-mode .tn-item:not([aria-current="true"]),
+    :root[data-parts~="nav.item:ground"] .app-mode .nx-sidebar-item:not([data-active]) {
     background: var(--part-nav-item-ground);
   }
   :root[data-parts~="nav.item:ink"] .app-mode #table-list li:not(.nav-group) > :not([aria-current="true"]),
-    :root[data-parts~="nav.item:ink"] .app-mode .tn-item:not([aria-current="true"]) {
+    :root[data-parts~="nav.item:ink"] .app-mode .tn-item:not([aria-current="true"]),
+    :root[data-parts~="nav.item:ink"] .app-mode .nx-sidebar-item:not([data-active]) {
     color: var(--part-nav-item-ink);
   }
   :root[data-parts~="nav.item:edge"] .app-mode #table-list li:not(.nav-group) > :not([aria-current="true"]),
-    :root[data-parts~="nav.item:edge"] .app-mode .tn-item:not([aria-current="true"]) {
+    :root[data-parts~="nav.item:edge"] .app-mode .tn-item:not([aria-current="true"]),
+    :root[data-parts~="nav.item:edge"] .app-mode .nx-sidebar-item:not([data-active]) {
     border-color: var(--part-nav-item-edge);
   }
   :root[data-parts~="nav.item:radius"] .app-mode #table-list li:not(.nav-group) > :not([aria-current="true"]),
-    :root[data-parts~="nav.item:radius"] .app-mode .tn-item:not([aria-current="true"]) {
+    :root[data-parts~="nav.item:radius"] .app-mode .tn-item:not([aria-current="true"]),
+    :root[data-parts~="nav.item:radius"] .app-mode .nx-sidebar-item:not([data-active]) {
     border-radius: var(--part-nav-item-radius);
   }
   :root[data-parts~="nav.item:lift"] .app-mode #table-list li:not(.nav-group) > :not([aria-current="true"]),
-    :root[data-parts~="nav.item:lift"] .app-mode .tn-item:not([aria-current="true"]) {
+    :root[data-parts~="nav.item:lift"] .app-mode .tn-item:not([aria-current="true"]),
+    :root[data-parts~="nav.item:lift"] .app-mode .nx-sidebar-item:not([data-active]) {
     box-shadow: var(--part-nav-item-lift);
   }
   :root[data-parts~="nav.item:face"] .app-mode #table-list li:not(.nav-group) > :not([aria-current="true"]),
-    :root[data-parts~="nav.item:face"] .app-mode .tn-item:not([aria-current="true"]) {
+    :root[data-parts~="nav.item:face"] .app-mode .tn-item:not([aria-current="true"]),
+    :root[data-parts~="nav.item:face"] .app-mode .nx-sidebar-item:not([data-active]) {
     font-family: var(--part-nav-item-face);
   }
   :root[data-parts~="nav.item:weight"] .app-mode #table-list li:not(.nav-group) > :not([aria-current="true"]),
-    :root[data-parts~="nav.item:weight"] .app-mode .tn-item:not([aria-current="true"]) {
+    :root[data-parts~="nav.item:weight"] .app-mode .tn-item:not([aria-current="true"]),
+    :root[data-parts~="nav.item:weight"] .app-mode .nx-sidebar-item:not([data-active]) {
     font-weight: var(--part-nav-item-weight);
   }
   :root[data-parts~="nav.item:case"] .app-mode #table-list li:not(.nav-group) > :not([aria-current="true"]),
-    :root[data-parts~="nav.item:case"] .app-mode .tn-item:not([aria-current="true"]) {
+    :root[data-parts~="nav.item:case"] .app-mode .tn-item:not([aria-current="true"]),
+    :root[data-parts~="nav.item:case"] .app-mode .nx-sidebar-item:not([data-active]) {
     text-transform: var(--part-nav-item-transform);
     font-variant-caps: var(--part-nav-item-caps);
     letter-spacing: var(--part-nav-item-tracking);
   }
   @media (hover: hover) {
     :root[data-parts~="nav.item:ground"] .app-mode #table-list li:not(.nav-group) > :not([aria-current="true"]):hover,
-      :root[data-parts~="nav.item:ground"] .app-mode .tn-item:not([aria-current="true"]):hover {
+      :root[data-parts~="nav.item:ground"] .app-mode .tn-item:not([aria-current="true"]):hover,
+      :root[data-parts~="nav.item:ground"] .app-mode .nx-sidebar-item:not([data-active]):hover {
       background: color-mix(in srgb, var(--part-nav-item-ground) 90%, var(--part-nav-item-ink, currentcolor));
     }
   }
   :root[data-parts~="nav.current:ground"] .app-mode #table-list [aria-current="true"],
-    :root[data-parts~="nav.current:ground"] .app-mode .tn-item[aria-current="true"] {
+    :root[data-parts~="nav.current:ground"] .app-mode .tn-item[aria-current="true"],
+    :root[data-parts~="nav.current:ground"] .app-mode .nx-sidebar-item[data-active] {
     background: var(--part-nav-current-ground);
   }
   :root[data-parts~="nav.current:ink"] .app-mode #table-list [aria-current="true"],
-    :root[data-parts~="nav.current:ink"] .app-mode .tn-item[aria-current="true"] {
+    :root[data-parts~="nav.current:ink"] .app-mode .tn-item[aria-current="true"],
+    :root[data-parts~="nav.current:ink"] .app-mode .nx-sidebar-item[data-active] {
     color: var(--part-nav-current-ink);
   }
   :root[data-parts~="nav.current:edge"] .app-mode #table-list [aria-current="true"],
-    :root[data-parts~="nav.current:edge"] .app-mode .tn-item[aria-current="true"] {
+    :root[data-parts~="nav.current:edge"] .app-mode .tn-item[aria-current="true"],
+    :root[data-parts~="nav.current:edge"] .app-mode .nx-sidebar-item[data-active] {
     border-color: var(--part-nav-current-edge);
   }
   :root[data-parts~="nav.current:radius"] .app-mode #table-list [aria-current="true"],
-    :root[data-parts~="nav.current:radius"] .app-mode .tn-item[aria-current="true"] {
+    :root[data-parts~="nav.current:radius"] .app-mode .tn-item[aria-current="true"],
+    :root[data-parts~="nav.current:radius"] .app-mode .nx-sidebar-item[data-active] {
     border-radius: var(--part-nav-current-radius);
   }
   :root[data-parts~="nav.current:lift"] .app-mode #table-list [aria-current="true"],
-    :root[data-parts~="nav.current:lift"] .app-mode .tn-item[aria-current="true"] {
+    :root[data-parts~="nav.current:lift"] .app-mode .tn-item[aria-current="true"],
+    :root[data-parts~="nav.current:lift"] .app-mode .nx-sidebar-item[data-active] {
     box-shadow: var(--part-nav-current-lift);
   }
   :root[data-parts~="nav.current:face"] .app-mode #table-list [aria-current="true"],
-    :root[data-parts~="nav.current:face"] .app-mode .tn-item[aria-current="true"] {
+    :root[data-parts~="nav.current:face"] .app-mode .tn-item[aria-current="true"],
+    :root[data-parts~="nav.current:face"] .app-mode .nx-sidebar-item[data-active] {
     font-family: var(--part-nav-current-face);
   }
   :root[data-parts~="nav.current:weight"] .app-mode #table-list [aria-current="true"],
-    :root[data-parts~="nav.current:weight"] .app-mode .tn-item[aria-current="true"] {
+    :root[data-parts~="nav.current:weight"] .app-mode .tn-item[aria-current="true"],
+    :root[data-parts~="nav.current:weight"] .app-mode .nx-sidebar-item[data-active] {
     font-weight: var(--part-nav-current-weight);
   }
   :root[data-parts~="nav.current:case"] .app-mode #table-list [aria-current="true"],
-    :root[data-parts~="nav.current:case"] .app-mode .tn-item[aria-current="true"] {
+    :root[data-parts~="nav.current:case"] .app-mode .tn-item[aria-current="true"],
+    :root[data-parts~="nav.current:case"] .app-mode .nx-sidebar-item[data-active] {
     text-transform: var(--part-nav-current-transform);
     font-variant-caps: var(--part-nav-current-caps);
     letter-spacing: var(--part-nav-current-tracking);
@@ -252,35 +277,43 @@
     letter-spacing: var(--part-logo-tracking);
   }
   :root[data-parts~="page.title:ground"] .app-mode .root-current,
-    :root[data-parts~="page.title:ground"] .app-mode .applist-title {
+    :root[data-parts~="page.title:ground"] .app-mode .applist-title,
+    :root[data-parts~="page.title:ground"] .app-mode .nx-page-header-title {
     background: var(--part-page-title-ground);
   }
   :root[data-parts~="page.title:ink"] .app-mode .root-current,
-    :root[data-parts~="page.title:ink"] .app-mode .applist-title {
+    :root[data-parts~="page.title:ink"] .app-mode .applist-title,
+    :root[data-parts~="page.title:ink"] .app-mode .nx-page-header-title {
     color: var(--part-page-title-ink);
   }
   :root[data-parts~="page.title:edge"] .app-mode .root-current,
-    :root[data-parts~="page.title:edge"] .app-mode .applist-title {
+    :root[data-parts~="page.title:edge"] .app-mode .applist-title,
+    :root[data-parts~="page.title:edge"] .app-mode .nx-page-header-title {
     border-color: var(--part-page-title-edge);
   }
   :root[data-parts~="page.title:radius"] .app-mode .root-current,
-    :root[data-parts~="page.title:radius"] .app-mode .applist-title {
+    :root[data-parts~="page.title:radius"] .app-mode .applist-title,
+    :root[data-parts~="page.title:radius"] .app-mode .nx-page-header-title {
     border-radius: var(--part-page-title-radius);
   }
   :root[data-parts~="page.title:lift"] .app-mode .root-current,
-    :root[data-parts~="page.title:lift"] .app-mode .applist-title {
+    :root[data-parts~="page.title:lift"] .app-mode .applist-title,
+    :root[data-parts~="page.title:lift"] .app-mode .nx-page-header-title {
     box-shadow: var(--part-page-title-lift);
   }
   :root[data-parts~="page.title:face"] .app-mode .root-current,
-    :root[data-parts~="page.title:face"] .app-mode .applist-title {
+    :root[data-parts~="page.title:face"] .app-mode .applist-title,
+    :root[data-parts~="page.title:face"] .app-mode .nx-page-header-title {
     font-family: var(--part-page-title-face);
   }
   :root[data-parts~="page.title:weight"] .app-mode .root-current,
-    :root[data-parts~="page.title:weight"] .app-mode .applist-title {
+    :root[data-parts~="page.title:weight"] .app-mode .applist-title,
+    :root[data-parts~="page.title:weight"] .app-mode .nx-page-header-title {
     font-weight: var(--part-page-title-weight);
   }
   :root[data-parts~="page.title:case"] .app-mode .root-current,
-    :root[data-parts~="page.title:case"] .app-mode .applist-title {
+    :root[data-parts~="page.title:case"] .app-mode .applist-title,
+    :root[data-parts~="page.title:case"] .app-mode .nx-page-header-title {
     text-transform: var(--part-page-title-transform);
     font-variant-caps: var(--part-page-title-caps);
     letter-spacing: var(--part-page-title-tracking);
@@ -311,28 +344,36 @@
     font-variant-caps: var(--part-tabs-caps);
     letter-spacing: var(--part-tabs-tracking);
   }
-  :root[data-parts~="tab.current:ground"] .app-mode .page-tab[aria-selected="true"] {
+  :root[data-parts~="tab.current:ground"] .app-mode .page-tab[aria-selected="true"],
+    :root[data-parts~="tab.current:ground"] .app-mode .nx-page-header-tab[data-active] {
     background: var(--part-tab-current-ground);
   }
-  :root[data-parts~="tab.current:ink"] .app-mode .page-tab[aria-selected="true"] {
+  :root[data-parts~="tab.current:ink"] .app-mode .page-tab[aria-selected="true"],
+    :root[data-parts~="tab.current:ink"] .app-mode .nx-page-header-tab[data-active] {
     color: var(--part-tab-current-ink);
   }
-  :root[data-parts~="tab.current:edge"] .app-mode .page-tab[aria-selected="true"] {
+  :root[data-parts~="tab.current:edge"] .app-mode .page-tab[aria-selected="true"],
+    :root[data-parts~="tab.current:edge"] .app-mode .nx-page-header-tab[data-active] {
     border-color: var(--part-tab-current-edge);
   }
-  :root[data-parts~="tab.current:radius"] .app-mode .page-tab[aria-selected="true"] {
+  :root[data-parts~="tab.current:radius"] .app-mode .page-tab[aria-selected="true"],
+    :root[data-parts~="tab.current:radius"] .app-mode .nx-page-header-tab[data-active] {
     border-radius: var(--part-tab-current-radius);
   }
-  :root[data-parts~="tab.current:lift"] .app-mode .page-tab[aria-selected="true"] {
+  :root[data-parts~="tab.current:lift"] .app-mode .page-tab[aria-selected="true"],
+    :root[data-parts~="tab.current:lift"] .app-mode .nx-page-header-tab[data-active] {
     box-shadow: var(--part-tab-current-lift);
   }
-  :root[data-parts~="tab.current:face"] .app-mode .page-tab[aria-selected="true"] {
+  :root[data-parts~="tab.current:face"] .app-mode .page-tab[aria-selected="true"],
+    :root[data-parts~="tab.current:face"] .app-mode .nx-page-header-tab[data-active] {
     font-family: var(--part-tab-current-face);
   }
-  :root[data-parts~="tab.current:weight"] .app-mode .page-tab[aria-selected="true"] {
+  :root[data-parts~="tab.current:weight"] .app-mode .page-tab[aria-selected="true"],
+    :root[data-parts~="tab.current:weight"] .app-mode .nx-page-header-tab[data-active] {
     font-weight: var(--part-tab-current-weight);
   }
-  :root[data-parts~="tab.current:case"] .app-mode .page-tab[aria-selected="true"] {
+  :root[data-parts~="tab.current:case"] .app-mode .page-tab[aria-selected="true"],
+    :root[data-parts~="tab.current:case"] .app-mode .nx-page-header-tab[data-active] {
     text-transform: var(--part-tab-current-transform);
     font-variant-caps: var(--part-tab-current-caps);
     letter-spacing: var(--part-tab-current-tracking);
@@ -829,69 +870,86 @@
     font-variant-caps: var(--part-link-caps);
     letter-spacing: var(--part-link-tracking);
   }
-  :root[data-parts~="board.lane:ground"] .app-mode .board-lane {
+  :root[data-parts~="board.lane:ground"] .app-mode .board-lane,
+    :root[data-parts~="board.lane:ground"] .app-mode .nx-kanban-lane {
     background: var(--part-board-lane-ground);
   }
-  :root[data-parts~="board.lane:ink"] .app-mode .board-lane {
+  :root[data-parts~="board.lane:ink"] .app-mode .board-lane,
+    :root[data-parts~="board.lane:ink"] .app-mode .nx-kanban-lane {
     color: var(--part-board-lane-ink);
   }
-  :root[data-parts~="board.lane:edge"] .app-mode .board-lane {
+  :root[data-parts~="board.lane:edge"] .app-mode .board-lane,
+    :root[data-parts~="board.lane:edge"] .app-mode .nx-kanban-lane {
     border-color: var(--part-board-lane-edge);
   }
-  :root[data-parts~="board.lane:radius"] .app-mode .board-lane {
+  :root[data-parts~="board.lane:radius"] .app-mode .board-lane,
+    :root[data-parts~="board.lane:radius"] .app-mode .nx-kanban-lane {
     border-radius: var(--part-board-lane-radius);
   }
-  :root[data-parts~="board.lane:lift"] .app-mode .board-lane {
+  :root[data-parts~="board.lane:lift"] .app-mode .board-lane,
+    :root[data-parts~="board.lane:lift"] .app-mode .nx-kanban-lane {
     box-shadow: var(--part-board-lane-lift);
   }
-  :root[data-parts~="board.lane:face"] .app-mode .board-lane {
+  :root[data-parts~="board.lane:face"] .app-mode .board-lane,
+    :root[data-parts~="board.lane:face"] .app-mode .nx-kanban-lane {
     font-family: var(--part-board-lane-face);
   }
-  :root[data-parts~="board.lane:weight"] .app-mode .board-lane {
+  :root[data-parts~="board.lane:weight"] .app-mode .board-lane,
+    :root[data-parts~="board.lane:weight"] .app-mode .nx-kanban-lane {
     font-weight: var(--part-board-lane-weight);
   }
-  :root[data-parts~="board.lane:case"] .app-mode .board-lane {
+  :root[data-parts~="board.lane:case"] .app-mode .board-lane,
+    :root[data-parts~="board.lane:case"] .app-mode .nx-kanban-lane {
     text-transform: var(--part-board-lane-transform);
     font-variant-caps: var(--part-board-lane-caps);
     letter-spacing: var(--part-board-lane-tracking);
   }
   :root[data-parts~="board.card:ground"] .app-mode .board-card,
-    :root[data-parts~="board.card:ground"] .app-mode .triage-card {
+    :root[data-parts~="board.card:ground"] .app-mode .triage-card,
+    :root[data-parts~="board.card:ground"] .app-mode .nx-kanban-card {
     background: var(--part-board-card-ground);
   }
   :root[data-parts~="board.card:ink"] .app-mode .board-card,
-    :root[data-parts~="board.card:ink"] .app-mode .triage-card {
+    :root[data-parts~="board.card:ink"] .app-mode .triage-card,
+    :root[data-parts~="board.card:ink"] .app-mode .nx-kanban-card {
     color: var(--part-board-card-ink);
   }
   :root[data-parts~="board.card:edge"] .app-mode .board-card,
-    :root[data-parts~="board.card:edge"] .app-mode .triage-card {
+    :root[data-parts~="board.card:edge"] .app-mode .triage-card,
+    :root[data-parts~="board.card:edge"] .app-mode .nx-kanban-card {
     border-color: var(--part-board-card-edge);
   }
   :root[data-parts~="board.card:radius"] .app-mode .board-card,
-    :root[data-parts~="board.card:radius"] .app-mode .triage-card {
+    :root[data-parts~="board.card:radius"] .app-mode .triage-card,
+    :root[data-parts~="board.card:radius"] .app-mode .nx-kanban-card {
     border-radius: var(--part-board-card-radius);
   }
   :root[data-parts~="board.card:lift"] .app-mode .board-card,
-    :root[data-parts~="board.card:lift"] .app-mode .triage-card {
+    :root[data-parts~="board.card:lift"] .app-mode .triage-card,
+    :root[data-parts~="board.card:lift"] .app-mode .nx-kanban-card {
     box-shadow: var(--part-board-card-lift);
   }
   :root[data-parts~="board.card:face"] .app-mode .board-card,
-    :root[data-parts~="board.card:face"] .app-mode .triage-card {
+    :root[data-parts~="board.card:face"] .app-mode .triage-card,
+    :root[data-parts~="board.card:face"] .app-mode .nx-kanban-card {
     font-family: var(--part-board-card-face);
   }
   :root[data-parts~="board.card:weight"] .app-mode .board-card,
-    :root[data-parts~="board.card:weight"] .app-mode .triage-card {
+    :root[data-parts~="board.card:weight"] .app-mode .triage-card,
+    :root[data-parts~="board.card:weight"] .app-mode .nx-kanban-card {
     font-weight: var(--part-board-card-weight);
   }
   :root[data-parts~="board.card:case"] .app-mode .board-card,
-    :root[data-parts~="board.card:case"] .app-mode .triage-card {
+    :root[data-parts~="board.card:case"] .app-mode .triage-card,
+    :root[data-parts~="board.card:case"] .app-mode .nx-kanban-card {
     text-transform: var(--part-board-card-transform);
     font-variant-caps: var(--part-board-card-caps);
     letter-spacing: var(--part-board-card-tracking);
   }
   @media (hover: hover) {
     :root[data-parts~="board.card:ground"] .app-mode .board-card:hover,
-      :root[data-parts~="board.card:ground"] .app-mode .triage-card:hover {
+      :root[data-parts~="board.card:ground"] .app-mode .triage-card:hover,
+      :root[data-parts~="board.card:ground"] .app-mode .nx-kanban-card:hover {
       background: color-mix(in srgb, var(--part-board-card-ground) 90%, var(--part-board-card-ink, currentcolor));
     }
   }

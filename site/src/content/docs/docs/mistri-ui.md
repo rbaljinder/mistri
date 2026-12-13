@@ -91,6 +91,62 @@ Inside an App, composite views, SVG charts and operational controls are imported
 | `@mistriwork/mistri/charts` | Responsive SVG charts: `Sparkline`, `AreaChart`, `LineChart`, `BarChart`, `StackedBarChart`, `MiniBars`, `DonutChart`, `BreakdownList`, `FunnelChart`, `FunnelSteps`, `HeatmapMatrix`, `RadarChart` and `RadialGauge` |
 | `@mistriwork/mistri/primitives` | Operational controls, pickers (`Combobox`, `EntityPicker`, `TreeSelect`, `DatePicker`, `DateTimePicker`, `ColorPicker`), `CalendarGrid` (inline month grid), `StepHeader` (step indicator; the multi-step command form block `Steps` is exported from `@mistriwork/mistri/page`), `CommandPalette`, layout and form primitives (`Grid`, `Stack`, `Row`, `Card`, `FormColumns`) and display primitives (`SegmentedControl`, `StatusDot`, `Badge`, `StatCard`, `EmptyState`, `DescriptionList`, `ItemList`, `ItemRow`, `FormattedValue`, `AiBadge`) |
 
+## A full-page project board
+
+Use a workspace frame when the screen belongs to one project. The standard card can carry an image and an activity summary while keeping its priority, labels and keyboard handle. Use `tabActions` for controls beside the tabs, outside the arrow-key navigation. The tab row disappears when `tabs` is empty or omitted. Put controls that should always be visible in `actions`.
+
+```tsx
+import { AppShell, KanbanBoard, PageHeader } from '@mistriwork/mistri/views';
+
+export function Board({ filters, sidebar, issues, lanes, onMove, onCreate }) {
+  const cards = issues.map(({ image, comments, ...card }) => ({
+    ...card,
+    cover: image ? <img src={image} alt="" /> : undefined,
+    metadata: comments ? <span>{comments} comments</span> : undefined,
+  }));
+  return (
+    <AppShell
+      layout="workspace"
+      sidebarProps={sidebar}
+      header={
+        <PageHeader
+          title="Product"
+          tabs={[{ id: 'work', label: 'Work' }, { id: 'history', label: 'History' }]}
+          tabActions={filters}
+        />
+      }
+    >
+      <KanbanBoard
+        columns={[{ id: 'ready', title: 'Ready' }, { id: 'done', title: 'Done' }]}
+        cards={cards}
+        value={lanes}
+        onValueChange={onMove}
+        onCreateRequest={onCreate}
+        laneHeight="content"
+        mobileLayout="scroll"
+        cardLayout="detailed"
+      />
+    </AppShell>
+  );
+}
+```
+
+The workspace reads the active App theme. Use `recipes.board` to choose the lane style and `parts['board.lane']` and `parts['board.card']` to adjust surfaces. For navigation, use `colors.light.nav` and `colors.dark.nav` or the `nav.item` and `nav.current` parts. The same parts style declarative boards and the SDK views.
+
+A tag such as `{ label: 'Design', series: 4 }` takes the fourth color in the active chart palette. Series numbers run from 1 to 8. A series takes precedence over a tone. Give a category the same slot in light and dark palettes and check text contrast against its tinted background. Keep semantic tags such as `{ label: 'Blocked', tone: 'critical' }` on status tones.
+
+Use images from a trusted source. Give informative images a meaningful alt text. Leave decorative ones empty. A workspace option can supply a `logo` in place of its initials. For a complete custom card body use `renderCard`, which replaces both slots and the default handle. Supply a named `TransferHandle` from `@mistriwork/mistri/behaviors` in that case.
+
+Use `onCreateRequest(columnId, title)` for a host that assigns IDs. Update the cards and lane map from the accepted response. Resolve on success, or reject or return `false` to retain the draft and display `words.createError`. The board allows one outstanding request and inserts no temporary card. This callback takes precedence over `onCreateCard`, which still reports local quick-adds with generated IDs.
+
+The default frame stays embedded. Lanes stay capped and stack on small screens unless configured above. Content height lets the document scroll. The scroll option keeps a single row of lanes on phones. Existing cards use the compact layout by default.
+
+## Browse a workspace
+
+Use `CardGridView` with `gridHeight="content"` to let the page scroll through a portfolio. The default grid retains its own scroll area. Supply `item.footer` for a custom footer such as a progress bar and a team summary. It replaces the assignee and meta row. Buttons and links in a card act independently of `onCardClick`. A supplied toolbar stays visible when a filter returns zero items.
+
+For a list with a reading pane, use the item form of `SplitView`. Pass `height` to size it to the available space. Without it the default height limits apply. Built-in search hides a filtered-out detail and restores it when the record reappears, unless the reader picked another result.
+
 ## Choose a picker
 
 `@mistriwork/ui` and `@mistriwork/mistri/primitives` ship 16 selection and value pickers; pick the narrowest one that matches how the reader chooses:
