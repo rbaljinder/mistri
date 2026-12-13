@@ -283,6 +283,47 @@ async function createDriverPool(options: MysqlDriverPoolOptions, silenceMs: numb
   };
 }
 
+/** Probe a MySQL/MariaDB read replica's replication lag via `SHOW REPLICA STATUS` / `SHOW SLAVE STATUS`. */
+export async function probeMysqlReplicaLag(
+  url: string,
+): Promise<{ readonly inRecovery: boolean; readonly lagBytes: number | null; readonly lagMs: number | null }> {
+  const pkg = 'mysql2/promise';
+  let mod: unknown;
+  try {
+    mod = await import(pkg);
+  } catch {
+    throw new Error('Optional MySQL driver "mysql2" is not installed; install mysql2 to probe MySQL replica lag.');
+  }
+  const resolved = (mod as { default?: { createConnection?: unknown }; createConnection?: unknown }).default ?? mod;
+  const createConnection = (
+    resolved as {
+      createConnection?: (uri: string) => Promise<{
+        query: (sql: string) => Promise<[Array<Record<string, unknown>>]>;
+        end: () => Promise<void>;
+      }>;
+    }
+  )?.createConnection;
+  if (typeof createConnection !== 'function') {
+    throw new Error('Loaded "mysql2/promise" module does not export createConnection().');
+  }
+  const conn = await createConnection(url);
+  try {
+    let rows: Array<Record<string, unknown>> = [];
+    try {
+      [rows] = await conn.query('SHOW REPLICA STATUS');
+    } catch {
+      [rows] = await conn.query('SHOW SLAVE STATUS');
+    }
+    const row = rows[0];
+    if (!row) return { inRecovery: false, lagBytes: null, lagMs: null };
+    const secBehind = row.Seconds_Behind_Source ?? row.Seconds_Behind_Master;
+    const lagMs = secBehind === null || secBehind === undefined ? null : Math.round(Number(secBehind) * 1000 * 100) / 100;
+    return { inRecovery: true, lagBytes: 0, lagMs };
+  } finally {
+    await conn.end().catch(() => {});
+  }
+}
+
 /** Detect whether a server version string is MariaDB or MySQL. */
 export function detectMysqlFlavor(version: string): MysqlServerFlavor {
   return /mariadb/i.test(version) ? 'mariadb' : 'mysql';

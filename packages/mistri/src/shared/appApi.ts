@@ -11,6 +11,8 @@ export interface ApiResourceExposure {
   filters: string[];
   sorts: string[];
   description?: string;
+  /** Opt-in bounded single-hop read composition across stitched cross-source references (MAX_STITCHED_KEYS). */
+  stitch?: true;
   /** Generic writes, each an explicit opt-in: a POST, PATCH or DELETE that runs
    * as the platform's own command, held to the role's editor rules. */
   create?: true;
@@ -59,6 +61,8 @@ export interface AppApiDef {
   commands: ApiCommandExposure[];
   /** The command events the App's event feed carries, by name. */
   events: string[];
+  /** Event feed row-visibility mode: `'all'` (default) or `'policy'` (row-policy filtered per caller). */
+  eventScope?: 'all' | 'policy';
   description?: string;
   /** Row scopes a token can be narrowed to (`--scope name:key`, `$scope`):
    * one key row of `key`'s resource, and per resource the column (or one-hop
@@ -125,6 +129,7 @@ export function composeAppApi(
             'explorer',
             'auto',
             'network',
+            'eventScope',
             'scopes',
             'service',
           ].includes(key)
@@ -202,6 +207,10 @@ export function composeAppApi(
         merged[verb] = true;
         credit(apiAuthorityKey('write', name, verb), by);
       }
+      if (entry.stitch) {
+        merged.stitch = true;
+        credit(apiAuthorityKey('stitch', name), by);
+      }
       mergePresentation(merged, entry, `resources "${name}"`, by);
     }
     for (const entry of api.views) {
@@ -260,11 +269,12 @@ const ROOT_KEYS = [
   'views',
   'commands',
   'events',
+  'eventScope',
   'scopes',
   'service',
 ];
 const MAX_SCOPES = 16;
-const EXPOSURE_KEYS = ['fields', 'filters', 'sorts', 'description', 'create', 'update', 'delete'];
+const EXPOSURE_KEYS = ['fields', 'filters', 'sorts', 'description', 'stitch', 'create', 'update', 'delete'];
 const WRITE_KEYS = new Set(['actions']);
 // The event grammar (commandEventCapture.ts): dotted identifiers, at least two, at most 128 bytes.
 const EVENT_NAME = /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+$/;
@@ -387,7 +397,20 @@ export function parseAppApi(raw: unknown, declaredRoles: readonly string[], wher
           return fail(`${at}.${verb}`, 'a generic write is opted into with true; leave it out to keep the resource read-only');
         writes[verb] = true;
       }
-      resources[name] = { fields, filters: subset('filters'), sorts: subset('sorts'), ...writes, ...presentation(exposure, at) };
+      let stitch: true | undefined;
+      if (exposure.stitch !== undefined) {
+        if (exposure.stitch !== true)
+          return fail(`${at}.stitch`, 'cross-source stitched reads are opted into with true; leave it out for single-connection reads');
+        stitch = true;
+      }
+      resources[name] = {
+        fields,
+        filters: subset('filters'),
+        sorts: subset('sorts'),
+        ...(stitch ? { stitch } : {}),
+        ...writes,
+        ...presentation(exposure, at),
+      };
     }
   }
   const views = (input.views === undefined ? [] : list(input.views, `${where}.views`, MAX_ENTRIES)).map((value, index) => {
@@ -414,6 +437,13 @@ export function parseAppApi(raw: unknown, declaredRoles: readonly string[], wher
             return fail(at, '"effect." events are the platform\'s record of a webhook post; the feed carries the App\'s own events');
           return name;
         });
+  let eventScope: 'all' | 'policy' | undefined;
+  if (input.eventScope !== undefined) {
+    if (input.eventScope !== 'all' && input.eventScope !== 'policy') {
+      return fail(`${where}.eventScope`, 'expected "all" or "policy"');
+    }
+    eventScope = input.eventScope;
+  }
   const scopes = input.scopes === undefined ? undefined : parseScopes(input.scopes, `${where}.scopes`);
   const service = input.service === undefined ? undefined : parseService(input.service, declaredRoles, `${where}.service`);
   if (new Set(views.map((view) => view.view)).size !== views.length) return fail(where, 'duplicate view exposure');
@@ -431,6 +461,7 @@ export function parseAppApi(raw: unknown, declaredRoles: readonly string[], wher
     views,
     commands,
     events,
+    ...(eventScope ? { eventScope } : {}),
     ...(input.description === undefined ? {} : { description: prose(input.description, `${where}.description`) }),
     ...(scopes ? { scopes } : {}),
     ...(service ? { service } : {}),
@@ -638,6 +669,7 @@ export function apiCrossConnectionProblems(app: ApiSourcesView, where = 'api'): 
   const problems: string[] = [];
   for (const [resource, exposure] of Object.entries(app.api.resources)) {
     const from = connectionOf(resource);
+    const filterOrSort = new Set([...exposure.filters, ...exposure.sorts]);
     for (const path of new Set([...exposure.fields, ...exposure.filters, ...exposure.sorts])) {
       const dot = path.indexOf('.');
       if (dot < 1) continue;
@@ -645,9 +677,11 @@ export function apiCrossConnectionProblems(app: ApiSourcesView, where = 'api'): 
       if (!reference) continue;
       const to = connectionOf(reference.to);
       if (from === undefined || to === undefined || to === from) continue;
+      const singleHopProjection = exposure.stitch === true && !filterOrSort.has(path) && path.indexOf('.', dot + 1) < 0;
+      if (singleHopProjection) continue;
       problems.push(
         `${where}.resources.${resource}: "${path}" reaches "${reference.to}", on another connection; one App API request reads one connection [api-multi-source]. ` +
-          `Expose "${reference.to}" as a resource of its own, or drop the path.`,
+          `Expose "${reference.to}" as a resource of its own, opt into stitch: true for single-hop read projections, or drop the path.`,
       );
     }
   }

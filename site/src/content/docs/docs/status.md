@@ -216,26 +216,18 @@ named in the changelog ([compatibility](/docs/compatibility/#stable)). The same
 package importing a Preview package (`@mistriwork/cloudflare`) or an Internal one (`@mistriwork/engine/*`) has no such
 promise, and may break in any 1.x release.
 
-The database browser (SQLite, PostgreSQL) is read-only by
-default, held by the adapter; writes are opt-in per connection with
-`"writable": true`, checked by the server before a statement reaches it. Apps run on PostgreSQL and SQLite; MySQL and MariaDB are not supported.
+The database browser, `@mistriwork/engine`, and Mistri Apps support SQLite, PostgreSQL, MySQL 8 / MariaDB (read+write), SQL Server / MSSQL (read, plus opt-in `"writable": true`), DuckDB / Parquet / CSV / TSV / JSONL / Iceberg (read, plus opt-in `"writable": true` on `.duckdb` / `:memory:`), and ClickHouse (read-only analytical). All connections are read-only by default, held by the adapter; writes are opt-in per connection with `"writable": true`, checked by the server before a statement reaches it. Platform internal stores (auth, jobs, workflows, comments, assistant) run on PostgreSQL or SQLite.
 
 ## Still refused
 
-- An App API request that would read two connections (`api-multi-source`):
-  an App of several sources serves each request from one, and promises
-  nothing across requests; generic writes stay single-source.
-- A row-policy App's event feed and generic writes through the App API
-  (`policy-events-feed`, `api-write-unsupported`): it reads through its
-  policy and writes through the commands it exposes.
+- Cross-source filters, sorts, standing query filters, multi-hop traversals, and generic writes across sources in the App API (`api-multi-source`): opt-in `api.resources.<name>.stitch: true` unlocks bounded single-hop stitched read projections while keeping cross-source filtering/sorting and multi-source writes refused.
+- A row-policy App's default event feed and generic writes through the App API (`policy-events-feed`, `api-write-unsupported`): opt-in `api.eventScope: 'policy'` enables row-scope-filtered event feeds for `auth.rows: 'policy'` Apps; writes continue to go through the commands the App exposes.
 - A suite's App API beyond loopback: a suite serves its Apps' APIs on
   loopback only.
 - Experiment conversions from a tenant App's platform realm; a tenant's own
   commands and its public intake convert.
 - A second tenant App on a database that already holds one: a tenant store is
   one App's tenants and memberships. Give each its own database.
-- Apps on MySQL/MariaDB: the connection is refused ("MySQL is not supported; use PostgreSQL or SQLite."); an App
-  runs on PostgreSQL or SQLite.
 - An App over the database browser's MCP server (`--mcp`), and a Workbench
   inside an App: an App serves only its declared resources; the standalone
   browser is the tool for the rest.

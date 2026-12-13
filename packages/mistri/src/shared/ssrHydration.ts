@@ -32,9 +32,13 @@ const ESCAPE_MAP: Readonly<Record<string, string>> = {
   '\u2029': '\\u2029',
 };
 
+const UNSAFE_SSR_JSON_RE = /[<>&\u2028\u2029]/;
+const UNSAFE_SSR_JSON_GLOBAL_RE = /[<>&\u2028\u2029]/g;
+
 /** Serialize any JSON-safe value for embedding inside `<script type="application/json">` without HTML/script breakout. */
 export function escapeSsrJson(value: unknown): string {
-  return JSON.stringify(value).replace(/[<>&\u2028\u2029]/g, (ch) => ESCAPE_MAP[ch] ?? ch);
+  const raw = JSON.stringify(value);
+  return UNSAFE_SSR_JSON_RE.test(raw) ? raw.replace(UNSAFE_SSR_JSON_GLOBAL_RE, (ch) => ESCAPE_MAP[ch] ?? ch) : raw;
 }
 
 let sharedEncoder: TextEncoder | undefined;

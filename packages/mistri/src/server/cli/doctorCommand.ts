@@ -10,8 +10,9 @@
  * Loaded lazily by `mistriCommands.ts` so `mistri --help` pays zero startup cost.
  */
 import { existsSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { createConnection } from 'node:net';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { connect as connectTls } from 'node:tls';
 import { NODE_FLOOR, oldNodeRefusal } from '@mistriwork/engine/server/startupWarnings.js';
 import { authReadTtlMs } from '../auth/authStoreReads.js';
@@ -51,14 +52,29 @@ const DEFAULT_PG_MAX_CONNECTIONS = 100;
 const DEFAULT_READ_POOL = 8;
 const DEFAULT_WRITE_POOL = 4;
 
+type DoctorDbDialect = 'postgres' | 'mysql' | 'mssql' | 'clickhouse' | 'duckdb' | 'sqlite';
+
 interface ParsedConnection {
   readonly name: string;
+  readonly dialect: DoctorDbDialect;
   readonly url: string;
   readonly pooler?: string;
   readonly listen?: string;
   readonly readPool: number;
   readonly writePool: number;
   readonly replicas: number;
+  readonly writable?: boolean;
+}
+
+function detectDoctorDialect(url: string, explicitKind?: string): DoctorDbDialect | undefined {
+  if (/^postgres(ql)?:\/\//i.test(url)) return 'postgres';
+  if (/^(?:mysql|mariadb):\/\//i.test(url)) return 'mysql';
+  if (/^(?:mssql|sqlserver):\/\//i.test(url)) return 'mssql';
+  if (/^clickhouses?:\/\//i.test(url)) return 'clickhouse';
+  if (/^duckdb:/i.test(url) || /\.(?:duckdb|parquet|csv|tsv|jsonl|ndjson)$/i.test(url)) return 'duckdb';
+  if (explicitKind === 'duckdb' || explicitKind === 'iceberg') return 'duckdb';
+  if (/^sqlite:/i.test(url) || /\.(?:db|sqlite|sqlite3)$/i.test(url) || url === ':memory:') return 'sqlite';
+  return undefined;
 }
 
 function expandEnvRefs(text: string, env: NodeJS.ProcessEnv): string {
@@ -68,7 +84,7 @@ function expandEnvRefs(text: string, env: NodeJS.ProcessEnv): string {
   });
 }
 
-function parsePgObject(name: string, obj: Record<string, unknown>, env: NodeJS.ProcessEnv, out: ParsedConnection[]): void {
+function parseDbObject(name: string, obj: Record<string, unknown>, env: NodeJS.ProcessEnv, out: ParsedConnection[]): void {
   const rawUrl = typeof obj.url === 'string' ? obj.url : typeof obj.postgres === 'string' ? obj.postgres : '';
   const url = rawUrl ? expandEnvRefs(rawUrl, env) : '';
   const poolObj = obj.pool && typeof obj.pool === 'object' && !Array.isArray(obj.pool) ? (obj.pool as Record<string, unknown>) : undefined;
@@ -87,12 +103,17 @@ function parsePgObject(name: string, obj: Record<string, unknown>, env: NodeJS.P
   const replicas = Array.isArray(obj.replicas) ? obj.replicas.length : 0;
   const pooler = typeof obj.pooler === 'string' ? obj.pooler : undefined;
   const listen = typeof obj.listen === 'string' ? expandEnvRefs(obj.listen, env) : undefined;
-  if (/^postgres(ql)?:\/\//i.test(url)) {
+  const writable = typeof obj.writable === 'boolean' ? obj.writable : undefined;
+  const explicitKind = typeof obj.dialect === 'string' ? obj.dialect : typeof obj.format === 'string' ? obj.format : undefined;
+  const dialect = url ? detectDoctorDialect(url, explicitKind) : undefined;
+  if (dialect) {
     out.push({
       name,
+      dialect,
       url,
       ...(pooler ? { pooler } : {}),
       ...(listen ? { listen } : {}),
+      ...(writable !== undefined ? { writable } : {}),
       readPool,
       writePool,
       replicas,
@@ -108,7 +129,7 @@ function parsePgObject(name: string, obj: Record<string, unknown>, env: NodeJS.P
     if (!shard || typeof shard !== 'object' || Array.isArray(shard)) continue;
     const shardObj = shard as Record<string, unknown>;
     const shardId = typeof shardObj.id === 'string' && shardObj.id ? shardObj.id : `shard-${i + 1}`;
-    parsePgObject(`${name}:${shardId}`, { pool: poolObj, pooler, listen, ...shardObj }, env, out);
+    parseDbObject(`${name}:${shardId}`, { pool: poolObj, pooler, listen, ...shardObj }, env, out);
   }
 }
 
@@ -116,10 +137,11 @@ function parseConfigConnections(
   raw: Record<string, unknown>,
   env: NodeJS.ProcessEnv,
 ): {
+  all: ParsedConnection[];
   postgres: ParsedConnection[];
   cacheUrl?: string;
 } {
-  const postgres: ParsedConnection[] = [];
+  const all: ParsedConnection[] = [];
   let cacheUrl: string | undefined;
 
   if (Array.isArray(raw.connections)) {
@@ -134,21 +156,24 @@ function parseConfigConnections(
       if (typeof obj.kind === 'string' && obj.kind !== 'database') continue;
       const name =
         typeof obj.name === 'string' && obj.name ? obj.name : typeof obj.id === 'string' && obj.id ? obj.id : `connection-${i + 1}`;
-      parsePgObject(name, obj, env, postgres);
+      parseDbObject(name, obj, env, all);
     }
   } else if (raw.connections && typeof raw.connections === 'object') {
     for (const [name, value] of Object.entries(raw.connections as Record<string, unknown>)) {
       if (typeof value === 'string') {
         const expanded = expandEnvRefs(value, env);
-        if (/^postgres(ql)?:\/\//i.test(expanded)) {
-          postgres.push({ name, url: expanded, readPool: DEFAULT_READ_POOL, writePool: DEFAULT_WRITE_POOL, replicas: 0 });
+        const dialect = detectDoctorDialect(expanded);
+        if (dialect) {
+          all.push({ name, dialect, url: expanded, readPool: DEFAULT_READ_POOL, writePool: DEFAULT_WRITE_POOL, replicas: 0 });
         }
         continue;
       }
       if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
-      parsePgObject(name, value as Record<string, unknown>, env, postgres);
+      parseDbObject(name, value as Record<string, unknown>, env, all);
     }
   }
+
+  const postgres = all.filter((c) => c.dialect === 'postgres');
 
   const cacheSection = raw.cache;
   if (!cacheUrl) {
@@ -160,7 +185,26 @@ function parseConfigConnections(
           : undefined;
     if (rawCacheUrl) cacheUrl = expandEnvRefs(rawCacheUrl, env);
   }
-  return { postgres, ...(cacheUrl ? { cacheUrl } : {}) };
+  return { all, postgres, ...(cacheUrl ? { cacheUrl } : {}) };
+}
+
+const doctorRequire = createRequire(import.meta.url);
+
+function isOptionalPackageInstalled(pkg: string): boolean {
+  try {
+    doctorRequire.resolve(pkg);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function isLocalHostname(hostname: string): boolean {
+  const h = hostname
+    .trim()
+    .toLowerCase()
+    .replace(/^\[|\]$/g, '');
+  return h === 'localhost' || h === '127.0.0.1' || h === '::1';
 }
 
 function encodeResp(args: readonly string[]): string {
@@ -333,7 +377,7 @@ export async function diagnoseDeployment(input: DoctorInput = {}): Promise<Docto
   const autoConfig =
     explicitConfig ??
     (['mistri.json', 'tablewalk.json'].map((name) => resolve(cwd, name)).find((candidate) => existsSync(candidate)) || undefined);
-  let parsedConfig: { postgres: ParsedConnection[]; cacheUrl?: string } | undefined;
+  let parsedConfig: { all: ParsedConnection[]; postgres: ParsedConnection[]; cacheUrl?: string } | undefined;
   if (autoConfig) {
     if (!existsSync(autoConfig)) {
       findings.push({
@@ -347,10 +391,15 @@ export async function diagnoseDeployment(input: DoctorInput = {}): Promise<Docto
         const raw = JSON.parse(readFileSync(autoConfig, 'utf8')) as unknown;
         if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Config root must be a JSON object.');
         parsedConfig = parseConfigConnections(raw as Record<string, unknown>, env);
+        const nonPgCount = parsedConfig.all.length - parsedConfig.postgres.length;
+        const summarySuffix =
+          nonPgCount > 0
+            ? `${parsedConfig.postgres.length} PostgreSQL, ${nonPgCount} other connection${nonPgCount === 1 ? '' : 's'}`
+            : `${parsedConfig.postgres.length} PostgreSQL connection${parsedConfig.postgres.length === 1 ? '' : 's'}`;
         findings.push({
           id: 'config.file',
           status: 'ok',
-          summary: `Loaded ${autoConfig} (${parsedConfig.postgres.length} PostgreSQL connection${parsedConfig.postgres.length === 1 ? '' : 's'}).`,
+          summary: `Loaded ${autoConfig} (${summarySuffix}).`,
         });
       } catch (error) {
         findings.push({
@@ -435,6 +484,151 @@ export async function diagnoseDeployment(input: DoctorInput = {}): Promise<Docto
         status: 'ok',
         summary: `Pool budget (${totalConns}/${pgMax} connections across ${workers} worker(s)) leaves healthy headroom.`,
       });
+    }
+  }
+
+  // 6b. Multi-DB diagnostics (MySQL/MariaDB, MSSQL, ClickHouse, DuckDB/lakehouse)
+  if (parsedConfig) {
+    const configDir = autoConfig ? dirname(autoConfig) : cwd;
+    const mysqlConns = parsedConfig.all.filter((c) => c.dialect === 'mysql');
+    if (mysqlConns.length > 0) {
+      const hasMysql2 = isOptionalPackageInstalled('mysql2');
+      findings.push(
+        hasMysql2
+          ? {
+              id: 'mysql.driver',
+              status: 'ok',
+              summary: `MySQL/MariaDB driver (mysql2) is installed for ${mysqlConns.length} connection(s).`,
+            }
+          : {
+              id: 'mysql.driver',
+              status: 'fail',
+              summary: `MySQL/MariaDB connection(s) configured, but optional peer dependency "mysql2" is not installed.`,
+              fix: 'Install mysql2 (`npm install mysql2`) to open MySQL/MariaDB sources.',
+            },
+      );
+      for (const conn of mysqlConns) {
+        const poolTotal = (conn.readPool + conn.writePool) * workers;
+        findings.push({
+          id: `mysql.pool.${conn.name}`,
+          status: poolTotal > 150 ? 'warn' : 'ok',
+          summary: `MySQL connection "${conn.name}" budgets up to ${poolTotal} connections across ${workers} worker(s).`,
+          ...(poolTotal > 150 ? { fix: 'Ensure MySQL max_connections exceeds the combined pool budget across workers.' } : {}),
+        });
+        try {
+          const parsed = new URL(conn.url);
+          const hasSsl = parsed.searchParams.has('ssl') || parsed.searchParams.has('ssl-mode') || parsed.searchParams.has('sslmode');
+          if (parsed.hostname && !isLocalHostname(parsed.hostname) && !hasSsl) {
+            findings.push({
+              id: `mysql.tls.${conn.name}`,
+              status: 'warn',
+              summary: `MySQL connection "${conn.name}" targets remote host "${parsed.hostname}" without an explicit SSL query parameter.`,
+              fix: 'Append ?ssl={"rejectUnauthorized":true} or ?ssl-mode=REQUIRED to enforce TLS in transit.',
+            });
+          }
+        } catch {
+          // Malformed URL already flagged elsewhere
+        }
+      }
+    }
+
+    const mssqlConns = parsedConfig.all.filter((c) => c.dialect === 'mssql');
+    if (mssqlConns.length > 0) {
+      const hasTedious = isOptionalPackageInstalled('tedious');
+      findings.push(
+        hasTedious
+          ? {
+              id: 'mssql.driver',
+              status: 'ok',
+              summary: `SQL Server driver (tedious) is installed for ${mssqlConns.length} connection(s).`,
+            }
+          : {
+              id: 'mssql.driver',
+              status: 'fail',
+              summary: `SQL Server connection(s) configured, but optional peer dependency "tedious" is not installed.`,
+              fix: 'Install tedious (`npm install tedious`) to open MSSQL/SQL Server sources.',
+            },
+      );
+      for (const conn of mssqlConns) {
+        try {
+          const parsed = new URL(conn.url);
+          const encrypt = (parsed.searchParams.get('encrypt') ?? '').toLowerCase();
+          if (parsed.hostname && !isLocalHostname(parsed.hostname) && encrypt === 'false') {
+            findings.push({
+              id: `mssql.tls.${conn.name}`,
+              status: 'warn',
+              summary: `SQL Server connection "${conn.name}" explicitly disables TLS (encrypt=false) on remote host "${parsed.hostname}".`,
+              fix: 'Use encrypt=true (default) for remote SQL Server / Azure SQL connections.',
+            });
+          }
+        } catch {
+          // ignore
+        }
+      }
+    }
+
+    const clickhouseConns = parsedConfig.all.filter((c) => c.dialect === 'clickhouse');
+    for (const conn of clickhouseConns) {
+      try {
+        const parsed = new URL(conn.url);
+        const isTls = parsed.protocol.toLowerCase() === 'clickhouses:' || parsed.protocol.toLowerCase() === 'https:';
+        if (parsed.hostname && !isLocalHostname(parsed.hostname) && !isTls) {
+          findings.push({
+            id: `clickhouse.tls.${conn.name}`,
+            status: 'warn',
+            summary: `ClickHouse connection "${conn.name}" uses plaintext HTTP on remote host "${parsed.hostname}".`,
+            fix: 'Switch to clickhouses:// (HTTPS) for remote ClickHouse clusters.',
+          });
+        } else {
+          findings.push({
+            id: `clickhouse.connection.${conn.name}`,
+            status: 'ok',
+            summary: `ClickHouse analytical source "${conn.name}" configured (${isTls ? 'TLS' : 'local'}).`,
+          });
+        }
+      } catch {
+        // ignore
+      }
+    }
+
+    const duckdbConns = parsedConfig.all.filter((c) => c.dialect === 'duckdb');
+    if (duckdbConns.length > 0) {
+      const hasDuckdb = isOptionalPackageInstalled('@duckdb/node-api');
+      findings.push(
+        hasDuckdb
+          ? {
+              id: 'duckdb.driver',
+              status: 'ok',
+              summary: `DuckDB driver (@duckdb/node-api) is installed for ${duckdbConns.length} source(s).`,
+            }
+          : {
+              id: 'duckdb.driver',
+              status: 'fail',
+              summary: `DuckDB/lakehouse source(s) configured, but optional peer dependency "@duckdb/node-api" is not installed.`,
+              fix: 'Install @duckdb/node-api (`npm install @duckdb/node-api`) to query DuckDB, Parquet, CSV, JSONL, or Iceberg sources.',
+            },
+      );
+      for (const conn of duckdbConns) {
+        const stripped = conn.url.replace(/^duckdb:(\/\/)?/i, '');
+        const isRemoteOrMemory = stripped === ':memory:' || /^(?:s3|gs|gcs|az|abfs|https?):\/\//i.test(stripped) || stripped.includes('*');
+        if (!isRemoteOrMemory) {
+          const resolvedPath = resolve(configDir, stripped);
+          if (!existsSync(resolvedPath)) {
+            findings.push({
+              id: `duckdb.path.${conn.name}`,
+              status: 'fail',
+              summary: `DuckDB/lakehouse source "${conn.name}" path not found: ${resolvedPath}`,
+              fix: 'Verify the file or directory path relative to mistri.json.',
+            });
+          } else {
+            findings.push({
+              id: `duckdb.path.${conn.name}`,
+              status: 'ok',
+              summary: `DuckDB/lakehouse source "${conn.name}" path exists (${resolvedPath}).`,
+            });
+          }
+        }
+      }
     }
   }
 

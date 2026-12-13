@@ -77,6 +77,12 @@ catalog and recorded in `authority.lock`. See [App API](/docs/app-api/) and
 | --- | --- | --- | --- |
 | `api.description` | string | Stable |  Used in `examples/apps/lintel/app.ts`. |
 
+## `api.eventScope`
+
+| Key | Type | Status | What it does |
+| --- | --- | --- | --- |
+| `api.eventScope` |  | Stable | Opt in to row-policy-scoped API event feeds on auth.rows: 'policy' Apps. One of `policy`. |
+
 ## `api.events`
 
 | Key | Type | Status | What it does |
@@ -124,6 +130,7 @@ catalog and recorded in `authority.lock`. See [App API](/docs/app-api/) and
 | `api.resources.*.fields` | array | Stable |  Used in `examples/apps/lintel/app.ts`. |
 | `api.resources.*.filters` | array | Stable |  Used in `examples/apps/lintel/views.ts`. |
 | `api.resources.*.sorts` | array | Stable |  |
+| `api.resources.*.stitch` |  | Stable | Opt in to bounded single-hop cross-source stitched read projections for this exposed resource. One of `true`. |
 | `api.resources.*.update` |  | Stable |  One of `true`. |
 
 ## `api.roles`

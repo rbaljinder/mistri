@@ -62,6 +62,7 @@ export function connect(target: string, options: ConnectOptions = {}): Adapter {
       ...(options.label !== undefined ? { label: options.label } : {}),
       ...(options.schemas !== undefined ? { schemas: options.schemas } : {}),
       ...(options.pool?.readers !== undefined ? { readers: options.pool.readers } : {}),
+      ...(options.writable ? { writable: true } : {}),
     });
   }
   if (/^(?:mssql|sqlserver):\/\//i.test(target)) {
@@ -73,6 +74,7 @@ export function connect(target: string, options: ConnectOptions = {}): Adapter {
       ...(options.pool?.idleSeconds !== undefined ? { idleSeconds: options.pool.idleSeconds } : {}),
       ...(options.pool?.connectTimeoutMs !== undefined ? { connectTimeoutMs: options.pool.connectTimeoutMs } : {}),
       ...(options.pool?.queryTimeoutMs !== undefined ? { queryTimeoutMs: options.pool.queryTimeoutMs } : {}),
+      ...(options.writable ? { writable: true } : {}),
     });
   }
   if (/^(?:clickhouse|ch)(?:\+https?)?:\/\//i.test(target)) {

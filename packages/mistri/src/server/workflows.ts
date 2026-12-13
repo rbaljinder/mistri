@@ -9,6 +9,8 @@ export { defineWorkflow, defineWorkflows, StepRefused, WorkflowDeclarationError,
 export { flowRunner } from './workflows/flowRunner.js';
 export type { FlowRunnerOptions } from './workflows/flowRunner.js';
 export type {
+  ApprovalDecision,
+  ApprovalOptions,
   CallOptions,
   CallRequest,
   Duration,

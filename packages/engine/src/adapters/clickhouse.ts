@@ -26,8 +26,12 @@ import {
   trimStatement,
   withoutLaneRow,
   type Adapter,
+  type AggregateRequest,
+  type AggregateResult,
   type BreakdownResult,
   type CountItem,
+  type CteRequest,
+  type CteResult,
   type DialectCapabilities,
   type ExplainRequest,
   type ExplainResult,
@@ -36,17 +40,20 @@ import {
   type ProfileResult,
   type QueryRequest,
   type QueryResult,
+  type ScopedReads,
   type SqlRequest,
   type SqlResult,
   type ViewResult,
 } from './adapter.js';
 import type { PoolRoleStats } from './poolMetrics.js';
 import { AdapterCatalogCache, ManagedLane } from './poolRuntime.js';
+import { createDialectScopedReads, runDialectAggregate, runDialectCte } from './dialectAnalytics.js';
 import { refuseReservedText } from './reservedSql.js';
 import { STATEMENT_TIMEOUT_MS, StatementStopped, statementCap } from './statementControl.js';
 import { observeStatement } from './telemetry/drivers.js';
 import { CompiledQueryCache } from './viewCache.js';
 import type { BreakdownDef } from '../shared/breakdown.js';
+import type { RowScope } from '../shared/rowScope.js';
 import { isRuntimeTable } from '../shared/runtimeTables.js';
 import { columnKind, findTable, isJsonType, type ColumnMeta, type DatabaseSchema, type TableMeta } from '../shared/schema.js';
 import { markFixedViewCatalog, type ViewDef } from '../shared/view.js';
@@ -605,6 +612,21 @@ export class ClickhouseAdapter implements Adapter {
     const compiled = this.compiledCache.breakdownCount(schema, breakdown, limit);
     const res = await this.executeCompact(compiled.text, compiled.params);
     return Number(res.rows[0]?.n ?? 0);
+  }
+
+  async aggregate(request: AggregateRequest): Promise<AggregateResult> {
+    const schema = await this.ensureSchema();
+    return runDialectAggregate(schema, request, CLICKHOUSE_STYLE, (sql, params) => this.executeCompact(sql, params));
+  }
+
+  async cte(request: CteRequest): Promise<CteResult> {
+    const schema = await this.ensureSchema();
+    return runDialectCte(schema, request, CLICKHOUSE_STYLE, (sql, params) => this.executeCompact(sql, params));
+  }
+
+  async scopeReads(scope: RowScope): Promise<ScopedReads> {
+    const schema = await this.ensureSchema();
+    return createDialectScopedReads(schema, scope, CLICKHOUSE_STYLE, (sql, params) => this.executeCompact(sql, params));
   }
 
   async runSql(request: SqlRequest): Promise<SqlResult> {

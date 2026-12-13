@@ -13,7 +13,7 @@ import { openSqliteWorkflowStore } from '../../adapters/workflows/workflowStore.
 import { provisionSqliteWorkflowStore } from '../../adapters/workflows/workflowStoreSchema.js';
 import type { WorkflowStore } from '../../adapters/workflows/workflowStoreContract.js';
 import type { WorkflowInspection, WorkflowStepInspection } from '../../adapters/workflows/workflowStoreTypes.js';
-import { advance } from '../workflows/workflowEngine.js';
+import { advance, resolveWorkflowApproval, type ApprovalRequest } from '../workflows/workflowEngine.js';
 import { capturedWorkflows, defineWorkflows, StepRefused, type CallRequest, type Workflow } from '../workflows/workflowModule.js';
 import { parseEventPayload, type BusinessEvent } from '../commands/businessEvents.js';
 
@@ -24,6 +24,8 @@ export interface WorkflowDriverOptions {
   readonly commands?: Readonly<Record<string, (request: Readonly<{ target: unknown; input: unknown }>) => unknown | Promise<unknown>>>;
   /** What each connection a step calls answers: a JSON value, or a throw. */
   readonly calls?: Readonly<Record<string, (request: CallRequest) => unknown | Promise<unknown>>>;
+  /** Optional observer called when a workflow step suspends on `w.waitForApproval(...)`. */
+  readonly onApprovalRequested?: (request: ApprovalRequest) => void | Promise<void>;
   /** A store to run against (a live PostgreSQL one, say); a private SQLite file by default. */
   readonly store?: WorkflowStore;
   readonly start?: string | number | Date;
@@ -79,6 +81,7 @@ export async function createWorkflowDriver(options: WorkflowDriverOptions) {
           executions.set(`call:${request.connection}`, (executions.get(`call:${request.connection}`) ?? 0) + 1);
           return handler(request.request);
         },
+        ...(options.onApprovalRequested ? { onApprovalRequested: options.onApprovalRequested } : {}),
       },
       id,
     );
@@ -118,6 +121,24 @@ export async function createWorkflowDriver(options: WorkflowDriverOptions) {
         );
         if (started) pending.set(started.id, current);
       }
+      await settle();
+    },
+    /** Resolve a suspended `w.waitForApproval(step, ...)` checkpoint and settle the woken workflow instance. */
+    async approve(
+      instanceId: string,
+      step: string,
+      decision: Readonly<{ approved: boolean; actor: string; note?: string }>,
+    ): Promise<void> {
+      const woken = await resolveWorkflowApproval(store, {
+        workflow: workflow.name,
+        instanceId,
+        step,
+        approved: decision.approved,
+        actor: decision.actor,
+        ...(decision.note ? { note: decision.note } : {}),
+        now: current,
+      });
+      for (const id of woken) pending.set(id, current);
       await settle();
     },
     /** Move time forward and run what comes due. */

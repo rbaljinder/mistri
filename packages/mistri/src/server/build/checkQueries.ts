@@ -14,10 +14,10 @@
  * placeholders of the column's own type, so a uuid key is not refused for being a number; a refusal of a value
  * (SQLSTATE class 22) is that placeholder's and is not reported.
  */
-import { ANSI_STYLE, type Adapter, type BreakdownResult, type ViewResult } from '@mistriwork/engine/adapters/adapter.js';
+import { type Adapter, type BreakdownResult, type ViewResult } from '@mistriwork/engine/adapters/adapter.js';
+import { styleForDialect } from '@mistriwork/engine/adapters/registry.js';
 import type { Registry } from '@mistriwork/engine/server/connections.js';
 import { compileBreakdown, compileBreakdownCount } from '@mistriwork/engine/shared/breakdown.js';
-import { POSTGRES_STYLE } from '@mistriwork/engine/shared/filter.js';
 import { resolveOf, validatePage, type OfKeys, type PageDef } from '@mistriwork/engine/shared/page.js';
 import { pageAbouts, sectionReading, type PageSection } from '@mistriwork/engine/shared/pageModel.js';
 import { planPageSections } from '@mistriwork/engine/shared/pagePlans.js';
@@ -68,7 +68,7 @@ const sectionName = (section: PageSection, index: number) =>
 function planningAdapter(real: Adapter, catalog: DatabaseSchema, explain: (text: string, params: unknown[]) => Promise<void>): Adapter {
   /* The catalog the connection was opened with, which is what the adapter compiles against. */
   const schema = async () => catalog;
-  const style = real.dialect === 'postgres' ? POSTGRES_STYLE : ANSI_STYLE;
+  const style = styleForDialect(real.dialect);
   const reads = {
     async runView(view: Parameters<NonNullable<Adapter['runView']>>[0], offset = 0): Promise<ViewResult> {
       const compiled = compileView(await schema(), view, style, offset);

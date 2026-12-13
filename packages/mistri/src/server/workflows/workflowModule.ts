@@ -133,6 +133,29 @@ export interface WaitOptions<Payload> {
   readonly timeout?: Duration;
 }
 
+/** Internal durable signal channel carrying human-in-the-loop approval decisions. */
+export const WORKFLOW_APPROVAL_SIGNAL = 'mistri.workflow.approval';
+
+export interface ApprovalOptions {
+  /** Short human-facing title displayed in Mistri Inbox / approvals queue. */
+  readonly title: string;
+  /** Optional summary or context for the reviewer. */
+  readonly summary?: string;
+  /** Optional role names or actor IDs authorized to decide this approval. */
+  readonly reviewers?: readonly string[];
+  /** Optional structured JSON payload attached to the approval request. */
+  readonly payload?: unknown;
+  /** Optional duration after which `waitForApproval` resolves to `null`. */
+  readonly timeout?: Duration;
+}
+
+export interface ApprovalDecision {
+  readonly approved: boolean;
+  readonly actor: string;
+  readonly note?: string;
+  readonly decidedAt: string;
+}
+
 /** What a workflow's function is given: the durable steps, and the version it started at. */
 export interface WorkflowApi {
   /** The workflow's `version` when this instance started. */
@@ -151,6 +174,8 @@ export interface WorkflowApi {
     event: BusinessEvent<Payload>,
     options?: WaitOptions<Payload>,
   ): Promise<Payload | null>;
+  /** Suspend durably at a human-in-the-loop approval checkpoint until approved/rejected or timed out (`null`). */
+  waitForApproval(name: StepName, options: ApprovalOptions): Promise<ApprovalDecision | null>;
   /** The time, as a step: the same on every run of this instance. */
   now(name?: StepName): Promise<Date>;
   /** Run multiple durable branches concurrently; every step inside still serializes store writes safely. */

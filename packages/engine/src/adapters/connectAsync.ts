@@ -34,6 +34,8 @@ export interface ConnectOptions {
   replicas?: readonly string[];
   /** Set when an untrusted client typed the address: dialled through this policy. */
   network?: NetworkPolicy;
+  /** Opt-in write mode for adapters that default to read-only (DuckDB `.duckdb` files, SQL Server). */
+  writable?: boolean;
 }
 
 /** Kept for Mistri runtime-store/migration callers that remain PostgreSQL/SQLite-only. */
@@ -85,6 +87,7 @@ export async function connectAsync(target: string, options: ConnectOptions = {})
       ...(options.label !== undefined ? { label: options.label } : {}),
       ...(options.schemas !== undefined ? { schemas: options.schemas } : {}),
       ...(options.pool?.readers !== undefined ? { readers: options.pool.readers } : {}),
+      ...(options.writable ? { writable: true } : {}),
     });
   }
 
@@ -98,6 +101,7 @@ export async function connectAsync(target: string, options: ConnectOptions = {})
       ...(options.pool?.idleSeconds !== undefined ? { idleSeconds: options.pool.idleSeconds } : {}),
       ...(options.pool?.connectTimeoutMs !== undefined ? { connectTimeoutMs: options.pool.connectTimeoutMs } : {}),
       ...(options.pool?.queryTimeoutMs !== undefined ? { queryTimeoutMs: options.pool.queryTimeoutMs } : {}),
+      ...(options.writable ? { writable: true } : {}),
     });
   }
 

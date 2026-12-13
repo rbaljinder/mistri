@@ -423,6 +423,18 @@ function Waterfall({
                   : span.kind === 'client'
                     ? 'out'
                     : 'ok';
+          const inTok =
+            typeof span.attributes['gen_ai.usage.input_tokens'] === 'number' ? span.attributes['gen_ai.usage.input_tokens'] : undefined;
+          const outTok =
+            typeof span.attributes['gen_ai.usage.output_tokens'] === 'number' ? span.attributes['gen_ai.usage.output_tokens'] : undefined;
+          const costUsd =
+            typeof span.attributes['gen_ai.usage.cost_usd'] === 'number' ? span.attributes['gen_ai.usage.cost_usd'] : undefined;
+          const aiBadge =
+            inTok !== undefined && outTok !== undefined
+              ? costUsd !== undefined && costUsd > 0
+                ? say('genAiTokensCost', { input: inTok, output: outTok, cost: costUsd.toFixed(4) })
+                : say('genAiTokens', { input: inTok, output: outTok })
+              : undefined;
           return (
             <li
               key={span.spanId}
@@ -441,6 +453,7 @@ function Waterfall({
               <span className="obs-span-top">
                 <span className="obs-span-name" style={{ paddingInlineStart: `${(depth.get(span.spanId) ?? 0) * 14}px` }}>
                   {span.name}
+                  {aiBadge ? <span className="obs-faint"> · {aiBadge}</span> : null}
                   {span.flags?.nPlusOne ? <span className="obs-flag">{say('nPlusOne')}</span> : null}
                   {span.flags?.slow ? <span className="obs-flag">{say('slow')}</span> : null}
                   {span.logs?.length ? <span className="obs-faint">{say('spanLogs', { count: span.logs.length })}</span> : null}

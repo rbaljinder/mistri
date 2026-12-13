@@ -89,37 +89,55 @@ export function compareMigrationDirectories(primaryDir: string, againstDir: stri
 const INTERNAL_TABLE_RE = /^(?:sqlite_|_mistri_|mistri_migrations|schema_migrations)/i;
 
 /**
- * Normalize SQLite and PostgreSQL column type strings into cross-dialect structural families
- * so equivalent twins (`INTEGER` ↔ `bigint`/`serial`, `TEXT` ↔ `varchar`/`timestamptz`/`uuid`)
+ * Normalize SQLite, PostgreSQL, MySQL/MariaDB, SQL Server (MSSQL), DuckDB, and ClickHouse
+ * column type strings into cross-dialect structural families so equivalent twins
+ * (`INTEGER` ↔ `bigint`/`serial`/`UInt64`/`hugeint`, `TEXT` ↔ `varchar`/`nvarchar`/`enum`/`FixedString`,
+ * `BOOLEAN` ↔ `tinyint(1)`/`bit`, `UUID` ↔ `uniqueidentifier`, `TIMESTAMP` ↔ `datetime2`/`DateTime64`)
  * compare cleanly while genuine mismatches (`INTEGER` vs `TEXT`) are caught.
  */
 function normalizeTypeFamily(raw: string): string {
-  const t = raw
-    .trim()
-    .toLowerCase()
+  let t = raw.trim().toLowerCase();
+  if (!t) return 'unknown';
+
+  // Unwrap ClickHouse wrapper types such as Nullable(Int64) or LowCardinality(Nullable(String)).
+  for (let i = 0; i < 4; i++) {
+    const wrapped = /^(?:nullable|lowcardinality)\((.+)\)$/.exec(t);
+    if (!wrapped) break;
+    t = wrapped[1]!.trim();
+  }
+
+  // MySQL boolean idioms before stripping parameter widths: tinyint(1) / bit(1)
+  if (/^(?:tinyint|bit)\(\s*1\s*\)(?:\s+unsigned)?$/.test(t)) return 'boolean';
+
+  // Strip unsigned / zerofill / timezone qualifiers and trailing precision/length parentheses
+  t = t
+    .replace(/\s+(?:unsigned|signed|zerofill)\b/g, '')
     .replace(/\(.*\)$/, '')
     .trim();
   if (!t) return 'unknown';
-  if (/^(?:bool|boolean)$/.test(t)) return 'boolean';
+
+  if (/^(?:bool|boolean|bit)$/.test(t)) return 'boolean';
+  if (/^(?:u?tinyint|u?smallint|mediumint|u?int|u?integer|u?bigint|u?hugeint|int\d+|uint\d+|serial\d*|bigserial|smallserial|year)$/.test(t))
+    return 'integer';
   if (/(?:int|serial|int2|int4|int8)/.test(t)) return 'integer';
-  if (/(?:numeric|decimal|money)/.test(t)) return 'numeric';
-  if (/(?:real|float|double|flt)/.test(t)) return 'real';
-  if (/(?:blob|bytea|binary)/.test(t)) return 'blob';
+  if (/(?:numeric|decimal\d*|smallmoney|money)/.test(t)) return 'numeric';
+  if (/(?:real|float\d*|double|flt)/.test(t)) return 'real';
+  if (/(?:blob|bytea|varbinary|binary|image)/.test(t)) return 'blob';
   if (/(?:json|jsonb)/.test(t)) return 'json';
-  if (/(?:timestamp|datetime)/.test(t)) return 'timestamp';
-  if (/^date$/.test(t)) return 'date';
-  if (/^uuid$/.test(t)) return 'uuid';
-  if (/(?:char|text|clob|citext|string|varchar|nvarchar)/.test(t)) return 'text';
+  if (/(?:timestamptz|timestamp|datetime\d*|datetimeoffset|smalldatetime)/.test(t)) return 'timestamp';
+  if (/^date(?:32)?$/.test(t)) return 'date';
+  if (/^(?:uuid|uniqueidentifier)$/.test(t)) return 'uuid';
+  if (/(?:char|text|clob|citext|string|varchar|nvarchar|nchar|ntext|enum\d*|set|sysname|fixedstring)/.test(t)) return 'text';
   return t;
 }
 
-/** SQLite stores timestamps, dates, UUIDs, JSON, and booleans as TEXT or INTEGER. */
+/** Cross-dialect compatible structural type pairs (SQLite, PG, MySQL, MSSQL, DuckDB, ClickHouse). */
 function typesCompatible(primaryRaw: string, againstRaw: string): boolean {
   const a = normalizeTypeFamily(primaryRaw);
   const b = normalizeTypeFamily(againstRaw);
   if (a === b) return true;
   const pair = [a, b].sort().join(':');
-  // Cross-dialect SQLite <-> Postgres standard mappings
+  // Cross-dialect standard mappings (SQLite / ClickHouse / MySQL / MSSQL / Postgres)
   if (pair === 'boolean:integer') return true;
   if (pair === 'date:text' || pair === 'json:text' || pair === 'text:timestamp' || pair === 'text:uuid') return true;
   if (pair === 'numeric:real') return true;

@@ -542,6 +542,72 @@ platform and not the gaps. Each account gets a budget alert before the first
 deploy. Nothing is created until you say so, and secrets go into each
 platform's store, never into the repository or `.notes/`.
 
+## Live verification runbook (Cloud Run, ECS Fargate, Cloudflare)
+
+Use this reproducible runbook once GCP, AWS, and Cloudflare credentials are configured to
+verify each deploy target end-to-end and graduate `command deploy` out of `PREVIEW_CLI` in
+`packages/mistri/src/shared/preview.ts`.
+
+### 1. Pre-flight (local, zero cloud mutations)
+
+```sh
+# Validate environment, database pool math, TLS posture, and optional drivers
+npx mistri doctor --config mistri.json --workers 2
+
+# Validate target manifests, Dockerfile hardening, and secret bindings
+npx mistri deploy doctor cloud-run --env production
+npx mistri deploy doctor ecs --env production
+npx mistri deploy doctor cloudflare --env production
+
+# Inspect deterministic offline deployment diff + pre-deploy migration/store/parity gates
+npx mistri deploy plan --target cloud-run --env production
+npx mistri deploy plan --target ecs --env production
+```
+
+### 2. Google Cloud Run smoke & soak
+
+```sh
+export GOOGLE_CLOUD_PROJECT="<your-gcp-project>"
+export MISTRI_MIGRATE_URL="postgres://<user>:<pass>@<direct-host>:5432/<db>?sslmode=require"
+
+npx mistri deploy init cloud-run --app apps/lintel --config mistri.json
+npx mistri deploy --target cloud-run --env production --yes
+
+# Verify /readyz (including store health), security headers, CSRF/CORS, and /api/live SSE
+npx mistri deploy verify --target cloud-run --env production
+
+# Verify round-trip budget against the live Cloud Run origin
+npx mistri perf --budget 4 https://<your-cloudrun-service>.run.app/api/apps
+
+# Teardown after soak
+gcloud run services delete <service> --region <region> --quiet
+```
+
+### 3. AWS ECS Fargate smoke & soak
+
+```sh
+export AWS_REGION="us-east-1"
+export MISTRI_MIGRATE_URL="postgres://<user>:<pass>@<direct-host>:5432/<db>?sslmode=require"
+
+npx mistri deploy init ecs --app apps/lintel --config mistri.json
+npx mistri deploy --target ecs --env production --yes
+npx mistri deploy verify --target ecs --env production
+npx mistri perf --budget 4 https://<your-ecs-alb-host>/api/apps
+
+# Teardown after soak
+aws ecs update-service --cluster <cluster> --service <service> --desired-count 0
+aws ecs delete-service --cluster <cluster> --service <service> --force
+```
+
+### 4. Graduation checklist (`PREVIEW_CLI`)
+
+Once steps 1–3 pass on live Cloud Run and ECS Fargate accounts (including restart session
+persistence, rolling zero-5xx save loop, and object-storage upload/download):
+
+1. Remove `'command deploy'` from `PREVIEW_CLI` in `packages/mistri/src/shared/preview.ts`.
+2. Regenerate the surface inventory: `node scripts/public-surface.mjs --write`.
+3. Update `site/src/content/docs/docs/status.md` to mark `mistri deploy` Stable.
+
 ## Sources (read 2026-10-18)
 
 - Cloudflare Containers: [limits](https://developers.cloudflare.com/containers/platform-details/limits/),

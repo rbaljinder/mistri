@@ -19,6 +19,7 @@
 @import './components/SavedViews.css';
 @import './components/PeekPanel.css';
 @import './components/PageTimeline.css';
+@import './roomOverlays.css';
 
 @layer base {
   /* ---------- the board ---------- */

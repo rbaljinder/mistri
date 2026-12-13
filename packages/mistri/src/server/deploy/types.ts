@@ -120,6 +120,10 @@ export interface DeployRunner {
     pending(): Promise<{ files: PendingMigration[]; problems: string[] }>;
     /** Applies them and the App's stores; the files applied. Throws, naming the file, when one fails. */
     up(): Promise<string[]>;
+    /** Optional pre-deploy store-migration readiness check (`migrate stores status`). */
+    storesPending?(): Promise<{ behind: string[]; problems: string[] }>;
+    /** Optional pre-deploy structural schema-parity gate (`compareSchemaParity`). */
+    schemaParity?(): Promise<{ ok: boolean; summary: string[] }>;
   };
   /** The deploy record, in the migration target's database. */
   ledger(): Promise<DeployLedger>;

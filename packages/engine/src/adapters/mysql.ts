@@ -26,8 +26,12 @@ import {
   trimStatement,
   withoutLaneRow,
   type Adapter,
+  type AggregateRequest,
+  type AggregateResult,
   type BreakdownResult,
   type CountItem,
+  type CteRequest,
+  type CteResult,
   type DeleteRequest,
   type DeleteResult,
   type DialectCapabilities,
@@ -40,6 +44,7 @@ import {
   type ProfileResult,
   type QueryRequest,
   type QueryResult,
+  type ScopedReads,
   type SqlRequest,
   type SqlResult,
   type UpdateRequest,
@@ -49,6 +54,7 @@ import {
 } from './adapter.js';
 import type { PoolRoleStats } from './poolMetrics.js';
 import { AdapterCatalogCache } from './poolRuntime.js';
+import { createDialectScopedReads, runDialectAggregate, runDialectCte } from './dialectAnalytics.js';
 import { databaseOf } from './connectionBudget.js';
 import { noteWrite } from './replicas.js';
 import { refuseReservedText } from './reservedSql.js';
@@ -69,6 +75,7 @@ import {
 } from './mysqlValues.js';
 import { CompiledQueryCache } from './viewCache.js';
 import type { BreakdownDef } from '../shared/breakdown.js';
+import type { RowScope } from '../shared/rowScope.js';
 import { findTable, type DatabaseSchema } from '../shared/schema.js';
 import { markFixedViewCatalog, type ViewDef } from '../shared/view.js';
 
@@ -592,6 +599,57 @@ export class MysqlAdapter implements Adapter {
         },
         run,
       ),
+    );
+  }
+
+  async aggregate(request: AggregateRequest): Promise<AggregateResult> {
+    const schema = await this.ensureSchema();
+    return this.watched(
+      runDialectAggregate(
+        schema,
+        request,
+        MYSQL_STYLE,
+        (sql, params) =>
+          this.pools.withReader(async (client) => {
+            const res = await client.query(sql, params);
+            return { columns: res.fields.map((f) => f.name), rows: res.rows };
+          }),
+        mysqlRowSafe,
+      ),
+    );
+  }
+
+  async cte(request: CteRequest): Promise<CteResult> {
+    const schema = await this.ensureSchema();
+    return this.watched(
+      runDialectCte(
+        schema,
+        request,
+        MYSQL_STYLE,
+        (sql, params) =>
+          this.pools.withReader(async (client) => {
+            const res = await client.query(sql, params);
+            return { columns: res.fields.map((f) => f.name), rows: res.rows };
+          }),
+        mysqlRowSafe,
+      ),
+    );
+  }
+
+  async scopeReads(scope: RowScope): Promise<ScopedReads> {
+    const schema = await this.ensureSchema();
+    return createDialectScopedReads(
+      schema,
+      scope,
+      MYSQL_STYLE,
+      (sql, params) =>
+        this.watched(
+          this.pools.withReader(async (client) => {
+            const res = await client.query(sql, params);
+            return { columns: res.fields.map((f) => f.name), rows: res.rows };
+          }),
+        ),
+      mysqlRowSafe,
     );
   }
 

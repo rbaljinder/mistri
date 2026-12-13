@@ -54,11 +54,20 @@ import * as sdkPage from '../components/sdk/page.js';
 import { registerPageBlocks } from '../components/sdk/pageBlocks.js';
 import { mistriSurfaceSeam } from '../components/sdk/seam.js';
 import { currentFormat, withFormat, withMount } from './requestMount.js';
-import { createSsrPageHost, loadSsrPageComponent, type SsrPageInput } from './pageHost.js';
+import {
+  createSsrPageHost,
+  getCachedSsrPageComponent,
+  loadSsrPageComponent,
+  ssrCodeKey,
+  type SsrLearnedPrefetchEntry,
+  type SsrPageInput,
+} from './pageHost.js';
 
 type LandingApp = Parameters<typeof LandingSurface>[0]['app'];
 
 const EMPTY_UI_KIT: UiKit = Object.freeze({});
+const EMPTY_PARAM_KINDS: Readonly<Record<string, never>> = Object.freeze({});
+const NOOP_REFRESH = () => {};
 
 export type PublicRenderInput =
   | { kind: 'landing'; mount: string; app: LandingApp; landing: AppLanding; uiKit?: UiKit }
@@ -86,6 +95,9 @@ const ssrSurfacePromises = new Map<string, Promise<unknown>>();
 const ssrResolvedBlocks = new Set<string>();
 const ssrHostModulesCache = new Map<string, Readonly<Record<string, unknown>>>();
 const SSR_HOST_MODULES_CAP = 64;
+const ssrPreloadedLocales = new Set<string>();
+const ssrPrefetchPlans = new Map<string, readonly SsrLearnedPrefetchEntry[]>();
+const SSR_PREFETCH_PLANS_CAP = 128;
 
 const OPTIONAL_SURFACES: ReadonlyArray<{ spec: string; file: string; load: () => Promise<unknown> }> = [
   { spec: '@mistriwork/mistri/behaviors', file: 'behaviors.js', load: () => import('../components/sdk/behaviors.js') },
@@ -268,31 +280,77 @@ async function preparePublicPage(input: SsrPageInput, timeoutMs: number): Promis
     return await withMount(mount, () =>
       withFormat(format, async () => {
         if (controller.signal.aborted) throw new Error('The public render was cancelled.');
-        const sources = [
-          input.code,
-          ...(input.layouts ? input.layouts.map((l) => l.code) : []),
-          ...(input.chunks ? Object.values(input.chunks) : []),
-        ];
         const hostKey = input.layouts?.length
           ? `${input.app.id}\0${input.viewKey}\0${input.code.length}\0${input.layouts.map((l) => l.id).join(',')}`
           : `${input.app.id}\0${input.viewKey}\0${input.code.length}`;
-        const [hostModules] = await Promise.all([getSsrHostModules(sources, hostKey), preloadMessageLanguage(format?.locale)]);
+        const localeKey = format?.locale ?? '';
+        let hostModules = ssrHostModulesCache.get(hostKey);
+        const needLocale = !ssrPreloadedLocales.has(localeKey);
+        if (!hostModules || needLocale) {
+          const sources = hostModules
+            ? undefined
+            : [
+                input.code,
+                ...(input.layouts ? input.layouts.map((l) => l.code) : []),
+                ...(input.chunks ? Object.values(input.chunks) : []),
+              ];
+          const [resolvedHost] = await Promise.all([
+            hostModules ? Promise.resolve(hostModules) : getSsrHostModules(sources, hostKey),
+            needLocale
+              ? preloadMessageLanguage(format?.locale).then(() => {
+                  ssrPreloadedLocales.add(localeKey);
+                })
+              : Promise.resolve(),
+          ]);
+          hostModules = resolvedHost;
+        }
         if (controller.signal.aborted) throw new Error('The public render was cancelled.');
         timeout = setTimeout(() => controller.abort(), timeoutMs);
-        const [PageComponent, loadedLayouts] = await Promise.all([
-          loadSsrPageComponent(input.code, hostModules, input.chunks),
-          Promise.all(
-            (input.layouts ?? []).map(async (layout) => ({
-              id: layout.id,
-              Component: await loadSsrPageComponent(layout.code, hostModules, input.chunks),
-            })),
-          ),
-        ]);
+        let PageComponent = getCachedSsrPageComponent(input.code, hostModules, input.chunks);
+        let loadedLayouts: Array<{ id: string; Component: React.ComponentType<Record<string, unknown>> }> | undefined;
+        if (!input.layouts?.length) {
+          loadedLayouts = [];
+        } else {
+          const cachedLayouts: Array<{ id: string; Component: React.ComponentType<Record<string, unknown>> }> = [];
+          let allCached = true;
+          for (const layout of input.layouts) {
+            const comp = getCachedSsrPageComponent(layout.code, hostModules, input.chunks);
+            if (!comp) {
+              allCached = false;
+              break;
+            }
+            cachedLayouts.push({ id: layout.id, Component: comp });
+          }
+          if (allCached) loadedLayouts = cachedLayouts;
+        }
+        if (!PageComponent || !loadedLayouts) {
+          const [resolvedPage, resolvedLayouts] = await Promise.all([
+            PageComponent ? Promise.resolve(PageComponent) : loadSsrPageComponent(input.code, hostModules, input.chunks),
+            loadedLayouts
+              ? Promise.resolve(loadedLayouts)
+              : Promise.all(
+                  (input.layouts ?? []).map(async (layout) => ({
+                    id: layout.id,
+                    Component: await loadSsrPageComponent(layout.code, hostModules, input.chunks),
+                  })),
+                ),
+          ]);
+          PageComponent = resolvedPage;
+          loadedLayouts = resolvedLayouts;
+        }
         if (controller.signal.aborted) throw new Error('The public render was cancelled.');
         const queryClient = new QueryClient({
           defaultOptions: { queries: { retry: false, staleTime: Infinity } },
         });
-        const { host, frame, drain, resolveSiteLinkHref } = createSsrPageHost(input, queryClient, controller.signal, mount);
+        const { host, frame, drain, resolveSiteLinkHref, prewarm, discovered, markAccessed, wasAccessed } = createSsrPageHost(
+          input,
+          queryClient,
+          controller.signal,
+          mount,
+        );
+        const placeShape = Object.keys(input.place).sort().join(',');
+        const prefetchPlanKey = `${input.app.id}\0${input.viewKey}\0${ssrCodeKey(input.code, input.chunks)}\0${input.signedIn ? '1' : '0'}\0${placeShape}`;
+        const learnedPlan = ssrPrefetchPlans.get(prefetchPlanKey);
 
         /* Preload the page's primary loader (`data`), declarative `record`, and/or declarative `rows` in parallel. */
         type RuntimeRowsEntry = {
@@ -447,33 +505,33 @@ async function preparePublicPage(input: SsrPageInput, timeoutMs: number): Promis
                   .catch(() => null)
             : Promise.resolve(null),
           loadInitialRows(),
+          learnedPlan?.length ? prewarm(learnedPlan) : Promise.resolve(),
         ]);
         if (controller.signal.aborted) throw new Error('The public render was cancelled.');
 
         /* Seed primary page reads into queryClient under the exact keys CustomPageBody uses so client hydration skips double-fetches. */
         if (input.page.loader !== undefined && initialData !== undefined) {
-          queryClient.setQueryData(
-            pageLoadKey(host.scope, input.viewKey, input.page.loader, pageLoadPlace(frame, input.page.loader)),
-            initialData ?? null,
-          );
+          const loadKey = pageLoadKey(host.scope, input.viewKey, input.page.loader, pageLoadPlace(frame, input.page.loader));
+          queryClient.setQueryData(loadKey, initialData ?? null);
+          markAccessed(loadKey);
         }
         if (recQuery && recordLookup !== undefined) {
-          queryClient.setQueryData(
-            [
-              'mistri-page-record',
-              ...host.scope,
-              input.viewKey,
-              recQuery.from,
-              recordLookup.natural ?? null,
-              recordLookup.value ?? null,
-              recQuery.show ?? null,
-              recQuery.include ?? null,
-            ],
-            initialRecord ?? null,
-          );
+          const recKey = [
+            'mistri-page-record',
+            ...host.scope,
+            input.viewKey,
+            recQuery.from,
+            recordLookup.natural ?? null,
+            recordLookup.value ?? null,
+            recQuery.show ?? null,
+            recQuery.include ?? null,
+          ];
+          queryClient.setQueryData(recKey, initialRecord ?? null);
+          markAccessed(recKey);
         }
         if (rowsQueryCacheKey && initialRows !== undefined) {
           queryClient.setQueryData(rowsQueryCacheKey, initialRows);
+          markAccessed(rowsQueryCacheKey);
         }
 
         /* Co-located dynamic SEO: reuse the loader's `data`, declarative `record`, and/or `rows` with zero duplicate DB reads. */
@@ -510,14 +568,13 @@ async function preparePublicPage(input: SsrPageInput, timeoutMs: number): Promis
         const signInHref =
           site && (site.signIn ?? 'footer') === 'footer' ? outward(mount, `/${encodeURIComponent(input.app.id)}/sign-in`) : undefined;
 
-        const noopRefresh = () => {};
         const pageProps = {
           data: initialData ?? null,
           params: input.place,
           ...(recQuery ? { record: initialRecord ?? null } : {}),
           ...(rowsQuery ? { rows: initialRows } : {}),
-          props: {},
-          refresh: noopRefresh,
+          props: EMPTY_PARAM_KINDS,
+          refresh: NOOP_REFRESH,
           isFetching: false,
           isPlaceholderData: false,
         };
@@ -563,7 +620,7 @@ async function preparePublicPage(input: SsrPageInput, timeoutMs: number): Promis
                   { value: frame },
                   createElement(
                     UiParamKindsContext.Provider,
-                    { value: {} },
+                    { value: EMPTY_PARAM_KINDS },
                     createElement(
                       'div',
                       {
@@ -599,11 +656,11 @@ async function preparePublicPage(input: SsrPageInput, timeoutMs: number): Promis
             ),
           );
 
-        /* Two-pass prefetch: pass 1 discovers top-level useRows/useRecord/useLoader queries; pass 2 discovers
-           dependent queries (e.g., <Photos> after useRecord resolves). Capture the hydration-ready HTML directly
-           when a pass succeeds cleanly with no remaining queries AND no suspended <Suspense> boundaries so
-           buffered & streaming SSR render once instead of 2-3x while preserving out-of-order <Suspense> streaming. */
+        /* Adaptive single-pass prefetch: warm requests pre-run learned Pass-0 hook reads alongside primary
+           loader/record/rows so pass 0 settles with zero queued reads and emits `readyHtml` in one React render.
+           Cold requests (or routes with newly discovered dependent hooks) fall through cleanly to pass 2. */
         let readyHtml: string | undefined;
+        let pass0Ran = false;
         for (let pass = 0; pass < PREFETCH_PASSES; pass++) {
           if (controller.signal.aborted) throw new Error('The public render was cancelled.');
           let passHtml: string | undefined;
@@ -613,6 +670,7 @@ async function preparePublicPage(input: SsrPageInput, timeoutMs: number): Promis
             /* Any throw or Suspense boundary during prefetch is caught; final render handles streaming or fallback. */
           }
           const ran = await drain();
+          if (pass === 0 && ran) pass0Ran = true;
           if (!ran) {
             if (passHtml !== undefined && !passHtml.includes('<!--$!-->') && !passHtml.includes('<!--$?-->')) {
               readyHtml = passHtml;
@@ -621,14 +679,26 @@ async function preparePublicPage(input: SsrPageInput, timeoutMs: number): Promis
           }
         }
 
+        if (pass0Ran && !controller.signal.aborted) {
+          const found = discovered();
+          if (found.length) {
+            if (ssrPrefetchPlans.size >= SSR_PREFETCH_PLANS_CAP) {
+              const oldest = ssrPrefetchPlans.keys().next().value;
+              if (oldest !== undefined) ssrPrefetchPlans.delete(oldest);
+            }
+            ssrPrefetchPlans.set(prefetchPlanKey, [...found]);
+          }
+        }
+
         if (controller.signal.aborted) throw new Error('The public render was cancelled.');
-        /* Dehydrate only public (signed-out) query results so non-public fields are never serialized into HTML. */
+        /* Dehydrate only public (signed-out) query results that this render actually accessed so prewarmed
+           conditional reads never leak unused data into HTML. */
         let hydrationState: string | undefined;
         if (!input.signedIn) {
           const dehydrated = queryClient
             .getQueryCache()
             .getAll()
-            .filter((query) => query.state.status === 'success' && query.state.data !== undefined)
+            .filter((query) => query.state.status === 'success' && query.state.data !== undefined && wasAccessed(query.queryKey))
             .map((query) => ({ queryKey: query.queryKey, data: query.state.data }));
           hydrationState = serializeSsrHydration(input.app.id, input.viewKey, dehydrated);
           if (hydrationState) input.onHydrationState?.(hydrationState);

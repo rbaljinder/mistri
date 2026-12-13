@@ -192,8 +192,9 @@ export const EMBED_BUDGET = {
      ~3% above.
      Lowered for 1.8.2 CSS slimdown (`roomParts.css` + lazy component sheets extracted): measured 659.8 KB / 95.9 KB br;
      set ~4% above.
-     Lowered for 1.12.0 Wave 1 script slimdown: measured 659.4 KB / 94.7 KB br; brotli lowered to ~3.5% above. */
-  shell: { raw: 704_000, br: 100_400 },
+     Lowered for 1.12.0 Wave 1 script slimdown: measured 659.4 KB / 94.7 KB br; brotli lowered to ~3.5% above.
+     Lowered raw for 1.15.0 Wave 1 overlay CSS & RecordPicker cleanup: measured 651.3 KB (5.3% under); set ~3% above. */
+  shell: { raw: 687_000, br: 100_400 },
 };
 
 /* The chrome's words in a language besides English (vite.config.ts LOCALE_GROUP, src/client/copy/<lang>.ts), one chunk

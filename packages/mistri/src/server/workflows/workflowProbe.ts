@@ -29,6 +29,7 @@ import {
   isStatic,
   parseDuration,
   stepName,
+  WORKFLOW_APPROVAL_SIGNAL,
   WorkflowDeclarationError,
   type CapturedWorkflow,
   type StepOptions,
@@ -272,6 +273,26 @@ export async function probeWorkflow(workflow: CapturedWorkflow): Promise<Probe> 
           if (opts?.timeout !== undefined) {
             try {
               parseDuration(opts.timeout, `${where}: waitFor "${String(raw)}" timeout`);
+            } catch (error) {
+              if (!unseen(opts.timeout)) problems.add((error as Error).message);
+              else {
+                const shown = isStatic(raw) ? String(raw) : `${(raw as readonly [string, unknown])[0]}[*]`;
+                const step = steps.get(shown);
+                if (step?.kind === 'waitFor') steps.set(shown, Object.freeze({ ...step, timeout: 'dynamic' as const }));
+              }
+            }
+          }
+          return answer();
+        }),
+      waitForApproval: (raw: unknown, opts?: { title?: unknown; timeout?: unknown }) =>
+        guard(() => {
+          note(raw, 'waitFor', `${WORKFLOW_APPROVAL_SIGNAL}@1`);
+          if (!opts || typeof opts.title !== 'string' || !opts.title.trim()) {
+            problems.add(`${where}: waitForApproval "${String(raw)}" requires a non-empty title.`);
+          }
+          if (opts?.timeout !== undefined) {
+            try {
+              parseDuration(opts.timeout, `${where}: waitForApproval "${String(raw)}" timeout`);
             } catch (error) {
               if (!unseen(opts.timeout)) problems.add((error as Error).message);
               else {

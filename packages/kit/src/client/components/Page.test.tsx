@@ -290,6 +290,7 @@ vi.mock('../core.js', () => {
     el: (tag: string) => document.createElement(tag),
     viewportBox: (n: Element) => n.getBoundingClientRect(),
     viewportSize: () => ({ width: 1000, height: 800 }),
+    registerSurfaceMutationPendingProbe: () => () => {},
   };
   // A related list's reads say so (core.js relatedApi); here they are the same reads.
   return { ...core, relatedApi: core.api };
@@ -334,6 +335,7 @@ vi.mock('../nested.js', () => ({ hasChildren: () => false, resetNested: () => {}
 vi.mock('../pins.js', () => ({ pinnedFor: () => [], pinsVersion: () => 0, subscribePins: () => () => {} }));
 
 const { PageView } = await import('./Page.js');
+const { captureRecordSurfaceOwner } = await import('./recordSurface.js');
 const { defaultFieldPaths } = await import('../../../../engine/src/shared/recordReads.js');
 const { isDestructive } = await import('./PageHead.js');
 
@@ -2763,4 +2765,40 @@ test("an inferred page's form leaves out a value the record's name already says,
   );
   await waitFor(() => expect(document.querySelector('dl.page-properties')).not.toBeNull());
   expect([...document.querySelectorAll('dl.page-properties dt')].map((dt) => dt.textContent)).toEqual(['f6']);
+});
+
+test('a hosted PageView keeps a stable hook order when its host stops being current across renders', async () => {
+  let current = true;
+  const host = {
+    owner: captureRecordSurfaceOwner(() => current),
+    pendingBar: 'inline' as const,
+    onRecordChange: vi.fn(),
+    onActionDone: vi.fn(),
+    onDeleted: vi.fn(),
+    onDeleteStateChange: vi.fn(),
+  };
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const renderPage = (label: string) =>
+    createElement(
+      QueryClientProvider,
+      { client },
+      <PageView
+        entry={{ kind: 'page', pageId: page.id, table: 'customer', key: { id: 4 }, label }}
+        page={page}
+        base={customer}
+        plans={plans}
+        others={[]}
+        host={host}
+        onLabel={vi.fn()}
+        onTab={() => {}}
+        onLayout={() => {}}
+      />,
+    );
+  const { rerender, container } = render(renderPage('Harbour Freight'));
+  await screen.findByText('Harbour Freight');
+  current = false;
+  expect(() => rerender(renderPage('Harbour Freight (closing)'))).not.toThrow();
+  expect(container.innerHTML).toBe('');
+  current = true;
+  expect(() => rerender(renderPage('Harbour Freight (reopened)'))).not.toThrow();
 });

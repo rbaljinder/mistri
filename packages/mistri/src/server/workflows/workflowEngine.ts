@@ -23,7 +23,7 @@
  *   for is ignored, which is what lets ordinary code changes reach
  *   in-flight instances.
  */
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { appClockOffset, appTime } from '@mistriwork/engine/server/http/clock.js';
 import { jitteredBackoffMs, shouldRetryErrorClaim } from '@mistriwork/engine/shared/retry.js';
 import { performance } from 'node:perf_hooks';
@@ -49,7 +49,10 @@ import {
   stepName,
   StepPending,
   StepRefused,
+  WORKFLOW_APPROVAL_SIGNAL,
   WorkflowDeclarationError,
+  type ApprovalDecision,
+  type ApprovalOptions,
   type CallOptions,
   type CallRequest,
   type CapturedWorkflow,
@@ -58,6 +61,18 @@ import {
   type WaitOptions,
   type WorkflowApi,
 } from './workflowModule.js';
+
+/** Payload emitted when a workflow step suspends at `w.waitForApproval(...)`. */
+export interface ApprovalRequest {
+  readonly workflow: string;
+  readonly instance: string;
+  readonly step: string;
+  readonly title: string;
+  readonly summary?: string;
+  readonly reviewers?: readonly string[];
+  readonly payload?: unknown;
+  readonly wakeAt: number | null;
+}
 
 /** What the host gives an advance: the clock, and the two ways a step reaches outside. */
 export interface EngineEnvironment {
@@ -72,6 +87,8 @@ export interface EngineEnvironment {
   readonly budgetMs?: number;
   /** The most one try of a step may take, however long the step asks for. */
   readonly stepTimeoutMs?: number;
+  /** Optional hook notified the first time a workflow suspends at `w.waitForApproval(...)`. */
+  readonly onApprovalRequested?: (request: ApprovalRequest) => void | Promise<void>;
   /** Throws StepRefused for a refusal retrying cannot change; any other error is retried. Returns the command's output. */
   runCommand(
     request: Readonly<{
@@ -569,6 +586,100 @@ export async function advance(env: EngineEnvironment, id: string): Promise<Advan
       return failStep(name, 'wait_unsettled');
     },
 
+    async waitForApproval(raw: unknown, options: ApprovalOptions): Promise<ApprovalDecision | null> {
+      if (!options || typeof options.title !== 'string' || !options.title.trim()) {
+        throw new WorkflowDeclarationError('w.waitForApproval requires a non-empty title.');
+      }
+      const timeoutMs = options.timeout === undefined ? null : parseDuration(options.timeout, 'waitForApproval timeout');
+      const hash = hashOf('waitForApproval', options.title.trim(), options.reviewers ?? null, timeoutMs);
+      const { name, recorded } = await enter(raw, 'waitFor', hash);
+      if (recorded?.status === 'completed') {
+        return recorded.eventId === null ? null : (JSON.parse(recorded.resultJson!) as ApprovalDecision);
+      }
+      const wakeAt = recorded ? recorded.wakeAt : timeoutMs === null ? null : env.now() + timeoutMs;
+      if (!recorded) {
+        await persist(name, {
+          kind: 'waitFor',
+          hash,
+          status: 'pending',
+          attempts: 0,
+          wakeAt,
+          resultJson: null,
+          eventId: null,
+          errorCode: null,
+        });
+        await env.onApprovalRequested?.({
+          workflow: workflow.name,
+          instance: id,
+          step: name,
+          title: options.title.trim(),
+          ...(options.summary !== undefined ? { summary: options.summary } : {}),
+          ...(options.reviewers !== undefined ? { reviewers: options.reviewers } : {}),
+          ...(options.payload !== undefined ? { payload: options.payload } : {}),
+          wakeAt,
+        });
+      }
+      for (let round = 0; round < SIGNAL_RETRIES; round++) {
+        let seen = instance.signalFloor;
+        for (;;) {
+          const page = await store.signals(workflow.name, WORKFLOW_APPROVAL_SIGNAL, 1, seen);
+          for (const signal of page) {
+            seen = signal.seq;
+            if (signal.eventId === instance.startEventId || taken.has(signal.eventId)) continue;
+            let envelope: {
+              instanceId?: unknown;
+              step?: unknown;
+              approved?: unknown;
+              actor?: unknown;
+              note?: unknown;
+              decidedAt?: unknown;
+            };
+            try {
+              envelope = JSON.parse(signal.payloadJson) as typeof envelope;
+            } catch {
+              continue;
+            }
+            if (envelope.instanceId !== id || envelope.step !== name) continue;
+            if (typeof envelope.approved !== 'boolean' || typeof envelope.actor !== 'string') continue;
+            const decision: ApprovalDecision = {
+              approved: envelope.approved,
+              actor: envelope.actor,
+              ...(typeof envelope.note === 'string' && envelope.note ? { note: envelope.note } : {}),
+              decidedAt: typeof envelope.decidedAt === 'string' ? envelope.decidedAt : new Date(env.now()).toISOString(),
+            };
+            taken.add(signal.eventId);
+            await persist(name, {
+              kind: 'waitFor',
+              hash,
+              status: 'completed',
+              attempts: 0,
+              wakeAt,
+              resultJson: JSON.stringify(decision),
+              eventId: signal.eventId,
+              errorCode: null,
+            });
+            return decision;
+          }
+          if (page.length < SIGNAL_PAGE) break;
+        }
+        if (wakeAt !== null && env.now() >= wakeAt) {
+          await persist(name, {
+            kind: 'waitFor',
+            hash,
+            status: 'completed',
+            attempts: 0,
+            wakeAt,
+            resultJson: 'null',
+            eventId: null,
+            errorCode: null,
+          });
+          return null;
+        }
+        if ((await suspend(name, wakeAt, { name: WORKFLOW_APPROVAL_SIGNAL, version: 1 }, seen)) !== 'signal') break;
+      }
+      return failStep(name, 'wait_unsettled');
+    },
+
     async all<T extends readonly unknown[]>(branches: { [K in keyof T]: () => Promise<T[K]> }): Promise<T> {
       if (!Array.isArray(branches)) throw new WorkflowDeclarationError('w.all expects an array of branch functions.');
       const results = await Promise.all(branches.map((branch) => Promise.resolve().then(() => branch())));
@@ -692,4 +803,41 @@ export async function advance(env: EngineEnvironment, id: string): Promise<Advan
   } finally {
     env.signal?.removeEventListener('abort', onAbort);
   }
+}
+
+/**
+ * Record a durable human-in-the-loop approval decision for a suspended `w.waitForApproval(step, ...)`
+ * checkpoint and return the list of woken workflow instance IDs.
+ */
+export async function resolveWorkflowApproval(
+  store: WorkflowStore,
+  input: Readonly<{
+    workflow: string;
+    instanceId: string;
+    step: string;
+    approved: boolean;
+    actor: string;
+    note?: string;
+    now?: number;
+  }>,
+): Promise<readonly string[]> {
+  const now = input.now ?? Date.now();
+  const payload = {
+    instanceId: input.instanceId,
+    step: input.step,
+    approved: input.approved,
+    actor: input.actor,
+    ...(input.note ? { note: input.note } : {}),
+    decidedAt: new Date(now).toISOString(),
+  };
+  return store.signal(
+    {
+      workflow: input.workflow,
+      eventId: randomUUID(),
+      name: WORKFLOW_APPROVAL_SIGNAL,
+      version: 1,
+      payloadJson: JSON.stringify(payload),
+    },
+    now,
+  );
 }

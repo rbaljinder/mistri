@@ -116,3 +116,70 @@ test('Observer renders latency/error KPI strip, time-window selector, request li
   expect(within(waterfall).getByRole('option', { name: /sql\.select_deal/ })).toBeInTheDocument();
   expect(screen.getByText('req_8f2c91a4')).toBeInTheDocument();
 });
+
+test('Observer waterfall renders inline gen_ai token counts and USD cost badge on LLM spans', async () => {
+  const now = Date.now();
+  const trace = {
+    traceId: 'req_ai_trace_1',
+    seq: 1,
+    start: new Date(now - 10_000).toISOString(),
+    durationMs: 420,
+    name: 'POST /api/assistant',
+    method: 'POST',
+    path: '/api/assistant',
+    status: 200,
+    spans: 2,
+    statements: 0,
+    slowStatements: 0,
+    nPlusOne: 0,
+    commands: [],
+    logs: 0,
+  };
+  const detail = {
+    ...trace,
+    truncated: false,
+    droppedSpans: 0,
+    spans: [
+      {
+        spanId: 'sp_chat',
+        name: 'gen_ai.chat claude-sonnet-4-5',
+        kind: 'client',
+        offsetMs: 0,
+        durationMs: 310,
+        attributes: {
+          'gen_ai.operation.name': 'chat',
+          'gen_ai.request.model': 'claude-sonnet-4-5',
+          'gen_ai.usage.input_tokens': 1250,
+          'gen_ai.usage.output_tokens': 340,
+          'gen_ai.usage.cost_usd': 0.0089,
+        },
+        status: { code: 'ok' },
+      },
+      {
+        spanId: 'sp_tool',
+        parentSpanId: 'sp_chat',
+        name: 'gen_ai.tool query',
+        kind: 'internal',
+        offsetMs: 320,
+        durationMs: 45,
+        attributes: { 'gen_ai.operation.name': 'execute_tool', 'gen_ai.tool.name': 'query' },
+        status: { code: 'ok' },
+      },
+    ],
+  };
+
+  const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes('/errors?limit=1')) return new Response(JSON.stringify({ total: 0 }));
+    if (url.includes('/traces/req_ai_trace_1')) return new Response(JSON.stringify(detail));
+    if (url.includes('/traces')) return new Response(JSON.stringify({ traces: [trace], total: 1, truncated: false }));
+    return new Response(JSON.stringify({}));
+  });
+
+  mountObserver(fetchMock as unknown as typeof fetch);
+
+  fireEvent.click(await screen.findByRole('link', { name: /\/api\/assistant/ }));
+  const waterfall = await screen.findByRole('listbox', { name: 'Spans' });
+  expect(within(waterfall).getByText(/1250→340 tok · \$0\.0089/)).toBeInTheDocument();
+  expect(within(waterfall).getByRole('option', { name: /gen_ai\.tool query/ })).toBeInTheDocument();
+});

@@ -79,6 +79,7 @@ export interface SsrPageInput {
 const HOST_REGISTRY = Symbol.for('mistri.ssr.host');
 const MODULE_CACHE_CAP = 64;
 const moduleCache = new Map<string, Promise<ComponentType<Record<string, unknown>>>>();
+const resolvedModuleCache = new Map<string, ComponentType<Record<string, unknown>>>();
 
 function hashText(text: string): string {
   let h1 = 0xdeadbeef ^ text.length;
@@ -196,6 +197,21 @@ function cachedHashText(code: string): string {
   return h;
 }
 
+/** Stable cache key for one compiled page/layout ESM bundle and its chunk graph. */
+export function ssrCodeKey(code: string, chunks?: Readonly<Record<string, string>>): string {
+  return `${cachedHashText(code)}:${chunksFingerprint(chunks)}`;
+}
+
+/** Synchronous fast-path lookup for a previously evaluated SSR page component. */
+export function getCachedSsrPageComponent(
+  code: string,
+  hostModules: Readonly<Record<string, unknown>>,
+  chunks?: Readonly<Record<string, string>>,
+): ComponentType<Record<string, unknown>> | undefined {
+  (globalThis as Record<PropertyKey, unknown>)[HOST_REGISTRY] = hostModules;
+  return resolvedModuleCache.get(ssrCodeKey(code, chunks));
+}
+
 /** Evaluate a compiled page ESM bundle against the SSR bundle's own host modules (cached by content hash). */
 export function loadSsrPageComponent(
   code: string,
@@ -203,13 +219,18 @@ export function loadSsrPageComponent(
   chunks?: Readonly<Record<string, string>>,
 ): Promise<ComponentType<Record<string, unknown>>> {
   (globalThis as Record<PropertyKey, unknown>)[HOST_REGISTRY] = hostModules;
-  const key = `${cachedHashText(code)}:${chunksFingerprint(chunks)}`;
+  const key = ssrCodeKey(code, chunks);
   const existing = moduleCache.get(key);
   if (existing) return existing;
   const rewritten = rewriteHostImports(code, chunks);
   const url = `data:text/javascript;charset=utf-8,${encodeURIComponent(rewritten)}`;
   const loaded = import(/* @vite-ignore */ url).then((mod: { default?: ComponentType<Record<string, unknown>> }) => {
     if (typeof mod?.default !== 'function') throw new Error('Compiled page module has no default component export.');
+    resolvedModuleCache.set(key, mod.default);
+    if (resolvedModuleCache.size > MODULE_CACHE_CAP) {
+      const oldest = resolvedModuleCache.keys().next().value;
+      if (oldest !== undefined) resolvedModuleCache.delete(oldest);
+    }
     return mod.default;
   });
   moduleCache.set(key, loaded);
@@ -219,6 +240,7 @@ export function loadSsrPageComponent(
   }
   loaded.catch(() => {
     if (moduleCache.get(key) === loaded) moduleCache.delete(key);
+    resolvedModuleCache.delete(key);
   });
   return loaded;
 }
@@ -273,30 +295,186 @@ const NOOP_ANALYTICS = {
   emit: () => {},
 };
 
-const ssrAddressBookCache = new WeakMap<object, WeakMap<DatabaseSchema, ReturnType<typeof appAddressBook>>>();
+interface CachedSsrAddressBook {
+  readonly resources: unknown;
+  readonly pages: unknown;
+  readonly inbox: boolean;
+  readonly assistant: boolean;
+  readonly directory: boolean;
+  readonly book: ReturnType<typeof appAddressBook>;
+}
+
+const ssrAddressBookCache = new WeakMap<object, WeakMap<DatabaseSchema, CachedSsrAddressBook>>();
 
 function cachedSsrAddressBook(app: SsrPageInput['app'], schema: DatabaseSchema): ReturnType<typeof appAddressBook> {
-  let bySchema = ssrAddressBookCache.get(app);
+  /* Key by `app.views` so shallow `{ ...servedApp, name: worn }` tenant-branding clones keep hitting the cache. */
+  const cacheRoot = (app.views ?? app) as object;
+  let bySchema = ssrAddressBookCache.get(cacheRoot);
   if (!bySchema) {
     bySchema = new WeakMap();
-    ssrAddressBookCache.set(app, bySchema);
+    ssrAddressBookCache.set(cacheRoot, bySchema);
   }
-  let book = bySchema.get(schema);
-  if (!book) {
-    book = appAddressBook({
-      views: app.views as never,
-      order: viewOrder(app),
-      resources: app.resources,
-      pages: app.pages ?? [],
-      tables: schema.tables,
-      inbox: app.inbox === true,
-      assistant: app.assistant?.page === true,
-      directory: app.directory !== undefined,
-      projected: true,
-    });
-    bySchema.set(schema, book);
+  const inbox = app.inbox === true;
+  const assistant = app.assistant?.page === true;
+  const directory = app.directory !== undefined;
+  const hit = bySchema.get(schema);
+  if (
+    hit &&
+    hit.resources === app.resources &&
+    hit.pages === app.pages &&
+    hit.inbox === inbox &&
+    hit.assistant === assistant &&
+    hit.directory === directory
+  ) {
+    return hit.book;
   }
+  const book = appAddressBook({
+    views: app.views as never,
+    order: viewOrder(app),
+    resources: app.resources,
+    pages: app.pages ?? [],
+    tables: schema.tables,
+    inbox,
+    assistant,
+    directory,
+    projected: true,
+  });
+  bySchema.set(schema, { resources: app.resources, pages: app.pages, inbox, assistant, directory, book });
   return book;
+}
+
+const MAX_LEARNED_PREFETCHES = 16;
+const PLACE_TOKEN = '__mistriSsrPlaceParam';
+
+interface PlaceParamToken {
+  readonly [PLACE_TOKEN]: string;
+  readonly numeric?: true;
+}
+
+function isPlaceToken(value: unknown): value is PlaceParamToken {
+  return typeof value === 'object' && value !== null && PLACE_TOKEN in value;
+}
+
+function templateValue(value: unknown, placeEntries: ReadonlyArray<readonly [string, string]>): unknown {
+  if (!placeEntries.length) return value;
+  if (typeof value === 'string') {
+    for (const [param, raw] of placeEntries) {
+      if (raw !== '' && value === raw) return { [PLACE_TOKEN]: param } satisfies PlaceParamToken;
+    }
+    return value;
+  }
+  if (typeof value === 'number') {
+    const asText = String(value);
+    for (const [param, raw] of placeEntries) {
+      if (raw !== '' && asText === raw) return { [PLACE_TOKEN]: param, numeric: true } satisfies PlaceParamToken;
+    }
+    return value;
+  }
+  if (Array.isArray(value)) return value.map((item) => templateValue(item, placeEntries));
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) out[k] = templateValue(v, placeEntries);
+    return out;
+  }
+  return value;
+}
+
+function materializeValue(value: unknown, place: Readonly<Record<string, string>>): { ok: true; value: unknown } | { ok: false } {
+  if (isPlaceToken(value)) {
+    const raw = place[value[PLACE_TOKEN]];
+    if (raw === undefined || raw === '') return { ok: false };
+    if (value.numeric) {
+      const n = Number(raw);
+      if (!Number.isSafeInteger(n)) return { ok: false };
+      return { ok: true, value: n };
+    }
+    return { ok: true, value: raw };
+  }
+  if (Array.isArray(value)) {
+    const out: unknown[] = [];
+    for (const item of value) {
+      const next = materializeValue(item, place);
+      if (!next.ok) return next;
+      out.push(next.value);
+    }
+    return { ok: true, value: out };
+  }
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) {
+      const next = materializeValue(v, place);
+      if (!next.ok) return next;
+      out[k] = next.value;
+    }
+    return { ok: true, value: out };
+  }
+  return { ok: true, value };
+}
+
+/** Replayable descriptor learned from Pass-0 hook reads so warm dynamic SSR requests render in one pass. */
+export type SsrLearnedPrefetchEntry =
+  | { readonly kind: 'rows'; readonly resource: string; readonly asked: Readonly<Record<string, unknown>> }
+  | {
+      readonly kind: 'record';
+      readonly resource: string;
+      readonly key: unknown;
+      readonly show: readonly string[] | undefined;
+      readonly include: ViewIncludeSpec | undefined;
+      readonly page: string | undefined;
+    }
+  | { readonly kind: 'breakdown'; readonly resource: string; readonly asked: Readonly<Record<string, unknown>> }
+  | { readonly kind: 'load'; readonly view: string; readonly loader: string; readonly place: Readonly<Record<string, unknown>> };
+
+function learnFromQueryKey(
+  queryKey: readonly unknown[],
+  appId: string,
+  placeEntries: ReadonlyArray<readonly [string, string]>,
+): SsrLearnedPrefetchEntry | undefined {
+  if (queryKey[0] === 'mistri-ui' && queryKey[2] === 'ssr' && queryKey[3] === appId) {
+    const kind = queryKey[1];
+    if (kind === 'rows' && typeof queryKey[4] === 'string' && queryKey[5] && typeof queryKey[5] === 'object') {
+      return {
+        kind: 'rows',
+        resource: queryKey[4],
+        asked: templateValue(queryKey[5], placeEntries) as Readonly<Record<string, unknown>>,
+      };
+    }
+    if (kind === 'record' && typeof queryKey[4] === 'string') {
+      return {
+        kind: 'record',
+        resource: queryKey[4],
+        key: templateValue(queryKey[5], placeEntries),
+        show: Array.isArray(queryKey[6]) ? (queryKey[6] as readonly string[]) : undefined,
+        include: queryKey[7] as ViewIncludeSpec | undefined,
+        page: typeof queryKey[8] === 'string' ? queryKey[8] : undefined,
+      };
+    }
+    if (kind === 'breakdown' && typeof queryKey[4] === 'string' && queryKey[5] && typeof queryKey[5] === 'object') {
+      return {
+        kind: 'breakdown',
+        resource: queryKey[4],
+        asked: templateValue(queryKey[5], placeEntries) as Readonly<Record<string, unknown>>,
+      };
+    }
+  }
+  if (
+    queryKey[0] === 'mistri-page' &&
+    queryKey[1] === 'load' &&
+    queryKey[2] === 'ssr' &&
+    queryKey[3] === appId &&
+    typeof queryKey[4] === 'string' &&
+    typeof queryKey[5] === 'string' &&
+    queryKey[6] &&
+    typeof queryKey[6] === 'object'
+  ) {
+    return {
+      kind: 'load',
+      view: queryKey[4],
+      loader: queryKey[5],
+      place: templateValue(queryKey[6], placeEntries) as Readonly<Record<string, unknown>>,
+    };
+  }
+  return undefined;
 }
 
 /** Create a per-request SSR `UiHost` + `UiPageFrame` + `drain()` prefetch runner for one public custom page. */
@@ -311,6 +489,9 @@ export function createSsrPageHost(
   const activeSignal = signal ?? input.signal;
   const pending: Array<Promise<unknown>> = [];
   const queued = new Set<string>();
+  const accessed = new Set<string>();
+  const discoveredEntries: SsrLearnedPrefetchEntry[] = [];
+  const placeEntries = Object.entries(place);
 
   const book = cachedSsrAddressBook(app, schema);
 
@@ -462,10 +643,15 @@ export function createSsrPageHost(
     app: true,
     ssrPrefetch(queryKey, queryFn, enabled, infinite) {
       if (enabled === false || activeSignal?.aborted) return;
-      if (queryClient.getQueryData(queryKey) !== undefined) return;
       const k = JSON.stringify(queryKey);
+      accessed.add(k);
+      if (queryClient.getQueryData(queryKey) !== undefined) return;
       if (queued.has(k)) return;
       queued.add(k);
+      if (discoveredEntries.length < MAX_LEARNED_PREFETCHES) {
+        const learned = learnFromQueryKey(queryKey, app.id, placeEntries);
+        if (learned) discoveredEntries.push(learned);
+      }
       pending.push(
         Promise.resolve()
           .then(queryFn)
@@ -667,5 +853,95 @@ export function createSsrPageHost(
     return !activeSignal.aborted;
   }
 
-  return { host, frame, drain, resolveSiteLinkHref };
+  const markAccessed = (queryKey: readonly unknown[]) => {
+    accessed.add(JSON.stringify(queryKey));
+  };
+
+  const wasAccessed = (queryKey: readonly unknown[]) => accessed.has(JSON.stringify(queryKey));
+
+  /** Pre-run previously learned Pass-0 hook reads in parallel before the first renderToString pass. */
+  async function prewarm(entries: readonly SsrLearnedPrefetchEntry[]): Promise<void> {
+    if (!entries.length || activeSignal?.aborted) return;
+    const tasks: Array<Promise<unknown>> = [];
+    for (const entry of entries) {
+      if (entry.kind === 'rows') {
+        if (!host.served?.(entry.resource)) continue;
+        const mat = materializeValue(entry.asked, place);
+        if (!mat.ok || !mat.value || typeof mat.value !== 'object') continue;
+        const asked = mat.value as Record<string, unknown>;
+        const queryKey = ['mistri-ui', 'rows', ...host.scope, entry.resource, asked] as const;
+        if (queryClient.getQueryData(queryKey) !== undefined) continue;
+        const hostAsked = page.optionalReads?.length ? { ...asked, optionalReads: page.optionalReads } : asked;
+        tasks.push(
+          host
+            .rows(entry.resource, hostAsked as never)
+            .then((value) => {
+              queryClient.setQueryData(queryKey, { pages: [value], pageParams: [0] });
+            })
+            .catch(() => undefined),
+        );
+      } else if (entry.kind === 'record') {
+        if (!host.served?.(entry.resource)) continue;
+        const mat = materializeValue(entry.key, place);
+        if (!mat.ok || mat.value === undefined || mat.value === null) continue;
+        const keyVal = mat.value as Readonly<Record<string, unknown>> | string | number;
+        const queryKey = ['mistri-ui', 'record', ...host.scope, entry.resource, keyVal, entry.show, entry.include, entry.page] as const;
+        if (queryClient.getQueryData(queryKey) !== undefined) continue;
+        tasks.push(
+          host
+            .record(entry.resource, keyVal, entry.show, {
+              ...(entry.page ? { page: entry.page } : {}),
+              ...(page.optionalReads?.length ? { optionalReads: page.optionalReads } : {}),
+              ...(entry.include ? { include: entry.include } : {}),
+            })
+            .then((value) => {
+              queryClient.setQueryData(queryKey, value ?? null);
+            })
+            .catch(() => undefined),
+        );
+      } else if (entry.kind === 'breakdown') {
+        if (!host.served?.(entry.resource)) continue;
+        const mat = materializeValue(entry.asked, place);
+        if (!mat.ok || !mat.value || typeof mat.value !== 'object') continue;
+        const asked = mat.value as Record<string, unknown>;
+        const queryKey = ['mistri-ui', 'breakdown', ...host.scope, entry.resource, asked] as const;
+        if (queryClient.getQueryData(queryKey) !== undefined) continue;
+        tasks.push(
+          host
+            .breakdown(entry.resource, asked as never)
+            .then((value) => {
+              queryClient.setQueryData(queryKey, value);
+            })
+            .catch(() => undefined),
+        );
+      } else if (entry.kind === 'load') {
+        const mat = materializeValue(entry.place, place);
+        if (!mat.ok || !mat.value || typeof mat.value !== 'object') continue;
+        const loadPlace = mat.value as Record<string, string>;
+        const queryKey = ['mistri-page', 'load', ...host.scope, entry.view, entry.loader, loadPlace] as const;
+        if (queryClient.getQueryData(queryKey) !== undefined) continue;
+        tasks.push(
+          host
+            .load(entry.view, loadPlace, entry.loader)
+            .then((value) => {
+              if (value !== undefined) queryClient.setQueryData(queryKey, value);
+            })
+            .catch(() => undefined),
+        );
+      }
+    }
+    if (!tasks.length) return;
+    await Promise.allSettled(tasks);
+  }
+
+  return {
+    host,
+    frame,
+    drain,
+    resolveSiteLinkHref,
+    prewarm,
+    discovered: (): readonly SsrLearnedPrefetchEntry[] => discoveredEntries,
+    markAccessed,
+    wasAccessed,
+  };
 }

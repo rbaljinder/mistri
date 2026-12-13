@@ -16,6 +16,7 @@ import {
 import { parseAssistantSkills, type AppAssistantSkill } from './appAssistantSkills.js';
 import { parseAssistantProvider, parseFallbackModels, type AssistantProvider } from './appAssistantRouting.js';
 import { parseAssistantAttachments, type AppAssistantAttachments } from './appAssistantAttachments.js';
+import { parseBackgroundRuns, parseEvals } from './appAssistantRuns.js';
 
 /** The tool core, the same for every App: discovery is a tool, not a preamble. */
 export const ASSISTANT_TOOLS = ['find', 'describe', 'query', 'show', 'run'] as const;
@@ -98,18 +99,6 @@ const KEYS = [
   'skills',
   'webhooks',
 ] as const;
-const MAX_EVALS = 24;
-const EVAL_KEYS = ['id', 'label', 'description', 'prompt', 'agent', 'roles', 'expect'] as const;
-const EVAL_EXPECT_KEYS = [
-  'answerMatches',
-  'expectedTools',
-  'forbiddenTools',
-  'expectedBlocks',
-  'expectCitations',
-  'expectReasoning',
-  'maxTokens',
-  'maxSteps',
-] as const;
 const AGENT_ID = /^[a-z][a-z0-9_-]{0,39}$/;
 const MAX_AGENTS = 16;
 const AGENT_KEYS = [
@@ -145,45 +134,6 @@ const KNOWLEDGE_KEYS = ['resource', 'fields', 'title', 'description', 'where', '
 const FIELD_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const DEFAULT_KNOWLEDGE_LIMIT = 6;
 const MAX_KNOWLEDGE_LIMIT = 12;
-const BACKGROUND_RUNS_KEYS = ['maxConcurrent', 'maxSteps', 'presets', 'schedules', 'triggers'] as const;
-const DEFAULT_RUN_CONCURRENT = 2;
-const MAX_RUN_CONCURRENT = 5;
-const DEFAULT_RUN_STEPS = 16;
-const RUN_PRESET_ID = /^[a-z][a-z0-9_-]{0,47}$/;
-const MAX_RUN_PRESETS = 12;
-const RUN_PRESET_KEYS = ['id', 'label', 'description', 'prompt', 'agent', 'roles'] as const;
-const MAX_RUN_SCHEDULES = 12;
-const RUN_SCHEDULE_KEYS = ['id', 'label', 'description', 'every', 'timezone', 'prompt', 'agent', 'roles', 'enabled'] as const;
-const MAX_RUN_TRIGGERS = 16;
-const RUN_TRIGGER_KEYS = [
-  'id',
-  'label',
-  'description',
-  'resource',
-  'on',
-  'fields',
-  'prompt',
-  'agent',
-  'roles',
-  'enabled',
-  'cooldownSeconds',
-] as const;
-const RUN_TRIGGER_EVENTS = ['create', 'update'] as const;
-const DEFAULT_TRIGGER_COOLDOWN = 60;
-const MAX_TRIGGER_COOLDOWN = 86_400;
-const CRON_WORDS: Readonly<Record<string, string>> = {
-  '@hourly': '0 * * * *',
-  '@daily': '0 0 * * *',
-  '@weekly': '0 0 * * 0',
-  '@monthly': '0 0 1 * *',
-};
-const CRON_BOUNDS: readonly [number, number][] = [
-  [0, 59],
-  [0, 23],
-  [1, 31],
-  [1, 12],
-  [0, 7],
-];
 /** An empty conversation offers a few of the App's own questions, each a line the person sends with one press: at
     most six in any one place, however many the App declares for its different places. */
 const MAX_STARTERS = 6;
@@ -207,7 +157,7 @@ export interface AssistantStarter {
   roles?: string[];
 }
 
-interface AssistantLimits {
+export interface AssistantLimits {
   /** Input and output tokens one turn may spend, every model call in it counted; a call's cached input (the turn so far,
    * read again) counts at a tenth, as it is billed. */
   tokensPerTurn?: number;
@@ -239,7 +189,7 @@ interface AppAssistantCustomBlock {
 }
 
 /** Durable scoped memory settings for an App's assistant. */
-interface AppAssistantMemory {
+export interface AppAssistantMemory {
   /** Which memory scopes are enabled: `'person'` (private per signed-in user) and/or `'app'` (shared across the App/tenant). */
   scopes: AssistantMemoryScope[];
   /** Maximum retained memories per scope/owner (1–200, default 50). */
@@ -256,7 +206,7 @@ export interface ServedAssistantMemory {
 }
 
 /** A declarative, authority-scoped knowledge source backed by an App resource/table. */
-interface AppAssistantKnowledgeSource {
+export interface AppAssistantKnowledgeSource {
   id: string;
   /** Resource/table name in the App; searches run strictly through the viewer's own grants and row policies. */
   resource: string;
@@ -379,7 +329,7 @@ export interface AppAssistant {
 }
 
 /** Declarative expectations graded against an assistant eval run. */
-interface AppAssistantEvalExpect {
+export interface AppAssistantEvalExpect {
   answerMatches?: string;
   expectedTools?: string[];
   forbiddenTools?: string[];
@@ -391,7 +341,7 @@ interface AppAssistantEvalExpect {
 }
 
 /** A declarative assistant evaluation case. */
-interface AppAssistantEvalCase {
+export interface AppAssistantEvalCase {
   id: string;
   label: string;
   description?: string;
@@ -412,7 +362,7 @@ export interface ServedAssistantEvalCase {
 }
 
 /** A declarative one-click background run preset shown in the Run Monitor. */
-interface AppAssistantRunPreset {
+export interface AppAssistantRunPreset {
   id: string;
   label: string;
   description?: string;
@@ -422,7 +372,7 @@ interface AppAssistantRunPreset {
 }
 
 /** A declarative cron-scheduled background run. */
-interface AppAssistantRunSchedule {
+export interface AppAssistantRunSchedule {
   id: string;
   label: string;
   description?: string;
@@ -438,7 +388,7 @@ interface AppAssistantRunSchedule {
 }
 
 /** A declarative record-change triggered background run. */
-interface AppAssistantRunTrigger {
+export interface AppAssistantRunTrigger {
   id: string;
   label: string;
   description?: string;
@@ -455,7 +405,7 @@ interface AppAssistantRunTrigger {
 }
 
 /** Durable background agent run settings for an App's assistant. */
-interface AppAssistantBackgroundRuns {
+export interface AppAssistantBackgroundRuns {
   /** Maximum active concurrent background runs per person (1–5, default 2). */
   maxConcurrent: number;
   /** Maximum tool rounds per background run (1–32, default 16). */
@@ -495,7 +445,7 @@ export interface ServedAssistantBackgroundRuns {
   }>;
 }
 
-interface AssistantContext {
+export interface AssistantContext {
   roles: readonly string[] | undefined;
   /** Each resource's action keys, so an exclusion names a verb that exists. */
   actions: Readonly<Record<string, readonly string[]>>;
@@ -668,239 +618,6 @@ function parseKnowledge(raw: unknown, context: AssistantContext, where: string):
     };
   }
   return out;
-}
-
-function validateCronEvery(raw: unknown, where: string): string {
-  if (typeof raw !== 'string' || !raw.trim()) throw new Error(`${where} is five cron fields, or @hourly, @daily, @weekly or @monthly.`);
-  const trimmed = raw.trim();
-  const expr = CRON_WORDS[trimmed] ?? trimmed;
-  const parts = expr.split(/\s+/);
-  if (parts.length !== 5) throw new Error(`${where} "${trimmed}" is not five cron fields: minute, hour, day of month, month, day of week.`);
-  for (let idx = 0; idx < 5; idx++) {
-    const [low, high] = CRON_BOUNDS[idx]!;
-    for (const part of parts[idx]!.split(',')) {
-      const match = /^(\*|(\d{1,2})(?:-(\d{1,2}))?)(?:\/(\d{1,2}))?$/.exec(part);
-      if (!match) throw new Error(`${where} "${trimmed}", field ${idx + 1} "${part}" is invalid.`);
-      const from = match[1] === '*' ? low : Number(match[2]);
-      const to = match[1] === '*' ? high : match[3] !== undefined ? Number(match[3]) : match[4] !== undefined ? high : from;
-      const step = match[4] === undefined ? 1 : Number(match[4]);
-      if (from < low || to > high || from > to || step < 1)
-        throw new Error(`${where} "${trimmed}", field ${idx + 1} "${part}" is outside ${low}-${high}.`);
-    }
-  }
-  return trimmed;
-}
-
-function parseBackgroundRuns(
-  raw: unknown,
-  agents: Record<string, AppAssistantAgent> | undefined,
-  context: AssistantContext,
-  where: string,
-): AppAssistantBackgroundRuns | undefined {
-  if (raw === undefined || raw === false) return undefined;
-  if (raw === true) return { maxConcurrent: DEFAULT_RUN_CONCURRENT, maxSteps: DEFAULT_RUN_STEPS, presets: [], schedules: [], triggers: [] };
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw))
-    throw new Error(`${where} is true, false, or an object: { maxConcurrent, maxSteps, presets, schedules, triggers }.`);
-  const cfg = raw as Record<string, unknown>;
-  for (const key of Object.keys(cfg)) {
-    if (!(BACKGROUND_RUNS_KEYS as readonly string[]).includes(key))
-      throw new Error(`${where} has an unknown key "${key}"; it takes ${BACKGROUND_RUNS_KEYS.join(', ')}.`);
-  }
-  let maxConcurrent = DEFAULT_RUN_CONCURRENT;
-  if (cfg.maxConcurrent !== undefined) {
-    if (!Number.isSafeInteger(cfg.maxConcurrent) || (cfg.maxConcurrent as number) < 1 || (cfg.maxConcurrent as number) > MAX_RUN_CONCURRENT)
-      throw new Error(`${where}.maxConcurrent is a whole number, 1 to ${MAX_RUN_CONCURRENT}.`);
-    maxConcurrent = cfg.maxConcurrent as number;
-  }
-  let maxSteps = DEFAULT_RUN_STEPS;
-  if (cfg.maxSteps !== undefined) {
-    if (!Number.isSafeInteger(cfg.maxSteps) || (cfg.maxSteps as number) < 1 || (cfg.maxSteps as number) > MAX_ASSISTANT_STEPS)
-      throw new Error(`${where}.maxSteps is a whole number of tool rounds, 1 to ${MAX_ASSISTANT_STEPS}.`);
-    maxSteps = cfg.maxSteps as number;
-  }
-  const presets: AppAssistantRunPreset[] = [];
-  if (cfg.presets !== undefined) {
-    if (!Array.isArray(cfg.presets) || cfg.presets.length > MAX_RUN_PRESETS)
-      throw new Error(`${where}.presets is a list of at most ${MAX_RUN_PRESETS} background run presets.`);
-    const seen = new Set<string>();
-    for (let i = 0; i < cfg.presets.length; i++) {
-      const entry = cfg.presets[i];
-      const at = `${where}.presets[${i}]`;
-      if (!entry || typeof entry !== 'object' || Array.isArray(entry))
-        throw new Error(`${at} is an object: { id, label, description?, prompt, agent?, roles? }.`);
-      const p = entry as Record<string, unknown>;
-      for (const key of Object.keys(p)) {
-        if (!(RUN_PRESET_KEYS as readonly string[]).includes(key))
-          throw new Error(`${at} has an unknown key "${key}"; it takes ${RUN_PRESET_KEYS.join(', ')}.`);
-      }
-      if (typeof p.id !== 'string' || !RUN_PRESET_ID.test(p.id))
-        throw new Error(`${at}.id is lowercase letters, digits, hyphens or underscores, starting with a letter.`);
-      if (seen.has(p.id)) throw new Error(`${at}.id duplicates "${p.id}".`);
-      seen.add(p.id);
-      if (typeof p.label !== 'string' || !p.label.trim() || p.label.trim().length > 80)
-        throw new Error(`${at}.label is a non-empty string of at most 80 characters.`);
-      if (p.description !== undefined && (typeof p.description !== 'string' || !p.description.trim() || p.description.trim().length > 240))
-        throw new Error(`${at}.description is a non-empty string of at most 240 characters.`);
-      if (typeof p.prompt !== 'string' || !p.prompt.trim() || p.prompt.trim().length > 2000)
-        throw new Error(`${at}.prompt is a non-empty string of at most 2000 characters.`);
-      let agent: string | undefined;
-      if (p.agent !== undefined) {
-        if (!agents || typeof p.agent !== 'string' || !Object.hasOwn(agents, p.agent))
-          throw new Error(`${at}.agent names "${String(p.agent)}", which is not one of assistant.agents.`);
-        agent = p.agent;
-      }
-      let roles: string[] | undefined;
-      if (p.roles !== undefined) {
-        if (!context.roles) throw new Error(`${at}.roles names roles, and the App declares no "auth" with roles.`);
-        roles = subset(p.roles, context.roles as string[], `${at}.roles`);
-      }
-      presets.push({
-        id: p.id,
-        label: p.label.trim(),
-        ...(p.description !== undefined ? { description: (p.description as string).trim() } : {}),
-        prompt: p.prompt.trim(),
-        ...(agent ? { agent } : {}),
-        ...(roles ? { roles } : {}),
-      });
-    }
-  }
-  const schedules: AppAssistantRunSchedule[] = [];
-  if (cfg.schedules !== undefined) {
-    if (!Array.isArray(cfg.schedules) || cfg.schedules.length > MAX_RUN_SCHEDULES)
-      throw new Error(`${where}.schedules is a list of at most ${MAX_RUN_SCHEDULES} schedules.`);
-    const seen = new Set<string>();
-    for (let i = 0; i < cfg.schedules.length; i++) {
-      const entry = cfg.schedules[i];
-      const at = `${where}.schedules[${i}]`;
-      if (!entry || typeof entry !== 'object' || Array.isArray(entry))
-        throw new Error(`${at} is an object: { id, label, every, prompt, ... }.`);
-      const s = entry as Record<string, unknown>;
-      for (const key of Object.keys(s)) {
-        if (!(RUN_SCHEDULE_KEYS as readonly string[]).includes(key))
-          throw new Error(`${at} has an unknown key "${key}"; it takes ${RUN_SCHEDULE_KEYS.join(', ')}.`);
-      }
-      if (typeof s.id !== 'string' || !RUN_PRESET_ID.test(s.id))
-        throw new Error(`${at}.id is lowercase letters, digits, hyphens or underscores, starting with a letter.`);
-      if (seen.has(s.id)) throw new Error(`${at}.id duplicates "${s.id}".`);
-      seen.add(s.id);
-      if (typeof s.label !== 'string' || !s.label.trim() || s.label.trim().length > 80)
-        throw new Error(`${at}.label is a non-empty string of at most 80 characters.`);
-      if (s.description !== undefined && (typeof s.description !== 'string' || !s.description.trim() || s.description.trim().length > 240))
-        throw new Error(`${at}.description is a non-empty string of at most 240 characters.`);
-      const every = validateCronEvery(s.every, `${at}.every`);
-      let timezone: string | undefined;
-      if (s.timezone !== undefined) {
-        if (typeof s.timezone !== 'string' || !s.timezone.trim()) throw new Error(`${at}.timezone is an IANA time zone name.`);
-        try {
-          new Intl.DateTimeFormat('en-US', { timeZone: s.timezone.trim() });
-        } catch {
-          throw new Error(`${at}.timezone "${s.timezone}" is not an IANA time zone name.`);
-        }
-        timezone = s.timezone.trim();
-      }
-      if (typeof s.prompt !== 'string' || !s.prompt.trim() || s.prompt.trim().length > 2000)
-        throw new Error(`${at}.prompt is a non-empty string of at most 2000 characters.`);
-      let agent: string | undefined;
-      if (s.agent !== undefined) {
-        if (!agents || typeof s.agent !== 'string' || !Object.hasOwn(agents, s.agent))
-          throw new Error(`${at}.agent names "${String(s.agent)}", which is not one of assistant.agents.`);
-        agent = s.agent;
-      }
-      let roles: string[] | undefined;
-      if (s.roles !== undefined) {
-        if (!context.roles) throw new Error(`${at}.roles names roles, and the App declares no "auth" with roles.`);
-        roles = subset(s.roles, context.roles as string[], `${at}.roles`);
-      }
-      if (s.enabled !== undefined && typeof s.enabled !== 'boolean') throw new Error(`${at}.enabled is true or false.`);
-      schedules.push({
-        id: s.id,
-        label: s.label.trim(),
-        ...(s.description !== undefined ? { description: (s.description as string).trim() } : {}),
-        every,
-        ...(timezone ? { timezone } : {}),
-        prompt: s.prompt.trim(),
-        ...(agent ? { agent } : {}),
-        ...(roles ? { roles } : {}),
-        enabled: s.enabled !== false,
-      });
-    }
-  }
-  const triggers: AppAssistantRunTrigger[] = [];
-  if (cfg.triggers !== undefined) {
-    if (!Array.isArray(cfg.triggers) || cfg.triggers.length > MAX_RUN_TRIGGERS)
-      throw new Error(`${where}.triggers is a list of at most ${MAX_RUN_TRIGGERS} triggers.`);
-    const seen = new Set<string>();
-    for (let i = 0; i < cfg.triggers.length; i++) {
-      const entry = cfg.triggers[i];
-      const at = `${where}.triggers[${i}]`;
-      if (!entry || typeof entry !== 'object' || Array.isArray(entry))
-        throw new Error(`${at} is an object: { id, label, resource, prompt, ... }.`);
-      const t = entry as Record<string, unknown>;
-      for (const key of Object.keys(t)) {
-        if (!(RUN_TRIGGER_KEYS as readonly string[]).includes(key))
-          throw new Error(`${at} has an unknown key "${key}"; it takes ${RUN_TRIGGER_KEYS.join(', ')}.`);
-      }
-      if (typeof t.id !== 'string' || !RUN_PRESET_ID.test(t.id))
-        throw new Error(`${at}.id is lowercase letters, digits, hyphens or underscores, starting with a letter.`);
-      if (seen.has(t.id)) throw new Error(`${at}.id duplicates "${t.id}".`);
-      seen.add(t.id);
-      if (typeof t.label !== 'string' || !t.label.trim() || t.label.trim().length > 80)
-        throw new Error(`${at}.label is a non-empty string of at most 80 characters.`);
-      if (t.description !== undefined && (typeof t.description !== 'string' || !t.description.trim() || t.description.trim().length > 240))
-        throw new Error(`${at}.description is a non-empty string of at most 240 characters.`);
-      if (typeof t.resource !== 'string' || !Object.hasOwn(context.actions, t.resource))
-        throw new Error(`${at}.resource names "${String(t.resource)}", which is not a declared resource.`);
-      const on: Array<'create' | 'update'> = t.on === undefined ? ['create'] : subset(t.on, RUN_TRIGGER_EVENTS, `${at}.on`);
-      let fields: string[] | undefined;
-      if (t.fields !== undefined) {
-        if (!Array.isArray(t.fields) || !t.fields.length || t.fields.length > 20)
-          throw new Error(`${at}.fields is a non-empty list of at most 20 field names.`);
-        fields = [];
-        for (const f of t.fields) {
-          if (typeof f !== 'string' || !FIELD_NAME.test(f)) throw new Error(`${at}.fields names invalid column "${String(f)}".`);
-          if (!fields.includes(f)) fields.push(f);
-        }
-      }
-      if (typeof t.prompt !== 'string' || !t.prompt.trim() || t.prompt.trim().length > 2000)
-        throw new Error(`${at}.prompt is a non-empty string of at most 2000 characters.`);
-      let agent: string | undefined;
-      if (t.agent !== undefined) {
-        if (!agents || typeof t.agent !== 'string' || !Object.hasOwn(agents, t.agent))
-          throw new Error(`${at}.agent names "${String(t.agent)}", which is not one of assistant.agents.`);
-        agent = t.agent;
-      }
-      let roles: string[] | undefined;
-      if (t.roles !== undefined) {
-        if (!context.roles) throw new Error(`${at}.roles names roles, and the App declares no "auth" with roles.`);
-        roles = subset(t.roles, context.roles as string[], `${at}.roles`);
-      }
-      if (t.enabled !== undefined && typeof t.enabled !== 'boolean') throw new Error(`${at}.enabled is true or false.`);
-      let cooldownSeconds = DEFAULT_TRIGGER_COOLDOWN;
-      if (t.cooldownSeconds !== undefined) {
-        if (
-          !Number.isSafeInteger(t.cooldownSeconds) ||
-          (t.cooldownSeconds as number) < 0 ||
-          (t.cooldownSeconds as number) > MAX_TRIGGER_COOLDOWN
-        )
-          throw new Error(`${at}.cooldownSeconds is a whole number, 0 to ${MAX_TRIGGER_COOLDOWN}.`);
-        cooldownSeconds = t.cooldownSeconds as number;
-      }
-      triggers.push({
-        id: t.id,
-        label: t.label.trim(),
-        ...(t.description !== undefined ? { description: (t.description as string).trim() } : {}),
-        resource: t.resource,
-        on,
-        ...(fields ? { fields } : {}),
-        prompt: t.prompt.trim(),
-        ...(agent ? { agent } : {}),
-        ...(roles ? { roles } : {}),
-        enabled: t.enabled !== false,
-        cooldownSeconds,
-      });
-    }
-  }
-  return { maxConcurrent, maxSteps, presets, schedules, triggers };
 }
 
 function parseAgents(
@@ -1172,113 +889,6 @@ function parseAutoApproveCommands(raw: unknown, where: string): string[] | undef
   return out;
 }
 
-function parseEvalStringList(raw: unknown, where: string): string[] {
-  if (!Array.isArray(raw) || !raw.length || raw.some((item) => typeof item !== 'string' || !item.trim())) {
-    throw new Error(`${where} is a non-empty list of non-empty strings.`);
-  }
-  return [...new Set((raw as string[]).map((item) => item.trim()))];
-}
-
-function parseEvals(
-  raw: unknown,
-  agents: Record<string, AppAssistantAgent> | undefined,
-  context: AssistantContext,
-  where: string,
-): AppAssistantEvalCase[] | undefined {
-  if (raw === undefined) return undefined;
-  if (!Array.isArray(raw) || !raw.length || raw.length > MAX_EVALS) {
-    throw new Error(`${where} is a list of 1 to ${MAX_EVALS} evaluation cases.`);
-  }
-  const seen = new Set<string>();
-  return raw.map((entry, index) => {
-    const at = `${where}[${index}]`;
-    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
-      throw new Error(`${at} is an object: { id, label, prompt, expect }.`);
-    }
-    const e = entry as Record<string, unknown>;
-    for (const key of Object.keys(e)) {
-      if (!(EVAL_KEYS as readonly string[]).includes(key)) {
-        throw new Error(`${at} has an unknown key "${key}"; an eval case takes ${EVAL_KEYS.join(', ')}.`);
-      }
-    }
-    if (typeof e.id !== 'string' || !RUN_PRESET_ID.test(e.id)) {
-      throw new Error(`${at}.id is a lowercase identifier (letters, digits, hyphens, underscores).`);
-    }
-    if (seen.has(e.id)) throw new Error(`${at}.id "${e.id}" is declared more than once.`);
-    seen.add(e.id);
-    if (typeof e.label !== 'string' || !e.label.trim() || e.label.trim().length > 80) {
-      throw new Error(`${at}.label is a non-empty string up to 80 characters.`);
-    }
-    if (e.description !== undefined && (typeof e.description !== 'string' || !e.description.trim() || e.description.trim().length > 240)) {
-      throw new Error(`${at}.description is a non-empty string up to 240 characters.`);
-    }
-    if (typeof e.prompt !== 'string' || !e.prompt.trim() || e.prompt.trim().length > 2000) {
-      throw new Error(`${at}.prompt is a non-empty string up to 2000 characters.`);
-    }
-    if (e.agent !== undefined) {
-      if (!agents || typeof e.agent !== 'string' || !Object.hasOwn(agents, e.agent)) {
-        throw new Error(`${at}.agent names "${String(e.agent)}", which is not one of assistant.agents.`);
-      }
-    }
-    let evalRoles: string[] | undefined;
-    if (e.roles !== undefined) {
-      if (!context.roles) throw new Error(`${at}.roles names roles, and the App declares no "auth" with roles.`);
-      evalRoles = subset(e.roles, context.roles as string[], `${at}.roles`);
-    }
-    if (!e.expect || typeof e.expect !== 'object' || Array.isArray(e.expect)) {
-      throw new Error(`${at}.expect is an object declaring at least one expectation.`);
-    }
-    const ex = e.expect as Record<string, unknown>;
-    for (const key of Object.keys(ex)) {
-      if (!(EVAL_EXPECT_KEYS as readonly string[]).includes(key)) {
-        throw new Error(`${at}.expect has an unknown key "${key}"; it takes ${EVAL_EXPECT_KEYS.join(', ')}.`);
-      }
-    }
-    const expect: AppAssistantEvalExpect = {};
-    if (ex.answerMatches !== undefined) {
-      if (typeof ex.answerMatches !== 'string' || !ex.answerMatches.trim()) {
-        throw new Error(`${at}.expect.answerMatches is a non-empty string.`);
-      }
-      expect.answerMatches = ex.answerMatches.trim();
-    }
-    if (ex.expectedTools !== undefined) expect.expectedTools = parseEvalStringList(ex.expectedTools, `${at}.expect.expectedTools`);
-    if (ex.forbiddenTools !== undefined) expect.forbiddenTools = parseEvalStringList(ex.forbiddenTools, `${at}.expect.forbiddenTools`);
-    if (ex.expectedBlocks !== undefined) expect.expectedBlocks = parseEvalStringList(ex.expectedBlocks, `${at}.expect.expectedBlocks`);
-    if (ex.expectCitations !== undefined) {
-      if (typeof ex.expectCitations !== 'boolean') throw new Error(`${at}.expect.expectCitations is true or false.`);
-      expect.expectCitations = ex.expectCitations;
-    }
-    if (ex.expectReasoning !== undefined) {
-      if (typeof ex.expectReasoning !== 'boolean') throw new Error(`${at}.expect.expectReasoning is true or false.`);
-      expect.expectReasoning = ex.expectReasoning;
-    }
-    if (ex.maxTokens !== undefined) {
-      if (typeof ex.maxTokens !== 'number' || !Number.isInteger(ex.maxTokens) || ex.maxTokens < 1) {
-        throw new Error(`${at}.expect.maxTokens is a positive integer.`);
-      }
-      expect.maxTokens = ex.maxTokens;
-    }
-    if (ex.maxSteps !== undefined) {
-      if (typeof ex.maxSteps !== 'number' || !Number.isInteger(ex.maxSteps) || ex.maxSteps < 1 || ex.maxSteps > 32) {
-        throw new Error(`${at}.expect.maxSteps is an integer from 1 to 32.`);
-      }
-      expect.maxSteps = ex.maxSteps;
-    }
-    if (!Object.keys(expect).length) {
-      throw new Error(`${at}.expect declares at least one expectation.`);
-    }
-    return {
-      id: e.id,
-      label: e.label.trim(),
-      ...(e.description === undefined ? {} : { description: (e.description as string).trim() }),
-      prompt: e.prompt.trim(),
-      ...(e.agent === undefined ? {} : { agent: e.agent as string }),
-      ...(evalRoles ? { roles: evalRoles } : {}),
-      expect,
-    };
-  });
-}
-
 function nameList(raw: unknown, known: (name: string) => boolean, where: string, what: string, unknown: string): string[] {
   if (!Array.isArray(raw) || !raw.length || raw.some((name) => typeof name !== 'string' || !name))
     throw new Error(`${where} is a non-empty list of ${what}.`);
@@ -1367,352 +977,15 @@ function parseStarters(
   return starters;
 }
 
-/**
- * The starters a person holding `roles` is offered, as they are served: one for other roles is left out, and the
- * rest carry no role list (which roles an App has is not the browser's to know). One that named only roles is a bare
- * line again, offered everywhere.
- */
-export function startersFor(
-  starters: readonly (string | AssistantStarter)[] | undefined,
-  roles: readonly string[],
-): Array<string | AssistantStarter> {
-  return (starters ?? []).flatMap((starter): Array<string | AssistantStarter> => {
-    if (typeof starter === 'string' || !starter.roles) return [starter];
-    if (!starter.roles.some((role) => roles.includes(role))) return [];
-    const { roles: _roles, ...rest } = starter;
-    return [rest.views || rest.records ? rest : rest.text];
-  });
-}
-
-/** Where the person is, as the starters read it: the view that is the room, the table of the record that is open. */
-interface StarterPlace {
-  view?: string;
-  record?: string;
-}
-
-/** The starters offered here, in the App's order: every bare line, and a scoped one where its view or record is. */
-export function startersHere(starters: readonly (string | AssistantStarter)[] | undefined, here: StarterPlace): string[] {
-  return (starters ?? []).flatMap((starter) => {
-    if (typeof starter === 'string') return [starter];
-    const offered =
-      (here.view !== undefined && starter.views?.includes(here.view)) ||
-      (here.record !== undefined && starter.records?.includes(here.record));
-    return offered ? [starter.text] : [];
-  });
-}
-
-/** Whether a person holding `roles` may use `agent`: an agent without `roles` is offered to everyone who may open the assistant. */
-function agentAllowedFor(agent: Pick<AppAssistantAgent, 'roles'>, roles: readonly string[]): boolean {
-  return !agent.roles || agent.roles.some((role) => roles.includes(role));
-}
-
-/**
- * The agents a person holding `roles` is offered, as they are served: agents for other roles are left out, each agent's
- * `starters` are filtered for `roles`, `subagents` only name accessible sibling agents, and `roles` itself is never sent.
- */
-export function agentsFor(
-  agents: ReadonlyArray<ServedAssistantAgent & { roles?: readonly string[] }> | undefined,
-  roles: readonly string[],
-): ServedAssistantAgent[] {
-  if (!agents?.length) return [];
-  const accessible = agents.filter((agent) => !agent.roles || agent.roles.some((role) => roles.includes(role)));
-  const ids = new Set(accessible.map((agent) => agent.id));
-  return accessible.map(({ roles: _roles, starters, subagents, ...rest }) => {
-    const theirs = startersFor(starters, roles);
-    const allowedSubs = subagents?.filter((id) => ids.has(id));
-    return {
-      ...rest,
-      ...(theirs.length ? { starters: theirs } : {}),
-      ...(allowedSubs?.length ? { subagents: allowedSubs } : {}),
-    };
-  });
-}
-
-/** Whether a viewer holding `roles` may write or delete `'app'`-scoped shared memories. */
-export function canWriteSharedMemory(memory: AppAssistantMemory | undefined, roles: readonly string[]): boolean {
-  if (!memory || !memory.scopes.includes('app')) return false;
-  return !memory.sharedRoles || memory.sharedRoles.some((role) => roles.includes(role));
-}
-
-/** Viewer-safe memory capability summary for `/api/app` (never leaks `sharedRoles`). */
-export function memoryFor(
-  memory: (ServedAssistantMemory & { sharedRoles?: readonly string[] }) | undefined,
-  roles: readonly string[],
-): ServedAssistantMemory | undefined {
-  if (!memory) return undefined;
-  const { sharedRoles, ...rest } = memory;
-  const writable = memory.scopes.includes('app') && (!sharedRoles || sharedRoles.some((role) => roles.includes(role)));
-  return { ...rest, ...(writable ? { canWriteShared: true } : {}) };
-}
-
-/** Viewer-safe knowledge source summaries for `/api/app` (filters by `roles` and strips `roles`). */
-export function knowledgeFor(
-  knowledge: ReadonlyArray<ServedAssistantKnowledge & { roles?: readonly string[] }> | undefined,
-  roles: readonly string[],
-): ServedAssistantKnowledge[] {
-  if (!knowledge?.length) return [];
-  return knowledge
-    .filter((source) => !source.roles || source.roles.some((role) => roles.includes(role)))
-    .map(({ roles: _roles, ...rest }) => rest);
-}
-
-/** Viewer-safe background runs capability for `/api/app` (filters presets/schedules/triggers by `roles` and strips `roles`). */
-export function backgroundRunsFor(
-  runs:
-    | (Omit<ServedAssistantBackgroundRuns, 'presets' | 'schedules' | 'triggers'> & {
-        presets: ReadonlyArray<ServedAssistantBackgroundRuns['presets'][number] & { roles?: readonly string[] }>;
-        schedules?: ReadonlyArray<NonNullable<ServedAssistantBackgroundRuns['schedules']>[number] & { roles?: readonly string[] }>;
-        triggers?: ReadonlyArray<NonNullable<ServedAssistantBackgroundRuns['triggers']>[number] & { roles?: readonly string[] }>;
-      })
-    | undefined,
-  roles: readonly string[],
-): ServedAssistantBackgroundRuns | undefined {
-  if (!runs) return undefined;
-  const schedules = (runs.schedules ?? [])
-    .filter((each) => !each.roles || each.roles.some((role) => roles.includes(role)))
-    .map(({ roles: _roles, ...rest }) => rest);
-  const triggers = (runs.triggers ?? [])
-    .filter((each) => !each.roles || each.roles.some((role) => roles.includes(role)))
-    .map(({ roles: _roles, ...rest }) => rest);
-  return {
-    maxConcurrent: runs.maxConcurrent,
-    maxSteps: runs.maxSteps,
-    presets: runs.presets
-      .filter((preset) => !preset.roles || preset.roles.some((role) => roles.includes(role)))
-      .map(({ roles: _roles, ...rest }) => rest),
-    ...(schedules.length ? { schedules } : {}),
-    ...(triggers.length ? { triggers } : {}),
-  };
-}
-
-/** Viewer-safe eval cases for `/api/app` (filters by `roles` and strips `roles`). */
-export function evalsFor(
-  evals: ReadonlyArray<ServedAssistantEvalCase & { roles?: readonly string[] }> | undefined,
-  roles: readonly string[],
-): ServedAssistantEvalCase[] {
-  if (!evals?.length) return [];
-  return evals.filter((each) => !each.roles || each.roles.some((role) => roles.includes(role))).map(({ roles: _roles, ...rest }) => rest);
-}
-
-const minDefined = (a: number | undefined, b: number | undefined): number | undefined =>
-  a === undefined ? b : b === undefined ? a : Math.min(a, b);
-
-function filterKnowledge(
-  knowledge: Record<string, AppAssistantKnowledgeSource> | undefined,
-  viewerRoles: readonly string[] | undefined,
-  agentKeys?: readonly string[],
-): Record<string, AppAssistantKnowledgeSource> | undefined {
-  if (!knowledge) return undefined;
-  const entries = Object.entries(knowledge).filter(([id, source]) => {
-    if (agentKeys && !agentKeys.includes(id)) return false;
-    if (viewerRoles && source.roles && !source.roles.some((role) => viewerRoles.includes(role))) return false;
-    return true;
-  });
-  return entries.length ? Object.fromEntries(entries) : undefined;
-}
-
-function filterExternalTools(
-  tools: Record<string, AppAssistantExternalTool> | undefined,
-  viewerRoles: readonly string[] | undefined,
-): Record<string, AppAssistantExternalTool> | undefined {
-  if (!tools) return undefined;
-  const entries = Object.entries(tools).filter(([, tool]) => {
-    if (viewerRoles && tool.roles && !tool.roles.some((role) => viewerRoles.includes(role))) return false;
-    return true;
-  });
-  return entries.length ? Object.fromEntries(entries) : undefined;
-}
-
-/**
- * Resolve an active named agent onto the App's base assistant definition, strictly narrowing authority and budgets.
- * Returns `{ assistant: base }` (with role-filtered knowledge sources) when the App declares no `agents`. Throws an
- * error if `agentId` is explicitly requested and does not exist or is not permitted for `viewerRoles`.
- */
-function filterMcpServers(
-  servers: Record<string, AppAssistantMcpServer> | undefined,
-  viewerRoles?: readonly string[],
-): Record<string, AppAssistantMcpServer> | undefined {
-  if (!servers) return undefined;
-  const entries = Object.entries(servers).filter(
-    ([, srv]) => !srv.roles || !viewerRoles || viewerRoles.some((r) => srv.roles!.includes(r)),
-  );
-  return entries.length ? Object.fromEntries(entries) : undefined;
-}
-
-function filterSkills(
-  skills: Record<string, AppAssistantSkill> | undefined,
-  viewerRoles?: readonly string[],
-  subsetIds?: readonly string[],
-): Record<string, AppAssistantSkill> | undefined {
-  if (!skills) return undefined;
-  const entries = Object.entries(skills).filter(
-    ([id, skill]) =>
-      (!subsetIds || subsetIds.includes(id)) && (!skill.roles || !viewerRoles || viewerRoles.some((r) => skill.roles!.includes(r))),
-  );
-  return entries.length ? Object.fromEntries(entries) : undefined;
-}
-
-function roleInstructionLines(
-  roleInstructions: Record<string, string> | undefined,
-  viewerRoles: readonly string[] | undefined,
-): string | undefined {
-  if (!roleInstructions || !viewerRoles?.length) return undefined;
-  const matched = Object.entries(roleInstructions)
-    .filter(([role]) => viewerRoles.includes(role))
-    .map(([role, text]) => `Role guidance (${role}): ${text}`);
-  return matched.length ? matched.join('\n') : undefined;
-}
-
-/** Whether a named business command is explicitly allowlisted for direct execution under the viewer's own grants. */
-export function isAutoApprovedCommand(
-  assistant: Pick<AppAssistant, 'autoApproveCommands'>,
-  resource: string,
-  actionId: string,
-  commandId: string | undefined,
-): boolean {
-  const list = assistant.autoApproveCommands;
-  if (!list?.length || !commandId) return false;
-  return list.includes(commandId) || list.includes(`${resource}.${actionId}`);
-}
-
-export function resolveAgentAssistant(
-  base: AppAssistant,
-  agentId: string | undefined,
-  viewerRoles?: readonly string[],
-): { assistant: AppAssistant; agent?: AppAssistantAgent } {
-  const filteredExternal = filterExternalTools(base.externalTools, viewerRoles);
-  const filteredMcp = filterMcpServers(base.mcpServers, viewerRoles);
-  const roleGuidance = roleInstructionLines(base.roleInstructions, viewerRoles);
-  const readOnlyExternalOf = (tools: readonly string[], external: typeof filteredExternal) => {
-    if (!external || tools.includes('run')) return external;
-    const kept = Object.fromEntries(Object.entries(external).filter(([, entry]) => entry.access !== 'write'));
-    return Object.keys(kept).length ? kept : undefined;
-  };
-  const readOnlyMcpOf = (tools: readonly string[], servers: typeof filteredMcp) => {
-    if (!servers || tools.includes('run')) return servers;
-    const kept = Object.fromEntries(Object.entries(servers).filter(([, entry]) => entry.defaultAccess !== 'write'));
-    return Object.keys(kept).length ? kept : undefined;
-  };
-  if (!base.agents || !Object.keys(base.agents).length) {
-    if (agentId !== undefined) throw new Error('This assistant does not declare named agents.');
-    const filteredKnowledge = filterKnowledge(base.knowledge, viewerRoles);
-    const filteredSkills = filterSkills(base.skills, viewerRoles);
-    const mergedInstructions = [base.instructions, roleGuidance].filter(Boolean).join('\n\n') || undefined;
-    const scopedExternal = readOnlyExternalOf(base.tools, filteredExternal);
-    const scopedMcp = readOnlyMcpOf(base.tools, filteredMcp);
-    if (
-      mergedInstructions === base.instructions &&
-      filteredKnowledge === base.knowledge &&
-      scopedExternal === base.externalTools &&
-      scopedMcp === base.mcpServers &&
-      filteredSkills === base.skills
-    )
-      return { assistant: base };
-    return {
-      assistant: {
-        ...base,
-        ...(mergedInstructions ? { instructions: mergedInstructions } : {}),
-        ...(filteredKnowledge ? { knowledge: filteredKnowledge } : { knowledge: undefined }),
-        ...(scopedExternal ? { externalTools: scopedExternal } : { externalTools: undefined }),
-        ...(scopedMcp ? { mcpServers: scopedMcp } : { mcpServers: undefined }),
-        ...(filteredSkills ? { skills: filteredSkills } : { skills: undefined }),
-      },
-    };
-  }
-  const roles = viewerRoles ?? [];
-  const allowedEntries = Object.values(base.agents).filter((each) => (viewerRoles ? agentAllowedFor(each, roles) : true));
-  let agent: AppAssistantAgent | undefined;
-  if (agentId !== undefined) {
-    const candidate = base.agents[agentId];
-    if (!candidate || (viewerRoles && !agentAllowedFor(candidate, roles))) {
-      throw new Error(`Agent "${agentId}" is not available to you here.`);
-    }
-    agent = candidate;
-  } else {
-    const fallback = base.defaultAgent ? base.agents[base.defaultAgent] : undefined;
-    agent = fallback && (!viewerRoles || agentAllowedFor(fallback, roles)) ? fallback : allowedEntries[0];
-  }
-  if (!agent) {
-    const filteredKnowledge = filterKnowledge(base.knowledge, viewerRoles);
-    const filteredSkills = filterSkills(base.skills, viewerRoles);
-    const mergedInstructions = [base.instructions, roleGuidance].filter(Boolean).join('\n\n') || undefined;
-    const scopedExternal = readOnlyExternalOf(base.tools, filteredExternal);
-    const scopedMcp = readOnlyMcpOf(base.tools, filteredMcp);
-    return {
-      assistant: {
-        ...base,
-        ...(mergedInstructions ? { instructions: mergedInstructions } : {}),
-        ...(filteredKnowledge ? { knowledge: filteredKnowledge } : { knowledge: undefined }),
-        ...(scopedExternal ? { externalTools: scopedExternal } : { externalTools: undefined }),
-        ...(scopedMcp ? { mcpServers: scopedMcp } : { mcpServers: undefined }),
-        ...(filteredSkills ? { skills: filteredSkills } : { skills: undefined }),
-      },
-    };
-  }
-  const tools = agent.tools ? base.tools.filter((tool) => agent.tools!.includes(tool)) : base.tools;
-  const blocks = agent.blocks ? base.blocks.filter((block) => agent.blocks!.includes(block)) : base.blocks;
-  const exclude = [...new Set([...base.exclude, ...(agent.exclude ?? [])])];
-  const customBlocks =
-    base.customBlocks && agent.customBlocks
-      ? Object.fromEntries(Object.entries(base.customBlocks).filter(([name]) => agent.customBlocks!.includes(name)))
-      : base.customBlocks;
-  const memory = agent.memory === false ? undefined : base.memory;
-  const knowledge = filterKnowledge(base.knowledge, viewerRoles, agent.knowledge);
-  const skills = filterSkills(base.skills, viewerRoles, agent.skills);
-  const scopedExternal = readOnlyExternalOf(tools, filteredExternal);
-  const scopedMcp = readOnlyMcpOf(tools, filteredMcp);
-  const instructions = [base.instructions, roleGuidance, agent.instructions].filter(Boolean).join('\n\n') || undefined;
-  const limits: AssistantLimits = {
-    ...(minDefined(base.limits.tokensPerTurn, agent.limits?.tokensPerTurn) !== undefined
-      ? { tokensPerTurn: minDefined(base.limits.tokensPerTurn, agent.limits?.tokensPerTurn) }
-      : {}),
-    ...(minDefined(base.limits.tokensPerPersonPerDay, agent.limits?.tokensPerPersonPerDay) !== undefined
-      ? { tokensPerPersonPerDay: minDefined(base.limits.tokensPerPersonPerDay, agent.limits?.tokensPerPersonPerDay) }
-      : {}),
-    ...(minDefined(base.limits.tokensPerDay, agent.limits?.tokensPerDay) !== undefined
-      ? { tokensPerDay: minDefined(base.limits.tokensPerDay, agent.limits?.tokensPerDay) }
-      : {}),
-    ...(minDefined(base.limits.usdPerPersonPerDay, agent.limits?.usdPerPersonPerDay) !== undefined
-      ? { usdPerPersonPerDay: minDefined(base.limits.usdPerPersonPerDay, agent.limits?.usdPerPersonPerDay) }
-      : {}),
-    ...(minDefined(base.limits.usdPerTenantPerDay, agent.limits?.usdPerTenantPerDay) !== undefined
-      ? { usdPerTenantPerDay: minDefined(base.limits.usdPerTenantPerDay, agent.limits?.usdPerTenantPerDay) }
-      : {}),
-    ...(minDefined(base.limits.usdPerDay, agent.limits?.usdPerDay) !== undefined
-      ? { usdPerDay: minDefined(base.limits.usdPerDay, agent.limits?.usdPerDay) }
-      : {}),
-    ...(minDefined(base.limits.steps, agent.limits?.steps) !== undefined
-      ? { steps: minDefined(base.limits.steps, agent.limits?.steps) }
-      : {}),
-  };
-  const accessibleSubagents = agent.subagents?.filter((id) => {
-    const target = base.agents?.[id];
-    return Boolean(target && (!viewerRoles || agentAllowedFor(target, roles)));
-  });
-  const resolvedAgent: AppAssistantAgent = {
-    ...agent,
-    ...(accessibleSubagents?.length ? { subagents: accessibleSubagents } : { subagents: undefined }),
-  };
-  return {
-    agent: resolvedAgent,
-    assistant: {
-      ...base,
-      ...(instructions ? { instructions } : {}),
-      model: agent.model ?? base.model,
-      ...((agent.provider ?? base.provider) ? { provider: agent.provider ?? base.provider } : {}),
-      ...((agent.fallbackModels ?? base.fallbackModels) ? { fallbackModels: agent.fallbackModels ?? base.fallbackModels } : {}),
-      ...((agent.effort ?? base.effort) ? { effort: agent.effort ?? base.effort } : {}),
-      starters: agent.starters ?? base.starters,
-      tools,
-      blocks,
-      exclude,
-      limits,
-      ...(customBlocks && Object.keys(customBlocks).length ? { customBlocks } : { customBlocks: undefined }),
-      ...(memory ? { memory } : { memory: undefined }),
-      ...(knowledge ? { knowledge } : { knowledge: undefined }),
-      ...(scopedExternal ? { externalTools: scopedExternal } : { externalTools: undefined }),
-      ...(scopedMcp ? { mcpServers: scopedMcp } : { mcpServers: undefined }),
-      ...(skills ? { skills } : { skills: undefined }),
-    },
-  };
-}
+export {
+  agentsFor,
+  backgroundRunsFor,
+  canWriteSharedMemory,
+  evalsFor,
+  isAutoApprovedCommand,
+  knowledgeFor,
+  memoryFor,
+  resolveAgentAssistant,
+  startersFor,
+  startersHere,
+} from './appAssistantRuntime.js';

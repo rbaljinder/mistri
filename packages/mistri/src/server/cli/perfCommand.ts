@@ -16,6 +16,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { probeMysqlReplicaLag } from '@mistriwork/engine/adapters/mysqlPool.js';
 import { withPostgresClient } from '@mistriwork/engine/adapters/postgresMaintenance.js';
 import { lagTolerantReads, ReplicaSet } from '@mistriwork/engine/adapters/replicas.js';
 import { readSqliteScopeCatalog } from '@mistriwork/engine/adapters/scoped/sqliteScopeCatalog.js';
@@ -264,8 +265,25 @@ async function probePostgresReplicaLag(url: string): Promise<ReplicaLagProbeSamp
   });
 }
 
+async function probeReplicaLagByDialect(url: string): Promise<ReplicaLagProbeSample> {
+  if (/^postgres(ql)?:\/\//i.test(url)) return probePostgresReplicaLag(url);
+  if (/^(?:mysql|mariadb):\/\//i.test(url)) return probeMysqlReplicaLag(url);
+  if (/^(?:mssql|sqlserver):\/\//i.test(url)) {
+    throw new Error(
+      'SQL Server read-replica lag probing requires an Availability Group DMV query; pass a custom probe or use SQL Server AG monitoring.',
+    );
+  }
+  if (/^clickhouses?:\/\//i.test(url)) {
+    throw new Error('ClickHouse uses MergeTree replication (system.replicas) rather than WAL streaming replicas.');
+  }
+  if (/^(?:sqlite|duckdb):/i.test(url) || /\.(?:db|sqlite|sqlite3|duckdb|parquet|csv|tsv|jsonl|ndjson)$/i.test(url)) {
+    throw new Error('Embedded/file databases (SQLite, DuckDB) do not have streaming read replicas.');
+  }
+  return probePostgresReplicaLag(url);
+}
+
 /**
- * Probe one or more read replicas for WAL replay lag and verify whether each
+ * Probe one or more read replicas for replication lag and verify whether each
  * satisfies `maxLagBytes` and is eligible for lag-tolerant read routing via `ReplicaSet`.
  */
 export async function runReplicaLagCheck(options: ReplicaLagCheckOptions): Promise<ReplicaLagCheckResult> {
@@ -273,7 +291,7 @@ export async function runReplicaLagCheck(options: ReplicaLagCheckOptions): Promi
   if (!Number.isSafeInteger(maxLagBytes) || maxLagBytes < 0) {
     throw new Error('maxLagBytes must be a non-negative integer.');
   }
-  const probe = options.probe ?? ((url) => probePostgresReplicaLag(url));
+  const probe = options.probe ?? ((url) => probeReplicaLagByDialect(url));
   const entries: ReplicaLagEntry[] = [];
 
   for (let i = 0; i < options.replicas.length; i++) {
