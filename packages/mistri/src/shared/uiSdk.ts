@@ -163,6 +163,7 @@ const PAGE_ONLY = [
   'defineLayout',
   'defineSurface',
   'useAddressState',
+  'CollaborativeRichText',
   'CommandForm',
   'CommandButton',
   'ActionButton',

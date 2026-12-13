@@ -230,6 +230,28 @@ export default defineRoute({
 `,
     );
 
+    await writeFile(
+      join(dir, 'routes', 'draft.route.ts'),
+      `import { createRichTextSync, defineRoute } from ${JSON.stringify(COMMANDS_IMPORT)};
+const drafts = new Map();
+const sync = createRichTextSync({
+  async read(room) { return drafts.get(room); },
+  async compareAndSet(room, expected, next) {
+    if ((drafts.get(room)?.version ?? null) !== expected) return false;
+    drafts.set(room, next);
+    return true;
+  },
+});
+export default defineRoute({
+  methods: ['POST'],
+  auth: 'signedIn',
+  handle(ctx) {
+    return sync(ctx, ctx.actor.roles.includes('admin') ? { room: 'editorial', name: 'Editor' } : null);
+  },
+});
+`,
+    );
+
     // Dedicated defineWebhook with built-in timing-safe HMAC-SHA256 verification + command execution
     await writeFile(
       join(dir, 'routes', 'webhooks', 'cms.route.ts'),
@@ -279,7 +301,7 @@ export default defineMiddleware({
     );
 
     const loaded = await loadApp(dir);
-    assert.equal(loaded.routes?.length, 6);
+    assert.equal(loaded.routes?.length, 7);
     assert.ok(loaded.middleware);
     // Verify authority report attests routes, webhook, middleware, and external redirect origin
     const report = loaded.authority?.report ?? '';
@@ -418,6 +440,13 @@ export default defineMiddleware({
 
       assert.equal((await fetch(`${baseUrl}/about`)).headers.get('x-mistri-cache'), 'HIT');
 
+      const draft = (client: number) =>
+        fetch(`${baseUrl}/draft`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', origin: baseUrl },
+          body: JSON.stringify({ client, name: 'Ignored' }),
+        });
+      assert.equal((await draft(1)).status, 401);
       const unauth = await fetch(`${baseUrl}/revalidate`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', origin: baseUrl },
@@ -442,6 +471,12 @@ export default defineMiddleware({
       assert.equal(ok.status, 200);
       assert.deepEqual(await ok.json(), { revalidated: ['editorial'], by: 'u-admin' });
 
+      const joined = await draft(1);
+      assert.equal(joined.status, 200);
+      assert.equal((await joined.json()).name, 'Editor');
+      assert.equal((await (await draft(2)).json()).peers[0].name, 'Editor');
+      currentSession = { id: 'u-admin', role: 'member' };
+      assert.equal((await draft(1)).status, 403);
       currentSession = null;
       const aboutAfter = await fetch(`${baseUrl}/about`);
       assert.equal(aboutAfter.status, 200);
