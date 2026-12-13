@@ -1,4 +1,5 @@
 /** Multi-lane drag-and-drop Kanban board with WIP limits, priority tags, and lane collapse. */
+import { activatesCard } from './cardActivation.js';
 import { Icon } from '../Icon.js';
 import { Avatar, AvatarFallback, AvatarImage } from '@ui-sdk/react/avatar';
 import { Button } from '@ui-sdk/react/button';
@@ -600,13 +601,7 @@ export function KanbanBoard({
                   value={card.id}
                   className="nx-kanban-card"
                   onClick={(e) => {
-                    if (!onCardClick) return;
-                    if (
-                      (e.target as HTMLElement).closest(
-                        'button, input, a, select, label, textarea, [role="button"], [contenteditable="true"]',
-                      )
-                    )
-                      return;
+                    if (!onCardClick || !activatesCard(e)) return;
                     onCardClick(card);
                   }}
                 >

@@ -141,6 +141,12 @@ Use `onCreateRequest(columnId, title)` for a host that assigns IDs. Update the c
 
 The default frame stays embedded. Lanes stay capped and stack on small screens unless configured above. Content height lets the document scroll. The scroll option keeps a single row of lanes on phones. Existing cards use the compact layout by default.
 
+## Browse a workspace
+
+Use `CardGridView` with `gridHeight="content"` to let the page scroll through a portfolio. The default grid retains its own scroll area. Supply `item.footer` for a custom footer such as a progress bar and a team summary. It replaces the assignee and meta row. Buttons and links in a card act independently of `onCardClick`. A supplied toolbar stays visible when a filter returns zero items.
+
+For a list with a reading pane, use the item form of `SplitView`. Pass `height` to size it to the available space. Without it the default height limits apply. Built-in search hides a filtered-out detail and restores it when the record reappears, unless the reader picked another result.
+
 ## Choose a picker
 
 `@mistriwork/ui` and `@mistriwork/mistri/primitives` ship 16 selection and value pickers; pick the narrowest one that matches how the reader chooses:

@@ -878,6 +878,8 @@ export interface CardGridItem<T = unknown> {
     tags?: ReadonlyArray<CardGridTag>;
     assignee?: CardGridAssignee;
     meta?: ReactNode;
+    /** Full-width footer replacing the default assignee and meta row. */
+    footer?: ReactNode;
     actions?: ReadonlyArray<MenuEntry>;
     tone?: Tone;
     data?: T;
@@ -886,6 +888,8 @@ export interface CardGridItem<T = unknown> {
 export interface CardGridViewProps<T = unknown> {
     items: ReadonlyArray<CardGridItem<T>>;
     columns?: CardGridColumns;
+    /** Let the page scroll through every card instead of bounding the grid. */
+    gridHeight?: 'bounded' | 'content';
     selectable?: boolean;
     selectedIds?: ReadonlyArray<string>;
     defaultSelectedIds?: ReadonlyArray<string>;
