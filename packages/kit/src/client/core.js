@@ -164,7 +164,7 @@ export async function api(path, ...args) {
   return sent(
     path,
     /** @type {Record<string, unknown> | undefined} */ (args[0]),
-    undefined,
+    args[2] === 'online-only' ? { 'x-mistri-online-only': '1' } : undefined,
     /** @type {AbortSignal | undefined} */ (args[1]),
   );
 }

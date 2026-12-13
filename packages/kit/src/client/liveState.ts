@@ -352,14 +352,28 @@ export function subscribePresenceFrames(listener: (frame: LivePresenceFrame) => 
 
 let tabIdValue: string | undefined;
 
-/** Stable per-tab identifier shared between `/api/live` and `/api/live/presence`. */
+function randomId() {
+  return typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/** Distinguish a delayed disconnect from the page that replaced it. */
+export const liveDocumentId = randomId();
+
+/** sessionStorage may be copied to a new tab. Only reloads inherit the stored identity. */
 export function liveTabId(): string {
   if (!tabIdValue) {
-    const random =
-      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-        ? crypto.randomUUID()
-        : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-    tabIdValue = `tab-${random}`;
+    tabIdValue = `tab-${randomId()}`;
+    try {
+      const key = 'mistri:live-tab';
+      const navigation = performance.getEntriesByType?.('navigation')[0] as PerformanceNavigationTiming | undefined;
+      const previous = navigation?.type === 'reload' ? sessionStorage.getItem(key) : null;
+      if (previous && /^tab-[a-z0-9-]{4,100}$/i.test(previous)) tabIdValue = previous;
+      sessionStorage.setItem(key, tabIdValue);
+    } catch {
+      // Private mode or no DOM. The previous heartbeat will expire normally.
+    }
   }
   return tabIdValue;
 }

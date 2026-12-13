@@ -16,6 +16,7 @@ import { shell } from './shellMode.js';
 type OpenPeek = (tableId: string, key: Record<string, unknown>, label: string, mode?: 'drawer' | 'modal') => void;
 
 type CommandOutcome =
+  | { status: 'queued'; queueId: string; requestKey: string; message: string }
   | { status: 'applied'; message?: string; output?: unknown }
   | { status: 'refused'; message: string }
   | { status: 'closed' }
@@ -30,12 +31,12 @@ interface CommandHandle {
   run(
     key: Readonly<Record<string, unknown>>,
     input?: Readonly<Record<string, unknown>>,
-    options?: { label?: string; challenge?: string; attempt?: string; quiet?: boolean },
+    options?: { offline?: 'reject'; label?: string; challenge?: string; attempt?: string; quiet?: boolean },
   ): Promise<CommandOutcome>;
   open(
     key: Readonly<Record<string, unknown>>,
     input?: Readonly<Record<string, unknown>>,
-    options?: { label?: string; attempt?: string },
+    options?: { offline?: 'reject'; label?: string; attempt?: string },
   ): Promise<CommandOutcome>;
   choices?(field: string): ReadonlyArray<{ value: string | number | boolean; label: string }> | undefined;
 }
@@ -55,6 +56,7 @@ interface FormHandle {
   ): Promise<
     | { status: 'done'; message?: string }
     | { status: 'received'; reference: string; message?: string }
+    | { status: 'queued'; queueId: string; requestKey: string; message: string }
     | { status: 'processing'; message: string }
     | { status: 'saved'; saved: readonly string[] }
     | { status: 'closed' }

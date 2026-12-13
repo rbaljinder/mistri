@@ -210,6 +210,8 @@ async function handleScopedPresence(input: ScopedPresenceRequest): Promise<void>
   const table = parseToken(body.table, 'table');
   const recordKey = parseRecordKey(body.key);
   const mode = parseMode(body.mode);
+  const documentId = req.headers['x-mistri-document'];
+  const document = documentId ? { documentId: parseToken(documentId, 'documentId') } : {};
   const tabId = parseToken(body.tabId, 'tabId');
   if (!(await canReadTable(table))) {
     writePresenceJson(res, 403, { error: 'You do not have permission to view this resource.' }, headers);
@@ -221,9 +223,10 @@ async function handleScopedPresence(input: ScopedPresenceRequest): Promise<void>
   }
 
   if (mode === 'leave') {
-    registry.leave({ appId: app.id, scopeKey, accountId: accountId.trim(), tabId, table, recordKey });
+    registry.leave({ ...document, appId: app.id, scopeKey, accountId: accountId.trim(), tabId, table, recordKey });
   } else {
     registry.heartbeat({
+      ...document,
       appId: app.id,
       scopeKey,
       table,

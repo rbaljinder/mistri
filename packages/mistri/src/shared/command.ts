@@ -64,6 +64,7 @@ const fail = (where: string, reason: string): never => {
  * here — so an input is declared once, where the handler reads it.
  */
 export interface CommandCatalogEntry {
+  readonly offline?: 'reject';
   readonly enabledBy?: import('../../schema/command.js').AppFlagGate;
   /** The contract's version: authority.lock's, 1 until a breaking change is bumped. */
   readonly version: number;
@@ -163,6 +164,7 @@ export function parseCommandReference(raw: unknown, where: string): AppCommandRe
     target: entry.target,
     ...(entry.targets === 'many' ? { targets: 'many' as const } : {}),
     ...(entry.realm === undefined ? {} : { realm: entry.realm }),
+    ...(entry.offline ? { offline: entry.offline } : {}),
     ...commandGate(entry),
     input: served(entry.input),
     ...(entry.rules?.length ? { rules: structuredClone(entry.rules) as DraftRule[] } : {}),
@@ -187,6 +189,7 @@ export function parseImportCommandReference(
     target: entry.target,
     targets: 'none' as const,
     ...(entry.realm === undefined ? {} : { realm: entry.realm }),
+    ...(entry.offline ? { offline: entry.offline } : {}),
     ...commandGate(entry),
     input: served(entry.input),
     ...(entry.rules?.length ? { rules: structuredClone(entry.rules) as DraftRule[] } : {}),
@@ -224,6 +227,7 @@ export function parseFormCommandReference(raw: unknown, where: string, publicFor
     id,
     version: entry.version,
     ...(publicRecordTarget ? { recordTarget: entry.target, targets: 'one' as const } : {}),
+    ...(entry.offline ? { offline: entry.offline } : {}),
     ...commandGate(entry),
     input: served(entry.input),
     ...(entry.rules?.length ? { rules: structuredClone(entry.rules) as DraftRule[] } : {}),

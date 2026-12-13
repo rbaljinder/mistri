@@ -6,6 +6,7 @@
  * answer is the lease's only if it says so, as a read's must (`owns`).
  */
 import { TENANT_HTTP_HEADERS as names } from '../shared/tenantContext.js';
+import { liveDocumentId } from '@mistriwork/kit/client/liveState.js';
 import { captureSessionIdentity } from '@mistriwork/kit/client/sessionIdentity.js';
 import { owns, selected, selector } from './tenantTransport.js';
 import { fetchServer } from '@mistriwork/kit/client/transport.js';
@@ -23,6 +24,7 @@ export async function tenantLiveRequest(after: string | undefined, signal: Abort
     headers: {
       [names.account]: snapshot.accountId!,
       [names.app]: snapshot.appId!,
+      'x-mistri-document': liveDocumentId,
       [names.tab]: lease.tabId,
       [names.context]: lease.context,
       [names.revision]: String(lease.revision),

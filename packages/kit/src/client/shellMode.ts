@@ -368,7 +368,7 @@ export interface BulkCommandOperation {
   readonly identity: object;
   readonly owner: BulkCommandOwner;
   readonly action?: AppCommandAction;
-  phase: 'pending' | 'success' | 'error' | 'unknown';
+  phase: 'pending' | 'queued' | 'success' | 'error' | 'unknown';
   message: string;
   /** The one record of the group the refusal named, when it named one. */
   refusedKey?: Record<string, unknown>;
@@ -391,7 +391,7 @@ interface BulkCommands {
     action: AppCommandAction,
     key: Record<string, unknown>,
     input?: Readonly<Record<string, unknown>>,
-  ): Promise<{ kind: 'applied' | 'rejected' | 'uncertain'; message: string }>;
+  ): Promise<{ kind: 'queued' | 'applied' | 'rejected' | 'uncertain'; message: string }>;
   /** The command's form, which prepares, asks and sends once for the group (or hands its input to `runEach`). */
   Form: ComponentType<{
     action: AppCommandAction;

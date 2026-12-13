@@ -310,6 +310,11 @@ export function ActionBar({
       return;
     }
     const { operation } = sent;
+    if (operation.phase === 'queued') {
+      commandOperations.forget(submitted);
+      toast(operation.message, 'info');
+      return;
+    }
     if (operation.phase === 'success' || operation.phase === 'error') {
       commandOperations.forget(submitted);
       if (operation.phase === 'error') {

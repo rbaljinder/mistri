@@ -7,11 +7,11 @@
  * kept in sessionStorage by command, so a reload after a save whose answer was lost asks the server about the same
  * key rather than writing twice. It is cleared once the step is answered, and for every step the server already has.
  */
-import { api } from '@mistriwork/kit/client/core.js';
+import { commandRequest } from '../commandDelivery.js';
 import { ownedBy } from '@mistriwork/kit/client/requestIdentity.js';
 import { captureScopedStorage, captureSessionIdentity } from '@mistriwork/kit/client/sessionIdentity.js';
 import { COMMAND_ROUTES } from '../../shared/commandRoutes.js';
-import type { CommandInputValue } from '../commandState.js';
+import { queuedCommand, type QueuedCommand, type CommandInputValue } from '../commandState.js';
 import type { FormReceipt } from './FormSurface.js';
 import { say } from '../copy/forms/components/draftFormApi.js';
 
@@ -46,13 +46,17 @@ export interface DraftTransport {
 
 interface DraftForm {
   id: string;
-  command: { id: string; version: number };
-  steps?: Array<{ id: string; command?: { id: string; version: number } }>;
+  command: { id: string; version: number; offline?: 'reject' };
+  steps?: Array<{ id: string; command?: { id: string; version: number; offline?: 'reject' } }>;
 }
 
 const SUBMIT = '#review';
 
-export function draftTransport(connection: string | null | undefined, form: DraftForm): DraftTransport {
+export function draftTransport(
+  connection: string | null | undefined,
+  form: DraftForm,
+  onQueued?: (queued: QueuedCommand) => void,
+): DraftTransport {
   const storageKey = (step: string) => `mistri:draft-key:${connection ?? ''}:${form.command.id}:${step}`;
   /* Scoped to the captured session/account/tenant so idempotency keys never leak across sign-out or switches. */
   const owner = captureSessionIdentity();
@@ -91,7 +95,7 @@ export function draftTransport(connection: string | null | undefined, form: Draf
     }
     return key;
   };
-  const envelope = (command: { id: string; version: number }, key: string, input: CommandInputValue) => ({
+  const envelope = (command: { id: string; version: number; offline?: 'reject' }, key: string, input: CommandInputValue) => ({
     command: command.id,
     commandVersion: command.version,
     key: {},
@@ -99,7 +103,9 @@ export function draftTransport(connection: string | null | undefined, form: Draf
     idempotencyKey: key,
     input,
   });
-  const call = (body: Record<string, unknown>) => api(COMMAND_ROUTES.draft, { form: form.id, ...ownedBy(connection), ...body });
+  // The draft's reads and discard need a live answer. Only a command envelope can be replayed.
+  const call = (body: Record<string, unknown>, policy?: 'reject') =>
+    commandRequest(COMMAND_ROUTES.draft, { form: form.id, ...ownedBy(connection), ...body }, body.request ? policy : 'reject');
   return {
     keyFor,
     holds: (step) => read(step) !== undefined,
@@ -124,7 +130,13 @@ export function draftTransport(connection: string | null | undefined, form: Draf
     async step(step, key, input) {
       const command = form.steps?.find((item) => item.id === step)?.command;
       if (!command) throw new Error(say('noStep', { step }));
-      await call({ op: 'step', step, request: envelope(command, key, input) });
+      const answer = await call({ op: 'step', step, request: envelope(command, key, input) }, form.command.offline ?? command.offline);
+      const queued = queuedCommand(answer);
+      if (queued) {
+        onQueued?.(queued);
+        // Keep this step and its key until the server has confirmed the save.
+        throw new Error(queued.message);
+      }
     },
     async review() {
       const answer = (await call({ op: 'review' })) as { version?: unknown };
@@ -132,11 +144,17 @@ export function draftTransport(connection: string | null | undefined, form: Draf
       return answer.version;
     },
     async submit(key, input, version) {
-      const answer = (await call({ op: 'submit', version, request: envelope(form.command, key, input) })) as {
+      const answer = (await call({ op: 'submit', version, request: envelope(form.command, key, input) }, form.command.offline)) as {
         receiptId: string;
         status: string;
         result?: { reference?: unknown; message?: unknown };
       };
+      const queued = queuedCommand(answer);
+      if (queued) {
+        onQueued?.(queued);
+        return { receipt: { id: queued.queueId, status: 'queued' }, message: queued.message };
+      }
+      if (answer?.status !== 'applied' || !answer.receiptId) throw new Error(say('missingReceipt'));
       const reference = answer.result?.reference;
       const said = answer.result?.message;
       return {

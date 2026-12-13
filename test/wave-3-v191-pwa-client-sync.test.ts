@@ -339,6 +339,15 @@ describe('Wave 3: automatic offline write queue capture & transport guards', () 
     assert.ok(updateBody.queueId);
     assert.ok(updateBody.requestKey);
 
+    await assert.rejects(
+      fetchServer('/api/commands/execute?app=field', {
+        method: 'POST',
+        headers: { 'x-mistri-online-only': '1' },
+        body: JSON.stringify({ command: 'stop' }),
+      }),
+      TypeError,
+    );
+    assert.equal((await queue.list()).length, 1);
     // 2. While navigator.onLine === false -> enqueues /api/commands/execute without even calling fetch.
     setOnline(false);
     const cmdRes = await fetchServer('/api/commands/execute?app=field', {
@@ -346,7 +355,7 @@ describe('Wave 3: automatic offline write queue capture & transport guards', () 
       headers: { 'content-type': 'application/json', 'x-mistri-account': 'acct-1' },
       body: JSON.stringify({ command: 'closeTicket', key: { id: 42 }, input: { reason: 'done' } }),
     });
-    assert.equal(fetchCalls, 1, 'short-circuits straight to queue when navigator.onLine is false');
+    assert.equal(fetchCalls, 2, 'short-circuits straight to queue when navigator.onLine is false');
     assert.equal(cmdRes.status, 202);
 
     const queued = await queue.list();
@@ -510,4 +519,40 @@ describe('Wave 3: online auto-flush, conflict quarantine, Retry/Discard & script
     assert.equal(flushed.conflicts[0]!.detail, 'Row changed remotely');
     assert.equal(flushed.conflicts[0]!.item.label, 'ticket #9');
   });
+});
+
+test('browser queue reports cancellation, expiry and a single replay with the original key', async () => {
+  const win = new EventTarget() as EventTarget & Record<string, unknown>;
+  win.__mistriPwaScope = 'account:one';
+  const events: unknown[] = [];
+  win.addEventListener('mistri:offline-write', (e) => events.push((e as CustomEvent).detail));
+  let now = 0;
+  vm.runInNewContext(pwaOfflineScript({ id: 'field', ui: { pwa: { offline: { queue: true, queueMaxAgeMs: 100 } } } }), {
+    window: win,
+    CustomEvent,
+    Date: { now: () => now },
+  });
+  const queue = win.__mistriOfflineQueue as BrowserOfflineQueue;
+  const url = '/api/commands/execute';
+  const dropped = await queue.enqueue({ url });
+  assert.equal(await queue.cancel?.(dropped.id), true);
+  await queue.enqueue({ url });
+  now = 101;
+  const note = await queue.enqueue({ url, requestKey: 'original' });
+  const keys: string[] = [];
+  const replay = async (_url: string, init: RequestInit) => {
+    keys.push(new Headers(init.headers).get('idempotency-key')!);
+    return new Response('{}');
+  };
+  await Promise.all([queue.flush(replay), queue.flush(replay)]);
+  assert.deepEqual(keys, ['original']);
+  assert.deepEqual(
+    events.map((e) => (e as { state: string }).state),
+    ['queued', 'cancelled', 'queued', 'queued', 'expired', 'replayed'],
+  );
+  assert.deepEqual({ ...(events.at(-1) as object) }, { state: 'replayed', queueId: note.id, requestKey: 'original' });
+  const stale = queue.enqueue({ url });
+  queue.setScope('account:two');
+  await assert.rejects(stale, /scope changed/);
+  assert.equal((await queue.list()).length, 0);
 });

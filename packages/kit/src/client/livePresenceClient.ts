@@ -13,7 +13,14 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { PLATFORM_TENANT_ID } from '@mistriwork/engine/shared/sessionLease.js';
-import { liveKeyText, liveTabId, setRecordPresenceViewers, subscribePresenceFrames, type LivePresenceViewer } from './liveState.js';
+import {
+  liveKeyText,
+  liveDocumentId,
+  liveTabId,
+  setRecordPresenceViewers,
+  subscribePresenceFrames,
+  type LivePresenceViewer,
+} from './liveState.js';
 import { scopeApiRequest } from './requestIdentity.js';
 import { captureSessionIdentity, captureTenantLease } from './sessionIdentity.js';
 import { addHostListener, removeHostListener } from './shellHost.js';
@@ -47,6 +54,7 @@ function buildPresenceRequest(options: PresenceRequestOptions): { url: string; h
         'content-type': 'application/json',
         'x-mistri-account': account.accountId,
         'x-mistri-app': lease.appId,
+        'x-mistri-document': liveDocumentId,
         'x-mistri-tab': lease.tabId,
         'x-mistri-context': lease.context,
         'x-mistri-revision': String(lease.revision),
@@ -60,6 +68,7 @@ function buildPresenceRequest(options: PresenceRequestOptions): { url: string; h
       'content-type': 'application/json',
       'x-mistri-account': account.accountId,
       'x-mistri-tab': options.tabId,
+      'x-mistri-document': liveDocumentId,
     },
   };
 }

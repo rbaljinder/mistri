@@ -18,6 +18,7 @@ interface OfflineQueueHost {
     url: string;
     body?: unknown;
     headers?: Record<string, string>;
+    requestKey?: string;
     label?: string;
   }) => Promise<{ id: string; requestKey: string }>;
 }
@@ -97,8 +98,18 @@ async function enqueueOfflineWrite(
   const headers = extractHeaders(headersInit);
   const label = writeLabel(pathname, parsedBody);
   const body = parsedBody !== undefined ? parsedBody : typeof rawBody === 'string' ? rawBody : undefined;
+  const command = parsedBody as { idempotencyKey?: unknown; request?: { idempotencyKey?: unknown }; id?: unknown } | null;
+  const key =
+    pathname === '/api/commands/execute'
+      ? command?.idempotencyKey
+      : pathname === '/api/commands/draft'
+        ? command?.request?.idempotencyKey
+        : pathname === '/api/commands/proposals/approve'
+          ? command?.id
+          : undefined;
   const item = await queue.enqueue({
     method,
+    ...(typeof key === 'string' && key ? { requestKey: key } : {}),
     url: targetUrl,
     ...(body === undefined ? {} : { body }),
     headers,
@@ -130,10 +141,12 @@ export async function fetchServer(path: string, init?: RequestInit): Promise<Res
   const target = served(path);
   const queue = hostOfflineQueue();
   if (!queue || init?.signal?.aborted) return fetch(target, init);
+  if (new Headers(init?.headers).get('x-mistri-online-only') === '1') return fetch(target, init);
   const method = (init?.method ?? 'GET').trim().toUpperCase();
   const pathname = (path.split('?')[0] ?? path).trim();
   const parsedBody = parseBody(init?.body);
-  const hasScope = typeof queue.getScope === 'function' ? Boolean(queue.getScope()) : true;
+  const scope = queue.getScope?.();
+  const hasScope = !queue.getScope || Boolean(scope);
   if (!hasScope || !isQueueableOfflineWrite(pathname, method, parsedBody)) {
     return fetch(target, init);
   }
@@ -147,7 +160,7 @@ export async function fetchServer(path: string, init?: RequestInit): Promise<Res
   try {
     return await fetch(target, init);
   } catch (error) {
-    if (!init?.signal?.aborted && (isBrowserOffline() || error instanceof TypeError)) {
+    if (scope === queue.getScope?.() && !init?.signal?.aborted && (isBrowserOffline() || error instanceof TypeError)) {
       try {
         return await enqueueOfflineWrite(queue, method, target, pathname, parsedBody, init?.body, init?.headers);
       } catch {

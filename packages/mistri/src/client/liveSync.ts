@@ -28,6 +28,7 @@ import { addChange, emptyBatch, forgetLive, invalidateLive, type LiveBatch } fro
 import { watchEngagement } from './liveEngagement.js';
 import {
   announcePresence,
+  liveDocumentId,
   liveTabId,
   resetLiveState,
   setLiveActive,
@@ -272,7 +273,10 @@ function open(current: Session, signal: AbortSignal): Promise<Response> {
     credentials: 'same-origin',
     cache: 'no-store',
     signal,
-    headers: account.mode === 'authenticated' ? { 'x-mistri-account': account.accountId!, 'x-mistri-tab': liveTabId() } : {},
+    headers:
+      account.mode === 'authenticated'
+        ? { 'x-mistri-account': account.accountId!, 'x-mistri-tab': liveTabId(), 'x-mistri-document': liveDocumentId }
+        : {},
   });
 }
 

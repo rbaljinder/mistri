@@ -133,6 +133,8 @@ export function InlineCommandForm({
       if (outcome.status === 'applied') {
         host.announce(outcome.message ?? say('inlineApplied', { label: handle.label }), 'ok', { output: outcome.output });
         if (resetOnSuccess) setDraft(seed);
+      } else if (outcome.status === 'queued') {
+        host.announce(outcome.message, 'warning');
       } else if (outcome.status === 'refused') {
         setErrorBanner(outcome.message);
         if (outcome.fields) setProblems({ ...outcome.fields });

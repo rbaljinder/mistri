@@ -228,3 +228,21 @@ test.each(['applied', 'unknown'] as const)(
     expect(tenantMutationState.hasUnresolved()).toBe(false);
   },
 );
+
+test('a queued write retains its identity without advancing dependent work', async () => {
+  const operation = commandOperations.start(owner, 3, {});
+  const applied = vi.fn();
+  const queued = vi.fn(async () => ({ queued: true, outcome: 'queued', queueId: 'q1', requestKey: 'original' }));
+  await commandOperations.send(operation, 'execute', queued, applied);
+  await commandOperations.send(operation, 'execute', queued, applied);
+  expect(operation.phase).toBe('queued');
+  expect(operation.queued).toMatchObject({ status: 'queued', queueId: 'q1', requestKey: 'original' });
+  expect(applied).not.toHaveBeenCalled();
+  expect(queued).toHaveBeenCalledTimes(1);
+});
+
+test('a malformed queue acknowledgement is uncertain', async () => {
+  const operation = commandOperations.start(owner, 3, {});
+  await commandOperations.send(operation, 'execute', async () => ({ queued: true, outcome: 'queued' }), vi.fn());
+  expect(operation.phase).toBe('unknown');
+});

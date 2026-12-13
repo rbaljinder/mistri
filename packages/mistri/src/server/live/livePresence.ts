@@ -29,6 +29,7 @@ interface PresenceEntry {
 
 /** Input passed to `heartbeat(...)`. */
 interface PresenceHeartbeatInput {
+  readonly documentId?: string;
   readonly appId: string;
   readonly scopeKey: string;
   readonly table: string;
@@ -42,6 +43,7 @@ interface PresenceHeartbeatInput {
 
 /** Input passed to `leave(...)`. Omitting `table`/`recordKey` leaves all records in `(appId, scopeKey)` for that identity. */
 interface PresenceLeaveInput {
+  readonly documentId?: string;
   readonly appId: string;
   readonly scopeKey: string;
   readonly accountId: string;
@@ -224,6 +226,14 @@ export function createLivePresenceRegistry(options: LivePresenceRegistryOptions 
   const now = options.now ?? Date.now;
   const pruneIntervalMs = options.pruneIntervalMs ?? Math.max(1_000, Math.min(10_000, Math.floor(ttlMs / 3)));
 
+  // Private lifecycle metadata never leaves the registry in viewer lists.
+  const documents = new WeakMap<PresenceEntry, string>();
+  function removeTab(bucket: Bucket, account: string, tab: string, documentId?: string) {
+    const key = entryKey(account, tab);
+    const current = bucket.entries.get(key);
+    if (!current || (documentId && documents.get(current) !== documentId)) return false;
+    return bucket.entries.delete(key);
+  }
   const buckets = new Map<string, Bucket>();
   const listeners = new Set<PresenceListener>();
   let pruneTimer: ReturnType<typeof setInterval> | undefined;
@@ -308,6 +318,7 @@ export function createLivePresenceRegistry(options: LivePresenceRegistryOptions 
         bucket = { appId, scopeKey, table, recordKey, entries: new Map() };
         buckets.set(id, bucket);
       }
+      if (input.documentId) documents.set(stored, input.documentId);
       bucket.entries.set(entryKey(accountId, tabId), stored);
       pruneBucket(id, bucket, updatedAt);
       ensureTimer();
@@ -333,7 +344,7 @@ export function createLivePresenceRegistry(options: LivePresenceRegistryOptions 
         if (bucket) {
           let hit = false;
           if (tabId !== undefined) {
-            if (bucket.entries.delete(entryKey(accountId, tabId))) {
+            if (removeTab(bucket, accountId, tabId, input.documentId)) {
               removed += 1;
               hit = true;
             }
@@ -356,7 +367,7 @@ export function createLivePresenceRegistry(options: LivePresenceRegistryOptions 
           if (wantedTable !== undefined && bucket.table !== wantedTable) continue;
           let hit = false;
           if (tabId !== undefined) {
-            if (bucket.entries.delete(entryKey(accountId, tabId))) {
+            if (removeTab(bucket, accountId, tabId, input.documentId)) {
               removed += 1;
               hit = true;
             }

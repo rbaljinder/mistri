@@ -100,6 +100,7 @@ export function appCommandCatalog(registry: BusinessCommandRegistry, app: Pick<A
         ...(command.realm === undefined ? {} : { realm: command.realm }),
         ...(command.public ? { public: true as const } : {}),
         ...(command.enabledBy ? { enabledBy: command.enabledBy } : {}),
+        ...(command.offline ? { offline: command.offline } : {}),
         ...(command.when === undefined ? {} : { when: command.when }),
         input: command.fields,
         ...(command.rules?.length ? { rules: command.rules } : {}),
@@ -146,6 +147,7 @@ export function unformedCommands(
     served[id] = {
       id,
       version: command.version,
+      ...(command.offline ? { offline: command.offline } : {}),
       ...(command.enabledBy ? { enabledBy: { flag: command.enabledBy.flag, is: command.enabledBy.is } } : {}),
       input: structuredClone(command.fields) as AppFormCommandReference['input'],
       ...(formPrepares(command) ? { prepares: true as const } : {}),

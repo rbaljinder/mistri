@@ -10,6 +10,7 @@
  * in memory: a retry after a lost answer replays the same receipt, and
  * nothing typed is ever written to browser storage.
  */
+import { say as outcomeWords } from '../copy/forms/components/outcomeModel.js';
 import { personFacing } from '@mistriwork/kit/client/audience.js';
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { AppCommandField } from '../../shared/command.js';
@@ -660,6 +661,7 @@ export function FormSurface({
   };
 
   if (receipt) {
+    const queued = receipt.receipt.status === 'queued';
     const DoneHeading = headingLevel === 1 ? 'h1' : 'h2';
     // A form that says `reference: false` keeps the reference off its screen, and the line that asks to keep it.
     const reference = form.done?.reference === false ? undefined : receipt.reference;
@@ -676,11 +678,11 @@ export function FormSurface({
       >
         <div className="form-receipt-card">
           <span className="form-receipt-badge" aria-hidden="true">
-            <Icon name="check" size={18} weight="bold" />
+            <Icon name={queued ? 'clock' : 'check'} size={18} weight="bold" />
           </span>
           {!intake && <p className="eyebrow">{appName}</p>}
           <DoneHeading id={`${id}-done`} tabIndex={-1}>
-            {form.done?.title ?? appWord('mistri.receipt.received', say('received'))}
+            {queued ? outcomeWords('queued') : (form.done?.title ?? appWord('mistri.receipt.received', say('received')))}
           </DoneHeading>
           {reference && (
             <>
@@ -691,7 +693,7 @@ export function FormSurface({
             </>
           )}
           {message && <p className="form-page-done-message">{message}</p>}
-          {again && !attempt && form.input.length > 0 && (
+          {!queued && again && !attempt && form.input.length > 0 && (
             <p>
               <Button variant="secondary" onClick={startAgain}>
                 {appWord('mistri.receipt.another', say('fillInAnother'))}

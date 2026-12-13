@@ -8,7 +8,7 @@
  * - `<DiffView>`: unified diff parser + line-numbered renderer with file
  *   summary pills (`M`/`A`/`D`/`R` + `+add`/`-del`) and `onLineComment`.
  */
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Badge, Button, Chip, TextArea } from '@mistriwork/mistri/ui';
 import { BudgetMeter, type BudgetLimits, type BudgetMeterLabels, type BudgetUsage } from './budgetMeter.js';
 import { parseFileReference, parseStreamingMarkdownSegments } from './streamingMarkdown.js';
@@ -137,6 +137,9 @@ export interface AgentThreadProps {
    * that pauses auto-follow when the user scrolls up and shows a "Jump to latest" button.
    */
   readonly stickyScroll?: boolean;
+  /** With stickyScroll, restore once on mount. Key the thread by record. */
+  readonly initialAnchor?: { readonly messageId: string; readonly offset: number } | null;
+  readonly onAnchorChange?: (anchor: { readonly messageId: string; readonly offset: number } | null) => void;
   /** Optional callback to load older persisted history when the user requests earlier turns. */
   readonly onLoadEarlier?: () => void;
   readonly empty?: ReactNode;
@@ -731,7 +734,7 @@ const AgentThreadMessageRow = memo(function AgentThreadMessageRow({
   const showCopy = !msg.streaming && msg.content.trim().length > 0;
 
   return (
-    <article className="kit-agent-msg" data-role={msg.role} data-streaming={msg.streaming ? 'true' : undefined}>
+    <article data-message-id={msg.id} className="kit-agent-msg" data-role={msg.role} data-streaming={msg.streaming ? 'true' : undefined}>
       <header className="kit-agent-msg-head">
         <span className="kit-agent-msg-role">{roleLabel(msg.role, labels)}</span>
         {showModel ? <Badge tone="neutral">{msg.model}</Badge> : null}
@@ -905,6 +908,8 @@ export function AgentThread({
   loadMoreStep = DEFAULT_THREAD_VISIBLE,
   maxToolOutputChars = DEFAULT_THREAD_OUTPUT_CHARS,
   stickyScroll = false,
+  initialAnchor,
+  onAnchorChange,
   onLoadEarlier,
   empty,
   className,
@@ -912,7 +917,19 @@ export function AgentThread({
   const windowEnabled = initialVisibleCount > 0 && Number.isFinite(initialVisibleCount);
   const [visibleLimit, setVisibleLimit] = useState(initialVisibleCount);
   const scrollRef = useRef<HTMLDivElement | null>(null);
-  const [pinnedToBottom, setPinnedToBottom] = useState(true);
+  const [pinnedToBottom, setPinnedToBottom] = useState(!initialAnchor);
+  const restore = useRef(initialAnchor);
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    const anchor = restore.current;
+    if (!el || !anchor) return;
+    const row = Array.from(el.querySelectorAll<HTMLElement>('[data-message-id]')).find(
+      (item) => item.dataset.messageId === anchor.messageId,
+    );
+    if (!row) return;
+    el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top - anchor.offset;
+    restore.current = null;
+  }, [messages, stickyScroll, visibleLimit]);
 
   const inlineOptions = useMemo<InlineFormatOptions | undefined>(
     () => (renderInlineCode || onFileRefClick ? { renderInlineCode, onFileRefClick } : undefined),
@@ -939,8 +956,20 @@ export function AgentThread({
     const el = scrollRef.current;
     if (!el) return;
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-    setPinnedToBottom(distanceFromBottom <= 32);
-  }, []);
+    const pinned = distanceFromBottom <= 32;
+    setPinnedToBottom(pinned);
+    restore.current = null;
+    if (!onAnchorChange) return;
+    if (pinned) return onAnchorChange(null);
+    const top = el.getBoundingClientRect().top;
+    for (const row of el.querySelectorAll<HTMLElement>('[data-message-id]')) {
+      const bounds = row.getBoundingClientRect();
+      if (bounds.bottom > top && row.dataset.messageId) {
+        onAnchorChange({ messageId: row.dataset.messageId, offset: bounds.top - top });
+        break;
+      }
+    }
+  }, [onAnchorChange]);
 
   const jumpToLatest = useCallback(() => {
     setPinnedToBottom(true);
@@ -1078,7 +1107,18 @@ export interface ComposerSlashCommand {
 export interface AgentComposerProps {
   readonly value: string;
   readonly onValueChange: (value: string) => void;
-  readonly onSubmit: (value: string) => void | Promise<void>;
+  readonly onSubmit?: (value: string) => void | Promise<void>;
+  /** Opt in to Enter to send/queue and Mod+Enter to steer. Resolve true to clear the unchanged draft. */
+  readonly onIntent?: (request: {
+    readonly intent: 'send' | 'queue' | 'steer';
+    readonly value: string;
+    readonly attachments: readonly ComposerAttachment[];
+  }) => boolean | Promise<boolean>;
+  readonly running?: boolean;
+  readonly submitDisabled?: boolean;
+  readonly queueLabel?: string;
+  /** Call preventDefault to accept a suggestion before composer shortcuts. */
+  readonly onComposerKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
   readonly label?: string;
   readonly placeholder?: string;
   readonly submitLabel?: string;
@@ -1100,6 +1140,11 @@ export interface AgentComposerProps {
 export function AgentComposer({
   value,
   onValueChange,
+  onIntent,
+  onComposerKeyDown,
+  running,
+  submitDisabled = false,
+  queueLabel = 'Queue',
   onSubmit,
   label = 'Message',
   placeholder = 'Send a prompt or instruction…',
@@ -1117,7 +1162,23 @@ export function AgentComposer({
   className,
 }: AgentComposerProps) {
   const [slashIndex, setSlashIndex] = useState(0);
-  const canSend = !busy && !disabled && (value.trim().length > 0 || Boolean(attachments && attachments.length > 0));
+  const active = running ?? busy;
+  const pending = useRef(false);
+  const [submitting, setSubmitting] = useState(false);
+  const revision = useRef(0);
+  useEffect(
+    () => () => {
+      revision.current++;
+    },
+    [value, attachments],
+  );
+  const canSend =
+    Boolean(onSubmit || onIntent) &&
+    !submitDisabled &&
+    !submitting &&
+    !busy &&
+    !disabled &&
+    (value.trim().length > 0 || Boolean(attachments && attachments.length > 0));
 
   const matchingSlashCommands = useMemo(() => {
     if (!slashCommands || slashCommands.length === 0) return [];
@@ -1135,12 +1196,36 @@ export function AgentComposer({
     setSlashIndex(0);
   };
 
-  const triggerSubmit = () => {
-    if (!canSend) return;
-    void onSubmit(value);
+  const triggerSubmit = async (steer = false) => {
+    if (!canSend || pending.current) return;
+    if (!onIntent) {
+      void onSubmit?.(value);
+      return;
+    }
+    const draft = revision.current;
+    pending.current = true;
+    setSubmitting(true);
+    try {
+      const accepted = await onIntent(
+        Object.freeze({
+          intent: active ? (steer ? 'steer' : 'queue') : 'send',
+          value,
+          attachments: Object.freeze((attachments ?? []).map((item) => Object.freeze({ ...item }))),
+        }),
+      );
+      if (accepted && draft === revision.current) onValueChange('');
+    } catch {
+      // Hosts own error presentation. A rejected dispatch preserves the draft.
+    } finally {
+      pending.current = false;
+      setSubmitting(false);
+    }
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229) return;
+    onComposerKeyDown?.(event);
+    if (event.defaultPrevented || (event.key === 'Enter' && (event.shiftKey || event.altKey || event.repeat))) return;
     if (matchingSlashCommands.length > 0) {
       if (event.key === 'ArrowDown') {
         event.preventDefault();
@@ -1152,15 +1237,15 @@ export function AgentComposer({
         setSlashIndex((activeSlashIdx - 1 + matchingSlashCommands.length) % matchingSlashCommands.length);
         return;
       }
-      if (event.key === 'Tab' && matchingSlashCommands[activeSlashIdx]) {
+      if ((event.key === 'Tab' || (onIntent && event.key === 'Enter')) && matchingSlashCommands[activeSlashIdx]) {
         event.preventDefault();
         applySlashCommand(matchingSlashCommands[activeSlashIdx]);
         return;
       }
     }
-    if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+    if ((onIntent || event.metaKey || event.ctrlKey) && event.key === 'Enter') {
       event.preventDefault();
-      triggerSubmit();
+      void triggerSubmit(event.metaKey || event.ctrlKey);
     }
   };
 
@@ -1169,7 +1254,7 @@ export function AgentComposer({
       className={className ? `kit-agent-composer ${className}` : 'kit-agent-composer'}
       onSubmit={(e) => {
         e.preventDefault();
-        triggerSubmit();
+        void triggerSubmit();
       }}
     >
       {attachments && attachments.length > 0 ? (
@@ -1213,6 +1298,7 @@ export function AgentComposer({
           rows={rows}
           value={value}
           onValueChange={(next) => {
+            revision.current++;
             onValueChange(next);
             setSlashIndex(0);
           }}
@@ -1223,13 +1309,13 @@ export function AgentComposer({
       <div className="kit-agent-composer-foot">
         {slots ? <div className="kit-agent-composer-slots">{slots}</div> : null}
         <div className="kit-agent-composer-actions">
-          {busy && onStop ? (
+          {active && onStop ? (
             <Button type="button" size="sm" variant="secondary" onClick={onStop}>
               {stopLabel}
             </Button>
           ) : null}
-          <Button type="submit" size="sm" variant="primary" loading={busy} disabled={!canSend}>
-            {submitLabel}
+          <Button type="submit" size="sm" variant="primary" loading={busy || submitting} disabled={!canSend}>
+            {active && onIntent ? queueLabel : submitLabel}
           </Button>
         </div>
       </div>

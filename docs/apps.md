@@ -14,6 +14,7 @@ This page is the map. The contract itself lives in one place per fact:
 
 | Question | Where it is answered |
 | --- | --- |
+| How do I build a desktop workbench? | [Layout, presence, commands, drafts, shortcuts and Playwright](desktop-workbench.md) |
 | Which sample do I read first? | [`examples/apps/README.md`](../examples/apps/README.md) — Tick, then Lintel, the flagship. Database setup is under [`examples/databases/`](../examples/databases/README.md). |
 | What does each key mean? | [The App DSL](../site/src/content/docs/docs/app-dsl.md) — the reference: resources, views, pages, `home`, `nav`, `auth` and `ui`. |
 | How does the loop work? | [Authoring guide](authoring.md) — formats, the edit-save-check loop, pages, sign-in and grants, row policies, commands. |

@@ -160,6 +160,7 @@ const definitionKeys = new Set([
   'read',
   'write',
   'appendOnly',
+  'offline',
   'refused',
   'elevate',
   'input',
@@ -571,6 +572,7 @@ export function defineCommand<
     fail("Command when is a precondition on its record; a command with targets: 'none' names none.");
   if (Object.hasOwn(value, 'realm') && value.realm !== 'tenant' && value.realm !== 'platform')
     fail('Command realm must be "tenant" or "platform".');
+  if (Object.hasOwn(value, 'offline') && value.offline !== 'reject') fail('Command offline must be "reject" when present.');
   if (Object.hasOwn(value, 'appendOnly') && value.appendOnly !== true) fail('Command appendOnly must be true when present.');
   if (value.appendOnly === true && (!names || write.length < 2))
     fail('Command appendOnly adds rows beside the record it acts on; it needs a target record and a table in write beyond it.');
@@ -817,6 +819,7 @@ export function defineCommand<
     ...(value.maxChanges === undefined ? {} : { maxChanges: value.maxChanges as number }),
     ...(value.support === undefined ? {} : { support: value.support as 'refuse' }),
     ...(value.approval === 'ai' ? { approval: 'ai' as const } : {}),
+    ...(value.offline === 'reject' ? { offline: 'reject' as const } : {}),
     ...(value.appendOnly === true ? { appendOnly: true as const } : {}),
     ...(refused === undefined ? {} : { refused }),
     ...(meta === undefined ? {} : { meta }),

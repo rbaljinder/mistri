@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { Badge, Button, EmptyState, StatusDot, TextField, type Tone } from '@mistriwork/mistri/ui';
 import { BudgetMeter, type BudgetLimits, type BudgetMeterLabels, type BudgetUsage } from './budgetMeter.js';
+import { fitWorkbench } from './workbenchFit.js';
 import './workbench.css';
 
 /* ============================================================================
@@ -53,6 +54,12 @@ export interface WorkbenchLayoutProps {
   readonly defaultSidebarWidth?: number;
   readonly defaultInspectorWidth?: number;
   readonly defaultBottomHeight?: number;
+  /** Reserve this many CSS pixels for the main pane before fitting the rails. */
+  readonly minMainWidth?: number;
+  /** First to shrink and collapse. Any omitted rail follows last. */
+  readonly collapseOrder?: readonly ('sidebar' | 'inspector')[];
+  /** Center inspector contents within this reading measure. */
+  readonly maxReadingWidth?: number;
   readonly minSidebarWidth?: number;
   readonly maxSidebarWidth?: number;
   readonly minInspectorWidth?: number;
@@ -128,10 +135,13 @@ export function WorkbenchLayout({
   defaultSidebarWidth = 260,
   defaultInspectorWidth = 360,
   defaultBottomHeight = 200,
+  minMainWidth,
+  collapseOrder = ['inspector', 'sidebar'],
+  maxReadingWidth,
   minSidebarWidth = 160,
-  maxSidebarWidth = 520,
+  maxSidebarWidth: configuredSidebarMax = 520,
   minInspectorWidth = 220,
-  maxInspectorWidth = 640,
+  maxInspectorWidth: configuredInspectorMax = 640,
   minBottomHeight = 100,
   maxBottomHeight = 480,
   sidebarCollapsed = false,
@@ -149,14 +159,21 @@ export function WorkbenchLayout({
       readStoredSizes(
         storageKey,
         { sidebarWidth: defaultSidebarWidth, inspectorWidth: defaultInspectorWidth, bottomHeight: defaultBottomHeight },
-        { minSidebarWidth, maxSidebarWidth, minInspectorWidth, maxInspectorWidth, minBottomHeight, maxBottomHeight },
+        {
+          minSidebarWidth,
+          maxSidebarWidth: configuredSidebarMax,
+          minInspectorWidth,
+          maxInspectorWidth: configuredInspectorMax,
+          minBottomHeight,
+          maxBottomHeight,
+        },
       ),
     // Initial restore only when storageKey changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [storageKey],
   );
-  const [sidebarWidth, setSidebarWidth] = useState(initialSizes.sidebarWidth);
-  const [inspectorWidth, setInspectorWidth] = useState(initialSizes.inspectorWidth);
+  const [preferredSidebar, setSidebarWidth] = useState(initialSizes.sidebarWidth);
+  const [preferredInspector, setInspectorWidth] = useState(initialSizes.inspectorWidth);
   const [bottomHeight, setBottomHeight] = useState(initialSizes.bottomHeight);
   const [narrow, setNarrow] = useState(() => {
     const innerWidth = (globalThis as { innerWidth?: number }).innerWidth;
@@ -200,12 +217,33 @@ export function WorkbenchLayout({
     [onLayoutChange, storageKey],
   );
 
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(Infinity);
+  useEffect(() => {
+    const body = bodyRef.current;
+    if (!body || minMainWidth === undefined || typeof ResizeObserver === 'undefined') return;
+    const observer = new globalThis.ResizeObserver(([entry]) => {
+      if (entry) setWidth(Math.floor(entry.contentRect.width));
+    });
+    observer.observe(body);
+    return () => observer.disconnect();
+  }, [minMainWidth]);
+  const wantsSidebar = Boolean(sidebar) && !sidebarCollapsed && !(userSidebarCollapsed ?? narrow);
+  const wantsInspector = Boolean(inspector) && !inspectorCollapsed && !(userInspectorCollapsed ?? narrow);
+  const { showSidebar, showInspector, sidebarWidth, inspectorWidth, maxSidebarWidth, maxInspectorWidth } = fitWorkbench(
+    minMainWidth === undefined ? Infinity : width,
+    Math.max(0, minMainWidth ?? 0),
+    { preferred: preferredSidebar, min: minSidebarWidth, max: configuredSidebarMax, visible: wantsSidebar },
+    { preferred: preferredInspector, min: minInspectorWidth, max: configuredInspectorMax, visible: wantsInspector },
+    collapseOrder,
+  );
+
   const startDrag = useCallback(
     (axis: 'sidebar' | 'inspector' | 'bottom', event: PointerEvent<HTMLDivElement>) => {
       event.preventDefault();
       const startX = event.clientX;
       const startY = event.clientY;
-      const initial = sizesRef.current;
+      const initial = { ...sizesRef.current, sidebarWidth, inspectorWidth };
 
       const onMove = (moveEvent: globalThis.PointerEvent) => {
         if (axis === 'sidebar') {
@@ -231,7 +269,17 @@ export function WorkbenchLayout({
       globalThis.addEventListener('pointermove', onMove);
       globalThis.addEventListener('pointerup', onUp);
     },
-    [emitSizes, maxBottomHeight, maxInspectorWidth, maxSidebarWidth, minBottomHeight, minInspectorWidth, minSidebarWidth],
+    [
+      emitSizes,
+      sidebarWidth,
+      inspectorWidth,
+      maxBottomHeight,
+      maxInspectorWidth,
+      maxSidebarWidth,
+      minBottomHeight,
+      minInspectorWidth,
+      minSidebarWidth,
+    ],
   );
 
   const onHandleKeyDown = useCallback(
@@ -240,13 +288,13 @@ export function WorkbenchLayout({
       if (axis === 'sidebar' && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
         event.preventDefault();
         const delta = event.key === 'ArrowRight' ? step : -step;
-        const nextWidth = clamp(sizesRef.current.sidebarWidth + delta, minSidebarWidth, maxSidebarWidth);
+        const nextWidth = clamp(sidebarWidth + delta, minSidebarWidth, maxSidebarWidth);
         setSidebarWidth(nextWidth);
         emitSizes({ ...sizesRef.current, sidebarWidth: nextWidth });
       } else if (axis === 'inspector' && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
         event.preventDefault();
         const delta = event.key === 'ArrowLeft' ? step : -step;
-        const nextWidth = clamp(sizesRef.current.inspectorWidth + delta, minInspectorWidth, maxInspectorWidth);
+        const nextWidth = clamp(inspectorWidth + delta, minInspectorWidth, maxInspectorWidth);
         setInspectorWidth(nextWidth);
         emitSizes({ ...sizesRef.current, inspectorWidth: nextWidth });
       } else if (axis === 'bottom' && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
@@ -257,13 +305,19 @@ export function WorkbenchLayout({
         emitSizes({ ...sizesRef.current, bottomHeight: nextHeight });
       }
     },
-    [emitSizes, maxBottomHeight, maxInspectorWidth, maxSidebarWidth, minBottomHeight, minInspectorWidth, minSidebarWidth],
+    [
+      emitSizes,
+      sidebarWidth,
+      inspectorWidth,
+      maxBottomHeight,
+      maxInspectorWidth,
+      maxSidebarWidth,
+      minBottomHeight,
+      minInspectorWidth,
+      minSidebarWidth,
+    ],
   );
 
-  const effectiveSidebarCollapsed = sidebarCollapsed || (userSidebarCollapsed ?? narrow);
-  const effectiveInspectorCollapsed = inspectorCollapsed || (userInspectorCollapsed ?? narrow);
-  const showSidebar = Boolean(sidebar) && !effectiveSidebarCollapsed;
-  const showInspector = Boolean(inspector) && !effectiveInspectorCollapsed;
   const showBottom = Boolean(bottom) && !bottomCollapsed;
   const showToggles = (collapsible || narrow) && (Boolean(sidebar) || Boolean(inspector));
 
@@ -276,6 +330,7 @@ export function WorkbenchLayout({
               size="sm"
               variant="ghost"
               ariaLabel={showSidebar ? (labels?.hideSidebar ?? 'Hide sidebar') : (labels?.showSidebar ?? 'Show sidebar')}
+              disabled={sidebarCollapsed || (wantsSidebar && !showSidebar)}
               onClick={() => setUserSidebarCollapsed(showSidebar)}
             >
               {showSidebar ? (labels?.hideSidebar ?? 'Hide sidebar') : (labels?.showSidebar ?? 'Show sidebar')}
@@ -288,6 +343,7 @@ export function WorkbenchLayout({
               size="sm"
               variant="ghost"
               ariaLabel={showInspector ? (labels?.hideInspector ?? 'Hide inspector') : (labels?.showInspector ?? 'Show inspector')}
+              disabled={inspectorCollapsed || (wantsInspector && !showInspector)}
               onClick={() => setUserInspectorCollapsed(showInspector)}
             >
               {showInspector ? (labels?.hideInspector ?? 'Hide inspector') : (labels?.showInspector ?? 'Show inspector')}
@@ -295,7 +351,7 @@ export function WorkbenchLayout({
           ) : null}
         </header>
       ) : null}
-      <div className="aui-workbench-body">
+      <div ref={bodyRef} className="aui-workbench-body">
         {showSidebar ? (
           <>
             <aside
@@ -368,7 +424,22 @@ export function WorkbenchLayout({
               style={{ width: `${inspectorWidth}px` }}
               aria-label={labels?.inspector ?? 'Inspector'}
             >
-              {inspector}
+              {maxReadingWidth ? (
+                <div
+                  style={{
+                    maxWidth: maxReadingWidth,
+                    width: '100%',
+                    marginInline: 'auto',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    flex: '1 0 auto',
+                  }}
+                >
+                  {inspector}
+                </div>
+              ) : (
+                inspector
+              )}
             </aside>
           </>
         ) : null}
@@ -530,6 +601,7 @@ export interface CommandPaletteProps {
   readonly placeholder?: string;
   readonly emptyTitle?: string;
   /** Bind global `Cmd/Ctrl+K` shortcut to toggle the palette. Default `false`. */
+  readonly allowInEditable?: boolean;
   readonly bindHotkey?: boolean;
   readonly className?: string;
 }
@@ -541,15 +613,39 @@ export function CommandPalette({
   onSelect,
   placeholder = 'Jump to file, session, or command…',
   emptyTitle = 'No matching commands',
+  allowInEditable = false,
   bindHotkey = false,
   className,
 }: CommandPaletteProps) {
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
 
+  const dialog = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const previous = globalThis.document.activeElement;
+    dialog.current?.querySelector('input')?.focus();
+    return () => {
+      if (previous instanceof globalThis.HTMLElement && previous.isConnected) previous.focus();
+    };
+  }, [open]);
+
   useEffect(() => {
     if (!bindHotkey) return;
     const onGlobalKey = (event: globalThis.KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.repeat || event.altKey || event.shiftKey) return;
+      if (
+        !open &&
+        globalThis.document.querySelector('dialog[open], [role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"]')
+      )
+        return;
+      if (
+        !open &&
+        !allowInEditable &&
+        event.target instanceof globalThis.Element &&
+        event.target.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"],[role="combobox"]')
+      )
+        return;
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
         onOpenChange(!open);
@@ -557,7 +653,7 @@ export function CommandPalette({
     };
     globalThis.addEventListener('keydown', onGlobalKey);
     return () => globalThis.removeEventListener('keydown', onGlobalKey);
-  }, [bindHotkey, open, onOpenChange]);
+  }, [bindHotkey, open, onOpenChange, allowInEditable]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -592,6 +688,19 @@ export function CommandPalette({
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (event.key === 'Tab') {
+      const stops = event.currentTarget.querySelectorAll<HTMLElement>(
+        'input:not(:disabled),button:not(:disabled):not([tabindex="-1"]),[tabindex="0"]',
+      );
+      const first = stops[0],
+        last = stops[stops.length - 1];
+      if (first && last && globalThis.document.activeElement === (event.shiftKey ? first : last)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      }
+      return;
+    }
     if (event.key === 'Escape') {
       event.preventDefault();
       onOpenChange(false);
@@ -617,6 +726,7 @@ export function CommandPalette({
     >
       <div
         className={className ? `aui-palette ${className}` : 'aui-palette'}
+        ref={dialog}
         role="dialog"
         aria-modal="true"
         aria-label="Command palette"

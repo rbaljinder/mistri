@@ -331,7 +331,7 @@ function publishable(snapshot: SessionIdentitySnapshot, lease: TenantContextRepl
    (readAudit.ts) and holds a free-form page to its declared reads: those headers alone, never the lease's own. */
 const READ_HEADER = 'x-mistri-read';
 /* And the App-wide picks (an App's `choose`), which the tenant's server reads again under the member's reader. */
-const SAID = [READ_HEADER, PAGE_HEADER, 'x-mistri-chosen'] as const;
+const SAID = [READ_HEADER, PAGE_HEADER, 'x-mistri-chosen', 'x-mistri-online-only'] as const;
 function sayingWhatItIs(said: Readonly<Record<string, string>> | undefined): Record<string, string> {
   const kept: Record<string, string> = {};
   for (const name of SAID) if (typeof said?.[name] === 'string') kept[name] = said[name];

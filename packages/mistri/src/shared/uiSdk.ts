@@ -150,6 +150,7 @@ export const UI_EXPORTS = [
   'usePageStore',
   'usePersistedParam',
   'useSessionKeepAlive',
+  'useRecordPresence',
   'useShortcuts',
 ] as const;
 

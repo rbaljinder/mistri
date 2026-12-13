@@ -4,6 +4,7 @@
  * command's inputs through CommandFields, and submits once under a request
  * key the operation store keeps, for one record or a queue's selection.
  */
+import { commandRequest } from '../commandDelivery.js';
 import { ownedBy } from '@mistriwork/kit/client/requestIdentity.js';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -424,9 +425,9 @@ export function CommandForm({
         if (!current()) throw Object.assign(new Error(say('common.thisCommandFormIsNoLonger')), { outcome: 'not_applied' });
         if (proposal) {
           const [route, body] = proposalRequest(proposal, path, envelope as unknown as ProposalEnvelope);
-          return api(route, { ...body, ...ownedBy(owner.connection) });
+          return commandRequest(route, { ...body, ...ownedBy(owner.connection) }, action.command.offline);
         }
-        return api(path, { ...envelope, ...ownedBy(owner.connection) });
+        return commandRequest(path, { ...envelope, ...ownedBy(owner.connection) }, action.command.offline);
       },
       (wrote) => {
         if (current()) (onApplied ?? ((tables) => void refreshAfterWrites(client, tables)))(wrote);
@@ -458,7 +459,14 @@ export function CommandForm({
   };
   const review = () => {
     const live = commandOperations.get(owner);
-    if (!current() || live !== operation || live?.phase === 'pending' || (live?.phase === 'unknown' && !untracked)) return;
+    if (
+      !current() ||
+      live !== operation ||
+      live?.phase === 'pending' ||
+      live?.phase === 'queued' ||
+      (live?.phase === 'unknown' && !untracked)
+    )
+      return;
     commandOperations.forget(owner);
     setProblem('');
     touched.current = new Set();
@@ -704,7 +712,8 @@ export function CommandForm({
             {say('refreshAndReview')}
           </Button>
         ) : (
-          !success && (
+          !success &&
+          operation?.phase !== 'queued' && (
             <Button variant="primary" type="submit" disabled={pending || !ready || prepared.isFetching}>
               {pending ? say('common.submitting') : submitLabel}
             </Button>

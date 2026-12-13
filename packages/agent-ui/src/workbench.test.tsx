@@ -3,7 +3,7 @@
  * tooling, enhanced thread/composer, and stream bridge primitives.
  */
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import {
   AgentComposer,
   AgentThread,
@@ -520,4 +520,89 @@ describe('Tools, terminal, controls, enhanced thread/composer & streamBridge', (
     expect(renderedRows.length).toBeGreaterThan(0);
     expect(renderedRows.length).toBeLessThan(80);
   });
+});
+
+test('fits saved rails, constrains keyboard and pointer bounds and restores preferences', () => {
+  let resize!: (width: number) => void;
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(callback: ResizeObserverCallback) {
+        resize = (width) => act(() => callback([{ contentRect: { width } } as ResizeObserverEntry], this as unknown as ResizeObserver));
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const key = 'desktop-fit';
+  localStorage.setItem(key, JSON.stringify({ sidebarWidth: 280, inspectorWidth: 820 }));
+  const layout = (
+    <WorkbenchLayout
+      sidebar="Files"
+      main="Patch"
+      inspector="Chat"
+      minMainWidth={480}
+      minInspectorWidth={380}
+      maxInspectorWidth={820}
+      maxReadingWidth={780}
+      storageKey={key}
+    />
+  );
+  try {
+    const view = render(layout);
+    const rail = () => screen.getByRole('separator', { name: 'Resize inspector' });
+    for (const width of [3440, 2560, 1920, 1536, 1440, 1366]) {
+      resize(width);
+      const limit = Math.min(820, width - 280 - 480 - 2);
+      expect(rail().getAttribute('aria-valuemax')).toBe(String(limit));
+      expect(rail().getAttribute('aria-valuenow')).toBe(String(limit));
+    }
+    expect(screen.getByText('Chat').style.maxWidth).toBe('780px');
+    resize(980);
+    expect(screen.queryByText('Chat')).toBeNull();
+    resize(500);
+    expect(screen.queryByText('Files')).toBeNull();
+    view.unmount();
+    render(layout);
+    resize(1366);
+    expect(rail().getAttribute('aria-valuenow')).toBe('604');
+    resize(1920);
+    expect(rail().getAttribute('aria-valuenow')).toBe('820');
+    resize(1366);
+    fireEvent.keyDown(rail(), { key: 'ArrowRight' });
+    expect(rail().getAttribute('aria-valuenow')).toBe('588');
+    fireEvent.pointerDown(rail(), { clientX: 500 });
+    fireEvent.pointerMove(globalThis.window, { clientX: 100 });
+    fireEvent.pointerUp(globalThis.window);
+    expect(rail().getAttribute('aria-valuenow')).toBe('604');
+  } finally {
+    vi.unstubAllGlobals();
+    localStorage.removeItem(key);
+  }
+});
+
+test('palette respects the editor opt-in, IME and focus return', () => {
+  const change = vi.fn();
+  const view = (open: boolean, allowInEditable = false) => (
+    <>
+      <textarea defaultValue="draft" />
+      <CommandPalette open={open} onOpenChange={change} items={[]} onSelect={vi.fn()} bindHotkey allowInEditable={allowInEditable} />
+    </>
+  );
+  const { rerender } = render(view(false));
+  const editor = screen.getByRole('textbox');
+  editor.focus();
+  fireEvent.keyDown(editor, { key: 'k', ctrlKey: true });
+  rerender(view(false, true));
+  fireEvent.keyDown(editor, { key: 'k', ctrlKey: true, isComposing: true });
+  expect(change).not.toHaveBeenCalled();
+  fireEvent.keyDown(editor, { key: 'k', ctrlKey: true });
+  expect(change).toHaveBeenCalledTimes(1);
+  rerender(view(true, true));
+  expect(screen.getByRole('dialog').contains(globalThis.document.activeElement)).toBe(true);
+  fireEvent.keyDown(globalThis.document.activeElement!, { key: 'Escape' });
+  expect(change).toHaveBeenLastCalledWith(false);
+  rerender(view(false, true));
+  expect(globalThis.document.activeElement).toBe(editor);
+  expect(screen.getByDisplayValue('draft')).toBe(editor);
 });

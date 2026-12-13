@@ -3840,6 +3840,8 @@ export interface AppUi {
           readonly maxEntries?: number;
           /** Maximum age in ms for cached read responses (default 86_400_000 = 24h). */
           readonly maxAgeMs?: number;
+  /** Optional write expiry, checked before replay. Defaults to no expiry. */
+          readonly queueMaxAgeMs?: number;
         };
       };
   /** true serves the App headless: its front end is your own (a same-domain Next.js page using the hooks of

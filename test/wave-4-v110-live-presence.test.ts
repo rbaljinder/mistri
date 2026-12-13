@@ -471,3 +471,20 @@ test('handleTenantLivePresence strictly isolates tenants and enforces read grant
   assert.equal(carolBody.viewers[0].accountId, 'acc-alice');
   assert.equal(carolBody.viewers[0].mode, 'editing');
 });
+
+test('a late leave or stream disconnect cannot evict the replacement document', (t) => {
+  const registry = createLivePresenceRegistry();
+  t.after(() => registry.close());
+  const record = { appId: 'desk', scopeKey: 'app', table: 'ticket', recordKey: '9' };
+  const tab = { accountId: 'sam', tabId: 'first', ...record };
+  const beat = { ...tab, displayName: 'Sam', mode: 'editing' as const };
+  registry.heartbeat({ ...beat, documentId: 'old' });
+  registry.heartbeat({ ...beat, documentId: 'new' });
+  assert.equal(registry.leave({ ...tab, documentId: 'old' }), 0);
+  assert.equal(registry.leave({ appId: 'desk', scopeKey: 'app', accountId: 'sam', tabId: 'first', documentId: 'old' }), 0);
+  assert.equal(registry.viewersFor(record).length, 1);
+  assert.equal(registry.viewersFor({ ...record, excludeTabId: 'first' }).length, 0);
+  registry.heartbeat({ ...beat, tabId: 'second' });
+  assert.equal(registry.viewersFor({ ...record, excludeTabId: 'first' }).length, 1);
+  assert.equal(registry.leave({ ...tab, documentId: 'new' }), 1);
+});

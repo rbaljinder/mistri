@@ -111,7 +111,7 @@ const setSummary = (action: AppUpdateAction) =>
 const isUpdate = (action: AppAction): action is AppUpdateAction => action.command === undefined;
 const isCommand = (action: AppAction): action is AppCommandAction => action.command !== undefined;
 const tally = (outcomes: BulkRecordOutcome[], stopped = false): BulkResult => {
-  const counts: BulkResult['counts'] = { applied: 0, rejected: 0, uncertain: 0, blocked: 0, skipped: 0 };
+  const counts: BulkResult['counts'] = { applied: 0, rejected: 0, queued: 0, uncertain: 0, blocked: 0, skipped: 0 };
   for (const outcome of outcomes) counts[outcome.kind]++;
   return { outcomes, counts, stopped };
 };
@@ -441,13 +441,18 @@ export function useBulkSelection({
     setCommandRun(null);
     returnFocus.current = null;
     if (!finished || !settled || !alive.current) return;
-    if (settled.phase === 'success' || settled.phase === 'error') returnFocus.current = resultRef.current;
+    if (settled.phase === 'queued' || settled.phase === 'success' || settled.phase === 'error') returnFocus.current = resultRef.current;
     const count = settled.owner.keys?.length ?? finished.targets.length;
     if (settled.phase === 'success') {
       setReported({
         label: finished.action.label,
         summary: bulkCommandSummary(finished.action.label, count, 'applied'),
         result: tally(finished.targets.map((target) => ({ ...target, kind: 'applied', message: '' }))),
+      });
+    } else if (settled.phase === 'queued') {
+      setReported({
+        label: finished.action.label,
+        result: tally(finished.targets.map((target) => ({ ...target, kind: 'queued', message: settled.message }))),
       });
     } else if (settled.phase === 'error') {
       const named =

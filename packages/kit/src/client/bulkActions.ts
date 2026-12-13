@@ -36,8 +36,10 @@ export interface BulkTarget {
   label: string;
   expected?: BulkValues;
 }
-type BulkOutcomeKind = 'applied' | 'rejected' | 'uncertain' | 'blocked' | 'skipped';
+type BulkOutcomeKind = 'queued' | 'applied' | 'rejected' | 'uncertain' | 'blocked' | 'skipped';
 export interface BulkRecordOutcome extends BulkTarget {
+  queueId?: string;
+  requestKey?: string;
   kind: BulkOutcomeKind;
   message: string;
 }
@@ -133,10 +135,12 @@ export async function applyBulk(
         ...(target.expected ? { expected: target.expected } : {}),
       }),
     );
-    outcomes.push({ ...target, kind: outcome.kind, message: outcome.kind === 'applied' ? '' : outcome.message });
+    if (outcome.kind === 'applied' && outcome.queued)
+      outcomes.push({ ...target, kind: 'queued', queueId: outcome.queueId, requestKey: outcome.requestKey, message: say('queuedOffline') });
+    else outcomes.push({ ...target, kind: outcome.kind, message: outcome.kind === 'applied' ? '' : outcome.message });
     onProgress?.(outcomes.length, targets.length);
   }
-  const counts: BulkResult['counts'] = { applied: 0, rejected: 0, uncertain: 0, blocked: 0, skipped: 0 };
+  const counts: BulkResult['counts'] = { applied: 0, rejected: 0, queued: 0, uncertain: 0, blocked: 0, skipped: 0 };
   for (const outcome of outcomes) counts[outcome.kind]++;
   return { outcomes, counts, stopped };
 }
@@ -211,6 +215,7 @@ export function bulkCommandSummary(label: string, count: number, kind: 'applied'
 export function bulkSummary(label: string, result: BulkResult): string {
   const { counts } = result;
   const parts = [say('applied', { applied: counts.applied })];
+  if (counts.queued) parts.push(say('queued', { queued: counts.queued }));
   if (counts.rejected) parts.push(say('rejected', { rejected: counts.rejected }));
   if (counts.uncertain) parts.push(say('unconfirmed', { uncertain: counts.uncertain }));
   if (counts.blocked) parts.push(say('alreadyPending', { blocked: counts.blocked }));
