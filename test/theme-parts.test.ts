@@ -271,3 +271,18 @@ test('table.primary is a published part covering declarative primary cells and S
   const features = readFileSync('packages/kit/src/client/features.css', 'utf8');
   assert.match(features, /\.grid-totals td \{[^}]*font-weight: 600;/);
 });
+
+test('App theme parts reach the corresponding SDK workspace surfaces', () => {
+  const parts = {
+    nav: '.nx-sidebar',
+    'nav.item': '.nx-sidebar-item:not([data-active])',
+    'nav.current': '.nx-sidebar-item[data-active]',
+    'page.title': '.nx-page-header-title',
+    'tab.current': '.nx-page-header-tab[data-active]',
+    'board.card': '.nx-kanban-card',
+    'board.lane': '.nx-kanban-lane',
+  } as const;
+  for (const [part, hook] of Object.entries(parts)) {
+    assert.ok(PART_SELECTORS[part as keyof typeof parts].split(', ').includes('.app-mode ' + hook), part);
+  }
+});

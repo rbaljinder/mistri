@@ -267,6 +267,20 @@
     min-width: 0;
   }
 
+  /* Category names can share the palette of the chart they describe. Blend toward ink to keep the label readable. */
+  .nx-kanban-card-tags .nx-badge[data-series] {
+    &[data-series='1'] { --nx-category: var(--chart-1, var(--ink-muted)); }
+    &[data-series='2'] { --nx-category: var(--chart-2, var(--ink-muted)); }
+    &[data-series='3'] { --nx-category: var(--chart-3, var(--ink-muted)); }
+    &[data-series='4'] { --nx-category: var(--chart-4, var(--ink-muted)); }
+    &[data-series='5'] { --nx-category: var(--chart-5, var(--ink-muted)); }
+    &[data-series='6'] { --nx-category: var(--chart-6, var(--ink-muted)); }
+    &[data-series='7'] { --nx-category: var(--chart-7, var(--ink-muted)); }
+    &[data-series='8'] { --nx-category: var(--chart-8, var(--ink-muted)); }
+    background: color-mix(in srgb, var(--nx-category) 11%, var(--surface));
+    color: color-mix(in srgb, var(--nx-category) 65%, var(--ink));
+  }
+
   .nx-kanban-card-due,
   .nx-kanban-card-metric {
     display: inline-flex;
@@ -1603,4 +1617,106 @@
   }
 
 }
+}
+
+@layer m-surfaces.views {
+  .nx-kanban-board[data-lane-height='content'] {
+    align-items: stretch;
+    .nx-kanban-cards { max-height: none; overflow: visible; }
+  }
+
+  .nx-kanban-cover {
+    overflow: hidden;
+    border-radius: var(--radius);
+    line-height: 0;
+    img {
+      display: block;
+      width: 100%;
+      aspect-ratio: 2.55;
+      object-fit: cover;
+    }
+  }
+
+  .nx-kanban-metadata {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    margin-inline-start: auto;
+    color: var(--ink-muted);
+    font-size: var(--text-sm);
+    min-width: 0;
+    overflow-wrap: anywhere;
+    > span { display: inline-flex; align-items: center; gap: var(--space-2); }
+  }
+
+  .nx-kanban-board[data-card-layout='detailed'] {
+    gap: var(--space-5);
+    --nx-lane-cards-pad: 0 var(--space-3h) var(--space-3h);
+    --nx-lane-head-pad: var(--space-4) var(--space-3h);
+    --nx-lane-title-size: var(--text-md);
+    .nx-kanban-lane:not([data-collapsed]) { min-width: min(13.5rem, 100%); }
+    .nx-kanban-lane:not([data-takes]) { border-color: var(--nx-lane-edge, transparent); }
+    .nx-kanban-priority:is([data-priority='low'], [data-priority='medium']) { color: var(--ink-muted); }
+    .nx-kanban-cards { gap: var(--space-3h); }
+    .nx-kanban-card-top { min-height: 1.125rem; }
+    .nx-kanban-card-grip { height: 1.125rem; }
+    .nx-kanban-card-grip:focus-visible { outline: 2px solid var(--focus); }
+    .nx-kanban-card-title { min-width: 0; }
+    .nx-kanban-card {
+      gap: var(--space-3h);
+      padding: var(--space-4h);
+      overflow-wrap: anywhere;
+      border-radius: var(--nx-lane-card-radius, var(--radius-card));
+    }
+    .nx-kanban-card-id-group {
+      flex-direction: row-reverse;
+      flex: 1;
+      justify-content: space-between;
+      min-width: 0;
+    }
+    .nx-kanban-card-code { font-family: var(--sans); font-size: var(--text-sm); }
+    .nx-kanban-card-title { font-size: var(--text-md); font-weight: 570; letter-spacing: -0.021em; line-height: 1.43; }
+    .nx-kanban-card-tags .nx-badge {
+      border-color: transparent;
+      font-size: var(--text-sm);
+      font-weight: 500;
+      white-space: normal;
+      height: auto;
+      min-height: 1.375rem;
+      max-width: 100%;
+      padding-inline: var(--space-2h);
+    }
+    .nx-kanban-card-tags .nx-badge::before {
+      content: '';
+      width: var(--space-2h);
+      height: var(--space-2h);
+      background: var(--nx-category, currentColor);
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .nx-kanban-card-bottom { flex-wrap: wrap; gap: var(--space-2h); justify-content: flex-start; margin-top: var(--space-2); }
+    .nx-kanban-avatar { order: -1; }
+    .nx-kanban-card-metric { order: -1; border: 0; font-family: var(--sans); }
+    .nx-kanban-card-due { font-size: var(--text-sm); }
+    @media (max-width: 1280px) {
+      gap: var(--space-3h);
+      --nx-lane-cards-pad: 0 var(--space-3) var(--space-3h);
+      .nx-kanban-card { padding: var(--space-4); }
+    }
+    @media (max-width: 640px) {
+      .nx-kanban-card { padding: var(--space-4h); }
+    }
+  }
+
+  @media (max-width: 640px) {
+    .nx-kanban-board[data-mobile-layout='scroll'] {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      scroll-snap-type: x proximity;
+      gap: var(--space-4);
+      .nx-kanban-lane { scroll-snap-align: start; }
+      .nx-kanban-lane:not([data-collapsed]) { flex: 0 0 min(76vw, 100%); min-width: 0; }
+    }
+  }
 }

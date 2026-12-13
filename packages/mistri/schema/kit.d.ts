@@ -2224,6 +2224,8 @@ export interface PageHeaderProps {
     activeTab?: string;
     defaultTab?: string;
     onTabChange?: (tabId: string) => void;
+    /** Actions after the tabs, outside the tablist and its arrow-key navigation. */
+    tabActions?: ReactNode;
     actions?: ReactNode;
     className?: string;
     ref?: Ref<HTMLDivElement>;

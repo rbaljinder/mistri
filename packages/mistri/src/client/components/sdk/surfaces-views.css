@@ -124,6 +124,12 @@
     --nx-lane-head-pad: var(--space-2) var(--space-2h) var(--space-3);
     --nx-lane-card-lift: var(--shadow-card, none);
   }
+  /* Keep room for the detailed header and the move handle when soft lanes supply the inset. */
+  [data-look-board='soft'] .nx-kanban-board[data-card-layout='detailed'] .nx-kanban-lane {
+    --nx-lane-pad: calc(var(--space-3h) - 1px);
+    --nx-lane-head-pad: var(--space-2) var(--space-2) var(--space-4);
+  }
+
   /* strip: a lane headed by a strip in its state's tint, in a tray a step off the ground. */
   [data-look-board='strip'] .nx-kanban-lane {
     --nx-lane-pad: var(--space-2h);

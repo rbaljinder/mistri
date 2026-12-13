@@ -2,7 +2,7 @@
 import { Icon } from '../Icon.js';
 import { Avatar, AvatarFallback, AvatarImage } from '@ui-sdk/react/avatar';
 import { Button } from '@ui-sdk/react/button';
-import { type FormEvent, type ReactNode, useMemo, useState } from 'react';
+import { type FormEvent, type ReactNode, useMemo, useRef, useState } from 'react';
 import {
   type Change,
   Transfer,
@@ -20,6 +20,8 @@ export type KanbanPriority = 'urgent' | 'high' | 'medium' | 'low' | 'none';
 /** Tag badge attached to a `KanbanCard`. */
 export interface KanbanTag {
   label: string;
+  /** Optional category from the theme's chart palette. Overrides the tone's colors. */
+  series?: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
   tone?: Tone;
 }
 
@@ -39,6 +41,10 @@ export interface KanbanCard {
   priority?: KanbanPriority;
   tags?: KanbanTag[];
   assignee?: KanbanAssignee;
+  /** Optional non-interactive media above the title, e.g. an image with an alt attribute. */
+  cover?: ReactNode;
+  /** Trailing information or actions, such as linked records or comment counts. */
+  metadata?: ReactNode;
   dueDate?: string;
   metric?: number;
   tone?: Tone;
@@ -59,6 +65,8 @@ export type KanbanLaneMap = Record<string, string[]>;
 /** Localized UI strings for `KanbanBoard` lanes and quick-add controls. */
 export interface KanbanBoardWords {
   ariaLabel?: string;
+  createError?: string;
+  creating?: string;
   newCardLabel?: string;
   newCardPlaceholder?: string;
   wipReached?: string;
@@ -97,6 +105,14 @@ export interface KanbanBoardProps {
      the board's own state, which on a board drawn from data persists nothing. */
   allowCreate?: boolean;
   onCreateCard?: (columnId: string, title: string, createdCard: KanbanCard) => void;
+  /** The host owns insertion and IDs. Reject or return false to retain the draft. Takes precedence over onCreateCard. */
+  onCreateRequest?: (columnId: string, title: string) => void | boolean | Promise<void | boolean>;
+  /** Detailed cards separate labels from the assignee and activity row. */
+  cardLayout?: 'compact' | 'detailed';
+  /** Content lanes grow with their cards instead of scrolling inside a capped list. */
+  laneHeight?: 'bounded' | 'content';
+  /** Arrange lanes vertically on phones by default, or keep a horizontally scrollable row. */
+  mobileLayout?: 'stack' | 'scroll';
   formatMetric?: (sum: number, column: KanbanColumn) => string;
   renderCard?: (card: KanbanCard) => ReactNode;
   empty?: EmptyStateSpec | ReactNode;
@@ -124,7 +140,24 @@ function initialsOf(name: string): string {
   return parts.map((p) => p[0]?.toUpperCase() ?? '').join('') || '?';
 }
 
-function PriorityIcon({ priority = 'none', words }: { priority?: KanbanPriority; words?: KanbanBoardWords }) {
+function PriorityIcon({ priority = 'none', words, detailed }: { priority?: KanbanPriority; words?: KanbanBoardWords; detailed: boolean }) {
+  if (detailed && (priority === 'low' || priority === 'medium' || priority === 'high')) {
+    const levels = {
+      low: [1, words?.priorityLow ?? 'Low priority'],
+      medium: [2, words?.priorityMedium ?? 'Medium priority'],
+      high: [3, words?.priorityHigh ?? 'High priority'],
+    } as const;
+    const [level, label] = levels[priority];
+    return (
+      <span className="nx-kanban-priority" data-priority={priority} title={label} role="img" aria-label={label}>
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">
+          {[1, 2, 3].map((n) => (
+            <rect key={n} x={n * 5 - 3} y={14 - n * 4} width="3" height={n * 4} rx="1" opacity={n <= level ? 1 : 0.22} />
+          ))}
+        </svg>
+      </span>
+    );
+  }
   switch (priority) {
     case 'urgent':
       return (
@@ -174,6 +207,10 @@ export function KanbanBoard({
   onCardClick,
   allowCreate: allowCreateProp,
   onCreateCard,
+  onCreateRequest,
+  cardLayout,
+  laneHeight,
+  mobileLayout,
   formatMetric,
   renderCard,
   empty,
@@ -181,12 +218,23 @@ export function KanbanBoard({
   ariaLabel,
   className,
 }: KanbanBoardProps) {
-  const allowCreate = allowCreateProp ?? Boolean(onCreateCard);
+  const allowCreate = allowCreateProp ?? Boolean(onCreateRequest || onCreateCard);
   const resolvedAriaLabel = ariaLabel ?? words?.ariaLabel ?? 'Kanban board';
   const [createdCards, setCreatedCards] = useState<Record<string, KanbanCard>>({});
   const [createdIn, setCreatedIn] = useState<Record<string, string>>({});
   const [addingColumnId, setAddingColumnId] = useState<string | null>(null);
   const [draftTitle, setDraftTitle] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [createFailed, setCreateFailed] = useState(false);
+  const inFlight = useRef(false);
+
+  const editDraft = (id: string | null) => {
+    if (inFlight.current) return;
+    setCreateFailed(false);
+    setDraftTitle('');
+    setAddingColumnId(id);
+  };
+
   const [internalCollapsed, setInternalCollapsed] = useState<ReadonlySet<string>>(() => new Set(defaultCollapsedLanes ?? []));
   const collapsedSet = controlledCollapsed !== undefined ? controlledCollapsed : internalCollapsed;
   const toggleLaneCollapse = (laneId: string) => {
@@ -287,12 +335,36 @@ export function KanbanBoard({
     onValueChange?.(next, details);
   };
 
+  // Unlike local quick-add, only a change to the host's cards can insert a row.
+  const requestCreate = async (columnId: string, title: string, request: NonNullable<KanbanBoardProps['onCreateRequest']>) => {
+    inFlight.current = true;
+    setCreating(true);
+    setCreateFailed(false);
+    try {
+      if ((await request(columnId, title)) === false) {
+        setCreateFailed(true);
+        return;
+      }
+      setDraftTitle('');
+      setAddingColumnId(null);
+    } catch {
+      setCreateFailed(true);
+    } finally {
+      inFlight.current = false;
+      setCreating(false);
+    }
+  };
+
   const handleCreateSubmit = (e: FormEvent, columnId: string) => {
     e.preventDefault();
     const trimmed = draftTitle.trim();
-    if (!trimmed) return;
+    if (!trimmed || inFlight.current) return;
     const targetCol = columnsById.get(columnId);
     if (targetCol?.wipLimit !== undefined && (lanes[columnId]?.length ?? 0) >= targetCol.wipLimit) {
+      return;
+    }
+    if (onCreateRequest) {
+      void requestCreate(columnId, trimmed, onCreateRequest);
       return;
     }
     const id = `card-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
@@ -327,6 +399,9 @@ export function KanbanBoard({
       listLabel={(colId) => columnTitleMap[colId] ?? colId}
       aria-label={resolvedAriaLabel}
       className={cx('nx-kanban-board', className)}
+      data-card-layout={cardLayout}
+      data-lane-height={laneHeight}
+      data-mobile-layout={mobileLayout}
       /* Lanes that cannot all fit at their floor scroll sideways inside the board, on purpose (gradeProbe.ts). */
       data-scrolls=""
     >
@@ -395,12 +470,11 @@ export function KanbanBoard({
                           <button
                             type="button"
                             className="nx-kanban-header-add"
-                            disabled={atWip}
+                            disabled={atWip || creating}
                             title={atWip ? (words?.wipReached ?? 'WIP limit reached') : undefined}
                             onClick={() => {
                               if (atWip) return;
-                              setAddingColumnId(col.id);
-                              setDraftTitle('');
+                              editDraft(col.id);
                             }}
                             aria-label={`Add item to ${col.title}`}
                           >
@@ -445,12 +519,16 @@ export function KanbanBoard({
                               <input
                                 type="text"
                                 value={draftTitle}
-                                onChange={(e) => setDraftTitle(e.target.value)}
+                                readOnly={creating}
+                                aria-invalid={createFailed || undefined}
+                                onChange={(e) => {
+                                  setCreateFailed(false);
+                                  setDraftTitle(e.target.value);
+                                }}
                                 onKeyDown={(e) => {
                                   if (e.key === 'Escape') {
                                     e.stopPropagation();
-                                    setAddingColumnId(null);
-                                    setDraftTitle('');
+                                    editDraft(null);
                                   }
                                 }}
                                 aria-label={words?.newCardLabel ?? 'Card title'}
@@ -458,17 +536,18 @@ export function KanbanBoard({
                                 className="nx-kanban-creator-input"
                                 autoFocus
                               />
+                              {createFailed && <span role="alert">{words?.createError ?? 'Could not add the item. Try again.'}</span>}
                               <div className="nx-kanban-creator-actions">
-                                <Button type="submit" data-size="xs" data-variant="solid">
-                                  {words?.add ?? 'Add'}
+                                <Button type="submit" disabled={creating} data-size="xs" data-variant="solid">
+                                  {creating ? (words?.creating ?? 'Adding…') : (words?.add ?? 'Add')}
                                 </Button>
                                 <Button
                                   type="button"
                                   data-size="xs"
                                   data-variant="quiet"
+                                  disabled={creating}
                                   onClick={() => {
-                                    setAddingColumnId(null);
-                                    setDraftTitle('');
+                                    editDraft(null);
                                   }}
                                 >
                                   {words?.cancel ?? 'Cancel'}
@@ -479,12 +558,11 @@ export function KanbanBoard({
                             <button
                               type="button"
                               className="nx-kanban-add-btn"
-                              disabled={atWip}
+                              disabled={atWip || creating}
                               title={atWip ? (words?.wipReached ?? 'WIP limit reached') : undefined}
                               onClick={() => {
                                 if (atWip) return;
-                                setAddingColumnId(col.id);
-                                setDraftTitle('');
+                                editDraft(col.id);
                               }}
                             >
                               <Icon name="plus" size={13} weight="bold" />
@@ -503,6 +581,19 @@ export function KanbanBoard({
               const card = cardLookup[cardId];
               if (!card) return null;
 
+              const detailed = cardLayout === 'detailed';
+              const tags = renderCard
+                ? undefined
+                : card.tags?.map((tag) => (
+                    <span
+                      key={tag.label}
+                      className="nx-badge"
+                      data-tone={tag.series ? undefined : toDataTone(tag.tone)}
+                      data-series={tag.series}
+                    >
+                      {tag.label}
+                    </span>
+                  ));
               return (
                 <TransferItem
                   key={card.id}
@@ -510,7 +601,12 @@ export function KanbanBoard({
                   className="nx-kanban-card"
                   onClick={(e) => {
                     if (!onCardClick) return;
-                    if ((e.target as HTMLElement).closest('button, input, a')) return;
+                    if (
+                      (e.target as HTMLElement).closest(
+                        'button, input, a, select, label, textarea, [role="button"], [contenteditable="true"]',
+                      )
+                    )
+                      return;
                     onCardClick(card);
                   }}
                 >
@@ -520,7 +616,7 @@ export function KanbanBoard({
                     <>
                       <div className="nx-kanban-card-top">
                         <div className="nx-kanban-card-id-group">
-                          <PriorityIcon priority={card.priority} words={words} />
+                          <PriorityIcon detailed={detailed} priority={card.priority} words={words} />
                           {card.code && <span className="nx-kanban-card-code">{card.code}</span>}
                         </div>
                         <TransferHandle
@@ -529,17 +625,19 @@ export function KanbanBoard({
                         />
                       </div>
 
+                      {card.cover != null && <div className="nx-kanban-cover">{card.cover}</div>}
                       <div className="nx-kanban-card-title">{card.title}</div>
                       {card.description && <div className="nx-kanban-card-desc">{card.description}</div>}
 
-                      {(card.tags?.length || card.dueDate || card.assignee || card.metric !== undefined) && (
+                      {detailed && !!tags?.length && <div className="nx-kanban-card-tags">{tags}</div>}
+                      {((!detailed && !!tags?.length) ||
+                        card.dueDate ||
+                        card.assignee ||
+                        card.metric !== undefined ||
+                        card.metadata != null) && (
                         <div className="nx-kanban-card-bottom">
                           <div className="nx-kanban-card-tags">
-                            {card.tags?.map((tag) => (
-                              <span key={tag.label} className="nx-badge" data-tone={toDataTone(tag.tone)}>
-                                {tag.label}
-                              </span>
-                            ))}
+                            {!detailed && tags}
                             {card.dueDate && (
                               <span className="nx-kanban-card-due">
                                 <Icon name="calendar-blank" size={12} />
@@ -549,6 +647,7 @@ export function KanbanBoard({
                             {card.metric !== undefined && <span className="nx-kanban-card-metric">{card.metric}</span>}
                           </div>
 
+                          {card.metadata != null && <div className="nx-kanban-metadata">{card.metadata}</div>}
                           {card.assignee && (
                             <Avatar className="nx-kanban-avatar" title={card.assignee.name}>
                               {card.assignee.avatarUrl && <AvatarImage src={card.assignee.avatarUrl} alt={card.assignee.name} />}

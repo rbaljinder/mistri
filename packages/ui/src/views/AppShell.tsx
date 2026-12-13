@@ -36,6 +36,8 @@ export interface WorkspaceOption {
   name: string;
   plan?: string;
   monogram?: string;
+  /** Brand mark in place of the generated initial. */
+  logo?: ReactNode;
   accentColor?: string;
 }
 
@@ -134,6 +136,8 @@ export interface PageHeaderProps {
   activeTab?: string;
   defaultTab?: string;
   onTabChange?: (tabId: string) => void;
+  /** Actions after the tabs, outside the tablist and its arrow-key navigation. */
+  tabActions?: ReactNode;
   actions?: ReactNode;
   className?: string;
   ref?: Ref<HTMLDivElement>;
@@ -149,6 +153,8 @@ export interface AppShellProps {
   collapsed?: boolean;
   defaultCollapsed?: boolean;
   onCollapsedChange?: (collapsed: boolean) => void;
+  /** A borderless, full-height application frame. The default is an embedded panel. */
+  layout?: 'panel' | 'workspace';
   mobileBreakpoint?: number;
   children: ReactNode;
   className?: string;
@@ -320,7 +326,7 @@ export function Sidebar({
                 className="nx-workspace-logo"
                 style={activeWorkspace.accentColor ? { background: activeWorkspace.accentColor } : undefined}
               >
-                {activeWorkspace.monogram ?? initialsOf(activeWorkspace.name)}
+                {activeWorkspace.logo ?? activeWorkspace.monogram ?? initialsOf(activeWorkspace.name)}
               </span>
               {!collapsed && (
                 <>
@@ -349,7 +355,7 @@ export function Sidebar({
                       className="nx-workspace-logo nx-workspace-logo-sm"
                       style={ws.accentColor ? { background: ws.accentColor } : undefined}
                     >
-                      {ws.monogram ?? initialsOf(ws.name)}
+                      {ws.logo ?? ws.monogram ?? initialsOf(ws.name)}
                     </span>
                     <span className="nx-workspace-menu-name">{ws.name}</span>
                     {selected && <Icon name="check" size={13} weight="bold" className="nx-workspace-check" />}
@@ -558,6 +564,7 @@ export function PageHeader(props: PageHeaderProps) {
     activeTab: controlledTab,
     defaultTab,
     onTabChange,
+    tabActions,
     actions,
     className,
     ref,
@@ -620,6 +627,35 @@ export function PageHeader(props: PageHeaderProps) {
     );
   }
 
+  const tabList = tabs && tabs.length > 0 && (
+    <div className="nx-page-header-tabs" role="tablist" onKeyDown={handleTablistKeyDown}>
+      {tabs.map((tab) => {
+        const isActive = tab.id === currentTab;
+        return (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            disabled={tab.disabled}
+            aria-selected={isActive}
+            tabIndex={isActive ? 0 : -1}
+            className="nx-page-header-tab"
+            data-active={isActive ? '' : undefined}
+            onClick={() => selectTab(tab.id)}
+          >
+            {tab.icon && <span className="nx-page-tab-icon">{tab.icon}</span>}
+            <span>{tab.label}</span>
+            {tab.count !== undefined && (
+              <span className="nx-badge" data-tone={isActive ? 'accent' : undefined} data-pill="">
+                {tab.count}
+              </span>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+
   return (
     <div
       ref={ref}
@@ -639,33 +675,13 @@ export function PageHeader(props: PageHeaderProps) {
         {drawnActions && <div className="applist-head-tools dash-head-actions nx-page-header-actions">{actions}</div>}
       </div>
 
-      {tabs && tabs.length > 0 && (
-        <div className="nx-page-header-tabs" role="tablist" onKeyDown={handleTablistKeyDown}>
-          {tabs.map((tab) => {
-            const isActive = tab.id === currentTab;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                disabled={tab.disabled}
-                aria-selected={isActive}
-                tabIndex={isActive ? 0 : -1}
-                className="nx-page-header-tab"
-                data-active={isActive ? '' : undefined}
-                onClick={() => selectTab(tab.id)}
-              >
-                {tab.icon && <span className="nx-page-tab-icon">{tab.icon}</span>}
-                <span>{tab.label}</span>
-                {tab.count !== undefined && (
-                  <span className="nx-badge" data-tone={isActive ? 'accent' : undefined} data-pill="">
-                    {tab.count}
-                  </span>
-                )}
-              </button>
-            );
-          })}
+      {tabActions && tabList ? (
+        <div className="nx-page-header-tabrow">
+          {tabList}
+          <div className="nx-page-header-tab-actions">{tabActions}</div>
         </div>
+      ) : (
+        tabList
       )}
     </div>
   );
@@ -684,6 +700,7 @@ export function AppShell({
   collapsed: controlledCollapsed,
   defaultCollapsed = false,
   onCollapsedChange,
+  layout,
   mobileBreakpoint = 768,
   children,
   className,
@@ -736,6 +753,7 @@ export function AppShell({
     <div
       ref={setShellRef}
       className={cx('nx-app-shell', className)}
+      data-layout={layout}
       data-mobile={isMobile ? '' : undefined}
       data-sidebar-collapsed={!isMobile && collapsed ? '' : undefined}
     >
