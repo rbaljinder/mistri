@@ -311,6 +311,24 @@ test('accepting an earlier send preserves newer edits', async () => {
   await act(async () => accept());
   expect(change).not.toHaveBeenCalled();
 });
+test('accepting a send still clears the draft across equivalent attachment array rerenders', async () => {
+  let accept!: () => void;
+  const onIntent = vi.fn(
+    () =>
+      new Promise<boolean>((resolve) => {
+        accept = () => resolve(true);
+      }),
+  );
+  const change = vi.fn();
+  const renderWithFreshArray = () => (
+    <AgentComposer value="ship it" onValueChange={change} onIntent={onIntent} attachments={[{ id: 'a1', label: 'notes.md' }]} />
+  );
+  const { rerender } = render(renderWithFreshArray());
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  rerender(renderWithFreshArray());
+  await act(async () => accept());
+  expect(change).toHaveBeenCalledWith('');
+});
 test('a saved thread anchor restores the message and reports the visible offset', () => {
   const anchor = vi.fn();
   const bounds = vi.spyOn(globalThis.HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {

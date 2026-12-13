@@ -645,6 +645,7 @@ variant folder, `messages/<kind>/<locale>.ts`, by a shared profile column. See
 | `ui.pwa.offline.maxAgeMs` | integer | Stable | Maximum age in milliseconds for cached read responses (default 86400000 = 24h). Default `86400000`. |
 | `ui.pwa.offline.maxEntries` | integer | Stable | Maximum cached read responses per scope (default 200). Default `200`. |
 | `ui.pwa.offline.queue` | boolean | Stable | Queue offline writes (/api/update, /api/run) with idempotency keys and replay on reconnect. Default `false`. |
+| `ui.pwa.offline.queueMaxAgeMs` | integer | Stable | Maximum age in milliseconds for queued offline write mutations before expiry (default: no age limit). |
 | `ui.pwa.offline.reads` | boolean | Stable | Cache eligible GET read responses per signed-in scope for offline viewing. Default `false`. Used in `examples/apps/lintel/dashboards.ts`. |
 
 ## `ui.redirects`

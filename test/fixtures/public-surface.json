@@ -2377,6 +2377,7 @@
         "app: ui.pwa.offline.maxAgeMs",
         "app: ui.pwa.offline.maxEntries",
         "app: ui.pwa.offline.queue",
+        "app: ui.pwa.offline.queueMaxAgeMs",
         "app: ui.pwa.offline.reads",
         "app: ui.redirects",
         "app: ui.redirects.*.status",

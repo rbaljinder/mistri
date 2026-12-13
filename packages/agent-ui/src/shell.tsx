@@ -624,9 +624,12 @@ export function CommandPalette({
   useEffect(() => {
     if (!open) return;
     const previous = globalThis.document.activeElement;
-    dialog.current?.querySelector('input')?.focus();
+    const dialogEl = dialog.current;
+    dialogEl?.querySelector('input')?.focus();
     return () => {
-      if (previous instanceof globalThis.HTMLElement && previous.isConnected) previous.focus();
+      const current = globalThis.document.activeElement;
+      const stayedInPalette = !current || current === globalThis.document.body || Boolean(dialogEl?.contains(current));
+      if (stayedInPalette && previous instanceof globalThis.HTMLElement && previous.isConnected) previous.focus();
     };
   }, [open]);
 

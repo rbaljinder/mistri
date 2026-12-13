@@ -8379,6 +8379,11 @@
                       "minimum": 1,
                       "default": 86400000,
                       "description": "Maximum age in milliseconds for cached read responses (default 86400000 = 24h)."
+                    },
+                    "queueMaxAgeMs": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "description": "Maximum age in milliseconds for queued offline write mutations before expiry (default: no age limit)."
                     }
                   }
                 }

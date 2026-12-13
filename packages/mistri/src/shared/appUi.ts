@@ -257,13 +257,13 @@ function parsePwa(raw: unknown, where: string): boolean | PwaConfig {
   if (typeof raw === 'boolean') return raw;
   if (!isRecord(raw) || ![Object.prototype, null].includes(Object.getPrototypeOf(raw))) {
     throw new Error(
-      `${where}: "ui.pwa" is not true or false, or a PWA config object ({ offline?: { reads?, queue?, maxEntries?, maxAgeMs? } }).`,
+      `${where}: "ui.pwa" is not true or false, or a PWA config object ({ offline?: { reads?, queue?, maxEntries?, maxAgeMs?, queueMaxAgeMs? } }).`,
     );
   }
   allowKeys(raw, ['offline'], `${where}: "ui.pwa"`);
   if (raw.offline === undefined) return {};
   if (!isRecord(raw.offline) || ![Object.prototype, null].includes(Object.getPrototypeOf(raw.offline))) {
-    throw new Error(`${where}: "ui.pwa.offline" must be an object ({ reads?, queue?, maxEntries?, maxAgeMs? }).`);
+    throw new Error(`${where}: "ui.pwa.offline" must be an object ({ reads?, queue?, maxEntries?, maxAgeMs?, queueMaxAgeMs? }).`);
   }
   allowKeys(raw.offline, ['reads', 'queue', 'maxEntries', 'maxAgeMs', 'queueMaxAgeMs'], `${where}: "ui.pwa.offline"`);
   const offline: PwaOfflineConfig = {};

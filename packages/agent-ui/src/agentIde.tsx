@@ -1166,12 +1166,21 @@ export function AgentComposer({
   const pending = useRef(false);
   const [submitting, setSubmitting] = useState(false);
   const revision = useRef(0);
-  useEffect(
-    () => () => {
-      revision.current++;
-    },
-    [value, attachments],
-  );
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const attachmentSignatureOf = (items: readonly ComposerAttachment[] | undefined) =>
+    items?.length ? JSON.stringify(items.map((item) => [item.id, item.label, item.path ?? '', item.range ?? '', item.text ?? ''])) : '';
+  const attachmentSignature = attachmentSignatureOf(attachments);
+  const draftState = useRef({ value, attachmentSignature });
+  if (draftState.current.value !== value || draftState.current.attachmentSignature !== attachmentSignature) {
+    draftState.current = { value, attachmentSignature };
+    revision.current++;
+  }
   const canSend =
     Boolean(onSubmit || onIntent) &&
     !submitDisabled &&
@@ -1202,6 +1211,7 @@ export function AgentComposer({
       void onSubmit?.(value);
       return;
     }
+    draftState.current = { value, attachmentSignature: attachmentSignatureOf(attachments) };
     const draft = revision.current;
     pending.current = true;
     setSubmitting(true);
@@ -1213,7 +1223,7 @@ export function AgentComposer({
           attachments: Object.freeze((attachments ?? []).map((item) => Object.freeze({ ...item }))),
         }),
       );
-      if (accepted && draft === revision.current) onValueChange('');
+      if (accepted && mounted.current && draft === revision.current) onValueChange('');
     } catch {
       // Hosts own error presentation. A rejected dispatch preserves the draft.
     } finally {

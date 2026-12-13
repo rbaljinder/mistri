@@ -606,3 +606,29 @@ test('palette respects the editor opt-in, IME and focus return', () => {
   expect(globalThis.document.activeElement).toBe(editor);
   expect(screen.getByDisplayValue('draft')).toBe(editor);
 });
+
+test('palette preserves focus moved intentionally by onSelect', () => {
+  let target: HTMLButtonElement | null = null;
+  const items = [{ id: 'jump', label: 'Jump to target' }];
+  const view = (open: boolean) => (
+    <>
+      <textarea defaultValue="draft" />
+      <button
+        type="button"
+        ref={(el) => {
+          target = el;
+        }}
+      >
+        Destination
+      </button>
+      <CommandPalette open={open} onOpenChange={vi.fn()} items={items} onSelect={() => target?.focus()} />
+    </>
+  );
+  const { rerender } = render(view(false));
+  const editor = screen.getByRole('textbox');
+  editor.focus();
+  rerender(view(true));
+  fireEvent.keyDown(globalThis.document.activeElement!, { key: 'Enter' });
+  rerender(view(false));
+  expect(globalThis.document.activeElement).toBe(target);
+});
