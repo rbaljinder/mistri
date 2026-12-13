@@ -156,6 +156,7 @@ export type UiCommandRef = string;
  * twice, and resolves as the run would have.
  */
 export type UiCommandOutcome =
+  | { status: 'queued'; queueId: string; requestKey: string; message: string }
   | { status: 'applied'; message?: string; output?: unknown }
   /** `fields`: the server's words for an input the refusal named, by its path, where the command declares it and the
       values sent leave it shown; what no field can hold stays in `message`. */
@@ -168,6 +169,8 @@ export type UiCommandOutcome =
       check(options?: { challenge?: string }): Promise<UiCommandOutcome>;
     };
 export interface UiCommandOptions {
+  /** Require a live connection even if the App allows offline writes. */
+  offline?: 'reject';
   label?: string;
   /** Caller-supplied verb override (e.g. `<CommandButton label="Decline">`) kept separate from the record subtitle `label`. */
   verbLabel?: string;
@@ -286,6 +289,7 @@ export interface UiFormState {
 export type UiFormOutcome =
   | { status: 'done'; message?: string }
   | { status: 'received'; reference: string; message?: string }
+  | { status: 'queued'; queueId: string; requestKey: string; message: string }
   | { status: 'processing'; message: string }
   | { status: 'saved'; saved: readonly string[] }
   | { status: 'closed' };

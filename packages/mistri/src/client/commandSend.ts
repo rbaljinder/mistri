@@ -1,3 +1,4 @@
+import { commandRequest } from './commandDelivery.js';
 /**
  * A record's command sent without its form, as the form's submit would send it: prepared for the record's revision,
  * started, and sent once. The prepare may already have been asked (`readyCommand`), when the pointer or focus came to
@@ -8,7 +9,7 @@
 import type { AppCommandAction } from '../shared/app.js';
 import { api } from '@mistriwork/kit/client/core.js';
 import { ownedBy } from '@mistriwork/kit/client/requestIdentity.js';
-import { commandOperations, type CommandOperation, type CommandOwner } from './commandState.js';
+import { requiresConnection, commandOperations, type CommandOperation, type CommandOwner } from './commandState.js';
 import { message as say } from '@mistriwork/kit/client/messages.js';
 
 type CommandSent = { operation: CommandOperation } | { refused: string };
@@ -60,6 +61,8 @@ export async function sendCommand(
   input: Record<string, unknown>,
   options: { headless: boolean; current?: () => boolean; refresh: (wrote?: readonly string[]) => void; pinned?: number },
 ): Promise<CommandSent> {
+  const reason = requiresConnection(action.command.offline);
+  if (reason) return { refused: reason };
   /* A revision a person reviewed is sent as it is, once: a record that moved since is refused `stale_record`, and
      preparing again here would run the command over a revision nobody saw. */
   if (options.pinned !== undefined) {
@@ -107,7 +110,7 @@ async function execute(
     (path, envelope) => {
       if (path !== '/api/commands/execute' && path !== '/api/commands/status') throw new Error(say('common.invalidCommandPath'));
       if (!current()) throw Object.assign(new Error(say('common.thisCommandFormIsNoLonger')), { outcome: 'not_applied' });
-      return api(path, { ...envelope, ...ownedBy(owner.connection) });
+      return commandRequest(path, { ...envelope, ...ownedBy(owner.connection) }, action.command.offline);
     },
     refresh,
   );

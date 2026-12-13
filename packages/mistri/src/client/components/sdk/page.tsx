@@ -514,6 +514,7 @@ export function CommandButton({
       .then((outcome) => {
         if (outcome.status === 'applied')
           host.announce(done ?? outcome.message ?? say('commandDone', { label }), 'ok', { output: outcome.output });
+        if (outcome.status === 'queued') host.announce(outcome.message, 'warning');
         onDone?.(outcome);
       })
       .catch(() => undefined);

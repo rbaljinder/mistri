@@ -114,3 +114,5 @@ export {
 } from './ergonomics.js';
 
 installSurfaceSeam(mistriSurfaceSeam);
+
+export { useRecordPresence } from '@mistriwork/kit/client/livePresenceClient.js';

@@ -486,6 +486,8 @@ export interface CommandDefinition<
       takes the note. Needs a table in `write` beyond the target. Left out, every command is refused up front, as
       before. */
   readonly appendOnly?: true;
+  /** Do not enqueue this command in the browser for later replay. */
+  readonly offline?: 'reject';
   /** The tables a refusal may still write: `refused: { writes: ['attempt'] }`. A handler that refuses with
       `refuse(code, { keep: async (db) => db.attempt.insert(…) })` has its own writes rolled back, then `keep` runs
       in a fresh transaction under the same person, and the refusal is answered once that commits: a failed sign-in
@@ -716,6 +718,8 @@ export interface BusinessCommand<Input, Output, I extends CommandInput = Command
   readonly approval?: 'ai';
   /** See CommandDefinition.appendOnly: the stale check waits for a write to the target, if the command makes one. */
   readonly appendOnly?: true;
+  /** Do not enqueue this command in the browser for later replay. */
+  readonly offline?: 'reject';
   /** See CommandDefinition.refused: the tables a refusal's `keep` writes, each in the write footprint. */
   readonly refused?: { readonly writes: readonly string[] };
   /** Arbitrary frozen metadata attached to the command for middleware (`defineCommands(registry, { wrap })`). */

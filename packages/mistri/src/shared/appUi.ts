@@ -265,7 +265,7 @@ function parsePwa(raw: unknown, where: string): boolean | PwaConfig {
   if (!isRecord(raw.offline) || ![Object.prototype, null].includes(Object.getPrototypeOf(raw.offline))) {
     throw new Error(`${where}: "ui.pwa.offline" must be an object ({ reads?, queue?, maxEntries?, maxAgeMs? }).`);
   }
-  allowKeys(raw.offline, ['reads', 'queue', 'maxEntries', 'maxAgeMs'], `${where}: "ui.pwa.offline"`);
+  allowKeys(raw.offline, ['reads', 'queue', 'maxEntries', 'maxAgeMs', 'queueMaxAgeMs'], `${where}: "ui.pwa.offline"`);
   const offline: PwaOfflineConfig = {};
   if (raw.offline.reads !== undefined) {
     if (typeof raw.offline.reads !== 'boolean') {
@@ -285,11 +285,12 @@ function parsePwa(raw: unknown, where: string): boolean | PwaConfig {
     }
     offline.maxEntries = raw.offline.maxEntries;
   }
-  if (raw.offline.maxAgeMs !== undefined) {
-    if (typeof raw.offline.maxAgeMs !== 'number' || !Number.isFinite(raw.offline.maxAgeMs) || raw.offline.maxAgeMs <= 0) {
-      throw new Error(`${where}: "ui.pwa.offline.maxAgeMs" must be a positive number of milliseconds.`);
-    }
-    offline.maxAgeMs = raw.offline.maxAgeMs;
+  for (const key of ['maxAgeMs', 'queueMaxAgeMs'] as const) {
+    const value = raw.offline[key];
+    if (value === undefined) continue;
+    if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0)
+      throw new Error(`${where}: "ui.pwa.offline.${key}" must be a positive number of milliseconds.`);
+    offline[key] = value;
   }
   return { offline };
 }

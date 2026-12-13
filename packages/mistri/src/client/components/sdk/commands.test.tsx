@@ -849,3 +849,55 @@ test('useCommand().run() asks for confirmation when the command action declares 
   expect(await confirmedRun).toMatchObject({ status: 'applied' });
   expect(calls.map((c) => c.path)).toEqual(['/api/commands/prepare', '/api/commands/execute']);
 });
+
+test('a queued form returns the transport identifiers and no applied result', async () => {
+  answer = async () => ({ queued: true, outcome: 'queued', queueId: 'q1', requestKey: 'request' });
+  expect(await handle('raise').run({}, { title: 'Later' })).toMatchObject({ status: 'queued', queueId: 'q1', requestKey: 'request' });
+});
+test('online-only commands refuse before dispatch while offline', async () => {
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+  try {
+    expect(await handle('raise').run({}, { title: 'Now' }, { offline: 'reject' })).toMatchObject({ status: 'refused' });
+    expect(calls).toHaveLength(0);
+  } finally {
+    vi.restoreAllMocks();
+  }
+});
+
+test('a queued record action reaches the page without a success receipt', async () => {
+  await onDesk();
+  answer = async () =>
+    calls.at(-1)!.path === '/api/commands/prepare'
+      ? { expectedVersion: 4 }
+      : { queued: true, outcome: 'queued', queueId: 'queued-deal', requestKey: 'request' };
+  expect(await handle('closeDeal').run({ id: 7 }, { outcome: 'won' })).toMatchObject({
+    status: 'queued',
+    queueId: 'queued-deal',
+    requestKey: 'request',
+  });
+});
+
+test('a modal form closes on a pending receipt with both transport identifiers', async () => {
+  answer = async () => ({ queued: true, outcome: 'queued', queueId: 'q1', requestKey: 'request' });
+  const opened = handle('raise').open({}, { title: 'Later' });
+  await submitOpened();
+  await vi.waitFor(() => expect(document.querySelector('.form-page-done')).not.toBeNull());
+  expect(document.querySelector('.form-page-done')?.textContent).toContain('Saved offline');
+  document.querySelector<HTMLButtonElement>('.form-page-done .form-actions button')?.click();
+  expect(await settles(opened)).toMatchObject({ status: 'queued', queueId: 'q1', requestKey: 'request' });
+});
+
+test('a queued draft step stays on the step and final submit retains its pending key', async () => {
+  const { draftTransport } = await import('../draftFormApi.js');
+  const onQueued = vi.fn();
+  const command = { id: 'raise', version: 1 };
+  const draft = draftTransport('desk', { id: 'raise', command, steps: [{ id: 'one', command }] }, onQueued);
+  answer = async () => ({ queued: true, outcome: 'queued', queueId: 'q1', requestKey: 'request' });
+  await expect(draft.step('one', 'key', {})).rejects.toThrow(/Saved offline/);
+  const result = await draft.submit(draft.keyFor('#review'), {}, 'revision');
+  expect(result.receipt.status).toBe('queued');
+  expect(onQueued).toHaveBeenCalledTimes(2);
+  expect(onQueued).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'queued', queueId: 'q1', requestKey: 'request' }));
+  expect(draft.holds('#review')).toBe(true);
+  draft.clearKeys();
+});

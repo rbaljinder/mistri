@@ -103,6 +103,12 @@ describe('applyBulk', () => {
     { key: { id: 2 }, label: 'Two' },
     { key: { id: 3 }, label: 'Three' },
   ];
+  test('queued updates are counted separately and keep their identifiers', async () => {
+    answer = () => ({ queued: true, outcome: 'queued', queueId: 'q1', requestKey: 'key' });
+    const result = await applyBulk({ connection: 'demo', table: 'issue' }, { status: 'done' }, targets.slice(0, 1), () => true);
+    expect(result.outcomes[0]).toMatchObject({ kind: 'queued', queueId: 'q1', requestKey: 'key' });
+    expect(bulkSummary('Mark done', result)).toBe('Mark done: 0 applied, 1 queued.');
+  });
   test('writes each record on its own, in order, and reports per record', async () => {
     answer = (_path, body) => ({ affected: 1, applied: body.values });
     const progress: number[] = [];
@@ -117,7 +123,7 @@ describe('applyBulk', () => {
       [1, 2, 3].map((id) => ({ conn: 'demo', table: 'issue', key: { id }, values: { status: 'done' } })),
     );
     expect(result.outcomes.map((outcome) => outcome.kind)).toEqual(['applied', 'applied', 'applied']);
-    expect(result.counts).toEqual({ applied: 3, rejected: 0, uncertain: 0, blocked: 0, skipped: 0 });
+    expect(result.counts).toEqual({ applied: 3, rejected: 0, queued: 0, uncertain: 0, blocked: 0, skipped: 0 });
     expect(result.stopped).toBe(false);
     expect(progress).toEqual([1, 2, 3]);
     expect(updateAttempts.get({ connection: 'demo', table: 'issue', key: { id: 2 } })).toBeUndefined();

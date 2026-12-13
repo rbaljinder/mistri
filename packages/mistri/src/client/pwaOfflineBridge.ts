@@ -30,6 +30,7 @@ export interface BrowserOfflineQueue {
   purge(scopeKey?: string): Promise<void>;
   list(): Promise<OfflineMutationItem[]>;
   conflicts(): Promise<OfflineMutationConflict[]>;
+  cancel?(id: string): Promise<boolean>;
   resolveConflict(id: string, action: 'retry' | 'discard'): Promise<boolean>;
 }
 

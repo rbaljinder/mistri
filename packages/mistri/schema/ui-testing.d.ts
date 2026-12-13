@@ -38,6 +38,7 @@ export type Navigation =
 /** A command a component ran or opened, recorded instead of sent. */
 export interface CommandCall { command: string; mode: 'run' | 'open'; key: Readonly<Record<string, unknown>>; input?: Readonly<Record<string, unknown>> }
 export type CommandOutcome =
+  | { status: 'queued'; queueId:string; requestKey:string; message:string }
   | { status: 'applied'; message?: string; output?: unknown }
   | { status: 'refused'; message: string; code?: 'stale'; fields?: Readonly<Record<string, string>> }
   | { status: 'closed' }
@@ -150,7 +151,8 @@ export interface FixtureForm {
   outcome?:
     | { status: 'done'; message?: string }
     | { status: 'received'; reference: string; message?: string }
-    | { status: 'processing'; message: string }
+    | { status: 'queued'; queueId:string; requestKey:string; message:string }
+  | { status: 'processing'; message: string }
     | { status: 'saved'; saved: readonly string[] }
     | { status: 'closed' };
 }

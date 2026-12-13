@@ -1,3 +1,4 @@
+import { say as outcomeWords } from '../copy/forms/components/outcomeModel.js';
 /**
  * A command form, drawn: one form running one command. The same surface
  * draws a public form — the whole page, in the App's name and dress, for
@@ -660,6 +661,7 @@ export function FormSurface({
   };
 
   if (receipt) {
+    const queued = receipt.receipt.status === 'queued';
     const DoneHeading = headingLevel === 1 ? 'h1' : 'h2';
     // A form that says `reference: false` keeps the reference off its screen, and the line that asks to keep it.
     const reference = form.done?.reference === false ? undefined : receipt.reference;
@@ -676,11 +678,11 @@ export function FormSurface({
       >
         <div className="form-receipt-card">
           <span className="form-receipt-badge" aria-hidden="true">
-            <Icon name="check" size={18} weight="bold" />
+            <Icon name={queued ? 'clock' : 'check'} size={18} weight="bold" />
           </span>
           {!intake && <p className="eyebrow">{appName}</p>}
           <DoneHeading id={`${id}-done`} tabIndex={-1}>
-            {form.done?.title ?? appWord('mistri.receipt.received', say('received'))}
+            {queued ? outcomeWords('queued') : (form.done?.title ?? appWord('mistri.receipt.received', say('received')))}
           </DoneHeading>
           {reference && (
             <>
@@ -691,7 +693,7 @@ export function FormSurface({
             </>
           )}
           {message && <p className="form-page-done-message">{message}</p>}
-          {again && !attempt && form.input.length > 0 && (
+          {!queued && again && !attempt && form.input.length > 0 && (
             <p>
               <Button variant="secondary" onClick={startAgain}>
                 {appWord('mistri.receipt.another', say('fillInAnother'))}

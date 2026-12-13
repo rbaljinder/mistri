@@ -101,7 +101,7 @@ const TITLE: Record<Exclude<Outcome['state'], 'pending'>, () => string> = {
 };
 
 interface OperationLike {
-  phase: 'pending' | 'success' | 'error' | 'unknown';
+  phase: 'pending' | 'queued' | 'success' | 'error' | 'unknown';
   message: string;
   said?: string;
   output?: unknown;
@@ -124,6 +124,8 @@ export function outcomeOfOperation(
   switch (operation.phase) {
     case 'pending':
       return { state: 'pending', waiting: operation.checking ? 'checking' : 'sending' };
+    case 'queued':
+      return { state: 'pending', waiting: 'queued', said: operation.message };
     case 'success': {
       const waiting = pendingOf(operation.output);
       if (waiting)

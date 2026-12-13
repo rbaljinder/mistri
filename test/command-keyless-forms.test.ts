@@ -42,6 +42,7 @@ test("a keyless command's form prepares over no record, and a granted one no for
   const registry = defineCommands({
     // Request a change: a normal, moderate change in the desk's window, raised by whoever asks.
     requestChange: defineCommand({
+      offline: 'reject',
       source: 'desk',
       target: 'change_request',
       targets: 'none',
@@ -69,6 +70,7 @@ test("a keyless command's form prepares over no record, and a granted one no for
     }),
     // Mark all read: a button, with no form of its own.
     markAllRead: defineCommand({
+      offline: 'reject',
       source: 'desk',
       target: 'notice',
       targets: 'none',
@@ -135,8 +137,9 @@ test("a keyless command's form prepares over no record, and a granted one no for
     const app = (await call('/api/app?app=desk')).body.app;
     // The form says it prepares; the button's command is served by name, beside the form's, and granted.
     assert.equal(app.views['request-change'].command.prepares, true);
+    assert.equal(app.views['request-change'].command.offline, 'reject');
     assert.deepEqual(Object.keys(app.formCommands), ['markAllRead']);
-    assert.deepEqual(app.formCommands.markAllRead, { id: 'markAllRead', version: 1, input: [] });
+    assert.deepEqual(app.formCommands.markAllRead, { id: 'markAllRead', version: 1, input: [], offline: 'reject' });
     assert.ok(app.grantedCommands.includes('markAllRead') && app.grantedCommands.includes('requestChange'));
 
     const prepared = await call('/api/commands/prepare', { command: 'requestChange', commandVersion: 1, key: {} });
@@ -162,6 +165,19 @@ test("a keyless command's form prepares over no record, and a granted one no for
         raised_by: 'agent@example.test',
       },
     );
+    // Simulate a lost response after commit. Two reconnects reuse the original envelope.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const replay = await call('/api/commands/execute', {
+        command: 'requestChange',
+        commandVersion: 1,
+        key: {},
+        expectedVersion: 0,
+        idempotencyKey: 'keyless-request-0001',
+        input: { ...prepared.body.initial, title: 'Patch the router' },
+      });
+      assert.equal(replay.body.receiptId, sent.body.receiptId);
+    }
+    assert.equal(db.prepare('SELECT count(*) AS n FROM change_request').get()?.n, 1);
     assert.equal((await execute('markAllRead', {})).status, 200);
     assert.deepEqual(
       db

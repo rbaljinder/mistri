@@ -425,6 +425,7 @@ export interface PageCommand<Input extends string = string, Output = unknown> {
 export type PageFormOutcome =
   | { status: 'done'; message?: string }
   | { status: 'received'; reference: string; message?: string }
+  | { status: 'queued'; queueId:string; requestKey:string; message:string }
   | { status: 'processing'; message: string }
   | { status: 'saved'; saved: readonly string[] }
   | { status: 'closed' };

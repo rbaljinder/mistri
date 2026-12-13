@@ -1,3 +1,5 @@
+import { queuedCommand } from '../commandState.js';
+import { commandRequest } from '../commandDelivery.js';
 /**
  * A signed-in command form as a room of the App: the form the payload
  * served under its view key — served only to a role granted its command —
@@ -54,16 +56,23 @@ async function submitSignedInForm(
   form: Pick<ServedForm, 'command'>,
   submission: string,
   input: CommandInputValue,
-): Promise<{ receipt: FormReceipt; result: unknown }> {
-  const answer = (await api('/api/commands/execute', {
-    command: form.command.id,
-    commandVersion: form.command.version,
-    key: {},
-    expectedVersion: 0,
-    idempotencyKey: submission,
-    input,
-    ...ownedBy(connection),
-  })) as { receiptId: string; status: string; result?: unknown };
+): Promise<{ receipt: FormReceipt; result: unknown } | { queued: Extract<FormOutcome, { status: 'queued' }> }> {
+  const answer = (await commandRequest(
+    '/api/commands/execute',
+    {
+      command: form.command.id,
+      commandVersion: form.command.version,
+      key: {},
+      expectedVersion: 0,
+      idempotencyKey: submission,
+      input,
+      ...ownedBy(connection),
+    },
+    form.command.offline,
+  )) as { receiptId: string; status: string; result?: unknown };
+  const queued = queuedCommand(answer);
+  if (queued) return { queued };
+  if (answer?.status !== 'applied' || !answer.receiptId) throw new Error();
   const reference = answer.result && typeof answer.result === 'object' ? (answer.result as { reference?: unknown }).reference : undefined;
   /* What the handler said it did ("Posted 55 rent charges for October 2026."): the page is the only place a person who
      ran it learns whether it did anything, and "Received" alone cannot tell a run that posted from one that found nothing to. */
@@ -187,11 +196,12 @@ export function FormBody({
   });
   const draft = useMemo(() => {
     if (!savesDraft(form)) return undefined;
-    const transport = draftTransport(connection, form as unknown as Parameters<typeof draftTransport>[1]);
+    const transport = draftTransport(connection, form as unknown as Parameters<typeof draftTransport>[1], onOutcome);
     return {
       ...transport,
       async submit(key: string, input: CommandInputValue, version: string) {
         const receipt = await transport.submit(key, input, version);
+        if (receipt.receipt.status === 'queued') return receipt;
         // What the form created shows in every list that reads it.
         void client.invalidateQueries();
         onOutcome?.({ status: 'applied' });
@@ -241,6 +251,11 @@ export function FormBody({
         const attempt = async (): Promise<{ outcome: FormOutcome; receipt?: FormReceipt; error?: unknown }> => {
           try {
             const sent = await submitSignedInForm(connection, form, submission, input);
+            if ('queued' in sent)
+              return {
+                outcome: sent.queued,
+                receipt: { receipt: { id: sent.queued.queueId, status: 'queued' }, message: sent.queued.message },
+              };
             // What the form created shows in every list that reads it.
             void client.invalidateQueries();
             return {

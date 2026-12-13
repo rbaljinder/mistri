@@ -38,7 +38,11 @@ function makeWrapper(hostOverrides: Partial<UiHost> = {}) {
       confirm: false,
       available: async () => true,
       run: async (record: Record<string, unknown>) =>
-        record.fail ? { status: 'refused' as const, message: 'Cannot archive' } : { status: 'applied' as const },
+        record.queued
+          ? { status: 'queued' as const, queueId: 'id', requestKey: 'key', message: 'Queued' }
+          : record.fail
+            ? { status: 'refused' as const, message: 'Cannot archive' }
+            : { status: 'applied' as const },
       open: async () => ({ status: 'closed' as const }),
     }),
     viewer: () => ({ signedIn: true, account: 'u1', roles: ['admin'] }),
@@ -147,16 +151,17 @@ describe('Wave 3: client SDK hooks, confirm formatting, zero display & +New page
   });
 
   test('useBulkCommand runs across rows and reports aggregate summary', async () => {
-    const { result } = renderHook(() => useBulkCommand<{ id: number; fail?: boolean }>('archive'), {
+    const { result } = renderHook(() => useBulkCommand<{ id: number; fail?: boolean; queued?: boolean }>('archive'), {
       wrapper: makeWrapper(),
     });
     let summary!: Awaited<ReturnType<typeof result.current.run>>;
     await act(async () => {
-      summary = await result.current.run([{ id: 1 }, { id: 2, fail: true }, { id: 3 }]);
+      summary = await result.current.run([{ id: 1 }, { id: 2, fail: true }, { id: 3, queued: true }]);
     });
     expect(summary.total).toBe(3);
     expect(summary.completed).toBe(3);
-    expect(summary.succeeded).toBe(2);
+    expect(summary.succeeded).toBe(1);
+    expect(summary.queued).toBe(1);
     expect(summary.failed).toBe(1);
     expect(summary.cancelled).toBe(0);
   });
@@ -189,4 +194,44 @@ describe('Wave 3: client SDK hooks, confirm formatting, zero display & +New page
     const entries = newMenuEntries(served, views, { canAdd: () => false }, (_v, t) => t);
     expect(entries).toEqual([{ view: 'intake', page: 'intake', label: 'New intake' }]);
   });
+});
+
+test('inner shortcut scope consumes Escape first and editable bindings are explicit', () => {
+  const page = vi.fn(),
+    dialog = vi.fn(),
+    menu = vi.fn(),
+    palette = vi.fn();
+  const outer = { current: document.createElement('div') };
+  const inner = { current: document.createElement('div') };
+  const input = document.createElement('input');
+  document.body.append(outer.current);
+  outer.current.append(inner.current);
+  inner.current.append(input);
+  input.focus();
+  const { rerender, unmount } = renderHook(
+    (enabled: boolean) => {
+      useShortcuts({ Escape: menu }, { scopeRef: inner, allowInEditable: true, enabled });
+      useShortcuts({ Escape: dialog }, { scopeRef: outer, allowInEditable: true });
+      useShortcuts({ Escape: page, 'mod+k': palette }, { allowInEditable: true });
+    },
+    { initialProps: true },
+  );
+  try {
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(menu).toHaveBeenCalledOnce();
+    expect(dialog).not.toHaveBeenCalled();
+    rerender(false);
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(dialog).toHaveBeenCalledOnce();
+    expect(page).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: 'k', ctrlKey: true, isComposing: true });
+    input.addEventListener('keydown', (e) => e.preventDefault(), { once: true });
+    fireEvent.keyDown(input, { key: 'k', ctrlKey: true });
+    expect(palette).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: 'k', metaKey: true });
+    expect(palette).toHaveBeenCalledOnce();
+  } finally {
+    unmount();
+    outer.current.remove();
+  }
 });

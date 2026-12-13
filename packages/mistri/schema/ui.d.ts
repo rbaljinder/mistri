@@ -752,6 +752,7 @@ export declare function useBranding(): { readonly name: string; readonly logo: s
     beside the field you draw; `message` always holds the words. `code: 'stale'` is a run pinned to a review
     (`{ review }`) that the record has moved past: show the review again rather than run what was not seen. */
 export type CommandOutcome<O = unknown> =
+  | { status: 'queued'; queueId: string; requestKey: string; message: string }
   | { status: 'applied'; message?: string; output: O }
   | { status: 'refused'; message: string; code?: 'stale'; fields?: Readonly<Record<string, string>> }
   | { status: 'closed' }
@@ -774,6 +775,8 @@ export interface CommandReview<Input extends string = string> {
     (in its address, say): a run sent again with it, after a reload, is the same run. A fresh key per run when not given.
     `quiet: true` returns a refusal as ever but shows no notice in the shell, for a page that says it in place itself. */
 export interface CommandRunOptions {
+  /** Require a live connection even if the App allows offline writes. */
+  offline?: 'reject';
   label?: string;
   challenge?: string;
   attempt?: string;
@@ -1254,9 +1257,27 @@ export declare function usePersistedParam(
 export interface ShortcutsOptions {
   readonly scopeRef?: { readonly current: HTMLElement | null };
   readonly enabled?: boolean;
+  readonly allowInEditable?: boolean;
   readonly allowInDialog?: boolean;
 }
-/** WCAG 2.1.4 keyboard shortcuts ignoring form inputs, contenteditable elements, modal dialogs, and unintended modifiers. */
+export declare function useRecordPresence(options: {
+  readonly table: string;
+  readonly recordKey: Readonly<Record<string, unknown>>;
+  readonly mode?: 'viewing' | 'editing';
+  readonly enabled?: boolean;
+  readonly connection?: string | null;
+  readonly heartbeatMs?: number;
+}): readonly {
+  readonly accountId: string;
+  readonly tabId: string;
+  readonly displayName: string;
+  readonly initials: string;
+  readonly mode: 'viewing' | 'editing';
+  readonly updatedAt: number;
+  readonly expiresAt: number;
+}[];
+
+/** Focused inner scopes handle bindings before the page. Editors and dialogs require opt-in. */
 export declare function useShortcuts(
   bindings: Readonly<Record<string, (event: KeyboardEvent) => void>>,
   options?: ShortcutsOptions,
@@ -1274,6 +1295,7 @@ export interface BulkCommandSummary<R> {
   readonly total: number;
   readonly completed: number;
   readonly succeeded: number;
+  readonly queued: number;
   readonly failed: number;
   readonly cancelled: number;
   readonly outcomes: readonly BulkCommandItemResult<R>[];
@@ -1285,6 +1307,7 @@ export interface UiBulkCommand<R extends Readonly<Record<string, unknown>> = Rea
   readonly total: number;
   readonly completed: number;
   readonly succeeded: number;
+  readonly queued: number;
   readonly failed: number;
   readonly cancelled: number;
   readonly progress: number;

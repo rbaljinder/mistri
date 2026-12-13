@@ -500,9 +500,10 @@ ${loadQueueScript}  emitEvent('mistri:pwa-register-ready');
  * when `ui.pwa.offline.queue` is enabled. Exposes `window.createOfflineSyncQueue`
  * and a default app-scoped `window.__mistriOfflineQueue` instance.
  */
-export function pwaOfflineScript(app: { id: string }): string {
+export function pwaOfflineScript(app: { id: string; ui?: { pwa?: boolean | PwaConfig } }): string {
   return `(function () {
   'use strict';
+  var QUEUE_MAX_AGE = ${JSON.stringify(typeof app.ui?.pwa === 'object' ? (app.ui.pwa.offline?.queueMaxAgeMs ?? null) : null)};
   var APP_ID = ${JSON.stringify(app.id)};
   var DB_NAME = 'mistri-pwa-offline';
   var STORE_NAME = 'queues';
@@ -701,6 +702,15 @@ export function pwaOfflineScript(app: { id: string }): string {
       return currentScope;
     }
 
+    function lifecycle(state, item) {
+      if (item.scopeKey !== currentScope) return;
+      try {
+        window.dispatchEvent(new CustomEvent('mistri:offline-write', {detail:{
+          state: state, queueId:item.id, requestKey:item.requestKey,
+        }}));
+      } catch (_) {}
+    }
+
     function load(scopeKey) {
       var key = storageKeyFor(appId, scopeKey);
       return Promise.resolve(adapter.read(key)).then(function (raw) {
@@ -732,8 +742,10 @@ export function pwaOfflineScript(app: { id: string }): string {
         return currentScope;
       },
       enqueue: function (input) {
+        var origin = currentScope;
         return serialize(function () {
           var scope = requireScope();
+          if (scope !== origin) throw new Error('Offline scope changed.');
           var url = String(input && input.url || '').trim();
           if (!url) throw new Error('Offline mutation requires a non-empty url.');
           var item = {
@@ -751,7 +763,7 @@ export function pwaOfflineScript(app: { id: string }): string {
           if (input && typeof input.label === 'string' && input.label.trim()) item.label = input.label.trim();
           return load(scope).then(function (snapshot) {
             snapshot.pending.push(item);
-            return save(scope, snapshot).then(function () { return item; });
+            return save(scope, snapshot).then(function () { lifecycle('queued',item); return item; });
           });
         });
       },
@@ -768,7 +780,8 @@ export function pwaOfflineScript(app: { id: string }): string {
             var quarantined = [];
             var paused = false;
             function step() {
-              if (snapshot.pending.length === 0) {
+              if (scope !== currentScope) paused=true;
+              if (paused || snapshot.pending.length === 0) {
                 return Promise.resolve({
                   succeeded: succeeded,
                   conflicts: quarantined,
@@ -777,15 +790,22 @@ export function pwaOfflineScript(app: { id: string }): string {
                 });
               }
               var current = snapshot.pending[0];
+              if (QUEUE_MAX_AGE && Date.now() - current.createdAt >= QUEUE_MAX_AGE) {
+                snapshot.pending.shift();
+                return save(scope, snapshot).then(function () { lifecycle('expired',current); return step(); });
+              }
               var attempted = Object.assign({}, current, { attempts: current.attempts + 1 });
               return Promise.resolve()
-                .then(function () { return runFetch(attempted.url, buildInit(attempted)); })
+                .then(function () {
+                  if (scope !== currentScope) throw new Error('Offline scope changed.');
+                  return runFetch(attempted.url, buildInit(attempted));
+                })
                 .then(
                   function (response) {
                     if (response.status >= 200 && response.status < 300) {
                       snapshot.pending.shift();
                       succeeded.push(attempted);
-                      return save(scope, snapshot).then(step);
+                      return save(scope, snapshot).then(function () { lifecycle('replayed',attempted); return step(); });
                     }
                     if (isQuarantineStatus(response.status)) {
                       snapshot.pending.shift();
@@ -844,6 +864,18 @@ export function pwaOfflineScript(app: { id: string }): string {
           return load(currentScope).then(function (s) { return s.conflicts; });
         });
       },
+      cancel: function (id) {
+        var scope=currentScope;
+        return serialize(function () {
+          if (!scope || scope!==currentScope) return false;
+          return load(scope).then(function (snapshot) {
+            var index = snapshot.pending.findIndex(function (item) { return item.id === id; });
+            if (index < 0) return false;
+            var item=snapshot.pending.splice(index,1)[0];
+            return save(scope,snapshot).then(function () { lifecycle('cancelled',item); return true; });
+          });
+        });
+      },
       resolveConflict: function (id, action) {
         return serialize(function () {
           if (!currentScope) return Promise.resolve(false);
@@ -853,7 +885,10 @@ export function pwaOfflineScript(app: { id: string }): string {
             if (idx === -1) return false;
             var removed = snapshot.conflicts.splice(idx, 1)[0];
             if (action === 'retry' && removed) snapshot.pending.push(removed.item);
-            return save(scope, snapshot).then(function () { return true; });
+            return save(scope, snapshot).then(function () {
+              lifecycle(action === 'retry' ? 'queued' : 'cancelled',removed.item);
+              return true;
+            });
           });
         });
       },

@@ -448,6 +448,7 @@ export interface ShortcutsOptions {
   /** Enable/disable all bindings (default `true`). */
   readonly enabled?: boolean;
   /** Allow shortcuts to fire while an open `<dialog>` or `[role="dialog"]` is active (default `false`). */
+  readonly allowInEditable?: boolean;
   readonly allowInDialog?: boolean;
 }
 
@@ -510,8 +511,46 @@ function comboMatches(event: KeyboardEvent, combo: ParsedCombo): boolean {
   if (event.altKey !== combo.alt) return false;
   // For single printable characters like '?' where shift produces the character itself, allow shiftKey.
   if (combo.shift && !event.shiftKey) return false;
+  if (combo.hasModifier && combo.shift !== event.shiftKey) return false;
   if (!combo.shift && !combo.hasModifier && event.shiftKey && combo.key.length === 1 && /^[a-z0-9]$/.test(combo.key)) return false;
   return true;
+}
+
+interface ShortcutLayer {
+  readonly scope?: { readonly current: HTMLElement | null };
+  handle(event: KeyboardEvent): boolean;
+}
+
+// Page bundles can share a document. Delegate after the target has had a chance to consume the event.
+const shortcuts = Symbol.for('mistri.shortcuts.v1');
+function registerLayer(layer: ShortcutLayer) {
+  const host = document as Document & { [shortcuts]?: { layers: Set<ShortcutLayer>; release: () => void } };
+  if (!host[shortcuts]) {
+    const layers = new Set<ShortcutLayer>();
+    const release = addHostListener(document, 'keydown', (event) => {
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+      const active = document.activeElement;
+      const candidates = [...layers].reverse().filter(({ scope }) => !scope || (active && scope.current?.contains(active)));
+      candidates.sort((a, b) => {
+        const left = a.scope?.current;
+        const right = b.scope?.current;
+        if (left === right) return 0;
+        if (!left || (right && left.contains(right))) return 1;
+        return -1;
+      });
+      for (const candidate of candidates) if (candidate.handle(event)) break;
+    });
+    host[shortcuts] = { layers, release };
+  }
+  const { layers, release } = host[shortcuts];
+  layers.add(layer);
+  return () => {
+    layers.delete(layer);
+    if (!layers.size) {
+      release();
+      delete host[shortcuts];
+    }
+  };
 }
 
 /**
@@ -519,32 +558,30 @@ function comboMatches(event: KeyboardEvent, combo: ParsedCombo): boolean {
  * open modal dialogs (unless `allowInDialog: true`), and unintended modifier combinations.
  */
 export function useShortcuts(bindings: Readonly<Record<string, (event: KeyboardEvent) => void>>, options: ShortcutsOptions = {}): void {
-  const { scopeRef, enabled = true, allowInDialog = false } = options;
+  const { scopeRef, enabled = true, allowInDialog = false, allowInEditable = false } = options;
   const bindingsRef = useRef(bindings);
   bindingsRef.current = bindings;
 
   useEffect(() => {
     if (!enabled || typeof document === 'undefined') return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing) return;
-      if (isEditableTarget(event.target)) return;
-      if (!allowInDialog && hasOpenDialog(event.target)) return;
-      if (scopeRef?.current) {
-        const active = document.activeElement;
-        if (!active || !scopeRef.current.contains(active)) return;
-      }
-      for (const [spec, handler] of Object.entries(bindingsRef.current)) {
-        const combo = parseCombo(spec);
-        if (!combo.key) continue;
-        if (comboMatches(event, combo)) {
-          event.preventDefault();
-          handler(event);
-          return;
+    return registerLayer({
+      scope: scopeRef,
+      handle(event) {
+        if (!allowInEditable && isEditableTarget(event.target)) return false;
+        if (!allowInDialog && hasOpenDialog(event.target)) return false;
+        for (const [spec, handler] of Object.entries(bindingsRef.current)) {
+          const combo = parseCombo(spec);
+          if (!combo.key) continue;
+          if (comboMatches(event, combo)) {
+            event.preventDefault();
+            handler(event);
+            return true;
+          }
         }
-      }
-    };
-    return addHostListener(document, 'keydown', onKeyDown);
-  }, [enabled, allowInDialog, scopeRef]);
+        return false;
+      },
+    });
+  }, [enabled, allowInDialog, allowInEditable, scopeRef]);
 }
 
 /* ---------- useBulkCommand ---------- */
@@ -565,6 +602,7 @@ interface BulkCommandSummary<R> {
   readonly total: number;
   readonly completed: number;
   readonly succeeded: number;
+  readonly queued: number;
   readonly failed: number;
   readonly cancelled: number;
   readonly outcomes: readonly BulkCommandItemResult<R>[];
@@ -577,6 +615,7 @@ export interface UiBulkCommand<R extends Readonly<Record<string, unknown>> = Rea
   readonly total: number;
   readonly completed: number;
   readonly succeeded: number;
+  readonly queued: number;
   readonly failed: number;
   readonly cancelled: number;
   readonly progress: number;
@@ -607,6 +646,7 @@ export function useBulkCommand<R extends Readonly<Record<string, unknown>> = Rea
     total: number;
     completed: number;
     succeeded: number;
+    queued: number;
     failed: number;
     cancelled: number;
     summary: BulkCommandSummary<R> | null;
@@ -615,6 +655,7 @@ export function useBulkCommand<R extends Readonly<Record<string, unknown>> = Rea
     total: 0,
     completed: 0,
     succeeded: 0,
+    queued: 0,
     failed: 0,
     cancelled: 0,
     summary: null,
@@ -626,7 +667,7 @@ export function useBulkCommand<R extends Readonly<Record<string, unknown>> = Rea
 
   const reset = useCallback(() => {
     cancelledRef.current = false;
-    setState({ running: false, total: 0, completed: 0, succeeded: 0, failed: 0, cancelled: 0, summary: null });
+    setState({ running: false, total: 0, completed: 0, succeeded: 0, queued: 0, failed: 0, cancelled: 0, summary: null });
   }, []);
 
   const run = useCallback(
@@ -639,12 +680,13 @@ export function useBulkCommand<R extends Readonly<Record<string, unknown>> = Rea
       const total = rows.length;
       const concurrency = Math.max(1, Math.min(8, Math.floor(options.concurrency ?? 1)));
       const stopOnError = options.stopOnError === true;
-      setState({ running: true, total, completed: 0, succeeded: 0, failed: 0, cancelled: 0, summary: null });
+      setState({ running: true, total, completed: 0, succeeded: 0, queued: 0, failed: 0, cancelled: 0, summary: null });
 
       const outcomes: BulkCommandItemResult<R>[] = [];
       let nextIndex = 0;
       let completed = 0;
       let succeeded = 0;
+      let queued = 0;
       let failed = 0;
       let stopped = false;
 
@@ -658,11 +700,12 @@ export function useBulkCommand<R extends Readonly<Record<string, unknown>> = Rea
           outcomes[idx] = { row, outcome };
           completed++;
           if (outcome.status === 'applied') succeeded++;
+          else if (outcome.status === 'queued') queued++;
           else {
             failed++;
             if (stopOnError) stopped = true;
           }
-          setState((prev) => ({ ...prev, completed, succeeded, failed }));
+          setState((prev) => ({ ...prev, completed, succeeded, queued, failed }));
         }
       };
 
@@ -675,11 +718,12 @@ export function useBulkCommand<R extends Readonly<Record<string, unknown>> = Rea
         total,
         completed,
         succeeded,
+        queued,
         failed,
         cancelled,
         outcomes: Object.freeze(denseOutcomes),
       });
-      setState({ running: false, total, completed, succeeded, failed, cancelled, summary });
+      setState({ running: false, total, completed, succeeded, queued, failed, cancelled, summary });
       return summary;
     },
     [],
@@ -695,6 +739,7 @@ export function useBulkCommand<R extends Readonly<Record<string, unknown>> = Rea
       total: state.total,
       completed: state.completed,
       succeeded: state.succeeded,
+      queued: state.queued,
       failed: state.failed,
       cancelled: state.cancelled,
       progress,

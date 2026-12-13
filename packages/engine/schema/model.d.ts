@@ -243,6 +243,7 @@ export type AppCommandField = (CommandValueBase & (
 export interface AppFlagGate { readonly flag: string; readonly is: boolean | string | number }
 
 export interface AppCommandReference<Target extends string = string> {
+  readonly offline?: 'reject';
   readonly enabledBy?: AppFlagGate;
   id: string;
   version: number;
@@ -259,6 +260,7 @@ export interface AppCommandReference<Target extends string = string> {
 export interface AppCommandRule { must: string; when?: string; message: string }
 /** A form's command as the App serves it: it creates records, so it names none. */
 export interface AppFormCommandReference {
+  readonly offline?: 'reject';
   readonly enabledBy?: AppFlagGate;
   id: string;
   version: number;

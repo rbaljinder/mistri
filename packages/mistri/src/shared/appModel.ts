@@ -853,6 +853,8 @@ export interface PwaOfflineConfig {
   maxEntries?: number;
   /** Maximum age in ms for cached read responses (default 86_400_000 = 24h). */
   maxAgeMs?: number;
+  /** Optional write expiry, checked before replay. Defaults to no expiry. */
+  queueMaxAgeMs?: number;
 }
 
 /** Object form of `ui.pwa`, enabling installable PWA support plus opt-in offline caching/sync. */

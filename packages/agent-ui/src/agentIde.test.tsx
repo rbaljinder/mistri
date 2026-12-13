@@ -2,7 +2,7 @@
  * Component tests for `@mistriwork/agent-ui`: `<AgentThread>`, `<AgentComposer>`, and `<DiffView>`.
  */
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { AgentComposer, AgentThread, DiffView, parseUnifiedDiff } from './index.js';
 
 afterEach(() => {
@@ -250,4 +250,91 @@ describe('AgentThread long-session performance', () => {
     expect(screen.getByText('Search IntegrationsForm.css')).toBeTruthy();
     expect(screen.getByText('38ms')).toBeTruthy();
   });
+});
+
+test('composer keeps rejected drafts, prioritizes suggestions and takes one immutable intent', async () => {
+  const onIntent = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
+  const onValueChange = vi.fn();
+  const props = {
+    value: 'ninth',
+    onValueChange,
+    onIntent,
+    attachments: [{ id: 'a', label: 'file', text: 'original' }],
+    running: true,
+    onStop: vi.fn(),
+  };
+  const { rerender } = render(<AgentComposer {...props} />);
+  const editor = screen.getByRole('textbox');
+  const enter = (options = {}) => fireEvent.keyDown(editor, { key: 'Enter', ...options });
+  expect(enter({ shiftKey: true })).toBe(true);
+  enter({ isComposing: true });
+  rerender(<AgentComposer {...props} onComposerKeyDown={(event) => event.preventDefault()} />);
+  enter();
+  expect(onIntent).not.toHaveBeenCalled();
+  rerender(<AgentComposer {...props} />);
+  await act(async () => {
+    enter();
+    enter();
+  });
+  expect(onIntent).toHaveBeenCalledTimes(1);
+  expect(onValueChange).not.toHaveBeenCalled();
+  const first = onIntent.mock.calls[0]![0];
+  props.attachments[0]!.text = 'changed';
+  expect(first.intent).toBe('queue');
+  expect(first.attachments[0].text).toBe('original');
+  expect(Object.isFrozen(first.attachments[0])).toBe(true);
+  await act(async () => {
+    enter({ ctrlKey: true });
+  });
+  expect(onIntent.mock.calls[1]![0].intent).toBe('steer');
+  expect(onValueChange).toHaveBeenCalledWith('');
+  rerender(<AgentComposer {...props} submitDisabled />);
+  enter();
+  expect(onIntent).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+  expect(props.onStop).toHaveBeenCalledOnce();
+});
+test('accepting an earlier send preserves newer edits', async () => {
+  let accept!: () => void;
+  const onIntent = vi.fn(
+    () =>
+      new Promise<boolean>((resolve) => {
+        accept = () => resolve(true);
+      }),
+  );
+  const change = vi.fn();
+  const view = (text: string) => <AgentComposer value={text} onValueChange={change} onIntent={onIntent} />;
+  const { rerender } = render(view('first'));
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  expect(onIntent).toHaveBeenCalledWith(expect.objectContaining({ intent: 'send' }));
+  rerender(view('second'));
+  await act(async () => accept());
+  expect(change).not.toHaveBeenCalled();
+});
+test('a saved thread anchor restores the message and reports the visible offset', () => {
+  const anchor = vi.fn();
+  const bounds = vi.spyOn(globalThis.HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    const top = this.dataset.messageId === 'm2' ? 120 : 20;
+    return { top, bottom: top + 90 } as DOMRect;
+  });
+  try {
+    const { container } = render(
+      <AgentThread
+        stickyScroll
+        initialAnchor={{ messageId: 'm2', offset: -5 }}
+        onAnchorChange={anchor}
+        messages={[
+          { id: 'm1', role: 'user', content: 'one' },
+          { id: 'm2', role: 'assistant', content: 'two' },
+        ]}
+      />,
+    );
+    const thread = container.querySelector('.kit-agent-thread')!;
+    expect(thread.scrollTop).toBe(105);
+    Object.defineProperty(thread, 'scrollHeight', { value: 600 });
+    fireEvent.scroll(thread);
+    expect(anchor).toHaveBeenCalledWith({ messageId: 'm1', offset: 0 });
+  } finally {
+    bounds.mockRestore();
+  }
 });

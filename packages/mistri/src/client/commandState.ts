@@ -36,12 +36,34 @@ export interface CommandOwner {
   /** What each of `keys` is called, so a resumed group still names its records. Not identity. */
   labels?: string[];
 }
+export interface QueuedCommand {
+  status: 'queued';
+  queueId: string;
+  requestKey: string;
+  message: string;
+}
+
+export function requiresConnection(offline?: 'reject') {
+  return offline === 'reject' && typeof navigator !== 'undefined' && navigator.onLine === false ? say('onlineRequired') : undefined;
+}
+
+/** A local acknowledgement has no server receipt and cannot confirm a write. */
+export function queuedCommand(value: unknown): QueuedCommand | undefined {
+  const data = value as Record<string, unknown> | null;
+  if (data?.queued !== true || data.outcome !== 'queued') return;
+  if (typeof data.queueId !== 'string' || !data.queueId || typeof data.requestKey !== 'string' || !data.requestKey) {
+    throw new Error(say('theResultIsNotYet'));
+  }
+  return { status: 'queued', queueId: data.queueId, requestKey: data.requestKey, message: say('queuedOffline') };
+}
+
 export interface CommandOperation {
   readonly identity: SessionIdentitySnapshot;
   readonly owner: CommandOwner;
   readonly envelope: CommandEnvelope;
   readonly action?: AppCommandAction;
-  phase: 'pending' | 'success' | 'error' | 'unknown';
+  queued?: QueuedCommand;
+  phase: 'pending' | 'queued' | 'success' | 'error' | 'unknown';
   message: string;
   /** The command's own words for what it did, when its output said any: a command run on one click has no form to
       say them in, so its notice does (components/Actions.tsx). */
@@ -203,7 +225,7 @@ export const commandOperations = {
     onApplied: (wrote?: readonly string[]) => void,
   ): Promise<void> {
     const current = () => sessionIdentity() === operation.identity && operations.get(ownerKey(operation.owner)) === operation;
-    if (!current() || operation.phase === 'success' || operation.phase === 'error') return;
+    if (!current() || operation.phase === 'queued' || operation.phase === 'success' || operation.phase === 'error') return;
     // The caller dispatches the initial pending operation once; retries only follow a settled unknown.
     if (inFlight.has(operation)) return;
     if (!tracked.has(operation)) {
@@ -219,10 +241,12 @@ export const commandOperations = {
       const value = await request(`/api/commands/${endpoint}`, operation.envelope);
       if (!current()) return;
       const data = value as Record<string, unknown> | null;
-      if (data?.queued === true && data?.outcome === 'queued') {
+      const queued = endpoint === 'execute' ? queuedCommand(data) : undefined;
+      if (queued) {
         tenantMutationState.settle(tracked.get(operation));
-        operation.phase = 'success';
-        operation.message = say('queuedOffline');
+        operation.phase = 'queued';
+        operation.queued = queued;
+        operation.message = queued.message;
         changed();
         return;
       }

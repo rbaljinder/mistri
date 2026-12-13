@@ -203,7 +203,20 @@ function unformedOf(id: UiCommandRef): { form: ServedForm; appName: string } | u
 
 /* A served form under the word the component gives it, where it gives one. */
 const labelled = (served: { form: ServedForm; appName: string }, options?: UiCommandOptions) =>
-  options?.label ? { ...served, form: { ...served.form, label: options.label } } : served;
+  options?.label || options?.offline === 'reject'
+    ? {
+        ...served,
+        form: {
+          ...served.form,
+          label: options.label || served.form.label,
+          command: options.offline === 'reject' ? { ...served.form.command, offline: 'reject' as const } : served.form.command,
+        },
+      }
+    : served;
+
+function withDelivery(action: AppCommandAction, options: UiCommandOptions): AppCommandAction {
+  return options.offline === 'reject' ? { ...action, command: { ...action.command, offline: 'reject' } } : action;
+}
 
 /* A form's command run as its form's submit would (formCommandRun.ts): fetched as the handle is made, so the App's
    first paint does not carry it. */
@@ -279,6 +292,7 @@ export const ownerFor = (action: AppCommandAction, key: Record<string, unknown>)
 function outcomeOf(operation: CommandOperation | undefined, fields?: Readonly<Record<string, string>>): UiCommandOutcome {
   // The command's own words, when its output said any, go back with it: a caller with no form to say them in says them.
   // So does the output itself: a component acts on what it made (the ticket it opened) by its id, not by looking it up.
+  if (operation?.phase === 'queued' && operation.queued) return operation.queued;
   if (operation?.phase === 'success')
     return {
       status: 'applied',
@@ -337,7 +351,7 @@ export function openForm(
     take = mount(
       host,
       createElement(CommandForm, {
-        action,
+        action: withDelivery(action, options),
         owner: ownerFor(action, key),
         label: options.label ?? '',
         ...(options.verbLabel ? { verbLabel: options.verbLabel } : {}),
@@ -489,7 +503,7 @@ async function runCommand(
      sent again, a few times: the refusal was definite, so nothing ran twice. */
   let sent: Awaited<ReturnType<typeof sendCommand>>;
   for (let tries = 1; ; tries++) {
-    sent = await sendCommand(action, owner, values, {
+    sent = await sendCommand(withDelivery(action, options), owner, values, {
       headless: true,
       refresh: (wrote) => {
         void refreshAfterWrites(queryClient, wrote);
@@ -611,6 +625,7 @@ function formHandle(view: string): UiFormHandle {
   /* How the form ended, once it closed: its receipt where a saved form landed, the outcome its submit said, else what
      the draft holds now — a submit still unconfirmed, the steps saved part way, or nothing. */
   const settle = async (form: ServedForm, receipt: FormReceipt | undefined, last: FormOutcome | undefined): Promise<UiFormOutcome> => {
+    if (last?.status === 'queued') return last;
     const said = receipt?.message ? { message: receipt.message } : {};
     if (receipt?.reference) return { status: 'received', reference: receipt.reference, ...said };
     if (receipt && receipt.receipt.status !== 'applied')
@@ -927,6 +942,8 @@ function actionHandle(id: UiCommandRef, reads?: readonly string[]): UiCommandHan
       toast(options.done ?? say('actionDone', { label }), 'ok');
       return { status: 'applied' };
     }
+    if (outcome.kind === 'queued' && outcome.queueId && outcome.requestKey)
+      return { status: 'queued', queueId: outcome.queueId, requestKey: outcome.requestKey, message: outcome.message };
     if (outcome.kind === 'uncertain') {
       if (!options.quiet) toast(outcome.message, 'error');
       const unknown: UiCommandOutcome = {
@@ -988,6 +1005,7 @@ export const bulkCommands = {
   async runEach(action: AppCommandAction, key: Record<string, unknown>, input?: Readonly<Record<string, unknown>>) {
     const outcome = await runCommand(action, key as Record<string, string | number>, input ?? {}, { quiet: true }, input);
     if (outcome.status === 'applied') return { kind: 'applied' as const, message: '' };
+    if (outcome.status === 'queued') return { kind: 'queued' as const, message: outcome.message };
     if (outcome.status === 'unknown') return { kind: 'uncertain' as const, message: outcome.message };
     return {
       kind: 'rejected' as const,

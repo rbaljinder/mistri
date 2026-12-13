@@ -9,6 +9,8 @@ export const say = defineMessages({
   notWritten: '{skipped} not written',
   applied: '{applied} applied',
   rejected: '{rejected} rejected',
+  queued: '{queued} queued',
+  queuedOffline: 'Saved offline — queued to sync.',
   unconfirmed: '{uncertain} unconfirmed',
   labelApplied: '{label}: {count} applied.',
   labelRefused: '{label}: refused, so none of the {records} was written.',

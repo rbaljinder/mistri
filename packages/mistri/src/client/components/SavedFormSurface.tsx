@@ -14,6 +14,7 @@
  * While anything is held or saved and not yet submitted, leaving is guarded:
  * the platform's own exit guard in the App, the browser's prompt outside it.
  */
+import { say as outcomeWords } from '../copy/forms/components/outcomeModel.js';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { AppCommandField } from '../../shared/command.js';
 import type { FormStep } from '../../shared/formRules.js';
@@ -450,7 +451,7 @@ export function SavedFormSurface({
           return;
         }
         answer = await draft.submit(keyFor(REVIEW), input, version);
-        draft.clearKeys();
+        if (answer.receipt.status !== 'queued') draft.clearKeys();
       } else {
         const challenge = await token();
         answer = await submitPublicForm(form.id, keyFor(REVIEW), input, intakeAddress(), challenge ? { challenge } : {}, language?.());
@@ -478,7 +479,9 @@ export function SavedFormSurface({
       <section className="form-page form-page-done" aria-labelledby={`${id}-done`}>
         <p className="eyebrow">{appName}</p>
         <h1 id={`${id}-done`} tabIndex={-1} ref={(node) => node?.focus()}>
-          {form.done?.title ?? appWord('mistri.receipt.received', say('received'))}
+          {receipt.receipt.status === 'queued'
+            ? outcomeWords('queued')
+            : (form.done?.title ?? appWord('mistri.receipt.received', say('received')))}
         </h1>
         {receipt.reference && (
           <>

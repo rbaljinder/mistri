@@ -1,9 +1,11 @@
+import { queuedCommand } from '../../commandState.js';
+import { commandRequest } from '../../commandDelivery.js';
 /**
  * A component's run of a command that names no record, and the key a run is
  * sent under: fetched when a component holds such a command (commands.tsx),
  * never on the App's first paint.
  */
-import { api, state, toast } from '@mistriwork/kit/client/core.js';
+import { state, toast } from '@mistriwork/kit/client/core.js';
 import { ownedBy } from '@mistriwork/kit/client/requestIdentity.js';
 import { sessionIdentity } from '@mistriwork/kit/client/sessionIdentity.js';
 import { queryClient } from '@mistriwork/kit/client/components/mount.js';
@@ -62,7 +64,15 @@ export async function runFormCommand(
     input: values,
   });
   const named = (path: string | undefined, message: string) => refusedFields(path, message, fields, values as CommandValues);
-  return sendFormCommand(served.form.label, envelope, sessionIdentity(), false, named, Boolean(options?.quiet));
+  return sendFormCommand(
+    served.form.label,
+    envelope,
+    sessionIdentity(),
+    false,
+    named,
+    Boolean(options?.quiet),
+    served.form.command.offline,
+  );
 }
 
 async function sendFormCommand(
@@ -73,6 +83,7 @@ async function sendFormCommand(
   named: (path: string | undefined, message: string) => Readonly<Record<string, string>> | undefined,
   /** The caller says the outcome (`quiet`): no toast. */
   quiet = false,
+  offline?: 'reject',
 ): Promise<UiCommandOutcome> {
   const check = (): Promise<UiCommandOutcome> => {
     // The key is the session's: under another account the same key is another run, so it is not asked there.
@@ -80,12 +91,17 @@ async function sendFormCommand(
       const message = say('checkedElsewhere', { label });
       return Promise.resolve({ status: 'unknown', message, check });
     }
-    return sendFormCommand(label, envelope, identity, true, named, quiet);
+    return sendFormCommand(label, envelope, identity, true, named, quiet, offline);
   };
   try {
-    const sent = (await api('/api/commands/execute', { ...envelope, ...ownedBy(state.activeConnection ?? '') })) as {
+    const sent = (await commandRequest('/api/commands/execute', { ...envelope, ...ownedBy(state.activeConnection ?? '') }, offline)) as {
+      status?: string;
+      receiptId?: string;
       result?: unknown;
     } | null;
+    const queued = queuedCommand(sent);
+    if (queued) return queued;
+    if (sent?.status !== 'applied' || !sent.receiptId) return { status: 'unknown', message: say('notKnown', { label }), check };
     void queryClient.invalidateQueries();
     return { status: 'applied', ...(sent?.result !== undefined ? { output: sent.result } : {}) };
   } catch (error) {

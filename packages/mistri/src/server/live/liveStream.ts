@@ -472,6 +472,7 @@ class LiveStream {
     }
     const presence = this.options.presence;
     if (presence?.accountId && reason !== 'lifetime') {
+      const documentId = this.options.req.headers['x-mistri-document'];
       if (presence.tabId) {
         guard('presence', () =>
           presence.registry.leave({
@@ -479,6 +480,7 @@ class LiveStream {
             scopeKey: presence.scopeKey,
             accountId: presence.accountId!,
             tabId: presence.tabId,
+            ...(typeof documentId === 'string' ? { documentId } : {}),
           }),
         );
       } else {

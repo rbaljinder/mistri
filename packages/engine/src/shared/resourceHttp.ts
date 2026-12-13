@@ -427,7 +427,7 @@ export type ResourceClientArgs<Path extends string> = string extends Path
     ? // Reverse the overlap check: /api/${string} can name a resource even though
       // that whole pattern is not assignable to any one known route.
       [Extract<ResourceHttpPath, ClientPath<Path>>] extends [never]
-      ? [body?: Record<string, unknown>, signal?: AbortSignal]
+      ? [body?: Record<string, unknown>, signal?: AbortSignal, delivery?: 'online-only']
       : [ClientPath<Path>] extends [ResourceHttpPath]
         ? [body: ClientBody<ClientRoute<Path>> & { conn?: string | null }, signal?: AbortSignal]
         : never
