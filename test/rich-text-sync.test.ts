@@ -22,10 +22,10 @@ function room() {
   };
   function server() {
     const sync = createRichTextSync(store);
-    return (body: object, account = 'a', key: string | null = 'team/1') => {
+    return (body: object, account = 'a', key: string | null = 'team/1', contentType = 'application/json') => {
       const req = new Request('https://example.test/notes', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': contentType },
         body: JSON.stringify(body),
       });
       return sync(
@@ -91,6 +91,49 @@ test('missing grants, identity changes and different rooms cannot read or write 
   assert.deepEqual((await (await post({ client: 3 }, 'a', 'other/1')).json()).peers, []);
   rows.delete('team/1');
   assert.equal((await post(write)).status, 409);
+});
+test('draft requests accept JSON media type variants and reject other types before creating a room', async () => {
+  const { server, rows } = room();
+  const post = server();
+  const send = (type: string) => post({ client: 1 }, 'a', 'team/1', type);
+  assert.equal((await send('text/plain; charset=utf-8')).status, 400);
+  assert.equal((await send('application/jsonp')).status, 400);
+  assert.equal(rows.size, 0);
+  assert.equal((await send('Application/JSON  ; charset=UTF-8')).status, 200);
+});
+test('an active room drops expired peers between global sweeps and releases their client IDs', async (t) => {
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const post = room().server();
+  await post({ client: 1 });
+  now += 11000;
+  await post({ client: 2 }, 'b');
+  now += 1001;
+  const live = await (await post({ client: 3 }, 'c')).json();
+  assert.deepEqual(
+    live.peers.map((peer: { client: number }) => peer.client),
+    [2],
+  );
+  assert.equal((await post({ client: 1 }, 'd')).status, 200);
+});
+test('full presence capacity reclaims idle rooms before the next scheduled sweep', async (t) => {
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const { server, rows } = room();
+  const post = server();
+  await post({ client: 1 });
+  const draft = rows.get('team/1')!;
+  for (let i = 1; i < 1024; i++) {
+    const key = 'other/' + i;
+    rows.set(key, draft);
+    assert.equal((await post({ client: 1, version: draft.version }, 'a', key)).status, 200);
+  }
+  now += 11000;
+  assert.equal((await post({ client: 2 })).status, 200);
+  assert.equal((await post({ client: 3 }, 'a', 'new')).status, 429);
+  now += 1001;
+  assert.equal((await post({ client: 3 }, 'a', 'new')).status, 200);
+  assert.deepEqual((await (await post({ client: 4 })).json()).peers, [{ client: 2, name: 'A', cursor: null }]);
 });
 test('presence is attributed by the server and cleared on leave', async () => {
   const post = room().server();

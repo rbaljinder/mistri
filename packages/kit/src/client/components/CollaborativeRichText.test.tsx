@@ -50,6 +50,45 @@ test('switching documents releases the old draft and permission loss unmounts th
   expect(screen.queryByRole('textbox')).toBeNull();
 });
 
+test('presence ignores self and unchanged polls, and distinguishes movement from joining and leaving', async () => {
+  vi.useFakeTimers();
+  const initial = seed('Notes');
+  let peers: DraftState['peers'] = [];
+  const exchange: CollaborativeRichTextProps['exchange'] = async (_path, body) => {
+    const { client, version } = JSON.parse(body);
+    return Response.json({ ...initial, state: version ? undefined : initial.state, peers: [{ client, name: 'Self' }, ...peers] });
+  };
+  const changed = vi.fn();
+  const draft = openDraft('/test', exchange, changed);
+  const events = vi.fn();
+  draft.awareness.on('change', events);
+  try {
+    const id = (i: number) => (draft.doc.clientID + i) >>> 0;
+    const alex = { client: id(1), name: 'Alex', cursor: { head: 1 } };
+    const sam = { client: id(2), name: 'Sam' };
+    const lee = { client: id(3), name: 'Lee' };
+    await vi.advanceTimersByTimeAsync(1);
+    expect(events).not.toHaveBeenCalled();
+    peers = [alex, sam, lee];
+    await vi.advanceTimersByTimeAsync(850);
+    expect(events.mock.calls[0][0]).toEqual({ added: [id(1), id(2), id(3)], updated: [], removed: [] });
+    const unchanged = draft.awareness.states.get(lee.client);
+    peers = [sam, lee, alex];
+    await vi.advanceTimersByTimeAsync(850);
+    expect(events).toHaveBeenCalledTimes(1);
+    expect(changed).toHaveBeenCalledTimes(2);
+    peers = [{ ...alex, cursor: { head: 2 } }, lee, { client: id(4), name: 'Jo' }];
+    await vi.advanceTimersByTimeAsync(850);
+    expect(events.mock.calls[1][0]).toEqual({ added: [id(4)], updated: [id(1)], removed: [id(2)] });
+    expect(draft.awareness.states.get(alex.client)?.cursor).toEqual({ head: 2 });
+    expect(draft.awareness.states.get(lee.client)).toBe(unchanged);
+    expect(draft.awareness.states.has(sam.client)).toBe(false);
+    expect(draft.awareness.getLocalState()).toEqual({});
+  } finally {
+    draft.close();
+  }
+});
+
 test('connection drops retry the same updates, preserving changes typed during an outstanding request', async () => {
   vi.useFakeTimers();
   const initial = seed('Hello');

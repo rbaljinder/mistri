@@ -67,12 +67,22 @@ export function openDraft(endpoint: string, exchange: Exchange = send, changed: 
     changed(last);
   }
   function presence(next: Participant[]) {
-    if (JSON.stringify(next) === JSON.stringify(peers)) return;
-    const removed = peers.map((p) => p.client);
-    for (const id of removed) awareness.states.delete(id);
-    peers = next.filter((p) => p.client !== doc.clientID);
-    for (const p of peers) awareness.states.set(p.client, { user: { name: p.name }, cursor: p.cursor });
-    awareness.emit('change', [{ added: peers.map((p) => p.client), updated: [], removed }, remote]);
+    const incoming = new Map(next.map((p) => [p.client, p]));
+    incoming.delete(doc.clientID);
+    const added: number[] = [],
+      updated: number[] = [];
+    for (const [client, peer] of incoming) {
+      const prior = awareness.states.get(client);
+      if (prior && prior.user.name === peer.name && JSON.stringify(prior.cursor) === JSON.stringify(peer.cursor)) continue;
+      if (prior) updated.push(client);
+      else added.push(client);
+      awareness.states.set(client, { user: { name: peer.name }, cursor: peer.cursor });
+    }
+    const removed = peers.filter((p) => !incoming.has(p.client)).map((p) => p.client);
+    if (!added.length && !updated.length && !removed.length) return;
+    for (const client of removed) awareness.states.delete(client);
+    peers = [...incoming.values()];
+    awareness.emit('change', [{ added, updated, removed }, remote]);
   }
   function schedule(delay: number) {
     if (stopped || busy) return;

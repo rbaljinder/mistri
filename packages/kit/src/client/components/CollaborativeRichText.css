@@ -20,7 +20,7 @@
     font-size: var(--text-sm);
     color: var(--ink-muted);
   }
-  .rich-session [data-status='synced'] { color: var(--status-success); }
+  .rich-session [data-status='synced'] { color: var(--status-good); }
   .rich-session [data-status='rejected'], .rich-session [data-status='offline'] { color: var(--status-warning); }
   .rich-participants > span { flex-wrap: nowrap; }
   .rich-participants span span {

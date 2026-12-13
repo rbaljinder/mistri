@@ -118,11 +118,17 @@ function reply(status: number, data: unknown = null) {
  */
 export function createRichTextSync(store: RichTextDraftStore) {
   const rooms = new Map<string, Map<number, Peer>>();
+  let nextSweep = 0;
+  function prune(room: string, peers: Map<number, Peer>, now: number) {
+    for (const [id, peer] of peers) if (now - peer.at > 12000) peers.delete(id);
+    if (!peers.size) rooms.delete(room);
+  }
   return async function sync(ctx: Context, grant: RichTextGrant | null): Promise<Response> {
     const { actor, req } = ctx;
     if (!actor.signedIn || !actor.account) return reply(401);
     if (!grant?.room || !grant.name.trim()) return reply(403);
-    if (req.method !== 'POST' || req.headers.get('content-type')?.split(';')[0] !== 'application/json') return reply(400);
+    const mediaType = req.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase();
+    if (req.method !== 'POST' || mediaType !== 'application/json') return reply(400);
     const { room } = grant;
     const scope = hash(JSON.stringify([actor.account, room]));
     let client: number,
@@ -153,10 +159,13 @@ export function createRichTextSync(store: RichTextDraftStore) {
       return reply(400);
     }
     const now = Date.now();
-    for (const [key, peers] of rooms) {
-      for (const [id, peer] of peers) if (now - peer.at > 12000) peers.delete(id);
-      if (!peers.size) rooms.delete(key);
-    }
+    // Polls need fresh peers only in this room. Reclaim idle rooms periodically
+    // or before refusing admission to a new room at capacity.
+    const current = rooms.get(room);
+    if (now >= nextSweep || (!current && rooms.size >= 1024)) {
+      nextSweep = now + 5000;
+      for (const [key, peers] of rooms) prune(key, peers, now);
+    } else if (current) prune(room, current, now);
     const active = rooms.get(room);
     if (!active?.has(client) && ((active && active.size >= 50) || (!active && rooms.size >= 1024))) return reply(429);
     const existing = active?.get(client);
