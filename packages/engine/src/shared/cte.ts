@@ -59,7 +59,7 @@ function checkIdent(name: unknown, what: string): string {
 
 function bucketExpr(expr: string, unit: DateUnit, style: SqlStyle): string {
   if (!DATE_UNITS.includes(unit)) throw new RequestFault(`Unknown date period "${String(unit)}".`);
-  if (style.dateBucket) return style.dateBucket(expr, unit);
+  if (style.dialect !== 'postgres' && style.dialect !== 'sqlite' && style.dateBucket) return style.dateBucket(expr, unit);
   if (style.dialect === 'postgres') {
     if (unit === 'weekday') return `EXTRACT(ISODOW FROM (${expr})::timestamp)::integer`;
     const fmt: Record<Exclude<DateUnit, 'weekday'>, string> = {

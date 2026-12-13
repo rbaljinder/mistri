@@ -16,6 +16,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { probeMysqlReplicaLag } from '@mistriwork/engine/adapters/mysqlPool.js';
 import { withPostgresClient } from '@mistriwork/engine/adapters/postgresMaintenance.js';
 import { lagTolerantReads, ReplicaSet } from '@mistriwork/engine/adapters/replicas.js';
 import { readSqliteScopeCatalog } from '@mistriwork/engine/adapters/scoped/sqliteScopeCatalog.js';
@@ -262,34 +263,6 @@ async function probePostgresReplicaLag(url: string): Promise<ReplicaLagProbeSamp
     const lagMs = row.lag_ms === null || row.lag_ms === undefined ? null : round2(Number(row.lag_ms));
     return { inRecovery, lagBytes, lagMs };
   });
-}
-
-async function probeMysqlReplicaLag(url: string): Promise<ReplicaLagProbeSample> {
-  const mod = (await import('mysql2/promise').catch(() => null)) as {
-    createConnection?: (uri: string) => Promise<{
-      query: (sql: string) => Promise<[Array<Record<string, unknown>>]>;
-      end: () => Promise<void>;
-    }>;
-  } | null;
-  if (!mod?.createConnection) {
-    throw new Error('Optional MySQL driver "mysql2" is not installed; install mysql2 to probe MySQL replica lag.');
-  }
-  const conn = await mod.createConnection(url);
-  try {
-    let rows: Array<Record<string, unknown>> = [];
-    try {
-      [rows] = await conn.query('SHOW REPLICA STATUS');
-    } catch {
-      [rows] = await conn.query('SHOW SLAVE STATUS');
-    }
-    const row = rows[0];
-    if (!row) return { inRecovery: false, lagBytes: null, lagMs: null };
-    const secBehind = row.Seconds_Behind_Source ?? row.Seconds_Behind_Master;
-    const lagMs = secBehind === null || secBehind === undefined ? null : round2(Number(secBehind) * 1000);
-    return { inRecovery: true, lagBytes: 0, lagMs };
-  } finally {
-    await conn.end().catch(() => {});
-  }
 }
 
 async function probeReplicaLagByDialect(url: string): Promise<ReplicaLagProbeSample> {

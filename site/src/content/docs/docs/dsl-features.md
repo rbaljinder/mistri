@@ -80,6 +80,7 @@ rewrite the lock.
 | `features[].api.resources.*.fields` | array | Stable |  Used in `examples/apps/lintel/app.ts`. |
 | `features[].api.resources.*.filters` | array | Stable |  Used in `examples/apps/lintel/views.ts`. |
 | `features[].api.resources.*.sorts` | array | Stable |  |
+| `features[].api.resources.*.stitch` |  | Stable | Opt in to bounded single-hop cross-source stitched read projections for this exposed resource. One of `true`. |
 | `features[].api.resources.*.update` |  | Stable |  One of `true`. |
 | `features[].api.views` | array | Stable |  Used in `examples/apps/tick/app.ts`. |
 | `features[].api.views[].description` | string | Stable |  Used in `examples/apps/lintel/app.ts`. |

@@ -13,9 +13,7 @@ import { filterAddressWord } from '@mistriwork/engine/shared/listFilters.js';
 import { outward } from '@mistriwork/engine/shared/mount.js';
 import type { PageDef } from '@mistriwork/engine/shared/page.js';
 import type { AppDef } from '../../shared/app.js';
-import { resolveHome, type HomePrincipal } from '../../shared/appHome.js';
 import { publicComponentIds } from '../../shared/appComponentPlaces.js';
-import { pageAssetHref } from '../app/appComponents.js';
 import type { AppHost } from '../app/apps.js';
 import { catalogLocales, requestLocale, unvaryOnLanguage } from '../app/readerLocale.js';
 import { publicHead, type ShellHead } from './publicHead.js';
@@ -24,14 +22,6 @@ import { inheritTenantHostIntent } from './tenantHosts.js';
 import type { Serving } from './handler.js';
 
 type HandleDispatch = (req: IncomingMessage, res: ServerResponse, url: URL, serving: Serving) => Promise<void>;
-
-const decodeSegment = (segment: string): string => {
-  try {
-    return decodeURIComponent(segment);
-  } catch {
-    return segment;
-  }
-};
 
 let shareCardMod: Promise<typeof import('./shareCard.js')> | undefined;
 let loadedShareCard: typeof import('./shareCard.js') | undefined;
@@ -434,99 +424,6 @@ export function webhookLoopback(
     if (reply.destroyed || signal?.aborted) return undefined;
     const answer = reply.answer();
     return answer ? { ...answer, carriable: false } : undefined;
-  };
-}
-
-/** Match decoded inside-App path segments against a free-form page's `path` pattern (`:param`, `*rest`, static, or record suffix). */
-function matchPagePattern(pattern: string, segments: readonly string[], hasRecord: boolean): boolean {
-  const clean = pattern.replace(/^\/+|\/+$/g, '');
-  if (!clean) return false;
-  const pat = clean.split('/').filter(Boolean);
-  if (!pat.length) return false;
-  const catchAll = pat[pat.length - 1]!.startsWith('*');
-  const hasParam = pat.some((seg) => seg.startsWith(':') || seg.startsWith('*'));
-  if (catchAll) {
-    const minLen = pat.length >= 2 ? pat.length - 1 : pat.length;
-    if (segments.length < minLen) return false;
-  } else if (hasRecord && !hasParam) {
-    if (segments.length !== pat.length && segments.length !== pat.length + 1) return false;
-  } else if (segments.length !== pat.length) {
-    return false;
-  }
-  for (let i = 0; i < pat.length; i++) {
-    const expected = pat[i]!;
-    if (expected.startsWith('*')) return segments.slice(i).every(Boolean);
-    if (expected.startsWith(':')) {
-      if (!segments[i]) return false;
-      continue;
-    }
-    if (segments[i] !== expected) return false;
-  }
-  return true;
-}
-
-/** Resolve the compiled JS/CSS assets for a free-form page and its nested layouts matching this path, for `<head>` preloading. */
-export function pageAssetFor(
-  served: Pick<AppDef, 'id' | 'views' | 'home'>,
-  components: Parameters<typeof pageAssetHref>[1],
-  path: string,
-  outwardFn: (inside: string) => string,
-  principal: HomePrincipal,
-  allowedIds?: ReadonlySet<string>,
-  viewKey?: string,
-):
-  | {
-      pageAsset?: { id: string; js: string; css?: string; sharedCss?: readonly string[] };
-      layoutAssets?: Array<{ id: string; js: string; css?: string; sharedCss?: readonly string[] }>;
-    }
-  | undefined {
-  if (!components) return undefined;
-  let matched: unknown;
-  if (viewKey && Object.hasOwn(served.views, viewKey)) {
-    const candidate = served.views[viewKey] as { page?: unknown } | undefined;
-    if (candidate?.page) matched = candidate;
-  }
-  if (!matched) {
-    const segments = path.split('/').filter(Boolean).slice(1).map(decodeSegment);
-    if (!segments.length) {
-      const homeKey = served.home?.length ? resolveHome(served, principal) : undefined;
-      if (homeKey && Object.hasOwn(served.views, homeKey)) matched = served.views[homeKey];
-    } else {
-      let bestScore = -1;
-      for (const [key, view] of Object.entries(served.views)) {
-        const v = view as { path?: string; page?: { recordQuery?: unknown } };
-        if (!v?.page) continue;
-        const rawPattern = v.path ?? key;
-        if (!matchPagePattern(rawPattern, segments, Boolean(v.page.recordQuery))) continue;
-        const pat = rawPattern
-          .replace(/^\/+|\/+$/g, '')
-          .split('/')
-          .filter(Boolean);
-        const catchAll = pat[pat.length - 1]?.startsWith('*') ? 1 : 0;
-        const hasParams = pat.some((seg) => seg.startsWith(':') || seg.startsWith('*')) ? 1 : 0;
-        const literals = pat.filter((seg) => !seg.startsWith(':') && !seg.startsWith('*')).length;
-        const score = (1 - catchAll) * 10_000 + (1 - hasParams) * 1_000 + literals * 10 + pat.length;
-        if (score > bestScore) {
-          bestScore = score;
-          matched = v;
-        }
-      }
-    }
-  }
-  const page = (matched as { page?: { public?: true; layouts?: ReadonlyArray<{ id?: string }> } } | undefined)?.page;
-  if (allowedIds && page && page.public !== true) return undefined;
-  const sections = (matched as { sections?: Array<{ component?: { id?: string } }> } | undefined)?.sections;
-  const componentId = sections?.[0]?.component?.id;
-  if (!componentId || (allowedIds && !allowedIds.has(componentId))) return undefined;
-  const pageAsset = pageAssetHref(served.id, components, componentId, outwardFn);
-  const layoutAssets = (page?.layouts ?? [])
-    .map((decl) =>
-      decl.id && (!allowedIds || allowedIds.has(decl.id)) ? pageAssetHref(served.id, components, decl.id, outwardFn) : undefined,
-    )
-    .filter((asset): asset is { id: string; js: string; css?: string; sharedCss?: readonly string[] } => asset !== undefined);
-  return {
-    ...(pageAsset ? { pageAsset } : {}),
-    ...(layoutAssets.length ? { layoutAssets } : {}),
   };
 }
 
