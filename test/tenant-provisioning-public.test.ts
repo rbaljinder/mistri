@@ -120,6 +120,7 @@ test('the public commands entry exports no maintenance step, and the maintenance
     'bool',
     'chunked',
     'count',
+    'createRichTextSync',
     'currentZone',
     'date',
     'defineChallenges',
@@ -469,6 +470,10 @@ test('published declarations type the provisioning steps without exposing privat
       'defineMiddleware',
       'defineRoute',
       'defineWebhook',
+      'RichTextDraft',
+      'RichTextDraftStore',
+      'RichTextGrant',
+      'createRichTextSync',
     ].sort(),
   );
 });
