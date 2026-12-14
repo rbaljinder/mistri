@@ -7,6 +7,11 @@ Releases are tagged `v<version>`. The App framework is published to npm as
 `@mistriwork/search-typesense`, `@mistriwork/challenge-turnstile`,
 `@mistriwork/acp`, and `@mistriwork/agent-ui`.
 
+## 1.15.4 — 2026-12-14
+
+- **Apply reviewed sign-in changes (Preview).** Inspect `mistri add auth --dry-run --json`, then pass the review digest to `mistri add auth --apply <review>`. Preview schema 2 includes the generated files. A changed source or conflicting test stops the edit. Existing sign-in stays in place on repeat runs.
+- **Verify account access.** The generated `tests/auth.test.ts` starts a disposable copy of a SQLite App through Mistri’s testing kit and checks signed-out, administrator and ordinary user requests. The sign-in guide covers review and test setup.
+
 ## 1.15.3 — 2026-12-14
 
 - **Preview sign-in without running project code.** `mistri add auth --dry-run` suggests email sign-in and, for Apps declaring resources, an administrator grant within their limits. It keeps existing providers, roles and row rules intact. When a declaration is ambiguous the command requests manual review and offers no edits.

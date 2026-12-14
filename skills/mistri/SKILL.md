@@ -9,7 +9,7 @@ compatibility: the mistri that installed it (mistri agent init) on Node 24, run 
 
 **Before planning a new App or changing an existing one**, inspect `app.ts` if present. Run `npx @mistriwork/mistri plan "<request>" --json` with a short task description and check the matches against `npx @mistriwork/mistri docs builtins`.
 Read the matching `npx @mistriwork/mistri docs <topic>` and name what you'll reuse. Explain the gap before adding a dependency, table or route.
-For login, read `npx @mistriwork/mistri docs sign-in`. Preview the declaration with `npx @mistriwork/mistri add auth --dry-run --json`. Use App `auth` for accounts and sessions, preserve existing providers and keep only business data in profile tables.
+For login, read `npx @mistriwork/mistri docs sign-in`. Preview with `npx @mistriwork/mistri add auth --dry-run --json`. Review grants and the test with the owner before applying, then verify access on disposable data. Use App `auth` for accounts and sessions, preserve existing providers and keep only business data in profile tables.
 `npx @mistriwork/mistri docs` lists topics. `app-dsl` indexes keys. Sample Apps ship in `node_modules/@mistriwork/mistri/examples/apps/`.
 
 ## The loop: brief → scaffold → seed → check (`--defaults`, `--design --fix`) → dev → test init → grade

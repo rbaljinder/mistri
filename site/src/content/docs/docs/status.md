@@ -1,6 +1,6 @@
 ---
 title: Status & roadmap
-description: The 1.15.3 scope, stable and preview features, current limitations and planned work.
+description: The 1.15.4 scope, stable and preview features, current limitations and planned work.
 ---
 
 The scope of this release, stable and preview features, current limitations and planned work.
@@ -10,7 +10,7 @@ npx @mistriwork/mistri check --app .
 #   preview: This App uses Preview features (…). They work as documented and may change in any 1.x release.
 ```
 
-This site describes **mistri 1.15.3**. The App framework is split out of tablewalk, which stays the standalone database browser. A save is a fixed number of
+This site describes **mistri 1.15.4**. The App framework is split out of tablewalk, which stays the standalone database browser. A save is a fixed number of
 database round trips, the runtime forgets what it wrote about an App after the App's own retention windows, and on
 PostgreSQL the runtime lives in one schema named `mistri`. There is no upgrade from a tablewalk 0.9 App database.
 Each version's full list is in the changelog (`CHANGELOG.md`).
@@ -128,7 +128,7 @@ stable.
 | `@mistriwork/search-postgres` | PostgreSQL `tsvector` + GIN search provider pack over `pg` | Stable |
 | `@mistriwork/search-typesense` | Typesense search provider pack over core egress | Stable |
 | `@mistriwork/challenge-turnstile` | Cloudflare Turnstile human-check pack for public doors (`auth.challenge`) | Stable |
-| `mistri add auth --dry-run` | Inspect sign-in and preview an email provider without executing project code or writing files | Preview |
+| `mistri add auth` | Preview sign-in, apply a reviewed change and generate a SQLite account access test | Preview |
 | `mistri plan` | Offline capability catalog, request matching, optional App inspection and JSON output | Preview |
 | `@mistriwork/cloudflare` and `mistri deploy` | Deploy orchestration (`init`, `plan`, deploy/rollback) for Cloudflare Containers, Google Cloud Run, and AWS ECS Fargate | Preview |
 | `@mistriwork/acp` | Opt-in ACP v1 host runtime, coding-agent presets, workspace/worktree sandboxes and stdio MCP client | Stable |
@@ -192,7 +192,7 @@ entry points above:
   "version": "1.0.0",
   "type": "module",
   "exports": { ".": "./src/index.ts" },
-  "peerDependencies": { "@mistriwork/mistri": "^1.15.3" }
+  "peerDependencies": { "@mistriwork/mistri": "^1.15.4" }
 }
 ```
 

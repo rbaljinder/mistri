@@ -68,7 +68,7 @@ over your own database.
                                   an App on Cloudflare Containers, Google Cloud Run, AWS ECS Fargate, Fly.io or Kubernetes (see below)
   mistri completion <bash|zsh|fish>
                                   emit shell completion script for bash, zsh, or fish
-  mistri add auth --dry-run       preview sign-in without editing files (Preview)
+  mistri add auth --dry-run       preview sign-in and an access test (Preview)
   mistri plan [<request>]         match a request to built-in features (Preview)
   mistri docs [topic]             the App reference, offline: access, relationships,
                                   dates, dashboards, reload and restart, …
@@ -1123,10 +1123,13 @@ Previewing sign-in (Preview):
 
   mistri add auth --dry-run [--app <dir>] [--json]
 
+  mistri add auth --apply <review> [--app <dir>] [--json]
+
   Read app.ts, app.mjs or app.json in the current directory or --app. No App code
-  runs and no files change. See the insertion for email sign-in, or keep the
-  existing auth declaration. Review dynamic declarations by hand.
-  Exit codes: 0 proposed or already declared, 1 manual review, 2 usage error.
+  runs. Inspect the proposed sign-in grants and tests/auth.test.ts before using
+  --apply with the review digest. A stale review or file conflict stops the edit.
+  Existing auth stays in place. Use a SQLite fixture for the generated test.
+  Exit codes: 0 proposed, applied or already declared, 1 manual review, 2 usage error.
 
 Planning with built-in features (Preview):
 
@@ -1310,7 +1313,7 @@ over your own database.
   mistri grade [--app <dir>]      an App's pages measured against the rubric
   mistri test [run|init] [--app <dir>]
                                   run the App's test suite or scaffold a starter suite
-  mistri add auth --dry-run       preview sign-in without editing files (Preview)
+  mistri add auth --dry-run       preview sign-in and an access test (Preview)
   mistri plan [<request>]         match a request to built-in features (Preview)
   mistri docs [topic]             the App reference, offline
   mistri explain <check-code|runtime-code>

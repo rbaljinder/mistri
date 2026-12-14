@@ -1,6 +1,7 @@
 /** Static edits to an App declaration. Never import project code or echo source,
  * even in diagnostics. A spread or computed key can hide a provider or grant. */
-import { createHash } from 'node:crypto';
+import { authTest } from './addAuthTest.js';
+import { available, reviewed } from './addEdits.js';
 import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse, parseExpression } from '@babel/parser';
@@ -72,17 +73,9 @@ function existingAuth(node: Node) {
   return [...new Set(found)];
 }
 
-interface Edit {
-  file: string;
-  offset: number;
-  line: number;
-  column: number;
-  insert: string;
-}
-
 export function previewAuth(dir: string) {
-  const base = { schemaVersion: 1, mistriVersion: runtimeVersion(), feature: 'auth', dryRun: true };
-  const manual = (reason: string) => ({ ...base, status: 'manual' as const, reason, found: [] as string[], edits: [] as Edit[] });
+  const base = { schemaVersion: 2, mistriVersion: runtimeVersion(), feature: 'auth', dryRun: true };
+  const manual = (reason: string) => ({ ...base, status: 'manual' as const, reason, found: [] as string[], edits: [], creates: [] });
   let file: string;
   let source: string;
   try {
@@ -111,7 +104,8 @@ export function previewAuth(dir: string) {
       ...base,
       status: 'existing' as const,
       found: existingAuth(auth),
-      edits: [] as Edit[],
+      edits: [],
+      creates: [],
       reason: 'Keep the existing auth declaration. Check its providers, roles, row rules and any local mode before changing access.',
     };
   if (!app.has('name')) return manual('Check the App name before adding sign-in.');
@@ -120,6 +114,13 @@ export function previewAuth(dir: string) {
   // grant for all accounts. The administrator stays within the App's ceilings.
   const resources = unwrap(app.get('resources'));
   const withRoles = resources && (resources.type !== 'ObjectExpression' || resources.properties.length > 0);
+  const creates = [authTest];
+  try {
+    if (!available(dir, creates))
+      return manual('Keep the existing tests. Review tests/auth.test.ts and the tests directory before applying.');
+  } catch {
+    return manual('Could not inspect the tests directory. Check permissions.');
+  }
   const offset = obj.start + 1;
   const indent = /^[ \t]*([\r\n]+[ \t]*)/.exec(source.slice(offset))?.[1] ?? ' ';
   const grant = withRoles ? ', roles: { admin: { read: true, write: true } }' : '';
@@ -131,10 +132,7 @@ export function previewAuth(dir: string) {
     ...base,
     status: 'proposed' as const,
     found: [] as string[],
-    edits,
-    review: createHash('sha256')
-      .update(JSON.stringify([source, edits]))
-      .digest('hex'),
+    ...reviewed(source, edits, creates),
     reason:
       (withRoles
         ? 'Only admin gets resource grants, within the declared read and write limits. Verify the resources are nonempty and review other roles and commands.'

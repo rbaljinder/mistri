@@ -63,7 +63,7 @@ At 1.0 these stay Preview:
 - `mistri deploy` and `@mistriwork/cloudflare`.
 - The triggers a row-policy App names (`resources.<t>.triggers`), and the `check` codes that follow Preview features (`command-trigger`, `trigger-double-write`, `trigger-lock`, `trigger-unknown`).
 
-A feature added in a 1.x release may ship as Preview too. This includes [feature planning](/docs/builtins/#plan-a-feature-preview) and [sign-in previews](/docs/sign-in/#preview-the-change-preview), including their JSON output. The
+A feature added in a 1.x release may ship as Preview too. This includes [feature planning](/docs/builtins/#plan-a-feature-preview) and [reviewed sign-in changes](/docs/sign-in/#preview-the-change-preview), including their JSON output. The
 [status page](/docs/status/) marks each one in its tables.
 
 ## What may change in 1.x
