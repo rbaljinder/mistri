@@ -69,7 +69,7 @@ The same guide is available offline. In versions that include `builtins`, the CL
 | `mistri acp` session | `/docs builtins` | `/docs auth` |
 | `mistri observe --mcp` resources | `mistri://docs/topic/builtins` | `mistri://docs/topic/sign-in` |
 
-For a login request, run `npx @mistriwork/mistri add auth --dry-run --json` (Preview) in the App directory. Ask the agent to explain which provider and grants it will preserve. [Review the proposed change](/docs/sign-in/#preview-the-change-preview) before editing.
+For a login request, run `npx @mistriwork/mistri add auth --dry-run --json` (Preview) in the App directory. Ask the agent to explain which provider and grants it will preserve. [Review the proposed change](/docs/sign-in/#apply-a-reviewed-change) with the owner before using `--apply`. Run the generated account access test on disposable data.
 
 For a new App, replace the bracketed part below with who uses the App, the records they work with
 and one complete journey, for example "a clinic's front desk: book a visit,

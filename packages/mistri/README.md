@@ -29,7 +29,7 @@ App build to run on the supported Node 24 runtime; TypeScript examples also
 have an explicit typecheck (TypeScript 7 or later, the native compiler), and `mistri build` is the optional production
 step that runs it, validates the App and bundles it — see
 [Build and deploy an App](https://mistriwork.dev/docs/build-and-deploy/).
-These App features ship in mistri 1.15.3; the
+These App features ship in mistri 1.15.4; the
 [status page](https://mistriwork.dev/docs/status/) says what is stable
 and what comes next. Start with the sample catalog (`examples/apps/README.md`),
 written for people and coding agents, then the [App DSL reference](https://mistriwork.dev/docs/app-dsl/) (the same pages read offline with `npx @mistriwork/mistri docs`).
@@ -231,7 +231,9 @@ mistri tenant clone|import|clock
                               a tenant App's sandboxes: clone, import plan, dev clock (below)
 mistri completion <bash|zsh|fish>
                               emit shell completion script for bash, zsh, or fish
-mistri add auth --dry-run     preview email sign-in without running App code (Preview)
+mistri add auth --dry-run     preview email sign-in and an account access test (Preview)
+mistri add auth --apply <review>
+                              apply the reviewed changes to the same App
 mistri plan [<request>]       find built-in features for a request (Preview)
 mistri docs [topic]           the App reference, offline (below)
 mistri agent init|status      install or inspect the agent skill in a project (below)

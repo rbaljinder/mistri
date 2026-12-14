@@ -7078,7 +7078,8 @@
       "preview": [
         "command add",
         "command deploy",
-        "command plan"
+        "command plan",
+        "flag --apply"
       ]
     },
     "checkCodes": {

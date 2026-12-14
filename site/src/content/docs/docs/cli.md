@@ -52,7 +52,7 @@ The first line of the help says it: *mistri — the App framework: a few lines o
 | `mistri tenant export|verify-archive` | verifiable tenant data portability archives and offline verification (see below) |
 | `mistri deploy [init <cloudflare|cloudrun|ecs|fly|k8s>|doctor|plan|status|verify|rollback|logs]` | an App on Cloudflare Containers, Google Cloud Run, AWS ECS Fargate, Fly.io or Kubernetes (see below) |
 | `mistri completion <bash|zsh|fish>` | emit shell completion script for bash, zsh, or fish |
-| `mistri add auth --dry-run` | preview sign-in without editing files (Preview) |
+| `mistri add auth --dry-run` | preview sign-in and an access test (Preview) |
 | `mistri plan [<request>]` | match a request to built-in features (Preview) |
 | `mistri docs [topic]` | the App reference, offline: access, relationships, dates, dashboards, reload and restart, … |
 | `mistri agent init|status` | install or inspect the agent skill in a project (see below) |
@@ -999,10 +999,13 @@ mistri docs --search <words>    every line of the shipped pages that says them
 ```text
 mistri add auth --dry-run [--app <dir>] [--json]
 
+mistri add auth --apply <review> [--app <dir>] [--json]
+
 Read app.ts, app.mjs or app.json in the current directory or --app. No App code
-runs and no files change. See the insertion for email sign-in, or keep the
-existing auth declaration. Review dynamic declarations by hand.
-Exit codes: 0 proposed or already declared, 1 manual review, 2 usage error.
+runs. Inspect the proposed sign-in grants and tests/auth.test.ts before using
+--apply with the review digest. A stale review or file conflict stops the edit.
+Existing auth stays in place. Use a SQLite fixture for the generated test.
+Exit codes: 0 proposed, applied or already declared, 1 manual review, 2 usage error.
 ```
 
 ## Planning with built-in features (Preview)
@@ -1181,6 +1184,7 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--app-entry` | [Options](#options), [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Building an App for production](#building-an-app-for-production), [Deploying an App](#deploying-an-app), [The project profile names an App and its modules once](#the-project-profile-names-an-app-and-its-modules-once) |
 | `--app-mcp` | [Options](#options) |
 | `--append` | [Rows to look at](#rows-to-look-at) |
+| `--apply` | [Previewing sign-in (Preview)](#previewing-sign-in-preview) |
 | `--as` | [Looking at an App](#looking-at-an-app), [Grading an App](#grading-an-app), [Checking database round-trip budgets (Server-Timing flights=N)](#checking-database-round-trip-budgets-server-timing-flightsn) |
 | `--as-of` | [Options](#options) |
 | `--auth-proxy-from` | [Options](#options) |

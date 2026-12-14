@@ -40,7 +40,7 @@ Run this from the App directory before choosing a sign-in provider.
 npx @mistriwork/mistri add auth --dry-run --json
 ```
 
-The command reads a single `app.ts`, `app.mjs` or `app.json` without loading the App, its commands or its configuration. Use `--app <dir>` for a different directory. Omit `--json` for a short diff showing only the insertion.
+The command reads a single `app.ts`, `app.mjs` or `app.json` without loading the App, its commands or its configuration. Use `--app <dir>` for a different directory. Omit `--json` to see the insertion, test file and review digest as text.
 
 | Status | What to do |
 | --- | --- |
@@ -48,7 +48,21 @@ The command reads a single `app.ts`, `app.mjs` or `app.json` without loading the
 | `existing` | Keep the current declaration. Check `found` for hints about SSO, roles and row rules. Inspect local mode separately because it skips login on loopback. |
 | `manual` | Read the declaration yourself. A computed key or spread could already provide sign-in. The command returns exit code 1 with no edits. |
 
-An edit gives the file, a zero-based UTF-16 offset, one-based line and column, and the text to insert. The `review` digest covers the source and proposed edits. The preview checks structure only. Run `mistri check` on the trusted App after editing and exercise signed-out, allowed and denied requests.
+An edit gives the file, a zero-based UTF-16 offset, one-based line and column, and the text to insert. In schema version 2, `creates` holds the new files, including their content. The `review` digest covers the source, edits and files to create. The preview checks structure only.
+
+### Apply a reviewed change
+
+Review the exact grants and the generated test. Once you approve them, replace `<review>` with the digest from this preview. Use the same directory for both runs.
+
+```sh
+npx @mistriwork/mistri add auth --apply <review>
+npx @mistriwork/mistri check --app .
+node --test tests/auth.test.ts
+```
+
+Only `--apply` writes files. It recomputes the plan, refuses stale edits and leaves an existing `tests/auth.test.ts` alone. Running it again on the same App finds the existing sign-in declaration and makes no changes. Commit the App and test together after checking the diff.
+
+Run the checks in a trusted project. The [test kit](/docs/testing-apps/) starts the App on copies of local SQLite files from `mistri.json`. Set `MISTRI_TEST_CONFIG` to use a different fixture config. Adapt the test for other stores or roles. The accounts endpoint should return 401 when signed out, 200 for the administrator and 403 for a signed-in user without account administration. Add tests for your own resources and row rules separately.
 
 ### Choose access and configure email
 

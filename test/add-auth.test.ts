@@ -1,7 +1,7 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -138,10 +138,102 @@ test('uncertain inputs give no edits and parser diagnostics never echo source', 
   assert.equal(previewAuth(link).status, 'manual');
 });
 
-test('add auth requires an explicit dry run', (t) => {
+test('add auth requires an explicit dry run or a reviewed change', (t) => {
   const dir = project(t);
-  for (const args of [['auth'], ['other', '--dry-run'], ['auth', '--apply'], ['auth', '--dry-run', '--app', '']]) {
+  for (const args of [
+    ['auth'],
+    ['other', '--dry-run'],
+    ['auth', '--apply'],
+    ['auth', '--apply', 'yes'],
+    ['auth', '--dry-run', '--apply', 'a'.repeat(64)],
+    ['auth', '--dry-run', '--app', ''],
+  ]) {
     assert.equal(cli(dir, args).status, 2);
   }
   assert.deepEqual(readdirSync(dir), []);
+});
+
+test('review protects edits, keeps existing test files and never follows a tests link', (t) => {
+  const dir = project(t);
+  const file = join(dir, 'app.ts');
+  writeFileSync(file, typed);
+  const plan = previewAuth(dir);
+  assert.equal(plan.status, 'proposed');
+  const apply = () => cli(dir, ['auth', '--apply', plan.review, '--json']);
+  writeFileSync(file, typed + '\n');
+  assert.equal(apply().status, 1);
+  assert.equal(readFileSync(file, 'utf8'), typed + '\n');
+  assert.deepEqual(readdirSync(dir), ['app.ts']);
+  writeFileSync(file, typed);
+  const other = project(t);
+  symlinkSync(other, join(dir, 'tests'), 'dir');
+  assert.equal(apply().status, 1);
+  assert.deepEqual(readdirSync(other), []);
+  assert.equal(readFileSync(file, 'utf8'), typed);
+  const existing = project(t);
+  writeFileSync(join(existing, 'app.ts'), typed);
+  mkdirSync(join(existing, 'tests'));
+  writeFileSync(join(existing, 'tests', 'auth.test.ts'), 'original');
+  assert.equal(cli(existing, ['auth', '--apply', plan.review]).status, 1);
+  assert.equal(readFileSync(join(existing, 'tests', 'auth.test.ts'), 'utf8'), 'original');
+  assert.equal(readFileSync(join(existing, 'app.ts'), 'utf8'), typed);
+});
+
+test('applying after SSO was added keeps the provider and grants intact', (t) => {
+  const dir = project(t);
+  const file = join(dir, 'app.json');
+  writeFileSync(file, '{"name":"Site"}');
+  const plan = previewAuth(dir);
+  assert.equal(plan.status, 'proposed');
+  const updated = '{"name":"Site","auth":{"providers":["oidc:staff"],"roles":{"staff":{"read":true}}}}';
+  writeFileSync(file, updated);
+  const result = cli(dir, ['auth', '--apply', plan.review, '--json']);
+  assert.equal(result.status, 0);
+  assert.equal(JSON.parse(result.stdout).status, 'existing');
+  assert.equal(readFileSync(file, 'utf8'), updated);
+  assert.deepEqual(readdirSync(dir), ['app.json']);
+});
+
+test('the reviewed changes apply once and the generated account matrix passes against Tick', { timeout: 120000 }, async (t) => {
+  // Under the checkout so the generated test resolves the same public testing kit as an installed App.
+  const root = fileURLToPath(new URL('..', import.meta.url));
+  const dir = mkdtempSync(join(root, 'test', '.add-auth-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'app.ts');
+  copyFileSync(join(root, 'examples/apps/tick/app.ts'), file);
+  const original = readFileSync(file, 'utf8');
+  const result = cli(dir, ['auth', '--dry-run', '--json']);
+  assert.equal(result.status, 0, result.stderr);
+  const {
+    review,
+    edits: [edit],
+    creates: [generated],
+  } = JSON.parse(result.stdout);
+  assert.equal(generated.file, 'tests/auth.test.ts');
+  for (const status of ['applied', 'existing']) {
+    const applied = cli(dir, ['auth', '--apply', review, '--json']);
+    assert.equal(applied.status, 0, applied.stderr);
+    assert.equal(JSON.parse(applied.stdout).status, status);
+    assert.equal(readFileSync(file, 'utf8'), original.slice(0, edit.offset) + edit.insert + original.slice(edit.offset));
+    assert.equal(readFileSync(join(dir, generated.file), 'utf8'), generated.content);
+    assert.deepEqual(readdirSync(dir).sort(), ['app.ts', 'tests']);
+  }
+  const { seed } = await import(join(root, 'examples/databases/tick/seed.mjs'));
+  await seed(join(dir, 'tick.db'));
+  copyFileSync(join(dir, 'tick.db.json'), join(dir, 'mistri.json'));
+  const before = readFileSync(join(dir, 'tick.db'));
+  const run = spawnSync(process.execPath, ['--import', 'tsx', '--test', generated.file], {
+    cwd: dir,
+    encoding: 'utf8',
+    timeout: 90000,
+    env: {
+      ...process.env,
+      NODE_TEST_CONTEXT: undefined,
+      TSX_TSCONFIG_PATH: join(root, 'tsconfig.json'),
+      MISTRI_TEST_CONFIG: join(dir, 'mistri.json'),
+    },
+  });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.match(run.stdout, /only administrators can list accounts/);
+  assert.deepEqual(readFileSync(join(dir, 'tick.db')), before);
 });
