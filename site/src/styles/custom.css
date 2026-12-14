@@ -1,9 +1,4 @@
-/* Starlight owns layout and interaction. mistri dresses it in the look an
-   App wears by default, Lumen, in its Stone neutrals: Inter, warm greys, one
-   blue for links and focus, and near-black for the one primary action. Bold
-   comes from type and contrast, not from colour. Unlayered, so these win over
-   Starlight's @layer rules. */
-
+/* Ink, paper and violet are shared by the homepage, guides and Starlight controls. */
 /* Inter's variable Latin subset, the file the client ships (src/client/fonts,
    SIL Open Font License beside it in public/fonts), and a fallback cut to its
    measure so the swap moves almost nothing (the same overrides as
@@ -36,12 +31,13 @@
   line-gap-override: 0%;
 }
 
-/* By night (Starlight's default scheme): Lumen's warm near-black. */
+/* Night */
 :root {
+  color-scheme: dark;
   --sl-font: Inter, 'Inter Fallback', system-ui, sans-serif;
   --sl-font-mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
 
-  --sl-color-white: #f2f0ec;
+  --sl-color-white: #f7f4fc;
   --sl-color-gray-1: #e2dfd9;
   --sl-color-gray-2: #c4bfb7;
   --sl-color-gray-3: #9a948c;
@@ -49,11 +45,11 @@
   --sl-color-gray-5: #2f2c28;
   --sl-color-gray-6: #1c1b18;
   --sl-color-gray-7: #161513;
-  --sl-color-black: #11100e;
+  --sl-color-black: #17151b;
 
-  --sl-color-accent-low: #1e2a57;
-  --sl-color-accent: #7d96ff;
-  --sl-color-accent-high: #b4c3ff;
+  --sl-color-accent-low: #34264e;
+  --sl-color-accent: #bca0ff;
+  --sl-color-accent-high: #cfbaff;
 
   --sl-color-bg-nav: var(--sl-color-black);
   --sl-color-bg-sidebar: var(--sl-color-black);
@@ -63,10 +59,10 @@
   --sl-color-hairline-shade: #0b0a09;
 
   /* The home's own: a raised surface, the frame's line, the primary action. */
-  --tw-surface: #1a1917;
+  --tw-surface: #242129;
   --tw-line: #2f2c28;
-  --tw-ink-strong: #f2f0ec;
-  --tw-on-strong: #11100e;
+  --tw-ink-strong: #f7f4fc;
+  --tw-on-strong: #17151b;
   --tw-shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 24px 48px -24px rgb(0 0 0 / 0.7);
   --tw-code-bg: #161513;
   --tw-code-bar: #1c1b18;
@@ -79,9 +75,10 @@
   --sl-line-height-headings: 1.2;
   --sl-sidebar-pad-x: 1.25rem;
 }
-/* By day: white paper, stone greys, Lumen's blue and navy. */
+/* Day */
 :root[data-theme='light'] {
-  --sl-color-white: #1c1a17;
+  color-scheme: light;
+  --sl-color-white: #201d26;
   --sl-color-gray-1: #292622;
   --sl-color-gray-2: #44403c;
   --sl-color-gray-3: #57534e;
@@ -89,11 +86,11 @@
   --sl-color-gray-5: #d6d3ce;
   --sl-color-gray-6: #f2f1ee;
   --sl-color-gray-7: #f8f7f5;
-  --sl-color-black: #ffffff;
+  --sl-color-black: #fdfcf9;
 
-  --sl-color-accent-low: #ebefff;
-  --sl-color-accent: #2d4fd6;
-  --sl-color-accent-high: #1b2f6b;
+  --sl-color-accent-low: #f0eafb;
+  --sl-color-accent: #6735cf;
+  --sl-color-accent-high: #612fc2;
 
   --sl-color-bg-nav: var(--sl-color-black);
   --sl-color-bg-sidebar: var(--sl-color-black);
@@ -104,7 +101,7 @@
 
   --tw-surface: #ffffff;
   --tw-line: #e2dfd9;
-  --tw-ink-strong: #1c1a17;
+  --tw-ink-strong: #201d26;
   --tw-on-strong: #ffffff;
   --tw-shadow: 0 1px 2px rgb(28 26 23 / 0.05), 0 24px 48px -24px rgb(28 26 23 / 0.22);
   --tw-code-bg: #faf9f7;
@@ -156,8 +153,8 @@ h1#_top { font-weight: 650; letter-spacing: -0.03em; line-height: 1.1; }
 .sl-markdown-content tr:nth-child(2n) { background: transparent; }
 
 /* ---------- The header: page-coloured, a hairline under it ---------- */
-.header { border-bottom: 1px solid var(--sl-color-hairline); }
-.site-title { font-weight: 680; letter-spacing: -0.035em; font-size: 1.125rem; color: var(--sl-color-white); gap: 0.5rem; }
+header.header { border-bottom: 1px solid var(--sl-color-hairline); }
+.site-title { font-weight: 680; letter-spacing: -0.055em; font-size: 1.375rem; color: var(--sl-color-white); gap: 0.5rem; }
 /* The mark stands a little under the word's cap height plus descender, so the two read as one lockup. */
 .site-title img { height: 1.375rem; width: auto; }
 site-search button[data-open-modal] { border-radius: 8px; border-color: var(--sl-color-hairline-light); }
@@ -201,52 +198,10 @@ site-search button[data-open-modal] { border-radius: 8px; border-color: var(--sl
 :root[data-has-hero] { --sl-content-width: 72rem; }
 [data-has-hero] .content-panel { padding-bottom: 4rem; }
 
-.tw-hero { display: grid; gap: 2.5rem; padding-block: 2rem 1rem; }
-.tw-hero-copy { display: grid; justify-items: center; gap: 1rem; text-align: center; }
-.tw-hero h1 {
-  max-width: 24ch;
-  margin: 0;
-  font-size: clamp(1.625rem, 0.6rem + 4.2vw, 3.5rem);
-  text-wrap: balance;
-  line-height: 1.04;
-  color: var(--sl-color-white);
-}
-.tw-hero-tagline { max-width: 60ch; margin: 0; font-size: clamp(1.0625rem, 0.95rem + 0.5vw, 1.25rem); line-height: 1.55; color: var(--sl-color-gray-2); }
-/* The agent loop: one sentence, then its three steps as a quiet mono row. */
-.tw-hero-loop { max-width: 60ch; margin: 0; font-size: 0.9375rem; line-height: 1.55; color: var(--sl-color-gray-2); }
-.tw-hero-loop a { color: var(--sl-color-white); font-weight: 600; }
-.tw-hero-loop code { font-size: 0.875em; white-space: nowrap; }
-.tw-hero-steps { display: flex; gap: 0.5rem; margin: 0; padding: 0; list-style: none; font-family: var(--sl-font-mono); font-size: 0.75rem; letter-spacing: 0.04em; color: var(--sl-color-gray-3); }
-.tw-hero-steps li { margin: 0; }
-.tw-hero-steps li + li::before { content: '→'; margin-inline-end: 0.5rem; color: var(--sl-color-gray-4); }
-.tw-hero-version { margin: 0; font-family: var(--sl-font-mono); font-size: 0.75rem; letter-spacing: 0.04em; }
-.tw-hero-version a { color: var(--sl-color-gray-3); text-decoration: none; }
-.tw-hero-version a:hover { color: var(--sl-color-white); }
 /* The 404: a plain page, a heading and the two ways out. */
 .tw-notfound { display: grid; gap: 0.75rem; justify-items: center; padding-block: 4rem; text-align: center; color: var(--sl-color-gray-2); }
 .tw-notfound h1 { margin: 0; }
 .tw-notfound p { margin: 0; }
-.tw-hero-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.75rem; margin-top: 0.5rem; }
-@media (min-width: 50rem) { .tw-hero { padding-block: 2.75rem 1.5rem; gap: 2.75rem; } }
-
-/* The proof: the code, then the screen it makes laid a little over it. On a
-   phone the screen comes first and only the stage machine stays. */
-.tw-hero-proof { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
-.tw-hero-proof > * { margin: 0 !important; min-width: 0; }
-.tw-hero-shot { order: -1; }
-.tw-hero-code { display: grid; gap: 0.875rem; align-content: start; }
-.tw-hero-code > * { margin: 0 !important; }
-.tw-hero-code .expressive-code { --ec-codeFontSize: 0.75rem; --ec-codePadBlk: 0.75rem; --ec-codePadInl: 1rem; }
-.tw-hero-code .expressive-code pre { white-space: pre; }
-.tw-hero-code-page { display: none; }
-@media (min-width: 56rem) {
-  .tw-hero-proof { grid-template-columns: 38fr 62fr; gap: 0; align-items: start; }
-  .tw-hero-shot { order: 0; position: relative; z-index: 1; margin-inline-start: -2rem !important; margin-top: 1.75rem !important; }
-  .tw-hero-code { position: relative; }
-  .tw-hero-code-page { display: block; }
-  .tw-hero-code .expressive-code { --ec-codeFontSize: 0.72rem; }
-}
-
 /* A screen framed as the window it runs in: a hairline, a quiet bar, a long soft shadow. */
 .tw-window {
   overflow: hidden;
@@ -280,7 +235,7 @@ site-search button[data-open-modal] { border-radius: 8px; border-color: var(--sl
 }
 .tw-window img,
 .sl-markdown-content .tw-window img { display: block; width: 100%; max-width: 100%; height: auto; border: 0; border-radius: 0; }
-.tw-hero-shot { margin: 0; }
+
 .tw-shot-dark { display: none !important; }
 :root[data-theme='dark'] .tw-shot-light { display: none !important; }
 :root[data-theme='dark'] .tw-shot-dark { display: block !important; }
@@ -536,3 +491,13 @@ site-search button[data-open-modal] { border-radius: 8px; border-color: var(--sl
   .tw-brand-halves .tw-window img { aspect-ratio: 1298 / 700; object-fit: cover; object-position: left top; }
   .tw-brand-halves .tw-brand-right img { object-position: right top; }
 }
+
+
+/* The original end-to-end examples remain addressable and work without JS. */
+.sl-markdown-content details.home-walkthrough {
+  background: var(--tw-surface);
+  border: 1px solid var(--tw-line);
+  border-radius: .65rem;
+  padding: 1rem;
+}
+.home-walkthrough summary { color: var(--sl-color-text-accent); font-weight: 600; }

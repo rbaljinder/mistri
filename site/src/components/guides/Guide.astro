@@ -1,0 +1,85 @@
+---
+import { Code, Icon } from '@astrojs/starlight/components';
+import { Image } from 'astro:assets';
+import lamp from '../../assets/home/dome.webp';
+import type { Tour } from './tours';
+import './guide.css';
+
+interface Props { tour: Tour }
+const { tour } = Astro.props;
+---
+<section class="guide-tour" aria-label={tour.name + ' example'} data-pagefind-ignore>
+  <div class="bar between">
+    <div class="modes inline interactive" role="group" aria-label="Reading mode">
+      <button class="inline" aria-pressed="true"><Icon name="open-book" />Guide</button>
+      <button class="inline" aria-pressed="false"><Icon name="list-format" />Reference</button>
+    </div>
+    <a class="inline original" href="#options">All options <Icon name="down-arrow" /></a>
+  </div>
+  <div class="lesson">
+    <div class="between articlehead">
+      <h2 class="story">{tour.heading} <em>{tour.accent}</em></h2>
+      <button class="reset inline interactive">↺ Reset demo</button>
+    </div>
+    <div class="box interactive">
+      <div class="stage">
+        {tour.name === 'Commands' && (
+          <div class="app reserve">
+            <Image src={lamp} width={210} alt="Orange 1970s Italian dome lamp" loading="eager" />
+            <div>
+              <div class="upper">Foundry Market</div>
+              <h3>Dome lamp</h3>
+              <div class="inline sub">$380 <span class="flag">Available</span></div>
+            </div>
+            <div class="act">
+              <button class="button"><span>Reserve as Jia</span><Icon name="right-arrow" /></button>
+              <small>48-hour hold</small>
+            </div>
+          </div>
+        )}
+        {tour.name === 'Workflows' && (
+          <div class="app process">
+            <div class="between">
+              <div><div class="upper">Lintel · Rent ledger</div><h3>June rent</h3></div>
+              <button class="button">Post rent</button>
+            </div>
+            <div class="steps">
+              {['Post rent', 'Grace period', 'Assess fees'].map(label => <section>{label}<span></span></section>)}
+            </div>
+          </div>
+        )}
+        {tour.name === 'Email' && (
+          <div class="app mail">
+            <div class="between">
+              <div><div class="upper">Foundry Market</div><h3>Shipping updates</h3></div>
+              <button class="button">Mark shipped</button>
+            </div>
+            <div class="group">
+              {['Jia Park','M. Baker','A. Singh'].map((buyer, index) => (
+                <label>
+                  <input type="checkbox" checked data-consent={index !== 1 ? 'yes' : 'no'} />
+                  <span>{buyer}</span><span>{['Dome lamp','Lounge chair','Rangefinder'][index]}</span><span></span>
+                </label>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+      <div class="response inline" role="status"><Icon name="right-caret" /><span></span></div>
+    </div>
+    <div class="example">
+      <Code lang="ts" code={tour.code.join('\n')} title={tour.file} wrap />
+    </div>
+    <p class="bodytext">{tour.text} <a href={tour.source}>View source →</a></p>
+  </div>
+  <div class="reference" hidden>
+    <div class="articlehead"><h2 class="story">{tour.name} <em>reference</em></h2></div>
+    <p>{tour.intro}</p>
+    <dl class="props">
+      {tour.props.map(([name, description]) => (
+        <div class="prop"><dt><code>{name}</code></dt><dd>{description}</dd></div>
+      ))}
+    </dl>
+  </div>
+</section>
+<script src="./guide.ts"></script>

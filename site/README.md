@@ -18,6 +18,17 @@ npm run preview:site
 Components guide. Open http://127.0.0.1:4715. `npm run dev:site` reloads edits while authoring;
 Starlight's full-text search works in the built preview, not the dev server.
 
+The homepage playground in `src/components/home/` shares sample inventory
+between the storefront and the curator desk. Its illustrations live in
+`src/assets/home/`. The expandable walkthrough in `index.mdx` keeps the
+runnable examples and screenshots together.
+
+`PageTitle.astro` draws the chapter heading. For Commands, Events, jobs and
+workflows, and Email, `MarkdownContent.astro` adds a lesson above the original
+guide. Keep the excerpts in `src/components/guides/tours.ts` and the line
+highlights in `guide.ts` in sync with the linked examples. All interactions
+run in the browser with sample data. They never write records or send mail.
+
 ## Authoring
 
 Use Markdown with YAML `title` and `description`. Starlight supplies the page H1;

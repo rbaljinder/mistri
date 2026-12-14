@@ -1,8 +1,7 @@
 ---
-/* Starlight's header, with the home's way into the docs. The home is a splash page: no sidebar, so nothing on it
-   led anywhere but its two buttons. Docs pages have the sidebar and keep the header as it was. */
+/* Starlight's header with a release link and extra navigation on the splash page. */
+import { version } from '../../../packages/mistri/package.json';
 import config from 'virtual:starlight/user-config';
-import { REPOSITORY_PUBLIC, REPOSITORY_URL } from '../repository.mjs';
 
 import LanguageSelect from 'virtual:starlight/components/LanguageSelect';
 import Search from 'virtual:starlight/components/Search';
@@ -17,13 +16,14 @@ const links = [
   { text: 'Docs', href: '/docs/getting-started/', wide: false },
   { text: 'Sample Apps', href: '/docs/examples/', wide: false },
   { text: 'Status', href: '/docs/status/', wide: true },
-  ...(REPOSITORY_PUBLIC ? [{ text: 'GitHub', href: REPOSITORY_URL, wide: true }] : []),
+  { text: 'Build with an agent', href: '/docs/build-with-an-agent/', wide: true },
 ];
 ---
 
 <div class:list={['header', { home }]}>
   <div class="title-wrapper sl-flex">
     <SiteTitle />
+    <a class="version" href="/docs/status/">v{version}</a>
   </div>
   <div class="sl-flex print:hidden mid">
     {home && (
@@ -61,6 +61,16 @@ const links = [
       margin: -0.25rem;
       min-width: 0;
     }
+    .version {
+      display: none;
+      font-family: var(--sl-font-mono);
+      font-size: 0.75rem;
+      color: var(--sl-color-gray-3);
+      text-decoration: none;
+      margin-inline-start: .65rem;
+      align-self: center;
+    }
+    @media (min-width: 68rem) { .version { display: inline; } }
     .mid {
       align-items: center;
       gap: 0.5rem 1.25rem;
@@ -96,7 +106,7 @@ const links = [
     .home-nav .wide {
       display: none;
     }
-    @media (min-width: 50rem) {
+    @media (min-width: 68rem) {
       .home-nav .wide {
         display: list-item;
       }
@@ -105,6 +115,10 @@ const links = [
       .home-nav ul {
         gap: 0 0.75rem;
       }
+    }
+    @media (max-width: 22rem) {
+      .home-nav a { font-size: 0.75rem; white-space: nowrap; }
+      .home-nav ul, .mid { gap: 0.5rem; }
     }
     @media (min-width: 50rem) {
       :global(:root[data-has-sidebar]) {

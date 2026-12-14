@@ -1,0 +1,72 @@
+---
+import { Icon, Code } from '@astrojs/starlight/components';
+import { Image } from 'astro:assets';
+import cover from '../../assets/home/kawaguchi.webp';
+import { selections } from './catalog';
+import { demos } from './demos';
+import Market from './Market.astro';
+---
+<section class="playground" data-pagefind-ignore aria-label="Interactive examples">
+  <div class="choose apart">
+    <div class="switches pair" role="group" aria-label="Try an example">
+      {demos.map(({id, label, icon}) => (
+        <button class="pair" data-view={id} aria-pressed={id === 'desk' ? 'true' : 'false'}>
+          <Icon name={icon} />{label}
+        </button>
+      ))}
+    </div>
+    <button class="toggle pair" aria-pressed="false"><Icon name="code-branch" /><span>View code</span></button>
+  </div>
+  <div class="play">
+    <div class="tick" aria-hidden="true"><span class="apart"></span><span class="apart"></span></div>
+    <Market />
+    <div class="notes window" data-preview="editor" hidden>
+      <div class="bookhead apart">
+        <div class="pair"><b>Folio</b><span class="mono">/ Travel journal</span></div>
+        <div class="pair"><span class="bubble">J</span><span class="bubble">M</span> 2 editing</div>
+      </div>
+      <Image class="cover" src={cover} alt="Mount Fuji and a forest lake at dawn" />
+      <div class="draft">
+        <h3>First light at Lake Kawaguchi</h3>
+        <p>The train arrived just before sunrise. Across the lake, Mount Fuji <span class="edit">rose above a ribbon of early mist.</span> We left our bags at the station and followed the shore.</p>
+        <div class="apart"><span class="by" role="status">Mina is editing this sentence</span><button class="mini">See Mina’s edit</button></div>
+      </div>
+    </div>
+    <div class="ai window" data-preview="assistant" hidden>
+      <div class="apart"><div class="pair"><Icon name="signal" /> Afterhours</div><span class="caption">Music assistant</span></div>
+      <h3>What are you in the mood for?</h3>
+      <div class="prompts pair" role="group" aria-label="Ask the assistant">
+        {selections.map(({mood},i) => <button aria-pressed={i === 0 ? 'true' : 'false'}>{mood}</button>)}
+      </div>
+      <div aria-live="polite">
+        {selections.map(({ reply, albums },i) => (
+          <div class="reply" hidden={i !== 0}>
+            <div>{reply}</div>
+            <div class="albums">
+              {albums.map(([title,artist],j) => (
+                <div class="album">
+                  <span class="record" style={`--angle:${(i * 3 + j) * 37}deg`}></span>
+                  <div>{title}<small>{artist}</small></div>
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+    {demos.map(({id, code, file}) => (
+      <div data-source={id} hidden>
+        <Code lang={id === 'editor' ? 'tsx' : 'ts'} code={code} title={file} wrap />
+      </div>
+    ))}
+  </div>
+  <div aria-live="polite">
+    {demos.map(({id,title,summary,link,href}) => (
+      <div class="desc apart" data-detail={id} hidden={id !== 'desk'}>
+        <div><h2>{title}</h2><p>{summary}</p></div>
+        <a class="doclink" href={href}>{link} →</a>
+      </div>
+    ))}
+  </div>
+</section>
+<script src="./playground.ts"></script>

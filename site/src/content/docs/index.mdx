@@ -1,24 +1,15 @@
 ---
 title: mistri
-# The browser tab reads the product and its promise, not "mistri | mistri".
 head:
   - tag: title
-    content: mistri — A few lines of TypeScript. A complete App.
-description: A TypeScript framework for Apps. Describe records, screens and rules in a few typed lines; mistri serves lists, record pages, forms, dashboards, sign-in and roles on PostgreSQL.
+    content: mistri — A few lines of TypeScript. A whole application.
+description: A full-stack TypeScript framework for public websites, business apps, collaborative editors and AI assistants.
 template: splash
 prev: false
 next: false
-# Drawn by src/components/Hero.astro: the words, then a real App under them.
 hero:
-  title: A few lines of TypeScript. A complete App.
-  tagline: Describe your records, screens and rules in typed TypeScript. mistri serves the App on PostgreSQL, with lists, record pages, forms, dashboards, public pages, sign-in and roles.
-  actions:
-    - text: Build your first App
-      link: /docs/getting-started/
-      icon: right-arrow
-    - text: Build it with an agent
-      link: /docs/build-with-an-agent/
-      variant: secondary
+  title: A few lines of TypeScript. A whole application.
+  tagline: Build the website your customers visit, the app your team runs and the workflows that connect them. One full-stack TypeScript framework.
 ---
 
 import { Image } from 'astro:assets';
@@ -27,10 +18,15 @@ import Pair from '../../components/Pair.astro';
 import pairList from '../../assets/home/pair-list.webp';
 import pairPage from '../../assets/home/pair-page.webp';
 import pairDashboard from '../../assets/home/pair-dashboard.webp';
+import leaseLight from '../../assets/home/hero.webp';
+import leaseDark from '../../assets/home/hero-dark.webp';
 import lumen from '../../assets/looks/lumen.webp';
 import mono from '../../assets/looks/mono.webp';
 import parlor from '../../assets/looks/parlor.webp';
 import blueprintCompare from '../../assets/looks/blueprint-compare.webp';
+
+<details class="home-walkthrough">
+<summary>Walk through the code, screens and sample apps</summary>
 
 ## Start a new App
 
@@ -145,6 +141,12 @@ Each state names the verbs that leave it. They become the page's buttons and
 its stepper, and the server refuses any other change of status.
 
 </Pair>
+
+<figure class="tw-window not-content">
+  <div class="tw-window-bar" aria-hidden="true"><span></span><span></span><span></span><b>localhost:4111/leases/1</b></div>
+  <Image src={leaseLight} class="tw-shot-light" alt="An active Lintel lease at Alder Court with Give notice and Add charge actions, a balance and a payment history." loading="lazy" />
+  <Image src={leaseDark} class="tw-shot-dark" alt="An active Lintel lease at Alder Court with Give notice and Add charge actions, a balance and a payment history." loading="lazy" />
+</figure>
 
 <Pair src={pairDashboard} title="A card for each number that matters" alt="Lintel's figures over the last 90 days: occupied and vacant homes, Rent collected with its change against the prior 90 days and a sparkline, and Overdue.">
 
@@ -288,3 +290,5 @@ What is stable and what comes next:
   <p><strong>And tablewalk, a database browser.</strong> <code>npx tablewalk postgres://…</code> opens any PostgreSQL or SQLite database read-only, its foreign keys links to follow: a product of its own, in its own repository. <a href="https://tablewalk.dev">tablewalk.dev</a></p>
   <p class="tw-foot">MIT license (the <code>LICENSE</code> file in the npm package)</p>
 </div>
+
+</details>

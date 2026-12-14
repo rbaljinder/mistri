@@ -8,6 +8,10 @@
    moves. Pictures lower down stay lazy. */
 import Default from '@astrojs/starlight/components/MarkdownContent.astro';
 
+import Guide from './guides/Guide.astro';
+import { tours } from './guides/tours';
+
+const tour = tours[Astro.locals.starlightRoute.id];
 let html = await Astro.slots.render('default');
 const firstImage = html.search(/<img\b/);
 const firstHeading = html.search(/<h[1-6]\b/);
@@ -20,6 +24,7 @@ if (firstImage >= 0 && (firstHeading < 0 || firstImage < firstHeading)) {
 }
 ---
 
+{tour && <Guide tour={tour} />}
 <Default><Fragment set:html={html} /></Default>
 
 <script>

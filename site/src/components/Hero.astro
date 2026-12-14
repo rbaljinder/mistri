@@ -1,98 +1,45 @@
 ---
-/* The home's opening: the promise, the two ways in, and its proof: the
-   lines of a sample App beside the screen they make, framed as the window it
-   runs in, overlapping the code a little. The code is cut from Lintel and
-   only reflowed to fit; `// …` marks what is left out. Starlight's own hero
-   puts a square picture beside the words; this override (astro.config.mjs)
-   draws the same front matter with the proof underneath. Only the home has a
-   hero. On a phone the screen comes first and only the status machine stays. */
-import { Image } from 'astro:assets';
-import { Code, LinkButton } from '@astrojs/starlight/components';
-import light from '../assets/home/hero.webp';
-import dark from '../assets/home/hero-dark.webp';
-import { version } from '../../../packages/mistri/package.json';
+import { Icon } from '@astrojs/starlight/components';
+import Playground from './home/Playground.astro';
+import Directory from './home/Directory.astro';
+import './home/home.css';
 
-const { data } = Astro.locals.starlightRoute.entry;
-/* Starlight draws its 404 through the splash template, so it reaches this override: say the page is not found, plainly,
-   not the home's promise with a 404 over it. */
-const notFound = Astro.locals.starlightRoute.id === '404';
-/* Read from the package at build time, never typed: the release the docs describe. A pre-release says so. */
-const release = /-(?:rc|beta|alpha)/.test(version) ? `${version} · release candidate` : version;
-const { title = data.title, tagline, actions = [] } = data.hero || {};
-/* Two sentences, two lines: the promise, then what it gets you. */
-const heading = title.replace(/\.\s+/, '.<br />');
-const alt =
-  'A Lintel lease, Alder Court #101, Active: its start, end, rent and deposit under the name, Give notice and Add charge, the road from Draft to Ended, the balance due beside what was charged and paid, its charges, and beside them the home and the resident.';
-/* The picture takes about three fifths of the content's width. */
-const sizes = '(min-width: 76rem) 45rem, (min-width: 56rem) 62vw, calc(100vw - 2rem)';
-
-const machine = `machine: machine('status', {
-  draft: { on: { signLease: 'active' } },
-  active: { on: { giveNotice: 'notice' } },
-  notice: { on: { endLease: 'ended' } },
-  ended: { final: true },
-}),`;
-const page = `page('lease', [
-  header({ status: 'status',
-    facts: ['start_on', 'end_on', 'rent', 'deposit'] }),
-  fields(['balance', 'charged', 'paid']),
-  related('Charges', 'charge', 'lease_id', /* … */),
-  // … payments
-  card('Home', 'unit_id', ['property_id', 'bedrooms', 'sqft']),
-  card('Resident', 'resident_id', ['email', 'phone']),
-]),`;
+const { entry } = Astro.locals.starlightRoute;
+const [promise, outcome] = (entry.data.hero?.title || '').split(/(?<=\.) /);
+const lines = Array.from({ length: 46 }, (_, index) => {
+  const t = index / 45;
+  return `M-47 ${52+163*t}
+    C63 ${24+155*t} ${112-167*t} ${260-215*t} ${38+80*t} ${203+22*t}
+    C${2+137*t} ${267+44*t} ${207-16*t} ${167+96*t} ${157-7*t} ${258+43*t}
+    C${128-9*t} ${312+29*t} ${39-13*t} ${195+123*t} -20 ${347+12*t}`.replace(/-?\d+\.\d+/g, n => Number(n).toFixed(1));
+});
 ---
-
-{
-  notFound && (
-    <div class="tw-notfound">
-      <h1 id="_top" data-page-title>404</h1>
-      <p>This page does not exist, or has moved.</p>
-      <p><a href="/">Home</a> · <a href="/docs/getting-started/">Docs</a></p>
-    </div>
-  )
-}
-{!notFound && (
-<div class="tw-hero">
-  <div class="tw-hero-copy">
-    <h1 id="_top" data-page-title set:html={heading} />
-    {tagline && <p class="tw-hero-tagline" set:html={tagline} />}
-    {/* The loop an agent works in, each part a thing that exists: the typed DSL,
-        the skill, the check that names what is wrong, and the MCP tools that
-        show what ran. Words only, so it costs the first screen a line or two. */}
-    <p class="tw-hero-loop">
-      <a href="/docs/build-with-an-agent/">Built for the agent loop</a>: coding agents build Apps with it. The typed DSL keeps an App short, <code>mistri agent init</code> installs the skill, <code>mistri check</code> names what is wrong and the fix, and MCP shows the agent what the running App did.
-    </p>
-    <ol class="tw-hero-steps" aria-label="The agent loop">
-      <li>write</li>
-      <li>check</li>
-      <li>see</li>
-    </ol>
-    {
-      actions.length > 0 && (
-        <div class="tw-hero-actions">
-          {actions.map(({ attrs: { class: className, ...attrs } = {}, icon, link: href, text, variant }) => (
-            <LinkButton {href} {variant} icon={icon?.name} class:list={[className]} {...attrs}>
-              {text}
-            </LinkButton>
-          ))}
-        </div>
-      )
-    }
-    <p class="tw-hero-version"><a href="/docs/status/">{release}</a></p>
+{entry.id === '404' ? (
+  <div class="tw-notfound">
+    <h1 id="_top" data-page-title>404</h1>
+    <p>This page does not exist, or has moved.</p>
+    <p><a href="/">Home</a> · <a href="/docs/getting-started/">Docs</a></p>
   </div>
-  <div class="tw-hero-proof not-content">
-    <div class="tw-hero-code">
-      <Code code={machine} lang="ts" title="lintel/resources.ts" />
-      <div class="tw-hero-code-page"><Code code={page} lang="ts" title="lintel/pages/lease.ts" /></div>
-    </div>
-    <figure class="tw-window tw-hero-shot">
-      <div class="tw-window-bar" aria-hidden="true"><span></span><span></span><span></span><b>localhost:4111/leases/1</b></div>
-      {/* The light picture is the one the page waits for; the dark one is lazy,
-          so a reader in light mode never fetches it (display: none is not loaded). */}
-      <Image src={light} {alt} {sizes} loading="eager" fetchpriority="high" class="tw-shot-light" />
-      <Image src={dark} {alt} {sizes} loading="lazy" class="tw-shot-dark" />
-    </figure>
+) : (
+  <div id="mistri-home">
+    <section class="hero">
+      <svg class="weave" viewBox="0 0 1300 375" preserveAspectRatio="none" aria-hidden="true" fill="none" stroke="currentColor">
+        <g id="ribbon">
+          {lines.map((d, i) => <path d={d} opacity={.4 + i / 140} vector-effect="non-scaling-stroke" stroke-width=".75" />)}
+        </g>
+        <use href="#ribbon" transform="rotate(180 650 187.5)" />
+      </svg>
+      <h1 id="_top" data-page-title>{promise} <br /><em>{outcome}</em></h1>
+      <p>{entry.data.hero?.tagline}</p>
+      <div class="ctas pair">
+        <a class="primary" href="/docs/getting-started/">Get started <Icon name="right-arrow" /></a>
+        <button class="install mono" disabled aria-label="Copy npm create mistri my-app">
+          <span class="dollar">$</span><span class="cmd">npm create mistri my-app</span>
+          <Icon name="document" /><span class="copymsg" role="status"></span>
+        </button>
+      </div>
+    </section>
+    <Playground />
+    <Directory />
   </div>
-</div>
 )}

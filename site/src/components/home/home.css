@@ -1,0 +1,1243 @@
+#mistri-home {
+  container-type: inline-size;
+  --sheet: var(--sl-color-black);
+  --text: var(--sl-color-white);
+  --secondary-ink: var(--sl-color-gray-3);
+  --violet: var(--sl-color-text-accent);
+  --rule: var(--tw-line);
+  --tint: color-mix(in srgb, var(--violet) 7%, var(--sheet));
+  --surface: var(--tw-surface);
+  --gutter: 3cqw;
+  color: var(--text);
+  font: 14px/1.5 var(--sl-font);
+  letter-spacing: -0.015em;
+}
+#mistri-home button,
+#mistri-home label {
+  cursor: pointer;
+}
+#mistri-home button:disabled {
+  cursor: default;
+}
+#mistri-home .play [data-source] {
+  font-size: 1rem;
+}
+#mistri-home .record {
+  display: block;
+  flex-shrink: 0;
+  border-radius: 4px;
+  width: clamp(50px, 7.25cqw, 93px);
+  aspect-ratio: 1;
+  background: repeating-radial-gradient(circle at 70% 35%, #ff885c 0 2px, #201b29 3px 4px);
+  filter: hue-rotate(var(--angle));
+}
+#mistri-home .album:nth-child(2) .record {
+  background: repeating-conic-gradient(from 50deg at 35% 65%, #201b29 0 3deg, #a5aeee 4deg 10deg);
+}
+#mistri-home .album:nth-child(3) .record {
+  background: repeating-linear-gradient(33deg, #201b29 0 1px, #b4dd96 2px 6px);
+}
+
+#mistri-home * {
+  box-sizing: border-box;
+}
+#mistri-home [hidden] {
+  display: none !important;
+}
+#mistri-home :is(h1, h2, h3, p) {
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  padding: 0;
+  margin: 0;
+  background: none;
+  border: none;
+}
+#mistri-home :where(a, button):not(:where(.expressive-code *)) {
+  font: inherit;
+  text-decoration: none;
+  color: inherit;
+  letter-spacing: inherit;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+}
+#mistri-home a:hover,
+#mistri-home button:hover {
+  color: var(--violet);
+}
+#mistri-home svg:not(.weave) {
+  display: inline-block;
+  vertical-align: middle;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  stroke-width: 1.7;
+}
+#mistri-home .pair {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#mistri-home .apart {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+#mistri-home .mono {
+  font:
+    12px/1.5 ui-monospace,
+    'SFMono-Regular',
+    Consolas,
+    'Liberation Mono',
+    monospace;
+  letter-spacing: -0.02em;
+}
+#mistri-home .hero {
+  position: relative;
+  isolation: isolate;
+  text-align: center;
+  padding: 5.1cqw 0 4.8cqw;
+}
+#mistri-home .weave {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -1;
+  pointer-events: none;
+  color: var(--violet);
+}
+#mistri-home .hero h1 {
+  font-weight: 600;
+  font-family: var(--sl-font);
+  font-size: 6.05cqw;
+  letter-spacing: -0.066em;
+  line-height: 1.02;
+}
+#mistri-home .hero em,
+#mistri-home .end em {
+  font:
+    italic 1.095em/0.97 Georgia,
+    'Times New Roman',
+    serif;
+  color: var(--violet);
+  letter-spacing: -0.058em;
+}
+#mistri-home .hero p {
+  max-width: min(61cqw, 548px);
+  margin: 19px auto 24px;
+  color: var(--secondary-ink);
+  font-size: clamp(15px, 1.75cqw, 19px);
+  line-height: 1.48;
+  text-wrap: balance;
+}
+#mistri-home .ctas {
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+#mistri-home .primary,
+#mistri-home .install {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  padding: 0 17px;
+  height: 45px;
+  gap: 15px;
+  font-weight: 550;
+  font-size: 14px;
+  background: var(--text);
+  color: var(--sheet);
+}
+#mistri-home .primary:hover {
+  background: var(--violet);
+  color: var(--sheet);
+}
+#mistri-home .install {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--text);
+  border: 1px solid var(--rule);
+  background: var(--surface);
+  gap: 10px;
+  position: relative;
+}
+#mistri-home .install:hover {
+  border-color: var(--violet);
+  color: var(--text);
+}
+#mistri-home .install svg {
+  color: var(--secondary-ink);
+  width: 15px;
+  margin-left: 6px;
+}
+#mistri-home .dollar {
+  color: var(--violet);
+}
+#mistri-home .copymsg {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 105%;
+  color: var(--violet);
+  font-size: 11px;
+  text-align: center;
+}
+#mistri-home .choose {
+  margin: 0 var(--gutter);
+  gap: 10px;
+}
+#mistri-home .choose button {
+  height: 48px;
+  justify-content: center;
+  color: var(--secondary-ink);
+  font-size: 13px;
+  letter-spacing: -0.01em;
+  border-bottom: 2px solid transparent;
+  position: relative;
+  z-index: 1;
+}
+#mistri-home .choose button[aria-pressed='true'] {
+  border-color: var(--violet);
+  color: var(--violet);
+  font-weight: 600;
+}
+#mistri-home .choose button:hover {
+  color: var(--violet);
+}
+#mistri-home .choose .toggle {
+  height: 31px;
+  padding: 0 10px;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  font-size: 12px;
+}
+#mistri-home .play {
+  margin: 0 var(--gutter);
+  padding: 3.3cqw 5.1cqw;
+  background-color: var(--tint);
+  background-image: radial-gradient(color-mix(in srgb, var(--violet) 23%, transparent) 0.75px, transparent 0.9px);
+  background-size: 12px 12px;
+  position: relative;
+  border: 1px solid color-mix(in srgb, var(--violet) 18%, transparent);
+  border-radius: 4px;
+}
+#mistri-home .tick {
+  position: absolute;
+  inset: 9px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  pointer-events: none;
+  color: var(--violet);
+  opacity: 0.68;
+}
+#mistri-home .tick span:before,
+#mistri-home .tick span:after {
+  content: '+';
+  font: 16px/1 monospace;
+}
+#mistri-home .window {
+  position: relative;
+  box-shadow:
+    0 10px 30px -9px #3010632e,
+    0 1px 5px #30106316;
+  border-radius: 11px;
+  overflow: hidden;
+  min-height: clamp(330px, 37cqw, 445px);
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+}
+#mistri-home .shop {
+  --f-ink: light-dark(#30281f, #f5ecd8);
+  --f-wash: light-dark(#fbf8f0, #231e1b);
+  --f-red: light-dark(#ac3919, #ff986f);
+  background: var(--f-wash);
+  color: var(--f-ink);
+  padding: 0 2.65cqw 2cqw;
+}
+#mistri-home .shophead {
+  border-bottom: 1px solid color-mix(in srgb, var(--f-ink) 18%, transparent);
+  height: 6.1cqw;
+  min-height: 52px;
+}
+#mistri-home .shopname {
+  font:
+    600 clamp(22px, 2.8cqw, 35px)/1 Georgia,
+    serif;
+  letter-spacing: -0.065em;
+}
+#mistri-home .shopname span {
+  color: var(--f-red);
+}
+#mistri-home .shopnav {
+  gap: 2cqw;
+  font-size: 12px;
+}
+#mistri-home .shopnav button[aria-pressed='true'] {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+#mistri-home .shop button:hover {
+  color: var(--f-red);
+}
+#mistri-home .showcase {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.45cqw;
+  margin-top: 2cqw;
+}
+#mistri-home .object {
+  position: relative;
+}
+#mistri-home .object .open {
+  display: block;
+  width: 100%;
+  text-align: left;
+}
+#mistri-home .photo {
+  display: block;
+  position: relative;
+  overflow: hidden;
+  border-radius: 3px;
+  background: #d7b697;
+  isolation: isolate;
+}
+#mistri-home .object .photo {
+  height: clamp(188px, 32cqw, 395px);
+}
+#mistri-home .object .photo:before,
+#mistri-home .focusitem .photo:before {
+  top: 46.5%;
+}
+#mistri-home .photo:before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 0;
+  padding-bottom: 200%;
+  background: url('../../assets/home/market.webp') var(--item, 0%) 50% / 300% 100% no-repeat;
+  transform: translateY(-54%);
+  transition: transform 0.45s;
+  z-index: -1;
+}
+#mistri-home .open:hover .photo:before {
+  transform: translateY(-54%) scale(1.05);
+}
+#mistri-home .object .heart {
+  position: absolute;
+  right: 9px;
+  top: 9px;
+  padding: 7px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--f-wash);
+  color: var(--f-ink);
+}
+#mistri-home .heart[aria-pressed='true'] {
+  color: var(--f-wash);
+  background: var(--f-red);
+}
+#mistri-home .object .titlebar {
+  margin-top: 10px;
+  gap: 5px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+#mistri-home .object .piece {
+  font:
+    400 clamp(16px, 1.95cqw, 23px)/1.1 Georgia,
+    serif;
+  letter-spacing: -0.04em;
+}
+#mistri-home .object .origin {
+  display: block;
+  font-size: 11px;
+  opacity: 0.8;
+  margin-top: 4px;
+}
+#mistri-home .focusitem {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  gap: 4cqw;
+  align-items: center;
+  padding-top: 2cqw;
+  flex: 1;
+}
+#mistri-home .focusitem .photo {
+  aspect-ratio: 1/1.35;
+  width: 76%;
+  justify-self: center;
+}
+#mistri-home .focusitem h3 {
+  font:
+    400 clamp(25px, 3.8cqw, 44px)/1.13 Georgia,
+    serif;
+  letter-spacing: -0.05em;
+  margin: 14px 0;
+}
+#mistri-home .focusitem p {
+  max-width: 35ch;
+  margin: 10px 0 16px;
+  opacity: 0.85;
+}
+#mistri-home .shop .hold {
+  padding: 10px 15px;
+  border-radius: 5px;
+  background: var(--f-ink);
+  color: var(--f-wash);
+  font-size: 13px;
+}
+#mistri-home .shop .hold:hover {
+  background: var(--f-red);
+}
+#mistri-home .shop .back {
+  font-size: 12px;
+  color: var(--f-red);
+}
+#mistri-home .empty {
+  margin: auto;
+  text-align: center;
+  padding: 35px 10px;
+}
+#mistri-home .bookhead {
+  padding: 12px 2.2cqw;
+  border-bottom: 1px solid var(--rule);
+  font-size: 12px;
+  flex-wrap: wrap;
+}
+#mistri-home .bookhead b {
+  font:
+    italic bold 22px/1 Georgia,
+    serif;
+  letter-spacing: -1px;
+}
+#mistri-home .bubble {
+  font-size: 11px;
+  height: 25px;
+  width: 25px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #d8cffb;
+  color: #502d85;
+}
+#mistri-home .bubble + .bubble {
+  background: #b3ecd7;
+  color: #13503a;
+  margin-left: -12px;
+  box-shadow: 0 0 0 2px var(--surface);
+}
+#mistri-home .notes .cover {
+  object-fit: fill;
+  width: 100%;
+  height: clamp(93px, 12cqw, 160px);
+  display: block;
+}
+#mistri-home .draft {
+  padding: 2.2cqw 7cqw;
+  flex: 1;
+}
+#mistri-home .draft h3 {
+  font:
+    500 clamp(25px, 3.45cqw, 40px)/1.16 Georgia,
+    serif;
+  letter-spacing: -0.05em;
+}
+#mistri-home .draft p {
+  font:
+    clamp(15px, 1.74cqw, 20px)/1.55 Georgia,
+    serif;
+  letter-spacing: -0.01em;
+  margin: 12px 0 18px;
+}
+#mistri-home .draft .edit {
+  background: light-dark(#dcf4ed, #134639);
+  border-right: 2px solid #339274;
+}
+#mistri-home .by {
+  color: light-dark(#257156, #97e5c4);
+  font-size: 12px;
+}
+#mistri-home .mini {
+  padding: 7px 11px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  font-size: 12px;
+}
+#mistri-home .ai {
+  background: light-dark(#181a24, #0f1119);
+  color: #f4f5fe;
+  justify-content: center;
+  padding: 2.6cqw 4cqw;
+  gap: 2.4cqw;
+}
+#mistri-home .ai h3 {
+  font-size: clamp(23px, 3.1cqw, 35px);
+  letter-spacing: -0.046em;
+  font-weight: 500;
+}
+#mistri-home .ai .caption {
+  color: #bfc2d9;
+  font-size: 12px;
+}
+#mistri-home .ai .prompts {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+#mistri-home .prompts button {
+  border: 1px solid #ffffff35;
+  border-radius: 24px;
+  padding: 8px 14px;
+  font-size: 13px;
+}
+#mistri-home .prompts button[aria-pressed='true'],
+#mistri-home .prompts button:hover {
+  background: #e1dcff;
+  color: #291e51;
+}
+#mistri-home .reply {
+  padding: 16px 0 0;
+  border-top: 1px solid #ffffff2a;
+}
+#mistri-home .albums {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.5cqw;
+  margin-top: 14px;
+}
+#mistri-home .album {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-size: 13px;
+  line-height: 1.25;
+}
+#mistri-home .album small {
+  display: block;
+  margin-top: 3px;
+  font-size: 11px;
+  color: #c8c8dc;
+}
+#mistri-home .desc {
+  padding: 2.25cqw 0 4.5cqw;
+  margin: 0 var(--gutter);
+  align-items: start;
+}
+#mistri-home .desc h2 {
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  font-size: clamp(17px, 2cqw, 25px);
+}
+#mistri-home .desc p {
+  color: var(--secondary-ink);
+  max-width: 60ch;
+  text-wrap: pretty;
+  margin-top: 5px;
+}
+#mistri-home .doclink {
+  color: var(--violet);
+  white-space: nowrap;
+  font-weight: 500;
+  font-size: 13px;
+  padding-top: 5px;
+}
+#mistri-home .doclink:hover {
+  text-decoration: underline;
+}
+#mistri-home .chapters {
+  border-block: 1px solid var(--rule);
+  margin: 0 var(--gutter);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+#mistri-home .chapters section {
+  padding: 3cqw 2.6cqw;
+}
+#mistri-home .chapters section:first-child {
+  padding-left: 0;
+}
+#mistri-home .chapters section:last-child {
+  padding-right: 0;
+}
+#mistri-home .chapters section + section {
+  border-left: 1px solid var(--rule);
+}
+#mistri-home .chapters h3 {
+  font-weight: 600;
+  font-size: clamp(16px, 1.92cqw, 24px);
+  letter-spacing: -0.04em;
+  margin: 12px 0 8px;
+}
+#mistri-home .chapters svg {
+  color: var(--violet);
+  height: 22px;
+  width: 22px;
+}
+#mistri-home .chapters p {
+  color: var(--secondary-ink);
+  font-size: 13px;
+  line-height: 1.55;
+  margin: 0 0 14px;
+}
+#mistri-home .end {
+  padding: 5cqw var(--gutter);
+}
+#mistri-home .end h2 {
+  font-size: clamp(28px, 3.65cqw, 46px);
+  font-weight: 600;
+  letter-spacing: -0.056em;
+  line-height: 1.1;
+}
+#mistri-home .end .pair {
+  gap: 17px;
+}
+#mistri-home .end a {
+  font-size: 13px;
+}
+#mistri-home .end a:not(.primary) {
+  font-weight: 500;
+}
+@container (max-width:800px) {
+  #mistri-home .play {
+    padding: 3cqw 3.4cqw;
+  }
+  #mistri-home .tick {
+    inset: 3px;
+  }
+  #mistri-home .hero p {
+    max-width: 66cqw;
+  }
+  #mistri-home .window {
+    min-height: 312px;
+  }
+  #mistri-home .object .photo {
+    height: 32cqw;
+  }
+  #mistri-home .album {
+    flex-direction: column;
+    align-items: start;
+  }
+  #mistri-home .album .record {
+    width: 72px;
+  }
+  #mistri-home .desc p {
+    max-width: 48ch;
+  }
+  #mistri-home .end {
+    flex-wrap: wrap;
+  }
+}
+@container (max-width:650px) {
+  #mistri-home .hero {
+    padding: 40px 0 28px;
+  }
+  #mistri-home .hero h1 {
+    font-size: 7.1cqw;
+  }
+  #mistri-home .hero p {
+    font-size: 14px;
+    max-width: 79cqw;
+    margin: 16px auto 21px;
+  }
+  #mistri-home .hero .primary,
+  #mistri-home .install {
+    font-size: 12px;
+    padding: 0 12px;
+    height: 42px;
+    gap: 8px;
+  }
+  #mistri-home .choose button {
+    font-size: 12px;
+    gap: 5px;
+  }
+  #mistri-home .choose .toggle {
+    padding: 0 7px;
+    font-size: 12px;
+  }
+  #mistri-home .play {
+    padding: 12px 2.3cqw;
+  }
+  #mistri-home .tick {
+    display: none;
+  }
+  #mistri-home .shop {
+    padding: 0 3cqw 4cqw;
+  }
+  #mistri-home .shophead {
+    gap: 6px;
+  }
+  #mistri-home .showcase {
+    gap: 12px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-top: 12px;
+  }
+  #mistri-home .object .photo {
+    height: 46cqw;
+  }
+  #mistri-home .object .heart {
+    right: 6px;
+    top: 6px;
+    padding: 6px;
+  }
+  #mistri-home .object:last-child:nth-child(odd):not(:first-child) {
+    grid-column: 1/-1;
+  }
+  #mistri-home .object:last-child:nth-child(odd):not(:first-child) .open {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    align-items: center;
+  }
+  #mistri-home .object:last-child:nth-child(odd):not(:first-child) .photo {
+    height: 34cqw;
+    grid-row: 1/3;
+    top: 0;
+  }
+  #mistri-home .object:last-child:nth-child(odd):not(:first-child) .titlebar {
+    align-self: end;
+    margin: 0;
+    flex-direction: column;
+    align-items: start;
+  }
+  #mistri-home .object:last-child:nth-child(odd):not(:first-child) .origin {
+    align-self: start;
+    margin: 0;
+  }
+  #mistri-home .object:last-child:nth-child(odd):not(:first-child) .heart {
+    right: calc(50% + 12px);
+  }
+  #mistri-home .focusitem {
+    display: flex;
+    flex-direction: column;
+    margin-top: 9px;
+  }
+  #mistri-home .focusitem .photo {
+    width: 60%;
+    aspect-ratio: 1/1.2;
+  }
+  #mistri-home .focusitem h3 {
+    margin: 9px 0;
+  }
+  #mistri-home .desc {
+    flex-direction: column;
+    padding: 18px 0 28px;
+    gap: 5px;
+  }
+  #mistri-home .chapters {
+    display: block;
+  }
+  #mistri-home .chapters section,
+  #mistri-home .chapters section + section {
+    padding: 20px 0;
+    border-left: 0;
+  }
+  #mistri-home .chapters section + section {
+    border-top: 1px solid var(--rule);
+  }
+  #mistri-home .chapters h3 {
+    margin: 3px 0 6px;
+  }
+  #mistri-home .chapters p {
+    margin-bottom: 7px;
+  }
+  #mistri-home .chapters svg {
+    float: right;
+  }
+  #mistri-home .end {
+    padding: 30px var(--gutter);
+    gap: 18px;
+  }
+  #mistri-home .draft {
+    padding: 20px 4cqw;
+  }
+  #mistri-home .draft .apart,
+  #mistri-home .end .pair {
+    flex-wrap: wrap;
+  }
+  #mistri-home .ai {
+    padding: 20px 4cqw;
+    gap: 16px;
+  }
+  #mistri-home .album .record {
+    width: min(100%, 87px);
+  }
+  #mistri-home .album {
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
+}
+@container (max-width:490px) {
+  #mistri-home .hero .ctas {
+    flex-direction: column;
+    gap: 8px;
+  }
+  #mistri-home .hero .ctas > * {
+    width: 244px;
+    white-space: nowrap;
+  }
+  #mistri-home .hero .weave {
+    opacity: 0.45;
+  }
+  #mistri-home .hero h1 {
+    font-size: 7.4cqw;
+  }
+  #mistri-home .hero em {
+    font-size: 1.21em;
+  }
+  #mistri-home .shopname {
+    font-size: 21px;
+  }
+  #mistri-home .shopnav {
+    font-size: 11px;
+  }
+  #mistri-home .shopnav svg {
+    display: none;
+  }
+  #mistri-home .shopnav {
+    gap: 10px;
+  }
+  #mistri-home .origin {
+    font-size: 11px;
+  }
+  #mistri-home .bookhead {
+    gap: 5px;
+  }
+  #mistri-home .bookhead .mono {
+    font-size: 11px;
+  }
+  #mistri-home .shopname span {
+    display: none;
+  }
+  #mistri-home .end a {
+    font-size: 12px;
+  }
+  #mistri-home .end .primary {
+    padding: 0 12px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #mistri-home *:before {
+    transition: none !important;
+  }
+}
+#mistri-home .ops {
+  --op: light-dark(#13614b, #92e6c0);
+  --faint: color-mix(in srgb, var(--op) 8%, var(--surface));
+  padding: 0 2.5cqw;
+  color: var(--text);
+  font-size: 13px;
+}
+#mistri-home .ops .shophead {
+  border-bottom: 1px solid var(--rule);
+  min-height: 54px;
+}
+#mistri-home .ops .shopname {
+  color: var(--op);
+}
+#mistri-home .ops .shopname span {
+  color: var(--op);
+}
+#mistri-home .ops .shot {
+  font-size: 12px;
+  color: var(--secondary-ink);
+}
+#mistri-home .ops .restore {
+  font-size: 12px;
+}
+#mistri-home .ops .tools {
+  padding: 18px 0;
+  flex-wrap: wrap;
+}
+#mistri-home .ops .tools h2 {
+  font-size: clamp(19px, 2.3cqw, 26px);
+  font-weight: 600;
+  letter-spacing: -0.045em;
+}
+#mistri-home .ops .tools b {
+  font-weight: 500;
+  color: var(--op);
+  font-variant-numeric: tabular-nums;
+}
+#mistri-home .ops .send,
+#mistri-home .ops .advance {
+  padding: 9px 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  background: var(--op);
+  color: var(--surface);
+}
+#mistri-home .ops .advance {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--rule);
+}
+#mistri-home .ops button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+#mistri-home .ops button:not(:disabled):hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+#mistri-home .ops .entry {
+  display: grid;
+  grid-template-columns: 26px 1.6fr 1fr 0.9fr 0.86fr 0.75fr;
+  gap: 7px;
+  align-items: center;
+  padding: 9px 5px;
+  border-bottom: 1px solid var(--rule);
+  font-variant-numeric: tabular-nums;
+  min-height: 60px;
+}
+#mistri-home .ops .entry.labels {
+  font-size: 12px;
+  color: var(--secondary-ink);
+  min-height: 0;
+  padding: 4px 5px 8px;
+}
+#mistri-home .ops .entry > :last-child {
+  text-align: right;
+}
+#mistri-home .ops .entry .photo {
+  width: 36px;
+  height: 42px;
+  flex-shrink: 0;
+}
+#mistri-home .ops .entry .photo:before {
+  top: 45%;
+}
+#mistri-home .ops .entry .thumb {
+  font-weight: 550;
+  gap: 10px;
+}
+#mistri-home .ops .entry input {
+  appearance: auto;
+  accent-color: var(--op);
+  margin: 0;
+  width: 15px;
+  height: 15px;
+}
+#mistri-home .ops .entry label {
+  display: flex;
+  align-items: center;
+  min-height: 34px;
+}
+#mistri-home .ops .sent {
+  color: var(--op);
+  font-weight: 500;
+}
+#mistri-home .ops .foot {
+  padding: 16px 0;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+}
+#mistri-home .ops .foot .result {
+  flex: 1;
+  color: var(--op);
+  font-size: 12px;
+}
+#mistri-home .ops .foot .advance {
+  flex-shrink: 0;
+}
+#mistri-home .mechanics,
+#mistri-home .atlas {
+  margin: 0 var(--gutter);
+  padding: 3.2cqw 0 4cqw;
+  border-top: 1px solid var(--rule);
+}
+#mistri-home .mechanics h2,
+#mistri-home .atlas h2 {
+  font-size: clamp(25px, 3.9cqw, 45px);
+  font-weight: 550;
+  letter-spacing: -0.061em;
+  line-height: 1.12;
+}
+#mistri-home .mechanics h2 em,
+#mistri-home .atlas h2 em {
+  font:
+    italic 1.08em/1 Georgia,
+    serif;
+  color: var(--violet);
+  letter-spacing: -0.048em;
+}
+#mistri-home .mechanics .work {
+  display: grid;
+  grid-template-columns: 36% 64%;
+  align-items: center;
+  margin-top: 2.5cqw;
+}
+#mistri-home .picks {
+  display: grid;
+  gap: 5px;
+  padding-right: 3cqw;
+}
+#mistri-home .picks button {
+  text-align: left;
+  font-size: clamp(14px, 1.85cqw, 19px);
+  letter-spacing: -0.025em;
+  padding: 12px;
+  gap: 15px;
+  border-left: 2px solid var(--rule);
+}
+#mistri-home .picks button[aria-pressed='true'] {
+  color: var(--violet);
+  border-left-color: var(--violet);
+  background: var(--tint);
+}
+#mistri-home .picks button span {
+  font-size: 11px;
+  color: var(--secondary-ink);
+}
+#mistri-home .explain h3 {
+  font-size: clamp(17px, 2.1cqw, 23px);
+  letter-spacing: -0.038em;
+  font-weight: 600;
+}
+#mistri-home .explain p {
+  margin: 6px 0 12px;
+  color: var(--secondary-ink);
+  max-width: 62ch;
+  text-wrap: pretty;
+}
+#mistri-home .explain .doclink {
+  display: inline-flex;
+  margin-right: 16px;
+}
+#mistri-home .atlas {
+  padding-top: 4cqw;
+  border: 0;
+}
+#mistri-home .atlas h2 {
+  margin-bottom: 2.4cqw;
+}
+#mistri-home .atlas .category {
+  display: grid;
+  grid-template-columns: 28% 1fr;
+  gap: 18px;
+  padding: 15px 0;
+  border-bottom: 1px solid var(--rule);
+  align-items: baseline;
+}
+#mistri-home .atlas .category strong {
+  font-size: 15px;
+  font-weight: 550;
+  letter-spacing: -0.03em;
+}
+#mistri-home .atlas .category div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 2cqw;
+  font-size: 13px;
+  color: var(--secondary-ink);
+}
+#mistri-home .atlas a:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+#mistri-home .switches {
+  gap: 2cqw;
+}
+#mistri-home .choose button {
+  white-space: nowrap;
+}
+@container (max-width:830px) {
+  #mistri-home .choose button svg {
+    display: none;
+  }
+  #mistri-home .ops {
+    font-size: 12px;
+  }
+  #mistri-home .ops .entry {
+    grid-template-columns: 21px 1.7fr 1.1fr 1fr 0.95fr 0.68fr;
+    gap: 4px;
+  }
+  #mistri-home .ops .entry .thumb {
+    gap: 7px;
+  }
+  #mistri-home .ops .entry .photo {
+    width: 29px;
+    height: 37px;
+  }
+}
+@container (max-width:680px) {
+  #mistri-home .choose .toggle {
+    border: 0;
+    padding: 0;
+    background: transparent;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  #mistri-home .ops .entry {
+    grid-template-columns: 22px 1.5fr 1fr 0.9fr 0.65fr;
+  }
+  #mistri-home .ops .entry > :nth-child(3) {
+    display: none;
+  }
+  #mistri-home .mechanics .work {
+    display: block;
+  }
+  #mistri-home .picks {
+    display: flex;
+    padding: 0;
+    margin-bottom: 12px;
+    gap: 0;
+    justify-content: space-between;
+  }
+  #mistri-home .picks button {
+    border: 0;
+    border-bottom: 2px solid var(--rule);
+    padding: 9px 2px;
+    font-size: 13px;
+    flex: 1;
+    justify-content: center;
+  }
+  #mistri-home .picks button[aria-pressed='true'] {
+    background: none;
+    border-bottom-color: var(--violet);
+  }
+  #mistri-home .picks button span {
+    display: none;
+  }
+  #mistri-home .mechanics,
+  #mistri-home .atlas {
+    padding: 25px 0;
+  }
+  #mistri-home .atlas .category {
+    display: block;
+    padding: 12px 0;
+  }
+  #mistri-home .atlas .category div {
+    gap: 6px 14px;
+    margin-top: 5px;
+  }
+}
+@container (max-width:625px) {
+  #mistri-home .choose {
+    position: relative;
+    display: block;
+  }
+  #mistri-home .switches {
+    display: grid;
+    grid-template-columns: 1fr 1.2fr;
+    gap: 0;
+  }
+  #mistri-home .switches button {
+    height: 38px;
+  }
+  #mistri-home .choose .toggle {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    width: 19%;
+    height: 100%;
+    min-height: 0;
+    border: 0;
+    font-size: 11px;
+  }
+  #mistri-home .switches {
+    width: 79%;
+  }
+  #mistri-home .ops {
+    padding: 0 12px;
+  }
+  #mistri-home .ops .tools {
+    padding: 13px 0;
+    gap: 9px;
+  }
+  #mistri-home .ops .tools h2 {
+    font-size: 18px;
+  }
+  #mistri-home .ops .tools .send {
+    padding: 8px;
+  }
+  #mistri-home .ops .entry {
+    gap: 3px;
+    grid-template-columns: 22px minmax(0, 1.5fr) 1fr 0.9fr;
+    padding: 10px 0;
+  }
+  #mistri-home .ops .entry.labels {
+    font-size: 11px;
+    padding: 3px 0;
+  }
+  #mistri-home .ops .entry > :last-child {
+    display: none;
+  }
+  #mistri-home .ops .entry .thumb {
+    display: block;
+  }
+  #mistri-home .ops .entry .photo {
+    display: none;
+  }
+  #mistri-home .ops .foot {
+    display: block;
+    padding: 12px 0;
+  }
+  #mistri-home .ops .foot .advance {
+    margin-top: 10px;
+  }
+  #mistri-home .ops .shophead {
+    gap: 4px;
+  }
+  #mistri-home .ops .shophead .shot {
+    font-size: 11px;
+  }
+  #mistri-home .picks button {
+    font-size: 12px;
+  }
+}
+@container (max-width:650px) {
+  #mistri-home .hero {
+    overflow: hidden;
+  }
+  #mistri-home .weave {
+    width: 116%;
+    left: -8%;
+  }
+}
+@container (max-width:375px) {
+  #mistri-home .choose button {
+    font-size: 11px;
+  }
+  #mistri-home .switches {
+    width: 75%;
+  }
+  #mistri-home .choose .toggle {
+    width: 24%;
+  }
+}
+@container (max-width:330px) {
+  #mistri-home .ops .shophead .shot {
+    display: none;
+  }
+  #mistri-home .ops .entry {
+    grid-template-columns: 21px 1.55fr 1fr minmax(61px, 1fr);
+  }
+}
+
+@media (scripting: none) {
+  #mistri-home :is(.playground, .picks, .install svg) {
+    display: none;
+  }
+  #mistri-home .mechanics .work {
+    display: block;
+  }
+  #mistri-home .explain > div + div {
+    margin-top: 1.5rem;
+  }
+}
