@@ -25,6 +25,8 @@ In a **trusted project**, `npx @mistriwork/mistri plan "login and permissions" -
 
 ## Accounts and permissions
 
+Use `mistri add auth --dry-run --json` (Preview) to [inspect sign-in](/docs/sign-in/#preview-the-change-preview) without running App code. Keep existing providers and review any dynamic declarations by hand.
+
 Start with `auth` for sign-in, roles for allowed operations and row policies for individual records.
 
 | Request | Start here |

@@ -68,6 +68,7 @@ over your own database.
                                   an App on Cloudflare Containers, Google Cloud Run, AWS ECS Fargate, Fly.io or Kubernetes (see below)
   mistri completion <bash|zsh|fish>
                                   emit shell completion script for bash, zsh, or fish
+  mistri add auth --dry-run       preview sign-in without editing files (Preview)
   mistri plan [<request>]         match a request to built-in features (Preview)
   mistri docs [topic]             the App reference, offline: access, relationships,
                                   dates, dashboards, reload and restart, …
@@ -1118,6 +1119,15 @@ Reading the reference offline:
   mistri docs <topic> --brief     its headings and the first sentence under each, one screen
   mistri docs --search <words>    every line of the shipped pages that says them
 
+Previewing sign-in (Preview):
+
+  mistri add auth --dry-run [--app <dir>] [--json]
+
+  Read app.ts, app.mjs or app.json in the current directory or --app. No App code
+  runs and no files change. See the insertion for email sign-in, or keep the
+  existing auth declaration. Review dynamic declarations by hand.
+  Exit codes: 0 proposed or already declared, 1 manual review, 2 usage error.
+
 Planning with built-in features (Preview):
 
   mistri plan [<request>] [--app <dir>] [--json]
@@ -1300,6 +1310,7 @@ over your own database.
   mistri grade [--app <dir>]      an App's pages measured against the rubric
   mistri test [run|init] [--app <dir>]
                                   run the App's test suite or scaffold a starter suite
+  mistri add auth --dry-run       preview sign-in without editing files (Preview)
   mistri plan [<request>]         match a request to built-in features (Preview)
   mistri docs [topic]             the App reference, offline
   mistri explain <check-code|runtime-code>

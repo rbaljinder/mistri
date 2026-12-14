@@ -7076,6 +7076,7 @@
         "flag --yes"
       ],
       "preview": [
+        "command add",
         "command deploy",
         "command plan"
       ]

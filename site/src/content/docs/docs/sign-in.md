@@ -32,7 +32,27 @@ See it in the sample (`examples/apps/lintel/app.ts:59`): the `admin` role is the
 
 ## Adding login to an existing App
 
-Check `auth` in `app.ts` first and keep its existing providers, grants and row policies. For a team using email and passwords, the smallest declaration is `auth: { providers: ['email'] }`. This gives all signed-in users the same access until you define roles.
+### Preview the change (Preview)
+
+Run this from the App directory before choosing a sign-in provider.
+
+```sh
+npx @mistriwork/mistri add auth --dry-run --json
+```
+
+The command reads a single `app.ts`, `app.mjs` or `app.json` without loading the App, its commands or its configuration. Use `--app <dir>` for a different directory. Omit `--json` for a short diff showing only the insertion.
+
+| Status | What to do |
+| --- | --- |
+| `proposed` | Review the email provider and grants. For declared resources, the preview grants only `admin` reads and writes within their limits. Confirm the resources are nonempty and choose who else needs access. The preview leaves the file alone. |
+| `existing` | Keep the current declaration. Check `found` for hints about SSO, roles and row rules. Inspect local mode separately because it skips login on loopback. |
+| `manual` | Read the declaration yourself. A computed key or spread could already provide sign-in. The command returns exit code 1 with no edits. |
+
+An edit gives the file, a zero-based UTF-16 offset, one-based line and column, and the text to insert. The `review` digest covers the source and proposed edits. The preview checks structure only. Run `mistri check` on the trusted App after editing and exercise signed-out, allowed and denied requests.
+
+### Choose access and configure email
+
+Check `auth` in `app.ts` first and keep its existing providers, grants and row policies. For an App without writable resources, `auth: { providers: ['email'] }` gives all signed-in users the same access. If any resource declares `access: 'write'`, add `auth.roles` to grant reads and writes within those limits. Review the commands each role may run separately.
 
 1. Use Mistri's account and session store. Skip a separate auth library, password columns, session tables and login routes. If the organization already uses single sign-on, connect its [identity provider](/docs/identity-providers/). A host app can also [share its sign-in](/docs/embed-sign-in/).
 2. Keep staff or customer details in business tables. For a single organization, link a verified account to its profile with `auth.me` as in Lintel's `me: { from: 'staff', column: 'email' }`. Use [roles](/docs/roles/) for permissions and a [row policy](/docs/row-access/) for assigned records.
@@ -42,7 +62,7 @@ Check `auth` in `app.ts` first and keep its existing providers, grants and row p
 ## When to use it, and when not
 
 - Use `auth` whenever the App is reached beyond your own machine: without it, every column of every declared resource goes to anyone who reaches the port.
-- Use [roles](/docs/roles/) beside it when people differ in what they read and write; `auth` without `roles` signs people in and gives them all the same access.
+- Use [roles](/docs/roles/) beside it when people differ in what they read and write; writable resources require role grants.
 - Use an [identity provider](/docs/identity-providers/) instead of passwords when your organization already signs people in.
 
 ## Options
