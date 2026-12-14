@@ -7079,7 +7079,10 @@
         "command add",
         "command deploy",
         "command plan",
-        "flag --apply"
+        "command simulate",
+        "flag --apply",
+        "flag --scenario",
+        "flag --workflow"
       ]
     },
     "checkCodes": {

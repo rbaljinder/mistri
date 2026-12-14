@@ -42,6 +42,25 @@ Give each step a stable name and run them in sequence. Between steps, use only r
 
 Use `createWorkflowDriver` from `@mistriwork/mistri/testing` to advance the clock in a test. Check both paths by paying before the deadline in one run and leaving the rent open in another.
 
+## Simulate a workflow (Preview)
+
+From a trusted Lintel checkout, save this as `june.json` beside `late-fees.ts`.
+
+```json
+{
+  "start": "2026-06-01T13:00:00Z",
+  "event": { "period": "2026-06", "dueOn": "2026-06-01", "posted": 1 },
+  "commands": { "assessLateFees": {} },
+  "steps": [{ "restart": true }, { "advance": 518400000 }]
+}
+```
+
+Run `npx @mistriwork/mistri simulate late-fees.ts --workflow lateFees --scenario june.json --json`. The timeline shows a fresh worker reopening the same temporary SQLite store during the wait. After six days, the assessment runs once. Each frame lists the steps and fixture calls without their payloads.
+
+For an approval checkpoint named `review`, try `{ "approve": "review" }` or `{ "deny": "review" }` in separate scenarios. Use `advance` in milliseconds to test a timeout. Decisions simulate the outcome only. Test reviewer permissions through the App.
+
+Only load trusted modules. They execute local code. The simulator uses the workflow driver with JSON results from `commands` and `calls`, keyed by command or connection name. It never starts delivery workers. Missing fixtures fail the corresponding step. A guard blocks ordinary TCP, UDP and fetch sends, but the worker is not a security sandbox. Use up to 100 steps and ten restarts per scenario.
+
 ## Related
 
 - [Workflow steps, webhooks and failure handling](/docs/events-and-jobs/#a-workflow)

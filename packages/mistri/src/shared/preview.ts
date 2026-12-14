@@ -23,6 +23,9 @@ export const PREVIEW_EXPORTS: readonly string[] = [];
 export const PREVIEW_CLI: readonly string[] = [
   'command add', // Reviewed App changes.
   'flag --apply',
+  'command simulate',
+  'flag --workflow',
+  'flag --scenario',
   'command plan', // Offline feature planning and its JSON shape are in Preview.
   'command deploy', // the Cloudflare / Cloud Run / ECS roll (`@mistriwork/cloudflare` is Preview with it): stays Preview until live cloud credentials exercise Cloud Run and ECS end-to-end
 ];

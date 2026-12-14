@@ -113,6 +113,46 @@ const [code] = await exited; assert.equal(code, 0, logs);
 console.log('Installed testing declarations, App host, embedded service and virtual CLI passed.');
 `,
   );
+  // The worker must recognize a declaration from the installed workflows entry point.
+  await writeFile(
+    join(directory, 'expense.mjs'),
+    `
+import { defineEvent, shape, text } from '@mistriwork/mistri/commands';
+import { defineWorkflow } from '@mistriwork/mistri/workflows';
+const filed = defineEvent('expense.filed', shape({ id: text() }));
+export const review = defineWorkflow({
+  runAs: 'reviewer', start: { event: filed, key: e => e.id },
+  async run(w) { await w.sleep('delay', '1 day'); await w.run('notify', 'notifyStaff', { input: {} }); },
+});
+`,
+  );
+  await writeFile(
+    join(directory, 'review.json'),
+    JSON.stringify({
+      start: '2026-06-01T00:00:00Z',
+      event: { id: 'expense1' },
+      commands: { notifyStaff: {} },
+      steps: [{ restart: true }, { advance: 86400000 }],
+    }),
+  );
+  const simulation = await run(
+    process.execPath,
+    [
+      'node_modules/@mistriwork/mistri/dist/server/index.js',
+      'simulate',
+      'expense.mjs',
+      '--workflow',
+      'review',
+      '--scenario',
+      'review.json',
+      '--json',
+    ],
+    options,
+  );
+  assert.deepEqual(
+    JSON.parse(simulation.stdout).frames.map((frame) => frame.executed),
+    [[], [], ['notifyStaff']],
+  );
   const result = await run(process.execPath, ['smoke.mjs'], options);
   process.stdout.write(result.stdout);
   await rm(directory, { recursive: true, force: true });
