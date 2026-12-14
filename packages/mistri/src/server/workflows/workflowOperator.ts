@@ -20,7 +20,7 @@ import { retryAdmits, wakeKey, WORKFLOW_JOB_VERSION, workflowJobId, workflowOfPa
 
 export interface WorkflowOperator {
   list(
-    filter: Readonly<{ state?: WorkflowState; workflow?: string; after?: string }>,
+    filter: Readonly<{ state?: WorkflowState; workflow?: string; after?: string; recent?: true }>,
     limit: number,
   ): Promise<readonly WorkflowInspection[]>;
   steps(id: string): Promise<readonly WorkflowStepInspection[]>;
@@ -46,6 +46,7 @@ export function createWorkflowOperator(
     list: (filter, limit) =>
       workflows.inspect(
         {
+          ...(filter.recent ? { recent: true as const } : {}),
           ...(filter.state === undefined ? {} : { state: filter.state }),
           ...(filter.workflow === undefined ? {} : { workflow: filter.workflow }),
           ...(filter.after === undefined ? {} : { afterId: filter.after }),

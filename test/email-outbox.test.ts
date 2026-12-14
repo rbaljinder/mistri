@@ -12,7 +12,13 @@ import { clearJournal } from '../packages/engine/src/server/journal.js';
 import { parseAppConfig } from '../packages/mistri/src/shared/app.js';
 import { provisionSqliteInbox } from '../packages/mistri/src/adapters/inbox/sqliteInbox.js';
 import { INBOX_TABLES, mentionedHandles } from '../packages/mistri/src/adapters/inbox/inbox.js';
-import { createEmailOutbox, emailProblems, retryDelay, type MailAccount } from '../packages/mistri/src/server/email/outbox.js';
+import {
+  createEmailOutbox,
+  emailProblems,
+  retryDelay,
+  type TestMailActivity,
+  type MailAccount,
+} from '../packages/mistri/src/server/email/outbox.js';
 import { EmailFailure, type EmailMessage, type EmailTransport } from '../packages/mistri/src/server/email/email.js';
 import { emailOf } from '../packages/mistri/src/server/serviceConnections.js';
 
@@ -55,6 +61,7 @@ async function fixture(
     as: (person: Person) => void;
     db: DatabaseSync;
     outbox: ReturnType<typeof createEmailOutbox>;
+    activity: TestMailActivity[];
     mail: Recorder;
     clock: { now: number };
     registry: Registry;
@@ -139,7 +146,9 @@ async function fixture(
      clock must read after it: a date pinned in the calendar held only until
      the day it named passed noon. A minute ahead is after any write here. */
   const clock = { now: Date.now() + 60_000 };
+  const activity: TestMailActivity[] = [];
   const outbox = createEmailOutbox({
+    testMail: (event) => activity.push(event),
     registry,
     hosts: () => [host],
     transport: mail,
@@ -150,6 +159,7 @@ async function fixture(
   });
   try {
     await run({
+      activity,
       db,
       mail,
       outbox,
@@ -191,7 +201,7 @@ const queued = (db: DatabaseSync) =>
     .map((row) => ({ ...row }));
 
 test('a reply queues its mail with the write, and the outbox sends it after the commit, with a link to the record', async () =>
-  fixture(async ({ post, db, outbox, mail }) => {
+  fixture(async ({ post, db, outbox, mail, activity }) => {
     const reply = await post('/api/insert', { table: 'post', values: { thread_id: 1, author_id: 2, body: 'Use a fan.' } });
     assert.equal(reply.status, 200, JSON.stringify(reply.body));
     assert.deepEqual(
@@ -201,6 +211,10 @@ test('a reply queues its mail with the write, and the outbox sends it after the 
     // Nothing went out with the write: it is the outbox's to send.
     assert.equal(mail.sent.length, 0);
     assert.deepEqual(await outbox.runOnce(), { sent: 1, skipped: 0, retried: 0, failed: 0 });
+    assert.deepEqual(
+      activity,
+      ['queued', 'sent'].map((state) => ({ app: appId, resource: 'thread', declarations: ['post'], attempt: 1, state })),
+    );
     assert.equal(mail.sent.length, 1);
     assert.equal(mail.sent[0].to, 'ann@example.test');
     assert.equal(mail.sent[0].subject, 'New reply in Solder fumes');

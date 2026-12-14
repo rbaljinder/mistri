@@ -76,6 +76,8 @@ export interface WorkflowStore {
       state?: WorkflowState;
       workflow?: string;
       afterId?: string;
+      /** Most recently updated first, for the bounded development activity view. */
+      recent?: true;
       keyPrefix?: string;
       wakeBefore?: number;
       updatedBefore?: number;

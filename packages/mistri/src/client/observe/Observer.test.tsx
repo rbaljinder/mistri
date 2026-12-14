@@ -183,3 +183,39 @@ test('Observer waterfall renders inline gen_ai token counts and USD cost badge o
   expect(within(waterfall).getByText(/1250→340 tok · \$0\.0089/)).toBeInTheDocument();
   expect(within(waterfall).getByRole('option', { name: /gen_ai\.tool query/ })).toBeInTheDocument();
 });
+
+test('Activity links a logged notification to the correct App, resource and role explanation', async () => {
+  location.hash = 'activity';
+  const now = Date.now();
+  let access: URL | undefined;
+  mountObserver(async (input) => {
+    const url = new URL(String(input), location.href);
+    const json = (data: unknown) => new Response(JSON.stringify(data));
+    if (url.pathname.endsWith('/activity'))
+      return json({
+        workflows: [{ app: 'forum', workflow: 'review', state: 'waiting', currentStep: 'approval', wakeAt: null, updatedAt: now }],
+        testMail: true,
+        mail: [{ app: 'forum', resource: 'thread', declarations: ['post'], attempt: 1, state: 'sent', at: now }],
+      });
+    if (url.pathname.endsWith('/status'))
+      return json({
+        apps: [
+          { id: 'other', name: 'Other', roles: [] },
+          { id: 'forum', name: 'Forum', roles: ['reader'] },
+        ],
+      });
+    if (url.pathname.endsWith('/access')) {
+      access = url;
+      return json({ because: 'Writing is denied by this role.' });
+    }
+    return json({ total: 0, traces: [] });
+  });
+  expect(await screen.findByText('review')).toBeTruthy();
+  expect(screen.getByText(/resources.post.notify/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Check access' }));
+  expect(await screen.findByText('auth.roles.reader')).toBeTruthy();
+  expect(screen.getByText('resources.thread.access')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Explain' }));
+  await waitFor(() => expect(screen.getAllByText(/Writing is denied/).length).toBeGreaterThan(0));
+  expect(Object.fromEntries(access!.searchParams)).toMatchObject({ app: 'forum', role: 'reader', table: 'thread' });
+});

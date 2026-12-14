@@ -7,6 +7,10 @@ Releases are tagged `v<version>`. The App framework is published to npm as
 `@mistriwork/search-typesense`, `@mistriwork/challenge-turnstile`,
 `@mistriwork/acp`, and `@mistriwork/agent-ui`.
 
+## 1.15.7 — 2026-12-14
+
+- The development observer gains **Activity**. Inspect workflow steps and wake times, follow a test email from queue to outcome, then open **Access** at the corresponding App and resource. The view omits message content, recipients and workflow keys. It requires a loopback dev server and only captures notification mail on the log transport.
+
 ## 1.15.6 — 2026-12-14
 
 - **Simulate a workflow (Preview).** `mistri simulate` runs a trusted workflow export on a disposable SQLite store with JSON fixtures for commands and calls. Advance a deadline, approve or deny a checkpoint, and restart the worker without repeating completed steps. The JSON timeline leaves out input and result payloads.

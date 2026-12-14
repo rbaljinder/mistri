@@ -88,6 +88,15 @@ const DROPPED = 1000;
 const N_PLUS_ONE = 5;
 
 export class ObserverStore {
+  private readonly testMail: Array<import('../email/outbox.js').TestMailActivity & { at: number }> = [];
+  recordTestMail({ app, resource, declarations, state, attempt }: import('../email/outbox.js').TestMailActivity) {
+    this.testMail.unshift({ app, resource, declarations, state, attempt, at: Date.now() });
+    this.testMail.length = Math.min(this.testMail.length, 100);
+  }
+  recentTestMail() {
+    return this.testMail.slice();
+  }
+
   private readonly traces = new Map<string, TraceView>();
   private readonly logs: LogView[] = [];
   private readonly pages: PageReport[] = [];
@@ -577,6 +586,7 @@ export class ObserverStore {
   }
 
   clear(): void {
+    this.testMail.length = 0;
     this.traces.clear();
     this.logs.length = 0;
     this.pages.length = 0;
