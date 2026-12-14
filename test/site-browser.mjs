@@ -101,6 +101,58 @@ try {
       assert.deepEqual(errors, [], `Uncaught page error: ${route}`);
       checks++;
     }
+    // Expiry at the desk releases a listing in the shop. A new hold flows back to the desk.
+    await page.goto(origin + '/');
+    const home = page.locator('#mistri-home');
+    await home.locator('.send').click();
+    assert.match(await home.locator('.result').innerText(), /2 queued · 1 skipped/);
+    await home.locator('.advance').click();
+    await home.locator('[data-view="shop"]').click();
+    assert.equal(await home.locator('.price').first().innerText(), '$380');
+    await home.locator('.open').first().click();
+    await home.locator('.hold').click();
+    await home.locator('[data-view="desk"]').click();
+    assert.equal(await home.locator('.time').first().innerText(), '48h');
+    await home.locator('[data-view="editor"]').click();
+    await home.locator('.mini').click();
+    assert.match(await home.locator('.by').innerText(), /synced/);
+    await home.locator('[data-view="assistant"]').click();
+    await home.locator('.prompts button').nth(1).click();
+    assert.ok(await home.locator('.reply').nth(1).isVisible());
+    await home.locator('.toggle').click();
+    assert.ok(await home.locator('[data-source="assistant"] pre').isVisible());
+    checks++;
+
+    await page.goto(origin + '/docs/commands/');
+    const guide = page.locator('.guide-tour');
+    const action = guide.locator('.button');
+    await action.click();
+    assert.equal(await guide.locator('.flag').innerText(), 'Held by Jia');
+    await action.click();
+    assert.match(await guide.locator('.response').innerText(), /Jia keeps/);
+    assert.match((await guide.locator('.example .hit').allTextContents()).join(''), /refuse/);
+    await guide.getByRole('button', { name: 'Reference' }).click();
+    assert.ok(await guide.locator('.reference').isVisible());
+    assert.ok(await page.locator('main #options').isVisible());
+    checks++;
+
+    await page.goto(origin + '/docs/events-and-jobs/');
+    await action.click();
+    assert.match(await guide.locator('.steps').innerText(), /Waiting/);
+    await action.click();
+    assert.match(await guide.locator('.response').innerText(), /assessLateFees/);
+    checks++;
+
+    await page.goto(origin + '/docs/email/');
+    await action.click();
+    assert.match(await guide.locator('.response').innerText(), /2 eligible · 1 skipped/);
+    await guide.locator('.reset').click();
+    await guide.locator('.mail input').nth(1).uncheck();
+    await action.click();
+    assert.match(await guide.locator('.response').innerText(), /2 eligible · 0 skipped/);
+    assert.deepEqual(errors, []);
+    checks++;
+
     /* Every screenshot opens whole: a button named by its alt text, Enter
        opens it at the file as captured, Escape closes it and focus comes back;
        a tap beside the picture closes it too. */
@@ -200,6 +252,8 @@ try {
   const page = await noScript.newPage();
   await page.goto(origin + '/docs/commands/');
   assert.ok(await page.locator('h1').isVisible());
+  assert.ok(await page.locator('.guide-tour .box').isHidden());
+  assert.ok(await page.locator('.guide-tour pre').isVisible());
   assert.ok((await page.locator('main pre').count()) > 0, 'Code examples must not depend on JavaScript');
   await page.goto(origin + '/docs/build-with-an-agent/');
   assert.ok(
@@ -208,6 +262,8 @@ try {
   );
   checks++;
   await page.goto(origin + '/');
+  assert.ok(await page.locator('#mistri-home .playground').isHidden());
+  assert.ok(await page.locator('#mistri-home .atlas').isVisible());
   assert.ok((await page.locator('main a[href^="/docs/"]').count()) >= 8, 'Markdown must retain a navigable no-JS index');
   assert.equal((await page.goto(origin + '/missing-documentation-route')).status(), 404);
   checks += 3;

@@ -1,6 +1,7 @@
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
 import starlightLinksValidator from 'starlight-links-validator';
+import { REPOSITORY_PUBLIC, REPOSITORY_URL } from './src/repository.mjs';
 
 export default defineConfig({
   site: 'https://mistriwork.dev',
@@ -39,8 +40,9 @@ export default defineConfig({
       /* /components/ and the changelog are pages of their own (src/pages), which the validator cannot see. */
       plugins: [starlightLinksValidator({ errorOnRelativeLinks: false, exclude: ['/components/', '/components/**', '/docs/changelog/'] })],
       title: 'mistri',
+      social: REPOSITORY_PUBLIC ? [{ icon: 'github', label: 'GitHub', href: REPOSITORY_URL }] : [],
       description:
-        'A few lines of TypeScript. A complete App. Lists, record pages, forms, dashboards, public pages, sign-in and roles, on PostgreSQL.',
+        'Mistri is a full-stack TypeScript framework for public websites, business apps, collaborative editors and AI assistants.',
       favicon: '/assets/favicon.svg',
       /* The mark: an m whose last stroke lays the block that completes it. */
       logo: { light: './src/assets/mistri-mark-light.svg', dark: './src/assets/mistri-mark-dark.svg' },
@@ -67,6 +69,7 @@ export default defineConfig({
         },
       },
       components: {
+        PageTitle: './src/components/PageTitle.astro',
         MarkdownContent: './src/components/MarkdownContent.astro',
         Hero: './src/components/Hero.astro',
         Header: './src/components/Header.astro',

@@ -1,0 +1,64 @@
+---
+import { Icon } from '@astrojs/starlight/components';
+import { pieces } from './catalog';
+---
+<div class="shop window" data-preview="shop" hidden>
+  <div class="shophead apart">
+    <div class="shopname">Foundry<span> Market</span></div>
+    <div class="shopnav pair">
+      <button aria-pressed="true">Collection</button>
+      <button class="pair" aria-pressed="false"><Icon name="heart" /><span>Saved (0)</span></button>
+    </div>
+  </div>
+  <div class="showcase">
+    {pieces.map(({ name, origin, price }, i) => (
+      <div class="object" style={`--item:${i * 50}%`}>
+        <button class="open">
+          <span class="photo"></span>
+          <span class="titlebar apart"><span class="piece">{name}</span><span class="price">{price}</span></span>
+          <span class="origin">{origin}</span>
+        </button>
+        <button class="heart" aria-label={'Save ' + name} aria-pressed="false"><Icon name="heart" /></button>
+      </div>
+    ))}
+  </div>
+  <div class="empty" hidden>Save a piece with the heart to see it here.</div>
+  <div class="focusitem" hidden>
+    <span class="photo" role="img"></span>
+    <div>
+      <button class="back">← Back to collection</button>
+      <h3></h3>
+      <div class="details"></div>
+      <p></p>
+      <button class="hold" aria-live="polite">Reserve for 48 hours</button>
+    </div>
+  </div>
+</div>
+<div class="ops window" data-preview="desk">
+  <div class="shophead apart">
+    <div class="pair"><div class="shopname">Foundry<span> Market</span></div><span class="shot">/ Curator desk</span></div>
+    <button class="restore pair">↺ Reset demo</button>
+  </div>
+  <div class="tools apart">
+    <h2>Active holds <b>{pieces.length}</b></h2>
+    <button class="send pair"><Icon name="email" /><span>Queue reminders ({pieces.length})</span></button>
+  </div>
+  <div class="entry labels">
+    <label><input type="checkbox" checked aria-label="Select all active holds" /></label>
+    <span>Piece</span><span>Customer</span><span>Expires in</span><span>Email</span><span>Price</span>
+  </div>
+  <div class="records">
+    {pieces.map(({name, buyer, hours, price, consent}, i) => (
+      <div class="entry">
+        <label><input aria-label={'Select '+name} type="checkbox" checked /></label>
+        <span class="thumb pair"><span class="photo" style={`--item:${i*50}%`}></span>{name}</span>
+        <span class="buyer">{buyer}</span><span class="time">{hours}h</span>
+        <span class="email">{consent ? 'Opted in' : 'Opted out'}</span><span>{price}</span>
+      </div>
+    ))}
+  </div>
+  <div class="foot">
+    <div class="result" role="status">This demo sends no email.</div>
+    <button class="advance pair"><Icon name="clock" />Next expiry →</button>
+  </div>
+</div>

@@ -1,0 +1,115 @@
+---
+import { Icon } from '@astrojs/starlight/components';
+import { REPOSITORY_URL } from '../../repository.mjs';
+---
+<section class="mechanics" aria-label="Behind the scenes">
+  <h2>What happens <em>after the click?</em></h2>
+  <div class="work">
+    <div class="picks" role="group" aria-label="Explore the reservation flow">
+      <button class="pair"><span class="mono">01</span>Commands</button>
+      <button class="pair"><span class="mono">02</span>Workflows</button>
+      <button class="pair"><span class="mono">03</span>Batch email</button>
+    </div>
+    <div class="explain" aria-live="polite">
+      <div>
+        <h3>Two buyers. One lamp.</h3>
+        <p>When a buyer reserves the lamp, a server command checks that it’s still available and claims it in one operation. If someone else gets there first, the command refuses the second hold.</p>
+        <a class="doclink" href="/docs/commands/">Commands →</a>
+        <a class="doclink" href={REPOSITORY_URL + '/blob/main/examples/apps/foundry/commands.ts'}>Foundry source →</a>
+      </div>
+      <div>
+        <h3>A 48-hour wait that survives a restart.</h3>
+        <p>A workflow can wait until the hold expires, check whether the buyer paid and release an unpaid piece. Mistri saves completed steps so the workflow can resume after a restart.</p>
+        <a class="doclink" href="/docs/events-and-jobs/">Durable workflows →</a>
+        <a class="doclink" href="/docs/operational-guarantees/">Retries &amp; recovery →</a>
+      </div>
+      <div>
+        <h3>One selection. A reminder for each buyer.</h3>
+        <p>A bulk command marks the selected holds for a reminder. An email rule queues a notice for each change. Before sending, Mistri checks consent and unsubscribes, then retries temporary failures.</p>
+        <a class="doclink" href="/docs/command-forms/">Bulk actions →</a>
+        <a class="doclink" href="/docs/email/">Email delivery →</a>
+      </div>
+    </div>
+  </div>
+</section>
+<div class="chapters">
+  <section>
+    <Icon name="window" />
+    <h3>Make it yours.</h3>
+    <p>Start with built-in views and themes. Write a custom React page when the design calls for it.</p>
+    <a class="doclink" href="/docs/custom-components/">Explore custom pages →</a>
+  </section>
+  <section>
+    <Icon name="padlock" />
+    <h3>Set the rules once.</h3>
+    <p>Decide who can see a record or run a command. Mistri enforces those permissions across pages, APIs and MCP tools.</p>
+    <a class="doclink" href="/docs/app-api/">Explore the app API →</a>
+  </section>
+  <section>
+    <Icon name="code-branch" />
+    <h3>Build with an agent.</h3>
+    <p>Give your coding agent the Mistri skill. It can check its work, inspect queries and capture screens as it builds.</p>
+    <a class="doclink" href="/docs/build-with-an-agent/">Set up your agent →</a>
+  </section>
+</div>
+<section class="atlas">
+  <h2>Explore the <em>framework.</em></h2>
+  <div class="category">
+    <strong>Web &amp; UI</strong>
+    <div>
+      <a href="/docs/web-platform/">Public sites</a>
+      <a href="/docs/forms/">Forms</a>
+      <a href="/docs/lists/">Lists</a>
+      <a href="/docs/pages/">Record pages</a>
+      <a href="/docs/dashboards/">Dashboards</a>
+      <a href="/docs/looks/">Themes</a>
+    </div>
+  </div>
+  <div class="category">
+    <strong>Data &amp; access</strong>
+    <div>
+      <a href="/docs/query/">Queries</a>
+      <a href="/docs/change-your-schema/">Schema changes</a>
+      <a href="/docs/sign-in/">Sign-in</a>
+      <a href="/docs/roles/">Roles</a>
+      <a href="/docs/row-access/">Row policies</a>
+      <a href="/docs/tenant-apps/">Tenancy</a>
+    </div>
+  </div>
+  <div class="category">
+    <strong>Automation</strong>
+    <div>
+      <a href="/docs/commands/">Commands</a>
+      <a href="/docs/command-forms/">Bulk actions</a>
+      <a href="/docs/events-and-jobs/">Jobs & workflows</a>
+      <a href="/docs/email/">Email</a>
+      <a href="/docs/integrations/">Webhooks</a>
+    </div>
+  </div>
+  <div class="category">
+    <strong>AI &amp; collaboration</strong>
+    <div>
+      <a href="/docs/assistant/">Assistants</a>
+      <a href="/docs/build-with-an-agent/">Agents</a>
+      <a href="/docs/app-api/">MCP tools</a>
+      <a href="/docs/mistri-ui/#edit-a-shared-draft">Shared drafts</a>
+    </div>
+  </div>
+  <div class="category">
+    <strong>Production</strong>
+    <div>
+      <a href="/docs/testing-apps/">Testing</a>
+      <a href="/docs/observe/">Observability</a>
+      <a href="/docs/build-and-deploy/">Deployment</a>
+      <a href="/docs/analytics/">Analytics</a>
+      <a href="/docs/status/">Release status</a>
+    </div>
+  </div>
+</section>
+<div class="end apart">
+  <h2>What will you <em>make?</em></h2>
+  <div class="pair">
+    <a href="/docs/build-and-deploy/">Build &amp; deploy</a>
+    <a class="primary" href="/docs/getting-started/">Start a project →</a>
+  </div>
+</div>

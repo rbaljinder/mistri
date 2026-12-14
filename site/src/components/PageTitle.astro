@@ -1,0 +1,69 @@
+---
+import type { StarlightRouteData } from '@astrojs/starlight/route-data';
+import { Icon } from '@astrojs/starlight/components';
+import { tours } from './guides/tours';
+
+const { entry, sidebar, id } = Astro.locals.starlightRoute;
+function section(items: StarlightRouteData['sidebar'], parent = ''): string | undefined {
+  for (const item of items) {
+    if (item.type === 'link') {
+      if (item.isCurrent) return parent;
+    } else {
+      const match = section(item.entries, item.label);
+      if (match) return match;
+    }
+  }
+}
+const group = section(sidebar);
+const tour = tours[id];
+// A small print for each chapter. Reuse one shape so long reference pages need no canvas or client script.
+const paths = [
+  'M-78 0a78 21 0 1 0 156 0a78 21 0 1 0 -156 0',
+  'M-70 0C-70-89 70 89 70 0S-70 89-70 0Z',
+  'M-77-8Q-34-83 77 8Q34 83-77-8Z',
+  'M-76 0Q0-72 76 0Q0 72-76 0Z',
+];
+const variant = tour?.pattern ?? (group?.length ?? 0) % paths.length;
+---
+<div class="guide-heading">
+  <div>
+    <div class="crumb" data-pagefind-ignore>
+      <a href="/">Mistri</a><Icon name="right-caret" /><a href="/docs/getting-started/">Docs</a>
+      {group && <><Icon name="right-caret" />{group}</>}
+    </div>
+    <h1 id="_top" data-page-title>{entry.data.title}</h1>
+    {tour && <p>{tour.lead}</p>}
+  </div>
+  <svg aria-hidden="true" viewBox="-100 -84 200 168" fill="none" stroke="currentColor" stroke-width="0.85">
+    <defs><path id="chapter-line" d={paths[variant]} /></defs>
+    {Array.from({length: 44}, (_, i) => (
+      <use href="#chapter-line" opacity="0.78" transform={variant === 0
+        ? `rotate(${i * 180 / 44})`
+        : `translate(0 ${i - 22}) rotate(${(i - 22) * (variant === 1 ? 1.1 : 2)})`} />
+    ))}
+    <path d="M-93-67h10m-5-5v10 M83 67h10m-5-5v10" opacity=".5" />
+  </svg>
+</div>
+
+<style>
+  .guide-heading {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 22%;
+    align-items: center;
+    gap: 1rem;
+    container-type: inline-size;
+  }
+  .guide-heading > svg { width: 100%; max-width: 11rem; justify-self: end; color: var(--sl-color-text-accent); }
+  .crumb { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem; font-size: .8125rem; color: var(--sl-color-text-accent); }
+  .crumb a { color: inherit; text-decoration: none; }
+  .crumb a:hover { text-decoration: underline; }
+  .guide-heading h1#_top { font-size: clamp(2rem,7.4cqw,3.625rem); letter-spacing: -.057em; margin: .75rem 0 0; overflow-wrap: anywhere; text-wrap: balance; }
+  p { margin: .875rem 0 0; line-height: 1.55; color: var(--sl-color-gray-2); text-wrap: pretty; }
+  @container (max-width: 33rem) {
+    .guide-heading > div { display: contents; }
+    .crumb { grid-area: 1 / 1; }
+    .guide-heading h1#_top { grid-area: 2 / 1; margin-top: 0; }
+    .guide-heading > svg { grid-area: 1 / 2 / 3; }
+    p { grid-column: 1 / -1; margin: 0; }
+  }
+</style>
