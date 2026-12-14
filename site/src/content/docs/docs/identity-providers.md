@@ -29,7 +29,7 @@ The App names the provider and `mistri.json` says where it is. Register `<public
 
 ## When to use it, and when not
 
-- Use a provider when your organization already signs people in and decides their groups; use [passwords](/docs/sign-in/) for a small team without one.
+- Use single sign-on (SSO) when your organization already signs people in and decides their groups. Use [passwords](/docs/sign-in/) for a small team without one.
 - Use `claims` when the provider should decide roles; leave it off and an administrator sets roles by hand.
 
 ## Options

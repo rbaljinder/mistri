@@ -152,6 +152,7 @@ export default defineConfig({
           label: 'App development',
           collapsed: true,
           items: [
+            { label: 'What Mistri includes', slug: 'docs/builtins' },
             { label: 'Build an App', slug: 'docs/build-an-app' },
             { label: 'Choose a building block', slug: 'docs/choose' },
             { label: 'Conventions', slug: 'docs/conventions' },

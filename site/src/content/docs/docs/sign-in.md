@@ -1,10 +1,9 @@
 ---
 title: Sign-in
-description: Make people sign in before they reach an App, with passwords, GitHub, Google or your identity provider, and manage their accounts in the App.
+description: Use Mistri’s built-in authentication for login, sessions, password resets and account management with email, GitHub, Google or your identity provider.
 ---
 
-Make people sign in before they reach an App, with passwords, GitHub, Google
-or your identity provider, and manage their accounts in the App.
+Use Mistri’s built-in authentication for login, sessions, password resets and account management with email, GitHub, Google or your identity provider.
 
 ```ts title="examples/apps/lintel/app.ts"
 auth: {
@@ -16,6 +15,9 @@ auth: {
     manager,
     // …
     admin: { label: 'Admin', extends: 'manager', operations: ['workflows'] },
+    // …
+  },
+},
 ```
 
 See it in the sample (`examples/apps/lintel/app.ts:59`): the `admin` role is the account a first start bootstraps (`MISTRI_AUTH_ADMIN_EMAIL`).
@@ -27,6 +29,15 @@ See it in the sample (`examples/apps/lintel/app.ts:59`): the `admin` role is the
 - A sign-in card at every address of the App until a session exists; the server reads a signed-out visitor nothing but what `auth.public` names.
 - An account menu in the bar: who is signed in, **Your profile** (name, password and, when the App sends [email](/docs/email/), address: a link goes to the new address and a notice to the old one), preferences, dark mode and **Sign out**, which locks and clears the App at once.
 - For an account holding `admin`, **Manage accounts** in that menu.
+
+## Adding login to an existing App
+
+Check `auth` in `app.ts` first and keep its existing providers, grants and row policies. For a team using email and passwords, the smallest declaration is `auth: { providers: ['email'] }`. This gives all signed-in users the same access until you define roles.
+
+1. Use Mistri's account and session store. Skip a separate auth library, password columns, session tables and login routes. If the organization already uses single sign-on, connect its [identity provider](/docs/identity-providers/). A host app can also [share its sign-in](/docs/embed-sign-in/).
+2. Keep staff or customer details in business tables. For a single organization, link a verified account to its profile with `auth.me` as in Lintel's `me: { from: 'staff', column: 'email' }`. Use [roles](/docs/roles/) for permissions and a [row policy](/docs/row-access/) for assigned records.
+3. Set `BETTER_AUTH_SECRET` in the server environment, arrange a first account and [configure email](/docs/email/) for resets. Follow [the server setup](#what-the-server-needs) and restart.
+4. Run `npx @mistriwork/mistri check --app .`. [Test over HTTP](/docs/testing-apps/) that a signed-out request cannot read private data, a permitted account succeeds and a restricted account cannot read another person's private record.
 
 ## When to use it, and when not
 

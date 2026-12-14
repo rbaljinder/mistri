@@ -8,6 +8,7 @@ Install the agent skill, hand the agent a brief, and let it build page by page a
 ```sh
 npm init -y && npm install @mistriwork/mistri typescript
 npx @mistriwork/mistri agent init
+npx @mistriwork/mistri docs sign-in
 ```
 
 Everything here works from the npm package in your App's project; the agent
@@ -55,7 +56,19 @@ warns (`skill-stale`) when a copy was installed by an older mistri.
 
 ## 2. Hand it the brief
 
-Replace the bracketed part with who uses the App, the records they work with
+Start with [what Mistri includes](/docs/builtins/). Ask the agent to name the built-in feature and the work left for your App. In an existing project, try this prompt on its own.
+
+> Add staff login. Inspect our App and read `npx @mistriwork/mistri docs sign-in` first. Show how you'll reuse our identity provider or Mistri's built-in accounts and sessions, keep staff details in our existing table and test which records each role can read. Explain any need for a new package, table or route before adding it.
+
+The same guide is available offline. In versions that include `builtins`, the CLI accepts `auth`, `authentication` and `login` as aliases for `sign-in`.
+
+| Where the agent works | Find a feature | Read the login guide |
+| --- | --- | --- |
+| Project terminal | `npx @mistriwork/mistri docs builtins` | `npx @mistriwork/mistri docs sign-in` |
+| `mistri acp` session | `/docs builtins` | `/docs auth` |
+| `mistri observe --mcp` resources | `mistri://docs/topic/builtins` | `mistri://docs/topic/sign-in` |
+
+For a new App, replace the bracketed part below with who uses the App, the records they work with
 and one complete journey, for example "a clinic's front desk: book a visit,
 check the patient in, record the claim".
 
@@ -63,6 +76,12 @@ check the patient in, record the claim".
 Build a mistri App for [users, records and first complete journey].
 Use the mistri skill in this project, and the mistri installed here
 (npx @mistriwork/mistri). Look up keys with npx @mistriwork/mistri docs <topic>.
+
+Before proposing a schema or dependencies, check the existing App and read
+npx @mistriwork/mistri docs builtins. If this version lacks the guide, search
+with npx @mistriwork/mistri docs --search <words>. Name the feature
+and guide you checked and what still needs custom code. For login, read
+npx @mistriwork/mistri docs sign-in and use App auth for accounts and sessions.
 
 Before editing, brief me (the skill's step 0): ask in rounds of at most four
 questions, each with a default, skipping what is known, then fill BRIEF.md
@@ -96,9 +115,9 @@ Rules:
 - Business handlers go in a separate server module (@mistriwork/mistri/commands).
 - Connections and secrets stay in mistri.json and the environment. Opt in
   to only the writes the App needs; hiding a button is not security.
-- Prefer the built-in blocks. Do not invent keys or import anything but
-  @mistriwork/mistri/app, @mistriwork/mistri/commands and @mistriwork/mistri/policy. Report missing
-  capabilities instead.
+- Use the documented public entry points for the features you need. Verify
+  keys in the installed docs. Keep custom code limited to the gaps in the brief.
+- For access changes, test an allowed and a denied request over HTTP.
 - Walk the whole journey in a browser: reload persistence, invalid input, the
   empty state and the keyboard. Do not call unrun checks passed.
 
@@ -344,7 +363,7 @@ codes are on [design checks](/docs/design-lint/#measured-in-a-browser-mistri-gra
 
 ## Choose the right building block
 
-The skill sends the agent to [Choose a building block](/docs/choose/) for
+The skill starts with [what Mistri includes](/docs/builtins/). It then sends the agent to [Choose a building block](/docs/choose/) for
 which view, section or command a need calls for; `npx @mistriwork/mistri docs choose`
 prints it offline. Tenant Apps have their own startup contract: do not fake
 tenancy with a `tenant_id` filter. An App split into one folder a feature lists
@@ -373,6 +392,7 @@ Keep the handoff compact, with distinct evidence for each claim:
 
 | Evidence | Record in the App handoff |
 | --- | --- |
+| Reuse | Built-in features used and the requirement behind each custom dependency, route or store |
 | Routes and layout | Local URL and route list; desk and phone PNG paths, rubric result and any failed item per page |
 | Static checks | Exact `check` command and exit status; design findings, including warnings |
 | Journeys | Actions actually performed, user/role, resulting rows and reload result; empty and invalid-input cases |

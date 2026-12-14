@@ -19,6 +19,8 @@ nothing else has to be running. Two other ways in, further down: [from a
 schema of your own](#from-a-schema-of-your-own) on PostgreSQL, and [from a
 database you have](/docs/quickstart-app/).
 
+Working with an agent? [Install the project instructions](/docs/build-with-an-agent/) after `npm install` and check [what Mistri includes](/docs/builtins/) before adding packages or tables.
+
 ## 1. Make the App
 
 ```sh

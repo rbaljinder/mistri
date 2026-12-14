@@ -29,7 +29,7 @@ See it in the sample (`examples/apps/lintel/app.ts:71`).
 
 ## When to use it, and when not
 
-- Use role grants when people differ in what they may read or change; every rule here is checked on the server, whatever the browser sends.
+- Use role-based access control (RBAC) when people differ in what they may read or change. The server checks each grant on every request.
 - Use a [row policy](/docs/row-access/) or a [tenant App](/docs/tenant-apps/) when people differ in which rows they see, not which tables or columns.
 - Use `hidden` ([secrets](/docs/secrets/)) for a column no one may read, signed in or not; a role's `fields` only narrows what signed-in roles see.
 

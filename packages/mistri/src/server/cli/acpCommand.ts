@@ -7,7 +7,7 @@ import { runtimeVersion } from '@mistriwork/engine/server/packageVersion.js';
 import { defineAgent, defineTool } from '../agents/agentPrimitives.js';
 import { isPostgresUrl, openPostgresAgentSessionStore, type PostgresAgentSessionStore } from '../agents/postgresAgentStore.js';
 import { resolveAssistantModel } from '../assistant/assistantModel.js';
-import { docTopicNames, readDoc } from '../observe/docShelf.js';
+import { docTopicNames, docUri, readDoc } from '../observe/docShelf.js';
 import { createMistriAcpAgentSession, type MistriAcpAgentSessionOptions, type MistriAcpSlashCommand } from '../acp/acpAgentServer.js';
 
 const ACP_USAGE =
@@ -60,7 +60,7 @@ function builtInCommands(defaultApp?: string, defaultConfig?: string): MistriAcp
         if (!topic) {
           return { text: `Available topics: ${docTopicNames().join(', ')}`, toolLabel: 'mistri docs' };
         }
-        const read = readDoc(`mistri://docs/${encodeURIComponent(topic)}`);
+        const read = readDoc(docUri(topic));
         if ('error' in read) {
           return { text: `${read.error}\nAvailable topics: ${docTopicNames().join(', ')}`, toolLabel: `mistri docs ${topic}` };
         }
@@ -130,7 +130,8 @@ function builtInAcpAgent(defaultApp?: string, defaultConfig?: string) {
     description: 'Mistri Authoring Agent',
     instructions:
       'You are Mistri, helping the developer inspect, validate, and evolve a Mistri App. ' +
-      'Prefer calling mistri_docs and mistri_check before making changes, and respect workspace permissions.',
+      'Before adding a dependency, route or table, read "builtins" with mistri_docs and explain what the App can reuse. ' +
+      'For login, read "sign-in" and check the existing auth configuration. Run mistri_check and respect workspace permissions.',
     tools: [
       defineTool({
         name: 'mistri_check',
@@ -158,7 +159,7 @@ function builtInAcpAgent(defaultApp?: string, defaultConfig?: string) {
         async run(input) {
           const topic = typeof input.topic === 'string' ? input.topic.trim() : '';
           if (!topic) return { label: 'List Mistri docs', summary: { topics: docTopicNames() } };
-          const read = readDoc(`mistri://docs/${encodeURIComponent(topic)}`);
+          const read = readDoc(docUri(topic));
           if ('error' in read) return { label: `Mistri docs (${topic})`, summary: { error: read.error, topics: docTopicNames() } };
           return { label: `Mistri docs (${topic})`, summary: { topic, text: read.contents.map((c) => c.text).join('\n\n') } };
         },

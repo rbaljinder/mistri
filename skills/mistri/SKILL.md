@@ -1,16 +1,16 @@
 ---
 name: mistri
-description: Decision guide for building or changing a mistri App, the TypeScript DSL from @mistriwork/mistri/app over a SQLite or PostgreSQL database. Load it before scaffolding an App; adding or reshaping its lists, record pages, forms, dashboards, navigation or look; choosing between a resource form, a fixed action and a command; or deciding sign-in, roles, row policies, tenancy, public pages and forms, hidden columns, secrets and sources; or writing its tests. Not needed for browsing a database with the standalone tablewalk browser.
+description: Decision guide for building or changing a mistri App, the TypeScript DSL from @mistriwork/mistri/app. Load it for new and existing Apps before choosing dependencies or schemas. Covers built-in authentication, login, sessions, SSO, roles, row policies, tenancy, secrets, pages, forms, dashboards, commands, workflows, email, integrations, APIs and tests. Not needed for browsing a database with the standalone tablewalk browser.
 license: MIT
 compatibility: the mistri that installed it (mistri agent init) on Node 24, run as npx @mistriwork/mistri in the App's project; mistri shot needs Playwright's Chromium or a local Chrome (--browser <path> names one).
 ---
 
 # Building a mistri App
 
-An App is `app.ts` (helpers from `@mistriwork/mistri/app`) over a database; the server draws every page and enforces
-who reads and writes what. This file is the loop and the rules; load a reference file when its step comes. Keys
-ship with the package: `npx @mistriwork/mistri docs` is an index, a line a page and what it answers; read only the page your
-task needs with `npx @mistriwork/mistri docs <topic>` (`app-dsl` indexes every key). The sample Apps the references and guides link, Tick, Lintel, Ladle and Foundry, ship too: `node_modules/@mistriwork/mistri/examples/apps/`.
+**Before planning a new App or changing an existing one**, inspect `app.ts` if present and run `npx @mistriwork/mistri docs builtins`.
+Read the matching `npx @mistriwork/mistri docs <topic>` and name what you'll reuse. Explain the gap before adding a dependency, table or route.
+For login, read `npx @mistriwork/mistri docs sign-in`. Use App `auth` for accounts and sessions, preserve existing providers and keep only business data in profile tables.
+`npx @mistriwork/mistri docs` lists topics. `app-dsl` indexes keys. Sample Apps ship in `node_modules/@mistriwork/mistri/examples/apps/`.
 
 ## The loop: brief → scaffold → seed → check (`--defaults`, `--design --fix`) → dev → test init → grade
 

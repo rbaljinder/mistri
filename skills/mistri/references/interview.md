@@ -26,7 +26,7 @@ Take a topic only when something in it is still open. Each bullet is one questio
 - Who uses it, and do they differ in what they may see or change? (default: staff, plus an admin who changes everything)
 - One organization, or several that must never see each other's rows? (default: one; many is a tenant App,
   [choices.md](choices.md))
-- Do people sign in by email? (default: yes, staff only; no sign-in only for a throwaway)
+- How do people sign in today? Keep their existing provider or host login when available. For a new staff App, suggest Mistri's invite-only email sign-in (`mistri docs sign-in`).
 
 **2. Domain: things, relations, life cycles**
 - What are the things it keeps, and which belongs to which? (default: infer from the request, list them back)

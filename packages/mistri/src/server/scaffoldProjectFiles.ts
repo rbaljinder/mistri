@@ -11,6 +11,14 @@ import { formatScripts, oxfmtConfigText, oxfmtRange } from './formatterConfig.js
 import { identifier } from './scaffoldWords.js';
 import { typesForSchema } from './typegen.js';
 
+// Keep the lookup available even in projects that haven't installed the agent skill.
+export const agentReadme = [
+  'Working with a coding agent? Run `npx @mistriwork/mistri agent init` to install the project instructions.',
+  'Before adding tables, routes or packages, check `npx @mistriwork/mistri docs builtins` and name what you can reuse.',
+  'For user login and sessions, start with `npx @mistriwork/mistri docs sign-in`.',
+  '',
+];
+
 interface ScaffoldTreeTools {
   readonly render: (value: unknown, indent: string, lead?: number) => string;
   readonly helpersIn: (tree: unknown) => Set<string>;
@@ -232,6 +240,7 @@ export function renderProjectFiles(
       : `npx @mistriwork/mistri${reach} --app .            # serve it; a save to the App reloads it`,
     '```',
     '',
+    ...agentReadme,
     ...(explicitConfig
       ? [
           'Run these commands from this directory. `mistri-run.mjs` names the selected config; relative config paths resolve from this directory.',

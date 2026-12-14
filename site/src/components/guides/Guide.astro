@@ -78,5 +78,8 @@ const { code, file, source, lang } = tour
     <Code lang={lang} code={code} frame="none" wrap />
   </div>
   <p class="bodytext">{lesson.text.split('`').map((part,i) => i%2 ? <code>{part}</code> : part)}</p>
+  {id === 'docs/build-with-an-agent' && (
+    <p class="bodytext"><a href="/docs/builtins/">What Mistri includes →</a></p>
+  )}
 </div>
 <script src="./guide.ts"></script>

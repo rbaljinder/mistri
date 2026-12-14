@@ -44,7 +44,8 @@ test(
     assert.match(report.acpTurn3Text, /2 prior user turns remembered/);
 
     // Phase 5: Real `mistri acp` CLI subprocess answered /docs and /check over stdio.
-    assert.match(report.mistriAcpDocsText, /Available topics:/);
+    assert.match(report.mistriAcpDocsText, /Available topics:.*builtins/);
+    assert.match(report.mistriAcpAuthText, /# Sign-in\n/);
     assert.ok(report.mistriAcpCheckText.length > 0, 'Expected non-empty /check output from mistri acp');
   },
 );

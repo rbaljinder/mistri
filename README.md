@@ -108,6 +108,10 @@ agent's folder. Commit the skill with the project, and run `agent init` again
 after upgrading mistri. The headless Chromium is for `mistri shot` and
 `mistri grade`.
 
+Before proposing tables or dependencies, run `npx @mistriwork/mistri docs builtins`
+and name the features the App can reuse. For example, `npx @mistriwork/mistri docs sign-in`
+covers built-in accounts, sessions and password resets. Describe any missing behavior in the brief.
+
 **2. Brief first.** Load the skill (`SKILL.md`) and follow its step 0 before
 writing any App file:
 

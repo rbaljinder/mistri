@@ -4,6 +4,7 @@ A rubric pass on every page is not a finished App: it also has what its domain e
 Go through each item. Build it, or say in the report why the domain has no need of it; an item left out
 without a word is not finished.
 
+- **Reuse**. Compare new dependencies, routes and stores with `mistri docs builtins`. Report which features the App reuses and the requirement behind each custom addition.
 - **Notifications on the machine's edges**: a move someone waits on (approved, ready, shipped) tells
   them through the resource's `notify` (`on: { changes: 'status' }`, `when`, `to`, `title`); its inbox store
   comes from `npx @mistriwork/mistri migrate stores up --app .` (`mistri docs actions`, `mistri docs email`).

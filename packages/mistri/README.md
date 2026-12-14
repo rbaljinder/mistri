@@ -42,8 +42,8 @@ no Workbench (`access-model`), keeping columns and secrets out of the browser (`
 hover docs, and `mistri observe --mcp` offers the same pages to a coding agent as
 `mistri://docs/topic/<topic>` resources.
 
-Apps are internal tools and data apps over a database you already have. An
-App serves only the resources it declares; the standalone browser
+An App can serve a public site, a staff workspace or an API. It serves only
+the resources it declares; the standalone browser
 (`npx tablewalk <db>`, no App) is the tool for the tables it does not curate.
 Think admin consoles, operations desks, review queues, CRM-style workspaces, where
 the schema is the product model and shipping matters more than bespoke UI.
@@ -71,6 +71,11 @@ Building with a coding agent? Use the [agent build guide](https://mistriwork.dev
 for a copyable prompt that works from the npm package, the loop and a concrete verification checklist,
 and `npx @mistriwork/mistri agent init` to install [the agent skill](https://mistriwork.dev/docs/build-with-an-agent/#the-agent-skill)
 that Claude Code, Codex, Cursor and Copilot load on their own.
+
+Start with [what Mistri includes](https://mistriwork.dev/docs/builtins/) or
+`npx @mistriwork/mistri docs builtins`. Ask the agent to name what it can reuse
+before adding tables, routes or dependencies. For login, `npx @mistriwork/mistri docs sign-in`
+covers built-in accounts, sessions and password resets.
 
 An App's addresses read as words, one canonical address per thing. A record
 is its id under the first view showing its table that the reader is served

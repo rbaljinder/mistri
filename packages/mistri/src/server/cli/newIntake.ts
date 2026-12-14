@@ -12,6 +12,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { formatScripts, oxfmtConfigText, oxfmtRange } from '../formatterConfig.js';
 import { runtimeVersion } from '@mistriwork/engine/server/packageVersion.js';
 import { shownPath } from '../scaffold.js';
+import { agentReadme } from '../scaffoldProjectFiles.js';
 import { insideCheckout, nodeTypesRange, slug, typescriptRange } from './newApi.js';
 
 const TABLES = `-- The schema this App wants. Change it here, then write the migration that gets a database there.
@@ -198,6 +199,7 @@ export default defineCommands({ submitInquiry });
     'npm run check     # types, typecheck and validation, the one command of the loop',
     '```',
     '',
+    ...agentReadme,
     "- `app.ts` — the whole App: the public form (`commandForm` with `style: 'intake'`, four steps and a review) and the staff list.",
     '- `commands.ts` — `submitInquiry`, the one command: its fields and their kinds, the rule that the two emails match, and the row it writes.',
     '- `db/schema.sql` — the schema the App wants; `db/migrations/` — how a database gets there.',

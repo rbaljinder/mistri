@@ -19,7 +19,12 @@
  */
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { DOC_TEMPLATE, docResources, docTopicNames, readDoc } from './docShelf.js';
+import { DOC_TEMPLATE, docResources, docTopicNames, docUri, readDoc } from './docShelf.js';
+
+const instructions =
+  `Before adding a package, route or table, read ${docUri('builtins')} and check the existing App. For login, read ${docUri('sign-in')}. ` +
+  'After an edit, call check for problems and fixes. Use recent_errors or tail for runtime issues. ' +
+  'On a refusal, call get_trace with its traceId, then explain_access for the role.';
 
 const VERSIONS = ['2025-03-26', '2025-06-18', '2025-11-25', '2026-07-28'];
 
@@ -352,8 +357,7 @@ export async function serveObserverMcp(base: () => string | undefined, version: 
               protocolVersion: VERSIONS.at(-1),
               capabilities: { tools: {}, resources: {}, prompts: {}, completions: {} },
               serverInfo: { name: 'mistri-observe', version },
-              instructions:
-                "After an edit call check: every problem of the App with its code, file, line and fix. Then the running mistri dev server's telemetry: what it did, not a guess. Call recent_errors or tail; on a refusal call get_trace with its traceId, then explain_access for the role.",
+              instructions,
             });
           case 'initialize': {
             const asked = String(rpc.params?.protocolVersion ?? '');
@@ -361,8 +365,7 @@ export async function serveObserverMcp(base: () => string | undefined, version: 
               protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS.at(-1),
               capabilities: { tools: {}, resources: {}, prompts: {}, completions: {} },
               serverInfo: { name: 'mistri-observe', version },
-              instructions:
-                "After an edit call check: every problem of the App with its code, file, line and fix. Then the running mistri dev server's telemetry: what it did, not a guess. Call recent_errors or tail; on a refusal call get_trace with its traceId, then explain_access for the role.",
+              instructions,
             });
           }
           case 'ping':
@@ -400,7 +403,7 @@ export async function serveObserverMcp(base: () => string | undefined, version: 
                     role: 'user',
                     content: {
                       type: 'text',
-                      text: 'Call the `check` tool (with design: true). For every error or warning, read the cited mistri://docs/<topic> resource if needed, apply the minimal fix, and re-run `check` until ok is true.',
+                      text: `Call the check tool with design enabled. For each problem, read its guide at ${DOC_TEMPLATE.uriTemplate}, apply the minimal fix and run check again until ok is true.`,
                     },
                   },
                 ],

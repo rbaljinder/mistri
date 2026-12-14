@@ -119,6 +119,7 @@ test('a start without --dev has no observer; with --dev it is found, and speaks 
         { jsonrpc: '2.0', method: 'notifications/initialized' },
         { jsonrpc: '2.0', id: 2, method: 'tools/list' },
         { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'list_traces', arguments: { route: '/api/schema' } } },
+        { jsonrpc: '2.0', id: 4, method: 'resources/read', params: { uri: 'mistri://docs/topic/auth' } },
       ]
         .map((message) => JSON.stringify(message))
         .join('\n');
@@ -133,6 +134,8 @@ test('a start without --dev has no observer; with --dev it is found, and speaks 
         .split('\n')
         .map((line) => JSON.parse(line));
       assert.equal(answers[0].result.serverInfo.name, 'mistri-observe');
+      assert.ok(answers[0].result.instructions.includes('mistri://docs/topic/builtins'));
+      assert.match(answers[3].result.contents[0].text, /^# Sign-in\n/);
       assert.deepEqual(
         answers[1].result.tools.map((tool: { name: string }) => tool.name),
         [

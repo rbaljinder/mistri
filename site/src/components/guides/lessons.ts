@@ -27,13 +27,15 @@ const lessons: Record<string, Lesson | undefined> = {
   'docs/build-with-an-agent': {
     props: [
       ['agent init', 'Install the Mistri skill in the project.'],
+      ['docs builtins', 'Match the request to a feature in the installed version of Mistri.'],
+      ['docs sign-in', 'Check built-in accounts, sessions and identity providers.'],
       ['check', 'Validate the app definition and identify the file and key that need attention.'],
       ['Playwright', 'Install Chromium to let the agent inspect the screens it builds.'],
     ],
-    lead: 'Give your coding agent the Mistri skill and a concrete task. Check what it builds as you go.',
+    lead: 'Give your agent a concrete task. Ask which parts Mistri already handles before it proposes tables, routes or packages.',
     heading: 'Teach your agent',
     accent: 'the framework.',
-    text: 'Run these commands in your project folder. Then open the full documentation and copy the agent brief. Ask for one working page, a clean check and a screenshot before adding the next page.',
+    text: 'For “add login”, look for a plan that uses `auth` for accounts and sessions. Ask how the agent will test who can read each record. Open the full documentation for a brief you can copy.',
   },
   'docs/pages': {
     props: [

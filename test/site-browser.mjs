@@ -250,6 +250,9 @@ try {
       ),
       'Agent guide must retain the copyable implementation/verification brief',
     );
+    await page.locator('.lesson a[href="/docs/builtins/"]').click();
+    await page.locator('.manual a[href="/docs/sign-in/"]').first().click();
+    assert.ok(await page.locator('#adding-login-to-an-existing-app').isVisible());
     await openSearch(page);
     await page.locator('dialog input.pagefind-ui__search-input').fill('agent brief');
     const agentGuide = page.locator('dialog a[href*="/docs/build-with-an-agent/"]').first();
