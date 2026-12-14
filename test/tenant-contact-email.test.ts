@@ -25,7 +25,12 @@ import { readSqliteScopeCatalog } from '../packages/engine/src/adapters/scoped/s
 import { SqliteAdapter } from '../packages/engine/src/adapters/sqlite.js';
 import type { EmailMessage, EmailTransport } from '../packages/mistri/src/server/email/email.js';
 import { issueUnsubscribeToken, readUnsubscribeToken } from '../packages/mistri/src/server/email/unsubscribe.js';
-import { channelHolder, EMAIL_LIMITS, emailChannelSender } from '../packages/mistri/src/server/integrations/integrationChannels.js';
+import {
+  channelHolder,
+  EMAIL_LIMITS,
+  emailChannelSender,
+  previewEmailBatch,
+} from '../packages/mistri/src/server/integrations/integrationChannels.js';
 import { tenantNoticeBinding } from '../packages/mistri/src/server/tenant/tenantInbox.js';
 import { captureTenantOwnership } from '../packages/mistri/src/server/tenant/tenantOwnership.js';
 import { parseAppConfig, type AppDef } from '../packages/mistri/src/shared/app.js';
@@ -98,6 +103,14 @@ function isolation(name: string, open: (t: TestContext) => Promise<{ store: Inte
       ['south', 'busy@example.test'],
     ])
       await store.putMessage(queued(app, tenant, `${tenant}-${recipient}`, recipient, now - 1));
+    const north = await previewEmailBatch(store, app, 'north', now);
+    const south = await previewEmailBatch(store, app, 'south', now);
+    assert.deepEqual(
+      north.items.map((item) => item.decision),
+      ['opted_out', 'address_limit'],
+    );
+    assert.equal(south.eligible, 2);
+    assert.equal(south.suppressed, 0);
     assert.equal(await sender.sendDue(), true);
     const settled = Object.fromEntries(
       await Promise.all(

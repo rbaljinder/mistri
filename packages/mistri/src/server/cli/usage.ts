@@ -69,6 +69,7 @@ over your own database.
   mistri completion <bash|zsh|fish>
                                   emit shell completion script for bash, zsh, or fish
   mistri add auth|approvals|notifications --dry-run   preview an App change (Preview)
+  mistri mail preview <app-id>    check due customer email without sending (Preview)
   mistri simulate <module.ts>     rehearse a workflow with fixtures (Preview)
   mistri plan [<request>]         match a request to built-in features (Preview)
   mistri docs [topic]             the App reference, offline: access, relationships,
@@ -1140,6 +1141,16 @@ Adding sign-in, approvals and notifications (Preview):
   Existing auth stays in place. Use a SQLite fixture for the generated test.
   Exit codes: 0 proposed, applied or already declared, 1 manual review, 2 usage error.
 
+Previewing customer email (Preview):
+
+  mistri mail preview <app-id> --store <path|url> [--tenant <id>] [--json]
+
+  Inspect up to 32 due email notices from an existing integrations store.
+  Set MISTRI_MAIL_STORE instead of --store to keep a URL off the command line.
+  Omit --tenant for the non-tenant scope only. Outputs positions, attempts,
+  repeat recipients and eligibility, without addresses, keys or bodies.
+  Does not lease, acknowledge or send. See mistri docs email.
+
 Simulating a workflow (Preview):
 
   mistri simulate <module.ts> --workflow <export> --scenario <file.json> [--json]
@@ -1332,6 +1343,7 @@ over your own database.
   mistri test [run|init] [--app <dir>]
                                   run the App's test suite or scaffold a starter suite
   mistri add auth|approvals|notifications --dry-run   preview an App change (Preview)
+  mistri mail preview <app-id>    check due customer email without sending (Preview)
   mistri simulate <module.ts>     rehearse a workflow with fixtures (Preview)
   mistri plan [<request>]         match a request to built-in features (Preview)
   mistri docs [topic]             the App reference, offline

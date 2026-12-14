@@ -116,6 +116,10 @@ export const tours: Record<string, Tour | undefined> = {
       ['send.to', 'Name the column that contains the recipient’s email address.'],
       ['send.consent', 'Name the column that records the recipient’s permission.'],
       ['links.secret', 'Set a secret on the email connection to sign unsubscribe links for record addresses.'],
+      [
+        'mistri mail preview',
+        'Check up to 32 due notices in one tenant without sending. Run mistri docs mail-preview for the decision codes.',
+      ],
       ['log:', 'Development transport that writes messages to the log without sending them.'],
     ],
   },

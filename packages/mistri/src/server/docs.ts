@@ -49,6 +49,7 @@ export const DOC_TOPICS: ReadonlyArray<{ topic: string; page: string }> = [
   { topic: 'migrate', page: 'change-your-schema' },
   { topic: 'schema-sql', page: 'schema-sql' },
   { topic: 'email', page: 'email' },
+  { topic: 'mail-preview', page: 'mail-preview' },
   { topic: 'identity-providers', page: 'identity-providers' },
   { topic: 'saml', page: 'saml' },
   { topic: 'scim', page: 'scim' },

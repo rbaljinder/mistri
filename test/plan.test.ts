@@ -35,6 +35,10 @@ test('the versioned catalog has unique ids, reachable guides and discoverable te
   }
 });
 
+test('an agent finds the existing batch eligibility check', () => {
+  assert.match(renderPlan(planCapabilities('Preview customer notices and opt-outs')), /mistri mail preview/);
+});
+
 test('auth discovery matches phrases and avoids accidental substring hits', () => {
   assert.deepEqual(ids('staff log-in and forgot my password'), ['auth', 'email']);
   assert.deepEqual(ids('LOGIN, login, sign in and Authentication'), ['auth']);

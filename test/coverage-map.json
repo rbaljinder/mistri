@@ -954,6 +954,7 @@
       "tests": [{ "file": "test/platform-and-dx-wave.test.ts" }]
     },
     { "id": "cli-command-docs", "surface": ["cli: command docs"], "tests": [{ "file": "test/docs.test.ts" }] },
+    { "id": "cli-command-mail", "surface": ["cli: command mail"], "tests": [{ "file": "test/mail-preview.test.ts" }] },
     { "id": "cli-command-simulate", "surface": ["cli: command simulate", "cli: flag --workflow", "cli: flag --scenario"], "tests": [{ "file": "test/simulate.test.ts" }] },
     { "id": "cli-command-plan", "surface": ["cli: command plan"], "tests": [{ "file": "test/plan.test.ts" }] },
     {

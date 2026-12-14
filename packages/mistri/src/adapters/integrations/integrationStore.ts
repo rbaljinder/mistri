@@ -263,6 +263,8 @@ export interface QueuedChannelNotice {
 /** The reason a queued notice is held under until the sender has decided it (integrationChannels.ts). */
 export const QUEUED = 'queued';
 
+export type DueNotice = Pick<MessageRow, 'tenant' | 'recipient' | 'actorKind' | 'consent' | 'attempts'>;
+
 export interface IntegrationStore {
   /** One tenant's sealed secrets for one integration, or every integration's when `integration` is left out. */
   secrets(app: string, tenant: string, integration?: string): Promise<readonly StoredSecret[]>;
@@ -301,6 +303,8 @@ export interface IntegrationStore {
   deferSettled(app: string, key: string, state: MessageRow['state'], now: number): Promise<void>;
   /** Withdraw held messages carrying `reference` on `channel` for `tenant`: marked `suppressed` (`withdrawn`) and `settle = 1`. */
   withdrawHeld(app: string, tenant: string, channel: string, reference: string, at: number): Promise<number>;
+  /** Only eligibility metadata, without taking a lease or reading message content. */
+  peekDue(app: string, tenant: string, channel: string, now: number, limit: number): Promise<readonly DueNotice[]>;
   /** Held messages whose quiet hours are over, oldest first: one channel's, or every channel's. */
   due(app: string, now: number, limit: number, channel?: string): Promise<readonly MessageRow[]>;
   /** How many messages one tenant's writes sent on a channel since a moment, to one recipient or to anyone: what the email
@@ -349,23 +353,26 @@ const consentOf = (row: Record<string, unknown>): ConsentRow => {
     at: num(payload.at),
   };
 };
+const dueNoticeOf = (row: Record<string, unknown>): DueNotice => ({
+  tenant: String(row.tenant),
+  recipient: String(row.recipient),
+  consent: row.consent === null || row.consent === undefined ? null : num(row.consent) === 1,
+  ...(row.actor_kind === null || row.actor_kind === undefined ? {} : { actorKind: String(row.actor_kind) as ActorKind }),
+  attempts: num(row.attempts),
+});
 const messageOf = (row: Record<string, unknown>): MessageRow => ({
+  ...dueNoticeOf(row),
   app: String(row.app),
   key: String(row.key),
-  tenant: String(row.tenant),
   channel: String(row.channel),
-  recipient: String(row.recipient),
   text: String(row.text),
   state: String(row.state) as MessageRow['state'],
   reason: nullable(row.reason),
   providerId: nullable(row.provider_id),
   dueAt: row.due_at === null || row.due_at === undefined ? null : num(row.due_at),
-  consent: row.consent === null || row.consent === undefined ? null : num(row.consent) === 1,
   timezone: nullable(row.timezone),
-  ...(row.actor_kind === null || row.actor_kind === undefined ? {} : { actorKind: String(row.actor_kind) as ActorKind }),
   ...(row.words === null || row.words === undefined ? {} : { words: String(row.words) }),
   ...(row.reference === null || row.reference === undefined ? {} : { reference: String(row.reference) }),
-  attempts: num(row.attempts),
   at: num(row.at),
 });
 const clip = (value: string | null, most: number) => (value === null ? null : value.slice(0, most));
@@ -713,6 +720,15 @@ function openSqliteIntegrationStore(existingPath: string): IntegrationStore {
         ),
       );
     },
+    async peekDue(app, tenant, channel, now, limit) {
+      return read(() =>
+        db
+          .prepare(`SELECT tenant,recipient,consent,actor_kind,attempts FROM "${t.message}"
+      WHERE app=? AND tenant=? AND channel=? AND state='held' AND due_at<=? ORDER BY due_at,key LIMIT ?`)
+          .all(app, tenant, channel, now, limit)
+          .map((row) => dueNoticeOf(row as Record<string, unknown>)),
+      );
+    },
     async due(app, now, limit, channel) {
       const hasCandidates = read(() => {
         const probe =
@@ -733,7 +749,7 @@ function openSqliteIntegrationStore(existingPath: string): IntegrationStore {
                 .all(app, now, limit)
             : db
                 .prepare(
-                  `SELECT * FROM "${t.message}" WHERE app = ? AND state = 'held' AND due_at <= ? AND channel = ? ORDER BY due_at LIMIT ?`,
+                  `SELECT * FROM "${t.message}" WHERE app = ? AND state = 'held' AND due_at <= ? AND channel = ? ORDER BY due_at,key LIMIT ?`,
                 )
                 .all(app, now, channel, limit)
         ).map((row) => messageOf(row as Record<string, unknown>));
@@ -1064,20 +1080,28 @@ async function openPostgresIntegrationStore(url: string): Promise<IntegrationSto
        skips them (SKIP LOCKED for one taken this instant), where two plain reads sent the same text twice. Each send
        puts its row's next state via transitionHeld CAS, which ends the lease; a process that dies holding one leaves
        the row to be looked at again once the lease runs out, and a slow worker cannot overwrite a newer transition. */
+    async peekDue(app, tenant, channel, now, limit) {
+      return (
+        await query(
+          `SELECT tenant,recipient,consent,actor_kind,attempts FROM ${table(t.message)}
+      WHERE app=$1 AND tenant=$2 AND channel=$3 AND state='held' AND due_at<=$4 ORDER BY due_at,key LIMIT $5`,
+          [app, tenant, channel, now, limit],
+        )
+      ).map(dueNoticeOf);
+    },
     async due(app, now, limit, channel) {
       const leaseDueAt = now + DUE_LEASE_MS;
       const filter = channel === undefined ? '' : ' AND channel = $5';
       const rows = await query(
-        `UPDATE ${table(t.message)} AS m SET due_at = $3
+        `WITH leased AS (UPDATE ${table(t.message)} AS m SET due_at = $3
            FROM (SELECT * FROM ${table(t.message)} WHERE app = $1 AND state = 'held' AND due_at <= $2${filter}
-                 ORDER BY due_at LIMIT $4 FOR UPDATE SKIP LOCKED) AS taken
+                 ORDER BY due_at,key LIMIT $4 FOR UPDATE SKIP LOCKED) AS taken
           WHERE m.app = taken.app AND m.key = taken.key
-          RETURNING taken.*`,
+          RETURNING taken.*) SELECT * FROM leased ORDER BY due_at,key`,
         channel === undefined ? [app, now, leaseDueAt, limit] : [app, now, leaseDueAt, limit, channel],
       );
-      /* The rows as they were read, their own due moments kept: the lease is the store's, and a send that holds one
-         again puts the moment it chooses. RETURNING keeps no order. */
-      return rows.map((row) => ({ ...messageOf(row), leaseDueAt })).sort((a, b) => (a.dueAt ?? 0) - (b.dueAt ?? 0));
+      /* Keep the original due moments and the preview order even when RETURNING delivers the rows out of order. */
+      return rows.map((row) => ({ ...messageOf(row), leaseDueAt }));
     },
     async sentSince(app, tenant, channel, since, recipient) {
       const [row] =

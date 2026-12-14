@@ -165,9 +165,21 @@ const capabilities: Capability[] = [
   {
     id: 'email',
     topic: 'email',
-    terms: ['emails', 'mail', 'notification', 'notifications', ...passwordRecovery, ...mailLinks, ...support],
+    terms: [
+      'emails',
+      'mail',
+      'customer notices',
+      'opt-outs',
+      'unsubscribe',
+      'notification',
+      'notifications',
+      ...passwordRecovery,
+      ...mailLinks,
+      ...support,
+    ],
     reuse: 'The email service delivers sign-in mail and queued notifications after writes.',
-    decide: 'Choose recipients and triggers. Check consent, opt-outs and sending limits for customer mail.',
+    decide:
+      'Choose recipients and triggers. Use mistri mail preview to check consent, opt-outs and sending limits for due customer mail. See mistri docs mail-preview.',
     evidence: ({ app }) =>
       Object.values(app.resources ?? {}).some((r) => r.notify?.some((n) => n.email || n.send?.channel === 'email'))
         ? 'resource email notification'

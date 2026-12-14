@@ -162,6 +162,7 @@ export const MISTRI_COMMANDS: Subcommands = {
   theme: { takes: (argv) => argv[0] === 'show', run: async (argv) => (await import('../build/themeShow.js')).runTheme(argv) },
   /* The rubric, measured: the App served as shot serves it, each page judged. */
   grade: { run: async (argv) => (await import('../build/grade.js')).runGrade(argv) },
+  mail: { run: async (argv) => (await import('./mailCommand.js')).runMailCommand(argv) },
   /* The DNS records tenant mail is sent under. */
   'mail-dns': { run: async (argv) => (await import('../email/mailDns.js')).runMailDns(argv) },
   explain: { run: async (argv) => (await import('../build/explain.js')).runExplain(argv) },

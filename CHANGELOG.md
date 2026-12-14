@@ -7,6 +7,10 @@ Releases are tagged `v<version>`. The App framework is published to npm as
 `@mistriwork/search-typesense`, `@mistriwork/challenge-turnstile`,
 `@mistriwork/acp`, and `@mistriwork/agent-ui`.
 
+## 1.15.8 — 2026-12-14
+
+- Preview the next batch of customer email with `mistri mail preview`. Check consent, opt-outs, address verification, repeated recipients and projected rate limits for one App and tenant without claiming or sending mail. SQLite and PostgreSQL use the same delivery checks and a consistent order for notices due at the same time. The report omits addresses and message content.
+
 ## 1.15.7 — 2026-12-14
 
 - The development observer gains **Activity**. Inspect workflow steps and wake times, follow a test email from queue to outcome, then open **Access** at the corresponding App and resource. The view omits message content, recipients and workflow keys. It requires a loopback dev server and only captures notification mail on the log transport.

@@ -23,6 +23,7 @@ export const PREVIEW_EXPORTS: readonly string[] = [];
 export const PREVIEW_CLI: readonly string[] = [
   'command add', // Reviewed App changes.
   'flag --apply',
+  'command mail',
   'command simulate',
   'flag --workflow',
   'flag --scenario',

@@ -7078,6 +7078,7 @@
       "preview": [
         "command add",
         "command deploy",
+        "command mail",
         "command plan",
         "command simulate",
         "flag --apply",

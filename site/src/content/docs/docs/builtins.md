@@ -47,7 +47,7 @@ Use commands for transactions, jobs for scheduled work, workflows for durable wa
 | --- | --- |
 | "Mark this done" | Use an [action](/docs/actions/) for a fixed change. For business rules or writes across tables, use a [command](/docs/commands/) with a transaction and retry receipt. |
 | "Run this overnight or after a sale" | Use [jobs and events](/docs/events-and-jobs/) for schedules and committed changes. A [workflow](/docs/workflows/) can wait days for an event or deadline and resume after restart. |
-| "Email customers when orders ship" | Configure a [notification rule and email service](/docs/email/). Check recipient consent, unsubscribe links and send limits for mail to an address on a record. |
+| "Email customers when orders ship" | Configure a [notification rule and email service](/docs/email/). Use [`mistri mail preview`](/docs/mail-preview/) to check consent, repeat recipients and send limits before delivery. |
 | "Connect a payment provider" | Check [integrations](/docs/integrations/) for credentials, signed webhooks and retries. |
 
 ## Interfaces and data

@@ -1,6 +1,6 @@
 ---
 title: Status & roadmap
-description: The 1.15.7 scope, stable and preview features, current limitations and planned work.
+description: The 1.15.8 scope, stable and preview features, current limitations and planned work.
 ---
 
 The scope of this release, stable and preview features, current limitations and planned work.
@@ -10,7 +10,7 @@ npx @mistriwork/mistri check --app .
 #   preview: This App uses Preview features (…). They work as documented and may change in any 1.x release.
 ```
 
-This site describes **mistri 1.15.7**. The App framework is split out of tablewalk, which stays the standalone database browser. A save is a fixed number of
+This site describes **mistri 1.15.8**. The App framework is split out of tablewalk, which stays the standalone database browser. A save is a fixed number of
 database round trips, the runtime forgets what it wrote about an App after the App's own retention windows, and on
 PostgreSQL the runtime lives in one schema named `mistri`. There is no upgrade from a tablewalk 0.9 App database.
 Each version's full list is in the changelog (`CHANGELOG.md`).
@@ -129,6 +129,7 @@ stable.
 | `@mistriwork/search-typesense` | Typesense search provider pack over core egress | Stable |
 | `@mistriwork/challenge-turnstile` | Cloudflare Turnstile human-check pack for public doors (`auth.challenge`) | Stable |
 | Dev observer activity | Inspect workflow progress, log-only notification mail and role grants on loopback | Preview |
+| `mistri mail preview` | Read-only eligibility report for due customer notices in one App and tenant scope | Preview |
 | `mistri simulate` | Trusted workflow scenarios, fixture commands and calls, controlled time, decisions and worker restarts | Preview |
 | `mistri add approvals` and `mistri add notifications` | Reviewed action grants and inbox notices for inline resources with an approval status | Preview |
 | `mistri add auth` | Preview sign-in, apply a reviewed change and generate a SQLite account access test | Preview |
@@ -195,7 +196,7 @@ entry points above:
   "version": "1.0.0",
   "type": "module",
   "exports": { ".": "./src/index.ts" },
-  "peerDependencies": { "@mistriwork/mistri": "^1.15.7" }
+  "peerDependencies": { "@mistriwork/mistri": "^1.15.8" }
 }
 ```
 

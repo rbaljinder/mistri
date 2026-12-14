@@ -119,6 +119,7 @@ export default defineConfig({
             { label: 'Commands', slug: 'docs/commands' },
             { label: 'Workflows', slug: 'docs/workflows' },
             { label: 'Email', slug: 'docs/email' },
+            { label: 'Preview a batch', slug: 'docs/mail-preview' },
             { label: 'Jobs & events', slug: 'docs/events-and-jobs' },
             { label: 'Integrations', slug: 'docs/integrations' },
           ],

@@ -40,7 +40,7 @@ import { appTime } from '@mistriwork/engine/server/http/clock.js';
 import { channelBody, channelWithdrawBody, effectIdempotencyKey, EFFECT_EVENT_PREFIX } from '../commands/commandEffects.js';
 import { isBusinessCommandExecutionError } from '../commands/commandErrors.js';
 import type { EventPublicationTransport } from '../events/eventPublisher.js';
-import { QUEUED, type IntegrationStore, type MessageRow } from '../../adapters/integrations/integrationStore.js';
+import { QUEUED, type DueNotice, type IntegrationStore, type MessageRow } from '../../adapters/integrations/integrationStore.js';
 import { EMAIL_CHANNEL } from '../../adapters/inbox/inbox.js';
 import { EmailFailure, type EmailTransport } from '../email/email.js';
 import type { UnsubscribeClaim } from '../email/unsubscribe.js';
@@ -373,6 +373,65 @@ export const EMAIL_LIMITS = Object.freeze({
   perAppMs: 3_600_000,
 });
 
+const EMAIL_PAGE = 32;
+
+// The preview reserves projected capacity in memory. Delivery always asks
+// the store again, including after a transient failure or a late opt-out.
+type EmailDecision = 'eligible' | 'opted_out' | 'no_consent' | 'unproven' | 'address_limit' | 'tenant_limit';
+
+async function emailEligibility(
+  store: IntegrationStore,
+  appId: string,
+  row: DueNotice,
+  at: number,
+  holder: string,
+  projected = { address: 0, total: 0 },
+): Promise<EmailDecision> {
+  const consent = await store.consent(appId, row.tenant, EMAIL_CHANNEL, holder);
+  if (consent?.state === 'out') return 'opted_out';
+  if (row.consent !== true && consent?.state !== 'in') return 'no_consent';
+  if (row.actorKind === 'public') return 'unproven';
+  if (
+    (await store.sentSince(appId, row.tenant, EMAIL_CHANNEL, at - EMAIL_LIMITS.perAddressMs, row.recipient)) + projected.address >=
+    EMAIL_LIMITS.perAddress
+  )
+    return 'address_limit';
+  if ((await store.sentSince(appId, row.tenant, EMAIL_CHANNEL, at - EMAIL_LIMITS.perAppMs)) + projected.total >= EMAIL_LIMITS.perApp)
+    return 'tenant_limit';
+  return 'eligible';
+}
+
+/** Project the next page for one App and tenant. No message, address, key
+ * or stable recipient identifier belongs in the operator report. */
+export async function previewEmailBatch(store: IntegrationStore, appId: string, tenant: string, at = Date.now()) {
+  const rows = await store.peekDue(appId, tenant, EMAIL_CHANNEL, at, EMAIL_PAGE + 1);
+  const seen = new Map<string, { first: number; eligible: number }>();
+  const items: { position: number; attempt: number; decision: EmailDecision; repeatOf?: number }[] = [];
+  let eligible = 0;
+  for (const row of rows.slice(0, EMAIL_PAGE)) {
+    const holder = channelHolder(row.recipient, EMAIL_CHANNEL);
+    const position = items.length + 1;
+    const prior = seen.get(holder) ?? { first: position, eligible: 0 };
+    const decision = await emailEligibility(store, appId, row, at, holder, { address: prior.eligible, total: eligible });
+    if (decision === 'eligible') {
+      eligible++;
+      prior.eligible++;
+    }
+    seen.set(holder, prior);
+    items.push({ position, attempt: row.attempts + 1, decision, ...(prior.first === position ? {} : { repeatOf: prior.first }) });
+  }
+  return {
+    schemaVersion: 1,
+    at,
+    hasMore: rows.length > EMAIL_PAGE,
+    recipients: seen.size,
+    eligible,
+    suppressed: items.length - eligible,
+    limits: EMAIL_LIMITS,
+    items,
+  };
+}
+
 const EMAIL_SEND_TIMEOUT_MS = 12_000;
 
 async function sendEmailWithTimeout(work: () => Promise<void>, timeoutMs: number): Promise<void> {
@@ -423,15 +482,8 @@ export function emailChannelSender(
     const at = now();
     const suppress = (reason: string) => put({ ...row, state: 'suppressed', reason, dueAt: null, at }, lease);
     const holder = channelHolder(row.recipient, EMAIL_CHANNEL);
-    const consent = await store.consent(appId, row.tenant, EMAIL_CHANNEL, holder);
-    if (consent?.state === 'out') return suppress('opted_out');
-    if (row.consent !== true && consent?.state !== 'in') return suppress('no_consent');
-    if (row.actorKind === 'public') return suppress('unproven');
-    if (
-      (await store.sentSince(appId, row.tenant, EMAIL_CHANNEL, at - EMAIL_LIMITS.perAddressMs, row.recipient)) >= EMAIL_LIMITS.perAddress ||
-      (await store.sentSince(appId, row.tenant, EMAIL_CHANNEL, at - EMAIL_LIMITS.perAppMs)) >= EMAIL_LIMITS.perApp
-    )
-      return suppress('rate_limited');
+    const decision = await emailEligibility(store, appId, row, at, holder);
+    if (decision !== 'eligible') return suppress(decision === 'address_limit' || decision === 'tenant_limit' ? 'rate_limited' : decision);
     const link = options.unsubscribe({
       app: appId,
       tenant: row.tenant,
@@ -483,7 +535,7 @@ export function emailChannelSender(
 
   /** Decide what the writes queued and is due, a page at a time. True when anything was settled. */
   async function sendDue(): Promise<boolean> {
-    const due = await store.due(appId, now(), 32, EMAIL_CHANNEL);
+    const due = await store.due(appId, now(), EMAIL_PAGE, EMAIL_CHANNEL);
     for (const row of due) {
       try {
         await decide(row);

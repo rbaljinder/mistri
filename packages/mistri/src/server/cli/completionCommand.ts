@@ -39,6 +39,7 @@ const DEFAULT_TOP_LEVEL_COMMANDS: readonly string[] = [
   'secrets',
   'seed',
   'shard',
+  'mail',
   'simulate',
   'suite',
   'tenant',
