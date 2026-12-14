@@ -106,6 +106,28 @@ Any other update is refused `403` with the code `forbidden`. The resource needs
 in a [tenant App](/docs/tenant-apps/#fixed-actions-without-write) only on the
 member's own tenant.
 
+### Preview an approval (Preview)
+
+A manager should be able to approve a pending claim without editing its amount. In a signed-in App, start with an inline `claim` resource with `access: 'write'`, a `status` column and a `requester` column holding an account email. Choose an existing `manager` role with read access and no general writes.
+
+```sh
+npx @mistriwork/mistri add approvals --resource claim --role manager --to requester --dry-run
+```
+
+Review the action, role grant and inbox rule together. The action changes `pending` to `approved`. The grant lets a manager perform that specific action. Check who inherits this role and who else has general write access. Use a [command](/docs/commands/) for approvals that require several writes or checks across records.
+
+The optional `--to` adds a notice for a change to `approved`. The recipient needs access to the record. The writer never receives their own notice. A retry against the approved record creates no second notice. A rollback removes the change and its notice together. This rule uses the inbox only.
+
+For a resource that already has a transition, preview just the inbox rule.
+
+```sh
+npx @mistriwork/mistri add notifications --resource claim --to requester --dry-run
+```
+
+Replace `--dry-run` with `--apply <review>` and keep the other arguments. All offsets in the JSON edits refer to the original file. Existing actions and notices are preserved. Review conflicting rules, inherited grants, machines and imported resources by hand.
+
+Verify the columns with `mistri check` on the trusted project. Check `mistri migrate stores status` and provision a missing inbox with `mistri migrate stores up` on the intended database. Test a manager, an ordinary reader, a retry and a failed commit on disposable data.
+
 ### A record's states: machine
 
 ```ts title="examples/apps/lintel/resources.ts"

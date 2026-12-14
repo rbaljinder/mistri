@@ -37,7 +37,7 @@ export function available(dir: string, creates: Creation[]) {
 export function applyReviewed(dir: string, plan: ReturnType<typeof reviewed>, digest: string) {
   const undo: (() => void)[] = [];
   try {
-    if (plan.review !== digest || plan.edits.length !== 1 || !available(dir, plan.creates)) return false;
+    if (plan.review !== digest || !plan.edits.length || !available(dir, plan.creates)) return false;
     const [edit] = plan.edits;
     const target = join(dir, edit.file);
     const original = lstatSync(target);
@@ -53,7 +53,15 @@ export function applyReviewed(dir: string, plan: ReturnType<typeof reviewed>, di
         if (current?.ino === owned.ino && current.dev === owned.dev && readFileSync(path, 'utf8') === content) unlinkSync(path);
       });
     };
-    create(temp, source.slice(0, edit.offset) + edit.insert + source.slice(edit.offset), 0o600);
+    // Offsets refer to the unmodified file. Insert from the bottom up.
+    let changed = source;
+    let previous = source.length + 1;
+    for (const item of [...plan.edits].sort((a, b) => b.offset - a.offset)) {
+      if (item.file !== edit.file || item.offset >= previous || item.offset < 0) return false;
+      previous = item.offset;
+      changed = changed.slice(0, item.offset) + item.insert + changed.slice(item.offset);
+    }
+    create(temp, changed, 0o600);
     chmodSync(temp, original.mode & 0o777);
     for (const file of plan.creates) {
       const path = join(dir, file.file);

@@ -7,6 +7,11 @@ Releases are tagged `v<version>`. The App framework is published to npm as
 `@mistriwork/search-typesense`, `@mistriwork/challenge-turnstile`,
 `@mistriwork/acp`, and `@mistriwork/agent-ui`.
 
+## 1.15.5 — 2026-12-14
+
+- **Review approvals and notifications (Preview).** `mistri add approvals` proposes a conditional action, its role grant and an optional inbox notice. `mistri add notifications` adds the notice to an existing approval flow. Both use the same dry run and review digest as sign-in and preserve existing rules.
+- **Test the decision and notice together.** The actions guide covers the required resource, role and inbox setup. Regression tests cover a denied update, a permitted approval, a retry and an error at commit without sending external mail.
+
 ## 1.15.4 — 2026-12-14
 
 - **Apply reviewed sign-in changes (Preview).** Inspect `mistri add auth --dry-run --json`, then pass the review digest to `mistri add auth --apply <review>`. Preview schema 2 includes the generated files. A changed source or conflicting test stops the edit. Existing sign-in stays in place on repeat runs.

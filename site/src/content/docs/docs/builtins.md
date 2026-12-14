@@ -39,6 +39,8 @@ Start with `auth` for sign-in, roles for allowed operations and row policies for
 
 ## Business logic and delivery
 
+For a pending request, [preview an approval](/docs/actions/#preview-an-approval-preview) with `mistri add approvals --resource claim --role manager --to requester --dry-run`. Use `add notifications` alone when the approval already exists.
+
 Use commands for transactions, jobs for scheduled work, workflows for durable waits and `notify` for email after a change.
 
 | Request | Start here |

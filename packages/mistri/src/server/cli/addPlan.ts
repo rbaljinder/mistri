@@ -4,51 +4,10 @@ import { authTest } from './addAuthTest.js';
 import { available, reviewed } from './addEdits.js';
 import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { parse, parseExpression } from '@babel/parser';
-import type { Node, ObjectExpression } from '@babel/types';
+import type { Node } from '@babel/types';
+import { unwrap, declaration, fields } from './addManifest.js';
+import { approvalEdits, type ApprovalRequest } from './addApproval.js';
 import { runtimeVersion } from '@mistriwork/engine/server/packageVersion.js';
-
-function unwrap(node: Node | undefined): Node | undefined {
-  while (node?.type === 'TSSatisfiesExpression' || node?.type === 'TSAsExpression' || node?.type === 'TSNonNullExpression')
-    node = node.expression;
-  return node;
-}
-
-function declaration(file: string, source: string) {
-  if (file === 'app.json') {
-    JSON.parse(source);
-    return parseExpression(source);
-  }
-  const { body } = parse(source, { sourceType: 'module', plugins: file === 'app.ts' ? ['typescript'] : [] }).program;
-  const value = unwrap(body.find((n) => n.type === 'ExportDefaultDeclaration')?.declaration);
-  if (value?.type !== 'CallExpression') return value;
-  const { callee, arguments: args } = value;
-  if (callee.type !== 'Identifier' || args.length !== 1) return;
-  const fromMistri = body.some(
-    (node) =>
-      node.type === 'ImportDeclaration' &&
-      node.source.value === '@mistriwork/mistri/app' &&
-      node.specifiers.some(
-        (spec) =>
-          spec.type === 'ImportSpecifier' &&
-          spec.local.name === callee.name &&
-          spec.imported.type === 'Identifier' &&
-          spec.imported.name === 'defineApp',
-      ),
-  );
-  if (fromMistri) return unwrap(args[0]);
-}
-
-function fields(obj: ObjectExpression) {
-  const entries = new Map<string, Node>();
-  for (const prop of obj.properties) {
-    if (prop.type !== 'ObjectProperty' || prop.computed) return;
-    const key = prop.key.type === 'Identifier' ? prop.key.name : prop.key.type === 'StringLiteral' ? prop.key.value : undefined;
-    if (!key || key === '__proto__' || entries.has(key)) return;
-    entries.set(key, prop.value);
-  }
-  return entries;
-}
 
 function existingAuth(node: Node) {
   const value = unwrap(node);
@@ -74,7 +33,11 @@ function existingAuth(node: Node) {
 }
 
 export function previewAuth(dir: string) {
-  const base = { schemaVersion: 2, mistriVersion: runtimeVersion(), feature: 'auth', dryRun: true };
+  return previewAdd(dir, { feature: 'auth' });
+}
+
+export function previewAdd(dir: string, request: ApprovalRequest | { feature: 'auth' }) {
+  const base = { schemaVersion: 2, mistriVersion: runtimeVersion(), feature: request.feature, dryRun: true };
   const manual = (reason: string) => ({ ...base, status: 'manual' as const, reason, found: [] as string[], edits: [], creates: [] });
   let file: string;
   let source: string;
@@ -98,6 +61,12 @@ export function previewAuth(dir: string) {
     return manual('Review the App by hand. Expected a direct object or a defineApp object.');
   const app = fields(obj);
   if (!app) return manual('Review the App by hand. A spread, computed key or duplicate could hide an auth declaration.');
+  if (request.feature !== 'auth') {
+    const change = approvalEdits(request, app, file, source);
+    if (change.status === 'manual') return manual(change.reason);
+    if (change.status === 'existing') return { ...base, ...change, edits: [], creates: [] };
+    return { ...base, ...change, ...reviewed(source, change.edits, []) };
+  }
   const auth = app.get('auth');
   if (auth)
     return {

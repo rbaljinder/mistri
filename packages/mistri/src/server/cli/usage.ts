@@ -68,7 +68,7 @@ over your own database.
                                   an App on Cloudflare Containers, Google Cloud Run, AWS ECS Fargate, Fly.io or Kubernetes (see below)
   mistri completion <bash|zsh|fish>
                                   emit shell completion script for bash, zsh, or fish
-  mistri add auth --dry-run       preview sign-in and an access test (Preview)
+  mistri add auth|approvals|notifications --dry-run   preview an App change (Preview)
   mistri plan [<request>]         match a request to built-in features (Preview)
   mistri docs [topic]             the App reference, offline: access, relationships,
                                   dates, dashboards, reload and restart, …
@@ -1119,11 +1119,19 @@ Reading the reference offline:
   mistri docs <topic> --brief     its headings and the first sentence under each, one screen
   mistri docs --search <words>    every line of the shipped pages that says them
 
-Previewing sign-in (Preview):
+Adding sign-in, approvals and notifications (Preview):
 
   mistri add auth --dry-run [--app <dir>] [--json]
 
   mistri add auth --apply <review> [--app <dir>] [--json]
+  mistri add approvals --resource <table> --role <name> [--to <column>] --dry-run [--app <dir>] [--json]
+  mistri add notifications --resource <table> --to <column> --dry-run [--app <dir>] [--json]
+
+  For an inline writable resource, preview an approval from pending to approved.
+  Choose an existing role with read access and no general writes. --to names an
+  email column for an inbox notice. Use notifications alone for an existing
+  transition. Replace --dry-run with --apply <review> after checking the edits.
+  See mistri docs actions for store setup and limits.
 
   Read app.ts, app.mjs or app.json in the current directory or --app. No App code
   runs. Inspect the proposed sign-in grants and tests/auth.test.ts before using
@@ -1313,7 +1321,7 @@ over your own database.
   mistri grade [--app <dir>]      an App's pages measured against the rubric
   mistri test [run|init] [--app <dir>]
                                   run the App's test suite or scaffold a starter suite
-  mistri add auth --dry-run       preview sign-in and an access test (Preview)
+  mistri add auth|approvals|notifications --dry-run   preview an App change (Preview)
   mistri plan [<request>]         match a request to built-in features (Preview)
   mistri docs [topic]             the App reference, offline
   mistri explain <check-code|runtime-code>
