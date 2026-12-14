@@ -18,6 +18,10 @@ Assumed, not asked (strike what is wrong): <list, or none>
 
 ## What I will build
 
+**What Mistri already handles**
+
+- <request> → <existing App configuration or built-in and the guide checked>. <Specific work left for this App, if any.>
+
 **Schema** (one line per thing: fields, references, states)
 
 - <thing>: <fields>; belongs to <thing>; states <a → b → c>

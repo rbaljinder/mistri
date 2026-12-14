@@ -35,6 +35,10 @@ grants or sign-in needs a restart (`mistri docs reload-and-restart`).
 
 ## Access: the least mode that is true
 
+Start with `mistri docs sign-in`. App `auth` supplies login, accounts and sessions. For password reset links, configure the email service (`mistri docs email`).
+Keep an existing provider (`mistri docs identity-providers`) or use the host's signed assertion (`mistri docs embed-sign-in`).
+Keep business profiles separate from credentials. Check an allowed and a denied request over HTTP (`mistri docs testing-apps`).
+
 | Mode | Choose when | Worked example |
 | --- | --- | --- |
 | No `auth` | one person on loopback, or behind a proxy that signs people in; every declared column reaches every browser | `mistri docs access-model` |

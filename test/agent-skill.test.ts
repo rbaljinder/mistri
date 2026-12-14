@@ -178,6 +178,9 @@ describe('the agent skill', () => {
     assert.match(fields.description, /building or changing a mistri App/, 'the description says when to load it');
     assert.ok(!fields.compatibility || fields.compatibility.length <= 500);
     const body = text.slice(front![0].length);
+    const beforeScaffold = body.split('## The loop')[0]!;
+    assert.match(beforeScaffold, /mistri docs builtins/);
+    assert.match(beforeScaffold, /mistri docs sign-in/);
     assert.ok(body.split('\n').length <= 80, `SKILL.md is ${body.split('\n').length} lines; keep it short and move detail to references/`);
   });
 
@@ -336,7 +339,15 @@ describe('mistri agent init', () => {
       assert.match(agents, /`\.claude\/skills\/mistri\/SKILL\.md` or `\.agents\/skills\/mistri\/SKILL\.md`/);
       const block = agents.slice(agents.indexOf('<!-- mistri:skill:start'));
       assert.ok(block.split('\n').length <= 60, `the AGENTS.md block is ${block.split('\n').length} lines; it is a map, keep it at 60`);
-      for (const command of ['schema --brief', 'check --app . --brief', 'explain <code>', '--text', '--both']) {
+      for (const command of [
+        'docs builtins',
+        'docs sign-in',
+        'schema --brief',
+        'check --app . --brief',
+        'explain <code>',
+        '--text',
+        '--both',
+      ]) {
         assert.ok(block.includes(command), `the AGENTS.md block names ${command}`);
       }
       assert.deepEqual(unknownNames('AGENTS.md', block), []);

@@ -22,6 +22,7 @@ import { shippedPath } from './shipped.js';
 export const DOC_TOPICS: ReadonlyArray<{ topic: string; page: string }> = [
   { topic: 'getting-started', page: 'getting-started' },
   { topic: 'access-model', page: 'access-model' },
+  { topic: 'builtins', page: 'builtins' },
   { topic: 'secrets', page: 'secrets' },
   { topic: 'relationships', page: 'relationships' },
   { topic: 'dates-and-types', page: 'dates-and-types' },
@@ -58,6 +59,16 @@ export const DOC_TOPICS: ReadonlyArray<{ topic: string; page: string }> = [
   { topic: 'theme-contract', page: 'theme-contract' },
   { topic: 'status', page: 'status' },
 ];
+
+// Common task names point to the same guide in the CLI and MCP. Keep one canonical topic per page.
+export const DOC_ALIASES: ReadonlyMap<string, string> = new Map([
+  ['auth', 'sign-in'],
+  ['authentication', 'sign-in'],
+  ['login', 'sign-in'],
+  ['password-reset', 'sign-in'],
+  ['sso', 'identity-providers'],
+  ['rbac', 'roles'],
+]);
 
 interface DocPage {
   /** The file name without `.md`: what `mistri docs <name>` and the site's /docs/<name>/ say. */
@@ -116,7 +127,7 @@ export function docPages(dir = docsDir()): DocPage[] {
 export function docPage(name: string, dir = docsDir()): DocPage | undefined {
   if (!dir) return undefined;
   const wanted = name.trim().toLowerCase().replace(/\.md$/, '');
-  const page = DOC_TOPICS.find((entry) => entry.topic === wanted)?.page ?? wanted;
+  const page = DOC_TOPICS.find((entry) => entry.topic === wanted)?.page ?? DOC_ALIASES.get(wanted) ?? wanted;
   if (!/^[a-z0-9-]+$/.test(page)) return undefined;
   const file = join(dir, `${page}.md`);
   return existsSync(file) ? parse(page, readFileSync(file, 'utf8')) : undefined;
@@ -172,6 +183,8 @@ export function renderDoc(page: DocPage): string {
 export function searchDocs(words: string, dir = docsDir()): Array<{ page: string; line: string }> {
   const wanted = words.toLowerCase().split(/\s+/).filter(Boolean);
   if (!wanted.length) return [];
+  // Put the relevant guide ahead of incidental hits like "authority.lock" for "auth".
+  const preferred = DOC_ALIASES.get(wanted.join('-'));
   const found: Array<{ page: string; line: string }> = [];
   for (const page of docPages(dir)) {
     const topic = DOC_TOPICS.find((entry) => entry.page === page.name)?.topic ?? page.name;
@@ -180,6 +193,7 @@ export function searchDocs(words: string, dir = docsDir()): Array<{ page: string
       if (wanted.every((word) => lower.includes(word))) found.push({ page: topic, line: line.trim() });
     }
   }
+  if (preferred) found.sort((a, b) => Number(b.page === preferred) - Number(a.page === preferred));
   return found;
 }
 
@@ -297,6 +311,8 @@ export function runDocs(
         '# mistri docs',
         '',
         '> The App reference, offline. Read only the page your task needs: mistri docs <page>. Search them all with mistri docs --search <words>.',
+        '',
+        'Before adding a dependency or a table, check mistri docs builtins. For authentication, read mistri docs sign-in.',
         '',
         '## Topics, one screen each',
         '',

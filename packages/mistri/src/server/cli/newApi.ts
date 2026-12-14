@@ -16,6 +16,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { formatScripts, oxfmtConfigText, oxfmtRange } from '../formatterConfig.js';
 import { runtimeVersion } from '@mistriwork/engine/server/packageVersion.js';
 import { shownPath } from '../scaffold.js';
+import { agentReadme } from '../scaffoldProjectFiles.js';
 
 const TABLES = `-- The schema this App wants. Change it here, then: npm run schema:diff -- <name>
 CREATE TABLE task (
@@ -220,6 +221,7 @@ export default defineCommands({ complete });
     'npx @mistriwork/mistri check --app . --config mistri.json',
     '```',
     '',
+    ...agentReadme,
     '- `app.ts` — the resource, the roles and the `api` block: what a token may read, create, edit, run and subscribe to.',
     '- `commands.ts` — `complete`, the one command, and the `task.completed` event it emits.',
     '- `db/schema.sql` — the schema the App wants; `db/migrations/` — how a database gets there.',

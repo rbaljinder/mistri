@@ -11,6 +11,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { formatScripts, oxfmtConfigText, oxfmtRange } from '../formatterConfig.js';
 import { runtimeVersion } from '@mistriwork/engine/server/packageVersion.js';
 import { shownPath } from '../scaffold.js';
+import { agentReadme } from '../scaffoldProjectFiles.js';
 import { insideCheckout, nodeTypesRange, slug, typescriptRange } from './newApi.js';
 
 const TABLES = `-- The schema this App wants. Change it here, then write the migration that gets a database there.
@@ -176,6 +177,7 @@ export default defineApp({
     'npm run check     # types, typecheck and validation, the one command of the loop',
     '```',
     '',
+    ...agentReadme,
     'To feel a remote database while you build, serve with `npx @mistriwork/mistri dev --db-latency 20`: each round trip then waits',
     '20 ms, a typical cloud distance, and the cost of every request shows in the dev log.',
     '',

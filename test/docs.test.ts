@@ -81,6 +81,35 @@ describe('the shipped reference', () => {
     assert.equal(capture(['--brief']).code, 1, 'a summary of nothing is refused');
   });
 
+  test('agents can find the built-ins and open the same access guides by task over CLI and MCP', () => {
+    const listed = docResources().map(({ uri }) => uri);
+    for (const name of ['builtins', 'sign-in']) assert.ok(listed.includes(`mistri://docs/topic/${name}`));
+    const names = docTopicNames();
+    const guide = capture(['builtins']);
+    assert.equal(guide.code, 0);
+    for (const topic of ['sign-in', 'roles', 'row-access', 'commands', 'workflows', 'email', 'app-api']) {
+      assert.ok(guide.out.includes(`(mistri docs ${topic})`), topic);
+    }
+    for (const [alias, name] of [
+      ['auth', 'sign-in'],
+      ['authentication', 'sign-in'],
+      ['login', 'sign-in'],
+      ['password-reset', 'sign-in'],
+      ['sso', 'identity-providers'],
+      ['rbac', 'roles'],
+    ] as const) {
+      assert.ok(names.includes(alias), alias);
+      const canonical = capture([name]);
+      assert.equal(canonical.code, 0);
+      assert.equal(capture([alias]).out, canonical.out);
+      assert.equal(capture([alias, '--brief']).out, capture([name, '--brief']).out);
+      assert.equal(searchDocs(alias.replace('-', ' '))[0]?.page, name, alias);
+      const result = readDoc(`mistri://docs/topic/${alias}`);
+      assert.ok('contents' in result);
+      assert.equal(result.contents[0]?.text, canonical.out);
+    }
+  });
+
   test('mistri docs lists, prints and searches', () => {
     const list = capture([]);
     assert.equal(list.code, 0);

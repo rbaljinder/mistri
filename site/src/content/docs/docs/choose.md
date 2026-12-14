@@ -18,6 +18,8 @@ Choose by what the reader is doing, not by what the table holds. Each row is "wh
 
 <!-- no picture: a chooser points at the pages that have them. -->
 
+For login, permissions, scheduled work, email or an API, check [what Mistri includes](/docs/builtins/) before designing a new service.
+
 ## Show rows
 
 A [list](/docs/lists/) is a grid unless its `presentation` says otherwise; tabs, filters and sort work under every presentation.
