@@ -29,7 +29,7 @@ App build to run on the supported Node 24 runtime; TypeScript examples also
 have an explicit typecheck (TypeScript 7 or later, the native compiler), and `mistri build` is the optional production
 step that runs it, validates the App and bundles it — see
 [Build and deploy an App](https://mistriwork.dev/docs/build-and-deploy/).
-These App features ship in mistri 1.15.5; the
+These App features ship in mistri 1.15.6; the
 [status page](https://mistriwork.dev/docs/status/) says what is stable
 and what comes next. Start with the sample catalog (`examples/apps/README.md`),
 written for people and coding agents, then the [App DSL reference](https://mistriwork.dev/docs/app-dsl/) (the same pages read offline with `npx @mistriwork/mistri docs`).
@@ -198,6 +198,8 @@ mistri new --api <name> [<dir>]
                               an App that is only an API: a resource, a command,
                               its event, tokens and MCP; no pages
 mistri suite <suite.json>     serve a local suite with per-App configuration
+mistri simulate <module.ts> --workflow <export> --scenario <file.json> [--json]
+                              run a trusted workflow with a simulated clock and fixture results (Preview)
 mistri virtual <service.ts>   run a typed virtual HTTP service for tests
 mistri flags --help           explicit flag control-store provisioning
 mistri experiments --help     explicit experiment evidence-store provisioning

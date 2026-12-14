@@ -69,6 +69,7 @@ over your own database.
   mistri completion <bash|zsh|fish>
                                   emit shell completion script for bash, zsh, or fish
   mistri add auth|approvals|notifications --dry-run   preview an App change (Preview)
+  mistri simulate <module.ts>     rehearse a workflow with fixtures (Preview)
   mistri plan [<request>]         match a request to built-in features (Preview)
   mistri docs [topic]             the App reference, offline: access, relationships,
                                   dates, dashboards, reload and restart, …
@@ -1139,6 +1140,15 @@ Adding sign-in, approvals and notifications (Preview):
   Existing auth stays in place. Use a SQLite fixture for the generated test.
   Exit codes: 0 proposed, applied or already declared, 1 manual review, 2 usage error.
 
+Simulating a workflow (Preview):
+
+  mistri simulate <module.ts> --workflow <export> --scenario <file.json> [--json]
+
+  Run a trusted module in a worker on a temporary SQLite store. Supply a start
+  time, event payload, command and call fixtures, and steps in JSON. Advance the
+  clock, restart the worker or approve or deny a checkpoint. A workflow module
+  executes local code. See mistri docs workflows for the format and limits.
+
 Planning with built-in features (Preview):
 
   mistri plan [<request>] [--app <dir>] [--json]
@@ -1322,6 +1332,7 @@ over your own database.
   mistri test [run|init] [--app <dir>]
                                   run the App's test suite or scaffold a starter suite
   mistri add auth|approvals|notifications --dry-run   preview an App change (Preview)
+  mistri simulate <module.ts>     rehearse a workflow with fixtures (Preview)
   mistri plan [<request>]         match a request to built-in features (Preview)
   mistri docs [topic]             the App reference, offline
   mistri explain <check-code|runtime-code>

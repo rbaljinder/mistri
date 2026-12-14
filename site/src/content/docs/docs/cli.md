@@ -53,6 +53,7 @@ The first line of the help says it: *mistri — the App framework: a few lines o
 | `mistri deploy [init <cloudflare|cloudrun|ecs|fly|k8s>|doctor|plan|status|verify|rollback|logs]` | an App on Cloudflare Containers, Google Cloud Run, AWS ECS Fargate, Fly.io or Kubernetes (see below) |
 | `mistri completion <bash|zsh|fish>` | emit shell completion script for bash, zsh, or fish |
 | `mistri add auth|approvals|notifications --dry-run` | preview an App change (Preview) |
+| `mistri simulate <module.ts>` | rehearse a workflow with fixtures (Preview) |
 | `mistri plan [<request>]` | match a request to built-in features (Preview) |
 | `mistri docs [topic]` | the App reference, offline: access, relationships, dates, dashboards, reload and restart, … |
 | `mistri agent init|status` | install or inspect the agent skill in a project (see below) |
@@ -1016,6 +1017,17 @@ Existing auth stays in place. Use a SQLite fixture for the generated test.
 Exit codes: 0 proposed, applied or already declared, 1 manual review, 2 usage error.
 ```
 
+## Simulating a workflow (Preview)
+
+```text
+mistri simulate <module.ts> --workflow <export> --scenario <file.json> [--json]
+
+Run a trusted module in a worker on a temporary SQLite store. Supply a start
+time, event payload, command and call fixtures, and steps in JSON. Advance the
+clock, restart the worker or approve or deny a checkpoint. A workflow module
+executes local code. See mistri docs workflows for the format and limits.
+```
+
 ## Planning with built-in features (Preview)
 
 ```text
@@ -1259,7 +1271,7 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--init-env` | [Running an App on this machine, and testing it](#running-an-app-on-this-machine-and-testing-it) |
 | `--insecure-http-sign-in` | [Options](#options) |
 | `--jobs` | [Options](#options), [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Looking at an App](#looking-at-an-app), [Grading an App](#grading-an-app), [Changing the schema](#changing-the-schema), [Starting flows on records already there](#starting-flows-on-records-already-there), [Running a job now](#running-a-job-now), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies), [A tenant App's sandboxes](#a-tenant-apps-sandboxes), [Building an App for production](#building-an-app-for-production), [Deploying an App](#deploying-an-app) |
-| `--json` | [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Grading an App](#grading-an-app), [A theme as it is worn](#a-theme-as-it-is-worn), [Changing the schema](#changing-the-schema), [Copying data between SQLite and PostgreSQL](#copying-data-between-sqlite-and-postgresql), [Checking database round-trip budgets (Server-Timing flights=N)](#checking-database-round-trip-budgets-server-timing-flightsn), [Rotating sealing keys](#rotating-sealing-keys), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies), [Verifiable tenant data portability archives](#verifiable-tenant-data-portability-archives), [Deploying an App](#deploying-an-app), [Checking deployment and environment readiness](#checking-deployment-and-environment-readiness), [Explaining access policy offline](#explaining-access-policy-offline), [Comparing two App manifests](#comparing-two-app-manifests), [Adding sign-in, approvals and notifications (Preview)](#adding-sign-in-approvals-and-notifications-preview), [Planning with built-in features (Preview)](#planning-with-built-in-features-preview), [Giving a coding agent the App skill](#giving-a-coding-agent-the-app-skill), [The project profile names an App and its modules once](#the-project-profile-names-an-app-and-its-modules-once), [Watching what a --dev server did](#watching-what-a---dev-server-did) |
+| `--json` | [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Grading an App](#grading-an-app), [A theme as it is worn](#a-theme-as-it-is-worn), [Changing the schema](#changing-the-schema), [Copying data between SQLite and PostgreSQL](#copying-data-between-sqlite-and-postgresql), [Checking database round-trip budgets (Server-Timing flights=N)](#checking-database-round-trip-budgets-server-timing-flightsn), [Rotating sealing keys](#rotating-sealing-keys), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies), [Verifiable tenant data portability archives](#verifiable-tenant-data-portability-archives), [Deploying an App](#deploying-an-app), [Checking deployment and environment readiness](#checking-deployment-and-environment-readiness), [Explaining access policy offline](#explaining-access-policy-offline), [Comparing two App manifests](#comparing-two-app-manifests), [Adding sign-in, approvals and notifications (Preview)](#adding-sign-in-approvals-and-notifications-preview), [Simulating a workflow (Preview)](#simulating-a-workflow-preview), [Planning with built-in features (Preview)](#planning-with-built-in-features-preview), [Giving a coding agent the App skill](#giving-a-coding-agent-the-app-skill), [The project profile names an App and its modules once](#the-project-profile-names-an-app-and-its-modules-once), [Watching what a --dev server did](#watching-what-a---dev-server-did) |
 | `--light` | [Looking at an App](#looking-at-an-app) |
 | `--limit` | [Reading the read audit](#reading-the-read-audit), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies) |
 | `--live` | [Looking at an App](#looking-at-an-app), [Checking deployment and environment readiness](#checking-deployment-and-environment-readiness) |
@@ -1321,6 +1333,7 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--samples` | [A tenant App's sandboxes](#a-tenant-apps-sandboxes) |
 | `--scaffold-app` | [Options](#options) |
 | `--scale` | [Looking at an App](#looking-at-an-app) |
+| `--scenario` | [Simulating a workflow (Preview)](#simulating-a-workflow-preview) |
 | `--schema` | [Options](#options), [Changing the schema](#changing-the-schema) |
 | `--schema-file` | [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Changing the schema](#changing-the-schema) |
 | `--search` | [Reading the reference offline](#reading-the-reference-offline) |
@@ -1363,6 +1376,7 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--where` | [Starting flows on records already there](#starting-flows-on-records-already-there) |
 | `--width` | [Looking at an App](#looking-at-an-app) |
 | `--workers` | [Options](#options), [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Checking deployment and environment readiness](#checking-deployment-and-environment-readiness) |
+| `--workflow` | [Simulating a workflow (Preview)](#simulating-a-workflow-preview) |
 | `--write-authority` | [Options](#options) |
 | `--write-pool` | [Options](#options) |
 | `--yes` | [Measuring a decision before it applies](#measuring-a-decision-before-it-applies), [Deploying an App](#deploying-an-app) |

@@ -7,6 +7,11 @@ Releases are tagged `v<version>`. The App framework is published to npm as
 `@mistriwork/search-typesense`, `@mistriwork/challenge-turnstile`,
 `@mistriwork/acp`, and `@mistriwork/agent-ui`.
 
+## 1.15.6 — 2026-12-14
+
+- **Simulate a workflow (Preview).** `mistri simulate` runs a trusted workflow export on a disposable SQLite store with JSON fixtures for commands and calls. Advance a deadline, approve or deny a checkpoint, and restart the worker without repeating completed steps. The JSON timeline leaves out input and result payloads.
+- **Try Lintel’s grace period.** The workflow guide includes a six-day scenario. Simulation uses the public test driver and blocks ordinary network delivery. Only run trusted modules.
+
 ## 1.15.5 — 2026-12-14
 
 - **Review approvals and notifications (Preview).** `mistri add approvals` proposes a conditional action, its role grant and an optional inbox notice. `mistri add notifications` adds the notice to an existing approval flow. Both use the same dry run and review digest as sign-in and preserve existing rules.
