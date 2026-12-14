@@ -919,6 +919,7 @@
       "tests": [{ "file": "test/schema.test.ts" }, { "file": "test/check-json.test.ts" }, { "file": "test/theme.test.ts" }]
     },
     { "id": "package-json", "surface": ["package: export ./package.json"], "tests": [{ "file": "test/scaffold.test.ts" }] },
+    { "id": "cli-command-add", "surface": ["cli: command add"], "tests": [{ "file": "test/add-auth.test.ts" }] },
     { "id": "cli-command-agent", "surface": ["cli: command agent"], "tests": [{ "file": "test/agent-skill.test.ts" }] },
     { "id": "cli-command-analytics", "surface": ["cli: command analytics"], "tests": [{ "file": "test/console-authority.test.ts" }] },
     {

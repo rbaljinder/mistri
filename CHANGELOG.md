@@ -7,6 +7,11 @@ Releases are tagged `v<version>`. The App framework is published to npm as
 `@mistriwork/search-typesense`, `@mistriwork/challenge-turnstile`,
 `@mistriwork/acp`, and `@mistriwork/agent-ui`.
 
+## 1.15.3 — 2026-12-14
+
+- **Preview sign-in without running project code.** `mistri add auth --dry-run` suggests email sign-in and, for Apps declaring resources, an administrator grant within their limits. It keeps existing providers, roles and row rules intact. When a declaration is ambiguous the command requests manual review and offers no edits.
+- **For coding agents.** Use `--json` to get the exact insertion and review digest or a list of existing declarations. The preview omits source context and provider values. The sign-in and agent guides explain how to review the result.
+
 ## 1.15.2 — 2026-12-14
 
 - **Plan with built-in features (Preview).** `mistri plan "staff login and password resets"` suggests features, guide topics and decisions to make. Use `--json` for a versioned response or omit the request for the catalog. An explicit `--app` loads trusted project code and reports matching declarations.

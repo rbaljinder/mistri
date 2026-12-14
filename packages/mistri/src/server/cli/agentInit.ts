@@ -283,7 +283,7 @@ function agentsBlock(copies: string[]): string {
     '`npx @mistriwork/mistri plan "<request>" --json`. Check suggestions against',
     '`npx @mistriwork/mistri docs builtins`. Name what you can reuse and the specific',
     'gap that needs custom code. For login, read `npx @mistriwork/mistri docs sign-in`.',
-    'Use App `auth` for accounts and sessions. Preserve existing identity providers.',
+    'Use App `auth` for accounts and sessions. Preserve existing identity providers. Preview with `mistri add auth --dry-run --json`.',
     '',
     'Where things live:',
     '- Runtime: Node.js 24+ (`node:sqlite`, native TypeScript stripping).',
