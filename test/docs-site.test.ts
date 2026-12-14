@@ -53,8 +53,21 @@ describe('the sidebar', () => {
   });
 
   test('has the target groups, in order', () => {
-    const labels = [...config.matchAll(/^ {8}\{\s*label: '([^']+)',\s*items:/gm)].map((match) => match[1]);
-    assert.deepEqual(labels, ['Start', 'Build', 'Behavior', 'Data', 'UI', 'Ship', 'Reference']);
+    const labels = [...config.matchAll(/^ {8}\{\s*label: '([^']+)',\s*(?:collapsed: true,\s*)?items:/gm)].map((match) => match[1]);
+    assert.deepEqual(labels, [
+      'Get started',
+      'Build your app',
+      'Logic & automation',
+      'Access & APIs',
+      'Production',
+      'Tutorials & examples',
+      'App development',
+      'Actions & services',
+      'Data & security',
+      'Interface design',
+      'Operations',
+      'Reference',
+    ]);
   });
 });
 
@@ -282,7 +295,7 @@ describe('the home and the quickstarts', () => {
 
   test('Get started comes first after the home, and the App drafted from a database is titled by where it comes from', () => {
     assert.equal(title('getting-started'), 'Get started');
-    assert.ok(config.includes("{ label: 'Home', slug: 'index' },\n            { label: 'Get started', slug: 'docs/getting-started' }"));
+    assert.ok(config.includes("{ label: 'Home', slug: 'index' },\n            { label: 'Installation', slug: 'docs/getting-started' }"));
     assert.ok(readFileSync(join(DOCS, 'docs/getting-started.md'), 'utf8').includes('## From a schema of your own'));
     assert.equal(title('quickstart-app'), 'An App from your database');
     assert.ok(config.includes("label: 'An App from your database', slug: 'docs/quickstart-app'"));

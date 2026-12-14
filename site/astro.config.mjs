@@ -17,7 +17,6 @@ export default defineConfig({
     '/docs/operations/': '/docs/observe/',
     '/docs/check-output/': '/docs/check-codes/',
     '/docs/access-sources/': '/docs/roles/',
-    '/docs/workflows/': '/docs/events-and-jobs/',
     '/docs/pages-forms/': '/docs/forms/',
     /* The page is titled "The DSL in one App"; a reader guessed its address from that. */
     '/docs/dsl-in-one-app/': '/docs/dsl-tour/',
@@ -47,13 +46,12 @@ export default defineConfig({
       /* The mark: an m whose last stroke lays the block that completes it. */
       logo: { light: './src/assets/mistri-mark-light.svg', dark: './src/assets/mistri-mark-dark.svg' },
       customCss: ['./src/styles/custom.css'],
-      /* Code in GitHub's plain themes on the page's own stone, square-ish and
-         flat, set in the same mono as inline code. */
+      /* The examples use a dark editor in both reading themes. */
       expressiveCode: {
-        themes: ['github-dark-default', 'github-light-default'],
+        themes: ['github-dark-default'],
         styleOverrides: {
           borderRadius: '8px',
-          borderColor: 'var(--sl-color-hairline-light)',
+          borderColor: '#373344',
           codeBackground: 'var(--tw-code-bg)',
           codeFontFamily: 'var(--__sl-font-mono)',
           uiFontFamily: 'var(--__sl-font)',
@@ -69,6 +67,8 @@ export default defineConfig({
         },
       },
       components: {
+        Sidebar: './src/components/Sidebar.astro',
+        TwoColumnContent: './src/components/ReadingColumn.astro',
         PageTitle: './src/components/PageTitle.astro',
         MarkdownContent: './src/components/MarkdownContent.astro',
         Hero: './src/components/Hero.astro',
@@ -93,27 +93,64 @@ export default defineConfig({
         { tag: 'meta', attrs: { name: 'twitter:card', content: 'summary_large_image' } },
         { tag: 'meta', attrs: { name: 'twitter:image', content: 'https://mistriwork.dev/assets/og.png' } },
       ],
-      /* One path, in the order a reader takes it: start an App, build it (the
-       loop, extending it, testing it), say what it does, its data and who may
-       see it, its screens, ship it, and look something up. The database
-       browser, tablewalk, is a product of its own with its own site
-       (tablewalk.dev): one line on the home. Each page is in exactly one place, and
-       test/docs-site.test.ts holds that. */
+      /* The first five groups form the guided path. The remaining groups
+         are the full library. Every page has one position in the sequence. */
       sidebar: [
         {
-          label: 'Start',
+          label: 'Get started',
           items: [
             { label: 'Home', slug: 'index' },
-            { label: 'Get started', slug: 'docs/getting-started' },
+            { label: 'Installation', slug: 'docs/getting-started' },
+            { label: 'Build with an agent', slug: 'docs/build-with-an-agent' },
+          ],
+        },
+        {
+          label: 'Build your app',
+          items: [
+            { label: 'Pages', slug: 'docs/pages' },
+            { label: 'Forms', slug: 'docs/forms' },
+            { label: 'Dashboards', slug: 'docs/dashboards' },
+            { label: 'Themes', slug: 'docs/looks' },
+          ],
+        },
+        {
+          label: 'Logic & automation',
+          items: [
+            { label: 'Commands', slug: 'docs/commands' },
+            { label: 'Workflows', slug: 'docs/workflows' },
+            { label: 'Email', slug: 'docs/email' },
+            { label: 'Jobs & events', slug: 'docs/events-and-jobs' },
+            { label: 'Integrations', slug: 'docs/integrations' },
+          ],
+        },
+        {
+          label: 'Access & APIs',
+          items: [
+            { label: 'Roles', slug: 'docs/roles' },
+            { label: 'Row access', slug: 'docs/row-access' },
+            { label: 'App API', slug: 'docs/app-api' },
+          ],
+        },
+        {
+          label: 'Production',
+          items: [
+            { label: 'Testing', slug: 'docs/testing-apps' },
+            { label: 'Build & deploy', slug: 'docs/build-and-deploy' },
+          ],
+        },
+        {
+          label: 'Tutorials & examples',
+          collapsed: true,
+          items: [
             { label: 'An App from your database', slug: 'docs/quickstart-app' },
-            { label: 'Build an App with a coding agent', slug: 'docs/build-with-an-agent' },
             { label: 'Tick in fifteen minutes', slug: 'docs/tick-tutorial' },
             { label: 'The DSL in one App', slug: 'docs/dsl-tour' },
             { label: 'Sample Apps', slug: 'docs/examples' },
           ],
         },
         {
-          label: 'Build',
+          label: 'App development',
+          collapsed: true,
           items: [
             { label: 'Build an App', slug: 'docs/build-an-app' },
             { label: 'Choose a building block', slug: 'docs/choose' },
@@ -127,31 +164,28 @@ export default defineConfig({
             { label: 'The general path', slug: 'docs/general-path' },
             { label: 'Mount in your server', slug: 'docs/mount-in-your-server' },
             { label: 'Embed in a React app', slug: 'docs/embed-in-a-react-app' },
-            { label: 'Test an App', slug: 'docs/testing-apps' },
             { label: 'Testing workflow', slug: 'docs/test-workflow' },
             { label: 'Fake external services', slug: 'docs/service-virtualization' },
           ],
         },
         {
-          label: 'Behavior',
+          label: 'Actions & services',
+          collapsed: true,
           items: [
             { label: 'Actions', slug: 'docs/actions' },
-            { label: 'Commands', slug: 'docs/commands' },
             { label: 'Command forms and bulk', slug: 'docs/command-forms' },
-            { label: 'Events, jobs and workflows', slug: 'docs/events-and-jobs' },
             { label: 'Operational guarantees', slug: 'docs/operational-guarantees' },
             { label: 'Data-integrity verification', slug: 'docs/data-integrity' },
             { label: 'Decisions', slug: 'docs/decisions' },
             { label: 'Live sync', slug: 'docs/live-sync' },
-            { label: 'Email', slug: 'docs/email' },
             { label: 'Tenant mail', slug: 'docs/tenant-mail' },
-            { label: 'Integrations', slug: 'docs/integrations' },
             { label: 'An assistant', slug: 'docs/assistant' },
             { label: 'An API-only App', slug: 'docs/build-an-api' },
           ],
         },
         {
-          label: 'Data',
+          label: 'Data & security',
+          collapsed: true,
           items: [
             { label: 'Resources and fields', slug: 'docs/access-model' },
             { label: 'Relationships', slug: 'docs/relationships' },
@@ -170,8 +204,6 @@ export default defineConfig({
               items: [
                 { label: 'Security model', slug: 'docs/security' },
                 { label: 'Sign-in', slug: 'docs/sign-in' },
-                { label: 'Roles and field access', slug: 'docs/roles' },
-                { label: 'Row access', slug: 'docs/row-access' },
                 { label: 'Secrets and hidden columns', slug: 'docs/secrets' },
                 { label: 'Tenant Apps', slug: 'docs/tenant-apps' },
                 { label: 'Tenant domains', slug: 'docs/tenant-domains' },
@@ -185,12 +217,10 @@ export default defineConfig({
           ],
         },
         {
-          label: 'UI',
+          label: 'Interface design',
+          collapsed: true,
           items: [
             { label: 'Lists', slug: 'docs/lists' },
-            { label: 'Record pages', slug: 'docs/pages' },
-            { label: 'Forms', slug: 'docs/forms' },
-            { label: 'Dashboards', slug: 'docs/dashboards' },
             { label: 'Navigation and the shell', slug: 'docs/nav-and-shell' },
             { label: 'Workspaces', slug: 'docs/workspaces' },
             { label: 'Public pages', slug: 'docs/landing-pages' },
@@ -199,7 +229,6 @@ export default defineConfig({
             { label: 'Documents', slug: 'docs/documents' },
             { label: 'Icons', slug: 'docs/icons' },
             { label: 'Languages', slug: 'docs/languages' },
-            { label: 'Looks', slug: 'docs/looks' },
             { label: 'Themes and branding', slug: 'docs/themes' },
             { label: 'Theme recipes', slug: 'docs/theme-recipes' },
             { label: 'Blocks gallery', slug: 'docs/blocks' },
@@ -223,9 +252,9 @@ export default defineConfig({
           ],
         },
         {
-          label: 'Ship',
+          label: 'Operations',
+          collapsed: true,
           items: [
-            { label: 'Build and deploy', slug: 'docs/build-and-deploy' },
             { label: 'Self-host', slug: 'docs/self-host' },
             { label: 'Custom domains setup', slug: 'docs/custom-domains-setup' },
             { label: 'Move from tablewalk 0.9', slug: 'docs/upgrade-from-0-9' },
@@ -242,6 +271,7 @@ export default defineConfig({
         },
         {
           label: 'Reference',
+          collapsed: true,
           items: [
             /* Generated by scripts/dsl-reference.mjs and scripts/cli-reference.mjs; shipped, so `mistri docs dsl-views` reads them offline. */
             { label: 'DSL reference', slug: 'docs/app-dsl' },
@@ -265,7 +295,6 @@ export default defineConfig({
             { label: 'mistri check', slug: 'docs/check-codes' },
             { label: 'Design checks', slug: 'docs/design-lint' },
             { label: 'The theme contract', slug: 'docs/theme-contract' },
-            { label: 'App API', slug: 'docs/app-api' },
             { label: 'Glossary', slug: 'docs/glossary' },
             { label: 'Compatibility', slug: 'docs/compatibility' },
             { label: 'Status & roadmap', slug: 'docs/status' },

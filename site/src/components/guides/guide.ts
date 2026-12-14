@@ -1,15 +1,6 @@
 // Local simulations only. No accounts, writes, timers or outgoing email.
 function setupGuide(root: HTMLElement) {
   const get = <T extends HTMLElement = HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
-  const tabs = root.querySelectorAll<HTMLButtonElement>('.modes button');
-  tabs.forEach((tab, index) => {
-    tab.onclick = () => {
-      tabs.forEach((item) => item.setAttribute('aria-pressed', String(item === tab)));
-      get('.lesson').hidden = index !== 0;
-      get('.reference').hidden = index === 0;
-    };
-  });
-
   const action = get<HTMLButtonElement>('.button');
   const lines = root.querySelectorAll('.example .ec-line');
   const choices = Array.from(root.querySelectorAll<HTMLInputElement>('.mail input'));
@@ -81,4 +72,22 @@ function setupGuide(root: HTMLElement) {
   render();
 }
 
-document.querySelectorAll<HTMLElement>('.guide-tour').forEach(setupGuide);
+document.querySelectorAll<HTMLElement>('.lesson').forEach((lesson) => {
+  if (lesson.querySelector('.box')) setupGuide(lesson);
+
+  const copy = lesson.querySelector<HTMLButtonElement>('.copy-example')!;
+  const label = copy.querySelector('span')!;
+  let timer: number;
+  copy.onclick = async () => {
+    const lines = Array.from(lesson.querySelectorAll('.example .ec-line .code'));
+    try {
+      await navigator.clipboard.writeText(lines.map((line) => line.textContent).join('\n'));
+      label.textContent = 'Copied';
+    } catch {
+      window.getSelection()?.selectAllChildren(lesson.querySelector('pre code')!);
+      label.textContent = 'Selected';
+    }
+    clearTimeout(timer);
+    timer = window.setTimeout(() => (label.textContent = 'Copy'), 1800);
+  };
+});

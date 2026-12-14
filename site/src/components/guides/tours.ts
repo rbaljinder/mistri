@@ -39,7 +39,7 @@ export const tours: Record<string, Tour | undefined> = {
       "  refuse('This piece was just reserved by another buyer.')",
       '}',
     ],
-    text: 'Two buyers can open the same listing while it’s available. Inside the command handler, claim() checks the listing and updates it in one operation. If another buyer got there first, refuse() explains why the second hold failed.',
+    text: 'Two buyers can open the same listing while it’s available. Inside the command handler, `claim()` checks the listing and updates it in one operation. If another buyer got there first, `refuse()` explains why the second hold failed.',
     intro: 'Use defineCommand() in a server module. These options control which records the handler can touch and how it accepts input.',
     props: [
       ['source', 'The data source that runs the transaction. Required.'],
@@ -51,11 +51,11 @@ export const tours: Record<string, Tour | undefined> = {
       ['track', 'Choose what to keep for a retry. The default depends on the caller.'],
     ],
   },
-  'docs/events-and-jobs': {
+  'docs/workflows': {
     pattern: 1,
     name: 'Workflows',
-    heading: 'When the',
-    accent: 'grace period ends.',
+    heading: 'Wait a few days,',
+    accent: 'not a few seconds.',
     lead: 'A workflow saves the result of each completed step. It can wait for a deadline or an event and resume after a restart.',
     file: 'lintel/late-fees.ts',
     source: repo + 'lintel/late-fees.ts',
@@ -74,7 +74,7 @@ export const tours: Record<string, Tour | undefined> = {
       '  },',
       '})',
     ],
-    text: 'Lintel starts one workflow per rent period. The grace timer waits until the deadline. The assess step then asks a command to check which leases owe a late fee.',
+    text: 'Lintel starts one workflow per rent period. The `grace` timer waits until the deadline. The `assess` step then asks a command to check which leases owe a late fee.',
     intro: 'Inside defineWorkflow(), give each step a name. Run one step at a time so the stored results can be replayed in order.',
     props: [
       ['w.run()', 'Execute an app command under the workflow’s identity. Completed steps return their stored result.'],
@@ -107,7 +107,7 @@ export const tours: Record<string, Tour | undefined> = {
       '  }],',
       '}',
     ],
-    text: 'A bulk command marks the selected orders as shipped. The notify rule above applies to each changed order. Before sending, Mistri checks consent, unsubscribes and rate limits. An opted-out buyer’s order can still ship.',
+    text: 'A bulk command marks the selected orders as shipped. The `notify` rule above applies to each changed order. Before sending, Mistri checks consent, unsubscribes and rate limits. An opted-out buyer’s order can still ship.',
     intro: 'Add an email connection to mistri.json. Use a resource’s notify rule to specify what changes should produce a message.',
     props: [
       ['on', 'Choose the event that triggers the notice, such as a change to the status column.'],

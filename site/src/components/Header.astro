@@ -1,6 +1,9 @@
 ---
 /* Starlight's header with a release link and extra navigation on the splash page. */
 import { version } from '../../../packages/mistri/package.json';
+import { REPOSITORY_PUBLIC, REPOSITORY_URL } from '../repository.mjs';
+import Glyph from './guides/Glyph.astro';
+import { Icon } from '@astrojs/starlight/components';
 import config from 'virtual:starlight/user-config';
 
 import LanguageSelect from 'virtual:starlight/components/LanguageSelect';
@@ -20,13 +23,23 @@ const links = [
 ];
 ---
 
-<div class:list={['header', { home }]}>
-  <div class="title-wrapper sl-flex">
+{!home ? (
+  <div class="reader-nav">
     <SiteTitle />
-    <a class="version" href="/docs/status/">v{version}</a>
+    <a class="docs-home" href="/docs/getting-started/"><Glyph name="Slash" />Docs</a>
+    {shouldRenderSearch && <Search />}
+    {REPOSITORY_PUBLIC && <a class="repo" href={REPOSITORY_URL}>GitHub <Glyph name="External" /></a>}
+    <button type="button" class="night" aria-label="Toggle dark mode">
+      <Icon name="moon" class="moon" /><Icon name="sun" class="sun" />
+    </button>
   </div>
-  <div class="sl-flex print:hidden mid">
-    {home && (
+) : (
+  <div class="header home">
+    <div class="title-wrapper sl-flex">
+      <SiteTitle />
+      <a class="version" href="/docs/status/">v{version}</a>
+    </div>
+    <div class="sl-flex print:hidden mid">
       <nav class="home-nav" aria-label="Main">
         <ul>
           {links.map((link) => (
@@ -34,18 +47,25 @@ const links = [
           ))}
         </ul>
       </nav>
-    )}
-    {shouldRenderSearch && <Search />}
-  </div>
-  <div class="sl-hidden md:sl-flex print:hidden right-group">
-    <div class="sl-flex social-icons">
-      <SocialIcons />
+      {shouldRenderSearch && <Search />}
     </div>
-    <ThemeSelect />
-    <LanguageSelect />
+    <div class="sl-hidden md:sl-flex print:hidden right-group">
+      <div class="sl-flex social-icons">
+        <SocialIcons />
+      </div>
+      <ThemeSelect />
+      <LanguageSelect />
+    </div>
   </div>
-</div>
-
+)}
+<script>
+  document.querySelector('.reader-nav .night')?.addEventListener('click', () => {
+    const select = document.querySelector<HTMLSelectElement>('starlight-theme-select select');
+    if (!select) return;
+    select.value = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+    select.dispatchEvent(new Event('change'));
+  });
+</script>
 <style>
   @layer starlight.core {
     .header {

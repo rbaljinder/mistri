@@ -64,8 +64,8 @@
   --tw-ink-strong: #f7f4fc;
   --tw-on-strong: #17151b;
   --tw-shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 24px 48px -24px rgb(0 0 0 / 0.7);
-  --tw-code-bg: #161513;
-  --tw-code-bar: #1c1b18;
+  --tw-code-bg: #201d2a;
+  --tw-code-bar: #201d2a;
 
   --sl-text-h1: 2rem;
   --sl-text-h2: 1.5rem;
@@ -104,8 +104,8 @@
   --tw-ink-strong: #201d26;
   --tw-on-strong: #ffffff;
   --tw-shadow: 0 1px 2px rgb(28 26 23 / 0.05), 0 24px 48px -24px rgb(28 26 23 / 0.22);
-  --tw-code-bg: #faf9f7;
-  --tw-code-bar: #f2f1ee;
+  --tw-code-bg: #201d2a;
+  --tw-code-bar: #201d2a;
 }
 @media (min-width: 50em) {
   :root {
@@ -158,32 +158,6 @@ header.header { border-bottom: 1px solid var(--sl-color-hairline); }
 /* The mark stands a little under the word's cap height plus descender, so the two read as one lockup. */
 .site-title img { height: 1.375rem; width: auto; }
 site-search button[data-open-modal] { border-radius: 8px; border-color: var(--sl-color-hairline-light); }
-
-/* ---------- The sidebar: small group heads, a soft pill for here ---------- */
-.sidebar-content .top-level > li > details > summary .large {
-  font-size: 0.75rem;
-  font-weight: 650;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--sl-color-gray-3);
-}
-.sidebar-content .top-level > li + li { margin-top: 1rem; }
-.sidebar-content ul ul .group-label .large { font-size: var(--sl-text-sm); font-weight: 600; color: var(--sl-color-gray-1); }
-.right-sidebar-panel h2 {
-  font-size: 0.75rem;
-  font-weight: 650;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--sl-color-gray-3);
-}
-.sidebar-content a { border-radius: 6px; }
-.sidebar-content [aria-current='page'],
-.sidebar-content [aria-current='page']:hover,
-.sidebar-content [aria-current='page']:focus {
-  color: var(--sl-color-text-accent);
-  background-color: var(--sl-color-accent-low);
-}
-.sidebar-content ul ul li { border-inline-start-color: var(--sl-color-hairline); }
 
 /* ---------- Buttons: square-ish, near-black for the one that matters ---------- */
 .sl-link-button { border-radius: 8px; font-weight: 600; }

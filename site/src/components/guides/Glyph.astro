@@ -1,0 +1,30 @@
+---
+interface Props { name: string }
+const paths: Record<string, string> = {
+  Installation: 'M12 3v12m-5-5 5 5 5-5M3 15v5h18v-5',
+  'Build with an agent': 'M9 3h3v4M3 7h18v13H3zM8 12v3m8-3v3M1 12v3m22-3v3',
+  Pages: 'M3 4h18v16H3zM3 9h18M9 9v11',
+  Forms: 'M3 6l2 2 4-5m2 3h10M3 15l2 2 4-5m2 3h10',
+  Dashboards: 'M3 3h7v10H3zM14 3h7v6h-7zM3 17h7v4H3zM14 13h7v8h-7z',
+  Themes: 'M12 3a9 9 0 1 0 0 18c5 0-3-6 4-6s7-12-4-12ZM7 13h.5M8 9h.5M12 7h.5M16 9h.5',
+  Commands: 'm4 5 7 7-7 7m9 0h8',
+  Workflows: 'M3 3h7v7H3zM14 14h7v7h-7zM6.5 10v4q0 3.5 3.5 3.5h4',
+  Email: 'M2 4h20v16H2zM2 6l10 7 10-7',
+  'Jobs & events': 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 7v5l4 2',
+  Integrations: 'M3 7h7v7H3zM10 14h7v7h-7zM16 2l5 5-5 5-5-5z',
+  Roles: 'M11 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM1 21v-2a5 5 0 0 1 5-4h3q5 0 5 6M15 4q7 4 0 8m2 3q5 0 5 6',
+  'Row access': 'M4 10h16v11H4zM7 10V7a5 5 0 0 1 10 0v3M12 14v3',
+  'App API': 'M9 3Q5 3 5 7v2q0 3-3 3 3 0 3 3v2q0 4 4 4M15 3q4 0 4 4v2q0 3 3 3-3 0-3 3v2q0 4-4 4',
+  Testing: 'M8 3h8M10 3v7L4 20h16l-6-10V3M8 14h8',
+  'Build & deploy': 'M6 12Q11 2 21 3q1 10-9 15ZM7 10H3l-1 5 5-1m7 3-1 5 5-1v-6M5 17l-2 4 4-2M17 8a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0',
+  Guide: 'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14',
+  Arrow: 'M5 12h14m-6-6 6 6-6 6',
+  External: 'M5 19 19 5M7 5h12v12',
+  Copy: 'M8 8h13v13H8zM4 16H3V3h13v1',
+  Reset: 'M3 4v6h6M3 10a9 9 0 1 1 2 9',
+  Slash: 'M9 20 15 4',
+};
+---
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <path d={paths[Astro.props.name] ?? 'M5 2h10l4 4v16H5zM9 11h6m-6 4h6'} />
+</svg>

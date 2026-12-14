@@ -1,13 +1,23 @@
 ---
 /* Starlight's footer, and on the home a small one of its own: the home has no sidebar, so this is where its reader
    finds the rest of the site. */
+import Glyph from './guides/Glyph.astro';
 import Default from '@astrojs/starlight/components/Footer.astro';
 import { REPOSITORY_PUBLIC, REPOSITORY_URL } from '../repository.mjs';
 
+const { pagination } = Astro.locals.starlightRoute;
+const next = pagination.next;
 const home = Astro.locals.starlightRoute.entry.data.template === 'splash';
 ---
 
-<Default><slot /></Default>
+{home ? <Default><slot /></Default> : (
+  <footer class="reader-footer" data-pagefind-ignore>
+    <a href={next?.href ?? '/docs/getting-started/'} rel={next ? 'next' : undefined}>
+      <span><small>{next ? 'Next guide' : 'Back to the start'}</small>{next?.label ?? 'Installation'}</span>
+      <Glyph name="Arrow" />
+    </a>
+  </footer>
+)}
 {home && (
   <nav class="home-foot" aria-label="Footer">
     <ul>

@@ -23,11 +23,17 @@ between the storefront and the curator desk. Its illustrations live in
 `src/assets/home/`. The expandable walkthrough in `index.mdx` keeps the
 runnable examples and screenshots together.
 
-`PageTitle.astro` draws the chapter heading. For Commands, Events, jobs and
-workflows, and Email, `MarkdownContent.astro` adds a lesson above the original
-guide. Keep the excerpts in `src/components/guides/tours.ts` and the line
-highlights in `guide.ts` in sync with the linked examples. All interactions
-run in the browser with sample data. They never write records or send mail.
+The five open sidebar groups in `astro.config.mjs` define the guided path and
+the order of the next-guide links. Put additional articles in a collapsed
+topic group. Keep each page in one place and keep its URL stable.
+
+Each primary guide has a lesson, a quick reference and the complete Markdown
+article. Links to an article heading open the full text directly, including
+without JavaScript. The lessons in `src/components/guides/lessons.ts` reuse the
+first code block from the corresponding article. The interactive Commands,
+Workflows and Email examples use excerpts in `tours.ts`. Keep the highlighted
+line ranges in `guide.ts` aligned when editing them. The demos use browser-local
+sample data and never write records or send mail.
 
 ## Authoring
 

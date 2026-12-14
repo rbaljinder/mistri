@@ -2,7 +2,7 @@
   --ink: var(--sl-color-white);
   --paper: var(--sl-color-black);
   --pure: var(--tw-surface);
-  --low: var(--sl-color-gray-3);
+  --low: var(--quiet);
   --violet: var(--sl-color-text-accent);
   --stroke: var(--tw-line);
   --wash: var(--sl-color-accent-low);
@@ -19,12 +19,9 @@
 .guide-tour button:disabled {
   cursor: default;
 }
-.guide-tour .example {
-  margin: 1rem 0;
-}
 .guide-tour .example .hit {
-  background: color-mix(in srgb, var(--violet) 13%, transparent);
-  box-shadow: inset 3px 0 var(--violet);
+  background: #b38aff21;
+  box-shadow: inset 3px 0 #b998ff;
 }
 .guide-tour .prop dd {
   margin: 0;
@@ -52,7 +49,7 @@
   background: none;
   border: 0;
 }
-.guide-tour :where(a, button):not(:where(.example *)) {
+.guide-tour :where(a, button):not(:where(.expressive-code *)) {
   background: none;
   color: inherit;
   text-decoration: none;
@@ -99,13 +96,14 @@
 .guide-tour .modes {
   gap: 24px;
 }
-.guide-tour .modes button {
+.guide-tour .modes a {
+  white-space: nowrap;
   gap: 7px;
   height: 40px;
   border-bottom: 2px solid transparent;
   color: var(--low);
 }
-.guide-tour .modes button[aria-pressed='true'] {
+.guide-tour .modes a[aria-current='page'] {
   color: var(--violet);
   font-weight: 600;
   border-bottom-color: var(--violet);
@@ -119,7 +117,7 @@
   color: var(--violet);
 }
 .guide-tour .articlehead {
-  margin: 26px 0 14px;
+  margin: 29px 0 16px;
   flex-wrap: wrap;
   gap: 6px;
 }
@@ -213,7 +211,7 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  background: var(--ink);
+  background: var(--violet);
   color: var(--paper);
   font-size: 13px;
   font-weight: 550;
@@ -221,7 +219,7 @@
   border-radius: 6px;
 }
 .guide-tour .button:hover {
-  background: var(--violet);
+  background: var(--ink);
   color: var(--paper);
 }
 .guide-tour .button:disabled {
@@ -268,18 +266,6 @@
   font-size: 13px;
   color: var(--violet);
   overflow-wrap: anywhere;
-}
-.guide-tour .bodytext a {
-  color: var(--violet);
-  display: inline-flex;
-  align-items: center;
-  font:
-    500 13px/1.4 Arial,
-    sans-serif;
-  margin-top: 12px;
-}
-.guide-tour .bodytext a:hover {
-  text-decoration: underline;
 }
 .guide-tour .process {
   display: block;
@@ -435,5 +421,162 @@
 @media (scripting: none) {
   .guide-tour .interactive {
     display: none;
+  }
+}
+
+.guide-tour .bar .original {
+  min-height: 40px;
+  border-bottom: 2px solid transparent;
+}
+.guide-tour .lesson-screen {
+  border-radius: 12px;
+  border: 1px solid var(--stroke);
+  padding: 3cqw;
+  background: var(--wash);
+}
+.guide-tour .lesson-screen img {
+  width: 100%;
+  height: auto;
+  border-radius: 6px;
+  display: block;
+}
+.guide-tour .example {
+  overflow: hidden;
+  background: #201d2a;
+  color: #eeeaf7;
+  border-radius: 11px;
+  border: 1px solid #373344;
+  margin: 1.125rem 0;
+}
+.guide-tour .filename {
+  padding: 10px 16px;
+  min-height: 44px;
+  flex-wrap: wrap;
+  color: #e0dbea;
+  border-bottom: 1px solid #ffffff20;
+  font-size: 0.8rem;
+}
+.guide-tour .filename code {
+  font-family: var(--sl-font-mono);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+.guide-tour .filename strong {
+  font-size: 0.72rem;
+  color: #bba7ff;
+}
+.guide-tour .actions {
+  gap: 16px;
+}
+.guide-tour .actions .inline {
+  gap: 5px;
+  min-height: 24px;
+}
+.guide-tour .actions svg {
+  width: 14px;
+  height: 14px;
+}
+.guide-tour .actions :is(a, button):hover {
+  color: white;
+  text-decoration: underline;
+}
+.guide-tour .example .copy {
+  display: none;
+}
+.guide-tour .example .expressive-code pre {
+  border: none;
+  border-radius: 0;
+}
+.guide-tour .example .expressive-code {
+  --ec-codeFontSize: clamp(12px, 2.25cqw, 14px);
+  --ec-codeLineHeight: 1.72;
+}
+.reader .expressive-code pre code {
+  counter-reset: line;
+}
+.reader .expressive-code .ec-line {
+  counter-increment: line;
+}
+.reader .expressive-code .ec-line::before {
+  content: counter(line);
+  text-align: right;
+  flex: none;
+  width: 2.75em;
+  color: #afa6c3;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+.reader .expressive-code pre[data-language='sh'] .ec-line::before {
+  content: '$';
+  color: #c6afff;
+  width: 1.75em;
+}
+.reader .expressive-code pre[data-language='text'] .ec-line::before {
+  display: none;
+}
+@container (max-width:26rem) {
+  .guide-tour .bar {
+    gap: 4px;
+    font-size: 0.75rem;
+  }
+  .guide-tour .modes {
+    gap: 12px;
+  }
+  .guide-tour .bar .original {
+    font-size: 0.72rem;
+  }
+  .guide-tour .bar .inline {
+    gap: 5px;
+  }
+  .guide-tour .bar .modes {
+    gap: 12px;
+  }
+  .guide-tour .filename {
+    padding: 9px 12px;
+    font-size: 0.75rem;
+  }
+  .guide-tour .filename code {
+    font-size: 0.75rem;
+  }
+  .guide-tour .actions {
+    gap: 10px;
+  }
+  .guide-tour .example .expressive-code {
+    --ec-codePadInl: 0.6rem;
+  }
+}
+@container (max-width:21rem) {
+  .guide-tour .bar svg {
+    display: none;
+  }
+  .guide-tour .bar .modes {
+    gap: 10px;
+  }
+}
+.guide-tour .bar a {
+  scroll-margin-top: 24rem;
+}
+.guide-tour .stage .app {
+  padding-block: 1.25rem;
+}
+.guide-tour .steps {
+  margin-top: 1.5rem;
+}
+.guide-tour .response {
+  padding-block: 0.95rem;
+}
+.guide-tour .example .ec-line .code span {
+  font-style: normal;
+}
+.guide-tour .example .ec-line .code span[style*='#FF7B72'] {
+  color: #c7a6ff;
+}
+.guide-tour .example .ec-line .code span[style*='#A5D6FF'] {
+  color: #a6e2c0;
+}
+@container (max-width:26rem) {
+  .guide-tour .articlehead .reset {
+    margin-inline-start: auto;
+    padding-block: 4px;
   }
 }
