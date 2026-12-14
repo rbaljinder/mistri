@@ -43,7 +43,7 @@ import type { HttpAppPolicy } from '../policy/appPolicyHttp.js';
 import { httpPolicyReads } from '../policy/appPolicyHttpHelpers.js';
 import { appEntrypoint } from '../app/appEntrypoint.js';
 import { nativeMailAccount } from '../auth/authAccounts.js';
-import { appInboxConnection, ensureAppInbox, noticeForReader } from '../inbox.js';
+import { appInboxConnection, ensureAppInbox, mailDeclarations, noticeForReader } from '../inbox.js';
 import { nextIdleWait } from '../jobs/jobHost.js';
 import { keptReason, NOTICE_WORDS_UNOPENED, openNoticeWords } from '../app/noticeWordsSeal.js';
 import { appPublicLinks, PUBLIC_LINK_UNSAID, sayPublicLinks } from '../links/publicLink.js';
@@ -59,7 +59,17 @@ export interface MailAccount {
   roles: readonly string[];
 }
 
+export interface TestMailActivity {
+  app: string;
+  resource: string;
+  declarations: string[];
+  attempt: number;
+  state: 'queued' | MailOutcome['kind'];
+}
+
 interface OutboxOptions {
+  /** Log transport only, on a local dev start. Never pass the envelope or content. */
+  testMail?: (activity: TestMailActivity) => void;
   registry: Registry;
   /** The Apps served now: re-read each cycle, so a reload's rules are the ones that apply. */
   hosts: () => readonly AppHost[];
@@ -153,6 +163,20 @@ export function createEmailOutbox(options: OutboxOptions) {
   async function deliver(host: AppHost, store: InboxMailStore, mail: QueuedMail, entry: string): Promise<keyof OutboxTally> {
     const { app } = host.app;
     const releases: Array<() => void> = [];
+    const report = (state: TestMailActivity['state']) => {
+      try {
+        options.testMail?.({
+          app: app.id,
+          resource: mail.resource,
+          declarations: mailDeclarations(options.registry, app.id, mail.resource, mail.uses),
+          attempt: mail.attempts + 1,
+          state,
+        });
+      } catch {
+        /* Observation must never change delivery. */
+      }
+    };
+    report('queued');
     let outcome: MailOutcome;
     try {
       const person = await account(host, mail.recipient);
@@ -223,6 +247,7 @@ export function createEmailOutbox(options: OutboxOptions) {
       for (const release of releases.reverse()) release();
     }
     await store.settleMail(mail, outcome);
+    report(outcome.kind);
     return tallied(outcome);
   }
 

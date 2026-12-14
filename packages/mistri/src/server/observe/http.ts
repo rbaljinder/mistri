@@ -133,6 +133,28 @@ export function observerHttp(observer: Observer): ObserverHttp {
         if (rest === '/') return page(req, res, mount);
         if (rest.startsWith('/assets/') && !FROM_SOURCE) return asset(res, rest.slice(1));
         switch (rest) {
+          case '/api/activity': {
+            // Project only the declaration and progress. No instance keys, business
+            // inputs, message content, addresses or store errors leave this endpoint.
+            const { workflows, testMail } = observer.context;
+            try {
+              const rows = workflows ? await workflows.list({ recent: true }, 20) : [];
+              return json(res, 200, {
+                workflows: rows.map(({ workflow, state, currentStep, wakeAt, updatedAt }) => ({
+                  app: workflows!.app,
+                  workflow,
+                  state,
+                  currentStep,
+                  wakeAt,
+                  updatedAt,
+                })),
+                testMail: testMail === true,
+                mail: testMail ? store.recentTestMail() : [],
+              });
+            } catch {
+              return json(res, 503, { error: 'Workflow activity unavailable.' });
+            }
+          }
           case '/api/status':
             return json(res, 200, {
               cursor: store.cursor,

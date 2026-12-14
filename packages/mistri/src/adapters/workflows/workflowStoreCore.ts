@@ -463,7 +463,13 @@ export function createWorkflowStore(
           where.push('namespace=?');
           params.push(namespace);
         }
-        const orderBy = filter.wakeBefore !== undefined ? 'wake_at,id' : filter.updatedBefore !== undefined ? 'updated_at,id' : 'id';
+        const orderBy = filter.recent
+          ? 'updated_at DESC,id'
+          : filter.wakeBefore !== undefined
+            ? 'wake_at,id'
+            : filter.updatedBefore !== undefined
+              ? 'updated_at,id'
+              : 'id';
         return (
           await db.all(
             `SELECT * FROM ${table(t.instance)}${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY ${orderBy} LIMIT ${limit}`,

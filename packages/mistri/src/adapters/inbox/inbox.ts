@@ -91,6 +91,8 @@ export interface NoticeRecipient {
 
 /** One `notify` rule, compiled against the catalog by trusted server code. */
 export interface NoticeRule {
+  /** Logical resource that declares the notification. The notice may open a different one. */
+  readonly declaredOn?: string;
   /** The App the notice belongs to: its inbox is read per App. */
   readonly app: string;
   readonly on:

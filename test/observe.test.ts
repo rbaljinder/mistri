@@ -17,6 +17,8 @@ import { test } from 'node:test';
 import { migrateSqliteCommandJournal } from '../packages/mistri/src/adapters/commands/commandJournal.js';
 import type { AppHost } from '../packages/mistri/src/server/app/apps.js';
 import type { Identity } from '../packages/mistri/src/server/auth/auth.js';
+import { openSqliteWorkflowStore } from '../packages/mistri/src/adapters/workflows/workflowStore.js';
+import { provisionSqliteWorkflowStore } from '../packages/mistri/src/adapters/workflows/workflowStoreSchema.js';
 import { Registry } from '../packages/engine/src/server/connections.js';
 import { createApp } from './support/createApp.js';
 import { defineCommand, defineCommands } from '../packages/mistri/src/server/commands/businessCommands.js';
@@ -27,7 +29,7 @@ import { traceTree } from '../packages/mistri/src/server/observe/mcp.js';
 import { parseTestApp } from './support/commandCatalog.js';
 
 async function fixture(
-  run: (f: { base: string; control: { fail?: string } }) => Promise<void>,
+  run: (f: { base: string; control: { fail?: string }; runs: ReturnType<typeof openSqliteWorkflowStore> }) => Promise<void>,
   observe = true,
   addresses?: { base?: string; mounts?: Record<string, string> },
 ) {
@@ -103,7 +105,23 @@ async function fixture(
       session: async () => account,
     },
   };
-  const observer = observe ? startObserver({ registry, apps: () => [host] }, { slowMs: 10_000 }) : undefined;
+  provisionSqliteWorkflowStore(file);
+  const runs = openSqliteWorkflowStore(file);
+  const observer = observe
+    ? startObserver(
+        {
+          registry,
+          apps: () => [host],
+          testMail: true,
+          workflows: {
+            app: 'loans',
+            list: (filter, limit) => runs.inspect(filter, limit),
+          },
+        },
+        { slowMs: 10_000 },
+      )
+    : undefined;
+  observer?.store.recordTestMail({ app: 'loans', resource: 'loan', declarations: ['loan'], state: 'queued', attempt: 1 });
   const bound = { host: '127.0.0.1', port: 0 };
   const server = createApp({
     registry,
@@ -116,9 +134,10 @@ async function fixture(
   await once(server, 'listening');
   bound.port = (server.address() as { port: number }).port;
   try {
-    await run({ base: `http://127.0.0.1:${bound.port}${addresses?.base ?? ''}`, control });
+    await run({ base: `http://127.0.0.1:${bound.port}${addresses?.base ?? ''}`, control, runs });
   } finally {
     observer?.stop();
+    await runs.close();
     const closed = new Promise<void>((resolve) => server.close(() => resolve()));
     server.closeAllConnections();
     await closed;
@@ -146,6 +165,34 @@ const observe = async (base: string, path: string, init?: RequestInit) => {
   const response = await fetch(`${base}/_mistri/observe/api${path}`, init);
   return { status: response.status, body: (await response.json()) as Record<string, any> };
 };
+
+test('activity exposes only workflow progress and test mail metadata, and clear leaves durable runs alone', async () =>
+  fixture(async ({ base, runs }) => {
+    for (let i = 1; i <= 21; i++)
+      await runs.start({ workflow: 'review', version: 1, key: 'private-' + i, eventId: 'e-' + i, startJson: '{}' }, i);
+    const { body, status } = await observe(base, '/activity');
+    assert.equal(status, 200);
+    assert.deepEqual(
+      body.workflows,
+      Array.from({ length: 20 }, (_, i) => ({
+        app: 'loans',
+        workflow: 'review',
+        state: 'running',
+        currentStep: null,
+        wakeAt: null,
+        updatedAt: 21 - i,
+      })),
+    );
+    assert.ok(body.mail[0].at > 0);
+    assert.deepEqual(body.mail, [
+      { at: body.mail[0].at, app: 'loans', resource: 'loan', declarations: ['loan'], state: 'queued', attempt: 1 },
+    ]);
+    assert.equal(
+      (await observe(base, '/clear', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status,
+      200,
+    );
+    assert.deepEqual((await observe(base, '/activity')).body, { ...body, mail: [] });
+  }));
 
 test(
   'a command round trip shows its SQL with parameters, input and output, logs in their span, N+1 — and credentials masked',
@@ -294,7 +341,7 @@ test('the observer answers this machine only, and its page is served', { timeout
 
 test('a server without the observer answers its address with 404, and its pages carry no observer tag', { timeout: 20_000 }, async () => {
   await fixture(async ({ base }) => {
-    for (const path of ['/_mistri/observe', '/_mistri/observe/', '/_mistri/observe/api/traces']) {
+    for (const path of ['/_mistri/observe', '/_mistri/observe/', '/_mistri/observe/api/traces', '/_mistri/observe/api/activity']) {
       const response = await fetch(`${base}${path}`);
       assert.equal(response.status, 404, path);
     }

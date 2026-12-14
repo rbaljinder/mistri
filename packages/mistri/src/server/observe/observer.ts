@@ -32,6 +32,9 @@ import { embedIssuersOf, identityProvidersOf, scimDirectoriesOf } from '../servi
 export interface ObserverContext {
   registry: Registry;
   apps: () => readonly AppHost[];
+  /** Read-only, local inspection of the running non-tenant job host. */
+  workflows?: { app: string; list: import('../workflows/workflowOperator.js').WorkflowOperator['list'] };
+  testMail?: boolean;
 }
 
 export interface Observer {

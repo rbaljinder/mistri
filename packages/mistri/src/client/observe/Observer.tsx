@@ -899,21 +899,115 @@ function Page({ go, paused }: { go: (next: string) => void; paused: boolean }) {
   );
 }
 
-function Access() {
+interface ActivitySnapshot {
+  workflows: { app: string; workflow: string; state: string; currentStep: string | null; wakeAt: number | null; updatedAt: number }[];
+  testMail: boolean;
+  mail: { app: string; resource: string; declarations: string[]; state: string; attempt: number; at: number }[];
+}
+
+type AccessTarget = { app: string; table: string };
+
+function Activity({ paused, windowKey, inspect }: { paused: boolean; windowKey: TimeWindow; inspect: (target: AccessTarget) => void }) {
+  const snapshot = useQuery({
+    queryKey: ['activity'],
+    queryFn: () => get<ActivitySnapshot>('/activity'),
+    refetchInterval: paused ? false : 3000,
+  });
+  const data = snapshot.data;
+  const mail = data?.mail.filter((row) => row.at >= snapshot.dataUpdatedAt - WINDOW_MS[windowKey]) ?? [];
+  return (
+    <div className="obs-workspace">
+      {snapshot.error && <p className="obs-problem obs-pad">{snapshot.error.message}</p>}
+      {snapshot.isPending && <p className="obs-faint obs-pad">{say('activityLoading')}</p>}
+      {data && (
+        <div className="obs-activity">
+          <section className="obs-card">
+            <header className="obs-card-head">
+              <h2 className="obs-card-title">{say('workflowActivity')}</h2>
+              <span className="obs-card-count">{data.workflows.length}</span>
+            </header>
+            {!data.workflows.length && <p className="obs-faint obs-pad">{say('noWorkflowRuns')}</p>}
+            {data.workflows.map((row, i) => (
+              <div key={i} className="obs-activity-row">
+                <div className="obs-activity-detail">
+                  <strong>{row.workflow}</strong>
+                  <code>
+                    {row.app} · {row.currentStep ?? '—'}
+                  </code>
+                  <span className="obs-faint">
+                    {row.wakeAt === null
+                      ? say('updatedAt', { at: new Date(row.updatedAt).toLocaleString() })
+                      : say('wakeAt', { at: new Date(row.wakeAt).toLocaleString() })}
+                  </span>
+                </div>
+                <Badge
+                  tone={row.state === 'completed' ? 'good' : row.state === 'failed' || row.state === 'diverged' ? 'critical' : 'neutral'}
+                  pill
+                  dot
+                >
+                  {row.state}
+                </Badge>
+              </div>
+            ))}
+          </section>
+          <section className="obs-card">
+            <header className="obs-card-head">
+              <h2 className="obs-card-title">{say('testMail')}</h2>
+              <span className="obs-card-count">
+                {windowKey} · {mail.length}
+              </span>
+            </header>
+            {!mail.length && <p className="obs-faint obs-pad">{say(data.testMail ? 'noTestMail' : 'useLogTransport')}</p>}
+            {mail.map((row, i) => (
+              <div className="obs-activity-row" key={i}>
+                <div className="obs-activity-detail">
+                  <strong>{row.app}</strong>
+                  <span>{say('opensResource', { resource: row.resource })}</span>
+                  {row.declarations.map((resource) => (
+                    <code key={resource}>{say('notificationPath', { resource })}</code>
+                  ))}
+                  <span className="obs-faint">{say('mailAttempt', { attempt: row.attempt, at: new Date(row.at).toLocaleString() })}</span>
+                </div>
+                <div className="obs-activity-controls">
+                  <Badge
+                    tone={
+                      row.state === 'sent' ? 'good' : row.state === 'failed' ? 'critical' : row.state === 'retry' ? 'warning' : 'neutral'
+                    }
+                    pill
+                    dot
+                  >
+                    {row.state === 'sent' ? say('logged') : row.state}
+                  </Badge>
+                  <Button size="sm" className="obs-quiet" onClick={() => inspect({ app: row.app, table: row.resource })}>
+                    {say('inspectRole')}
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Access({ target }: { target?: AccessTarget }) {
   const status = useQuery({
     queryKey: ['status'],
     queryFn: () => get<{ apps: Array<{ id: string; name: string; roles: string[] }> }>('/status'),
   });
   const apps = status.data?.apps ?? [];
-  const [app, setApp] = useState('');
+  const [app, setApp] = useState(target?.app ?? '');
   const chosen = apps.find((each) => each.id === app) ?? apps[0];
   const [role, setRole] = useState('');
-  const [table, setTable] = useState('');
+  const [table, setTable] = useState(target?.table ?? '');
   const [column, setColumn] = useState('');
   const [command, setCommand] = useState('');
   const ask = useMutation({
     mutationFn: () =>
-      get<Record<string, unknown>>(`/access${query({ app: chosen?.id, role: role || chosen?.roles[0], table, column, command })}`),
+      get<Record<string, unknown>>(
+        `/access${query({ app: chosen?.id, role: role || chosen?.roles[0] || 'public', table, column, command })}`,
+      ),
   });
   if (!apps.length)
     return (
@@ -938,40 +1032,63 @@ function Access() {
               ariaLabel={say('app')}
               items={apps.map((each) => ({ value: each.id, label: each.name }))}
               value={chosen!.id}
-              onValueChange={setApp}
+              onValueChange={(value) => {
+                ask.reset();
+                setApp(value);
+                setRole('');
+                setTable('');
+                setCommand('');
+                setColumn('');
+              }}
             />
           )}
           <Dropdown
             ariaLabel={say('role')}
             items={[...chosen!.roles, 'public'].map((name) => ({ value: name, label: name }))}
             value={role || chosen!.roles[0] || 'public'}
-            onValueChange={setRole}
+            onValueChange={(value) => {
+              ask.reset();
+              setRole(value);
+            }}
           />
           <input
             className="obs-input"
             placeholder={say('table')}
             value={table}
-            onChange={(event) => setTable(event.target.value)}
+            onChange={(event) => {
+              ask.reset();
+              setTable(event.target.value);
+            }}
             aria-label={say('table')}
           />
           <input
             className="obs-input"
             placeholder={say('column')}
             value={column}
-            onChange={(event) => setColumn(event.target.value)}
+            onChange={(event) => {
+              ask.reset();
+              setColumn(event.target.value);
+            }}
             aria-label={say('column')}
           />
           <input
             className="obs-input"
             placeholder={say('command')}
             value={command}
-            onChange={(event) => setCommand(event.target.value)}
+            onChange={(event) => {
+              ask.reset();
+              setCommand(event.target.value);
+            }}
             aria-label={say('command')}
           />
           <Button type="submit" variant="primary" size="sm">
             {say('explain')}
           </Button>
         </form>
+        <div className="obs-rule-path">
+          <code>{(role || chosen!.roles[0] || 'public') === 'public' ? 'auth.public' : 'auth.roles.' + (role || chosen!.roles[0])}</code>
+          {table && <code>{say('accessPath', { resource: table })}</code>}
+        </div>
         {ask.error && <p className="obs-problem obs-pad">{ask.error.message}</p>}
         {ask.data && (
           <div className="obs-pad-x">
@@ -988,6 +1105,7 @@ function Access() {
 
 export function Observer() {
   const [hash, go] = useHash();
+  const [target, setTarget] = useState<AccessTarget>();
   const [tab, setTab] = useState(hash.startsWith('trace/') || !hash ? 'requests' : hash);
   const [windowKey, setWindowKey] = useState<TimeWindow>('1h');
   const [paused, setPaused] = useState(false);
@@ -1041,15 +1159,19 @@ export function Observer() {
             <TabsTab className="obs-tab" value="page">
               {say('page')}
             </TabsTab>
+            <TabsTab className="obs-tab" value="activity">
+              {say('activity')}
+            </TabsTab>
             <TabsTab className="obs-tab" value="access">
               {say('access')}
             </TabsTab>
           </TabsList>
           <span className="obs-head-end">
             <Badge tone={paused ? 'neutral' : 'good'} dot pill className="obs-live-badge">
-              {windowKey}
+              {say(paused ? 'paused' : 'live')}
             </Badge>
             <SegmentedControl
+              className="obs-window"
               ariaLabel={say('scope')}
               size="sm"
               value={windowKey}
@@ -1062,14 +1184,8 @@ export function Observer() {
                 { value: '24h', label: '24h' },
               ]}
             />
-            <Button
-              size="sm"
-              className="obs-quiet"
-              aria-pressed={paused}
-              ariaLabel={say('requests')}
-              onClick={() => setPaused((value) => !value)}
-            >
-              <span aria-hidden="true">{paused ? '▶' : '⏸'}</span>
+            <Button size="sm" className="obs-quiet" onClick={() => setPaused((value) => !value)}>
+              {say(paused ? 'resume' : 'pause')}
             </Button>
             <Button size="sm" className="obs-quiet" onClick={() => clear.mutate()}>
               {say('clear')}
@@ -1091,8 +1207,21 @@ export function Observer() {
         <TabsPanel value="page" className="obs-panel">
           <Page go={go} paused={paused} />
         </TabsPanel>
+        <TabsPanel value="activity" className="obs-panel">
+          {tab === 'activity' && (
+            <Activity
+              paused={paused}
+              windowKey={windowKey}
+              inspect={(next) => {
+                setTarget(next);
+                setTab('access');
+                go('access');
+              }}
+            />
+          )}
+        </TabsPanel>
         <TabsPanel value="access" className="obs-panel">
-          <Access />
+          <Access key={JSON.stringify(target)} target={target} />
         </TabsPanel>
       </Tabs>
     </div>

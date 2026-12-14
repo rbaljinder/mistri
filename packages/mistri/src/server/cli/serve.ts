@@ -281,7 +281,12 @@ export async function startServing(
     } else {
       const { startObserver } = await import('../observe/observer.js');
       observer = startObserver(
-        { registry, apps: () => serving.apps },
+        {
+          registry,
+          apps: () => serving.apps,
+          ...(jobHost?.workflows ? { workflows: { app: jobApp.current().id, list: jobHost.workflows.list } } : {}),
+          testMail: emailConfigOf(registry)?.url.startsWith('log:') === true,
+        },
         { slowMs: Number(process.env.MISTRI_OBSERVE_SLOW_MS) > 0 ? Number(process.env.MISTRI_OBSERVE_SLOW_MS) : undefined },
       );
       // The theme bench rides the same loopback-only dev start: a theme written against the App's own pages.
@@ -908,6 +913,7 @@ export async function startServing(
         registry,
         hosts: () => serving.apps,
         transport: emailOf(registry)!,
+        ...(observer?.context.testMail ? { testMail: (activity) => observer?.store.recordTestMail(activity) } : {}),
         baseURL: publicUrl(opts, mount.base),
         mount: () => mount,
         policy: () => serving.policy,

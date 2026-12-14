@@ -25,6 +25,14 @@ OTEL_SERVICE_NAME=loans npx @mistriwork/mistri --app ./my-app   # in production:
 - Use OpenTelemetry in production, to a Collector, Datadog or Dynatrace; with no variables set nothing is loaded.
 - Use the operator routes and maintenance entries to check readiness or redrive failed work without access to the data.
 
+## Trace a test notification
+
+1. Start with `--dev` on loopback and use a `log:` [email service](/docs/email/). Open `/_mistri/observe/#activity` under your server’s base path.
+2. Trigger a resource’s email rule. **Test mail** shows the queue entry when the outbox claims it, then the result of that attempt. **Logged** means the development transport handled it. No mail left the machine. A rule on `resources.post.notify` might open a thread. Activity shows all matching rule paths because the stored notice only identifies its destination and title dependencies.
+3. Choose **Check access**, check the destination (the thread in this example), select the recipient’s role and press **Explain**. Follow the role grant and resource access paths to see why a read or write is denied. For a command refusal, enter its command name too. This checks grants, not the identity of a particular recipient.
+
+**Recent workflow runs** shows up to 20 runs from the local job host with the current step and wake time. **Pause** stops polling. The time window filters the last 100 test mail events. **Clear** removes those events and local traces. It leaves workflow state intact. Activity omits workflow keys, inputs, recipients and message content. The observer stays off in production.
+
 ## OpenTelemetry
 
 Only the standard variables, over OTLP/HTTP (gRPC is not spoken, so point at the HTTP port, usually 4318):

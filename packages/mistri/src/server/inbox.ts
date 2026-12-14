@@ -178,6 +178,7 @@ function physicalRules(app: AppDef, resources: Pick<RuntimeResources, 'schema' |
       ...compiled.map((rule) =>
         Object.freeze({
           app: app.id,
+          declaredOn: resource,
           on: rule.on,
           ...(rule.when ? { when: rule.when } : {}),
           to: rule.to.map(path),
@@ -406,6 +407,28 @@ export async function noticeForReader(
   const key = parseKey(notice.key);
   if (!visible.has(notice.id) || !key) return undefined;
   return { title: wordsFor(app, schema, notice), key };
+}
+
+// The stored notice keeps its destination and title dependencies, not the
+// originating rule. Report all matching declarations, including aliases.
+export function mailDeclarations(registry: Registry, app: string, target: string, uses: readonly string[]): string[] {
+  const inbox = registries.get(registry);
+  const connection = inbox?.stores.get(app);
+  const binding = connection && inbox?.byConnection.get(connection)?.get(app);
+  const sources = new Set<string>();
+  if (binding)
+    for (const rules of binding.values())
+      for (const rule of rules) {
+        if (
+          rule.email &&
+          rule.declaredOn &&
+          rule.open.resource === target &&
+          rule.uses.length === uses.length &&
+          rule.uses.every((use) => uses.includes(use))
+        )
+          sources.add(rule.declaredOn);
+      }
+  return [...sources];
 }
 
 /** The connection an App's notices are kept on, once bound (ensureAppInbox); undefined before or without one. */
