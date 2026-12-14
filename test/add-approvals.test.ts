@@ -1,0 +1,154 @@
+/** Exercise the reviewed action and its inbox rule through the real App. */
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { test } from 'node:test';
+import { provisionSqliteInbox } from '../packages/mistri/src/adapters/inbox/sqliteInbox.js';
+import { createTestWorkspace, startTestApp } from '../packages/mistri/src/server/testing.js';
+import { previewAdd } from '../packages/mistri/src/server/cli/addPlan.js';
+import { applyReviewed } from '../packages/mistri/src/server/cli/addEdits.js';
+import { entryFor } from './support/bins.js';
+import { scratch } from './support/scratch.js';
+
+const app = {
+  name: 'Claims',
+  id: 'claims',
+  connection: 'claims',
+  auth: { providers: ['email'], roles: { admin: { read: true }, manager: { read: true }, reader: { read: true } } },
+  resources: { claim: { access: 'write' } },
+  views: { claims: { kind: 'list', from: 'claim' } },
+  home: 'claims',
+  nav: ['claims'],
+};
+const approval = { feature: 'approvals', resource: 'claim', role: 'manager', to: 'requester' } as const;
+const notification = { feature: 'notifications', resource: 'claim', to: 'requester' } as const;
+
+test('notifications and approvals compose, preserve other actions and only grant the requested action', (t) => {
+  const { directory } = scratch(t, 'mistri-add-notice-');
+  const file = join(directory, 'app.ts');
+  writeFileSync(
+    file,
+    "export default {name:'Claims',auth:{roles:{manager:{read:['claim'],actions:{other:['check']}}}},resources:{claim:{access:'write',actions:{check:{label:'Check'}}}}} as const",
+  );
+  for (const request of [notification, { ...approval, to: undefined }]) {
+    const plan = previewAdd(directory, request);
+    assert.equal(plan.status, 'proposed', plan.reason);
+    assert.ok(applyReviewed(directory, plan, plan.review));
+    const after = previewAdd(directory, request);
+    assert.equal(after.status, 'existing');
+    assert.deepEqual(after.edits, []);
+  }
+  const source = readFileSync(file, 'utf8');
+  assert.match(source, /other:\['check'\]/);
+  assert.match(source, /check:\{label:'Check'/);
+  assert.match(source, /"claim":\["approve"\]/);
+  assert.equal(source.match(/"notify"/g)?.length, 1);
+  assert.doesNotMatch(source, /"write":true/);
+});
+
+test('no guessed grants for dynamic resources, broad writers, invalid columns or existing rules', (t) => {
+  const { directory } = scratch(t, 'mistri-add-manual-');
+  const file = join(directory, 'app.json');
+  for (const source of [
+    { ...app, auth: undefined },
+    { ...app, auth: { roles: { manager: { read: true, write: true } } } },
+    { ...app, resources: { claim: { access: 'write', notify: [] } } },
+    { ...app, resources: { claim: { access: 'write', machine: {} } } },
+    { ...app, resources: { claim: {} } },
+  ]) {
+    writeFileSync(file, JSON.stringify(source));
+    const plan = previewAdd(directory, approval);
+    assert.equal(plan.status, 'manual');
+    assert.deepEqual(plan.edits, []);
+  }
+  writeFileSync(file, JSON.stringify(app));
+  for (const to of ['constructor', 'recipient@example.test', 'a.b', '', "'"])
+    assert.equal(previewAdd(directory, { ...notification, to }).status, 'manual');
+});
+
+test(
+  'only an approver can commit a decision, a retry tells nobody twice and a failed commit rolls back the notice',
+  { timeout: 90000 },
+  async (t) => {
+    const workspace = await createTestWorkspace();
+    t.after(() => workspace.close());
+    const file = await workspace.write('app/app.json', app);
+    const directory = workspace.path('app');
+    const run = (args: string[]) => {
+      const result = spawnSync(
+        process.execPath,
+        [
+          '--import',
+          import.meta.resolve('tsx'),
+          entryFor([]),
+          'add',
+          'approvals',
+          '--app',
+          directory,
+          '--resource',
+          'claim',
+          '--role',
+          'manager',
+          '--to',
+          'requester',
+          '--json',
+          ...args,
+        ],
+        { encoding: 'utf8', timeout: 30000 },
+      );
+      assert.equal(result.status, 0, result.stderr + result.stdout);
+      return JSON.parse(result.stdout);
+    };
+    const plan = run(['--dry-run']);
+    assert.equal(plan.status, 'proposed');
+    assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), app);
+    assert.equal(run(['--apply', plan.review]).status, 'applied');
+    assert.equal(run(['--apply', plan.review]).status, 'existing');
+    const database = await workspace.database('claims.db', (db) => {
+      // The second claim lacks its sign-off. The deferred constraint fails at
+      // commit, after the write and notice have both been staged.
+      db.exec(
+        "CREATE TABLE claim (id INTEGER PRIMARY KEY, status TEXT NOT NULL, requester TEXT NOT NULL); INSERT INTO claim VALUES (1,'pending','reader@example.test'),(2,'pending','reader@example.test')",
+      );
+      db.exec(`CREATE TABLE signoff (id INTEGER PRIMARY KEY);
+      INSERT INTO signoff VALUES (1);
+      CREATE TABLE reviewed (id INTEGER REFERENCES signoff(id) DEFERRABLE INITIALLY DEFERRED);
+      CREATE TRIGGER check_signoff AFTER UPDATE ON claim BEGIN INSERT INTO reviewed VALUES(NEW.id); END;`);
+    });
+    provisionSqliteInbox(database);
+    const config = await workspace.write('mistri.json', { connections: [{ name: 'claims', url: database, writable: true }] });
+    const host = await startTestApp({ directory, workspace, config });
+    const manager = await host.as('manager'),
+      reader = await host.as('reader');
+    const list = async () => {
+      const response = await reader.request('/api/inbox', { method: 'POST', json: { app: 'claims' } });
+      assert.equal(response.status, 200);
+      return (await response.json()).notices;
+    };
+    const change = (id: number) => manager.update('claim', { id }, { status: 'approved' }, { status: 'pending' });
+    const denied = await reader.update('claim', { id: 1 }, { status: 'approved' }, { status: 'pending' });
+    assert.equal(denied.status, 403);
+    assert.equal((await list()).length, 0);
+    const first = await change(1);
+    assert.ok(first.ok, JSON.stringify(first));
+    const notices = await list();
+    assert.equal(notices.length, 1);
+    assert.equal(notices[0].title, 'Request approved');
+    assert.equal((await change(1)).ok, false);
+    assert.equal((await list()).length, 1);
+    const db = new DatabaseSync(database);
+    try {
+      const refused = await change(2);
+      assert.equal(refused.ok, false);
+      assert.equal(db.prepare('SELECT status FROM claim WHERE id=2').get()?.status, 'pending');
+      assert.equal((await list()).length, 1);
+      db.exec('INSERT INTO signoff VALUES (2)');
+      assert.ok((await change(2)).ok);
+      assert.equal((await list()).length, 2);
+    } finally {
+      db.close();
+    }
+  },
+);

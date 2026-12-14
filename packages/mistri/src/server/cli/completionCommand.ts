@@ -62,7 +62,7 @@ const SUBCOMMAND_VERBS: Readonly<Record<string, readonly string[]>> = {
   flows: ['start'],
   jobs: ['run'],
   mcp: ['config', 'inspect'],
-  add: ['auth'],
+  add: ['auth', 'approvals', 'notifications'],
   messages: ['extract'],
   migrate: ['new', 'status', 'up', 'validate', 'baseline', 'repair', 'diff', 'check', 'squash', 'files', 'stores', 'backstop'],
   policy: ['explain'],
