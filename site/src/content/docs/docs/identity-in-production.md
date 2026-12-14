@@ -40,13 +40,17 @@ generated [auth reference](/docs/dsl-auth/).
 | A directory (`"kind": "scim"`) | Creates, updates and removes accounts; it does not sign anyone in | Preview |
 | An API token, or an OAuth grant for an agent | A credential an account made; it acts under the roles it was made with | Stable |
 
-**Multi-factor and passkeys.** mistri has no authenticator-app, passkey or
-text-message sign-in of its own. Require them at your identity provider, and
-list the `acr` (OpenID Connect) or `AuthnContextClassRef` (SAML) values that
-mean more than one factor in the entry's `mfa`: a step-up then counts only a
-sign-in that shows one of them. A password-only App has one factor.
+**App sign-in.** Enable `auth.twoFactor` for authenticator codes (TOTP) and backup
+codes. For WebAuthn passkeys, enable `auth.passkey` and install the optional
+`@better-auth/passkey` package. For passwordless email, configure an [email service](/docs/email/)
+and choose `auth.magicLink` or `auth.emailOtp`. See the [auth reference](/docs/dsl-auth/) for each option.
 
-**One-time codes that do exist.** A password reset is an emailed link, good for an hour.
+**Provider sign-in.** When the organization enforces multiple factors at its
+identity provider, list the accepted `acr` (OpenID Connect) or `AuthnContextClassRef`
+(SAML) values in the provider entry's `mfa`. A provider step-up then counts only
+a sign-in that shows one of them.
+
+**Password resets and public forms.** A password reset is an emailed link, good for an hour.
 A public form's `statusCheck.stepUp` emails (or texts, on an integration's channel) a six-digit code that opens more
 for 15 minutes, and `link.email` proves an address by a code
 ([command forms](/docs/command-forms/#forms-saved-on-every-step)). These prove

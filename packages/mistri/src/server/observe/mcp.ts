@@ -19,10 +19,11 @@
  */
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
+import { planCapabilities } from '../capabilities.js';
 import { DOC_TEMPLATE, docResources, docTopicNames, docUri, readDoc } from './docShelf.js';
 
 const instructions =
-  `Before adding a package, route or table, read ${docUri('builtins')} and check the existing App. For login, read ${docUri('sign-in')}. ` +
+  `Before adding a package, route or table, call plan with the request, read ${docUri('builtins')} and check the existing App. For login, read ${docUri('sign-in')}. ` +
   'After an edit, call check for problems and fixes. Use recent_errors or tail for runtime issues. ' +
   'On a refusal, call get_trace with its traceId, then explain_access for the role.';
 
@@ -194,6 +195,15 @@ function tools(get: (path: string) => Promise<unknown>, post: (path: string, bod
       }),
       run: runCheckJson,
       writes: true,
+    },
+    {
+      name: 'plan',
+      description: 'Match a request to built-in Mistri features offline. Omit the request for the catalog. No App code runs.',
+      inputSchema: schema({ request: property('string', 'What the App should do.') }),
+      async run({ request }) {
+        if (request !== undefined && typeof request !== 'string') throw new Error('plan expects a string request.');
+        return planCapabilities(request?.trim());
+      },
     },
     {
       name: 'recent_errors',

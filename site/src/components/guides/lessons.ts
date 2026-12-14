@@ -27,7 +27,7 @@ const lessons: Record<string, Lesson | undefined> = {
   'docs/build-with-an-agent': {
     props: [
       ['agent init', 'Install the Mistri skill in the project.'],
-      ['docs builtins', 'Match the request to a feature in the installed version of Mistri.'],
+      ['plan', 'Find built-in features and the decisions left for the App (Preview).'],
       ['docs sign-in', 'Check built-in accounts, sessions and identity providers.'],
       ['check', 'Validate the app definition and identify the file and key that need attention.'],
       ['Playwright', 'Install Chromium to let the agent inspect the screens it builds.'],

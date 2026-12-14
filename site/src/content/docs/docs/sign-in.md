@@ -50,6 +50,9 @@ Check `auth` in `app.ts` first and keep its existing providers, grants and row p
 | Key | What it does | Default | Status |
 | --- | --- | --- | --- |
 | `providers` | `'email'` (password), `'github'`, `'google'`, `oidc('<name>')`, `saml('<name>')` | `['email']` | Stable |
+| `twoFactor` | Authenticator app (TOTP) and backup codes | off | Stable |
+| `passkey` | WebAuthn passkeys with the optional `@better-auth/passkey` package | off | Stable |
+| `magicLink`, `emailOtp` | Passwordless links or one-time codes through the [email service](/docs/email/) | off | Stable |
 | `signUp` | `'invite'` (an administrator adds accounts), `'open'`, or `{ providers, domains }` | `'invite'` | Stable |
 | `defaultRole` | The role a new account gets | `'user'` | Stable |
 | `roles` | What each role reads, writes and runs ([roles](/docs/roles/)) | none: all alike | Stable |

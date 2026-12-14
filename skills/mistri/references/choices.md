@@ -35,7 +35,8 @@ grants or sign-in needs a restart (`mistri docs reload-and-restart`).
 
 ## Access: the least mode that is true
 
-Start with `mistri docs sign-in`. App `auth` supplies login, accounts and sessions. For password reset links, configure the email service (`mistri docs email`).
+Treat `mistri plan` matches as suggestions. A missed term does not mean a feature is missing. Search the docs and check the project before proposing a dependency.
+Start with `mistri docs sign-in`. For passkeys, authenticator apps and passwordless email, check `mistri docs dsl-auth`. App `auth` supplies login, accounts and sessions. For password reset links, configure the email service (`mistri docs email`).
 Keep an existing provider (`mistri docs identity-providers`) or use the host's signed assertion (`mistri docs embed-sign-in`).
 Keep business profiles separate from credentials. Check an allowed and a denied request over HTTP (`mistri docs testing-apps`).
 

@@ -7076,7 +7076,8 @@
         "flag --yes"
       ],
       "preview": [
-        "command deploy"
+        "command deploy",
+        "command plan"
       ]
     },
     "checkCodes": {

@@ -28,7 +28,8 @@ test('new writes a starter App that has rows, checks, and names its database for
   ])
     assert.ok(existsSync(join(dir, file)), file);
   const readme = readFileSync(join(dir, 'README.md'), 'utf8');
-  for (const command of ['agent init', 'docs builtins', 'docs sign-in']) assert.ok(readme.includes(`npx @mistriwork/mistri ${command}`));
+  for (const command of ['agent init', 'plan', 'docs builtins', 'docs sign-in'])
+    assert.ok(readme.includes(`npx @mistriwork/mistri ${command}`));
   const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
   assert.equal(pkg.scripts.dev, 'mistri dev');
   /* The App is named once, in mistri.json's app block, so the scripts repeat no flag (docs/bootstrap-plan.md B1). */

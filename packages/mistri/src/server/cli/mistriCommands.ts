@@ -166,5 +166,6 @@ export const MISTRI_COMMANDS: Subcommands = {
   'mail-dns': { run: async (argv) => (await import('../email/mailDns.js')).runMailDns(argv) },
   explain: { run: async (argv) => (await import('../build/explain.js')).runExplain(argv) },
   /* The reference the package ships, offline. It was once opened as a SQLite file of that name. */
+  plan: { run: async (argv) => (await import('./planCommand.js')).runPlanCommand(argv) },
   docs: { run: async (argv) => (await import('../docs.js')).runDocs(argv) },
 };
