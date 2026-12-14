@@ -1,0 +1,20 @@
+---
+import type { StarlightRouteData } from '@astrojs/starlight/route-data';
+import Glyph from './Glyph.astro';
+
+type Items = StarlightRouteData['sidebar'];
+interface Props { items: Items }
+const { items } = Astro.props;
+const active = (entries: Items): boolean =>
+  entries.some(item => item.type === 'link' ? item.isCurrent : active(item.entries));
+---
+{items.map(item => item.type === 'link' ? item.href !== '/' && (
+  <a href={item.href} aria-current={item.isCurrent ? 'page' : undefined} {...item.attrs}>
+    <Glyph name={item.label} />{item.label}
+  </a>
+) : (
+  <details open={active(item.entries)}>
+    <summary>{item.label}</summary>
+    <Astro.self items={item.entries} />
+  </details>
+))}

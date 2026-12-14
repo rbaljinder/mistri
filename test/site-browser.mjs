@@ -87,6 +87,7 @@ try {
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
+    const lessons = [];
     for (const path of html) {
       const route = '/' + relative(output, path).replace(/index\.html$/, '');
       const response = await page.goto(origin + route);
@@ -94,6 +95,25 @@ try {
       await page.locator('h1').waitFor({ state: 'visible' });
       await page.evaluate(() => globalThis.document.fonts.ready);
       assert.ok(await page.locator('main').isVisible(), route);
+      if (route.startsWith('/docs/')) {
+        assert.equal(await page.locator('.right-sidebar-container').count(), 0, route);
+        assert.ok(await page.locator('.reader-footer a').isVisible(), route);
+        assert.ok(await page.locator('.reader-nav .site-title span').evaluate((el) => el.scrollWidth <= el.clientWidth + 1), route);
+      }
+      if (await page.locator('.reader.guided').count()) {
+        lessons.push(route);
+        assert.ok(await page.locator('.lesson .example pre').isVisible(), route);
+        assert.ok(await page.locator('.manual').isHidden(), route);
+        assert.equal(await page.locator('.guide-nav [aria-current="page"]').count(), 1, route);
+        await page.locator('#guide-reference').click();
+        assert.ok(await page.locator('.reference .outline a').first().isVisible(), route);
+        assert.ok((await page.locator('.reference .prop').count()) >= 3, route);
+        await page.locator('#full-documentation').click();
+        assert.ok(await page.locator('.manual').isVisible(), route);
+        assert.ok(await page.locator('.lesson').isHidden(), route);
+        assert.ok(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth + 1), route);
+        checks++;
+      }
       assert.ok(
         await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth + 1),
         `Horizontal page overflow at ${width}px: ${route}`,
@@ -101,6 +121,7 @@ try {
       assert.deepEqual(errors, [], `Uncaught page error: ${route}`);
       checks++;
     }
+    assert.equal(lessons.length, 16, 'Every primary topic offers a guide and full article');
     // Expiry at the desk releases a listing in the shop. A new hold flows back to the desk.
     await page.goto(origin + '/');
     const home = page.locator('#mistri-home');
@@ -131,19 +152,38 @@ try {
     await action.click();
     assert.match(await guide.locator('.response').innerText(), /Jia keeps/);
     assert.match((await guide.locator('.example .hit').allTextContents()).join(''), /refuse/);
-    await guide.getByRole('button', { name: 'Reference' }).click();
+    await guide.getByRole('link', { name: 'Reference' }).click();
     assert.ok(await guide.locator('.reference').isVisible());
+    await guide.locator('.outline a[href="#options"]').click();
     assert.ok(await page.locator('main #options').isVisible());
+    await page.goBack();
+    assert.ok(await guide.locator('.reference').isVisible());
+    await page.locator('#guide-lesson').click();
+    assert.match(await guide.locator('.response').innerText(), /Jia keeps/);
     checks++;
 
-    await page.goto(origin + '/docs/events-and-jobs/');
+    await page.locator('.reader-footer a').click();
+    assert.equal(new URL(page.url()).pathname, '/docs/workflows/');
+    assert.equal(await page.locator('h1').innerText(), 'Workflows');
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
+    await guide.locator('.copy-example').click();
+    await guide.getByText('Copied', { exact: true }).waitFor({ state: 'visible', timeout: 5000 });
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    assert.match(copied, /export const lateFees = defineWorkflow/);
+    assert.equal(copied.split('\n').length, 13, 'Copies code without display line numbers or wrapping');
+    checks++;
+    const theme = await page.locator('html').getAttribute('data-theme');
+    await page.locator('.reader-nav .night').click();
+    assert.notEqual(await page.locator('html').getAttribute('data-theme'), theme);
+    await page.locator('.reader-nav .night').click();
     await action.click();
     assert.match(await guide.locator('.steps').innerText(), /Waiting/);
     await action.click();
     assert.match(await guide.locator('.response').innerText(), /assessLateFees/);
     checks++;
 
-    await page.goto(origin + '/docs/email/');
+    await page.locator('.reader-footer a').click();
+    assert.equal(new URL(page.url()).pathname, '/docs/email/');
     await action.click();
     assert.match(await guide.locator('.response').innerText(), /2 eligible · 1 skipped/);
     await guide.locator('.reset').click();
@@ -156,14 +196,14 @@ try {
     /* Every screenshot opens whole: a button named by its alt text, Enter
        opens it at the file as captured, Escape closes it and focus comes back;
        a tap beside the picture closes it too. */
-    await page.goto(origin + '/docs/looks/');
+    await page.goto(origin + '/docs/looks/#full-documentation');
     const images = page.locator('main .sl-markdown-content img');
     assert.equal(
       await page.locator('main button.tw-zoom > img').count(),
       await images.count(),
       'Every content image opens in the lightbox',
     );
-    const zoom = page.locator('main button.tw-zoom').first();
+    const zoom = page.locator('main .manual button.tw-zoom').first();
     assert.match(await zoom.evaluate((button) => button.innerText + (button.querySelector('img')?.alt ?? '')), /Lumen/);
     await zoom.focus();
     await page.keyboard.press('Enter');
@@ -254,6 +294,13 @@ try {
   assert.ok(await page.locator('h1').isVisible());
   assert.ok(await page.locator('.guide-tour .box').isHidden());
   assert.ok(await page.locator('.guide-tour pre').isVisible());
+  await page.locator('#guide-reference').click();
+  assert.ok(await page.locator('.reference').isVisible());
+  await page.locator('#full-documentation').click();
+  assert.ok(await page.locator('.manual').isVisible());
+  await page.goto(origin + '/docs/events-and-jobs/#a-workflow');
+  assert.ok(await page.locator('#a-workflow').isVisible());
+  checks++;
   assert.ok((await page.locator('main pre').count()) > 0, 'Code examples must not depend on JavaScript');
   await page.goto(origin + '/docs/build-with-an-agent/');
   assert.ok(

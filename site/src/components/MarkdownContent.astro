@@ -1,33 +1,91 @@
 ---
-/* Starlight's own content wrapper, plus the lightbox every page's screenshots
-   open in. One override, so no page opts in and none is left out.
-
-   The first picture of a page, when only a sentence or two stands above it, is drawn in the first screen: Astro
-   writes every Markdown picture lazy, which left its box empty and bordered until the file arrived. It is made eager
-   here, with the width and height the image service already wrote beside it, so it comes with the page and nothing
-   moves. Pictures lower down stay lazy. */
 import Default from '@astrojs/starlight/components/MarkdownContent.astro';
-
+import { REPOSITORY_URL } from '../repository.mjs';
 import Guide from './guides/Guide.astro';
+import Glyph from './guides/Glyph.astro';
+import { lessonFor } from './guides/lessons';
 import { tours } from './guides/tours';
+import './guides/guide.css';
+import './guides/reader.css';
 
-const tour = tours[Astro.locals.starlightRoute.id];
+const { id, entry, headings, hasSidebar } = Astro.locals.starlightRoute;
+const lesson = lessonFor(id);
+const tour = tours[id];
+const sections = headings.filter(({depth}) => depth === 2 || depth === 3);
+const source = REPOSITORY_URL + '/blob/main/' + (id === 'docs/changelog' || Astro.url.pathname === '/docs/changelog/'
+  ? 'CHANGELOG.md' : 'site/src/content/docs/' + id + '.md');
 let html = await Astro.slots.render('default');
-const firstImage = html.search(/<img\b/);
-const firstHeading = html.search(/<h[1-6]\b/);
-if (firstImage >= 0 && (firstHeading < 0 || firstImage < firstHeading)) {
-  const tag = html.slice(firstImage).match(/<img\b[^>]*>/)![0];
-  html =
-    html.slice(0, firstImage) +
-    tag.replace(' loading="lazy"', ' loading="eager" fetchpriority="high"') +
-    html.slice(firstImage + tag.length);
+
+// Many articles repeat their metadata verbatim. Keep any introduction with richer content.
+if (hasSidebar && !lesson) {
+  const intro = html.match(/^\s*(?:<!--[\s\S]*?-->\s*)?<p>((?:[^<]|<\/?code>)+)<\/p>/);
+  const normalize = (text: string) => text.replace(/\s+/g, ' ').replace(/[’‘]/g, "'").replace(/[“”]/g, '"')
+    .replace(/&amp;/g, '&').replace(/<\/?code>/g, '`').trim();
+  if (intro && normalize(intro[1]!) === normalize(entry.data.description ?? '')) html = html.slice(intro[0].length);
+}
+const image = html.match(/<img\b[^>]*>/)?.[0];
+const screen = image && lesson && 'screen' in lesson && lesson.screen ? image : undefined;
+const heading = html.search(/<h[1-6]\b/);
+if (image && !lesson && (heading < 0 || html.indexOf(image) < heading)) {
+  html = html.replace(image, image.replace(' loading="lazy"', ' loading="eager" fetchpriority="high"'));
 }
 ---
-
-{tour && <Guide tour={tour} />}
-<Default><Fragment set:html={html} /></Default>
+{!hasSidebar ? (
+  <Default><Fragment set:html={html} /></Default>
+) : (
+  <div class:list={['reader', { guided: lesson }]}>
+    <div class="guide-tour" data-pagefind-ignore>
+      <nav class="bar between" aria-label="Reading mode">
+        <div class="modes inline">
+          <a id="guide-lesson" class="inline" href="#guide-lesson"><Glyph name="Guide" />Guide</a>
+          {sections.length > 0 && (
+            <a id="guide-reference" class="inline" href="#guide-reference"><Glyph name="App API" />{lesson ? 'Reference' : 'On this page'}</a>
+          )}
+        </div>
+        {lesson ? (
+          <a id="full-documentation" class="original inline" href="#full-documentation">Full documentation <Glyph name="External" /></a>
+        ) : (
+          <a class="original inline" href={source}>Source <Glyph name="External" /></a>
+        )}
+      </nav>
+      {lesson && <Guide screen={screen} />}
+      <section class="reference">
+        {lesson && <>
+          <div class="articlehead"><h2 class="story">{tour?.name ?? 'Quick'} <em>reference</em></h2></div>
+          {tour && <p>{tour.intro}</p>}
+          <dl class="props">
+            {lesson.props.map(([name, description]) => (
+              <div class="prop"><dt><code>{name}</code></dt><dd>{description}</dd></div>
+            ))}
+          </dl>
+        </>}
+        <h2 class="outline-label">In this article</h2>
+        <div class="outline">
+          {sections.map(({slug,text,depth}) => <a href={'#'+slug} class:list={{ nested: depth === 3 }}>{text}</a>)}
+        </div>
+      </section>
+    </div>
+    <div class="manual">
+      <Default><Fragment set:html={html} /></Default>
+    </div>
+  </div>
+)}
 
 <script>
   import { enlargeImages } from '../lightbox';
   enlargeImages();
+  // Native fragments select each view, including when JavaScript is disabled.
+  const reader = document.querySelector('.reader');
+  if (reader) {
+    const update = () => {
+      const mode = reader.querySelector('.manual :target') && reader.classList.contains('guided')
+        ? 'full-documentation' : reader.querySelector('.bar :target')?.id ?? 'guide-lesson';
+      reader.querySelectorAll('.bar a[id]').forEach(link => {
+        if (link.id === mode) link.setAttribute('aria-current', 'page');
+        else link.removeAttribute('aria-current');
+      });
+    };
+    update();
+    window.addEventListener('hashchange', update);
+  }
 </script>

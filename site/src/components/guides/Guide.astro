@@ -2,25 +2,23 @@
 import { Code, Icon } from '@astrojs/starlight/components';
 import { Image } from 'astro:assets';
 import lamp from '../../assets/home/dome.webp';
-import type { Tour } from './tours';
-import './guide.css';
+import Glyph from './Glyph.astro';
+import { lessonFor, firstExample } from './lessons';
 
-interface Props { tour: Tour }
-const { tour } = Astro.props;
+interface Props { screen?: string }
+const { id, entry } = Astro.locals.starlightRoute;
+const lesson = lessonFor(id)!;
+const tour = 'name' in lesson ? lesson : undefined;
+const { code, file, source, lang } = tour
+  ? { ...tour, lang: 'ts', code: tour.code.join('\n') }
+  : firstExample(id, entry.body ?? '');
 ---
-<section class="guide-tour" aria-label={tour.name + ' example'} data-pagefind-ignore>
-  <div class="bar between">
-    <div class="modes inline interactive" role="group" aria-label="Reading mode">
-      <button class="inline" aria-pressed="true"><Icon name="open-book" />Guide</button>
-      <button class="inline" aria-pressed="false"><Icon name="list-format" />Reference</button>
-    </div>
-    <a class="inline original" href="#options">All options <Icon name="down-arrow" /></a>
+<div class="lesson" data-pagefind-ignore>
+  <div class="between articlehead">
+    <h2 class="story">{lesson.heading} <em>{lesson.accent}</em></h2>
+    {tour && <button class="reset inline interactive"><Glyph name="Reset" />Reset demo</button>}
   </div>
-  <div class="lesson">
-    <div class="between articlehead">
-      <h2 class="story">{tour.heading} <em>{tour.accent}</em></h2>
-      <button class="reset inline interactive">↺ Reset demo</button>
-    </div>
+  {tour && (
     <div class="box interactive">
       <div class="stage">
         {tour.name === 'Commands' && (
@@ -65,21 +63,20 @@ const { tour } = Astro.props;
           </div>
         )}
       </div>
-      <div class="response inline" role="status"><Icon name="right-caret" /><span></span></div>
+      <div class="response inline" role="status"><Glyph name="Commands" /><span></span></div>
     </div>
-    <div class="example">
-      <Code lang="ts" code={tour.code.join('\n')} title={tour.file} wrap />
+  )}
+  {Astro.props.screen && <div class="sl-markdown-content lesson-screen" set:html={Astro.props.screen} />}
+  <div class="example">
+    <div class="filename between">
+      <div class="inline"><strong>{lang.toUpperCase()}</strong><code>{file}</code></div>
+      <div class="inline actions">
+        <a href={source} class="inline">Source <Glyph name="External" /></a>
+        <button class="copy-example inline interactive"><Glyph name="Copy" /><span aria-live="polite">Copy</span></button>
+      </div>
     </div>
-    <p class="bodytext">{tour.text} <a href={tour.source}>View source →</a></p>
+    <Code lang={lang} code={code} frame="none" wrap />
   </div>
-  <div class="reference" hidden>
-    <div class="articlehead"><h2 class="story">{tour.name} <em>reference</em></h2></div>
-    <p>{tour.intro}</p>
-    <dl class="props">
-      {tour.props.map(([name, description]) => (
-        <div class="prop"><dt><code>{name}</code></dt><dd>{description}</dd></div>
-      ))}
-    </dl>
-  </div>
-</section>
+  <p class="bodytext">{lesson.text.split('`').map((part,i) => i%2 ? <code>{part}</code> : part)}</p>
+</div>
 <script src="./guide.ts"></script>

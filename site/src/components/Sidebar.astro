@@ -1,0 +1,31 @@
+---
+import MobileMenuFooter from 'virtual:starlight/components/MobileMenuFooter';
+import TopicLinks from './guides/TopicLinks.astro';
+const { sidebar } = Astro.locals.starlightRoute;
+---
+<div class="guide-nav">
+  {sidebar.map(item => item.type === 'group' && !item.collapsed && (
+    <section>
+      <h2>{item.label}</h2>
+      <TopicLinks items={item.entries} />
+    </section>
+  ))}
+  <section class="library">
+    <h2>All topics</h2>
+    <TopicLinks items={sidebar.filter(item => item.type === 'group' && item.collapsed)} />
+  </section>
+</div>
+<div class="md:sl-hidden"><MobileMenuFooter /></div>
+<script>
+  const pane = document.querySelector('#starlight__sidebar');
+  const current = pane?.querySelector<HTMLElement>('.guide-nav [aria-current="page"]');
+  if (current && pane) {
+    const reveal = () => {
+      if (current.getBoundingClientRect().bottom > innerHeight || current.getBoundingClientRect().top < pane.getBoundingClientRect().top) {
+        current.scrollIntoView({ block: 'center' });
+      }
+    };
+    reveal();
+    pane.addEventListener('toggle', reveal);
+  }
+</script>
