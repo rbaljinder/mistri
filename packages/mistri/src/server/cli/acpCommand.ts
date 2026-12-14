@@ -7,13 +7,14 @@ import { runtimeVersion } from '@mistriwork/engine/server/packageVersion.js';
 import { defineAgent, defineTool } from '../agents/agentPrimitives.js';
 import { isPostgresUrl, openPostgresAgentSessionStore, type PostgresAgentSessionStore } from '../agents/postgresAgentStore.js';
 import { resolveAssistantModel } from '../assistant/assistantModel.js';
+import { planCapabilities, renderPlan } from '../capabilities.js';
 import { docTopicNames, docUri, readDoc } from '../observe/docShelf.js';
 import { createMistriAcpAgentSession, type MistriAcpAgentSessionOptions, type MistriAcpSlashCommand } from '../acp/acpAgentServer.js';
 
 const ACP_USAGE =
   'mistri acp [--app <dir>] [--config <file>] [--sessions-dir <dir>] [--session-store-url <postgres://...>]\n' +
   'Run Mistri as an Agent Client Protocol (ACP v1) agent over stdio.\n' +
-  'Advertises /check, /docs, /explain, /schema, /observe, /shot, and /grade commands; when a model API key is set, also answers free-form prompts.\n' +
+  'Advertises /check, /plan, /docs, /explain, /schema, /observe, /shot, and /grade commands; when a model API key is set, also answers free-form prompts.\n' +
   'Set --session-store-url or MISTRI_ACP_SESSION_STORE_URL (postgres://...) for PostgreSQL-backed durable sessions.';
 
 async function runSelfJson(argv: string[], cwd: string, signal: AbortSignal): Promise<string> {
@@ -49,6 +50,14 @@ function builtInCommands(defaultApp?: string, defaultConfig?: string): MistriAcp
         const extra = args.trim() ? args.trim().split(/\s+/) : [];
         const output = await runSelfJson(['check', ...appFlags, ...extra], ctx.cwd, ctx.signal);
         return { text: output, toolLabel: 'mistri check' };
+      },
+    },
+    {
+      name: 'plan',
+      description: 'Match a request to built-in features offline, or list the catalog.',
+      hint: '[request]',
+      async run(args) {
+        return { text: renderPlan(planCapabilities(args.trim())), toolLabel: 'mistri plan' };
       },
     },
     {
@@ -130,7 +139,7 @@ function builtInAcpAgent(defaultApp?: string, defaultConfig?: string) {
     description: 'Mistri Authoring Agent',
     instructions:
       'You are Mistri, helping the developer inspect, validate, and evolve a Mistri App. ' +
-      'Before adding a dependency, route or table, read "builtins" with mistri_docs and explain what the App can reuse. ' +
+      'Before adding a dependency, route or table, call mistri_plan with the request, check the guides with mistri_docs and explain what the App can reuse. ' +
       'For login, read "sign-in" and check the existing auth configuration. Run mistri_check and respect workspace permissions.',
     tools: [
       defineTool({
@@ -146,6 +155,16 @@ function builtInAcpAgent(defaultApp?: string, defaultConfig?: string) {
           const argv = ['check', '--app', defaultApp ?? '.', ...(defaultConfig ? ['--config', defaultConfig] : []), ...extra];
           const output = await runSelfJson(argv, process.cwd(), ctx.signal);
           return { label: 'mistri check', summary: { output } };
+        },
+      }),
+      defineTool({
+        name: 'mistri_plan',
+        description: 'Suggest built-in features for a request, or list the catalog. No App code runs.',
+        authority: 'readOnly',
+        annotations: { title: 'Mistri Plan', readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+        input: { request: { type: 'string', description: 'What the App should do.' } },
+        async run(input) {
+          return { label: 'Mistri Plan', summary: planCapabilities(typeof input.request === 'string' ? input.request.trim() : '') };
         },
       }),
       defineTool({

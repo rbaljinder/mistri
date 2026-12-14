@@ -237,38 +237,48 @@ async function servedTenantApp(t: TestContext) {
     NODE_ENV: 'test',
     XDG_CONFIG_HOME: join(directory, 'xdg'),
   };
-  const port = await freePort(),
-    origin = `http://127.0.0.1:${port}`;
-  const child = spawn(
-    process.execPath,
-    [
-      '--import',
-      'tsx',
-      resolve('packages/mistri/src/server/index.ts'),
-      '--config',
-      config,
-      '--app',
-      appDir,
-      '--policy',
-      join(directory, 'tenant-policy.mjs'),
-      '--commands',
-      join(directory, 'commands.mts'),
-      '--port',
-      String(port),
-    ],
-    { env, stdio: ['ignore', 'pipe', 'pipe'] },
-  );
-  let output = '';
-  for (const stream of [child.stdout, child.stderr]) stream.on('data', (chunk) => (output += String(chunk)));
-  const ended = once(child, 'exit');
-  stopping(async () => {
-    if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
-    await ended;
-  });
-  for (let tries = 0; !output.includes('Listening on'); tries++) {
-    if (tries > 1200 || child.exitCode !== null || child.signalCode !== null) throw new Error(`The App never listened: ${output}`);
-    await delay(50);
+  // Tenant auth binds its origins before listening. If a concurrent test took the
+  // port after freePort closed, start a fresh child before making any requests.
+  async function start(attempt = 1): Promise<{ origin: string; output: () => string }> {
+    const port = await freePort(),
+      origin = `http://127.0.0.1:${port}`;
+    const child = spawn(
+      process.execPath,
+      [
+        '--import',
+        'tsx',
+        resolve('packages/mistri/src/server/index.ts'),
+        '--config',
+        config,
+        '--app',
+        appDir,
+        '--policy',
+        join(directory, 'tenant-policy.mjs'),
+        '--commands',
+        join(directory, 'commands.mts'),
+        '--port',
+        String(port),
+      ],
+      { env, stdio: ['ignore', 'pipe', 'pipe'] },
+    );
+    let output = '';
+    for (const stream of [child.stdout, child.stderr]) stream.on('data', (chunk) => (output += String(chunk)));
+    const ended = once(child, 'close');
+    stopping(async () => {
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
+      await ended;
+    });
+    for (let tries = 0; !output.includes('Listening on'); tries++) {
+      if (child.exitCode === 1) {
+        await ended;
+        if (attempt < 3 && output.includes(`mistri: port ${port} is already in use.`)) return start(attempt + 1);
+      }
+      if (tries > 1200 || child.exitCode !== null || child.signalCode !== null) throw new Error(`The App never listened: ${output}`);
+      await delay(50);
+    }
+    return { origin, output: () => output };
   }
+  const { origin, output } = await start();
   const call = (path: string, init: RequestInit = {}) => fetch(origin + path, { ...init, signal: AbortSignal.timeout(15000) });
   const signUp = async (name: string) => {
     const reply = await call('/api/auth/sign-up/email', {
@@ -338,7 +348,7 @@ async function servedTenantApp(t: TestContext) {
       reader.close();
     }
   };
-  return { operator, agent, lease, name, output: () => output };
+  return { operator, agent, lease, name, output };
 }
 
 test(

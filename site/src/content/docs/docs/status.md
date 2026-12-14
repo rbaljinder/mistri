@@ -1,6 +1,6 @@
 ---
 title: Status & roadmap
-description: The 1.15.1 scope, stable and preview features, current limitations and planned work.
+description: The 1.15.2 scope, stable and preview features, current limitations and planned work.
 ---
 
 The scope of this release, stable and preview features, current limitations and planned work.
@@ -10,7 +10,7 @@ npx @mistriwork/mistri check --app .
 #   preview: This App uses Preview features (…). They work as documented and may change in any 1.x release.
 ```
 
-This site describes **mistri 1.15.1**. The App framework is split out of tablewalk, which stays the standalone database browser. A save is a fixed number of
+This site describes **mistri 1.15.2**. The App framework is split out of tablewalk, which stays the standalone database browser. A save is a fixed number of
 database round trips, the runtime forgets what it wrote about an App after the App's own retention windows, and on
 PostgreSQL the runtime lives in one schema named `mistri`. There is no upgrade from a tablewalk 0.9 App database.
 Each version's full list is in the changelog (`CHANGELOG.md`).
@@ -21,7 +21,7 @@ Each version's full list is in the changelog (`CHANGELOG.md`).
 Every feature below is stable unless marked **Preview**. A Preview feature is
 enforced on the server as documented, but its shape may change in any 1.x release,
 outside the compatibility promise; `mistri check` lists the Preview features
-an App uses, as information. Only `mistri deploy` with `@mistriwork/cloudflare` / Cloud Run / AWS ECS Fargate stays Preview until live cloud credentials exercise Cloud Run and ECS end-to-end. The [compatibility promise](/docs/compatibility/) covers the rest. The kernel, tenant Apps (including custom tenant domains, platform email fallback, and saved forms with `link`), SAML, SCIM,
+an App uses, as information. [Feature planning](/docs/builtins/#plan-a-feature-preview) is in Preview. `mistri deploy` with `@mistriwork/cloudflare` / Cloud Run / AWS ECS Fargate stays Preview until live cloud credentials exercise Cloud Run and ECS end-to-end. The [compatibility promise](/docs/compatibility/) covers the rest. The kernel, tenant Apps (including custom tenant domains, platform email fallback, and saved forms with `link`), SAML, SCIM,
 flows and machines, the assistant (core and extended multi-agent, background runs, memory, knowledge, MCP, skills, evals, custom blocks), `@mistriwork/mistri/agents`, `@mistriwork/acp`, `@mistriwork/agent-ui`, row-policy triggers (`resources.<t>.triggers`), horizontal PostgreSQL sharding (`sources.*.sharding`, `resources.*.placement`, `mistri shard move`, and `provisionPostgresShardDirectory`), behavior analytics (`analytics`, `useAnalytics`, `mistri analytics`, `inspectFunnel`, `pruneAnalyticsEvents`), the Suite Console (`mistri suite`), public custom sites, web platform primitives (`defineLayout`, `auth.public.cache`, `ui.rewrites`, `ui.redirects`, `defineRoute`, `defineWebhook`, `defineMiddleware`), `@mistriwork/ui`, control kits (`uiKit`), `@mistriwork/mistri/behaviors`, `/views`, `/charts`, `/primitives`, feature flags, audiences, experiments, `@mistriwork/mistri/openfeature`, joined data and CTEs, `@mistriwork/mistri/react/headless`, embed router adapters (`@mistriwork/mistri/react/next`, `/react-router`, `/tanstack-router`), `mistri doctor`, `mistri policy explain`, `mistri diff`, command aggregates, `roundTrips`, `replay`, `gantt()`, `ui.pwa` (installable, shell-offline, and opt-in offline read cache + queued mutation sync), `create-mistri`, full-text `search` (`@mistriwork/mistri/search`, `@mistriwork/search-sqlite`, `@mistriwork/search-postgres`, `@mistriwork/search-typesense`), `@mistriwork/challenge-turnstile`, integrations and durable workflows are
 stable.
 
@@ -128,6 +128,7 @@ stable.
 | `@mistriwork/search-postgres` | PostgreSQL `tsvector` + GIN search provider pack over `pg` | Stable |
 | `@mistriwork/search-typesense` | Typesense search provider pack over core egress | Stable |
 | `@mistriwork/challenge-turnstile` | Cloudflare Turnstile human-check pack for public doors (`auth.challenge`) | Stable |
+| `mistri plan` | Offline capability catalog, request matching, optional App inspection and JSON output | Preview |
 | `@mistriwork/cloudflare` and `mistri deploy` | Deploy orchestration (`init`, `plan`, deploy/rollback) for Cloudflare Containers, Google Cloud Run, and AWS ECS Fargate | Preview |
 | `@mistriwork/acp` | Opt-in ACP v1 host runtime, coding-agent presets, workspace/worktree sandboxes and stdio MCP client | Stable |
 | `@mistriwork/agent-ui` | Opt-in React workbench, orchestrator and AI IDE primitive kit (including `@mistriwork/agent-ui/pierre`) | Stable |
@@ -190,7 +191,7 @@ entry points above:
   "version": "1.0.0",
   "type": "module",
   "exports": { ".": "./src/index.ts" },
-  "peerDependencies": { "@mistriwork/mistri": "^1.15.1" }
+  "peerDependencies": { "@mistriwork/mistri": "^1.15.2" }
 }
 ```
 

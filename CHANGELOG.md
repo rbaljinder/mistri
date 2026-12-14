@@ -7,6 +7,12 @@ Releases are tagged `v<version>`. The App framework is published to npm as
 `@mistriwork/search-typesense`, `@mistriwork/challenge-turnstile`,
 `@mistriwork/acp`, and `@mistriwork/agent-ui`.
 
+## 1.15.2 — 2026-12-14
+
+- **Plan with built-in features (Preview).** `mistri plan "staff login and password resets"` suggests features, guide topics and decisions to make. Use `--json` for a versioned response or omit the request for the catalog. An explicit `--app` loads trusted project code and reports matching declarations.
+- **Agent support.** The observer MCP `plan` tool and ACP `/plan` command use the same offline catalog. Agent setup and the starter instructions point to the planner. The identity guides now cover opt-in TOTP, passkeys and passwordless email.
+- **Agent documentation.** The built-ins guide, authentication topic aliases and corrected ACP documentation links help agents find the implementation already in the package.
+
 ## 1.15.1 — 2026-12-13
 
 Ships collaborative rich text drafts in the Page SDK & server sync helper, themed workspaces with richer Kanban/card-grid/split views, preserved offline queued command outcomes with configurable queue expiry, desktop workbench polish in `@mistriwork/agent-ui`, and CI reliability improvements.

@@ -29,7 +29,7 @@ App build to run on the supported Node 24 runtime; TypeScript examples also
 have an explicit typecheck (TypeScript 7 or later, the native compiler), and `mistri build` is the optional production
 step that runs it, validates the App and bundles it — see
 [Build and deploy an App](https://mistriwork.dev/docs/build-and-deploy/).
-These App features ship in mistri 1.15.1; the
+These App features ship in mistri 1.15.2; the
 [status page](https://mistriwork.dev/docs/status/) says what is stable
 and what comes next. Start with the sample catalog (`examples/apps/README.md`),
 written for people and coding agents, then the [App DSL reference](https://mistriwork.dev/docs/app-dsl/) (the same pages read offline with `npx @mistriwork/mistri docs`).
@@ -71,6 +71,10 @@ Building with a coding agent? Use the [agent build guide](https://mistriwork.dev
 for a copyable prompt that works from the npm package, the loop and a concrete verification checklist,
 and `npx @mistriwork/mistri agent init` to install [the agent skill](https://mistriwork.dev/docs/build-with-an-agent/#the-agent-skill)
 that Claude Code, Codex, Cursor and Copilot load on their own.
+
+Try `npx @mistriwork/mistri plan "staff login and password reset"` (Preview).
+Omit the request for the full catalog, or add `--json` for agent tools.
+Use `--app .` only in a trusted project. It loads App code to identify declarations.
 
 Start with [what Mistri includes](https://mistriwork.dev/docs/builtins/) or
 `npx @mistriwork/mistri docs builtins`. Ask the agent to name what it can reuse
@@ -227,6 +231,7 @@ mistri tenant clone|import|clock
                               a tenant App's sandboxes: clone, import plan, dev clock (below)
 mistri completion <bash|zsh|fish>
                               emit shell completion script for bash, zsh, or fish
+mistri plan [<request>]       find built-in features for a request (Preview)
 mistri docs [topic]           the App reference, offline (below)
 mistri agent init|status      install or inspect the agent skill in a project (below)
 mistri acp [--app <dir>] [--config <file>] [--sessions-dir <dir>] [--session-store-url <postgres-url>]

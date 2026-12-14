@@ -8,7 +8,7 @@ Install the agent skill, hand the agent a brief, and let it build page by page a
 ```sh
 npm init -y && npm install @mistriwork/mistri typescript
 npx @mistriwork/mistri agent init
-npx @mistriwork/mistri docs sign-in
+npx @mistriwork/mistri plan "staff login and password resets"
 ```
 
 Everything here works from the npm package in your App's project; the agent
@@ -60,6 +60,7 @@ Start with [what Mistri includes](/docs/builtins/). Ask the agent to name the bu
 
 > Add staff login. Inspect our App and read `npx @mistriwork/mistri docs sign-in` first. Show how you'll reuse our identity provider or Mistri's built-in accounts and sessions, keep staff details in our existing table and test which records each role can read. Explain any need for a new package, table or route before adding it.
 
+Use `mistri plan` (Preview) for short descriptions of the task. The observer MCP tool `plan` accepts `{ "request": "staff login" }`. An ACP session accepts `/plan staff login`. Both consult the installed catalog without loading the App.
 The same guide is available offline. In versions that include `builtins`, the CLI accepts `auth`, `authentication` and `login` as aliases for `sign-in`.
 
 | Where the agent works | Find a feature | Read the login guide |
@@ -77,8 +78,9 @@ Build a mistri App for [users, records and first complete journey].
 Use the mistri skill in this project, and the mistri installed here
 (npx @mistriwork/mistri). Look up keys with npx @mistriwork/mistri docs <topic>.
 
-Before proposing a schema or dependencies, check the existing App and read
-npx @mistriwork/mistri docs builtins. If this version lacks the guide, search
+Before proposing a schema or dependencies, check the existing App. If the
+installed CLI supports it, run npx @mistriwork/mistri plan "<task>" --json.
+Review the suggestions with npx @mistriwork/mistri docs builtins. If this version lacks the guide, search
 with npx @mistriwork/mistri docs --search <words>. Name the feature
 and guide you checked and what still needs custom code. For login, read
 npx @mistriwork/mistri docs sign-in and use App auth for accounts and sessions.

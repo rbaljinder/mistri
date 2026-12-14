@@ -14,7 +14,7 @@ import { typesForSchema } from './typegen.js';
 // Keep the lookup available even in projects that haven't installed the agent skill.
 export const agentReadme = [
   'Working with a coding agent? Run `npx @mistriwork/mistri agent init` to install the project instructions.',
-  'Before adding tables, routes or packages, check `npx @mistriwork/mistri docs builtins` and name what you can reuse.',
+  'Run `npx @mistriwork/mistri plan "<request>"` and check `npx @mistriwork/mistri docs builtins` before adding tables, routes or packages.',
   'For user login and sessions, start with `npx @mistriwork/mistri docs sign-in`.',
   '',
 ];

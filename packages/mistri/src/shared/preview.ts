@@ -21,6 +21,7 @@ export const PREVIEW_EXPORTS: readonly string[] = [];
 
 /** CLI commands and flags that are Preview, as the inventory names them. */
 export const PREVIEW_CLI: readonly string[] = [
+  'command plan', // Offline feature planning and its JSON shape are in Preview.
   'command deploy', // the Cloudflare / Cloud Run / ECS roll (`@mistriwork/cloudflare` is Preview with it): stays Preview until live cloud credentials exercise Cloud Run and ECS end-to-end
 ];
 

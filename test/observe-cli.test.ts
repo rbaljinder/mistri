@@ -120,6 +120,7 @@ test('a start without --dev has no observer; with --dev it is found, and speaks 
         { jsonrpc: '2.0', id: 2, method: 'tools/list' },
         { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'list_traces', arguments: { route: '/api/schema' } } },
         { jsonrpc: '2.0', id: 4, method: 'resources/read', params: { uri: 'mistri://docs/topic/auth' } },
+        { jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'plan', arguments: { request: 'staff login' } } },
       ]
         .map((message) => JSON.stringify(message))
         .join('\n');
@@ -140,6 +141,7 @@ test('a start without --dev has no observer; with --dev it is found, and speaks 
         answers[1].result.tools.map((tool: { name: string }) => tool.name),
         [
           'check',
+          'plan',
           'recent_errors',
           'list_traces',
           'get_trace',
@@ -158,6 +160,8 @@ test('a start without --dev has no observer; with --dev it is found, and speaks 
           (tool: { name: string; annotations: { readOnlyHint: boolean } }) => tool.annotations.readOnlyHint === (tool.name !== 'check'),
         ),
       );
+      assert.equal(answers[4].result.structuredContent.matches[0].topic, 'sign-in');
+      assert.equal(answers[4].result.structuredContent.inspected, false);
       const listed = answers[2].result.structuredContent;
       assert.ok(
         listed.traces.some((trace: { route: string }) => trace.route === '/api/schema'),

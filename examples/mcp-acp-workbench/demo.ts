@@ -154,6 +154,7 @@ export interface WorkbenchSampleReport {
   readonly acpTurn3Text: string;
   readonly mistriAcpDocsText: string;
   readonly mistriAcpAuthText: string;
+  readonly mistriAcpPlanText: string;
   readonly mistriAcpCheckText: string;
 }
 
@@ -418,6 +419,7 @@ export async function runWorkbenchSample(options: { readonly log?: (line: string
     });
     const cliSession = await mistriAcpClient.newSession({ cwd: REPO_ROOT });
     const docsTurn = await mistriAcpClient.prompt(cliSession.sessionId, '/docs');
+    const planTurn = await mistriAcpClient.prompt(cliSession.sessionId, '/plan staff login');
     const authTurn = await mistriAcpClient.prompt(cliSession.sessionId, '/docs auth');
     const checkTurn = await mistriAcpClient.prompt(cliSession.sessionId, '/check');
     await mistriAcpClient.close();
@@ -439,6 +441,7 @@ export async function runWorkbenchSample(options: { readonly log?: (line: string
       acpTurn3Text: turn3.text,
       mistriAcpDocsText: docsTurn.text,
       mistriAcpAuthText: authTurn.text,
+      mistriAcpPlanText: planTurn.text,
       mistriAcpCheckText: checkTurn.text,
     };
   } finally {

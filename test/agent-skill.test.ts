@@ -179,6 +179,7 @@ describe('the agent skill', () => {
     assert.ok(!fields.compatibility || fields.compatibility.length <= 500);
     const body = text.slice(front![0].length);
     const beforeScaffold = body.split('## The loop')[0]!;
+    assert.match(beforeScaffold, /mistri plan/);
     assert.match(beforeScaffold, /mistri docs builtins/);
     assert.match(beforeScaffold, /mistri docs sign-in/);
     assert.ok(body.split('\n').length <= 80, `SKILL.md is ${body.split('\n').length} lines; keep it short and move detail to references/`);
@@ -340,6 +341,7 @@ describe('mistri agent init', () => {
       const block = agents.slice(agents.indexOf('<!-- mistri:skill:start'));
       assert.ok(block.split('\n').length <= 60, `the AGENTS.md block is ${block.split('\n').length} lines; it is a map, keep it at 60`);
       for (const command of [
+        'mistri plan',
         'docs builtins',
         'docs sign-in',
         'schema --brief',

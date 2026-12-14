@@ -6,6 +6,23 @@ keywords: [builtins, built-in, capabilities, agent, authentication, login, permi
 
 Start with the request in the user's words. Check the App's existing configuration and open the matching guide from the installed package. In your plan, name what you'll reuse and what the App still needs to do.
 
+## Plan a feature (Preview)
+
+Run the planner from the project to find guides in the installed version. Try one request or omit it to list the catalog.
+
+```sh
+npx @mistriwork/mistri plan "staff login and password resets"
+npx @mistriwork/mistri plan --json
+```
+
+The first request suggests `auth` and `email`. Mistri handles sessions and reset links. You choose who can sign in, connect a mail service and test which records each person can read.
+
+In a **trusted project**, `npx @mistriwork/mistri plan "login and permissions" --app . --json` loads the App and its commands. It can execute project code. Without `--app`, the planner only consults the offline catalog.
+
+- `schemaVersion` identifies the response format and `mistriVersion` identifies the package. Each item in `matches` names a guide, what to reuse and what to decide.
+- `declared` names a relevant declaration when the planner detects one. A null value means it found no evidence or cannot inspect that feature. The planner does not verify running services, permissions or delivery.
+- The planner matches words and phrases, including suggestions for common requests like a support portal. It splits requests at commas, semicolons, line breaks and “and”. Check `unmatched` with `mistri docs --search <words>`. Review even matched clauses for additional requirements and exclusions.
+
 ## Accounts and permissions
 
 Start with `auth` for sign-in, roles for allowed operations and row policies for individual records.
@@ -13,6 +30,7 @@ Start with `auth` for sign-in, roles for allowed operations and row policies for
 | Request | Start here |
 | --- | --- |
 | "Add login and forgot password" | Configure [sign-in](/docs/sign-in/) in `auth`. Mistri supplies the sign-in screen, accounts and sessions. Connect [email](/docs/email/) for reset links. |
+| "Use passkeys or an authenticator app" | Check [auth options](/docs/dsl-auth/) for `auth.passkey` and `auth.twoFactor`. Review [production identity](/docs/identity-in-production/) for provider policies. |
 | "Use our company login" | Connect the existing [identity provider](/docs/identity-providers/) with OIDC or SAML. If the host app already signed the person in, check [embedded sign-in](/docs/embed-sign-in/). |
 | "Only a manager can approve" | Grant the command to the manager in [roles](/docs/roles/). The server enforces grants even on direct requests. |
 | "Show only my tickets" | Use a [row policy](/docs/row-access/). For separate organizations with memberships, check [tenant Apps](/docs/tenant-apps/). |

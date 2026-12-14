@@ -32,6 +32,7 @@ const DEFAULT_TOP_LEVEL_COMMANDS: readonly string[] = [
   'migrate',
   'observe',
   'perf',
+  'plan',
   'policy',
   'schema',
   'secrets',
