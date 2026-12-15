@@ -19,7 +19,8 @@ export async function runTestMaintenance<T>(
   environment: Record<string, string> = {},
   allowedHosts: readonly string[] = [],
 ): Promise<T> {
-  const built = fileURLToPath(new URL('./maintenanceWorker.js', import.meta.url));
+  const bundle = fileURLToPath(new URL('../cli/bundle/maintenanceWorker.mjs', import.meta.url));
+  const built = existsSync(bundle) ? bundle : fileURLToPath(new URL('./maintenanceWorker.js', import.meta.url));
   const source = !existsSync(built);
   const guard = new URL(source ? './networkGuard.ts' : './networkGuard.js', import.meta.url).href;
   const home = await mkdtemp(join(tmpdir(), 'mistri-maintenance-'));

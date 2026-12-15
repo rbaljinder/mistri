@@ -224,6 +224,8 @@ await build({
         mistriMain: ENTRY,
         // The simulator and user workflow must share the declaration registry.
         simulationWorker: resolve(SERVER_DIST, 'cli/simulationWorker.js'),
+        // The validation subprocess must recognize the same command brands as the installed App.
+        maintenanceWorker: resolve(SERVER_DIST, 'testing/maintenanceWorker.js'),
         ...Object.fromEntries(SERVER_ENTRIES.map((name) => [name, resolve(SERVER_DIST, `${name}.js`)])),
       },
       external(id) {
