@@ -1,0 +1,119 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { gzipSync } from 'node:zlib';
+
+function point(ms: number, metric: string, value: number, operation = 'feed_latest', phase = 'load') {
+  return { type: 'Point', metric, data: { time: new Date(ms).toISOString(), value, tags: { phase, operation } } };
+}
+
+function request(ms: number, duration: number, operation?: string, failed = false) {
+  const timing = point(ms, 'http_req_duration', duration, operation);
+  return [
+    point(ms, 'http_req_failed', Number(failed), operation),
+    { ...timing, data: { ...timing.data, tags: { ...timing.data.tags, status: failed ? '503' : '200' } } },
+  ];
+}
+
+function analyze(points: unknown[], gzip = false) {
+  const dir = mkdtempSync(join(tmpdir(), 'chirper-'));
+  try {
+    const path = join(dir, gzip ? 'samples.json.gz' : 'samples.json');
+    const body = points.map((p) => JSON.stringify(p)).join('\n');
+    writeFileSync(path, gzip ? gzipSync(body) : body);
+    return JSON.parse(execFileSync(process.execPath, ['benchmarks/chirper/analyze.mjs', path], { encoding: 'utf8', stdio: 'pipe' }));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('Chirper separates full-run latency from peak throughput, including the last partial window', () => {
+  const result = analyze(
+    [
+      point(0, 'http_req_duration', 9999, 'setup_feed', 'setup'),
+      ...request(21000, 100, 'chirp_detail'),
+      ...request(1000, 1),
+      ...request(2000, 2),
+      ...request(11000, 3),
+    ],
+    true,
+  );
+  assert.equal(result.bestWindowStartSec, 0);
+  assert.equal(result.bestRps, 0.2);
+  assert.equal(result.byWindow[0].p99Ms, 1.99);
+  assert.equal(result.byWindow[2].full, false);
+  assert.equal(result.samples, 4);
+  assert.equal(result.p50Ms, 2.5);
+  assert.equal(result.p95Ms, 85.45);
+  assert.equal(result.p99Ms, 97.09);
+  assert.equal(result.byOperation.chirp_detail.maxMs, 100);
+  assert.equal(result.byOperation.feed_latest.samples, 3);
+});
+
+test('Chirper excludes drops, failed HTTP requests and failed checks from clean peak eligibility', () => {
+  const dirty = [
+    ...request(0, 4),
+    ...request(1000, 5),
+    point(5000, 'dropped_iterations', 2, '', ''),
+    ...request(10000, 6),
+    ...request(11000, 7, 'chirp_detail', true),
+    ...request(20000, 8),
+    point(21000, 'checks', 0),
+    ...request(30000, 9),
+  ];
+  const result = analyze(dirty);
+  assert.equal(result.totalDropped, 2);
+  assert.equal(result.totalFail, 1);
+  assert.equal(result.totalCheckFail, 1);
+  assert.equal(result.bestRps, null);
+  assert.equal(result.bestWindowStartSec, null);
+  assert.equal(result.samples, 6);
+  assert.equal(result.byStatus['503'].samples, 1);
+  assert.equal(result.byStatus['503'].p99Ms, 7);
+  assert.equal(result.byStatus['200'].samples, 5);
+  assert.equal(analyze([...dirty, ...request(40000, 10)]).bestWindowStartSec, 30);
+});
+
+test('Chirper rejects files without load-phase HTTP timings', () => {
+  assert.throws(() => analyze([point(0, 'http_req_duration', 50, 'setup_feed', 'setup')]), /No load-phase HTTP durations/);
+});
+
+test('a short SSR run has latency even without a qualifying peak window', () => {
+  const result = analyze([...request(500, 4, 'ssr_feed'), ...request(600, 20, 'ssr_detail')]);
+  assert.equal(result.bestRps, null);
+  assert.equal(result.p50Ms, 12);
+  assert.equal(result.byOperation.ssr_feed.samples, 1);
+  assert.equal(result.byOperation.ssr_detail.p99Ms, 20);
+});
+
+test('Chirper refuses missing outcomes and invalid durations', () => {
+  assert.throws(() => analyze([point(0, 'http_req_duration', 1)]), /Mismatched k6/);
+  assert.throws(() => analyze(request(0, -1)), /Invalid k6 http_req_duration/);
+});
+
+test('a failed k6 command cannot publish a previous run as a fresh result', { skip: process.platform === 'win32' }, (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'chirper-run-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const out = join(dir, 'results', 'fixture-steady');
+  mkdirSync(out, { recursive: true });
+  writeFileSync(join(out, 'analysis.json'), '{}');
+  writeFileSync(join(out, 'contention.json'), '{}');
+  writeFileSync(join(out, 'samples.json.gz'), gzipSync('old'));
+  copyFileSync('benchmarks/chirper/run-one.sh', join(dir, 'run-one.sh'));
+  writeFileSync(join(dir, 'monitor.sh'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  // Exercise the runner even on CI hosts where CPU 1 is unavailable.
+  writeFileSync(join(dir, 'taskset'), '#!/bin/sh\nshift 2\nexec "$@"\n', { mode: 0o755 });
+  writeFileSync(join(dir, 'k6'), '#!/bin/sh\nexit 17\n', { mode: 0o755 });
+  const result = spawnSync('bash', ['run-one.sh', 'fixture', 'mistri-api', 'http://localhost', '1', 'steady', '50', '50', '45s'], {
+    cwd: dir,
+    encoding: 'utf8',
+    env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, K6_BIN: join(dir, 'k6') },
+  });
+  assert.equal(result.status, 17, result.stderr);
+  assert.equal(existsSync(join(out, 'analysis.json')), false);
+  assert.equal(existsSync(join(out, 'contention.json')), false);
+  assert.equal(existsSync(join(out, 'samples.json.gz')), true);
+});

@@ -1,4 +1,4 @@
-# Chirper API Benchmark Suite
+# Chirper API and SSR Benchmark Suite
 
 Reproducible head-to-head benchmark comparing **Mistri** (App API and `/api/view/run`) against minimal equivalent **Next.js 16**, **TanStack Start (Nitro)**, **Fastify 5**, and **Laravel Rust** apps on an identical live PostgreSQL 16 workload.
 
@@ -16,7 +16,21 @@ Adapted directly from [`laravel/laravel-framework-benchmarking-2026`](https://gi
   - `steady`: constant `50 RPS` for `45s`
   - `ramp`: linear ramp `50 -> 2500 RPS` over `120s`
 - **CPU isolation:** Server pinned to **1 vCPU** (`taskset -c 0`); k6 load generator pinned to a separate core (`taskset -c 1`); HTTP compression disabled (`encoding=identity`); every response parsed and validated row-by-row in k6.
-- **Peak RPS definition (`analyze.mjs`):** Highest sustained 10-second full window with `0` HTTP errors and `0` k6 check failures.
+- **Latency** comes from every load-phase `http_req_duration` sample, including failures, early traffic and the final partial window. Setup requests are excluded. The analyzer reports the sample count, p50, p95, p99 and maximum in milliseconds for the entire run, each operation, each HTTP status and each 10-second window.
+- **Clean peak RPS** is the highest success rate in a full, non-overlapping 10-second window with no HTTP errors, failed checks or dropped iterations. Windows start at the earliest load sample. The peak is `null` if no window qualifies.
+
+### Reading a result
+
+`run-one.sh` writes `results/<name>-<profile>/analysis.json` after k6 and the analyzer succeed. If a rerun fails, the runner exits nonzero and removes the stale summary. The last successful sample file stays in place.
+
+Compare top-level `p99Ms` across repeated steady runs. Use `byWindow` to see when spikes occurred and `byOperation` to distinguish feed and detail requests. On overloaded runs compare `byStatus["200"]` with `byStatus["503"]` to see whether fast rejections are pulling the overall median down. A 200 response can still fail a content check. On a ramp, the top-level percentiles include any overload period. Match `bestWindowStartSec` to `byWindow[].startSec` for latency at the clean peak.
+
+The reference tables below predate this change. The earlier analyzer reported percentiles from the busiest qualifying window and could fall back to a window with errors. Reanalyze saved samples before comparing historical and current runs.
+
+```bash
+node benchmarks/chirper/analyze.mjs benchmarks/chirper/results/mistri-api-steady/samples.json.gz \
+  benchmarks/chirper/results/mistri-api-steady/proc.csv
+```
 
 ## API Reference Results (1 vCPU Linux VM, Node 24.23, PostgreSQL 16, Mistri Wave 4)
 
@@ -82,7 +96,7 @@ until docker exec chirper-pg pg_isready -U bench -d chirper >/dev/null 2>&1; do 
 docker exec -i chirper-pg psql -U bench -d chirper < benchmarks/chirper/schema.sql
 ```
 
-### 2. Run Mistri (App API)
+### 2a. Run Mistri (App API)
 
 ```bash
 node --conditions=mistri-built benchmarks/chirper/setup-mistri.mjs
@@ -94,11 +108,64 @@ MISTRI_OPEN=0 MISTRI_WORKERS=1 BETTER_AUTH_SECRET=bench-chirper-secret-at-least-
   --config benchmarks/chirper/mistri/mistri.json \
   --port 43340 &
 PID=$!
+curl --retry 20 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:43340/readyz || exit 1
 
 ./benchmarks/chirper/run-one.sh mistri-api mistri-api http://127.0.0.1:43340 "$PID" steady 50 50 45s "$TOKEN" identity
 ./benchmarks/chirper/run-one.sh mistri-api mistri-api http://127.0.0.1:43340 "$PID" ramp 50 2500 120s "$TOKEN" identity
 kill -INT "$PID"
 ```
+
+### 2b. Run Mistri dynamic views
+
+Use the public fixture for the `/api/view/run` workload. After stopping the App API server, run the same steady and ramp profiles.
+
+```bash
+MISTRI_OPEN=0 MISTRI_WORKERS=1 BETTER_AUTH_SECRET=bench-chirper-secret-at-least-thirty-two-characters-long \
+  taskset -c 0 node --conditions=mistri-built packages/mistri/dist/server/index.js \
+  --app benchmarks/chirper/mistri-public/app \
+  --config benchmarks/chirper/mistri-public/mistri.json \
+  --port 43340 &
+PID=$!
+curl --retry 20 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:43340/readyz || exit 1
+
+./benchmarks/chirper/run-one.sh mistri-run mistri-run http://127.0.0.1:43340 "$PID" steady 50 50 45s "" identity
+./benchmarks/chirper/run-one.sh mistri-run mistri-run http://127.0.0.1:43340 "$PID" ramp 50 2500 120s "" identity
+kill -INT "$PID"
+```
+
+### 2c. Measure signed-in views
+
+This fixture requires a session to read the same tables as the public view benchmark. Use a fresh, disposable configuration directory and bind only to loopback. Email registration is open in this fixture. Sessions live in SQLite under the temporary directory, while the business data lives in the same PostgreSQL database as before.
+
+```bash
+(
+  set -eu
+  scratch=$(mktemp -d)
+  XDG_CONFIG_HOME="$scratch" MISTRI_OPEN=0 MISTRI_WORKERS=1 BETTER_AUTH_SECRET=bench-chirper-secret-at-least-thirty-two-characters-long \
+    taskset -c 0 node --conditions=mistri-built packages/mistri/dist/server/index.js \
+    --app benchmarks/chirper/mistri-session/app \
+    --config benchmarks/chirper/mistri-public/mistri.json \
+    --host 127.0.0.1 --port 43340 &
+  PID=$!
+  trap 'kill -INT "$PID" 2>/dev/null || true; wait "$PID" || true; rm -rf "$scratch"' EXIT
+  curl --retry 20 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:43340/readyz
+  BENCH_SCRIPT=bench-session.js ./benchmarks/chirper/run-one.sh signed-in mistri-run http://127.0.0.1:43340 "$PID" steady 60 60 20s "" identity
+)
+```
+
+Setup verifies an anonymous refusal, registers one random reader and checks the session identity. All virtual users share that reader's session for the trial. Setup traffic is excluded from load percentiles. This measures repeated authenticated reads. It does not measure login throughput or distinct concurrent users.
+
+### Optional concurrent writes and background work
+
+Repeat a trial with `CHIRPER_CONTENTION=1` and a different result name. For example, change the last command inside the subshell above to
+
+```bash
+CHIRPER_CONTENTION=1 BENCH_SCRIPT=bench-session.js ./benchmarks/chirper/run-one.sh signed-in-mixed mistri-run http://127.0.0.1:43340 "$PID" steady 60 60 20s "" identity
+```
+
+The same switch works with the App API, public views and both SSR workloads. Use only the disposable PostgreSQL instance from step 1 on port 54329. Two independent SQL clients increment counters for the ten authors, waiting 20 ms after each commit. Every 100 ms after finishing its previous pass, a background SQL job counts chirps per author and reconciles the counters. The launcher creates a uniquely named table for the trial and drops it on exit. The authors and chirps stay unchanged.
+
+`contention.json` records commits per writer, background passes, updates processed during the run and the total after draining. Counts cover k6 setup through process exit. Reconciliation must match committed writes. Compare these counts alongside HTTP errors, content checks, dropped iterations and latency. The writers and reconciler share the load generator CPU with k6. They exercise PostgreSQL contention outside Mistri's command and job runners, with no page invalidation from the writes.
 
 ### 3. Run Next.js 16 / TanStack Start / Fastify 5
 
