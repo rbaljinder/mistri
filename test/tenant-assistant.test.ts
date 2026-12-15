@@ -340,11 +340,12 @@ for (const { dialect, skip } of TENANT_DIALECTS) {
     const north = await h.lease(sam, 'north'),
       south = await h.lease(sam, 'south');
     const cited = async (lease: typeof north) => {
+      const start = requests.length;
       const asked = await h.assistant(sam, lease, '/api/assistant/turn', { text: 'which leads', mode: 'ask' });
       assert.equal(asked.status, 200, JSON.stringify(asked.body));
       const [read] = of(asked.events, 'query');
       assert.equal(read?.q, 'lead', JSON.stringify(asked.events));
-      return { said: JSON.stringify(read.evidence), sent: JSON.stringify(requests.at(-1)!.messages) };
+      return { said: JSON.stringify(read.evidence), sent: JSON.stringify(requests.slice(start)) };
     };
     const inNorth = await cited(north);
     assert.match(inNorth.said, /North lead/);
@@ -361,6 +362,8 @@ for (const { dialect, skip } of TENANT_DIALECTS) {
     applied(await h.setSwitch('north', true));
     const north = await h.lease(sam, 'north');
     assert.equal((await h.assistant(sam, north, '/api/assistant/turn', { text: 'show me the leads' })).status, 200);
+    const sent = h.requests.length;
+    assert.ok(sent > 0);
     const [{ version: membershipVersion }] = await f.rows(`SELECT version FROM "${TENANT_TABLES.membership}" WHERE id = ?`, ['north-sam']);
     await f.maintenance(async (admin) => {
       await admin.putMembership({
@@ -375,6 +378,7 @@ for (const { dialect, skip } of TENANT_DIALECTS) {
     });
     assert.equal((await h.assistant(sam, north, '/api/assistant/turn', { text: 'show me the leads' })).status, 403);
     assert.equal((await h.assistant(sam, north, '/api/assistant')).status, 403);
+    assert.equal(h.requests.length, sent, 'revocation must stop the turn before sending any messages to the provider');
   });
 
   test(

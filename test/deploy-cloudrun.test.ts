@@ -244,6 +244,19 @@ test('cloudrun plan refuses placeholder project, minInstances=0, shutdown >= 10s
   assert.match(text, /cpuAlwaysAllocated is false/);
 });
 
+test('cloudrun rejects a healthy endpoint serving the wrong build after a push', async () => {
+  await run(['init', 'cloudrun', '--app', 'apps/shop', '--config', 'mistri.json']);
+  configureCloudRun();
+  const rows: DeployRow[] = [];
+  const stale = JSON.stringify({ status: 'ok', deploy: '10000000-0000-0000-0000-000000000001', build: 'previous' });
+  const result = await run(['--yes'], { readyz: [{ status: 200, headers: {}, body: stale }] }, rows);
+  assert.equal(result.code, 1);
+  assert.equal(rows[0].result, 'failed');
+  assert.match(rows[0].note ?? '', /never reported the new fingerprint/);
+  assert.match(rows[0].note ?? '', /mistri deploy verify/);
+  assert.ok(result.calls.filter((call) => call.endsWith('/readyz')).length > 1);
+});
+
 test('cloudrun full deploy builds, migrates, pushes linux/amd64 image, deploys revision, verifies /readyz, and records ledger', async () => {
   await run(['init', 'cloudrun', '--app', 'apps/shop', '--config', 'mistri.json']);
   configureCloudRun();
