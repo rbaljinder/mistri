@@ -98,6 +98,7 @@ test('Postgres pool creation is lazy, coalesced by role, and bounded', async () 
   assert.equal(first, second);
   assert.equal(loads(), 1);
   assert.equal(pools.length, 1);
+  assert.equal(pools[0].clients.length, 0);
   await Promise.all([first.query('SELECT 1'), second.query('SELECT 2')]);
   await manager.withWriteClient(async (client) => {
     await client.query('UPDATE item SET name = name');
@@ -123,6 +124,74 @@ test('Postgres pool creation is lazy, coalesced by role, and bounded', async () 
     'UPDATE item SET name = name',
   ]);
   await manager.close();
+});
+
+test('Postgres prewarms the primary read pool once and leaves writers and replica readers lazy', async () => {
+  const { module, pools } = fixture();
+  const manager = new PgConnectionManager('postgres://db/app', undefined, async () => module, {
+    readers: 4,
+    prewarmReaders: 3,
+    replicas: ['postgres://replica/app'],
+  });
+  try {
+    assert.equal(pools.length, 0);
+    await Promise.all([manager.read(), manager.read()]);
+    await manager.read();
+    assert.equal(pools.length, 1);
+    assert.equal(pools[0].clients.length, 3);
+    for (const client of pools[0].clients) {
+      assert.match(client.statements[0], /default_transaction_read_only/);
+      assert.deepEqual(client.releases, [undefined]);
+    }
+    await manager.withWriteClient(async () => {});
+    await manager.onHealthyReplicas(async () => {});
+    assert.deepEqual(
+      pools.map((pool) => pool.clients.length),
+      [3, 1, 1],
+    );
+  } finally {
+    await manager.close();
+  }
+  assert.deepEqual(
+    pools.map((pool) => pool.endCalls),
+    [1, 1, 1],
+  );
+});
+
+test('Postgres prewarming respects the effective reader count', () => {
+  for (const prewarmReaders of [-1, 1.5, 3, NaN]) {
+    assert.throws(
+      () => new PgConnectionManager('postgres://db/app', undefined, undefined, { readers: 2, prewarmReaders }),
+      /prewarmReaders/,
+    );
+  }
+});
+
+test('a failed speculative checkout releases the others and the next read still uses the pool', async (t) => {
+  const warn = t.mock.method(console, 'warn', () => {});
+  const { module, pools } = fixture();
+  class PartialPool extends module.Pool {
+    attempts = 0;
+    override async connect() {
+      if (++this.attempts === 2) throw new Error('private driver details');
+      return super.connect();
+    }
+  }
+  const manager = new PgConnectionManager('postgres://db/app', undefined, async () => ({ Pool: PartialPool }), { prewarmReaders: 3 });
+  try {
+    const reader = await manager.read();
+    assert.deepEqual(
+      pools[0].clients.map((client) => client.releases),
+      [[undefined], [undefined]],
+    );
+    assert.equal(warn.mock.callCount(), 1);
+    assert.match(String(warn.mock.calls[0].arguments[0]), /could not prewarm 1 of 3/);
+    assert.doesNotMatch(String(warn.mock.calls[0].arguments), /private driver/);
+    await reader.query('SELECT 1');
+    assert.deepEqual(pools[0].clients[2].releases, [false]);
+  } finally {
+    await manager.close();
+  }
 });
 
 test('Postgres leases release once on success and destroy on callback failure', async () => {
@@ -191,6 +260,32 @@ test('Postgres shutdown cannot reopen pools after an in-flight module load', asy
   await assert.rejects(
     manager.withWriteClient(async () => {}),
     /closed/,
+  );
+});
+
+test('shutdown during prewarming waits for all concurrent dials and releases each client', async () => {
+  const { module, pools } = fixture();
+  const gate = deferred<void>();
+  const started = deferred<void>();
+  class SlowPool extends module.Pool {
+    attempts = 0;
+    override async connect() {
+      if (++this.attempts === 3) started.resolve();
+      await gate.promise;
+      return super.connect();
+    }
+  }
+  const manager = new PgConnectionManager('postgres://db/app', undefined, async () => ({ Pool: SlowPool }), { prewarmReaders: 3 });
+  const opening = assert.rejects(manager.read(), /closed/);
+  await started.promise;
+  const closing = manager.close();
+  assert.equal(pools[0].endCalls, 0);
+  gate.resolve();
+  await Promise.all([opening, closing]);
+  assert.equal(pools[0].endCalls, 1);
+  assert.deepEqual(
+    pools[0].clients.map((client) => client.releases),
+    [[undefined], [undefined], [undefined]],
   );
 });
 

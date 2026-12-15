@@ -35,6 +35,11 @@ function addDuration(groups, key, ms) {
 // anchor the windows to the earliest load point, excluding setup requests.
 const points = [];
 const metrics = new Set(['http_req_duration', 'http_req_failed', 'checks', 'dropped_iterations']);
+const httpPhases = new Map(
+  ['blocked', 'connecting', 'tls_handshaking', 'sending', 'waiting', 'receiving'].map((phase) => [`http_req_${phase}`, phase]),
+);
+const phases = new Map();
+const iterations = [];
 let startMs = Infinity;
 let endMs = -Infinity;
 const input = createReadStream(samplesPath);
@@ -50,9 +55,20 @@ for await (const line of rl) {
   if (!Number.isFinite(time)) throw new Error('Invalid k6 timestamp');
   startMs = Math.min(startMs, time);
   endMs = Math.max(endMs, time);
-  if (!metrics.has(metric)) continue;
+  const phase = httpPhases.get(metric);
+  if (!metrics.has(metric) && !phase && metric !== 'iteration_duration') continue;
   const { value, tags } = data;
   if (!Number.isFinite(value) || value < 0) throw new Error(`Invalid k6 ${metric} value`);
+  // Keep the numeric samples only. These distributions overlap and k6
+  // doesn't supply a unique request ID to join them across metrics.
+  if (phase) {
+    addDuration(phases, phase, value);
+    continue;
+  }
+  if (metric === 'iteration_duration') {
+    iterations.push(value);
+    continue;
+  }
   if (metric === 'checks' && value !== 0) continue;
   points.push({ time, metric, value, operation: tags?.operation, status: tags?.status });
 }
@@ -138,6 +154,8 @@ const result = {
   durationSec: +((endMs - startMs) / 1000).toFixed(1),
   byOperation: groupLatency(operations),
   byStatus: groupLatency(statuses),
+  byHttpPhase: groupLatency(phases),
+  iteration: latency(iterations),
   byWindow,
 };
 

@@ -22,6 +22,10 @@ Adapted directly from [`laravel/laravel-framework-benchmarking-2026`](https://gi
 
 ### Reading a result
 
+`iteration` measures the whole k6 load iteration. Each Chirper iteration makes one HTTP request, so this also captures connection setup, script work and response checks. It starts when the virtual user runs. Check `totalDropped` separately for scheduled iterations that never ran.
+
+`byHttpPhase` reports independent k6 timing distributions in milliseconds. Check `waiting` for time from sending the request to the first response byte, including network and server queueing, then `receiving` for body transfer. A high `waiting` value alone cannot distinguish application work from time spent waiting for the server to accept the socket. `http_req_duration` includes sending, waiting and receiving. Connection setup is separate. The `blocked` interval can include `connecting` and `tls_handshaking`. The slowest samples in different phases can belong to different requests, so do not add the percentiles.
+
 `run-one.sh` writes `results/<name>-<profile>/analysis.json` after k6 and the analyzer succeed. If a rerun fails, the runner exits nonzero and removes the stale summary. The last successful sample file stays in place.
 
 Compare top-level `p99Ms` across repeated steady runs. Use `byWindow` to see when spikes occurred and `byOperation` to distinguish feed and detail requests. On overloaded runs compare `byStatus["200"]` with `byStatus["503"]` to see whether fast rejections are pulling the overall median down. A 200 response can still fail a content check. On a ramp, the top-level percentiles include any overload period. Match `bestWindowStartSec` to `byWindow[].startSec` for latency at the clean peak.

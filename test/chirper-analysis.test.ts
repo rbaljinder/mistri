@@ -53,6 +53,41 @@ test('Chirper separates full-run latency from peak throughput, including the las
   assert.equal(result.byOperation.feed_latest.samples, 3);
 });
 
+test('Chirper reports separate k6 timing distributions without counting setup or summing overlapping phases', () => {
+  const result = analyze(
+    [
+      point(400, 'http_req_waiting', 90),
+      point(410, 'iteration_duration', 125),
+      point(0, 'iteration_duration', 500, 'setup_feed', 'setup'),
+      point(201, 'iteration_duration', 25),
+      point(400, 'http_req_receiving', 8),
+      point(400, 'http_req_connecting', 12),
+      point(400, 'http_req_blocked', 15),
+      point(400, 'http_req_sending', 2),
+      point(400, 'http_req_tls_handshaking', 1),
+      point(0, 'http_req_waiting', 500, 'setup_feed', 'setup'),
+      ...request(400, 100),
+      ...request(200, 20),
+      point(200, 'http_req_waiting', 10),
+    ],
+    true,
+  );
+  assert.deepEqual(result.byHttpPhase.waiting, { samples: 2, p50Ms: 50, p95Ms: 86, p99Ms: 89.2, maxMs: 90 });
+  assert.equal(result.byHttpPhase.blocked.maxMs, 15);
+  assert.equal(result.byHttpPhase.connecting.maxMs, 12);
+  assert.equal(result.byHttpPhase.tls_handshaking.maxMs, 1);
+  assert.equal(result.byHttpPhase.sending.maxMs, 2);
+  assert.equal(result.byHttpPhase.receiving.maxMs, 8);
+  assert.equal(result.maxMs, 100);
+  assert.equal(result.iteration.samples, 2);
+  assert.equal(result.iteration.maxMs, 125);
+  assert.equal(result.iteration.p50Ms, 75);
+  assert.equal(analyze(request(200, 20)).iteration.p99Ms, null);
+  assert.equal(result.samples, 2);
+  assert.deepEqual(analyze(request(200, 20)).byHttpPhase, {});
+  assert.throws(() => analyze([...request(200, 20), point(200, 'http_req_waiting', -1)]), /Invalid k6 http_req_waiting/);
+});
+
 test('Chirper distinguishes bursts of sends from simultaneous completions', () => {
   const together = analyze([...request(600, 100), ...request(600, 200), ...request(600, 300)]);
   assert.equal(together.peakStartsPer100Ms, 1);

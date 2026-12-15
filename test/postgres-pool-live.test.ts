@@ -75,6 +75,19 @@ after(async () => {
   }
 });
 
+test('prewarmed PostgreSQL readers are ready and reusable before the first application query', { skip }, async () => {
+  const manager = new PgConnectionManager(LIVE!, undefined, undefined, { readers: 3, prewarmReaders: 3 });
+  try {
+    const db = await manager.read();
+    assert.equal(manager.stats()[0].open, 3);
+    const ids = await Promise.all(Array.from({ length: 3 }, () => scalar(db, 'SELECT pg_backend_pid()')));
+    assert.equal(new Set(ids).size, 3);
+    assert.equal(manager.stats()[0].open, 3);
+  } finally {
+    await manager.close();
+  }
+});
+
 async function concurrentReads(readers: number): Promise<{ elapsed: number; stats: ReturnType<PgConnectionManager['stats']>[number] }> {
   const manager = new PgConnectionManager(LIVE!, undefined, undefined, { readers });
   try {
@@ -129,8 +142,9 @@ test("a connection's configured pool reaches the operator's capacity read, by po
   const registry = new Registry();
   registry.onWarning = () => {};
   try {
-    const added = registry.add({ name: 'live', url: LIVE!, schemas: [FIXTURE], pool: { read: 2 }, source: 'config' });
+    const added = registry.add({ name: 'live', url: LIVE!, schemas: [FIXTURE], pool: { read: 2, prewarmReaders: 2 }, source: 'config' });
     const { adapter } = await registry.open(added.id);
+    assert.equal(adapter.poolStats?.()[0].open, 2);
     const counts = await Promise.all(Array.from({ length: 6 }, () => adapter.count(`${FIXTURE}.item`)));
     assert.deepEqual(counts, Array(6).fill(20));
     const [pool] = collectCapacity(registry).pools;
