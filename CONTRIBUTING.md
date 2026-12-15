@@ -124,6 +124,23 @@ that would have caught it, and check it fails before your fix.
 
 ---
 
+## Test the live database adapters
+
+The `multi-db` CI job runs `test/live-adapters.ts` separately from the
+default Node suite. To reproduce it, set `TABLEWALK_TEST_MYSQL` and
+`TABLEWALK_TEST_CLICKHOUSE` to disposable databases using `mysql://` and
+`clickhouse://` URLs. The tests create and drop uniquely named tables.
+ClickHouse needs write access for fixture setup and cleanup only.
+
+```bash
+npm install --no-save mysql2 @duckdb/node-api
+node --import tsx --test test/live-adapters.ts
+```
+
+To run one database locally, pass `--test-name-pattern MySQL` or
+`--test-name-pattern ClickHouse` before the filename. A missing URL for a
+selected test fails the run.
+
 ## Before you open a pull request
 
 ```bash
