@@ -18,6 +18,7 @@ import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
 import { brotliCompressSync, brotliDecompressSync } from 'node:zlib';
+import { PageReadUnavailable } from '../packages/engine/src/shared/pageReadUnavailable.js';
 import { builtClient } from '../packages/engine/src/server/clientHttp.js';
 import { Registry } from '../packages/engine/src/server/connections.js';
 import { setFirstPaintBudget } from '../packages/engine/src/server/http/firstPaint.js';
@@ -288,6 +289,16 @@ export default defineMiddleware({
     const serve = builtClient(distDir);
     const server = http.createServer((req, res) => {
       void (async () => {
+        if (req.url === '/unavailable' || req.url === '/unavailable-static') {
+          const fail = async (): Promise<never> => {
+            throw new PageReadUnavailable();
+          };
+          await serve(req, res, false, {
+            data: async () => ({ block: '', answers: {} }),
+            ...(req.url === '/unavailable' ? { streamPane: fail } : { staticHtml: true, pane: fail }),
+          });
+          return;
+        }
         if (req.url === '/stream-test') {
           await serve(req, res, false, {
             title: 'Stream Built Test',
@@ -329,6 +340,13 @@ export default defineMiddleware({
     const { port } = server.address() as { port: number };
 
     try {
+      for (const path of ['/unavailable', '/unavailable-static']) {
+        const response = await fetch(`http://127.0.0.1:${port}${path}`, { headers: { 'accept-encoding': 'br' } });
+        assert.equal(response.status, 503);
+        assert.equal(response.headers.get('cache-control'), 'no-store');
+        assert.equal(response.headers.get('retry-after'), '1');
+        assert.equal(await response.text(), '');
+      }
       // 1. Streaming SSR through builtClient with brotli + per-request CSP nonce (no unsafe-inline)
       const streamRes = await new Promise<{ status: number; headers: http.IncomingHttpHeaders; body: string }>((resolveRes, reject) => {
         const req = http.get(`http://127.0.0.1:${port}/stream-test`, { headers: { 'accept-encoding': 'br' } }, (res) => {

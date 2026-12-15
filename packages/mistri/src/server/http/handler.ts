@@ -13,7 +13,8 @@
  * row-policy wrapper (`underPolicy`) stays here whole: it is the one piece
  * that sees the reply before the client does.
  */
-import { renderHtmlPage, sendHtmlPage, serveClient, type ShellTitle } from '@mistriwork/engine/server/clientHttp.js';
+import { PageReadUnavailable } from '@mistriwork/engine/shared/pageReadUnavailable.js';
+import { renderHtmlPage, sendHtmlPage, sendPageUnavailable, serveClient, type ShellTitle } from '@mistriwork/engine/server/clientHttp.js';
 import { CLIENT_FILES } from '../clientFiles.js';
 import {
   anonymousLoopback,
@@ -1166,7 +1167,7 @@ async function serveShell(ctx: RequestContext, rewrittenPath?: string): Promise<
             : undefined,
         );
     const cache = publicPageCacheFor(ctx.registry);
-    const result = await cache.getOrRender({
+    const pending = cache.getOrRender({
       key: cacheKey,
       appId: served.id,
       plan: cachePlan,
@@ -1194,6 +1195,11 @@ async function serveShell(ctx: RequestContext, rewrittenPath?: string): Promise<
             : {}),
         }),
     });
+    const result = await pending.catch((error: unknown) => {
+      if (!PageReadUnavailable.is(error)) throw error;
+      return null;
+    });
+    if (result === null) return sendPageUnavailable(res);
     if (result) {
       const options = {
         ...cacheWindowSeconds(cachePlan.policy),

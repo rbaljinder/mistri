@@ -5,7 +5,7 @@
 import { describe, expect, test } from 'vitest';
 import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
 import { parseSsrHydration } from '../../shared/ssrHydration.js';
-import { renderPublic } from './render.js';
+import { renderPublic, renderPublicStream } from './render.js';
 import type { SsrPageInput } from './pageHost.js';
 
 function sampleSsrInput(overrides: Partial<SsrPageInput>): SsrPageInput {
@@ -61,6 +61,70 @@ function sampleSsrInput(overrides: Partial<SsrPageInput>): SsrPageInput {
 }
 
 describe('Wave 3 (v1.15.0): Single-pass Dynamic SSR learned prefetch', () => {
+  test('treats failed hook reads as unavailable on cold and learned requests without hydrating an empty result', async () => {
+    const code = `
+      import * as React from 'react';
+      import { useRows } from '@mistriwork/mistri/ui';
+      export default function Feed() {
+        const { data } = useRows('posts', { show: ['id', 'title'], limit: 4 });
+        return React.createElement('main', null, (data || []).length + ' rows');
+      }
+    `;
+    let reads = 0;
+    let state: string | undefined;
+    const input = sampleSsrInput({
+      code,
+      read: async () => {
+        reads++;
+        return { status: 503, body: {} };
+      },
+      onHydrationState: (json) => {
+        state = json;
+      },
+    });
+    await expect(renderPublic(input)).rejects.toMatchObject({ code: 'MISTRI_PAGE_READ_UNAVAILABLE' });
+    expect(state).toBeUndefined();
+    expect(reads).toBe(1);
+    const empty = sampleSsrInput({
+      code,
+      read: async () => ({
+        status: 200,
+        body: { view: { columns: [{ path: 'id' }, { path: 'title' }] }, columns: ['id', 'title'], rows: [] },
+      }),
+    });
+    expect(await renderPublic(empty)).toContain('0 rows');
+    let opened = false;
+    await expect(
+      renderPublicStream(
+        input,
+        {
+          open: () => {
+            opened = true;
+          },
+          write: () => {},
+        },
+        { nonce: 'test' },
+      ),
+    ).rejects.toMatchObject({
+      code: 'MISTRI_PAGE_READ_UNAVAILABLE',
+    });
+    expect(opened).toBe(false);
+    expect(state).toBeUndefined();
+    expect(reads).toBe(2);
+    expect(await renderPublic(empty)).toContain('0 rows');
+  });
+
+  test('a failed primary record cannot become a missing record', async () => {
+    const input = sampleSsrInput({
+      code: `import * as React from 'react';
+        export default function Detail({record}) { return React.createElement('p', null, record ? 'found' : 'missing'); }`,
+      place: { id: '2' },
+      page: { ...sampleSsrInput({}).page, recordQuery: { from: 'posts', param: 'id', show: ['id', 'title'] } },
+      read: async () => ({ status: 500, body: {} }),
+    });
+    await expect(renderPublic(input)).rejects.toMatchObject({ code: 'MISTRI_PAGE_READ_UNAVAILABLE' });
+  });
+
   test('learns Pass-0 useRows queries and renders warm dynamic requests in one React pass', async () => {
     const g = globalThis as Record<string, unknown>;
     g.__wave3RenderCount = 0;
@@ -167,18 +231,23 @@ describe('Wave 3 (v1.15.0): Single-pass Dynamic SSR learned prefetch', () => {
     expect(html20).toContain('Post #20');
     expect(g.__wave3ParamRenderCount).toBe(1);
 
+    let skippedReads = 0;
     let emptyState: string | undefined;
     const htmlEmpty = await renderPublic(
       sampleSsrInput({
         viewKey: 'post-detail',
         code: pageCode,
         place: { id: '30', mode: 'empty' },
-        read,
+        read: async () => {
+          skippedReads++;
+          return { status: 503, body: {} };
+        },
         onHydrationState: (json) => {
           emptyState = json;
         },
       }),
     );
+    expect(skippedReads).toBe(1);
     expect(htmlEmpty).toContain('empty');
     expect(emptyState).toBeUndefined();
     delete g.__wave3ParamRenderCount;

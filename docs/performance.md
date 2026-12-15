@@ -195,6 +195,23 @@ unintended statement fails a test.
 | `--max-error-rate` | 0 | 0–1 |
 | `--production` | off | the built `dist/` server and client instead of source mode |
 
+## Measuring custom page reads under load
+
+For streaming custom pages, the server waits for the reads needed to open
+the content pane before sending HTTP 200. This can add database time to the
+first byte. Subsequent Suspense boundaries still stream as they resolve.
+Measure both the first byte and the complete response.
+
+If a required SSR read returns a server error or page preparation times out,
+the page returns HTTP 503 with `Cache-Control: no-store` and `Retry-After: 1`.
+The server skips the cache write. A failed background refresh leaves the
+existing stale page in place until it expires. A successful query with no rows
+can still produce a cacheable empty page.
+
+In load tests, check the expected content as well as the status. Include
+timeouts and dropped iterations in the results. Report each route's p99
+separately so fast cache hits cannot mask slow uncached reads.
+
 ## The web-platform benchmark harness
 
 The benchmark seeds a temporary SQLite database and starts Foundry with

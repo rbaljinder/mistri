@@ -27,6 +27,7 @@
  * under tsx the server loads the same module through Vite (devclient.ts). Never part of
  * the client bundle.
  */
+import { PageReadUnavailable } from '@mistriwork/engine/shared/pageReadUnavailable.js';
 import * as React from 'react';
 import * as JsxRuntime from 'react/jsx-runtime';
 import * as ReactDOM from 'react-dom';
@@ -456,7 +457,7 @@ async function preparePublicPage(input: SsrPageInput, timeoutMs: number): Promis
               ...(spec.limit !== undefined ? { limit: spec.limit } : {}),
             })
             .then((reply) => reply.rows)
-            .catch(() => []);
+            .catch((error) => PageReadUnavailable.fallback(error, []));
         };
         let rowsQueryCacheKey: readonly unknown[] | undefined;
         const loadInitialRows = async (): Promise<unknown> => {
@@ -493,7 +494,9 @@ async function preparePublicPage(input: SsrPageInput, timeoutMs: number): Promis
           return planned[0] ? fetchRowsEntry(planned[0].spec, planned[0]) : [];
         };
         const [initialData, initialRecord, initialRows] = await Promise.all([
-          input.page.loader ? host.load(input.viewKey, input.place, input.page.loader).catch(() => undefined) : Promise.resolve(undefined),
+          input.page.loader
+            ? host.load(input.viewKey, input.place, input.page.loader).catch((error) => PageReadUnavailable.fallback(error, undefined))
+            : Promise.resolve(undefined),
           recQuery && recordLookup !== undefined
             ? recordLookup.natural
               ? host
@@ -506,13 +509,13 @@ async function preparePublicPage(input: SsrPageInput, timeoutMs: number): Promis
                     ...(recQuery.include ? { include: recQuery.include } : {}),
                   })
                   .then((reply) => reply.rows[0] ?? null)
-                  .catch(() => null)
+                  .catch((error) => PageReadUnavailable.fallback(error, null))
               : host
                   .record(recQuery.from, recordLookup.value, recQuery.show, {
                     page: input.viewKey,
                     ...(recQuery.include ? { include: recQuery.include } : {}),
                   })
-                  .catch(() => null)
+                  .catch((error) => PageReadUnavailable.fallback(error, null))
             : Promise.resolve(null),
           loadInitialRows(),
           learnedPlan?.length ? prewarm(learnedPlan) : Promise.resolve(),
@@ -726,6 +729,8 @@ async function preparePublicPage(input: SsrPageInput, timeoutMs: number): Promis
     );
   } catch (error) {
     cleanup();
+    if (controller.signal.aborted && !input.signal?.aborted) throw new PageReadUnavailable();
+    controller.abort();
     throw error;
   }
 }
