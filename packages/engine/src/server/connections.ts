@@ -660,9 +660,10 @@ export class Registry {
         });
         secret = resolved.source;
         warning = resolved.warning;
-        /* A literal URL was checked against its "pool" when the file was
-           read; one that was a reference is only known now. Said rather than
-           refused: the connection still works, on the default pool. */
+        // An environment reference only reveals the database engine after resolution.
+        const prewarmReaders = entry.config.pool?.prewarmReaders;
+        if (prewarmReaders !== undefined && !/^postgres(?:ql)?:\/\//i.test(resolved.url))
+          throw new Error(`"${entry.config.name}" needs a PostgreSQL connection for "pool.prewarmReaders".`);
         if (entry.config.pool && !/^(?:postgres(?:ql)?|mysql|mariadb|mssql|sqlserver):\/\//i.test(resolved.url)) {
           this.onWarning(
             `"${entry.config.name}" has "pool", which sizes PostgreSQL connections; it names another engine, so "pool" has no effect.`,
@@ -689,6 +690,7 @@ export class Registry {
           ...(sharedPool ? { pool: sharedPool } : {}),
           postgres: {
             pipelineReads: true,
+            ...(prewarmReaders !== undefined ? { prewarmReaders } : {}),
             ...(sharedPool ?? {}),
           },
         });
@@ -962,7 +964,7 @@ interface ConfigFile {
     rows?: boolean;
     /** Table → columns never served over the connection (hiddenColumns.ts). */
     hidden?: HiddenColumnRules;
-    /** `{ "read": n, "write": m, "idleSeconds": s, "minIdle": k, "connectTimeoutMs": c, "queryTimeoutMs": q }`: a PostgreSQL connection's pool sizes, idle window and timeouts, checked by poolOf. */
+    /** A connection's pool sizes, warmup, idle window and timeouts, checked by poolOf. */
     pool?: unknown;
     /** Read replicas' URLs, checked by replicasOf. */
     replicas?: unknown;

@@ -27,6 +27,7 @@
  * under tsx the server loads the same module through Vite (devclient.ts). Never part of
  * the client bundle.
  */
+import { PageReadUnavailable } from '@mistriwork/engine/shared/pageReadUnavailable.js';
 import * as React from 'react';
 import * as JsxRuntime from 'react/jsx-runtime';
 import * as ReactDOM from 'react-dom';
@@ -93,7 +94,9 @@ const PREFETCH_PASSES = 2;
 let ssrBaseInstalled = false;
 const ssrSurfacePromises = new Map<string, Promise<unknown>>();
 const ssrResolvedBlocks = new Set<string>();
-const ssrHostModulesCache = new Map<string, Readonly<Record<string, unknown>>>();
+type HostModules = Readonly<Record<string, unknown>>;
+const ssrHostModulesCache = new Map<string, HostModules>();
+const pendingHostModules = new Map<string, Promise<HostModules>>();
 const SSR_HOST_MODULES_CAP = 64;
 const ssrPreloadedLocales = new Set<string>();
 const ssrPrefetchPlans = new Map<string, readonly SsrLearnedPrefetchEntry[]>();
@@ -106,11 +109,23 @@ const OPTIONAL_SURFACES: ReadonlyArray<{ spec: string; file: string; load: () =>
   { spec: '@mistriwork/mistri/views', file: 'views.js', load: () => import('../components/sdk/views.js') },
 ];
 
-async function getSsrHostModules(sources?: readonly string[], cacheKey?: string): Promise<Readonly<Record<string, unknown>>> {
-  if (cacheKey !== undefined) {
-    const cached = ssrHostModulesCache.get(cacheKey);
-    if (cached) return cached;
-  }
+// Concurrent first requests for the same compiled page share module loading.
+// Keep request data, locale and rendering outside the shared promise.
+function getSsrHostModules(sources: readonly string[], cacheKey: string): Promise<HostModules> {
+  const pending = pendingHostModules.get(cacheKey);
+  if (pending) return pending;
+  const loading = loadSsrHostModules(sources)
+    .then((modules) => {
+      if (ssrHostModulesCache.size >= SSR_HOST_MODULES_CAP) ssrHostModulesCache.delete(ssrHostModulesCache.keys().next().value!);
+      ssrHostModulesCache.set(cacheKey, modules);
+      return modules;
+    })
+    .finally(() => pendingHostModules.delete(cacheKey));
+  pendingHostModules.set(cacheKey, loading);
+  return loading;
+}
+
+async function loadSsrHostModules(sources: readonly string[]): Promise<HostModules> {
   if (!ssrBaseInstalled) {
     installSurfaceSeam(mistriSurfaceSeam);
     installShell({ format: () => currentFormat() });
@@ -118,38 +133,38 @@ async function getSsrHostModules(sources?: readonly string[], cacheKey?: string)
     registerPageBlocks(() => import('../components/sdk/blocks.js'));
     ssrBaseInstalled = true;
   }
-  const neededSurfaces = sources
-    ? OPTIONAL_SURFACES.filter((surface) => sources.some((s) => s.includes(surface.spec) || s.includes(surface.file)))
-    : OPTIONAL_SURFACES;
-  const loadedSurfaces = await Promise.all(
-    neededSurfaces.map(async (surface) => {
-      let promise = ssrSurfacePromises.get(surface.spec);
-      if (!promise) {
-        promise = surface.load();
-        ssrSurfacePromises.set(surface.spec, promise);
-        promise.catch(() => {
-          if (ssrSurfacePromises.get(surface.spec) === promise) ssrSurfacePromises.delete(surface.spec);
-        });
-      }
-      return [surface.spec, await promise] as const;
-    }),
-  );
-  const needsAllBlocks = !sources || sources.some((s) => /\*\s+as\s+[A-Za-z_$]/.test(s));
-  await Promise.all(
-    Object.entries(sdkPage).flatMap(([exportName, val]) => {
-      const maybe = val as { ready?: () => Promise<void> } | null;
-      if (typeof maybe?.ready !== 'function' || ssrResolvedBlocks.has(exportName)) return [];
-      if (!needsAllBlocks && !sources!.some((s) => s.includes(exportName))) return [];
-      return [
-        maybe
-          .ready()
-          .then(() => {
-            ssrResolvedBlocks.add(exportName);
-          })
-          .catch(() => undefined),
-      ];
-    }),
-  );
+  const neededSurfaces = OPTIONAL_SURFACES.filter((surface) => sources.some((s) => s.includes(surface.spec) || s.includes(surface.file)));
+  const needsAllBlocks = sources.some((s) => /\*\s+as\s+[A-Za-z_$]/.test(s));
+  const [loadedSurfaces] = await Promise.all([
+    Promise.all(
+      neededSurfaces.map(async (surface) => {
+        let promise = ssrSurfacePromises.get(surface.spec);
+        if (!promise) {
+          promise = surface.load();
+          ssrSurfacePromises.set(surface.spec, promise);
+          promise.catch(() => {
+            if (ssrSurfacePromises.get(surface.spec) === promise) ssrSurfacePromises.delete(surface.spec);
+          });
+        }
+        return [surface.spec, await promise] as const;
+      }),
+    ),
+    Promise.all(
+      Object.entries(sdkPage).flatMap(([exportName, val]) => {
+        const maybe = val as { ready?: () => Promise<void> } | null;
+        if (typeof maybe?.ready !== 'function' || ssrResolvedBlocks.has(exportName)) return [];
+        if (!needsAllBlocks && !sources.some((s) => s.includes(exportName))) return [];
+        return [
+          maybe
+            .ready()
+            .then(() => {
+              ssrResolvedBlocks.add(exportName);
+            })
+            .catch(() => undefined),
+        ];
+      }),
+    ),
+  ]);
   const modules: Record<string, unknown> = {
     react: React,
     'react/jsx-runtime': JsxRuntime,
@@ -158,12 +173,7 @@ async function getSsrHostModules(sources?: readonly string[], cacheKey?: string)
     '@mistriwork/mistri/page': sdkPage,
   };
   for (const [spec, mod] of loadedSurfaces) modules[spec] = mod;
-  const frozen = Object.freeze(modules);
-  if (cacheKey !== undefined) {
-    if (ssrHostModulesCache.size >= SSR_HOST_MODULES_CAP) ssrHostModulesCache.delete(ssrHostModulesCache.keys().next().value!);
-    ssrHostModulesCache.set(cacheKey, frozen);
-  }
-  return frozen;
+  return Object.freeze(modules);
 }
 
 function renderStream(mountJsonText: string, element: ReactNode, signal?: AbortSignal): Promise<string> {
@@ -280,22 +290,23 @@ async function preparePublicPage(input: SsrPageInput, timeoutMs: number): Promis
     return await withMount(mount, () =>
       withFormat(format, async () => {
         if (controller.signal.aborted) throw new Error('The public render was cancelled.');
-        const hostKey = input.layouts?.length
-          ? `${input.app.id}\0${input.viewKey}\0${input.code.length}\0${input.layouts.map((l) => l.id).join(',')}`
-          : `${input.app.id}\0${input.viewKey}\0${input.code.length}`;
+        // A reload can change imports without changing byte length or layout IDs.
+        const pageKey = `${input.app.id}\0${input.viewKey}\0${ssrCodeKey(input.code, input.chunks)}`;
+        const hostKey = input.layouts?.length ? `${pageKey}\0${input.layouts.map((layout) => ssrCodeKey(layout.code)).join(',')}` : pageKey;
         const localeKey = format?.locale ?? '';
         let hostModules = ssrHostModulesCache.get(hostKey);
         const needLocale = !ssrPreloadedLocales.has(localeKey);
         if (!hostModules || needLocale) {
-          const sources = hostModules
-            ? undefined
-            : [
-                input.code,
-                ...(input.layouts ? input.layouts.map((l) => l.code) : []),
-                ...(input.chunks ? Object.values(input.chunks) : []),
-              ];
           const [resolvedHost] = await Promise.all([
-            hostModules ? Promise.resolve(hostModules) : getSsrHostModules(sources, hostKey),
+            hostModules ??
+              getSsrHostModules(
+                [
+                  input.code,
+                  ...(input.layouts ? input.layouts.map((l) => l.code) : []),
+                  ...(input.chunks ? Object.values(input.chunks) : []),
+                ],
+                hostKey,
+              ),
             needLocale
               ? preloadMessageLanguage(format?.locale).then(() => {
                   ssrPreloadedLocales.add(localeKey);
@@ -349,7 +360,7 @@ async function preparePublicPage(input: SsrPageInput, timeoutMs: number): Promis
           mount,
         );
         const placeShape = Object.keys(input.place).sort().join(',');
-        const prefetchPlanKey = `${input.app.id}\0${input.viewKey}\0${ssrCodeKey(input.code, input.chunks)}\0${input.signedIn ? '1' : '0'}\0${placeShape}`;
+        const prefetchPlanKey = `${hostKey}\0${input.signedIn ? '1' : '0'}\0${placeShape}`;
         const learnedPlan = ssrPrefetchPlans.get(prefetchPlanKey);
 
         /* Preload the page's primary loader (`data`), declarative `record`, and/or declarative `rows` in parallel. */
@@ -446,7 +457,7 @@ async function preparePublicPage(input: SsrPageInput, timeoutMs: number): Promis
               ...(spec.limit !== undefined ? { limit: spec.limit } : {}),
             })
             .then((reply) => reply.rows)
-            .catch(() => []);
+            .catch((error) => PageReadUnavailable.fallback(error, []));
         };
         let rowsQueryCacheKey: readonly unknown[] | undefined;
         const loadInitialRows = async (): Promise<unknown> => {
@@ -483,7 +494,9 @@ async function preparePublicPage(input: SsrPageInput, timeoutMs: number): Promis
           return planned[0] ? fetchRowsEntry(planned[0].spec, planned[0]) : [];
         };
         const [initialData, initialRecord, initialRows] = await Promise.all([
-          input.page.loader ? host.load(input.viewKey, input.place, input.page.loader).catch(() => undefined) : Promise.resolve(undefined),
+          input.page.loader
+            ? host.load(input.viewKey, input.place, input.page.loader).catch((error) => PageReadUnavailable.fallback(error, undefined))
+            : Promise.resolve(undefined),
           recQuery && recordLookup !== undefined
             ? recordLookup.natural
               ? host
@@ -496,13 +509,13 @@ async function preparePublicPage(input: SsrPageInput, timeoutMs: number): Promis
                     ...(recQuery.include ? { include: recQuery.include } : {}),
                   })
                   .then((reply) => reply.rows[0] ?? null)
-                  .catch(() => null)
+                  .catch((error) => PageReadUnavailable.fallback(error, null))
               : host
                   .record(recQuery.from, recordLookup.value, recQuery.show, {
                     page: input.viewKey,
                     ...(recQuery.include ? { include: recQuery.include } : {}),
                   })
-                  .catch(() => null)
+                  .catch((error) => PageReadUnavailable.fallback(error, null))
             : Promise.resolve(null),
           loadInitialRows(),
           learnedPlan?.length ? prewarm(learnedPlan) : Promise.resolve(),
@@ -716,6 +729,8 @@ async function preparePublicPage(input: SsrPageInput, timeoutMs: number): Promis
     );
   } catch (error) {
     cleanup();
+    if (controller.signal.aborted && !input.signal?.aborted) throw new PageReadUnavailable();
+    controller.abort();
     throw error;
   }
 }

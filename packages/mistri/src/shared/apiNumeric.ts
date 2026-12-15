@@ -11,10 +11,8 @@ interface NumericCodec<T> {
   readonly encode: (value: unknown) => T;
 }
 
-const MIN_INT64 = -9223372036854775808n,
-  MAX_INT64 = 9223372036854775807n,
-  MIN_SAFE_BIGINT = BigInt(Number.MIN_SAFE_INTEGER),
-  MAX_SAFE_BIGINT = BigInt(Number.MAX_SAFE_INTEGER);
+const MIN_INT64 = '-9223372036854775808',
+  MAX_INT64 = '9223372036854775807';
 const CANONICAL_INTEGER = /^(?:0|[1-9][0-9]*|-[1-9][0-9]*)$(?![\s\S])/;
 const invalidInteger = (): never => {
   throw new TypeError('Expected an exact signed 64-bit integer in the selected representation.');
@@ -63,17 +61,14 @@ function positivePattern(maximum: string): string {
 }
 
 // JavaScript `$` alone also matches before a final newline; require actual EOF.
-const INT64_PATTERN = `^(?:0|${positivePattern(String(MAX_INT64))}|-${positivePattern(String(-MIN_INT64))})$(?![\\s\\S])`;
+const INT64_PATTERN = `^(?:0|${positivePattern(MAX_INT64)}|-${positivePattern(MIN_INT64.slice(1))})$(?![\\s\\S])`;
 
-function exactInteger(value: unknown): bigint {
-  let integer: bigint;
-  if (typeof value === 'number') {
-    if (!Number.isSafeInteger(value)) return invalidInteger();
-    integer = BigInt(value);
-  } else if (typeof value === 'string' && value.length <= 20 && CANONICAL_INTEGER.test(value)) integer = BigInt(value);
-  else return invalidInteger();
-  if (integer < MIN_INT64 || integer > MAX_INT64) return invalidInteger();
-  return integer;
+// After checking spelling, equal-length decimal strings sort by magnitude.
+// The extra unit of magnitude at the negative bound is valid only with '-'.
+function int64Text(value: string): boolean {
+  if (!CANONICAL_INTEGER.test(value)) return false;
+  const bound = value[0] === '-' ? MIN_INT64 : MAX_INT64;
+  return value.length < bound.length || (value.length === bound.length && value <= bound);
 }
 
 /** Explicit strategy only: no default dialect or public wire decision.
@@ -91,8 +86,9 @@ export function int64Codec(representation: 'number' | 'decimal-string'): Numeric
           if (!Number.isSafeInteger(value)) return invalidInteger();
           return value === 0 ? '0' : String(value);
         }
-        if (typeof value === 'string' && value.length <= 15 && fastSafeDecimalString(value) !== undefined) return value;
-        return exactInteger(value).toString();
+        if (typeof value !== 'string' || value.length > 20) return invalidInteger();
+        const valid = value.length <= 15 ? fastSafeDecimalString(value) !== undefined : int64Text(value);
+        return valid ? value : invalidInteger();
       },
     });
   return Object.freeze({
@@ -102,13 +98,13 @@ export function int64Codec(representation: 'number' | 'decimal-string'): Numeric
         if (!Number.isSafeInteger(value)) return invalidInteger();
         return value === 0 ? 0 : value;
       }
-      if (typeof value === 'string') {
-        const fast = fastSafeDecimalString(value);
-        if (fast !== undefined) return fast;
-      }
-      const integer = exactInteger(value);
-      if (integer < MIN_SAFE_BIGINT || integer > MAX_SAFE_BIGINT) return invalidInteger();
-      return Number(integer);
+      if (typeof value !== 'string') return invalidInteger();
+      const fast = fastSafeDecimalString(value);
+      if (fast !== undefined) return fast;
+      if (value.length > 17 || !CANONICAL_INTEGER.test(value)) return invalidInteger();
+      // Every integer beyond the safe range rounds to at least 2^53 in magnitude.
+      const integer = Number(value);
+      return Number.isSafeInteger(integer) ? integer : invalidInteger();
     },
   });
 }

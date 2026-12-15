@@ -19,6 +19,18 @@ Each configured PostgreSQL database opens up to three pools lazily, on first use
 The last three rows are set once per physical connection, or per transaction
 behind a [transaction-mode pooler](../site/src/content/docs/docs/performance.md#behind-a-transaction-mode-pooler).
 
+For deployments where connecting to PostgreSQL delays the first burst of reads, a connection in `mistri.json`
+can set `"pool": { "read": 4, "prewarmReaders": 4 }`. Each worker attempts to open those primary readers in
+parallel, once, when it first initializes that pool. For a database opened during startup, this moves connection
+setup before the server begins listening. A lazily opened database still pays this cost at first use.
+The default is zero. Choose a whole number up to the effective reader count. Writers and replicas stay lazy.
+
+Budget the connections across workers, shards and overlapping deployments. Each shard applies its effective
+pool settings on first use. Separate tenant request pools stay lazy. The normal connection timeout applies.
+If some opens fail, Mistri warns and continues with normal on-demand checkouts. The first required database
+operation must still succeed. `minIdle` controls retention after an idle spell. Prewarming does not replenish
+expired connections. Compare startup time, pool waits and end-to-end p99 under the same traffic before enabling it.
+
 A connection the network drops without a reset is noticed by this process, not left to the operating system (about
 16 minutes on Linux while a statement is being retransmitted, two hours on a quiet socket). Every PostgreSQL socket
 asks for TCP keepalive ten seconds into a quiet spell, which finds a dead peer under a statement that is waiting for

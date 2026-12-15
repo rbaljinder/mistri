@@ -8,6 +8,7 @@
  * fully rendered in the first HTML response — photographs, headings, formatted values, and site
  * chrome included.
  */
+import { PageReadUnavailable } from '@mistriwork/engine/shared/pageReadUnavailable.js';
 import type { ComponentType } from 'react';
 import type { QueryClient } from '@tanstack/react-query';
 import type { DatabaseSchema, TableMeta, ColumnMeta } from '@mistriwork/engine/shared/schema.js';
@@ -489,6 +490,12 @@ export function createSsrPageHost(
   const activeSignal = signal ?? input.signal;
   const pending: Array<Promise<unknown>> = [];
   const queued = new Set<string>();
+  // A learned query can be skipped on this request. Only fail the page if the hook actually runs.
+  const unavailable = new Set<string>();
+  let requiredReadFailed = false;
+  const rememberFailure = (key: readonly unknown[]) => (error: unknown) => {
+    if (PageReadUnavailable.is(error)) unavailable.add(JSON.stringify(key));
+  };
   const accessed = new Set<string>();
   const discoveredEntries: SsrLearnedPrefetchEntry[] = [];
   const placeEntries = Object.entries(place);
@@ -557,6 +564,7 @@ export function createSsrPageHost(
       ...(hasReadableChildren ? { include: readableChildren } : {}),
     };
     const reply = await read('POST', '/api/view/run', body, askingPage ? { 'x-mistri-page': askingPage } : undefined, activeSignal);
+    if (reply.status >= 500) throw new PageReadUnavailable();
     if (reply.status === 401 || reply.status === 403) {
       throw Object.assign(new Error(`Read refused (${reply.status})`), { status: reply.status });
     }
@@ -646,6 +654,10 @@ export function createSsrPageHost(
       const k = JSON.stringify(queryKey);
       accessed.add(k);
       if (queryClient.getQueryData(queryKey) !== undefined) return;
+      if (unavailable.has(k)) {
+        requiredReadFailed = true;
+        return;
+      }
       if (queued.has(k)) return;
       queued.add(k);
       if (discoveredEntries.length < MAX_LEARNED_PREFETCHES) {
@@ -658,7 +670,9 @@ export function createSsrPageHost(
           .then((value) => {
             queryClient.setQueryData(queryKey, infinite ? { pages: [value], pageParams: [0] } : value);
           })
-          .catch(() => undefined),
+          .catch((error: unknown) => {
+            if (PageReadUnavailable.is(error)) requiredReadFailed = true;
+          }),
       );
     },
     served(resource) {
@@ -707,6 +721,7 @@ export function createSsrPageHost(
         askingPage ? { 'x-mistri-page': askingPage } : undefined,
         effectiveSignal,
       );
+      if (reply.status >= 500) throw new PageReadUnavailable();
       if (reply.status === 401 || reply.status === 403) {
         throw Object.assign(new Error(`Breakdown refused (${reply.status})`), { status: reply.status });
       }
@@ -724,6 +739,7 @@ export function createSsrPageHost(
         return (carried as { data?: unknown }).data;
       }
       const reply = await read('POST', PAGE_LOAD_PATH, bodyScoped, { 'x-mistri-page': pageName }, effectiveSignal);
+      if (reply.status >= 500) throw new PageReadUnavailable();
       if (reply.status === 401 || reply.status === 403) {
         throw Object.assign(new Error(`Loader refused (${reply.status})`), { status: reply.status });
       }
@@ -830,10 +846,12 @@ export function createSsrPageHost(
   };
 
   async function drain(): Promise<boolean> {
+    if (requiredReadFailed) throw new PageReadUnavailable();
     if (!pending.length || activeSignal?.aborted) return false;
     const batch = pending.splice(0);
     if (!activeSignal) {
       await Promise.allSettled(batch);
+      if (requiredReadFailed) throw new PageReadUnavailable();
       return true;
     }
     let onAbort: (() => void) | undefined;
@@ -850,6 +868,7 @@ export function createSsrPageHost(
     } finally {
       if (onAbort) activeSignal.removeEventListener('abort', onAbort);
     }
+    if (requiredReadFailed) throw new PageReadUnavailable();
     return !activeSignal.aborted;
   }
 
@@ -878,7 +897,7 @@ export function createSsrPageHost(
             .then((value) => {
               queryClient.setQueryData(queryKey, { pages: [value], pageParams: [0] });
             })
-            .catch(() => undefined),
+            .catch(rememberFailure(queryKey)),
         );
       } else if (entry.kind === 'record') {
         if (!host.served?.(entry.resource)) continue;
@@ -897,7 +916,7 @@ export function createSsrPageHost(
             .then((value) => {
               queryClient.setQueryData(queryKey, value ?? null);
             })
-            .catch(() => undefined),
+            .catch(rememberFailure(queryKey)),
         );
       } else if (entry.kind === 'breakdown') {
         if (!host.served?.(entry.resource)) continue;
@@ -912,7 +931,7 @@ export function createSsrPageHost(
             .then((value) => {
               queryClient.setQueryData(queryKey, value);
             })
-            .catch(() => undefined),
+            .catch(rememberFailure(queryKey)),
         );
       } else if (entry.kind === 'load') {
         const mat = materializeValue(entry.place, place);
@@ -926,7 +945,7 @@ export function createSsrPageHost(
             .then((value) => {
               if (value !== undefined) queryClient.setQueryData(queryKey, value);
             })
-            .catch(() => undefined),
+            .catch(rememberFailure(queryKey)),
         );
       }
     }

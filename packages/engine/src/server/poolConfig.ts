@@ -1,8 +1,8 @@
 /**
  * A connection's `"pool"` and `"replicas"` in tablewalk.json, checked where the file is read:
- * `{ "read": n, "write": m, "idleSeconds": s, "minIdle": k, "connectTimeoutMs": c, "queryTimeoutMs": q }`: the sizes each a
+ * `{ "read": n, "write": m, "idleSeconds": s, "minIdle": k, "prewarmReaders": p, "connectTimeoutMs": c, "queryTimeoutMs": q }`: the sizes each a
  * whole number from 1 to 64, the idle window whole seconds from 1 to a day, the
- * warm count 0 to 64, the two timeouts whole milliseconds (a second to two minutes to open a connection, a
+ * idle minimum 0 to 64, prewarming up to the reader count, the two timeouts whole milliseconds (a second to two minutes to open a connection, a
  * second to an hour of a silent server under a statement), every one optional, on a PostgreSQL connection. Apart from the loader because
  * the rule is the pool's (postgresPool.ts holds the bounds); the loader only
  * asks it, as it asks httpConnection.ts about an API's fields.
@@ -36,7 +36,7 @@ import {
   type ShardStrategy,
 } from '../shared/sharding.js';
 
-const POOL_KEYS = ['read', 'write', 'idleSeconds', 'minIdle', 'connectTimeoutMs', 'queryTimeoutMs'];
+const POOL_KEYS = ['read', 'write', 'idleSeconds', 'minIdle', 'connectTimeoutMs', 'queryTimeoutMs', 'prewarmReaders'];
 
 /** A connection's pool as its entry sizes it; what it leaves out is the process default. */
 export interface PoolSize {
@@ -46,6 +46,8 @@ export interface PoolSize {
   idleSeconds?: number;
   /** Connections each pool keeps open through an idle spell; two readers and one writer when absent. */
   minIdle?: number;
+  /** Primary PostgreSQL readers to open when the pool is initialized. Disabled by default. */
+  prewarmReaders?: number;
   /** Milliseconds a new connection may take to open; ten seconds when absent. */
   connectTimeoutMs?: number;
   /** Milliseconds the server may say nothing while a statement waits on it before the connection is closed as dead;
@@ -74,7 +76,7 @@ export function poolOf(entry: Record<string, unknown>, http: boolean, path: stri
   const stray = Object.keys(pool).find((key) => !POOL_KEYS.includes(key));
   if (stray !== undefined)
     throw new Error(
-      `${where} has "pool.${stray}". A pool takes "read", "write", "idleSeconds", "minIdle", "connectTimeoutMs" and "queryTimeoutMs".`,
+      `${where} has "pool.${stray}". A pool takes "read", "write", "idleSeconds", "minIdle", "connectTimeoutMs", "queryTimeoutMs" and "prewarmReaders".`,
     );
   if (!POOL_KEYS.some((key) => pool[key] !== undefined)) {
     throw new Error(
@@ -112,6 +114,13 @@ export function poolOf(entry: Record<string, unknown>, http: boolean, path: stri
     );
   }
   const url = String(entry.url);
+  if (pool.prewarmReaders !== undefined) {
+    const limit = pool.read ?? MAX_READERS;
+    if (!isMinIdle(pool.prewarmReaders) || pool.prewarmReaders > limit)
+      throw new Error(`${where} needs "pool.prewarmReaders" to be a whole number from 0 to ${limit}, at most the read pool size.`);
+    if (!url.includes('$') && !/^postgres(?:ql)?:\/\//i.test(url))
+      throw new Error(`${where} needs a PostgreSQL connection for "pool.prewarmReaders".`);
+  }
   if (!url.includes('$')) {
     if (!/^(?:postgres(?:ql)?|mysql|mariadb|mssql|sqlserver):\/\//i.test(url))
       throw new Error(`${where} is not a PostgreSQL connection; SQLite has no pool. Remove "pool".`);
@@ -121,6 +130,7 @@ export function poolOf(entry: Record<string, unknown>, http: boolean, path: stri
     ...(pool.write !== undefined ? { write: pool.write as number } : {}),
     ...(pool.idleSeconds !== undefined ? { idleSeconds: pool.idleSeconds } : {}),
     ...(pool.minIdle !== undefined ? { minIdle: pool.minIdle as number } : {}),
+    ...(pool.prewarmReaders !== undefined ? { prewarmReaders: pool.prewarmReaders } : {}),
     ...(pool.connectTimeoutMs !== undefined ? { connectTimeoutMs: pool.connectTimeoutMs } : {}),
     ...(pool.queryTimeoutMs !== undefined ? { queryTimeoutMs: pool.queryTimeoutMs } : {}),
   };

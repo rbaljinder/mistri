@@ -10,6 +10,7 @@
  * it, and the request's Accept-Encoding picks one; the one thing compressed
  * here, per request, is a public page with its own head (publicHead.ts).
  */
+import { PageReadUnavailable } from '../shared/pageReadUnavailable.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
 import { brotliCompress, brotliCompressSync, constants as zlib, createBrotliCompress, createGzip, gzip, gzipSync } from 'node:zlib';
@@ -732,13 +733,13 @@ function withPane(html: string, pane: DrawnPane | undefined): string {
   return html.replace(PANE, (_, attributes: string) => `<main${attributes} data-ssr="${pane.kind}">${pane.html}</main>${stateBlock}`);
 }
 
-/** The pane, or none: a page is served whole whether or not the server could draw it. */
+/** Leave ordinary rendering errors to the client. A failed data read must reach the HTTP handler. */
 async function drawnPane(shell: ShellTitle | undefined, data: ShellData | undefined): Promise<DrawnPane | undefined> {
   if (!shell?.pane) return undefined;
   try {
     return await shell.pane(data?.answers);
-  } catch {
-    return undefined;
+  } catch (error) {
+    return PageReadUnavailable.fallback(error, undefined);
   }
 }
 
@@ -807,9 +808,8 @@ async function streamPage(
   data: () => Promise<ShellData | undefined>,
   shell?: ShellTitle,
 ): Promise<void> {
-  /* A page whose pane the server may draw is sent up to the pane at once —
-     its head, its preloads, its chrome — and the rest once the answers are
-     in and the pane is drawn from them. */
+  /* Split the document at the pane so the renderer can stream its contents
+     between the shell and the remaining data and scripts. */
   const paneMatch = shell?.streamPane || shell?.pane ? PANE.exec(text) : null;
   const at = paneMatch ? paneMatch.index : text.search(/<\/body>/i);
   const [before, after] = at < 0 ? [text, ''] : [text.slice(0, at), text.slice(at)];
@@ -821,7 +821,7 @@ async function streamPage(
       : {}),
     ...(encoding ? { 'content-encoding': encoding } : {}),
   };
-  const coder =
+  const createCoder = () =>
     encoding === 'br'
       ? createBrotliCompress({ params: { [zlib.BROTLI_PARAM_QUALITY]: 4, [zlib.BROTLI_PARAM_MODE]: zlib.BROTLI_MODE_TEXT } })
       : encoding === 'gzip'
@@ -836,14 +836,23 @@ async function streamPage(
     res.once('finish', done);
     res.once('close', done);
   });
-  res.writeHead(200, responseHeaders);
-  const out = coder ?? res;
-  if (coder) {
-    coder.pipe(res);
-    coder.on('error', () => res.destroy());
-  }
-  out.write(before);
-  coder?.flush();
+  // Keep the status mutable while custom page reads can still fail. Once React
+  // opens the pane, stream each chunk as usual, including Suspense boundaries.
+  let coder: ReturnType<typeof createCoder>;
+  let out: ServerResponse | NonNullable<typeof coder> = res;
+  const start = () => {
+    if (res.headersSent) return;
+    res.writeHead(200, responseHeaders);
+    coder = createCoder();
+    if (coder) {
+      out = coder;
+      coder.pipe(res);
+      coder.on('error', () => res.destroy());
+    }
+    out.write(before);
+    coder?.flush();
+  };
+  if (!shell?.streamPane || !paneMatch) start();
   let block: ShellData | undefined;
   try {
     block = res.destroyed ? undefined : await data();
@@ -862,7 +871,7 @@ async function streamPage(
       flushScheduled = true;
       queueMicrotask(() => {
         flushScheduled = false;
-        if (!res.destroyed && !res.writableEnded) coder.flush();
+        if (!res.destroyed && !res.writableEnded) coder?.flush();
       });
     };
     let streamedState: string | undefined;
@@ -870,6 +879,7 @@ async function streamPage(
       open(kind: string) {
         if (opened || res.destroyed) return;
         opened = true;
+        start();
         out.write(`<main${paneMatch[1]} data-ssr="${escapeHtml(kind)}">`);
         scheduleFlush();
       },
@@ -884,7 +894,8 @@ async function streamPage(
     };
     try {
       await shell.streamPane(block?.answers, writer, { nonce });
-    } catch {
+    } catch (error) {
+      if (PageReadUnavailable.is(error)) throw error;
       /* If streaming failed before opening `<main>`, fall back cleanly below. */
     }
     if (res.destroyed) {
@@ -903,6 +914,7 @@ async function streamPage(
       coder?.destroy();
       return;
     }
+    start();
     out.end(withData(withPane(paneMatch[0] + afterPane, fallbackPane), block));
     await finished;
     return;
@@ -913,12 +925,22 @@ async function streamPage(
       coder?.destroy();
       return;
     }
+    start();
     out.end(withData(withPane(after, pane), block));
     await finished;
     return;
   }
   out.end(`${block ? `${block.block}\n  ` : ''}${after}`);
   await finished;
+}
+
+export function sendPageUnavailable(res: ServerResponse): void {
+  if (res.destroyed || res.writableEnded) return;
+  if (res.headersSent) {
+    res.destroy();
+    return;
+  }
+  res.writeHead(503, { 'cache-control': 'no-store', 'retry-after': '1' }).end();
 }
 
 export async function serveClient(files: ClientFiles, req: IncomingMessage, res: ServerResponse, shell?: ShellTitle): Promise<void> {
@@ -1011,7 +1033,8 @@ export async function serveClient(files: ClientFiles, req: IncomingMessage, res:
                 ...pagePermissions(shell),
               });
               res.end(head ? undefined : html);
-            } catch {
+            } catch (error) {
+              if (PageReadUnavailable.is(error)) return sendPageUnavailable(res);
               if (!res.destroyed && !res.writableEnded) res.writeHead(404).end(head ? undefined : 'Not found');
             }
           });
@@ -1243,7 +1266,7 @@ function unchanged(header: string | undefined, etag: string): boolean {
 export function builtClient(dir: string): (req: IncomingMessage, res: ServerResponse, head: boolean, shell?: ShellTitle) => Promise<void> {
   const root = dir.endsWith(sep) ? dir : dir + sep;
   let files: Promise<Inventory> | undefined;
-  return async (req, res, head, shell) => {
+  const serve: ReturnType<typeof builtClient> = async (req, res, head, shell) => {
     const path = new URL(req.url ?? '/', 'http://localhost').pathname;
     // Normalize before joining so .. cannot walk out of the client directory.
     const rel = normalize(path).replace(/^(\.\.[/\\])+/, '');
@@ -1418,6 +1441,14 @@ export function builtClient(dir: string): (req: IncomingMessage, res: ServerResp
     });
     res.end(bytes);
   };
+  return (req, res, head, shell) => {
+    const result = serve(req, res, head, shell);
+    if (!shell?.pane && !shell?.streamPane) return result;
+    return result.catch((error: unknown) => {
+      if (!PageReadUnavailable.is(error)) throw error;
+      sendPageUnavailable(res);
+    });
+  };
 }
 
 /* One server per built page, made on its first request: a process serves one page, but a test may serve its own. */
@@ -1499,7 +1530,8 @@ export async function renderHtmlPage(files: ClientFiles, req: IncomingMessage, s
     try {
       pane = await shell.pane(data?.answers);
       if (!pane) complete = false;
-    } catch {
+    } catch (error) {
+      if (PageReadUnavailable.is(error)) throw error;
       complete = false;
     }
   }

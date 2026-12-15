@@ -40,7 +40,13 @@ test('a PostgreSQL connection takes "pool": { "read": n, "write": m }, each from
     const loaded = await withConfig(entry({ read }), (path) => loadConfig(path, CONFIG_SECTIONS));
     assert.deepEqual(loaded?.connections[0].pool, { read });
   }
-  for (const pool of [{ write: 8 }, { read: 16, write: 64 }, { read: 4, write: 1 }]) {
+  for (const pool of [
+    { write: 8 },
+    { read: 16, write: 64 },
+    { read: 4, write: 1 },
+    { read: 4, prewarmReaders: 4 },
+    { prewarmReaders: 0 },
+  ]) {
     const loaded = await withConfig(entry(pool), (path) => loadConfig(path, CONFIG_SECTIONS));
     assert.deepEqual(loaded?.connections[0].pool, pool);
   }
@@ -70,8 +76,13 @@ test('a pool outside the range, of the wrong shape or on another engine is refus
     [
       { read: 4, max: 9 },
       {},
-      /"pool\.max"\. A pool takes "read", "write", "idleSeconds", "minIdle", "connectTimeoutMs" and "queryTimeoutMs"/,
+      /"pool\.max"\. A pool takes "read", "write", "idleSeconds", "minIdle", "connectTimeoutMs", "queryTimeoutMs" and "prewarmReaders"/,
     ],
+    [{ prewarmReaders: -1 }, {}, /prewarmReaders.*0 to 64/],
+    [{ prewarmReaders: '4' }, {}, /prewarmReaders.*whole number/],
+    [{ prewarmReaders: 1.2 }, {}, /prewarmReaders.*whole number/],
+    [{ read: 4, prewarmReaders: 5 }, {}, /prewarmReaders.*0 to 4/],
+    [{ prewarmReaders: 2 }, { url: 'mysql://reader@db/app' }, /PostgreSQL connection for "pool.prewarmReaders"/],
     [{ read: 4 }, { url: './app.sqlite' }, /is not a PostgreSQL connection/],
     [{ read: 4 }, { kind: 'http', url: 'https://api.example/v1/', description: 'desk.http.json' }, /HTTP connection; "pool" sizes/],
   ];
@@ -204,6 +215,8 @@ test('a referenced URL that opens as another engine says its pool has no effect'
       warnings.filter((warning) => warning.includes('"pool"')),
       ['"shop" has "pool", which sizes PostgreSQL connections; it names another engine, so "pool" has no effect.'],
     );
+    const other = registry.add({ name: 'other', url: '${TABLEWALK_POOL_TEST_TARGET}', pool: { prewarmReaders: 2 }, source: 'config' });
+    await assert.rejects(registry.open(other.id), /PostgreSQL connection for "pool.prewarmReaders"/);
   } finally {
     await registry.closeAll();
     if (saved === undefined) delete process.env.TABLEWALK_POOL_TEST_TARGET;

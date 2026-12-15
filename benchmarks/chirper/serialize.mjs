@@ -51,12 +51,14 @@ const app = parseAppConfig(
 );
 const checked = createApiReadView(app, schema, { operationId: 'list:feed', query: 'limit=50' }, { integers: 'number' }, new Date());
 
-async function makePage(start, text, repeated) {
+async function makePage(start, text, repeated, largeIds) {
   const rows = Array.from({ length: 50 }, (_, i) => {
     const id = start + i + 1;
     const author = (id % 10) + 1;
     const instant = new Date(Date.UTC(2026, 0, 1, 0, 0, repeated ? 0 : id)).toISOString().slice(0, -1).replace('T', ' ');
-    return [String(id), text + id, String(author), 'author' + author, instant, instant + '+00'];
+    const key = largeIds ? Number.MAX_SAFE_INTEGER - id : id;
+    const owner = largeIds ? Number.MAX_SAFE_INTEGER - author : author;
+    return [String(key), text + id, String(owner), 'author' + author, instant, instant + '+00'];
   });
   const client = {
     async query() {
@@ -71,8 +73,9 @@ async function makePage(start, text, repeated) {
   return page;
 }
 
-for (const [name, pageCount, text, iterations, repeated = false] of [
+for (const [name, pageCount, text, iterations, repeated = false, largeIds = false] of [
   ['repeated timestamps', 4, 'Chirp ', 3000, true],
+  ['16-digit integer IDs', 4, 'Chirp ', 3000, true, true],
   ['distinct timestamps', 4, 'Chirp ', 3000],
   // Each timestamp codec sees 6,400 values per cycle, exceeding its 4,096 entries.
   ['timestamp eviction', 128, 'Chirp ', 1024],
@@ -80,7 +83,7 @@ for (const [name, pageCount, text, iterations, repeated = false] of [
   ['escaped Unicode', 4, '漢字👋\n'.repeat(96), 512],
 ]) {
   const pages = [];
-  for (let i = 0; i < pageCount; i++) pages.push(await makePage(50 * i, text, repeated));
+  for (let i = 0; i < pageCount; i++) pages.push(await makePage(50 * i, text, repeated, largeIds));
   const samples = [];
   for (let round = 0; round < 9; round++) {
     let checksum = 0;

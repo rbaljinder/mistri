@@ -15,7 +15,8 @@ import { test } from 'node:test';
 import { createHmac } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { Registry } from '../packages/engine/src/server/connections.js';
-import { sendHtmlPage, shellPolicy, withHead, type RenderedHtmlPage } from '../packages/engine/src/server/clientHttp.js';
+import { PageReadUnavailable } from '../packages/engine/src/shared/pageReadUnavailable.js';
+import { renderHtmlPage, sendHtmlPage, shellPolicy, withHead, type RenderedHtmlPage } from '../packages/engine/src/server/clientHttp.js';
 import { setFirstPaintBudget } from '../packages/engine/src/server/http/firstPaint.js';
 import { clearJournal } from '../packages/engine/src/server/journal.js';
 import type { CacheStore } from '../packages/engine/src/adapters/cache/cacheStore.js';
@@ -180,6 +181,31 @@ test('sendHtmlPage emits CDN cache headers, strong ETag, 304 on If-None-Match, a
   const revalidated = capture({ 'accept-encoding': 'br', 'if-none-match': first.headers['etag']! });
   assert.equal(revalidated.status, 304);
   assert.equal(revalidated.body, undefined);
+});
+
+test('a failed SSR read rejects coalesced misses and the first recovered page can be cached', async () => {
+  const cache = new PublicPageCache();
+  const request = { appId: 'shop', key: 'shop|/feed', plan: makePlan() };
+  let attempts = 0;
+  const fail = () =>
+    cache.getOrRender({
+      ...request,
+      render: () =>
+        renderHtmlPage({ built: '', source: '', workspace: '' }, { url: '/feed' } as IncomingMessage, {
+          pane: async () => {
+            attempts++;
+            throw new PageReadUnavailable();
+          },
+        }),
+    });
+  await Promise.all([assert.rejects(fail(), PageReadUnavailable), assert.rejects(fail(), PageReadUnavailable)]);
+  assert.equal(attempts, 1);
+  const recovered = await cache.getOrRender({ ...request, render: async () => makeRendered('recovered') });
+  assert.equal(recovered?.status, 'MISS');
+  const hit = await fail();
+  assert.equal(hit?.status, 'HIT');
+  assert.equal(hit?.page.html, 'recovered');
+  assert.equal(attempts, 1);
 });
 
 test('PublicPageCache handles HIT, stampede coalescing, SWR background refresh, incomplete bypass, and table/tag invalidation', async () => {

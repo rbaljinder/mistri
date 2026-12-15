@@ -195,7 +195,68 @@ unintended statement fails a test.
 | `--max-error-rate` | 0 | 0–1 |
 | `--production` | off | the built `dist/` server and client instead of source mode |
 
+## Measuring custom page reads under load
+
+For streaming custom pages, the server waits for the reads needed to open
+the content pane before sending HTTP 200. This can add database time to the
+first byte. Subsequent Suspense boundaries still stream as they resolve.
+Measure both the first byte and the complete response.
+
+If a required SSR read returns a server error or page preparation times out,
+the page returns HTTP 503 with `Cache-Control: no-store` and `Retry-After: 1`.
+The server skips the cache write. A failed background refresh leaves the
+existing stale page in place until it expires. A successful query with no rows
+can still produce a cacheable empty page.
+
+In load tests, check the expected content as well as the status. Include
+timeouts and dropped iterations in the results. Report each route's p99
+separately so fast cache hits cannot mask slow uncached reads.
+
 ## The web-platform benchmark harness
 
-`npm run bench:web-platform` (`scripts/bench-web-platform.mjs`) seeds and starts `examples/apps/foundry` with `MISTRI_SERVER_TIMING=1` and measures Cold SSR MISS vs. Warm ISR HIT across TTFB (p50/p95), `Server-Timing` database round trips (asserting `0` on warm ISR HIT), brotli HTML/CSS/JS wire transfer, optional Chromium LCP/CLS (`--browser`), and optional side-by-side comparison (`--compare <url>`). Pass `--check` to enforce budgets in CI, `--json` for machine-readable output, or `--report <file>` to write a Markdown table.
+The benchmark seeds a temporary SQLite database and starts Foundry with
+`MISTRI_SERVER_TIMING=1`. By default it runs from source. Build once and use
+`--production` to check the built server and linked client assets.
 
+```sh
+npm run build
+node scripts/bench-web-platform.mjs --production --runs 20 --check --report /tmp/foundry.md
+```
+
+Each route gets one cold request followed by sequential warm requests.
+Only the first route in a process pays for the first page load. Use
+`--routes /browse,/category/lighting,/` to vary the order on a fresh start.
+
+- TTFB measures the time to the first nonempty response body chunk. The
+  completion time ends after the whole body arrives. Both exclude the local
+  Brotli compression used to estimate transfer sizes. Earlier versions
+  reported completion time as TTFB.
+- `--check` requires HTTP 200 responses with a body and valid Mistri timing
+  data. Every warm response must be a cache HIT with zero database round
+  trips. Missing or malformed timings are unknown. A valid Mistri total
+  without database entries means zero trips.
+- The CSS and JS budgets apply to built assets. The report flags skipped
+  checks in source mode. Production checks also fail if built assets are absent.
+- Use `--json` for machine-readable results, `--browser` for Chromium LCP and
+  CLS, or `--compare <url>` for an external target. The comparison is
+  informational and receives no Mistri timing token.
+
+### Foundry 1.15.10 measurement
+
+On 15 December 2026, the corrected harness ran the [1.15.10 server at
+e7b754e](https://github.com/rbaljinder/mistri/commit/e7b754e4bbfd088fcd51fd849ef1a5097909e1b2)
+with Node 24.22.3 on Linux x64, a two-CPU quota, one worker and loopback
+HTTP. Each row covers three fresh production processes, rotating the three
+routes so each came first once. Each process made 20 warm requests per
+route. The p95 ranges show the lowest and highest per-process values.
+
+| Route | TTFB when first (ms) | Warm TTFB p95 (ms) | Warm completion p95 (ms) |
+| --- | ---: | ---: | ---: |
+| `/` | 340.3 | 2.7–3.8 | 2.7–3.9 |
+| `/browse` | 213.7 | 2.8–4.5 | 2.8–4.6 |
+| `/category/lighting` | 232.2 | 2.8–5.9 | 2.8–5.9 |
+
+All 180 warm requests returned HTTP 200 and HIT with zero measured database
+trips. The linked CSS and JS measured 74.6 KiB and 243.3 KiB respectively
+after Brotli compression. These sequential samples describe this machine
+and fixture. Use the load harness above to measure concurrent traffic.

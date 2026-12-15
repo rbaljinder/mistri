@@ -143,6 +143,7 @@ export async function openShardedAppSource(
             readers: pool.readers,
             writers: pool.writers,
             minIdle: pool.minIdle,
+            ...(rawPool?.prewarmReaders !== undefined ? { prewarmReaders: rawPool.prewarmReaders } : {}),
             ...(rawPool?.idleSeconds !== undefined ? { idleSeconds: rawPool.idleSeconds } : {}),
             ...(rawPool?.connectTimeoutMs !== undefined ? { connectTimeoutMs: rawPool.connectTimeoutMs } : {}),
             ...(rawPool?.queryTimeoutMs !== undefined ? { queryTimeoutMs: rawPool.queryTimeoutMs } : {}),

@@ -35,7 +35,12 @@ import { findColumn, type DatabaseSchema } from '../packages/engine/src/shared/s
 import { freezeDerivedCatalog } from '../packages/engine/src/shared/scopeCatalog.js';
 import { compileView, compileViewCount, type ViewDef } from '../packages/engine/src/shared/view.js';
 import type { BrandingWrite, StoredBranding, StoredBrandingLogo } from '../packages/mistri/src/adapters/branding/branding.js';
-import { readPostgresSessionDirect, verifySignedSessionCookie } from '../packages/mistri/src/server/auth/fastSessionRead.js';
+import {
+  readPostgresSessionDirect,
+  sqliteSessionReader,
+  verifySignedSessionCookie,
+} from '../packages/mistri/src/server/auth/fastSessionRead.js';
+import { hashSessionToken } from '../packages/mistri/src/server/auth/sessionTokenHash.js';
 import { configureSharedCache, createSharedCache } from '../packages/mistri/src/server/cache/sharedCache.js';
 import { createTenantHostRouter, notifyTenantHostsChanged } from '../packages/mistri/src/server/http/tenantHosts.js';
 import { createTenantBrandingService } from '../packages/mistri/src/server/tenant/tenantBranding.js';
@@ -715,4 +720,59 @@ test('v1.2.1 perf: compileView & compileViewCount parameterize limit, simple sca
   const oDiff = compileView(full, overlapDiff, POSTGRES_STYLE, 0, scope, full);
   assert.notEqual(oSame.text, oDiff.text);
   assert.ok(oDiff.params.includes('seating'));
+});
+
+test('SQLite reads the latest account for each signed session and defers refresh and cleanup to Better Auth', (t) => {
+  const file = new DatabaseSync(':memory:');
+  t.after(() => file.close());
+  file.exec(`
+    CREATE TABLE user(id, name, email, emailVerified, image, createdAt, updatedAt, role, banned, banReason, banExpires);
+    CREATE TABLE session(id, token, userId, expiresAt, createdAt, updatedAt, ipAddress, userAgent, impersonatedBy);
+  `);
+  const start = Date.UTC(2026, 0, 1);
+  let clock = start;
+  const issued = new Date(start).toISOString();
+  const expires = new Date(start + 600_000).toISOString();
+  const secret = 'some-test-secret-longer-than-32-bytes';
+  const token = 'A'.repeat(32);
+  const signature = createHmac('sha256', secret).update(token).digest('base64');
+  const name = 'mistri-test.session_token';
+  const cookie = `${name}=${encodeURIComponent(token + '.' + signature)}`;
+  const req = { headers: { cookie } } as IncomingMessage;
+  const config = { expiresIn: 600, updateAge: 120 };
+  const read = sqliteSessionReader(file, name, secret, config, undefined, () => clock);
+  file.prepare("INSERT INTO user VALUES ('u','Reader','a@example.test',0,NULL,?,?,'reader',0,NULL,NULL)").run(issued, issued);
+  file.prepare("INSERT INTO session VALUES ('s',?,'u',?,?,?,NULL,NULL,NULL)").run(hashSessionToken(token), expires, issued, issued);
+  assert.equal(read(req)?.session.token, token);
+  assert.equal(read(req)?.user.emailVerified, false);
+  for (const headers of [
+    { cookie: cookie + '; other=1' },
+    { cookie: cookie + '; ' + cookie },
+    { cookie: cookie + 'x' },
+    { cookie, authorization: 'Bearer other' },
+  ]) {
+    assert.equal(read({ headers } as IncomingMessage), undefined);
+  }
+  file.exec("UPDATE user SET role='editor', emailVerified=1");
+  assert.equal(read(req)?.user.role, 'editor');
+  assert.equal(read(req)?.user.emailVerified, true);
+  file.exec('UPDATE user SET banned=1');
+  assert.equal(read(req), null);
+  file.exec('UPDATE user SET banned=0');
+  clock = start + 119_999;
+  assert.equal(read(req)?.session.id, 's');
+  assert.equal(sqliteSessionReader(file, name, secret, config, 119_999, () => clock)(req), null);
+  clock++;
+  assert.equal(read(req), undefined);
+  clock = start + 600_000;
+  assert.equal(read(req), undefined);
+  clock = start;
+  file.exec("UPDATE session SET impersonatedBy='admin'");
+  assert.equal(read(req), undefined);
+  file.prepare('UPDATE session SET impersonatedBy=NULL, token=?').run(token);
+  assert.equal(read(req), undefined);
+  file.prepare('UPDATE session SET token=?').run(hashSessionToken(token));
+  assert.equal(read(req)?.user.id, 'u');
+  file.exec('DELETE FROM session');
+  assert.equal(read(req), undefined);
 });

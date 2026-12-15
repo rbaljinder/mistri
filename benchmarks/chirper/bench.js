@@ -59,12 +59,12 @@ function headers(extra = {}) {
   return h;
 }
 
-function getReq(url, name, phase = 'load') {
+function getReq(url, name, phase = 'load', operation = phase === 'setup' ? name : undefined) {
   return http.get(url, {
     headers: headers(),
     timeout,
     redirects: 0,
-    tags: phase === 'setup' ? { name, phase, operation: name } : { name, phase },
+    tags: operation ? { name, phase, operation } : { name, phase },
   });
 }
 
@@ -132,11 +132,12 @@ export function setup() {
   }
   if (target === 'mistri-api') {
     const page1 = `${base}/api/apps/chirper/v1/chirps?sort=-id&limit=50`;
+    const cursorAt = Date.now();
     const first = parsed(getReq(page1, 'setup_feed', 'setup'));
     if (!first || !Array.isArray(first.items) || first.items.length !== 50 || !first.next) {
       throw new Error(`Invalid mistri-api page 1: ${JSON.stringify(first)?.slice(0, 300)}`);
     }
-    const page2 = `${base}/api/apps/chirper/v1/chirps?sort=-id&limit=50&cursor=${encodeURIComponent(first.next)}`;
+    const page2 = `${page1}&cursor=${encodeURIComponent(first.next)}`;
     const second = parsed(getReq(page2, 'setup_feed_next', 'setup'));
     if (!second || !Array.isArray(second.items) || second.items.length !== 50) {
       throw new Error(`Invalid mistri-api page 2: ${JSON.stringify(second)?.slice(0, 300)}`);
@@ -144,6 +145,7 @@ export function setup() {
     return {
       page1,
       page2,
+      cursorAt,
       prev: page1,
       ids: first.items.concat(second.items).map((c) => Number(c.id)),
     };
@@ -168,6 +170,7 @@ function checkFeed(res) {
   check(res, {
     'valid full feed page': () => !!(rows && rows.length === 50 && rows.every(validRow)),
   }, { phase: 'load' });
+  return body;
 }
 
 export function latest(fixture) {
@@ -178,9 +181,29 @@ export function latest(fixture) {
   }
 }
 
+// k6 isolates module state per virtual user. Mistri API cursors expire
+// after 15 minutes. Spend one scheduled iteration getting a fresh first
+// page, staggered across VUs, then resume paging with the new cursor.
+let renewed;
 export function older(fixture) {
   if (target === 'mistri-run') {
     checkFeed(postView(FEED_VIEW, 50, 50, 'POST /api/view/run (next)'));
+  } else if (target === 'mistri-api') {
+    const page = renewed || fixture;
+    const now = Date.now();
+    const refreshMs = (600 + (exec.vu.idInTest % 60)) * 1000;
+    if (now - page.cursorAt >= refreshMs) {
+      const body = checkFeed(getReq(fixture.page1, 'GET feed latest (cursor refresh)', 'load', 'cursor_refresh'));
+      const next = body && body.next;
+      const valid = check(next, {
+        'valid fresh cursor': (value) => typeof value === 'string' && value.length > 0,
+      }, { phase: 'load', operation: 'cursor_refresh' });
+      if (valid) {
+        renewed = { cursorAt: now, page2: `${fixture.page1}&cursor=${encodeURIComponent(next)}` };
+      }
+      return;
+    }
+    checkFeed(getReq(page.page2, 'GET feed next'));
   } else {
     checkFeed(getReq(fixture.page2, 'GET feed next'));
   }

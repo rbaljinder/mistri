@@ -258,6 +258,8 @@ export interface PgConnectionOptions {
   readonly idleSeconds?: number;
   /** Connections each pool keeps open through an idle spell, 0 to 64 (never more than the pool's size). Two readers and one writer when absent. */
   readonly minIdle?: number;
+  /** Primary readers to open in parallel at pool initialization, within the configured capacity. */
+  readonly prewarmReaders?: number;
   /** Milliseconds a new connection may take to open, 1000 to 120000. Ten seconds when absent. */
   readonly connectTimeoutMs?: number;
   /** Milliseconds a server may say nothing while a statement waits on it before the connection is closed as dead
@@ -427,6 +429,7 @@ export class PgConnectionManager {
   private cancelsInFlight = 0;
   private readonly cancelQueue: number[] = [];
   private readonly idle: { readonly idleSeconds?: number; readonly minIdle?: number };
+  private readonly prewarmReaders: number;
   private readonly pendingCancels = new Set<number>();
 
   constructor(
@@ -451,6 +454,9 @@ export class PgConnectionManager {
     if (options.minIdle !== undefined && !isMinIdle(options.minIdle))
       throw new RangeError(`A PostgreSQL pool keeps 0 to ${MAX_READERS} idle connections; ${String(options.minIdle)} is not one of them.`);
     this.idle = { idleSeconds: options.idleSeconds, minIdle: options.minIdle };
+    if (options.prewarmReaders !== undefined && (!isMinIdle(options.prewarmReaders) || options.prewarmReaders > readers))
+      throw new RangeError(`PostgreSQL prewarmReaders must be a whole number from 0 to the read pool size (${readers}).`);
+    this.prewarmReaders = options.prewarmReaders ?? 0;
     if (options.connectTimeoutMs !== undefined && !isConnectTimeoutMs(options.connectTimeoutMs))
       throw new RangeError(
         `A PostgreSQL connection opens within ${MIN_CONNECT_TIMEOUT_MS} to ${MAX_CONNECT_TIMEOUT_MS} ms; ${String(options.connectTimeoutMs)} is not one of them.`,
@@ -505,6 +511,7 @@ export class PgConnectionManager {
               readers,
               writers,
               replicas: undefined,
+              prewarmReaders: undefined,
               counted: false,
               timingLabel: 'app-replica',
             }),
@@ -802,6 +809,20 @@ export class PgConnectionManager {
     // pg removes failed idle clients itself; an unhandled pool error would crash Node.
     pool.on('error', () => {});
     this.opened[role] = pool;
+    // The first schema read awaits this shared initialization before the
+    // server listens. Let pg run onConnect on each client and put it back
+    // immediately. A partial warmup leaves the usual checkout in charge of
+    // reporting a database outage or handling a lower connection limit.
+    if (role === 'read' && this.prewarmReaders > 0) {
+      const results = await Promise.allSettled(
+        Array.from({ length: this.prewarmReaders }, async () => {
+          const client = await pool.connect();
+          client.release();
+        }),
+      );
+      const failed = results.filter((result) => result.status === 'rejected').length;
+      if (failed) console.warn(`mistri: could not prewarm ${failed} of ${this.prewarmReaders} PostgreSQL readers. Continuing on demand.`);
+    }
     /* In use and waiting, for the process entry of server timing (a no-op when it is off). pg-pool's own counters. */
     const counts = pool as unknown as {
       totalCount?: number;

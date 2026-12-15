@@ -3,6 +3,7 @@ import type { Request } from '@playwright/test';
 import { startSample, BARE_ADMIN, PAYDAY_ADMIN } from './support/sampleServer';
 import { ROOM_BUDGETS } from '../scripts/statement-budgets.mjs';
 import { statementShape } from '../packages/engine/src/adapters/telemetry/statement.js';
+import { SQLITE_SESSION_JOIN_SQL } from '../packages/mistri/src/server/auth/fastSessionRead.js';
 import { BUILD_MS } from './support/budgets';
 
 /* What a room asks the server and the database, held to its budget
@@ -83,10 +84,10 @@ test.describe('statement budgets', () => {
       for (const span of full.spans) {
         const sql = span.detail?.sql;
         if (!span.attributes['db.system.name'] || typeof sql !== 'string') continue;
-        // The room budget excludes Better Auth's session/user lookups from
-        // statements. First Paint puts them in the room's trace, so apply
-        // that same boundary to its N+1 count as well.
-        if (/as "primary"/.test(sql)) continue;
+        // First Paint authenticates each internal request under the page trace.
+        // Keep the existing session exclusion for both Better Auth and the exact
+        // SQLite lookup. Other statements still count toward both budgets.
+        if (sql === SQLITE_SESSION_JOIN_SQL || /as "primary"/.test(sql)) continue;
         if (span.flags?.nPlusOne && !repeated.some((entry) => entry.path === trace.path && entry.sql === sql)) {
           repeated.push({ path: trace.path, sql, count: span.flags.nPlusOne });
         }

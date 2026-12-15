@@ -15,11 +15,12 @@
  *
  * The renderer is client code, so the server never imports it: from the
  * build it is dist/ssr/render.js (config/vite.ssr.config.ts, React inside); under
- * tsx, the source through Vite's server-side loader. Whatever goes wrong —
- * no build of it, a throw, a render past its time — the page is sent
- * without it and the client draws as it always did. MISTRI_SSR=0 turns it
- * off.
+ * tsx, the source through Vite's server-side loader. A missing renderer or a
+ * component error leaves rendering to the client. A required page read
+ * that fails or times out must reach the HTTP handler so it can return 503.
+ * MISTRI_SSR=0 disables server rendering.
  */
+import { PageReadUnavailable } from '@mistriwork/engine/shared/pageReadUnavailable.js';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { FROM_SOURCE, SOURCE_CLIENT, devClient } from '@mistriwork/engine/server/devclient.js';
 import { readKey } from '@mistriwork/engine/shared/firstPaint.js';
@@ -122,8 +123,8 @@ async function draw(input: RenderInput, base: string): Promise<DrawnPane | undef
         : input;
     const html = await mod.renderPublic(renderInput);
     return html ? { kind: input.kind, html, ...(dynamicSeo ? { seo: dynamicSeo } : {}), ...(ssrState ? { ssrState } : {}) } : undefined;
-  } catch {
-    return undefined;
+  } catch (error) {
+    return PageReadUnavailable.fallback(error, undefined);
   }
 }
 
@@ -344,8 +345,8 @@ export function publicPaneStream(
       const mod = await rendererModule(mount.base);
       if (!mod?.renderPublicStream) return false;
       return await mod.renderPublicStream(input, writer, options);
-    } catch {
-      return false;
+    } catch (error) {
+      return PageReadUnavailable.fallback(error, false);
     }
   };
 }

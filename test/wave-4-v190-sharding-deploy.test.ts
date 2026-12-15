@@ -801,6 +801,7 @@ describe('Wave 4.3 — Shard + Read-Replica Read/Write Split Routing', () => {
           {
             id: 'shard-1',
             url: 'postgres://app@shard1-primary.local:5432/app',
+            pool: { read: 4, prewarmReaders: 2 },
             replicas: ['postgres://reader@shard1-replica.local:5432/app'],
             buckets: [[8, 15]],
           },
@@ -808,7 +809,7 @@ describe('Wave 4.3 — Shard + Read-Replica Read/Write Split Routing', () => {
       },
     });
 
-    const connectedCalls: Array<{ url: string; replicas?: readonly string[]; shardId?: string }> = [];
+    const connectedCalls: Array<{ url: string; replicas?: readonly string[]; shardId?: string; prewarmReaders?: number }> = [];
     const fakeSchema: DatabaseSchema = {
       label: 'fake',
       readAt: new Date(0).toISOString(),
@@ -839,7 +840,12 @@ describe('Wave 4.3 — Shard + Read-Replica Read/Write Split Routing', () => {
 
     const opened = await openShardedAppSource(registry, 'main', app, ['main'], undefined, {
       connectShard: (url, opts = {}) => {
-        connectedCalls.push({ url, replicas: opts.replicas, shardId: opts.postgres?.shardId });
+        connectedCalls.push({
+          url,
+          replicas: opts.replicas,
+          shardId: opts.postgres?.shardId,
+          prewarmReaders: opts.postgres?.prewarmReaders,
+        });
         const mgr = new PgConnectionManager(url, undefined, undefined, {
           shardId: opts.postgres?.shardId,
           ...(opts.replicas ? { replicas: opts.replicas } : {}),
@@ -864,6 +870,7 @@ describe('Wave 4.3 — Shard + Read-Replica Read/Write Split Routing', () => {
     const s1Call = connectedCalls.find((c) => c.shardId === 'shard-1');
     assert.ok(s1Call);
     assert.equal(s1Call.url, 'postgres://app@shard1-primary.local:5432/app');
+    assert.equal(s1Call.prewarmReaders, 2);
     assert.deepEqual(s1Call.replicas, ['postgres://reader@shard1-replica.local:5432/app']);
   });
 
