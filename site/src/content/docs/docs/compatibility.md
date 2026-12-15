@@ -50,21 +50,9 @@ shape may change, or it may go, in any release. It is outside the promise until
 a release promotes it, and promotion is one-way. `mistri check` lists the
 Preview features an App uses, as information.
 
-At 1.0 these stay Preview:
-
-- Feature flags, audiences and `@mistriwork/mistri/openfeature`.
-- Experiments.
-- The Suite Console.
-- Behavior analytics (including `inspectFunnel` and `pruneAnalyticsEvents` in `@mistriwork/mistri/maintenance`).
-- SCIM provisioning.
-- Control kits (`uiKit`), `@mistriwork/mistri/behaviors`, `/views`, `/charts`, and `/primitives`.
-- `@mistriwork/mistri/agents`, extended assistant keys (`assistant.agents`, `defaultAgent`, `backgroundRuns`, `memory`, `knowledge`, `mcpServers`, `externalTools`, `skills`, `evals`, `customBlocks`, `presentations`, `defaultPresentation`, `provider`, `fallbackModels`, `reasoning`, `effort`, `effortPicker`, `roleInstructions`, `autoApproveCommands`, `webhooks`) and `useAssistantContext` (core `assistant()` stays Stable).
-- Horizontal PostgreSQL sharding (`sources.*.sharding`, `resources.*.placement`, and `provisionPostgresShardDirectory` in `@mistriwork/mistri/maintenance`).
-- `mistri deploy` and `@mistriwork/cloudflare`.
-- The triggers a row-policy App names (`resources.<t>.triggers`), and the `check` codes that follow Preview features (`command-trigger`, `trigger-double-write`, `trigger-lock`, `trigger-unknown`).
-
-A feature added in a 1.x release may ship as Preview too. This includes [feature planning](/docs/builtins/#plan-a-feature-preview), [workflow simulation](/docs/workflows/#simulate-a-workflow-preview), [approval patterns](/docs/actions/#preview-an-approval-preview) and [reviewed sign-in changes](/docs/sign-in/#preview-the-change-preview), including their JSON output. The
-[status page](/docs/status/) marks each one in its tables.
+See the [current Preview list](/docs/status/#the-packages) before adopting a
+feature. For example, deploying with `mistri deploy` and simulating a workflow
+with `mistri simulate` are in Preview. Running a durable workflow is stable.
 
 ## What may change in 1.x
 

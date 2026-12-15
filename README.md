@@ -6,8 +6,8 @@
 
 mistri is an App framework. You declare navigation, record pages, forms,
 dashboards, commands, policies, jobs and workflows in a typed TypeScript DSL
-over a database you already have (PostgreSQL or SQLite), and mistri serves the
-App from it: the pages, the sign-in, the access rules and the API. See the
+over an existing database. Mistri serves the pages, handles sign-in,
+enforces access rules and exposes the API. See the
 [changelog](CHANGELOG.md) for each release.
 
 ```bash
@@ -17,7 +17,9 @@ npx @mistriwork/mistri dev                   # serve it; a save reloads it
 npx @mistriwork/mistri check --app .         # schema types, typecheck and validation, as CI runs them
 ```
 
-Node 24 or newer.
+Node 24 or newer. PostgreSQL and SQLite support the full set of internal
+stores, including sign-in, jobs and workflows. See [sources](https://mistriwork.dev/docs/sources/)
+for other databases, analytical files and cross-source limits.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="site/src/assets/home/hero-dark.webp" />
@@ -39,6 +41,7 @@ Everything below is stable unless it says **Preview**. The
 - Dashboards of metrics, charts, breakdowns and waiting work, over a time window the reader picks.
 - One address per thing (`/invoices/12`, `/invoices?tab=overdue`), ⌘K search, j and k through a list's records, phone layouts, light and dark.
 - Ten looks (Workshop, Lumen, Mono, Ledger, Atelier, Graphite, Gallery, Parlor, Signal, Porcelain) and fourteen palettes, or a theme of your own from `defineTheme`.
+- [Installable PWAs](https://mistriwork.dev/docs/pwa/) with optional offline read caching and queued writes.
 - [Custom components](https://mistriwork.dev/docs/custom-components/) and free-form pages in React, fed by declared, authorized reads.
 
 **Data and rules** — [resources](https://mistriwork.dev/docs/access-model/) ·
@@ -65,7 +68,7 @@ Everything below is stable unless it says **Preview**. The
 [tenant Apps](https://mistriwork.dev/docs/tenant-apps/)
 
 - Roles granting tables, columns, commands and actions; row policies; all enforced on the server.
-- Passwords, GitHub, Google, OpenID Connect and SAML 2.0. SCIM provisioning is **Preview**.
+- Passwords, GitHub, Google, OpenID Connect, SAML 2.0 and SCIM provisioning.
 - Tenant Apps: many organizations in one App, each seeing only its own rows, with invitations and public intake.
 
 **Agents** — [build with an agent](https://mistriwork.dev/docs/build-with-an-agent/) ·
@@ -76,7 +79,7 @@ Everything below is stable unless it says **Preview**. The
 - `mistri check` answers with a stable code, the file and line, and the fix; `mistri shot` and `mistri grade` draw and measure the pages.
 - The dev server records each request's SQL, refusals and slow statements; `mistri observe --mcp` hands them to the agent.
 - An App's reads and commands as MCP tools and HTTP endpoints, under scoped tokens and the same grants as its pages.
-- An in-App assistant that answers and proposes changes as the signed-in person (Claude, with your API key).
+- An in-App assistant that answers and proposes changes as the signed-in person, with Anthropic, OpenAI, Gemini or an OpenAI-compatible provider.
 
 **Build, test and deploy** — [build and deploy](https://mistriwork.dev/docs/build-and-deploy/) ·
 [testing](https://mistriwork.dev/docs/testing-apps/) · [the general path](https://mistriwork.dev/docs/general-path/)
@@ -85,7 +88,8 @@ Everything below is stable unless it says **Preview**. The
 - A testing kit: sign in as each role, run commands, assert a permissions matrix; `mistri test init` writes a first suite.
 - Traces, metrics and logs to your collector over OpenTelemetry, readiness checks and a support bundle.
 - Mount an App in your own Node server, or embed it in your React app.
-- `mistri deploy` to Cloudflare Containers, Cloud Run, and AWS ECS is **Preview**, as are feature flags, experiments, behavior analytics and the Suite Console.
+- Feature flags, experiments, behavior analytics and the [Suite Console](https://mistriwork.dev/docs/suites/).
+- `mistri deploy` to Cloudflare Containers, Cloud Run and AWS ECS is **Preview**.
 
 ## Build an App with a coding agent
 
