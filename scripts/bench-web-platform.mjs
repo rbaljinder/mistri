@@ -3,7 +3,7 @@
  *
  * Seeds and boots a public mistri App (default: `examples/apps/foundry`) with
  * `MISTRI_SERVER_TIMING=1` and measures:
- *   - Cold SSR MISS vs. Warm ISR HIT TTFB (p50 / p95 ms)
+ *   - First body byte and body completion on cold SSR and warm ISR (p50 / p95 ms)
  *   - `Server-Timing` database round trips (proving 0 DB flights on ISR HIT)
  *   - Brotli transfer size for HTML, linked CSS, and linked JS assets
  *   - Optional Chromium Web Vitals (LCP & CLS) via `--browser`
@@ -11,7 +11,7 @@
  *
  * Usage:
  *   node scripts/bench-web-platform.mjs
- *   node scripts/bench-web-platform.mjs --runs 10 --check
+ *   node scripts/bench-web-platform.mjs --production --runs 10 --check
  *   node scripts/bench-web-platform.mjs --browser --report /tmp/bench.md
  *   node scripts/bench-web-platform.mjs --compare http://127.0.0.1:3000
  */
@@ -35,28 +35,28 @@ export const DEFAULT_WEB_PLATFORM_BUDGETS = Object.freeze({
 
 /** Parse a `Server-Timing` header into total ms and summed `db-*` flight counts. */
 export function parseServerTiming(header) {
-  if (!header || typeof header !== 'string') return { totalMs: null, dbFlights: null, dbMs: null };
+  if (typeof header !== 'string') return { totalMs: null, dbFlights: null, dbMs: null };
   let totalMs = null;
   let dbFlights = 0;
   let dbMs = 0;
-  let sawDb = false;
+  let validDb = true;
   for (const entry of header.split(/,(?=\s*[a-z])/i)) {
-    const trimmed = entry.trim();
-    const totalMatch = /^total\b[^,]*;\s*dur=([\d.]+)/i.exec(trimmed);
-    if (totalMatch) totalMs = Number(totalMatch[1]);
-    if (/^db-[\w-]+\b/i.test(trimmed)) {
-      sawDb = true;
-      const dur = /;\s*dur=([\d.]+)/i.exec(trimmed);
-      if (dur) dbMs += Number(dur[1]);
-      const flights = /flights=(\d+)/i.exec(trimmed);
-      if (flights) dbFlights += Number(flights[1]);
+    const metric = entry.trim();
+    const duration = /;\s*dur=(\d+(?:\.\d+)?)\s*(?:;|$)/i.exec(metric);
+    const ms = duration ? Number(duration[1]) : NaN;
+    if (/^total\s*;/i.test(metric) && Number.isFinite(ms)) totalMs = ms;
+    if (!/^db-/i.test(metric)) continue;
+    const flights = /(?:^|["\s])flights=(\d+)(?=["\s;]|$)/i.exec(metric);
+    const count = flights ? Number(flights[1]) : NaN;
+    if (!Number.isSafeInteger(count) || !Number.isFinite(ms)) validDb = false;
+    else {
+      dbFlights += count;
+      dbMs += ms;
     }
   }
-  return {
-    totalMs,
-    dbFlights: sawDb ? dbFlights : 0,
-    dbMs: sawDb ? round1(dbMs) : 0,
-  };
+  // Mistri emits total on every instrumented response and omits db-* when there was no database work.
+  const known = totalMs !== null && validDb;
+  return { totalMs, dbFlights: known ? dbFlights : null, dbMs: known ? round1(dbMs) : null };
 }
 
 /** Nearest-rank percentile over a non-empty list of numbers. */
@@ -90,15 +90,20 @@ export function extractAssetPaths(html) {
 /** Summarize cold MISS and warm HIT samples for a single route. */
 export function summarizeRouteRuns({ route, cold, warmRuns, cssBrotliKb, jsBrotliKb, builtAssets = true, vitals = undefined }) {
   const warmTtfbs = warmRuns.map((r) => r.ttfbMs);
-  const warmTotals = warmRuns.map((r) => r.serverTotalMs).filter((v) => typeof v === 'number');
-  const warmDbFlights = warmRuns.reduce((max, r) => Math.max(max, r.dbFlights ?? 0), 0);
+  const warmCompletions = warmRuns.map((r) => r.completeMs);
+  const warmTotals = warmRuns.map((r) => r.serverTotalMs);
   const warmHits = warmRuns.filter((r) => r.cacheStatus === 'HIT').length;
+  const statuses = {};
+  for (const { status } of warmRuns) statuses[status] = (statuses[status] ?? 0) + 1;
+  const dbFlights = warmRuns.map((r) => r.dbFlights);
+  const completeMetric = (values, p) => (values.length && values.every(Number.isFinite) ? percentile(values, p) : null);
   return {
     route,
     cold: {
       status: cold.status,
       cacheStatus: cold.cacheStatus,
-      ttfbMs: round1(cold.ttfbMs),
+      ttfbMs: cold.ttfbMs == null ? null : round1(cold.ttfbMs),
+      completeMs: round1(cold.completeMs),
       serverTotalMs: cold.serverTotalMs,
       dbFlights: cold.dbFlights,
       htmlRawKb: round1(cold.htmlRawBytes / 1024),
@@ -107,10 +112,13 @@ export function summarizeRouteRuns({ route, cold, warmRuns, cssBrotliKb, jsBrotl
     warm: {
       runs: warmRuns.length,
       hits: warmHits,
-      ttfbP50Ms: percentile(warmTtfbs, 50),
-      ttfbP95Ms: percentile(warmTtfbs, 95),
-      serverTotalP50Ms: warmTotals.length ? percentile(warmTotals, 50) : null,
-      maxDbFlights: warmDbFlights,
+      statuses,
+      ttfbP50Ms: completeMetric(warmTtfbs, 50),
+      ttfbP95Ms: completeMetric(warmTtfbs, 95),
+      completeP50Ms: completeMetric(warmCompletions, 50),
+      completeP95Ms: completeMetric(warmCompletions, 95),
+      serverTotalP50Ms: completeMetric(warmTotals, 50),
+      maxDbFlights: dbFlights.length && dbFlights.every(Number.isFinite) ? Math.max(...dbFlights) : null,
     },
     assets: {
       built: builtAssets,
@@ -126,13 +134,23 @@ export function checkBudgets(routes, budgets = DEFAULT_WEB_PLATFORM_BUDGETS) {
   const violations = [];
   for (const r of routes) {
     if (r.cold.status !== 200) violations.push(`${r.route}: cold status ${r.cold.status} (expected 200)`);
-    if (r.warm.runs > 0 && r.warm.hits !== r.warm.runs) {
+    if (r.cold.dbFlights == null) violations.push(`${r.route}: missing or invalid cold Server-Timing`);
+    if (r.cold.ttfbMs == null) violations.push(`${r.route}: empty cold response body`);
+    if (!r.warm.runs) violations.push(`${r.route}: no warm samples`);
+    for (const [status, count] of Object.entries(r.warm.statuses)) {
+      if (status !== '200') violations.push(`${r.route}: warm status ${status} on ${count} request(s) (expected 200)`);
+    }
+    if (r.warm.hits !== r.warm.runs) {
       violations.push(`${r.route}: warm ISR hits ${r.warm.hits}/${r.warm.runs} (expected X-Mistri-Cache: HIT on every warm request)`);
     }
-    if (r.warm.maxDbFlights > budgets.warmDbFlights) {
+    if (r.warm.maxDbFlights == null) {
+      violations.push(`${r.route}: missing or invalid warm Server-Timing`);
+    } else if (r.warm.maxDbFlights > budgets.warmDbFlights) {
       violations.push(`${r.route}: warm DB round trips ${r.warm.maxDbFlights} > budget ${budgets.warmDbFlights}`);
     }
-    if (r.warm.ttfbP95Ms > budgets.warmTtfbP95Ms) {
+    if (r.warm.ttfbP95Ms == null) {
+      violations.push(`${r.route}: missing warm response body`);
+    } else if (r.warm.ttfbP95Ms > budgets.warmTtfbP95Ms) {
       violations.push(`${r.route}: warm TTFB p95 ${r.warm.ttfbP95Ms} ms > budget ${budgets.warmTtfbP95Ms} ms`);
     }
     if (r.cold.htmlBrotliKb > budgets.coldHtmlBrotliKb) {
@@ -158,33 +176,60 @@ export function checkBudgets(routes, budgets = DEFAULT_WEB_PLATFORM_BUDGETS) {
 
 /** Format a human-readable Markdown benchmark summary table. */
 export function formatMarkdownTable(report) {
-  const hasVitals = report.routes.some((r) => r.vitals);
   const lines = [
     `# Mistri Web Platform Benchmark (${report.app})`,
     '',
-    `- **Measured:** ${report.measuredAt}`,
-    `- **Node:** ${report.nodeVersion} · **Warm runs/route:** ${report.runs}`,
+    `Measured ${report.measuredAt} with Node ${report.nodeVersion} and ${report.runs} warm runs per route (${report.mode ?? 'source'}).`,
     '',
-    hasVitals
-      ? '| Route | Cold TTFB | Cold DB | Warm TTFB p50 / p95 | Warm DB | Cache | HTML br | CSS br | JS br | LCP | CLS |'
-      : '| Route | Cold TTFB | Cold DB | Warm TTFB p50 / p95 | Warm DB | Cache | HTML br | CSS br | JS br |',
-    hasVitals
-      ? '| --- | ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: |'
-      : '| --- | ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: |',
+    'TTFB measures the first nonempty body chunk. Completion includes the entire body. Warm times show p50 / p95 in ms. A dash means unavailable.',
   ];
-  for (const r of report.routes) {
-    const base = `| \`${r.route}\` | ${r.cold.ttfbMs} ms | ${r.cold.dbFlights ?? '—'} | ${r.warm.ttfbP50Ms} / ${r.warm.ttfbP95Ms} ms | ${r.warm.maxDbFlights} | ${r.warm.hits}/${r.warm.runs} HIT | ${r.cold.htmlBrotliKb} KB | ${r.assets.cssBrotliKb} KB | ${r.assets.jsBrotliKb} KB |`;
-    lines.push(hasVitals ? `${base} ${r.vitals?.lcpMs ?? '—'} ms | ${r.vitals?.cls ?? '—'} |` : base);
-  }
-  if (report.compare) {
-    lines.push('', `## Comparison Target (${report.compare.origin})`, '');
-    lines.push('| Route | Cold TTFB | Warm TTFB p50 / p95 | HTML br | CSS br | JS br |');
-    lines.push('| --- | ---: | ---: | ---: | ---: | ---: |');
-    for (const r of report.compare.routes) {
-      lines.push(
-        `| \`${r.route}\` | ${r.cold.ttfbMs} ms | ${r.warm.ttfbP50Ms} / ${r.warm.ttfbP95Ms} ms | ${r.cold.htmlBrotliKb} KB | ${r.assets.cssBrotliKb} KB | ${r.assets.jsBrotliKb} KB |`,
-      );
+  const pair = (a, b) => (a == null || b == null ? '—' : `${a} / ${b}`);
+  const table = (routes) => {
+    const vitals = routes.some((r) => r.vitals);
+    const headers = [
+      'Route',
+      'Cold HTTP',
+      'Cold TTFB',
+      'Cold complete',
+      'Cold DB',
+      'Warm HTTP 200',
+      'Warm TTFB',
+      'Warm complete',
+      'Warm DB',
+      'Cache',
+      'HTML br',
+      'CSS br',
+      'JS br',
+    ];
+    if (vitals) headers.push('LCP (ms)', 'CLS');
+    lines.push('', `| ${headers.join(' | ')} |`, `| --- |${' ---: |'.repeat(headers.length - 1)}`);
+    for (const { route, cold, warm, assets, vitals: values } of routes) {
+      const cells = [
+        `\`${route}\``,
+        cold.status,
+        cold.ttfbMs ?? '—',
+        cold.completeMs,
+        cold.dbFlights ?? '—',
+        `${warm.statuses[200] ?? 0}/${warm.runs}`,
+        pair(warm.ttfbP50Ms, warm.ttfbP95Ms),
+        pair(warm.completeP50Ms, warm.completeP95Ms),
+        warm.maxDbFlights ?? '—',
+        `${warm.hits}/${warm.runs} HIT`,
+        `${cold.htmlBrotliKb} KB`,
+        `${assets.cssBrotliKb} KB`,
+        `${assets.jsBrotliKb} KB`,
+      ];
+      if (vitals) cells.push(values?.lcpMs ?? '—', values?.cls ?? '—');
+      lines.push(`| ${cells.join(' | ')} |`);
     }
+  };
+  table(report.routes);
+  const skipped = report.routes.filter((r) => !r.assets.built);
+  if (skipped.length)
+    lines.push('', `CSS and JS budgets skipped for routes without built assets (${skipped.map((r) => r.route).join(', ')}).`);
+  if (report.compare) {
+    lines.push('', `## Comparison Target (${report.compare.origin})`);
+    table(report.compare.routes);
   }
   if (report.violations.length) {
     lines.push('', '## Budget Violations', '');
@@ -193,7 +238,7 @@ export function formatMarkdownTable(report) {
   return `${lines.join('\n')}\n`;
 }
 
-async function fetchTimed(origin, route, timingToken) {
+export async function fetchTimed(origin, route, timingToken, captureHtml = true) {
   const start = performance.now();
   const res = await fetch(`${origin}${route}`, {
     headers: {
@@ -203,16 +248,30 @@ async function fetchTimed(origin, route, timingToken) {
     },
     redirect: 'manual',
   });
-  const buf = Buffer.from(await res.arrayBuffer());
-  const ttfbMs = performance.now() - start;
-  const brotli = brotliCompressSync(buf, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 4 } });
+  let ttfbMs = null;
+  const chunks = captureHtml ? [] : null;
+  if (res.body) {
+    for await (const chunk of res.body) {
+      if (!chunk.byteLength) continue;
+      ttfbMs ??= performance.now() - start;
+      chunks?.push(chunk);
+    }
+  }
+  const completeMs = performance.now() - start;
   const timing = parseServerTiming(res.headers.get('server-timing'));
-  return {
+  const sample = {
     status: res.status,
     cacheStatus: res.headers.get('x-mistri-cache'),
     ttfbMs,
+    completeMs,
     serverTotalMs: timing.totalMs,
     dbFlights: timing.dbFlights,
+  };
+  if (!chunks) return sample;
+  const buf = Buffer.concat(chunks);
+  const brotli = brotliCompressSync(buf, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 4 } });
+  return {
+    ...sample,
     htmlRawBytes: buf.byteLength,
     htmlBrotliBytes: brotli.byteLength,
     html: buf.toString('utf8'),
@@ -229,7 +288,7 @@ async function measureAssetsBrotliKb(origin, paths, memo) {
         const compressed = brotliCompressSync(raw, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 4 } });
         memo.set(path, compressed.byteLength);
       } else {
-        memo.set(path, 0);
+        throw new Error(`Asset ${path} returned HTTP ${res.status}`);
       }
     }
     totalBytes += memo.get(path);
@@ -315,7 +374,7 @@ async function measureOrigin(origin, routes, runs, browser, timingToken) {
     ]);
     const warmRuns = [];
     for (let i = 0; i < runs; i++) {
-      warmRuns.push(await fetchTimed(origin, route, timingToken));
+      warmRuns.push(await fetchTimed(origin, route, timingToken, false));
     }
     const vitals = browser ? await measureBrowserVitals(origin, route) : undefined;
     summaries.push(summarizeRouteRuns({ route, cold, warmRuns, cssBrotliKb, jsBrotliKb, builtAssets, vitals }));
@@ -330,6 +389,7 @@ function parseCliArgs(argv) {
     routes: ['/', '/browse', '/category/lighting'],
     runs: 5,
     browser: false,
+    production: false,
     compare: undefined,
     json: false,
     report: undefined,
@@ -344,13 +404,16 @@ function parseCliArgs(argv) {
         .split(',')
         .map((s) => s.trim())
         .filter(Boolean);
-    else if (arg === '--runs') opts.runs = Math.max(1, Number(argv[++i] ?? 5));
+    else if (arg === '--runs') opts.runs = Number(argv[++i]);
+    else if (arg === '--production') opts.production = true;
     else if (arg === '--browser') opts.browser = true;
     else if (arg === '--compare') opts.compare = argv[++i];
     else if (arg === '--json') opts.json = true;
     else if (arg === '--report') opts.report = argv[++i];
     else if (arg === '--check') opts.check = true;
   }
+  if (!Number.isSafeInteger(opts.runs) || opts.runs < 1) throw new Error('--runs requires a positive integer');
+  if (!opts.routes.length) throw new Error('--routes requires at least one route');
   return opts;
 }
 
@@ -383,9 +446,9 @@ async function main() {
     child = spawn(
       process.execPath,
       [
-        '--import',
-        'tsx',
-        join(root, 'packages/mistri/src/server/index.ts'),
+        ...(opts.production
+          ? ['--conditions=mistri-built', join(root, 'packages/mistri/dist/server/index.js')]
+          : ['--import', 'tsx', join(root, 'packages/mistri/src/server/index.ts')]),
         '--app',
         join(root, opts.app),
         '--config',
@@ -416,8 +479,12 @@ async function main() {
         }
       : undefined;
     const violations = checkBudgets(routes);
+    if (opts.production) {
+      for (const r of routes) if (!r.assets.built) violations.push(`${r.route}: expected built assets in production mode`);
+    }
     const report = {
       app: opts.app,
+      mode: opts.production ? 'production' : 'source',
       measuredAt: new Date().toISOString(),
       nodeVersion: process.version,
       runs: opts.runs,

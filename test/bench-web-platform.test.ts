@@ -10,6 +10,7 @@ import { describe, test } from 'node:test';
 import {
   checkBudgets,
   extractAssetPaths,
+  fetchTimed,
   formatMarkdownTable,
   parseServerTiming,
   percentile,
@@ -31,6 +32,74 @@ describe('bench-web-platform helpers', () => {
     assert.equal(hit.dbMs, 0);
   });
 
+  test('first byte excludes the delay between chunks and completion includes it', async (t) => {
+    let now = 10;
+    t.mock.method(performance, 'now', () => now);
+    t.mock.method(globalThis, 'fetch', async () => ({
+      status: 200,
+      headers: new Headers(),
+      body: (async function* () {
+        now += 2;
+        yield Buffer.alloc(0);
+        now += 3;
+        yield Buffer.from('first');
+        now += 200;
+        yield Buffer.from(' last');
+      })(),
+    }));
+    const sample = await fetchTimed('http://localhost', '/', undefined);
+    assert.equal(sample.ttfbMs, 5);
+    assert.equal(sample.completeMs, 205);
+    assert.ok('html' in sample);
+    assert.equal(sample.html, 'first last');
+  });
+
+  test('unknown timing never proves zero flights, even if the other warm responses are valid', () => {
+    for (const header of [
+      null,
+      'cpu;dur=3',
+      'total;dur=1.2.3',
+      'total;dur=1, db-app;dur=2',
+      'total;dur=1, db-a;dur=2;desc="flights=1.2"',
+    ]) {
+      assert.equal(parseServerTiming(header).dbFlights, null);
+    }
+    const sample = { status: 200, cacheStatus: 'HIT', ttfbMs: 1, completeMs: 2, serverTotalMs: 1, dbFlights: 0 };
+    const route = summarizeRouteRuns({
+      route: '/test',
+      cold: { ...sample, cacheStatus: 'MISS', htmlRawBytes: 20, htmlBrotliBytes: 10 },
+      warmRuns: [sample, { ...sample, dbFlights: null, serverTotalMs: null }],
+      cssBrotliKb: 2,
+      jsBrotliKb: 1,
+    });
+    assert.equal(route.warm.maxDbFlights, null);
+    assert.deepEqual(checkBudgets([route]), ['/test: missing or invalid warm Server-Timing']);
+    const md = formatMarkdownTable({
+      app: 'test',
+      mode: 'source',
+      measuredAt: 'now',
+      nodeVersion: process.version,
+      runs: 2,
+      routes: [],
+      compare: { origin: 'http://localhost', routes: [route] },
+      violations: [],
+    });
+    assert.ok(md.includes('| — | 2/2 HIT |'));
+  });
+
+  test('a warm 503 with a HIT marker fails the HTTP budget', () => {
+    const sample = { status: 200, cacheStatus: 'HIT', ttfbMs: 1, completeMs: 2, serverTotalMs: 1, dbFlights: 0 };
+    const route = summarizeRouteRuns({
+      route: '/test',
+      cold: { ...sample, cacheStatus: 'MISS', htmlRawBytes: 20, htmlBrotliBytes: 10 },
+      warmRuns: [sample, { ...sample, status: 503 }],
+      cssBrotliKb: 2,
+      jsBrotliKb: 1,
+    });
+    assert.deepEqual(route.warm.statuses, { 200: 1, 503: 1 });
+    assert.deepEqual(checkBudgets([route]), ['/test: warm status 503 on 1 request(s) (expected 200)']);
+  });
+
   test('percentile and extractAssetPaths handle edge cases cleanly', () => {
     assert.equal(percentile([10, 2, 8, 4, 6], 50), 6);
     assert.equal(percentile([10, 2, 8, 4, 6], 95), 10);
@@ -50,14 +119,15 @@ describe('bench-web-platform helpers', () => {
         status: 200,
         cacheStatus: 'MISS',
         ttfbMs: 18.4,
+        completeMs: 24.2,
         serverTotalMs: 12.1,
         dbFlights: 3,
         htmlRawBytes: 12_288,
         htmlBrotliBytes: 4_096,
       },
       warmRuns: [
-        { cacheStatus: 'HIT', ttfbMs: 1.2, serverTotalMs: 0.5, dbFlights: 0 },
-        { cacheStatus: 'HIT', ttfbMs: 1.8, serverTotalMs: 0.7, dbFlights: 0 },
+        { status: 200, cacheStatus: 'HIT', ttfbMs: 1.2, completeMs: 2.2, serverTotalMs: 0.5, dbFlights: 0 },
+        { status: 200, cacheStatus: 'HIT', ttfbMs: 1.8, completeMs: 2.7, serverTotalMs: 0.7, dbFlights: 0 },
       ],
       cssBrotliKb: 42.5,
       jsBrotliKb: 180.2,
@@ -72,7 +142,7 @@ describe('bench-web-platform helpers', () => {
       routes: [good],
       violations: [],
     });
-    assert.match(md, /\| `\/` \| 18\.4 ms \| 3 \| 1\.2 \/ 1\.8 ms \| 0 \| 2\/2 HIT \|/);
+    assert.ok(md.includes('| `/` | 200 | 18.4 | 24.2 | 3 | 2/2 | 1.2 / 1.8 | 2.2 / 2.7 | 0 | 2/2 HIT |'));
 
     const bad = {
       ...good,
@@ -98,7 +168,7 @@ describe('bench-web-platform helpers', () => {
     const report = JSON.parse(ran.out) as {
       routes: Array<{
         route: string;
-        cold: { status: number; dbFlights: number };
+        cold: { status: number; dbFlights: number; ttfbMs: number; completeMs: number };
         warm: { hits: number; runs: number; maxDbFlights: number };
       }>;
       violations: string[];
@@ -111,6 +181,7 @@ describe('bench-web-platform helpers', () => {
     );
     for (const r of report.routes) {
       assert.equal(r.cold.status, 200);
+      assert.ok(r.cold.completeMs >= r.cold.ttfbMs);
       assert.equal(r.warm.hits, 3, `${r.route} should return X-Mistri-Cache: HIT on warm requests`);
       assert.equal(r.warm.maxDbFlights, 0, `${r.route} warm ISR HIT must make 0 DB round trips`);
     }

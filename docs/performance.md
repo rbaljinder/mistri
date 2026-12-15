@@ -197,5 +197,49 @@ unintended statement fails a test.
 
 ## The web-platform benchmark harness
 
-`npm run bench:web-platform` (`scripts/bench-web-platform.mjs`) seeds and starts `examples/apps/foundry` with `MISTRI_SERVER_TIMING=1` and measures Cold SSR MISS vs. Warm ISR HIT across TTFB (p50/p95), `Server-Timing` database round trips (asserting `0` on warm ISR HIT), brotli HTML/CSS/JS wire transfer, optional Chromium LCP/CLS (`--browser`), and optional side-by-side comparison (`--compare <url>`). Pass `--check` to enforce budgets in CI, `--json` for machine-readable output, or `--report <file>` to write a Markdown table.
+The benchmark seeds a temporary SQLite database and starts Foundry with
+`MISTRI_SERVER_TIMING=1`. By default it runs from source. Build once and use
+`--production` to check the built server and linked client assets.
 
+```sh
+npm run build
+node scripts/bench-web-platform.mjs --production --runs 20 --check --report /tmp/foundry.md
+```
+
+Each route gets one cold request followed by sequential warm requests.
+Only the first route in a process pays for the first page load. Use
+`--routes /browse,/category/lighting,/` to vary the order on a fresh start.
+
+- TTFB measures the time to the first nonempty response body chunk. The
+  completion time ends after the whole body arrives. Both exclude the local
+  Brotli compression used to estimate transfer sizes. Earlier versions
+  reported completion time as TTFB.
+- `--check` requires HTTP 200 responses with a body and valid Mistri timing
+  data. Every warm response must be a cache HIT with zero database round
+  trips. Missing or malformed timings are unknown. A valid Mistri total
+  without database entries means zero trips.
+- The CSS and JS budgets apply to built assets. The report flags skipped
+  checks in source mode. Production checks also fail if built assets are absent.
+- Use `--json` for machine-readable results, `--browser` for Chromium LCP and
+  CLS, or `--compare <url>` for an external target. The comparison is
+  informational and receives no Mistri timing token.
+
+### Foundry 1.15.10 measurement
+
+On 15 December 2026, the corrected harness ran the [1.15.10 server at
+e7b754e](https://github.com/rbaljinder/mistri/commit/e7b754e4bbfd088fcd51fd849ef1a5097909e1b2)
+with Node 24.22.3 on Linux x64, a two-CPU quota, one worker and loopback
+HTTP. Each row covers three fresh production processes, rotating the three
+routes so each came first once. Each process made 20 warm requests per
+route. The p95 ranges show the lowest and highest per-process values.
+
+| Route | TTFB when first (ms) | Warm TTFB p95 (ms) | Warm completion p95 (ms) |
+| --- | ---: | ---: | ---: |
+| `/` | 340.3 | 2.7–3.8 | 2.7–3.9 |
+| `/browse` | 213.7 | 2.8–4.5 | 2.8–4.6 |
+| `/category/lighting` | 232.2 | 2.8–5.9 | 2.8–5.9 |
+
+All 180 warm requests returned HTTP 200 and HIT with zero measured database
+trips. The linked CSS and JS measured 74.6 KiB and 243.3 KiB respectively
+after Brotli compression. These sequential samples describe this machine
+and fixture. Use the load harness above to measure concurrent traffic.
