@@ -56,6 +56,26 @@ test('signed-int64 decimal schema enforces exact extrema, not just string length
   }
 });
 
+test('long database IDs match exact integer bounds across safe and int64 prefixes', () => {
+  const decimal = int64Codec('decimal-string');
+  const numeric = int64Codec('number');
+  for (const edge of [2n ** 53n, 2n ** 63n]) {
+    for (let place = 1n; place < edge; place *= 10n) {
+      const prefix = edge - (edge % place);
+      for (const delta of [-1n, 0n, 1n]) {
+        for (const sign of [-1n, 1n]) {
+          const value = (prefix + delta) * sign;
+          const text = value.toString();
+          if (BigInt.asIntN(64, value) === value) assert.equal(decimal.encode(text), text);
+          else assert.throws(() => decimal.encode(text));
+          if (value > -(2n ** 53n) && value < 2n ** 53n) assert.equal(numeric.encode(text), Number(value));
+          else assert.throws(() => numeric.encode(text));
+        }
+      }
+    }
+  }
+});
+
 test('integer encoders and schemas reject malformed, nonfinite and unsupported input', () => {
   const decimal = int64Codec('decimal-string'),
     numeric = int64Codec('number');
@@ -81,6 +101,11 @@ test('integer encoders and schemas reject malformed, nonfinite and unsupported i
     'Infinity',
     '１２',
     '9'.repeat(100),
+    '0000000000000001',
+    '9007199254740991\n',
+    '9223372036854775807\r',
+    '12345678901234e1',
+    '-123456789012345.0',
   ]) {
     assert.throws(() => decimal.encode(value));
     assert.throws(() => numeric.encode(value));
