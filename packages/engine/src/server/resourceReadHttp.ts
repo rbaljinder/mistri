@@ -662,13 +662,13 @@ export async function dispatchResourceReadHttp(
       errors.push(...parsed.errors);
       merged = {
         ...view,
-        filter: parsed.filter.groups.length ? parsed.filter : view.filter,
+        ...(parsed.filter.groups.length ? { filter: parsed.filter } : {}),
         /* A `show` clause in the box overrides the checklist, matching how
            `/api/run` lets an explicit column list win. Silently honouring one
            and ignoring the other is the worst of the three options. */
         columns: parsed.columns.length ? parsed.columns.map((p) => ({ path: p })) : view.columns,
         orderBy: parsed.orderBy.length ? parsed.orderBy : view.orderBy,
-        limit: parsed.limit ?? view.limit,
+        ...(parsed.limit !== undefined ? { limit: parsed.limit } : {}),
       };
     }
     const parsedIncludes = parseChildIncludes(body.include);
@@ -708,7 +708,7 @@ export async function dispatchResourceReadHttp(
       return sendData(path, {
         view: validated,
         text: viewToTextWithSchema(schema, merged),
-        total,
+        ...(total === undefined ? {} : { total }),
         columns: result.columns,
         resolved: result.resolved,
         joins: result.joins,
@@ -846,19 +846,23 @@ export function normaliseView(raw: unknown): ViewDef {
   const v = (raw ?? {}) as Record<string, unknown>;
   const columns = Array.isArray(v.columns) ? v.columns : [];
   const orderBy = Array.isArray(v.orderBy) ? v.orderBy : [];
+  // Keep absent fields absent. Otherwise a plain view makes internal page reads
+  // serialize and parse every row just to remove undefined metadata (reply.ts).
   return {
     id: String(v.id ?? ''),
     name: String(v.name ?? ''),
     base: String(v.base ?? '').trim(),
     columns: columns
-      .map((c) =>
-        typeof c === 'string'
-          ? { path: c }
-          : { path: String((c as { path?: unknown })?.path ?? ''), alias: (c as { alias?: string })?.alias },
-      )
+      .map((c) => {
+        if (typeof c === 'string') return { path: c };
+        const column = c as { path?: unknown; alias?: string } | null;
+        const path = String(column?.path ?? '');
+        const alias = column?.alias;
+        return alias === undefined ? { path } : { path, alias };
+      })
       .filter((c) => c.path),
-    aggregates: Array.isArray(v.aggregates) ? (v.aggregates as ViewDef['aggregates']) : undefined,
-    filter: (v.filter ?? undefined) as ViewDef['filter'],
+    ...(Array.isArray(v.aggregates) ? { aggregates: v.aggregates as ViewDef['aggregates'] } : {}),
+    ...(v.filter != null ? { filter: v.filter as ViewDef['filter'] } : {}),
     orderBy: orderBy
       .map((o) => {
         const entry = o as { path?: unknown; direction?: unknown; near?: unknown };
@@ -871,7 +875,7 @@ export function normaliseView(raw: unknown): ViewDef {
         };
       })
       .filter((o) => o.path),
-    limit: typeof v.limit === 'number' ? v.limit : undefined,
+    ...(typeof v.limit === 'number' ? { limit: v.limit } : {}),
   };
 }
 

@@ -10,7 +10,10 @@ import type { Adapter } from '../packages/engine/src/adapters/adapter.js';
 import { Registry } from '../packages/engine/src/server/connections.js';
 import { createApp } from './support/createApp.js';
 import { ResourceReadError } from '../packages/engine/src/server/resourceReadOperations.js';
-import { MAX_PAGE_OFFSET } from '../packages/engine/src/server/resourceReadHttp.js';
+import { CapturedReply } from '../packages/engine/src/server/http/captured.js';
+import { send } from '../packages/engine/src/server/http/reply.js';
+import { appDataResponse } from '../packages/mistri/src/server/app/appResponses.js';
+import { dispatchResourceReadHttp, MAX_PAGE_OFFSET } from '../packages/engine/src/server/resourceReadHttp.js';
 import type { AppHost } from '../packages/mistri/src/server/app/apps.js';
 import { parseAppConfig } from '../packages/mistri/src/shared/app.js';
 
@@ -474,3 +477,35 @@ for (const app of [false, true]) {
     });
   });
 }
+
+test('a page can capture a plain view directly with the same fields as its HTTP reply', async () => {
+  await fixture(false, async ({ adapter }) => {
+    const schema = await adapter.introspect();
+    for (const query of ['', 'sort id desc']) {
+      const result = await dispatchResourceReadHttp(
+        '/api/view/run',
+        { view: { base: 'physical_item', columns: [{ path: 'id' }, { path: 'name', alias: 'title' }] }, count: 'none', query },
+        adapter,
+        schema,
+        {
+          now: () => new Date(),
+          app: {
+            reader: (db) => db,
+            reply: (body) => appDataResponse(body, true),
+            error: (err) => err,
+            person: async () => ({}),
+          },
+        },
+      );
+      assert.equal(result?.status, 200);
+      const body = result.body as { rows: unknown[]; view: { columns: unknown[] } };
+      assert.equal(body.rows.length, 3);
+      assert.deepEqual(structuredClone(body.view.columns), [{ path: 'id' }, { path: 'name', alias: 'title' }]);
+      assert.equal(Object.hasOwn(body, 'total'), false);
+      const capture = new CapturedReply();
+      send(capture.asResponse(), 200, body);
+      assert.equal(capture.answer()?.body, body);
+      assert.deepEqual(structuredClone(body), JSON.parse(JSON.stringify(body)));
+    }
+  });
+});

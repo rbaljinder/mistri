@@ -360,6 +360,29 @@ describe('public custom page SSR (renderPublic kind: "page")', () => {
     expect(screen.getByTestId('filter-query').textContent).toBe('empty');
   });
 
+  test('a same-length page reload loads its new SDK imports', async () => {
+    const { renderPublic } = await import('../../ssr/render.js');
+    const { mountJson } = await import('@mistriwork/engine/shared/mount.js');
+    const draw = (code: string) =>
+      renderPublic({
+        kind: 'page',
+        mount: mountJson({ base: '', apps: {} }),
+        app: { id: 'reload', name: 'Reload', home: 'home', nav: [], resources: {}, views: {}, ui: {} } as never,
+        schema: { tables: [], foreignKeys: [] } as never,
+        viewKey: 'home',
+        dashboard: { id: 'home', label: 'Welcome', sections: [] } as never,
+        page: { public: true, reads: [], commands: [], params: [] } as never,
+        place: {},
+        code,
+        read: async () => ({ status: 404, body: {} }),
+      });
+    const changed = 'import {addDays} from "@mistriwork/mistri/behaviors"; export default function Home(){return typeof addDays}';
+    const initial = 'export default function Home(){return "first version"}'.padEnd(changed.length);
+    expect(await draw(initial)).toContain('first version');
+    const pages = await Promise.all([draw(changed), draw(changed)]);
+    for (const html of pages) expect(html).toContain('function');
+  });
+
   test('SSR renderPublic supports useFlags() via NOOP_FLAGS.snapshot().get()', async () => {
     const { renderPublic } = await import('../../ssr/render.js');
     const { mountJson } = await import('@mistriwork/engine/shared/mount.js');
