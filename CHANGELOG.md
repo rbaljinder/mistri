@@ -7,6 +7,11 @@ Releases are tagged `v<version>`. The App framework is published to npm as
 `@mistriwork/search-typesense`, `@mistriwork/challenge-turnstile`,
 `@mistriwork/acp`, and `@mistriwork/agent-ui`.
 
+## 1.15.10 — 2026-12-15
+
+- Clay Studio now turns a signed sandbox payment into one check-in. Refunds revoke unused passes, cancellations release unpaid holds and duplicate callbacks leave later reservations intact.
+- The planner suggests the integration guide for payment callbacks and refunds. Start with a fresh sample database to try payments. Existing booking databases stay unchanged.
+
 ## 1.15.9 — 2026-12-15
 
 - Clay Studio demonstrates public workshop intake and atomic reservations. Studio help and Studio news cover private support tickets and collaborative publishing.

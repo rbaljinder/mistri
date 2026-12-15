@@ -1,6 +1,6 @@
 ---
 title: Sample Apps
-description: Choose a runnable sample App, from a checklist to bookings, support and collaborative publishing.
+description: Choose a runnable sample App, from a checklist to bookings, support, payments and collaborative publishing.
 ---
 
 Start with Tick for a single-file App. For public booking, private support tickets or collaborative publishing, try the studio samples below.
@@ -28,7 +28,7 @@ Each of these Apps runs independently. From a source checkout with Node 24 and `
 
 | Sample | Try it | Implementation |
 | --- | --- | --- |
-| Clay Studio | Compete for the last workshop and keep a private reservation. | `examples/apps/booking/commands.ts` uses atomic claims. |
+| Clay Studio | Compete for the last workshop, pay with the sandbox, then use a pass once. | `examples/apps/booking/commands.ts` uses atomic claims. `jobs.ts` maps signed [payment events](/docs/integrations/) to service commands. |
 | Studio help | Ask a question as one customer and try reading it as another. | `examples/apps/support/policy.ts` restricts ticket rows to the account or staff. |
 | Studio news | Edit one draft in two sessions and publish a snapshot to readers. | `examples/apps/publishing/pages/newsroom.page.tsx` uses the shared editor. `routes/draft.route.ts` checks access on every request. |
 

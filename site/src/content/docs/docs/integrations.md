@@ -18,7 +18,7 @@ chargeOrder: defineCommand({
 }),
 ```
 
-<!-- no sample: no shipped App connects a provider -->
+See the local Studio sandbox in `examples/apps/booking/jobs.ts`. A signed payment unlocks one check-in. The tests in `examples/apps/booking/tests/booking.test.ts` exercise retries, refunds and cancellation over HTTP.
 
 ## The package
 

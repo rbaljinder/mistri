@@ -105,6 +105,7 @@ test('only an explicit --app reports existing declarations and never dumps confi
 test('sample requests point to existing primitives before adding libraries, tables or routes', () => {
   const requests = [
     ['Book the last slot', ['commands', 'command-forms', 'views']],
+    ['Paid bookings and refunds', ['commands', 'integrations']],
     ['Support portal', ['row-access', 'roles', 'auth']],
     ['Collaborative publishing workspace', ['collaboration', 'commands']],
   ] as const;

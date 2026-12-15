@@ -15,6 +15,8 @@
     "paths": {
       "@mistriwork/mistri/commands": ["../../../packages/mistri/src/server/commands.ts"],
       "@mistriwork/mistri/maintenance": ["../../../packages/mistri/src/server/maintenance.ts"],
+      "@mistriwork/mistri/integration": ["../../../packages/mistri/src/server/integration.ts"],
+      "@mistriwork/mistri/jobs": ["../../../packages/mistri/src/server/jobs.ts"],
       "@mistriwork/mistri/testing": ["../../../packages/mistri/src/server/testing.ts"]
     },
     "noUnusedLocals": true,

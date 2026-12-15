@@ -9,7 +9,11 @@ type CommandModule = typeof import("./commands.ts").default;
 /** Each command by its name: the table it acts on, how many existing records a request names
     (none: a form's command), its input names, whether a public form runs it, and what it returns. */
 export type Commands = {
+  admit: { target: "reservation"; targets: "one"; input: never; output: undefined };
+  cancel: { target: "reservation"; targets: "none"; input: "reference" | "payment" | "cents"; output: undefined };
+  refund: { target: "reservation"; targets: "none"; input: "reference" | "payment" | "cents"; output: undefined };
   reserve: { target: "reservation"; targets: "none"; input: "workshop" | "email"; public: true; output: CommandOutput<CommandModule["reserve"]> };
+  settle: { target: "reservation"; targets: "none"; input: "reference" | "payment" | "cents"; output: undefined };
 };
 
 /** Each form view by its key, with the command it runs: what `page.useForm(view).open(input)` is typed by. */
@@ -18,7 +22,7 @@ export type FormCommands = {
 };
 
 /** Each view of the App by its key (a list, a dashboard, a form): what `useHref().view` and `.record` take. */
-export type ViewKeys = "availability" | "bookings" | "reserve";
+export type ViewKeys = "availability" | "bookings" | "passes" | "reserve" | "settings";
 
 declare module '@mistriwork/mistri/app' {
   interface Register { commands: Commands; forms: FormCommands; views: ViewKeys }

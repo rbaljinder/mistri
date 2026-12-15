@@ -13,7 +13,17 @@ resource reservation access write — the App
 resource slot access write — the App
 role admin read reservation — the App
 role admin read slot — the App
+role admin command admit — the App
+role processor read reservation — the App
+role processor read slot — the App
+role processor command cancel — the App
+role processor command refund — the App
+role processor command settle — the App
 public read slot — the App
 public form reserve runs command reserve version 1 — the App
 
+contract admit v1 4b36b6d03623
+contract cancel v1 207882766848
+contract refund v1 207882766848
 contract reserve v1 7e4b7ec57eb6
+contract settle v1 207882766848

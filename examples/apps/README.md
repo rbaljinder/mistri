@@ -5,7 +5,7 @@ business data. Start with the smallest one that fits your task.
 
 | Sample | What to learn | Entry point |
 | --- | --- | --- |
-| Clay Studio | Public workshop availability, visitor intake and atomic reservations. | [README](booking/README.md), [commands](booking/commands.ts) |
+| Clay Studio | Public workshop availability, atomic reservations, a signed sandbox payment integration and single-use passes. | [README](booking/README.md), [commands](booking/commands.ts) |
 | Studio help | A support portal with account-owned tickets and staff replies. | [README](support/README.md), [policy](support/policy.ts) |
 | Studio news | A shared editorial draft and a separate publish command. | [README](publishing/README.md), [editor](publishing/pages/newsroom.page.tsx) |
 | Tick | A checklist, quick add, a New form and inline schema types in one file. | [README](tick/README.md), [app.ts](tick/app.ts) |

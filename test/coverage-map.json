@@ -516,7 +516,11 @@
     {
       "id": "integrations",
       "surface": ["package: export ./integration"],
-      "tests": [{ "file": "test/integrations.test.ts" }, { "file": "test/inbound-webhooks.test.ts" }]
+      "tests": [
+        { "file": "test/integrations.test.ts" },
+        { "file": "test/inbound-webhooks.test.ts" },
+        { "file": "examples/apps/booking/tests/booking.test.ts", "title": "only a verified payment" }
+      ]
     },
     {
       "id": "signed-callback",

@@ -13,11 +13,15 @@ export function seed(path) {
       );
       CREATE TABLE reservation (
         id INTEGER PRIMARY KEY,
-        slot_id INTEGER NOT NULL UNIQUE REFERENCES slot(id),
+        slot_id INTEGER NOT NULL REFERENCES slot(id),
         reference TEXT NOT NULL UNIQUE,
         email TEXT NOT NULL,
-        cents INTEGER NOT NULL CHECK(cents > 0)
+        cents INTEGER NOT NULL CHECK(cents > 0),
+        status TEXT NOT NULL CHECK(status IN ('pending','paid','refunded','cancelled')),
+        payment TEXT UNIQUE,
+        admitted_at DATETIME
       );
+      CREATE UNIQUE INDEX one_active_booking ON reservation(slot_id) WHERE status IN ('pending','paid');
     `);
     const add = db.prepare('INSERT INTO slot(session,starts_at,cents) VALUES (?,?,?)');
     for (const [i, topic] of ['Wheel throwing', 'Hand building', 'Glazing'].entries()) {

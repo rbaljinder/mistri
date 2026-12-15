@@ -6,14 +6,14 @@ import type { TypedAppConfig, TypedFeature, AppFlagValues } from '@mistriwork/mi
     A type alias, not an interface: the TypedAppConfig constraint needs
     the structural index an interface refuses to imply. */
 export type Tables = {
-  reservation: "id" | "slot_id" | "reference" | "email" | "cents";
+  reservation: "id" | "slot_id" | "reference" | "email" | "cents" | "status" | "payment" | "admitted_at";
   slot: "id" | "session" | "starts_at" | "cents" | "status";
 };
 
 /** Each table's row as a command handler reads it, every column with its
     value's type: what `defineSource<Rows>` in @mistriwork/mistri/commands types. */
 export type Rows = {
-  reservation: { id: number; slot_id: number; reference: string; email: string; cents: number };
+  reservation: { id: number; slot_id: number; reference: string; email: string; cents: number; status: "pending" | "paid" | "refunded" | "cancelled"; payment: string | null; admitted_at: string | null };
   slot: { id: number; session: string; starts_at: string; cents: number; status: "open" | "held" };
 };
 
@@ -35,14 +35,15 @@ export type References = {
     and the other helpers that name a table check their `query`, `sort`,
     `measure` and `by` against. */
 export type Columns = {
-  reservation: { id: 'number'; slot_id: 'number'; reference: 'text'; email: 'text'; cents: 'number' };
+  reservation: { id: 'number'; slot_id: 'number'; reference: 'text'; email: 'text'; cents: 'number'; status: ["pending", "paid", "refunded", "cancelled"]; payment: 'text'; admitted_at: 'date' };
   slot: { id: 'number'; session: 'text'; starts_at: 'date'; cents: 'number'; status: ["open", "held"] };
 };
 
 /** Each list view's record tabs by their address word (a related list, a section tab, its history, a page tab): what `useHref().record(view, key, { tab })` takes. */
 export type RecordTabs = {
-  availability: "reservations";
+  availability: "current-reservation" | "reservations";
   bookings: never;
+  passes: never;
 };
 
 /** The server connections this App may bind, by name: what `connection`

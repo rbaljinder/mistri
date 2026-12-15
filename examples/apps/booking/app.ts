@@ -1,4 +1,4 @@
-import { commandForm, defineApp, listView } from '@mistriwork/mistri/app';
+import { action, commandForm, dashboard, defineApp, integrationsForm, listView } from '@mistriwork/mistri/app';
 import type { App } from './mistri-schema.d.ts';
 
 export default defineApp<App>({
@@ -9,7 +9,8 @@ export default defineApp<App>({
     providers: ['email'],
     public: { read: ['slot'] },
     roles: {
-      admin: { label: 'Studio manager', read: true },
+      admin: { label: 'Studio manager', read: true, commands: ['admit'] },
+      processor: { label: 'Payment processor', service: true, read: ['slot', 'reservation'], commands: ['settle', 'refund', 'cancel'] },
     },
   },
   resources: {
@@ -17,6 +18,7 @@ export default defineApp<App>({
     reservation: {
       access: 'write',
       recordLabel: '{reference}',
+      actions: { admit: action('Check in', { command: 'admit' }) },
       display: { cents: { format: 'money', minor: true } },
       labels: { cents: 'Price' },
     },
@@ -29,16 +31,22 @@ export default defineApp<App>({
     }),
     reserve: commandForm('Reserve a workshop', 'reserve', {
       public: true,
-      description: 'Each workshop is a private lesson for one person. Reserve a time for $45, then keep your booking reference.',
+      description: 'Each workshop is a private lesson for one person. Reserve a time for $45, then pay the studio using your reference.',
       submitLabel: 'Hold my place',
-      done: { title: 'Place held', description: 'Bring your booking reference to the studio.' },
+      done: { title: 'Place held', description: 'Keep this reference. Your pass becomes valid after payment.' },
     }),
     bookings: listView('Reservations', 'reservation', {
-      show: ['reference', 'slot_id.session', 'email', 'cents'],
+      show: ['reference', 'slot_id.session', 'email', 'cents', 'status', 'admitted_at'],
+      filters: ['status'],
     }),
+    passes: listView('Valid passes', 'reservation', {
+      query: 'status = paid and admitted_at is empty',
+      show: ['slot_id.session', 'email', 'reference'],
+    }),
+    settings: dashboard('Settings', [integrationsForm('Sandbox payments')]),
   },
   home: [{ view: 'availability', signedOut: true }, { view: 'bookings' }],
-  nav: ['bookings', 'availability'],
+  nav: ['bookings', 'passes', 'availability', 'settings'],
   ui: {
     timezone: 'UTC',
     theme: { preset: 'gallery', accent: '#994323' },
