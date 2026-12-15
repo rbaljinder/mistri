@@ -32,6 +32,8 @@ const SESSION_COLUMNS =
 const SESSION_JOIN_SQL =
   SESSION_COLUMNS + `FROM "auth_session" s JOIN "auth_user" u ON u."id" = s."userId" WHERE s."token" = $1 OR s."token" = $2`;
 
+export const SQLITE_SESSION_JOIN_SQL = SESSION_COLUMNS + 'FROM "session" s JOIN "user" u ON u."id" = s."userId" WHERE s."token" = ?';
+
 interface DirectSessionAnswer {
   session: {
     id: string;
@@ -189,7 +191,7 @@ export function sqliteSessionReader(
     const digest = hashSessionToken(token);
     let row;
     try {
-      statement ??= file.prepare(SESSION_COLUMNS + 'FROM "session" s JOIN "user" u ON u."id" = s."userId" WHERE s."token" = ?');
+      statement ??= file.prepare(SQLITE_SESSION_JOIN_SQL);
       row = statement.get(digest);
     } catch {
       // Let the regular adapter handle store errors and older schemas.
