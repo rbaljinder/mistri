@@ -67,7 +67,7 @@ import {
 } from './authStoreSeparation.js';
 import { isPostgresAuthStore, openPostgresAuthStore, openSqliteAuthStore, storeFailureBeneath, type AuthStoreHandle } from './authStore.js';
 import { cloneSessionAnswer, createCredentialDigestCache } from './authStoreReads.js';
-import { readPostgresSessionDirect } from './fastSessionRead.js';
+import { readPostgresSessionDirect, sqliteSessionReader } from './fastSessionRead.js';
 import type { PgQuery, PgPool } from '@mistriwork/engine/adapters/postgresPool.js';
 import { withPostgresAuthModels } from '../../adapters/auth/postgresAuthStore.js';
 
@@ -814,14 +814,32 @@ export async function createAppAuth(
     const reads = handle.reads;
     const postgresPool = handle.kind === 'postgres' ? (handle.database as PgQuery) : undefined;
     const credentialDigestOf = createCredentialDigestCache();
-    const sessionCookie = eager
-      ? ((await eager.auth.$context) as unknown as { authCookies: { sessionToken: { name: string } } }).authCookies.sessionToken.name
-      : sessionCookieName(opts.baseURL, loaded.app.id);
+    const context = eager
+      ? ((await eager.auth.$context) as unknown as {
+          authCookies: { sessionToken: { name: string } };
+          sessionConfig: { expiresIn: number; updateAge: number };
+        })
+      : undefined;
+    const sessionCookie = context?.authCookies.sessionToken.name ?? sessionCookieName(opts.baseURL, loaded.app.id);
+    const readSqlite =
+      handle.file &&
+      context?.sessionConfig &&
+      !hasExternalAuthPlugins &&
+      !federation &&
+      !embedPlugin &&
+      spec.providers.length === 1 &&
+      spec.providers[0] === 'email'
+        ? sqliteSessionReader(handle.file, sessionCookie, secret, context.sessionConfig, absoluteMs)
+        : undefined;
     /* Timed as the request's `auth` where server timing is on (serverTiming.ts). */
     const sessionOf = (req: IncomingMessage, fixed: boolean) => timedSum('auth', () => readSession(req, fixed));
     const readSession = async (req: IncomingMessage, fixed: boolean) => {
       if (!req.headers.authorization && (!req.headers.cookie || !req.headers.cookie.includes(`${sessionCookie}=`))) return null;
       const ask = async () => {
+        if (!fixed && readSqlite) {
+          const direct = readSqlite(req);
+          if (direct !== undefined) return direct;
+        }
         if (fixed && postgresPool) {
           const direct = await readPostgresSessionDirect(postgresPool, req, sessionCookie, secret, Date.now, absoluteMs);
           if (direct !== undefined) return direct;

@@ -53,6 +53,20 @@ test('Chirper separates full-run latency from peak throughput, including the las
   assert.equal(result.byOperation.feed_latest.samples, 3);
 });
 
+test('Chirper distinguishes bursts of sends from simultaneous completions', () => {
+  const together = analyze([...request(600, 100), ...request(600, 200), ...request(600, 300)]);
+  assert.equal(together.peakStartsPer100Ms, 1);
+  const burst = analyze([
+    ...request(900, 751),
+    ...request(200, 110),
+    ...request(400, 210),
+    ...request(300, 201),
+    point(130, 'http_req_duration', 10, 'setup', 'setup'),
+  ]);
+  // Starts at 90, 99, 149 and 190 ms, independent of sample order.
+  assert.equal(burst.peakStartsPer100Ms, 3);
+});
+
 test('Chirper excludes drops, failed HTTP requests and failed checks from clean peak eligibility', () => {
   const dirty = [
     ...request(0, 4),

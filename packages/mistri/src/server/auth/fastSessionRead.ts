@@ -1,5 +1,5 @@
 /**
- * Direct read-only PostgreSQL session lookup for `getSession({ disableRefresh: true })`.
+ * Read-only session lookups for PostgreSQL and non-refreshing SQLite reads.
  *
  * On cache misses (cold pods, L1/L2 expiry, post-eviction), Better Auth's `getSession`
  * allocates Web `Headers`, runs Zod query parsing, async WebCrypto `SubtleCrypto.importKey`,
@@ -13,12 +13,13 @@
  */
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
+import type { DatabaseSync, StatementSync } from 'node:sqlite';
 import type { PgQuery, PgResult } from '@mistriwork/engine/adapters/postgresPool.js';
 import { instantOf } from './storeObserver.js';
 
 import { hashSessionToken } from './sessionTokenHash.js';
 
-const SESSION_JOIN_SQL =
+const SESSION_COLUMNS =
   `SELECT s."id" AS "s_id", s."expiresAt" AS "s_expiresAt", s."token" AS "s_token", ` +
   `s."createdAt" AS "s_createdAt", s."updatedAt" AS "s_updatedAt", ` +
   `s."ipAddress" AS "s_ipAddress", s."userAgent" AS "s_userAgent", ` +
@@ -27,8 +28,9 @@ const SESSION_JOIN_SQL =
   `u."emailVerified" AS "u_emailVerified", u."image" AS "u_image", ` +
   `u."createdAt" AS "u_createdAt", u."updatedAt" AS "u_updatedAt", ` +
   `u."role" AS "u_role", u."banned" AS "u_banned", ` +
-  `u."banReason" AS "u_banReason", u."banExpires" AS "u_banExpires" ` +
-  `FROM "auth_session" s JOIN "auth_user" u ON u."id" = s."userId" WHERE s."token" = $1 OR s."token" = $2`;
+  `u."banReason" AS "u_banReason", u."banExpires" AS "u_banExpires" `;
+const SESSION_JOIN_SQL =
+  SESSION_COLUMNS + `FROM "auth_session" s JOIN "auth_user" u ON u."id" = s."userId" WHERE s."token" = $1 OR s."token" = $2`;
 
 interface DirectSessionAnswer {
   session: {
@@ -160,6 +162,64 @@ export async function readPostgresSessionDirect(
   const row = await querySessionRow(pool as LeasablePool, token);
   if (!row) return null;
 
+  return decodeSession(row, token, now, absoluteMs);
+}
+
+/**
+ * Only the statement lives across requests. Re-read the digest and account together
+ * so a revocation or role change takes effect on the very next request. Better Auth
+ * owns legacy tokens, additional cookies, impersonation, refresh and expiry cleanup.
+ */
+export function sqliteSessionReader(
+  file: DatabaseSync,
+  cookieName: string,
+  secret: string,
+  config: { expiresIn: number; updateAge: number },
+  absoluteMs?: number,
+  now: () => number = Date.now,
+) {
+  const refreshWindow = (config.expiresIn - config.updateAge) * 1000;
+  const prefix = `${cookieName}=`;
+  let statement: StatementSync | undefined;
+  return (req: IncomingMessage): DirectSessionAnswer | null | undefined => {
+    const cookie = req.headers.cookie;
+    if (req.headers.authorization !== undefined || !cookie?.startsWith(prefix) || cookie.includes(';')) return undefined;
+    const token = verifySignedSessionCookie(cookie, cookieName, secret);
+    if (!token || !/^[a-zA-Z0-9]{32}$/.test(token)) return undefined;
+    const digest = hashSessionToken(token);
+    let row;
+    try {
+      statement ??= file.prepare(SESSION_COLUMNS + 'FROM "session" s JOIN "user" u ON u."id" = s."userId" WHERE s."token" = ?');
+      row = statement.get(digest);
+    } catch {
+      // Let the regular adapter handle store errors and older schemas.
+      statement = undefined;
+      return undefined;
+    }
+    if (!row || row.s_token !== digest || row.s_userId !== row.u_id || row.s_impersonatedBy !== null) return undefined;
+    if (row.u_emailVerified !== 0 && row.u_emailVerified !== 1) return undefined;
+    if (row.u_banned !== null && row.u_banned !== 0 && row.u_banned !== 1) return undefined;
+    const expiry = instantOf(row.s_expiresAt);
+    if (!(expiry - refreshWindow > now())) return undefined;
+    return decodeSession(
+      {
+        ...row,
+        u_emailVerified: row.u_emailVerified === 1,
+        u_banned: row.u_banned === null ? null : row.u_banned === 1,
+      },
+      token,
+      now,
+      absoluteMs,
+    );
+  };
+}
+
+function decodeSession(
+  row: Record<string, unknown>,
+  token: string,
+  now: () => number,
+  absoluteMs?: number,
+): DirectSessionAnswer | null | undefined {
   const expiresAt = toDate(row.s_expiresAt);
   const sessionCreatedAt = toDate(row.s_createdAt);
   const sessionUpdatedAt = toDate(row.s_updatedAt);

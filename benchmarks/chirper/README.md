@@ -17,6 +17,7 @@ Adapted directly from [`laravel/laravel-framework-benchmarking-2026`](https://gi
   - `ramp`: linear ramp `50 -> 2500 RPS` over `120s`
 - **CPU isolation:** Server pinned to **1 vCPU** (`taskset -c 0`); k6 load generator pinned to a separate core (`taskset -c 1`); HTTP compression disabled (`encoding=identity`); every response parsed and validated row-by-row in k6.
 - **Latency** comes from every load-phase `http_req_duration` sample, including failures, early traffic and the final partial window. Setup requests are excluded. The analyzer reports the sample count, p50, p95, p99 and maximum in milliseconds for the entire run, each operation, each HTTP status and each 10-second window.
+- **Arrival bursts** are estimated by `peakStartsPer100Ms`, the most HTTP sends in any rolling 100 ms interval. At 300 requests/s, expect about 30 sends per interval under steady load. A much larger peak can expose a load generator catching up after a pause. The estimate subtracts k6's HTTP duration from each completion timestamp, excludes connection setup and has millisecond timestamp precision. It cannot establish the cause of a stall.
 - **Clean peak RPS** is the highest success rate in a full, non-overlapping 10-second window with no HTTP errors, failed checks or dropped iterations. Windows start at the earliest load sample. The peak is `null` if no window qualifies.
 
 ### Reading a result

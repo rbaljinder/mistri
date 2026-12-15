@@ -61,6 +61,7 @@ const windows = new Map();
 const operations = new Map();
 const statuses = new Map();
 const durations = [];
+const starts = [];
 let totalOk = 0;
 let totalFail = 0;
 let totalCheckFail = 0;
@@ -81,6 +82,7 @@ for (const { time, metric, value, operation, status } of points) {
       totalFail++;
     }
   } else if (metric === 'http_req_duration') {
+    starts.push(time - value);
     durations.push(value);
     w.durations.push(value);
     addDuration(operations, operation ?? 'unknown', value);
@@ -112,6 +114,15 @@ let best = null;
 for (const w of byWindow) {
   if (w.full && w.ok > 0 && !w.fail && !w.checkFail && !w.dropped && (!best || w.ok > best.ok)) best = w;
 }
+// k6 timestamps HTTP durations at completion. Estimate send times before
+// looking for arrival bursts, so responses released together after a stall
+// do not look like a burst of new requests. The interval is half-open.
+starts.sort((a, b) => a - b);
+let peakStartsPer100Ms = 0;
+for (let left = 0, right = 0; right < starts.length; right++) {
+  while (starts[right] - starts[left] >= 100) left++;
+  peakStartsPer100Ms = Math.max(peakStartsPer100Ms, right - left + 1);
+}
 const result = {
   bestWindowStartSec: best?.startSec ?? null,
   bestRps: best ? best.ok / 10 : null,
@@ -119,6 +130,7 @@ const result = {
   bestWindowFail: best?.fail ?? 0,
   bestWindowCheckFail: best?.checkFail ?? 0,
   ...latency(durations),
+  peakStartsPer100Ms,
   totalOk,
   totalFail,
   totalCheckFail,
