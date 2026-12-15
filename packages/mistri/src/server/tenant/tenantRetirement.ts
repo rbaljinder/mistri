@@ -32,3 +32,17 @@ export function tenantRetirement(drains: readonly (() => Promise<void>)[], close
     return retirement;
   };
 }
+
+/** Dependent services close in order. One rejection must not strand the rest. */
+export async function closeTenantServices(services: readonly ((() => void | Promise<void>) | undefined)[]) {
+  let failed = false;
+  for (const close of services) {
+    if (!close) continue;
+    try {
+      await close();
+    } catch {
+      failed = true;
+    }
+  }
+  if (failed) throw new TenantWriteFailure('unknown');
+}

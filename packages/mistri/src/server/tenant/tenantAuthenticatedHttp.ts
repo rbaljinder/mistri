@@ -87,7 +87,7 @@ import type { openTenantNoticeMail } from './tenantNoticeMail.js';
 import type { ContactMail } from '../email/contactMail.js';
 import { UNSUBSCRIBE_PATH } from '../email/unsubscribe.js';
 import type { TenantIntegrations } from './tenantIntegrations.js';
-import { tenantRetirement } from './tenantRetirement.js';
+import { closeTenantServices, tenantRetirement } from './tenantRetirement.js';
 import { isTenantPublicPath } from './tenantPublicHttp.js';
 import { publicHome } from '../../shared/appHome.js';
 import { withTenantApiRequests } from './tenantApiRequest.js';
@@ -187,6 +187,45 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
   let resolveKnowledgeStore: (() => Promise<KnowledgeDocStore | undefined>) | undefined;
   /* The look a save changed in place (tenantLook.ts, G175): worn by the shell, the App payload, its faces and its public pages. */
   let look: TenantLook | undefined;
+  let stopWarmup: (() => void) | undefined;
+  // The same owners exist on both paths, but startup may have reached only a prefix.
+  // API ownership, request draining and the auth claim have different handoffs below.
+  function serviceDrains() {
+    const hosts = [mail, noticeMail, contactMail, integrations, jobHost, standaloneInbound, retentionTimer];
+    return [
+      ...hosts.flatMap((host) =>
+        host
+          ? [
+              async () => {
+                await host.stop();
+              },
+            ]
+          : [],
+      ),
+      async () => {
+        await search?.close();
+      },
+      async () => {
+        await tenantAssistant?.close();
+      },
+      () =>
+        closeTenantServices([
+          () => customDomainBridge?.close(),
+          closeAutoWebhooks,
+          closeAutoCustomDomains,
+          closeAutoSso,
+          closeAutoKnowledge,
+        ]),
+    ];
+  }
+
+  function ownerDrains() {
+    return [
+      ...(data ? [data.retire] : enrollment ? [enrollment.retire] : []),
+      ...(administration ? [administration.retire] : []),
+      ...(support ? [support.retire] : []),
+    ];
+  }
   try {
     const raw = tenantOptions(options, [
       'loaded',
@@ -1403,6 +1442,7 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
        reads, and the page's inside address kept for the shell. */
     /* Warm the shared connection pool and catalog attestation on boot (bounded so /readyz stays O(1) at 1,000+ tenants). */
     const warmup = startTenantWarmup(captureTenantEnrollment(enrollment).services.reader, { maxTenants: 8 });
+    stopWarmup = () => warmup.stop();
     platformRequests(server, (req, res) => {
       let url: URL;
       try {
@@ -1458,8 +1498,6 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
     // The API first: nothing may answer a bearer once the deployment begins to drain.
     // The job host too: no attempt starts once it does, and one running is waited for.
     const jobs = jobHost;
-    const inboundHost = standaloneInbound;
-    const retentionTick = retentionTimer;
     const mailHost = mail;
     const outbound = integrations;
     const notices = noticeMail;
@@ -1472,27 +1510,10 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
           retired = true;
           warmup.stop();
         },
-        ...(mailHost ? [() => mailHost.stop()] : []),
-        ...(notices ? [() => notices.stop()] : []),
-        ...(contacts ? [() => contacts.stop()] : []),
-        ...(outbound ? [() => outbound.stop()] : []),
-        ...(jobs ? [() => jobs.stop()] : []),
-        ...(inboundHost ? [() => inboundHost.stop()] : []),
-        ...(retentionTick ? [async () => retentionTick.stop()] : []),
-        ...(search ? [async () => search!.close()] : []),
-        ...(tenantAssistant ? [tenantAssistant.close] : []),
-        async () => {
-          customDomainBridge?.close();
-          await closeAutoWebhooks?.();
-          await closeAutoCustomDomains?.();
-          await closeAutoSso?.();
-          await closeAutoKnowledge?.();
-        },
+        ...serviceDrains(),
         ...(api?.commands ? [api.commands.retire] : []),
         ...(api ? [api.reads.retire, api.live.retire] : []),
-        data.retire,
-        ...(administration ? [administration.retire] : []),
-        ...(support ? [support.retire] : []),
+        ...ownerDrains(),
         ...(sourceClient ? [() => closeDevClientHmr(server)] : []),
         async () => {
           const stopped = new Promise<void>((resolve, reject) =>
@@ -1624,28 +1645,7 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
     });
   } catch (error) {
     await tenantRetirement(
-      [
-        ...(mail ? [() => mail!.stop()] : []),
-        ...(noticeMail ? [() => noticeMail!.stop()] : []),
-        ...(contactMail ? [() => contactMail!.stop()] : []),
-        ...(integrations ? [() => integrations!.stop()] : []),
-        ...(jobHost ? [() => jobHost!.stop()] : []),
-        ...(standaloneInbound ? [() => standaloneInbound!.stop()] : []),
-        ...(retentionTimer ? [async () => retentionTimer!.stop()] : []),
-        ...(search ? [async () => search!.close()] : []),
-        ...(tenantAssistant ? [tenantAssistant.close] : []),
-        async () => {
-          customDomainBridge?.close();
-          await closeAutoWebhooks?.();
-          await closeAutoCustomDomains?.();
-          await closeAutoSso?.();
-          await closeAutoKnowledge?.();
-        },
-        ...(apiOwner ? [() => apiOwner!.retire()] : []),
-        ...(data ? [data.retire] : enrollment ? [enrollment.retire] : []),
-        ...(administration ? [administration.retire] : []),
-        ...(support ? [support.retire] : []),
-      ],
+      [async () => stopWarmup?.(), ...serviceDrains(), ...(apiOwner ? [() => apiOwner!.retire()] : []), ...ownerDrains()],
       [],
     )().catch(() => {});
     if (claimedAuth) ownedAuth.delete(claimedAuth);
