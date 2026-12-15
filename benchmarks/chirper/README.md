@@ -1,4 +1,4 @@
-# Chirper API Benchmark Suite
+# Chirper API and SSR Benchmark Suite
 
 Reproducible head-to-head benchmark comparing **Mistri** (App API and `/api/view/run`) against minimal equivalent **Next.js 16**, **TanStack Start (Nitro)**, **Fastify 5**, and **Laravel Rust** apps on an identical live PostgreSQL 16 workload.
 
@@ -16,7 +16,21 @@ Adapted directly from [`laravel/laravel-framework-benchmarking-2026`](https://gi
   - `steady`: constant `50 RPS` for `45s`
   - `ramp`: linear ramp `50 -> 2500 RPS` over `120s`
 - **CPU isolation:** Server pinned to **1 vCPU** (`taskset -c 0`); k6 load generator pinned to a separate core (`taskset -c 1`); HTTP compression disabled (`encoding=identity`); every response parsed and validated row-by-row in k6.
-- **Peak RPS definition (`analyze.mjs`):** Highest sustained 10-second full window with `0` HTTP errors and `0` k6 check failures.
+- **Latency** comes from every load-phase `http_req_duration` sample, including failures, early traffic and the final partial window. Setup requests are excluded. The analyzer reports the sample count, p50, p95, p99 and maximum in milliseconds for the entire run, each operation, each HTTP status and each 10-second window.
+- **Clean peak RPS** is the highest success rate in a full, non-overlapping 10-second window with no HTTP errors, failed checks or dropped iterations. Windows start at the earliest load sample. The peak is `null` if no window qualifies.
+
+### Reading a result
+
+`run-one.sh` writes `results/<name>-<profile>/analysis.json` after k6 and the analyzer succeed. If a rerun fails, the runner exits nonzero and removes the stale summary. The last successful sample file stays in place.
+
+Compare top-level `p99Ms` across repeated steady runs. Use `byWindow` to see when spikes occurred and `byOperation` to distinguish feed and detail requests. On overloaded runs compare `byStatus["200"]` with `byStatus["503"]` to see whether fast rejections are pulling the overall median down. A 200 response can still fail a content check. On a ramp, the top-level percentiles include any overload period. Match `bestWindowStartSec` to `byWindow[].startSec` for latency at the clean peak.
+
+The reference tables below predate this change. The earlier analyzer reported percentiles from the busiest qualifying window and could fall back to a window with errors. Reanalyze saved samples before comparing historical and current runs.
+
+```bash
+node benchmarks/chirper/analyze.mjs benchmarks/chirper/results/mistri-api-steady/samples.json.gz \
+  benchmarks/chirper/results/mistri-api-steady/proc.csv
+```
 
 ## API Reference Results (1 vCPU Linux VM, Node 24.23, PostgreSQL 16, Mistri Wave 4)
 
@@ -82,7 +96,7 @@ until docker exec chirper-pg pg_isready -U bench -d chirper >/dev/null 2>&1; do 
 docker exec -i chirper-pg psql -U bench -d chirper < benchmarks/chirper/schema.sql
 ```
 
-### 2. Run Mistri (App API)
+### 2a. Run Mistri (App API)
 
 ```bash
 node --conditions=mistri-built benchmarks/chirper/setup-mistri.mjs
@@ -94,9 +108,28 @@ MISTRI_OPEN=0 MISTRI_WORKERS=1 BETTER_AUTH_SECRET=bench-chirper-secret-at-least-
   --config benchmarks/chirper/mistri/mistri.json \
   --port 43340 &
 PID=$!
+curl --retry 20 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:43340/readyz || exit 1
 
 ./benchmarks/chirper/run-one.sh mistri-api mistri-api http://127.0.0.1:43340 "$PID" steady 50 50 45s "$TOKEN" identity
 ./benchmarks/chirper/run-one.sh mistri-api mistri-api http://127.0.0.1:43340 "$PID" ramp 50 2500 120s "$TOKEN" identity
+kill -INT "$PID"
+```
+
+### 2b. Run Mistri dynamic views
+
+Use the public fixture for the `/api/view/run` workload. After stopping the App API server, run the same steady and ramp profiles.
+
+```bash
+MISTRI_OPEN=0 MISTRI_WORKERS=1 BETTER_AUTH_SECRET=bench-chirper-secret-at-least-thirty-two-characters-long \
+  taskset -c 0 node --conditions=mistri-built packages/mistri/dist/server/index.js \
+  --app benchmarks/chirper/mistri-public/app \
+  --config benchmarks/chirper/mistri-public/mistri.json \
+  --port 43340 &
+PID=$!
+curl --retry 20 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:43340/readyz || exit 1
+
+./benchmarks/chirper/run-one.sh mistri-run mistri-run http://127.0.0.1:43340 "$PID" steady 50 50 45s "" identity
+./benchmarks/chirper/run-one.sh mistri-run mistri-run http://127.0.0.1:43340 "$PID" ramp 50 2500 120s "" identity
 kill -INT "$PID"
 ```
 
