@@ -126,6 +126,65 @@ test('Chirper excludes drops, failed HTTP requests and failed checks from clean 
   assert.equal(analyze([...dirty, ...request(40000, 10)]).bestWindowStartSec, 30);
 });
 
+test('long API runs rotate the cursor within scheduled iterations and count failed refreshes', () => {
+  // Run the real k6 workload in a separate module context with a controllable clock and transport.
+  const result = execFileSync(
+    process.execPath,
+    [
+      '--input-type=module',
+      '-e',
+      `
+    import { registerHooks } from 'node:module';
+    globalThis.__ENV = { TARGET: 'mistri-api', BASE_URL: 'http://127.0.0.1' };
+    const calls = [], failures = [];
+    let now = 0, next = 'first';
+    Date.now = () => now;
+    globalThis.k6 = {
+      vu: { idInTest: 5 },
+      get(url, {tags}) {
+        calls.push([url, tags.phase, tags.operation]);
+        const item = {id: 1, text: 'Chirp', 'author_id.username': 'Author'};
+        return {status: 200, json: () => ({items: Array(50).fill(item), next})};
+      },
+      check(value, tests) {
+        return Object.entries(tests).every(([k, fn]) => {
+          if (fn(value)) return true;
+          failures.push(k);
+          return false;
+        });
+      },
+    };
+    registerHooks({resolve(name, ctx, resolve) {
+      if (['k6', 'k6/http', 'k6/execution'].includes(name)) {
+        const code = 'export default globalThis.k6; export const check = globalThis.k6.check';
+        return { shortCircuit: true, url: 'data:text/javascript,' + encodeURIComponent(code) };
+      }
+      return resolve(name, ctx);
+    }});
+    const bench = await import('./benchmarks/chirper/bench.js');
+    const fixture = bench.setup();
+    calls.length = 0;
+    for (const [time, cursor] of [[604999, 'first'], [605000, null], [606000, 'new+/'], [910000, 'unused'], [1211000, 'third']]) {
+      now = time;
+      next = cursor;
+      bench.older(fixture);
+    }
+    console.log(JSON.stringify({calls, failures, first: fixture.page1}));
+  `,
+    ],
+    { encoding: 'utf8' },
+  );
+  const { calls, failures, first } = JSON.parse(result);
+  assert.deepEqual(calls, [
+    [first + '&cursor=first', 'load', null],
+    [first, 'load', 'cursor_refresh'],
+    [first, 'load', 'cursor_refresh'],
+    [first + '&cursor=new%2B%2F', 'load', null],
+    [first, 'load', 'cursor_refresh'],
+  ]);
+  assert.deepEqual(failures, ['valid fresh cursor']);
+});
+
 test('Chirper rejects files without load-phase HTTP timings', () => {
   assert.throws(() => analyze([point(0, 'http_req_duration', 50, 'setup_feed', 'setup')]), /No load-phase HTTP durations/);
 });
