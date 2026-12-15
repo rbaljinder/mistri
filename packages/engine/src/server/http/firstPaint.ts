@@ -185,7 +185,9 @@ class Carried {
   pack(most: number): { json: string; reads: Record<string, { body: unknown; account?: string }> } | undefined {
     let size = 32;
     const keptReads: Record<string, { body: unknown; account?: string }> = {};
-    const take = <V>(entries: ReadonlyArray<[string, V]>, onKeep?: (key: string, value: V) => void): Map<string, string> => {
+    const take = <V>(entries: ReadonlyArray<[string, V]>, onKeep?: (key: string, value: V) => void): string => {
+      if (!entries.length) return '';
+      // Duplicate keys retain their first position and last accepted value.
       const kept = new Map<string, string>();
       for (const [key, value] of entries) {
         const name = escapeData(JSON.stringify(key));
@@ -196,15 +198,16 @@ class Carried {
         size += cost;
         onKeep?.(key, value);
       }
-      return kept;
+      let json = '';
+      for (const [name, body] of kept) json += `${json ? ',' : ''}${name}:${body}`;
+      return json;
     };
     const reads = take(this.reads, (key, value) => {
       keptReads[key] = value;
     });
     const items = take(this.items);
-    if (!reads.size && !items.size) return undefined;
-    const object = (kept: Map<string, string>) => `{${[...kept].map(([name, body]) => `${name}:${body}`).join(',')}}`;
-    return { json: `{"reads":${object(reads)},"items":${object(items)}}`, reads: keptReads };
+    if (!reads && !items) return undefined;
+    return { json: `{"reads":{${reads}},"items":{${items}}}`, reads: keptReads };
   }
 }
 
@@ -415,5 +418,6 @@ export function firstPaintBlock(id: string, json: string, alreadyEscaped = false
 }
 
 /** Count the same escaped UTF-8 bytes that will be sent, including hostile text. */
+const unsafeData = /[<>&\u2028\u2029]/;
 const escapeData = (json: string): string =>
-  json.replace(/[<>&\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+  unsafeData.test(json) ? json.replace(/[<>&\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`) : json;

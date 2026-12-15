@@ -139,8 +139,13 @@ export function canonicalCacheSearch(served: AppDef, viewKey: string | undefined
   if (!searchParams.size) return '';
   const view = viewKey && Object.hasOwn(served.views, viewKey) ? (served.views[viewKey] as unknown as Record<string, unknown>) : undefined;
   if (!view) return '';
-  const allowed = new Set<string>();
   const page = view.page as { params?: readonly string[] } | undefined;
+  // A single declared page parameter is already sorted. Use the same form encoding as the general path.
+  if (page && searchParams.size === 1) {
+    for (const key of page.params ?? []) if (searchParams.has(key)) return `?${searchParams.toString()}`;
+    return '';
+  }
+  const allowed = new Set<string>();
   if (page) {
     for (const p of page.params ?? []) allowed.add(p);
   } else if (Array.isArray(view.sections)) {

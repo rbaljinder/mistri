@@ -632,10 +632,14 @@ export function viewRouteSegments(
   params: Readonly<Record<string, string>> | undefined,
   options?: { readonly slug?: string; readonly recordKey?: Readonly<Record<string, unknown>>; readonly natural?: unknown },
 ): { readonly segments: string[]; readonly rest?: Record<string, string>; readonly dynamic?: boolean } | undefined {
+  // Most record links consume their only parameter. Allocate a query object only for leftovers.
   const drop = (skip: (k: string) => boolean) => {
     if (!params) return undefined;
-    const entries = Object.entries(params).filter(([k]) => !skip(k));
-    return entries.length ? Object.fromEntries(entries) : undefined;
+    let entries: [string, string][] | undefined;
+    for (const k in params) {
+      if (Object.hasOwn(params, k) && !skip(k)) (entries ??= []).push([k, params[k]!]);
+    }
+    return entries && Object.fromEntries(entries);
   };
   const pattern = book.viewPatterns.get(key);
   if (pattern) {
