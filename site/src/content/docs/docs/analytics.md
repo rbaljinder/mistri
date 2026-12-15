@@ -5,8 +5,6 @@ description: Count views, commands, forms and your own events, and read funnels 
 
 Count views, commands, forms and your own events, and read funnels over them, in a database you own.
 
-> **Preview.** Behavior analytics, with the `analytics` operations grant, works as documented and may change in any 1.x release. See [status](/docs/status/).
-
 ```ts
 analytics: {
   collect: ['views', 'commands', 'forms'],              // omitted means none

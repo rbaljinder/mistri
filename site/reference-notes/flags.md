@@ -1,7 +1,5 @@
 ## Feature flags
 
-> **Preview.** Flags, audiences, experiments, behavior analytics and `@mistriwork/mistri/openfeature` work as documented and may change in any 1.x release. See [status](/docs/status/).
-
 Flags are decision data. Declare defaults in the App, then operate them from
 the [suite provider and Console](/docs/suites/).
 

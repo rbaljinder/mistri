@@ -4,7 +4,7 @@ An internal regression fixture, not a starter application. For user or LLM
 authoring, start at [the public catalog](../../../../examples/apps/README.md).
 
 It exists for [`e2e/ui-kit.spec.ts`](../../../../e2e/ui-kit.spec.ts): an App
-that brings its own control kit (`uiKit`, Preview). `ui/kit.tsx` draws the
+that brings its own control kit (`uiKit`). `ui/kit.tsx` draws the
 Button, ButtonLink, Modal, the menu's four parts, Typeahead and DateField in
 plain HTML, each marked `data-kit`, and leaves every other slot to the
 platform. The spec walks a record page, a New save with a typeahead and a

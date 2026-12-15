@@ -100,8 +100,6 @@ A link into an App survives sign-in at that App's door. A page of an App the acc
 
 ## Flags and Console
 
-> **Preview.** The Console (targeting, rollouts, the Operations and Analytics rooms and Governance) and feature flags work as documented and may change in any 1.x release. See [status](/docs/status/).
-
 With shared identity, add a flag control store and the Console:
 
 ```json

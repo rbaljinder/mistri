@@ -12,17 +12,12 @@
  *   files only where the server marked them immutable, and answers a
  *   navigation with an offline page when the network fails. It never
  *   caches a navigation itself: a shell page carries its reader's first
- *   paint, and a cached one could show one reader's page to the next. It
- *   never touches `/api/`, so App data is never cached, and offline DATA
- *   is not this feature — see below.
+ *   paint, and a cached one could show one reader's page to the next.
+ *   With offline.reads, eligible GET responses have a separate scoped cache.
  * - `/{app}/pwa/register.js`: the page's registration, run on load, silent
  *   when the browser has no worker support or registration fails.
- *
- * The explicit limit: installable plus shell-offline, not offline data.
- * With no connection, the App opens to its offline page; its lists, records
- * and writes need the network, as they always did, and no sync queue is
- * kept. The offline page says exactly that, so nobody mistakes an
- * installed icon for an offline App.
+ * - `/{app}/pwa/offline.js`: the scoped write queue for offline.queue.
+ *   The boolean opt-in alone enables neither data caching nor queued writes.
  *
  * The icons are painted, not the App's logo: a logo is a wide mark for a
  * bar, not a square for a home screen, and no square mark is declared. The

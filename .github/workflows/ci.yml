@@ -382,16 +382,15 @@ jobs:
       clickhouse:
         image: clickhouse/clickhouse-server:24-alpine
         env:
-          CLICKHOUSE_DB: default
           CLICKHOUSE_USER: default
-          CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: '1'
+          CLICKHOUSE_PASSWORD: tablewalk
         ports: ['8123:8123']
         options: >-
           --health-cmd "wget --spider -q http://127.0.0.1:8123/ping"
           --health-interval 5s --health-timeout 5s --health-retries 20
     env:
       TABLEWALK_TEST_MYSQL: mysql://root:tablewalk@127.0.0.1:3306/tablewalk
-      TABLEWALK_TEST_CLICKHOUSE: clickhouse://default:@127.0.0.1:8123/default
+      TABLEWALK_TEST_CLICKHOUSE: clickhouse://default:tablewalk@127.0.0.1:8123/default
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -400,4 +399,6 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm install --no-save mysql2 @duckdb/node-api
+      - name: Exercise MySQL and ClickHouse over live connections
+        run: node --import tsx --test test/live-adapters.ts
       - run: npx tsx --test test/multi-dialect-adapters.test.ts test/wave-2-v115-universal-app-sources.test.ts

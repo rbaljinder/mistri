@@ -5,8 +5,6 @@ description: Reorder a list, carry a card between lanes, walk a month or read a 
 
 Reorder a list, carry a card between lanes, walk a month or read a chart, with the keyboard, a finger and a screen reader already answered, in a component you draw yourself.
 
-> **Preview.** The behaviors work as documented and may change in any 1.x release. See [status](/docs/status/).
-
 ```tsx
 // pages/order.page.tsx
 import { useState } from 'react';

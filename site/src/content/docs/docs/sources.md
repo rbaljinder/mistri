@@ -16,26 +16,30 @@ See it in the sample (`examples/apps/lintel/app.ts:56`) (the resources are decla
 
 <!-- no picture: a source is configuration; nothing on screen changes with it. -->
 
-Several sources, one of them the default:
-
-```ts
-sources: {
-  ops: { connection: 'fieldops', default: true },
-  billing: { connection: 'billing' },
-},
-resources: { work_order: { access: 'write' }, 'billing.payment': {} },
-```
-
 ## What you'll see
 
-- The default source's tables named bare (`work_order`) and every other source's as `source.table` (`billing.payment`), in views, pages, paths and grants alike.
-- Connection URLs and credentials only in mistri.json; `authority.lock` records each binding (`source billing connection "billing"`).
+- In views, pages, paths and grants, use a bare name for the default source (`property`) and a qualified name for the others (`carrier.shipments`).
+- Keep connection URLs and credentials in `mistri.json`. The `authority.lock` file records each binding, such as `source carrier connection "carrier"`.
+
+## Choose a source
+
+| Source | What an App can do |
+| --- | --- |
+| PostgreSQL or SQLite | Read and write business data and host the internal stores for sign-in, jobs, workflows, comments and the assistant. [Tenant Apps](/docs/tenant-apps/) run on these two engines. |
+| MySQL 8, MariaDB or SQL Server | Read and optionally write business data. Plan for PostgreSQL or SQLite if the App needs internal stores. |
+| DuckDB | Read analytical files such as Parquet, CSV, TSV, JSONL and Iceberg. Only a DuckDB database file or an in-memory database can opt into writes. |
+| ClickHouse | Read analytical data. |
+| HTTP | Read resources described by the service, such as Lintel's carrier above. |
+
+Connections start read-only. For edits, set `"writable": true` and grant [resource access](/docs/access-model/) and [roles](/docs/roles/).
 
 ## When to use it, and when not
 
 - Use one source for one database: a lone source is the default, and saying `default: true` on it is restated.
 - Use a source per schema on one PostgreSQL connection when the tables live in several schemas: `ops: { connection: 'main', schema: 'ops' }` beside `catalog: { connection: 'main', schema: 'catalog' }`. They are one database, so keys join and writes to both are one transaction.
 - Use sources on different connections only when the data truly lives apart: they share no joins or transactions, and a reference between them labels and links but never filters ([relationships](/docs/relationships/)).
+
+The [App API](/docs/app-api/) can read one hop across sources with `api.resources.<name>.stitch: true`. Cross-connection filters, sorts and atomic writes remain [unsupported](/docs/status/#still-refused).
 
 ## Options
 

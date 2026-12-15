@@ -75,27 +75,13 @@ page](../site/src/content/docs/docs/status.md), which are the list; the
 entries in the inventory (and an `@preview` tag on the root keys and exports in
 the types).
 
-Some features stay preview, and the status page and
-`packages/mistri/src/shared/preview.ts` name them in full: feature flags,
-audiences and `@mistriwork/mistri/openfeature`, experiments, the Suite
-Console, behavior analytics, SCIM, control kits (`uiKit`),
-`@mistriwork/mistri/behaviors`/`views`/`charts`/`primitives`,
-`@mistriwork/mistri/agents`, `@mistriwork/acp`, `@mistriwork/agent-ui`, extended assistant keys and
-`useAssistantContext`, horizontal PostgreSQL sharding, `mistri deploy` /
-`@mistriwork/cloudflare`, and row-policy triggers. The 1.x line promotes
-mounting in a host's server, sign-in from a host app, embedding in a React
-app (including `@mistriwork/mistri/react/headless` and the embed router
-adapters), public custom sites, joined data and CTEs, free-form pages, read
-replicas, `mistri doctor` / `policy explain` / `diff`, `roundTrips`,
-`replay`, command aggregates, `gantt()`, `ui.pwa`, full-text `search` (with
-`@mistriwork/search-sqlite`, `@mistriwork/search-postgres`,
-`@mistriwork/search-typesense`, and `@mistriwork/mistri/search`),
-`@mistriwork/challenge-turnstile`, `create-mistri`, and everyday App DSL
-options. Everything else the status page lists is covered. The database
-browser and its MCP server are promised in their own repository
-(https://github.com/rbaljinder/tablewalk). The preview features stay outside
-the promise until a release promotes them, and so does any feature added in
-a 1.x release that ships as preview.
+Use the [current status tables](../site/src/content/docs/docs/status.md) for
+individual features and `packages/mistri/src/shared/preview.ts` for the rules
+used by the inventory and `mistri check`. A feature introduced in 1.x can
+ship in Preview. Once promoted, it stays covered for the rest of 1.x.
+
+The database browser and its MCP server have their own compatibility policy
+in [tablewalk](https://github.com/rbaljinder/tablewalk).
 
 ## Outside the promise
 

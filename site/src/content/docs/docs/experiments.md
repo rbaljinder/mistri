@@ -5,8 +5,6 @@ description: Split a flag between variants, measure each on a committed business
 
 Split a flag between variants, measure each on a committed business event, and decide a winner from complete evidence.
 
-> **Preview.** Experiments work as documented and may change in any 1.x release; `mistri check` reports a use of them as information. See [status](/docs/status/).
-
 ```ts
 flags: { offerCopy: flag.string('standard', { owner: 'growth', variants: ['standard', 'clearer'] }) },
 experiments: {

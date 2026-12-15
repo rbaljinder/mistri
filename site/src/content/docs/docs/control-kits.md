@@ -5,8 +5,6 @@ description: Draw an App's buttons, fields, dialogs and menus with your own comp
 
 Draw an App's buttons, fields, dialogs and menus with your own components, slot by slot, while the pages around them stay the platform's.
 
-> **Preview.** Control kits work as documented and may change in any 1.x release; `mistri check` reports a use of one as information. See [status](/docs/status/).
-
 ```ts
 // app.ts
 export default defineApp({

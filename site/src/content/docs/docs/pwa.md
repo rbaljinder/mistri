@@ -1,9 +1,9 @@
 ---
 title: Installable PWAs
-description: Make one App installable with ui.pwa — its manifest, worker, icons and offline page — and what offline does and does not mean.
+description: Install an App with ui.pwa and opt in to scoped offline reads and queued writes.
 ---
 
-An App opts into being an installable PWA with one key:
+Set `ui.pwa` to `true` for an installable App with an offline fallback page. This setting keeps record data and writes online.
 
 ```ts
 ui: { pwa: true }
@@ -19,6 +19,7 @@ server generates, per App, from its name and its look's grounds:
 | `/{app}/manifest.webmanifest` | The name, the start URL and scope (the App's home), the look's light ground as `background_color` and `theme_color`, and two PNG icons (`192x192` and `512x512`, `any maskable`). |
 | `/{app}/sw.js` | The service worker, with the App's offline page in it. |
 | `/{app}/pwa/register.js` | The page's registration, run on load. |
+| `/{app}/pwa/offline.js` | The offline queue runtime, served only when `offline.queue` is enabled. |
 | `/{app}/pwa/icon-192.png`, `/{app}/pwa/icon-512.png` | The painted icons: the look's dark ground as a rounded square on its light ground, with a light disc. |
 
 An opted-in App's pages carry the manifest link and the registration
@@ -41,8 +42,9 @@ to be its brand.
   served from the cache next time. (An App mounted under its id keeps its
   hashed client assets outside the worker's scope, where the server's
   year-long immutable cache already covers them.)
-- **Nothing else is cached.** No `/api/` request, no POST, no PWA file of
-  its own — App data never sits in the worker's cache.
+- **API caching is off by default.** With `offline.reads`, the worker can
+  cache selected GET responses for the active scope. It skips POST requests,
+  authentication, session and token endpoints.
 - **Updates retire the old shell.** A new worker takes over at once and
   drops the previous cache, so a theme change — which rewrites the worker
   itself — retires the old icons and offline page with it.
@@ -59,13 +61,39 @@ the same origin while offline sees this App's offline page for that
 sibling's failed navigation — network-first, so only when the network is
 already down, and no App data is involved either way.
 
-## What offline does not mean
+## Use data while disconnected
 
-Installable plus shell-offline, not offline data. With no connection, the
-App opens to its offline page; its lists, records and writes need the
-network, as they always did, and no sync queue is kept. The offline page
-says exactly that, so nobody mistakes an installed icon for an offline
-App.
+An already open App can keep working through a network interruption. Enable
+reads, queued writes or both. A fresh navigation still needs a connection to
+load the App.
+
+```ts
+ui: {
+  pwa: {
+    offline: {
+      reads: true,
+      queue: true,
+      queueMaxAgeMs: 3_600_000, // expire pending writes after one hour
+    },
+  },
+}
+```
+
+| Option | What happens when the connection drops |
+| --- | --- |
+| `reads` | A failed fetch can reuse a matching successful GET for rows, records, views, dashboards, App metadata or references. The worker tries the network first. An HTTP refusal still reaches the reader. |
+| `queue` | An eligible write, such as a record edit or command execution, can wait on the device. A queued edit still needs the server to accept it. |
+
+The read cache defaults to 200 responses per scope for up to 24 hours.
+Use `maxEntries` and `maxAgeMs` to change those limits. Sign-out clears
+offline data. Consider what data may be stored on a shared device before
+enabling either option.
+
+When the browser comes back online, the queue retries pending writes in
+order with their idempotency keys. Conflicts are set aside for review.
+Retry or discard a conflicting change after checking the current record.
+Queued writes have no age limit by default. Set `queueMaxAgeMs` to prevent
+old changes from replaying after a long interruption.
 
 ## See also
 

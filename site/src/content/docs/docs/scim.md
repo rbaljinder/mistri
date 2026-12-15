@@ -6,8 +6,6 @@ description: Let a directory (Entra ID, Okta, any SCIM 2.0 client) create, updat
 Let a directory (Entra ID, Okta, any SCIM 2.0 client) create, update,
 deactivate and delete an App's people, so leavers lose access at once.
 
-> **Preview.** SCIM provisioning works as documented and may change in any 1.x release. See [status](/docs/status/).
-
 ```json
 { "name": "entra", "kind": "scim", "provider": "workforce", "tokens": ["${ENTRA_SCIM_TOKEN}"],
   "roles": { "manager": ["Sales Managers"] } }
