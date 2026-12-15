@@ -12,6 +12,7 @@
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { backup } from 'node:sqlite';
 import { after, test } from 'node:test';
 import type { PgQuery, PgResult } from '../packages/engine/src/adapters/postgresPool.js';
 import { TransactionOperations } from '../packages/engine/src/adapters/adapter.js';
@@ -192,6 +193,26 @@ async function seeded(dialect: TenantEngine['dialect']): Promise<TenantEngine> {
   return engine;
 }
 const intact = (engine: TenantEngine) => withAudit(engine, (audit) => audit.verify('support-1'));
+
+test('[sqlite] archive a closed support chain before provisioning a separate store under a new key', async (t) => {
+  const old = await seeded('sqlite');
+  t.after(() => old.close());
+  await withAudit(old, (audit) => audit.append('support-1', exit()));
+  const archive = old.path + '.archive';
+  await backup(old.sqlite(), archive);
+  const history = { version: 1, sessions: 1, entries: 4, failed: [] };
+  assert.deepEqual(verifySqliteSupportAudit(archive, binding(), key()), history);
+  assert.throws(() => verifySqliteSupportAudit(archive, binding(), otherKey()));
+
+  const next = await openTenantEngine('sqlite', SETUP);
+  t.after(() => next.close());
+  await next.provisionStore(binding());
+  await provision(next, otherKey());
+  await withAudit(next, (audit) => audit.open(session('support-2'), entry('open')), otherKey());
+  assert.deepEqual(await verifyAll(next, otherKey()), { version: 1, sessions: 1, entries: 1, failed: [] });
+  await assert.rejects(attested(next, key()), denied);
+  assert.deepEqual(verifySqliteSupportAudit(archive, binding(), key()), history);
+});
 
 test('[sqlite] stored NUL suffix cannot disappear before support MAC verification', async () => {
   const engine = await seeded('sqlite');

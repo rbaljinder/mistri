@@ -6,6 +6,7 @@
  */
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { backup, DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
@@ -239,6 +240,8 @@ function suite(name: string, skip: false | string, open: () => Promise<{ store?:
       assert.equal((await only(driver)).state, 'running', 'the advance died with the step unrecorded');
       const id = (await only(driver)).id;
       assert.equal(await driver.resume(id), 'completed');
+      // A redelivered wakeup after recovery cannot repeat the committed effect.
+      await driver.resume(id);
       assert.equal(driver.executed('approveLoan'), 1, 'the receipt answered the second ask');
       assert.equal((await only(driver)).state, 'completed');
     });
@@ -477,4 +480,61 @@ test('a store that cannot record the end aborts the advance rather than ending t
   assert.deepEqual(unhandled, []);
   const [instance] = await driver.instances();
   assert.notEqual(instance.state, 'completed', 'an end the store refused is not recorded as one');
+});
+
+test('a restored SQLite referral resumes at its pending decision without repeating the provider call or the referral', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'mistri-workflow-restore-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'workflow.db');
+  const copy = join(dir, 'restored.db');
+  writeFileSync(file, '');
+  provisionSqliteWorkflowStore(file);
+  let calls = 0;
+  const open = async (path: string) => {
+    const store = openSqliteWorkflowStore(path);
+    const driver = await createWorkflowDriver({
+      workflow: { loan: underwrite },
+      commands: commands(),
+      calls: {
+        bureau: () => {
+          calls++;
+          return { score: 500 };
+        },
+      },
+      store,
+    });
+    return {
+      driver,
+      close: async () => {
+        await driver.close();
+        await store.close();
+      },
+    };
+  };
+  const first = await open(file);
+  try {
+    await first.driver.emit(Applied, { id: 'restore', amount: 9000 });
+    assert.equal(first.driver.executed('referLoan'), 1);
+    assert.equal((await first.driver.instances())[0].state, 'waiting');
+    const db = new DatabaseSync(file, { readOnly: true });
+    try {
+      await backup(db, copy);
+    } finally {
+      db.close();
+    }
+  } finally {
+    await first.close();
+  }
+  const second = await open(copy);
+  try {
+    const decision = { id: 'restore', approved: true };
+    await second.driver.emit(Decided, decision, 'restore-decision');
+    await second.driver.emit(Decided, decision, 'restore-decision');
+    assert.equal((await second.driver.instances())[0].state, 'completed');
+    assert.equal(second.driver.executed('approveLoan'), 1);
+    assert.equal(second.driver.executed('referLoan'), 0);
+    assert.equal(calls, 1);
+  } finally {
+    await second.close();
+  }
 });
