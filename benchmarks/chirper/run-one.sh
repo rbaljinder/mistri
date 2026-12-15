@@ -24,7 +24,7 @@ echo "=== Running ${NAME} (${PROFILE}: ${START_RPS}->${END_RPS} RPS for ${DURATI
 
 # Never reuse a previous summary after k6 fails or emits an incomplete file.
 SAMPLES="$OUTDIR/samples.partial.json.gz"
-rm -f "$OUTDIR/analysis.json" "$OUTDIR/analysis.json.tmp" "$SAMPLES"
+rm -f "$OUTDIR/analysis.json" "$OUTDIR/analysis.json.tmp" "$OUTDIR/contention.json" "$SAMPLES"
 
 # Start resource monitor
 "${SCRIPT_DIR}/monitor.sh" "$SERVER_PID" "$OUTDIR/proc.csv" &
@@ -35,11 +35,14 @@ stop_monitor() {
 }
 trap stop_monitor EXIT
 
-# Pin k6 to CPU 1 while server is pinned to CPU 0 (when taskset is available)
+K6_CMD=("$K6")
+if [[ "${CHIRPER_CONTENTION:-0}" == 1 ]]; then
+  K6_CMD=(env "CHIRPER_K6_BIN=$K6" "$NODE" "${SCRIPT_DIR}/with-contention.mjs")
+fi
+
+# Keep both k6 and the optional PostgreSQL clients on the load generator CPU.
 if command -v taskset >/dev/null 2>&1; then
-  K6_CMD=(taskset -c 1 "$K6")
-else
-  K6_CMD=("$K6")
+  K6_CMD=(taskset -c 1 "${K6_CMD[@]}")
 fi
 
 BENCH_SCRIPT="${BENCH_SCRIPT:-bench.js}"

@@ -100,6 +100,7 @@ test('a failed k6 command cannot publish a previous run as a fresh result', { sk
   const out = join(dir, 'results', 'fixture-steady');
   mkdirSync(out, { recursive: true });
   writeFileSync(join(out, 'analysis.json'), '{}');
+  writeFileSync(join(out, 'contention.json'), '{}');
   writeFileSync(join(out, 'samples.json.gz'), gzipSync('old'));
   copyFileSync('benchmarks/chirper/run-one.sh', join(dir, 'run-one.sh'));
   writeFileSync(join(dir, 'monitor.sh'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
@@ -113,5 +114,6 @@ test('a failed k6 command cannot publish a previous run as a fresh result', { sk
   });
   assert.equal(result.status, 17, result.stderr);
   assert.equal(existsSync(join(out, 'analysis.json')), false);
+  assert.equal(existsSync(join(out, 'contention.json')), false);
   assert.equal(existsSync(join(out, 'samples.json.gz')), true);
 });

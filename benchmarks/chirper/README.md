@@ -133,6 +133,40 @@ curl --retry 20 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:43340/
 kill -INT "$PID"
 ```
 
+### 2c. Measure signed-in views
+
+This fixture requires a session to read the same tables as the public view benchmark. Use a fresh, disposable configuration directory and bind only to loopback. Email registration is open in this fixture. Sessions live in SQLite under the temporary directory, while the business data lives in the same PostgreSQL database as before.
+
+```bash
+(
+  set -eu
+  scratch=$(mktemp -d)
+  XDG_CONFIG_HOME="$scratch" MISTRI_OPEN=0 MISTRI_WORKERS=1 BETTER_AUTH_SECRET=bench-chirper-secret-at-least-thirty-two-characters-long \
+    taskset -c 0 node --conditions=mistri-built packages/mistri/dist/server/index.js \
+    --app benchmarks/chirper/mistri-session/app \
+    --config benchmarks/chirper/mistri-public/mistri.json \
+    --host 127.0.0.1 --port 43340 &
+  PID=$!
+  trap 'kill -INT "$PID" 2>/dev/null || true; wait "$PID" || true; rm -rf "$scratch"' EXIT
+  curl --retry 20 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:43340/readyz
+  BENCH_SCRIPT=bench-session.js ./benchmarks/chirper/run-one.sh signed-in mistri-run http://127.0.0.1:43340 "$PID" steady 60 60 20s "" identity
+)
+```
+
+Setup verifies an anonymous refusal, registers one random reader and checks the session identity. All virtual users share that reader's session for the trial. Setup traffic is excluded from load percentiles. This measures repeated authenticated reads. It does not measure login throughput or distinct concurrent users.
+
+### Optional concurrent writes and background work
+
+Repeat a trial with `CHIRPER_CONTENTION=1` and a different result name. For example, change the last command inside the subshell above to
+
+```bash
+CHIRPER_CONTENTION=1 BENCH_SCRIPT=bench-session.js ./benchmarks/chirper/run-one.sh signed-in-mixed mistri-run http://127.0.0.1:43340 "$PID" steady 60 60 20s "" identity
+```
+
+The same switch works with the App API, public views and both SSR workloads. Use only the disposable PostgreSQL instance from step 1 on port 54329. Two independent SQL clients increment counters for the ten authors, waiting 20 ms after each commit. Every 100 ms after finishing its previous pass, a background SQL job counts chirps per author and reconciles the counters. The launcher creates a uniquely named table for the trial and drops it on exit. The authors and chirps stay unchanged.
+
+`contention.json` records commits per writer, background passes, updates processed during the run and the total after draining. Counts cover k6 setup through process exit. Reconciliation must match committed writes. Compare these counts alongside HTTP errors, content checks, dropped iterations and latency. The writers and reconciler share the load generator CPU with k6. They exercise PostgreSQL contention outside Mistri's command and job runners, with no page invalidation from the writes.
+
 ### 3. Run Next.js 16 / TanStack Start / Fastify 5
 
 Install & build each reference app in its subdirectory, start it pinned to CPU 0 (`taskset -c 0`), and invoke `run-one.sh` with `TARGET=laravel-rust`:
