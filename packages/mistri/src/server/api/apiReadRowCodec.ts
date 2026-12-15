@@ -14,7 +14,7 @@ const fail = (): never => {
   throw new TypeError('The API read row cannot be represented by this projection codec.');
 };
 
-type RowFieldEncoder = Readonly<{ name: string; nullable: boolean; encode: (value: unknown) => WireValue }>;
+type RowFieldEncoder = Readonly<{ name: string; nullable: boolean; asciiScalar: boolean; encode: (value: unknown) => WireValue }>;
 const rowCodecFields = new WeakMap<object, readonly RowFieldEncoder[]>();
 
 /** Internal accessor for materializeApiReadResult single-pass row encoding. */
@@ -48,7 +48,10 @@ export function createApiReadRowCodec(
     const schema: JsonSchema = nullable
       ? Object.freeze({ anyOf: Object.freeze([scalarSchema, Object.freeze({ type: 'null' })]) })
       : scalarSchema;
-    return Object.freeze({ name, nullable, schema, encode: codec.encode });
+    // These codecs validate both the source spelling and the wire value as
+    // ASCII without JSON metacharacters. Text and JSON still need escaping.
+    const asciiScalar = codec.kind === 'timestamp' || codec.kind === 'date' || codec.kind === 'integer' || codec.kind === 'decimal';
+    return Object.freeze({ name, nullable, schema, asciiScalar, encode: codec.encode });
   });
   const schema = Object.freeze({
     type: 'object',

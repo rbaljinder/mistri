@@ -17,8 +17,26 @@ const naiveInstantText =
 const INSTANT_PATTERN = '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z|[+-][0-9]{2}:[0-9]{2})$(?![\\s\\S])';
 const DATE_CODEC = apiDateCodec();
 const VALID_DATE_CACHE = new Set<string>();
-const INSTANT_CACHE = new Map<string, string>();
-const NAIVE_INSTANT_CACHE = new Map<string, string>();
+// Map.keys().next() walks deleted slots from the start on each eviction.
+// Keep FIFO order separately so a stream of unique timestamps stays cheap.
+function instantCache() {
+  const capacity = 4096;
+  const values = new Map<string, string>();
+  const keys: string[] = [];
+  let next = 0;
+  return {
+    get: (value: string) => values.get(value),
+    remember(value: string, formatted: string) {
+      if (keys.length === capacity) values.delete(keys[next]!);
+      keys[next] = value;
+      next = (next + 1) % capacity;
+      values.set(value, formatted);
+      return formatted;
+    },
+  };
+}
+const INSTANT_CACHE = instantCache();
+const NAIVE_INSTANT_CACHE = instantCache();
 function checkCachedDate(day: string): void {
   if (VALID_DATE_CACHE.has(day)) return;
   DATE_CODEC.encode(day);
@@ -79,9 +97,7 @@ function scalar(type: string, dialect: Dialect, integers: 'number' | 'decimal-st
         const [, day, hh, mm, ss, fraction = '', zulu, sign, oh, om = '00'] = parts;
         const offset = zulu || (oh === '00' && om === '00') ? 'Z' : `${sign}${oh}:${om}`;
         const formatted = `${day}T${hh}:${mm}:${ss}${fraction}${offset}`;
-        if (INSTANT_CACHE.size >= 4096) INSTANT_CACHE.delete(INSTANT_CACHE.keys().next().value!);
-        INSTANT_CACHE.set(value, formatted);
-        return formatted;
+        return INSTANT_CACHE.remember(value, formatted);
       },
     });
   /* A timestamp with no zone (a field report: the API refused `timestamp` outright): said as an instant, read as UTC, as
@@ -101,9 +117,7 @@ function scalar(type: string, dialect: Dialect, integers: 'number' | 'decimal-st
         const [, day, hh, mm, ss, fraction = '', zulu, sign, oh, om = '00'] = parts;
         const offset = !zulu && !sign ? 'Z' : zulu || (oh === '00' && om === '00') ? 'Z' : `${sign}${oh}:${om}`;
         const formatted = `${day}T${hh}:${mm}:${ss}${fraction}${offset}`;
-        if (NAIVE_INSTANT_CACHE.size >= 4096) NAIVE_INSTANT_CACHE.delete(NAIVE_INSTANT_CACHE.keys().next().value!);
-        NAIVE_INSTANT_CACHE.set(value, formatted);
-        return formatted;
+        return NAIVE_INSTANT_CACHE.remember(value, formatted);
       },
     });
   if (integer.test(normalized))
