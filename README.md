@@ -4,6 +4,8 @@
 
 **A few lines of TypeScript. A complete App.** — [mistriwork.dev](https://mistriwork.dev)
 
+[Try Loaner Desk](examples/loaner-desk/README.md) to check out equipment as staff, verify a viewer refusal and replay a kiosk return.
+
 mistri is an App framework. You declare navigation, record pages, forms,
 dashboards, commands, policies, jobs and workflows in a typed TypeScript DSL
 over an existing database. Mistri serves the pages, handles sign-in,
