@@ -7,6 +7,11 @@ Releases are tagged `v<version>`. The App framework is published to npm as
 `@mistriwork/search-typesense`, `@mistriwork/challenge-turnstile`,
 `@mistriwork/acp`, and `@mistriwork/agent-ui`.
 
+## 1.15.9 — 2026-12-15
+
+- Clay Studio demonstrates public workshop intake and atomic reservations. Studio help and Studio news cover private support tickets and collaborative publishing.
+- The offline planner now suggests built-ins for booking, ticket ownership and shared publishing. The sample guide explains how to measure duplicate implementations in reviewed changes.
+
 ## 1.15.8 — 2026-12-14
 
 - Preview the next batch of customer email with `mistri mail preview`. Check consent, opt-outs, address verification, repeated recipients and projected rate limits for one App and tenant without claiming or sending mail. SQLite and PostgreSQL use the same delivery checks and a consistent order for notices due at the same time. The report omits addresses and message content.

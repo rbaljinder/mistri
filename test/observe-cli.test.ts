@@ -13,6 +13,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { planCapabilities } from '../packages/mistri/src/server/capabilities.js';
+
 const CLI = fileURLToPath(new URL('../packages/mistri/src/server/index.ts', import.meta.url));
 
 function start(args: string[], env: NodeJS.ProcessEnv): Promise<{ child: ChildProcess; base: string; output: () => string }> {
@@ -109,6 +111,7 @@ test('a start without --dev has no observer; with --dev it is found, and speaks 
         asJson.stdout,
       );
 
+      const requests = ['staff login and password resets', 'support portal', 'cadastral surveys'];
       const messages = [
         {
           jsonrpc: '2.0',
@@ -120,7 +123,12 @@ test('a start without --dev has no observer; with --dev it is found, and speaks 
         { jsonrpc: '2.0', id: 2, method: 'tools/list' },
         { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'list_traces', arguments: { route: '/api/schema' } } },
         { jsonrpc: '2.0', id: 4, method: 'resources/read', params: { uri: 'mistri://docs/topic/auth' } },
-        { jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'plan', arguments: { request: 'staff login' } } },
+        ...requests.map((request, i) => ({
+          jsonrpc: '2.0',
+          id: 5 + i,
+          method: 'tools/call',
+          params: { name: 'plan', arguments: { request } },
+        })),
       ]
         .map((message) => JSON.stringify(message))
         .join('\n');
@@ -160,7 +168,7 @@ test('a start without --dev has no observer; with --dev it is found, and speaks 
           (tool: { name: string; annotations: { readOnlyHint: boolean } }) => tool.annotations.readOnlyHint === (tool.name !== 'check'),
         ),
       );
-      assert.equal(answers[4].result.structuredContent.matches[0].topic, 'sign-in');
+      requests.forEach((request, i) => assert.deepEqual(answers[4 + i].result.structuredContent, planCapabilities(request)));
       assert.equal(answers[4].result.structuredContent.inspected, false);
       const listed = answers[2].result.structuredContent;
       assert.ok(

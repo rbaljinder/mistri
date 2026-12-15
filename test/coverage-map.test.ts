@@ -118,10 +118,13 @@ describe('the coverage map', () => {
   test('no row leans on an example that does not ship', () => {
     const leaning = map.rows.flatMap((row) =>
       row.tests
-        .filter(({ file }) => file.startsWith('examples/apps/') && !/^examples\/apps\/(foundry|tick|lintel|ladle)\//.test(file))
+        .filter(
+          ({ file }) =>
+            file.startsWith('examples/apps/') && !/^examples\/apps\/(foundry|tick|lintel|ladle|booking|support|publishing)\//.test(file),
+        )
         .map(({ file }) => `${row.id}: ${file}`),
     );
-    assert.deepEqual(leaning, [], 'Only Tick, Lintel and Ladle ship; cite their tests or a fixture test.');
+    assert.deepEqual(leaning, [], 'Cite a shipped sample or a fixture test.');
   });
 
   test('a row only Lintel covers names keys Lintel still spells', () => {

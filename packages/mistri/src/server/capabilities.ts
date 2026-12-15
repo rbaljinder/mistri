@@ -15,6 +15,7 @@ interface Capability {
 }
 
 // These requests span several primitives. Each matching guide still explains its own limits.
+const bookings = ['booking', 'bookings', 'reservation', 'reservations', 'reserve a slot', 'last slot'];
 const support = ['support portal', 'help desk', 'helpdesk', 'service desk'];
 const mailLinks = ['magic link', 'magic links', 'email otp', 'one time email code'];
 const passwordRecovery = [
@@ -107,7 +108,7 @@ const capabilities: Capability[] = [
   {
     id: 'row-access',
     topic: 'row-access',
-    terms: ['row policy', 'row policies', 'own records', 'own rows', 'own tickets', 'only my', 'row level security', 'rls'],
+    terms: ['row policy', 'row policies', 'own records', 'own rows', 'own tickets', 'only my', 'row level security', 'rls', ...support],
     reuse: 'A server row policy scopes records to the signed-in person.',
     decide: 'Define ownership and test access to another person’s records.',
     evidence: ({ app }) => (app.auth?.rows === 'policy' ? 'auth.rows = policy' : undefined),
@@ -142,10 +143,13 @@ const capabilities: Capability[] = [
       'assign',
       'assignment',
       'ticket routing',
+      ...bookings,
+      'collaborative publishing',
       ...support,
     ],
     reuse: 'Commands validate inputs, apply transactional writes and record retry receipts.',
-    decide: 'Write the business rules, refusal cases and allowed transitions.',
+    decide:
+      'Write the business rules, refusal cases and allowed transitions. Use claim() when competing requests must change a row only once.',
     evidence: ({ commands }) => (commands ? 'commands registry' : undefined),
   },
   {
@@ -211,7 +215,7 @@ const capabilities: Capability[] = [
   {
     id: 'command-forms',
     topic: 'command-forms',
-    terms: ['command form', 'intake', 'bulk action', 'bulk actions', ...support, 'submit a ticket'],
+    terms: ['command form', 'intake', 'bulk action', 'bulk actions', ...support, 'submit a ticket', ...bookings],
     reuse: 'Use command forms for multi-step intake or bulk operations.',
     decide: 'Define inputs and validation. Check signed-out access before opening a public form.',
     evidence: ({ app }) => (Object.values(app.views).some((v) => 'command' in v) ? 'command form' : undefined),
@@ -219,7 +223,7 @@ const capabilities: Capability[] = [
   {
     id: 'views',
     topic: 'choose',
-    terms: ['list', 'lists', 'board', 'kanban', 'calendar', 'grid', 'tickets', 'queue', ...support],
+    terms: ['list', 'lists', 'board', 'kanban', 'calendar', 'grid', 'tickets', 'queue', ...bookings, ...support],
     reuse: 'Lists support filters, boards, calendars and queues.',
     decide: 'Select the fields, states and actions people need.',
     evidence: ({ app }) => (Object.values(app.views).some((v) => 'table' in v) ? 'list view' : undefined),
@@ -250,8 +254,8 @@ const capabilities: Capability[] = [
   {
     id: 'collaboration',
     topic: 'mistri-ui',
-    terms: ['collaborative editing', 'shared drafts', 'rich text', 'collaborative rich text'],
-    reuse: 'Use the shared draft editor for live collaborative text.',
+    terms: ['collaborative editing', 'shared drafts', 'rich text', 'collaborative rich text', 'collaborative publishing', 'newsroom'],
+    reuse: 'Use CollaborativeRichText and createRichTextSync for shared drafts.',
     decide: 'Define draft access, persistence and the command that publishes the result.',
   },
   {

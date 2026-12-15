@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { planCapabilities, renderPlan } from '../packages/mistri/src/server/capabilities.js';
+import { runAcpCommand } from '../packages/mistri/src/server/cli/acpCommand.js';
 import { docPage } from '../packages/mistri/src/server/docs.js';
 import { entryFor } from './support/bins.js';
 
@@ -99,4 +100,38 @@ test('only an explicit --app reports existing declarations and never dumps confi
   );
   assert.doesNotMatch(result.stdout, /technician|manager|resident|MISTRI_AUTH_ADMIN_EMAIL/);
   assert.match(renderPlan(plan), /Found in App: auth.roles/);
+});
+
+test('sample requests point to existing primitives before adding libraries, tables or routes', () => {
+  const requests = [
+    ['Book the last slot', ['commands', 'command-forms', 'views']],
+    ['Support portal', ['row-access', 'roles', 'auth']],
+    ['Collaborative publishing workspace', ['collaboration', 'commands']],
+  ] as const;
+  for (const [request, expected] of requests) for (const id of expected) assert.ok(ids(request).includes(id), request + ' needs ' + id);
+  assert.match(renderPlan(planCapabilities('last slot')), /claim\(\)/);
+});
+
+test('the ACP slash command renders the same plan as the CLI', async () => {
+  let checked = 0;
+  await runAcpCommand([], {
+    env: {},
+    createSession({ commands }) {
+      const plan = commands?.find((command) => command.name === 'plan');
+      assert.ok(plan);
+      return {
+        close() {},
+        closed: (async () => {
+          for (const request of ['staff login and password resets', 'support portal', 'cadastral surveys']) {
+            const result = cli([request, '--json']);
+            assert.equal(result.status, 0, result.stderr);
+            const acp = await plan.run(request, { cwd: root, sessionId: 'test', signal: new AbortController().signal });
+            assert.equal(acp.text, renderPlan(JSON.parse(result.stdout)));
+            checked++;
+          }
+        })(),
+      };
+    },
+  });
+  assert.equal(checked, 3);
 });

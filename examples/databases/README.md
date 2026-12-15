@@ -8,6 +8,9 @@ here.
 
 | App | Database setup | Start with |
 | --- | --- | --- |
+| Clay Studio | [booking/seed.mjs](booking/seed.mjs) | [Run and provision stores](../apps/booking/README.md) |
+| Studio help | [support/seed.mjs](support/seed.mjs) | [Run and provision stores](../apps/support/README.md) |
+| Studio news | [publishing/seed.mjs](publishing/seed.mjs) | [Run and provision stores](../apps/publishing/README.md) |
 | Tick | [tick/seed.mjs](tick/seed.mjs) | [Tick README](../apps/tick/README.md) |
 | Foundry | [foundry/seed.mjs](foundry/seed.mjs) (SQLite: sellers, listings, bundled 3:2 studio photos, and stores) | [Foundry README](../apps/foundry/README.md) |
 | Lintel | [lintel/seed.mjs](lintel/seed.mjs) (SQLite, with every store the App and its jobs use), [seed-postgres.mjs](lintel/seed-postgres.mjs) (the same buildings in PostgreSQL), the schema in [schema.mjs](lintel/schema.mjs), the buildings, leases, ledger and repairs from [data.mjs](lintel/data.mjs) and the street views [images.mjs](lintel/images.mjs) draws | [Lintel README](../apps/lintel/README.md) |
@@ -20,7 +23,7 @@ use it. The seeds of every other App that was a sample until 0.9.2 are under
 [`test/fixtures/databases/`](../../test/fixtures/databases/), beside the
 fixtures in [`test/fixtures/apps/`](../../test/fixtures/apps/README.md).
 
-The seeds of Tick, Lintel and Ladle ship in the npm package. From the repository root
+The SQLite sample seeds ship in the npm package. From the repository root
 or from `node_modules/@mistriwork/mistri`, Tick takes an unused SQLite filename:
 
 ```sh

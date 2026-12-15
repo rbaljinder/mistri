@@ -1,6 +1,6 @@
 {
   "name": "@mistriwork/mistri",
-  "version": "1.15.8",
+  "version": "1.15.9",
   "description": "The App framework: a few lines of TypeScript, a complete App, served from your own database.",
   "homepage": "https://mistriwork.dev",
   "bugs": {
@@ -24,6 +24,10 @@
     "skills",
     "examples/apps/**/*.{ts,tsx,md}",
     "!examples/apps/**/*.test.tsx",
+    "examples/apps/{booking,support,publishing}/authority.lock",
+    "examples/testing/studio.ts",
+    "examples/databases/create.mjs",
+    "examples/databases/{booking,support,publishing}/seed.mjs",
     "examples/databases/tick/seed.mjs",
     "examples/databases/lintel/{seed,data,images,schema}.mjs",
     "examples/databases/lintel/carrier/{tracking,api}.mjs",
@@ -198,9 +202,9 @@
   },
   "dependencies": {
     "@babel/parser": "^7.29.11",
-    "@mistriwork/engine": "1.15.8",
-    "@mistriwork/kit": "1.15.8",
-    "@mistriwork/ui": "1.15.8",
+    "@mistriwork/engine": "1.15.9",
+    "@mistriwork/kit": "1.15.9",
+    "@mistriwork/ui": "1.15.9",
     "intl-messageformat": "12.2.1",
     "marked": "^18.4.0",
     "sanitize-html": "^2.18.2",

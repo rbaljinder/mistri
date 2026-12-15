@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { startTestApp, type TestClient } from '@mistriwork/mistri/testing';
+import { sample } from '../../../testing/studio.ts';
+import { seed } from '../../../databases/publishing/seed.mjs';
+
+test('only the editorial team shares a draft, readers see sanitized publications', async (t) => {
+  const { workspace, directory, config } = await sample(t, new URL('../', import.meta.url), seed);
+  const host = await startTestApp({ workspace, directory, config, environment: { DRAFT_DB: workspace.path('draft.db') } });
+  const reader = await host.as('reader');
+  const editor = await host.as('editor');
+  const admin = await host.as('admin');
+  const draft = (actor: TestClient, client: number) => actor.request('/draft', { method: 'POST', json: { client } });
+  const denied = await draft(reader, 1);
+  assert.equal(denied.status, 403, await denied.text());
+  const first = await draft(editor, 2);
+  const second = await draft(admin, 3);
+  assert.equal(first.status, 200);
+  assert.equal(second.status, 200);
+  assert.equal((await first.json()).state, (await second.json()).state);
+  const before = await reader.rows('article');
+  assert.ok(before.ok && before.value.length === 0);
+  const body = '<p>Spring classes</p><script>alert(1)</script>';
+  const refused = await reader.command('publish', {}, { body }, { version: 1 });
+  assert.ok(!refused.ok);
+  const result = await editor.command('publish', {}, { body });
+  assert.ok(result.ok, JSON.stringify(result));
+  const articles = await reader.rows('article');
+  assert.ok(articles.ok && articles.value.length === 1);
+  assert.match(String(articles.value[0].body), /Spring classes/);
+  assert.doesNotMatch(String(articles.value[0].body), /script/i);
+});

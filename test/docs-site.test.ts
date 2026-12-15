@@ -287,9 +287,9 @@ describe('the home and the quickstarts', () => {
   test('the home counts the sample Apps the Sample Apps page and the catalog ship', () => {
     const catalog = readFileSync(join(ROOT, 'examples/apps/README.md'), 'utf8');
     const shipped = readdirSync(join(ROOT, 'examples/apps'), { withFileTypes: true }).filter((entry) => entry.isDirectory());
-    assert.equal(shipped.length, 4, 'the home says four sample Apps');
-    for (const entry of shipped) assert.match(catalog, new RegExp(`\\| ${entry.name}`, 'i'));
-    assert.match(home, /<strong>Four sample Apps<\/strong>/);
+    assert.equal(shipped.length, 7, 'the home says seven sample Apps');
+    for (const entry of shipped) assert.ok(catalog.includes(`](${entry.name}/README.md)`), `missing link for ${entry.name}`);
+    assert.match(home, /<strong>Seven sample Apps<\/strong>/);
     assert.doesNotMatch(home, /Nine sample Apps/);
   });
 

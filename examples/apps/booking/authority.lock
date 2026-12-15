@@ -1,0 +1,19 @@
+# authority.lock: the effective authority of this App, one fact per line, then who contributes it.
+# Written by `mistri check --app <dir> --write-authority`. The server does not start or
+# reload an App whose authority differs from it, and mistri check fails until it is rewritten.
+
+auth providers email — the App
+auth sign-up invite — the App
+auth default-role user — the App
+auth rows all — the App
+source booking connection "booking" — the App
+source booking default — the App
+scope roles: every read and write is granted by role, within the ceilings — the App
+resource reservation access write — the App
+resource slot access write — the App
+role admin read reservation — the App
+role admin read slot — the App
+public read slot — the App
+public form reserve runs command reserve version 1 — the App
+
+contract reserve v1 7e4b7ec57eb6

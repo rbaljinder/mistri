@@ -397,6 +397,7 @@
       "surface": ["dsl: app: pages", "dsl: page:"],
       "tests": [
         { "file": "test/app-pages.test.ts" },
+        { "file": "examples/apps/publishing/tests/newsroom.test.ts", "title": "only the editorial team shares a draft" },
         { "file": "packages/kit/src/client/components/Page.test.tsx" },
         { "file": "e2e/record-compose.spec.ts" }
       ],
@@ -461,6 +462,7 @@
       "id": "commands",
       "surface": ["package: export ./commands"],
       "tests": [
+        { "file": "examples/apps/booking/tests/booking.test.ts", "title": "two guests competing" },
         { "file": "test/business-command-recovery.test.ts" },
         { "file": "test/app-command-actions.test.ts" },
         { "file": "examples/apps/lintel/tests/ledger.test.ts", "title": "the accountant records a payment" }
@@ -684,6 +686,7 @@
       "surface": ["dsl: app: auth.rows"],
       "tests": [
         { "file": "test/app-row-policy-commands-http.test.ts" },
+        { "file": "examples/apps/support/tests/portal.test.ts", "title": "customers can read their own answers" },
         { "file": "examples/apps/lintel/tests/permissions.test.ts", "title": "a resident reads their own household" }
       ]
     },

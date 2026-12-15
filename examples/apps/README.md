@@ -5,6 +5,9 @@ business data. Start with the smallest one that fits your task.
 
 | Sample | What to learn | Entry point |
 | --- | --- | --- |
+| Clay Studio | Public workshop availability, visitor intake and atomic reservations. | [README](booking/README.md), [commands](booking/commands.ts) |
+| Studio help | A support portal with account-owned tickets and staff replies. | [README](support/README.md), [policy](support/policy.ts) |
+| Studio news | A shared editorial draft and a separate publish command. | [README](publishing/README.md), [editor](publishing/pages/newsroom.page.tsx) |
 | Tick | A checklist, quick add, a New form and inline schema types in one file. | [README](tick/README.md), [app.ts](tick/app.ts) |
 | Foundry | A curated vintage marketplace and staff curator desk in one App: public site shell (`ui.site`), SSR custom public pages (`head: false`), hydrated cover photos (`resources.*.photos`), `<Photos>` gallery, `<ListFilters>` rail, cards opening a custom page (`open: { page }`), and atomic `claim()` holds. SQLite. | [README](foundry/README.md), [app.ts](foundry/app.ts), [pages](foundry/pages/) |
 | Ladle | The general path: a cooking school's own React site and Node server with the staff App embedded under its header, the school's own JSON route beside the handler, and a check-in page drawn whole by the App's own code. SQLite. | [README](ladle/README.md), [check-in page](ladle/pages/check-in.page.tsx), [host](ladle/host/) |
@@ -67,3 +70,9 @@ Lintel has its own PostgreSQL or SQLite setup in its README.
 
 Continue with the [authoring guide](../../docs/authoring.md),
 [theme contract](../../docs/theming.md) and [App guide](../../docs/apps.md).
+
+## Review how agents use built-ins
+
+Try the same request on a fresh copy of a sample before and after a planner change. Review each diff against `mistri plan --app <directory> --json "<request>"` and the linked guides. Record one object per attempt in a local JSON array, including attempts with no duplication. For example, a reviewer who found an extra route duplicating the standard form handler might record `{"id":"trial-1","app":"booking","duplicates":["route"]}`.
+
+Run `node scripts/reuse-report.mjs reviews.json` from the repository root. For booking, support, publishing and lintel, the report counts affected runs per category (`library`, `route`, `table`) and the fraction with any duplication. Count only reviewed duplicates. A new business record such as a reservation is expected. Keep raw diffs and private prompts outside the repository. Add a sanitized failing request to `test/plan.test.ts` and compare rates on equivalent task sets before changing release priorities.
