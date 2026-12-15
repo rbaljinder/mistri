@@ -1,3 +1,4 @@
+import { recordTiming } from './server-timing.js';
 import http from 'k6/http';
 import { check } from 'k6';
 
@@ -76,6 +77,7 @@ export function setup() {
 
 export function feed() {
   const res = http.get(feedUrl(), { headers: headers(), timeout, redirects: 0, tags: { name: 'ssr_feed', phase: 'load' } });
+  recordTiming(res);
   check(res, {
     'feed status 200': (r) => r.status === 200,
     'feed html content-type': (r) => (r.headers['Content-Type'] || '').includes('text/html'),
@@ -86,6 +88,7 @@ export function feed() {
 export function detail(data) {
   const id = data.ids[Math.floor(Math.random() * data.ids.length)];
   const res = http.get(detailUrl(id), { headers: headers(), timeout, redirects: 0, tags: { name: 'ssr_detail', phase: 'load' } });
+  recordTiming(res);
   check(res, {
     'detail status 200': (r) => r.status === 200,
     'detail html content-type': (r) => (r.headers['Content-Type'] || '').includes('text/html'),

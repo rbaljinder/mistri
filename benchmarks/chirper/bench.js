@@ -1,3 +1,4 @@
+import { recordTiming } from './server-timing.js';
 import http from 'k6/http';
 import { check } from 'k6';
 import exec from 'k6/execution';
@@ -60,25 +61,23 @@ function headers(extra = {}) {
 }
 
 function getReq(url, name, phase = 'load', operation = phase === 'setup' ? name : undefined) {
-  return http.get(url, {
+  const response = http.get(url, {
     headers: headers(),
     timeout,
     redirects: 0,
     tags: operation ? { name, phase, operation } : { name, phase },
   });
+  return recordTiming(response, phase);
 }
 
 function postView(view, limit, offset, name, phase = 'load') {
-  return http.post(
-    `${base}/api/view/run`,
-    JSON.stringify({ app: 'chirper', view, limit, offset }),
-    {
-      headers: headers({ 'Content-Type': 'application/json', Origin: base }),
-      timeout,
-      redirects: 0,
-      tags: phase === 'setup' ? { name, phase, operation: name } : { name, phase },
-    },
-  );
+  const response = http.post(`${base}/api/view/run`, JSON.stringify({ app: 'chirper', view, limit, offset }), {
+    headers: headers({ 'Content-Type': 'application/json', Origin: base }),
+    timeout,
+    redirects: 0,
+    tags: phase === 'setup' ? { name, phase, operation: name } : { name, phase },
+  });
+  return recordTiming(response, phase);
 }
 
 function parsed(res) {
