@@ -496,6 +496,9 @@ test('HTTP integration: auth.public.cache serves cached public HTML, bypasses si
     const r2 = await fetch(`${baseUrl}/items/1`);
     assert.equal(r2.status, 200);
     assert.equal(r2.headers.get('x-mistri-cache'), 'HIT');
+    for (const header of ['cache-control', 'cache-tag', 'surrogate-key', 'vary']) {
+      assert.equal(r2.headers.get(header), r1.headers.get(header), header);
+    }
     assert.equal(r2.headers.get('etag'), etag1);
 
     // 3. Conditional GET with If-None-Match -> 304 Not Modified.
@@ -792,7 +795,15 @@ test('PublicPageCache coalesces concurrent L2 reads, enforces maxBytes LRU, and 
   assert.ok(firstWave.every((r) => r?.status === 'MISS'));
 
   // 2. routeMeta + peekL1 serves synchronous zero-DB HIT and drops cleanly after table invalidation.
-  cache.rememberRouteMeta('shop|/a', { viewKey: 'home', staticHtml: true, plan });
+  const hitOptions = {
+    revalidate: 60,
+    staleWhileRevalidate: 300,
+    tags: plan.tags,
+    varyLanguage: plan.varyLanguage,
+    status: 'HIT' as const,
+  };
+  cache.rememberRouteMeta('shop|/a', { viewKey: 'home', staticHtml: true, hitOptions });
+  assert.equal(cache.getRouteMeta('shop|/a')?.hitOptions, hitOptions);
   assert.equal(cache.getRouteMeta('shop|/a')?.viewKey, 'home');
   const peeked = cache.peekL1('shop|/a', 'shop');
   assert.equal(peeked?.status, 'HIT');

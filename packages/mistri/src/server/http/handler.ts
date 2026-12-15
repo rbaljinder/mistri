@@ -956,14 +956,7 @@ async function serveShell(ctx: RequestContext, rewrittenPath?: string): Promise<
       const earlyKey = `${served.id}#${appGeneration(served)}|${origin}|${ctx.mount.base}|${ctx.path}${canonicalSearch}${rwKey}|${multiLocale ? (resolvedLocale ?? '') : ''}`;
       const hit = cache.peekL1(earlyKey, served.id);
       if (hit && hit.status === 'HIT') {
-        const window = cacheWindowSeconds(routeMeta.plan.policy);
-        await sendHtmlPage(req, res, hit.page, {
-          revalidate: window.revalidate,
-          ...(window.staleWhileRevalidate !== undefined ? { staleWhileRevalidate: window.staleWhileRevalidate } : {}),
-          tags: routeMeta.plan.tags,
-          varyLanguage: routeMeta.plan.varyLanguage,
-          status: 'HIT',
-        });
+        await sendHtmlPage(req, res, hit.page, routeMeta.hitOptions);
         return;
       }
     }
@@ -1202,21 +1195,19 @@ async function serveShell(ctx: RequestContext, rewrittenPath?: string): Promise<
         }),
     });
     if (result) {
+      const options = {
+        ...cacheWindowSeconds(cachePlan.policy),
+        tags: cachePlan.tags,
+        varyLanguage: cachePlan.varyLanguage,
+      };
       if (result.status !== 'BYPASS' && routeMetaKey && !branding && !hasRecordBranding) {
         cache.rememberRouteMeta(routeMetaKey, {
           ...(head?.viewKey ? { viewKey: head.viewKey } : {}),
           staticHtml,
-          plan: cachePlan,
+          hitOptions: { ...options, status: 'HIT' },
         });
       }
-      const window = cacheWindowSeconds(cachePlan.policy);
-      await sendHtmlPage(req, res, result.page, {
-        revalidate: window.revalidate,
-        ...(window.staleWhileRevalidate !== undefined ? { staleWhileRevalidate: window.staleWhileRevalidate } : {}),
-        tags: cachePlan.tags,
-        varyLanguage: cachePlan.varyLanguage,
-        status: result.status,
-      });
+      await sendHtmlPage(req, res, result.page, { ...options, status: result.status });
       return;
     }
   }

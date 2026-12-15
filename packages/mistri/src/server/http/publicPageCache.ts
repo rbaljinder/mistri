@@ -14,7 +14,7 @@ import type { IncomingMessage } from 'node:http';
 import type { CacheStore } from '@mistriwork/engine/adapters/cache/cacheStore.js';
 import { DEFAULT_POLICY, request as egressRequest, type EgressPolicy } from '@mistriwork/engine/adapters/http/egress.js';
 import type { Registry } from '@mistriwork/engine/server/connections.js';
-import type { RenderedHtmlPage } from '@mistriwork/engine/server/clientHttp.js';
+import type { PublicCacheSendOptions, RenderedHtmlPage } from '@mistriwork/engine/server/clientHttp.js';
 import { localeCookieName } from '@mistriwork/engine/shared/appLocale.js';
 import { isTenantApp, type AppDef } from '../../shared/app.js';
 import { cacheWindowSeconds, type AppPublicCache } from '../../shared/appPublicCache.js';
@@ -187,7 +187,8 @@ const DEFAULT_MAX_ROUTE_META = 1_024;
 interface PublicRouteMeta {
   readonly viewKey?: string;
   readonly staticHtml: boolean;
-  readonly plan: PublicCachePlan;
+  /** Stable for the route generation. Cookie, encoding and conditional request checks still run on each hit. */
+  readonly hitOptions: PublicCacheSendOptions;
 }
 
 /**

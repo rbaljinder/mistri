@@ -537,19 +537,7 @@ function tagPairs(style: SqlStyle, label: string, tone: string): string {
  */
 export function withViewLabels(schema: DatabaseSchema, view: ViewDef): ViewDef {
   const { labels: _given, ...rest } = view;
-  const paths = [
-    ...(view.columns ?? []).map((c) => c.path),
-    ...(view.filter?.groups ?? []).flatMap((group) => group.flatMap((c) => [c.path, ...(c.other === undefined ? [] : [c.other])])),
-    ...(view.orderBy ?? []).map((o) => o.path),
-  ];
-  const labels: Record<string, string> = {};
-  for (const path of paths) {
-    const prefix = typeof path === 'string' ? labelPrefix(path) : undefined;
-    if (prefix === undefined || Object.hasOwn(labels, prefix)) continue;
-    const template = tableAtPrefix(schema, view.base, prefix)?.labelTemplate;
-    if (template) labels[prefix] = template;
-  }
-  return Object.keys(labels).length ? { ...rest, labels } : rest;
+  return pinCatalogPaths(schema, rest, 'labels');
 }
 
 /**
@@ -562,34 +550,52 @@ export function withViewLabels(schema: DatabaseSchema, view: ViewDef): ViewDef {
  */
 export function withViewComputed(schema: DatabaseSchema, view: ViewDef): ViewDef {
   const { computed: _given, expressions: _written, tagged: _tagged, covered: _covered, ...rest } = view;
-  const paths = [
-    ...(view.columns ?? []).map((c) => c.path),
-    ...(view.filter?.groups ?? []).flatMap((group) => group.flatMap((c) => [c.path, ...(c.other === undefined ? [] : [c.other])])),
-    ...(view.orderBy ?? []).filter((o) => !o.alias).map((o) => o.path),
-  ];
-  const computed: Record<string, ComputedPath> = {};
-  const expressions: Record<string, ExpressionPath> = {};
-  const tagged: Record<string, TagPath> = {};
-  const covered: Record<string, CoverPath> = {};
-  const pin = (path: string, depth = 0): void => {
-    if (typeof path !== 'string' || Object.hasOwn(computed, path) || Object.hasOwn(expressions, path) || labelPrefix(path) !== undefined)
+  return pinCatalogPaths(schema, rest, 'computed');
+}
+
+/** Row and count reads need both sets of catalog fields. Drop all supplied definitions before walking the paths once. */
+export function withViewCatalog<T extends ViewDef>(schema: DatabaseSchema, view: T) {
+  const { labels: _labels, computed: _computed, expressions: _expressions, tagged: _tagged, covered: _covered, ...rest } = view;
+  return pinCatalogPaths(schema, rest, 'both');
+}
+
+/** Each caller supplies a fresh copy with the fields being populated removed. Ordinary columns need no maps. */
+function pinCatalogPaths<T extends ViewDef>(schema: DatabaseSchema, view: T, mode: 'labels' | 'computed' | 'both'): T & ViewDef {
+  const pin = (path: string, alias = false, dependency = false): void => {
+    if (typeof path !== 'string') return;
+    const prefix = labelPrefix(path);
+    if (prefix !== undefined) {
+      if (mode === 'computed' || dependency || (view.labels && Object.hasOwn(view.labels, prefix))) return;
+      const template = tableAtPrefix(schema, view.base, prefix)?.labelTemplate;
+      if (template) (view.labels ??= {})[prefix] = template;
+      return;
+    }
+    if (
+      mode === 'labels' ||
+      alias ||
+      (view.computed && Object.hasOwn(view.computed, path)) ||
+      (view.expressions && Object.hasOwn(view.expressions, path))
+    )
       return;
     const resolved = tryResolvePath(schema, view.base, path).resolved;
-    const on = path.split('.').slice(0, -1).join('.');
-    if (resolved?.rollup) computed[path] = { ...resolved.rollup, on: resolved.rollupAt ?? on };
-    if (resolved?.tags) tagged[path] = { ...resolved.tags, on };
-    if (resolved?.cover) covered[path] = { ...resolved.cover, on };
-    if (resolved?.computed && depth === 0) {
-      expressions[path] = { ...resolved.computed, on };
-      for (const read of resolved.computed.reads) pin(on ? `${on}.${read}` : read, depth + 1);
+    if (!resolved?.rollup && !resolved?.tags && !resolved?.cover && !resolved?.computed) return;
+    const dot = path.lastIndexOf('.');
+    const on = dot < 0 ? '' : path.slice(0, dot);
+    if (resolved.rollup) (view.computed ??= {})[path] = { ...resolved.rollup, on: resolved.rollupAt ?? on };
+    if (resolved.tags) (view.tagged ??= {})[path] = { ...resolved.tags, on };
+    if (resolved.cover) (view.covered ??= {})[path] = { ...resolved.cover, on };
+    if (resolved.computed && !dependency) {
+      (view.expressions ??= {})[path] = { ...resolved.computed, on };
+      for (const read of resolved.computed.reads) pin(on ? `${on}.${read}` : read, false, true);
     }
   };
-  for (const path of paths) pin(path);
-  return {
-    ...rest,
-    ...(Object.keys(computed).length ? { computed } : {}),
-    ...(Object.keys(expressions).length ? { expressions } : {}),
-    ...(Object.keys(tagged).length ? { tagged } : {}),
-    ...(Object.keys(covered).length ? { covered } : {}),
-  };
+  for (const column of view.columns ?? []) pin(column.path);
+  for (const group of view.filter?.groups ?? []) {
+    for (const condition of group) {
+      pin(condition.path);
+      if (condition.other !== undefined) pin(condition.other);
+    }
+  }
+  for (const order of view.orderBy ?? []) pin(order.path, Boolean(order.alias));
+  return view;
 }

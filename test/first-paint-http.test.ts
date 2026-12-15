@@ -360,6 +360,25 @@ test('the block is bounded: what would take it past the bound is left for the cl
   assert.equal(firstPaintBlock('x', '"</script>\u2028"'), '<script type="application/json" id="x">"\\u003c/script\\u003e\\u2028"</script>');
 });
 
+test('duplicate first-paint reads keep the last accepted answer in both the script and server data', async () => {
+  const names = ['first', 'second', '</script>&\u2028\u2029', 'x'.repeat(1000)];
+  const page = await firstPaint({
+    path: '/a',
+    search: '',
+    most: 500,
+    rooms: {
+      alone: () => ['/a', '/b', '/a', '/a'].map((target) => ({ method: 'GET' as const, target })),
+      room: async () => undefined,
+    },
+    loop: async () => ({ status: 200, carriable: true, account: 'reader', body: { name: names.shift() } }),
+  });
+  assert.ok(!/[<>&\u2028\u2029]/.test(page.json!));
+  const data = JSON.parse(page.json!) as FirstPaintData;
+  assert.deepEqual(data, { reads: page.reads, items: {} });
+  assert.deepEqual(Object.keys(data.reads), [readKey('GET', '/a'), readKey('GET', '/b')]);
+  assert.deepEqual(data.reads[readKey('GET', '/a')], { account: 'reader', body: { name: '</script>&\u2028\u2029' } });
+});
+
 test('the size cap counts UTF-8 bytes after HTML-safe escaping', async () => {
   for (const name of ['🙂'.repeat(100), '<'.repeat(100)]) {
     const page = await firstPaint({

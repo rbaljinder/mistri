@@ -21,7 +21,7 @@ import { evaluateComputed } from '../packages/engine/src/shared/computedValue.js
 import { ANSI_STYLE, POSTGRES_STYLE } from '../packages/engine/src/shared/filter.js';
 import { compileView, type ViewDef } from '../packages/engine/src/shared/view.js';
 import { textToView } from '../packages/engine/src/shared/viewtext.js';
-import { withViewComputed } from '../packages/engine/src/shared/viewLabels.js';
+import { withViewCatalog, withViewComputed, withViewLabels } from '../packages/engine/src/shared/viewLabels.js';
 import { compileBreakdown, withBreakdownComputed } from '../packages/engine/src/shared/breakdown.js';
 import type { DatabaseSchema } from '../packages/engine/src/shared/schema.js';
 import { sqliteParams } from '../packages/engine/src/adapters/sqlite.js';
@@ -265,6 +265,45 @@ describe('the statement, on each engine', () => {
     };
     assert.match(one('ada@example.test'), /"task_0"\."owner" = 'ada@example\.test'/);
     assert.match(one(null), /"task_0"\."owner" = NULL/);
+  });
+
+  test('row and count reads pin both sides of filters, skip aggregate aliases and discard supplied definitions', () => {
+    const db = catalog('sqlite');
+    const served = withRollups(
+      app(),
+      {
+        ...db,
+        tables: db.tables.map((table) => (table.id === 'project' ? { ...table, labelTemplate: 'Project {id}' } : table)),
+      },
+      NOW,
+    );
+    const view: ViewDef = {
+      id: 'v',
+      name: 'v',
+      base: 'task',
+      columns: [{ path: 'name' }],
+      filter: {
+        groups: [
+          [
+            { path: 'estimate', op: '>', other: 'burn' },
+            { path: 'project_id.$label', op: '=', value: 'Project 3' },
+          ],
+        ],
+      },
+      orderBy: [{ path: 'days_open', direction: 'asc', alias: true }],
+      labels: { project_id: 'forged' },
+      computed: {},
+      expressions: {},
+      tagged: {},
+      covered: {},
+    };
+    const pinned = withViewCatalog(served, view);
+    assert.deepEqual(pinned, withViewComputed(served, withViewLabels(served, view)));
+    assert.deepEqual(pinned.labels, { project_id: 'Project {id}' });
+    assert.deepEqual(Object.keys(pinned.expressions!), ['burn']);
+    assert.deepEqual(view.labels, { project_id: 'forged' });
+    const plain = withViewCatalog(served, { ...view, filter: undefined, orderBy: undefined });
+    for (const key of ['labels', 'computed', 'expressions', 'tagged', 'covered']) assert.ok(!Object.hasOwn(plain, key));
   });
 
   test('through a reference, the joins it needs are planned, and a request cannot write its own expression', () => {

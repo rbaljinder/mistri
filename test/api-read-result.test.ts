@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { parseAppConfig } from '../packages/mistri/src/shared/app.js';
 import type { DatabaseSchema } from '../packages/engine/src/shared/schema.js';
 import { createApiReadView } from '../packages/mistri/src/server/api/apiReadView.js';
-import { materializeApiReadResult } from '../packages/mistri/src/server/api/apiReadResult.js';
+import { sealArraySnapshotResult } from '../packages/engine/src/adapters/postgresReadSnapshot.js';
+import { materializeApiReadResult, serializeApiReadResult } from '../packages/mistri/src/server/api/apiReadResult.js';
 
 const schema: DatabaseSchema = {
   label: 'Local',
@@ -127,4 +128,55 @@ test('mismatched columns, missing/extra values, overfetch and getters fail close
     }),
   );
   assert.equal(calls, 0);
+});
+
+test('direct list JSON matches materialized rows and cursor boundaries across PostgreSQL string codecs', () => {
+  const fields = ['id', 'rank', 'name'].map((name) => ({ name }));
+  const snapshot = (value: string) => {
+    const raw = sealArraySnapshotResult(fields, [
+      ['9007199254740993', '3', value],
+      ['9007199254740994', '4', 'lookahead'],
+    ]);
+    assert.ok(raw);
+    return raw;
+  };
+  for (const [type, value, invalid] of [
+    ['timestamp', '2026-01-02 10:30:00.123', '2026-01-02 10:30:00"'],
+    ['timestamptz', '2026-01-02 10:30:00+0530', '2026-01-02 10:30:00'],
+    ['date', '2024-02-29', '2025-02-29'],
+    ['numeric(12,2)', '-1234.50', '12.50\n'],
+    ['bigint', '-9223372036854775808', '9223372036854775808'],
+    ['text', 'a"b', '\ud800'],
+    ['text', 'a\\b', '\udc00'],
+    ['text', 'a\nb', '\udc00'],
+    ['text', 'quotes " \\ \t \u0000 🐦 雪', '\ud800'],
+    ['jsonb', '{"text":"line\\nnext"}', '[]'],
+  ] as const) {
+    const pg = structuredClone(schema);
+    pg.dialect = 'postgres';
+    pg.tables[0].columns[2].type = type;
+    const checked = createApiReadView(
+      app,
+      pg,
+      { operationId: 'list:person', query: 'sort=rank&limit=1' },
+      { integers: 'decimal-string' },
+      new Date('2026-09-13T00:00:00Z'),
+    );
+    const raw = snapshot(value);
+    const expected = materializeApiReadResult(checked, raw);
+    if (expected.stage !== 'list-read-result' || !expected.more) return assert.fail();
+    const serialized = serializeApiReadResult(checked, raw, undefined, (boundary) => {
+      assert.deepEqual(boundary, expected.boundary);
+      return 'next';
+    });
+    assert.equal(serialized.body, JSON.stringify({ items: expected.items, next: 'next' }), type);
+    assert.throws(() => serializeApiReadResult(checked, snapshot(invalid), undefined, () => 'next'), /unavailable/, type);
+  }
+});
+
+test('direct list JSON counts UTF-8 bytes for non-ASCII text', () => {
+  const fields = ['id', 'rank', 'name'].map((name) => ({ name }));
+  const raw = sealArraySnapshotResult(fields, [['1', '2', '雪'.repeat(3 * 1024 * 1024)]]);
+  assert.ok(raw);
+  assert.throws(() => serializeApiReadResult(plan(), raw, undefined), /unavailable/);
 });

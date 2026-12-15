@@ -15,6 +15,8 @@ import {
   lookSchemeFor,
   lookSheetsFor,
 } from '@mistriwork/engine/server/clientSurface.js';
+import { canonicalCacheSearch } from '../packages/mistri/src/server/http/handlerLoopback.js';
+import type { AppDef } from '../packages/mistri/src/shared/app.js';
 import { PublicPageCache } from '../packages/mistri/src/server/http/publicPageCache.js';
 import { drawShareCardsWith, shareCard, shareCardImage, shareCardUnavailable } from '../packages/mistri/src/server/http/shareCard.js';
 import { appAddressBook, resolveAppHref } from '../packages/mistri/src/shared/appAddress.js';
@@ -176,6 +178,31 @@ describe('Wave 4B SSR & ISR optimizations', () => {
     const img2 = await shareCardImage('https://example.com', { base: '', apps: {} }, '/chirper', card);
     assert.ok(img2?.startsWith('https://example.com/api/og?'));
     assert.equal(shareCardUnavailable(), false);
+  });
+
+  it('canonicalizes declared page keys consistently across single, duplicate and discarded parameters', () => {
+    const app = { views: { detail: { page: { params: ['id'] } } } } as unknown as AppDef;
+    const search = (query: string) => canonicalCacheSearch(app, 'detail', new URLSearchParams(query));
+    assert.equal(search('id=a%20b%2Bc'), '?id=a+b%2Bc');
+    assert.equal(search('id=a%20b%2Bc&tracking=ignore'), search('id=a%20b%2Bc'));
+    assert.equal(search('tracking=ignore'), '');
+    assert.equal(search('id=2&id=1'), '?id=1&id=2');
+    assert.equal(search('id'), '?id=');
+  });
+
+  it('record links consume the id and keep only own query keys, including __proto__', () => {
+    const book = appAddressBook({
+      views: { detail: { sections: [], page: { params: ['id'], recordQuery: { from: 'posts', param: 'id' } } } },
+      order: ['detail'],
+      resources: {},
+      pages: [],
+      tables: [{ id: 'posts', name: 'posts', columns: [{ name: 'id', primaryKey: true }] }],
+    });
+    const link = (params: Record<string, string>) => resolveAppHref(book, 'blog', { kind: 'page', path: 'detail', params });
+    assert.equal(link({ id: '7' }), '/blog/detail/7');
+    const params = { id: '7', q: 'A B', ['__proto__']: 'text' };
+    Object.setPrototypeOf(params, { inherited: 'ignored' });
+    assert.equal(link(params), '/blog/detail/7?q=A+B&__proto__=text');
   });
 
   it('resolveAppHref encodes query parameters cleanly without URLSearchParams overhead', () => {

@@ -446,3 +446,21 @@ test('SQLite TEXT columns declared as date or datetime route to date and timesta
   assert.doesNotThrow(() => checkSqlite('TEXT as date', { filters: ['recorded'], sorts: ['id', 'recorded'] }));
   assert.doesNotThrow(() => checkSqlite('TEXT as datetime', { filters: ['recorded'], sorts: ['id', 'recorded'] }));
 });
+
+test('timestamp caches preserve normalization and zone requirements across repeated eviction', () => {
+  const local = apiValueCodec({ type: 'timestamp' }, 'postgres', 'number');
+  const zoned = apiValueCodec({ type: 'timestamptz' }, 'postgres', 'number');
+  for (let i = 0; i < 9000; i++) {
+    const fraction = String(i).padStart(4, '0');
+    const value = '2026-01-02 10:30:00.' + fraction;
+    const expected = '2026-01-02T10:30:00.' + fraction;
+    assert.equal(local.encode(value), expected + 'Z');
+    assert.equal(zoned.encode(value + '+0530'), expected + '+05:30');
+  }
+  for (const fraction of ['0000', '4096', '8999']) {
+    const value = '2026-01-02 10:30:00.' + fraction;
+    assert.equal(local.encode(value), '2026-01-02T10:30:00.' + fraction + 'Z');
+    assert.throws(() => zoned.encode(value));
+    assert.throws(() => local.encode(value + '"'));
+  }
+});

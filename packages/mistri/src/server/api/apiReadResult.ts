@@ -5,6 +5,8 @@ import { isTrustedSnapshotRows, isTrustedSnapshotTuples } from '@mistriwork/engi
 import type { createApiReadView } from './apiReadView.js';
 import { rowCodecFieldsOf } from './apiReadRowCodec.js';
 
+// Match non-printable or non-ASCII text and the two printable JSON escape characters.
+const NEEDS_STRING_ENCODING = /[^\x20-\x7e]|["\\]/;
 const LONE_SURROGATE = /\p{Cs}/u;
 
 const refuse = (): never => {
@@ -510,31 +512,17 @@ export function serializeApiReadResult(
           const rawVal = tuple ? tuple[j] : row![field];
           const enc = encoders[j]!;
           if (typeof rawVal === 'string') {
-            const len = rawVal.length;
-            let ascii = true;
-            let needsEscape = false;
-            for (let k = 0; k < len; k++) {
-              const c = rawVal.charCodeAt(k);
-              if (c >= 0x80) {
-                ascii = false;
-                if (c >= 0xd800) needsEscape = true;
-                break;
-              }
-              if (c < 32 || c === 34 || c === 92) needsEscape = true;
-            }
-            if (ascii) {
-              budgetBytes -= len + 2;
-            } else {
-              if (LONE_SURROGATE.test(rawVal)) return refuse();
-              budgetBytes -= Buffer.byteLength(rawVal, 'utf8') + 2;
-            }
+            // The scalar codecs still run on every value, including cache hits.
+            const simple = enc.asciiScalar || !NEEDS_STRING_ENCODING.test(rawVal);
+            if (!simple && LONE_SURROGATE.test(rawVal)) return refuse();
+            budgetBytes -= (simple ? rawVal.length : Buffer.byteLength(rawVal, 'utf8')) + 2;
             if (budgetBytes < 0) return refuse();
             if (rawBoundary) rawBoundary[field] = rawVal;
             const wireVal = enc.encode(rawVal);
-            if (wireVal === rawVal) {
-              body += prefixes[j]! + (ascii && !needsEscape ? '"' + rawVal + '"' : encodeJsonString(rawVal));
+            if (simple && typeof wireVal === 'string') {
+              body += prefixes[j]! + '"' + wireVal + '"';
             } else {
-              body += prefixes[j]! + encodeJsonWireValue(wireVal);
+              body += prefixes[j]! + (typeof wireVal === 'number' ? String(wireVal) : JSON.stringify(wireVal));
             }
           } else if (typeof rawVal === 'number') {
             if (!Number.isFinite(rawVal)) return refuse();

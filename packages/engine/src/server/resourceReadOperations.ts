@@ -12,7 +12,8 @@ import {
 import { snapshotScopedData } from '../adapters/scoped/scopedReads.js';
 import { withPipelinedReadBatch } from '../adapters/postgresPool.js';
 import { findTable, resolveOrder, tableDialect, type DatabaseSchema, type Order } from '../shared/schema.js';
-import { withViewComputed, withViewLabels, type ViewDef } from '../shared/view.js';
+import type { ViewDef } from '../shared/view.js';
+import { withViewCatalog } from '../shared/viewLabels.js';
 import { measureConditions, withBreakdownComputed, withGroupNames, type BreakdownDef } from '../shared/breakdown.js';
 import type { StructuredFilter } from '../shared/structuredFilter.js';
 import { reversedOrder } from '../shared/keysetPage.js';
@@ -470,20 +471,7 @@ export async function readViewCount(
   /* The catalog's rollups too, as readView takes them: a tab whose question
      names one ("replies = 0") was counted without them and refused the whole
      batch of tab counts. */
-  const pinned = withViewComputed(schema, given);
-  const view = {
-    ...given,
-    labels: withViewLabels(schema, given).labels,
-    computed: pinned.computed,
-    expressions: pinned.expressions,
-    tagged: pinned.tagged,
-    covered: pinned.covered,
-  };
-  if (!view.labels) delete view.labels;
-  if (!view.computed) delete view.computed;
-  if (!view.expressions) delete view.expressions;
-  if (!view.tagged) delete view.tagged;
-  if (!view.covered) delete view.covered;
+  const view = withViewCatalog(schema, given);
   const bound = options?.exact ? countLimitOf(countLimit) : (countLimitOf(countLimit) ?? DEFAULT_COUNT_LIMIT);
   const { countView } = capture(reader, { viewCount: true });
   if (!countView) throw new ResourceReadError(501, `${schema.dialect} connections cannot count views in this build.`);
@@ -511,19 +499,7 @@ export async function readView(
   checkedPathFilter(given);
   // A `$label` path's template, and a rollup's rows, are this catalog's (an
   // App's), never the request's.
-  const pinned = withViewComputed(schema, given);
-  const labels = withViewLabels(schema, given).labels;
-  const enriched = Boolean(labels || pinned.computed || pinned.expressions || pinned.tagged || pinned.covered);
-  const view = enriched
-    ? {
-        ...given,
-        ...(labels ? { labels } : {}),
-        ...(pinned.computed ? { computed: pinned.computed } : {}),
-        ...(pinned.expressions ? { expressions: pinned.expressions } : {}),
-        ...(pinned.tagged ? { tagged: pinned.tagged } : {}),
-        ...(pinned.covered ? { covered: pinned.covered } : {}),
-      }
-    : given;
+  const view = withViewCatalog(schema, given);
   const page = snapshotScopedData(pagination);
   const limit = clampLimit(page.limit ?? view.limit);
   const offset = clampOffset(page.offset);
