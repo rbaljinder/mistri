@@ -8,7 +8,7 @@
  * all answered, where they used to arrive to a line the storm kept full.
  */
 import assert from 'node:assert/strict';
-import { EventEmitter } from 'node:events';
+import { EventEmitter, getEventListeners } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -132,6 +132,47 @@ test("work no request sent is filed under no account: neither held to a share no
   );
   holding();
   await Promise.all(own.map((place) => place.then((leave) => leave())));
+});
+
+test('either disconnect or abort detaches both listeners and vacates the queue immediately', async () => {
+  for (const first of ['abort', 'close']) {
+    const line = new PoolAdmission('read', 1, 1);
+    const holding = await line.enter(1000);
+    const controller = new AbortController();
+    const disconnect = Object.assign(new EventEmitter(), { destroyed: false, writableEnded: false });
+    const denied = assert.rejects(
+      withAdmission('A', () => line.enter(1000), { signal: controller.signal, disconnect }),
+      busy('queue_timeout'),
+    );
+    assert.equal(disconnect.listenerCount('close'), 1);
+    assert.equal(getEventListeners(controller.signal, 'abort').length, 1);
+    if (first === 'abort') controller.abort();
+    else disconnect.emit('close');
+    await denied;
+    assert.equal(disconnect.listenerCount('close'), 0);
+    assert.equal(getEventListeners(controller.signal, 'abort').length, 0);
+    const next = line.enter(1000);
+    controller.abort();
+    disconnect.emit('close');
+    holding();
+    (await next)();
+  }
+});
+
+test('a release ahead of a delayed timer skips expired work and admits the next live waiter', async (t) => {
+  let now = 100;
+  t.mock.method(performance, 'now', () => now);
+  const line = new PoolAdmission('read', 1, 4);
+  const holding = await line.enter(1000);
+  const expired = assert.rejects(
+    as('first', () => line.enter(30)),
+    busy('queue_timeout'),
+  );
+  const next = as('second', () => line.enter(1000));
+  now += 40;
+  holding();
+  await expired;
+  (await next)();
 });
 
 class Client implements PgClient {

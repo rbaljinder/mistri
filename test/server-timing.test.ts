@@ -201,6 +201,10 @@ test('a checkout that waits for a full pool is recorded as pool wait, and the le
     });
     const wait = said.get('pool-timed-read');
     assert.equal(wait?.desc, 'n=2');
+    const admission = said.get('pool-timed-read-admission');
+    assert.equal(admission?.desc, 'n=2');
+    assert.ok(admission!.dur >= 30, 'the second checkout waited in the admission line');
+    assert.ok(admission!.dur <= wait!.dur, 'admission is part of total checkout time');
     assert.ok(wait!.dur >= 40, `the second checkout waited for the first lease: ${wait!.dur}`);
     assert.equal(said.get('db-timed')?.desc, 'flights=2 max=1 queries=2 pipelined=0');
   } finally {

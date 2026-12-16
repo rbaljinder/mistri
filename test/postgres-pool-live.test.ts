@@ -16,7 +16,7 @@ import { transactionScoped } from '../packages/engine/src/adapters/postgresPoole
 import { POOL_DURATION_BOUNDS_MS } from '../packages/engine/src/adapters/poolMetrics.js';
 import { PostgresAdapter } from '../packages/engine/src/adapters/postgres.js';
 import { keepDatesAsText } from '../packages/engine/src/adapters/postgresDates.js';
-import { stoppedReason } from '../packages/engine/src/adapters/statementControl.js';
+import { StatementStopped, stoppedReason, withCancellation } from '../packages/engine/src/adapters/statementControl.js';
 import { Registry } from '../packages/engine/src/server/connections.js';
 import { collectCapacity } from '../packages/mistri/src/server/operations/capacity.js';
 import { liveSkip } from './live.js';
@@ -83,6 +83,35 @@ test('prewarmed PostgreSQL readers are ready and reusable before the first appli
     const ids = await Promise.all(Array.from({ length: 3 }, () => scalar(db, 'SELECT pg_backend_pid()')));
     assert.equal(new Set(ids).size, 3);
     assert.equal(manager.stats()[0].open, 3);
+  } finally {
+    await manager.close();
+  }
+});
+
+test('a burst of cancelled reads frees the queue and preserves the live PostgreSQL session', { skip, timeout: 15000 }, async () => {
+  const manager = new PgConnectionManager(LIVE!, undefined, undefined, { readers: 1, queuePerConnection: 8, queueWaitMs: 5000 });
+  try {
+    const reader = await manager.read();
+    const pid = await manager.withReadClient(async (client) => {
+      const original = await scalar(client, 'SELECT pg_backend_pid()');
+      const controllers = Array.from({ length: 8 }, () => new AbortController());
+      const rejected = controllers.map((controller) =>
+        assert.rejects(
+          withCancellation(controller.signal, () => reader.query('SELECT 1')),
+          StatementStopped,
+        ),
+      );
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(manager.stats()[0].waiting, 8);
+      for (const controller of controllers) controller.abort();
+      await Promise.all(rejected);
+      assert.equal(manager.stats()[0].waiting, 0);
+      assert.equal(manager.stats()[0].inUse, 1);
+      return original;
+    });
+    assert.equal(await scalar(reader, 'SELECT pg_backend_pid()'), pid);
+    assert.equal(manager.stats()[0].timedOut, 0);
+    assert.equal(manager.stats()[0].failed, 0);
   } finally {
     await manager.close();
   }
