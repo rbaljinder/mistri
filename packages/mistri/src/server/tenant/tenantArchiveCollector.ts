@@ -230,6 +230,35 @@ type NormalizedSource =
       readonly run: <T>(fn: (client: PgQuery) => Promise<T>) => Promise<T>;
     };
 
+// All related tables must describe one committed state, even if writes continue during export.
+function postgresSource(url: string, schema: string): NormalizedSource {
+  if (!/^postgres(ql)?:\/\//i.test(url)) {
+    throw new TenantArchiveCollectionError(400, 'invalid_source', 'PostgreSQL source requires a postgres:// URL.');
+  }
+  return {
+    dialect: 'postgres',
+    schema,
+    run: async <T>(fn: (client: PgQuery) => Promise<T>): Promise<T> => {
+      const manager = sharedPgConnections(url, { readersOnly: true });
+      try {
+        return await manager.withReadClient(async (client) => {
+          await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+          try {
+            const result = await fn(client);
+            await client.query('COMMIT');
+            return result;
+          } catch (error) {
+            await client.query('ROLLBACK').catch(() => {});
+            throw error;
+          }
+        });
+      } finally {
+        await manager.close();
+      }
+    },
+  };
+}
+
 function openSource(source: TenantArchiveSource): NormalizedSource {
   if (!source || typeof source !== 'object') {
     throw new TenantArchiveCollectionError(400, 'invalid_source', 'Tenant archive requires a SQLite or PostgreSQL source.');
@@ -266,23 +295,9 @@ function openSource(source: TenantArchiveSource): NormalizedSource {
   if ('postgres' in source && source.postgres !== undefined) {
     const schema = assertSqlIdent(source.schema ?? DEFAULT_POSTGRES_SCHEMA, 'PostgreSQL schema');
     if (typeof source.postgres === 'string') {
-      if (!/^postgres(ql)?:\/\//i.test(source.postgres)) {
-        throw new TenantArchiveCollectionError(400, 'invalid_source', 'PostgreSQL source requires a postgres:// URL.');
-      }
-      const url = source.postgres;
-      return {
-        dialect: 'postgres',
-        schema,
-        run: async <T>(fn: (client: PgQuery) => Promise<T>): Promise<T> => {
-          const manager = sharedPgConnections(url, { readersOnly: true });
-          try {
-            return await manager.withReadClient(fn);
-          } finally {
-            await manager.close();
-          }
-        },
-      };
+      return postgresSource(source.postgres, schema);
     }
+    // A supplied query handle may already be in a transaction. Its owner controls isolation.
     if (source.postgres && typeof source.postgres.query === 'function') {
       const client = source.postgres;
       return {
@@ -295,23 +310,7 @@ function openSource(source: TenantArchiveSource): NormalizedSource {
   }
 
   if ('url' in source && typeof source.url === 'string') {
-    if (!/^postgres(ql)?:\/\//i.test(source.url)) {
-      throw new TenantArchiveCollectionError(400, 'invalid_source', 'PostgreSQL source requires a postgres:// URL.');
-    }
-    const schema = assertSqlIdent(source.schema ?? DEFAULT_POSTGRES_SCHEMA, 'PostgreSQL schema');
-    const url = source.url;
-    return {
-      dialect: 'postgres',
-      schema,
-      run: async <T>(fn: (client: PgQuery) => Promise<T>): Promise<T> => {
-        const manager = sharedPgConnections(url, { readersOnly: true });
-        try {
-          return await manager.withReadClient(fn);
-        } finally {
-          await manager.close();
-        }
-      },
-    };
+    return postgresSource(source.url, assertSqlIdent(source.schema ?? DEFAULT_POSTGRES_SCHEMA, 'PostgreSQL schema'));
   }
 
   throw new TenantArchiveCollectionError(400, 'invalid_source', 'Tenant archive requires a SQLite or PostgreSQL source.');
@@ -434,15 +433,19 @@ export async function collectTenantArchive(options: CollectTenantArchiveOptions)
   let runningTotal = 0;
 
   if (opened.dialect === 'sqlite') {
+    const ownSnapshot = !opened.db.isTransaction;
     try {
+      if (ownSnapshot) opened.db.exec('BEGIN');
       for (const target of targets) {
         const physical = resolveSqliteTarget(target.physicalName);
         const orderBy = sqliteOrderByClause(opened.db, physical);
         const remaining = maxRows - runningTotal;
         const limit = Math.min(maxRowsPerTable, remaining);
-        const rawRows = opened.db
-          .prepare(`SELECT * FROM ${quoteIdent(physical)} WHERE ${quoteIdent(target.tenantColumn)} = ? ORDER BY ${orderBy} LIMIT ?`)
-          .all(tenantId, limit + 1) as Array<Record<string, unknown>>;
+        const statement = opened.db.prepare(
+          `SELECT * FROM ${quoteIdent(physical)} WHERE ${quoteIdent(target.tenantColumn)} = ? ORDER BY ${orderBy} LIMIT ?`,
+        );
+        statement.setReadBigInts(true);
+        const rawRows = statement.all(tenantId, limit + 1);
 
         if (rawRows.length > limit) {
           const exceededTableLimit = rawRows.length > maxRowsPerTable;
@@ -455,12 +458,22 @@ export async function collectTenantArchive(options: CollectTenantArchiveOptions)
           );
         }
 
-        const rows = rawRows.map((row) => ({ ...row }));
+        // Keep safe integers as JSON numbers. Canonical encoding preserves larger values as decimal strings.
+        const rows = rawRows.map((row) => {
+          for (const [name, value] of Object.entries(row)) {
+            if (typeof value === 'bigint' && Number.isSafeInteger(Number(value))) row[name] = Number(value);
+          }
+          return { ...row };
+        });
         runningTotal += rows.length;
         collectedTables.push({ name: target.logicalName, rows });
       }
     } finally {
-      opened.close();
+      try {
+        if (ownSnapshot && opened.db.isTransaction) opened.db.exec('ROLLBACK');
+      } finally {
+        opened.close();
+      }
     }
   } else {
     await opened.run(async (client) => {

@@ -125,6 +125,8 @@ export interface Answer {
   text: string;
 }
 export interface FixtureOptions {
+  /** Additional business schema and seed rows, installed before the host reads its catalog. */
+  readonly setupBusiness?: string;
   readonly sharedIdentity?: boolean;
   /** The support policy, as a tenant policy's `support` block. */
   readonly policy?: unknown;
@@ -199,6 +201,7 @@ export async function tenantSupportFixture(t: TestContext, dialect: TenantDialec
   if (dialect === 'sqlite') {
     db = new DatabaseSync(path);
     db.exec(SCHEMA.sqlite + SCHEMA.rows);
+    if (options.setupBusiness) db.exec(options.setupBusiness);
     provisionSqliteTenantStore(path, binding);
     provisionSqliteTenantAdministrationJournal(path, binding);
     provisionSqliteSupportAudit(path, binding, key);
@@ -208,6 +211,7 @@ export async function tenantSupportFixture(t: TestContext, dialect: TenantDialec
     control = await pgClient(database.url);
     await control.query(SCHEMA.postgres);
     await control.query(SCHEMA.rows.replaceAll('INTO dealer', 'INTO public.dealer').replaceAll('INTO lead', 'INTO public.lead'));
+    if (options.setupBusiness) await control.query(options.setupBusiness);
     await migratePostgresTenantStore(database.url, binding);
     await migratePostgresTenantAdministrationJournal(database.url, binding);
     await migratePostgresSupportAudit(database.url, binding, key);
