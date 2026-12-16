@@ -1,5 +1,5 @@
 /**
- * `mistri migrate files status | up | sweep`: an App's files moved to
+ * `mistri migrate files status | verify | up | sweep`: an App's files moved to
  * where each file resource's `storage` says — into its bucket, or back into
  * its `content` column — and the bucket's unnamed objects removed.
  *
@@ -37,7 +37,7 @@ import { imageHashOfHex, variantHash, variantsPrefix } from '../http/imageVarian
 import { sharedVariantsOf } from '../http/fileRows.js';
 
 export const FILES_USAGE =
-  'mistri migrate files <status | up | sweep> [--app <dir>] [<db> | --db <target> | --config <path>] [--connection <name>] [--policy <file>] [--dry-run]';
+  'mistri migrate files <status | verify | up | sweep> [--app <dir>] [<db> | --db <target> | --config <path>] [--connection <name>] [--policy <file>] [--dry-run]';
 
 const EXIT = { ok: 0, couldNot: 1, failed: 3 } as const;
 /** Rows read per page while moving: enough to keep a bucket busy, few enough that 25 MB files stay in hand. */
@@ -89,8 +89,9 @@ export async function runFiles(sub: string, input: FilesInput, write: (line: str
     console.error(`mistri migrate files: ${why}`);
     return code;
   };
-  if (sub !== 'status' && sub !== 'up' && sub !== 'sweep') return fail(`"${sub}" is not a files command. ${FILES_USAGE}`);
-  if (input.dryRun && sub === 'status') return fail('--dry-run is for up and sweep; status changes nothing.');
+  if (sub !== 'status' && sub !== 'verify' && sub !== 'up' && sub !== 'sweep')
+    return fail(`"${sub}" is not a files command. ${FILES_USAGE}`);
+  if (input.dryRun && (sub === 'status' || sub === 'verify')) return fail(`--dry-run is for up and sweep; ${sub} changes nothing.`);
   const app = input.loaded?.app;
   if (!app || input.appDir === undefined)
     return fail(`files reads an App's file resources: name it with --app <dir>, or run this in its directory. ${FILES_USAGE}`);
@@ -153,6 +154,7 @@ export async function runFiles(sub: string, input: FilesInput, write: (line: str
     }
     write(`Files of ${app.id} in ${label} (${schema.dialect})${input.dryRun ? ', dry run' : ''}`);
     if (sub === 'status') return await status(adapter, holdings, write);
+    if (sub === 'verify') return await verify(adapter, holdings, write);
     if (sub === 'up') return await up(adapter, holdings, input.dryRun, write);
     return await sweep(() => adapter, app.id, holdings, input.dryRun, write);
   } catch (error) {
@@ -183,6 +185,66 @@ async function status(adapter: Adapter, holdings: readonly Holding[], write: (li
   }
   write(misplaced ? `${plural(misplaced, 'file')} to move: mistri migrate files up.` : 'Every file is where its storage says.');
   return EXIT.ok;
+}
+
+function checkHash(actual: string, expected: unknown): boolean {
+  if (expected == null) return false;
+  if (typeof expected !== 'string' || actual !== expected.toLowerCase()) throw new Error('SHA-256 mismatch');
+  return true;
+}
+
+async function readObject(rule: AppFileRule, scope: FileScope, object: string) {
+  if (!objectBelongs(rule, scope, object)) throw new Error('object outside this file resource or tenant');
+  const read = await bucketOf(rule).get(object);
+  if (!read) throw new Error('object missing from bucket');
+  if (read.status !== 200) {
+    await read.body.cancel();
+    throw new Error('expected a complete object');
+  }
+  return read.body;
+}
+
+/** Read the objects named by restored rows, independently of the destination for new uploads. */
+async function verify(adapter: Adapter, holdings: readonly Holding[], write: (line: string) => void): Promise<number> {
+  let code: number = EXIT.ok;
+  for (const { rule, table, key, scopeColumns, scopeOf } of holdings) {
+    if (!rule.object) continue;
+    if (!key.length) throw new Error(`${rule.resource} needs a primary key to verify its bucket files.`);
+    const columns = [...new Set([...key, ...scopeColumns, rule.object, ...(rule.hash ? [rule.hash] : [])])];
+    let verified = 0,
+      unhashed = 0,
+      failed = 0;
+    let after: unknown[] | undefined;
+    for (;;) {
+      const page = await adapter.query({
+        table: table.id,
+        columns,
+        filter: keysetFilter(inBucket(rule), key, after),
+        orderBy: key.map((column) => ({ column, direction: 'asc' as const })),
+        limit: PAGE,
+        offset: 0,
+      });
+      for (const row of page.rows) {
+        try {
+          const scope = scopeOf(row);
+          if (typeof scope === 'string') throw new Error(scope);
+          const body = await readObject(rule, scope, String(row[rule.object]));
+          const digest = createHash('sha256');
+          for await (const chunk of body) digest.update(chunk);
+          if (checkHash(digest.digest('hex'), rule.hash ? row[rule.hash] : undefined)) verified++;
+          else unhashed++;
+        } catch (error) {
+          write(`  ${rule.resource} ${JSON.stringify(key.map((column) => row[column]))}: ${(error as Error).message}`);
+          failed++;
+        }
+      }
+      if (page.rows.length < PAGE) break;
+      after = key.map((column) => page.rows[page.rows.length - 1][column]);
+    }
+    write(`  ${rule.resource}: ${verified} SHA-256 verified, ${unhashed} readable without a checksum, ${failed} failed.`);
+    if (failed) code = EXIT.failed;
+  }
+  return code;
 }
 
 async function up(adapter: Adapter, holdings: readonly Holding[], dryRun: boolean, write: (line: string) => void): Promise<number> {
@@ -231,7 +293,7 @@ async function up(adapter: Adapter, holdings: readonly Holding[], dryRun: boolea
         try {
           const done = toBucket
             ? await intoBucket(adapter, holding, id, row[rule.content] as Uint8Array, scope)
-            : await outOfBucket(adapter, holding, id, String(row[rule.object!]));
+            : await outOfBucket(adapter, holding, id, String(row[rule.object!]), scope);
           if (done) {
             moved++;
             bytes += done;
@@ -257,19 +319,23 @@ async function stillThere(
   tx: Parameters<Parameters<NonNullable<Adapter['transaction']>>[0]>[0],
   holding: Holding,
   id: Record<string, string | number>,
-): Promise<{ object: unknown; content: unknown } | undefined> {
+  scope: FileScope,
+): Promise<{ object: unknown; content: unknown; hash: unknown } | undefined> {
   const { rule, table } = holding;
   await tx.lockRecord?.({ table: table.id, key: id });
   const read = await tx.query({
     table: table.id,
-    columns: [rule.content, ...(rule.object ? [rule.object] : [])],
+    columns: [rule.content, ...holding.scopeColumns, ...(rule.object ? [rule.object] : []), ...(rule.hash ? [rule.hash] : [])],
     filter: { groups: [Object.entries(id).map(([column, value]) => ({ column, op: '=' as const, value }))] },
     limit: 1,
     offset: 0,
     binary: true,
   });
   const row = read.rows[0];
-  return row ? { object: rule.object ? row[rule.object] : null, content: row[rule.content] } : undefined;
+  if (!row) return undefined;
+  const current = holding.scopeOf(row);
+  if (typeof current === 'string' || current.tenant !== scope.tenant) return undefined;
+  return { object: rule.object ? row[rule.object] : null, content: row[rule.content], hash: rule.hash ? row[rule.hash] : undefined };
 }
 
 /** Store a row's bytes as an object and make the row name it; the object goes again if the row has moved meanwhile. */
@@ -284,37 +350,42 @@ async function intoBucket(
   const bucket = bucketOf(rule);
   const object = newObjectKey({ ...rule, bucket: rule.bucket! }, scope);
   await bucket.put(object, bytes);
-  let taken = false;
-  try {
-    taken = await adapter.transaction!(async (tx) => {
-      const now = await stillThere(tx, holding, id);
-      if (!now || now.object !== null || !(now.content instanceof Uint8Array)) return false;
-      await tx.update({
-        table: table.id,
-        key: id,
-        values: {
-          [rule.content]: null,
-          [rule.object!]: object,
-          ...(rule.hash ? { [rule.hash]: createHash('sha256').update(now.content).digest('hex') } : {}),
-        },
-      });
-      return true;
+  // On an unknown commit outcome the row may name this object. Leave cleanup to the sweep.
+  const taken = await adapter.transaction!(async (tx) => {
+    const now = await stillThere(tx, holding, id, scope);
+    if (!now || now.object !== null || !(now.content instanceof Uint8Array) || Buffer.compare(bytes, now.content) !== 0) return false;
+    await tx.update({
+      table: table.id,
+      key: id,
+      values: {
+        [rule.content]: null,
+        [rule.object!]: object,
+        ...(rule.hash ? { [rule.hash]: createHash('sha256').update(now.content).digest('hex') } : {}),
+      },
     });
-  } finally {
-    if (!taken) await bucket.delete(object).catch(() => {});
-  }
+    return true;
+  });
+  if (!taken) await bucket.delete(object).catch(() => {});
   return taken ? bytes.byteLength : 0;
 }
 
 /** Bring an object's bytes into its row, then delete the object; a row that moved meanwhile keeps what it has. */
-async function outOfBucket(adapter: Adapter, holding: Holding, id: Record<string, string | number>, object: string): Promise<number> {
+async function outOfBucket(
+  adapter: Adapter,
+  holding: Holding,
+  id: Record<string, string | number>,
+  object: string,
+  scope: FileScope,
+): Promise<number> {
   const { rule, table } = holding;
   const bucket = bucketOf(rule);
-  const bytes = await bucket.bytes(object);
-  if (!bytes) throw new Error(`names the object ${object}, which the bucket does not hold; left as it is.`);
+  const body = await readObject(rule, scope, object);
+  const bytes = new Uint8Array(await new Response(body).arrayBuffer());
+  const digest = createHash('sha256').update(bytes).digest('hex');
   const taken = await adapter.transaction!(async (tx) => {
-    const now = await stillThere(tx, holding, id);
+    const now = await stillThere(tx, holding, id, scope);
     if (!now || now.object !== object) return false;
+    checkHash(digest, now.hash);
     await tx.update({
       table: table.id,
       key: id,
@@ -498,6 +569,17 @@ async function sweep(
         const last = page.rows[page.rows.length - 1];
         after = key.map((column) => last[column]);
       }
+    }
+    // A partial restore can leave an older object as the only recoverable
+    // copy. A concurrent upload may also miss this listing. Retry later.
+    const missing = new Set([...named].filter((key) => key.startsWith(prefix)));
+    for (const object of listed) missing.delete(object.key);
+    if (missing.size) {
+      write(
+        `  ${first.bucket!.name}/${prefix}: ${plural(missing.size, 'referenced object')} missing from listing. Sweep paused. Run mistri migrate files verify.`,
+      );
+      code = EXIT.failed;
+      continue;
     }
     let removed = 0;
     let young = 0;

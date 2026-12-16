@@ -130,6 +130,26 @@ Files reach a command from outside through an inbound endpoint's
 [received mail](/docs/tenant-mail/): both check each one as an upload to the
 named resource and hand them to the handler as `ctx.files`.
 
+## Check a restore
+
+Pause writers and sweeps before restoring the database and its matching
+bucket versions to an isolated environment. Compare the restored row count
+with your checkpoint first. Then run the following command with the restored
+bucket configured in the App. A tenant App also needs its `--policy` file.
+
+```sh
+mistri migrate files verify --app ./compass --db "$DATABASE_URL"
+```
+
+Unlike `status`, `verify` reads every object named by a file row. This can
+incur download charges. It checks the App, resource and tenant prefix before
+reading, compares stored SHA-256 hashes and reports readable objects without
+a checksum separately. Exit 3 indicates a failed file check. Restore missing
+or damaged objects and repeat until the count and hashes match. A successful
+run cannot detect absent database rows or prove the contents of files without
+a saved hash. Moving files back into the database with `up` also checks any
+stored hash before replacing the reference or deleting the object.
+
 ## The sweep
 
 A deleted record's object stays in the bucket until the sweep deletes what no
@@ -145,6 +165,11 @@ sweeps the bucket; run the sweep from cron daily (a tenant App names its
 ```sh
 mistri migrate files sweep --app ./compass --db "$DATABASE_URL"
 ```
+
+When a referenced object is missing from the listing under the prefix being
+swept, cleanup for that prefix stops before deleting objects or image copies.
+A concurrent upload can also cause this. Verify the files and retry. Keep
+sweeps disabled throughout a restore, especially before rows are present.
 
 The sweep also deletes the resized copies of a picture no row names any more,
 once they are an hour old. Pictures behind a sign-in are not shared through

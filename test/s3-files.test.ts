@@ -13,7 +13,7 @@ import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -484,6 +484,80 @@ test('migrate files: status, up to the bucket and back, resumable, dry runs, and
     s3.objects.clear();
     s3.seen.length = 0;
   }
+});
+
+test('restore a database and its bucket independently, verify the checkpoint and only then sweep', async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'mistri-s3-restore-'));
+  const appDir = join(directory, 'app');
+  mkdirSync(appDir);
+  const source = join(directory, 'source.db');
+  const restored = join(directory, 'restored.db');
+  t.after(() => {
+    rmSync(directory, { recursive: true, force: true });
+    s3.objects.clear();
+    s3.seen.length = 0;
+  });
+  const app = (where: 'bucket' | 'database') => writeFileSync(join(appDir, 'app.json'), JSON.stringify(definition(where)));
+  const run = async (file: string, sub: string) => {
+    const lines: string[] = [];
+    const config = join(directory, 'connections.json');
+    writeFileSync(config, JSON.stringify({ connections: [{ name: owner, url: file, writable: true }] }));
+    const code = await runMigrate(['files', sub, '--app', appDir, '--config', config], (line) => lines.push(line), undefined, MIGRATE_APPS);
+    return { code, text: lines.join('\n') };
+  };
+  app('bucket');
+  const original = new DatabaseSync(source);
+  original.exec(SQL);
+  const insert = original.prepare("INSERT INTO attachment (issue_id, file_name, data) VALUES (1, 'file', ?)");
+  for (let n = 1; n <= 18; n++) insert.run(Buffer.from([n, 0, 255]));
+  original.close();
+  assert.equal((await run(source, 'up')).code, 0);
+  // A quiesced database checkpoint, and independent copies of the bucket objects.
+  copyFileSync(source, restored);
+  const snapshot = new Map(s3.objects);
+  s3.objects.clear();
+  const db = new DatabaseSync(restored);
+  t.after(() => db.close());
+  const key = (id: number) => String(db.prepare('SELECT object_key FROM attachment WHERE id=?').get(id)!.object_key);
+  const missing = key(18);
+  const damaged = key(1);
+  const legacy = key(2);
+  for (const [name, original] of snapshot) if (name !== missing) s3.objects.set(name, { ...original, bytes: Buffer.from(original.bytes) });
+  s3.objects.get(damaged)!.bytes[0] ^= 1;
+  db.exec('UPDATE attachment SET sha256=NULL WHERE id=2');
+  const spare = 'files/files/-/attachment/11111111-1111-4111-8111-111111111111';
+  s3.objects.set(spare, { bytes: Buffer.from('spare'), type: '', lastModified: new Date(0) });
+  s3.seen.length = 0;
+  const bad = await run(restored, 'verify');
+  assert.equal(bad.code, 3, bad.text);
+  assert.match(bad.text, /attachment \[1\]: SHA-256 mismatch/);
+  assert.match(bad.text, /attachment \[18\]: object missing/);
+  assert.match(bad.text, /15 SHA-256 verified, 1 readable without a checksum, 2 failed/);
+  assert.ok(s3.seen.every(({ method }) => method === 'GET'));
+  const paused = await run(restored, 'sweep');
+  assert.equal(paused.code, 3, paused.text);
+  assert.ok(s3.objects.has(spare));
+  app('database');
+  const foreign = 'files/elsewhere/-/attachment/11111111-1111-4111-8111-111111111111';
+  db.prepare('UPDATE attachment SET object_key=? WHERE id=2').run(foreign);
+  const moved = await run(restored, 'up');
+  assert.equal(moved.code, 3, moved.text);
+  assert.match(moved.text, /outside this file resource/);
+  assert.ok(!s3.seen.some(({ key }) => key === foreign));
+  assert.equal(key(1), damaged);
+  assert.ok(s3.objects.has(damaged));
+  assert.equal(key(18), missing);
+  db.prepare('UPDATE attachment SET object_key=? WHERE id=2').run(legacy);
+  for (const name of [damaged, missing]) s3.objects.set(name, snapshot.get(name)!);
+  const ok = await run(restored, 'verify');
+  assert.equal(ok.code, 0, ok.text);
+  assert.match(ok.text, /2 SHA-256 verified, 1 readable without a checksum, 0 failed/);
+  assert.equal((await run(restored, 'up')).code, 0);
+  for (const row of db.prepare('SELECT id,data FROM attachment').all()) {
+    assert.deepEqual(Buffer.from(row.data as Uint8Array), Buffer.from([Number(row.id), 0, 255]));
+  }
+  assert.equal((await run(restored, 'sweep')).code, 0);
+  assert.ok(!s3.objects.has(spare));
 });
 
 test('the DSL refuses a bucket without its object column, a bad name, and a content column that cannot be null', () => {
