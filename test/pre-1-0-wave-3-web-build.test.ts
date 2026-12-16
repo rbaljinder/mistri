@@ -332,6 +332,15 @@ export default defineWebhook({
 `,
     );
 
+    await writeFile(
+      join(appDir, 'middleware.ts'),
+      `import { defineMiddleware } from ${JSON.stringify(COMMANDS_IMPORT)};
+export default [
+  defineMiddleware({ match: ['/pretty'], handle: ({header}) => header('x-chain', 'first') }),
+  defineMiddleware({ match: ['/pretty'], handle: ({header}) => header('x-chain', 'second') }),
+];
+`,
+    );
     const prevSecret = process.env.W3_BUILT_SECRET;
     process.env.W3_BUILT_SECRET = 'built-secret-123';
     try {
@@ -393,6 +402,7 @@ export default defineWebhook({
         // M2: rewritten shell page emits <meta name="mistri-rewritten-path" content="/builtcmd/about">
         const rw = await fetch(`${base}/pretty`);
         assert.equal(rw.status, 200);
+        assert.equal(rw.headers.get('x-chain'), 'second');
         const rwHtml = await rw.text();
         assert.match(rwHtml, /<meta name="mistri-rewritten-path" content="\/builtcmd\/about">/);
       } finally {

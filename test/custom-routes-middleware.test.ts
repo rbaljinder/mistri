@@ -18,6 +18,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
+import { defineMiddleware, loadAppMiddleware } from '../packages/mistri/src/server/app/appMiddleware.js';
 import { Registry } from '../packages/engine/src/server/connections.js';
 import { setFirstPaintBudget } from '../packages/engine/src/server/http/firstPaint.js';
 import { clearJournal } from '../packages/engine/src/server/journal.js';
@@ -288,7 +289,14 @@ export default defineWebhook({
     await writeFile(
       join(dir, 'middleware.ts'),
       `import { defineMiddleware } from ${JSON.stringify(COMMANDS_IMPORT)};
-export default defineMiddleware({
+const first = defineMiddleware({
+  async handle(ctx) {
+    await Promise.resolve();
+    ctx.header('x-first', 'yes');
+    ctx.header('x-order', 'first');
+  },
+});
+const gate = defineMiddleware({
   match: ({ path, env }) => path !== '/skip-mw' || env.MISTRI_FORCE_MW === '1',
   handle(ctx) {
     if (ctx.path === '/beta-flag' && ctx.env.MISTRI_BETA_GATE === '1') {
@@ -304,10 +312,20 @@ export default defineMiddleware({
       ctx.header('x-mw-rewritten', 'yes');
       return ctx.rewrite('/about');
     }
+    if (ctx.path === '/mw-stop') throw new Error('stop');
     ctx.header('x-mw-seen', ctx.path);
     ctx.header('content-security-policy', "default-src * 'unsafe-inline'");
   },
 });
+const last = defineMiddleware({
+  match: ['/about','/mw-short','/mw-redirect','/mw-stop','/skip-mw'],
+  handle(ctx) {
+    if (ctx.path === '/mw-stop') return new Response('should not run');
+    ctx.header('x-last', ctx.path);
+    ctx.header('x-order', 'last');
+  },
+});
+export default [first, gate, last];
 `,
     );
 
@@ -412,6 +430,9 @@ export default defineMiddleware({
       // 4. Dynamic predicate middleware matcher + env var toggle!
       const skipped = await fetch(`${baseUrl}/skip-mw`);
       assert.equal(skipped.headers.get('x-mw-seen'), null);
+      assert.equal(skipped.headers.get('x-last'), '/skip-mw');
+      const failed = await fetch(`${baseUrl}/mw-stop`);
+      assert.equal(failed.status, 500);
       process.env.MISTRI_FORCE_MW = '1';
       const forced = await fetch(`${baseUrl}/skip-mw`);
       assert.equal(forced.headers.get('x-mw-seen'), '/skip-mw');
@@ -439,14 +460,21 @@ export default defineMiddleware({
       // 6. Imperative middleware short-circuits: respond, redirect, rewrite
       const mwShort = await fetch(`${baseUrl}/mw-short`, { headers: { cookie: 'theme=dark' } });
       assert.equal(mwShort.status, 202);
+      assert.equal(mwShort.headers.get('x-first'), 'yes');
+      assert.equal(mwShort.headers.get('x-last'), null);
       assert.deepEqual(await mwShort.json(), { shortCircuited: true, theme: 'dark' });
 
       const mwRedir = await fetch(`${baseUrl}/mw-redirect`, { redirect: 'manual' });
       assert.equal(mwRedir.status, 307);
+      assert.equal(mwRedir.headers.get('x-first'), 'yes');
+      assert.equal(mwRedir.headers.get('x-last'), null);
       assert.equal(mwRedir.headers.get('location'), 'https://example.com/migrated');
 
       const mwRewrite = await fetch(`${baseUrl}/mw-rewrite`, { redirect: 'manual' });
       assert.equal(mwRewrite.status, 200);
+      assert.equal(mwRewrite.headers.get('x-first'), 'yes');
+      assert.equal(mwRewrite.headers.get('x-last'), '/about');
+      assert.equal(mwRewrite.headers.get('x-order'), 'last');
       assert.equal(mwRewrite.headers.get('x-mw-rewritten'), 'yes');
       assert.match(await mwRewrite.text(), /Mistri Web Platform/);
 
@@ -608,4 +636,20 @@ export default defineRoute({ methods: ['GET'], auth: 'public', handle: () => ({ 
       await rm(dir3, { recursive: true, force: true });
     }
   });
+});
+
+it('loads a single handler or a frozen chain and identifies invalid entries before serving', async () => {
+  const handler = defineMiddleware({ handle() {} });
+  const load = (value: unknown) => loadAppMiddleware('middleware.ts', async () => ({ default: value }));
+  assert.equal((await load(handler))?.middleware, handler);
+  const list = [handler];
+  const loaded = await load(list);
+  list.pop();
+  assert.deepEqual(loaded?.middleware, [handler]);
+  assert.ok(Object.isFrozen(loaded?.middleware));
+  await assert.rejects(load([]), /at least one/);
+  await assert.rejects(load([handler, { handle() {} }]), /middleware.ts.*index 1.*defineMiddleware/);
+  const sparse: unknown[] = [];
+  sparse.length = 1;
+  await assert.rejects(load(sparse), /index 0/);
 });

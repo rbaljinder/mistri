@@ -42,6 +42,7 @@ import {
   readMiddlewareControl,
   type AppMiddleware,
   type AppMiddlewareActor,
+  type LoadedAppMiddleware,
   type AppMiddlewareMatchContext,
 } from '../app/appMiddleware.js';
 import {
@@ -1010,7 +1011,7 @@ export async function runAppMiddleware(
     readonly app: {
       readonly app?: Parameters<typeof isTenantApp>[0] & Parameters<typeof isRowPolicyApp>[0];
       readonly routes?: readonly LoadedAppRoute[];
-      readonly middleware?: { readonly middleware: AppMiddleware };
+      readonly middleware?: Pick<LoadedAppMiddleware, 'middleware'>;
     };
   },
 ): Promise<{ kind: 'handled' } | { kind: 'rewrite'; path: string } | { kind: 'continue' }> {
@@ -1030,7 +1031,8 @@ export async function runAppMiddleware(
   }
 
   const inAppPath = rawRest.length ? `/${rawRest.filter(Boolean).map(decodeSegment).join('/')}` : '/';
-  const outcome = await runMiddlewareChain(ctx, rawId, inAppPath, [middleware], {
+  const handlers: readonly AppMiddleware[] = 'handle' in middleware ? [middleware] : middleware;
+  const outcome = await runMiddlewareChain(ctx, rawId, inAppPath, handlers, {
     allowRewrite: true,
     routes: resolvedHost.app.routes,
   });
