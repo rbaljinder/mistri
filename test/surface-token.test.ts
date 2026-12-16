@@ -245,14 +245,16 @@ test('an expired token is 401, and so is a tampered one, one made for another Ap
   const forged = Buffer.from(
     JSON.stringify([1, 'surface', 'loans', who.accountId, session.id, 'audit', Math.floor(Date.now() / 1000) + 60]),
   ).toString('base64url');
-  for (const bad of [
-    `mstsf1.${forged}.${signature}`,
-    `mstsf1.${prefixed}.${signature.slice(0, -2)}AA`,
-    `mstsf1.${prefixed}`,
-    `${token}.x`,
-    'mstsf1.',
-  ]) {
-    assert.equal((await f.read('loan', bearer(bad))).status, 401, bad.slice(0, 24));
+  const altered = (signature.startsWith('A') ? 'B' : 'A') + signature.slice(1);
+  for (const [reason, bad] of Object.entries({
+    changedBody: `mstsf1.${forged}.${signature}`,
+    changedSignature: `mstsf1.${prefixed}.${altered}`,
+    missingSignature: `mstsf1.${prefixed}`,
+    extraSegment: `${token}.x`,
+    missingBody: 'mstsf1.',
+  })) {
+    assert.notEqual(bad, token, reason);
+    assert.equal((await f.read('loan', bearer(bad))).status, 401, reason);
   }
   // Signed by another secret, or for another App: not this App's token.
   assert.equal(
