@@ -102,7 +102,7 @@ test('page-layout: a mistri.json page, a document and a free-form page are told 
     "import { definePage, EmptyState } from '@mistriwork/mistri/page';\nexport default definePage({ label: 'Board', reads: ['unit'], layout: 'article', component: () => <EmptyState title=\"x\" /> });\n",
   );
   await assert.rejects(
-    readPageFiles(dir, await pageFiles(dir)),
+    readPageFiles(dir, (await pageFiles(dir)).pages),
     /\[page-layout\] pages\/board\.page\.tsx: definePage has "layout", which is a record page's \(page\(…, \{ layout \}\)\): a free-form page lays itself out in its component\. Remove it\./,
   );
 });
