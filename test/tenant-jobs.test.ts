@@ -870,6 +870,39 @@ for (const { dialect, skip } of ENGINES)
       );
     });
 
+    test('membership revocation blocks new work and leaves a committed event to its service grants', async (t) => {
+      const lab = await openLab(t, dialect);
+      const enrollment = await enroll(t, lab);
+      const clock = clockOf();
+      const event = await advance(lab, enrollment, 'north', 'n1', 'before-revocation-0001');
+      await lab.admin((admin) =>
+        admin.putMembership({
+          tenantId: 'north',
+          accountId: 'ada',
+          membershipId: 'north-ada',
+          roles: ['staff'],
+          status: 'revoked',
+          validUntil: Date.now() + HOUR,
+          expectedVersion: '1',
+        }),
+      );
+      // Revocation precedes receipt lookup. Verify the actual effects in the store.
+      await assert.rejects(advance(lab, enrollment, 'north', 'n1', 'after-revocation-0002'), { code: 'forbidden', outcome: 'unknown' });
+      assert.equal((await task(lab, 'n1')).version, 1);
+      assert.equal(await count(lab, eventTables.event), 1);
+      const host = await hostOf(t, enrollment, clock);
+      await until(host, clock, () => settled(lab, 2));
+      const job = await jobOf(lab, 'flagTask', event);
+      assert.equal(job.provenance.actorId, 'ada');
+      assert.equal((await jobState(lab, job.id)).state, 'succeeded');
+      assert.deepEqual(
+        (await receipts(lab, 'flag')).map((row) => [row.actor_id, row.tenant_id]),
+        [['service:tenant-clock', 'north']],
+      );
+      assert.deepEqual(await task(lab, 'n1'), { id: 'n1', tenant_id: 'north', version: 3, flagged: 1, reviewed: 1 });
+      assert.equal((await task(lab, 's1')).version, 0);
+    });
+
     test("a suspension before an attempt is not authorized: the tenant's stops its command, the platform's both; redriven once active, it runs", async (t) => {
       const lab = await openLab(t, dialect),
         enrollment = await enroll(t, lab),

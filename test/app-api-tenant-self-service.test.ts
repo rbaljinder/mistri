@@ -110,7 +110,7 @@ test(
           store: authStore,
           rows: 'tenant',
           roles: {
-            member: { read: true },
+            member: { read: true, export: ['item'] },
             lead: { read: true, commands: ['touch'] },
             // A program's role, held by no person: a service token carries it.
             sync: { service: true, read: ['item'], commands: ['touch'] },
@@ -383,6 +383,50 @@ export default defineCommands({ touch: defineCommand({ source: 'business', targe
     assert.equal((await asBob('/api/tokens/revoke', { id: syncToken.id })).status, 404);
     assert.equal((await asAlice('/api/tokens/revoke', { id: syncToken.id })).status, 404);
     assert.equal((await get(syncToken.token, '/item/north-1')).status, 200);
+    // Revoking a membership must end both an open browser lease and its
+    // independently issued bearer, while the same login can still use south.
+    const otherMembership = {
+      tenantId: 'south',
+      accountId: alice.id,
+      membershipId: 'south-' + alice.id,
+      roles: ['member'],
+      validUntil: Date.now() + 3600000,
+    };
+    await administer((admin) => admin.putMembership({ ...otherMembership, status: 'active', expectedVersion: null }));
+    const aliceSouth = await lease(alice, 'south');
+    const active = await issue(asAlice, { label: 'Membership check' });
+    const readTool = () => mcp(active.token, { id: 8, method: 'tools/call', params: { name: getTool, arguments: { id: 'north-2' } } });
+    const page = () => call('/api/pages/suggested?app=depot&tenant=north&table=item', undefined, asAlice.headers);
+    const exportItems = (as: typeof asAlice) => as('/api/export', { q: 'item sort id show name', format: 'json' });
+    const read = () => asAlice('/api/query', { table: 'item' });
+    assert.equal((await page()).status, 200);
+    assert.equal((await read()).status, 200);
+    assert.deepEqual((await exportItems(asAlice)).body, [{ name: 'North one' }, { name: 'North two' }]);
+    assert.equal((await get(active.token, '/item/north-2')).status, 200);
+    assert.equal((await readTool()).body?.result.structuredContent.name, 'North two');
+
+    await administer((admin) =>
+      admin.putMembership({
+        tenantId: 'north',
+        accountId: alice.id,
+        membershipId: 'm-' + alice.id,
+        roles: ['member'],
+        validUntil: Date.now() + 3600000,
+        status: 'revoked',
+        expectedVersion: '1',
+      }),
+    );
+    for (const response of [await page(), await read(), await exportItems(asAlice), await get(active.token, '/item/north-2')]) {
+      assert.equal(response.status, 403, JSON.stringify(response.body));
+      assert.doesNotMatch(JSON.stringify(response.body), /North one|North two|South one|South two/);
+    }
+    const afterRemoval = await readTool();
+    assert.ok(afterRemoval.body?.error || afterRemoval.body?.result?.isError);
+    assert.doesNotMatch(JSON.stringify(afterRemoval.body), /North two/);
+    assert.deepEqual((await exportItems(aliceSouth)).body, [{ name: 'South one' }, { name: 'South two' }]);
+    assert.equal((await get(syncToken.token, '/item/north-1')).status, 200);
+    assert.equal((await get(syncToken.token, '/item/south-1')).status, 404);
+    assert.equal(await version('north-2'), 1);
     assert.equal((await asCarol('/api/tokens/revoke', { id: syncToken.id })).status, 200);
     assert.equal((await get(syncToken.token, '/item/north-1')).status, 401);
 
@@ -416,7 +460,7 @@ export default defineCommands({ touch: defineCommand({ source: 'business', targe
 
     s.child.kill('SIGTERM');
     assert.equal(await s.closed, 0);
-    for (const token of [aliceToken.token, carolToken.token, bobToken.token, syncToken.token])
+    for (const token of [aliceToken.token, carolToken.token, bobToken.token, syncToken.token, active.token])
       assert.equal(s.output().includes(token), false);
   },
 );
