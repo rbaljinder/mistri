@@ -74,6 +74,16 @@ byte for byte. A waiting workflow resumes through a signed kiosk callback.
 Repeating the event and delivery must leave one return and two receipts in
 total. The workflow runs in the test driver with a persistent store.
 
+With `TABLEWALK_TEST_PG` set, the same suite also uses `pg_dump` and
+`pg_restore` to recover Loaner Desk on PostgreSQL. Use client tools matching
+the server major version on PATH or set `PG_DUMP` and `PG_RESTORE` to the
+executables. The test creates its own databases. It stops writers before
+dumping the business and authentication databases separately, removes both
+source databases, and restores to new names in a fresh workspace. It signs
+in as the restored staff member and checks replay, audit rows, attachment
+bytes and the pending return. The attachment is a database row. Bucket
+versioning and online point-in-time recovery need their own rehearsal.
+
 Separate tests exercise the attachment API and a support audit archive. For
 a deployment, agree on maximum recovery time and data loss, then rehearse
 a coordinated restore with your own stores and keys.
