@@ -731,7 +731,7 @@ Changing the schema — versioned SQL files in Flyway's format, forward only:
   are read, and a --jobs or --commands must name the build's own.
   Exit codes: 1 could not run, 2 a store refused, 3 a step failed.
 
-  mistri migrate files status | up | sweep [--app <dir>]
+  mistri migrate files status | verify | up | sweep [--app <dir>]
                   [<db> | --db <target> | --config <path>] [--connection <name>]
                   [--policy <file>] [--dry-run]
   An App's files move to where each resource's storage says: up copies each
@@ -739,7 +739,8 @@ Changing the schema — versioned SQL files in Flyway's format, forward only:
   file is read from wherever its row says throughout, so up can stop and run
   again anywhere. sweep deletes the bucket's objects no row names (a deleted
   record's, an upload whose row was refused) that are older than an hour. status
-  counts both sides; --dry-run says what up or sweep would do. A tenant App
+  counts both sides. verify reads bucket objects and checks saved SHA-256
+  hashes. --dry-run says what up or sweep would do. A tenant App
   names its --policy. Credentials come from MISTRI_S3_ACCESS_KEY_ID and
   MISTRI_S3_SECRET_ACCESS_KEY, else from an ECS task role or (with
   MISTRI_S3_INSTANCE_ROLE=1) an EC2 instance role; a server whose App names a

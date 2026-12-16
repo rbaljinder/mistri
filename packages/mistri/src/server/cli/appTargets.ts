@@ -180,9 +180,9 @@ export const MIGRATE_APPS: MigrateHost<MigrateAppRun> = {
       },
     },
     files: {
-      says: "move an App's files to where each resource's storage says, or sweep its bucket",
+      says: "verify bucket files, move an App's files or sweep its bucket",
       usage: FILES_USAGE,
-      needs: 'files needs status, up or sweep.',
+      needs: 'files needs status, verify, up or sweep.',
       takes: {},
       dryRun: true,
       async run(input, write) {
