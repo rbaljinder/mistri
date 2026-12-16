@@ -7027,6 +7027,7 @@
         "flag --rows",
         "flag --runtime",
         "flag --samples",
+        "flag --sarif",
         "flag --scaffold-app",
         "flag --scale",
         "flag --schema",

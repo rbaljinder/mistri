@@ -537,7 +537,7 @@ mistri check [--app <dir>] [--app-entry <file>]
                 [--no-index-check] [--no-query-check]
                 [--pending [--pending-on <url>] [--migrations <dir>] [--history-table <name>]]
                 [--schema-file [<schema.sql>] [--dev-url <url>]]
-                [--deploy [--target <cloudflare|cloudrun|ecs>] [--replicas <n>] [--workers <n|auto>] [--connection-limit <n>] [--cpus <n>] [--strict-migrations]] [--watch] [--json | --brief]
+                [--deploy [--target <cloudflare|cloudrun|ecs>] [--replicas <n>] [--workers <n|auto>] [--connection-limit <n>] [--cpus <n>] [--strict-migrations]] [--watch] [--json | --brief | --sarif]
                               the authoring loop in one command: regenerate the
                               App's mistri-schema.d.ts when the database
                               has changed, its mistri-commands.d.ts from
@@ -584,7 +584,8 @@ mistri check [--app <dir>] [--app-entry <file>]
                               (--strict-migrations fails on them);
                               --json prints one JSON document of
                               every finding (code, file, line, path, fix) for
-                              an agent, or --brief one line per problem
+                              an agent. --sarif writes a SARIF 2.1.0 report for
+                              editors and CI. --brief prints one line per problem
                               (code file:line message — fix: …). Exit 1 could not check, 2 schema
                               types, 3 typecheck, 4 validation, 5 components,
                               6 a pending migration failed on the copy, 7 --deploy refused,

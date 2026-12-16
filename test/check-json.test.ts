@@ -704,3 +704,58 @@ describe('mistri observe --mcp', () => {
     assert.match(answers.get(4).result.content[0].text, /No dev server is running/);
   });
 });
+
+test('SARIF keeps locations, rule IDs and the failing check exit code in one document', async () => {
+  const dir = app('broken #1', BROKEN);
+  const ran = await run(['check', '--app', dir, '--config', config, '--sarif']);
+  assert.equal(ran.code, 3, ran.err);
+  const document = JSON.parse(ran.out);
+  assert.equal(document.version, '2.1.0');
+  const [report] = document.runs;
+  assert.deepEqual(report.invocations, [{ exitCode: 3, executionSuccessful: true }]);
+  const rule = report.tool.driver.rules.filter((entry: { id: string }) => entry.id === 'TS2322');
+  assert.equal(rule.length, 1);
+  assert.match(rule[0].helpUri, /#typecheck$/);
+  const result = report.results.find((entry: { ruleId: string }) => entry.ruleId === 'TS2322');
+  assert.equal(result.level, 'error');
+  assert.equal(result.properties.step, 'typecheck');
+  const location = result.locations[0].physicalLocation;
+  assert.match(location.artifactLocation.uri, /broken%20%231\/app.ts$/);
+  assert.equal(location.region.startLine, 8);
+  assert.ok(location.region.startColumn > 0);
+});
+
+test('SARIF distinguishes a refused check and rejects conflicting output modes', async () => {
+  const ran = await run(['check', '--app', join(work, 'absent'), '--sarif']);
+  assert.equal(ran.code, 1);
+  const [report] = JSON.parse(ran.out).runs;
+  assert.deepEqual(report.invocations, [{ exitCode: 1, executionSuccessful: false }]);
+  assert.ok(report.results.some((result: { level: string }) => result.level === 'error'));
+  const conflict = await run(['check', '--sarif', '--watch']);
+  assert.equal(conflict.code, 1);
+  assert.equal(conflict.out.trim(), '');
+  assert.match(conflict.err, /cannot be combined/);
+});
+
+test('SARIF preserves duplicate findings, literal braces and suggested fixes without inventing source locations', async () => {
+  const { checkSarif } = await import('../packages/mistri/src/server/build/checkSarif.js');
+  const finding = {
+    step: 'validation',
+    code: 'invalid-app',
+    severity: 'warning',
+    message: 'Use {name}',
+    docs: 'https://mistriwork.dev/docs/check-codes/',
+    fix: 'See {0}',
+    path: 'views.order',
+  } as const;
+  const [report] = checkSarif({ exit: 0, problems: [finding, { ...finding, severity: 'info' }] }).runs;
+  assert.equal(report.tool.driver.rules.length, 1);
+  assert.deepEqual(
+    report.results.map((result) => result.level),
+    ['warning', 'note'],
+  );
+  assert.equal(report.results[0].message.text, 'Use {{name}}\nSee {{0}}');
+  assert.equal(report.results[0].properties.path, 'views.order');
+  assert.equal(report.results[0].locations, undefined);
+  assert.deepEqual(checkSarif({ exit: 0, problems: [] }).runs[0].results, []);
+});
