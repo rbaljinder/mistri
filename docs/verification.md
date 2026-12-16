@@ -63,7 +63,7 @@ the commands that require human confirmation. Recheck after changing models.
 
 ```sh
 node scripts/test-node.mjs test/loaner-desk-recovery.test.ts test/loaner-desk.test.ts test/command-file-read.test.ts \
-  test/tenant-support-audit-store.test.ts test/workflow-engine.test.ts test/event-redrive.test.ts
+  test/tenant-support-audit-store.test.ts test/workflow-engine.test.ts test/event-redrive.test.ts test/jobs-run.test.ts
 ```
 
 The [Loaner Desk recovery drill](../test/loaner-desk-recovery.test.ts) stops
@@ -83,6 +83,13 @@ source databases, and restores to new names in a fresh workspace. It signs
 in as the restored staff member and checks replay, audit rows, attachment
 bytes and the pending return. The attachment is a database row. Bucket
 versioning and online point-in-time recovery need their own rehearsal.
+
+The [job restart drill](../test/jobs-run.test.ts) exits a disposable CLI
+worker after the command commits and before it records success. A fresh
+process waits out the lease and recovers the original receipt. Check for
+one business write per job, including the separate missed schedule slot.
+This covers SQLite and, with `TABLEWALK_TEST_PG`, PostgreSQL. External
+receivers must still deduplicate deliveries.
 
 Separate tests exercise the attachment API and a support audit archive. For
 a deployment, agree on maximum recovery time and data loss, then rehearse

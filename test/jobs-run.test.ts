@@ -15,7 +15,8 @@ import { describe, test, type TestContext } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { runtimeTable } from '../packages/engine/src/shared/runtimeTables.js';
 import { JOB_TABLES } from '../packages/mistri/src/adapters/jobs/jobStoreSchema.js';
-import { ROOT, childEnv, runCli, serveCli } from './appApiCli.js';
+import { COMMAND_JOURNAL_TABLES } from '../packages/mistri/src/adapters/commands/commandJournal.js';
+import { ROOT, childEnv, freePort, runCli, serveCli } from './appApiCli.js';
 import { LIVE_PG, ownedPostgresDatabase, pgControl } from './support/jobStoreEngines.js';
 
 const src = (path: string) => JSON.stringify(pathToFileURL(join(ROOT, path)).href);
@@ -89,8 +90,32 @@ const engines: Engine[] = [
   },
 ];
 
+async function history(engine: Engine, url: string) {
+  const table = (name: string) => (engine.name === 'SQLite' ? `"${name}"` : runtimeTable('postgres', name));
+  const sql = `SELECT j.id, j.result_json, a.attempt, a.outcome, a.code,
+    (SELECT id FROM ${table(COMMAND_JOURNAL_TABLES.receipt)} WHERE command_id='stamp' LIMIT 1) AS receipt,
+    (SELECT count(*) FROM ${table(COMMAND_JOURNAL_TABLES.receipt)} WHERE command_id='stamp') AS receipts
+    FROM ${table(JOB_TABLES.job)} j JOIN ${table(JOB_TABLES.attempt)} a ON a.job_id=j.id
+    WHERE j.job='yearly' ORDER BY j.seq, a.attempt`;
+  if (engine.name === 'SQLite') {
+    const db = new DatabaseSync(url, { readOnly: true });
+    try {
+      db.exec('PRAGMA busy_timeout = 5000');
+      return db.prepare(sql).all();
+    } finally {
+      db.close();
+    }
+  }
+  const control = await pgControl(url);
+  try {
+    return (await control.query(sql)).rows;
+  } finally {
+    await control.end();
+  }
+}
+
 /** The App: one command that writes a tick, and two jobs at times whose latest slot is long past. */
-async function desk(t: TestContext, engine: Engine) {
+async function desk(t: TestContext, engine: Engine, interruptible = false) {
   const directory = mkdtempSync(join(tmpdir(), 'tw-jobs-run-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const url = await engine.database(directory);
@@ -120,10 +145,11 @@ export default defineCommands({ stamp: defineCommand({ source: 'desk', target: '
   writeFileSync(
     jobs,
     `import { defineJob, defineJobs } from ${src('packages/mistri/src/server/jobs.ts')};
+${interruptible ? `if (process.env.MISTRI_TEST_INTERRUPT_JOB === '1') (await import(${src('test/support/interruptJob.ts')})).interruptJob();` : ''}
 export default defineJobs({
   yearly: defineJob({ every: '0 0 1 1 *', runAs: 'clock', command: 'stamp' }),
   quarterly: defineJob({ every: '0 0 1 1,4,7,10 *', runAs: 'clock', command: 'stamp' }),
-}, { principals: { clock: { roles: ['automation'] } } });
+}, { ${interruptible ? 'store: { leaseMs: 8000, maxInFlight: 1 },' : ''} principals: { clock: { roles: ['automation'] } } });
 `,
   );
   const config = join(directory, 'mistri.json');
@@ -172,6 +198,40 @@ for (const engine of engines)
       assert.equal(after.rows.length, 1);
       assert.match(after.rows[0].key, /^manual-\d{16}-/);
       assert.equal(after.rows[0].state, 'succeeded');
+    });
+
+    test('a worker exiting after commit recovers the receipt on restart', { timeout: 180_000 }, async (t) => {
+      const f = await desk(t, engine, true);
+      const queued = await runCli(['jobs', 'run', 'yearly', ...f.flags, '--wait', '0'], f.env);
+      assert.equal(queued.code, 0, queued.out + queued.err);
+      const stopped = await runCli([...f.flags, '--host', '127.0.0.1', '--port', String(await freePort())], {
+        ...f.env,
+        MISTRI_TEST_INTERRUPT_JOB: '1',
+      });
+      assert.equal(stopped.code, 86, stopped.out + stopped.err);
+      const before = await history(engine, f.url);
+      assert.equal(before.length, 1);
+      assert.equal(before[0].outcome, 'leased');
+      assert.equal(Number(before[0].receipts), 1);
+      assert.ok(before[0].receipt);
+      assert.equal((await f.read()).ticks, 1);
+
+      await serveCli(t, f.flags, { XDG_CONFIG_HOME: f.env.XDG_CONFIG_HOME! });
+      // The manual run and the year's missed slot are distinct jobs.
+      const after = await eventually(f.read, (value) => value.rows.filter((row) => row.state === 'succeeded').length === 2);
+      assert.equal(after.rows.length, 2);
+      assert.equal(after.ticks, 2, JSON.stringify(after));
+      const attempts = await history(engine, f.url);
+      assert.equal(Number(attempts[0].receipts), 2);
+      const recovered = attempts.find((row) => row.id === before[0].id);
+      assert.deepEqual(JSON.parse(String(recovered?.result_json)), { receiptId: before[0].receipt, replayed: true });
+      assert.deepEqual(
+        attempts.filter((row) => row.id === before[0].id).map((row) => [row.attempt, row.outcome, row.code]),
+        [
+          [1, 'unknown', 'lease_expired'],
+          [2, 'succeeded', 'succeeded'],
+        ],
+      );
     });
 
     test('a store that holds a run of the job catches up its latest missed slot on start', { timeout: 300_000 }, async (t) => {
