@@ -1,3 +1,4 @@
+import { allocation } from './arrival-rate.js';
 import { recordTiming } from './server-timing.js';
 import http from 'k6/http';
 import { check } from 'k6';
@@ -34,8 +35,7 @@ function scenario(operation, share, fn) {
     timeUnit: '100s',
     startRate: startRps * share,
     stages: [{ duration, target: endRps * share }],
-    preAllocatedVUs: Math.max(4, Math.round((200 * share) / 100)),
-    maxVUs: Math.max(20, Math.round((1000 * share) / 100)),
+    ...allocation(share),
     gracefulStop: timeout,
     tags: { phase: 'load', operation },
   };

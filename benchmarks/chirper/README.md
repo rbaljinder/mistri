@@ -275,3 +275,36 @@ whole deployment. Five processes each prewarming 20 PostgreSQL readers
 already occupy 100 slots. Leave room for authentication, writers, background
 work and administrative connections. Check startup logs for failed warmups
 and require successful setup on every route before measuring mixed traffic.
+
+### Locating latency spikes on one host
+
+For low-rate experiments set `CHIRPER_PREALLOCATED_VUS=20` on the runner to
+reduce the number of k6 JavaScript runtimes initialized per process. The default
+is 200, split by operation with a minimum of four per scenario. The maximum
+and target rates stay the same. Report this setting, failures and drops.
+Provision enough VUs before measuring capacity. Growing a pool during load
+can itself introduce stalls.
+
+With `CHIRPER_TIMING=1`, `outside` subtracts the server's time through headers
+from the same successful response's HTTP duration. It includes dispatch,
+transport, response transfer and client scheduling. `receiving` measures the
+body transfer phase within that duration. Differences below −0.05 ms are
+omitted because they exceed the server clock's rounding tolerance.
+
+For a single Node server, preload the optional process sampler. Use a fresh
+path per server. After the run, analyze its own k6 output on the same clock.
+
+```sh
+events="$(mktemp -d)/events.jsonl"
+CHIRPER_EVENTS="$events" node --import ./benchmarks/chirper/process-events.mjs \
+  --conditions=mistri-built packages/mistri/dist/server/index.js "$@"
+# After the server exits, supply the matching samples file.
+CHIRPER_EVENTS="$events" node benchmarks/chirper/analyze.mjs "$samples"
+```
+
+`processOverlapByHttpDuration` counts HTTP attempts, including failures,
+overlapping a garbage collection of at least 1 ms or a 20 ms timer running
+at least 10 ms late. Each request counts once per kind. These counts can
+overlap. They show coincidence only. Compare with CPU steal time, throttling
+and a repeat without diagnostics. The sampler writes only event types and
+times. It adds no public response headers.

@@ -18,13 +18,19 @@ function request(ms: number, duration: number, operation?: string, failed = fals
   ];
 }
 
-function analyze(points: unknown[], gzip = false) {
+function analyze(points: unknown[], gzip = false, events?: unknown[]) {
   const dir = mkdtempSync(join(tmpdir(), 'chirper-'));
   try {
     const path = join(dir, gzip ? 'samples.json.gz' : 'samples.json');
     const body = points.map((p) => JSON.stringify(p)).join('\n');
     writeFileSync(path, gzip ? gzipSync(body) : body);
-    return JSON.parse(execFileSync(process.execPath, ['benchmarks/chirper/analyze.mjs', path], { encoding: 'utf8', stdio: 'pipe' }));
+    const env = { ...process.env };
+    delete env.CHIRPER_EVENTS;
+    if (events) {
+      env.CHIRPER_EVENTS = join(dir, 'events.jsonl');
+      writeFileSync(env.CHIRPER_EVENTS, events.map((event) => JSON.stringify(event)).join('\n'));
+    }
+    return JSON.parse(execFileSync(process.execPath, ['benchmarks/chirper/analyze.mjs', path], { encoding: 'utf8', stdio: 'pipe', env }));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -237,12 +243,16 @@ test('server timing cohorts report available samples without treating absent poo
     ...request(1700, 660),
     measured('total', 15, 'through100'),
     measured('total', 650, 'over500'),
+    measured('outside', 83, 'over500'),
+    measured('receiving', 14, 'over500'),
     measured('pool_app_read', 275, 'over500'),
     measured('pool_app_read_admission', 100, 'over500'),
     measured('db_app', 320, 'over500'),
   ]);
   assert.equal(result.bestRps, null);
   assert.equal(result.serverTimingByHttpDuration.over500.pool_app_read.p50Ms, 275);
+  assert.equal(result.serverTimingByHttpDuration.over500.outside.p50Ms, 83);
+  assert.equal(result.serverTimingByHttpDuration.over500.receiving.p50Ms, 14);
   assert.equal(result.serverTimingByHttpDuration.over500.pool_app_read_admission.p50Ms, 100);
   assert.equal(result.serverTimingByHttpDuration.over500.db_app.samples, 1);
   assert.equal(result.serverTimingByHttpDuration.through100.pool_app_read, undefined);
@@ -264,7 +274,7 @@ test('Chirper tags pool, query and host measurements with the latency of their o
       return {shortCircuit:true, url:'data:text/javascript,'+encodeURIComponent(code)};
     }});
     const {recordTiming} = await import('./benchmarks/chirper/server-timing.js');
-    const res = {status:200,timings:{duration:612}, headers:{'Server-Timing':'total;dur=600, pool-app-read;dur=0;desc="n=1", pool-app-read-admission;dur=0;desc="n=1", db-app;dur=490.5;desc="flights=1", other;dur=12'}};
+    const res = {status:200,timings:{duration:612,receiving:2}, headers:{'Server-Timing':'total;dur=600, pool-app-read;dur=0;desc="n=1", pool-app-read-admission;dur=0;desc="n=1", db-app;dur=490.5;desc="flights=1", other;dur=12'}};
     recordTiming(res,'setup');
     recordTiming(res);
     recordTiming({...res,headers:{}});
@@ -275,10 +285,37 @@ test('Chirper tags pool, query and host measurements with the latency of their o
   );
   assert.deepEqual(JSON.parse(output), [
     ['chirper_total', 600, 'over500'],
+    ['chirper_outside', 12, 'over500'],
+    ['chirper_receiving', 2, 'over500'],
     ['chirper_pool_app_read', 0, 'over500'],
     ['chirper_pool_app_read_admission', 0, 'over500'],
     ['chirper_db_app', 490.5, 'over500'],
     true,
     false,
   ]);
+});
+
+test('Chirper counts requests overlapping delayed timers and GC once per kind, including failed requests', () => {
+  const points = [...request(900, 600, 'slow', true), ...request(500, 100), ...request(1050, 500), ...request(400, 0)];
+  const events = [
+    ['gc', 500, 550],
+    ['lateTimer', 350, 460],
+    ['lateTimer', 360, 370],
+    ['gc', 340, 350],
+  ];
+  const result = analyze(points, true, events);
+  assert.deepEqual(result.processOverlapByHttpDuration, {
+    through100: { requests: 2, lateTimer: 1, gc: 0 },
+    over100to500: { requests: 1, lateTimer: 0, gc: 0 },
+    over500: { requests: 1, lateTimer: 1, gc: 1 },
+  });
+  assert.throws(() => analyze(points, false, [['gc', 700, 650]]), /Invalid Chirper process event/);
+});
+
+test('low-rate Chirper trials can limit preallocation without capping arrival rates', async () => {
+  const path = '../benchmarks/chirper/arrival-rate.js';
+  const { allocation } = await import(path);
+  assert.deepEqual(allocation(70, '200'), { preAllocatedVUs: 140, maxVUs: 700 });
+  assert.deepEqual(allocation(10, '20'), { preAllocatedVUs: 4, maxVUs: 100 });
+  for (const invalid of ['0', '-1', '12.5', '1001', 'many']) assert.throws(() => allocation(50, invalid), /PREALLOCATED/);
 });
