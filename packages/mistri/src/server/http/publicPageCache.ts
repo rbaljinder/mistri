@@ -200,7 +200,7 @@ export class PublicPageCache {
   private readonly entries = new Map<string, CacheEntry & { readonly bytes: number }>();
   private readonly routeMeta = new Map<string, PublicRouteMeta>();
   private readonly inFlight = new Map<string, InFlightRender>();
-  private readonly revalidating = new Set<string>();
+  private readonly revalidating = new Map<string, LocalEpochSnapshot>();
   private readonly appEpochs = new Map<string, number>();
   private readonly tableEpochs = new Map<string, number>();
   private readonly tagEpochs = new Map<string, number>();
@@ -249,8 +249,7 @@ export class PublicPageCache {
         {
           onReconnect: () => {
             /* Conservative: drop local entries on Valkey pub/sub reconnect so missed invalidations cannot linger. */
-            this.entries.clear();
-            this.totalBytes = 0;
+            this.clearLocalRenders();
           },
         },
       );
@@ -355,15 +354,21 @@ export class PublicPageCache {
     this.unsubscribe?.();
     this.unsubscribe = undefined;
     this.purgeHooks.clear();
-    this.entries.clear();
+    this.clearLocalRenders();
     this.routeMeta.clear();
-    this.totalBytes = 0;
-    this.inFlight.clear();
-    this.revalidating.clear();
     this.appEpochs.clear();
     this.tableEpochs.clear();
     this.tagEpochs.clear();
     this.pendingL2Epochs.clear();
+  }
+
+  // Detach work that may have missed an invalidation. Its original caller can
+  // still receive the page, but later callers cannot join it or read its result.
+  private clearLocalRenders(): void {
+    this.entries.clear();
+    this.totalBytes = 0;
+    this.inFlight.clear();
+    this.revalidating.clear();
   }
 
   private notifyPurge(event: PublicCacheInvalidationEvent): void {
@@ -407,14 +412,17 @@ export class PublicPageCache {
        misses on a cold pod execute a single Valkey MGET and at most one SSR render. */
     let active = this.inFlight.get(key);
     if (!active || !this.snapshotValid(appId, active.snapshot)) {
+      // A foreground miss supersedes an older stale-while-revalidate fill.
+      this.revalidating.delete(key);
       const snapshot = this.snapshotEpochs(appId, plan);
+      const current = () => this.inFlight.get(key)?.snapshot === snapshot && this.snapshotValid(appId, snapshot);
       const flight: InFlightRender = {
         snapshot,
         promise: (async () => {
           let l2Snapshot: L2EpochSnapshot | undefined;
           if (this.l2) {
             const l2Check = await this.readL2WithSnapshot(key, appId, plan, this.now());
-            if (l2Check.entry) {
+            if (l2Check.entry && current()) {
               this.putL1(key, l2Check.entry);
               const at = this.now();
               if (at < l2Check.entry.freshUntil) return { page: l2Check.entry.page, valid: true, status: 'HIT' as const };
@@ -429,7 +437,7 @@ export class PublicPageCache {
           const page = await render();
           if (!page) return { page: undefined, valid: false };
           const entry = this.makeEntry(page, plan.policy, snapshot, l2Snapshot);
-          const valid = page.complete && this.epochsValid(appId, entry);
+          const valid = page.complete && current();
           if (valid) {
             this.putL1(key, entry);
             void this.writeL2(key, entry, plan.policy);
@@ -456,14 +464,14 @@ export class PublicPageCache {
     render: () => Promise<RenderedHtmlPage | undefined>,
   ): void {
     if (this.revalidating.has(key)) return;
-    this.revalidating.add(key);
     const snapshot = this.snapshotEpochs(appId, plan);
+    this.revalidating.set(key, snapshot);
     void (async () => {
       const l2Snapshot = this.l2 ? await this.snapshotL2Epochs(appId, plan) : undefined;
       const page = await render();
       if (page?.complete) {
         const entry = this.makeEntry(page, plan.policy, snapshot, l2Snapshot);
-        if (this.epochsValid(appId, entry)) {
+        if (this.revalidating.get(key) === snapshot && this.epochsValid(appId, entry)) {
           this.putL1(key, entry);
           void this.writeL2(key, entry, plan.policy);
         }
@@ -473,7 +481,7 @@ export class PublicPageCache {
         /* Background revalidation errors keep the stale copy until expiry. */
       })
       .finally(() => {
-        this.revalidating.delete(key);
+        if (this.revalidating.get(key) === snapshot) this.revalidating.delete(key);
       });
   }
 
