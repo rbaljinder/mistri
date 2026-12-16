@@ -1318,6 +1318,11 @@
       "surface": ["cli: flag --scaffold-app"],
       "tests": [{ "file": "test/first-run.test.ts" }, { "file": "test/authoring-loop.test.ts" }]
     },
+    {
+      "id": "cli-flag-sarif",
+      "surface": ["cli: flag --sarif"],
+      "tests": [{ "file": "test/check-json.test.ts", "title": "SARIF keeps locations, rule IDs and the failing check exit code in one document" }]
+    },
     { "id": "cli-flag-scale", "surface": ["cli: flag --scale"], "tests": [{ "file": "e2e/shot.spec.ts" }] },
     { "id": "cli-flag-schema", "surface": ["cli: flag --schema"], "tests": [{ "file": "test/schema-flag.test.ts" }] },
     { "id": "cli-flag-schema-file", "surface": ["cli: flag --schema-file"], "tests": [{ "file": "test/migrate-desired.test.ts" }] },

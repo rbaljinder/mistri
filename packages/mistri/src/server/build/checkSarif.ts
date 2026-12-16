@@ -1,3 +1,4 @@
+/** Convert App check findings into SARIF 2.1.0 results with source locations and rule metadata. */
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { CheckProblem } from './checkProblems.js';
