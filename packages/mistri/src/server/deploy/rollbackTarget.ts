@@ -1,3 +1,4 @@
+/** Select the last compatible deployment for rollback and for recovery advice after a failed rollout. */
 import type { DeployRow } from './types.js';
 
 /** Both the failure message and the rollback command use this newest-first ledger. */
