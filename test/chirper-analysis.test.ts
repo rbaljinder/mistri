@@ -163,7 +163,7 @@ test('long API runs rotate the cursor within scheduled iterations and count fail
     registerHooks({resolve(name, ctx, resolve) {
       if (name === 'k6/metrics') return { shortCircuit: true, url: 'data:text/javascript,export class Trend {}' };
       if (['k6', 'k6/http', 'k6/execution'].includes(name)) {
-        const code = 'export default globalThis.k6; export const check = globalThis.k6.check';
+        const code = 'export default globalThis.k6; export const check = globalThis.k6.check; export function sleep() {}';
         return { shortCircuit: true, url: 'data:text/javascript,' + encodeURIComponent(code) };
       }
       return resolve(name, ctx);
@@ -176,12 +176,35 @@ test('long API runs rotate the cursor within scheduled iterations and count fail
       next = cursor;
       bench.older(fixture);
     }
-    console.log(JSON.stringify({calls, failures, first: fixture.page1}));
+    Object.assign(__ENV, { CHIRPER_START_MS: '1300000', CHIRPER_RAMP_SECONDS: '60', CHIRPER_WEIGHT: '5' });
+    k6.scenario = { startTime: 1300000 };
+    const mixed = await import('./benchmarks/chirper/mixed-load.js?test');
+    const windows = [1309999, 1310000, 1359999, 1360000].map(t => {
+      now = t;
+      const {window, startup} = mixed.requestTags({phase: 'load'});
+      return [window, startup];
+    });
+    const arrival = mixed.arrival(20, 50, 500, '120s');
+    console.log(JSON.stringify({calls, failures, first: fixture.page1, arrival, windows}));
   `,
     ],
     { encoding: 'utf8' },
   );
-  const { calls, failures, first } = JSON.parse(result);
+  const { calls, failures, first, arrival, windows } = JSON.parse(result);
+  assert.deepEqual(windows, [
+    ['ramp', 'first10s'],
+    ['ramp', null],
+    ['ramp', null],
+    ['steady', null],
+  ]);
+  assert.deepEqual(arrival, {
+    timeUnit: '3000s',
+    startRate: 5000,
+    stages: [
+      { duration: '60s', target: 50000 },
+      { duration: '120s', target: 50000 },
+    ],
+  });
   assert.deepEqual(calls, [
     [first + '&cursor=first', 'load', null],
     [first, 'load', 'cursor_refresh'],
@@ -318,4 +341,53 @@ test('low-rate Chirper trials can limit preallocation without capping arrival ra
   assert.deepEqual(allocation(70, '200'), { preAllocatedVUs: 140, maxVUs: 700 });
   assert.deepEqual(allocation(10, '20'), { preAllocatedVUs: 4, maxVUs: 100 });
   for (const invalid of ['0', '-1', '12.5', '1001', 'many']) assert.throws(() => allocation(50, invalid), /PREALLOCATED/);
+});
+
+test('mixed Chirper checks every steady share and counts failures during the ramp without exporting session data', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'chirper-mixed-'));
+  try {
+    const weights = [10, 5, 5, 8, 2];
+    const run = () =>
+      spawnSync(process.execPath, ['benchmarks/chirper/mixed-report.mjs', dir, '750', '60', '10', ...weights.map(String)], {
+        encoding: 'utf8',
+      });
+    function write(i: number, overrides = {}) {
+      const count = 1500 * weights[i]!;
+      const metrics = {
+        'http_req_duration{phase:load}': { 'p(99)': 81, max: 110 },
+        'http_req_duration{startup:first10s}': { 'p(99)': 105 },
+        'http_reqs{startup:first10s}': { count: 100 },
+        'http_req_duration{window:steady}': { 'p(99)': 55 },
+        'http_reqs{phase:load}': { count: count + 100 },
+        'http_reqs{status:200,phase:load}': { count: count + 100 },
+        'http_reqs{window:steady,status:200}': { count },
+        checks: { passes: count + 100, fails: 0 },
+        ...overrides,
+      };
+      writeFileSync(join(dir, `result-${i}.json`), JSON.stringify({ metrics, setup_data: { session: 'private-value' } }));
+    }
+    for (let i = 0; i < weights.length; ++i) write(i);
+    const clean = run();
+    assert.equal(clean.status, 0, clean.stderr);
+    const summary = JSON.parse(clean.stdout);
+    assert.equal(summary.steadyRps, 750);
+    assert.equal(summary.rampSeconds, 10);
+    assert.equal(summary.rows[0].first10sP99, 105);
+    assert.ok(!clean.stdout.includes('private-value'));
+    for (const bad of [
+      { dropped_iterations: { count: 1 } },
+      { 'http_reqs{window:steady,status:200}': { count: 2969 } },
+      { 'http_reqs{status:200,phase:load}': { count: 3099 } },
+      { 'http_req_duration{window:steady}': { 'p(99)': 100 } },
+      { 'http_req_duration{phase:load}': { 'p(99)': 100 } },
+      { checks: { passes: 6000, fails: 1 } },
+    ]) {
+      write(4, bad);
+      const report = run();
+      assert.equal(report.status, 1, report.stderr);
+      assert.equal(JSON.parse(report.stdout).rows[4].passed, false);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

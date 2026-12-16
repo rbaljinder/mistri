@@ -1,3 +1,4 @@
+import { arrival, mixedOptions, requestTags, synchronized } from './mixed-load.js';
 import { allocation } from './arrival-rate.js';
 import { recordTiming } from './server-timing.js';
 import http from 'k6/http';
@@ -32,9 +33,7 @@ function scenario(operation, share, fn) {
   return {
     executor: 'ramping-arrival-rate',
     exec: fn,
-    timeUnit: '100s',
-    startRate: startRps * share,
-    stages: [{ duration, target: endRps * share }],
+    ...arrival(share, startRps, endRps, duration),
     ...allocation(share),
     gracefulStop: timeout,
     tags: { phase: 'load', operation },
@@ -50,6 +49,7 @@ export const options = {
   },
   maxRedirects: 0,
   setupTimeout: '30s',
+  ...mixedOptions,
 };
 
 function headers(extra = {}) {
@@ -65,7 +65,7 @@ function getReq(url, name, phase = 'load', operation = phase === 'setup' ? name 
     headers: headers(),
     timeout,
     redirects: 0,
-    tags: operation ? { name, phase, operation } : { name, phase },
+    tags: requestTags(operation ? { name, phase, operation } : { name, phase }),
   });
   return recordTiming(response, phase);
 }
@@ -75,7 +75,7 @@ function postView(view, limit, offset, name, phase = 'load') {
     headers: headers({ 'Content-Type': 'application/json', Origin: base }),
     timeout,
     redirects: 0,
-    tags: phase === 'setup' ? { name, phase, operation: name } : { name, phase },
+    tags: requestTags(phase === 'setup' ? { name, phase, operation: name } : { name, phase }),
   });
   return recordTiming(response, phase);
 }
@@ -115,6 +115,10 @@ const VIEW_COLS = ['id', 'text', 'author_id', 'author_id.username', 'created_at'
 const FEED_VIEW = { base: 'chirps', columns: VIEW_COLS, orderBy: [{ path: 'id', direction: 'desc' }] };
 
 export function setup() {
+  return synchronized(prepare());
+}
+
+function prepare() {
   if (target === 'laravel-rust') {
     const first = parsed(getReq(`${base}/api/v1/chirps`, 'setup_feed', 'setup'));
     if (!first || !Array.isArray(first.data) || first.data.length !== 50) throw new Error('Invalid laravel-rust page 1');

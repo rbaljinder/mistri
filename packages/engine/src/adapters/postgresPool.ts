@@ -145,7 +145,13 @@ export const markCleanRollback = (client: PgQuery): void => {
   cleanRollbacks.add(client);
 };
 
-/** The one-off client a cancel is sent from. */
+/** One aborted direct lease. A queued cancellation expires when its lease ends. */
+interface BackendCancel {
+  readonly pid: number;
+  active: boolean;
+}
+
+/** A short-lived helper for a burst of cancellations. */
 interface PgCancelClient {
   connect(): Promise<void>;
   query(text: string, params?: unknown[]): Promise<unknown>;
@@ -427,7 +433,7 @@ export class PgConnectionManager {
   private readonly releaseBudget: () => void;
   /** Bounded concurrency for best-effort pg_cancel_backend helper connections. */
   private cancelsInFlight = 0;
-  private readonly cancelQueue: number[] = [];
+  private readonly cancelQueue: BackendCancel[] = [];
   private readonly idle: { readonly idleSeconds?: number; readonly minIdle?: number };
   private readonly prewarmReaders: number;
   private readonly pendingCancels = new Set<number>();
@@ -961,6 +967,7 @@ export class PgConnectionManager {
     /* A cancelled client never goes back to the pool: the cancel travels on
        another connection and can land late, and it must not land on a
        statement a later lease of the same backend has started. */
+    let backendCancel: BackendCancel | undefined;
     let cancelled = false;
     let released = false;
     let invalidateHealth = () => {},
@@ -1007,7 +1014,7 @@ export class PgConnectionManager {
           scoped.close(reason);
           stop?.(reason);
         }
-      } else void this.cancel(client.processID);
+      } else backendCancel = this.cancel(client.processID);
     });
     let lent: PgQuery | undefined;
     let health: (() => void) | undefined;
@@ -1094,6 +1101,7 @@ export class PgConnectionManager {
          however the write ended: a failed one may still have committed. */
       if (write) noteWrite(Date.now(), this.shardId);
       disarm();
+      if (backendCancel) this.retireCancel(backendCancel);
       try {
         release(destroy || cancelled);
       } finally {
@@ -1232,35 +1240,35 @@ export class PgConnectionManager {
     return held;
   }
 
-  /**
-   * Stop what backend `pid` is running, with pg_cancel_backend from a
-   * connection of its own: the pool's may all be busy, one of them with the
-   * statement being stopped. Best effort — bounded to at most two concurrent
-   * helper connections so a cancel burst cannot exhaust the database's
-   * connection slots; anything beyond the cap leaves the statement to its
-   * statement_timeout.
-   */
-  private async cancel(pid: number | null | undefined): Promise<void> {
-    if (!pid || this.closed || this.pendingCancels.has(pid)) return;
-    if (this.cancelsInFlight >= 2) {
-      if (this.cancelQueue.length >= 8) return;
-      this.pendingCancels.add(pid);
-      this.cancelQueue.push(pid);
-      return;
-    }
+  /** A cancel must be able to run even when all readers are busy. Keep at most
+   * two helpers and eight queued requests. Overflow relies on statement_timeout. */
+  private cancel(pid: number | null | undefined): BackendCancel | undefined {
+    if (!pid || this.closed || this.pendingCancels.has(pid) || this.cancelQueue.length >= 8) return;
+    const request = { pid, active: true };
     this.pendingCancels.add(pid);
-    await this.runCancel(pid);
+    if (this.cancelsInFlight < 2) void this.runCancel(request);
+    else this.cancelQueue.push(request);
+    return request;
   }
 
-  private async runCancel(pid: number): Promise<void> {
+  private retireCancel(request: BackendCancel): void {
+    request.active = false;
+    const index = this.cancelQueue.indexOf(request);
+    if (index < 0) return; // A helper already took it or finished.
+    this.cancelQueue.splice(index, 1);
+    this.pendingCancels.delete(request.pid);
+  }
+
+  private async runCancel(first: BackendCancel): Promise<void> {
     this.cancelsInFlight += 1;
+    let current: BackendCancel | undefined = first;
     try {
       const pg = (await this.load()) as {
         Client?: PgClientClass;
         default?: { Client?: PgClientClass };
       };
       const Client = pg.Client ?? pg.default?.Client;
-      if (!Client) return;
+      if (!Client || !first.active) return;
       const client = new Client({
         ...this.dialOptions(),
         connectionTimeoutMillis: 10_000,
@@ -1268,17 +1276,25 @@ export class PgConnectionManager {
       client.on('error', () => {});
       await client.connect();
       try {
-        await client.query('SELECT pg_cancel_backend($1)', [pid]);
+        // Reuse this authenticated connection only for already waiting cancels.
+        // A read may have finished during connect. Never target its old PID.
+        while (current) {
+          if (current.active) await client.query('SELECT pg_cancel_backend($1)', [current.pid]);
+          this.pendingCancels.delete(current.pid);
+          current = this.closed ? undefined : this.cancelQueue.shift();
+        }
       } finally {
         await client.end().catch(() => {});
       }
     } catch {
       /* The statement's cap still stops it. */
     } finally {
-      this.pendingCancels.delete(pid);
+      if (current) this.pendingCancels.delete(current.pid);
       this.cancelsInFlight -= 1;
-      const next = this.cancelQueue.shift();
-      if (next !== undefined && !this.closed) void this.runCancel(next);
+      if (!this.closed) {
+        const next = this.cancelQueue.shift();
+        if (next) void this.runCancel(next);
+      }
     }
   }
 

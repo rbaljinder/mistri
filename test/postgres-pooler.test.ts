@@ -317,7 +317,9 @@ test('a transaction the work left open is closed when the lease settles', async 
 class LeasedClient extends EventEmitter implements PgClient {
   readonly statements: string[] = [];
   readonly releases: Array<boolean | Error | undefined> = [];
-  readonly processID = 4242;
+  constructor(readonly processID: number) {
+    super();
+  }
   private hung?: { resolve: () => void; reject: (error: Error) => void };
 
   /** The hung statement ends of its own accord. */
@@ -485,7 +487,7 @@ class LeasingPool extends EventEmitter implements PgPool {
   }
 
   async connect(): Promise<LeasedClient> {
-    const client = new LeasedClient();
+    const client = new LeasedClient(100 + this.clients.length);
     this.clients.push(client);
     await this.options.onConnect(client);
     return client;
@@ -525,6 +527,137 @@ function managerFixture(pooler: 'session' | 'transaction') {
   const manager = new PgConnectionManager('postgres://host/db', undefined, async () => module, { pooler, capMs: 5_000 });
   return { manager, pools, cancels: () => cancelClients };
 }
+
+// Hold both helper dials so the test can finish a lease or fill the queue
+// before either cancellation can reach PostgreSQL.
+async function cancellationBurst(count: number, failFirst = false) {
+  let resume!: () => void;
+  const connecting = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  let cancelling = false;
+  let opened = 0;
+  let ended = 0;
+  const sent: number[] = [];
+  const clients: LeasedClient[] = [];
+  const manager = new PgConnectionManager(
+    'postgres://host/db',
+    undefined,
+    async () => ({
+      Pool: class extends LeasingPool {
+        override async connect() {
+          const client = await super.connect();
+          clients.push(client);
+          return client;
+        }
+      },
+      Client: class extends EventEmitter {
+        // A server timing probe may create its own client before any abort.
+        private readonly helper = cancelling;
+        private failed = false;
+        async connect() {
+          if (!this.helper) return;
+          opened++;
+          await connecting;
+        }
+        async query(text: string, params: number[]) {
+          if (!text.includes('pg_cancel_backend')) return;
+          if (this.failed) throw new Error('retry on failed helper');
+          sent.push(params[0]);
+          if (failFirst && sent.length === 1) {
+            this.failed = true;
+            throw new Error('cancel failed');
+          }
+        }
+        async end() {
+          if (this.helper) ended++;
+        }
+      },
+    }),
+    { pooler: 'session', readers: count },
+  );
+  const reader = await manager.read();
+  const controllers = Array.from({ length: count }, () => new AbortController());
+  const pending = controllers.map((controller) =>
+    assert.rejects(
+      withCancellation(controller.signal, () => reader.query('SELECT pg_sleep(60)')),
+      StatementStopped,
+    ),
+  );
+  await tick();
+  assert.equal(clients.length, count);
+  cancelling = true;
+  return {
+    sent,
+    resume,
+    counts: () => ({ opened, ended }),
+    abort: (n: number) => controllers.slice(0, n).forEach((c) => c.abort()),
+    finish: async (i: number) => {
+      clients[i].interrupt();
+      await pending[i];
+      assert.deepEqual(clients[i].releases, [true]);
+    },
+    async close() {
+      resume();
+      controllers.forEach((c) => c.abort());
+      clients.forEach((client) => client.interrupt());
+      await Promise.all(pending);
+      await manager.close();
+    },
+  };
+}
+
+test('a direct cancellation burst uses two helpers for at most ten simultaneous requests', async () => {
+  const burst = await cancellationBurst(11);
+  try {
+    burst.abort(11);
+    await tick();
+    assert.deepEqual(burst.counts(), { opened: 2, ended: 0 });
+    burst.resume();
+    await tick();
+    assert.deepEqual(burst.sent, [100, 101, 102, 103, 104, 105, 106, 107, 108, 109]);
+    assert.deepEqual(burst.counts(), { opened: 2, ended: 2 });
+  } finally {
+    await burst.close();
+  }
+});
+
+test('finished leases retire pending cancellations during dial and free queue slots immediately', async () => {
+  const burst = await cancellationBurst(11);
+  try {
+    burst.abort(10);
+    await tick();
+    await burst.finish(0);
+    await burst.finish(4);
+    burst.abort(11);
+    burst.resume();
+    await tick();
+    assert.deepEqual(
+      burst.sent.toSorted((a, b) => a - b),
+      [101, 102, 103, 105, 106, 107, 108, 109, 110],
+    );
+    assert.deepEqual(burst.counts(), { opened: 2, ended: 2 });
+  } finally {
+    await burst.close();
+  }
+});
+
+test('a failed cancellation retires the helper and leaves later requests runnable', async () => {
+  const burst = await cancellationBurst(5, true);
+  try {
+    burst.abort(5);
+    burst.resume();
+    await tick();
+    assert.deepEqual(
+      burst.sent.toSorted((a, b) => a - b),
+      [100, 101, 102, 103, 104],
+    );
+    const { opened, ended } = burst.counts();
+    assert.equal(ended, opened);
+  } finally {
+    await burst.close();
+  }
+});
 
 test('behind a transaction-mode pooler nothing is set on the session, and every lease sets its own', async () => {
   const { manager, pools } = managerFixture('transaction');

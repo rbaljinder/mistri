@@ -1,3 +1,4 @@
+import { arrival, mixedOptions, requestTags, synchronized } from './mixed-load.js';
 import { allocation } from './arrival-rate.js';
 import { recordTiming } from './server-timing.js';
 import http from 'k6/http';
@@ -29,9 +30,7 @@ function scenario(operation, share, fn) {
   return {
     executor: 'ramping-arrival-rate',
     exec: fn,
-    timeUnit: '100s',
-    startRate: startRps * share,
-    stages: [{ duration, target: endRps * share }],
+    ...arrival(share, startRps, endRps, duration),
     ...allocation(share),
     gracefulStop: timeout,
     tags: { phase: 'load', operation },
@@ -45,6 +44,7 @@ export const options = {
   },
   maxRedirects: 0,
   setupTimeout: '30s',
+  ...mixedOptions,
 };
 
 function headers() {
@@ -72,11 +72,11 @@ export function setup() {
   const warmDetail = http.get(detailUrl(1), { headers: headers(), timeout, tags: { phase: 'setup', operation: 'ssr_detail' } });
   if (warmFeed.status !== 200) throw new Error(`Warm feed failed: HTTP ${warmFeed.status}`);
   if (warmDetail.status !== 200) throw new Error(`Warm detail failed: HTTP ${warmDetail.status}`);
-  return { ids: Array.from({ length: 200 }, (_, i) => i + 1) };
+  return synchronized({ ids: Array.from({ length: 200 }, (_, i) => i + 1) });
 }
 
 export function feed() {
-  const res = http.get(feedUrl(), { headers: headers(), timeout, redirects: 0, tags: { name: 'ssr_feed', phase: 'load' } });
+  const res = http.get(feedUrl(), { headers: headers(), timeout, redirects: 0, tags: requestTags({ name: 'ssr_feed', phase: 'load' }) });
   recordTiming(res);
   check(res, {
     'feed status 200': (r) => r.status === 200,
@@ -87,7 +87,7 @@ export function feed() {
 
 export function detail(data) {
   const id = data.ids[Math.floor(Math.random() * data.ids.length)];
-  const res = http.get(detailUrl(id), { headers: headers(), timeout, redirects: 0, tags: { name: 'ssr_detail', phase: 'load' } });
+  const res = http.get(detailUrl(id), { headers: headers(), timeout, redirects: 0, tags: requestTags({ name: 'ssr_detail', phase: 'load' }) });
   recordTiming(res);
   check(res, {
     'detail status 200': (r) => r.status === 200,
