@@ -860,17 +860,6 @@ const start = async (): Promise<void> => {
     !appMcp &&
     !(opts.dev && !opts.embedded && !loadedApps.some((loaded) => loaded.build));
 
-  // Evaluating the HTTP modules can block the event loop past a cold
-  // PostgreSQL checkout's deadline. Load them before starting the checkouts.
-  // The data and authentication stores can still open concurrently.
-  if (directHttpServe) {
-    await Promise.all([
-      import('./commandHost.js'),
-      import('./serve.js'),
-      loadedApps.some((loaded) => loaded.app.auth) && import('../auth/auth.js'),
-    ]);
-  }
-
   /* The active connection is opened eagerly so a bad target is a startup
      error with a clear message rather than a broken page. The rest stay
      closed until someone selects them — naming eight databases should not
@@ -899,7 +888,14 @@ const start = async (): Promise<void> => {
         process.exit(1);
       }
     };
-    if (directHttpServe) {
+    // A cold PostgreSQL reader must connect within the checkout deadline.
+    // Finish that first catalog read before loading HTTP and auth modules
+    // can block the event loop. Prewarmed readers connect before the timer.
+    const coldPostgres =
+      directHttpServe &&
+      !registry.configOf(activeId)?.pool?.prewarmReaders &&
+      registry.list().some((connection) => connection.id === activeId && connection.dialect === 'postgres' && !connection.connected);
+    if (directHttpServe && !coldPostgres) {
       activeOpenPromise = openActive();
     } else {
       await openActive();
