@@ -121,6 +121,22 @@ The build stage has no database, so also run `mistri build --config …` against
 
 On Cloudflare Containers, Google Cloud Run, or AWS ECS Fargate, `mistri deploy` handles planning, migrations, image push, rollout verification, and rollback. See [Deploy to Cloudflare](#deploy-to-cloudflare), [Deploy to Google Cloud Run](#deploy-to-google-cloud-run), and [Deploy to AWS ECS Fargate](#deploy-to-aws-ecs-fargate).
 
+## Recover a release
+
+Run `mistri deploy status` to compare the live fingerprint with the ledger.
+Preview the target with `mistri deploy rollback --dry-run` using the same
+target, environment and directory as the original deploy. After a failure,
+the default is the last successful release. After success, rollback steps
+back one successful build from the active release, including when a previous
+rollback made that release active. To choose a deployment explicitly, pass
+its full ID or a unique prefix from the 50 most recent records.
+
+A rollback changes the code and checks the restored deployment ID, build ID
+and smoke test. Migrations stay in place. A contract batch can commit one
+file and then fail on a later step. Mistri records that risk before the
+batch starts and refuses a return to earlier code, even if the batch failed.
+Inspect migration history and roll forward with a compatible build.
+
 ## Deploy to Cloudflare
 
 `mistri deploy` checks, migrates, deploys and verifies an App on Cloudflare Containers: a Worker in front of one always-on container, with `wrangler` as your devDependency.
@@ -132,7 +148,7 @@ npx @mistriwork/mistri deploy --dry-run    # the plan: check, secrets, pending m
 npx @mistriwork/mistri deploy              # confirm, then build, migrate, wrangler deploy, wait for the new container
 npx @mistriwork/mistri deploy status       # the live fingerprint, recent deploys, the newest five Cloudflare deployments
 npx @mistriwork/mistri deploy verify       # re-check the newest deploy against /readyz and the smoke, and correct its record
-npx @mistriwork/mistri deploy rollback     # the previous deploy, verified the same way
+npx @mistriwork/mistri deploy rollback     # restore a release and verify it
 ```
 
 A deploy is done when `/readyz` reports the new deploy's id and the new build's id, not when the Worker is uploaded. The build id is a fingerprint of the build's inputs (the App's files, `package.json`, `package-lock.json` and the mistri version), so your machine and the image agree on it without building identical bytes. Migrations run from your machine before the code changes, so they must be expand-only. The versioned migrations go over `--migrate-url` (or `MISTRI_MIGRATE_URL`), a direct database address. The App's own stores (`migrate stores up`) do not: they use the store URLs the App's config names, read from the environment you run `mistri deploy` in, so set those variables there too; a step marked `-- mistri: contract` is its own later deploy (`--allow-contract`). `--backup-check <cmd>` refuses on a non-zero exit, and `--smoke <cmd>` runs your own check afterwards. Cloudflare Containers do not autoscale: this runs one instance. `wrangler deploy` does not replace a running container under the `durable_object` scheduling policy, so the container class (`@mistriwork/cloudflare`) records what it started the container with and, once its Durable Object runs the new Worker version, replaces a container whose image or deploy id differs. The platform moves a running Durable Object onto a new Worker version only after about five minutes, so the Worker stamps its version on the token-carrying probe and its own once-a-minute tick, and an object behind it resets itself: a roll takes under a minute. The roll polls `/readyz` and a token-gated `GET /__mistri/status` every 5 seconds (at `MISTRI_PUBLIC_URL`, which must be `https://`, or `http://` on localhost only, since the token travels with it), prints a timeline of what it sees, and sends the restart only if the container still lags the Durable Object after a minute. Add `"version_metadata": { "binding": "CF_VERSION_METADATA" }` to an older `wrangler.jsonc` to have the probe report the Worker version. If the roll or the smoke fails after `wrangler deploy`, the new Worker is already serving: fix the cause, then `mistri deploy verify` (add `--roll` to fall back to a restart if the container lags) or `mistri deploy rollback`. `wrangler` reads its login from `$XDG_CONFIG_HOME/.wrangler` when that is set, so a shell whose `XDG_CONFIG_HOME` differs from the one used at `wrangler login` reports "not logged in".

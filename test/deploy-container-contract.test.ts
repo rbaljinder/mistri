@@ -9,8 +9,10 @@
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { request as httpRequest } from 'node:http';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
+import { DatabaseSync } from 'node:sqlite';
+import { buildApp } from '../packages/mistri/src/server/build/build.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -270,3 +272,64 @@ test('multi-replica guard refuses SQLite stores and rolling key rotation accepts
   });
   assert.deepEqual(openedOnNew, { value: 'sk_live_rolling', needsReseal: true });
 });
+
+test(
+  'restart the previous compiled App after a newer build and read rows added after schema expansion',
+  { timeout: 120_000 },
+  async (t) => {
+    const dir = mkdtempSync(join(tmpdir(), 'mistri-rollback-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const app = join(dir, 'source');
+    mkdirSync(app);
+    const release = async (name: string) => {
+      writeFileSync(
+        join(app, 'app.json'),
+        JSON.stringify({
+          id: 'shop',
+          name,
+          resources: { ticket: {} },
+          views: { ticket: { kind: 'list', from: 'ticket' } },
+          home: 'ticket',
+        }),
+      );
+      return buildApp({ app, out: join(dir, name) }, { typecheck: false });
+    };
+    const db = join(dir, 'shop.db');
+    const previous = await release('Stable');
+    const store = new DatabaseSync(db);
+    try {
+      store.exec("CREATE TABLE ticket(id INTEGER PRIMARY KEY, name TEXT NOT NULL); INSERT INTO ticket VALUES(1,'Original ticket')");
+      store.exec("ALTER TABLE ticket ADD COLUMN details TEXT; INSERT INTO ticket VALUES(2,'New ticket','Added after expansion')");
+    } finally {
+      store.close();
+    }
+    const current = await release('Candidate');
+    assert.notEqual(previous.manifest.id, current.manifest.id);
+    for (const [build, deploy] of [
+      [current, 'candidate-deploy'],
+      [previous, 'stable-deploy'],
+    ] as const) {
+      const server = await start(['--db', db, '--app', build.out, '--no-config', '--port', '0'], envFor(dir, { MISTRI_DEPLOY_ID: deploy }));
+      try {
+        const origin = `http://127.0.0.1:${server.port}`;
+        const ready = await fetch(origin + '/readyz');
+        assert.equal(ready.status, 200);
+        const status = (await ready.json()) as { deploy: string; build: string };
+        assert.equal(status.deploy, deploy);
+        assert.equal(status.build, build.manifest.id);
+        const query = await fetch(origin + '/api/query', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ table: 'ticket' }),
+        });
+        const rows = await query.text();
+        assert.equal(query.status, 200, rows);
+        assert.match(rows, /Original ticket/);
+        assert.match(rows, /New ticket/);
+      } finally {
+        server.child.kill('SIGTERM');
+        await new Promise<void>((resolve) => server.child.once('exit', () => resolve()));
+      }
+    }
+  },
+);
