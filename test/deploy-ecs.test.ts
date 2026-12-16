@@ -274,6 +274,19 @@ test('ecs plan refuses placeholder account id, invalid Fargate cpu/memory, stopT
   assert.match(text, /secret shop\/APP_DB_PASSWORD is not in AWS Secrets Manager/);
 });
 
+test('ecs rejects a healthy endpoint serving the wrong build after a push', async () => {
+  await run(['init', 'ecs', '--app', 'apps/shop', '--config', 'mistri.json']);
+  configureEcs();
+  const rows: DeployRow[] = [];
+  const stale = JSON.stringify({ status: 'ok', deploy: '20000000-0000-0000-0000-000000000001', build: 'previous' });
+  const result = await run(['--yes'], { readyz: [{ status: 200, headers: {}, body: stale }] }, rows);
+  assert.equal(result.code, 1);
+  assert.equal(rows[0].result, 'failed');
+  assert.match(rows[0].note ?? '', /never reported the new fingerprint/);
+  assert.match(rows[0].note ?? '', /mistri deploy verify/);
+  assert.ok(result.calls.filter((call) => call.endsWith('/readyz')).length > 1);
+});
+
 test('ecs full deploy logs into ECR, pushes ARM64 image, registers task definition with MISTRI_DEPLOY_ID, updates service, and verifies /readyz', async () => {
   await run(['init', 'ecs', '--app', 'apps/shop', '--config', 'mistri.json']);
   configureEcs();

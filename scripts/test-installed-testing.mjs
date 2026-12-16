@@ -4,7 +4,7 @@
  * @mistriwork/engine at its own version, which the registry may not have yet, so every one is installed from the files. */
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
@@ -80,6 +80,7 @@ void check;
     join(directory, 'service.mjs'),
     `import { defineService } from '@mistriwork/mistri/testing'; export default defineService({ name: 'installed-cli', routes: [{ id: 'ping', match: { method: 'GET', path: '/ping' }, reply: { body: { pong: true } } }] });\n`,
   );
+  await cp(new URL('../test/fixtures/apps/loaner-desk/', import.meta.url), join(directory, 'loaner-desk'), { recursive: true });
   await writeFile(
     join(directory, 'smoke.mjs'),
     `
@@ -90,6 +91,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { createTestWorkspace, startTestApp, validateTestApp, defineService, startService } from '@mistriwork/mistri/testing';
 assert.ok(import.meta.resolve('@mistriwork/mistri/testing').endsWith('/node_modules/@mistriwork/mistri/dist/server/testing.js'));
 await assert.rejects(import('@mistriwork/mistri/src/server/testing/host.js'), error => error.code === 'ERR_PACKAGE_PATH_NOT_EXPORTED');
+// Exercise a real commands.ts against the packed SDK, outside the workspace.
+assert.equal((await validateTestApp('loaner-desk')).id, 'loaner-desk');
 await using workspace = await createTestWorkspace();
 const database = await workspace.database('business.db', db => db.exec('CREATE TABLE note(id INTEGER PRIMARY KEY, body TEXT)'));
 await workspace.write('app/app.json', { id: 'installed-notes', name: 'Installed notes', resources: { note: {} }, views: { notes: { kind: 'list', from: 'note' } }, home: 'notes', nav: ['notes'] });

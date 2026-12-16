@@ -160,3 +160,11 @@ field holding it.
 
 If you added an adapter, say plainly which invariants you could not uphold on
 that engine rather than leaving it to be discovered.
+
+## Check release evidence
+
+Use the [verification matrix and recovery drills](docs/verification.md) to
+select tests for the affected engine and operation. After changing workspace
+packages or CLI maturity, refresh the public inventory as needed and run
+`node scripts/architecture-doc.mjs --write`. The static suite checks the
+generated section of the architecture guide.

@@ -11,7 +11,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { backup, DatabaseSync } from 'node:sqlite';
 import { after, before, describe, test } from 'node:test';
 import type { PgQuery } from '../packages/engine/src/adapters/postgresPool.js';
 import { Refusal, type Filter } from '../packages/engine/src/adapters/adapter.js';
@@ -542,5 +542,41 @@ describe('readFile from a bucket', () => {
     await assert.rejects(run('lookPhoto', { photo: south }), said('not_found'));
     assert.equal(s3.seen.length, asked, "another tenant's object is never opened");
     await assert.rejects(runner(binding)('readPhoto', { photo: id }), said('not_found'), "and a tenant's are not the App's");
+  });
+});
+
+test('restored SQLite attachments remain readable through the command API after losing the original file', async (t) => {
+  const source = await sqliteEngine();
+  const connection = 'file-restore';
+  const directory = mkdtempSync(join(tmpdir(), 'mistri-file-restore-'));
+  const file = join(directory, 'restored.db');
+  const registry = new Registry();
+  t.after(async () => {
+    await registry.closeAll();
+    clearJournal(connection);
+    rmSync(directory, { recursive: true, force: true });
+  });
+  const db = new DatabaseSync(source.url);
+  try {
+    db.prepare('INSERT INTO read_photo (file_name, content_type, byte_size, data) VALUES (?, ?, ?, ?)').run(
+      'restored.png',
+      'image/png',
+      PNG.byteLength,
+      PNG,
+    );
+    await backup(db, file);
+  } finally {
+    db.close();
+    await source.close();
+  }
+  registry.add({ id: connection, name: 'Restored', url: file, writable: true, source: 'config' });
+  const app = parseTestApp(appConfig(connection, { maxBytes: 4096 }), 'restored file');
+  const resources = await loadAppRuntimeResources(registry, app, connection);
+  const run = runner(bindBusinessCommands({ app, registry: commands('main'), resources, writableConnection: () => true }));
+  assert.deepEqual(await run('readPhoto', { photo: '1' }), {
+    name: 'restored.png',
+    type: 'image/png',
+    size: PNG.byteLength,
+    hex: hex(PNG),
   });
 });

@@ -276,6 +276,13 @@ test('each token reads and closes only the rows its account’s policy reaches, 
 
   // A revoked token reaches nothing, through the policy or around it.
   f.revoke('bob');
+  const revoked = await rpc(f.tokens.bob, 'tools/call', { name: list.name, arguments: {} });
+  assert.equal(revoked.status, 401);
+  assert.doesNotMatch(JSON.stringify(revoked.body), /Laptop|Printer/);
+  const refused = await close(f.tokens.bob, 2, 'row-policy-attempt-0003');
+  assert.equal(refused.prepared, 401);
+  assert.equal(refused.status, 401);
+  assert.equal(f.status(2), 'open');
   assert.equal((await get(f.tokens.bob, '/ticket/2')).status, 401);
   assert.equal((await get(f.tokens.ann, '/ticket/1')).status, 200);
 });

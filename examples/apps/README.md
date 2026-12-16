@@ -1,5 +1,7 @@
 # Sample Apps: start here
 
+[Try Loaner Desk](../loaner-desk/README.md) to check out equipment as staff, verify a viewer refusal and replay a kiosk return.
+
 Public TypeScript DSL example projects show mistri over synthetic
 business data. Start with the smallest one that fits your task.
 

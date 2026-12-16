@@ -1,0 +1,102 @@
+# What to verify before deploying an App
+
+Start with a disposable database and synthetic records. Each link below names
+a reproducible test. Check the run for skips before counting an engine as tested.
+The [source guide](../site/src/content/docs/docs/sources.md) describes the
+product boundaries. An adapter that reads an existing table does not necessarily
+provide Mistri's internal stores.
+
+## Database evidence by operation
+
+| Operation | SQLite file | PostgreSQL service | Other engines |
+| --- | --- | --- | --- |
+| Store creation and repeat migration | [App stores](../test/migrate-app-stores.test.ts) | [Journal migration](../test/postgres-command-journal.test.ts) | Internal stores require SQLite or PostgreSQL. |
+| Tenant metadata and ownership | [Tenant store](../test/tenant-store.test.ts) | [Tenant store](../test/postgres-tenant-store.test.ts) | No equivalent tenant store in this matrix. |
+| Verified command and rollback | [Final owner check](../test/sqlite-verified-command-transaction.test.ts) | [Final owner check](../test/postgres-verified-command-transaction.test.ts) | [Live MySQL](../test/live-adapters.ts) covers adapter updates, stale writes and rollback. ClickHouse refuses writes. |
+| Receipt recovery | [Journal](../test/sqlite-command-receipt-recovery.test.ts) | [Journal](../test/postgres-command-receipt-recovery.test.ts) | No receipt coverage claimed. |
+| Scoped reads and writes | [Tenant API](../test/tenant-api-owner.test.ts) | [Tenant API](../test/tenant-api-owner.test.ts) | [Live ClickHouse](../test/live-adapters.ts) covers parameter binding and UInt64 precision. It does not exercise tenant policy. |
+| Workflow recovery and retries | [Engine](../test/workflow-engine.test.ts) | [Engine](../test/workflow-engine.test.ts) | External providers still need deduplication. |
+
+[Dialect tests](../test/multi-dialect-adapters.test.ts) include compiler and
+mock cases. The optional DuckDB cases use local files. Run MySQL and ClickHouse
+separately with the [contributor instructions](../CONTRIBUTING.md). A MySQL
+pass alone says nothing about a specific MariaDB or SQL Server installation.
+Keep atomic work on one connection and one shard.
+
+Use a disposable PostgreSQL server whose test role can create databases.
+The runner uses TABLEWALK_TEST_PG for live variants. Never point it at an
+application database.
+
+```sh
+: "${TABLEWALK_TEST_PG:?Set a disposable PostgreSQL test URL}"
+export TABLEWALK_TEST_PG
+node scripts/test-node.mjs test/migrate-app-stores.test.ts test/postgres-command-journal.test.ts \
+  test/tenant-store.test.ts test/postgres-tenant-store.test.ts test/tenant-api-owner.test.ts \
+  test/sqlite-verified-command-transaction.test.ts test/postgres-verified-command-transaction.test.ts \
+  test/sqlite-command-receipt-recovery.test.ts test/postgres-command-receipt-recovery.test.ts \
+  test/workflow-engine.test.ts
+```
+
+## Isolation and provider access
+
+Set up two organizations, one user in both, another in only one and an
+operator. Compare the same record through the page, search, export, API,
+MCP, jobs and support session. Revoke membership while a session is open.
+Assert the next member operation is refused and that no row, secret field
+or side effect crossed the boundary. Check background operations against their
+own service grants. An event already committed can outlive the member who
+emitted it. Test support reads with a failing audit ledger too.
+
+```sh
+node scripts/test-node.mjs test/tenant-auth-http.test.ts test/app-api-row-policy.test.ts \
+  test/tenant-api-owner.test.ts test/tenant-jobs.test.ts test/tenant-support-read-http.test.ts \
+  test/wave-3-v112-tenant-data-export.test.ts test/tenant-assistant.test.ts test/assistant-proposals.test.ts
+```
+
+These suites use different fixtures. Repeat the checks against your own roles.
+The assistant tests inspect scripted provider calls across the whole turn and
+verify that revocation stops new calls. Before connecting a live provider,
+inventory the permitted fields and tools, retention and training terms, and
+the commands that require human confirmation. Recheck after changing models.
+
+## Recovery drill
+
+```sh
+node scripts/test-node.mjs test/loaner-desk.test.ts test/command-file-read.test.ts \
+  test/tenant-support-audit-store.test.ts test/workflow-engine.test.ts test/event-redrive.test.ts
+```
+
+The SQLite drills restore a checkout with its receipt, a stored attachment,
+a pending approval and a support audit archive. They exercise independent
+fixtures. For a deployment, agree on maximum recovery time and data loss,
+then rehearse a coordinated restore.
+
+1. Record a last known good transaction and a pending job. Quiesce writers
+   and deliveries. Capture a consistent database backup, internal stores,
+   the corresponding bucket object versions, runtime version and secret
+   references. Use the SQLite backup API for open databases.
+2. Restore to isolated infrastructure with outbound deliveries disabled.
+   Restore service credentials from the secret manager. Check sign-in, both
+   organizations, receipt replay, attachment hashes, pending jobs and the
+   audit chain. Compare restored state with the checkpoint.
+3. Resume deliveries against a test receiver. Redrive one interrupted job,
+   repeat its callback and verify one business effect. Keep receipts for the
+   entire retry window. Record elapsed time and the newest recovered commit.
+4. For a support audit key change, end active sessions and retain the verified
+   archive and separately protected old key. Verify the archive under that
+   key, provision a fresh store under the new key, and verify both histories.
+   These chains are independent. See [key management](../site/src/content/docs/docs/build-and-deploy.md).
+
+## Release gates
+
+Run `node scripts/test-node.mjs test/deploy-cloudrun.test.ts test/deploy-ecs.test.ts test/deploy-container-contract.test.ts`.
+The local tests cover process shutdown and simulated provider responses,
+including HTTP 200 with a stale build. Keep cloud targets in Preview until
+a live run in a disposable project records the revision, build and deployment
+IDs, readiness, failed rollout, rollback to a compatible revision and teardown.
+Verify the previous fingerprint after rollback. A code rollback cannot undo
+a store migration. Never publish credentials with trial results.
+
+Use [Chirper](../benchmarks/chirper/README.md) for latency and
+[the trial sheet](../benchmarks/productivity/README.md) for developer and
+agent studies. Report environment limits, failed trials and remaining gaps.

@@ -155,6 +155,7 @@ test('long API runs rotate the cursor within scheduled iterations and count fail
       },
     };
     registerHooks({resolve(name, ctx, resolve) {
+      if (name === 'k6/metrics') return { shortCircuit: true, url: 'data:text/javascript,export class Trend {}' };
       if (['k6', 'k6/http', 'k6/execution'].includes(name)) {
         const code = 'export default globalThis.k6; export const check = globalThis.k6.check';
         return { shortCircuit: true, url: 'data:text/javascript,' + encodeURIComponent(code) };
@@ -224,4 +225,57 @@ test('a failed k6 command cannot publish a previous run as a fresh result', { sk
   assert.equal(existsSync(join(out, 'analysis.json')), false);
   assert.equal(existsSync(join(out, 'contention.json')), false);
   assert.equal(existsSync(join(out, 'samples.json.gz')), true);
+});
+
+test('server timing cohorts report available samples without treating absent pool data as zero', () => {
+  const measured = (name: string, value: number, cohort: string) => {
+    const p = point(12000, 'chirper_' + name, value);
+    return { ...p, data: { ...p.data, tags: { ...p.data.tags, cohort } } };
+  };
+  const result = analyze([
+    ...request(1000, 18),
+    ...request(1700, 660),
+    measured('total', 15, 'through100'),
+    measured('total', 650, 'over500'),
+    measured('pool_app_read', 275, 'over500'),
+    measured('db_app', 320, 'over500'),
+  ]);
+  assert.equal(result.bestRps, null);
+  assert.equal(result.serverTimingByHttpDuration.over500.pool_app_read.p50Ms, 275);
+  assert.equal(result.serverTimingByHttpDuration.over500.db_app.samples, 1);
+  assert.equal(result.serverTimingByHttpDuration.through100.pool_app_read, undefined);
+});
+
+test('Chirper tags pool, query and host measurements with the latency of their own HTTP response', () => {
+  const output = execFileSync(
+    process.execPath,
+    [
+      '--input-type=module',
+      '-e',
+      `
+    import { registerHooks } from 'node:module';
+    globalThis.__ENV = {CHIRPER_TIMING:'1'};
+    globalThis.samples = [];
+    registerHooks({resolve(name, ctx, next) {
+      if (!['k6','k6/metrics'].includes(name)) return next(name,ctx);
+      const code = 'export class Trend { constructor(name) {this.name=name} add(ms,tags) {samples.push([this.name,ms,tags.cohort])} } export function check(res,tests){samples.push(Object.values(tests)[0]())}';
+      return {shortCircuit:true, url:'data:text/javascript,'+encodeURIComponent(code)};
+    }});
+    const {recordTiming} = await import('./benchmarks/chirper/server-timing.js');
+    const res = {status:200,timings:{duration:612}, headers:{'Server-Timing':'total;dur=600, pool-app-read;dur=0;desc="n=1", db-app;dur=490.5;desc="flights=1", other;dur=12'}};
+    recordTiming(res,'setup');
+    recordTiming(res);
+    recordTiming({...res,headers:{}});
+    console.log(JSON.stringify(samples));
+  `,
+    ],
+    { encoding: 'utf8' },
+  );
+  assert.deepEqual(JSON.parse(output), [
+    ['chirper_total', 600, 'over500'],
+    ['chirper_pool_app_read', 0, 'over500'],
+    ['chirper_db_app', 490.5, 'over500'],
+    true,
+    false,
+  ]);
 });

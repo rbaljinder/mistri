@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { tenantRetirement } from '../packages/mistri/src/server/tenant/tenantRetirement.js';
+import { closeTenantServices, tenantRetirement } from '../packages/mistri/src/server/tenant/tenantRetirement.js';
 import { TenantWriteFailure } from '../packages/mistri/src/server/tenant/tenantWriteSource.js';
 
 function gate() {
@@ -149,4 +149,36 @@ test('retirement captures internal callback lists instead of following later arr
   closes.length = 0;
   await retire();
   assert.deepEqual(seen, ['drain', 'close']);
+});
+
+test('partial startup releases each acquired service once in order despite a failing close', async () => {
+  for (let acquired = 0; acquired <= 5; acquired++) {
+    for (let failure = -1; failure < acquired; failure++) {
+      const calls: number[] = [];
+      const services = Array.from({ length: 5 }, (_, i) =>
+        i >= acquired
+          ? undefined
+          : () => {
+              assert.equal(calls.length, i);
+              if (i === failure && i % 2 === 0) {
+                calls.push(i);
+                throw new Error('private');
+              }
+              return Promise.resolve().then(() => {
+                calls.push(i);
+                if (i === failure) throw new Error('private');
+              });
+            },
+      );
+      const retire = tenantRetirement([() => closeTenantServices(services)], []);
+      const result = retire();
+      assert.equal(retire(), result);
+      if (failure < 0) await result;
+      else await assert.rejects(result, TenantWriteFailure);
+      assert.deepEqual(
+        calls,
+        Array.from({ length: acquired }, (_, i) => i),
+      );
+    }
+  }
 });

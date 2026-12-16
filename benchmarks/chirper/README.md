@@ -248,3 +248,26 @@ kill -INT "$PID"
 ```bash
 docker rm -f chirper-pg
 ```
+
+### Diagnose slow responses
+
+For a separate diagnostic trial on a private fixture, start the server with
+`MISTRI_SERVER_TIMING=request` and run the same workload with
+`CHIRPER_TIMING=1`. The API, public and signed-in views, and both HTML
+workloads group measurements from each successful response by its own k6 HTTP
+duration. The analyzer reports `serverTimingByHttpDuration` for responses
+through 100 ms, over 100 through 500 ms, and over 500 ms.
+
+Compare `total` (server time through headers), `pool_app_read` (checkout, including
+connecting) and `db_app` (summed query waits). Auth measurements appear when
+available. These can overlap. Check sample counts before comparing percentiles.
+Missing total timing on a successful response fails a check. A missing pool or
+query measurement stays absent. Timing adds overhead, so repeat without it.
+For capacity claims keep the load generator off the application host, use the
+same data, concurrency and route shares, and include failed checks and drops.
+
+When starting all five fixtures together, budget connections across the
+whole deployment. Five processes each prewarming 20 PostgreSQL readers
+already occupy 100 slots. Leave room for authentication, writers, background
+work and administrative connections. Check startup logs for failed warmups
+and require successful setup on every route before measuring mixed traffic.

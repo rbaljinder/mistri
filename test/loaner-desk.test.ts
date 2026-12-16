@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { backup, DatabaseSync } from 'node:sqlite';
 import { test, type TestContext } from 'node:test';
 import { seed } from '../test/fixtures/databases/loaner-desk/seed.mjs';
 import { COMMAND_JOURNAL_TABLES } from '../packages/mistri/src/adapters/commands/commandJournal.js';
@@ -37,9 +37,17 @@ const returning = (id: number, idempotencyKey: string, expectedVersion = 0) => (
   input: {},
 });
 
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, archive?: string) {
   const directory = mkdtempSync(join(tmpdir(), 'mistri-loaner-desk-test-'));
-  const file = seed(join(directory, 'loans.db'));
+  const file = join(directory, 'loans.db');
+  if (archive) {
+    const image = new DatabaseSync(archive, { readOnly: true });
+    try {
+      await backup(image, file);
+    } finally {
+      image.close();
+    }
+  } else seed(file);
   const db = new DatabaseSync(file, { timeout: 5000 });
   db.exec('PRAGMA foreign_keys = ON');
   const registry = new Registry();
@@ -124,6 +132,32 @@ test('Loaner Desk seed refuses replacement and writes an absolute writable confi
     connections: [{ name: 'loaner-desk', url: f.file, writable: true }],
   });
   assert.deepEqual(f.snapshot(), before);
+});
+
+test('Loaner Desk restores the business rows and receipts at one recovery point and handles a lost response', async (t) => {
+  const primary = await fixture(t);
+  primary.db.exec('PRAGMA journal_mode=WAL');
+  const attempt = checkout('loaner-restore-checkout');
+  const committed = await primary.execute(attempt);
+  assert.equal(committed.status, 200);
+  const checkpoint = primary.snapshot();
+  const archive = join(primary.directory, 'checkpoint.db');
+  await backup(primary.db, archive);
+  const after = returning(1, 'loaner-restore-return');
+  assert.equal((await primary.execute(after)).status, 200);
+
+  const restored = await fixture(t, archive);
+  assert.deepEqual(restored.snapshot(), checkpoint);
+  assert.deepEqual(restored.db.prepare('PRAGMA foreign_key_check').all(), []);
+  assert.equal(restored.db.prepare('PRAGMA integrity_check').get()?.integrity_check, 'ok');
+  const replay = await restored.execute(attempt);
+  assert.equal(replay.status, 200);
+  assert.equal(replay.body.replayed, true);
+  assert.equal(replay.body.receiptId, committed.body.receiptId);
+  assert.deepEqual(restored.snapshot(), checkpoint);
+  assert.equal((await restored.post('/api/commands/status', after)).body.status, 'not_found');
+  assert.equal((await restored.execute(after)).status, 200);
+  assert.equal(restored.snapshot().receipts.length, 2);
 });
 
 test('Loaner Desk concurrent distinct checkouts have one effect and replay the winning receipt', async (t) => {
