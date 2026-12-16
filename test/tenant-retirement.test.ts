@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { createServer, IncomingMessage } from 'node:http';
+import { Socket } from 'node:net';
+import { TenantHttpRequests } from '../packages/mistri/src/server/tenant/tenantHttpDrain.js';
 import test from 'node:test';
 import { closeTenantServices, tenantRetirement } from '../packages/mistri/src/server/tenant/tenantRetirement.js';
 import { TenantWriteFailure } from '../packages/mistri/src/server/tenant/tenantWriteSource.js';
@@ -181,4 +184,81 @@ test('partial startup releases each acquired service once in order despite a fai
       );
     }
   }
+});
+
+test('tenant HTTP shutdown waits for accepted handlers even after their sockets close', async () => {
+  const requests = new TenantHttpRequests();
+  const server = createServer();
+  const complete = new IncomingMessage(new Socket());
+  complete.complete = true;
+  const partial = new IncomingMessage(new Socket());
+  requests.accept(complete);
+  requests.accept(partial);
+  let retired = false;
+  const drain = requests.drain(server, {
+    afterRequests: async () => {
+      retired = true;
+    },
+  });
+  const pending = drain();
+  assert.equal(partial.destroyed, true);
+  assert.equal(complete.destroyed, false);
+  requests.finish(partial);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(retired, false);
+  requests.finish(complete);
+  await pending;
+  assert.equal(retired, true);
+  complete.destroy();
+});
+
+test('a failing development client cleanup still closes idle connections and waits for server shutdown', async (t) => {
+  const server = createServer();
+  let stopped!: () => void;
+  t.mock.method(server, 'close', (done: () => void) => {
+    stopped = done;
+    return server;
+  });
+  const idle = t.mock.method(server, 'closeIdleConnections', () => {});
+  const requests = new TenantHttpRequests();
+  const drain = requests.drain(server, {
+    graceMs: 1000,
+    afterRequests: async () => {
+      throw new Error('private failure');
+    },
+  });
+  let settled = false;
+  const result = assert.rejects(drain(), TenantWriteFailure).then(() => {
+    settled = true;
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(idle.mock.callCount(), 1);
+  assert.equal(settled, false);
+  stopped();
+  await result;
+});
+
+test('a slow handler outlives the grace period before forceful HTTP close begins', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const server = createServer();
+  let stopped!: () => void;
+  t.mock.method(server, 'close', (done: () => void) => {
+    stopped = done;
+    return server;
+  });
+  t.mock.method(server, 'closeIdleConnections', () => {});
+  const forced = t.mock.method(server, 'closeAllConnections', () => stopped());
+  const requests = new TenantHttpRequests();
+  const request = new IncomingMessage(new Socket());
+  request.complete = true;
+  requests.accept(request);
+  const result = requests.drain(server, { graceMs: 20 })();
+  t.mock.timers.tick(50);
+  assert.equal(forced.mock.callCount(), 0);
+  requests.finish(request);
+  await new Promise((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(20);
+  await result;
+  assert.equal(forced.mock.callCount(), 1);
+  request.destroy();
 });

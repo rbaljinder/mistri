@@ -88,6 +88,7 @@ import type { ContactMail } from '../email/contactMail.js';
 import { UNSUBSCRIBE_PATH } from '../email/unsubscribe.js';
 import type { TenantIntegrations } from './tenantIntegrations.js';
 import { closeTenantServices, tenantRetirement } from './tenantRetirement.js';
+import { TenantHttpRequests } from './tenantHttpDrain.js';
 import { isTenantPublicPath } from './tenantPublicHttp.js';
 import { publicHome } from '../../shared/appHome.js';
 import { withTenantApiRequests } from './tenantApiRequest.js';
@@ -792,8 +793,7 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
     }
     let draining = false;
     let retired = false;
-    const pending = new Set<Promise<void>>(),
-      accepted = new Set<IncomingMessage>();
+    const requests = new TenantHttpRequests();
     const active = () => {
       if (retired) return denyTenant();
       auth.assertCurrent();
@@ -1087,12 +1087,7 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
       hasSupport: Boolean(support),
     });
     const server = frontDoor({ trustedProxies: publicBound.trustedProxies }, (req, res) => {
-      let finish!: () => void;
-      const held = new Promise<void>((resolve) => {
-        finish = resolve;
-      });
-      pending.add(held);
-      accepted.add(req);
+      requests.accept(req);
       // Retirement can interrupt admission before the native body reader has
       // attached its own listener. Its later body wait needs an error, not just
       // a socket close, so always own that error channel from acceptance.
@@ -1431,9 +1426,7 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
           if (!res.destroyed) res.destroy();
         })
         .finally(() => {
-          pending.delete(held);
-          accepted.delete(req);
-          finish();
+          requests.finish(req);
         });
     });
     // The probes and the dev observer's address, and a span per request, as the App server has (http/server.ts).
@@ -1493,7 +1486,6 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
     /* Outermost, so a request's timing covers every listener above (serverTiming.ts); nothing when off. */
     timeRequests(server);
     applyServerTimeouts(server);
-    const close = server.close.bind(server);
     const { drainMs, graceMs } = shutdown;
     // The API first: nothing may answer a bearer once the deployment begins to drain.
     // The job host too: no attempt starts once it does, and one running is waited for.
@@ -1515,25 +1507,11 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
         ...(api ? [api.reads.retire, api.live.retire] : []),
         ...ownerDrains(),
         ...(sourceClient ? [() => closeDevClientHmr(server)] : []),
-        async () => {
-          const stopped = new Promise<void>((resolve, reject) =>
-            close((error) => {
-              if (error && (error as NodeJS.ErrnoException).code !== 'ERR_SERVER_NOT_RUNNING') reject(error);
-              else resolve();
-            }),
-          );
-          void stopped.catch(() => {});
-          for (const request of accepted) if (!request.complete) request.destroy(new Error('The server is stopping.'));
-          await Promise.allSettled([...pending]);
-          if (sourceClient) await retireDevClient(server);
-          server.closeIdleConnections();
-          const grace = setTimeout(() => server.closeAllConnections(), graceMs);
-          try {
-            await stopped;
-          } finally {
-            clearTimeout(grace);
-          }
-        },
+        requests.drain(server, {
+          interrupt: () => new Error('The server is stopping.'),
+          ...(sourceClient ? { afterRequests: () => retireDevClient(server) } : {}),
+          graceMs,
+        }),
       ],
       [
         async () => {

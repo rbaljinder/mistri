@@ -51,6 +51,7 @@ import { withBoundedReads, type TenantReadContext } from './tenantReadRuntime.js
 import type { PlatformReadContext } from './tenantPlatformReadRuntime.js';
 import type { SupportReadContext } from './tenantSupportReadRuntime.js';
 import { tenantRetirement } from './tenantRetirement.js';
+import { TenantHttpRequests } from './tenantHttpDrain.js';
 import { composeInputValid, isSingleWaveBootRead, mergeComposeVerbs } from './tenantCompose.js';
 import {
   BRANDING_SAVE_BODY,
@@ -211,8 +212,7 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
   const binding = tenantHttpBinding(raw.bound);
   const verify = raw.verifySessionInstance as TenantHttpOptions['verifySessionInstance'];
   let retired = false;
-  const pending = new Set<Promise<void>>(),
-    accepted = new Set<IncomingMessage>();
+  const requests = new TenantHttpRequests();
   const expectedAccounts = new WeakMap<IncomingMessage, string | undefined>();
   const assertActive = () => {
     if (retired) return denyTenant();
@@ -242,12 +242,7 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
   const arrivals = arrivalGate(arrivalWidth());
   /* It queues no one: its callers are the platform's own, and a pool's line is the front's (admit: false). */
   const server = frontDoor({ trustedProxies: () => (raw.bound as Bound | undefined)?.trustedProxies, admit: false }, (req, res) => {
-    let finish!: () => void;
-    const held = new Promise<void>((resolve) => {
-      finish = resolve;
-    });
-    pending.add(held);
-    accepted.add(req);
+    requests.accept(req);
     let path = '',
       completedWrite = false;
     /* The App table a Save or New writes, for naming a required field the database refused it (refusedWrite). */
@@ -1349,7 +1344,7 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
        names it before dispatching here, and the assistant's own requests keep its `assistant`; a data server
        reached directly names it from the address. */
     /* Run inside an async boundary so a synchronous refusal in appNow() (e.g. clock step backward)
-       rejects into handleTenantHttpError and the finally cleanup instead of leaking pending/accepted. */
+       rejects into handleTenantHttpError and the finally cleanup instead of leaking an accepted request. */
     const run = async () => {
       const instant = () => withRequestInstant(appNow(), work);
       return currentReadRoute() === undefined
@@ -1366,9 +1361,7 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
         req.off('aborted', abort);
         res.off('close', abort);
         if (!liveStreams.has(res)) expectedAccounts.delete(req);
-        accepted.delete(req);
-        pending.delete(held);
-        finish();
+        requests.finish(req);
       });
   });
   // The probes and the dev observer's address, and a span per request, as the App server has (http/server.ts).
@@ -1379,24 +1372,8 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
   /* Outermost, so a request's timing covers every listener above (serverTiming.ts); nothing when off. */
   timeRequests(server);
   applyServerTimeouts(server);
-  const close = server.close.bind(server);
   const retire = tenantRetirement(
-    [
-      contexts.retire,
-      async () => {
-        const stopped = new Promise<void>((resolve, reject) =>
-          close((error) => {
-            if (error && (error as NodeJS.ErrnoException).code !== 'ERR_SERVER_NOT_RUNNING') reject(error);
-            else resolve();
-          }),
-        );
-        void stopped.catch(() => {});
-        endLiveStreams(liveStreams, 'stopping');
-        for (const req of accepted) if (!req.complete) req.destroy();
-        await Promise.allSettled([...pending]);
-        await stopped;
-      },
-    ],
+    [contexts.retire, requests.drain(server, { endStreams: () => endLiveStreams(liveStreams, 'stopping') })],
     [enrollment.retire],
   );
   return Object.freeze({
