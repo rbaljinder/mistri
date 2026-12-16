@@ -860,6 +860,17 @@ const start = async (): Promise<void> => {
     !appMcp &&
     !(opts.dev && !opts.embedded && !loadedApps.some((loaded) => loaded.build));
 
+  // Evaluating the HTTP modules can block the event loop past a cold
+  // PostgreSQL checkout's deadline. Load them before starting the checkouts.
+  // The data and authentication stores can still open concurrently.
+  if (directHttpServe) {
+    await Promise.all([
+      import('./commandHost.js'),
+      import('./serve.js'),
+      loadedApps.some((loaded) => loaded.app.auth) && import('../auth/auth.js'),
+    ]);
+  }
+
   /* The active connection is opened eagerly so a bad target is a startup
      error with a clear message rather than a broken page. The rest stay
      closed until someone selects them — naming eight databases should not
