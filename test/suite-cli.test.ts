@@ -47,9 +47,18 @@ test('suite experiments require a dedicated assignment key before loading Apps o
       'foundation parsing stays available',
     );
     await assert.rejects(startConfiguredSuite(file, environment), { message });
+    // A CLI refusal must not dial the configured stores to look for migration advice.
+    const watchSockets = `data:text/javascript,${encodeURIComponent(`
+      import { subscribe } from 'node:diagnostics_channel';
+      subscribe('net.client.socket', ({ socket }) => socket.on('connectionAttempt', (_, port) => {
+        if (typeof port === 'number') console.error('unexpected network connection');
+      }));
+    `)}`;
     const result = spawnSync(
       process.execPath,
       [
+        '--import',
+        watchSockets,
         '--import',
         import.meta.resolve('tsx'),
         fileURLToPath(new URL('../packages/mistri/src/server/index.ts', import.meta.url)),

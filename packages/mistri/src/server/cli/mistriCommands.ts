@@ -37,7 +37,7 @@ export const MISTRI_COMMANDS: Subcommands = {
   /* An App's words for a translator (messagesCommand.ts); loads the App, starts nothing. */
   messages: { run: async (argv) => (await import('./messagesCommand.js')).runMessagesCommand(argv) },
   flags: { run: async (argv) => (await import('./flagsCommand.js')).runFlagsCommand(argv) },
-  suite: { run: async (argv) => (await import('./suiteCommand.js')).runSuiteCommand(argv) },
+  suite: { run: async (argv) => (await import('./suiteCli.js')).runSuiteCommand(argv) },
   'api-token': {
     async run(argv) {
       const { runApiTokenCommand } = await import('./apiTokenCommand.js');
