@@ -13,13 +13,20 @@
  * failed there. CI runs it on every change now.
  */
 import { readFileSync } from 'node:fs';
+import { published } from './pack-manifest.mjs';
+import { packProblems } from './pack-inventory.mjs';
 
 const report = process.argv[2];
 if (!report) {
   console.error('usage: node scripts/check-tarballs.mjs <npm pack --json output>');
   process.exit(2);
 }
-const packs = Object.fromEntries(JSON.parse(readFileSync(report, 'utf8')).map((p) => [p.name, p.files.map((f) => f.path)]));
+const reports = JSON.parse(readFileSync(report, 'utf8'));
+const manifests = JSON.parse(readFileSync('package.json', 'utf8')).workspaces.map((dir) =>
+  published(JSON.parse(readFileSync(`${dir}/package.json`, 'utf8'))),
+);
+const problems = packProblems(manifests, reports);
+for (const problem of problems) console.error(`::error::${problem}`);
 /* The client entry is named for its content, so it is found the way a browser
    finds it: by the module script index.html names. Its compressed copies are
    what the server sends, and its map is what a trace reads. The App
@@ -108,8 +115,9 @@ const need = {
     'dist/agentIde.css',
   ],
 };
-let failed = false;
-for (const [name, files] of Object.entries(packs)) {
+let failed = problems.length > 0;
+for (const { name, files: entries } of reports) {
+  const files = entries.map((entry) => entry.path);
   const missing = (need[name] ?? common).filter((p) => !files.includes(p));
   if (name === '@mistriwork/mistri' && !files.some((p) => /^dist\/client\/assets\/geist-mono-latin-[^/]+\.woff2$/.test(p))) {
     missing.push('dist/client/assets/geist-mono-latin-*.woff2');
@@ -128,9 +136,9 @@ for (const [name, files] of Object.entries(packs)) {
   }
   console.log(name, files.length, 'files');
 }
-const absent = Object.keys(need).filter((name) => !packs[name]);
+const absent = Object.keys(need).filter((name) => !manifests.some((manifest) => manifest.name === name));
 if (absent.length) {
-  console.error('::error::no tarball for', absent.join(', '));
+  console.error('::error::required package missing from workspaces:', absent.join(', '));
   failed = true;
 }
 if (failed) process.exit(1);
