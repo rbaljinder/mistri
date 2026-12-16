@@ -62,14 +62,21 @@ the commands that require human confirmation. Recheck after changing models.
 ## Recovery drill
 
 ```sh
-node scripts/test-node.mjs test/loaner-desk.test.ts test/command-file-read.test.ts \
+node scripts/test-node.mjs test/loaner-desk-recovery.test.ts test/loaner-desk.test.ts test/command-file-read.test.ts \
   test/tenant-support-audit-store.test.ts test/workflow-engine.test.ts test/event-redrive.test.ts
 ```
 
-The SQLite drills restore a checkout with its receipt, a stored attachment,
-a pending approval and a support audit archive. They exercise independent
-fixtures. For a deployment, agree on maximum recovery time and data loss,
-then rehearse a coordinated restore.
+The [Loaner Desk recovery drill](../test/loaner-desk-recovery.test.ts) stops
+writers and copies three SQLite files at one checkpoint. It removes the source
+workspace, signs in with the restored staff account and replays the original
+checkout. It checks the receipt, command audit and a synthetic attachment
+byte for byte. A waiting workflow resumes through a signed kiosk callback.
+Repeating the event and delivery must leave one return and two receipts in
+total. The workflow runs in the test driver with a persistent store.
+
+Separate tests exercise the attachment API and a support audit archive. For
+a deployment, agree on maximum recovery time and data loss, then rehearse
+a coordinated restore with your own stores and keys.
 
 1. Record a last known good transaction and a pending job. Quiesce writers
    and deliveries. Capture a consistent database backup, internal stores,
