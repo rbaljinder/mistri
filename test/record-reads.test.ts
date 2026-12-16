@@ -338,6 +338,10 @@ test("a timeline's reads are the section's own: the author's name beside its row
     views.map((asked) => asked.columns.map((item) => item.path)),
     [['body', 'at', 'author_id.name'], ['account_id'], ['body', 'at']],
   );
+  assert.deepEqual(
+    reads.map((read) => read.body.count),
+    [undefined, 'none', undefined],
+  );
   assert.ok(reads.every((read) => read.path === '/api/view/run' && read.body.offset === 0));
 });
 
