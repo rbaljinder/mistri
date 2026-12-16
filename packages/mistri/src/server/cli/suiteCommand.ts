@@ -28,13 +28,12 @@ import { Registry, loadConfig } from '@mistriwork/engine/server/connections.js';
 import { createSuite } from '../http/suite.js';
 import { openSuiteApp } from '../http/suiteApp.js';
 import { openSuiteTenant } from '../http/suiteTenant.js';
-import { tenantDomainAdvisory, type TenantHostIntent } from '../http/tenantHosts.js';
+import type { TenantHostIntent } from '../http/tenantHosts.js';
 import type { TenantDomainsService, TenantDomainsStore } from '../http/customDomains.js';
 import type { FlagRequestRuntime } from '../flags/requestRuntime.js';
-import { readSuiteConfiguration, type SuiteConfiguration } from './suiteConfig.js';
+import { readSuiteForStartup, type SuiteConfiguration } from './suiteConfig.js';
 import { assertBuildEntries } from './apps.js';
 import { openSuiteIdentity } from '../auth/suiteIdentity.js';
-import { runSuiteGrantCommand } from './suiteGrant.js';
 import { createSuiteLinkCatalog, type SuiteLinkCatalog } from '../app/suiteLinks.js';
 import { suiteLinkHttp, type SuiteLinkHost } from '../auth/suiteLinkHttp.js';
 import { captureAppFlagCatalog } from '../flags/appCatalog.js';
@@ -49,8 +48,6 @@ import { nativeAccountEmailOf } from '../auth/authAccounts.js';
 import { captureSuitePlacementPolicy, createSuitePublicPlacement } from './suitePublicPlacement.js';
 import { webhookConfigOf } from '../serviceConnections.js';
 import { CONFIG_SECTIONS } from '../serviceConnections.js';
-
-const SUITE_USAGE = 'mistri suite <suite.json>';
 
 /* An App entry is loaded as `mistri serve --app <dir> --commands <file>` loads one: a source directory with the
    named module (or its commands.ts), and a `mistri build` with its own bundled entries, each still named, never
@@ -80,10 +77,10 @@ async function loadSuiteApp(deployment: SuiteConfiguration['apps'][number]): Pro
 }
 
 export async function startConfiguredSuite(file: string, environment: NodeJS.ProcessEnv = process.env) {
-  const config = await readSuiteConfiguration(file, environment);
-  if (config.tenantDomain) console.warn(tenantDomainAdvisory(config.tenantDomain));
-  if (config.experiments && !config.experiments.assignmentKey)
-    throw new Error('Experiment analytics requires an explicit dedicated assignmentKeyEnv key.');
+  return openSuite(await readSuiteForStartup(file, environment), environment);
+}
+
+async function openSuite(config: SuiteConfiguration, environment: NodeJS.ProcessEnv) {
   const placements = createSuitePublicPlacement(config);
   const consoleRegistration = config.console?.enabled ? consoleIdentityRegistration(config.basePath) : undefined;
   const addresses = {
@@ -662,18 +659,10 @@ export async function startConfiguredSuite(file: string, environment: NodeJS.Pro
   }
 }
 
-export async function runSuiteCommand(args: string[]): Promise<void> {
-  if (args[0] === 'grant' || args[0] === 'revoke') return runSuiteGrantCommand(args);
-  if (args.length === 1 && ['--help', '-h'].includes(args[0])) {
-    console.log(
-      `${SUITE_USAGE}\nServe a local suite with per-App authorization.\nUse suite grant|revoke <suite.json> --app <id> --subject <id> --revision <number> [--roles <roles>] [--actor <name>] for explicit operator grants. See the suites guide.`,
-    );
-    return;
-  }
-  if (args.length !== 1 || args[0].startsWith('-')) throw new Error(`Expected ${SUITE_USAGE}`);
+export async function serveConfiguredSuite(file: string, config: SuiteConfiguration): Promise<void> {
   let suite: Awaited<ReturnType<typeof startConfiguredSuite>>;
   try {
-    suite = await startConfiguredSuite(args[0]);
+    suite = await openSuite(config, process.env);
   } catch (error) {
     // A store behind its layout is the one refusal with a command to say.
     const { storesBehind, storesUpCommand } = await import('../stores/storesCli.js');
@@ -681,12 +670,12 @@ export async function runSuiteCommand(args: string[]): Promise<void> {
       registry: new Registry(),
       config: {} as never,
       schemas: [],
-      suite: args[0],
+      suite: file,
       sections: CONFIG_SECTIONS,
     });
     if (behind.length) {
       throw new Error(
-        `${(error as Error).message}\nStores behind their layout: ${behind.join('; ')}.\nBring them forward with: ${storesUpCommand({ suite: args[0] })}`,
+        `${(error as Error).message}\nStores behind their layout: ${behind.join('; ')}.\nBring them forward with: ${storesUpCommand({ suite: file })}`,
       );
     }
     throw error;
