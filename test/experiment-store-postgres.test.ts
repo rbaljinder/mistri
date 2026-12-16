@@ -531,13 +531,18 @@ test(
         await ingestion;
         await closing;
       }
-      const count = (
-        await admin.query(
+      // pg-pool removes idle clients from its list before their sockets finish
+      // closing. Wait for PostgreSQL to retire the sessions for this test role.
+      const deadline = performance.now() + 5000;
+      for (;;) {
+        const { rows } = await admin.query(
           "SELECT count(*)::integer AS count FROM pg_stat_activity WHERE usename=$1 AND application_name='mistri-experiments'",
           [role],
-        )
-      ).rows[0].count;
-      assert.equal(count, 0);
+        );
+        if (rows[0].count === 0) break;
+        if (performance.now() >= deadline) assert.fail(`Experiment sessions still open after close: ${rows[0].count}`);
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
     });
   },
 );
