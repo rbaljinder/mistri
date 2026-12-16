@@ -323,12 +323,27 @@ export function planCapabilities(request = '', loaded?: LoadedApp) {
       },
     ];
   });
+  // Emit fixed argument lists. Never interpolate request text, paths or App declarations into commands.
+  const nextSteps: { purpose: string; argv: string[] }[] = [];
+  if (request && matches.length) {
+    if (matches.some((item) => item.id === 'auth') && !loaded?.app.auth) {
+      nextSteps.push({
+        purpose: 'Preview staff sign-in changes without applying them',
+        argv: ['mistri', 'add', 'auth', '--dry-run', '--app', '.'],
+      });
+    }
+    if (matches.some((item) => item.id === 'workflows')) {
+      nextSteps.push({ purpose: 'Review the inputs for a workflow rehearsal', argv: ['mistri', 'simulate', '--help'] });
+    }
+    nextSteps.push({ purpose: 'Check the App and its declarations', argv: ['mistri', 'check', '--app', '.', '--brief'] });
+  }
   return {
     schemaVersion: 1,
     mistriVersion: runtimeVersion(),
     mode: request ? 'plan' : 'catalog',
     inspected: Boolean(loaded),
     matches,
+    ...(nextSteps.length ? { nextSteps } : {}),
     unmatched: clauses.filter((_, i) => !covered.has(i)),
   };
 }
@@ -350,5 +365,9 @@ export function renderPlan(plan: ReturnType<typeof planCapabilities>): string {
   if (!plan.matches.length) lines.push('', 'No matching built-ins found.');
   if (plan.unmatched.length)
     lines.push('', 'Check separately with mistri docs --search <words>:', ...plan.unmatched.map((s) => '  ' + JSON.stringify(s)));
+  if (plan.nextSteps?.length) {
+    lines.push('', 'Next steps from the trusted App directory');
+    for (const step of plan.nextSteps) lines.push('  ' + step.purpose, '    ' + step.argv.join(' '));
+  }
   return lines.join('\n') + '\n';
 }

@@ -60,6 +60,12 @@ Start with [what Mistri includes](/docs/builtins/). Ask the agent to name the bu
 
 > Add staff login. Inspect our App and read `npx @mistriwork/mistri docs sign-in` first. Show how you'll reuse our identity provider or Mistri's built-in accounts and sessions, keep staff details in our existing table and test which records each role can read. Explain any need for a new package, table or route before adding it.
 
+Newly scaffolded projects include `npm run plan -- "staff login"`. This offline
+lookup can suggest a dry run or a check. The JSON report exposes each suggested
+command as an argument array in `nextSteps`. Run it from the App directory
+after review. Add `--app .` only for a trusted App. If inspection fails, the
+CLI exits 1 and reports `app-path-missing` or `app-load-failed` in JSON.
+
 Use `mistri plan` (Preview) for short descriptions of the task. The observer MCP tool `plan` accepts `{ "request": "staff login" }`. An ACP session accepts `/plan staff login`. Both consult the installed catalog without loading the App.
 The same guide is available offline. In versions that include `builtins`, the CLI accepts `auth`, `authentication` and `login` as aliases for `sign-in`.
 
