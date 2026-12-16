@@ -1,8 +1,8 @@
+/** An HTTP host owns accepted requests through the handler's finally block,
+ * even if the socket has gone away. Only shutdown needs a promise to wait on. */
 import type { IncomingMessage, Server } from 'node:http';
 import { closeTenantServices } from './tenantRetirement.js';
 
-/** An HTTP host owns accepted requests through the handler's finally block,
- * even if the socket has gone away. Only shutdown needs a promise to wait on. */
 export class TenantHttpRequests {
   private readonly active = new Set<IncomingMessage>();
   private drained?: () => void;
