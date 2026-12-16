@@ -72,7 +72,7 @@ export interface AppMiddleware {
 
 export interface LoadedAppMiddleware {
   readonly file: string;
-  readonly middleware: AppMiddleware;
+  readonly middleware: AppMiddleware | readonly AppMiddleware[];
 }
 
 const MIDDLEWARE_KEYS = new Set(['match', 'timeout', 'handle']);
@@ -196,6 +196,17 @@ export async function loadAppMiddleware(
   if (!file) return undefined;
   const mod = await importer(file);
   const candidate = mod.default;
+  if (Array.isArray(candidate)) {
+    if (candidate.length === 0) throw new Error(`[middleware-file] ${file} must export at least one defineMiddleware handler.`);
+    // Copy before validation so later mutations to the module's export cannot change a loaded App.
+    const handlers = [...candidate];
+    for (const [index, handler] of handlers.entries()) {
+      if (!isAppMiddleware(handler)) {
+        throw new Error(`[middleware-file] ${file} default export at index ${index} must be made by defineMiddleware.`);
+      }
+    }
+    return { file, middleware: Object.freeze(handlers) };
+  }
   if (!isAppMiddleware(candidate)) {
     throw new Error(`[middleware-file] ${file} has no default export made by defineMiddleware: export default defineMiddleware({ … }).`);
   }

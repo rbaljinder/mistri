@@ -223,6 +223,31 @@ export default defineMiddleware({
 });
 ```
 
+To reuse handlers across Apps, export a nonempty array from `middleware.ts`.
+Each entry must come from `defineMiddleware`. For example, keep the edition
+header and the legacy URL mapping in separate handlers.
+
+```ts
+import { defineMiddleware } from '@mistriwork/mistri/commands';
+
+const legacy = defineMiddleware({
+  match: ['/old-guide'],
+  handle: ({ rewrite }) => rewrite('/guide'),
+});
+const edition = defineMiddleware({
+  match: ['/guide'],
+  handle: ({ header }) => header('X-Edition', 'current'),
+});
+
+export default [legacy, edition];
+```
+
+Handlers run in order. A rewrite changes the path used by subsequent matchers
+without restarting the chain. A skipped handler leaves the next one eligible.
+Each handler keeps its own timeout. Later writes to the same allowed header
+win. A response, redirect, error or timeout ends the chain. Per-route
+middleware still cannot rewrite the path.
+
 Short-circuit when needed with `return redirect('/maintenance', 307)`, `return rewrite('/alt-page')`, or `return respond(new Response(...))`.
 
 ## Enhanced redirects and rewrites
