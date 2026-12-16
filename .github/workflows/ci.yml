@@ -363,6 +363,21 @@ jobs:
           ./node_modules/.bin/mistri --db /tmp/demo.db 2>&1 | grep -q 'npx tablewalk'
           echo "the packed build is the current one"
 
+      - name: Try the exported Loaner Desk with the four runtime packages
+        run: |
+          node examples/loaner-desk/create.mjs "$RUNNER_TEMP/loaner-desk"
+          cd "$RUNNER_TEMP/loaner-desk"
+          npm install --save-exact /tmp/pack/mistriwork-{engine,ui,kit,mistri}-*.tgz
+          npm test
+          npm run prove-red
+          npm run seed
+          npm run check
+          export KIOSK_CALLBACK_SECRET="$(node -p "require('node:crypto').randomBytes(32).toString('hex')")"
+          npm run provision:kiosk
+          npm run check:kiosk
+          npm run draft
+          npm --prefix draft run check
+
   # Live multi-database adapter verification (MySQL 8, ClickHouse 24, and DuckDB/Parquet/CSV/JSONL).
   # Optional peer drivers (`mysql2`, `@duckdb/node-api`) are installed with `--no-save` only inside this job
   # so default installs keep zero extra driver bloat while every PR proves live multi-DB fidelity.

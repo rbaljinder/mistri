@@ -26,6 +26,9 @@ write('package.json', {
   scripts: {
     seed: 'node seed.mjs data/loans.db',
     check: 'mistri check --app app --config data/loans.db.json',
+    'provision:kiosk': 'mistri migrate stores up --app app --jobs app/jobs.ts --config data/loans.db.json',
+    'check:kiosk': 'mistri check --app app --jobs app/jobs.ts --config data/loans.db.json',
+    dev: 'mistri dev --app app --config data/loans.db.json --port 4746',
     start: 'mistri --app app --config data/loans.db.json --port 4746',
     test: 'node --import tsx --test tests/acceptance.test.ts',
     'prove-red': 'node --import tsx tests/prove-red.mjs',
@@ -49,5 +52,5 @@ for (const name of ['acceptance.test.ts', 'fixture.ts', 'return-kiosk.ts', 'prov
   writeFileSync(join(output, 'tests', name), source);
 }
 copyFileSync(new URL('README.md', import.meta.url), join(output, 'README.md'));
-writeFileSync(join(output, '.gitignore'), 'node_modules/\ndata/\n.env*\n');
+writeFileSync(join(output, '.gitignore'), 'node_modules/\ndata/\n.env*\n.mistri/\n*.tgz\n');
 console.log('Created', output, 'for Mistri', version, '— see README.md for the package and test commands.');
