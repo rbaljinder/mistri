@@ -259,7 +259,11 @@ duration. The analyzer reports `serverTimingByHttpDuration` for responses
 through 100 ms, over 100 through 500 ms, and over 500 ms.
 
 Compare `total` (server time through headers), `pool_app_read` (checkout, including
-connecting) and `db_app` (summed query waits). Auth measurements appear when
+connecting) and `db_app` (summed query waits). The `pool_app_read_admission` measurement
+covers the first part of checkout, before the driver is asked for a client.
+When it rises alongside checkout, inspect queue pressure. When checkout is
+high and admission stays low, inspect driver and connection setup times.
+Avoid subtracting percentiles across distributions. Auth measurements appear when
 available. These can overlap. Check sample counts before comparing percentiles.
 Missing total timing on a successful response fails a check. A missing pool or
 query measurement stays absent. Timing adds overhead, so repeat without it.

@@ -885,7 +885,8 @@ export class PgConnectionManager {
       throw new PoolBusy('write', 'queue_full');
     }
     const checkout = meter.begin();
-    const had = timing?.poolWait(`${this.timingLabel}-${role}`);
+    const timed = timing?.serverTimingOn() ? timing : undefined;
+    const had = timed?.poolWait(`${this.timingLabel}-${role}`);
     let client: PgClient;
     /* A person's checkout waits its turn in the manager's own line, and only
        then asks the driver, for a connection that is its: the line and the
@@ -894,12 +895,34 @@ export class PgConnectionManager {
     try {
       if (bounded) {
         const deadline = performance.now() + this.queueWaitMs;
-        place = await this.admissions[role].enter(this.queueWaitMs);
-        client = await this.connectWithin(pool, role, Math.max(1, deadline - performance.now()), () => {
-          const held = place;
-          place = undefined;
-          return held;
-        });
+        const admitted = timed?.poolWait(`${this.timingLabel}-${role}-admission`);
+        try {
+          place = await this.admissions[role].enter(this.queueWaitMs, signal);
+        } finally {
+          admitted?.();
+        }
+        // Cancellation can race a handoff from the previous owner.
+        if (signal?.aborted) throw new StatementStopped('cancelled');
+        const remaining = deadline - performance.now();
+        if (remaining <= 0) throw new PoolBusy(role, 'queue_timeout');
+        client = await this.connectWithin(
+          pool,
+          role,
+          Math.max(1, remaining),
+          () => {
+            const held = place;
+            place = undefined;
+            return held;
+          },
+          signal,
+        );
+        // A delayed event loop can settle the driver's promise ahead of its
+        // overdue timer. No statement has run, so this client is safe to reuse.
+        if (signal?.aborted || performance.now() >= deadline) {
+          client.release();
+          if (signal?.aborted) throw new StatementStopped('cancelled');
+          throw new PoolBusy(role, 'queue_timeout');
+        }
       } else client = await this.connectHeld(pool, role);
       had?.();
     } catch (error) {
@@ -912,7 +935,7 @@ export class PgConnectionManager {
         throw error;
       }
       const timedOut = ACQUISITION_TIMEOUT.test(error instanceof Error ? error.message : '');
-      checkout.failed(timedOut);
+      checkout.failed(error instanceof StatementStopped && error.reason === 'cancelled' ? 'cancelled' : timedOut);
       waiting?.fail('pool_timeout');
       waiting?.end();
       if (!bounded && timedOut) throw new PoolBusy('write', 'queue_timeout', error);
@@ -1098,7 +1121,8 @@ export class PgConnectionManager {
     pool: PgPool,
     role: 'read' | 'write',
     waitMs: number,
-    claimPlace?: () => (() => void) | undefined,
+    claimPlace: () => (() => void) | undefined,
+    signal?: AbortSignal,
   ): Promise<PgClient> {
     // Fast path: when pg-pool already has an idle backend ready and no limit hold is active,
     // `pool.connect()` resolves immediately on the microtask without allocating a libuv timer.
@@ -1110,14 +1134,26 @@ export class PgConnectionManager {
     return new Promise<PgClient>((resolve, reject) => {
       let over = false;
       let latePlace: (() => void) | undefined;
+      // A cancelled caller can leave now, but the driver's lease still owns
+      // the slot until it resolves or rejects. Never lend a late client to it.
       const timer = setTimeout(() => {
+        disarm?.();
         over = true;
-        latePlace = claimPlace?.();
+        latePlace = claimPlace();
         reject(new PoolBusy(role, 'queue_timeout'));
       }, waitMs);
+      const disarm =
+        signal &&
+        onCancel(signal, () => {
+          clearTimeout(timer);
+          over = true;
+          latePlace = claimPlace();
+          reject(new StatementStopped('cancelled'));
+        });
       connecting.then(
         (client) => {
           clearTimeout(timer);
+          disarm?.();
           if (over) {
             try {
               client.release();
@@ -1128,6 +1164,7 @@ export class PgConnectionManager {
         },
         (error) => {
           clearTimeout(timer);
+          disarm?.();
           if (over) latePlace?.();
           else reject(error);
         },

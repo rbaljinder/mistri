@@ -238,10 +238,12 @@ test('server timing cohorts report available samples without treating absent poo
     measured('total', 15, 'through100'),
     measured('total', 650, 'over500'),
     measured('pool_app_read', 275, 'over500'),
+    measured('pool_app_read_admission', 100, 'over500'),
     measured('db_app', 320, 'over500'),
   ]);
   assert.equal(result.bestRps, null);
   assert.equal(result.serverTimingByHttpDuration.over500.pool_app_read.p50Ms, 275);
+  assert.equal(result.serverTimingByHttpDuration.over500.pool_app_read_admission.p50Ms, 100);
   assert.equal(result.serverTimingByHttpDuration.over500.db_app.samples, 1);
   assert.equal(result.serverTimingByHttpDuration.through100.pool_app_read, undefined);
 });
@@ -262,7 +264,7 @@ test('Chirper tags pool, query and host measurements with the latency of their o
       return {shortCircuit:true, url:'data:text/javascript,'+encodeURIComponent(code)};
     }});
     const {recordTiming} = await import('./benchmarks/chirper/server-timing.js');
-    const res = {status:200,timings:{duration:612}, headers:{'Server-Timing':'total;dur=600, pool-app-read;dur=0;desc="n=1", db-app;dur=490.5;desc="flights=1", other;dur=12'}};
+    const res = {status:200,timings:{duration:612}, headers:{'Server-Timing':'total;dur=600, pool-app-read;dur=0;desc="n=1", pool-app-read-admission;dur=0;desc="n=1", db-app;dur=490.5;desc="flights=1", other;dur=12'}};
     recordTiming(res,'setup');
     recordTiming(res);
     recordTiming({...res,headers:{}});
@@ -274,6 +276,7 @@ test('Chirper tags pool, query and host measurements with the latency of their o
   assert.deepEqual(JSON.parse(output), [
     ['chirper_total', 600, 'over500'],
     ['chirper_pool_app_read', 0, 'over500'],
+    ['chirper_pool_app_read_admission', 0, 'over500'],
     ['chirper_db_app', 490.5, 'over500'],
     true,
     false,

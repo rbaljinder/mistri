@@ -5,7 +5,7 @@
  * a 503 with Retry-After — for a write, one that says it never began.
  */
 import assert from 'node:assert/strict';
-import { EventEmitter } from 'node:events';
+import { EventEmitter, getEventListeners } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -18,6 +18,7 @@ import {
   type PgResult,
 } from '../packages/engine/src/adapters/postgresPool.js';
 import { isPoolBusy, PoolBusy, POOL_BUSY_MESSAGE } from '../packages/engine/src/adapters/poolMetrics.js';
+import { StatementStopped, withCancellation } from '../packages/engine/src/adapters/statementControl.js';
 import { asBackgroundWork } from '../packages/engine/src/adapters/writeLanes.js';
 import { createApp } from './support/createApp.js';
 import { Registry } from '../packages/engine/src/server/connections.js';
@@ -80,6 +81,103 @@ function manager(options: { queueWaitMs?: number; queuePerConnection?: number } 
   );
   return { connections, pool: () => made[0] };
 }
+
+function gate() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+test('a driver checkout that outlasts its budget before timers run returns the unused client', async (t) => {
+  const { connections, pool } = manager({ queueWaitMs: 500 });
+  t.after(() => connections.close());
+  await connections.read();
+  let now = 100;
+  t.mock.method(performance, 'now', () => now);
+  const driver = pool();
+  const connect = driver.connect.bind(driver);
+  driver.connect = () => {
+    now += 501;
+    return connect();
+  };
+  await assert.rejects(
+    connections.withReadClient(async () => assert.fail('expired read ran')),
+    PoolBusy,
+  );
+  assert.equal(driver.leased, 0);
+  assert.equal(connections.stats()[0].timedOut, 1);
+  driver.connect = connect;
+  assert.equal(await connections.withReadClient(async () => 'ok'), 'ok');
+});
+
+for (const late of ['success', 'failure']) {
+  test(`cancelling during driver checkout keeps the admission slot until a late ${late}`, async (t) => {
+    const { connections, pool } = manager({ queueWaitMs: 5000 });
+    await connections.read();
+    const opening = gate();
+    const started = gate();
+    const hold = gate();
+    const driver = pool();
+    const connect = driver.connect.bind(driver);
+    let attempts = 0;
+    driver.connect = async () => {
+      if (++attempts === 2) {
+        started.resolve();
+        await opening.promise;
+        if (late === 'failure') throw new Error('late refusal');
+      }
+      return connect();
+    };
+    const first = connections.withReadClient(async () => hold.promise);
+    t.after(async () => {
+      opening.resolve();
+      hold.resolve();
+      await first;
+      await connections.close();
+    });
+    const controller = new AbortController();
+    const cancelled = withCancellation(controller.signal, () =>
+      connections.withReadClient(async () => assert.fail('cancelled callback ran')),
+    );
+    const refused = assert.rejects(cancelled, StatementStopped);
+    await started.promise;
+    controller.abort();
+    await refused;
+    const next = connections.withReadClient(async () => 'ok');
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(attempts, 2, 'no third checkout while the second is in flight');
+    opening.resolve();
+    assert.equal(await next, 'ok');
+    assert.equal(driver.leased, 1, 'only the first lease remains');
+    assert.equal(driver.queue.length, 0);
+    assert.equal(connections.stats()[0].failed, 0);
+    assert.equal(getEventListeners(controller.signal, 'abort').length, 0);
+  });
+}
+
+test('a cancelled read leaves a full queue before any connection becomes available', async (t) => {
+  const { connections } = manager({ queueWaitMs: 5000, queuePerConnection: 1 });
+  const held = gate();
+  const running = [1, 2].map(() => connections.withReadClient(async () => held.promise));
+  t.after(async () => {
+    held.resolve();
+    await Promise.all(running);
+    await connections.close();
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  const controller = new AbortController();
+  const cancelled = withCancellation(controller.signal, () => connections.withReadClient(async () => assert.fail('cancelled read ran')));
+  const refused = assert.rejects(cancelled, StatementStopped);
+  await new Promise((resolve) => setImmediate(resolve));
+  controller.abort();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(connections.stats()[0].waiting, 0);
+  await refused;
+  assert.equal(getEventListeners(controller.signal, 'abort').length, 0);
+  assert.equal(connections.stats()[0].timedOut, 0);
+});
 
 test('a full pool refuses a checkout at its queue-wait budget, long before the driver would', async () => {
   const { connections } = manager({ queueWaitMs: 50 });

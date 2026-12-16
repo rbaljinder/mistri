@@ -20,6 +20,7 @@
  *   `query`, the one place every statement and batch of either pool crosses.
  * - `pool-<label>`: time spent waiting for a connection, which includes
  *   dialling one when the pool had none idle.
+ * - `pool-<label>-admission`: the portion before asking the PostgreSQL driver for a client.
  * - `auth`: time resolving the session.
  * - `cpu`: the process's CPU over the request. Approximate: under concurrency
  *   it includes whatever else the process ran meanwhile.

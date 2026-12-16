@@ -52,7 +52,7 @@ for await (const line of rl) {
   if (type !== 'Point') continue;
   // Dropped iterations may lack the scenario's request tags.
   if (data.tags?.phase !== 'load' && !(metric === 'dropped_iterations' && !data.tags?.phase)) continue;
-  if (/^chirper_(total|pool_app_read|pool_app_write|db_app|pool_auth|db_auth|auth)$/.test(metric)) {
+  if (/^chirper_(total|pool_app_read(?:_admission)?|pool_app_write|db_app|pool_auth|db_auth|auth)$/.test(metric)) {
     if (!Number.isFinite(data.value) || data.value < 0) throw new Error('Invalid server timing');
     const cohort = data.tags.cohort;
     if (!['through100', 'over100to500', 'over500'].includes(cohort)) throw new Error('Unknown server timing cohort');

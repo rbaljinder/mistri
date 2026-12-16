@@ -129,8 +129,8 @@ export interface PoolRoleStats {
 export interface PoolCheckout {
   /** The connection arrived. The returned function gives it back. */
   acquired(): () => void;
-  /** The checkout failed; `timedOut` when the driver gave up waiting for a connection. */
-  failed(timedOut: boolean): void;
+  /** True for timeout, false for driver failure. Cancellation only records the caller's wait. */
+  failed(outcome: boolean | 'cancelled'): void;
 }
 
 function record(buckets: number[], ms: number): void {
@@ -205,14 +205,15 @@ export class PoolMeter {
           record(this.holds, this.now() - at);
         };
       },
-      failed: (timedOut: boolean) => {
+      failed: (outcome: boolean | 'cancelled') => {
         if (settled) return;
         settled = true;
         this.pending -= 1;
         const at = this.now();
         // A checkout that timed out waited longest of all; it is the sample that matters most.
         record(this.waits, at - started);
-        if (timedOut) {
+        if (outcome === 'cancelled') return;
+        if (outcome) {
           this.timeouts += 1;
           this.lastTimeoutAt = at;
         } else this.failures += 1;

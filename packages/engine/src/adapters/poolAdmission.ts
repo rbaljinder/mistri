@@ -47,6 +47,7 @@
  * with everything else before.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { StatementStopped } from './statementControl.js';
 import { PoolBusy, recordPoolRefusal, recordPoolWait } from './poolMetrics.js';
 
 /** Lazy client-disconnect observer so the hot unqueued path allocates neither an AbortController nor a socket listener. */
@@ -120,10 +121,11 @@ export function admitTenant(tenant: string | undefined): void {
 
 interface Waiter {
   readonly resolve: (release: () => void) => void;
-  readonly reject: (error: PoolBusy) => void;
+  readonly reject: (error: PoolBusy | StatementStopped) => void;
   readonly retryAttempt: number;
   readonly tenant?: string;
   readonly enteredAt: number;
+  readonly waitMs: number;
   timer?: ReturnType<typeof setTimeout>;
   cleanup?: () => void;
 }
@@ -196,8 +198,10 @@ export class PoolAdmission {
    * A place among the pool's connections, now or at this checkout's turn:
    * call the returned function to give it back. Refused with PoolBusy past
    * the line's bounds, once `waitMs` is spent, or when the caller disconnects.
+   * A caller cancelling its own read gets StatementStopped.
    */
-  enter(waitMs: number): Promise<() => void> {
+  enter(waitMs: number, readSignal?: AbortSignal): Promise<() => void> {
+    if (readSignal?.aborted) return Promise.reject(new StatementStopped('cancelled'));
     const store = admissions.getStore();
     const signal = store?.signal;
     const disconnect = store?.disconnect;
@@ -226,38 +230,32 @@ export class PoolAdmission {
     if (tenant && tenantHeld >= Math.max(1, Math.floor(this.most * 0.75))) return full('tenant_cap');
     if (this.waiting >= this.most && !this.turnAwayLongest(key, held, tenant, tenantHeld)) return full('queue_full');
     return new Promise<() => void>((resolve, reject) => {
-      const waiter: Waiter = { resolve, reject, retryAttempt, ...(tenant ? { tenant } : {}), enteredAt: Date.now() };
-      const onAbort = () => {
+      const waiter: Waiter = { resolve, reject, retryAttempt, ...(tenant ? { tenant } : {}), enteredAt: performance.now(), waitMs };
+      const withdraw = () => {
+        // Removing a listener cannot cancel an EventEmitter dispatch already in progress.
+        if (!this.leave(key, waiter)) return;
         clearTimeout(waiter.timer);
-        waiter.cleanup = undefined;
-        this.leave(key, waiter);
-        recordPoolRefusal(this.role, 'queue_timeout');
-        reject(new PoolBusy(this.role, 'queue_timeout'));
+        waiter.cleanup?.();
+        if (readSignal?.aborted) reject(new StatementStopped('cancelled'));
+        else {
+          recordPoolRefusal(this.role, 'queue_timeout');
+          reject(new PoolBusy(this.role, 'queue_timeout'));
+        }
       };
       const onClose = () => {
-        if (!disconnect!.writableEnded) onAbort();
+        if (!disconnect!.writableEnded) withdraw();
       };
-      if (signal && disconnect) {
-        signal.addEventListener('abort', onAbort, { once: true });
-        disconnect.once('close', onClose);
+      if (signal || readSignal || disconnect) {
+        signal?.addEventListener('abort', withdraw, { once: true });
+        if (readSignal !== signal) readSignal?.addEventListener('abort', withdraw, { once: true });
+        disconnect?.once('close', onClose);
         waiter.cleanup = () => {
-          signal.removeEventListener('abort', onAbort);
-          disconnect.off('close', onClose);
+          signal?.removeEventListener('abort', withdraw);
+          if (readSignal !== signal) readSignal?.removeEventListener('abort', withdraw);
+          disconnect?.off('close', onClose);
         };
-      } else if (signal) {
-        signal.addEventListener('abort', onAbort, { once: true });
-        waiter.cleanup = () => signal.removeEventListener('abort', onAbort);
-      } else if (disconnect) {
-        disconnect.once('close', onClose);
-        waiter.cleanup = () => disconnect.off('close', onClose);
       }
-      waiter.timer = setTimeout(() => {
-        waiter.cleanup?.();
-        waiter.cleanup = undefined;
-        this.leave(key, waiter);
-        recordPoolRefusal(this.role, 'queue_timeout');
-        reject(new PoolBusy(this.role, 'queue_timeout'));
-      }, waitMs);
+      waiter.timer = setTimeout(withdraw, waitMs);
       waiter.timer.unref?.();
       const line = this.lines.get(key);
       if (line) line.push(waiter);
@@ -297,12 +295,18 @@ export class PoolAdmission {
       if (line.length) this.lines.set(key, line);
       this.waiting -= 1;
       this.bumpTenant(waiter.tenant, -1);
-      this.inUse += 1;
-      this.bumpTenantInUse(waiter.tenant, 1);
       clearTimeout(waiter.timer);
       waiter.cleanup?.();
       waiter.cleanup = undefined;
-      const waitedMs = Date.now() - waiter.enteredAt;
+      // A release can run in a microtask before the expired timer gets its turn.
+      const waitedMs = performance.now() - waiter.enteredAt;
+      if (waitedMs >= waiter.waitMs) {
+        recordPoolRefusal(this.role, 'queue_timeout');
+        waiter.reject(new PoolBusy(this.role, 'queue_timeout'));
+        continue;
+      }
+      this.inUse += 1;
+      this.bumpTenantInUse(waiter.tenant, 1);
       recordPoolWait(this.role, waitedMs > 0 ? waitedMs / 1000 : 0);
       waiter.resolve(this.place(waiter.tenant));
     }
@@ -334,14 +338,15 @@ export class PoolAdmission {
     else this.tenantInUse.delete(tenant);
   }
 
-  private leave(key: string, waiter: Waiter): void {
+  private leave(key: string, waiter: Waiter): boolean {
     const line = this.lines.get(key);
     const at = line?.indexOf(waiter) ?? -1;
-    if (!line || at < 0) return;
+    if (!line || at < 0) return false;
     line.splice(at, 1);
     this.waiting -= 1;
     this.bumpTenant(waiter.tenant, -1);
     if (!line.length) this.lines.delete(key);
+    return true;
   }
 
   /** At a full line, refuse the longest other account's (or heaviest over-represented tenant's) newest retry/waiter. */
