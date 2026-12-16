@@ -13,7 +13,8 @@ const usage = `mistri simulate <module.ts> --workflow <export> --scenario <file.
 Run one trusted workflow with fixture commands and calls (Preview).
 Only load trusted code. See mistri docs workflows for a scenario.`;
 
-type Step = { advance: number } | { approve: string } | { deny: string };
+type Replacements = { commands?: Record<string, unknown>; calls?: Record<string, unknown> };
+type Step = { advance: number } | { approve: string } | { deny: string } | { retry: Replacements } | { cancel: true };
 export interface Simulation {
   module: string;
   workflow: string;
@@ -89,7 +90,13 @@ async function simulate(module: string, workflow: string, scenario: unknown) {
       group.push({ advance: step.advance });
     else if (typeof step.approve === 'string' && step.approve) group.push({ approve: step.approve });
     else if (typeof step.deny === 'string' && step.deny) group.push({ deny: step.deny });
-    else throw Error('Use advance in milliseconds, approve or deny with a step name, or restart (up to ten times).');
+    else if (step.cancel === true) group.push({ cancel: true });
+    else if (
+      object(step.retry) &&
+      Object.entries(step.retry).every(([key, value]) => (key === 'commands' || key === 'calls') && object(value))
+    ) {
+      group.push({ retry: step.retry });
+    } else throw Error('Use advance, approve, deny, cancel, retry with fixture maps, or restart (up to ten times).');
   }
   const dir = mkdtempSync(join(tmpdir(), 'mistri-simulate-'));
   const database = join(dir, 'simulation.db');
@@ -97,6 +104,9 @@ async function simulate(module: string, workflow: string, scenario: unknown) {
   try {
     writeFileSync(database, '', { flag: 'wx' });
     provisionSqliteWorkflowStore(database);
+    // Each worker receives the fixture updates from preceding segments only.
+    const commands = Object.assign(Object.create(null), scenario.commands);
+    const calls = Object.assign(Object.create(null), scenario.calls);
     for (const steps of segments) {
       const segment = await runSegment({
         module,
@@ -106,10 +116,15 @@ async function simulate(module: string, workflow: string, scenario: unknown) {
         time: frames.at(-1)?.time ?? Date.parse(scenario.start),
         restart: frames.length > 0,
         event: scenario.event,
-        commands: (scenario.commands ?? {}) as Record<string, unknown>,
-        calls: (scenario.calls ?? {}) as Record<string, unknown>,
+        commands,
+        calls,
       });
       frames.push(...segment);
+      for (const step of steps)
+        if ('retry' in step) {
+          Object.assign(commands, step.retry.commands);
+          Object.assign(calls, step.retry.calls);
+        }
     }
     return { schemaVersion: 1, workflow, frames };
   } finally {

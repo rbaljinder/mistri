@@ -33,12 +33,14 @@ async function run(input: Simulation) {
     return result;
   };
   try {
+    const commands = fixtures(input.commands, '');
+    const calls = fixtures(input.calls, 'call:');
     const driver = await createWorkflowDriver({
       workflow: workflows,
       store,
       start: input.time,
-      commands: fixtures(input.commands, ''),
-      calls: fixtures(input.calls, 'call:'),
+      commands,
+      calls,
     });
     const frames: Frame[] = [];
     async function snapshot(action: string) {
@@ -58,6 +60,14 @@ async function run(input: Simulation) {
       if ('advance' in step) {
         if (!Number.isFinite(new Date(driver.now() + step.advance).getTime())) throw Error();
         await driver.advance(step.advance);
+      } else if ('retry' in step) {
+        if (instance.state !== 'failed') throw Error();
+        Object.assign(commands, fixtures(step.retry.commands ?? {}, ''));
+        Object.assign(calls, fixtures(step.retry.calls ?? {}, 'call:'));
+        await driver.retry(instance.id, 'simulation');
+      } else if ('cancel' in step) {
+        if (instance.state !== 'waiting' && instance.state !== 'running') throw Error();
+        await driver.cancel(instance.id, 'simulation');
       } else {
         const name = 'approve' in step ? step.approve : step.deny;
         if (instance.state !== 'waiting' || instance.currentStep !== name || instance.waitEvent !== WORKFLOW_APPROVAL_SIGNAL + '@1')

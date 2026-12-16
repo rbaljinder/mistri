@@ -59,6 +59,28 @@ Run `npx @mistriwork/mistri simulate late-fees.ts --workflow lateFees --scenario
 
 For an approval checkpoint named `review`, try `{ "approve": "review" }` or `{ "deny": "review" }` in separate scenarios. Use `advance` in milliseconds to test a timeout. Decisions simulate the outcome only. Test reviewer permissions through the App.
 
+### Rehearse failure and recovery
+
+Leave a command fixture out of `commands` to cause a refusal. Supply it
+only when retrying the failed instance. For example, if the command
+`publishInvoice` follows an approval, use these scenario steps.
+
+```json
+[
+  { "approve": "review" },
+  { "restart": true },
+  { "retry": { "commands": { "publishInvoice": { "ok": true } } } },
+  { "restart": true }
+]
+```
+
+The retry uses the recorded approval and completed steps. Updated command
+and call fixtures remain available on subsequent restarts. A retry requires
+a failed instance. To test cancellation during a wait, use
+`{ "cancel": true }` and advance beyond the original deadline. A final
+cancelled or failed state returns exit code 1 so CI can distinguish it
+from a waiting or completed run.
+
 Only load trusted modules. They execute local code. The simulator uses the workflow driver with JSON results from `commands` and `calls`, keyed by command or connection name. It never starts delivery workers. Missing fixtures fail the corresponding step. A guard blocks ordinary TCP, UDP and fetch sends, but the worker is not a security sandbox. Use up to 100 steps and ten restarts per scenario.
 
 ## Related
