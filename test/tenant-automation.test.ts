@@ -466,7 +466,6 @@ async function enroll(t: TestContext, lab: Lab, module: JobModule, which = app) 
   return enrollment;
 }
 
-/* The host's clock: on a minute's first second, an hour back, so one slot is due and the next is a minute off. */
 /* A second before a minute: a fresh store's first slot is the next one (jobHost.ts), which the first ticks reach. */
 const clockOf = () => ({ now: Math.floor((Date.now() - HOUR) / 60_000) * 60_000 - 1_000 });
 async function hostOf(t: TestContext, enrollment: TenantEnrollment<Request>, clock: { now: number }) {
@@ -518,15 +517,18 @@ for (const { dialect, skip } of ENGINES)
     test("a job at times per tenant runs once for each active tenant, each in its own tenant; the platform's runs once and sees none", async (t) => {
       const lab = await openLab(t, dialect, timed);
       await setStatus(lab, 'west', 'suspended');
+      // Exercise a minute shared with the built-in retention job, due daily at 04:41 UTC.
+      const yesterday = Math.floor(Date.now() / (24 * HOUR)) * 24 * HOUR - 24 * HOUR;
       const enrollment = await enroll(t, lab, timed),
-        clock = clockOf(),
+        clock = { now: yesterday + 4 * HOUR + 41 * 60_000 - 1_000 },
         host = await hostOf(t, enrollment, clock);
+      const appRuns = () => lab.rows(`SELECT job, state, provenance_json FROM "${JOB_TABLES.job}" WHERE job <> 'mistri-retention'`);
       await until(host, clock, async () => {
-        const rows = await jobsOf(lab);
+        const rows = await appRuns();
         return rows.length === 3 && rows.every((row) => row.state === 'succeeded');
       });
       // One run each for north and south, none for the suspended west, and one on the platform.
-      const runs = (await lab.rows(`SELECT job, provenance_json FROM "${JOB_TABLES.job}"`))
+      const runs = (await appRuns())
         .map((row) => [String(row.job), JSON.parse(String(row.provenance_json)).tenantId ?? null] as const)
         .sort();
       assert.deepEqual(runs, [
@@ -548,7 +550,7 @@ for (const { dialect, skip } of ENGINES)
       await host.tick();
       clock.now += 1_000;
       await host.tick();
-      assert.equal((await jobsOf(lab)).length, 3);
+      assert.equal((await appRuns()).length, 3);
     });
 
     test("a job on each tenant's zone runs at each tenant's own six in the morning: the zone its profile names, else the App's", async (t) => {
