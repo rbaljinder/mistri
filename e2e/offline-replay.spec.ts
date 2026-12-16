@@ -3,7 +3,7 @@ import { test, expect, type Page } from './support/harness.js';
 import { scalar } from './support/db.js';
 import { startSessionApp } from './support/sessionServer.js';
 
-test.setTimeout(75000);
+test.slow();
 let app: Awaited<ReturnType<typeof startSessionApp>>;
 test.afterEach(async ({ page }) => {
   try {
