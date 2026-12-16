@@ -21,6 +21,15 @@ exit 4). An App that uses a
 (`preview: This App uses Preview features (flags, experiments). …`), which
 fails nothing.
 
+## Publish check findings to a code viewer
+
+Run `mistri check --app ./my-app --sarif > mistri.sarif` from the repository
+root so source locations resolve against your checkout. Configure the report
+upload step to run even if the check fails. The report preserves finding
+codes, severity, source positions, suggested fixes and documentation links.
+Findings without a source file remain in the report. Use one run per file.
+`--watch`, `--json` and `--brief` cannot be combined with `--sarif`.
+
 ## Steps and exit codes
 
 | Exit | Step | What it does |

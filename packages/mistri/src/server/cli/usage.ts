@@ -360,7 +360,7 @@ Checking an App while authoring it — the one command of the loop:
                   [--no-index-check] [--no-query-check]
                   [--pending [--pending-on <url>] [--migrations <dir>] [--history-table <name>]]
                   [--schema-file [<schema.sql>] [--dev-url <url>]]
-                  [--deploy [--target <cloudflare|cloudrun|ecs>] [--replicas <n>] [--workers <n|auto>] [--connection-limit <n>] [--cpus <n>] [--strict-migrations]] [--watch] [--json | --brief]
+                  [--deploy [--target <cloudflare|cloudrun|ecs>] [--replicas <n>] [--workers <n|auto>] [--connection-limit <n>] [--cpus <n>] [--strict-migrations]] [--watch] [--json | --brief | --sarif]
 
   Three or four steps, each with its own verdict line. Schema types: regenerates
   the App's mistri-schema.d.ts from the database when it has drifted (a
@@ -435,7 +435,8 @@ Checking an App while authoring it — the one command of the loop:
   --strict-migrations makes the rest fail. --json prints one JSON
   document instead of the lines (schema/check.schema.json): every finding
   of every step with its code, file, line, column, definition path and fix,
-  for an agent; the exit code is the same. --brief prints one line per
+  for an agent. --sarif prints a SARIF 2.1.0 document for CI or an editor.
+  Both preserve the exit code. --brief prints one line per
   problem, "code file:line message — fix: …", and one "preview-feature
   (info)" line naming the Preview features the App uses; repeated warnings
   are a line a code and resource with a count (--warnings lists each).

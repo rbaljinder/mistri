@@ -105,6 +105,7 @@ import {
   type CheckReport,
   type ScratchCopy,
 } from './checkReport.js';
+import { checkSarif } from './checkSarif.js';
 export { briefLines, splitWarnings, warningKind, warningSummary } from './checkReport.js';
 import { parseCheckArgs, runCheckWatch } from './checkArgs.js';
 import { runAuditAndBaselineSteps, runCatalogInspectionSteps, runComponentsCheckStep, runDeployCheckStep } from './checkAnalysisSteps.js';
@@ -122,16 +123,19 @@ export async function runCheck(
   tap?: (report: { steps: Array<{ step: string; lines?: string[] }> }) => void,
   watchSignal?: AbortSignal,
 ): Promise<number> {
-  if (argv.includes('--watch') && !argv.includes('--help') && !argv.includes('-h')) {
+  const help = argv.includes('--help') || argv.includes('-h');
+  const sarif = argv.includes('--sarif');
+  if (sarif && !help && ['--watch', '--json', '--brief'].some((flag) => argv.includes(flag))) {
+    console.error('mistri check: --sarif produces a single report and cannot be combined with --watch, --json or --brief.');
+    return CHECK_EXIT.couldNotCheck;
+  }
+  if (argv.includes('--watch') && !help) {
     return runCheckWatch(argv, write, (passArgv) => runCheck(passArgv, write, tap), watchSignal);
   }
 
   const brief = argv.includes('--brief');
-  if (!(argv.includes('--json') || brief) || argv.includes('--help') || argv.includes('-h'))
-    return runSteps(
-      argv.filter((arg) => arg !== '--json' && arg !== '--brief'),
-      write,
-    );
+  const args = argv.filter((arg) => arg !== '--json' && arg !== '--brief' && arg !== '--sarif');
+  if (!(argv.includes('--json') || brief || sarif) || help) return runSteps(args, write);
   const started = performance.now();
   /* A refusal to check is said on stderr; as JSON it is the one problem. */
   const refused: string[] = [];
@@ -143,7 +147,7 @@ export async function runCheck(
   let code: number;
   try {
     code = await runSteps(
-      argv.filter((arg) => arg !== '--json' && arg !== '--brief'),
+      args,
       () => {},
       (made) => {
         report = made;
@@ -171,7 +175,8 @@ export async function runCheck(
   };
   tap?.(report);
   const printed = { ...report, steps: report.steps.map(({ lines: _lines, ...step }) => step) };
-  if (brief && !argv.includes('--json')) for (const line of briefLines(report, { all: argv.includes('--warnings') })) write(line);
+  if (sarif) write(JSON.stringify(checkSarif(report), null, 2));
+  else if (brief && !argv.includes('--json')) for (const line of briefLines(report, { all: argv.includes('--warnings') })) write(line);
   else write(JSON.stringify(printed, null, 2));
   return code;
 }
