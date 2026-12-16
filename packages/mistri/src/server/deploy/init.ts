@@ -15,6 +15,7 @@ const PLATFORM_SECRETS = ['BETTER_AUTH_SECRET'];
 /** Keys the server reads for features an App may not use (the support audit, forms, integrations, timing's process entry): handed on when the Worker holds them. */
 const OPTIONAL_SECRETS = [
   'MISTRI_AUDIT_KEY',
+  'MISTRI_AUDIT_KEY_PREVIOUS',
   'MISTRI_FORM_KEY',
   'MISTRI_FORM_KEY_PREVIOUS',
   'MISTRI_SECRETS_KEY',

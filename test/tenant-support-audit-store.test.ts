@@ -406,6 +406,39 @@ test('the reserved names are runtime state, never an App resource', () => {
 /* ---------- the matrix ---------- */
 
 for (const { dialect, skip } of TENANT_DIALECTS) {
+  test(`[${dialect}] rotation preserves the signing key of open sessions and signs new sessions with the primary`, { skip }, async (t) => {
+    const engine = await seeded(dialect);
+    t.after(() => engine.close());
+    const primary = SECRET + '-new';
+    const rotated = supportAuditKey(primary, SECRET);
+    await attested(engine, rotated);
+    await withAudit(
+      engine,
+      async (audit) => {
+        await audit.append('support-1', exit());
+        await audit.open(session('support-2'), entry('open'));
+        await audit.append('support-2', read());
+      },
+      rotated,
+    );
+
+    const history = { version: 1, sessions: 2, entries: 6, failed: [] };
+    assert.deepEqual(await verifyAll(engine, rotated), history);
+    // The original key still attests the store and the completed old session.
+    // A process missing the new key cannot extend a new session.
+    const original = supportAuditKey(SECRET, '');
+    assert.deepEqual(await verifyAll(engine, original), { ...history, failed: ['support-2'] });
+    await assert.rejects(
+      withAudit(engine, (audit) => audit.append('support-2', exit()), original),
+      denied,
+    );
+    // Metadata stays bound to the provisioning key even after the old session closed.
+    await assert.rejects(attested(engine, supportAuditKey(primary, '')), denied);
+    assert.deepEqual(await verifyAll(engine, rotated), history);
+    await withAudit(engine, (audit) => audit.append('support-2', exit()), rotated);
+    assert.deepEqual(await verifyAll(engine, rotated), { ...history, entries: 7 });
+  });
+
   test(`[${dialect}] provisioning is explicit, idempotent, and needs the tenant store`, { skip }, async () => {
     const bare = await openTenantEngine(dialect, SETUP);
     try {

@@ -287,7 +287,7 @@ export function deployFindings(input: DeployInput): DeployFinding[] {
       fix: 'Generate one once with `openssl rand -base64 32` and expose it as MISTRI_SECRETS_KEY to every instance.',
     });
   }
-  for (const previousVar of ['MISTRI_SECRETS_KEY_PREVIOUS', 'MISTRI_FORM_KEY_PREVIOUS'] as const) {
+  for (const previousVar of ['MISTRI_SECRETS_KEY_PREVIOUS', 'MISTRI_FORM_KEY_PREVIOUS', 'MISTRI_AUDIT_KEY_PREVIOUS'] as const) {
     if (env[previousVar]?.trim()) {
       try {
         parsePreviousKeys(env[previousVar], previousVar);
@@ -296,7 +296,10 @@ export function deployFindings(input: DeployInput): DeployFinding[] {
           code: 'deploy-invalid-previous-key',
           severity: 'error',
           message: (error as Error).message,
-          fix: `List retired keys comma-separated in ${previousVar} (each at least 32 bytes), and unset it once rotation completes.`,
+          fix:
+            previousVar === 'MISTRI_AUDIT_KEY_PREVIOUS'
+              ? 'List up to eight previous audit keys in MISTRI_AUDIT_KEY_PREVIOUS, comma-separated and each at least 32 bytes. Retain the provisioning key and all session signing keys.'
+              : `List retired keys comma-separated in ${previousVar} (each at least 32 bytes), and unset it once rotation completes.`,
         });
       }
     }

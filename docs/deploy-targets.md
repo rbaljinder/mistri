@@ -169,6 +169,7 @@ entrypoint maps it (G6, 0.9.6).
 | `MISTRI_TRUST_PROXY_HOPS` | `1` on Cloud Run, whose front end has no nameable address; `MISTRI_TRUST_PROXY_CLOUDFLARE=1` behind Cloudflare alone |
 | `BETTER_AUTH_SECRET` | 32+ characters, from the platform's secret store |
 | `MISTRI_AUDIT_KEY` | a tenant App with support access: 32+ bytes, apart from `BETTER_AUTH_SECRET`, kept for good (the support audit's past is verified with it) |
+| `MISTRI_AUDIT_KEY_PREVIOUS` | prior support audit keys, including the original provisioning key after rotation ([procedure](../site/src/content/docs/docs/build-and-deploy.md#the-audit-key)) |
 | `APP_DB_PASSWORD` etc. | referenced from `mistri.json` |
 | `MISTRI_S3_ACCESS_KEY_ID`, `_SECRET_ACCESS_KEY` | when files go to a bucket and the platform gives no role (an ECS task role, or EC2's with `MISTRI_S3_INSTANCE_ROLE=1`, is read instead: G3, 0.9.7) |
 | `MISTRI_DRAIN_DELAY`, `MISTRI_SHUTDOWN_GRACE` | seconds; see Shutdown (G5, 0.9.7) |

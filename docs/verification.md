@@ -89,7 +89,10 @@ a coordinated restore with your own stores and keys.
 3. Resume deliveries against a test receiver. Redrive one interrupted job,
    repeat its callback and verify one business effect. Keep receipts for the
    entire retry window. Record elapsed time and the newest recovered commit.
-4. For a support audit key change, end active sessions and retain the verified
+4. For a change of primary audit key, retain the provisioning and prior
+   signing keys in `MISTRI_AUDIT_KEY_PREVIOUS`. Verify both old and new
+   sessions and check that the failure list is empty. To retire the old keys
+   from the running system, end active sessions and retain the verified
    archive and separately protected old key. Verify the archive under that
    key, provision a fresh store under the new key, and verify both histories.
    These chains are independent. See [key management](../site/src/content/docs/docs/build-and-deploy.md).

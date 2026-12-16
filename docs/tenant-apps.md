@@ -455,9 +455,9 @@ MISTRI_ACCOUNT_PASSWORD=… mistri tenant grant ops@lender.example --roles manag
 - **`MISTRI_AUDIT_KEY`, kept for good.** With support access, the support
   audit is sealed with this key (32 bytes or more, apart from
   `BETTER_AUTH_SECRET`), and provisioning and every start need it. Keep it in
-  the platform's secret store beside the database's backups: a lost key leaves
-  the audit's past unverifiable, and revoking a membership refuses until the
-  key it was provisioned with is set again.
+  the platform's secret store. When changing the primary, retain the
+  provisioning key and earlier session signing keys in
+  `MISTRI_AUDIT_KEY_PREVIOUS`. See [audit key rotation](../site/src/content/docs/docs/build-and-deploy.md#the-audit-key).
 - **The first boot.** A new store has no platform row, no tenant and no
   membership, so nobody can sign in to anything. `mistri tenant init` opens
   the platform realm and puts the named tenants; `mistri tenant grant`

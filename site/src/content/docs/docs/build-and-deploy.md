@@ -324,9 +324,15 @@ Take this backup before `mistri migrate stores up`: a step has no reverse. To go
 
 `MISTRI_AUDIT_KEY` (32 bytes or more, apart from `BETTER_AUTH_SECRET`) seals only a tenant App's support audit, the chained record of what an operator did inside a tenant. It is not used by sign-in or any other store.
 
-- **There is no rotation.** A store is provisioned under one key and verified only with it; starting with another is refused ("A new key needs a new support audit store"), and so is revoking a support membership.
-- **To change the key**, keep the old store and the old key together as an archive (`verifyPostgresSupportAudit` or `verifySqliteSupportAudit`, from `@mistriwork/mistri/maintenance`, check the old chain with the old key), then provision a new support audit store under the new one. The old and new chains are not linked.
-- **A lost key** cannot be recovered: the audit's past is unverifiable, though its rows still read. Treat the old store as unverified evidence, and provision a new store and key to carry on.
+To change the primary key on the same store, use `MISTRI_AUDIT_KEY_PREVIOUS`. This is a comma-separated list of up to eight distinct keys, each at least 32 UTF-8 bytes. Use keys without commas or surrounding whitespace. Keep every key in your secret manager and available for restores.
+
+1. Before switching, give all processes the old and new keys. Keep the original primary and include the incoming key in the previous-key list during a rolling deployment. Include the keys for earlier sessions too. Check that existing deployment manifests forward both secret names.
+2. Set the new primary on each instance and move the original primary to the previous-key list. New support sessions use the primary. Existing sessions continue signing with the key that opened them.
+3. Run `verifyPostgresSupportAudit` or `verifySqliteSupportAudit` from `@mistriwork/mistri/maintenance` with the full key set. Check that the report's `failed` list is empty. Keep both keys available during rollback too.
+
+The store remains bound to its original provisioning key. Omitting it prevents startup. Omitting a later signing key can leave startup working while sessions signed with that key fail verification. Changing the primary does not re-sign history. To retire keys completely, close active sessions, verify and preserve the old store with separately secured keys, then provision a new store. The two histories are independent.
+
+**A lost key** cannot be recovered. Sessions signed with it can no longer be verified. Treat the old store as unverified evidence, and provision a new store and key to carry on.
 
 ## Common mistakes
 
