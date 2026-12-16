@@ -19,6 +19,7 @@ let otherRows: Array<Record<string, unknown>> = [];
 let sideRows: Array<Record<string, unknown>> = [];
 /* The limits the stream's views were asked with, and whether it has rows past them. */
 const limitsAsked: unknown[] = [];
+const countsAsked: Array<[boolean, string | undefined]> = [];
 let streamMore = false;
 const threeRows = [
   { at: '2026-10-03T10:00:00Z', body: 'Newest', kind: 'reply' },
@@ -54,8 +55,9 @@ vi.mock('./PageSectionBox.js', () => ({
 }));
 vi.mock('./pageContext.js', () => ({
   PageRenderContext: createContext({}),
-  usePageApi: () => async (_path: string, body: { view: { name?: string; limit?: number } }) => {
+  usePageApi: () => async (_path: string, body: { view: { name?: string; limit?: number }; count?: string }) => {
     limitsAsked.push(body.view.limit);
+    countsAsked.push([body.view.name === 'side', body.count]);
     return body.view.name === 'side'
       ? { view: true, columns: ['id'], rows: sideRows }
       : {
@@ -450,8 +452,11 @@ describe('a conversation timeline', () => {
     test('the rows the condition picks are drawn on the other side, the rest where they were', async () => {
       streamRows = conversation;
       sideRows = [{ id: 1 }, { id: 2 }, { id: 4 }, { id: 6 }];
+      countsAsked.length = 0;
       draw({ side: 'author_id = record.caller_id' }, sided);
       await screen.findByText('My printer is jammed');
+      expect(countsAsked).toContainEqual([true, 'none']);
+      expect(countsAsked).toContainEqual([false, undefined]);
       expect(row('My printer is jammed').classList.contains('is-other')).toBe(true);
       expect(row('Still jammed').classList.contains('is-other')).toBe(true);
       expect(row('Opening the tray now').classList.contains('is-other')).toBe(false);

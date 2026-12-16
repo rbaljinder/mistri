@@ -541,6 +541,7 @@ function RecordCard({ block, onFollow }: { block: Extract<AssistantBlock, { kind
     enabled: Boolean(table && projection),
     queryFn: async () => {
       const data = (await api('/api/view/run', {
+        count: 'none',
         view: {
           id: `assistant:${block.table}`,
           name: table!.name,

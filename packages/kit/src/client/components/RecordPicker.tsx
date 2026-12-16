@@ -306,6 +306,7 @@ function RecordPickerControl(props: RecordPickerProps & { scope?: string }) {
         columns.some((path) => path.includes('.')) || naming.startsWith('$')
           ? await api('/api/view/run', {
               ...ownedBy(connection),
+              count: 'none',
               view: {
                 id: `picker:${table.id}`,
                 name: '',

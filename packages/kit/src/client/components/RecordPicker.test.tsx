@@ -9,6 +9,7 @@ import type { RecordPickerEditing, RecordPickerProps } from './RecordPicker.js';
 import { establishSessionIdentity } from '../sessionIdentity.js';
 
 const connection = vi.hoisted(() => ({ activeConnection: 'demo' }));
+const labelPath = vi.hoisted(() => vi.fn(() => 'name'));
 const defaultApi = async (path: string, _body?: unknown) => ({
   rows: path === '/api/query' ? [{ sku: 'A-1', name: 'Current product' }] : [{ sku: 'B-2', name: 'Next product' }],
 });
@@ -16,7 +17,7 @@ const api = vi.fn(defaultApi);
 vi.mock('../core.js', () => ({
   api: (...args: [string, unknown]) => api(...args),
   state: connection,
-  labelPath: () => 'name',
+  labelPath,
   recordLabel: () => undefined,
   rowLabel: (_table: TableMeta, row: Record<string, unknown>) => String(row.name ?? row.id),
   viewportBox: (element: Element) => element.getBoundingClientRect(),
@@ -43,6 +44,7 @@ afterEach(() => {
   cleanup();
   for (const client of clients.splice(0)) client.clear();
   api.mockReset().mockImplementation(defaultApi);
+  labelPath.mockReset();
   connection.activeConnection = 'demo';
 });
 
@@ -200,6 +202,15 @@ test("a name the caller already draws is the box's from the first paint, never t
   cleanup();
   const bare = picker();
   expect(bare.input).toHaveValue('A-1');
+});
+
+test('a selected label through a reference needs its row without an exact total', async () => {
+  labelPath.mockReturnValue('brand.name');
+  const product = { sku: 'A-1', name: 'Current product', 'brand.name': 'North' };
+  api.mockResolvedValue({ rows: [product] });
+  const { input } = picker();
+  await waitFor(() => expect(input).toHaveValue('North'));
+  expect(api).toHaveBeenCalledWith('/api/view/run', expect.objectContaining({ count: 'none' }));
 });
 
 test('an empty picker does not request preset labels', () => {

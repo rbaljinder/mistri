@@ -427,6 +427,7 @@ test('a record card carries the record’s verbs and Edit; what one did is told 
   const verbs = await screen.findByRole('group', { name: 'What you can do with Felix Duval' });
   // A reference reads as its record's name, as a glance draws it.
   expect(await screen.findByText('Arjun Hansen')).toBeInTheDocument();
+  expect(bodies().find(([path]) => path === '/api/view/run')?.[1]).toMatchObject({ count: 'none' });
   // A long value keeps one line, its whole in the title.
   expect(screen.getByText('felix.duval@example.org').closest('dd')).toHaveAttribute('title', 'felix.duval@example.org');
 

@@ -232,7 +232,7 @@ export function TimelineSection({ section, plan, base, recordKey }: SlotProps) {
           const view = pages > 1 ? { ...asked.view, limit: step * pages } : asked.view;
           const named = asked.view !== stream.view ? asked.view.columns?.at(-1)?.path : undefined;
           const byPath = named ?? stream.by;
-          const others = asked.side ? api('/api/view/run', { view: asked.side, offset: 0 }) : undefined;
+          const others = asked.side ? api('/api/view/run', { view: asked.side, offset: 0, count: 'none' }) : undefined;
           const [got, otherRows] = await Promise.all([api('/api/view/run', { view, offset: 0 }), others]);
           if (!('view' in got)) throw new Error(got.errors[0]?.message ?? say('thisActivityStreamCould'));
           if (got.more) streamMore = true;
