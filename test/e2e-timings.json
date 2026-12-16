@@ -112,6 +112,7 @@
  "e2e/new-intake.spec.ts": 11.9,
  "e2e/new-record-validation.spec.ts": 15.4,
  "e2e/notifications.spec.ts": 28.2,
+ "e2e/offline-replay.spec.ts": 24.3,
  "e2e/order-lines.spec.ts": 6.5,
  "e2e/page-behaviors.spec.ts": 10.2,
  "e2e/page-kit.spec.ts": 24.6,

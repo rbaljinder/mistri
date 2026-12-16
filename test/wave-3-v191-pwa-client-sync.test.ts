@@ -307,6 +307,36 @@ describe('Wave 3: automatic offline write queue capture & transport guards', () 
     assert.equal(isQueueableOfflineWrite('/api/delete', 'POST', { table: 'ticket' }), false);
   });
 
+  test('only replayable commands request a receipt on the first send and keep that key after a lost reply', async () => {
+    const host = globalThis as HostGlobals;
+    const queue = createFakeBrowserQueue('field', { current: async () => ({ status: 200 }) });
+    host.__mistriOfflineQueue = queue;
+    const attempts: (string | null)[] = [];
+    globalThis.fetch = async (_url, init) => {
+      attempts.push(new Headers(init?.headers).get('idempotency-key'));
+      throw new TypeError('Lost response');
+    };
+    const headers = new Headers({ 'content-type': 'application/json' });
+    const send = (path: string, body: unknown) =>
+      fetchServer('/api/commands/' + path + '?app=field', { method: 'POST', headers, body: JSON.stringify(body) });
+
+    await assert.rejects(send('execute', { idempotencyKey: 'no-active-account' }), TypeError);
+    queue.setScope('account:acct-1');
+    headers.set('x-mistri-online-only', '1');
+    await assert.rejects(send('execute', { idempotencyKey: 'online-only-command' }), TypeError);
+    headers.delete('x-mistri-online-only');
+    await send('execute', { idempotencyKey: 'execute-command-01' });
+    await send('draft', { request: { idempotencyKey: 'draft-command-001' } });
+    await send('proposals/approve', { id: 'approval-command-01' });
+    const keys = ['execute-command-01', 'draft-command-001', 'approval-command-01'];
+    assert.deepEqual(attempts, [null, null, ...keys]);
+    assert.deepEqual(
+      (await queue.list()).map((item) => item.requestKey),
+      keys,
+    );
+    assert.equal(headers.has('idempotency-key'), false);
+  });
+
   test('fetchServer enqueues offline /api/update and /api/commands/execute on network error and echoes ownership headers, while refusing auth', async () => {
     const host = globalThis as HostGlobals;
     const fetcherRef = { current: async () => ({ status: 200 }) };
@@ -555,4 +585,27 @@ test('browser queue reports cancellation, expiry and a single replay with the or
   queue.setScope('account:two');
   await assert.rejects(stale, /scope changed/);
   assert.equal((await queue.list()).length, 0);
+});
+
+test('a shared flush pauses once and a later enqueue gets its own pass', async () => {
+  const win = new EventTarget() as EventTarget & Record<string, unknown>;
+  win.__mistriPwaScope = 'account:one';
+  vm.runInNewContext(pwaOfflineScript({ id: 'field', ui: { pwa: { offline: { queue: true } } } }), { window: win, CustomEvent });
+  const queue = win.__mistriOfflineQueue as BrowserOfflineQueue;
+  const url = '/api/update';
+  await queue.enqueue({ url, requestKey: 'first' });
+  const keys: string[] = [];
+  const replay = async (_url: string, init: RequestInit) => {
+    keys.push(new Headers(init.headers).get('idempotency-key')!);
+    return new Response('{}', { status: keys.length === 1 ? 503 : 200 });
+  };
+  const pass = queue.flush(replay);
+  const duplicate = queue.flush(replay);
+  const added = queue.enqueue({ url, requestKey: 'second' });
+  const retry = queue.flush(replay);
+  assert.equal((await pass).paused, true);
+  assert.equal((await duplicate).paused, true);
+  await added;
+  assert.equal((await retry).succeeded.length, 2);
+  assert.deepEqual(keys, ['first', 'first', 'second']);
 });
