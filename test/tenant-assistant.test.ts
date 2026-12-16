@@ -359,6 +359,8 @@ for (const { dialect, skip } of TENANT_DIALECTS) {
     const h = await assistantFixture(t, dialect);
     const { f } = h;
     const { sam } = f.accounts;
+    applied(await h.setSwitch('south', true));
+    const south = await h.lease(sam, 'south');
     applied(await h.setSwitch('north', true));
     const north = await h.lease(sam, 'north');
     assert.equal((await h.assistant(sam, north, '/api/assistant/turn', { text: 'show me the leads' })).status, 200);
@@ -379,6 +381,11 @@ for (const { dialect, skip } of TENANT_DIALECTS) {
     assert.equal((await h.assistant(sam, north, '/api/assistant/turn', { text: 'show me the leads' })).status, 403);
     assert.equal((await h.assistant(sam, north, '/api/assistant')).status, 403);
     assert.equal(h.requests.length, sent, 'revocation must stop the turn before sending any messages to the provider');
+    const allowed = await h.assistant(sam, south, '/api/assistant/turn', { text: 'show me the leads' });
+    assert.equal(allowed.status, 200);
+    const forwarded = JSON.stringify(h.requests.slice(sent));
+    assert.match(forwarded, /South lead/);
+    assert.doesNotMatch(forwarded, /North lead/);
   });
 
   test(
