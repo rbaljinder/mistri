@@ -25,11 +25,31 @@ test('only administrators can list accounts', async (t) => {
   const host = await startTestApp({ workspace, directory, config: await workspace.copyConfig(config), jobs: 'manual' });
   const admin = await host.as('admin');
   const user = await host.as('user');
-  const path = '/api/accounts?app=' + encodeURIComponent(await admin.appId());
+  const app = await admin.appId();
+  const path = '/api/accounts?app=' + encodeURIComponent(app);
   await assertAuthorizationMatrix([
     { name: 'signed out', client: host.client(), path, status: 401 },
     { name: 'administrator', client: admin, path, status: 200 },
     { name: 'ordinary account', client: user, path, status: 403 },
+  ]);
+
+  // Stay signed in throughout. A new login would hide stale grants on an existing session.
+  const page = await (await admin.request(path)).json() as { accounts: { id: string; roles: string[] }[] };
+  const ordinary = page.accounts.filter(account => account.roles.includes('user'));
+  assert.equal(ordinary.length, 1, 'Use an isolated fixture with a single ordinary account.');
+  const accountId = ordinary[0]!.id;
+  const change = (role: string) => ({
+    method: 'POST',
+    json: { app, operation: 'setRoles', accountId, roles: [role] },
+  });
+  await assertAuthorizationMatrix([
+    { name: 'ordinary account cannot promote itself', client: user, path, request: change('admin'), status: 403 },
+    { name: 'refused promotion leaves access unchanged', client: user, path, status: 403 },
+    { name: 'administrator grants administration', client: admin, path, request: change('admin'), status: 200 },
+    { name: 'existing session sees promotion', client: user, path, status: 200 },
+    { name: 'administrator revokes administration', client: admin, path, request: change('user'), status: 200 },
+    { name: 'existing session loses privileged reads', client: user, path, status: 403 },
+    { name: 'existing session loses privileged writes', client: user, path, request: change('admin'), status: 403 },
   ]);
 });
 `,

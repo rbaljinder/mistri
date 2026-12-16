@@ -62,7 +62,7 @@ node --test tests/auth.test.ts
 
 Only `--apply` writes files. It recomputes the plan, refuses stale edits and leaves an existing `tests/auth.test.ts` alone. Running it again on the same App finds the existing sign-in declaration and makes no changes. Commit the App and test together after checking the diff.
 
-Run the checks in a trusted project. The [test kit](/docs/testing-apps/) starts the App on copies of local SQLite files from `mistri.json`. Set `MISTRI_TEST_CONFIG` to use a different fixture config. Adapt the test for other stores or roles. The accounts endpoint should return 401 when signed out, 200 for the administrator and 403 for a signed-in user without account administration. Add tests for your own resources and row rules separately.
+Run the checks in a trusted project. The [test kit](/docs/testing-apps/) starts the App on copies of local SQLite files from `mistri.json`. Set `MISTRI_TEST_CONFIG` to use a different fixture config. Adapt the test for other stores or roles. The accounts endpoint should return 401 when signed out, 200 for the administrator and 403 for a signed-in user without account administration. The test also checks that the ordinary account cannot promote itself. An administrator grants and revokes the role while the user stays signed in. The same session must immediately lose both account listing and role editing. Add tests for your own resources and row rules separately.
 
 ### Choose access and configure email
 
