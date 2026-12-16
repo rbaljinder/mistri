@@ -1044,10 +1044,11 @@ Deploying an App — Cloudflare Containers, Google Cloud Run, AWS ECS Fargate, F
   <ms> and --json) runs an automated HTTP production-readiness contract check
   (/readyz, security headers on /, auth session posture, cross-origin write
   refusal, and /api/live). status prints the live /readyz fingerprint, the
-  recorded deploys, and recent platform deployments; rollback returns to the
-  previous successful deploy (or the one named) and refuses when a contract
-  migration was applied after it; logs tails platform logs. Run from the project
-  root. wrangler reads its login from $XDG_CONFIG_HOME/.wrangler when set. Exit
+  recorded deploys, and recent platform deployments. After a failure, rollback
+  restores the last good release. After success, it steps back one good release.
+  Supply a full deploy ID or unique prefix to choose a specific build. A later
+  contract batch blocks rollback even if it failed. The logs command tails platform logs.
+  Run from the project root. wrangler reads its login from $XDG_CONFIG_HOME/.wrangler when set. Exit
   codes: 1 could not, declined or failed, 7 refused.
 
 Writing a client from an exported App API document:

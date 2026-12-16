@@ -90,7 +90,7 @@ function fake(script: Script = {}, rows: DeployRow[] = []) {
   const said: string[] = [];
   const ensured: string[] = [];
   let clock = 1_800_000_000_000;
-  let ids = 0;
+  let ids = rows.length;
   let polls = 0;
   let deployId = '';
   const runner: DeployRunner = {
@@ -291,11 +291,11 @@ test('a failing backup check refuses before anything is migrated or deployed, an
   assert.match(result.rows[0].note!, /backup check exited 3/);
 });
 
-test('a failing migration leaves the code alone and says the old code still runs', async () => {
+test('a failing migration warns that earlier steps may have committed', async () => {
   const result = await run([...base, '--yes'], { pending: [expand], migrateFails: true });
   assert.equal(result.code, 1);
   assert.ok(!result.calls.some((c) => c.startsWith('wrangler deploy')));
-  assert.match(result.rows[0].note!, /V2__x\.sql: boom.*still runs/);
+  assert.match(result.rows[0].note!, /V2__x\.sql: boom.*earlier steps may have committed/);
 });
 
 test('the roll restarts a container that answers with the old fingerprint, waits through a start, and finishes on the new one', async () => {
@@ -926,4 +926,86 @@ test('deploy init writes no key the profile gives, and says where it is read fro
   /* A flag still names a key, and that one is written. */
   await run(['init', 'cloudflare', '--force', '--app', 'apps/shop']);
   assert.equal(JSON.parse(readFileSync('deploy/cloudflare/mistri-deploy.json', 'utf8')).app, 'apps/shop');
+});
+
+test('failed smoke recovers the last working release and verifies its fingerprint and configured smoke', async () => {
+  const oldest = row('aaaaaaaa-1', '2026-10-01T00:00:00.000Z');
+  const stable = row('bbbbbbbb-2', '2026-10-02T00:00:00.000Z');
+  const path = 'deploy/cloudflare/mistri-deploy.json';
+  writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), smoke: './check-shop.sh' }));
+  const failed = await run(
+    [...base, '--yes'],
+    {
+      pending: [expand],
+      pages: { 'https://app.example.com/': { status: 502, headers: {}, body: '' } },
+    },
+    [stable, oldest],
+  );
+  assert.equal(failed.code, 1);
+  assert.match(failed.rows[0].note!, /mistri deploy rollback bbbbbbbb-2/);
+  const previous = ready(stable.id, stable.buildId);
+  const recovered = await run(
+    [...base, 'rollback', '--yes'],
+    {
+      readyz: [ready(stable.id, 'wrong-build'), { error: 'starting' }, previous],
+    },
+    failed.rows,
+  );
+  assert.equal(recovered.code, 0, recovered.said.join('\n'));
+  assert.equal(recovered.rows[0].rollbackOf, stable.id);
+  assert.ok(recovered.calls.some((call) => call.startsWith('wrangler rollback ver-bbbbbbbb-2')));
+  assert.equal(recovered.calls.filter((call) => call.endsWith('/readyz')).length, 3);
+  assert.ok(recovered.calls.includes('hook ./check-shop.sh'));
+  const verified = await run([...base, 'verify'], { readyz: [previous] }, recovered.rows);
+  assert.equal(verified.code, 0);
+  assert.ok(verified.calls.includes('hook ./check-shop.sh'));
+  assert.deepEqual(rollbackTarget(verified.rows, undefined), { target: oldest });
+});
+
+test('a failure after a rollback recommends the restored build even when a newer original deploy succeeded', async () => {
+  const original = row('aaaaaaaa-1', '2026-10-01T00:00:00.000Z');
+  const newer = row('bbbbbbbb-2', '2026-10-02T00:00:00.000Z');
+  const restored = row('cccccccc-3', '2026-10-03T00:00:00.000Z', {
+    rollbackOf: original.id,
+    buildId: original.buildId,
+    workerVersion: original.workerVersion,
+  });
+  const failed = await run([...base, '--yes', '--roll-timeout', '1'], { readyz: [ready('stale', 'old')] }, [restored, newer, original]);
+  assert.equal(failed.code, 1);
+  assert.match(failed.rows[0].note!, /mistri deploy rollback aaaaaaaa-1/);
+  assert.deepEqual(rollbackTarget(failed.rows, undefined), { target: original });
+});
+
+test('a contract batch blocks older code after migration failure or failed rollout and leaves backup refusals alone', async () => {
+  const stable = row('aaaaaaaa-1', '2026-10-01T00:00:00.000Z');
+  const args = [...base, '--yes', '--allow-contract'];
+  for (const migrateFails of [true, false]) {
+    const failed = await run(
+      args,
+      { pending: [contract], migrateFails, pages: { 'https://app.example.com/': { status: 502, headers: {}, body: '' } } },
+      [stable],
+    );
+    assert.equal(failed.code, 1);
+    assert.equal(failed.rows[0].contract, true);
+    assert.doesNotMatch(failed.rows[0].note!, /mistri deploy rollback/);
+    const refused = await run([...base, 'rollback', stable.id, '--yes'], {}, failed.rows);
+    assert.equal(refused.code, 7);
+    assert.match(refused.said.join('\n'), /contract migration/);
+    assert.ok(!refused.calls.some((c) => c.startsWith('wrangler rollback')));
+  }
+  const backup = await run([...args, '--backup-check', './backup.sh'], { pending: [contract], backupExit: 1 }, [stable]);
+  assert.equal(backup.rows[0].contract, false);
+  assert.deepEqual(rollbackTarget(backup.rows, stable.id), { target: stable });
+});
+
+test('ambiguous prefixes, unfinished releases and tied contract timestamps cannot select an unsafe target', async () => {
+  const a = row('aaaaaaaa-1', '2026-10-01T00:00:00.000Z');
+  const b = row('aaaaaaaa-2', '2026-10-02T00:00:00.000Z');
+  const result = await run([...base, 'rollback', 'aaaaaaaa', '--yes'], {}, [b, a]);
+  assert.equal(result.code, 7);
+  assert.match(result.said.join('\n'), /ambiguous/);
+  assert.deepEqual(result.ensured, []);
+  assert.deepEqual(rollbackTarget([b, a], a.id), { target: a });
+  assert.ok('refusal' in rollbackTarget([{ ...b, result: 'running' }, a], undefined));
+  assert.ok('refusal' in rollbackTarget([a, { ...b, startedAt: a.startedAt, contract: true, migrations: ['V3__drop.sql'] }], a.id));
 });

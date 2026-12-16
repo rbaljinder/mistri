@@ -8,6 +8,7 @@
  * Durable Object but leaves a running container as it is; the container class replaces its own container once it runs
  * the new Worker version, so the roll polls (rollTo) and restarts only as a fallback.
  */
+import { rollbackTarget } from './rollbackTarget.js';
 import { planLines, type Plan } from './plan.js';
 import type { DeployFlags, DeployRow, DeployRunner, HttpAnswer } from './types.js';
 export { rollTo } from './probe.js';
@@ -89,7 +90,7 @@ export async function deploy(runner: DeployRunner, plan: Plan, flags: DeployFlag
     buildId: '',
     workerVersion: null,
     migrations: [],
-    contract: plan.migrations.contract.length > 0,
+    contract: false,
     result: 'running',
     rollbackOf: null,
     note: null,
@@ -102,8 +103,7 @@ export async function deploy(runner: DeployRunner, plan: Plan, flags: DeployFlag
   };
   try {
     await ledger.ensure();
-    /* Where a rollback would go if this one fails after the new Worker is live. */
-    const previous = (await ledger.recent(50)).find((each) => each.result === 'ok' && !each.rollbackOf);
+    const history = await ledger.recent(49);
     await ledger.start(row);
 
     runner.say('Building...');
@@ -118,12 +118,18 @@ export async function deploy(runner: DeployRunner, plan: Plan, flags: DeployFlag
     }
 
     runner.say(`Migrating (${plan.migrations.pending.length} pending)...`);
-    let applied: string[] = [];
+    // A versioned file can commit before a later file or store upgrade fails. Persist the
+    // barrier before starting so even an interrupted runner cannot lose it.
+    if (plan.migrations.contract.length) await ledger.finish(id, { contract: true });
+    let applied: string[];
     try {
       applied = await runner.migrations.up();
     } catch (error) {
-      return await fail(`a migration failed (${(error as Error).message}); the code is unchanged and still runs on the schema as it was.`);
+      return await fail(
+        `a migration failed (${(error as Error).message}); the code is unchanged. Check migration history before retrying because earlier steps may have committed.`,
+      );
     }
+    const contract = plan.migrations.contract.length > 0;
     await ledger.finish(id, { migrations: applied });
 
     const pushed = await plan.adapter.push(runner, plan.descriptor, plan.config, flags, {
@@ -137,10 +143,15 @@ export async function deploy(runner: DeployRunner, plan: Plan, flags: DeployFlag
       );
     await ledger.finish(id, { workerVersion: pushed.version });
     /* From here the new deployment is serving, whatever the roll or the smoke say: a failure must not read as "nothing changed". */
+    const recovery = rollbackTarget(
+      [{ ...row, workerVersion: pushed.version, migrations: applied, contract, result: 'failed' }, ...history],
+      undefined,
+      plan.adapter.versionLabel,
+    );
     const serving = (note: string): Promise<number> =>
       fail(
         `${note} ${pushed.servingPhrase} Once that is fixed, run: mistri deploy verify` +
-          `${previous ? `. To go back instead: mistri deploy rollback ${previous.id.slice(0, 8)}` : ''}.`,
+          `${'target' in recovery ? `. To go back instead: mistri deploy rollback ${recovery.target.id}` : ''}.`,
       );
 
     runner.say(

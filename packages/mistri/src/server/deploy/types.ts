@@ -30,7 +30,7 @@ export interface DeployRow {
   workerVersion: string | null;
   /** The migration files this deploy applied. */
   migrations: string[];
-  /** Whether one of them was marked `-- mistri: contract`: forward only, so nothing before it can be rolled back to. */
+  /** Set before starting a batch containing a contract step. An interrupted batch may have committed it. */
   contract: boolean;
   result: 'running' | 'ok' | 'failed';
   rollbackOf: string | null;

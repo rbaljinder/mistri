@@ -7,6 +7,8 @@
  * would run on a schema that no longer has what it reads.
  */
 import { seen } from './probe.js';
+import { rollbackTarget } from './rollbackTarget.js';
+export { rollbackTarget } from './rollbackTarget.js';
 import { smoke } from './run.js';
 import { readConfig } from './config.js';
 import { adapterFor } from './targets/index.js';
@@ -81,7 +83,7 @@ export async function verify(runner: DeployRunner, flags: DeployFlags): Promise<
       timeoutMs: flags.roll ? flags.rollTimeoutMs : Math.min(flags.rollTimeoutMs, VERIFY_WAIT_MS),
     });
     const problems = rolled.ok
-      ? await smoke(runner, descriptor.url, flags.smoke)
+      ? await smoke(runner, descriptor.url, flags.smoke ?? config.smoke)
       : [
           `the container never reported the fingerprint: last saw ${rolled.saw}.${flags.roll ? '' : ' Pass --roll to restart it until it does.'}`,
         ];
@@ -108,34 +110,6 @@ export async function logs(runner: DeployRunner, flags: DeployFlags): Promise<nu
   const adapter = adapterFor(flags.dir, config, flags.target);
   const descriptor = adapter.describe(flags.dir);
   return adapter.logs(runner, descriptor, flags);
-}
-
-/** The recorded deploy to return to, or why none can be. */
-export function rollbackTarget(
-  rows: readonly DeployRow[],
-  wanted: string | undefined,
-  versionLabel = 'Worker version',
-): { target: DeployRow } | { refusal: string } {
-  /* A rollback's own row carries no fingerprint of its own: its target's is the one the deployment reports. */
-  const deploys = rows.filter((row) => !row.rollbackOf);
-  const ok = deploys.filter((row) => row.result === 'ok');
-  const target = wanted
-    ? deploys.find((row) => row.id === wanted || row.id.startsWith(wanted))
-    : /* The current one is the newest success; the one before it is where a rollback goes. */ ok[1];
-  if (!target)
-    return { refusal: wanted ? `no recorded deploy "${wanted}".` : 'there is no earlier successful deploy recorded to roll back to.' };
-  if (target.result !== 'ok')
-    return { refusal: `deploy ${target.id.slice(0, 8)} did not succeed (${target.result}), so it is not a version to return to.` };
-  if (!target.workerVersion)
-    return { refusal: `deploy ${target.id.slice(0, 8)} recorded no ${versionLabel}, so rollback cannot return to it.` };
-  const later = rows.filter((row) => row.startedAt > target.startedAt && row.contract && row.migrations.length);
-  if (later.length)
-    return {
-      refusal:
-        `deploy ${later[0].id.slice(0, 8)} applied a contract migration (${later[0].migrations.join(', ')}) after ${target.id.slice(0, 8)}. ` +
-        'Migrations only go forward and the older code reads what that one removed, so rolling back would break it. Roll forward with a fix instead.',
-    };
-  return { target };
 }
 
 export async function rollback(runner: DeployRunner, flags: DeployFlags, wanted: string | undefined): Promise<number> {
@@ -192,7 +166,7 @@ export async function rollback(runner: DeployRunner, flags: DeployFlags, wanted:
       timeoutMs: flags.rollTimeoutMs,
     });
     if (!rolled.ok) return await done('failed', `the container never reported the old fingerprint: last saw ${rolled.saw}.`);
-    const problems = await smoke(runner, descriptor.url, flags.smoke);
+    const problems = await smoke(runner, descriptor.url, flags.smoke ?? config.smoke);
     return problems.length ? await done('failed', `smoke failed: ${problems.join(' ')}`) : await done('ok', null);
   } finally {
     await ledger.close();
