@@ -640,14 +640,17 @@ describe('USD daily spend guardrails & usage reporting', () => {
     const assistant = appDef.assistant!;
     const model = fixedCostModel({ input: 100_000, output: 20_000, cacheRead: 0, cacheWrite: 0 }); // $0.60
 
-    const runOne = async (tenant: string, account: string) => {
+    const runOne = async (tenant: string, account: string, compact = false) => {
       const owner = { app: appDef.id, tenant, account };
       const conv = await store.create(owner, 'Turn', new Date().toISOString());
+      if (compact)
+        await store.append(owner, conv.id, [{ kind: 'person', body: { text: 'Earlier message' } }], 'idle', new Date().toISOString());
       await store.append(owner, conv.id, [{ kind: 'person', body: { text: 'Hi' } }], 'idle', new Date().toISOString());
       const events: Array<{ ev: string; data: unknown }> = [];
       await continueTurn({
         store,
         owner,
+        ...(compact ? { compactAt: 1 } : {}),
         conversation: conv.id,
         model,
         assistant,
@@ -665,6 +668,16 @@ describe('USD daily spend guardrails & usage reporting', () => {
       });
       return events;
     };
+
+    // Summarising the conversation is a billable model call. It uses up this tenant's daily allowance.
+    const compacted = await runOne('west', 'acct-4', true);
+    const totals = await store.spent({ app: appDef.id, tenant: 'west', account: 'acct-4' }, new Date().toISOString().slice(0, 10));
+    assert.equal(totals.tenantUsd, 0.6);
+    assert.equal(
+      compacted.some((event) => event.ev === 'text'),
+      false,
+    );
+    assert.match(JSON.stringify(compacted), /daily spend limit/);
 
     // Account 1 in tenant "north" spends $0.60
     const ev1 = await runOne('north', 'acct-1');

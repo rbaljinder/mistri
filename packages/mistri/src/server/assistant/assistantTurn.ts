@@ -376,12 +376,12 @@ async function append(context: TurnContext, kind: string, body: unknown, state: 
   await context.store.append(context.owner, context.conversation, [{ kind, body }], state, now());
 }
 
-async function compactIfLong(context: TurnContext, events: StoredEvent[]): Promise<number> {
+async function compactIfLong(context: TurnContext, events: StoredEvent[]): Promise<number | undefined> {
   const lastPerson = [...events].reverse().find((event) => event.kind === 'person');
-  if (!lastPerson) return 0;
+  if (!lastPerson) return undefined;
   const before = events.filter((event) => event.seq < lastPerson.seq);
   const model = context.assistant.model;
-  if (!before.length || estimateTokens(JSON.stringify(messagesOf(events, model))) < (context.compactAt ?? COMPACT_AT)) return 0;
+  if (!before.length || estimateTokens(JSON.stringify(messagesOf(events, model))) < (context.compactAt ?? COMPACT_AT)) return undefined;
   const messages = messagesOf(before, model);
   const ask: ModelBlock = {
     type: 'text',
@@ -647,8 +647,17 @@ export async function continueTurn(context: TurnContext): Promise<ConversationSt
       const refused = await capReached(context, spent);
       if (refused) return await finish('idle', refused);
       let events = await context.store.events(context.owner, context.conversation);
-      if (step === 0 && (spent += await compactIfLong(context, events)))
-        events = await context.store.events(context.owner, context.conversation);
+      if (step === 0) {
+        const cost = await compactIfLong(context, events);
+        if (cost !== undefined) {
+          // Summarising history is a separate provider call. Even a reply
+          // reporting zero tokens may have outlived the viewer's access.
+          spent += cost;
+          const stopped = await capReached(context, spent);
+          if (stopped) return await finish('idle', stopped);
+          events = await context.store.events(context.owner, context.conversation);
+        }
+      }
       streamed = '';
       const reasoningDurations: Array<number | undefined> = [];
       const emittedPartialBlocks = new Map<string, string>();

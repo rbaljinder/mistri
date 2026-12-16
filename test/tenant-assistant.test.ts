@@ -135,9 +135,11 @@ async function assistantFixture(
   });
   const requests: ModelRequest[] = [];
   const model = scriptedModel(SCRIPT);
+  let onFirstCall: (() => Promise<void>) | undefined;
   const recording: AssistantModel = {
     async stream(request, onText, signal) {
       requests.push(request);
+      if (requests.length === 1) await onFirstCall?.();
       return model.stream(request, onText, signal);
     },
   };
@@ -224,8 +226,36 @@ async function assistantFixture(
     const admin = await administration(who);
     return admin.execute({ operation: 'setTenantAssistant', tenantId, expectedTenantVersion: await version(tenantId), enabled, consent });
   };
-  return { f, requests, lease, assistant, servedApp, administration, setSwitch, version };
+  return {
+    f,
+    requests,
+    lease,
+    assistant,
+    servedApp,
+    administration,
+    setSwitch,
+    version,
+    duringFirstCall(run: () => Promise<void>) {
+      onFirstCall = run;
+    },
+  };
 }
+async function revokeNorth(f: SupportFixture) {
+  const { sam } = f.accounts;
+  const [{ version: membershipVersion }] = await f.rows(`SELECT version FROM "${TENANT_TABLES.membership}" WHERE id = ?`, ['north-sam']);
+  await f.maintenance(async (admin) => {
+    await admin.putMembership({
+      tenantId: 'north',
+      accountId: sam.accountId,
+      membershipId: 'north-sam',
+      status: 'revoked',
+      roles: ['dealer_staff'],
+      validUntil: Date.now() + 3_600_000,
+      expectedVersion: String(membershipVersion),
+    });
+  });
+}
+
 type Harness = Awaited<ReturnType<typeof assistantFixture>>;
 const applied = (answer: Answer) => {
   assert.equal(answer.status, 200, answer.text);
@@ -355,6 +385,21 @@ for (const { dialect, skip } of TENANT_DIALECTS) {
     assert.doesNotMatch(inSouth.said + inSouth.sent, /North lead/);
   });
 
+  test(`${dialect}: membership revoked during a model call stops the next call in the same turn`, { skip }, async (t) => {
+    const h = await assistantFixture(t, dialect);
+    const { sam } = h.f.accounts;
+    applied(await h.setSwitch('north', true));
+    const north = await h.lease(sam, 'north');
+    h.duringFirstCall(() => revokeNorth(h.f));
+    const asked = await h.assistant(sam, north, '/api/assistant/turn', { text: 'show me the leads', mode: 'ask' });
+    assert.equal(asked.status, 200);
+    assert.equal(h.requests.length, 1);
+    assert.equal(of(asked.events, 'done')[0]?.state, 'idle');
+    assert.match(of(asked.events, 'note')[0]?.text ?? '', /access/i);
+    assert.doesNotMatch(JSON.stringify(asked.events), /North lead|South lead/);
+    assert.equal((await h.assistant(sam, north, '/api/assistant')).status, 403);
+  });
+
   test(`${dialect}: a person removed mid-conversation is refused at the next call`, { skip }, async (t) => {
     const h = await assistantFixture(t, dialect);
     const { f } = h;
@@ -366,18 +411,7 @@ for (const { dialect, skip } of TENANT_DIALECTS) {
     assert.equal((await h.assistant(sam, north, '/api/assistant/turn', { text: 'show me the leads' })).status, 200);
     const sent = h.requests.length;
     assert.ok(sent > 0);
-    const [{ version: membershipVersion }] = await f.rows(`SELECT version FROM "${TENANT_TABLES.membership}" WHERE id = ?`, ['north-sam']);
-    await f.maintenance(async (admin) => {
-      await admin.putMembership({
-        tenantId: 'north',
-        accountId: sam.accountId,
-        membershipId: 'north-sam',
-        status: 'revoked',
-        roles: ['dealer_staff'],
-        validUntil: Date.now() + 3_600_000,
-        expectedVersion: String(membershipVersion),
-      });
-    });
+    await revokeNorth(f);
     assert.equal((await h.assistant(sam, north, '/api/assistant/turn', { text: 'show me the leads' })).status, 403);
     assert.equal((await h.assistant(sam, north, '/api/assistant')).status, 403);
     assert.equal(h.requests.length, sent, 'revocation must stop the turn before sending any messages to the provider');
