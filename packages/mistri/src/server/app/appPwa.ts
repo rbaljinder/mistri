@@ -685,6 +685,7 @@ export function pwaOfflineScript(app: { id: string; ui?: { pwa?: boolean | PwaCo
     var adapter = opts.storage || defaultAdapter();
     var onConflict = typeof opts.onConflict === 'function' ? opts.onConflict : null;
     var chain = Promise.resolve();
+    var lastFlush;
 
     function serialize(fn) {
       var next = chain.then(fn, fn);
@@ -763,11 +764,16 @@ export function pwaOfflineScript(app: { id: string; ui?: { pwa?: boolean | PwaCo
         });
       },
       flush: function (fetcher) {
-        return serialize(function () {
-          if (!currentScope) {
+        // Registration and the UI bridge can both respond to one online event.
+        // Share that pass, including a pause, unless another operation intervened.
+        var scope = currentScope;
+        if (lastFlush && lastFlush.tail === chain && lastFlush.scope === scope && lastFlush.fetcher === fetcher) {
+          return lastFlush.result;
+        }
+        var result = serialize(function () {
+          if (!scope || scope !== currentScope) {
             return Promise.resolve({ succeeded: [], conflicts: [], remaining: [], paused: false });
           }
-          var scope = currentScope;
           var runFetch = fetcher || (typeof fetch === 'function' ? fetch.bind(window) : null);
           if (!runFetch) throw new Error('No fetch implementation available to flush offline queue.');
           return load(scope).then(function (snapshot) {
@@ -837,6 +843,11 @@ export function pwaOfflineScript(app: { id: string; ui?: { pwa?: boolean | PwaCo
             return step();
           });
         });
+        var pass = { tail: chain, scope: scope, fetcher: fetcher, result: result };
+        lastFlush = pass;
+        function clear() { if (lastFlush === pass) lastFlush = null; }
+        result.then(clear, clear);
+        return result;
       },
       purge: function (scopeKey) {
         return serialize(function () {

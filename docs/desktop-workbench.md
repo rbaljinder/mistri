@@ -21,6 +21,8 @@ Keep the original key after a lost reply. A local acknowledgement can arrive aft
 
 With `ui.pwa.offline.queue` enabled, eligible writes can queue. Add `offline: 'reject'` to a time-sensitive `defineCommand` declaration or tighten one run with `stop.run({}, { turnId }, { offline: 'reject' })`. The run cannot relax the definition. Validate the intended turn on the server. A known disconnection before dispatch produces a refusal. A connection lost during dispatch can leave the outcome unknown. Record actions still need a prepared revision.
 
+For queueable commands, the browser sends `Idempotency-Key` on the first attempt and reuses it on replay. If the server commits the command and the reply is lost, the retry can recover the receipt. This does not guarantee duplicate suppression for ordinary row edits or external side effects. A temporary server failure such as HTTP 503 leaves the write pending until the next sync.
+
 The browser dispatches `mistri:offline-write` with `detail` containing `state`, `queueId` and `requestKey`. Track pending items by ID. States are `queued`, `cancelled`, `expired` and `replayed`. Retry keeps the key. Discarding a conflict cancels it. The browser queue's `cancel(id)` removes a pending item before replay and returns false if it is already gone. Cancellation cannot undo an earlier server commit. Set `ui.pwa.offline.queueMaxAgeMs` to expire writes before replay. By default writes have no age limit. The separate `maxAgeMs` governs reads.
 
 ## Share presence and protect the center pane

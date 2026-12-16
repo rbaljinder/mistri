@@ -171,6 +171,34 @@ test.describe('tenant renewal preserves mounted work', () => {
     await expect(page).toHaveURL(url);
   });
 
+  test('revoking membership while offline keeps a private draft out of the next tenant', async ({ page, context }) => {
+    await enter(page);
+    const field = await record(page);
+    const writes: string[] = [];
+    page.on('request', (request) => {
+      const url = new URL(request.url());
+      if (url.pathname === '/api/update') writes.push(url.search);
+    });
+    await context.setOffline(true);
+    await expect(page.getByRole('dialog', { name: 'Tenant access paused' })).toBeVisible();
+    await expect(field).toBeHidden();
+    await app.revoke(app.accounts.alice.id, 'north');
+    await context.setOffline(false);
+    await expect(page.locator('#session-lock')).toBeVisible();
+    await expect(field).toBeHidden();
+
+    // A new selection can still enter south, where the account remains a member.
+    await page.goto(`${app.origin}/${app.appId}/item?tenant=south`);
+    await expectEntered(page, 'south');
+    await page.getByRole('row').filter({ hasText: 'South item' }).click();
+    await expect(page.getByRole('heading', { name: 'South item', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: /^Edit Name(?: |$)/ }).click();
+    await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('South item');
+    expect(writes).toEqual([]);
+    expect(scalar(app.database, "SELECT name FROM physical_item WHERE id='north-1'")).toBe('North item');
+    expect(scalar(app.database, "SELECT name FROM physical_item WHERE id='south-1'")).toBe('South item');
+  });
+
   test('lost renewal acknowledgement recovers the exact receipt without replacing a dirty record', async ({ page }) => {
     await enter(page);
     const field = await record(page);

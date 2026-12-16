@@ -86,18 +86,7 @@ function notifyOfflineQueueChanged(): void {
   }
 }
 
-async function enqueueOfflineWrite(
-  queue: OfflineQueueHost,
-  method: string,
-  targetUrl: string,
-  pathname: string,
-  parsedBody: unknown,
-  rawBody: BodyInit | null | undefined,
-  headersInit: HeadersInit | undefined,
-): Promise<Response> {
-  const headers = extractHeaders(headersInit);
-  const label = writeLabel(pathname, parsedBody);
-  const body = parsedBody !== undefined ? parsedBody : typeof rawBody === 'string' ? rawBody : undefined;
+function commandRequestKey(pathname: string, parsedBody: unknown): string | undefined {
   const command = parsedBody as { idempotencyKey?: unknown; request?: { idempotencyKey?: unknown }; id?: unknown } | null;
   const key =
     pathname === '/api/commands/execute'
@@ -107,9 +96,25 @@ async function enqueueOfflineWrite(
         : pathname === '/api/commands/proposals/approve'
           ? command?.id
           : undefined;
+  return typeof key === 'string' && key ? key : undefined;
+}
+
+async function enqueueOfflineWrite(
+  queue: OfflineQueueHost,
+  method: string,
+  targetUrl: string,
+  pathname: string,
+  parsedBody: unknown,
+  rawBody: BodyInit | null | undefined,
+  headersInit: HeadersInit | undefined,
+  requestKey: string | undefined,
+): Promise<Response> {
+  const headers = extractHeaders(headersInit);
+  const label = writeLabel(pathname, parsedBody);
+  const body = parsedBody !== undefined ? parsedBody : typeof rawBody === 'string' ? rawBody : undefined;
   const item = await queue.enqueue({
     method,
-    ...(typeof key === 'string' && key ? { requestKey: key } : {}),
+    ...(requestKey ? { requestKey } : {}),
     url: targetUrl,
     ...(body === undefined ? {} : { body }),
     headers,
@@ -141,7 +146,8 @@ export async function fetchServer(path: string, init?: RequestInit): Promise<Res
   const target = served(path);
   const queue = hostOfflineQueue();
   if (!queue || init?.signal?.aborted) return fetch(target, init);
-  if (new Headers(init?.headers).get('x-mistri-online-only') === '1') return fetch(target, init);
+  const headers = new Headers(init?.headers);
+  if (headers.get('x-mistri-online-only') === '1') return fetch(target, init);
   const method = (init?.method ?? 'GET').trim().toUpperCase();
   const pathname = (path.split('?')[0] ?? path).trim();
   const parsedBody = parseBody(init?.body);
@@ -150,19 +156,23 @@ export async function fetchServer(path: string, init?: RequestInit): Promise<Res
   if (!hasScope || !isQueueableOfflineWrite(pathname, method, parsedBody)) {
     return fetch(target, init);
   }
+  const key = commandRequestKey(pathname, parsedBody);
   if (isBrowserOffline()) {
     try {
-      return await enqueueOfflineWrite(queue, method, target, pathname, parsedBody, init?.body, init?.headers);
+      return await enqueueOfflineWrite(queue, method, target, pathname, parsedBody, init?.body, init?.headers, key);
     } catch {
       /* Fall through to fetch so the caller receives the ordinary network error. */
     }
   }
+  // The UI command endpoint only guarantees a receipt when asked on the
+  // first attempt. A lost reply can enqueue an already committed command.
+  if (key) headers.set('idempotency-key', key);
   try {
-    return await fetch(target, init);
+    return await fetch(target, key ? { ...init, headers } : init);
   } catch (error) {
     if (scope === queue.getScope?.() && !init?.signal?.aborted && (isBrowserOffline() || error instanceof TypeError)) {
       try {
-        return await enqueueOfflineWrite(queue, method, target, pathname, parsedBody, init?.body, init?.headers);
+        return await enqueueOfflineWrite(queue, method, target, pathname, parsedBody, init?.body, init?.headers, key);
       } catch {
         /* Rethrow original network failure when queueing is unavailable. */
       }
