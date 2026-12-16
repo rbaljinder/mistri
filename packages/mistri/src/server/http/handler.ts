@@ -440,23 +440,20 @@ function markEnsuredStores(registry: Registry, app: object): void {
   set.add(app);
 }
 
+async function serveLanding(ctx: Admitted): Promise<boolean> {
+  const branding = ctx.req.method === 'GET' || ctx.req.method === 'HEAD' ? await requestRecordBranding(ctx, undefined, true) : undefined;
+  return landingRoute({ ...ctx, branding });
+}
+
 /** The routes before the row policy: none of them reads an App's rows as the person asking. */
 const OPEN_ROUTES: readonly Route<Admitted>[] = [
   /* What a crawler asks first: read as the public principal, whoever asks (sitemap.ts). */
   (ctx) => !ctx.path.startsWith('/api/') && seoRoutes(ctx),
   /* A link preview's picture, the same way (shareCard.ts). */
-  async (ctx) => {
-    if (ctx.path !== SHARE_CARD_PATH) return false;
-    await shareCardRoute(ctx);
-    return true;
-  },
+  (ctx) => ctx.path === SHARE_CARD_PATH && shareCardRoute(ctx).then(() => true),
   // Static landings still need no source. A record-backed landing obtains its
   // public presentation through an explicit authorized owner first.
-  async (ctx) => {
-    if (ctx.path !== LANDING_PATH) return false;
-    const branding = ctx.req.method === 'GET' || ctx.req.method === 'HEAD' ? await requestRecordBranding(ctx, undefined, true) : undefined;
-    return landingRoute({ ...ctx, branding });
-  },
+  (ctx) => ctx.path === LANDING_PATH && serveLanding(ctx),
   /* An administrator's accounts screen reads and writes the auth store alone,
      never the App's rows, so it answers before any source or row policy. */
   (ctx) => ctx.path === '/api/accounts' && accountRoutes(ctx),
@@ -502,9 +499,9 @@ const OPEN_ROUTES: readonly Route<Admitted>[] = [
   /* The embed's boot, with its first answers (embed/boot.ts): asked through
      the same loop, as this request, so it carries nothing a fetch would not
      be given. What a served page would not carry, it does not either. */
-  async (ctx) =>
+  (ctx) =>
     ctx.path === EMBED_BOOT_PATH &&
-    (await embedBootRoute(
+    embedBootRoute(
       {
         req: ctx.req,
         res: ctx.res,
@@ -527,7 +524,7 @@ const OPEN_ROUTES: readonly Route<Admitted>[] = [
         surfaceLoop: () => loopback(handle, ctx, ctx.configPages, surfaceBootAsks),
       },
       () => loopback(handle, ctx, ctx.configPages),
-    )),
+    ),
   // Public forms have their own deployment capability and always a public
   // principal, even for signed-in callers. They must not borrow account rows.
   (ctx) =>
@@ -547,12 +544,21 @@ const OPEN_ROUTES: readonly Route<Admitted>[] = [
     withFreshness(ctx.freshness, () => attributeWrites({ via: 'form' }, () => loadLinkRoutes().then(({ linkRoutes }) => linkRoutes(ctx)))),
 ];
 
+async function postAppData(ctx: RequestContext): Promise<boolean> {
+  if (ctx.appHosts?.some((host) => host.app.app.assistant)) {
+    const { bindAssistantWriteContext } = await loadAssistantAutomations();
+    bindAssistantWriteContext(ctx);
+  }
+  await postData(ctx, APP_DATA);
+  return true;
+}
+
 /** The routes under the row policy, when the deployment has one. The last answers whatever is left. */
 const ROUTES: readonly Route<RequestContext>[] = [
   /* A headless front end's request is held to the surface it names, and a headless App answers no other (surfaceGate.ts). */
   (ctx) => surfaceGateRoute(ctx),
-  (ctx) => scopedWriteRoutes(ctx),
-  (ctx) => operationsRoutes(ctx),
+  (ctx) => !!ctx.policyContext && scopedWriteRoutes(ctx),
+  (ctx) => ctx.path.startsWith('/api/operations/') && operationsRoutes(ctx),
   /* Live sync's stream: the reader's authority, resolved here under the row policy where there is one. */
   (ctx) => ctx.path === LIVE_PATH && liveRoute(ctx),
   /* Live record presence & soft-lock heartbeats (`POST/GET /api/live/presence`), scoped by session and read grants. */
@@ -639,21 +645,13 @@ const ROUTES: readonly Route<RequestContext>[] = [
   (ctx) => appConnectionRoutes(ctx),
   (ctx) => ctx.path === '/api/import' && loadImportRoutes().then(({ importRoutes }) => importRoutes(ctx)),
   /* Everything else that takes a body, on the source the body names (dataRoutes.ts), with the App's hooks. */
-  async (ctx) => {
-    if (ctx.req.method !== 'POST' || !ctx.path.startsWith('/api/')) return false;
-    if (ctx.appHosts?.some((host) => host.app.app.assistant)) {
-      const { bindAssistantWriteContext } = await loadAssistantAutomations();
-      bindAssistantWriteContext(ctx);
-    }
-    await postData(ctx, APP_DATA);
-    return true;
-  },
+  (ctx) => ctx.req.method === 'POST' && ctx.path.startsWith('/api/') && postAppData(ctx),
   /* Only the API needs a database. Resolving before the static handler at the
      bottom meant `GET /` — the page itself — answered 409 "No connection is
      open" when there was nothing to open, so the one screen that could have
      asked for a connection was the one screen behind the requirement. */
   // A custom component's code and the host modules it imports (componentRoutes.ts).
-  async (ctx) => !ctx.path.startsWith('/api/') && (await componentRoutes(ctx)),
+  (ctx) => !ctx.path.startsWith('/api/') && componentRoutes(ctx),
   // A theme's font files (fontRoutes.ts): the App's own, from its own origin.
   (ctx) =>
     !ctx.path.startsWith('/api/') && fontRoute(ctx, ctx.path, (id) => ctx.appHosts?.find((host) => host.app.app.id === id)?.app.fonts),

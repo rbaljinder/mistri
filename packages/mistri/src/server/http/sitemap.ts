@@ -65,9 +65,12 @@ const kept = shortLived<string | null | undefined>({
 const publicApp = (ctx: Ctx) => (ctx.signedIn?.auth && ctx.signedIn.app.app.auth?.public ? ctx.signedIn.app.app : undefined);
 
 /** Answer `/robots.txt` or `/sitemap.xml`, or return false for any other address. */
-export async function seoRoutes(ctx: Ctx): Promise<boolean> {
+export function seoRoutes(ctx: Ctx): false | Promise<boolean> {
+  return (ctx.path === ROBOTS_PATH || ctx.path === SITEMAP_PATH) && serveCrawler(ctx);
+}
+
+async function serveCrawler(ctx: Ctx): Promise<boolean> {
   const { req, path } = ctx;
-  if (path !== ROBOTS_PATH && path !== SITEMAP_PATH) return false;
   if (crawlerAsks(req, ctx.res, path)) return true;
   const app = publicApp(ctx);
   const origin = requestOrigin(req, ctx.bound);

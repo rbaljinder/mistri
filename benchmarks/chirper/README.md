@@ -102,6 +102,49 @@ until docker exec chirper-pg pg_isready -U bench -d chirper >/dev/null 2>&1; do 
 docker exec -i chirper-pg psql -U bench -d chirper < benchmarks/chirper/schema.sql
 ```
 
+### Mixed API, dynamic views and SSR
+
+For this trial use a disposable database and pass `-c max_connections=220` after
+`postgres:16-alpine` in step 1. Five independent Mistri processes each prewarm
+20 PostgreSQL readers. The signed-in fixture allows registration and creates a
+test reader. Leave loopback ports 25450 through 25454 free. On Linux the
+default CPU sets are `CHIRPER_APP_CPUS=0,2` and `CHIRPER_CLIENT_CPUS=1`.
+Set both to fit the available CPUs and record the CPU quota and steal time.
+
+```bash
+node --conditions=mistri-built benchmarks/chirper/setup-mistri.mjs
+
+# Immediate load on fresh servers, 60 seconds at 500 total requests per second.
+bash benchmarks/chirper/run-mixed.sh 500 60
+
+# Fresh servers, 120 seconds at 750 RPS.
+bash benchmarks/chirper/run-mixed.sh 750 120
+
+# Fresh servers, 90 seconds from 50 to 750 RPS, then 120 seconds at 750.
+bash benchmarks/chirper/run-mixed.sh 750 120 90
+```
+
+Each invocation launches and stops its own servers. Readiness, sign-up,
+cursor preparation and fixture requests (including SSR feed and detail)
+precede a synchronized start. Immediate load measures the first sustained
+traffic after setup. It excludes the time to start Node and build the first
+page. The optional ramp keeps the same clients through the steady interval.
+Report its duration alongside the steady results.
+
+The open-loop load splits evenly between API, dynamic views and SSR.
+Dynamic views split evenly between public and signed-in. Of SSR requests,
+80% use the cache-enabled fixture and 20% always render. At 750 RPS the
+five targets are 250, 125, 125, 200 and 50. Each client preallocates 200
+virtual users unless `CHIRPER_PREALLOCATED_VUS` is set.
+
+The JSON report shows successful steady requests per second and HTTP p99
+in milliseconds for each workload. `loadP99`, `maxMs`, response counts,
+drops and failures include the optional ramp. Every workload must reach
+99% of its own steady rate, keep both p99 values below 100 ms and record
+zero drops, non-200 responses and failed checks. The process exits nonzero
+if any condition fails. Raw k6 summaries can contain session data and are
+removed with the private temporary directory.
+
 ### 2a. Run Mistri (App API)
 
 ```bash

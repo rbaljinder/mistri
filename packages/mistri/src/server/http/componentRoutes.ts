@@ -251,7 +251,12 @@ function publicVisitorFiles(host: AppHost): ReadonlySet<string> {
   return files;
 }
 
-export async function componentRoutes(ctx: RequestContext): Promise<boolean> {
+export function componentRoutes(ctx: RequestContext): false | Promise<boolean> {
+  // Keep malformed component paths on the component handler's 404 path.
+  return (ctx.path.startsWith(SDK_PATH) || ctx.path.includes(COMPONENTS_SEGMENT)) && serveComponent(ctx);
+}
+
+async function serveComponent(ctx: RequestContext): Promise<boolean> {
   const { req, path, appHosts } = ctx;
   if (req.method !== 'GET' && req.method !== 'HEAD') return false;
   if (path.startsWith(SDK_PATH)) return hostModuleRoute(ctx, path);
