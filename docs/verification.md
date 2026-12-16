@@ -154,3 +154,21 @@ a store migration. Never publish credentials with trial results.
 Use [Chirper](../benchmarks/chirper/README.md) for latency and
 [the trial sheet](../benchmarks/productivity/README.md) for developer and
 agent studies. Report environment limits, failed trials and remaining gaps.
+
+### Rehearse the npm package check
+
+From the repository root, run the same package check as CI and release
+preflight. The commands build and inspect local packages without publishing.
+
+```sh
+npm run build
+report=$(mktemp)
+npm pack --workspaces --dry-run --json > "$report"
+node scripts/check-tarballs.mjs "$report"
+```
+
+Each workspace must appear once at its declared version. The check compares
+the files npm selected with the published entry points, including conditional
+exports, type declarations and CLI binaries. Wildcard targets need at least
+one matching file. The separate install check in `scripts/prove-exports.mjs`
+exercises module resolution from a consumer project.
