@@ -130,6 +130,35 @@ test('the room draws four figures and only the granted views, and a dead job ope
   expect(choose).toHaveBeenCalledWith({ section: 'stores' });
 });
 
+test('queue diagnostics identify the affected source and disclose partial counts', async () => {
+  const request = operations({
+    '/operations/depot/summary': () => ({
+      ok: true,
+      sections: {
+        jobs: {
+          dead: 0,
+          retrying: 0,
+          scheduled: 50,
+          recent: 0,
+          capped: true,
+          timing: { due: 2, oldestWaitMs: 12345, expiredLeases: 0, sampled: true },
+        },
+        deliveries: {
+          dead: 0,
+          retrying: 0,
+          scheduled: 1,
+          delivered: 0,
+          capped: false,
+          timing: { due: 0, oldestWaitMs: 0, expiredLeases: 1, sampled: false },
+        },
+      },
+    }),
+  });
+  render(<OperationsPanel request={request as ConsoleRequest} appId="depot" choose={vi.fn()} />);
+  await screen.findByText(/Jobs · 2 due now · Longest wait 12s · Sample only/);
+  expect(screen.getByText('Deliveries · 1 expired lease')).toBeInTheDocument();
+});
+
 test('the stream opens on what needs attention, asking every source for that group', async () => {
   const request = operations();
   const choose = vi.fn();

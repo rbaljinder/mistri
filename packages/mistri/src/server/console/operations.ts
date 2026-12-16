@@ -88,9 +88,30 @@ const GROUP_STATES: Record<'jobs' | 'deliveries' | 'workflows', Record<Group, re
 };
 const isGroup = (value: string | null): value is Group => value === 'attention' || value === 'scheduled' || value === 'done';
 /** How many rows of one state, counted up to a page: past it the room says "50+", and nothing heavier is asked of a store. */
-async function counted(list: (state: string) => Promise<readonly unknown[]>, state: string): Promise<{ count: number; capped: boolean }> {
+async function counted<T>(list: (state: string) => Promise<readonly T[]>, state: string) {
   const rows = await list(state);
-  return { count: rows.length, capped: rows.length >= PAGE };
+  return { count: rows.length, capped: rows.length >= PAGE, rows };
+}
+
+/** Reuse only the pages already requested for this grant. A lease deadline
+ * is a signal to inspect the worker, never a verdict on its outcome. */
+function queueTiming(now: number) {
+  const stats = { due: 0, oldestWaitMs: 0, expiredLeases: 0, sampled: false };
+  function observe(rows: readonly { state: string; leaseUntil: number | null; runAt?: number; nextAt?: number }[]) {
+    stats.sampled ||= rows.length >= PAGE;
+    for (const row of rows) {
+      if (row.state === 'leased') {
+        if (row.leaseUntil !== null && row.leaseUntil <= now) stats.expiredLeases++;
+      } else {
+        const due = row.runAt ?? row.nextAt;
+        if (due !== undefined && due <= now) {
+          stats.due++;
+          stats.oldestWaitMs = Math.max(stats.oldestWaitMs, now - due);
+        }
+      }
+    }
+  }
+  return { observe, stats };
 }
 
 const iso = (at: number | null) => (at === null ? null : new Date(at).toISOString());
@@ -621,7 +642,8 @@ async function handleSchedulesApi(
  */
 async function summary(owner: ConsoleOperationsOwner, sections: readonly Section[]) {
   const out: Record<string, unknown> = {};
-  const since = Date.now() - DAY;
+  const now = Date.now();
+  const since = now - DAY;
   for (const section of sections) {
     if (section === 'jobs') {
       const list = (state: string) => owner.jobs!.list({ state: state as JobState }, PAGE);
@@ -631,7 +653,10 @@ async function summary(owner: ConsoleOperationsOwner, sections: readonly Section
       const scheduled = await counted(list, 'scheduled'),
         leased = await counted(list, 'leased');
       const succeeded = await list('succeeded');
+      const timing = queueTiming(now);
+      for (const page of [scheduled, retry, leased]) timing.observe(page.rows);
       out.jobs = {
+        timing: timing.stats,
         dead: failed.count + unknown.count,
         retrying: retry.count,
         scheduled: scheduled.count + leased.count,
@@ -639,7 +664,8 @@ async function summary(owner: ConsoleOperationsOwner, sections: readonly Section
         capped: [failed, unknown, retry, scheduled, leased].some((entry) => entry.capped) || succeeded.length >= PAGE,
       };
     } else if (section === 'deliveries') {
-      const totals = { dead: 0, retrying: 0, scheduled: 0, delivered: 0, capped: false };
+      const timing = queueTiming(now);
+      const totals = { timing: timing.stats, dead: 0, retrying: 0, scheduled: 0, delivered: 0, capped: false };
       for (const destination of owner.deliveries!) {
         const list = (state: string) => destination.list({ state: state as EventDeliveryState }, PAGE);
         for (const [state, into] of [
@@ -651,6 +677,7 @@ async function summary(owner: ConsoleOperationsOwner, sections: readonly Section
           ['delivered', 'delivered'],
         ] as const) {
           const one = await counted(list, state);
+          if (state === 'leased' || state === 'retry' || state === 'pending' || state === 'unknown') timing.observe(one.rows);
           totals[into] += one.count;
           totals.capped ||= one.capped;
         }

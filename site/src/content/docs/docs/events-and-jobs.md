@@ -37,6 +37,10 @@ An event that only sometimes happens is a projection that may say nothing: `even
 - A job that runs another command later, or at times, as a service principal whose every attempt is authorized again.
 - In Console's Operations room, the App's jobs, deliveries and workflows, with redrive, cancel and retry.
 
+In **Console → Operations**, check the jobs and deliveries shown for the selected App. **Due now** counts work waiting to run, including retries whose delay has passed. **Longest wait** starts at the scheduled time. Future runs and active leases do not add to that wait. An **expired lease** means the worker missed its deadline. Check the worker and the attempt history before intervening. An operation may already have taken effect.
+
+Each reading covers up to 50 entries per state for jobs and per state and destination for deliveries. **Sample only** means counts and wait times may be higher across the full queue.
+
 ## When to use it, and when not
 
 - Use an event and a job when one committed fact should run another command later: a deadline, a follow-up, a reminder.
