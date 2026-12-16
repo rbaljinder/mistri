@@ -42,6 +42,25 @@ function dir(name: string, files: Record<string, string>): string {
 const reads = (expression: string) =>
   `export default { name: String(${expression}), resources: { task: {} }, views: { tasks: { kind: 'list', from: 'task' } }, home: 'tasks' };\n`;
 
+test('App discovery distinguishes a missing optional folder from a file at that path', async () => {
+  const manifest = JSON.stringify({
+    name: 'Shop',
+    resources: { task: {} },
+    views: { tasks: { kind: 'list', from: 'task' } },
+    home: 'tasks',
+  });
+  const empty = dir('no-folders', { 'app.json': manifest });
+  assert.equal((await loadApp(empty, { lock: 'report' })).app.name, 'Shop');
+  for (const folder of ['pages', 'surfaces', 'routes']) {
+    const app = dir('invalid-' + folder, { 'app.json': manifest, [folder]: 'misplaced file' });
+    await assert.rejects(loadApp(app, { lock: 'report' }), (err: Error) => {
+      assert.ok(err.message.includes(join(app, folder)), err.message);
+      assert.match(err.message, /directory/);
+      return true;
+    });
+  }
+});
+
 describe('the environment of a definition', () => {
   process.env.TABLEWALK_TEST_REGION = 'east';
   process.env.TABLEWALK_TEST_OTHER = 'not for the App';

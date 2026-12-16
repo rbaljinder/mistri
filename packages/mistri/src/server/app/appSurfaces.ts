@@ -8,8 +8,7 @@
  * page with nothing to draw, so what only a page drawn by mistri has — a component, a place in nav, a layout, a head,
  * address parameters, a signed-out door — is refused with the page's own code.
  */
-import { readdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { appFiles } from './appFiles.js';
 import { isRecord, VIEW_KEY } from '@mistriwork/engine/shared/model.js';
 import { isMessageRef } from '@mistriwork/engine/shared/appMessages.js';
 import type { ComponentDecl } from '@mistriwork/engine/shared/appComponents.js';
@@ -34,11 +33,7 @@ const PAGE_ONLY: Readonly<Record<string, readonly [code: string, why: string]>> 
 
 /** The surface files an App directory holds, by name under surfaces/; none without a surfaces/ folder. */
 export async function surfaceFiles(dir: string): Promise<string[]> {
-  try {
-    return (await readdir(join(dir, 'surfaces'))).filter((file) => SURFACE_FILE.test(file)).sort();
-  } catch {
-    return [];
-  }
+  return (await appFiles(dir, 'surfaces')).filter((file) => SURFACE_FILE.test(file));
 }
 
 /** Every surface file's fields, read under stand-ins. Throws naming the file and the fix. */

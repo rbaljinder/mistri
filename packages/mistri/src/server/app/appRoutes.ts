@@ -17,8 +17,8 @@
  *   - `db` is read-only and restricted to declared `reads` (schema-typed when `source` is provided).
  *   - Writes go through declared `commands` via `run(name, input)` (transactional, audited, auto-invalidating ISR).
  */
-import { readdir } from 'node:fs/promises';
-import { join, sep } from 'node:path';
+import { appFiles } from './appFiles.js';
+import { join } from 'node:path';
 import { parseDuration } from '@mistriwork/engine/shared/duration.js';
 import { RESERVED_PATHS } from '../../shared/appAddress.js';
 import { isRowPolicyApp, isTenantApp, type AppDef } from '../../shared/appModel.js';
@@ -362,14 +362,7 @@ export function defineWebhook<Src = string, const R extends string = string>(def
 
 /** Discover custom route files under `<appDir>/routes/` matching `*.route.{ts,mts,mjs,js}`. */
 export async function routeFiles(dir: string): Promise<string[]> {
-  try {
-    return (await readdir(join(dir, 'routes'), { recursive: true }))
-      .map((file) => file.split(sep).join('/'))
-      .filter((file) => ROUTE_FILE.test(file) && !file.split('/').includes('node_modules'))
-      .sort();
-  } catch {
-    return [];
-  }
+  return (await appFiles(dir, 'routes')).filter((file) => ROUTE_FILE.test(file));
 }
 
 function parseRoutePath(file: string): { pattern: string; segments: RouteSegment[] } {
