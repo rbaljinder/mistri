@@ -220,6 +220,22 @@ describe('deployFindings', () => {
     );
   });
 
+  test('validate previous support audit keys without exposing them or recommending removal', () => {
+    const check = (previous: string) =>
+      deployFindings(
+        input({
+          tenantSupport: true,
+          env: { BETTER_AUTH_SECRET: secret, MISTRI_AUDIT_KEY: 'y'.repeat(40), MISTRI_AUDIT_KEY_PREVIOUS: previous },
+        }),
+      );
+    const old = 'z'.repeat(40);
+    assert.deepEqual(codes(check(old)), []);
+    const invalid = check(old + ',short-secret');
+    assert.deepEqual(codes(invalid), ['error deploy-invalid-previous-key']);
+    assert.match(JSON.stringify(invalid), /MISTRI_AUDIT_KEY_PREVIOUS/);
+    assert.doesNotMatch(JSON.stringify(invalid), /short-secret|zzzz|unset/);
+  });
+
   test('MISTRI_AUDIT_KEY, MISTRI_SECRETS_KEY, and MISTRI_CACHE_KEY rules', () => {
     assert.deepEqual(codes(deployFindings(input({ tenantSupport: true, env: {} }))), ['error deploy-missing-audit-key']);
     assert.deepEqual(codes(deployFindings(input({ tenantSupport: true, env: { BETTER_AUTH_SECRET: secret, MISTRI_AUDIT_KEY: secret } }))), [

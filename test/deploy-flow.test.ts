@@ -550,6 +550,7 @@ test('init names the Worker after the App, reads every source of a secret, and s
     'BETTER_AUTH_SECRET',
     'ENTRY_DB_URL',
     'MISTRI_AUDIT_KEY',
+    'MISTRI_AUDIT_KEY_PREVIOUS',
     'MISTRI_FORM_KEY',
     'MISTRI_SECRETS_KEY',
     'MISTRI_SERVER_TIMING_TOKEN',
@@ -575,7 +576,10 @@ test('init names the Worker after the App, reads every source of a secret, and s
     stored.secrets,
     ['BETTER_AUTH_SECRET', 'ENTRY_DB_URL', 'POLICY_TOKEN'].filter((name) => stored.secrets.includes(name)),
   );
-  assert.ok(stored.optionalSecrets.includes('MISTRI_AUDIT_KEY') && !stored.secrets.includes('MISTRI_AUDIT_KEY'));
+  for (const name of ['MISTRI_AUDIT_KEY', 'MISTRI_AUDIT_KEY_PREVIOUS']) {
+    assert.ok(stored.optionalSecrets.includes(name) && !stored.secrets.includes(name));
+    assert.ok(!vars.includes(name));
+  }
   const pinned = JSON.parse(readFileSync('deploy/cloudflare/package.json', 'utf8')).dependencies['@mistriwork/cloudflare'];
   assert.equal(pinned, JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf8')).version);
 });
