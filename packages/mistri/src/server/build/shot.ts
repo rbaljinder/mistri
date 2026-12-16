@@ -555,12 +555,33 @@ export function retryAfterMs(header: string | undefined): number {
 }
 
 /** The App served on a free port, its config directory a temporary one: never the reader's auth store or layouts. */
-async function serve(
+export async function serveShotApp(
   args: string[],
   env: Record<string, string>,
   onSpawn?: (child: ChildProcess) => void,
+  choosePort = freePort,
 ): Promise<{ origin: string; child: ChildProcess }> {
-  const child = spawn(process.execPath, [...selfInvocation(), ...args, '--port', String(await freePort()), '--host', '127.0.0.1'], {
+  // Sign-in needs a known origin before startup. A competing listener can take the
+  // port between the probe closing and this process binding it. Only retry that exit.
+  for (let attempt = 1; ; attempt++) {
+    const port = await choosePort();
+    try {
+      return await startOnPort(args, env, port, onSpawn);
+    } catch (error) {
+      if (!(error instanceof PortTaken) || attempt >= 3) throw error;
+    }
+  }
+}
+
+class PortTaken extends Refusal {}
+
+async function startOnPort(
+  args: string[],
+  env: Record<string, string>,
+  requestedPort: number,
+  onSpawn?: (child: ChildProcess) => void,
+): Promise<{ origin: string; child: ChildProcess }> {
+  const child = spawn(process.execPath, [...selfInvocation(), ...args, '--port', String(requestedPort), '--host', '127.0.0.1'], {
     stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...process.env, ...env },
   });
@@ -598,8 +619,10 @@ async function serve(
         .filter((line) => line && !/^mistri: (app ".*" from |\d+ connection)/.test(line))
         .slice(-4)
         .join(' ');
+      const collision = code === 1 && said.split('\n').some((line) => line.startsWith(`mistri: port ${requestedPort} is already in use.`));
+      const Failure = collision ? PortTaken : Refusal;
       fail(
-        new Refusal(
+        new Failure(
           `the App's server stopped before it listened (exit ${code})${why ? `: ${why}` : ''}. mistri check --app says what is wrong with it.`,
         ),
       );
@@ -1174,7 +1197,7 @@ class ShotRun {
       for (const line of rewritten) warn(line);
 
       if (this.cleaning) throw new Refusal('shot run was interrupted before the App server started.');
-      const started = await serve(
+      const started = await serveShotApp(
         [...effectiveRest, ...(config.configPath && !opts.config ? ['--config', config.configPath] : []), '--app', appDir],
         {
           XDG_CONFIG_HOME: this.xdg,
