@@ -388,7 +388,12 @@ async function writeWebResponse(
   head: boolean,
   extraHeaders?: Readonly<Record<string, string>>,
 ): Promise<void> {
-  if (res.destroyed || res.writableEnded) return;
+  // HEAD can invoke a GET handler that has already started a producer.
+  // A disconnected client can also leave a newly returned body unread.
+  if (head || res.destroyed || res.writableEnded) {
+    void webRes.body?.cancel().catch(() => {});
+    if (res.destroyed || res.writableEnded) return;
+  }
   const status = webRes.status || 200;
   const setCookies: string[] = [];
   if (typeof (webRes.headers as unknown as { getSetCookie?: () => string[] }).getSetCookie === 'function') {
