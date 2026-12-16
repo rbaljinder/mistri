@@ -64,6 +64,7 @@ function useGlance(table: TableMeta, recordKey: Record<string, unknown>) {
     queryKey: ['peekpanel', (state as { activeConnection?: string }).activeConnection ?? '', table.id, keyValues],
     queryFn: async () => {
       const data = await api('/api/view/run', {
+        count: 'none',
         view: {
           id: `peek:${table.id}`,
           name: table.name,

@@ -60,7 +60,7 @@ import { withMachineSteppers } from '../../shared/appMachine.js';
 import { tabSlug } from '@mistriwork/engine/shared/addressParams.js';
 import { compileComponents, compileUiKit, componentHrefs, uiKitCode, type CompiledComponents } from './appComponents.js';
 import { lintComponents, pageManifestsOf } from './componentLint.js';
-import { layoutFiles, pageFiles, placePages, readLayoutFiles, readPageFiles, uiKitModuleProblems } from './appPages.js';
+import { pageFiles, placePages, readLayoutFiles, readPageFiles, uiKitModuleProblems } from './appPages.js';
 import { loadAppRoutes, routeAuthorityFacts, routeFiles, validateAppRoutes, type LoadedAppRoute } from './appRoutes.js';
 import { besideMiddleware, loadAppMiddleware, type LoadedAppMiddleware } from './appMiddleware.js';
 import { readSurfaceFiles, surfaceFiles } from './appSurfaces.js';
@@ -499,8 +499,7 @@ export async function loadApp(
   /* Its free-form pages, each read from its file under stand-ins and written
      into the definition as the view it is (appPages.ts), so everything after
      this judges a page as it judges any view. */
-  const pageList = dir ? await pageFiles(dir) : [];
-  const layoutList = dir ? await layoutFiles(dir) : [];
+  const { pages: pageList, layouts: layoutList, root: recordFiles } = dir ? await pageFiles(dir) : { pages: [], layouts: [], root: [] };
   if (pageList.length || layoutList.length) {
     try {
       const layouts = layoutList.length ? await readLayoutFiles(dir!, layoutList) : [];
@@ -534,7 +533,9 @@ export async function loadApp(
   const loaders = loadedCommands?.loaders;
   let commands: LoadedApp['commands'] = loadedCommands && { file: loadedCommands.file, registry: loadedCommands.registry };
   const { appCommandCatalog } = await import('../commands/commandContracts.js');
-  const recordPages = dir ? await readFilePages(dir, (href) => importFresh(href, options.env, [dir], graph)) : { pages: [], modules: [] };
+  const recordPages = dir
+    ? await readFilePages(dir, recordFiles, (href) => importFresh(href, options.env, [dir], graph))
+    : { pages: [], modules: [] };
   const catalog = commands ? appCommandCatalog(commands.registry, localizeDefinition(raw, sourceSayer, path) as AppDef) : undefined;
   /* The catalog above keeps each input's msg(), said per reader below; the handler, the App API and MCP read the
      inputs in the App's own words. */
@@ -702,13 +703,11 @@ export interface DefinitionInput {
 const RECORD_PAGE_MODULE = /^([\w-]+)\.(ts|mts|mjs|js)$/;
 
 /** The pages/ folder's record pages, by name, and the modules read for them. No pages/ folder is the common case, not a complaint. */
-async function readFilePages(dir: string, evaluate: (href: string) => Promise<unknown>): Promise<{ pages: FilePage[]; modules: string[] }> {
-  let files: string[] = [];
-  try {
-    files = (await readdir(join(dir, 'pages'))).sort();
-  } catch {
-    return { pages: [], modules: [] };
-  }
+async function readFilePages(
+  dir: string,
+  files: readonly string[],
+  evaluate: (href: string) => Promise<unknown>,
+): Promise<{ pages: FilePage[]; modules: string[] }> {
   const read: FilePage[] = [];
   for (const file of files.filter((f) => f.endsWith('.json'))) {
     const full = join(dir, 'pages', file);

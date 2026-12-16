@@ -200,10 +200,21 @@ export default defineRoute({
     await writeFile(
       join(dir, 'routes', 'events.route.ts'),
       `import { defineRoute } from ${JSON.stringify(COMMANDS_IMPORT)};
+let discarded = 0;
 export default defineRoute({
   methods: ['GET'],
   auth: 'public',
-  handle({ sse }) {
+  handle({ sse, req }) {
+    if (new URL(req.url).searchParams.has('discarded')) return { discarded };
+    if (req.method === 'HEAD') {
+      return sse(new ReadableStream<Uint8Array>({
+        cancel() {
+          discarded++;
+          // Producer cleanup must not hold up the HEAD response.
+          return new Promise<void>(() => {});
+        },
+      }));
+    }
     async function* events() {
       yield 'hello';
       yield 'world';
@@ -381,6 +392,16 @@ export default defineMiddleware({
       const fileRes = await fetch(`${baseUrl}/files/a/b/c.txt`);
       assert.equal(fileRes.status, 200);
       assert.deepEqual(await fileRes.json(), { path: 'a/b/c.txt' });
+
+      // HEAD falls back to GET. Discard the body while preserving its headers.
+      for (let i = 0; i < 3; i++) {
+        const head = await fetch(`${baseUrl}/events`, { method: 'HEAD', signal: AbortSignal.timeout(10_000) });
+        assert.equal(head.status, 200);
+        assert.equal(head.headers.get('content-type'), 'text/event-stream; charset=utf-8');
+        assert.equal(await head.text(), '');
+      }
+      const discarded = await fetch(`${baseUrl}/events?discarded=1`);
+      assert.deepEqual(await discarded.json(), { discarded: 3 });
 
       // 3. Streaming SSE route via sse(asyncIterable)
       const sseRes = await fetch(`${baseUrl}/events`);

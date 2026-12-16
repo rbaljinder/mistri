@@ -94,7 +94,7 @@ describe('what check refuses, one fixture per code', () => {
       mkdirSync(dirname(join(dir, 'pages', name)), { recursive: true });
       writeFileSync(join(dir, 'pages', name), source);
     }
-    return readPageFiles(dir, await pageFiles(dir));
+    return readPageFiles(dir, (await pageFiles(dir)).pages);
   }
   const pageSource = (fields: string) =>
     `import { definePage, EmptyState } from '@mistriwork/mistri/page';\nexport default definePage({ ${fields}, component: () => <EmptyState title="x" /> });\n`;
@@ -651,7 +651,7 @@ export default definePage({ label: String(typeof process === 'object' && process
       `import { definePage, EmptyState } from '@mistriwork/mistri/page';\nexport default definePage({ label: 'A', reads: ['desk'], ${fields}, component: () => <EmptyState title="x" /> });\n`;
     const read = async (fields: string) => {
       writeFileSync(join(dir, 'pages', 'a.page.tsx'), source(fields));
-      return readPageFiles(dir, await pageFiles(dir));
+      return readPageFiles(dir, (await pageFiles(dir)).pages);
     };
     assert.deepEqual((await read("loader: 'board', loaders: ['tally']"))[0].fields.loaders, ['tally']);
     const refused = (change: Record<string, unknown>) => () => parse(views({ board: { ...APP.views.board, ...change } }));
@@ -1643,7 +1643,7 @@ export default definePage({
 });
 `,
     );
-    const read = await readPageFiles(dir, await pageFiles(dir));
+    const read = await readPageFiles(dir, (await pageFiles(dir)).pages);
     assert.equal(read.length, 1);
     assert.equal(read[0]!.fields.label, 'Studio');
     assert.equal(read[0]!.fields.layout, 'bare');

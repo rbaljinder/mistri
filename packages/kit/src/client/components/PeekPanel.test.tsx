@@ -81,6 +81,7 @@ test('fetches the whole row with reference names joined in, and titles itself by
   draw();
   expect(screen.getByRole('dialog', { name: '#8 — a glance' })).toHaveTextContent('Reading…');
   await screen.findByText('Replace pump', { selector: 'h2' });
+  expect(calls[0].count).toBe('none');
   const view = calls[0].view as { columns: Array<{ path: string }> };
   expect(view.columns.map((c) => c.path)).toEqual(['id', 'title', 'site_id', 'closed_at', 'site_id.name']);
   /* The name is the title; it is not repeated as a field. Nulls show. */

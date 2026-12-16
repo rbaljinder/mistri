@@ -354,6 +354,91 @@ test('PublicPageCache handles HIT, stampede coalescing, SWR background refresh, 
   assert.equal(retry?.page.html, '<html>recovered</html>');
 });
 
+test('a reconnect detaches pending public renders before another request joins them', async () => {
+  let reconnect!: () => void;
+  const writes: string[] = [];
+  const l2: CacheStore = {
+    kind: 'valkey',
+    async get() {
+      return undefined;
+    },
+    async set(_key, value) {
+      writes.push(JSON.parse(value).page.html);
+    },
+    async delete() {},
+    async incr() {
+      return { count: 1, ttlMs: 1000 };
+    },
+    subscribe(_channel, _listener, options) {
+      reconnect = options!.onReconnect!;
+      return () => {};
+    },
+    async close() {},
+  };
+  const cache = new PublicPageCache({ l2 });
+  const request = { appId: 'shop', key: 'shop|/feed', plan: makePlan() };
+  let started!: () => void;
+  const rendering = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  let finish!: (page: RenderedHtmlPage) => void;
+  const first = cache.getOrRender({
+    ...request,
+    render: () =>
+      new Promise<RenderedHtmlPage>((resolve) => {
+        finish = resolve;
+        started();
+      }),
+  });
+  await rendering;
+  reconnect();
+  const next = cache.getOrRender({ ...request, render: async () => makeRendered('new') });
+  finish(makeRendered('old'));
+  assert.equal((await next)?.page.html, 'new');
+  assert.equal((await first)?.status, 'BYPASS');
+  assert.equal(cache.peekL1(request.key, request.appId)?.page.html, 'new');
+  assert.deepEqual(writes, ['new']);
+  cache.close();
+});
+
+test('a delayed background refresh cannot overwrite a fresh miss after expiry or repopulate a closed cache', async () => {
+  for (const close of [false, true]) {
+    let now = 0;
+    const cache = new PublicPageCache({ now: () => now });
+    const request = { appId: 'shop', key: 'shop|/feed', plan: makePlan() };
+    await cache.getOrRender({ ...request, render: async () => makeRendered('first') });
+    now = 61_000;
+    let finish!: (page: RenderedHtmlPage) => void;
+    const stale = await cache.getOrRender({
+      ...request,
+      render: () =>
+        new Promise<RenderedHtmlPage>((resolve) => {
+          finish = resolve;
+        }),
+    });
+    assert.equal(stale?.status, 'STALE');
+    if (close) cache.close();
+    else {
+      now = 361_000;
+      const fresh = await cache.getOrRender({ ...request, render: async () => makeRendered('new') });
+      assert.equal(fresh?.status, 'MISS');
+    }
+    finish(makeRendered('old'));
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(cache.peekL1(request.key, request.appId)?.page.html, close ? undefined : 'new');
+    cache.close();
+  }
+});
+
+test('closing a public cache prevents pending cold renders from refilling it', async () => {
+  const cache = new PublicPageCache();
+  const request = { appId: 'shop', key: 'shop|/feed', plan: makePlan() };
+  const pending = cache.getOrRender({ ...request, render: async () => makeRendered('closed') });
+  cache.close();
+  assert.equal((await pending)?.status, 'BYPASS');
+  assert.equal(cache.size, 0);
+});
+
 test('PublicPageCache shares entries across instances via Valkey L2 and propagates Pub/Sub invalidation', async () => {
   const kv = new Map<string, string>();
   const subs = new Map<string, Set<(msg: string) => void>>();

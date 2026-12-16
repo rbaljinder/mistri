@@ -4,6 +4,7 @@ import { dirname, resolve } from 'node:path';
 import { appMounts, parseBasePath, parseMountPath } from '@mistriwork/engine/shared/mount.js';
 import {
   normalizeSuitePublicOrigin,
+  tenantDomainAdvisory,
   validateTenantDomain,
   validateTenantHosts,
   type TenantDomain,
@@ -109,6 +110,15 @@ function landingOf(value: unknown): SuiteLandingRule[] {
       ...(rule.member ? { member: true as const } : {}),
     };
   });
+}
+
+// Configuration refusals must precede the CLI's store migration diagnostics.
+export async function readSuiteForStartup(file: string, environment: NodeJS.ProcessEnv): Promise<SuiteConfiguration> {
+  const config = await readSuiteConfiguration(file, environment);
+  if (config.tenantDomain) console.warn(tenantDomainAdvisory(config.tenantDomain));
+  if (config.experiments && !config.experiments.assignmentKey)
+    throw new Error('Experiment analytics requires an explicit dedicated assignmentKeyEnv key.');
+  return config;
 }
 
 export async function readSuiteConfiguration(file: string, environment: NodeJS.ProcessEnv = process.env): Promise<SuiteConfiguration> {

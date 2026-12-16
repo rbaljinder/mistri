@@ -20,8 +20,7 @@
  * components, as the component of kind `page`.
  */
 import { Worker } from 'node:worker_threads';
-import { readdir } from 'node:fs/promises';
-import { join, sep } from 'node:path';
+import { appFiles } from './appFiles.js';
 import { isRecord, VIEW_KEY } from '@mistriwork/engine/shared/model.js';
 import { COMPONENT_ID, type ComponentDecl } from '@mistriwork/engine/shared/appComponents.js';
 import { isMessageRef } from '@mistriwork/engine/shared/appMessages.js';
@@ -119,29 +118,14 @@ interface LayoutFile {
   bare?: boolean;
 }
 
-/** The page files an App directory holds, by their path under pages/ (`accounts/[id]/map.page.tsx` for a record's tab);
-    none without a pages/ folder. A folder holds no page but a record's tab, which readPageFiles holds to its place. */
-export async function pageFiles(dir: string): Promise<string[]> {
-  try {
-    return (await readdir(join(dir, 'pages'), { recursive: true }))
-      .map((file) => file.split(sep).join('/'))
-      .filter((file) => PAGE_FILE.test(file.slice(file.lastIndexOf('/') + 1)) && !file.split('/').includes('node_modules'))
-      .sort();
-  } catch {
-    return [];
-  }
-}
-
-/** The nested layout files an App directory holds under `pages/` (`_layout.tsx`, `<dir>/_layout.tsx`). */
-export async function layoutFiles(dir: string): Promise<string[]> {
-  try {
-    return (await readdir(join(dir, 'pages'), { recursive: true }))
-      .map((file) => file.split(sep).join('/'))
-      .filter((file) => LAYOUT_FILE.test(file) && !file.split('/').includes('node_modules'))
-      .sort();
-  } catch {
-    return [];
-  }
+/** Discover layouts, free-form pages and root record definitions in one traversal. */
+export async function pageFiles(dir: string) {
+  const files = await appFiles(dir, 'pages');
+  return {
+    pages: files.filter((file) => PAGE_FILE.test(file.slice(file.lastIndexOf('/') + 1))),
+    layouts: files.filter((file) => LAYOUT_FILE.test(file)),
+    root: files.filter((file) => !file.includes('/')),
+  };
 }
 
 /** The compiled component ID of a nested layout: `layout-root` at `pages/`, `layout-<dir>` under subfolders. */

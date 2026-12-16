@@ -592,7 +592,7 @@ export function recordPageReads(
             stream,
           );
           if (asked) view({ view: asked.view, offset: 0 });
-          if (asked?.side) view({ view: asked.side, offset: 0 });
+          if (asked?.side) view({ view: asked.side, offset: 0, count: 'none' });
         }
         return;
       case 'custom':

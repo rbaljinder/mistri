@@ -888,7 +888,14 @@ const start = async (): Promise<void> => {
         process.exit(1);
       }
     };
-    if (directHttpServe) {
+    // A cold PostgreSQL reader must connect within the checkout deadline.
+    // Finish that first catalog read before loading HTTP and auth modules
+    // can block the event loop. Prewarmed readers connect before the timer.
+    const coldPostgres =
+      directHttpServe &&
+      !registry.configOf(activeId)?.pool?.prewarmReaders &&
+      registry.list().some((connection) => connection.id === activeId && connection.dialect === 'postgres' && !connection.connected);
+    if (directHttpServe && !coldPostgres) {
       activeOpenPromise = openActive();
     } else {
       await openActive();
