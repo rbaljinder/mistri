@@ -642,6 +642,13 @@ model call instead. Off, `/api/app` carries no `assistant`, so the panel is not
 drawn, and the routes answer 403. A support session and the platform realm
 never get one.
 
+Before each model call in a conversation, the host also checks the tab's
+tenant access and the roles used to start the turn. A membership revocation
+or a role change stops follow-up calls, even within the same turn. A request
+already sent to the provider cannot be recalled. Summarising a long chat
+counts toward the budget. The host checks access and the remaining budget
+again before it asks for the answer.
+
 The switch is a row (feature `assistant`) in the tenant switch store
 (`__mistri_switch_tenant`; on PostgreSQL `mistri.switch_tenant`), which the decision switches share and the assistant
 store provisions beside its own; the tenant store is unchanged.

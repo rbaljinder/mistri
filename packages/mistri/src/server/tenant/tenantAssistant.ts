@@ -290,9 +290,13 @@ export function createTenantAssistant(options: TenantAssistantOptions) {
     const propose = leasePropose(req, lease, held);
     /* The App as this person is served it in this tenant: the assistant is in it only where its role is offered
        one, a model is set up and the tenant's switch is on (tenantHttp.ts). Asked on every request. */
-    const served = await loop('GET', `/api/app?app=${encodeURIComponent(app.id)}`);
-    const payload = (served?.body as { app?: AppPayloadApp | null } | undefined)?.app;
-    if (served?.status !== 200 || !payload?.assistant) throw new HttpError(403, 'The assistant is not offered to you here.');
+    const currentPayload = async () => {
+      const served = await loop('GET', `/api/app?app=${encodeURIComponent(app.id)}`);
+      if (served?.status !== 200) return undefined;
+      return (served.body as { app?: AppPayloadApp | null } | undefined)?.app;
+    };
+    const payload = await currentPayload();
+    if (!payload?.assistant) throw new HttpError(403, 'The assistant is not offered to you here.');
     let opened: AssistantStore;
     try {
       opened = await storeOf();
@@ -312,7 +316,18 @@ export function createTenantAssistant(options: TenantAssistantOptions) {
       ...(resolvedKnowledge ? { knowledgeStore: resolvedKnowledge } : {}),
       ...(policy?.tokensPerTenantPerDay === undefined ? {} : { tokensPerTenantPerDay: policy.tokensPerTenantPerDay }),
       ...(policy?.usdPerTenantPerDay === undefined ? {} : { usdPerTenantPerDay: policy.usdPerTenantPerDay }),
-      withdrawn: async () => ((await offeredLive(tenantId)) ? undefined : 'The assistant was turned off for this customer.'),
+      withdrawn: async () => {
+        if (!(await offeredLive(tenantId))) return 'The assistant was turned off for this customer.';
+        // A model can request another round after the member or the tab has
+        // changed. Recheck the lease and the roles used to build this turn.
+        const current = await currentPayload();
+        const roles = current?.viewerRoles ?? [];
+        const original = payload.viewerRoles ?? [];
+        if (!current?.assistant || roles.length !== original.length || original.some((role) => !roles.includes(role))) {
+          return 'Your access to this assistant has changed. Open the customer again to continue.';
+        }
+        return undefined;
+      },
     };
   };
 
