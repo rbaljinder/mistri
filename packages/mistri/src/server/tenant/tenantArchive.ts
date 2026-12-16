@@ -218,6 +218,9 @@ export function verifyTenantArchive(
   if (options.requireSignature && !manifest.signature) {
     return { ok: false, reason: 'Archive manifest is missing a required HMAC-SHA256 signature.' };
   }
+  if (secrets.length === 0 && (options.requireSignature || options.signingSecrets !== undefined)) {
+    return { ok: false, reason: 'Signature verification requires a non-empty signing secret.' };
+  }
   if (secrets.length > 0) {
     if (!manifest.signature) return { ok: false, reason: 'Archive manifest is unsigned, but signingSecrets were provided.' };
     if (manifest.signature.algorithm !== 'hmac-sha256' || !HEX_SHA256.test(manifest.signature.value)) {

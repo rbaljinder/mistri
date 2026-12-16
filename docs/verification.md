@@ -107,6 +107,33 @@ a coordinated restore with your own stores and keys.
    key, provision a fresh store under the new key, and verify both histories.
    These chains are independent. See [key management](../site/src/content/docs/docs/build-and-deploy.md).
 
+## Restore a single tenant into an isolated App
+
+```sh
+node scripts/test-node.mjs test/tenant-archive-recovery.test.ts test/wave-3-v112-tenant-data-export.test.ts
+```
+
+The [restore drill](../test/tenant-archive-recovery.test.ts) exports one tenant
+from SQLite and provisions a separate running App on SQLite and, with
+`TABLEWALK_TEST_PG`, PostgreSQL. It checks the signed inventory after a round
+trip, including binary data and a 64-bit integer. It also checks that a
+broken relationship rolls back the import, the neighboring tenant stays
+intact, and a support read produces a verifiable audit entry.
+
+For your own App, provision the destination schema and memberships separately.
+Verify the archive with `mistri tenant verify-archive archive.json --sign-key-env ARCHIVE_KEY`.
+Without a trusted key, checksum verification alone cannot authenticate the
+source. Match the App, tenant, and expected tables before applying your
+App's typed inserts in dependency order inside one transaction. Use an
+empty destination for the selected tenant. Re-export and compare the table
+digests before admitting traffic.
+
+The collector uses one snapshot for SQLite and PostgreSQL URLs. When
+supplying a PostgreSQL query handle, use a single client in a read-only
+repeatable-read transaction. Keep external file objects and historical
+audit records in separate backups. This drill covers inline attachments
+and new audit entries. It does not transfer accounts, grants, or audit history.
+
 ## Release gates
 
 Run `node scripts/test-node.mjs test/deploy-cloudrun.test.ts test/deploy-ecs.test.ts test/deploy-container-contract.test.ts`.
