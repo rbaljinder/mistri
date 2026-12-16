@@ -32,7 +32,9 @@ export function arrival(share, startRps, endRps, duration) {
 // original window. Keep the load phase for checks across the whole run.
 export function requestTags(tags) {
   if (start && tags.phase === 'load') {
-    tags.window = ramp && Date.now() - exec.scenario.startTime < ramp * 1000 ? 'ramp' : 'steady';
+    const elapsed = Date.now() - exec.scenario.startTime;
+    tags.window = elapsed < ramp * 1000 ? 'ramp' : 'steady';
+    if (elapsed < 10000) tags.startup = 'first10s';
   }
   return tags;
 }
@@ -41,6 +43,8 @@ export const mixedOptions = start
   ? {
       setupTimeout: '105s',
       thresholds: {
+        'http_req_duration{startup:first10s}': ['p(99)>=0'],
+        'http_reqs{startup:first10s}': ['count>0'],
         'http_req_duration{window:steady}': ['p(99)<100'],
         'http_reqs{window:steady,status:200}': ['count>0'],
         'http_req_duration{phase:load}': ['p(99)<100'],

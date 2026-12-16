@@ -10,6 +10,7 @@ if ! [[ $rate =~ ^[1-9][0-9]{1,4}$ && $seconds =~ ^[1-9][0-9]{1,4}$ && $ramp =~ 
   echo "Usage: bash run-mixed.sh RPS SECONDS [RAMP_SECONDS]" >&2
   exit 2
 fi
+command -v "${K6_BIN:-k6}" >/dev/null || { echo 'Set K6_BIN or install k6.' >&2; exit 2; }
 test -s "$suite/mistri-token.txt" || { echo 'Run setup-mistri.mjs first.' >&2; exit 2; }
 export MISTRI_OPEN=0 MISTRI_WORKERS=1 BETTER_AUTH_SECRET=bench-chirper-secret-at-least-thirty-two-characters-long
 export GOMAXPROCS=1 GOGC=300
@@ -39,7 +40,7 @@ for i in 0 1 2 3 4; do
   for attempt in {1..90}; do
     sleep 1
     kill -0 "${servers[i]}" || { echo "$f could not start on $port" >&2; exit 1; }
-    if curl --max-time 2 -fs "http://127.0.0.1:$port/readyz" >/dev/null; then break; fi
+    if grep -q "Listening on .*:$port" "$dir/$i.log" && curl --max-time 2 -fs "http://127.0.0.1:$port/readyz" >/dev/null; then break; fi
     if (( attempt == 90 )); then echo "$f failed readiness" >&2; exit 1; fi
   done
 done
@@ -59,8 +60,12 @@ for i in 0 1 2 3 4; do
 done
 rc=0
 for i in 0 1 2 3 4; do
-  wait "${clients[i]}" || { echo "${fixtures[i]} failed k6 setup, execution or thresholds" >&2; rc=1; }
+  wait "${clients[i]}" || {
+    status=$?
+    if (( status != 99 )); then echo "${fixtures[i]} k6 failed with exit $status" >&2; fi
+    rc=1
+  }
 done
 clients=()
-node "$suite/mixed-report.mjs" "$dir" "$rate" "$seconds" "${weights[@]}"
+node "$suite/mixed-report.mjs" "$dir" "$rate" "$seconds" "$ramp" "${weights[@]}"
 exit "$rc"

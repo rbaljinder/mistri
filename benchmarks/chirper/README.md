@@ -138,7 +138,10 @@ five targets are 250, 125, 125, 200 and 50. Each client preallocates 200
 virtual users unless `CHIRPER_PREALLOCATED_VUS` is set.
 
 The JSON report shows successful steady requests per second and HTTP p99
-in milliseconds for each workload. `loadP99`, `maxMs`, response counts,
+in milliseconds for each workload. `first10sP99` covers requests issued
+in the first ten seconds, including the start of the ramp when selected.
+Use it with `first10sRequests` to spot a short burst that a longer run can
+hide. It is a diagnostic, separate from the pass criteria. `loadP99`, `maxMs`, response counts,
 drops and failures include the optional ramp. Every workload must reach
 99% of its own steady rate, keep both p99 values below 100 ms and record
 zero drops, non-200 responses and failed checks. The process exits nonzero

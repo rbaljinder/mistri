@@ -23,7 +23,6 @@ import { appError } from '../app/appErrors.js';
 import { reportRefusal } from '@mistriwork/engine/server/http/refusalReport.js';
 import { businessCommandHttpError, isBusinessCommandPath } from '../commands/businessCommandHttpErrors.js';
 import type { CommandHosting } from './handler.js';
-let resolvedHandler: typeof import('./handler.js') | undefined;
 let handlerMod: Promise<typeof import('./handler.js')> | undefined;
 const loadHandler = () => (handlerMod ??= import('./handler.js'));
 // Under unbuilt tsx test runs, start transpiling handler.ts before individual HTTP request timeouts tick;
@@ -100,8 +99,8 @@ function lazyApiTransport(build: () => Promise<ApiTransportHandle>): ApiTranspor
 /** Which App a request is for, as far as its address says: the only one
     served, the App its inside path names, or the one its `?app=` names. */
 function requestApp(hosts: readonly AppHost[], url: URL): string | undefined {
-  if (hosts.length <= 1) return hosts[0]?.app.app.id;
   const ids = hosts.map((host) => host.app.app.id);
+  if (ids.length <= 1) return ids[0];
   let first: string | undefined;
   try {
     first = decodeURIComponent(url.pathname.split('/')[1] ?? '');
@@ -376,6 +375,8 @@ export function createApp(options: {
     api && apiApp?.api
       ? {
           handle: (req: import('node:http').IncomingMessage, res: ServerResponse): Promise<boolean> => {
+            const rawUrl = req.url ?? '';
+            if (!rawUrl.includes('$mcp')) return Promise.resolve(false);
             apiMcpHandle ??= Promise.all([
               import('../api/appMcpHttp.js'),
               import('../api/appMcpSession.js'),
@@ -512,7 +513,7 @@ export function createApp(options: {
       if (apiHost && url.pathname.startsWith('/.well-known/') && answerOAuthWellKnown(apiHost.auth, req, res, url.pathname)) {
         return true;
       }
-      if (!apiReads || configuredApiBase === undefined) return false;
+      if (!apiReads) return false;
       const currentMount = mountOf();
       const targetApiBase = effectiveApiBase(currentMount);
       if (targetApiBase === currentMount.base) return false;
@@ -523,7 +524,7 @@ export function createApp(options: {
         req.url = raw.startsWith(targetApiBase) ? raw.slice(targetApiBase.length) || '/' : stripped + url.search;
       }
       const operation = (async () => {
-        if (apiMcp && req.url?.includes('$mcp') && (await apiMcp.handle(req, res))) return;
+        if (apiMcp && (await apiMcp.handle(req, res))) return;
         if (apiCommands && (await apiCommands.handle(req, res, targetApiBase))) return;
         if (await apiReads.handle(req, res, targetApiBase)) return;
         send(res, 404, { error: 'Not found.' });
@@ -567,11 +568,11 @@ export function createApp(options: {
       // before the browser gate can inspect a cookie or proxy identity.
       const targetApiBase = effectiveApiBase(mount);
       if (targetApiBase === mount.base) {
-        if (apiMcp && req.url?.includes('$mcp') && (await apiMcp.handle(req, res))) return;
+        if (apiMcp && (await apiMcp.handle(req, res))) return;
         if (apiCommands && (await apiCommands.handle(req, res, targetApiBase))) return;
         if (apiReads && (await apiReads.handle(req, res, targetApiBase))) return;
       }
-      const { handle } = (resolvedHandler ??= await loadHandler());
+      const { handle } = await loadHandler();
       const dispatch = (reply: ServerResponse) =>
         handle(req, reply, url, {
           registry: options.registry,
