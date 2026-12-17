@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -158,6 +159,66 @@ async function serve(args: string[]): Promise<{ origin: string; log: () => strin
   });
   return { origin: `http://127.0.0.1:${port}`, log: () => log, child };
 }
+
+// Keep this source frozen even as the public example evolves. An upgrade
+// rebuilds the original App with today's CLI against its existing database.
+test('rebuilds the v1.15.7 Tick source and reads existing records through the new server', async (t) => {
+  const source = readFileSync('test/fixtures/releases/1.15.7/tick.ts.txt', 'utf8');
+  const dir = app('old-tick', { 'app.ts': source, 'package.json': '{"type":"module"}' });
+  mkdirSync(join(dir, 'node_modules'));
+  symlinkSync(join(ROOT, 'node_modules', '@mistriwork'), join(dir, 'node_modules', '@mistriwork'), 'dir');
+  const out = join(work, 'upgraded-tick');
+  const file = join(work, 'old-tick.db');
+  const config = file + '.json';
+  writeFileSync(config, JSON.stringify({ connections: [{ name: 'tick', url: file, writable: true }] }));
+  // Schema from examples/databases/tick/seed.mjs at v1.15.7.
+  const db = new DatabaseSync(file);
+  try {
+    db.exec(`
+      CREATE TABLE task (
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+        completed BOOLEAN NOT NULL DEFAULT 0 CHECK (completed IN (0, 1)),
+        due_on DATE,
+        position REAL
+      );
+      INSERT INTO task VALUES (1, 'Existing task', 0, '2001-01-01', 1024), (2, 'Finished task', 1, '2001-01-01', 2048);
+    `);
+  } finally {
+    db.close();
+  }
+  const built = await run(['build', '--app', dir, '--config', config, '--out', out]);
+  assert.equal(built.code, 0, built.err + built.out);
+  assert.match(built.out, /typecheck: passed/);
+  assert.equal(readFileSync(join(dir, 'app.ts'), 'utf8'), source);
+  const server = await serve(['--config', config, '--app', out]);
+  t.after(async () => {
+    if (server.child.exitCode !== null || server.child.signalCode !== null) return;
+    const closed = once(server.child, 'close');
+    server.child.kill('SIGTERM');
+    await closed;
+  });
+  assert.match(server.log(), /served as built/);
+  assert.equal((await fetch(server.origin + '/readyz')).status, 200);
+  const result = await fetch(server.origin + '/api/view/run', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin: server.origin },
+    body: JSON.stringify({
+      app: 'tick',
+      view: { id: 'tasks', name: 'Tasks', base: 'task', columns: ['id', 'name', 'is_overdue'].map((path) => ({ path })) },
+    }),
+  });
+  const body = await result.text();
+  assert.equal(result.status, 200, body);
+  const { rows } = JSON.parse(body) as { rows: { id: number; name: string; is_overdue: number }[] };
+  assert.deepEqual(
+    rows.sort((a, b) => a.id - b.id).map((row) => [row.id, row.name, row.is_overdue]),
+    [
+      [1, 'Existing task', 1],
+      [2, 'Finished task', 0],
+    ],
+  );
+});
 
 describe('Thread, built against its database and served from the build', () => {
   const db = join(work, 'thread.db');
