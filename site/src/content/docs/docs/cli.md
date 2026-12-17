@@ -22,6 +22,7 @@ The first line of the help says it: *mistri — the App framework: a few lines o
 | `mistri build [--app <dir>]` | make an App ready for production (see below) |
 | `mistri new [<name>] [<dir>]` | a starter App with its own SQLite database: a task list in one app.ts, a schema and rows, for mistri dev |
 | `mistri new --brief <BRIEF.md> [<dir>]` | an App drafted from an approved brief: its schema, database, roles, commands and look (the mistri skill's step 0) |
+| `mistri new --template approvals` | [<name>] [<dir>] a signed-in expense approval queue with a disposable test fixture |
 | `mistri new --template intake [<name>] [<dir>]` | a public multi-step intake: the stock form over one table, no page or CSS of its own |
 | `mistri new --api <name> [<dir>]` | an App that is only an API: a resource, a command, its event, tokens and MCP; no pages |
 | `mistri suite <suite.json>` | serve a local suite with per-App configuration; its paths are relative to the suite file's folder |

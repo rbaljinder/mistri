@@ -130,6 +130,10 @@ Verify the columns with `mistri check` on the trusted project. Check `mistri mig
 
 For an inline App with a plain read-only role named `reader` and a separate reviewer, the approval preview includes `tests/approval.test.ts`. Give it a disposable SQLite fixture with just one pending record. When using `--to`, set that column to `reader@example.test` and provision an empty inbox. Run `node --test tests/approval.test.ts`. The test works on a copy and verifies that the reader cannot approve, the reviewer can approve once, and the notice goes to the reader alone.
 
+### Start with a working approval queue
+
+Run `mistri new --template approvals Expenses` in a trusted directory. Inspect `expenses/app.json` and `expenses/tests/approval.test.ts`, then run `npm install`, `npm test` and `npm run dev` inside `expenses` with Node 24. The generated migration, sample claim and empty inbox are ready to use. The test approves a copy of the claim. The CLI refuses to overwrite an existing project. Both demo roles can see all claims, so restrict access before bringing in real data.
+
 ### Try an expense approval locally
 
 Use an empty directory in a trusted project with Node 24 and `@mistriwork/mistri` installed. Here `mistri` means the local CLI (`npx mistri`). No mail service is needed. Use `--requester requester` to require a reviewer other than the person who filed the claim. The server compares the stored email with the signed-in account on each decision, even if the requester also holds the manager role. Store a canonical, non-null email from a trusted source and keep it immutable. For editable addresses or general write grants, use a command that checks a stable account ID. The independent `--to` option selects the inbox recipient. Omitting `--requester` keeps the role-only rule.

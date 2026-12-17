@@ -191,6 +191,8 @@ mistri new [<name>] [<dir>]   a starter App with its own SQLite database: a task
 mistri new --brief <BRIEF.md> [<dir>]
                               an App drafted from an approved brief: its schema, database, roles,
                               commands and look (the mistri skill's step 0)
+mistri new --template approvals [<name>] [<dir>]
+                              a signed-in expense approval queue with a disposable test fixture
 mistri new --template intake [<name>] [<dir>]
                               a public multi-step intake: the stock form over one table,
                               no page or CSS of its own

@@ -122,7 +122,7 @@ test(
   },
 );
 
-test('new --template names the one template it has', async () => {
+test('new --template names its supported choices', async () => {
   const refused = await runCli(['new', '--template', 'dashboard']);
   assert.equal(refused.code, 1);
   assert.match(refused.err, /Usage: mistri new --template intake \[<name>\] \[<dir>\]/);

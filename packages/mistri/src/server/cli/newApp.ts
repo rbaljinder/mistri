@@ -32,7 +32,59 @@ const ROWS = `INSERT INTO task (name, completed, due_on, position) VALUES
   ('Book the dentist', 0, date('now', '+5 days'), 4096),
   ('Clear the desk', 1, NULL, 5120);`;
 
-function starterFiles(name: string, id: string, database: string): Record<string, string> {
+const CLAIMS = `CREATE TABLE claim (
+  id INTEGER PRIMARY KEY,
+  purpose TEXT NOT NULL,
+  cents INTEGER NOT NULL CHECK (cents > 0),
+  requester TEXT NOT NULL CHECK (requester = lower(trim(requester)) AND length(requester) > 0),
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved'))
+);
+CREATE TRIGGER fixed_requester BEFORE UPDATE OF requester ON claim
+WHEN NEW.requester <> OLD.requester BEGIN SELECT RAISE(ABORT, 'The requester is fixed'); END;
+`;
+
+function claimsFiles(files: Record<string, string>, name: string, id: string) {
+  delete files['app.ts'];
+  delete files['db/migrations/V1__task.sql'];
+  files['db/schema.sql'] = files['db/migrations/V1__claim.sql'] = CLAIMS;
+  files['app.json'] =
+    JSON.stringify(
+      {
+        id,
+        name,
+        connection: id,
+        auth: { providers: ['email'], roles: { admin: { read: true }, reader: { read: true }, manager: { read: true } } },
+        resources: { claim: { access: 'write', recordLabel: 'purpose' } },
+        views: { claims: { kind: 'list', from: 'claim', show: ['purpose', 'cents', 'requester', 'status'], filters: ['status'] } },
+        home: 'claims',
+        nav: ['claims'],
+      },
+      null,
+      2,
+    ) + '\n';
+  files['README.md'] = [
+    '# ' + name,
+    '',
+    'An expense review queue over a disposable SQLite database. The example has one claim for 4,500 cents.',
+    'Review app.json and tests/approval.test.ts before starting. Run these commands with Node 24.',
+    '',
+    '```sh',
+    'npm install',
+    'npm test',
+    'npm run dev',
+    '```',
+    '',
+    'The reader can inspect claims. A manager can approve a pending claim filed by another account.',
+    'The requester receives one inbox notice. The test runs on a fresh copy each time.',
+    'Keep these roles separate from general writes. Before loading real claims, restrict row access,',
+    'bind requester emails to verified accounts and configure sign-in. This demo lets both roles read every claim.',
+    '',
+    ...agentReadme,
+    '',
+  ].join('\n');
+}
+
+function starterFiles(name: string, id: string, database: string, approvals: boolean): Record<string, string> {
   const files: Record<string, string> = {};
   files['app.ts'] = `/**
  * ${name} — a task list, authored with the typed DSL. \`mistri dev\` serves it and reloads it on every save;
@@ -153,6 +205,7 @@ export default defineApp({
       scripts: {
         dev: 'mistri dev',
         check: 'mistri check',
+        ...(approvals ? { test: 'node --test tests/approval.test.ts' } : {}),
         start: 'mistri --app .',
         migrate: 'mistri migrate up',
         ...formatScripts,
@@ -189,6 +242,7 @@ export default defineApp({
     '`npx @mistriwork/mistri docs` lists the reference, `npx @mistriwork/mistri docs examples` the sample Apps.',
     '',
   ].join('\n');
+  if (approvals) claimsFiles(files, name, id);
   return files;
 }
 
@@ -295,19 +349,24 @@ export async function runNewApp(args: readonly string[]): Promise<number> {
   const usage = 'Usage: mistri new [<name>] [<dir>]';
   if (args.length === 1 && (args[0] === '--help' || args[0] === '-h')) {
     console.log(
-      `${usage}. An App that is only an API is mistri new --api <name>; a public multi-step intake, mistri new --template intake; one from a database you have, mistri --scaffold-app; one from an approved brief, mistri new --brief <BRIEF.md>.`,
+      `${usage}. An App that is only an API is mistri new --api <name>; a public form or expense review queue, mistri new --template intake or approvals; one from a database you have, mistri --scaffold-app; one from an approved brief, mistri new --brief <BRIEF.md>.`,
     );
     return 0;
   }
+  let approvals = false;
   const templateIdx = args.indexOf('--template');
   if (templateIdx >= 0) {
     const templateName = args[templateIdx + 1];
     const rest = [...args.slice(0, templateIdx), ...args.slice(templateIdx + 2)];
-    if (templateName !== 'intake' || rest.length > 2 || rest.some((arg) => arg.startsWith('-'))) {
-      console.error('mistri: Usage: mistri new --template intake [<name>] [<dir>]. The one template is intake: a public multi-step form.');
+    if ((templateName !== 'intake' && templateName !== 'approvals') || rest.length > 2 || rest.some((arg) => arg.startsWith('-'))) {
+      console.error(
+        'mistri: Usage: mistri new --template intake [<name>] [<dir>]. Choose intake for a public form or approvals for an expense queue.',
+      );
       return 1;
     }
-    return (await import('./newIntake.js')).runNewIntake(rest);
+    if (templateName === 'intake') return (await import('./newIntake.js')).runNewIntake(rest);
+    approvals = true;
+    args = rest;
   }
   const briefIdx = args.indexOf('--brief');
   if (briefIdx >= 0) {
@@ -321,11 +380,11 @@ export async function runNewApp(args: readonly string[]): Promise<number> {
   }
   if (args.length > 2 || args.some((arg) => arg.startsWith('-'))) {
     console.error(
-      `mistri: ${usage}. An App that is only an API is mistri new --api <name>; a public multi-step intake, mistri new --template intake; one from a database you have, mistri --scaffold-app; one from an approved brief, mistri new --brief <BRIEF.md>.`,
+      `mistri: ${usage}. An App that is only an API is mistri new --api <name>; a public form or expense review queue, mistri new --template intake or approvals; one from a database you have, mistri --scaffold-app; one from an approved brief, mistri new --brief <BRIEF.md>.`,
     );
     return 1;
   }
-  const name = (args[0] ?? 'Tasks').trim(),
+  const name = (args[0] ?? (approvals ? 'Expenses' : 'Tasks')).trim(),
     id = slug(name);
   if (!id || !/^[a-z]/.test(id)) {
     console.error('mistri: the name needs a letter to start an id from.');
@@ -338,7 +397,7 @@ export async function runNewApp(args: readonly string[]): Promise<number> {
   }
   mkdirSync(dir, { recursive: true });
   const database = join(dir, `${id}.db`);
-  const files = starterFiles(name, id, database);
+  const files = starterFiles(name, id, database, approvals);
   /* The checkout's own formatter config governs a project inside it, as its package.json does. */
   if (insideCheckout(dir)) {
     delete files['package.json'];
@@ -357,9 +416,21 @@ export async function runNewApp(args: readonly string[]): Promise<number> {
   if (made.failure || made.refused) throw new Error(made.failure?.message ?? made.refused);
   const db = new DatabaseSync(database);
   try {
-    db.exec(ROWS);
+    db.exec(approvals ? "INSERT INTO claim(purpose,cents,requester) VALUES ('Train to client workshop',4500,'reader@example.test')" : ROWS);
   } finally {
     db.close();
+  }
+  if (approvals) {
+    // Reuse the same reviewed generator on the new, private template. Never apply to an existing App.
+    const { previewAdd } = await import('./addPlan.js');
+    const { applyReviewed } = await import('./addEdits.js');
+    const { provisionSqliteInbox } = await import('../../adapters/inbox/sqliteInbox.js');
+    const plan = previewAdd(dir, { feature: 'approvals', resource: 'claim', role: 'manager', requester: 'requester', to: 'requester' });
+    if (plan.status !== 'proposed' || !plan.creates.length || !applyReviewed(dir, plan, plan.review))
+      throw Error('Could not create the approval template.');
+    provisionSqliteInbox(database);
+    console.log(`mistri: wrote ${name} to ${shownPath(dir)}. Review app.json and tests/approval.test.ts before running npm test.`);
+    return 0;
   }
   console.log(`mistri: wrote ${name} to ${shownPath(dir)} — ${Object.keys(files).sort().join(', ')} and ${basename(database)}.`);
   console.log(`Next: cd ${shownPath(dir)} && npm install && npm run dev`);
