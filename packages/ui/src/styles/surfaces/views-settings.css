@@ -624,11 +624,10 @@
           white-space: normal;
         }
       }
-      & .nx-table-group-row {
-        display: block;
-        width: 100%;
-      }
-      & .nx-table-group-cell {
+      & .nx-table-group-row,
+      & .nx-table-group-cell,
+      & .nx-table-empty-row,
+      & .nx-table-empty-cell {
         display: block;
         width: 100%;
       }
@@ -684,7 +683,7 @@
         min-width: 0;
         max-width: none;
       }
-      & .nx-table-cell:not([data-primary], .nx-table-cell-check, .nx-table-cell-actions, .nx-table-empty-cell)::before {
+      & .nx-table-cell:not([data-primary], .nx-table-cell-check, .nx-table-cell-actions)::before {
         content: attr(data-label);
         flex-shrink: 0;
         font-family: var(--sans);
@@ -701,10 +700,6 @@
         overflow: visible;
         text-overflow: clip;
         overflow-wrap: break-word;
-      }
-      & .nx-table-empty-cell {
-        display: block;
-        padding: var(--space-7) var(--space-5);
       }
     }
 

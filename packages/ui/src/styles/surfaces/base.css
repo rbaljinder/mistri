@@ -184,6 +184,14 @@
     border-top: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
   }
 
+  /* The same status ink feeds a number, badge, dot or alert. Reset at each tone
+     boundary so an untoned or neutral child never takes its parent's status. */
+  [data-tone] { --nx-tone: initial; }
+  [data-tone="good"], [data-tone="success"] { --nx-tone: var(--status-good); }
+  [data-tone="critical"], [data-tone="danger"] { --nx-tone: var(--status-critical); }
+  [data-tone="warning"] { --nx-tone: var(--status-warning); }
+  [data-tone="info"] { --nx-tone: var(--status-info); }
+
   /* === Badges, Status Dots & Kbd === */
   .nx-badge:not([data-slot="badge"]) {
     display: inline-flex;
@@ -210,27 +218,10 @@
       color: var(--accent-ink);
       border-color: color-mix(in srgb, var(--accent) 30%, transparent);
     }
-    &[data-tone="good"],
-    &[data-tone="success"] {
-      background: color-mix(in srgb, var(--status-good) 12%, var(--surface));
-      color: var(--status-good);
-      border-color: color-mix(in srgb, var(--status-good) 28%, transparent);
-    }
-    &[data-tone="warning"] {
-      background: color-mix(in srgb, var(--status-warning) 12%, var(--surface));
-      color: var(--status-warning);
-      border-color: color-mix(in srgb, var(--status-warning) 28%, transparent);
-    }
-    &[data-tone="critical"],
-    &[data-tone="danger"] {
-      background: color-mix(in srgb, var(--status-critical) 12%, var(--surface));
-      color: var(--status-critical);
-      border-color: color-mix(in srgb, var(--status-critical) 28%, transparent);
-    }
-    &[data-tone="info"] {
-      background: color-mix(in srgb, var(--status-info) 12%, var(--surface));
-      color: var(--status-info);
-      border-color: color-mix(in srgb, var(--status-info) 28%, transparent);
+    &[data-tone]:not([data-tone="neutral"], [data-tone="accent"]) {
+      color: var(--nx-tone);
+      background: color-mix(in srgb, currentColor 12%, var(--surface));
+      border-color: color-mix(in srgb, currentColor 28%, transparent);
     }
   }
 
@@ -247,17 +238,11 @@
       width: 0.4375rem;
       height: 0.4375rem;
       border-radius: 50%;
-      background: var(--ink-subtle);
+      background: var(--nx-tone, var(--ink-subtle));
       flex-shrink: 0;
     }
 
     &[data-tone="accent"]::before { background: var(--accent); }
-    &[data-tone="good"]::before,
-    &[data-tone="success"]::before { background: var(--status-good); }
-    &[data-tone="warning"]::before { background: var(--status-warning); }
-    &[data-tone="critical"]::before,
-    &[data-tone="danger"]::before { background: var(--status-critical); }
-    &[data-tone="info"]::before { background: var(--status-info); }
   }
 
   .nx-kbd {
@@ -290,28 +275,11 @@
     color: var(--ink);
     font-size: var(--text-base);
 
-    &[data-tone="accent"],
-    &[data-tone="info"] {
-      background: color-mix(in srgb, var(--status-info) 12%, var(--surface));
-      border-color: color-mix(in srgb, var(--status-info) 28%, transparent);
-      & .nx-alert-icon { color: var(--status-info); }
-    }
-    &[data-tone="good"],
-    &[data-tone="success"] {
-      background: color-mix(in srgb, var(--status-good) 12%, var(--surface));
-      border-color: color-mix(in srgb, var(--status-good) 28%, transparent);
-      & .nx-alert-icon { color: var(--status-good); }
-    }
-    &[data-tone="warning"] {
-      background: color-mix(in srgb, var(--status-warning) 12%, var(--surface));
-      border-color: color-mix(in srgb, var(--status-warning) 28%, transparent);
-      & .nx-alert-icon { color: var(--status-warning); }
-    }
-    &[data-tone="critical"],
-    &[data-tone="danger"] {
-      background: color-mix(in srgb, var(--status-critical) 12%, var(--surface));
-      border-color: color-mix(in srgb, var(--status-critical) 28%, transparent);
-      & .nx-alert-icon { color: var(--status-critical); }
+    &[data-tone="accent"] { --nx-tone: var(--status-info); }
+    &[data-tone]:not([data-tone="neutral"]) {
+      background: color-mix(in srgb, var(--nx-tone) 12%, var(--surface));
+      border-color: color-mix(in srgb, var(--nx-tone) 28%, transparent);
+      & .nx-alert-icon { color: var(--nx-tone); }
     }
   }
 

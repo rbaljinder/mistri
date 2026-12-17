@@ -65,18 +65,7 @@
      A badge in a status tone is a status, and wears the recipe a status wears in a list: a dot and its word in the
      ink (`dot`, `quiet`), or a pill in the tone's tint (`pill`), with its dot (`pill-dot`). An untoned badge and one
      in the accent are counts and tags, and stay chips. The mixes are the kit's own, which `check` measures. */
-  .nx-badge[data-tone='good'] {
-    --nx-tone: var(--status-good);
-  }
-  .nx-badge[data-tone='warning'] {
-    --nx-tone: var(--status-warning);
-  }
-  .nx-badge[data-tone='critical'] {
-    --nx-tone: var(--status-critical);
-  }
-  .nx-badge[data-tone='info'] {
-    --nx-tone: var(--status-info);
-  }
+  /* The shared base sheet supplies --nx-tone for each status. */
   .nx-badge:is([data-tone='good'], [data-tone='warning'], [data-tone='critical'], [data-tone='info']) {
     :is([data-look-status='dot'], [data-look-status='quiet']) & {
       height: auto;

@@ -68,6 +68,26 @@ test('a page drawn with @mistriwork/ui alone wears its stylesheet, under any rul
     expect(await style('[data-slot="date-field"]', 'border-top-width')).toBe('1px');
     expect(await style('[data-slot="date-field"] > [data-slot="input"]', 'border-top-width')).toBe('0px');
     expect(await style('[data-slot="date-field-hint"]', 'position')).toBe('absolute');
+    // Each status inside an alert should pick up its own theme color, including the neutral fallback.
+    const colors = await page.locator('.nx-alert').evaluate((alert) => {
+      const probe = document.createElement('span');
+      alert.append(probe);
+      const token = (name: string) => {
+        probe.style.color = 'var(--' + name + ')';
+        return getComputedStyle(probe).color;
+      };
+      const read = (selector: string, pseudo?: string) => getComputedStyle(alert.querySelector(selector)!, pseudo);
+      const actual = [
+        read('.nx-alert-icon').color,
+        read('.nx-status-dot', '::before').backgroundColor,
+        read('.nx-text').color,
+        read('.nx-tone-mark').color,
+      ];
+      const expected = ['status-warning', 'ink-subtle', 'status-critical', 'status-good'].map(token);
+      probe.remove();
+      return { actual, expected };
+    });
+    expect(colors.actual).toEqual(colors.expected);
   } finally {
     await context.close();
   }
@@ -111,6 +131,24 @@ test('a dashboard follows its own panel width and aligns amounts at the reading 
         await expect(payments).toBeFocused();
       }
     }
+  } finally {
+    await context.close();
+  }
+});
+
+test('a short empty state spans the full table on a phone', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 320, height: 720 } });
+  try {
+    const page = await standalonePage(context);
+    const empty = page.getByRole('cell', { name: 'No invoices' });
+    const widths = await empty.evaluate((cell) => ({
+      cell: cell.clientWidth,
+      table: cell.closest('table')!.clientWidth,
+      content: cell.scrollWidth,
+    }));
+    expect(widths.cell).toBeGreaterThan(0);
+    expect(widths.cell).toBe(widths.table);
+    expect(widths.content).toBe(widths.cell);
   } finally {
     await context.close();
   }

@@ -438,6 +438,21 @@ describe('DataTable', () => {
     expect(onAction).toHaveBeenCalledWith(['r1', 'r2'], [pages[0]![0], pages[1]![0]]);
   });
 
+  it('supports block content and actions in a table empty state and preserves custom content', () => {
+    const columns = [{ id: 'name', header: 'Name', accessor: 'name' as const }];
+    const clear = vi.fn();
+    const empty = { title: 'No invoices', body: <p>Try another month.</p>, action: <button onClick={clear}>Clear dates</button> };
+    const { container, rerender } = render(<DataTable<{ name: string }> data={[]} columns={columns} empty={empty} />);
+    expect(container.querySelector('td h3')?.textContent).toBe('No invoices');
+    expect(container.querySelector('td p p')).toBeNull();
+    expect(container.querySelector('td p')?.textContent).toBe('Try another month.');
+    fireEvent.click(button(container, 'Clear dates'));
+    expect(clear).toHaveBeenCalledOnce();
+    rerender(<DataTable<{ name: string }> data={[]} columns={columns} empty={<aside>No access</aside>} />);
+    expect(container.querySelector('td aside')?.textContent).toBe('No access');
+    expect(container.querySelector('td h3')).toBeNull();
+  });
+
   it('shows rows on their way as placeholders, not as an empty table, and scrolls in one marked place', () => {
     const columns = [{ id: 'name', header: 'Name', accessor: 'name' as const }];
     const { container, rerender } = render(<DataTable<{ name: string }> data={[]} loading columns={columns} />);

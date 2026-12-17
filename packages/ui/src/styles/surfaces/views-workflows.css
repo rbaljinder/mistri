@@ -837,46 +837,8 @@
     }
   }
 
-  /* Queue Zero Celebration State */
   .nx-review-zero {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    text-align: center;
-    gap: var(--space-3h);
-    padding: var(--space-7) var(--space-6);
     flex: 1 1 auto;
-  }
-
-  .nx-review-zero-emblem {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 3rem;
-    height: 3rem;
-    border-radius: var(--pill-radius, 999px);
-    background: color-mix(in srgb, var(--status-good) 12%, var(--surface));
-    border: 1px solid color-mix(in srgb, var(--status-good) 28%, transparent);
-    color: var(--status-good);
-  }
-
-  .nx-review-zero-title {
-    margin: 0;
-    font-family: var(--heading-font, var(--sans));
-    font-size: var(--text-xl);
-    font-weight: 650;
-    letter-spacing: var(--track-title);
-    color: var(--ink);
-    border-radius: max(0px, calc(var(--radius) - 3px));
-  }
-
-  .nx-review-zero-desc {
-    margin: 0;
-    max-width: 28rem;
-    font-size: var(--text-base);
-    color: var(--ink-muted);
-    line-height: 1.5;
   }
 
   .nx-review-zero-stats {
@@ -943,10 +905,6 @@
     font-family: var(--code);
     font-size: var(--text-xs);
     color: var(--ink-subtle);
-  }
-
-  .nx-review-zero-actions {
-    padding-top: var(--space-2);
   }
 
   /* ======================================================================== */
@@ -1233,30 +1191,10 @@
     border: 1px solid var(--line);
     background: var(--raised);
 
-    &[data-tone='good'],
-    &[data-tone='success'] {
-      border-color: color-mix(in srgb, var(--status-good) 28%, transparent);
-      background: color-mix(in srgb, var(--status-good) 12%, var(--surface));
-      & .nx-csv-stat-val {
-        color: var(--status-good);
-      }
-    }
-
-    &[data-tone='warning'] {
-      border-color: color-mix(in srgb, var(--status-warning) 28%, transparent);
-      background: color-mix(in srgb, var(--status-warning) 12%, var(--surface));
-      & .nx-csv-stat-val {
-        color: var(--status-warning);
-      }
-    }
-
-    &[data-tone='critical'],
-    &[data-tone='danger'] {
-      border-color: color-mix(in srgb, var(--status-critical) 28%, transparent);
-      background: color-mix(in srgb, var(--status-critical) 12%, var(--surface));
-      & .nx-csv-stat-val {
-        color: var(--status-critical);
-      }
+    &[data-tone]:not([data-tone='neutral']) {
+      border-color: color-mix(in srgb, var(--nx-tone) 28%, transparent);
+      background: color-mix(in srgb, var(--nx-tone) 12%, var(--surface));
+      & .nx-csv-stat-val { color: var(--nx-tone); }
     }
   }
 
@@ -1342,47 +1280,6 @@
     font-family: var(--sans);
     font-size: var(--text-xs);
     font-weight: 500;
-  }
-
-  .nx-csv-committed {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    text-align: center;
-    gap: var(--space-3h);
-    padding: var(--space-7) var(--space-4h);
-  }
-
-  .nx-csv-committed-icon {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 3rem;
-    height: 3rem;
-    border-radius: var(--pill-radius, 999px);
-    background: color-mix(in srgb, var(--status-good) 12%, var(--surface));
-    border: 1px solid color-mix(in srgb, var(--status-good) 28%, transparent);
-    color: var(--status-good);
-  }
-
-  .nx-csv-committed-title {
-    margin: 0;
-    font-family: var(--heading-font, var(--sans));
-    font-size: var(--text-lg);
-    font-weight: 650;
-    color: var(--ink);
-  }
-
-  .nx-csv-committed-desc {
-    margin: 0;
-    max-width: 28rem;
-    font-size: var(--text-base);
-    color: var(--ink-muted);
-    line-height: 1.5;
-  }
-
-  .nx-csv-committed-actions {
-    padding-top: var(--space-2);
   }
 
   /* Wave 4 composite views: RecordQuickView, ProvenanceBar, ReviewQueueView, FileLightbox, ResourceScheduleBoard, CsvImportWizard */

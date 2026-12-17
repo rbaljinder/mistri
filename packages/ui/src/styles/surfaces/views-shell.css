@@ -306,12 +306,7 @@
     color: var(--ink-muted);
 
     &[data-tone='accent'] { color: var(--accent-ink); }
-    &[data-tone='good'],
-    &[data-tone='success'] { color: var(--status-good); }
-    &[data-tone='warning'] { color: var(--status-warning); }
-    &[data-tone='info'] { color: var(--status-info); }
-    &[data-tone='critical'],
-    &[data-tone='danger'] { color: var(--status-critical); }
+    &[data-tone]:not([data-tone='accent']) { color: var(--nx-tone, var(--ink-muted)); }
   }
 
   .nx-sidebar-footer {

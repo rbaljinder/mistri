@@ -17,7 +17,7 @@ import {
 import { Icon } from '../Icon.js';
 import { cx, isEmptyStateSpec, type EmptyStateSpec } from '../internal/cx.js';
 import { Button, IconButton } from '../primitives/actions.js';
-import { SkeletonCard } from '../primitives/feedback.js';
+import { EmptyState, SkeletonCard } from '../primitives/feedback.js';
 import { Collapsible } from '../primitives/layout.js';
 import { Popover } from '../primitives/overlays.js';
 import { Select, type SelectOption } from '../primitives/selection.js';
@@ -730,14 +730,14 @@ export function AiAssistantPanel(rawProps: AiAssistantPanelProps) {
             {empty !== undefined && !isEmptyStateSpec(empty) ? (
               empty
             ) : (
-              <div className="nx-ai-empty-hero">
-                <span className="nx-ai-empty-icon" aria-hidden="true">
-                  <Icon name="sparkle" size={20} weight="bold" />
-                </span>
-                <h4 className="nx-ai-empty-title">{emptyHeading}</h4>
-                {emptySub ? <p className="nx-ai-empty-description">{emptySub}</p> : null}
-                {isEmptyStateSpec(empty) && empty.action ? <div className="nx-ai-empty-action">{empty.action}</div> : null}
-              </div>
+              <EmptyState
+                className="nx-ai-empty-hero"
+                headingLevel={4}
+                icon={<Icon name="sparkle" size={20} weight="bold" />}
+                title={emptyHeading}
+                body={emptySub}
+                action={isEmptyStateSpec(empty) ? empty.action : undefined}
+              />
             )}
 
             {starterPrompts.length > 0 ? (

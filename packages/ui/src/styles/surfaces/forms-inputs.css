@@ -479,10 +479,7 @@
     transition: background-color var(--t-popover) var(--ease-out);
   }
 
-  .nx-password-strength:is([data-tone="critical"], [data-tone="danger"]) .nx-password-strength-bar[data-active] { background: var(--status-critical); }
-  .nx-password-strength[data-tone="warning"] .nx-password-strength-bar[data-active] { background: var(--status-warning); }
-  .nx-password-strength[data-tone="info"] .nx-password-strength-bar[data-active] { background: var(--status-info); }
-  .nx-password-strength:is([data-tone="good"], [data-tone="success"]) .nx-password-strength-bar[data-active] { background: var(--status-good); }
+  .nx-password-strength-bar[data-active] { background: var(--nx-tone); }
 
   .nx-password-strength-label {
     font-size: var(--text-xs);

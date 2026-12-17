@@ -119,42 +119,7 @@
   }
 
   .nx-ai-empty-hero {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    text-align: center;
-    gap: var(--space-2h);
-    max-width: 24rem;
-    margin-inline: auto;
-  }
-
-  .nx-ai-empty-icon {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 2.5rem;
-    height: 2.5rem;
-    margin-bottom: var(--space-2);
-    border-radius: var(--radius);
-    background: var(--accent-soft);
-    border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
-    color: var(--accent-ink);
-  }
-
-  .nx-ai-empty-title {
-    margin: 0;
-    font-family: var(--heading-font, var(--sans));
-    font-size: calc(15px * var(--type-k, 1));
-    font-weight: 600;
-    letter-spacing: var(--track-title);
-    color: var(--ink);
-  }
-
-  .nx-ai-empty-description {
-    margin: 0;
-    font-size: var(--text-sm);
-    color: var(--ink-muted);
-    line-height: 1.5;
+    padding: 0;
   }
 
   .nx-ai-starters {

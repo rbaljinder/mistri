@@ -5,7 +5,7 @@ import { Icon } from '../Icon.js';
 import { type ChangeEvent, type DragEvent, type Ref, useCallback, useDeferredValue, useMemo, useRef, useState } from 'react';
 import { Button } from '../primitives/actions.js';
 import { Badge, Code } from '../primitives/display.js';
-import { Alert } from '../primitives/feedback.js';
+import { Alert, EmptyState } from '../primitives/feedback.js';
 import { TextArea } from '../TextArea.js';
 import { Checkbox, Select, type SelectOption } from '../primitives/selection.js';
 import { cx } from '../internal/cx.js';
@@ -1272,24 +1272,24 @@ export function CsvImportWizard({
       {step === 2 && (
         <div className="nx-csv-step">
           {committedResult ? (
-            <div className="nx-csv-committed">
-              <div className="nx-csv-committed-icon" aria-hidden="true">
-                <Icon name="check-circle" size={28} weight="bold" />
-              </div>
-              <h3 className="nx-csv-committed-title">
-                Import committed — {committedResult.records.length} {committedResult.records.length === 1 ? 'record' : 'records'} imported
-              </h3>
-              <p className="nx-csv-committed-desc">
-                {committedResult.skippedCount > 0
+            <EmptyState
+              icon={<Icon name="check-circle" size={28} weight="bold" />}
+              title={
+                <>
+                  Import committed — {committedResult.records.length} {committedResult.records.length === 1 ? 'record' : 'records'} imported
+                </>
+              }
+              body={
+                committedResult.skippedCount > 0
                   ? `${committedResult.validCount} clean rows committed and ${committedResult.skippedCount} rows with validation issues were skipped.`
-                  : `All ${committedResult.records.length} rows passed dry-run checks and were committed cleanly.`}
-              </p>
-              <div className="nx-csv-committed-actions">
+                  : `All ${committedResult.records.length} rows passed dry-run checks and were committed cleanly.`
+              }
+              action={
                 <Button variant="secondary" onClick={resetWizard}>
                   Import another CSV
                 </Button>
-              </div>
-            </div>
+              }
+            />
           ) : (
             <>
               {/* Dry-Run Summary Strip */}

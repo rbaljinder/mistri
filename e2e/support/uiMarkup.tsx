@@ -12,6 +12,7 @@ import { DateField, type DateFieldWords } from '../../packages/ui/src/DateField.
 import { Field } from '../../packages/ui/src/Field.tsx';
 import { Icon, registerIcons } from '../../packages/ui/src/Icon.tsx';
 import {
+  Alert,
   Badge,
   EmptyState,
   Grid,
@@ -23,6 +24,8 @@ import {
   SegmentedControl,
   StatCard,
   StatusDot,
+  Text,
+  ToneMark,
 } from '../../packages/ui/src/primitives.ts';
 import {
   AccountSettingsView,
@@ -274,6 +277,18 @@ if (process.argv.includes('--surfaces')) {
             <ItemRow title="Haven" trailing="$25" />
           </ItemList>
         </section>
+        <Alert tone="warning" title="Open balance" icon={<Icon name="check" />}>
+          <StatusDot tone="neutral">No change</StatusDot>
+          <Text as="span" tone="critical">
+            Late
+          </Text>
+          <ToneMark tone="good" label="Paid" />
+        </Alert>
+        <DataTable<{ name: string }>
+          data={[]}
+          columns={[{ id: 'name', header: 'Name', accessor: 'name' }]}
+          empty={{ title: 'No invoices' }}
+        />
       </main>,
     ),
   );

@@ -752,23 +752,11 @@
     position: relative;
     height: 100%;
     border-radius: inherit;
-    background: var(--accent);
+    background: var(--nx-tone, var(--accent));
     transition: width var(--t-popover) var(--ease-out);
 
     [data-tone="neutral"] & {
       background: color-mix(in srgb, var(--ink) 78%, var(--surface));
-    }
-    :is([data-tone="good"], [data-tone="success"]) & {
-      background: var(--status-good);
-    }
-    [data-tone="warning"] & {
-      background: var(--status-warning);
-    }
-    :is([data-tone="critical"], [data-tone="danger"]) & {
-      background: var(--status-critical);
-    }
-    [data-tone="info"] & {
-      background: var(--status-info);
     }
 
     [data-status="indeterminate"] & {

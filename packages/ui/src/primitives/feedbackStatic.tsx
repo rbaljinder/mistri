@@ -137,7 +137,7 @@ export function EmptyState({
       )}
       <div className="nx-empty-state-copy">
         <Title className="nx-empty-state-title">{title}</Title>
-        {present(detail) && <p className="nx-empty-state-description">{detail}</p>}
+        {present(detail) && <div className="nx-empty-state-description">{detail}</div>}
       </div>
       {children}
       {(present(action) || present(secondaryAction)) && (

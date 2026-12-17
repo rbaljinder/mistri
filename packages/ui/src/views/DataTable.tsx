@@ -1,5 +1,6 @@
 /** Sortable, resizable, selectable data table with density modes, pinned columns, row menus, and narrow-screen card layout. */
 import { Icon } from '../Icon.js';
+import { EmptyState } from '../primitives/feedbackStatic.js';
 import { Button } from '@ui-sdk/react/button';
 import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox';
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@ui-sdk/react/menu';
@@ -932,34 +933,21 @@ export function DataTable<T>(props: DataTableProps<T>) {
                     </tr>
                   ))
                 ) : visibleRows.length === 0 ? (
-                  <tr>
+                  <tr className="nx-table-empty-row">
                     <td colSpan={totalColSpan} className="nx-table-empty-cell">
                       {empty !== undefined && !isEmptyStateSpec(empty) ? (
                         <div className="nx-table-empty">{empty}</div>
                       ) : (
-                        <div className="nx-table-empty">
-                          <span className="nx-table-empty-icon" aria-hidden="true">
-                            <Icon name="table" size={22} />
-                          </span>
-                          <div className="nx-table-empty-title">
-                            {isEmptyStateSpec(empty) ? empty.title : (legacyEmpty.emptyTitle ?? 'No matching records')}
-                          </div>
-                          {(
+                        <EmptyState
+                          icon={<Icon name="table" size={22} />}
+                          title={isEmptyStateSpec(empty) ? empty.title : (legacyEmpty.emptyTitle ?? 'No matching records')}
+                          body={
                             isEmptyStateSpec(empty)
                               ? empty.body
-                              : (legacyEmpty.emptyDescription ??
-                                (empty === undefined ? 'Try adjusting your filters or create a new item to get started.' : undefined))
-                          ) ? (
-                            <div className="nx-table-empty-desc">
-                              {isEmptyStateSpec(empty)
-                                ? empty.body
-                                : (legacyEmpty.emptyDescription ?? 'Try adjusting your filters or create a new item to get started.')}
-                            </div>
-                          ) : null}
-                          {(isEmptyStateSpec(empty) ? empty.action : legacyEmpty.emptyAction) ? (
-                            <div className="nx-table-empty-action">{isEmptyStateSpec(empty) ? empty.action : legacyEmpty.emptyAction}</div>
-                          ) : null}
-                        </div>
+                              : (legacyEmpty.emptyDescription ?? 'Try adjusting your filters or create a new item to get started.')
+                          }
+                          action={isEmptyStateSpec(empty) ? empty.action : legacyEmpty.emptyAction}
+                        />
                       )}
                     </td>
                   </tr>
