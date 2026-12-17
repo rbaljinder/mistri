@@ -438,29 +438,30 @@
     [data-slot='pagination-list'] {
       display: grid;
       grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-      align-items: center;
+      align-items: stretch;
     }
 
     [data-slot='pagination-item'] {
+      display: flex;
       min-width: 0;
       max-width: 100%;
     }
 
     [data-slot='pagination-item']:last-child {
-      justify-self: end;
+      justify-content: flex-end;
+    }
+
+    /* All three controls follow the tallest label, including a translated step that wraps. */
+    :is([data-slot='pagination-previous'], [data-slot='pagination-link'], [data-slot='pagination-next']) {
+      height: auto;
+      min-height: var(--control-h);
     }
 
     :is([data-slot='pagination-previous'], [data-slot='pagination-next'])[data-kind='words'] {
       max-width: 100%;
-      height: auto;
-      min-height: var(--control-h);
       white-space: normal;
       overflow-wrap: anywhere;
       text-align: center;
-
-      @media (pointer: coarse), (max-width: 40rem) {
-        min-height: calc(44px / var(--density-zoom, 1));
-      }
     }
 
     [data-slot='pagination-item']:has(> [data-slot='pagination-link']:not([aria-current='page']), > [data-slot='pagination-ellipsis']) {

@@ -92,7 +92,8 @@ test('translated page controls fit on one line of controls and a busy link remai
       expect(box!.height).toBeGreaterThanOrEqual(44);
       expect(box!.x).toBeGreaterThanOrEqual(0);
       expect(box!.x + box!.width).toBeLessThanOrEqual(320);
-      expect(Math.abs(box!.y + box!.height / 2 - active!.y - active!.height / 2)).toBeLessThan(1);
+      expect(box!.y).toBe(active!.y);
+      expect(box!.height).toBe(active!.height);
       expect(await step.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
     }
   } finally {
