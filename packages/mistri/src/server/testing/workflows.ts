@@ -5,7 +5,8 @@
  * receipt is kept the way the real one is (by the step's idempotency key), so
  * a step run again after a simulated crash does not run its command twice.
  */
-import { randomUUID } from 'node:crypto';
+import { canonicalCommandJson } from '../commands/commandPayload.js';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -41,6 +42,7 @@ export async function workflowDriverWithReceipts(
   options: WorkflowDriverOptions,
   receipts: Pick<Map<string, unknown>, 'has' | 'get' | 'set'>,
   interrupted?: () => void,
+  mismatch?: () => void,
 ) {
   const workflow = capturedWorkflows(defineWorkflows(options.workflow))[0];
   let directory: string | undefined;
@@ -69,11 +71,19 @@ export async function workflowDriverWithReceipts(
         now: clock,
         signal: kill.signal,
         async runCommand(request) {
+          const fingerprint = createHash('sha256')
+            .update(canonicalCommandJson([request.command, request.target ?? null, request.input ?? null]))
+            .digest('hex');
           if (!receipts.has(request.idempotencyKey)) {
             const handler = options.commands?.[request.command];
             if (!handler) throw new StepRefused(request.step, 'unknown_command');
             executions.set(request.command, (executions.get(request.command) ?? 0) + 1);
-            receipts.set(request.idempotencyKey, await handler({ target: request.target, input: request.input }));
+            receipts.set(request.idempotencyKey, { fingerprint, result: await handler({ target: request.target, input: request.input }) });
+          }
+          const receipt = receipts.get(request.idempotencyKey) as { fingerprint: string; result: unknown };
+          if (receipt.fingerprint !== fingerprint) {
+            mismatch?.();
+            throw new StepRefused(request.step, 'receipt_mismatch');
           }
           // The command committed; a crash here loses only the answer, as the real one can.
           if (killAt === request.step) {
@@ -82,7 +92,7 @@ export async function workflowDriverWithReceipts(
             kill?.abort();
             await new Promise<never>(() => {});
           }
-          return receipts.get(request.idempotencyKey);
+          return receipt.result;
         },
         async call(request) {
           const handler = options.calls?.[request.connection];

@@ -264,3 +264,38 @@ test('the interrupted step receives its saved result and refuses to resume witho
   assert.match(lost.stderr, /Simulation stopped/);
   assert.doesNotMatch(lost.stdout + lost.stderr, /private-result|hidden-payload/);
 });
+
+test('multiple interruptions survive a normal restart and replay reports divergence without arguments', (t) => {
+  const input = {
+    ...scenario,
+    interruptAfter: ['prepare', null, 'finish'],
+    steps: [{ restart: true }, { restart: true }, { approve: 'check' }, { restart: true }],
+  };
+  const run = fixture(t);
+  const result = run(input);
+  assert.equal(result.status, 0, result.stderr);
+  const frames: Frame[] = JSON.parse(result.stdout).frames;
+  assert.deepEqual(
+    frames.map((f) => f.state),
+    ['running', 'waiting', 'waiting', 'running', 'completed'],
+  );
+  assert.deepEqual(
+    frames.flatMap((f) => f.executed),
+    ['prepareExpense', 'accept'],
+  );
+  for (const interruptAfter of [[], [null], ['prepare', 42], ['prepare', null, 'finish', 'extra']])
+    assert.equal(run({ ...input, interruptAfter }).status, 1);
+  const changed = fixture(t, sample.replace('target:event.id', 'target:event.id + process.pid'));
+  const mismatch = changed({ ...scenario, interruptAfter: 'prepare', steps: [{ restart: true }] });
+  assert.equal(mismatch.status, 1);
+  const refused = JSON.parse(mismatch.stdout).frames.at(-1);
+  assert.match(refused.divergence.hint, /target/);
+  assert.deepEqual(refused.executed, []);
+  const diverged = changed({ ...scenario, steps: [{ restart: true }] });
+  assert.equal(diverged.status, 1);
+  const last = JSON.parse(diverged.stdout).frames.at(-1);
+  assert.equal(last.state, 'diverged');
+  assert.equal(last.divergence.stepIndex, 0);
+  assert.match(last.divergence.hint, /target/);
+  assert.doesNotMatch(diverged.stdout, /hidden-payload|[0-9a-f]{64}/);
+});

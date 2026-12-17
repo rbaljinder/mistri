@@ -44,6 +44,7 @@ async function run(input: Simulation) {
     const save = () => writeFileSync(file, JSON.stringify([...receipts]), { mode: 0o600 });
     if (!input.restart) save();
     let interrupted = false;
+    let receiptMismatch = false;
     const driver = await workflowDriverWithReceipts(
       {
         workflow: workflows,
@@ -64,6 +65,9 @@ async function run(input: Simulation) {
       () => {
         interrupted = true;
       },
+      () => {
+        receiptMismatch = true;
+      },
     );
     if (input.interruptAfter) driver.killDuring(input.interruptAfter);
     const frames: Frame[] = [];
@@ -72,7 +76,25 @@ async function run(input: Simulation) {
       const [instance] = await driver.instances();
       const { state, currentStep, wakeAt, problem } = instance;
       const steps = (await driver.steps(instance.id)).map(({ name, status, attempts }) => ({ name, status, attempts }));
-      frames.push({ action, time: driver.now(), state, currentStep, wakeAt, problem, steps, executed: executed.splice(0) });
+      const index = steps.findIndex((step) => step.name === instance.problemStep);
+      const divergence =
+        state === 'diverged' || receiptMismatch
+          ? {
+              stepIndex: index < 0 ? null : index,
+              hint: 'Replay changed a recorded step. Check its kind, target and inputs against the original workflow.',
+            }
+          : undefined;
+      frames.push({
+        ...(divergence ? { divergence } : {}),
+        action,
+        time: driver.now(),
+        state,
+        currentStep,
+        wakeAt,
+        problem,
+        steps,
+        executed: executed.splice(0),
+      });
       return instance;
     }
     if (input.restart) {
