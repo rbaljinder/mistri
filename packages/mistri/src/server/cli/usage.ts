@@ -1131,7 +1131,7 @@ Adding sign-in, approvals and notifications (Preview):
   mistri add auth --dry-run [--app <dir>] [--json]
 
   mistri add auth --apply <review> [--app <dir>] [--json]
-  mistri add approvals --resource <table> --role <name> [--to <column>] --dry-run [--app <dir>] [--json]
+  mistri add approvals --resource <table> --role <name> [--requester <emailColumn>] [--to <column>] --dry-run [--app <dir>] [--json]
   mistri add notifications --resource <table> --to <column> --dry-run [--app <dir>] [--json]
 
   For an inline writable resource, preview an approval from pending to approved.

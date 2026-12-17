@@ -111,6 +111,8 @@ test(
           'claim',
           '--role',
           'manager',
+          '--requester',
+          'requester',
           '--to',
           'requester',
           '--json',
@@ -152,6 +154,20 @@ test(
     const change = (id: number) => manager.update('claim', { id }, { status: 'approved' }, { status: 'pending' });
     const denied = await reader.update('claim', { id: 1 }, { status: 'approved' }, { status: 'pending' });
     assert.equal(denied.status, 403);
+    assert.equal((await list()).length, 0);
+    const admin = await host.as('admin');
+    const path = '/api/accounts?app=claims';
+    const { accounts } = await (await admin.request(path)).json();
+    const accountId = accounts.find((a: { roles: string[] }) => a.roles.includes('reader')).id;
+    const assigned = await admin.request(path, {
+      method: 'POST',
+      json: { app: 'claims', operation: 'setRoles', accountId, roles: ['reader', 'manager'] },
+    });
+    assert.equal(assigned.status, 200);
+    for (const values of [{ status: 'approved' }, { status: 'approved', requester: 'manager@example.test' }]) {
+      const self = await reader.update('claim', { id: 1 }, values, { status: 'pending' });
+      assert.equal(self.ok, false);
+    }
     assert.equal((await list()).length, 0);
     const first = await change(1);
     assert.ok(first.ok, JSON.stringify(first));
@@ -215,7 +231,7 @@ test('the expense walkthrough applies once and its generated test passes twice o
   run('node seed.mjs');
   const plan = run('mistri plan "approval and inbox notifications" --app . --json');
   assert.match(plan, /inbox/);
-  const add = 'mistri add approvals --app . --resource claim --role manager --to requester';
+  const add = 'mistri add approvals --app . --resource claim --role manager --requester requester --to requester';
   const preview = JSON.parse(run(add + ' --dry-run --json'));
   assert.equal(preview.status, 'proposed');
   review = preview.review;

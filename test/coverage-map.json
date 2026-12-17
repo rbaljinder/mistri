@@ -1647,6 +1647,11 @@
       "tests": [{ "file": "test/wave-5-v111-deploy-fly-k8s-verify.test.ts" }]
     },
     {
+      "id": "cli-approval-requester",
+      "surface": ["cli: flag --requester"],
+      "tests": [{ "file": "test/add-approvals.test.ts" }]
+    },
+    {
       "id": "cli-tenant-archive-comparison",
       "surface": ["cli: flag --expect-app", "cli: flag --expect-tenant"],
       "tests": [{ "file": "test/tenant-archive-recovery.test.ts" }]

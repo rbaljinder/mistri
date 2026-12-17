@@ -1007,7 +1007,7 @@ mistri docs --search <words>    every line of the shipped pages that says them
 mistri add auth --dry-run [--app <dir>] [--json]
 
 mistri add auth --apply <review> [--app <dir>] [--json]
-mistri add approvals --resource <table> --role <name> [--to <column>] --dry-run [--app <dir>] [--json]
+mistri add approvals --resource <table> --role <name> [--requester <emailColumn>] [--to <column>] --dry-run [--app <dir>] [--json]
 mistri add notifications --resource <table> --to <column> --dry-run [--app <dir>] [--json]
 
 For an inline writable resource, preview an approval from pending to approved.
@@ -1341,6 +1341,7 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--reindex` | [Options](#options) |
 | `--repeatable` | [Changing the schema](#changing-the-schema) |
 | `--replicas` | [Options](#options), [Checking an App while authoring it](#checking-an-app-while-authoring-it) |
+| `--requester` | [Adding sign-in, approvals and notifications (Preview)](#adding-sign-in-approvals-and-notifications-preview) |
 | `--resolve-actors` | [Reading the read audit](#reading-the-read-audit) |
 | `--resource` | [Reading the read audit](#reading-the-read-audit), [Adding sign-in, approvals and notifications (Preview)](#adding-sign-in-approvals-and-notifications-preview) |
 | `--role` | [Commands](#commands), [Scaffolding an App API declaration from an existing App](#scaffolding-an-app-api-declaration-from-an-existing-app), [Explaining access policy offline](#explaining-access-policy-offline), [Adding sign-in, approvals and notifications (Preview)](#adding-sign-in-approvals-and-notifications-preview) |

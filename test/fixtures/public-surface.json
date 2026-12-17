@@ -7019,6 +7019,7 @@
         "flag --reindex",
         "flag --repeatable",
         "flag --replicas",
+        "flag --requester",
         "flag --resolve-actors",
         "flag --resource",
         "flag --role",

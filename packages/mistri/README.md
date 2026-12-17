@@ -235,7 +235,7 @@ mistri tenant clone|import|clock
                               a tenant App's sandboxes: clone, import plan, dev clock (below)
 mistri completion <bash|zsh|fish>
                               emit shell completion script for bash, zsh, or fish
-mistri add approvals --resource <table> --role <name> [--to <column>] --dry-run
+mistri add approvals --resource <table> --role <name> [--requester <emailColumn>] [--to <column>] --dry-run
                               preview an approval action and optional inbox notice
 mistri add notifications --resource <table> --to <column> --dry-run
                               preview an inbox rule for a change to approved
