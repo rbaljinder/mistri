@@ -91,6 +91,9 @@ test('reject bad scenarios, unbound commands, unmatched approval steps and direc
   for (const data of [
     { ...scenario, steps: [{ deny: 'missing' }] },
     { ...scenario, steps: [{ advance: -1 }] },
+    { ...scenario, steps: [{ retry: {} }] },
+    { ...scenario, steps: [{ retry: { commands: [] } }] },
+    { ...scenario, steps: [{ approve: 'check' }, { cancel: true }] },
     { ...scenario, commands: {} },
     { ...scenario, steps: [{ approve: 'check', restart: true }] },
   ]) {
@@ -100,4 +103,53 @@ test('reject bad scenarios, unbound commands, unmatched approval steps and direc
   const blocked = fixture(t, "try {await fetch('http://127.0.0.1:1/');} catch {}\n" + sample)(scenario);
   assert.equal(blocked.status, 1);
   assert.match(blocked.stderr, /Network delivery is disabled/);
+});
+
+test('retry repairs a missing fixture after approval without repeating a completed command or asking for a second decision', (t) => {
+  const result = fixture(t)({
+    ...scenario,
+    commands: { prepareExpense: {} },
+    steps: [{ approve: 'check' }, { restart: true }, { retry: { commands: { accept: { result: 'private-value' } } } }, { restart: true }],
+  });
+  assert.equal(result.status, 0, result.stderr + result.stdout);
+  const frames: Frame[] = JSON.parse(result.stdout).frames;
+  assert.deepEqual(
+    frames.map((f) => f.state),
+    ['waiting', 'failed', 'failed', 'completed', 'completed'],
+  );
+  assert.deepEqual(
+    frames.map((f) => f.executed),
+    [['prepareExpense'], [], [], ['accept'], []],
+  );
+  assert.doesNotMatch(result.stdout, /private-value|hidden-payload/);
+});
+
+test('fixture updates survive a later restart during a wait and cancellation prevents the timeout action', (t) => {
+  const run = fixture(t);
+  const resumed = run({
+    ...scenario,
+    commands: {},
+    steps: [{ retry: { commands: { prepareExpense: {}, accept: {} } } }, { restart: true }, { approve: 'check' }],
+  });
+  assert.equal(resumed.status, 0, resumed.stderr + resumed.stdout);
+  const frames: Frame[] = JSON.parse(resumed.stdout).frames;
+  assert.deepEqual(
+    frames.map((f) => f.state),
+    ['failed', 'waiting', 'waiting', 'completed'],
+  );
+  assert.deepEqual(
+    frames.flatMap((f) => f.executed),
+    ['prepareExpense', 'accept'],
+  );
+  const cancelled = run({ ...scenario, steps: [{ cancel: true }, { restart: true }, { advance: 3 * 86400000 }] });
+  assert.equal(cancelled.status, 1, cancelled.stdout);
+  const stopped: Frame[] = JSON.parse(cancelled.stdout).frames;
+  assert.deepEqual(
+    stopped.map((f) => f.state),
+    ['waiting', 'cancelled', 'cancelled', 'cancelled'],
+  );
+  assert.deepEqual(
+    stopped.flatMap((f) => f.executed),
+    ['prepareExpense'],
+  );
 });
