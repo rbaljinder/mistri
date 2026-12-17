@@ -295,16 +295,18 @@ export default function OperationsRoom({ props }: { props: { endpoint: string } 
   const [destination, setDestination] = useAddressState('destination'),
     [state, setState] = useAddressState('state');
   const [item, setItem] = useAddressState('item');
+  // One pushed address preserves the original section, source and row for Back.
+  const inspect = state === 'expired-jobs' ? 'jobs' : state === 'expired-deliveries' ? 'deliveries' : undefined;
   if (!viewer.signedIn || !viewer.account) return <EmptyState title={say('signIn')} />;
   return (
     <OperationsPanel
       key={viewer.account}
       request={request}
       appId={app}
-      section={section as View | undefined}
-      destination={destination}
-      state={state}
-      item={item}
+      section={inspect ? 'work' : (section as View | undefined)}
+      destination={inspect ?? destination}
+      state={inspect ? 'expired' : state}
+      item={inspect ? undefined : item}
       choose={(next) => {
         if ('app' in next) {
           chooseApp(next.app);
@@ -315,10 +317,7 @@ export default function OperationsRoom({ props }: { props: { endpoint: string } 
           return;
         }
         if ('expired' in next) {
-          setDestination(next.expired);
-          setItem(undefined);
-          setSection('work');
-          setState('expired', { push: true });
+          setState('expired-' + next.expired, { push: true });
           return;
         }
         if ('open' in next) {
@@ -336,6 +335,12 @@ export default function OperationsRoom({ props }: { props: { endpoint: string } 
           setItem(undefined);
           setSection(next.section, { push: true });
           return;
+        }
+        if (inspect) {
+          setSection('work');
+          setDestination(inspect);
+          setItem(undefined);
+          setState('expired');
         }
         if ('destination' in next) {
           setDestination(next.destination);
