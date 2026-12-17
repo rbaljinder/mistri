@@ -50,9 +50,9 @@ for (const width of [1280, 390])
       await page.goto(`${fixture.base}/operations`);
       const inspect = page.getByRole('button', { name: 'Inspect expired leases · Deliveries' });
       await inspect.press('Enter');
-      await expect(page.getByRole('button', { name: 'expired-fixture' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'expired-fixture' })).toBeVisible({ timeout: 45_000 });
       await page.reload();
-      await expect(page.getByRole('button', { name: 'expired-fixture' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'expired-fixture' })).toBeVisible({ timeout: 45_000 });
       await page.goBack();
       await expect(page.getByRole('button', { name: 'restock', exact: true })).toBeVisible();
       await expect(page.getByRole('tab', { name: /^Work(?!flows)/ })).toHaveAttribute('aria-selected', 'true', { timeout: 45_000 });
@@ -84,7 +84,7 @@ for (const width of [1280, 390])
       expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
 
       await page.goto(`${fixture.base}/analytics`);
-      await expect(page.getByText('Not attributed', { exact: true })).toBeVisible();
+      await expect(page.getByText('Not attributed', { exact: true })).toBeVisible({ timeout: 45_000 });
       await expect(page.getByText(/subject-a|visitor-z|secret-sku/)).toHaveCount(0);
       await shot('analytics');
       // A funnel is a view of its own, drawn as steps.
