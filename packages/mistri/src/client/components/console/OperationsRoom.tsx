@@ -574,9 +574,18 @@ function figuresOf(summary: Summary): Figures {
  */
 function Metrics({ summary, at }: { summary: Summary | undefined; at: number | undefined }) {
   useMessageLanguage();
-  const [trail, setTrail] = useState<readonly Figures[]>([]);
+  const [expanded, setExpanded] = useState(false);
+  const [trail, setTrail] = useState<readonly (Figures & { at: number; sampled: boolean })[]>([]);
   useEffect(() => {
-    if (summary) setTrail((previous) => [...previous, figuresOf(summary)].slice(-24));
+    if (!summary || at === undefined) return;
+    const sampled = !!(
+      summary.jobs?.capped ||
+      summary.deliveries?.capped ||
+      summary.workflows?.capped ||
+      summary.jobs?.timing?.sampled ||
+      summary.deliveries?.timing?.sampled
+    );
+    setTrail((previous) => [...previous.filter((point) => point.at !== at), { ...figuresOf(summary), at, sampled }].slice(-24));
   }, [at]); // eslint-disable-line react-hooks/exhaustive-deps
   const now = summary ? figuresOf(summary) : undefined;
   const capped = !!(summary?.jobs?.capped || summary?.deliveries?.capped || summary?.workflows?.capped);
@@ -596,21 +605,61 @@ function Metrics({ summary, at }: { summary: Summary | undefined; at: number | u
         .map(([count, word]) => (word as (count: number) => string)(count as number))
     : [];
   return (
-    <section className="console-metrics" aria-label={say('health')}>
-      <StatCard
-        label={say('mAttention')}
-        value={figure(now?.attention)}
-        trend={trend('attention')}
-        delta={
-          now && (!incomplete || where.length > 0)
-            ? { value: where.length ? where.join(' · ') : say('allClear'), ...(now.attention ? {} : { tone: 'good' as const }) }
-            : undefined
-        }
-      />
-      <StatCard label={say('mDead')} value={figure(now?.dead)} trend={trend('dead')} />
-      <StatCard label={say('mRetrying')} value={figure(now?.retrying)} trend={trend('retrying')} />
-      <StatCard label={say('mFlight')} value={figure(now?.flight)} trend={trend('flight')} />
-    </section>
+    <>
+      <section className="console-metrics" aria-label={say('health')}>
+        <StatCard
+          label={say('mAttention')}
+          value={figure(now?.attention)}
+          trend={trend('attention')}
+          delta={
+            now && (!incomplete || where.length > 0)
+              ? { value: where.length ? where.join(' · ') : say('allClear'), ...(now.attention ? {} : { tone: 'good' as const }) }
+              : undefined
+          }
+        />
+        <StatCard label={say('mDead')} value={figure(now?.dead)} trend={trend('dead')} />
+        <StatCard label={say('mRetrying')} value={figure(now?.retrying)} trend={trend('retrying')} />
+        <StatCard label={say('mFlight')} value={figure(now?.flight)} trend={trend('flight')} />
+      </section>
+      {summary && trail.length > 0 && (
+        <Stack gap="tight">
+          <Row>
+            <Button size="sm" variant="ghost" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+              {expanded ? say('hideHistory') : say('showHistory')}
+            </Button>
+          </Row>
+          {expanded && (
+            <div className="console-scroll">
+              <table className="console-table">
+                <caption>{say('visitHistory')}</caption>
+                <thead>
+                  <tr>
+                    {[say('readAt'), say('mDead'), say('mRetrying'), say('mFlight')].map((label) => (
+                      <th scope="col" key={label}>
+                        {label}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {[...trail].reverse().map((point) => (
+                    <tr key={point.at}>
+                      <th scope="row">
+                        <When at={new Date(point.at).toISOString()} />
+                        {point.sampled && say('partialQueue')}
+                      </th>
+                      <td>{point.dead}</td>
+                      <td>{point.retrying}</td>
+                      <td>{point.flight}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Stack>
+      )}
+    </>
   );
 }
 
@@ -789,6 +838,42 @@ function SelectHead({ selection, count, label }: { selection: ReturnType<typeof 
   );
 }
 
+function advice(row: Work) {
+  if (row.state === 'unknown' || ['timeout', 'lease_expired', 'shutdown'].includes(row.lastCode ?? '')) return say('checkResult');
+  switch (row.lastCode) {
+    case 'not_authorized':
+      return say('checkGrant');
+    case 'input_invalid':
+      return say('checkInput');
+    case 'handler_error':
+      return say('checkHandler');
+    case 'transport':
+    case 'rejected':
+      return say('checkDestination');
+    default:
+      return say('checkAttempts');
+  }
+}
+
+function RecoveryPreview({ rows }: { rows: Work[] }) {
+  useMessageLanguage();
+  if (!rows.length) return null;
+  return (
+    <section aria-label={say('previewRecovery')}>
+      <h4 className="console-sub">{say('previewRecovery')}</h4>
+      <p className="console-caption">{say('previewOnly')}</p>
+      <ul>
+        {rows.slice(0, 20).map((row) => (
+          <li key={row.key}>
+            <strong>{row.name}</strong> · {sourceWord(row)} · {row.attempts}/{row.maxAttempts} · <Outcome code={row.lastCode} /> ·{' '}
+            {advice(row)}
+          </li>
+        ))}
+      </ul>
+      {rows.length > 20 && <p>{say('previewRemainder', { count: rows.length - 20 })}</p>}
+    </section>
+  );
+}
 function BulkBar({ count, busy, onRedrive, onClear }: { count: number; busy: boolean; onRedrive(): void; onClear(): void }) {
   useMessageLanguage();
   if (!count) return null;
@@ -927,6 +1012,7 @@ function WorkStream({
   }, [list?.data, list?.current]); // eslint-disable-line react-hooks/exhaustive-deps
   const redrivable = rows.filter((row) => REDRIVABLE.has(row.state)).map((row) => row.key);
   const selection = useSelection(redrivable);
+  const picked = rows.filter((row) => REDRIVABLE.has(row.state) && selection.picked.has(row.key));
   const selected = rows.find((row) => row.key === item);
   const listed = rows.map((row) => row.key).join('\n');
   useEffect(() => {
@@ -975,17 +1061,18 @@ function WorkStream({
           </div>
         )}
         <BulkBar
-          count={selection.picked.size}
+          count={picked.length}
           busy={busy === 'bulk'}
           onClear={selection.clear}
           onRedrive={() =>
             void redrive(
-              rows.filter((row) => selection.picked.has(row.key)).map((row) => row.redrive),
+              picked.map((row) => row.redrive),
               'bulk',
             ).then(selection.clear)
           }
         />
       </div>
+      <RecoveryPreview rows={picked} />
       <Said said={said} />
       {problem(list)}
       {list?.data?.refused && (
@@ -1177,6 +1264,7 @@ function WorkDetail({
           </Button>
         </Row>
       )}
+      {REDRIVABLE.has(row.state) && <p>{advice(row)}</p>}
       <Attempts key={revision} request={request} path={row.attemptsPath} />
       <section aria-label={say('payload')}>
         <h4 className="console-sub">{say('payload')}</h4>
