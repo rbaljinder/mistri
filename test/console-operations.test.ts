@@ -161,6 +161,33 @@ test('the summary counts each granted section, and a group lists its states toge
   assert.equal((await f.call('/api/console/operations/depot/jobs?group=everything')).response.status, 400);
 });
 
+test('queue timing separates expired leases, due work and future runs within each grant', async (t) => {
+  const { f, state } = await setup(t);
+  f.grant('depot', ['operator']);
+  f.grant('ledger', ['operator']);
+  const now = Date.now();
+  const job = { job: 'restock', version: 1, input: {}, provenance: { appId: 'fixture', actorId: 'service:fixture' } };
+  await state.jobs.depot.enqueue({ ...job, idempotencyKey: 'past-due-job-key' }, now - 30000);
+  await state.jobs.depot.enqueue({ ...job, idempotencyKey: 'future-job-key-for-restock', runAt: now + 60000 }, now);
+  for (const leaseUntil of [null, now - 1000, now + 60000]) {
+    state.deliveries.push({ ...state.deliveries[0]!, state: 'leased', leaseUntil });
+  }
+  for (const nextAt of [now - 5000, now + 60000]) state.deliveries.push({ ...state.deliveries[0]!, state: 'retry', nextAt });
+  const read = async (app: string) => (await f.call('/api/console/operations/' + app + '/summary')).json().sections;
+  const { jobs, deliveries } = await read('depot');
+  assert.equal(jobs.timing.due, 1);
+  assert.ok(jobs.timing.oldestWaitMs >= 30000);
+  assert.equal(deliveries.timing.expiredLeases, 1);
+  assert.equal(deliveries.timing.due, 1);
+  assert.ok(deliveries.timing.oldestWaitMs >= 5000);
+  assert.doesNotMatch(JSON.stringify({ jobs, deliveries }), /restock|evt-1|past-due-job-key/);
+  for (let i = 0; i < 50; i++) state.deliveries.push({ ...state.deliveries[0]!, state: 'pending', nextAt: now + 60000 });
+  assert.equal((await read('depot')).deliveries.timing.sampled, true);
+  const ledger = await read('ledger');
+  assert.equal(ledger.deliveries, undefined);
+  assert.deepEqual(ledger.jobs.timing, { due: 0, oldestWaitMs: 0, expiredLeases: 0, sampled: false });
+});
+
 test('store layouts report each database by name, never its address', async (t) => {
   const { f } = await setup(t);
   f.grant('depot', ['operator']);

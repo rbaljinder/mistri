@@ -158,9 +158,16 @@ interface Step {
   wakeAt: string | null;
   errorCode: string | null;
 }
+interface QueueTiming {
+  due: number;
+  oldestWaitMs: number;
+  expiredLeases: number;
+  sampled: boolean;
+}
+
 interface Summary {
-  jobs?: { dead: number; retrying: number; scheduled: number; recent: number; capped: boolean };
-  deliveries?: { dead: number; retrying: number; scheduled: number; delivered: number; capped: boolean };
+  jobs?: { timing?: QueueTiming; dead: number; retrying: number; scheduled: number; recent: number; capped: boolean };
+  deliveries?: { timing?: QueueTiming; dead: number; retrying: number; scheduled: number; delivered: number; capped: boolean };
   workflows?: { failed: number; running: number; completed: number; capped: boolean };
   stores?: { total: number; behind: number; refused: number };
 }
@@ -406,6 +413,8 @@ export function OperationsPanel({
             entries={entries}
           />
           <Metrics key={app!.id} summary={counts} at={summary?.current ? summary.at : undefined} />
+          <QueueStatus timing={counts?.jobs?.timing} source={say('jobs')} />
+          <QueueStatus timing={counts?.deliveries?.timing} source={say('deliveries')} />
           <Stack className="page-tabs">
             <div className="page-tabstrip" role="tablist" aria-label={say('sections')}>
               {views.map((name, index) => {
@@ -509,6 +518,15 @@ function needing(view: View, summary: Summary): number {
   return summary.stores ? summary.stores.behind + summary.stores.refused : 0;
 }
 
+function QueueStatus({ source, timing }: { source: string; timing?: QueueTiming }) {
+  if (!timing || !(timing.due || timing.expiredLeases || timing.sampled)) return null;
+  const facts = [source];
+  if (timing.due) facts.push(say('dueNow', { count: timing.due }), say('longestWait', { seconds: Math.floor(timing.oldestWaitMs / 1000) }));
+  if (timing.expiredLeases) facts.push(say('expiredLeases', { count: timing.expiredLeases }));
+  if (timing.sampled) facts.push(say('partialQueue'));
+  return <p>{facts.join(' · ')}</p>;
+}
+
 interface Figures {
   attention: number;
   dead: number;
@@ -544,6 +562,7 @@ function Metrics({ summary, at }: { summary: Summary | undefined; at: number | u
     count === undefined ? <span className="console-faint">—</span> : capped && count >= 50 ? say('atLeast', { count }) : count;
   const trend = (name: keyof Figures) => trail.map((point) => point[name]);
   // Where the attention is, by view, the most pressing first; nothing at all is said as such.
+  const incomplete = [summary?.jobs, summary?.deliveries].some((queue) => queue?.timing?.sampled || queue?.timing?.expiredLeases);
   const where = summary
     ? [
         [(summary.jobs?.dead ?? 0) + (summary.jobs?.retrying ?? 0), (count: number) => say('inJobs', { count })],
@@ -560,7 +579,11 @@ function Metrics({ summary, at }: { summary: Summary | undefined; at: number | u
         label={say('mAttention')}
         value={figure(now?.attention)}
         trend={trend('attention')}
-        delta={now && { value: where.length ? where.join(' · ') : say('allClear'), ...(now.attention ? {} : { tone: 'good' as const }) }}
+        delta={
+          now && (!incomplete || where.length > 0)
+            ? { value: where.length ? where.join(' · ') : say('allClear'), ...(now.attention ? {} : { tone: 'good' as const }) }
+            : undefined
+        }
       />
       <StatCard label={say('mDead')} value={figure(now?.dead)} trend={trend('dead')} />
       <StatCard label={say('mRetrying')} value={figure(now?.retrying)} trend={trend('retrying')} />
