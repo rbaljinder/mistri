@@ -685,9 +685,11 @@ export function Grid({
   const measureIn = useCallback(
     (names: readonly string[]) => {
       const fallback = Object.values(cellFonts)[0];
-      return fallback === undefined
-        ? undefined
-        : (text: string, column: number) => textMeasure(cellFonts[names[column] ?? ''] ?? fallback)?.(text) ?? text.length * 8;
+      if (fallback === undefined) return undefined;
+      /* Resolve the face once per column. Checking document.fonts for each sampled cell delays a sort's
+         second paint. A new faceEpoch replaces these measures when a webfont arrives. */
+      const measures = names.map((name) => textMeasure(cellFonts[name] ?? fallback));
+      return (text: string, column: number) => measures[column]?.(text) ?? text.length * 8;
     },
     /* faceEpoch: a face that arrived measures again under the same font string. */
     [cellFonts, faceEpoch], // eslint-disable-line react-hooks/exhaustive-deps

@@ -35,7 +35,9 @@ vi.mock('../connectionScope.js', () => ({ canUseDatabaseTools: () => true }));
 vi.mock('../../../../mistri/src/client/appState.js', () => ({ activeApp: () => null, inAppMode: () => mode.app }));
 vi.mock('./NewRecordButton.js', () => ({ NewRowButton: () => null }));
 vi.mock('./Export.js', () => ({ ExportControl: () => null }));
-vi.mock('./Grid.js', () => ({ Grid: () => <div data-testid="grid" /> }));
+vi.mock('./Grid.js', () => ({
+  Grid: ({ hide }: { hide?: string[] }) => <div data-testid="grid" data-hidden={hide?.join(',')} />,
+}));
 vi.mock('./RecordSummaries.js', () => ({
   // Whether the table says more than the records do is RecordSummaries.test's to judge.
   tableSaysMore: () => mode.more,
@@ -99,6 +101,23 @@ describe('an App list pages quietly', () => {
       />,
     );
   };
+
+  test('a sort keeps the old columns with their rows until the answer arrives', () => {
+    mode.app = true;
+    const data: Data = { table: 'invoice', columns: ['id', 'status'], rows: [{ id: 1, status: 'new' }], ms: 7 };
+    const props = { entry, data, chrome: false, interactive: false, export: false };
+    const view = render(<TableView {...props} hide={['status']} />);
+    const grid = screen.getByTestId('grid');
+    const sorted = { ...props, entry: { ...entry, query: 'invoice sort id' } };
+    view.rerender(<TableView {...sorted} busy />);
+    expect(grid.closest('.result-table')).toHaveAttribute('aria-busy', 'true');
+    expect(grid).toHaveAttribute('data-hidden', 'status');
+    // A sort can leave the rows in the same order, so the query cache may reuse the answer.
+    view.rerender(<TableView {...sorted} />);
+    expect(grid.closest('.result-table')).not.toHaveAttribute('aria-busy');
+    expect(grid).not.toHaveAttribute('data-hidden');
+    expect(screen.getByTestId('grid')).toBe(grid);
+  });
 
   test('a list that fits one page draws no pager', () => {
     const view = drawApp({ total: 2 });

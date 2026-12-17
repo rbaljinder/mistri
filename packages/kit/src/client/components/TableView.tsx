@@ -38,7 +38,7 @@ import { formatApprox, formatNumber } from '../locale.js';
 import { ExportControl } from './ExportHold.js';
 import { Grid, type GridData, type GridGroup } from './Grid.js';
 import { trailListFor } from '../recordTrail.js';
-import { useContext, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { memo, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { BesideDetail } from './besideDetail.js';
 import { editableCells, type CellDraw } from './gridCellModel.js';
 import { canEditRow } from '../rowEditing.js';
@@ -492,6 +492,16 @@ function PageBox({ page, last, onGo }: { page: number; last: number; onGo: (page
   );
 }
 
+/* A sort can change the columns a tab hides. Keep the current grid intact while TableRoom shows
+   placeholder data, so the old rows never move into the new columns before the sorted rows arrive.
+   The busy state, pager and result head outside the grid still update immediately. */
+const AnswerGrid = memo(
+  function AnswerGrid({ children }: { data: TableViewProps['data']; busy: boolean; children: ReactNode }) {
+    return <>{children}</>;
+  },
+  (previous, next) => next.busy && previous.data === next.data,
+);
+
 export function TableView({
   entry,
   data,
@@ -761,7 +771,9 @@ export function TableView({
           </>
         )}
         <div className="result-table" aria-busy={busy || undefined}>
-          {tableGrid}
+          <AnswerGrid data={data} busy={busy}>
+            {tableGrid}
+          </AnswerGrid>
         </div>
       </div>
       <Pager entry={entry} data={data} at={at} range={inCrumbs} />
