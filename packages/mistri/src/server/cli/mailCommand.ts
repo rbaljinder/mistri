@@ -3,10 +3,10 @@
 import { parseArgs } from 'node:util';
 import { openIntegrationStore } from '../../adapters/integrations/integrationStore.js';
 import { storeTargetOf } from '../commands/appCommandEvents.js';
-import { previewEmailBatch } from '../integrations/integrationChannels.js';
+import { previewEmailBatch, MAX_PREVIEW_EMAILS } from '../integrations/integrationChannels.js';
 
-const usage = `mistri mail preview <app-id> --store <path|url> [--tenant <id>] [--json]
-Preview up to 32 due contact emails without sending or leasing them.
+const usage = `mistri mail preview <app-id> --store <path|url> [--tenant <id>] [--limit <1-256>] [--json]
+Preview 32 due contact emails by default (up to 256) without sending or leasing them.
 Supply a SQLite path, a PostgreSQL URL or set MISTRI_MAIL_STORE instead of --store.
 Omitting --tenant selects only notices outside tenant scopes.`;
 
@@ -19,6 +19,7 @@ export async function runMailCommand(argv: string[]) {
       options: {
         store: { type: 'string' },
         tenant: { type: 'string' },
+        limit: { type: 'string' },
         json: { type: 'boolean' },
         help: { type: 'boolean', short: 'h' },
       },
@@ -33,9 +34,11 @@ export async function runMailCommand(argv: string[]) {
     return 0;
   }
   const [action, appId] = positionals;
+  const limit = values.limit === undefined ? undefined : Number(values.limit);
   const url = values.store ?? process.env.MISTRI_MAIL_STORE;
   if (
     action !== 'preview' ||
+    (values.limit !== undefined && (!/^[1-9][0-9]*$/.test(values.limit) || Number(values.limit) > MAX_PREVIEW_EMAILS)) ||
     positionals.length !== 2 ||
     !appId.trim() ||
     !url?.trim() ||
@@ -47,7 +50,7 @@ export async function runMailCommand(argv: string[]) {
   try {
     const store = await openIntegrationStore(storeTargetOf(url)!);
     try {
-      const report = await previewEmailBatch(store, appId, values.tenant ?? '');
+      const report = await previewEmailBatch(store, appId, values.tenant ?? '', Date.now(), limit);
       if (values.json) console.log(JSON.stringify(report, null, 2));
       else {
         console.log(
@@ -65,6 +68,13 @@ export async function runMailCommand(argv: string[]) {
           console.log(
             `#${item.position} · attempt ${item.attempt} · ${reason[item.decision]}${item.repeatOf ? ` · same recipient as #${item.repeatOf}` : ''}`,
           );
+        console.log(
+          new Date(report.at).toISOString() +
+            ' · ' +
+            Object.entries(report.totals)
+              .map(([decision, count]) => decision + ' ' + count)
+              .join(' · '),
+        );
         if (report.hasMore) console.log('More notices are due in this scope.');
       }
     } finally {

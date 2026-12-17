@@ -40,7 +40,7 @@ const TENANT_USAGE = `mistri tenant init [<tenant>...] [--app <dir>] --policy <f
                  [--operator <name>] [--commands <file>] [--jobs <file>] [<db> | --db <target> | --config <path>]
        mistri tenant export <tenant> [--app <dir>] --policy <file> [--out <file>] [--sign-key-env <VAR>] [--json]
                  [<db> | --db <target> | --config <path>]
-       mistri tenant verify-archive <file> [--sign-key-env <VAR>] [--previous-sign-key-env <VAR>] [--json]`;
+       mistri tenant verify-archive <file> [--against <restored.json>] [--expect-app <id>] [--expect-tenant <id>] [--sign-key-env <VAR>] [--previous-sign-key-env <VAR>] [--json]`;
 
 const HELP = `${TENANT_USAGE}
 
@@ -113,6 +113,8 @@ const HELP = `${TENANT_USAGE}
           Verifies an exported tenant archive JSON file offline: every table
           digest, byte length, row count, file parity, root manifest SHA-256,
           and optional HMAC-SHA256 signature (--sign-key-env / --previous-sign-key-env).
+          --against checks both archives and compares the App, tenant and each table.
+          --expect-app and --expect-tenant pin the intended identities.
   --operator <name>  who ran the step, for the receipt (default: your login)
   --jobs <file>      the App's jobs module, read as its server reads it: an
                      App whose commands call an integration needs it. With a
@@ -148,6 +150,9 @@ const FLAGS = [
   '--out',
   '--sign-key-env',
   '--previous-sign-key-env',
+  '--against',
+  '--expect-app',
+  '--expect-tenant',
 ];
 /** Flags that may be given more than once: grant's accounts and tenants. */
 const REPEATED = new Set(['--account', '--tenant']);
@@ -255,6 +260,10 @@ export async function runTenantCommand(
   }
   if (samples && command !== 'clone') return fail('--samples is for clone.');
   if (primary && !(command === 'host' && sub === 'add')) return fail('--primary is for host add.');
+  for (const flag of ['--against', '--expect-app', '--expect-tenant']) {
+    if (flags[flag] !== undefined && (command !== 'verify-archive' || !flags[flag].trim()))
+      return fail(flag + ' needs a non-empty value for verify-archive.');
+  }
   if (json && command !== 'export' && command !== 'verify-archive') return fail('--json is for export and verify-archive.');
   if (flags['--out'] !== undefined && command !== 'export') return fail(`--out is export's.\n${TENANT_USAGE}`);
   if (flags['--sign-key-env'] !== undefined && command !== 'export' && command !== 'verify-archive')
@@ -421,6 +430,9 @@ export async function runTenantCommand(
     const { runTenantVerifyArchiveCli } = await import('./tenantExportCli.js');
     return runTenantVerifyArchiveCli({
       file: tenants[0],
+      ...(flags['--against'] !== undefined ? { against: flags['--against'] } : {}),
+      ...(flags['--expect-app'] !== undefined ? { expectedApp: flags['--expect-app'] } : {}),
+      ...(flags['--expect-tenant'] !== undefined ? { expectedTenant: flags['--expect-tenant'] } : {}),
       ...(flags['--sign-key-env'] !== undefined ? { signKeyEnv: flags['--sign-key-env'] } : {}),
       ...(flags['--previous-sign-key-env'] !== undefined ? { previousSignKeyEnv: flags['--previous-sign-key-env'] } : {}),
       json,

@@ -403,16 +403,27 @@ async function emailEligibility(
 
 /** Project the next page for one App and tenant. No message, address, key
  * or stable recipient identifier belongs in the operator report. */
-export async function previewEmailBatch(store: IntegrationStore, appId: string, tenant: string, at = Date.now()) {
-  const rows = await store.peekDue(appId, tenant, EMAIL_CHANNEL, at, EMAIL_PAGE + 1);
+export const MAX_PREVIEW_EMAILS = 256;
+export async function previewEmailBatch(store: IntegrationStore, appId: string, tenant: string, at = Date.now(), limit = EMAIL_PAGE) {
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_PREVIEW_EMAILS) throw Error('Invalid preview size.');
+  const totals: Record<EmailDecision, number> = {
+    eligible: 0,
+    opted_out: 0,
+    no_consent: 0,
+    unproven: 0,
+    address_limit: 0,
+    tenant_limit: 0,
+  };
+  const rows = await store.peekDue(appId, tenant, EMAIL_CHANNEL, at, limit + 1);
   const seen = new Map<string, { first: number; eligible: number }>();
   const items: { position: number; attempt: number; decision: EmailDecision; repeatOf?: number }[] = [];
   let eligible = 0;
-  for (const row of rows.slice(0, EMAIL_PAGE)) {
+  for (const row of rows.slice(0, limit)) {
     const holder = channelHolder(row.recipient, EMAIL_CHANNEL);
     const position = items.length + 1;
     const prior = seen.get(holder) ?? { first: position, eligible: 0 };
     const decision = await emailEligibility(store, appId, row, at, holder, { address: prior.eligible, total: eligible });
+    totals[decision]++;
     if (decision === 'eligible') {
       eligible++;
       prior.eligible++;
@@ -423,7 +434,8 @@ export async function previewEmailBatch(store: IntegrationStore, appId: string, 
   return {
     schemaVersion: 1,
     at,
-    hasMore: rows.length > EMAIL_PAGE,
+    hasMore: rows.length > limit,
+    totals,
     recipients: seen.size,
     eligible,
     suppressed: items.length - eligible,

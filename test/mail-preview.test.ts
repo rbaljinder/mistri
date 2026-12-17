@@ -117,6 +117,32 @@ test('repeated recipients share capacity without collapsing different events or 
   assert.equal(await worker.sendDue(), false);
   assert.equal((await preview()).items.length, 0);
 });
+test('a larger bounded reading carries suppression across item 32 and excludes adjacent tenants', async (t) => {
+  const { queue, cli, optOut, store, at } = await fixture(t);
+  const address = 'buyer@example.test';
+  await optOut('unsubscribed@example.test');
+  for (let index = 0; index < 257; index++) {
+    const recipient = index < 5 || index === 32 ? address : index === 33 ? 'unsubscribed@example.test' : index + '@example.test';
+    queue('notice-' + String(index).padStart(3, '0'), recipient);
+  }
+  queue('aaa-first', address, { tenant: 'south' });
+  const before = await store.messages('desk', 'north', 300);
+  const output = cli('--tenant', 'north', '--limit', '256');
+  assert.equal(output.status, 0, output.stderr);
+  assert.doesNotMatch(output.stdout, /@example|notice-|private message|north/);
+  const report = JSON.parse(output.stdout);
+  assert.equal(report.items.length, 256);
+  assert.equal(report.hasMore, true);
+  assert.equal(report.items[32].repeatOf, 1);
+  assert.equal(report.items[32].decision, 'address_limit');
+  assert.equal(report.totals.address_limit, 1);
+  assert.equal(report.totals.opted_out, 1);
+  assert.equal(report.totals.eligible, 254);
+  assert.equal((await previewEmailBatch(store, 'desk', 'north', at, 34)).eligible, 32);
+  assert.deepEqual(await store.messages('desk', 'north', 300), before);
+  assert.equal(cli('--limit', '257').status, 2);
+  assert.equal(cli('--limit', '0').status, 2);
+});
 test('the preview stops at 32 and accounts for earlier eligible rows against the hourly cap', async (t) => {
   const { queue, preview, store, at } = await fixture(t);
   for (let i = 0; i < EMAIL_LIMITS.perApp - 1; i++)

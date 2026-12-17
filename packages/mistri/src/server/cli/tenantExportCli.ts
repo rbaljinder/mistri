@@ -144,6 +144,9 @@ export async function runTenantExportCli(input: {
 
 /** Execute `mistri tenant verify-archive <file> [--sign-key-env <VAR>] [--previous-sign-key-env <VAR>] [--json]`. */
 export function runTenantVerifyArchiveCli(input: {
+  readonly against?: string;
+  readonly expectedApp?: string;
+  readonly expectedTenant?: string;
   readonly file: string;
   readonly signKeyEnv?: string;
   readonly previousSignKeyEnv?: string;
@@ -160,28 +163,6 @@ export function runTenantVerifyArchiveCli(input: {
     return input.fail(reason);
   };
 
-  if (!existsSync(filePath)) {
-    return reportFailure(`Archive file not found: ${filePath}`);
-  }
-
-  let rawText: string;
-  try {
-    rawText = readFileSync(filePath, 'utf8');
-  } catch (error) {
-    return reportFailure(`Could not read archive file ${filePath}: ${error instanceof Error ? error.message : String(error)}`);
-  }
-
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(rawText);
-  } catch (error) {
-    return reportFailure(`Archive file ${filePath} is not valid JSON: ${error instanceof Error ? error.message : String(error)}`);
-  }
-
-  if (!isArchiveObject(parsed)) {
-    return reportFailure(`Archive file ${filePath} is missing a valid "manifest" and "files" structure.`);
-  }
-
   const signingSecrets: string[] = [];
   if (input.signKeyEnv !== undefined) {
     const read = readSecretFromEnv(input.signKeyEnv, '--sign-key-env');
@@ -194,13 +175,74 @@ export function runTenantVerifyArchiveCli(input: {
     signingSecrets.push(read.value);
   }
 
-  const result = verifyTenantArchive(parsed, signingSecrets.length > 0 ? { signingSecrets, requireSignature: true } : {});
-
-  if (!result.ok) {
-    return reportFailure(`Archive verification failed (${filePath}): ${result.reason}`);
+  function readArchive(path: string): TenantArchive | string {
+    if (!existsSync(path)) return 'Archive file not found.';
+    let value: unknown;
+    try {
+      value = JSON.parse(readFileSync(path, 'utf8'));
+    } catch {
+      return 'Could not read a valid archive JSON file.';
+    }
+    if (!isArchiveObject(value)) return 'Invalid archive structure.';
+    try {
+      const result = verifyTenantArchive(value, signingSecrets.length ? { signingSecrets, requireSignature: true } : {});
+      if (!result.ok) return input.against !== undefined ? 'Archive verification failed.' : 'Archive verification failed: ' + result.reason;
+      const { app, tenant, tables } = value.manifest;
+      if (
+        typeof app !== 'string' ||
+        !app.trim() ||
+        typeof tenant !== 'string' ||
+        !tenant.trim() ||
+        tables.some((t) => typeof t.name !== 'string' || !t.name.trim())
+      )
+        return 'Invalid archive identity.';
+      if (
+        (input.expectedApp !== undefined && input.expectedApp !== app) ||
+        (input.expectedTenant !== undefined && input.expectedTenant !== tenant)
+      )
+        return 'Unexpected App or tenant.';
+      return value;
+    } catch {
+      return 'Archive verification failed.';
+    }
   }
-
+  const parsed = readArchive(filePath);
+  if (typeof parsed === 'string') return reportFailure(parsed);
   const { manifest } = parsed;
+  if (input.against !== undefined) {
+    const restored = readArchive(resolve(input.against));
+    if (typeof restored === 'string') return reportFailure('Restored archive: ' + restored);
+    if (manifest.app !== restored.manifest.app || manifest.tenant !== restored.manifest.tenant)
+      return reportFailure('The archives identify different Apps or tenants.');
+    const before = new Map(manifest.tables.map((table) => [table.name, table]));
+    const after = new Map(restored.manifest.tables.map((table) => [table.name, table]));
+    const differences = [];
+    for (const name of [...new Set([...before.keys(), ...after.keys()])].sort()) {
+      const old = before.get(name),
+        current = after.get(name);
+      if (old && current && old.sha256 === current.sha256 && old.rowCount === current.rowCount) continue;
+      differences.push({
+        table: name,
+        change: !old ? 'added' : !current ? 'missing' : 'changed',
+        before: old?.rowCount ?? null,
+        after: current?.rowCount ?? null,
+      });
+    }
+    const ok = !differences.length;
+    const signatureVerified = signingSecrets.length > 0;
+    if (input.json) input.write(JSON.stringify({ ok, signatureVerified, differences }));
+    else {
+      input.write(
+        (signatureVerified ? 'Both signatures verified' : 'Checksums only') +
+          ' · ' +
+          (ok ? 'Table contents match' : 'Table contents differ'),
+      );
+      for (const row of differences)
+        input.write(JSON.stringify(row.table) + ' ' + row.change + ' (' + (row.before ?? '-') + ' → ' + (row.after ?? '-') + ' rows)');
+    }
+    return ok ? 0 : 1;
+  }
+  const result = manifest;
   if (input.json) {
     input.write(
       JSON.stringify({
