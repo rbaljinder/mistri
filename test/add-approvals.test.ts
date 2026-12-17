@@ -1,7 +1,7 @@
 /** Exercise the reviewed action and its inbox rule through the real App. */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
@@ -46,6 +46,26 @@ test('notifications and approvals compose, preserve other actions and only grant
   assert.match(source, /"claim":\["approve"\]/);
   assert.equal(source.match(/"notify"/g)?.length, 1);
   assert.doesNotMatch(source, /"write":true/);
+});
+
+test('approval test creation is reviewed and existing test files survive', (t) => {
+  const { directory } = scratch(t, 'mistri-reviewed-approval-');
+  const file = join(directory, 'app.json');
+  const source = JSON.stringify(app);
+  writeFileSync(file, source);
+  const change = previewAdd(directory, approval);
+  assert.equal(change.status, 'proposed');
+  assert.equal(change.creates.length, 1);
+  writeFileSync(file, source + ' ');
+  assert.ok(!applyReviewed(directory, change, change.review));
+  writeFileSync(file, source);
+  mkdirSync(join(directory, 'tests'));
+  const target = join(directory, change.creates[0].file);
+  writeFileSync(target, 'existing');
+  assert.equal(previewAdd(directory, approval).status, 'manual');
+  assert.ok(!applyReviewed(directory, change, change.review));
+  assert.equal(readFileSync(target, 'utf8'), 'existing');
+  assert.equal(readFileSync(file, 'utf8'), source);
 });
 
 test('no guessed grants for dynamic resources, broad writers, invalid columns or existing rules', (t) => {
@@ -103,6 +123,8 @@ test(
     };
     const plan = run(['--dry-run']);
     assert.equal(plan.status, 'proposed');
+    assert.equal(plan.creates[0].file, 'tests/approval.test.ts');
+    assert.match(plan.creates[0].content, /notices\(reviewer\)/);
     assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), app);
     assert.equal(run(['--apply', plan.review]).status, 'applied');
     assert.equal(run(['--apply', plan.review]).status, 'existing');

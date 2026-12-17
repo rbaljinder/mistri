@@ -6,7 +6,7 @@ import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Node } from '@babel/types';
 import { unwrap, declaration, fields } from './addManifest.js';
-import { approvalEdits, type ApprovalRequest } from './addApproval.js';
+import { approvalEdits, approvalTest, type ApprovalRequest } from './addApproval.js';
 import { runtimeVersion } from '@mistriwork/engine/server/packageVersion.js';
 
 function existingAuth(node: Node) {
@@ -65,7 +65,20 @@ export function previewAdd(dir: string, request: ApprovalRequest | { feature: 'a
     const change = approvalEdits(request, app, file, source);
     if (change.status === 'manual') return manual(change.reason);
     if (change.status === 'existing') return { ...base, ...change, edits: [], creates: [] };
-    return { ...base, ...change, ...reviewed(source, change.edits, []) };
+    const generated = approvalTest(request, app);
+    const creates = generated ? [generated] : [];
+    try {
+      if (!available(dir, creates)) return manual('Keep existing tests. Review tests/approval.test.ts before applying.');
+    } catch {
+      return manual('Could not inspect the tests directory. Check permissions.');
+    }
+    const advice = generated
+      ? ' Use a disposable SQLite fixture with one pending record.' +
+        (request.to ? ' Set the recipient to reader@example.test and provision an empty inbox.' : '')
+      : request.feature === 'approvals'
+        ? ' Test a denied reader, an authorized decision and a repeated attempt on a disposable record.'
+        : '';
+    return { ...base, ...change, reason: change.reason + advice, ...reviewed(source, change.edits, creates) };
   }
   const auth = app.get('auth');
   if (auth)
@@ -83,7 +96,22 @@ export function previewAdd(dir: string, request: ApprovalRequest | { feature: 'a
   // grant for all accounts. The administrator stays within the App's ceilings.
   const resources = unwrap(app.get('resources'));
   const withRoles = resources && (resources.type !== 'ObjectExpression' || resources.properties.length > 0);
-  const creates = [authTest];
+  const inline = resources?.type === 'ObjectExpression' ? fields(resources) : undefined;
+  const table =
+    inline &&
+    [...inline].find(([key, node]) => {
+      const value = unwrap(node);
+      const resource = value?.type === 'ObjectExpression' ? fields(value) : undefined;
+      const access = unwrap(resource?.get('access'));
+      return (
+        /^[A-Za-z_][A-Za-z0-9_]*$/.test(key) &&
+        resource &&
+        !resource.has('policy') &&
+        access?.type === 'StringLiteral' &&
+        ['read', 'write'].includes(access.value)
+      );
+    })?.[0];
+  const creates = [authTest(table)];
   try {
     if (!available(dir, creates))
       return manual('Keep the existing tests. Review tests/auth.test.ts and the tests directory before applying.');
@@ -106,6 +134,10 @@ export function previewAdd(dir: string, request: ApprovalRequest | { feature: 'a
       (withRoles
         ? 'Only admin gets resource grants, within the declared read and write limits. Verify the resources are nonempty and review other roles and commands.'
         : 'Email sign-in gives every signed-in account the same access. Review grants.') +
-      ' The generated test checks account administration before and after a role change. Test business records and row access separately. Configure the first account, BETTER_AUTH_SECRET and reset email before rollout.',
+      ' The generated test checks account administration before and after a role change. ' +
+      (table
+        ? 'Seed a readable record in the selected resource to check session access.'
+        : 'Choose a fixture and add your own business read checks.') +
+      ' Configure the first account, BETTER_AUTH_SECRET and reset email before rollout.',
   };
 }

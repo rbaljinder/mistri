@@ -210,6 +210,7 @@ test('the reviewed changes apply once and the generated account matrix passes ag
     creates: [generated],
   } = JSON.parse(result.stdout);
   assert.equal(generated.file, 'tests/auth.test.ts');
+  assert.match(generated.content, /await checkAccess\(user, true\)/);
   assert.match(generated.content, /ordinary account cannot promote itself/);
   assert.match(generated.content, /existing session loses privileged writes/);
   for (const status of ['applied', 'existing']) {

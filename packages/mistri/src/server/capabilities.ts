@@ -167,6 +167,16 @@ const capabilities: Capability[] = [
     decide: 'Specify the schedule, service permissions and retry behavior.',
   },
   {
+    id: 'inbox',
+    topic: 'actions',
+    terms: ['inbox notice', 'inbox notices', 'inbox notifications', 'in app notification', 'in app notifications'],
+    reuse: 'Use resource notify rules for an in-app inbox. No email provider is needed.',
+    decide:
+      'Choose the recipient column and trigger. A single pending-to-approved transition can use mistri add approvals with --to. Use a workflow for a durable wait.',
+    evidence: ({ app }) =>
+      Object.values(app.resources ?? {}).some((r) => r.notify?.some((n) => n.to.length)) ? 'resource inbox notification' : undefined,
+  },
+  {
     id: 'email',
     topic: 'email',
     terms: [
@@ -304,6 +314,9 @@ export function planCapabilities(request = '', loaded?: LoadedApp) {
       const token = normalized(term);
       let found = false;
       parts.forEach((part, i) => {
+        // A bare notification is ambiguous. Explicit inbox intent should
+        // not recommend configuring outbound mail as a prerequisite.
+        if (id === 'email' && (term === 'notification' || term === 'notifications') && / (?:inbox|in app) /.test(part)) return;
         if (part.includes(token)) {
           covered.add(i);
           found = true;
@@ -330,6 +343,12 @@ export function planCapabilities(request = '', loaded?: LoadedApp) {
       nextSteps.push({
         purpose: 'Preview staff sign-in changes without applying them',
         argv: ['mistri', 'add', 'auth', '--dry-run', '--app', '.'],
+      });
+    }
+    if (matches.some((item) => item.id === 'inbox')) {
+      nextSteps.push({
+        purpose: 'Review inbox and approval options before choosing a resource, role and recipient',
+        argv: ['mistri', 'add', '--help'],
       });
     }
     if (matches.some((item) => item.id === 'workflows')) {

@@ -128,6 +128,8 @@ Replace `--dry-run` with `--apply <review>` and keep the other arguments. All of
 
 Verify the columns with `mistri check` on the trusted project. Check `mistri migrate stores status` and provision a missing inbox with `mistri migrate stores up` on the intended database. Test a manager, an ordinary reader, a retry and a failed commit on disposable data.
 
+For an inline App with a plain read-only role named `reader` and a separate reviewer, the approval preview includes `tests/approval.test.ts`. Give it a disposable SQLite fixture with just one pending record. When using `--to`, set that column to `reader@example.test` and provision an empty inbox. Run `node --test tests/approval.test.ts`. The test works on a copy and verifies that the reader cannot approve, the reviewer can approve once, and the notice goes to the reader alone.
+
 ### A record's states: machine
 
 ```ts title="examples/apps/lintel/resources.ts"

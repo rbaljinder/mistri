@@ -1,5 +1,6 @@
 /** Small, explicit patterns for a signed-in App with a pending → approved status.
  * The role gets a single action. Broad write access would bypass its condition. */
+import { fixtureTest } from './addAuthTest.js';
 import type { Node, ObjectExpression } from '@babel/types';
 import { fields, unwrap } from './addManifest.js';
 
@@ -83,5 +84,60 @@ export function approvalEdits(request: ApprovalRequest, app: Map<string, Node>, 
       (to
         ? 'Confirm the status and email columns, recipient access and inbox store. This sends no external email.'
         : 'Verify the status column.'),
+  };
+}
+
+/** Emit only when an explicit ordinary reader can exercise the negative case.
+ * A fixture must supply one pending record and, for notices, the test recipient. */
+export function approvalTest(request: ApprovalRequest, app: Map<string, Node>) {
+  if (request.feature !== 'approvals' || request.role.toLowerCase() === 'reader') return;
+  const auth = object(app.get('auth'));
+  const roles = object(auth?.entries.get('roles'));
+  const reader = object(roles?.entries.get('reader'));
+  const read = unwrap(reader?.entries.get('read'));
+  if (
+    !auth ||
+    ['public', 'rows', 'me'].some((k) => auth.entries.has(k)) ||
+    !reader ||
+    [...reader.entries.keys()].some((key) => key !== 'read') ||
+    !(
+      (read?.type === 'BooleanLiteral' && read.value) ||
+      (read?.type === 'ArrayExpression' && read.elements.some((v) => v?.type === 'StringLiteral' && v.value === request.resource))
+    )
+  )
+    return;
+  const inbox = request.to
+    ? `
+  assert.ok(record[${JSON.stringify(request.to)}] === 'reader@example.test', 'Use reader@example.test as the fixture recipient.');
+  const notices = async (client: typeof reader) => {
+    const response = await client.request('/api/inbox', { method: 'POST', json: { app: await client.appId() } });
+    assert.equal(response.status, 200);
+    return (await response.json()).notices.length;
+  };
+  assert.equal(await notices(reader), 0);
+  assert.equal(await notices(reviewer), 0);
+`
+    : '';
+  return {
+    file: 'tests/approval.test.ts',
+    content: `${fixtureTest('only the reviewer can approve the pending fixture once')}  const reviewer = await host.as(${JSON.stringify(request.role)});
+  const reader = await host.as('reader');
+  const table = ${JSON.stringify(request.resource)};
+  const sample = await reader.rows(table, { limit: 2 });
+  assert.ok(sample.ok && sample.value.length === 1 && sample.value[0]?.status === 'pending',
+    'Use a disposable fixture with one pending record.');
+  const record = sample.value[0]!;
+  const key = await reader.key(table, record);
+${inbox}
+  const approve = (client: typeof reader) => client.update(table, key, { status: 'approved' }, { status: 'pending' });
+  const denied = await approve(reader);
+  assert.ok(!denied.ok && denied.status === 403);
+  assert.ok((await approve(reviewer)).ok);
+  assert.ok(!(await approve(reviewer)).ok);
+  const final = await reader.rows(table, { limit: 2 });
+  assert.ok(final.ok && final.value.length === 1 && final.value[0]?.status === 'approved');
+${request.to ? '  assert.equal(await notices(reader), 1);\n  assert.equal(await notices(reviewer), 0);' : ''}
+});
+`,
   };
 }
