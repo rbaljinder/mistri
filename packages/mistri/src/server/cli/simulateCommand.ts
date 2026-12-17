@@ -14,13 +14,15 @@ Run one trusted workflow with fixture commands and calls (Preview).
 Only load trusted code. See mistri docs workflows for a scenario.`;
 
 type Replacements = { commands?: Record<string, unknown>; calls?: Record<string, unknown> };
-type Step = { advance: number } | { approve: string } | { deny: string } | { retry: Replacements } | { cancel: true };
+type Signal = { name: string; version: number; id: string; payload: Record<string, unknown> };
+type Step = { emit: Signal } | { advance: number } | { approve: string } | { deny: string } | { retry: Replacements } | { cancel: true };
 export interface Simulation {
   module: string;
   workflow: string;
   database: string;
   time: number;
   restart: boolean;
+  interruptAfter?: string;
   event: Record<string, unknown>;
   commands: Record<string, unknown>;
   calls: Record<string, unknown>;
@@ -56,7 +58,9 @@ function runSegment(input: Simulation): Promise<Frame[]> {
       if (code === 0 && reply?.length) accept(reply);
       else
         reject(
-          new Error('Simulation stopped. Check the trusted export, event, pending approval and fixtures. Network delivery is disabled.'),
+          new Error(
+            'Simulation stopped. Check the trusted export, event, declared events, pending approval, interruption step and fixtures. Network delivery is disabled.',
+          ),
         );
     });
     child.send(input);
@@ -70,7 +74,9 @@ function object(value: unknown): value is Record<string, unknown> {
 async function simulate(module: string, workflow: string, scenario: unknown) {
   if (
     !object(scenario) ||
-    Object.keys(scenario).some((k) => !['start', 'event', 'steps', 'commands', 'calls'].includes(k)) ||
+    Object.keys(scenario).some((k) => !['start', 'event', 'steps', 'commands', 'calls', 'interruptAfter'].includes(k)) ||
+    (scenario.interruptAfter !== undefined &&
+      (typeof scenario.interruptAfter !== 'string' || !scenario.interruptAfter.trim() || scenario.interruptAfter.length > 256)) ||
     !object(scenario.event) ||
     !object(scenario.commands ?? {}) ||
     !object(scenario.calls ?? {}) ||
@@ -90,14 +96,32 @@ async function simulate(module: string, workflow: string, scenario: unknown) {
       group.push({ advance: step.advance });
     else if (typeof step.approve === 'string' && step.approve) group.push({ approve: step.approve });
     else if (typeof step.deny === 'string' && step.deny) group.push({ deny: step.deny });
-    else if (step.cancel === true) group.push({ cancel: true });
+    else if (object(step.emit)) {
+      const { id, name, version, payload } = step.emit;
+      if (
+        Object.keys(step.emit).length !== 4 ||
+        typeof id !== 'string' ||
+        !id.trim() ||
+        id.length > 128 ||
+        typeof name !== 'string' ||
+        !name.trim() ||
+        name.length > 128 ||
+        typeof version !== 'number' ||
+        !Number.isSafeInteger(version) ||
+        version < 1 ||
+        !object(payload)
+      )
+        throw Error('An emitted event needs a stable id, name, positive version and object payload.');
+      group.push({ emit: { id, name, version, payload } });
+    } else if (step.cancel === true) group.push({ cancel: true });
     else if (
       object(step.retry) &&
       Object.entries(step.retry).every(([key, value]) => (key === 'commands' || key === 'calls') && object(value))
     ) {
       group.push({ retry: step.retry });
-    } else throw Error('Use advance, approve, deny, cancel, retry with fixture maps, or restart (up to ten times).');
+    } else throw Error('Use advance, emit, approve, deny, cancel, retry with fixture maps, or restart (up to ten times).');
   }
+  if (scenario.interruptAfter !== undefined && segments.length < 2) throw Error('Use restart after the interrupted command.');
   const dir = mkdtempSync(join(tmpdir(), 'mistri-simulate-'));
   const database = join(dir, 'simulation.db');
   const frames: Frame[] = [];
@@ -115,6 +139,7 @@ async function simulate(module: string, workflow: string, scenario: unknown) {
         steps,
         time: frames.at(-1)?.time ?? Date.parse(scenario.start),
         restart: frames.length > 0,
+        ...(frames.length === 0 && typeof scenario.interruptAfter === 'string' ? { interruptAfter: scenario.interruptAfter } : {}),
         event: scenario.event,
         commands,
         calls,

@@ -81,6 +81,20 @@ a failed instance. To test cancellation during a wait, use
 cancelled or failed state returns exit code 1 so CI can distinguish it
 from a waiting or completed run.
 
+### Deliver an event while waiting
+
+For a workflow that declares `invoice.paid` in `listens` and uses `w.waitFor`, emit a matching fixture before the deadline. Use the same ID for a redelivery.
+
+```json
+{ "emit": { "name": "invoice.paid", "version": 1, "id": "payment-one", "payload": { "id": "invoice-1" } } }
+```
+
+A different correlation key leaves the wait open. Use `approve` or `deny` for human decisions. The start event cannot be emitted a second time.
+
+### Lose a command acknowledgement
+
+Set `"interruptAfter": "prepare"` at the top level of the scenario, where `prepare` is a command **step name**. End the first segment with `{ "restart": true }` immediately after the action that reaches the step. If the command runs on start, restart first. The simulator records its fixture receipt before interrupting the engine. A fresh worker reads that receipt on retry, so the execution list shows a single effect for that key. A separate step invoking the same command gets its own key. The temporary receipts are removed with the scenario. External calls still require their own idempotency handling.
+
 Only load trusted modules. They execute local code. The simulator uses the workflow driver with JSON results from `commands` and `calls`, keyed by command or connection name. It never starts delivery workers. Missing fixtures fail the corresponding step. A guard blocks ordinary TCP, UDP and fetch sends, but the worker is not a security sandbox. Use up to 100 steps and ten restarts per scenario.
 
 ## Related

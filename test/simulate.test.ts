@@ -3,7 +3,7 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { entryFor } from './support/bins.js';
 import type { Frame } from '../packages/mistri/src/server/cli/simulateCommand.js';
@@ -152,4 +152,69 @@ test('fixture updates survive a later restart during a wait and cancellation pre
     stopped.flatMap((f) => f.executed),
     ['prepareExpense'],
   );
+});
+
+test('an event wakes only its own wait, even after restart, redelivery or timeout', (t) => {
+  const run = fixture(
+    t,
+    `
+ import {defineWorkflow} from '@mistriwork/mistri/workflows';
+ import {defineEvent,shape,text} from '@mistriwork/mistri/commands';
+ const filed=defineEvent('invoice.filed',shape({id:text()}));
+ const paid=defineEvent('invoice.paid',shape({id:text()}));
+ export const review=defineWorkflow({runAs:'manager',start:{event:filed,key:e=>e.id},listens:[paid],async run(w,e){
+ const payment=await w.waitFor('payment',paid,{match:p=>p.id===e.id,timeout:'1 day'});
+ await w.run('finish',payment?'accept':'expired',{target:e.id});
+ }});
+ `,
+  );
+  const emit = (id: string, key: string) => ({ emit: { name: 'invoice.paid', version: 1, id, payload: { id: key } } });
+  const paid = emit('payment-one', scenario.event.id);
+  for (const late of [false, true]) {
+    const result = run({
+      ...scenario,
+      steps: [emit('different', 'another'), { restart: true }, ...(late ? [{ advance: 86400000 }] : []), paid, paid, { restart: true }],
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const frames: Frame[] = JSON.parse(result.stdout).frames;
+    assert.deepEqual(
+      frames.slice(0, 3).map((f) => f.state),
+      ['waiting', 'waiting', 'waiting'],
+    );
+    assert.deepEqual(
+      frames.flatMap((f) => f.executed),
+      [late ? 'expired' : 'accept'],
+    );
+    assert.doesNotMatch(result.stdout, /hidden-payload|another/);
+  }
+  const bad = run({ ...scenario, steps: [{ emit: { ...paid.emit, name: 'unknown.private' } }] });
+  assert.equal(bad.status, 1);
+  assert.doesNotMatch(bad.stderr + bad.stdout, /unknown.private|hidden-payload/);
+});
+test('a fresh process recovers a committed command by key and still executes the next step', (t) => {
+  const directory = mkdtempSync(resolve('test', '.simulate-process-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const workers = join(directory, 'workers');
+  const run = fixture(
+    t,
+    `import { appendFileSync } from 'node:fs';appendFileSync(${JSON.stringify(workers)},process.pid+',');` +
+      sample.replace("const choice=decision===null?'expired':decision.approved?'accept':'reject';", "const choice='prepareExpense';"),
+  );
+  const result = run({ ...scenario, interruptAfter: 'prepare', steps: [{ restart: true }, { approve: 'check' }, { restart: true }] });
+  assert.equal(result.status, 0, result.stderr);
+  const frames: Frame[] = JSON.parse(result.stdout).frames;
+  assert.deepEqual(
+    frames.map((f) => f.state),
+    ['running', 'waiting', 'completed', 'completed'],
+  );
+  assert.deepEqual(
+    frames.map((f) => f.executed),
+    [['prepareExpense'], [], ['prepareExpense'], []],
+  );
+  assert.equal(new Set(readFileSync(workers, 'utf8').split(',').filter(Boolean)).size, 3);
+  const cancelled = run({ ...scenario, interruptAfter: 'prepare', steps: [{ restart: true }, { cancel: true }, { restart: true }] });
+  assert.equal(JSON.parse(cancelled.stdout).frames.at(-1).state, 'cancelled');
+  for (const input of [{ interruptAfter: 'missing' }, { interruptAfter: 'prepare', commands: {} }]) {
+    assert.equal(run({ ...scenario, ...input, steps: [{ restart: true }] }).status, 1);
+  }
 });
