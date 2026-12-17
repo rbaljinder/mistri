@@ -28,6 +28,10 @@
       background-color var(--m-fast),
       border-color var(--m-fast),
       color var(--m-fast);
+
+    @media (prefers-reduced-motion: reduce) {
+      transition: none;
+    }
   }
 
   /* A filled primary is the ink, not the accent: UI SDK fills `solid` with its primary, which here is the accent
@@ -539,6 +543,19 @@
       border-color: color-mix(in srgb, var(--m-on-primary) 85%, transparent);
       border-block-start-color: transparent;
     }
+
+    /* Forced colors restore the text color. Show the loading label without a ring over it. */
+    @media (forced-colors: active) {
+      color: ButtonText;
+
+      & > * {
+        visibility: visible;
+      }
+
+      &::after {
+        content: none;
+      }
+    }
   }
 
   @media (prefers-reduced-motion: no-preference) {
@@ -577,6 +594,11 @@
   [data-slot='button'][data-block] {
     display: flex;
     width: 100%;
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: center;
+    text-wrap: balance;
   }
 
   /* A word at a menu item's end: its shortcut, a count. */

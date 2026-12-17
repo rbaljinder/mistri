@@ -50,8 +50,9 @@ try {
     assert(Math.abs(control.width - geometry.controls[0].width) <= 1, `${control.selector} shares the column's width`);
   }
   assert(geometry.gap > 0, 'Dialog buttons have a gap');
-  await page.getByRole('button', { name: 'Team', exact: true }).click();
+  await page.getByRole('button', { name: 'Team Design', exact: true }).click();
   await page.getByRole('option', { name: /Engineering/ }).click();
+  await page.getByRole('button', { name: 'Team Engineering', exact: true }).waitFor();
   await page.getByLabel('Manager', { exact: true }).fill('Maya');
   await page.getByRole('option', { name: 'Maya Chen' }).click();
   await page.getByRole('button', { name: 'Choose date', exact: true }).click();
@@ -80,19 +81,19 @@ try {
   console.log('PASS mobile record cards and split-detail selection, Escape and focus return');
 
   await story('forms-complete-form--guided-request');
-  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
   const name = page.getByRole('textbox', { name: 'Your name (required)', exact: true });
   await page.locator('[aria-invalid="true"]').first().waitFor();
   assert(await name.evaluate((node) => node === document.activeElement), 'Invalid step focuses the field');
   await name.fill('Maya Chen');
-  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
   await page.getByRole('radio', { name: 'Laptop', exact: true }).check();
   await page.getByRole('textbox', { name: 'Needed by (required)', exact: true }).fill('2026-10-02');
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   assert.equal(await name.inputValue(), 'Maya Chen', 'Back preserves the draft');
-  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
   assert(await page.getByRole('radio', { name: 'Laptop', exact: true }).isChecked(), 'Choice survives previous step');
-  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
   await page.getByRole('textbox', { name: 'Additional details', exact: true }).fill('For the new teammate.');
   await page.getByRole('button', { name: 'Send request', exact: true }).click();
   await page.getByText('REQ-2041', { exact: true }).waitFor();
@@ -155,6 +156,39 @@ try {
   }
   assert.deepEqual(errors, [], 'No uncaught browser errors');
   console.log('PASS related record presentation, selected states and one keyboard focus ring in all three looks and both modes');
+
+  await page.setViewportSize({ width: 320, height: 740 });
+  await story('compact-controls--invoice-notifications');
+  const select = page.locator('[data-slot="select-trigger"]');
+  await select.click();
+  await page.getByRole('option', { name: /Einzelabrechnungen/ }).click();
+  assert.match(await select.innerText(), /Einzelabrechnungen/);
+  const inspect = page.getByRole('button', { name: /überprüfen/ });
+  await inspect.click();
+  const modal = page.locator('[data-slot="dialog-content"]');
+  await modal.waitFor();
+  assert(await modal.evaluate((node) => node.scrollWidth <= node.clientWidth), 'Long heading fits the dialog');
+  const help = page.getByRole('button', { name: 'Versandhilfe' });
+  await help.click();
+  const popup = page.locator('[data-slot="popover-content"]');
+  await popup.waitFor();
+  assert(await modal.locator('[data-slot="dialog-close"]').isVisible(), 'Nested Close leaves the outer close button in place');
+  await page.keyboard.press('Escape');
+  await popup.waitFor({ state: 'hidden' });
+  assert(await help.evaluate((node) => node === document.activeElement), 'Escape returns to the popover trigger');
+  await page.keyboard.press('Escape');
+  await modal.waitFor({ state: 'hidden' });
+  assert(await inspect.evaluate((node) => node === document.activeElement), 'The second Escape returns to the dialog trigger');
+
+  await story('compact-controls--invoice-pages');
+  const next = page.getByRole('button', { name: 'Nächste Seite' });
+  await next.click();
+  await page.getByText('3–3 von 3 Rechnungen').waitFor();
+  assert(await next.isDisabled(), 'Last page disables the next action');
+  const footer = page.locator('.nx-table-footer');
+  assert(await footer.evaluate((node) => node.scrollWidth <= node.clientWidth), 'Translated paging controls fit the card');
+  assert.deepEqual(errors, [], 'No uncaught browser errors');
+  console.log('PASS compact controls, nested Escape and translated pagination');
 
   // The journeys above are written by hand and so name only the stories someone thought to name; a story added since ran
   // in no script. Every story in Storybook's own index is opened here, so a new one is covered the day it lands: it must

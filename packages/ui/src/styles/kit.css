@@ -7,6 +7,13 @@
     gap: var(--space-2h);
   }
 
+  /* Keep long addresses and translated labels inside the control's column. */
+  :is([data-slot='field-label'], [data-slot='field-description'], [data-slot='field-error']) {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    line-height: 1.5;
+  }
+
   /* The problem's line, kept while it is empty, so a problem that arrives moves nothing below it: the line is set at
      the problem's own size, or it is a line of the field's larger text and the problem, arriving, pulls up what is
      under it. */
@@ -320,14 +327,15 @@
     min-width: 0;
     max-width: 100%;
 
+    /* A grid can stretch the wrapper. Keep the clickable control aligned with the rest of the column. */
+    & > [data-slot='select-trigger'] {
+      flex-grow: 1;
+      justify-content: space-between;
+    }
+
     [data-slot='field'] > & {
       display: flex;
       width: 100%;
-
-      & [data-slot='select-trigger'] {
-        flex: 1;
-        justify-content: space-between;
-      }
     }
   }
 
@@ -351,7 +359,10 @@
   }
 
   [data-slot='option-detail'] {
-    color: var(--m-ink-subtle);
+    max-width: 45%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    color: var(--m-ink-muted);
     font-size: var(--text-sm);
   }
 
@@ -414,6 +425,7 @@
 
   [data-slot='pagination-list'] {
     flex-wrap: wrap;
+    font-variant-numeric: tabular-nums;
   }
 
   /* Page buttons on one row. Where the room is too narrow for the whole run (a card, a phone) the row keeps the
@@ -423,6 +435,35 @@
   }
 
   @container (max-width: 36rem) {
+    [data-slot='pagination-list'] {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+      align-items: stretch;
+    }
+
+    [data-slot='pagination-item'] {
+      display: flex;
+      min-width: 0;
+      max-width: 100%;
+    }
+
+    [data-slot='pagination-item']:last-child {
+      justify-content: flex-end;
+    }
+
+    /* All three controls follow the tallest label, including a translated step that wraps. */
+    :is([data-slot='pagination-previous'], [data-slot='pagination-link'], [data-slot='pagination-next']) {
+      height: auto;
+      min-height: var(--control-h);
+    }
+
+    :is([data-slot='pagination-previous'], [data-slot='pagination-next'])[data-kind='words'] {
+      max-width: 100%;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      text-align: center;
+    }
+
     [data-slot='pagination-item']:has(> [data-slot='pagination-link']:not([aria-current='page']), > [data-slot='pagination-ellipsis']) {
       display: none;
     }
@@ -474,7 +515,7 @@
   [data-slot='dialog-content'] > [data-slot='dialog-close'][data-part='cross'] {
     position: absolute;
     top: var(--m-space-3);
-    right: var(--m-space-3);
+    inset-inline-end: var(--m-space-3);
     display: grid;
     place-items: center;
     width: 1.75rem;
@@ -494,6 +535,11 @@
       color: var(--m-ink);
       background: var(--m-raised);
     }
+    }
+
+    &:focus-visible {
+      outline: var(--focus-width, 2px) solid var(--focus, var(--m-accent));
+      outline-offset: var(--focus-offset, 2px);
     }
 
     &:disabled {

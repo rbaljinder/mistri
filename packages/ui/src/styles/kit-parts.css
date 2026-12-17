@@ -72,12 +72,13 @@
     max-width: none;
     min-width: 0;
 
-    &:focus {
-      outline: none;
-    }
-
     & [data-slot='carousel-content'] {
       gap: 0;
+      --carousel-step: -1;
+
+      &:dir(rtl) {
+        --carousel-step: 1;
+      }
     }
 
     & :is([data-slot='carousel-previous'], [data-slot='carousel-next']) {
@@ -88,6 +89,14 @@
       background: transparent;
       color: var(--m-ink-muted);
       cursor: pointer;
+
+      &:dir(rtl) > svg {
+        transform: scaleX(-1);
+      }
+
+      @media (max-width: 30rem) {
+        display: none;
+      }
 
       @media (hover: hover) {
         &:hover:not(:disabled) {
@@ -107,6 +116,7 @@
       }
     }
 
+    &:focus-visible,
     & [data-slot='carousel-indicator']:focus-visible {
       outline: var(--focus-width, 2px) solid var(--focus, var(--m-accent));
       outline-offset: var(--focus-offset, 2px);

@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import type { TableMeta } from '../../packages/engine/src/shared/schema.js';
-import type { AppTreeList } from '../../packages/mistri/src/shared/appModel.js';
+import type { AppTreeList } from '../../packages/engine/src/shared/listPresentations.js';
 import { TreeList } from '../../packages/mistri/src/client/components/TreeList.js';
 import { fixture } from '../mocks/core.js';
 

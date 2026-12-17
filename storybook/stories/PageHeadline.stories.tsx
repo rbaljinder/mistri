@@ -58,7 +58,7 @@ export const TwoActions: StoryObj<typeof meta> = {
   args: {
     actions: [
       { label: 'Inquire about this car', view: 'inquire' },
-      { label: 'Book a test drive', view: 'inquire', kind: 'secondary' },
+      { label: 'Book a test drive', view: 'inquire', intent: 'secondary' },
     ],
   },
 };

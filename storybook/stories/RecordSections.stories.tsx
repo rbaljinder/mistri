@@ -218,7 +218,7 @@ export const Conversation: StoryObj = {
   render: () => (
     <TimelineSection
       {...slot(
-        { kind: 'timeline', title: 'Conversation', order: 'asc', tint: { kind: { note: 'warn' } }, compact: { kind: ['system'] } },
+        { kind: 'timeline', title: 'Conversation', newest: 'last', tone: { kind: { note: 'warn' } }, compact: { kind: ['system'] } },
         {
           index: 0,
           streams: [
@@ -282,6 +282,12 @@ export const Reactions: StoryObj = {
       },
     });
     registerCommandHost({
+      action: (ref) => {
+        throw new Error(`Unexpected action in the reactions story: ${ref}`);
+      },
+      form: (view) => {
+        throw new Error(`Unexpected form in the reactions story: ${view}`);
+      },
       command: () => ({
         label: 'React',
         granted: true,

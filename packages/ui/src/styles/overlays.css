@@ -45,6 +45,7 @@
 
   [data-slot='dialog-content'][data-kind='modal'] {
     border: 1px solid var(--m-line);
+    overflow-wrap: anywhere;
 
     &[data-size='sm'] {
       width: min(24rem, calc(100% - 2rem));
@@ -64,6 +65,14 @@
       max-height: none;
       border-radius: 0;
     }
+  }
+
+  :is([data-slot='popover-content'], [data-slot='dialog-title'], [data-slot='drawer-title']) {
+    overflow-wrap: anywhere;
+  }
+
+  [data-slot='dialog-content'][data-kind='modal'] :is(h1, h2, h3):first-child {
+    text-wrap: balance;
   }
 
   /* The panel floats a little off the window's edge, on the same corner as the content pane behind it. */

@@ -181,6 +181,8 @@ function DefaultButton({
         block={block}
         iconOnly={isIconOnly}
         disabled={disabled || loading}
+        aria-busy={loading || rest['aria-busy']}
+        data-busy={loading ? '' : undefined}
         ariaLabel={resolvedAriaLabel}
         href={href}
         target={target}
@@ -226,7 +228,7 @@ function DefaultButton({
       data-block={block ? '' : undefined}
       data-icon-only={isIconOnly ? '' : undefined}
       data-busy={loading ? '' : undefined}
-      aria-busy={loading || undefined}
+      aria-busy={loading || rest['aria-busy']}
       aria-disabled={loading || disabled || rest['aria-disabled'] || undefined}
       onClick={press}
     >
@@ -295,6 +297,7 @@ function DefaultButtonLink({
       onClick={(event) => {
         if (held) {
           event.preventDefault();
+          event.stopPropagation();
           return;
         }
         (routed.onClick ?? rawFollow)(event);

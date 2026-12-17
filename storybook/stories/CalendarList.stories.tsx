@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import type { TableMeta } from '../../packages/engine/src/shared/schema.js';
-import type { AppCalendarList } from '../../packages/mistri/src/shared/app.js';
+import type { AppCalendarList } from '../../packages/engine/src/shared/listPresentations.js';
 import { CalendarList } from '../../packages/mistri/src/client/components/CalendarList.js';
 import { applicationFixture, fixture } from '../mocks/core.js';
 

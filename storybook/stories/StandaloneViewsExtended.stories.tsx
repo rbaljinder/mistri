@@ -130,10 +130,9 @@ export const AccountAndReviewViews: StoryObj = {
             id: 'r1',
             title: 'Approve credit memo #418',
             summary: 'Duplicate billing adjustment requested by support.',
-            status: 'pending',
             priority: 'high',
-            requester: 'Support Desk',
-            createdAt: '2m ago',
+            requester: { name: 'Support Desk' },
+            submittedAt: '2m ago',
           },
         ]}
       />

@@ -131,6 +131,42 @@ test('a dialog with no label of its own is named by its first heading', async ()
   expect(await screen.findByRole('dialog', { name: 'Delete invoice 7' })).toBeVisible();
 });
 
+test('a nested popup cannot rename its parent or remove its close control', async () => {
+  const draw = (label: string, id: string) => (
+    <Modal closeLabel="Close" onClose={vi.fn()}>
+      <div role="dialog" aria-label="Options">
+        <h2>Options</h2>
+        <button>Close</button>
+      </div>
+      <h2 id={id}>Edit team</h2>
+      <button aria-label={label}>Done</button>
+    </Modal>
+  );
+  const view = render(draw('Finish', 'first'));
+  const parent = await screen.findByRole('dialog', { name: 'Edit team' });
+  const cross = () => parent.querySelector('[data-slot="dialog-close"]');
+  expect(cross()).toBeVisible();
+  view.rerender(draw('Close', 'second'));
+  await vi.waitFor(() => expect(cross()).toBeNull());
+  expect(parent).toHaveAttribute('aria-labelledby', 'second');
+  view.rerender(draw('Finish', 'second'));
+  await vi.waitFor(() => expect(cross()).toBeVisible());
+});
+
+test('a hidden step releases the dialog heading id to the visible step', async () => {
+  const draw = (first: boolean) => (
+    <Modal onClose={vi.fn()}>
+      <h2 hidden={!first}>Details</h2>
+      <h2 hidden={first}>Confirm</h2>
+    </Modal>
+  );
+  const view = render(draw(true));
+  const dialog = await screen.findByRole('dialog', { name: 'Details' });
+  view.rerender(draw(false));
+  await vi.waitFor(() => expect(dialog).toHaveAccessibleName('Confirm'));
+  expect(dialog.querySelectorAll('h2[id]')).toHaveLength(1);
+});
+
 test('an explicit label wins over the heading', async () => {
   render(
     <Modal className="confirm" ariaLabel="Own name" onClose={vi.fn()}>

@@ -83,7 +83,8 @@ function DefaultField({
   children,
 }: FieldProps) {
   const made = useId();
-  const controlId = id ?? `field-${made}`;
+  const childId = isValidElement(children) ? children.props.id : undefined;
+  const controlId = id ?? (typeof childId === 'string' && childId ? childId : `field-${made}`);
   const hintId = hint ? `${controlId}-hint` : undefined;
   const problemId = `${controlId}-problem`;
   const holdsProblem = problem !== undefined && problem !== null && problem !== false && problem !== '';
@@ -178,7 +179,8 @@ function DefaultField({
 /** A control's own description joins the field's rather than being replaced by it. */
 function joined(props: Record<string, unknown>, control: FieldControlProps): Partial<FieldControlProps> {
   const own = typeof props['aria-describedby'] === 'string' ? props['aria-describedby'] : '';
-  const described = [own, control['aria-describedby']].filter(Boolean).join(' ');
+  const ids = [own, control['aria-describedby']].join(' ').split(/\s+/).filter(Boolean);
+  const described = [...new Set(ids)].join(' ');
   return described ? { 'aria-describedby': described } : {};
 }
 

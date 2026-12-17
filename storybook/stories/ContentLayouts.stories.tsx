@@ -103,7 +103,7 @@ export const MainAndContext: StoryObj = {
   ),
 };
 export const Empty: StoryObj = {
-  render: () => <ListEmpty spec={{ title: 'No projects yet', message: 'Projects assigned to your team will appear here.' }} />,
+  render: () => <ListEmpty spec={{ title: 'No projects yet', description: 'Projects assigned to your team will appear here.' }} />,
 };
 export const LoadingTable: StoryObj = { render: () => <GridSkeleton columns={4} rows={5} /> };
 export const LoadingRecord: StoryObj = {

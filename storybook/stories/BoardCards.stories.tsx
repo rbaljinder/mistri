@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import type { TableMeta } from '../../packages/engine/src/shared/schema.js';
-import type { AppBoardList } from '../../packages/mistri/src/shared/appModel.js';
+import type { AppBoardList } from '../../packages/engine/src/shared/listPresentations.js';
 import { BoardList } from '../../packages/mistri/src/client/components/BoardList.js';
 import { applicationFixture } from '../mocks/core.js';
 

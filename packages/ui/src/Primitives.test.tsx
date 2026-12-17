@@ -189,6 +189,27 @@ test('a carousel moves on arrow keys and Home/End', async () => {
   expect(screen.getByText('Slide 2 of 2')).toBeVisible();
 });
 
+test('carousel arrows follow the reading direction while Home and End keep logical order', async () => {
+  render(
+    <div style={{ direction: 'rtl' }}>
+      <Carousel slides={[{ children: 'One' }, { children: 'Two' }, { children: 'Three' }]} />
+    </div>,
+  );
+  screen.getByRole('button', { name: 'Go to slide 1' }).focus();
+  const back = new KeyboardEvent('keydown', { key: 'ArrowLeft', altKey: true, bubbles: true, cancelable: true });
+  fireEvent(document.activeElement!, back);
+  expect(back.defaultPrevented).toBe(false);
+  expect(screen.getByText('Slide 1 of 3')).toBeVisible();
+  await userEvent.keyboard('{ArrowLeft}');
+  expect(screen.getByText('Slide 2 of 3')).toBeVisible();
+  await userEvent.keyboard('{ArrowRight}');
+  expect(screen.getByText('Slide 1 of 3')).toBeVisible();
+  await userEvent.keyboard('{End}');
+  expect(screen.getByText('Slide 3 of 3')).toBeVisible();
+  await userEvent.keyboard('{Home}');
+  expect(screen.getByText('Slide 1 of 3')).toBeVisible();
+});
+
 test('a carousel leaves arrow keys to an input inside its slides', async () => {
   const slides = [{ children: <input aria-label="Slide note" /> }, { children: 'Two' }];
   render(<Carousel slides={slides} />);

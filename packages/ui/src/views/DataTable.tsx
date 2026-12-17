@@ -179,6 +179,10 @@ export interface DataTableWords {
   nextPage?: string;
   prevButton?: string;
   nextButton?: string;
+  /** Format the one-based visible range. An empty table reports 0, 0, 0. */
+  range?: (start: number, end: number, total: number) => ReactNode;
+  /** Format the current page and total page count. */
+  pageStatus?: (page: number, pages: number) => ReactNode;
   expandRow?: string;
   collapseRow?: string;
 }
@@ -238,7 +242,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
     maxHeight,
     empty,
     paginated = false,
-    pageSize = 15,
+    pageSize: requestedSize = 15,
     page: controlledPage,
     defaultPage = 1,
     onPageChange,
@@ -409,9 +413,11 @@ export function DataTable<T>(props: DataTableProps<T>) {
   const componentScope = useContext(ComponentStyleScope);
   const portalContainer = useDialogContainer(rootRef) ?? popupContainer();
 
-  const totalItems = totalCount ?? sortedRows.length;
-  const totalPages = Math.max(1, Math.ceil(totalItems / Math.max(1, pageSize)));
-  const clampedPage = Math.min(Math.max(1, currentPage), totalPages);
+  // Use the same whole numbers for slicing rows, announcing ranges and enabling the page buttons.
+  const pageSize = Number.isFinite(requestedSize) ? Math.max(1, Math.trunc(requestedSize)) : 15;
+  const totalItems = totalCount !== undefined && Number.isFinite(totalCount) ? Math.max(0, Math.trunc(totalCount)) : sortedRows.length;
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  const clampedPage = Number.isFinite(currentPage) ? Math.min(Math.max(1, Math.trunc(currentPage)), totalPages) : 1;
 
   const visibleRows = useMemo(() => {
     if (!paginated || totalCount !== undefined) return sortedRows;
@@ -1119,8 +1125,14 @@ export function DataTable<T>(props: DataTableProps<T>) {
         {/* Pagination Footer */}
         {paginated && (
           <div className="nx-table-footer">
-            <span className="nx-table-footer-meta">
-              Showing <strong>{rangeStart}</strong>–<strong>{rangeEnd}</strong> of <strong>{totalItems}</strong>
+            <span className="nx-table-footer-meta" role="status" aria-atomic="true" aria-busy={loading || undefined}>
+              {words?.range ? (
+                words.range(rangeStart, rangeEnd, totalItems)
+              ) : (
+                <>
+                  Showing <strong>{rangeStart}</strong>–<strong>{rangeEnd}</strong> of <strong>{totalItems}</strong>
+                </>
+              )}
             </span>
             <div className="nx-table-pagination">
               <Button
@@ -1134,7 +1146,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
                 <span>{words?.prevButton ?? 'Prev'}</span>
               </Button>
               <span className="nx-table-page-indicator">
-                Page {clampedPage} of {totalPages}
+                {words?.pageStatus ? words.pageStatus(clampedPage, totalPages) : `Page ${clampedPage} of ${totalPages}`}
               </span>
               <Button
                 data-size="xs"

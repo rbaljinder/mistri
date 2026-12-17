@@ -61,6 +61,17 @@ Carousel, Resizable, ScrollArea, Pagination, Drawer), and `label` is only ever
 text drawn on the page. A Field's `optional` is the word drawn beside the label
 of a field that is not required.
 
+For a right-to-left carousel, set `dir="rtl"` on the page or a parent element.
+The chevrons and arrow keys follow the reading direction. Home and End always
+select the first and last slides. At viewport widths of 30rem or less, use the
+slide indicators below the content. They wrap to keep each target reachable.
+
+For a paginated `DataTable`, use `words.range(first, last, total)` to format
+the visible row count and `words.pageStatus(page, pages)` to format the page
+number. The table announces the range as the reader changes pages. Row and
+page numbers start at 1. An empty table passes three zeros to `range`.
+In cards up to 26rem wide, the counts share a row above the page buttons.
+
 ## The behaviors
 
 `@mistriwork/ui/behaviors/index.js` is what a component of your own is built on
