@@ -73,6 +73,8 @@ export function validateApiFilters(
     if (seen.has(dedupeKey)) return fail();
     seen.add(dedupeKey);
     const resolved = resolvePath(schema, operation.resource, filter.field);
+    if (resolved.hops.some((hop) => hop.stitched) && (value.kind !== 'values' || !Array.isArray(value.values) || value.values.length !== 1))
+      return fail();
     const codec = apiValueCodec(resolved.column, apiDialectOf(schema, resolved.table.id), integers);
     const lexeme = (raw: unknown): Value => {
       if (typeof raw !== 'string' || !raw.length) return fail();

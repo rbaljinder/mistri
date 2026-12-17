@@ -45,9 +45,7 @@ works on SQLite and PostgreSQL.
 The declaration is checked against the catalog and the App's grants and
 recorded in `authority.lock`. Features may add resources, views and commands.
 A composite key is one path segment of `column=value` pairs
-(`/part/order_id=1,line=2`). An App of several sources serves each request from
-one connection, and says which in each operation (`x-mistri-source`); a path
-from one connection's resource into another's is refused (`api-multi-source`).
+(`/part/order_id=1,line=2`). The operation names its base connection in `x-mistri-source`. For a reference to a second connection, set `stitch: true` on the API resource and expose the desired one-hop fields. Include the target's single primary key in both `fields` and `filters` to permit an exact lookup such as `?product_id.id=42`. The target must be readable under the caller's own grants and row policy. A missing or invisible target matches no rows. Lists of keys, ranges, other operators, standing filters and cross-source ordering remain unsupported.
 Nothing is promised across requests.
 
 A row-policy App (`auth.rows: 'policy'`) is served under its `--policy`: each

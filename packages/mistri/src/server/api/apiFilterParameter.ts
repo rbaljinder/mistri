@@ -16,9 +16,10 @@ export function createApiFilterParameter(
   if (!operation.fields.includes(field) || !operation.filters.includes(field)) throw new TypeError('Filter is not explicitly exposed.');
   const resolved = resolvePath(schema, operation.resource, field);
   const codec = apiValueCodec(resolved.column, apiDialectOf(schema, resolved.table.id), apiIntegerRepresentation(options));
-  const values = Object.freeze({ type: 'array', minItems: 1, maxItems: 100, items: codec.schema });
+  const exactKey = resolved.hops.some((hop) => hop.stitched);
+  const values = Object.freeze({ type: 'array', minItems: 1, maxItems: exactKey ? 1 : 100, items: codec.schema });
   const numeric = codec.kind === 'integer' || codec.kind === 'number' || codec.kind === 'decimal';
-  const ranged = numeric || codec.kind === 'date' || codec.kind === 'timestamp';
+  const ranged = !exactKey && (numeric || codec.kind === 'date' || codec.kind === 'timestamp');
   const endpoint =
     codec.kind === 'date'
       ? '[0-9]{4}-[0-9]{2}-[0-9]{2}'
@@ -39,7 +40,9 @@ export function createApiFilterParameter(
     explode: false,
     schema: ranged ? Object.freeze({ anyOf: Object.freeze([values, range]) }) : values,
     description:
-      'Comma-separated values (one value means equality). Array items describe decoded typed values, not raw query text. ' +
+      (exactKey
+        ? 'One visible target primary key, matched by equality. '
+        : 'Comma-separated values (one value means equality). Array items describe decoded typed values, not raw query text. ') +
       (ranged ? 'Alternatively min..max, min.. or ..max; endpoints obey the same scalar schema and must be ordered. ' : '') +
       (numeric
         ? 'Numeric lexemes are canonical decimals without exponent notation. '
