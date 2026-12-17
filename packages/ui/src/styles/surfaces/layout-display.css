@@ -297,6 +297,8 @@
    * ======================================================================== */
 
   .nx-heading {
+    text-wrap: balance;
+    overflow-wrap: anywhere;
     margin: 0;
     font-family: var(--heading-font, var(--sans));
     font-weight: var(--heading-weight, 600);
@@ -617,31 +619,66 @@
   }
 
   /* StatCard & KpiStrip */
+  /* One strip owns the rules. Size the row to its panel, including a rail on a wide screen.
+     A four-figure strip steps through pairs so the fourth figure never stands alone. */
   .nx-kpi-strip {
-    display: grid;
-    gap: var(--space-4);
+    container: kpi / inline-size;
+    display: flex;
+    flex-wrap: wrap;
     min-width: 0;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-
-    &[data-columns="2"] {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-    &[data-columns="3"] {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-    &[data-columns="4"] {
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-    }
+    border-block-start: 1px solid var(--line-strong);
 
     & > * {
+      box-sizing: border-box;
+      flex: 1 1 100%;
       min-width: 0;
+      border-block-end: 1px solid var(--line);
+    }
+
+    & > .nx-stat-card {
+      padding: var(--space-5);
+      gap: var(--space-3);
+    }
+
+    & > a.nx-stat-card {
+      color: inherit;
+      text-decoration: none;
+
+      &:focus-visible {
+        outline: var(--focus-width) solid var(--focus);
+        outline-offset: calc(-1 * var(--focus-width));
+      }
+      @media (hover: hover) {
+        &:hover { background: var(--raised); }
+      }
     }
   }
-
-  @media (max-width: 760px) {
-    .nx-kpi-strip,
-    .nx-kpi-strip[data-columns] {
-      grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  /* Framed looks dress the entire strip as one surface. */
+  @scope (:is([data-look-stat="framed"], [data-look-stat="panel"], [data-look-stat="bento"])) to ([data-custom-theme], [data-look-stat]) {
+    .nx-kpi-strip {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-block-end: 0;
+      border-radius: var(--radius-lg, var(--radius));
+      overflow: clip;
+    }
+  }
+  @container kpi (min-width: 28rem) {
+    .nx-kpi-strip:is([data-columns="2"], [data-columns="4"]) > * {
+      flex-basis: 50%;
+      &:nth-child(even) { border-inline-start: 1px solid var(--line); }
+    }
+  }
+  @container kpi (min-width: 42rem) {
+    .nx-kpi-strip[data-columns="3"] > * {
+      flex-basis: calc(100% / 3);
+      &:not(:nth-child(3n + 1)) { border-inline-start: 1px solid var(--line); }
+    }
+  }
+  @container kpi (min-width: 56rem) {
+    .nx-kpi-strip[data-columns="4"] > * {
+      flex-basis: 25%;
+      &:nth-child(4n + 3) { border-inline-start: 1px solid var(--line); }
     }
   }
 
@@ -662,13 +699,15 @@
   }
 
   .nx-stat-label {
-    font-size: var(--text-sm);
-    font-weight: 500;
+    font-family: var(--nx-label-face, var(--sans));
+    font-size: var(--nx-label-size, var(--text-sm));
+    font-weight: var(--nx-label-weight, 500);
+    letter-spacing: var(--nx-label-track, normal);
+    text-transform: var(--nx-label-case, none);
     color: var(--ink-muted);
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
   }
 
   .nx-stat-icon {
@@ -679,7 +718,8 @@
 
   .nx-stat-middle {
     display: flex;
-    align-items: baseline;
+    flex-wrap: wrap;
+    align-items: center;
     justify-content: space-between;
     gap: var(--space-4);
     min-width: 0;
@@ -694,12 +734,12 @@
   }
 
   .nx-stat-value {
-    font-family: var(--heading-font, var(--sans));
-    font-size: var(--text-xl);
-    font-weight: 650;
-    letter-spacing: var(--track-display);
+    font-family: var(--type-figure-font, var(--heading-font, var(--sans)));
+    font-size: var(--nx-figure-size, var(--type-record-title));
+    font-weight: var(--type-figure-weight, var(--heading-weight));
+    letter-spacing: var(--type-figure-tracking, var(--track-display));
     font-variant-numeric: tabular-nums;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
     color: var(--ink);
     line-height: 1.1;
   }
@@ -709,11 +749,23 @@
     font-weight: 500;
     color: var(--ink-muted);
     font-variant-numeric: tabular-nums;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 
+  /* A dashboard trend sits beside the number. Neither wrapper needs the host's
+     top margin for a chart drawn below a number. */
   .nx-stat-sparkline {
-    flex-shrink: 0;
+    display: flex;
+    align-self: center;
+    flex: 1 1 3rem;
+    min-width: 0;
+    max-width: min(100%, 6rem);
+    margin-block-start: 0;
+
+    & .nx-sparkline, & svg {
+      max-width: 100%;
+      margin-block-start: 0;
+    }
   }
 
   .nx-stat-bottom {
@@ -727,6 +779,15 @@
     height: 1.375rem;
     padding-inline: var(--space-2h);
     font-variant-numeric: tabular-nums;
+  }
+
+  .nx-kpi-strip .nx-stat-delta[data-tone] {
+    height: auto;
+    padding: 0;
+    background: none;
+    border: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .nx-stat-delta-pill {
@@ -789,6 +850,7 @@
 
   .nx-stat-hint,
   .nx-stat-caption {
+    overflow-wrap: anywhere;
     font-size: var(--text-sm);
     color: var(--ink-muted);
   }
@@ -839,7 +901,15 @@
   .nx-item-list {
     display: flex;
     flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
     background: var(--surface);
+
+    &.kit-items-flush {
+      background: transparent;
+      & .nx-item-row { padding-inline: 0; }
+    }
 
     &[data-bordered] {
       border: 1px solid var(--line);
@@ -861,7 +931,7 @@
     background: transparent;
     border: 0;
     color: var(--ink);
-    text-align: left;
+    text-align: start;
     text-decoration: none;
     font: inherit;
     transition: background-color var(--t-hover) var(--ease-out);
@@ -891,8 +961,17 @@
     flex-shrink: 0;
   }
 
+  .nx-item-row > .kit-item-main {
+    display: flex;
+    flex: 1;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+    min-width: 0;
+  }
+
   .nx-item-row-copy {
-    flex: 1 1 auto;
+    flex: 1 1 10rem;
     min-width: 0;
     display: flex;
     flex-direction: column;
@@ -915,7 +994,7 @@
   }
 
   .nx-item-row-meta {
-    flex-shrink: 0;
+    overflow-wrap: anywhere;
     font-size: var(--text-sm);
     color: var(--ink-muted);
     font-variant-numeric: tabular-nums;
@@ -925,7 +1004,12 @@
     display: inline-flex;
     align-items: center;
     gap: var(--space-2h);
-    flex-shrink: 0;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    margin-inline-start: auto;
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
   }
 
   /* FormattedValue & Copy button */
@@ -1401,32 +1485,50 @@
   }
   .nx-page-head-main {
     display: flex;
+    flex: 1 1 20rem;
     flex-direction: column;
-    gap: var(--space-1);
+    gap: var(--space-2);
     min-width: 0;
+    overflow-wrap: anywhere;
   }
   .nx-page-head-eyebrow {
-    font-size: var(--text-xs);
     color: var(--ink-muted);
-    letter-spacing: var(--track-caps);
-    text-transform: uppercase;
+    font: var(--nx-label-weight, 500) var(--nx-label-size, var(--text-sm))/1.4 var(--nx-label-face, var(--sans));
+    letter-spacing: var(--nx-label-track, normal);
+    text-transform: var(--nx-label-case, none);
   }
   .nx-page-head-title {
     margin: 0;
-    font-size: var(--text-xl);
+    font: var(--heading-weight) var(--type-record-title)/1.15 var(--heading-font, var(--sans));
+    letter-spacing: var(--track-display);
     color: var(--ink);
+    text-wrap: balance;
   }
   .nx-page-head-subtitle {
     margin: 0;
+    max-inline-size: 65ch;
+    font-size: var(--text-base);
+    line-height: 1.5;
+    color: var(--ink-muted);
+    text-wrap: pretty;
+  }
+  .nx-page-head-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-4);
+    margin-block-start: var(--space-2);
     font-size: var(--text-sm);
+    font-variant-numeric: tabular-nums;
     color: var(--ink-muted);
   }
   .nx-page-head-actions {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-2);
-    flex-shrink: 0;
+    align-self: center;
+    max-inline-size: 100%;
+    gap: var(--space-3);
   }
   .nx-waiting-card,
   .nx-waiting-table {

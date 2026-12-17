@@ -190,6 +190,32 @@ try {
   assert.deepEqual(errors, [], 'No uncaught browser errors');
   console.log('PASS compact controls, nested Escape and translated pagination');
 
+  await story('receivables--overview');
+  const balances = page.getByRole('group', { name: 'June balances' });
+  await balances.waitFor();
+  assert.equal(await balances.locator('[data-slot="stat-card"]').count(), 4);
+  const trend = balances.locator('.nx-sparkline svg').first();
+  const sixMonths = await trend.getAttribute('aria-label');
+  await page.getByText('3 months', { exact: true }).click();
+  assert.notEqual(await trend.getAttribute('aria-label'), sixMonths, 'Changing the period updates the trend');
+  const upcoming = page.getByRole('button', { name: 'View upcoming invoices' });
+  await upcoming.press('Enter');
+  const payments = page.getByRole('list', { name: 'Next payments' });
+  await payments.waitFor();
+  assert(await payments.evaluate((node) => node === document.activeElement));
+  assert.equal(await payments.getByRole('listitem').count(), 3);
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await upcoming.waitFor();
+  assert(await page.getByRole('heading', { name: 'Overdue', exact: true }).evaluate((node) => node === document.activeElement));
+  await story('receivables--filtered-list');
+  await page.getByRole('button', { name: 'Clear filters' }).press('Enter');
+  const invoices = page.getByRole('list', { name: 'Open invoices' });
+  await invoices.waitFor();
+  assert(await invoices.evaluate((node) => node === document.activeElement && node.scrollWidth <= node.clientWidth));
+  assert.deepEqual(errors, [], 'No uncaught browser errors');
+  console.log('PASS dashboard period, empty-state actions and keyboard focus');
+
   // The journeys above are written by hand and so name only the stories someone thought to name; a story added since ran
   // in no script. Every story in Storybook's own index is opened here, so a new one is covered the day it lands: it must
   // paint into the root with no uncaught error and no error screen, and its play function (which runs on load) must pass.

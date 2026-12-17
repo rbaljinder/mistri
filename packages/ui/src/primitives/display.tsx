@@ -4,7 +4,9 @@
 import { formatShortcut } from '@ui-sdk/react/shortcuts';
 import {
   Children,
+  createContext,
   useCallback,
+  useContext,
   useEffect,
   useId,
   useRef,
@@ -429,6 +431,8 @@ export interface StatCardProps extends Omit<CleanElementProps<'div'>, 'children'
   ref?: Ref<HTMLElement>;
 }
 
+const InKpiStrip = createContext(false);
+
 function DefaultStatCard({
   label,
   value,
@@ -449,7 +453,9 @@ function DefaultStatCard({
   ref,
   ...props
 }: StatCardProps) {
-  const nested = Boolean(useInCard());
+  const frame = useInCard();
+  const inStrip = useContext(InKpiStrip);
+  const nested = Boolean(frame || inStrip);
   const seam = useSurfaceSeam();
   const linkProps = seam?.useLinkProps ? seam.useLinkProps(href) : { href };
 
@@ -608,15 +614,23 @@ export const StatCard = slotted('StatCard', DefaultStatCard);
 export interface KpiStripProps extends CleanElementProps<'div'> {
   /** `StatCard` items arranged across the responsive KPI strip. */
   children: ReactNode;
-  /** Number of equal columns on desktop (`2`, `3`, or `4`; default `3`). */
+  /** Maximum number of equal columns where the strip has room (`2`, `3`, or `4`; default `3`). */
   columns?: 2 | 3 | 4;
   className?: string;
 }
 
 function DefaultKpiStrip({ children, columns = 3, ariaLabel, className, ref, ...props }: KpiStripProps) {
   return (
-    <div ref={ref} data-slot="kpi-strip" data-columns={columns} aria-label={ariaLabel} className={cx('nx-kpi-strip', className)} {...props}>
-      {children}
+    <div
+      ref={ref}
+      data-slot="kpi-strip"
+      data-columns={columns}
+      role={ariaLabel ? 'group' : undefined}
+      aria-label={ariaLabel}
+      className={cx('nx-kpi-strip', className)}
+      {...props}
+    >
+      <InKpiStrip.Provider value={true}>{children}</InKpiStrip.Provider>
     </div>
   );
 }

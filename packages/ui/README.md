@@ -102,6 +102,36 @@ shared surface stylesheet:
 - `@mistriwork/mistri/charts` — pure-SVG responsive chart components (`Sparkline`, `AreaChart`, `LineChart`, `BarChart`, `StackedBarChart`, `MiniBars`, `DonutChart`, `BreakdownList`, `FunnelChart`, `FunnelSteps`, `HeatmapMatrix`, `RadarChart`, `RadialGauge`).
 - `@mistriwork/mistri/primitives` — operational controls, pickers, `CommandPalette`, overlays, menus, layout primitives (`Grid`, `Stack`, `Row`, `Card`, `FormColumns`) and display primitives (`SegmentedControl`, `StatusDot`, `Badge`, `StatCard`, `EmptyState`, `DescriptionList`, `ItemList`, `ItemRow`, `FormattedValue`, `AiBadge`).
 
+## Building an overview
+
+Use `PageHead` for the page title and put the time range or primary action in
+`actions`. The subtitle explains the scope of the page. Short facts such as
+the reporting date can go in `meta`.
+
+Group related figures in a single `KpiStrip`. The strip owns their frame,
+and its available width determines how many fit on a row. A four-column
+strip reflows into pairs and then single figures inside a narrow panel.
+Standalone `StatCard` components keep their own frame.
+
+```tsx
+import { EmptyState, KpiStrip, PageHead, StatCard, Stack } from '@mistriwork/ui/primitives.js';
+
+<Stack gap="lg">
+  <PageHead title="Receivables" eyebrow="Finance" meta="June 2026" />
+  <KpiStrip ariaLabel="Invoice balances" columns={2}>
+    <StatCard label="Collected" value="$48,200" trend={[31500, 46100, 40800, 48200]} />
+    <StatCard label="Outstanding" value="$8,640" hint="3 open invoices" />
+  </KpiStrip>
+  <EmptyState compact headingLevel={2} title="No overdue invoices" description="The next payment is due July 2." />
+</Stack>
+```
+
+Use the centered `EmptyState` for an entire page and `compact` for an inline
+answer beside a chart or below a section heading. Choose `headingLevel` to fit
+the page outline (2, 3 or 4, default 3). When a filter hides the rows, use
+`action` for a way to clear it and move focus to the results as they appear.
+The **Receivables** stories demonstrate both layouts.
+
 ## Exports
 
 Its exports are its public API, and nothing else is: `@mistriwork/ui` (every

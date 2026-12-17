@@ -1177,6 +1177,8 @@ export declare const DropItem: typeof DefaultDropItem;
 export interface EmptyStateProps extends CleanElementProps<'div', 'title'> {
     icon?: ReactNode;
     title: ReactNode;
+    /** Match the surrounding section's outline. The visual scale follows compact mode. */
+    headingLevel?: 2 | 3 | 4;
     body?: ReactNode;
     description?: ReactNode;
     action?: ReactNode;
@@ -1184,7 +1186,7 @@ export interface EmptyStateProps extends CleanElementProps<'div', 'title'> {
     compact?: boolean;
 }
 /** Placeholder card shown when a collection, search, or view has no items to display. */
-export declare function EmptyState({ icon, title, body, description, action, secondaryAction, compact, ariaLabel, className, children, ...props }: EmptyStateProps): import("react").JSX.Element;
+export declare function EmptyState({ icon, title, headingLevel, body, description, action, secondaryAction, compact, ariaLabel, className, children, ...props }: EmptyStateProps): import("react").JSX.Element;
 /** Props for the `Skeleton` loading placeholder bar. */
 export interface SkeletonProps extends CleanElementProps<'span'> {
     width?: number | string;
@@ -1759,7 +1761,7 @@ export declare const StatCard: typeof DefaultStatCard;
 export interface KpiStripProps extends CleanElementProps<'div'> {
     /** `StatCard` items arranged across the responsive KPI strip. */
     children: ReactNode;
-    /** Number of equal columns on desktop (`2`, `3`, or `4`; default `3`). */
+    /** Maximum number of equal columns where the strip has room (`2`, `3`, or `4`; default `3`). */
     columns?: 2 | 3 | 4;
     className?: string;
 }

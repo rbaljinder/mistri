@@ -11,7 +11,19 @@ import { Pagination } from '../../packages/ui/src/Pagination.tsx';
 import { DateField, type DateFieldWords } from '../../packages/ui/src/DateField.tsx';
 import { Field } from '../../packages/ui/src/Field.tsx';
 import { Icon, registerIcons } from '../../packages/ui/src/Icon.tsx';
-import { Badge, Grid, Person, SegmentedControl, StatCard, StatusDot } from '../../packages/ui/src/primitives.ts';
+import {
+  Badge,
+  EmptyState,
+  Grid,
+  ItemList,
+  ItemRow,
+  KpiStrip,
+  PageHead,
+  Person,
+  SegmentedControl,
+  StatCard,
+  StatusDot,
+} from '../../packages/ui/src/primitives.ts';
 import {
   AccountSettingsView,
   AppShell,
@@ -248,6 +260,20 @@ if (process.argv.includes('--surfaces')) {
           words={words}
           calendarIcon={<Icon name="check" />}
         />
+        <section id="balances">
+          <PageHead eyebrow="Finance" title="Receivables" meta="June 2026" actions={<Button>New invoice</Button>} />
+          <KpiStrip columns={4} ariaLabel="Balances">
+            <StatCard label="Collected" value="$48,200" trend={[2, 3, 1, 4]} href="/payments" />
+            <StatCard label="Outstanding" value="$1,284,512.64" />
+            <StatCard label="Durchschnittliche Zahlungsdauer" value="18" secondaryValue="Tage" />
+            <StatCard label="Open" value={12} />
+          </KpiStrip>
+          <EmptyState compact title="No overdue invoices" description="All payments are on time." action={<Button>View payments</Button>} />
+          <ItemList flush ariaLabel="Due soon">
+            <ItemRow title="Northline Studio" trailing="$4,800" />
+            <ItemRow title="Haven" trailing="$25" />
+          </ItemList>
+        </section>
       </main>,
     ),
   );

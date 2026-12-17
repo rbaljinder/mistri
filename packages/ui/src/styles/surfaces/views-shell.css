@@ -545,15 +545,20 @@
   .nx-page-header-title {
     margin: 0;
     font-family: var(--heading-font, var(--sans));
-    font-size: var(--text-xl);
-    font-weight: 650;
-    letter-spacing: -0.02em;
+    font-size: var(--type-list-title);
+    font-weight: var(--heading-weight);
+    letter-spacing: var(--track-title);
     color: var(--ink);
     line-height: 1.25;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
   }
 
   .nx-page-header-subtitle {
     margin: 0;
+    max-inline-size: 65ch;
+    text-wrap: pretty;
+    overflow-wrap: anywhere;
     font-size: var(--text-base);
     color: var(--ink-muted);
     line-height: 1.45;

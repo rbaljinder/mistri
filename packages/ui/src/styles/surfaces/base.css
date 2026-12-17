@@ -142,15 +142,19 @@
 
   .nx-card-title {
     margin: 0;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
     font-family: var(--heading-font, var(--sans));
     font-size: var(--text-md);
-    font-weight: 600;
+    font-weight: var(--heading-weight);
     letter-spacing: var(--track-title);
     color: var(--ink);
     line-height: 1.35;
   }
 
   .nx-card-description {
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
     margin: var(--space-1h) 0 0;
     font-size: var(--text-sm);
     color: var(--ink-muted);

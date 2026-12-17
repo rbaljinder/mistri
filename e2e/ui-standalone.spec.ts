@@ -73,6 +73,49 @@ test('a page drawn with @mistriwork/ui alone wears its stylesheet, under any rul
   }
 });
 
+test('a dashboard follows its own panel width and aligns amounts at the reading edge', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  try {
+    const page = await standalonePage(context);
+    const panel = page.locator('#balances');
+    const payments = panel.getByRole('link', { name: /Collected/ });
+    await payments.focus();
+    for (const dir of ['ltr', 'rtl']) {
+      for (const [width, expectedRows] of [
+        [1120, 1],
+        [540, 2],
+        [260, 4],
+      ] as const) {
+        const layout = await panel.evaluate(
+          (root, size) => {
+            root.setAttribute('dir', size.dir);
+            root.style.width = size.width + 'px';
+            const all = (selector: string) => [...root.querySelectorAll<HTMLElement>(selector)];
+            const edge = (el: HTMLElement) => el.getBoundingClientRect()[size.dir === 'rtl' ? 'left' : 'right'];
+            return {
+              rows: new Set(all('.nx-stat-card').map((el) => el.offsetTop)).size,
+              clipped: all('.nx-stat-card, .nx-stat-label, .nx-stat-value, .nx-stat-sparkline, .nx-item-row, .nx-page-head')
+                .filter((el) => el.scrollWidth > el.clientWidth + 1)
+                .map((el) => el.className),
+              offsets: all('.nx-item-row-actions').map((el) => Math.abs(edge(el) - edge(root))),
+              overflow: root.scrollWidth - root.clientWidth,
+            };
+          },
+          { dir, width },
+        );
+        expect(layout.rows).toBe(expectedRows);
+        expect(layout.clipped).toEqual([]);
+        expect(layout.overflow).toBeLessThanOrEqual(1);
+        expect(layout.offsets).toHaveLength(2);
+        for (const offset of layout.offsets) expect(offset).toBeLessThanOrEqual(1);
+        await expect(payments).toBeFocused();
+      }
+    }
+  } finally {
+    await context.close();
+  }
+});
+
 test('translated page controls fit on one line of controls and a busy link remains readable in forced colors', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 320, height: 720 }, reducedMotion: 'reduce', forcedColors: 'active' });
   try {
