@@ -39,6 +39,8 @@ An event that only sometimes happens is a projection that may say nothing: `even
 
 In **Console → Operations**, check the jobs and deliveries shown for the selected App. **Due now** counts work waiting to run, including retries whose delay has passed. **Longest wait** starts at the scheduled time. Future runs and active leases do not add to that wait. An **expired lease** means the worker missed its deadline. Check the worker and the attempt history before intervening. An operation may already have taken effect.
 
+Use **Inspect expired leases** to open a fresh reading for jobs or deliveries. The server checks lease deadlines when you open the list, so a renewed lease can disappear. The list never retries work automatically. If a source fails, use **Retry queue read** to refresh it.
+
 Each reading covers up to 50 entries per state for jobs and per state and destination for deliveries. **Sample only** means counts and wait times may be higher across the full queue.
 
 ## When to use it, and when not

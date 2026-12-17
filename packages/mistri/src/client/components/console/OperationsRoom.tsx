@@ -51,7 +51,7 @@ type Section = 'jobs' | 'deliveries' | 'workflows' | 'stores';
 /** What the room draws: jobs and deliveries are one stream of work; recurring schedules have their own view. */
 type View = 'work' | 'schedules' | 'workflows' | 'stores';
 type Group = 'attention' | 'scheduled' | 'done';
-type Facet = Group | 'all';
+type Facet = Group | 'all' | 'expired';
 type ToneName = 'good' | 'warning' | 'critical' | 'info' | 'neutral';
 type Destination = { id: string; kind: 'job' | 'workflow' | 'webhook'; name: string };
 interface OperationsApp {
@@ -314,6 +314,13 @@ export default function OperationsRoom({ props }: { props: { endpoint: string } 
           setItem(undefined);
           return;
         }
+        if ('expired' in next) {
+          setDestination(next.expired);
+          setItem(undefined);
+          setSection('work');
+          setState('expired', { push: true });
+          return;
+        }
         if ('open' in next) {
           // A jump from the palette: the row and its facet, then the view as one step back can undo. The step
           // goes last: once it is pushed, the room's address is a new entry and a later change to the old one is dropped.
@@ -347,6 +354,7 @@ export default function OperationsRoom({ props }: { props: { endpoint: string } 
 }
 
 type Choice =
+  | { expired: 'jobs' | 'deliveries' }
   | { app: { id: string; name: string } }
   | { section: View | undefined }
   | { open: { section: View; item: string; state?: string } }
@@ -413,8 +421,8 @@ export function OperationsPanel({
             entries={entries}
           />
           <Metrics key={app!.id} summary={counts} at={summary?.current ? summary.at : undefined} />
-          <QueueStatus timing={counts?.jobs?.timing} source={say('jobs')} />
-          <QueueStatus timing={counts?.deliveries?.timing} source={say('deliveries')} />
+          <QueueStatus timing={counts?.jobs?.timing} source={say('jobs')} inspect={() => choose({ expired: 'jobs' })} />
+          <QueueStatus timing={counts?.deliveries?.timing} source={say('deliveries')} inspect={() => choose({ expired: 'deliveries' })} />
           <Stack className="page-tabs">
             <div className="page-tabstrip" role="tablist" aria-label={say('sections')}>
               {views.map((name, index) => {
@@ -467,7 +475,7 @@ export function OperationsPanel({
                   jobs={app!.sections.includes('jobs')}
                   destinations={app!.sections.includes('deliveries') ? (app!.destinations ?? []) : []}
                   source={destination}
-                  facet={asFacet(state)}
+                  facet={state === 'expired' ? 'expired' : asFacet(state)}
                   item={item}
                   choose={choose}
                   tick={tick}
@@ -518,13 +526,22 @@ function needing(view: View, summary: Summary): number {
   return summary.stores ? summary.stores.behind + summary.stores.refused : 0;
 }
 
-function QueueStatus({ source, timing }: { source: string; timing?: QueueTiming }) {
+function QueueStatus({ source, timing, inspect }: { source: string; timing?: QueueTiming; inspect(): void }) {
   if (!timing || !(timing.due || timing.expiredLeases || timing.sampled)) return null;
   const facts = [source];
   if (timing.due) facts.push(say('dueNow', { count: timing.due }), say('longestWait', { seconds: Math.floor(timing.oldestWaitMs / 1000) }));
   if (timing.expiredLeases) facts.push(say('expiredLeases', { count: timing.expiredLeases }));
   if (timing.sampled) facts.push(say('partialQueue'));
-  return <p>{facts.join(' · ')}</p>;
+  return (
+    <div>
+      <p>{facts.join(' · ')}</p>
+      {timing.expiredLeases > 0 && (
+        <Button size="sm" variant="ghost" onClick={inspect}>
+          {say('inspectExpired', { source })}
+        </Button>
+      )}
+    </div>
+  );
 }
 
 interface Figures {
@@ -612,6 +629,7 @@ function Facets({
     { value: 'done', label: say('groupDone') },
     { value: 'all', label: say('groupAll') },
   ];
+  if (!running && facet === 'expired') options.splice(1, 0, { value: 'expired', label: say('expiredFilter') });
   const pick = (value: Facet) => choose({ state: value === 'attention' ? undefined : value });
   // A phone has no width for four segments beside a source: the same choice, as one menu.
   return compact ? (
@@ -838,16 +856,23 @@ function WorkStream({
   const [revision, setRevision] = useState(0);
   const many = useManyRequest(request);
   const group = groupQuery(facet);
+  if (
+    source &&
+    !(source === 'jobs' && jobs) &&
+    !(source === 'deliveries' && destinations.length) &&
+    !destinations.some((d) => d.id === source)
+  )
+    source = undefined;
   const reads: Array<{ path: string; destination?: Destination }> = [
     ...(jobs && (!source || source === 'jobs') ? [{ path: `${base}/jobs${group ? `?${group}` : ''}` }] : []),
     ...destinations
-      .filter((entry) => !source || source === entry.id)
+      .filter((entry) => !source || source === 'deliveries' || source === entry.id)
       .map((entry) => ({
         path: `${base}/deliveries?destination=${encodeURIComponent(entry.id)}${group ? `&${group}` : ''}`,
         destination: entry,
       })),
   ];
-  const list = useLiveRead<{ parts: Array<{ jobs?: Job[]; deliveries?: Delivery[] } | undefined>; refused?: string }>(
+  const list = useLiveRead<{ parts: Array<{ sampled?: boolean; jobs?: Job[]; deliveries?: Delivery[] } | undefined>; refused?: string }>(
     many,
     reads.map((read) => read.path).join('\n') || undefined,
     tick * 1_000 + revision,
@@ -855,7 +880,8 @@ function WorkStream({
   const { busy, said, redrive } = useRedrive(request, () => setRevision((value) => value + 1));
   const rows = useMemo(() => {
     const out: Work[] = [];
-    // The parts answer the reads in order; a stale answer (another facet's) still draws until the new one lands.
+    // Responses are positional. Never reassign a stale result to a new source.
+    if (!list?.current) return out;
     (list?.data?.parts ?? []).forEach((part, index) => {
       const read = reads[index];
       if (!part || !read) return;
@@ -893,7 +919,7 @@ function WorkStream({
           });
     });
     return out.sort((a, b) => (STATE_RANK[a.state] ?? 9) - (STATE_RANK[b.state] ?? 9) || (b.at ?? '').localeCompare(a.at ?? ''));
-  }, [list?.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [list?.data, list?.current]); // eslint-disable-line react-hooks/exhaustive-deps
   const redrivable = rows.filter((row) => REDRIVABLE.has(row.state)).map((row) => row.key);
   const selection = useSelection(redrivable);
   const selected = rows.find((row) => row.key === item);
@@ -917,12 +943,18 @@ function WorkStream({
       (work.jobs ? work.jobs.dead + work.jobs.retrying : 0) + (work.deliveries ? work.deliveries.dead + work.deliveries.retrying : 0),
     scheduled: (work.jobs?.scheduled ?? 0) + (work.deliveries?.scheduled ?? 0),
   };
-  const recent = summary?.jobs;
+  const recent = !source || source === 'jobs' ? summary?.jobs : undefined;
+  const incomplete = Boolean(list?.error || list?.data?.refused);
+  const sampled = list?.data?.parts.some((part) => part?.sampled);
+  const hasExpired =
+    ((!source || source === 'jobs') && summary?.jobs?.timing?.expiredLeases) ||
+    ((!source || source === 'deliveries') && summary?.deliveries?.timing?.expiredLeases);
+
   return (
     <Stack gap="tight">
       <div className="console-filter">
         <Facets facet={facet} choose={choose} counts={counts} />
-        {sources > 1 && (
+        {(sources > 1 || source === 'deliveries') && (
           <div className="console-switcher">
             <Dropdown
               ariaLabel={say('source')}
@@ -930,6 +962,7 @@ function WorkStream({
               items={[
                 { value: '', label: say('allWork') },
                 ...(jobs ? [{ value: 'jobs', label: say('jobs') }] : []),
+                ...(destinations.length ? [{ value: 'deliveries', label: say('deliveries') }] : []),
                 ...destinations.map((entry) => ({ value: entry.id, label: `${entry.name} · ${kindWord(entry)}` })),
               ]}
               onValueChange={(value) => choose({ destination: value || undefined })}
@@ -955,12 +988,22 @@ function WorkStream({
           {say('partlyRead', { reason: list.data.refused })}
         </p>
       )}
-      {!list ? (
+      {list?.current && incomplete && (
+        <Button size="sm" variant="ghost" onClick={() => setRevision((value) => value + 1)}>
+          {say('retryRead')}
+        </Button>
+      )}
+      {list?.current && sampled && <p>{say('partialQueue')}</p>}
+      {!list?.current ? (
         <p role="status" className="console-reading">
           {say('loading')}
         </p>
       ) : !rows.length ? (
-        facet === 'attention' ? (
+        incomplete ? null : facet === 'expired' ? (
+          <EmptyState title={say('expiredCleared')} />
+        ) : facet === 'attention' && hasExpired ? (
+          <EmptyState title={say('checkExpired')} />
+        ) : facet === 'attention' ? (
           <EmptyState
             title={say('nothingAttention')}
             description={

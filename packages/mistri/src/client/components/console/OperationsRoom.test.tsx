@@ -159,6 +159,34 @@ test('queue diagnostics identify the affected source and disclose partial counts
   expect(screen.getByText('Deliveries · 1 expired lease')).toBeInTheDocument();
 });
 
+test('a partial read does not say the queue is clear, and a retry recovers', async () => {
+  let unavailable = true;
+  const request = operations({
+    '/operations/depot/jobs': () => ({ jobs: [] }),
+    '/operations/depot/deliveries': () => {
+      if (unavailable) throw new ConsoleFailure('unavailable', 'unavailable');
+      return { deliveries: [] };
+    },
+  });
+  render(<OperationsPanel request={request as ConsoleRequest} appId="depot" choose={vi.fn()} />);
+  const retry = await screen.findByRole('button', { name: 'Retry queue read' });
+  expect(screen.queryByText('Nothing needs attention.')).toBeNull();
+  expect(screen.getByRole('alert')).toBeInTheDocument();
+  unavailable = false;
+  fireEvent.click(retry);
+  await screen.findByText('Nothing needs attention.');
+});
+test('the expired delivery reading preserves scope and explains renewals', async () => {
+  const request = operations({ '/operations/depot/deliveries': () => ({ deliveries: [], sampled: true }) });
+  render(<OperationsPanel request={request as ConsoleRequest} appId="depot" state="expired" destination="deliveries" choose={vi.fn()} />);
+  await screen.findByText(/No expired leases in this reading/);
+  expect(screen.getByText(/Sample only/)).toBeInTheDocument();
+  expect(
+    request.mock.calls.some(([path]) => path.includes('group=expired') && path.includes('deliveries?destination=webhook%3Awarehouse')),
+  ).toBe(true);
+  expect(request.mock.calls.some(([path]) => path.includes('/jobs'))).toBe(false);
+});
+
 test('the stream opens on what needs attention, asking every source for that group', async () => {
   const request = operations();
   const choose = vi.fn();
