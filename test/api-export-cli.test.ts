@@ -244,6 +244,43 @@ test('an App file declaring API commands exports them with --commands, and refus
   ]);
 });
 
+test('command exports compare offline, including removal of the last command', async (t) => {
+  if (!constants.O_NOFOLLOW || !constants.O_NONBLOCK) return t.skip('safe file flags unavailable');
+  const f = commandFixture(true);
+  t.after(() => rmSync(f.directory, { recursive: true, force: true }));
+  const result = await cli(f.directory, ['--config', f.config, '--app', f.app, '--export', 'openapi', '--commands', f.commands]);
+  assert.equal(result.code, 0, result.err);
+  const doc = JSON.parse(result.out);
+  const before = join(f.directory, 'before.json'),
+    after = join(f.directory, 'after.json');
+  writeFileSync(before, result.out);
+  const compare = async (a = before, b = after) => cli(f.directory, ['compare-openapi', a, b]);
+  assert.equal((await compare(before, before)).code, 0);
+  const route = '/item/{id}/commands/change/v1';
+  const op = doc.paths[route].post;
+  op.requestBody.content['application/json'].schema = { $ref: 'https://example.test/SECRET' };
+  writeFileSync(after, JSON.stringify(doc));
+  const invalid = await compare();
+  assert.equal(invalid.code, 2);
+  assert.doesNotMatch(invalid.err, /SECRET/);
+  op.requestBody.content['application/json'].schema = { type: 'object', properties: { note: { type: 'number' } } };
+  writeFileSync(after, JSON.stringify(doc));
+  const changed = await compare();
+  assert.equal(changed.code, 1, changed.err);
+  assert.ok(JSON.parse(changed.out).findings.some((x: { path: string }) => x.path === route));
+  doc.info.version = '2';
+  doc.servers[0].url = doc.servers[0].url.replace(/v1$/, 'v2');
+  writeFileSync(after, JSON.stringify(doc));
+  assert.equal((await compare()).code, 0);
+  const bare = commandFixture(false);
+  t.after(() => rmSync(bare.directory, { recursive: true, force: true }));
+  const read = await cli(bare.directory, ['--config', bare.config, '--app', bare.app, '--export', 'openapi']);
+  assert.equal(read.code, 0, read.err);
+  writeFileSync(after, read.out);
+  assert.equal((await compare()).code, 1);
+  assert.equal((await compare(after, before)).code, 0);
+});
+
 test('once commands are exposed, the export needs --commands and describes them beside the unchanged reads', async (t) => {
   const c = commandFixture(false);
   t.after(() => rmSync(c.directory, { recursive: true, force: true }));

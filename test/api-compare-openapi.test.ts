@@ -72,15 +72,15 @@ test('bounded local files reject missing paths, directories, symlinks, URLs and 
   }
 });
 
-test('1 MiB boundary is byte-based and malformed JSON or UTF-8 has safe contextual errors', supportedOnly, async (t) => {
+test('16 MiB boundary is byte-based and malformed JSON or UTF-8 has safe contextual errors', supportedOnly, async (t) => {
   const f = files(t),
     json = JSON.stringify(preview());
-  writeFileSync(f.previous, json.padEnd(1_048_576, ' '));
+  writeFileSync(f.previous, json.padEnd(16_777_216, ' '));
   assert.equal((await compareOpenApiFiles(f.previous, f.current)).versionRequirementMet, true);
-  writeFileSync(f.previous, json.padEnd(1_048_577, ' '));
-  await assert.rejects(compareOpenApiFiles(f.previous, f.current), /previous file exceeds the 1 MiB/);
+  writeFileSync(f.previous, json.padEnd(16_777_217, ' '));
+  await assert.rejects(compareOpenApiFiles(f.previous, f.current), /previous file exceeds the 16 MiB/);
   writeFileSync(f.previous, json);
-  for (const bad of ['{"SECRET_DO_NOT_ECHO":', '', Buffer.from([0xff, 0xfe]), `"${'😀'.repeat(300000)}"`]) {
+  for (const bad of ['{"SECRET_DO_NOT_ECHO":', '', Buffer.from([0xff, 0xfe]), `"${'😀'.repeat(4194304)}"`]) {
     writeFileSync(f.current, bad);
     await assert.rejects(compareOpenApiFiles(f.previous, f.current), (error) => {
       assert.match((error as Error).message, /OpenAPI comparison: current/);
@@ -93,7 +93,7 @@ test('1 MiB boundary is byte-based and malformed JSON or UTF-8 has safe contextu
 test('unsupported documents and remote schema references refuse without fetching', supportedOnly, async (t) => {
   const f = files(t);
   writeFileSync(f.current, JSON.stringify({ openapi: '3.0.0' }));
-  await assert.rejects(compareOpenApiFiles(f.previous, f.current), /supported mistri private read previews/);
+  await assert.rejects(compareOpenApiFiles(f.previous, f.current), /supported Mistri API documents/);
   const foreign = preview();
   Object.assign(foreign.components.schemas, { external: { $ref: 'https://example.test/SECRET' } });
   writeFileSync(f.current, JSON.stringify(foreign));

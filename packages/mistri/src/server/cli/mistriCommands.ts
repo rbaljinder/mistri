@@ -54,7 +54,9 @@ export const MISTRI_COMMANDS: Subcommands = {
     async run(argv) {
       const usage = 'mistri compare-openapi <previous.json> <current.json>';
       if (argv.length === 1 && ['--help', '-h'].includes(argv[0])) {
-        console.log(`${usage}\nCompare local Mistri read-contract previews. Exit 0: version requirement met; 1: unmet; 2: invalid input.`);
+        console.log(
+          `${usage}\nCompare local Mistri API exports, including commands. Exit 0: version requirement met; 1: unmet; 2: invalid input.`,
+        );
         return 0;
       }
       if (argv.length !== 2 || argv.some((arg) => !arg || arg.startsWith('-'))) {
