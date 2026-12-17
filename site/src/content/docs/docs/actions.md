@@ -124,7 +124,11 @@ For a resource that already has a transition, preview just the inbox rule.
 npx @mistriwork/mistri add notifications --resource claim --to requester --dry-run
 ```
 
-Replace `--dry-run` with `--apply <review>` and keep the other arguments. All offsets in the JSON edits refer to the original file. Existing actions and notices are preserved. Review conflicting rules, inherited grants, machines and imported resources by hand.
+Replace `--dry-run` with `--apply <review>` and keep the other arguments. All offsets in the JSON edits refer to the original file.
+
+If you previously generated a role-only approval, run the preview again with `--requester requester`. For the standard action and grant, the CLI proposes adding `and requester != me` to the condition. It preserves your tests, grants and notices. Include `--to` only if it matches the existing inbox rule. Custom actions, conflicting rules, inherited grants, machines and imported resources need manual review.
+
+Before applying the change, verify that the requester column holds a trusted, immutable, canonical email for every claim. Test that a manager cannot approve their own claim and can approve another person's claim.
 
 Verify the columns with `mistri check` on the trusted project. Check `mistri migrate stores status` and provision a missing inbox with `mistri migrate stores up` on the intended database. Test a manager, an ordinary reader, a retry and a failed commit on disposable data.
 

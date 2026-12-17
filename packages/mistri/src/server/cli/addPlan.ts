@@ -65,6 +65,7 @@ export function previewAdd(dir: string, request: ApprovalRequest | { feature: 'a
     const change = approvalEdits(request, app, file, source);
     if (change.status === 'manual') return manual(change.reason);
     if (change.status === 'existing') return { ...base, ...change, edits: [], creates: [] };
+    if (change.status === 'upgrade') return { ...base, ...change, status: 'proposed' as const, ...reviewed(source, change.edits, []) };
     const generated = approvalTest(request, app);
     const creates = generated ? [generated] : [];
     try {

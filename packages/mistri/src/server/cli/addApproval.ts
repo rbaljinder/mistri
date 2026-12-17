@@ -16,6 +16,22 @@ function object(node: Node | undefined) {
 }
 const name = (key: string) => /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(key) && !['constructor', '__proto__', 'prototype'].includes(key);
 
+// Compare the generated declarations structurally, without evaluating project code.
+type Pattern = string | Pattern[] | { [key: string]: Pattern };
+function matches(node: Node | undefined, expected: Pattern): boolean {
+  const value = unwrap(node);
+  if (typeof expected === 'string') return value?.type === 'StringLiteral' && value.value === expected;
+  if (Array.isArray(expected))
+    return (
+      value?.type === 'ArrayExpression' &&
+      value.elements.length === expected.length &&
+      expected.every((item, index) => matches(value.elements[index] ?? undefined, item))
+    );
+  const entries = object(value)?.entries;
+  const keys = Object.keys(expected);
+  return entries?.size === keys.length && keys.every((key) => matches(entries.get(key), expected[key]));
+}
+
 export function approvalEdits(request: ApprovalRequest, app: Map<string, Node>, file: string, source: string) {
   const { resource, to } = request;
   const manual = (reason: string) => ({ status: 'manual' as const, reason });
@@ -43,6 +59,7 @@ export function approvalEdits(request: ApprovalRequest, app: Map<string, Node>, 
   }
   const additions: Record<string, unknown> = {};
   const edits: ReturnType<typeof insert>[] = [];
+  const notice = to ? [{ on: { changes: 'status' }, when: 'status = approved', to, title: 'Request approved' }] : undefined;
   if (request.feature === 'approvals') {
     const requester = request.requester;
     if (
@@ -56,7 +73,9 @@ export function approvalEdits(request: ApprovalRequest, app: Map<string, Node>, 
     const actions = object(target.entries.get('actions'));
     if (target.entries.has('machine') || (target.entries.has('actions') && !actions))
       return manual('Review the existing state machine or action declarations by hand.');
-    if (actions?.entries.has('approve')) return existing('resources.' + resource + '.actions.approve');
+    const current = actions?.entries.get('approve');
+    const path = 'resources.' + resource + '.actions.approve';
+    if (current && !requester) return existing(path);
     const roles = object(auth.entries.get('roles'));
     const role = object(roles?.entries.get(request.role));
     const read = unwrap(role?.entries.get('read'));
@@ -66,26 +85,41 @@ export function approvalEdits(request: ApprovalRequest, app: Map<string, Node>, 
     if (!role || !readsTarget || ['extends', 'write', 'service'].some((k) => role.entries.has(k)))
       return manual('Choose an explicit role with read access and no general writes, inheritance or service grants.');
     const grants = object(role.entries.get('actions'));
+    const original = { label: 'Approve', set: { status: 'approved' }, when: 'status = pending' };
+    const condition = requester ? ' and ' + requester + ' != me' : '';
+    const action = { approve: { ...original, when: original.when + condition } };
+    if (current) {
+      if (!matches(grants?.entries.get(resource), ['approve']))
+        return manual('Review the role grant. The selected role must have only the approve action on this resource.');
+      if (notice && !matches(target.entries.get('notify'), notice))
+        return manual('Review the inbox rule and recipient. Omit --to to change only the approval condition.');
+      if (matches(current, action.approve)) return existing(path);
+      const when = unwrap(object(current)?.entries.get('when'));
+      if (!matches(current, original) || when?.type !== 'StringLiteral' || when.end == null || !when.loc)
+        return manual('Review the custom approval action and its requester condition by hand.');
+      // Insert before the closing quote so comments and formatting survive.
+      const { line, column } = when.loc.end;
+      return {
+        status: 'upgrade' as const,
+        found: [path],
+        edits: [{ file, offset: when.end - 1, line, column, insert: condition }],
+        reason:
+          'Require a different reviewer. Verify the requester email is trusted, canonical and immutable. Check other write grants and test self-approval with a requester who also holds the reviewer role.',
+      };
+    }
     if ((role.entries.has('actions') && !grants) || grants?.entries.has(resource))
       return manual('Review existing action grants for this role. No grants were replaced.');
-    const action = {
-      approve: {
-        label: 'Approve',
-        set: { status: 'approved' },
-        when: requester ? 'status = pending and ' + requester + ' != me' : 'status = pending',
-      },
-    };
     if (actions) edits.push(insert(actions.node, action));
     else additions.actions = action;
     const grant = { [resource]: ['approve'] };
     edits.push(grants ? insert(grants.node, grant) : insert(role.node, { actions: grant }));
   }
-  if (to) {
+  if (notice) {
     if (target.entries.has('notify'))
       return request.feature === 'notifications'
         ? existing('resources.' + resource + '.notify')
         : manual('Review existing notices. Omit --to to install only the approval action and grant.');
-    additions.notify = [{ on: { changes: 'status' }, when: 'status = approved', to, title: 'Request approved' }];
+    additions.notify = notice;
   }
   if (Object.keys(additions).length) edits.push(insert(target.node, additions));
   return {
