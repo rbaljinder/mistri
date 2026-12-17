@@ -1,5 +1,6 @@
 /** Parse offline planning requests and load a trusted App only for an explicit --app. */
 import { parseArgs } from 'node:util';
+import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { planCapabilities, renderPlan } from '../capabilities.js';
 
@@ -30,7 +31,22 @@ export async function runPlanCommand(argv: string[]): Promise<number> {
     console.error(USAGE);
     return 2;
   }
-  const loaded = values.app ? await (await import('../app/apps.js')).loadApp(resolve(values.app)) : undefined;
+  let loaded;
+  if (values.app) {
+    const dir = resolve(values.app);
+    try {
+      loaded = await (await import('../app/apps.js')).loadApp(dir);
+    } catch {
+      const found = existsSync(dir);
+      const code = found ? 'app-load-failed' : 'app-path-missing';
+      const message = found
+        ? 'Could not inspect the App. Check its entry and dependencies with mistri check from the trusted project directory.'
+        : 'The App path does not exist. Pass --app with the directory containing app.ts, app.mjs or app.json, or omit --app for offline planning.';
+      if (values.json) console.log(JSON.stringify({ schemaVersion: 1, inspected: false, error: { code, message } }));
+      else console.error('mistri plan: ' + message);
+      return 1;
+    }
+  }
   const plan = planCapabilities(request, loaded);
   process.stdout.write(values.json ? JSON.stringify(plan, null, 2) + '\n' : renderPlan(plan));
   return 0;

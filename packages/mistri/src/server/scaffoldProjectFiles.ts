@@ -209,6 +209,7 @@ export function renderProjectFiles(
        a config named here they find the database the way mistri always
        does: ./mistri.json, then the user's config directory. */
       scripts: {
+        plan: 'mistri plan',
         dev: explicitConfig ? 'node mistri-run.mjs dev' : 'mistri dev --app .',
         check: explicitConfig ? 'node mistri-run.mjs check' : 'mistri check --app .',
         start: explicitConfig ? 'node mistri-run.mjs start' : 'mistri --app .',
@@ -239,6 +240,8 @@ export function renderProjectFiles(
       ? 'npm start                                     # serve it; a save to the App reloads it'
       : `npx @mistriwork/mistri${reach} --app .            # serve it; a save to the App reloads it`,
     '```',
+    '',
+    'Try `npm run plan -- "staff login"` for offline guidance. In a trusted App, append `--app .` to inspect existing declarations.',
     '',
     ...agentReadme,
     ...(explicitConfig

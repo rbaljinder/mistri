@@ -80,7 +80,13 @@ test('plan --json needs no config, does not execute local App code and matches t
   }
   assert.deepEqual(readdirSync(cwd), before);
   for (const args of [['--oops'], ['--app'], ['--app', ''], [' ']]) assert.equal(cli(args, cwd).status, 2, args.join(' '));
-  assert.equal(cli(['auth', '--app', 'missing'], cwd).status, 1);
+  const missing = cli(['auth', '--app', 'missing', '--json'], cwd);
+  assert.equal(missing.status, 1);
+  assert.equal(JSON.parse(missing.stdout).error.code, 'app-path-missing');
+  const broken = cli(['auth', '--app', '.', '--json'], cwd);
+  assert.equal(broken.status, 1);
+  assert.equal(JSON.parse(broken.stdout).error.code, 'app-load-failed');
+  assert.doesNotMatch(broken.stdout + broken.stderr, /must not execute/);
 });
 
 test('only an explicit --app reports existing declarations and never dumps configuration', () => {
@@ -88,6 +94,8 @@ test('only an explicit --app reports existing declarations and never dumps confi
   assert.equal(result.status, 0, result.stderr);
   const plan = JSON.parse(result.stdout) as ReturnType<typeof planCapabilities>;
   assert.equal(plan.inspected, true);
+  assert.ok(plan.nextSteps?.length);
+  assert.ok(!plan.nextSteps.some((step) => step.argv.includes('add')));
   assert.deepEqual(
     plan.matches.map((m) => [m.id, m.declared]),
     [
@@ -135,4 +143,19 @@ test('the ACP slash command renders the same plan as the CLI', async () => {
     },
   });
   assert.equal(checked, 3);
+});
+
+test('next steps preview changes and use fixed arguments even for untrusted requests', () => {
+  const plan = planCapabilities('login and approval and login $(unsafe)');
+  assert.deepEqual(
+    plan.nextSteps?.map((step) => step.argv),
+    [
+      ['mistri', 'add', 'auth', '--dry-run', '--app', '.'],
+      ['mistri', 'simulate', '--help'],
+      ['mistri', 'check', '--app', '.', '--brief'],
+    ],
+  );
+  assert.match(renderPlan(plan), /mistri add auth --dry-run/);
+  assert.equal(planCapabilities('unmapped task').nextSteps, undefined);
+  assert.equal(planCapabilities().nextSteps, undefined);
 });

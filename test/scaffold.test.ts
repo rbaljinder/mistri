@@ -119,6 +119,7 @@ describe('scaffoldApp', () => {
         const generated = scaffoldApp(SCHEMA, { database: { config } }).files;
         const scripts = JSON.parse(generated['package.json']).scripts;
         assert.deepEqual(scripts, {
+          plan: 'mistri plan',
           dev: 'node mistri-run.mjs dev',
           check: 'node mistri-run.mjs check',
           start: 'node mistri-run.mjs start',
@@ -345,6 +346,7 @@ describe('scaffoldApp', () => {
     assert.equal(pkg.type, 'module');
     assert.deepEqual(Object.keys(pkg.dependencies), ['@mistriwork/mistri']);
     assert.deepEqual(pkg.scripts, {
+      plan: 'mistri plan',
       dev: 'mistri dev --app .',
       check: 'mistri check --app .',
       start: 'mistri --app .',
