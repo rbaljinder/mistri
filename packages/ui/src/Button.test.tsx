@@ -5,6 +5,34 @@ import { Button, buttonClass, type ButtonSize, type ButtonVariant } from './Butt
 
 afterEach(cleanup);
 
+test('a loading link stays focused and cannot activate its surrounding row', () => {
+  const row = vi.fn();
+  const follow = vi.fn();
+  const draw = (loading: boolean) => (
+    <div onClick={row}>
+      <Button href="#report" loading={loading} loadingLabel="Opening" onClick={follow}>
+        Report
+      </Button>
+    </div>
+  );
+  const view = render(draw(false));
+  const link = screen.getByRole('link', { name: 'Report' });
+  link.focus();
+  view.rerender(draw(true));
+  expect(link).toHaveFocus();
+  expect(link).toHaveAccessibleName('Opening');
+  expect(link).toHaveAttribute('aria-busy', 'true');
+  expect(link).toHaveAttribute('data-busy');
+  expect(link).not.toHaveAttribute('href');
+  fireEvent.click(link);
+  expect(follow).not.toHaveBeenCalled();
+  expect(row).not.toHaveBeenCalled();
+  view.rerender(draw(false));
+  expect(link).toHaveFocus();
+  expect(link).not.toHaveAttribute('aria-busy');
+  expect(link).toHaveAttribute('href', '#report');
+});
+
 test('every variant and size is one button part with canonical data-variant and data-size attributes', () => {
   const variants: ButtonVariant[] = ['primary', 'secondary', 'soft', 'outline', 'ghost', 'danger', 'danger-soft'];
   const sizes: ButtonSize[] = ['xs', 'sm', 'md', 'lg'];

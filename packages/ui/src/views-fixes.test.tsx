@@ -21,6 +21,35 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it('a localized page announcement follows the visible rows and handles an empty result', () => {
+  const rows = [{ name: 'Ada' }, { name: 'Sam' }, { name: 'Lou' }];
+  const draw = (data: typeof rows, size = 2) => (
+    <DataTable
+      columns={[{ id: 'name', header: 'Nombre' }]}
+      data={data}
+      pageSize={size}
+      paginated
+      words={{
+        range: (first, last, total) => `Filas ${first}–${last} de ${total}`,
+        pageStatus: (page, pages) => `Página ${page} de ${pages}`,
+        nextPage: 'Siguiente página',
+      }}
+    />
+  );
+  const view = render(draw(rows));
+  const status = view.getByRole('status');
+  expect(status).toHaveTextContent('Filas 1–2 de 3');
+  fireEvent.click(view.getByRole('button', { name: 'Siguiente página' }));
+  expect(status).toHaveTextContent('Filas 3–3 de 3');
+  expect(view.getByText('Página 2 de 2')).toBeVisible();
+  view.rerender(draw(rows, 0));
+  expect(status).toHaveTextContent('Filas 2–2 de 3');
+  expect(view.container.querySelector('tbody')).toHaveTextContent('Sam');
+  view.rerender(draw([]));
+  expect(status).toHaveTextContent('Filas 0–0 de 0');
+  expect(view.getByRole('button', { name: 'Siguiente página' })).toBeDisabled();
+});
+
 const button = (host: ParentNode, name: string): HTMLButtonElement => {
   const found = [...host.querySelectorAll('button')].filter((b) => (b.getAttribute('aria-label') ?? b.textContent?.trim()) === name);
   if (found.length !== 1) throw new Error(`${found.length} buttons named "${name}"`);

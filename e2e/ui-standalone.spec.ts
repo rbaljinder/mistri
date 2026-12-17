@@ -24,7 +24,7 @@ async function standalonePage(context: BrowserContext) {
     return route.fulfill({
       contentType: 'text/html',
       /* The page's own rule, in no layer, at less specificity than the compact size it overrides. */
-      body: `<!doctype html><html><head><link rel="stylesheet" href="/style.css"><style>[data-host] { min-height: 50px; }</style></head><body>${markup}</body></html>`,
+      body: `<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="/style.css"><style>[data-host] { min-height: 50px; }</style></head><body>${markup}</body></html>`,
     });
   });
   const page = await context.newPage();
@@ -68,6 +68,33 @@ test('a page drawn with @mistriwork/ui alone wears its stylesheet, under any rul
     expect(await style('[data-slot="date-field"]', 'border-top-width')).toBe('1px');
     expect(await style('[data-slot="date-field"] > [data-slot="input"]', 'border-top-width')).toBe('0px');
     expect(await style('[data-slot="date-field-hint"]', 'position')).toBe('absolute');
+  } finally {
+    await context.close();
+  }
+});
+
+test('translated page controls fit on one line of controls and a busy link remains readable in forced colors', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 320, height: 720 }, reducedMotion: 'reduce', forcedColors: 'active' });
+  try {
+    const page = await standalonePage(context);
+    const busy = page.getByRole('link', { name: 'Downloading' });
+    await expect(busy).toHaveAttribute('aria-busy', 'true');
+    await expect(busy).toHaveCSS('transition-duration', '0s');
+    expect(await busy.evaluate((node) => getComputedStyle(node, '::after').content)).toBe('none');
+    const pager = page.locator('[data-slot="pagination"]');
+    const previous = pager.getByRole('button', { name: 'Vorherige Seite' });
+    const next = pager.getByRole('button', { name: 'Nächste Seite' });
+    const current = pager.locator('[aria-current="page"]');
+    await expect(current).toHaveText('12');
+    for (const step of [previous, next]) {
+      const box = await step.boundingBox();
+      const active = await current.boundingBox();
+      expect(box!.height).toBeGreaterThanOrEqual(44);
+      expect(box!.x).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(320);
+      expect(Math.abs(box!.y + box!.height / 2 - active!.y - active!.height / 2)).toBeLessThan(1);
+      expect(await step.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+    }
   } finally {
     await context.close();
   }

@@ -125,6 +125,7 @@ function DefaultModal({
      is the caller's children and the box mounts after this component's first effect. */
   const headingId = useId();
   const [labelledBy, setLabelledBy] = useState<string | undefined>();
+  const namedHeading = useRef<HTMLElement | undefined>(undefined);
   const unwatch = useRef<(() => void) | undefined>(undefined);
   /* Whether the focus is in the box, kept across the box being read again: a dialog whose name changes (a glance,
      stepping) is handed a new callback in the very render that removes what had the focus. */
@@ -138,13 +139,18 @@ function DefaultModal({
       unwatch.current?.();
       unwatch.current = undefined;
       if (!node) return;
+      // Nested popups share this container for focus trapping but own their headings and controls.
+      const belongs = (element: HTMLElement) =>
+        element.closest('dialog, [role="dialog"], [role="alertdialog"], [role="listbox"], [role="menu"], [data-slot="popover-content"]') ===
+          node && !element.closest('[hidden], [aria-hidden="true"], [inert]');
       const syncHeading = () => {
         if (ariaLabel) return;
-        const heading = node.querySelector<HTMLElement>('h1, h2, h3');
-        if (heading) {
-          if (!heading.id) heading.id = headingId;
-          setLabelledBy(heading.id);
-        }
+        const heading = [...node.querySelectorAll<HTMLElement>('h1, h2, h3')].find(belongs);
+        const previous = namedHeading.current;
+        if (previous && previous !== heading && previous.id === headingId) previous.removeAttribute('id');
+        if (heading && !heading.id) heading.id = headingId;
+        namedHeading.current = heading;
+        setLabelledBy(heading?.id);
       };
       syncHeading();
       /* What has the focus may be taken off the page while the dialog is open: a glance steps to the next record
@@ -167,7 +173,7 @@ function DefaultModal({
         const said = closeLabel.trim().toLowerCase();
         setOwnClose(
           [...node.querySelectorAll<HTMLElement>('button:not([data-slot="dialog-close"])')].some(
-            (button) => (button.getAttribute('aria-label') ?? button.textContent ?? '').trim().toLowerCase() === said,
+            (button) => belongs(button) && (button.getAttribute('aria-label') ?? button.textContent ?? '').trim().toLowerCase() === said,
           ),
         );
       };
@@ -178,7 +184,12 @@ function DefaultModal({
       });
       node.addEventListener('focusin', entered);
       node.addEventListener('focusout', left);
-      watch.observe(node, { childList: true, subtree: true, characterData: true });
+      watch.observe(node, {
+        childList: true,
+        subtree: true,
+        characterData: true,
+        attributeFilter: ['id', 'aria-label', 'aria-hidden', 'hidden', 'inert', 'role'],
+      });
       named();
       /* The render that renames the dialog is the one that draws its body anew, and this callback is that render's:
          the last watcher was let go before the change and this one begins after it, so neither saw it. Asked once

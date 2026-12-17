@@ -6,6 +6,20 @@ import { Dropdown } from './Dropdown.js';
 
 afterEach(cleanup);
 
+test('a field keeps the input id and describes each hint once, with an explicit field id taking precedence', () => {
+  const draw = (id?: string) => (
+    <Field id={id} label="Reference" hint="Six characters" problem="Too short">
+      <input id="reference" aria-describedby="other  reference-hint other" />
+    </Field>
+  );
+  const view = render(draw());
+  const input = screen.getByRole('textbox', { name: 'Reference' });
+  expect(input).toHaveAttribute('id', 'reference');
+  expect(input).toHaveAttribute('aria-describedby', 'other reference-hint reference-problem');
+  view.rerender(draw('custom'));
+  expect(screen.getByRole('textbox', { name: 'Reference' })).toHaveAttribute('id', 'custom');
+});
+
 test('the label names the control; the hint describes it', () => {
   render(
     <Field label="Project name" hint="Shown to everyone on the team.">
