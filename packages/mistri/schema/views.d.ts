@@ -1206,6 +1206,10 @@ export interface DataTableWords {
     nextPage?: string;
     prevButton?: string;
     nextButton?: string;
+    /** Format the one-based visible range. An empty table reports 0, 0, 0. */
+    range?: (start: number, end: number, total: number) => ReactNode;
+    /** Format the current page and total page count. */
+    pageStatus?: (page: number, pages: number) => ReactNode;
     expandRow?: string;
     collapseRow?: string;
 }
