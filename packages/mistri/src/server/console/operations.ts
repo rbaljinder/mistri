@@ -95,13 +95,17 @@ async function counted<T>(list: (state: string) => Promise<readonly T[]>, state:
 
 /** Reuse only the pages already requested for this grant. A lease deadline
  * is a signal to inspect the worker, never a verdict on its outcome. */
+function expired(row: { leaseUntil: number | null }, now: number) {
+  return row.leaseUntil !== null && row.leaseUntil <= now;
+}
+
 function queueTiming(now: number) {
   const stats = { due: 0, oldestWaitMs: 0, expiredLeases: 0, sampled: false };
   function observe(rows: readonly { state: string; leaseUntil: number | null; runAt?: number; nextAt?: number }[]) {
     stats.sampled ||= rows.length >= PAGE;
     for (const row of rows) {
       if (row.state === 'leased') {
-        if (row.leaseUntil !== null && row.leaseUntil <= now) stats.expiredLeases++;
+        if (expired(row, now)) stats.expiredLeases++;
       } else {
         const due = row.runAt ?? row.nextAt;
         if (due !== undefined && due <= now) {
@@ -373,17 +377,24 @@ export async function consoleOperationsApi(
         if (
           (state !== undefined && !JOB_STATES.includes(state as JobState)) ||
           (after !== undefined && !KEY.test(after)) ||
-          (group !== null && (!isGroup(group) || state !== undefined || after !== undefined))
+          (group !== null && ((group !== 'expired' && !isGroup(group)) || state !== undefined || after !== undefined))
         )
           return refuse(response, 400, 'invalid_request');
         let rows: readonly JobInspection[];
-        if (isGroup(group)) {
+        let sampled = false;
+        if (group === 'expired') {
+          const now = Date.now();
+          const leases = await jobs.list({ state: 'leased' }, PAGE);
+          sampled = leases.length >= PAGE;
+          rows = leases.slice(0, PAGE).filter((row) => expired(row, now));
+        } else if (isGroup(group)) {
           const merged: JobInspection[] = [];
           for (const one of GROUP_STATES.jobs[group]) merged.push(...(await jobs.list({ state: one as JobState }, PAGE)));
           rows = merged.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, PAGE);
         } else rows = await jobs.list({ ...(state ? { state: state as JobState } : {}), ...(after ? { after } : {}) }, PAGE);
         send(response, 200, {
           ok: true,
+          ...(group === 'expired' ? { sampled } : {}),
           jobs: rows.map((row) => ({
             id: row.id,
             job: row.job,
@@ -437,11 +448,17 @@ export async function consoleOperationsApi(
         !destination ||
         (state !== undefined && !EVENT_DELIVERY_STATES.includes(state as EventDeliveryState)) ||
         (after !== undefined && !KEY.test(after)) ||
-        (group !== null && (!isGroup(group) || state !== undefined || after !== undefined))
+        (group !== null && ((group !== 'expired' && !isGroup(group)) || state !== undefined || after !== undefined))
       )
         return refuse(response, 400, 'invalid_request');
       let rows: readonly EventDeliveryInspection[];
-      if (isGroup(group)) {
+      let sampled = false;
+      if (group === 'expired') {
+        const now = Date.now();
+        const leases = await destination.list({ state: 'leased' }, PAGE);
+        sampled = leases.length >= PAGE;
+        rows = leases.slice(0, PAGE).filter((row) => expired(row, now));
+      } else if (isGroup(group)) {
         const merged: EventDeliveryInspection[] = [];
         for (const one of GROUP_STATES.deliveries[group])
           merged.push(...(await destination.list({ state: one as EventDeliveryState }, PAGE)));
@@ -449,6 +466,7 @@ export async function consoleOperationsApi(
       } else rows = await destination.list({ ...(state ? { state: state as EventDeliveryState } : {}), ...(after ? { after } : {}) }, PAGE);
       send(response, 200, {
         ok: true,
+        ...(group === 'expired' ? { sampled } : {}),
         deliveries: rows.map((row) => ({
           eventId: row.eventId,
           ordinal: row.ordinal,

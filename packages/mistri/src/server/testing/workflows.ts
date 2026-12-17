@@ -33,6 +33,15 @@ export interface WorkflowDriverOptions {
 
 /** Controlled time, events and crashes over one workflow. Call `close` when done. */
 export async function createWorkflowDriver(options: WorkflowDriverOptions) {
+  return workflowDriverWithReceipts(options, new Map<string, unknown>());
+}
+
+/** Internal hook for the CLI simulator. The public kit keeps its in-memory receipts. */
+export async function workflowDriverWithReceipts(
+  options: WorkflowDriverOptions,
+  receipts: Pick<Map<string, unknown>, 'has' | 'get' | 'set'>,
+  interrupted?: () => void,
+) {
   const workflow = capturedWorkflows(defineWorkflows(options.workflow))[0];
   let directory: string | undefined;
   let store = options.store;
@@ -47,7 +56,6 @@ export async function createWorkflowDriver(options: WorkflowDriverOptions) {
   if (!Number.isFinite(current)) throw new Error('Invalid workflow clock start.');
   const clock = () => current;
   const executions = new Map<string, number>();
-  const receipts = new Map<string, unknown>();
   const pending = new Map<string, number>();
   let killAt: string | undefined;
   let kill: AbortController | undefined;
@@ -70,6 +78,7 @@ export async function createWorkflowDriver(options: WorkflowDriverOptions) {
           // The command committed; a crash here loses only the answer, as the real one can.
           if (killAt === request.step) {
             killAt = undefined;
+            interrupted?.();
             kill?.abort();
             await new Promise<never>(() => {});
           }

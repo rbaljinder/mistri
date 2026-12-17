@@ -294,7 +294,9 @@ that does, so expose that command without `targets: 'many'` in `api.commands`
 refusal names the node count and the largest paths and schemas
 (`api-document-size`) so you can trim exposed fields or entries from `api`.
 
-`compare-openapi` reports changes between two exported files: exit `0` when
+Both `compare-openapi` and `api client` read local JSON files up to 16 MiB each, including whitespace. The structural limits on the exported document still apply. Use a regular file rather than a symlink.
+
+`compare-openapi` checks reads and commands. Adding the first command is additive. Changing or removing one requires review and a version increase. The command reports changes between two exported files. exit `0` when
 the version requirement is met, `1` when a needed version increase is missing,
 `2` for invalid input. It is a review aid, not a compatibility proof.
 

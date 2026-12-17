@@ -795,14 +795,16 @@ GDPR/SOC2 export and offline verification.
 ```text
 mistri tenant export <tenant> [--app <dir>] --policy <file> [--out <file>] [--sign-key-env <VAR>] [--json]
                 [<db> | --db <target> | --config <path>]
-mistri tenant verify-archive <file> [--sign-key-env <VAR>] [--previous-sign-key-env <VAR>] [--json]
+mistri tenant verify-archive <file> [--against <restored.json>] [--expect-app <id>] [--expect-tenant <id>] [--sign-key-env <VAR>] [--previous-sign-key-env <VAR>] [--json]
 export collects every tenant-owned table for <tenant> in deterministic primary-key
 order, encoding each table as canonical NDJSON with per-table SHA-256 digests, a
 root manifest SHA-256, and an optional HMAC-SHA256 signature read from --sign-key-env.
 Platform-owned and global tables are never exported. verify-archive validates an
 exported archive JSON file offline against every table digest, byte length, row
 count, root hash, and optional HMAC signature (supporting dual-secret rotation via
---previous-sign-key-env). Exit codes: 0 verified or exported, 1 failed or tampered.
+--previous-sign-key-env). Use --against to verify both archives and compare
+their App, tenant, tables, row counts and digests, ignoring export time.
+Exit codes: 0 verified or exported, 1 failed, tampered or different.
 ```
 
 ## Building an App for production
@@ -1024,9 +1026,9 @@ Exit codes: 0 proposed, applied or already declared, 1 manual review, 2 usage er
 ## Previewing customer email (Preview)
 
 ```text
-mistri mail preview <app-id> --store <path|url> [--tenant <id>] [--json]
+mistri mail preview <app-id> --store <path|url> [--tenant <id>] [--limit <1-256>] [--json]
 
-Inspect up to 32 due email notices from an existing integrations store.
+Inspect 32 due notices by default, or up to 256 with --limit. Counts are for this sample.
 Set MISTRI_MAIL_STORE instead of --store to keep a URL off the command line.
 Omit --tenant for the non-tenant scope only. Outputs positions, attempts,
 repeat recipients and eligibility, without addresses, keys or bodies.
@@ -1205,7 +1207,7 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--account` | [A tenant App's first boot](#a-tenant-apps-first-boot) |
 | `--actor` | [Reading the read audit](#reading-the-read-audit) |
 | `--after` | [Reading the read audit](#reading-the-read-audit) |
-| `--against` | [Changing the schema](#changing-the-schema) |
+| `--against` | [Changing the schema](#changing-the-schema), [Verifiable tenant data portability archives](#verifiable-tenant-data-portability-archives) |
 | `--against-dir` | [Changing the schema](#changing-the-schema) |
 | `--ahead` | [A tenant App's sandboxes](#a-tenant-apps-sandboxes) |
 | `--all` | [Reading the read audit](#reading-the-read-audit) |
@@ -1265,6 +1267,8 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--env` | [Deploying an App](#deploying-an-app) |
 | `--errors` | [Watching what a --dev server did](#watching-what-a---dev-server-did) |
 | `--evals` | [Commands](#commands) |
+| `--expect-app` | [Verifiable tenant data portability archives](#verifiable-tenant-data-portability-archives) |
+| `--expect-tenant` | [Verifiable tenant data portability archives](#verifiable-tenant-data-portability-archives) |
 | `--explorer` | [Commands](#commands), [Scaffolding an App API declaration from an existing App](#scaffolding-an-app-api-declaration-from-an-existing-app) |
 | `--export` | [Options](#options), [Writing a client from an exported App API document](#writing-a-client-from-an-exported-app-api-document) |
 | `--fail-on-breaking` | [Comparing two App manifests](#comparing-two-app-manifests) |
@@ -1289,7 +1293,7 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--jobs` | [Options](#options), [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Looking at an App](#looking-at-an-app), [Grading an App](#grading-an-app), [Changing the schema](#changing-the-schema), [Starting flows on records already there](#starting-flows-on-records-already-there), [Running a job now](#running-a-job-now), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies), [A tenant App's sandboxes](#a-tenant-apps-sandboxes), [Building an App for production](#building-an-app-for-production), [Deploying an App](#deploying-an-app) |
 | `--json` | [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Grading an App](#grading-an-app), [A theme as it is worn](#a-theme-as-it-is-worn), [Changing the schema](#changing-the-schema), [Copying data between SQLite and PostgreSQL](#copying-data-between-sqlite-and-postgresql), [Checking database round-trip budgets (Server-Timing flights=N)](#checking-database-round-trip-budgets-server-timing-flightsn), [Rotating sealing keys](#rotating-sealing-keys), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies), [Verifiable tenant data portability archives](#verifiable-tenant-data-portability-archives), [Deploying an App](#deploying-an-app), [Checking deployment and environment readiness](#checking-deployment-and-environment-readiness), [Explaining access policy offline](#explaining-access-policy-offline), [Comparing two App manifests](#comparing-two-app-manifests), [Adding sign-in, approvals and notifications (Preview)](#adding-sign-in-approvals-and-notifications-preview), [Previewing customer email (Preview)](#previewing-customer-email-preview), [Simulating a workflow (Preview)](#simulating-a-workflow-preview), [Planning with built-in features (Preview)](#planning-with-built-in-features-preview), [Giving a coding agent the App skill](#giving-a-coding-agent-the-app-skill), [The project profile names an App and its modules once](#the-project-profile-names-an-app-and-its-modules-once), [Watching what a --dev server did](#watching-what-a---dev-server-did) |
 | `--light` | [Looking at an App](#looking-at-an-app) |
-| `--limit` | [Reading the read audit](#reading-the-read-audit), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies) |
+| `--limit` | [Reading the read audit](#reading-the-read-audit), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies), [Previewing customer email (Preview)](#previewing-customer-email-preview) |
 | `--live` | [Looking at an App](#looking-at-an-app), [Checking deployment and environment readiness](#checking-deployment-and-environment-readiness) |
 | `--local` | [Deploying an App](#deploying-an-app) |
 | `--locale` | [Commands](#commands) |

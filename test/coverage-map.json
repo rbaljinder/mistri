@@ -1647,6 +1647,11 @@
       "tests": [{ "file": "test/wave-5-v111-deploy-fly-k8s-verify.test.ts" }]
     },
     {
+      "id": "cli-tenant-archive-comparison",
+      "surface": ["cli: flag --expect-app", "cli: flag --expect-tenant"],
+      "tests": [{ "file": "test/tenant-archive-recovery.test.ts" }]
+    },
+    {
       "id": "cli-v112-wave-3-tenant-export",
       "surface": ["cli: flag --sign-key-env", "cli: flag --previous-sign-key-env"],
       "tests": [{ "file": "test/wave-3-v112-tenant-data-export.test.ts" }]

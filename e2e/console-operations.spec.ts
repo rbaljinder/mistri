@@ -41,7 +41,20 @@ for (const width of [1280, 390])
       await context.addCookies([{ name: cookie.slice(0, at), value: cookie.slice(at + 1), url: fixture.origin }]);
       await page.setViewportSize({ width, height: 900 });
 
+      operations.state.deliveries.push({
+        ...operations.state.deliveries[0]!,
+        eventId: 'expired-fixture',
+        state: 'leased',
+        leaseUntil: Date.now() - 1000,
+      });
       await page.goto(`${fixture.base}/operations`);
+      const inspect = page.getByRole('button', { name: 'Inspect expired leases · Deliveries' });
+      await inspect.press('Enter');
+      await expect(page.getByRole('button', { name: 'expired-fixture' })).toBeVisible({ timeout: 45_000 });
+      await page.reload();
+      await expect(page.getByRole('button', { name: 'expired-fixture' })).toBeVisible({ timeout: 45_000 });
+      await page.goBack();
+      await expect(page.getByRole('button', { name: 'restock', exact: true })).toBeVisible();
       await expect(page.getByRole('tab', { name: /^Work(?!flows)/ })).toHaveAttribute('aria-selected', 'true', { timeout: 45_000 });
       // The stream opens on what needs attention: the dead job and the dead delivery, under four figures.
       // A phone has no width for the four facets: there they are one menu, saying the same.
@@ -71,7 +84,7 @@ for (const width of [1280, 390])
       expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
 
       await page.goto(`${fixture.base}/analytics`);
-      await expect(page.getByText('Not attributed', { exact: true })).toBeVisible();
+      await expect(page.getByText('Not attributed', { exact: true })).toBeVisible({ timeout: 45_000 });
       await expect(page.getByText(/subject-a|visitor-z|secret-sku/)).toHaveCount(0);
       await shot('analytics');
       // A funnel is a view of its own, drawn as steps.

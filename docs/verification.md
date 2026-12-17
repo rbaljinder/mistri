@@ -135,6 +135,14 @@ App's typed inserts in dependency order inside one transaction. Use an
 empty destination for the selected tenant. Re-export and compare the table
 digests before admitting traffic.
 
+Compare the original and the fresh export offline. Use the App and tenant IDs you expect to restore.
+
+```sh
+mistri tenant verify-archive archive.json --against restored.json --expect-app desk --expect-tenant north --sign-key-env ARCHIVE_KEY --json
+```
+
+With a key, both signatures must verify. During rotation, add `--previous-sign-key-env OLD_ARCHIVE_KEY`. Without either key, `signatureVerified` is false and the comparison covers checksums alone. Export times may differ. A change to table membership, row count or content returns exit 1 and a table summary without record values.
+
 The collector uses one snapshot for SQLite and PostgreSQL URLs. When
 supplying a PostgreSQL query handle, use a single client in a read-only
 repeatable-read transaction. Keep external file objects and historical

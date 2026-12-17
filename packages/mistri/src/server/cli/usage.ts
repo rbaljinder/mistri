@@ -943,14 +943,16 @@ A tenant's addresses — custom domains and suite tenantDomain / customDomains:
 Verifiable tenant data portability archives — GDPR/SOC2 export and offline verification:
   mistri tenant export <tenant> [--app <dir>] --policy <file> [--out <file>] [--sign-key-env <VAR>] [--json]
                   [<db> | --db <target> | --config <path>]
-  mistri tenant verify-archive <file> [--sign-key-env <VAR>] [--previous-sign-key-env <VAR>] [--json]
+  mistri tenant verify-archive <file> [--against <restored.json>] [--expect-app <id>] [--expect-tenant <id>] [--sign-key-env <VAR>] [--previous-sign-key-env <VAR>] [--json]
   export collects every tenant-owned table for <tenant> in deterministic primary-key
   order, encoding each table as canonical NDJSON with per-table SHA-256 digests, a
   root manifest SHA-256, and an optional HMAC-SHA256 signature read from --sign-key-env.
   Platform-owned and global tables are never exported. verify-archive validates an
   exported archive JSON file offline against every table digest, byte length, row
   count, root hash, and optional HMAC signature (supporting dual-secret rotation via
-  --previous-sign-key-env). Exit codes: 0 verified or exported, 1 failed or tampered.
+  --previous-sign-key-env). Use --against to verify both archives and compare
+  their App, tenant, tables, row counts and digests, ignoring export time.
+  Exit codes: 0 verified or exported, 1 failed, tampered or different.
 
 Building an App for production — optional; an App also runs from its source:
 
@@ -1146,9 +1148,9 @@ Adding sign-in, approvals and notifications (Preview):
 
 Previewing customer email (Preview):
 
-  mistri mail preview <app-id> --store <path|url> [--tenant <id>] [--json]
+  mistri mail preview <app-id> --store <path|url> [--tenant <id>] [--limit <1-256>] [--json]
 
-  Inspect up to 32 due email notices from an existing integrations store.
+  Inspect 32 due notices by default, or up to 256 with --limit. Counts are for this sample.
   Set MISTRI_MAIL_STORE instead of --store to keep a URL off the command line.
   Omit --tenant for the non-tenant scope only. Outputs positions, attempts,
   repeat recipients and eligibility, without addresses, keys or bodies.

@@ -198,7 +198,7 @@ mistri new --api <name> [<dir>]
                               an App that is only an API: a resource, a command,
                               its event, tokens and MCP; no pages
 mistri suite <suite.json>     serve a local suite with per-App configuration
-mistri mail preview <app-id> --store <path|url> [--tenant <id>] [--json]
+mistri mail preview <app-id> --store <path|url> [--tenant <id>] [--limit <1-256>] [--json]
                               explain eligibility of due contact email without sending (Preview)
 mistri simulate <module.ts> --workflow <export> --scenario <file.json> [--json]
                               run a trusted workflow with a simulated clock and fixture results (Preview)
@@ -827,13 +827,16 @@ has none. --operator names who ran it on the receipt (default: your login).
 Exit codes: 1 could not run.
 
 mistri tenant export <tenant> --app <dir> --policy <file> --config <file> [--out <file>] [--sign-key-env <VAR>] [--json]
-mistri tenant verify-archive <file> [--sign-key-env <VAR>] [--previous-sign-key-env <VAR>] [--json]
+mistri tenant verify-archive <file> [--against <restored.json>] [--expect-app <id>] [--expect-tenant <id>] [--sign-key-env <VAR>] [--previous-sign-key-env <VAR>] [--json]
 Verifiable GDPR and data-portability export for a single tenant. export collects
 every tenant-owned table into canonical NDJSON with per-table and root SHA-256
 digests (and optional HMAC-SHA256 signing from --sign-key-env). verify-archive
 checks every table digest, the manifest root hash, and the HMAC signature
 offline (supporting dual-secret rotation via --previous-sign-key-env).
-Exit codes: 0 valid/exported, 1 invalid/failed.
+Use --against to verify both archives and compare table counts and digests
+for the same App and tenant. Export times can differ. Pin the expected scope
+with --expect-app and --expect-tenant. Supply --sign-key-env to require signatures.
+Exit codes: 0 valid/exported, 1 invalid/failed or different.
 
 mistri tenant init [<tenant>...] [--app <dir>] --policy <file> --suite <suite.json> [--subdomain <label>]
 mistri tenant host list [<tenant>] [--app <dir>] --policy <file>

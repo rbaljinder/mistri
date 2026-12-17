@@ -128,6 +128,64 @@ Replace `--dry-run` with `--apply <review>` and keep the other arguments. All of
 
 Verify the columns with `mistri check` on the trusted project. Check `mistri migrate stores status` and provision a missing inbox with `mistri migrate stores up` on the intended database. Test a manager, an ordinary reader, a retry and a failed commit on disposable data.
 
+For an inline App with a plain read-only role named `reader` and a separate reviewer, the approval preview includes `tests/approval.test.ts`. Give it a disposable SQLite fixture with just one pending record. When using `--to`, set that column to `reader@example.test` and provision an empty inbox. Run `node --test tests/approval.test.ts`. The test works on a copy and verifies that the reader cannot approve, the reviewer can approve once, and the notice goes to the reader alone.
+
+### Try an expense approval locally
+
+Use an empty directory in a trusted project with Node 24 and `@mistriwork/mistri` installed. Here `mistri` means the local CLI (`npx mistri`). No mail service is needed. The requester has only the reader role. Keep that account separate from the manager. A role grant alone cannot enforce separation of duties for a person holding both roles.
+
+Save this as `app.json`.
+
+```json
+{
+  "name": "Expense claims",
+  "id": "claims",
+  "connection": "claims",
+  "auth": {
+    "providers": ["email"],
+    "roles": { "admin": { "read": true }, "manager": { "read": true }, "reader": { "read": true } }
+  },
+  "resources": { "claim": { "access": "write" } },
+  "views": { "claims": { "kind": "list", "from": "claim" } },
+  "home": "claims",
+  "nav": ["claims"]
+}
+```
+
+Point `mistri.json` at a disposable SQLite file.
+
+```json
+{ "connections": [{ "name": "claims", "url": "claims.db", "writable": true }] }
+```
+
+Save the fixture as `seed.mjs`.
+
+```js
+import { DatabaseSync } from 'node:sqlite';
+const db = new DatabaseSync('claims.db');
+db.exec("CREATE TABLE IF NOT EXISTS claim(id INTEGER PRIMARY KEY, status TEXT NOT NULL, requester TEXT NOT NULL)");
+db.exec("INSERT OR IGNORE INTO claim VALUES(1, 'pending', 'reader@example.test')");
+db.close();
+```
+
+```sh
+node seed.mjs
+mistri plan "approval and inbox notifications" --app . --json
+mistri add approvals --app . --resource claim --role manager --to requester --dry-run --json
+```
+
+Inspect the action, manager grant, recipient and generated test. If they match your intent, replace `REVIEW` with the preview's `review` value.
+
+```sh
+mistri add approvals --app . --resource claim --role manager --to requester --apply REVIEW --json
+mistri migrate stores up --app . --config mistri.json
+node --test tests/approval.test.ts
+```
+
+Open `tests/approval.test.ts` and follow the calls to `/api/inbox`. Both accounts start with an empty inbox. The reader gets a 403 when attempting approval. After the manager approves and retries, the reader sees one notice and the manager sees none. Run the test again to check the same result on a fresh copy. Reapplying the reviewed change reports `existing` and preserves the files.
+
+One action handles this decision. For a reminder after two days that should stop when an approval event arrives, use a [workflow](/docs/workflows/).
+
 ### A record's states: machine
 
 ```ts title="examples/apps/lintel/resources.ts"

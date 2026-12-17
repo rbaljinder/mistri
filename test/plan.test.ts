@@ -36,6 +36,32 @@ test('the versioned catalog has unique ids, reachable guides and discoverable te
   }
 });
 
+test('inbox intent stays separate from email and points to the reviewed generator', () => {
+  assert.deepEqual(ids('inbox notifications'), ['inbox']);
+  assert.deepEqual(ids('customer email'), ['email']);
+  assert.deepEqual(ids('inbox notifications and customer email'), ['inbox', 'email']);
+  const plan = planCapabilities('approval and inbox notifications');
+  assert.ok(plan.nextSteps?.some((step) => step.argv.join(' ') === 'mistri add --help'));
+  assert.match(renderPlan(plan), /pending-to-approved/);
+  assert.doesNotMatch(renderPlan(plan), /mail preview/);
+});
+test('the planner identifies an existing inbox rule without assuming email delivery', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'mistri-inbox-plan-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(
+    join(dir, 'app.json'),
+    JSON.stringify({
+      name: 'Claims',
+      resources: { claim: { access: 'write', notify: [{ on: 'insert', to: 'requester', title: 'Request' }] } },
+      auth: { providers: ['email'], roles: { reader: { read: true } } },
+      views: { claims: { kind: 'list', from: 'claim' } },
+      home: 'claims',
+    }),
+  );
+  const { loadApp } = await import('../packages/mistri/src/server/app/apps.js');
+  const result = planCapabilities('inbox notifications', await loadApp(dir));
+  assert.equal(result.matches[0]?.declared, 'resource inbox notification');
+});
 test('an agent finds the existing batch eligibility check', () => {
   assert.match(renderPlan(planCapabilities('Preview customer notices and opt-outs')), /mistri mail preview/);
 });

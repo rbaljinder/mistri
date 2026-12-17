@@ -403,6 +403,22 @@ export function narrowApiOpenApi(document: unknown, operationIds: readonly strin
 export function compareApiOpenApiDocuments(previous: unknown, current: unknown) {
   const before = splitApiOpenApi(previous),
     after = splitApiOpenApi(current);
+  // Read references are checked by the read comparator. Check the command
+  // half too, after snapshot() has bounded tree depth and node count.
+  for (const { commands } of [before, after]) {
+    function validateReferences(value: unknown): void {
+      if (!value || typeof value !== 'object') return;
+      if (
+        '$ref' in value &&
+        (typeof value.$ref !== 'string' ||
+          !value.$ref.startsWith('#/components/schemas/') ||
+          !Object.hasOwn(commands.schemas, value.$ref.slice('#/components/schemas/'.length)))
+      )
+        refuse();
+      for (const child of Object.values(value)) validateReferences(child);
+    }
+    validateReferences(commands);
+  }
   const read = compareApiReadSpecs(before.read, after.read);
   const findings: Array<Readonly<{ path: string; change: string; classification: 'additive' | 'review-required' }>> = [...read.findings];
   const add = (path: string, change: string, classification: 'additive' | 'review-required') =>

@@ -183,6 +183,17 @@ test('queue timing separates expired leases, due work and future runs within eac
   assert.doesNotMatch(JSON.stringify({ jobs, deliveries }), /restock|evt-1|past-due-job-key/);
   for (let i = 0; i < 50; i++) state.deliveries.push({ ...state.deliveries[0]!, state: 'pending', nextAt: now + 60000 });
   assert.equal((await read('depot')).deliveries.timing.sampled, true);
+  const path = '/api/console/operations/depot/deliveries?destination=webhook:warehouse&group=expired';
+  const expired = (await f.call(path)).json();
+  assert.equal(expired.deliveries.length, 1);
+  assert.equal(expired.sampled, false);
+  for (let i = 0; i < 48; i++) state.deliveries.push({ ...state.deliveries[0]!, eventId: 'due-' + i, state: 'leased', leaseUntil: now });
+  const partial = (await f.call(path)).json();
+  assert.equal(partial.sampled, true);
+  assert.equal(partial.deliveries.length, 48);
+  assert.equal((await f.call(path.replace('depot', 'ledger'))).response.status, 403);
+  assert.equal((await f.call(path + '&state=leased')).response.status, 400);
+  assert.deepEqual((await f.call('/api/console/operations/depot/jobs?group=expired')).json().jobs, []);
   const ledger = await read('ledger');
   assert.equal(ledger.deliveries, undefined);
   assert.deepEqual(ledger.jobs.timing, { due: 0, oldestWaitMs: 0, expiredLeases: 0, sampled: false });

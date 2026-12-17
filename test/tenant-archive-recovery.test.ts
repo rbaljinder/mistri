@@ -1,6 +1,10 @@
 /** A signed tenant data export restored into a separately provisioned App.
  * The restore SQL belongs to this App. The archive contains no schema, users or platform grants. */
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { scratch } from './support/scratch.js';
+import { runTenantCommand } from '../packages/mistri/src/server/cli/tenantCommand.js';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { TENANT_HTTP_HEADERS as headers, type TenantContextReply } from '../packages/mistri/src/shared/tenantContext.js';
@@ -23,6 +27,49 @@ const attachmentSchema = (type: 'BLOB' | 'bytea') => `
 const bytes = Buffer.from([0, 1, 254, 255]);
 const checkpoint = { app: appId, tenantId, ownership, signingSecret: key, exportedAt: '2026-06-01T00:00:00.000Z' };
 
+function compareArchives(dir: string) {
+  const source = join(dir, 'original.json'),
+    target = join(dir, 'target.json');
+  return async (before: TenantArchive, after: TenantArchive, ...flags: string[]) => {
+    writeFileSync(source, JSON.stringify(before));
+    writeFileSync(target, JSON.stringify(after));
+    let report = '';
+    const status = await runTenantCommand(['verify-archive', source, '--against', target, '--json', ...flags], (line) => (report += line));
+    assert.doesNotMatch(report, /Restored lead|PRIVATE_VALUE|synthetic-archive-key/);
+    const result = JSON.parse(report);
+    assert.equal(result.ok, status === 0);
+    return result;
+  };
+}
+test('offline comparison reports only verified table differences and enforces identity and rotation', async (t) => {
+  const compare = compareArchives(scratch(t, 'mistri-compare-').directory);
+  const before = await exportNorth();
+  const make = (tenant = tenantId, signingSecret?: string) =>
+    buildTenantArchive({ app: appId, tenant, signingSecret, tables: [{ name: 'lead', rows: [{ name: 'PRIVATE_VALUE' }] }] });
+  const changed = make(tenantId, 'rotated-test-key');
+  const flags = ['--sign-key-env', 'MISTRI_TEST_COMPARE_NEW', '--previous-sign-key-env', 'MISTRI_TEST_COMPARE_OLD'];
+  process.env.MISTRI_TEST_COMPARE_NEW = 'rotated-test-key';
+  process.env.MISTRI_TEST_COMPARE_OLD = key;
+  t.after(() => {
+    delete process.env.MISTRI_TEST_COMPARE_NEW;
+    delete process.env.MISTRI_TEST_COMPARE_OLD;
+  });
+  const compared = await compare(before, changed, ...flags);
+  assert.equal(compared.signatureVerified, true);
+  assert.deepEqual(
+    compared.differences.map((d: { table: string; change: string }) => [d.table, d.change]),
+    [
+      ['attachment', 'missing'],
+      ['lead', 'changed'],
+    ],
+  );
+  assert.equal((await compare(before, make(), ...flags)).ok, false);
+  assert.equal((await compare(before, before, '--expect-app', 'wrong')).ok, false);
+  assert.equal((await compare(before, before, '--expect-tenant', 'south')).ok, false);
+  assert.equal((await compare(before, make('south'))).ok, false);
+  assert.equal((await compare(before, { ...before, files: { ...before.files, lead: 'PRIVATE_VALUE' } })).ok, false);
+  assert.equal((await compare(before, before)).signatureVerified, false);
+});
 async function exportNorth() {
   const db = new DatabaseSync(':memory:');
   try {
@@ -136,6 +183,14 @@ for (const { dialect, skip } of TENANT_DIALECTS) {
     await restore(f, archive);
     const restored = await collectTenantArchive({ ...checkpoint, source: dialect === 'sqlite' ? { path: f.path } : { url: f.url } });
     assert.deepEqual(restored, archive);
+    const newer = await collectTenantArchive({
+      ...checkpoint,
+      exportedAt: '2026-06-02T00:00:00.000Z',
+      source: dialect === 'sqlite' ? { path: f.path } : { url: f.url },
+    });
+    const compare = compareArchives(scratch(t, 'mistri-restored-').directory);
+    const compared = await compare(archive, newer, '--expect-app', appId, '--expect-tenant', tenantId);
+    assert.deepEqual(compared, { ok: true, signatureVerified: false, differences: [] });
     const [file] = await f.rows(
       'SELECT data FROM attachment JOIN lead ON lead.id=attachment.lead_id AND lead.tenant_id=attachment.tenant_id',
     );

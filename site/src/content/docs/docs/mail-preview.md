@@ -14,7 +14,7 @@ mistri mail preview desk --store ./desk.db
 mistri mail preview desk --store ./desk.db --tenant north --json
 ```
 
-For PostgreSQL, set `MISTRI_MAIL_STORE` to the database URL and omit `--store`. The preview reads up to 32 due contact emails in one scope. Omitting `--tenant` selects only the non-tenant scope. It never leases or sends mail. A live worker can still deliver while you inspect the queue.
+For PostgreSQL, set `MISTRI_MAIL_STORE` to the database URL and omit `--store`. The preview reads up to 32 due contact emails in one scope by default. Use `--limit 128` for a larger sample, up to 256. The JSON fields `at` (Unix milliseconds), `totals` (counts by decision) and `hasMore` describe this reading. The preview applies the limits in queue order across the entire sample. Omitting `--tenant` selects only the non-tenant scope. It never leases or sends mail. A live worker can still deliver while you inspect the queue.
 
 ## Read the report
 

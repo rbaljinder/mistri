@@ -4,7 +4,9 @@ import { Socket } from 'node:net';
 import dgram from 'node:dgram';
 import { pathToFileURL } from 'node:url';
 import { openSqliteWorkflowStore } from '../../adapters/workflows/workflowStore.js';
-import { createWorkflowDriver } from '../testing/workflows.js';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { parseEventPayload } from '../commands/businessEvents.js';
+import { workflowDriverWithReceipts } from '../testing/workflows.js';
 import { capturedWorkflows, defineWorkflows, WORKFLOW_APPROVAL_SIGNAL } from '../workflows/workflowModule.js';
 import type { Frame, Simulation } from './simulateCommand.js';
 
@@ -35,13 +37,35 @@ async function run(input: Simulation) {
   try {
     const commands = fixtures(input.commands, '');
     const calls = fixtures(input.calls, 'call:');
-    const driver = await createWorkflowDriver({
-      workflow: workflows,
-      store,
-      start: input.time,
-      commands,
-      calls,
-    });
+    // Persist fixture results separately from workflow history. Losing the
+    // workflow acknowledgement must not lose the simulated command's receipt.
+    const file = input.database + '.receipts';
+    const receipts = new Map<string, unknown>(input.restart ? JSON.parse(readFileSync(file, 'utf8')) : []);
+    const save = () => writeFileSync(file, JSON.stringify([...receipts]), { mode: 0o600 });
+    if (!input.restart) save();
+    let interrupted = false;
+    const driver = await workflowDriverWithReceipts(
+      {
+        workflow: workflows,
+        store,
+        start: input.time,
+        commands,
+        calls,
+      },
+      {
+        has: (key) => receipts.has(key),
+        get: (key) => receipts.get(key),
+        set(key, value) {
+          receipts.set(key, value);
+          save();
+          return receipts;
+        },
+      },
+      () => {
+        interrupted = true;
+      },
+    );
+    if (input.interruptAfter) driver.killDuring(input.interruptAfter);
     const frames: Frame[] = [];
     async function snapshot(action: string) {
       if (attempted) throw Error();
@@ -57,7 +81,14 @@ async function run(input: Simulation) {
     } else await driver.emit(event, input.event);
     let instance = await snapshot(input.restart ? 'restart' : 'start');
     for (const step of input.steps) {
-      if ('advance' in step) {
+      if (interrupted) throw Error();
+      if ('emit' in step) {
+        const { name, version, id, payload } = step.emit;
+        const fact = workflow.events.get(name + '@' + version);
+        if (!fact || fact === event || name === WORKFLOW_APPROVAL_SIGNAL) throw Error();
+        parseEventPayload(fact, JSON.stringify(payload));
+        await driver.emit(fact, payload, id);
+      } else if ('advance' in step) {
         if (!Number.isFinite(new Date(driver.now() + step.advance).getTime())) throw Error();
         await driver.advance(step.advance);
       } else if ('retry' in step) {
@@ -76,6 +107,7 @@ async function run(input: Simulation) {
       }
       instance = await snapshot(Object.keys(step)[0]);
     }
+    if (input.interruptAfter && !interrupted) throw Error();
     return frames;
   } finally {
     await store.close();

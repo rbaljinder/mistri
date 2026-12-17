@@ -174,16 +174,7 @@ test('rebuilds the v1.15.7 Tick source and reads existing records through the ne
   // Schema from examples/databases/tick/seed.mjs at v1.15.7.
   const db = new DatabaseSync(file);
   try {
-    db.exec(`
-      CREATE TABLE task (
-        id INTEGER PRIMARY KEY,
-        name TEXT NOT NULL CHECK (length(trim(name)) > 0),
-        completed BOOLEAN NOT NULL DEFAULT 0 CHECK (completed IN (0, 1)),
-        due_on DATE,
-        position REAL
-      );
-      INSERT INTO task VALUES (1, 'Existing task', 0, '2001-01-01', 1024), (2, 'Finished task', 1, '2001-01-01', 2048);
-    `);
+    db.exec(readFileSync('test/fixtures/releases/1.15.7/tick.sql', 'utf8'));
   } finally {
     db.close();
   }
