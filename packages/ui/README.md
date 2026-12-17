@@ -61,6 +61,11 @@ Carousel, Resizable, ScrollArea, Pagination, Drawer), and `label` is only ever
 text drawn on the page. A Field's `optional` is the word drawn beside the label
 of a field that is not required.
 
+For a right-to-left carousel, set `dir="rtl"` on the page or a parent element.
+The chevrons and arrow keys follow the reading direction. Home and End always
+select the first and last slides. At viewport widths of 30rem or less, use the
+slide indicators below the content. They wrap to keep each target reachable.
+
 ## The behaviors
 
 `@mistriwork/ui/behaviors/index.js` is what a component of your own is built on

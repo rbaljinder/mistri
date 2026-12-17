@@ -114,8 +114,14 @@ function DefaultCarousel({ slides, index, defaultIndex = 0, onIndexChange, ariaL
     const target = event.target as Element | null;
     const control = target?.closest?.('[data-part="carousel-control"]');
     if (target !== region.current && !(control && control.closest('[data-slot="carousel"]') === region.current)) return;
-    const to = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: last }[event.key];
-    if (to === undefined) return;
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+    let to: number;
+    if (event.key === 'Home') to = 0;
+    else if (event.key === 'End') to = last;
+    else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      const forward = getComputedStyle(event.currentTarget).direction === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
+      to = at + (event.key === forward ? 1 : -1);
+    } else return;
     event.preventDefault();
     go(to, event);
   };
@@ -161,7 +167,10 @@ function DefaultCarousel({ slides, index, defaultIndex = 0, onIndexChange, ariaL
           <span data-slot="visually-hidden">{words.previous}</span>
         </button>
         <div data-slot="carousel-viewport" style={{ overflow: 'hidden', minWidth: 0 }}>
-          <div data-slot="carousel-content" style={{ display: 'flex', gap: 0, transform: `translateX(-${at * 100}%)` }}>
+          <div
+            data-slot="carousel-content"
+            style={{ display: 'flex', gap: 0, transform: `translateX(calc(${at * 100}% * var(--carousel-step, -1)))` }}
+          >
             {slides.map((slide, place) => (
               <div
                 key={place}

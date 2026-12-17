@@ -6,6 +6,7 @@
 /** @jsxRuntime automatic */
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Button } from '../../packages/ui/src/Button.tsx';
+import { Carousel } from '../../packages/ui/src/Carousel.tsx';
 import { DateField, type DateFieldWords } from '../../packages/ui/src/DateField.tsx';
 import { Field } from '../../packages/ui/src/Field.tsx';
 import { Icon, registerIcons } from '../../packages/ui/src/Icon.tsx';
@@ -232,6 +233,7 @@ if (process.argv.includes('--surfaces')) {
           {(control) => <input {...control} data-slot="input" />}
         </Field>
         <Icon name="check" />
+        <Carousel defaultIndex={2} slides={Array.from({ length: 14 }, (_, i) => ({ children: 'Photo ' + (i + 1) }))} />
         <DateField
           id="due"
           ariaLabel="Due"

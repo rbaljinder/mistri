@@ -6,6 +6,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import type { BrowserContext } from '@playwright/test';
 import { expect, test } from './support/harness';
 
 const ORIGIN = 'http://ui.test';
@@ -13,23 +14,28 @@ const ORIGIN = 'http://ui.test';
 /* The primitives, as React renders them (support/uiMarkup.tsx). */
 const markup = execFileSync(resolve('node_modules/.bin/tsx'), ['e2e/support/uiMarkup.tsx'], { encoding: 'utf8' });
 
+async function standalonePage(context: BrowserContext) {
+  await context.route(`${ORIGIN}/**`, (route) => {
+    const name = new URL(route.request().url()).pathname.slice(1);
+    /* style.css and every sheet it imports, each from its own place in the package: the controls' dress is a
+         folder of them (controls.css). */
+    if (name.endsWith('.css') && existsSync(resolve('packages/ui/src', name)))
+      return route.fulfill({ contentType: 'text/css', body: readFileSync(resolve('packages/ui/src', name), 'utf8') });
+    return route.fulfill({
+      contentType: 'text/html',
+      /* The page's own rule, in no layer, at less specificity than the compact size it overrides. */
+      body: `<!doctype html><html><head><link rel="stylesheet" href="/style.css"><style>[data-host] { min-height: 50px; }</style></head><body>${markup}</body></html>`,
+    });
+  });
+  const page = await context.newPage();
+  await page.goto(`${ORIGIN}/`);
+  return page;
+}
+
 test('a page drawn with @mistriwork/ui alone wears its stylesheet, under any rule of its own', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 800, height: 600 } });
   try {
-    await context.route(`${ORIGIN}/**`, (route) => {
-      const name = new URL(route.request().url()).pathname.slice(1);
-      /* style.css and every sheet it imports, each from its own place in the package: the controls' dress is a
-         folder of them (controls.css). */
-      if (name.endsWith('.css') && existsSync(resolve('packages/ui/src', name)))
-        return route.fulfill({ contentType: 'text/css', body: readFileSync(resolve('packages/ui/src', name), 'utf8') });
-      return route.fulfill({
-        contentType: 'text/html',
-        /* The page's own rule, in no layer, at less specificity than the compact size it overrides. */
-        body: `<!doctype html><html><head><link rel="stylesheet" href="/style.css"><style>[data-host] { min-height: 50px; }</style></head><body>${markup}</body></html>`,
-      });
-    });
-    const page = await context.newPage();
-    await page.goto(`${ORIGIN}/`);
+    const page = await standalonePage(context);
     const style = (selector: string, property: string) =>
       page
         .locator(selector)
@@ -62,6 +68,41 @@ test('a page drawn with @mistriwork/ui alone wears its stylesheet, under any rul
     expect(await style('[data-slot="date-field"]', 'border-top-width')).toBe('1px');
     expect(await style('[data-slot="date-field"] > [data-slot="input"]', 'border-top-width')).toBe('0px');
     expect(await style('[data-slot="date-field-hint"]', 'position')).toBe('absolute');
+  } finally {
+    await context.close();
+  }
+});
+
+test('the carousel keeps its active slide visible in both directions and wraps touch targets on phones', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 800, height: 600 }, hasTouch: true, reducedMotion: 'reduce' });
+  try {
+    const page = await standalonePage(context);
+    const carousel = page.locator('[data-slot="carousel"]');
+    const viewport = carousel.locator('[data-slot="carousel-viewport"]');
+    const active = carousel.locator('[data-slot="carousel-item"][data-active]');
+    const next = carousel.locator('[data-slot="carousel-next"]');
+    await expect(active).toHaveText('Photo 3');
+    for (const dir of ['ltr', 'rtl']) {
+      await page.evaluate((dir) => (document.documentElement.dir = dir), dir);
+      await expect(next).toBeVisible();
+      expect(await active.boundingBox()).toEqual(await viewport.boundingBox());
+      const arrow = await next.boundingBox();
+      const slide = await viewport.boundingBox();
+      expect(dir === 'rtl' ? arrow!.x < slide!.x : arrow!.x > slide!.x).toBe(true);
+    }
+    await page.setViewportSize({ width: 320, height: 640 });
+    await expect(next).toBeHidden();
+    await expect(carousel.locator('[data-slot="carousel-previous"]')).toBeHidden();
+    expect(await active.boundingBox()).toEqual(await viewport.boundingBox());
+    const dots = carousel.locator('[data-slot="carousel-indicator"]');
+    await expect(dots).toHaveCount(14);
+    for (const dot of await dots.all()) {
+      const box = await dot.boundingBox();
+      expect(box!.width).toBeGreaterThanOrEqual(44);
+      expect(box!.height).toBeGreaterThanOrEqual(44);
+      expect(box!.x).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(320);
+    }
   } finally {
     await context.close();
   }

@@ -257,35 +257,59 @@
   [data-slot='carousel-indicator-group'] {
     display: flex;
     justify-content: center;
-    gap: var(--m-space-2h);
+    flex-wrap: wrap;
+    gap: 0;
   }
 
+  /* Keep the hit area fixed as the selected dot grows. Long rows wrap without shrinking the targets. */
   [data-slot='carousel-indicator'] {
-    width: 0.4375rem;
-    height: 0.4375rem;
-    min-width: 0;
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: var(--m-space-6);
+    height: var(--m-space-6);
     padding: 0;
     border: 0;
     border-radius: 999px;
-    background: var(--m-line-strong);
+    background: transparent;
     cursor: pointer;
-    transition:
-      width var(--m-fast),
-      background-color var(--m-fast);
 
-    &[data-selected] {
+    @media (pointer: coarse) {
+      width: 2.75rem;
+      height: 2.75rem;
+    }
+
+    &::after {
+      content: '';
+      position: static;
+      width: 0.4375rem;
+      height: 0.4375rem;
+      border-radius: inherit;
+      background: var(--m-ink-muted);
+
+      @media (prefers-reduced-motion: no-preference) {
+        transition: width var(--m-fast), background-color var(--m-fast);
+      }
+
+      @media (forced-colors: active) {
+        forced-color-adjust: none;
+        background: ButtonText;
+      }
+    }
+
+    &[data-selected]::after {
       width: 1.25rem;
       background: var(--m-ink);
+
+      @media (forced-colors: active) {
+        background: Highlight;
+      }
     }
   }
 
   @media (max-width: 30rem) {
     [data-slot='carousel-stage'] {
       grid-template-columns: minmax(0, 1fr);
-    }
-
-    :is([data-slot='carousel-previous'], [data-slot='carousel-next']) {
-      display: none;
     }
   }
 
