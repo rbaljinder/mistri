@@ -4,7 +4,8 @@
  * @mistriwork/engine at its own version, which the registry may not have yet, so every one is installed from the files. */
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { cp, mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { access, cp, mkdir, mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
@@ -41,6 +42,14 @@ try {
     ],
     options,
   );
+  // Rebuild the released source with just the packages an App author receives.
+  const release = new URL('../test/fixtures/releases/1.15.7/', import.meta.url);
+  const source = (await readFile(new URL('tick.ts.txt', release), 'utf8')).replaceAll('\r\n', '\n');
+  assert.equal(createHash('sha256').update(source).digest('hex'), '760da0f02bb61dd973595cc09c2b52b733dd7f35cd9f12f4e592aedbdfd350cf');
+  await access(join(directory, 'node_modules/@mistriwork/mistri/schema/app.mjs'));
+  await mkdir(join(directory, 'old-tick'));
+  await writeFile(join(directory, 'old-tick/app.ts'), source);
+  await cp(new URL('tick.sql', release), join(directory, 'tick.sql'));
   await writeFile(
     join(directory, 'consumer.ts'),
     `
@@ -85,7 +94,8 @@ void check;
     join(directory, 'smoke.mjs'),
     `
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createTestWorkspace, startTestApp, validateTestApp, defineService, startService } from '@mistriwork/mistri/testing';
@@ -94,6 +104,22 @@ await assert.rejects(import('@mistriwork/mistri/src/server/testing/host.js'), er
 // Exercise a real commands.ts against the packed SDK, outside the workspace.
 assert.equal((await validateTestApp('loaner-desk')).id, 'loaner-desk');
 await using workspace = await createTestWorkspace();
+const tick = await workspace.database('tick.db', db => db.exec(readFileSync('tick.sql', 'utf8')));
+writeFileSync('tick.json', JSON.stringify({ connections: [{ name: 'tick', url: tick, writable: true }] }));
+const build = execFileSync(process.execPath, [
+  'node_modules/@mistriwork/mistri/dist/server/index.js', 'build', '--app', 'old-tick', '--config', 'tick.json', '--out', 'built-tick'
+], { encoding: 'utf8', timeout: 60000 });
+assert.match(build, /typecheck: passed/);
+const upgraded = await startTestApp({ workspace, directory: 'built-tick', database: tick });
+const client = upgraded.client();
+assert.equal((await client.request('/readyz')).status, 200);
+const view = { id: 'tasks', name: 'Tasks', base: 'task', columns: ['id', 'name', 'is_overdue'].map(path => ({ path })) };
+const response = await client.request('/api/view/run', { method: 'POST', json: { app: 'tick', view } });
+assert.equal(response.status, 200);
+const { rows } = await response.json();
+assert.deepEqual(rows.sort((a, b) => a.id - b.id).map(row => [row.id, row.name, row.is_overdue]),
+  [[1, 'Existing task', 1], [2, 'Finished task', 0]]);
+console.log('Installed CLI rebuilt v1.15.7 Tick and read its existing tasks.');
 const database = await workspace.database('business.db', db => db.exec('CREATE TABLE note(id INTEGER PRIMARY KEY, body TEXT)'));
 await workspace.write('app/app.json', { id: 'installed-notes', name: 'Installed notes', resources: { note: {} }, views: { notes: { kind: 'list', from: 'note' } }, home: 'notes', nav: ['notes'] });
 assert.equal((await validateTestApp(workspace.path('app'))).id, 'installed-notes');
@@ -157,6 +183,7 @@ export const review = defineWorkflow({
     [[], [], ['notifyStaff']],
   );
   const result = await run(process.execPath, ['smoke.mjs'], options);
+  assert.equal(await readFile(join(directory, 'old-tick/app.ts'), 'utf8'), source);
   process.stdout.write(result.stdout);
   await rm(directory, { recursive: true, force: true });
 } catch (error) {

@@ -1,7 +1,7 @@
 /** Exercise the reviewed action and its inbox rule through the real App. */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
@@ -174,3 +174,57 @@ test(
     }
   },
 );
+
+// Exercise the guide's literal files and commands, with the checkout providing the CLI and public testing kit.
+test('the expense walkthrough applies once and its generated test passes twice on copies', { timeout: 180000 }, (t) => {
+  const dir = mkdtempSync(join(process.cwd(), 'test', '.approval-walk-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const guide = readFileSync('site/src/content/docs/docs/actions.md', 'utf8')
+    .split('### Try an expense approval locally')[1]!
+    .split('\n### ')[0]!;
+  const blocks = [...guide.matchAll(/```(?:json|js|sh)\n([\s\S]*?)\n```/g)].map((match) => match[1]!);
+  assert.equal(blocks.length, 5);
+  for (const [i, name] of ['app.json', 'mistri.json', 'seed.mjs'].entries()) writeFileSync(join(dir, name), blocks[i]!);
+  const run = (command: string) => {
+    assert.ok(guide.includes('\n' + command + '\n'));
+    const [bin, ...args] = command.match(/"[^"]+"|\S+/g)!.map((arg) => arg.replaceAll('"', ''));
+    const result = spawnSync(
+      process.execPath,
+      [
+        '--import',
+        import.meta.resolve('tsx'),
+        ...(bin === 'mistri' ? [entryFor([])] : []),
+        ...args.map((arg) => (arg === 'REVIEW' ? review : arg)),
+      ],
+      {
+        cwd: dir,
+        encoding: 'utf8',
+        timeout: 60000,
+        env: {
+          ...process.env,
+          NODE_TEST_CONTEXT: undefined,
+          TSX_TSCONFIG_PATH: join(process.cwd(), 'tsconfig.json'),
+          MISTRI_TEST_CONFIG: join(dir, 'mistri.json'),
+        },
+      },
+    );
+    assert.equal(result.status, 0, result.stderr + result.stdout);
+    return result.stdout;
+  };
+  let review = '';
+  run('node seed.mjs');
+  const plan = run('mistri plan "approval and inbox notifications" --app . --json');
+  assert.match(plan, /inbox/);
+  const add = 'mistri add approvals --app . --resource claim --role manager --to requester';
+  const preview = JSON.parse(run(add + ' --dry-run --json'));
+  assert.equal(preview.status, 'proposed');
+  review = preview.review;
+  for (const expected of ['applied', 'existing']) {
+    assert.equal(JSON.parse(run(add + ' --apply REVIEW --json')).status, expected);
+    run('mistri migrate stores up --app . --config mistri.json');
+    const file = join(dir, 'claims.db');
+    const before = readFileSync(file);
+    assert.match(run('node --test tests/approval.test.ts'), /only the reviewer can approve/);
+    assert.deepEqual(readFileSync(file), before);
+  }
+});
