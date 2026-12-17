@@ -30,6 +30,7 @@ const app = (granted: boolean) => ({
 });
 const suggestion: FieldSuggestion = {
   id: 'dec-1',
+  proposal: 'proposal-dec-1',
   decision: 'route',
   field: 'assignee',
   command: 'assign',

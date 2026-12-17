@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import type { TableMeta } from '../../packages/engine/src/shared/schema.js';
 import type { SlotProps } from '../../packages/kit/src/client/components/pageContext.js';
-import type { HttpViewDefinition } from '../../packages/engine/src/shared/resourceHttp.js';
+import type { HttpBreakdownDefinition, HttpViewDefinition } from '../../packages/engine/src/shared/resourceHttp.js';
 import { ListSection } from '../../packages/kit/src/client/components/PageRelated.js';
 import { applicationFixture } from '../mocks/core.js';
 
@@ -72,13 +72,11 @@ const props: SlotProps = {
     view: { id: 'account-invoices', name: 'Invoices', base: 'invoice', columns: section.columns.map((path) => ({ path })) },
   },
 };
-/* The footer's sums: one aggregate row, as the server answers a totals view. */
-const totalsView: HttpViewDefinition = {
-  id: 'account-invoices:totals',
-  name: 'Invoices totals',
-  base: 'account',
-  columns: [{ path: 'id' }],
-  aggregates: [{ fn: 'sum', via: 'invoice.account_id', column: 'amount', alias: 'total_0' }],
+const totals: HttpBreakdownDefinition = {
+  base: 'invoice',
+  by: [],
+  measures: [{ fn: 'sum', path: 'amount', alias: 'total_0' }],
+  limit: 1,
 };
 async function setup(empty = false, matched = rows.length) {
   await applicationFixture({
@@ -100,38 +98,24 @@ async function setup(empty = false, matched = rows.length) {
       },
     },
     answer: {
-      '/api/view/run': ({ view }: { view: HttpViewDefinition }) =>
-        view.aggregates?.length
-          ? {
-              view,
-              columns: ['id', 'total_0'],
-              rows: [{ id: 1, total_0: 48_615 }],
-              total: 1,
-              more: false,
-              limit: 1,
-              offset: 0,
-              errors: [],
-              resolved: [],
-              joinCount: 0,
-              ms: 1,
-            }
-          : {
-              view,
-              columns: view.columns.map((column) => column.alias ?? column.path),
-              rows: empty
-                ? []
-                : rows.map((row) =>
-                    Object.fromEntries(view.columns.map((column) => [column.alias ?? column.path, row[column.path as keyof typeof row]])),
-                  ),
-              total: empty ? 0 : matched,
-              more: !empty && matched > rows.length,
-              limit: 10,
-              offset: 0,
-              errors: [],
-              resolved: [],
-              joinCount: 0,
-              ms: 1,
-            },
+      '/api/breakdown': () => ({ rows: [{ total_0: 48_615 }] }),
+      '/api/view/run': ({ view }: { view: HttpViewDefinition }) => ({
+        view,
+        columns: view.columns.map((column) => column.alias ?? column.path),
+        rows: empty
+          ? []
+          : rows.map((row) =>
+              Object.fromEntries(view.columns.map((column) => [column.alias ?? column.path, row[column.path as keyof typeof row]])),
+            ),
+        total: empty ? 0 : matched,
+        more: !empty && matched > rows.length,
+        limit: 10,
+        offset: 0,
+        errors: [],
+        resolved: [],
+        joinCount: 0,
+        ms: 1,
+      }),
     },
   });
 }
@@ -157,7 +141,7 @@ export const Totals: StoryObj = {
   beforeEach: async () => {
     await setup(false, 12);
   },
-  render: () => <ListSection {...props} section={{ ...section, totals: ['amount'] }} plan={{ ...props.plan, totals: totalsView }} />,
+  render: () => <ListSection {...props} section={{ ...section, totals: ['amount'] }} plan={{ ...props.plan, totals }} />,
 };
 /* `empty: 'hide' | 'collapse'`: whether an empty list is left out or said in one line with its neighbours is the page's
    to decide (PageEmptyRun.tsx); the list itself still says its own emptiness. */

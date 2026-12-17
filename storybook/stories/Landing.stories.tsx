@@ -15,7 +15,7 @@ const landing: AppLanding = {
     description: 'Sixty used cars from six independent dealers, each photographed in the studio, inspected and priced up front.',
     actions: [
       { label: 'Browse all vehicles', view: 'vehicles' },
-      { label: 'Ask a dealer', view: 'inquire', kind: 'secondary' },
+      { label: 'Ask a dealer', view: 'inquire', intent: 'secondary' },
     ],
     image: { from: 'site_image', key: 1, alt: 'Three cars side by side in a photo studio' },
     layout: 'overlay',

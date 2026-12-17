@@ -69,6 +69,9 @@ export async function api(path, body) {
   return fn ? fn(body ?? {}, path) : {};
 }
 
+// Related reads use the same routes and payloads. Only the production transport adds the audit header.
+export const relatedApi = api;
+
 /* A story has no walk to open a record into; it says what would open. */
 export async function openRecord(table, _key, label) {
   toast(`Opens ${label || table}`);

@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import type { TableMeta } from '../../packages/engine/src/shared/schema.js';
-import type { AppQueueList } from '../../packages/mistri/src/shared/app.js';
+import type { AppQueueList } from '../../packages/engine/src/shared/listPresentations.js';
 import { QueueList } from '../../packages/mistri/src/client/components/QueueList.js';
 import { applicationFixture, fixture } from '../mocks/core.js';
 

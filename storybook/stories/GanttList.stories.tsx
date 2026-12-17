@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import type { TableMeta } from '../../packages/engine/src/shared/schema.js';
-import type { AppGanttList } from '../../packages/mistri/src/shared/appModel.js';
+import type { AppGanttList } from '../../packages/engine/src/shared/listPresentations.js';
 import { GanttList, dayOf } from '../../packages/mistri/src/client/components/GanttList.js';
 import { fixture } from '../mocks/core.js';
 
