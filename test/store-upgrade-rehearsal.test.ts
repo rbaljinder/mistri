@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { liveSkip } from './live.js';
 import { openMigrationDb, type MigrationDb } from '../packages/engine/src/server/migrate/database.js';
-import { storeIsCurrent, storeStatuses } from '../packages/mistri/src/server/storeLayouts.js';
+import { storeIsCurrent, storeStatuses, upgradeStores, type StoreDef } from '../packages/mistri/src/server/storeLayouts.js';
 import { ENGINES, LIVE, applyFixture, fixtureFiles, scratch, type Engine } from './support/storeLayouts.js';
 import { historyV2 } from './support/storeUpgradeRehearsal.js';
 
@@ -80,6 +80,79 @@ async function reading(db: MigrationDb, engine: Engine) {
 }
 
 for (const engine of ENGINES) {
+  test(
+    `${engine}: a failing second step leaves the first committed and a fresh connection retries only the failed step`,
+    { skip: engine === 'postgres' ? liveSkip('postgres', LIVE) : false },
+    async () => {
+      const where = await scratch(engine, 'step-recovery');
+      try {
+        const fixture = fixtureFiles('record-history', engine).find((file) => file.version === 1)!;
+        await applyFixture(engine, where.url, readFileSync(fixture.path, 'utf8'));
+        const v2 = historyV2();
+        const { change, meta } = names(engine);
+        const v3 = (fail: boolean): StoreDef => ({
+          ...v2,
+          current: { [engine]: 3 },
+          upgrades: {
+            [engine]: {
+              ...v2.upgrades[engine],
+              2: {
+                says: 'mark imported history',
+                async run({ db }: { db: MigrationDb }) {
+                  await db.run(`UPDATE ${change} SET source = 'import:' || source`);
+                  await db.run(`UPDATE ${meta} SET version = 3 WHERE store_id = 'record-history'`);
+                  if (fail) throw Error('injected failure after both writes');
+                },
+              },
+            },
+          },
+        });
+        await withDb(where.url, async (db) => {
+          await seed(db, engine);
+          const attempt = await upgradeStores(db, where.url, [v3(true)]);
+          assert.deepEqual(
+            attempt.applied.map((s) => s.from),
+            [1],
+          );
+          assert.deepEqual(
+            attempt.failed.map((s) => s.from),
+            [2],
+          );
+          assert.match(attempt.failed[0].message, /injected failure/);
+        });
+        await withDb(where.url, async (db) => {
+          const prior = await reading(db, engine);
+          assert.deepEqual(prior.versions, [2]);
+          assert.deepEqual(
+            prior.rows.map((r) => r.source),
+            ['app', 'api', 'form'],
+          );
+          const retried = await upgradeStores(db, where.url, [v3(false)]);
+          assert.deepEqual(retried.failed, []);
+          assert.deepEqual(
+            retried.applied.map((s) => s.from),
+            [2],
+          );
+        });
+        await withDb(where.url, async (db) => {
+          assert.deepEqual(await upgradeStores(db, where.url, [v3(false)]), { applied: [], failed: [], refused: [] });
+          const final = await reading(db, engine);
+          assert.deepEqual(final.versions, [3]);
+          assert.deepEqual(
+            final.rows.map((r) => [r.write_id, r.source]),
+            [
+              ['w0', 'import:app'],
+              ['w1', 'import:api'],
+              ['w2', 'import:form'],
+            ],
+          );
+        });
+      } finally {
+        await where.drop();
+      }
+    },
+  );
+
   test(
     `${engine}: the committed v1 store upgrades to v2, a kill inside the step leaves v1 whole, and running again finishes it once`,
     { skip: engine === 'postgres' ? liveSkip('postgres', LIVE) : false },
