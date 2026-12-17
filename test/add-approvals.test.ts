@@ -164,7 +164,8 @@ test(
       json: { app: 'claims', operation: 'setRoles', accountId, roles: ['reader', 'manager'] },
     });
     assert.equal(assigned.status, 200);
-    for (const values of [{ status: 'approved' }, { status: 'approved', requester: 'manager@example.test' }]) {
+    const attempts: Record<string, string>[] = [{ status: 'approved' }, { status: 'approved', requester: 'manager@example.test' }];
+    for (const values of attempts) {
       const self = await reader.update('claim', { id: 1 }, values, { status: 'pending' });
       assert.equal(self.ok, false);
     }
