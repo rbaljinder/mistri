@@ -29,7 +29,7 @@ const scenario = {
   commands: { prepareExpense: {}, accept: {}, reject: {}, expired: {} },
   steps: [] as unknown[],
 };
-function fixture(t: TestContext, code = sample) {
+function fixture(t: TestContext, code = sample, localTemp = false) {
   const dir = mkdtempSync(resolve('test', '.simulate-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const file = join(dir, 'flow.ts'),
@@ -40,7 +40,7 @@ function fixture(t: TestContext, code = sample) {
     return spawnSync(
       process.execPath,
       ['--import', 'tsx', entryFor([]), 'simulate', mod, '--workflow', name, '--scenario', input, '--json'],
-      { encoding: 'utf8', timeout: 60000 },
+      { encoding: 'utf8', timeout: 60000, env: localTemp ? { ...process.env, TMPDIR: dir, TEMP: dir, TMP: dir } : process.env },
     );
   };
 }
@@ -217,4 +217,50 @@ test('a fresh process recovers a committed command by key and still executes the
   for (const input of [{ interruptAfter: 'missing' }, { interruptAfter: 'prepare', commands: {} }]) {
     assert.equal(run({ ...scenario, ...input, steps: [{ restart: true }] }).status, 1);
   }
+});
+
+test('the interrupted step receives its saved result and refuses to resume without the receipt store', (t) => {
+  const flow = `
+    import { defineEvent, shape, text } from '@mistriwork/mistri/commands';
+    import { defineWorkflow } from '@mistriwork/mistri/workflows';
+    const requested = defineEvent('expense.requested', shape({id:text()}));
+    export const review = defineWorkflow({
+      runAs:'manager', start:{event:requested, key:e=>e.id},
+      async run(w, event) {
+        const receipt = await w.run('prepare','prepareExpense',{target:event.id});
+        if (receipt.id !== 'private-result') throw Error('wrong receipt');
+      }
+    });
+  `;
+  const input = {
+    ...scenario,
+    commands: { prepareExpense: { id: 'private-result' } },
+    interruptAfter: 'prepare',
+    steps: [{ restart: true }],
+  };
+  const result = fixture(t, flow)(input);
+  assert.equal(result.status, 0, result.stderr);
+  const frames: Frame[] = JSON.parse(result.stdout).frames;
+  assert.equal(frames.at(-1)?.state, 'completed');
+  assert.deepEqual(
+    frames.flatMap((frame) => frame.executed),
+    ['prepareExpense'],
+  );
+  assert.doesNotMatch(result.stdout, /private-result/);
+
+  // Each CLI has its own temp root beside flow.ts. Only the second worker finds a receipt.
+  const lost = fixture(
+    t,
+    `
+    import { globSync, unlinkSync } from 'node:fs';
+    import { join } from 'node:path';
+    for (const file of globSync('mistri-simulate-*/simulation.db.receipts',{cwd:import.meta.dirname})) {
+      unlinkSync(join(import.meta.dirname, file));
+    }
+  ` + flow,
+    true,
+  )(input);
+  assert.equal(lost.status, 1, lost.stdout);
+  assert.match(lost.stderr, /Simulation stopped/);
+  assert.doesNotMatch(lost.stdout + lost.stderr, /private-result|hidden-payload/);
 });
