@@ -191,6 +191,8 @@ mistri new [<name>] [<dir>]   a starter App with its own SQLite database: a task
 mistri new --brief <BRIEF.md> [<dir>]
                               an App drafted from an approved brief: its schema, database, roles,
                               commands and look (the mistri skill's step 0)
+mistri new --template approvals [<name>] [<dir>]
+                              a signed-in expense approval queue with a disposable test fixture
 mistri new --template intake [<name>] [<dir>]
                               a public multi-step intake: the stock form over one table,
                               no page or CSS of its own
@@ -235,7 +237,7 @@ mistri tenant clone|import|clock
                               a tenant App's sandboxes: clone, import plan, dev clock (below)
 mistri completion <bash|zsh|fish>
                               emit shell completion script for bash, zsh, or fish
-mistri add approvals --resource <table> --role <name> [--to <column>] --dry-run
+mistri add approvals --resource <table> --role <name> [--requester <emailColumn>] [--to <column>] --dry-run
                               preview an approval action and optional inbox notice
 mistri add notifications --resource <table> --to <column> --dry-run
                               preview an inbox rule for a change to approved

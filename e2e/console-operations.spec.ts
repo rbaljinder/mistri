@@ -59,12 +59,15 @@ for (const width of [1280, 390])
       // The stream opens on what needs attention: the dead job and the dead delivery, under four figures.
       // A phone has no width for the four facets: there they are one menu, saying the same.
       if (width > 760) await expect(page.getByRole('radio', { name: /^Needs attention/ })).toHaveAttribute('aria-checked', 'true');
-      else await expect(page.getByRole('button', { name: 'Show' })).toContainText('Needs attention');
+      else await expect(page.getByRole('button', { name: 'Show Needs attention', exact: true })).toContainText('Needs attention');
       await expect(page.getByRole('region', { name: 'Health' }).getByText('Needs attention')).toBeVisible();
       await expect(page.getByRole('button', { name: 'restock', exact: true })).toBeVisible();
       await expect(page.getByText(/^Delivery to /).first()).toBeVisible();
       await expect(page.getByText('Dead', { exact: true }).first()).toBeVisible();
       await expect(page.getByText('reconcile')).toHaveCount(0);
+      await page.getByRole('button', { name: 'Show recent readings' }).press('Enter');
+      await expect(page.getByRole('table', { name: /This visit/ })).toBeVisible();
+      await page.getByRole('button', { name: 'Hide recent readings' }).press('Enter');
       await shot('operations');
       // The row's own Redrive, then the job opened beside the list names who redrove it.
       await page.getByRole('button', { name: 'Redrive restock' }).click();

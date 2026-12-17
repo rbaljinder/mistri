@@ -111,7 +111,7 @@ member's own tenant.
 A manager should be able to approve a pending claim without editing its amount. In a signed-in App, start with an inline `claim` resource with `access: 'write'`, a `status` column and a `requester` column holding an account email. Choose an existing `manager` role with read access and no general writes.
 
 ```sh
-npx @mistriwork/mistri add approvals --resource claim --role manager --to requester --dry-run
+npx @mistriwork/mistri add approvals --resource claim --role manager --requester requester --to requester --dry-run
 ```
 
 Review the action, role grant and inbox rule together. The action changes `pending` to `approved`. The grant lets a manager perform that specific action. Check who inherits this role and who else has general write access. Use a [command](/docs/commands/) for approvals that require several writes or checks across records.
@@ -130,9 +130,13 @@ Verify the columns with `mistri check` on the trusted project. Check `mistri mig
 
 For an inline App with a plain read-only role named `reader` and a separate reviewer, the approval preview includes `tests/approval.test.ts`. Give it a disposable SQLite fixture with just one pending record. When using `--to`, set that column to `reader@example.test` and provision an empty inbox. Run `node --test tests/approval.test.ts`. The test works on a copy and verifies that the reader cannot approve, the reviewer can approve once, and the notice goes to the reader alone.
 
+### Start with a working approval queue
+
+Run `mistri new --template approvals Expenses` in a trusted directory. Inspect `expenses/app.json` and `expenses/tests/approval.test.ts`, then run `npm install`, `npm test` and `npm run dev` inside `expenses` with Node 24. The generated migration, sample claim and empty inbox are ready to use. The test approves a copy of the claim. The CLI refuses to overwrite an existing project. Both demo roles can see all claims, so restrict access before bringing in real data.
+
 ### Try an expense approval locally
 
-Use an empty directory in a trusted project with Node 24 and `@mistriwork/mistri` installed. Here `mistri` means the local CLI (`npx mistri`). No mail service is needed. The requester has only the reader role. Keep that account separate from the manager. A role grant alone cannot enforce separation of duties for a person holding both roles.
+Use an empty directory in a trusted project with Node 24 and `@mistriwork/mistri` installed. Here `mistri` means the local CLI (`npx mistri`). No mail service is needed. Use `--requester requester` to require a reviewer other than the person who filed the claim. The server compares the stored email with the signed-in account on each decision, even if the requester also holds the manager role. Store a canonical, non-null email from a trusted source and keep it immutable. For editable addresses or general write grants, use a command that checks a stable account ID. The independent `--to` option selects the inbox recipient. Omitting `--requester` keeps the role-only rule.
 
 Save this as `app.json`.
 
@@ -171,13 +175,13 @@ db.close();
 ```sh
 node seed.mjs
 mistri plan "approval and inbox notifications" --app . --json
-mistri add approvals --app . --resource claim --role manager --to requester --dry-run --json
+mistri add approvals --app . --resource claim --role manager --requester requester --to requester --dry-run --json
 ```
 
 Inspect the action, manager grant, recipient and generated test. If they match your intent, replace `REVIEW` with the preview's `review` value.
 
 ```sh
-mistri add approvals --app . --resource claim --role manager --to requester --apply REVIEW --json
+mistri add approvals --app . --resource claim --role manager --requester requester --to requester --apply REVIEW --json
 mistri migrate stores up --app . --config mistri.json
 node --test tests/approval.test.ts
 ```

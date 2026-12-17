@@ -35,6 +35,7 @@ export interface Frame {
   currentStep: string | null;
   wakeAt: number | null;
   problem: string | null;
+  divergence?: { stepIndex: number | null; hint: string };
   steps: { name: string; status: string; attempts: number }[];
   executed: string[];
 }
@@ -75,8 +76,6 @@ async function simulate(module: string, workflow: string, scenario: unknown) {
   if (
     !object(scenario) ||
     Object.keys(scenario).some((k) => !['start', 'event', 'steps', 'commands', 'calls', 'interruptAfter'].includes(k)) ||
-    (scenario.interruptAfter !== undefined &&
-      (typeof scenario.interruptAfter !== 'string' || !scenario.interruptAfter.trim() || scenario.interruptAfter.length > 256)) ||
     !object(scenario.event) ||
     !object(scenario.commands ?? {}) ||
     !object(scenario.calls ?? {}) ||
@@ -121,7 +120,16 @@ async function simulate(module: string, workflow: string, scenario: unknown) {
       group.push({ retry: step.retry });
     } else throw Error('Use advance, emit, approve, deny, cancel, retry with fixture maps, or restart (up to ten times).');
   }
-  if (scenario.interruptAfter !== undefined && segments.length < 2) throw Error('Use restart after the interrupted command.');
+  const value = scenario.interruptAfter;
+  const interrupts: unknown[] = value === undefined ? [] : Array.isArray(value) ? value : [value];
+  if (
+    value !== undefined &&
+    (!interrupts.length ||
+      !interrupts.some((name) => typeof name === 'string') ||
+      interrupts.some((name) => name !== null && (typeof name !== 'string' || !name.trim() || name.length > 256)))
+  )
+    throw Error('Use command step names or null for uninterrupted segments.');
+  if (interrupts.length >= segments.length) throw Error('Use restart after the interrupted command.');
   const dir = mkdtempSync(join(tmpdir(), 'mistri-simulate-'));
   const database = join(dir, 'simulation.db');
   const frames: Frame[] = [];
@@ -131,7 +139,8 @@ async function simulate(module: string, workflow: string, scenario: unknown) {
     // Each worker receives the fixture updates from preceding segments only.
     const commands = Object.assign(Object.create(null), scenario.commands);
     const calls = Object.assign(Object.create(null), scenario.calls);
-    for (const steps of segments) {
+    for (const [index, steps] of segments.entries()) {
+      const interruptAfter = interrupts[index];
       const segment = await runSegment({
         module,
         workflow,
@@ -139,7 +148,7 @@ async function simulate(module: string, workflow: string, scenario: unknown) {
         steps,
         time: frames.at(-1)?.time ?? Date.parse(scenario.start),
         restart: frames.length > 0,
-        ...(frames.length === 0 && typeof scenario.interruptAfter === 'string' ? { interruptAfter: scenario.interruptAfter } : {}),
+        ...(typeof interruptAfter === 'string' ? { interruptAfter } : {}),
         event: scenario.event,
         commands,
         calls,
@@ -201,6 +210,7 @@ export async function runSimulateCommand(argv: string[]) {
         frame.currentStep ?? '',
         frame.problem ?? '',
         frame.executed.join(', '),
+        ...(frame.divergence ? [frame.divergence.hint] : []),
       );
     }
   return ['waiting', 'completed'].includes(report.frames.at(-1)!.state) ? 0 : 1;

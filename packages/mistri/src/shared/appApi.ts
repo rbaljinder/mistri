@@ -669,7 +669,8 @@ export function apiCrossConnectionProblems(app: ApiSourcesView, where = 'api'): 
   const problems: string[] = [];
   for (const [resource, exposure] of Object.entries(app.api.resources)) {
     const from = connectionOf(resource);
-    const filterOrSort = new Set([...exposure.filters, ...exposure.sorts]);
+    // Only the opened schema can establish whether a filter names the single primary key.
+    const sorts = new Set(exposure.sorts);
     for (const path of new Set([...exposure.fields, ...exposure.filters, ...exposure.sorts])) {
       const dot = path.indexOf('.');
       if (dot < 1) continue;
@@ -677,8 +678,8 @@ export function apiCrossConnectionProblems(app: ApiSourcesView, where = 'api'): 
       if (!reference) continue;
       const to = connectionOf(reference.to);
       if (from === undefined || to === undefined || to === from) continue;
-      const singleHopProjection = exposure.stitch === true && !filterOrSort.has(path) && path.indexOf('.', dot + 1) < 0;
-      if (singleHopProjection) continue;
+      const singleHopRead = exposure.stitch === true && !sorts.has(path) && path.indexOf('.', dot + 1) < 0;
+      if (singleHopRead) continue;
       problems.push(
         `${where}.resources.${resource}: "${path}" reaches "${reference.to}", on another connection; one App API request reads one connection [api-multi-source]. ` +
           `Expose "${reference.to}" as a resource of its own, opt into stitch: true for single-hop read projections, or drop the path.`,

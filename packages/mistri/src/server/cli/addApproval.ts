@@ -6,7 +6,7 @@ import { fields, unwrap } from './addManifest.js';
 
 export type ApprovalRequest =
   | { feature: 'notifications'; resource: string; to: string }
-  | { feature: 'approvals'; resource: string; role: string; to?: string };
+  | { feature: 'approvals'; resource: string; role: string; requester?: string; to?: string };
 
 function object(node: Node | undefined) {
   const value = unwrap(node);
@@ -44,6 +44,15 @@ export function approvalEdits(request: ApprovalRequest, app: Map<string, Node>, 
   const additions: Record<string, unknown> = {};
   const edits: ReturnType<typeof insert>[] = [];
   if (request.feature === 'approvals') {
+    const requester = request.requester;
+    if (
+      requester !== undefined &&
+      (!name(requester) ||
+        ['status', 'me', 'and', 'or', 'not'].includes(requester.toLowerCase()) ||
+        auth.entries.has('me') ||
+        auth.entries.has('public'))
+    )
+      return manual('Choose a trusted, immutable requester email column in a signed-in App without a custom me mapping.');
     const actions = object(target.entries.get('actions'));
     if (target.entries.has('machine') || (target.entries.has('actions') && !actions))
       return manual('Review the existing state machine or action declarations by hand.');
@@ -59,7 +68,13 @@ export function approvalEdits(request: ApprovalRequest, app: Map<string, Node>, 
     const grants = object(role.entries.get('actions'));
     if ((role.entries.has('actions') && !grants) || grants?.entries.has(resource))
       return manual('Review existing action grants for this role. No grants were replaced.');
-    const action = { approve: { label: 'Approve', set: { status: 'approved' }, when: 'status = pending' } };
+    const action = {
+      approve: {
+        label: 'Approve',
+        set: { status: 'approved' },
+        when: requester ? 'status = pending and ' + requester + ' != me' : 'status = pending',
+      },
+    };
     if (actions) edits.push(insert(actions.node, action));
     else additions.actions = action;
     const grant = { [resource]: ['approve'] };
@@ -79,7 +94,10 @@ export function approvalEdits(request: ApprovalRequest, app: Map<string, Node>, 
     edits,
     reason:
       (request.feature === 'approvals'
-        ? 'Review the pending to approved transition and the single action grant. Check other roles with write access. '
+        ? (request.requester
+            ? 'Require a trusted, immutable, canonical requester email. The reviewer must be a different account. '
+            : 'This role grant alone permits self-approval. Use --requester for separation of duties. ') +
+          'Review the pending to approved transition and the single action grant. Check other roles with write access. '
         : '') +
       (to
         ? 'Confirm the status and email columns, recipient access and inbox store. This sends no external email.'

@@ -22,6 +22,7 @@ The first line of the help says it: *mistri — the App framework: a few lines o
 | `mistri build [--app <dir>]` | make an App ready for production (see below) |
 | `mistri new [<name>] [<dir>]` | a starter App with its own SQLite database: a task list in one app.ts, a schema and rows, for mistri dev |
 | `mistri new --brief <BRIEF.md> [<dir>]` | an App drafted from an approved brief: its schema, database, roles, commands and look (the mistri skill's step 0) |
+| `mistri new --template approvals` | [<name>] [<dir>] a signed-in expense approval queue with a disposable test fixture |
 | `mistri new --template intake [<name>] [<dir>]` | a public multi-step intake: the stock form over one table, no page or CSS of its own |
 | `mistri new --api <name> [<dir>]` | an App that is only an API: a resource, a command, its event, tokens and MCP; no pages |
 | `mistri suite <suite.json>` | serve a local suite with per-App configuration; its paths are relative to the suite file's folder |
@@ -1007,7 +1008,7 @@ mistri docs --search <words>    every line of the shipped pages that says them
 mistri add auth --dry-run [--app <dir>] [--json]
 
 mistri add auth --apply <review> [--app <dir>] [--json]
-mistri add approvals --resource <table> --role <name> [--to <column>] --dry-run [--app <dir>] [--json]
+mistri add approvals --resource <table> --role <name> [--requester <emailColumn>] [--to <column>] --dry-run [--app <dir>] [--json]
 mistri add notifications --resource <table> --to <column> --dry-run [--app <dir>] [--json]
 
 For an inline writable resource, preview an approval from pending to approved.
@@ -1341,6 +1342,7 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--reindex` | [Options](#options) |
 | `--repeatable` | [Changing the schema](#changing-the-schema) |
 | `--replicas` | [Options](#options), [Checking an App while authoring it](#checking-an-app-while-authoring-it) |
+| `--requester` | [Adding sign-in, approvals and notifications (Preview)](#adding-sign-in-approvals-and-notifications-preview) |
 | `--resolve-actors` | [Reading the read audit](#reading-the-read-audit) |
 | `--resource` | [Reading the read audit](#reading-the-read-audit), [Adding sign-in, approvals and notifications (Preview)](#adding-sign-in-approvals-and-notifications-preview) |
 | `--role` | [Commands](#commands), [Scaffolding an App API declaration from an existing App](#scaffolding-an-app-api-declaration-from-an-existing-app), [Explaining access policy offline](#explaining-access-policy-offline), [Adding sign-in, approvals and notifications (Preview)](#adding-sign-in-approvals-and-notifications-preview) |

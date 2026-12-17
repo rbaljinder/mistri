@@ -21,7 +21,7 @@ import { acquirePostgresApiTokenObservation, captureAppAuthRuntime, type AppAuth
 import { assertAppApiContext, readApiApp } from './appApiValidation.js';
 import { compileCapturedTenantMatcher, isDeeplyFrozen } from './apiHttpAdmission.js';
 import { checkApiReadCatalog, narrowReadCatalogForRoles } from './apiReadCatalog.js';
-import { apiReadLaneConnections, apiReadLaneOf, prepareLaneResources } from './apiSourceLanes.js';
+import { stitchedTargets, laneResources, apiReadLaneConnections, apiReadLaneOf, prepareLaneResources } from './apiSourceLanes.js';
 import { postgresSnapshotReads } from './postgresSnapshotReads.js';
 import { createApiReadView } from './apiReadView.js';
 import { createApiCursorReadView } from './apiCursorReadView.js';
@@ -196,7 +196,8 @@ export async function createPostgresApiReadOwner(
       exposesCommands = app !== resolvedFull;
     }
     const catalog = checkApiReadCatalog(app.api!, app, discovery.schema);
-    const lanes = single ? [connection] : apiReadLaneConnections(catalog, bindings);
+    const targets = stitchedTargets(app, catalog, discovery.connectionFor);
+    const lanes = single ? [connection] : [...new Set([...apiReadLaneConnections(catalog, bindings), ...[...targets.values()].flat()])];
     for (const lane of lanes) if (!physicals.has(lane)) physicals.set(lane, await open(lane));
     for (const [lane, { physical }] of physicals) if ((await registry.open(lane)).adapter !== physical) return refuse();
     current();
@@ -340,7 +341,7 @@ export async function createPostgresApiReadOwner(
         return Promise.reject(new ApiReadFailure('temporarily_unavailable'));
       let actualSendEntered = false;
       const work = Promise.resolve().then(async () => {
-        let release: (() => void) | undefined;
+        const releases: Array<() => void> = [];
         let answer: Readonly<{ stage: 'postgres-read-response'; outcome: 'sent' | 'uncertain' }> | undefined;
         let failed = false,
           failure: unknown;
@@ -378,7 +379,7 @@ export async function createPostgresApiReadOwner(
           // Fixed when the catalog was checked: an operation's source names its lane.
           const lane = single ? connection : (apiReadLaneOf(catalog, bindings, operationId) ?? docs);
           const pinned = snapshots.get(lane) ?? snapshots.get(docs)!;
-          release = registry.lease(lane);
+          releases.push(registry.lease(lane));
           // Nothing has run yet: as on SQLite, an unusable credential is the
           // one refusal a transport may answer as unauthenticated.
           let token: Readonly<object>;
@@ -416,14 +417,42 @@ export async function createPostgresApiReadOwner(
           const asked = lanePinnedMeta && queryText.length > 0 ? chosenAskOf(frozenApp, lanePinnedMeta.schema, queryText) : undefined;
           const hasChosen = asked !== undefined && Object.keys(asked).length > 0;
           const needsMultiStatement = queryText.length > 0 && (/(?:^|&)count=true(?:&|$)/i.test(queryText) || hasChosen);
+          const extra = targets.get(operationId);
+          const bound = new Map<string, PinnedPostgresRead>();
+          // Hold each native snapshot through the final authorization handoff.
+          // A stable acquisition order prevents opposite references taking locks in reverse.
+          const withLanes = <T>(work: (read: PinnedPostgresRead) => Promise<T>, options: { singleStatement: boolean }): Promise<T> => {
+            if (!extra) return pinned.withSnapshot(work, options);
+            const ordered = [lane, ...extra].sort();
+            const enter = (index: number): Promise<T> => {
+              if (index === ordered.length) return work(bound.get(lane)!);
+              const name = ordered[index];
+              if (name !== lane) releases.push(registry.lease(name));
+              return snapshots.get(name)!.withSnapshot(async (read) => {
+                bound.set(name, read);
+                return enter(index + 1);
+              });
+            };
+            return enter(0);
+          };
           const execute = () =>
-            pinned.withSnapshot(
+            withLanes(
               async (read) => {
                 requestCurrent();
                 read.assertCurrent();
                 const useTupleRows =
                   isDataRead && Boolean(lanePinnedMeta && !resolvedAccessOf(lane, lanePinnedMeta.schema, observed.roles).audited?.size);
-                const resources = map(lane, read, useTupleRows);
+                const resources = extra
+                  ? laneResources(
+                      app,
+                      connection,
+                      bindings,
+                      catalogs,
+                      lane,
+                      postgresSnapshotReads(read),
+                      new Map(extra.map((name) => [name, postgresSnapshotReads(bound.get(name)!)])),
+                    )
+                  : map(lane, read, useTupleRows);
                 const response = await (async () => {
                   if (spec) {
                     // Same private projection contract as the SQLite owner: fresh
@@ -614,6 +643,7 @@ export async function createPostgresApiReadOwner(
                   // Auth's callback-entered bit is NOT actual transport entry.
                   requestCurrent();
                   read.assertCurrent();
+                  for (const target of bound.values()) target.assertCurrent();
                   auth.inspect(token);
                   actualSendEntered = true;
                   const returned: unknown = send(response);
@@ -636,7 +666,7 @@ export async function createPostgresApiReadOwner(
           failure = error;
         } finally {
           try {
-            release?.();
+            for (const release of releases.reverse()) release();
           } catch (error) {
             failed = true;
             failure = error;

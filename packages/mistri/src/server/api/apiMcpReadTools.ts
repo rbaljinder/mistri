@@ -183,7 +183,11 @@ export function previewApiMcpReadTools(
           ? (
               `Reads ${label} from ${app.name} through its App API, as this token allows; checked again on every call.` +
               // With several sources, what one call may assume of another's data.
-              (apiSeveralSources(app) ? ` Each call reads source "${operation.source}" alone; nothing is promised across calls.` : '')
+              (apiSeveralSources(app)
+                ? app.api?.resources[operation.resource]?.stitch
+                  ? ` This call reads source "${operation.source}" and may read declared references on other connections. Each connection has its own snapshot.`
+                  : ` Each call reads source "${operation.source}" alone; nothing is promised across calls.`
+                : '')
             ).slice(0, 1024)
           : 'Private non-callable read preview. Authentication, execution and cursor verification are not implemented.',
       inputSchema: { type: 'object', additionalProperties: false, properties, required },

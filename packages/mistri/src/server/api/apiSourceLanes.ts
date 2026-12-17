@@ -4,8 +4,8 @@
  * the lane its operation was fixed to when the catalog was checked: a read by
  * its resource's source (ReadOperation.source), a command by its target's.
  * A read's runtime resources bind every other connection to an adapter that
- * refuses, so nothing it does can quietly read a second database: one
- * request, one connection, one snapshot. A command needs no such binding: the
+ * refuses unless the checked operation explicitly depends on a stitched
+ * target. Each connection keeps its own snapshot. A command needs no such binding: the
  * authorizer keeps its reads and writes on its target's connection, and the
  * command catalog refuses an exposed lookup into another (apiCommandCatalog.ts).
  * Nothing is promised across requests. */
@@ -39,6 +39,19 @@ export function apiReadLaneConnections(catalog: ReadCatalog, bindings: ReadonlyM
     if (!lanes.includes(connection)) lanes.push(connection);
   }
   return lanes;
+}
+
+// Bind secondary reads by the checked operation, never by a path in the request.
+export function stitchedTargets(app: AppDef, catalog: ReadCatalog, connectionFor: (resource: string) => string) {
+  const targets = new Map<string, string[]>();
+  for (const op of catalog.operations) {
+    if (!app.api?.resources[op.resource]?.stitch) continue;
+    const base = connectionFor(op.resource);
+    const others = new Set(op.dependencies.map((dep) => connectionFor(dep.resource)));
+    others.delete(base);
+    if (others.size) targets.set(op.id, [...others].sort());
+  }
+  return targets;
 }
 
 /** The connection a read operation is served on, or undefined for an operation
@@ -107,6 +120,7 @@ export function laneResources(
   catalogs: ReadonlyMap<string, DatabaseSchema>,
   lane: string,
   adapter: Adapter,
+  targets?: ReadonlyMap<string, Adapter>,
 ): RuntimeResources {
   const refusing = new Map<string, Adapter>();
   const sources = new Map<string, AppAdapterSource>();
@@ -116,7 +130,7 @@ export function laneResources(
     let reads = adapter;
     if (connection !== lane) {
       // One object per connection: sources sharing it are one group (appSourceAdapter.ts).
-      reads = refusing.get(connection) ?? refusingAdapter(schema);
+      reads = targets?.get(connection) ?? refusing.get(connection) ?? refusingAdapter(schema);
       refusing.set(connection, reads);
     }
     const scope = app.sources?.[source]?.schema;

@@ -19,6 +19,8 @@ over your own database.
   mistri new --brief <BRIEF.md> [<dir>]
                                   an App drafted from an approved brief: its schema, database, roles,
                                   commands and look (the mistri skill's step 0)
+  mistri new --template approvals [<name>] [<dir>]
+                                  a signed-in expense approval queue with a disposable test fixture
   mistri new --template intake [<name>] [<dir>]
                                   a public multi-step intake: the stock form over one table,
                                   no page or CSS of its own
@@ -1131,7 +1133,7 @@ Adding sign-in, approvals and notifications (Preview):
   mistri add auth --dry-run [--app <dir>] [--json]
 
   mistri add auth --apply <review> [--app <dir>] [--json]
-  mistri add approvals --resource <table> --role <name> [--to <column>] --dry-run [--app <dir>] [--json]
+  mistri add approvals --resource <table> --role <name> [--requester <emailColumn>] [--to <column>] --dry-run [--app <dir>] [--json]
   mistri add notifications --resource <table> --to <column> --dry-run [--app <dir>] [--json]
 
   For an inline writable resource, preview an approval from pending to approved.

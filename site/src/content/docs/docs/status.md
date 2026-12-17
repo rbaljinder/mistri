@@ -226,7 +226,7 @@ The database browser, `@mistriwork/engine`, and Mistri Apps support SQLite, Post
 
 ## Still refused
 
-- Cross-source filters, sorts, standing query filters, multi-hop traversals, and generic writes across sources in the App API (`api-multi-source`): opt-in `api.resources.<name>.stitch: true` unlocks bounded single-hop stitched read projections while keeping cross-source filtering/sorting and multi-source writes refused.
+- Cross-source filters other than exact single primary key lookups, sorts, standing query filters, multi-hop traversals, and generic writes across sources in the App API (`api-multi-source`): opt-in `api.resources.<name>.stitch: true` unlocks bounded single-hop stitched read projections and equality on a target primary key explicitly listed in filters.
 - A row-policy App's default event feed and generic writes through the App API (`policy-events-feed`, `api-write-unsupported`): opt-in `api.eventScope: 'policy'` enables row-scope-filtered event feeds for `auth.rows: 'policy'` Apps; writes continue to go through the commands the App exposes.
 - A suite's App API beyond loopback: a suite serves its Apps' APIs on
   loopback only.

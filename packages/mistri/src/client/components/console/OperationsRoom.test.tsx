@@ -220,6 +220,11 @@ test('a facet asks the server for one group, and picked rows are redriven togeth
   fireEvent.click(screen.getByRole('radio', { name: /^Needs attention/ }));
   expect(choose).toHaveBeenCalledWith({ state: undefined });
   fireEvent.click(screen.getByRole('checkbox', { name: 'Select all that can be redriven' }));
+  const preview = screen.getByRole('region', { name: 'Redrive preview' });
+  expect(preview).toHaveTextContent('restock');
+  expect(preview).toHaveTextContent('Check the handler logs');
+  expect(preview).not.toHaveTextContent('notify');
+  expect(bodies).toEqual([]);
   fireEvent.click(screen.getByRole('button', { name: 'Redrive 1' }));
   await screen.findByText('Redriven. It runs again with a fresh budget.');
   expect(bodies).toEqual([{ id: 'job-1' }]);
@@ -436,4 +441,24 @@ test('an event opens as its own view, filtering the figures and days, and severa
   rerender(<AnalyticsPanel {...props} view="overview" event={{ kind: 'view', name: 'items' }} />);
   await screen.findByText('Events by day (UTC)');
   expect(request).not.toHaveBeenCalledWith(expect.stringMatching(/kind=view/), undefined, expect.anything());
+});
+
+test('recent readings and bounded redrive preview use only granted visible jobs without writes', async () => {
+  const request = operations({
+    '/operations/ledger/summary': () => ({ sections: { jobs: { dead: 51, retrying: 1, scheduled: 0, recent: 0, capped: true } } }),
+    '/operations/ledger/jobs': () => ({
+      jobs: Array.from({ length: 22 }, (_, i) => ({ ...deadJob, id: 'job' + i, job: 'task' + i, state: 'unknown' })),
+    }),
+  });
+  render(<OperationsPanel request={request as ConsoleRequest} appId="ledger" choose={vi.fn()} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Show recent readings' }));
+  const history = screen.getByRole('table', { name: /This visit/ });
+  expect(history).toHaveTextContent('Sample only');
+  expect(history).toHaveTextContent('51');
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'Select all that can be redriven' }));
+  const preview = screen.getByRole('region', { name: 'Redrive preview' });
+  expect(within(preview).getAllByRole('listitem')).toHaveLength(20);
+  expect(preview).toHaveTextContent('first 20: 2');
+  expect(preview).toHaveTextContent('already took effect');
+  expect(request.mock.calls.every(([path, body]) => !body && !path.includes('/deliveries') && !path.includes('/redrive'))).toBe(true);
 });

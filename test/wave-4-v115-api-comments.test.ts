@@ -10,6 +10,8 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, test } from 'node:test';
 import { parseAppApi, apiCrossConnectionProblems } from '../packages/mistri/src/shared/appApi.js';
+import { validateApiFilters } from '../packages/mistri/src/server/api/apiTypedFilters.js';
+import { createApiFilterParameter } from '../packages/mistri/src/server/api/apiFilterParameter.js';
 import { checkApiReadCatalog } from '../packages/mistri/src/server/api/apiReadCatalog.js';
 import {
   apiEventProblems,
@@ -188,7 +190,7 @@ describe('Wave 4 (v1.15.0): Enterprise App API unlocks', () => {
     }
   });
 
-  test('api.resources.<name>.stitch: true allows single-hop cross-source read projections while refusing cross-source filters/sorts', () => {
+  test('api.resources.<name>.stitch: true allows single-hop projections and exact target key lookups only', () => {
     const sourcesApp = {
       views: {},
       sources: {
@@ -211,8 +213,8 @@ describe('Wave 4 (v1.15.0): Enterprise App API unlocks', () => {
           resources: {
             orders: {
               stitch: true,
-              fields: ['id', 'product_id', 'product_id.name'],
-              filters: ['id'],
+              fields: ['id', 'product_id', 'product_id.name', 'product_id.id'],
+              filters: ['id', 'product_id.id'],
               sorts: ['id'],
             },
           },
@@ -222,7 +224,7 @@ describe('Wave 4 (v1.15.0): Enterprise App API unlocks', () => {
     };
     assert.deepEqual(apiCrossConnectionProblems(sourcesApp), []);
 
-    // Cross-source filter MUST still be refused even with stitch: true
+    // A non-key filter must fail once the target schema is available.
     const badFilterApp = {
       ...sourcesApp,
       api: parseAppApi(
@@ -243,9 +245,6 @@ describe('Wave 4 (v1.15.0): Enterprise App API unlocks', () => {
         ['reader'],
       ),
     };
-    const filterProblems = apiCrossConnectionProblems(badFilterApp);
-    assert.equal(filterProblems.length, 1);
-    assert.ok(filterProblems[0]!.includes('[api-multi-source]'));
 
     // Checked read catalog also permits single-hop stitched field with stitch: true and refuses without it
     const schema: DatabaseSchema = {
@@ -294,7 +293,18 @@ describe('Wave 4 (v1.15.0): Enterprise App API unlocks', () => {
       api: sourcesApp.api,
     } as unknown as AppDef;
     const checked = checkApiReadCatalog(sourcesApp.api!, catalogApp, schema);
-    assert.ok(checked.operations.some((op) => op.resource === 'orders'));
+    const op = checked.operations.find((op) => op.resource === 'orders' && op.kind === 'list')!;
+    const field = 'product_id.id';
+    const options = { integers: 'number' } as const;
+    const shape = createApiFilterParameter(field, op, schema, options).schema;
+    assert.ok('maxItems' in shape && shape.maxItems === 1);
+    const apply = (values: string[]) => validateApiFilters([{ field, value: { kind: 'values', values } }], op, schema, options);
+    assert.doesNotThrow(() => apply(['1']));
+    assert.throws(() => apply(['1', '2']));
+    assert.throws(() => validateApiFilters([{ field, value: { kind: 'range', min: '1' } }], op, schema, options));
+    assert.throws(() => checkApiReadCatalog(badFilterApp.api!, { ...catalogApp, api: badFilterApp.api }, schema), /api-multi-source/);
+    const revoked = { ...catalogApp, auth: { rows: 'all', roles: { reader: { read: ['orders'] } } } } as unknown as AppDef;
+    assert.throws(() => checkApiReadCatalog(sourcesApp.api!, revoked, schema));
   });
 });
 

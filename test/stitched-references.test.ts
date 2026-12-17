@@ -484,6 +484,14 @@ test("under a row policy a stitched label is read through the target's own scope
         [6, null],
       ]);
       assert.doesNotMatch(JSON.stringify(walked), /Vault|VLT-07 \(|VAULT/, 'the row the policy hides is never named');
+      for (const [key, count] of [
+        [1, 2],
+        [3, 0],
+        [404, 0],
+      ]) {
+        const result = ok(await call('/api/run', { q: 'stock_move product_sku.id = ' + key + ' show id' }), 'lookup under policy');
+        assert.equal(result.rows.length, count);
+      }
       refused(await call('/api/run', { q: 'stock_move product_sku.name = Vault show id' }), 'probing by a far filter');
     },
   );

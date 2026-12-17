@@ -26,6 +26,14 @@ try {
   /* TypeScript 7's compiler is a native binary in an optional package per platform, which --omit=optional
      drops with the database drivers it is here to leave out; name this platform's one so tsc can run. */
   const compiler = `@typescript/typescript-${process.platform}-${process.arch}@${typescript}`;
+  // The two signed-in projects also need the auth packages excluded by --omit=optional.
+  const { optionalDependencies } = JSON.parse(await readFile(new URL('../packages/mistri/package.json', import.meta.url), 'utf8'));
+  const auth = Object.entries(optionalDependencies)
+    .filter(([name]) => name === 'better-auth' || name.startsWith('@better-auth/'))
+    .map(([name, version]) => name + '@' + version);
+  // --omit=peer can place these under better-auth, out of reach of its sibling core package.
+  const { packages } = JSON.parse(await readFile(new URL('../package-lock.json', import.meta.url), 'utf8'));
+  for (const name of ['better-call', '@better-auth/utils']) auth.push(name + '@' + packages['node_modules/' + name].version);
   await run(
     'npm',
     [
@@ -38,6 +46,7 @@ try {
       ...tarballs.map((tarball) => resolve(tarball)),
       `typescript@${typescript}`,
       compiler,
+      ...auth,
       `@types/node@${nodeTypes}`,
     ],
     options,
@@ -50,6 +59,18 @@ try {
   await mkdir(join(directory, 'old-tick'));
   await writeFile(join(directory, 'old-tick/app.ts'), source);
   await cp(new URL('tick.sql', release), join(directory, 'tick.sql'));
+  const publishing = new URL('../test/fixtures/releases/1.15.11/', import.meta.url);
+  await mkdir(join(directory, 'old-news'));
+  const modules = {
+    'app.ts': '8e4fa1bfe75b464f1858a7b52a81bc7eeae8688e04a90d6c3fde4047863ccf53',
+    'commands.ts': '71537c0eab6171540bcf5bc1f8c523712ee96ccb0fb4f3276fbd9e6ac2470352',
+    'mistri-schema.d.ts': 'c8c0ce10aae46499d5949325c0920acf8b2c7717c5e0e0c62cf1da4ddfb5bdba',
+  };
+  for (const [name, digest] of Object.entries(modules)) {
+    const original = (await readFile(new URL(name + '.txt', publishing), 'utf8')).replaceAll('\r\n', '\n');
+    assert.equal(createHash('sha256').update(original).digest('hex'), digest, name);
+    await writeFile(join(directory, 'old-news', name), original);
+  }
   await writeFile(
     join(directory, 'consumer.ts'),
     `
@@ -120,6 +141,17 @@ const { rows } = await response.json();
 assert.deepEqual(rows.sort((a, b) => a.id - b.id).map(row => [row.id, row.name, row.is_overdue]),
   [[1, 'Existing task', 1], [2, 'Finished task', 0]]);
 console.log('Installed CLI rebuilt v1.15.7 Tick and read its existing tasks.');
+const cli = 'node_modules/@mistriwork/mistri/dist/server/index.js';
+const news = await workspace.database('news.db',db=>db.exec("CREATE TABLE article(id INTEGER PRIMARY KEY, body TEXT NOT NULL, published_at DATETIME NOT NULL); INSERT INTO article VALUES (17, 'Existing article', '2025-01-01T00:00:00Z')"));
+writeFileSync('news.json', JSON.stringify({connections:[{name:'publishing',url:news,writable:true}]}));
+execFileSync(process.execPath,[cli,'migrate','stores','up','--app','old-news','--config','news.json'],{encoding:'utf8',timeout:30000});
+const builtNews = execFileSync(process.execPath,[cli,'build','--app','old-news','--config','news.json','--out','built-news'],{encoding:'utf8',timeout:60000});
+assert.match(builtNews,/typecheck: passed/);
+const studio = await startTestApp({workspace,directory:'built-news',database:news});
+const reader = await studio.as('reader');
+const articles = await reader.rows('article',{limit:2});
+assert.ok(articles.ok && articles.value.length===1 && articles.value[0].id===17);
+console.log('Installed CLI rebuilt v1.15.11 Studio news and served the existing article to a reader.');
 const database = await workspace.database('business.db', db => db.exec('CREATE TABLE note(id INTEGER PRIMARY KEY, body TEXT)'));
 await workspace.write('app/app.json', { id: 'installed-notes', name: 'Installed notes', resources: { note: {} }, views: { notes: { kind: 'list', from: 'note' } }, home: 'notes', nav: ['notes'] });
 assert.equal((await validateTestApp(workspace.path('app'))).id, 'installed-notes');
@@ -185,6 +217,15 @@ export const review = defineWorkflow({
   const result = await run(process.execPath, ['smoke.mjs'], options);
   assert.equal(await readFile(join(directory, 'old-tick/app.ts'), 'utf8'), source);
   process.stdout.write(result.stdout);
+  // A generated project resolves the packed testing kit without the workspace loader.
+  await run(
+    process.execPath,
+    ['node_modules/@mistriwork/mistri/dist/server/index.js', 'new', '--template', 'approvals', 'Expenses'],
+    options,
+  );
+  const expense = { ...options, cwd: join(directory, 'expenses') };
+  await run(process.execPath, ['--test', 'tests/approval.test.ts'], expense);
+  console.log('Installed approval template passed its generated acceptance test.');
   await rm(directory, { recursive: true, force: true });
 } catch (error) {
   console.error(`Consumer artifacts preserved at ${directory}`);

@@ -30,7 +30,7 @@ import { narrowApiReadOpenApi } from './apiNarrowedReadOpenApi.js';
 import { previewApiMcpReadTools } from './apiMcpReadTools.js';
 import { eventFeedAudience, eventFeedSource, parseEventFeedQuery, readSqliteEventFeed } from './apiEventFeed.js';
 import { checkApiReadCatalog, narrowReadCatalogForRoles } from './apiReadCatalog.js';
-import { apiReadLaneConnections, apiReadLaneOf, laneResources } from './apiSourceLanes.js';
+import { stitchedTargets, apiReadLaneConnections, apiReadLaneOf, laneResources } from './apiSourceLanes.js';
 import { apiCatalogOn } from './apiValueCodec.js';
 import type { RuntimeResources } from '../app/appRuntimeResources.js';
 import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
@@ -181,7 +181,8 @@ export async function createSqliteApiReadOwner(
       exposesCommands = app !== resolvedFull;
     }
     const catalog = checkApiReadCatalog(app.api!, app, resources.schema);
-    const lanes = single ? [connection] : apiReadLaneConnections(catalog, bindings);
+    const targets = stitchedTargets(app, catalog, resources.connectionFor);
+    const lanes = single ? [connection] : [...new Set([...apiReadLaneConnections(catalog, bindings), ...[...targets.values()].flat()])];
     for (const lane of lanes) if (!physicals.has(lane)) physicals.set(lane, await open(lane));
     // RuntimeResources exposes a logical mapping wrapper even for identity
     // mappings. Pin the Registry's actual adapter, not that fresh wrapper.
@@ -189,8 +190,8 @@ export async function createSqliteApiReadOwner(
     current();
     const reached = catalog.operations.flatMap((operation) => operation.dependencies.map((dependency) => dependency.resource));
     if (!apiCatalogOn(resources.schema, 'sqlite', reached) || appProblems(initial.loaded, resources.schema).length) return refuse();
-    /* With several sources a request reads through its lane alone: every
-       other connection refuses (apiSourceLanes.ts). Documents, tools and the
+    /* Normal operations stay on one lane. Only a checked stitched operation
+       binds its target adapters below (apiSourceLanes.ts). Documents, tools and the
        feed read no business rows and use the App's whole mapping. */
     const catalogs = new Map<string, DatabaseSchema>();
     for (const id of configs.keys()) catalogs.set(id, (await registry.open(id)).schema);
@@ -301,7 +302,7 @@ export async function createSqliteApiReadOwner(
       const statement = <T>(run: () => Promise<T>): Promise<T> => (signal ? withCancellation(signal, run) : run());
       // Register before any user-visible/driver await can reenter retirement.
       const work = Promise.resolve().then(async () => {
-        let release: (() => void) | undefined;
+        const releases: Array<() => void> = [];
         let failure: ApiReadFailureCode = 'temporarily_unavailable';
         try {
           requestCurrent();
@@ -326,9 +327,8 @@ export async function createSqliteApiReadOwner(
             return refuse('invalid_request');
           // Fixed when the catalog was checked: an operation's source names its lane.
           const lane = single ? connection : (apiReadLaneOf(catalog, bindings, operationId) ?? lanes[0]);
-          const reads = laneReads.get(lane) ?? resources,
-            physical = physicals.get(lane)!;
-          release = registry.lease(lane);
+          const physical = physicals.get(lane)!;
+          releases.push(registry.lease(lane));
           failure = 'unauthenticated';
           const before = auth.inspect(auth.observe(credential));
           if (!spec && !whoami && !tools && !feed && !asyncapi && !before.operations.includes(operationId)) return refuse('forbidden');
@@ -411,6 +411,16 @@ export async function createSqliteApiReadOwner(
             return buffer(credential, before, 200, JSON.stringify({ tools: listed.tools }), signal);
           }
           failure = 'invalid_request';
+          const far = new Map<string, SqliteAdapter>();
+          for (const target of targets.get(operationId) ?? []) {
+            releases.push(registry.lease(target));
+            const adapter = physicals.get(target)!;
+            if ((await registry.open(target)).adapter !== adapter) return refuse();
+            far.set(target, adapter);
+          }
+          const reads = far.size
+            ? laneResources(app, connection, bindings, catalogs, lane, physical, far)
+            : (laneReads.get(lane) ?? resources);
           const { schema: laneSchema, catalog: laneCatalog } = laneMeta(lane, reads.schema);
           const scopedReads = () =>
             authorizeResources(
@@ -487,7 +497,7 @@ export async function createSqliteApiReadOwner(
           if (error instanceof ApiReadFailure) throw error;
           return refuse(storeDown(error) ? 'temporarily_unavailable' : failure);
         } finally {
-          release?.();
+          for (const release of releases.reverse()) release();
         }
       });
       pending.add(work);

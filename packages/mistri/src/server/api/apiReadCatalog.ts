@@ -136,21 +136,22 @@ export function scopedReadCatalog(
       }
       dependencies.set(resource, current);
     };
-    const path = (field: string, use: 'field' | 'filter' | 'sort' = 'field') => {
+    const path = (field: string, use: 'field' | 'filter' | 'standing' | 'sort' = 'field') => {
       if (!exposure.fields.includes(field)) fail(at, `dependency "${field}" is not an exposed field of "${base}"`);
       const resolved = resolvePath(schema, base, field);
       /* A stitched reference is the one edge between two connections
          (appSourceCatalog.ts): following it reads a second database in the
          same request. Opt-in `stitch: true` permits bounded single-hop read
-         projections (executed through runStitchedView); filters, sorts, and
-         multi-hop traversals remain refused. */
+         projections and an exact lookup by a single target primary key.
+         The scoped target read in runStitchedView resolves the key first. */
       const crossing = resolved.hops.find((hop) => hop.stitched);
       if (crossing) {
-        const allowStitchedProjection = exposure.stitch === true && use === 'field' && resolved.hops.length === 1;
-        if (!allowStitchedProjection) {
+        const targetKey = primaryKey(resolved.table);
+        const exactKey = use === 'filter' && targetKey.length === 1 && targetKey[0] === resolved.column.name;
+        if (exposure.stitch !== true || resolved.hops.length !== 1 || (use !== 'field' && !exactKey)) {
           fail(
             at,
-            `"${field}" reaches "${crossing.to.table}", on another connection; one App API request reads one connection [api-multi-source]`,
+            `"${field}" reaches "${crossing.to.table}", on another connection; only explicit single-hop projections and target primary key equality are supported [api-multi-source]`,
           );
         }
       }
@@ -193,14 +194,14 @@ export function scopedReadCatalog(
         for (const condition of group) {
           // The rows that point at a record are another resource's, which one App API operation does not read.
           if (condition.any) fail(at, `"${condition.path}" asks about rows of another resource, which an App API question does not read`);
-          path(condition.path, 'filter');
+          path(condition.path, 'standing');
         }
       for (const sort of parsed.orderBy) path(sort.path, 'sort');
       return parsed;
     };
     if (list) {
       // A `has` filter is about the rows that point at the record (listFilters.ts): no field of this resource.
-      for (const field of list.filters ?? []) if (!hasFilterOf(field)) path(field, 'filter');
+      for (const field of list.filters ?? []) if (!hasFilterOf(field)) path(field, 'standing');
       for (const field of list.totals ?? []) {
         if (columnKind(path(field).column.type) !== 'number') fail(at, `total "${field}" is not numeric`);
       }

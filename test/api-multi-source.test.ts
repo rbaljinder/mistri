@@ -414,3 +414,50 @@ test(
     assert.deepEqual(rows, laneRows);
   },
 );
+
+for (const engine of ['sqlite', 'postgres'] as const) {
+  test(
+    engine + ' reads a stitched key only through the declared target',
+    { skip: engine === 'postgres' ? liveSkip('postgres', LIVE) : false },
+    async (t) => {
+      const f = await apiOwnerFixture(t, {
+        engine,
+        app: (store) => ({
+          id: 'lookup',
+          name: 'Lookup',
+          sources: { sales: { connection: 'sales', default: true }, stock: { connection: 'stock' } },
+          resources: { sale: { references: { item_id: { to: 'stock.item' } } }, 'stock.item': { hidden: ['qty'] } },
+          views: { sales: { kind: 'list', from: 'sale' } },
+          home: 'sales',
+          auth: { store, roles: { reader: { read: true } } },
+          api: {
+            version: 1,
+            roles: ['reader'],
+            integers: 'decimal-string',
+            requestsPerMinute: 600,
+            resources: {
+              sale: { stitch: true, fields: ['id', 'item_id', 'item_id.id', 'item_id.sku'], filters: ['item_id.id'], sorts: ['id'] },
+            },
+          },
+        }),
+        connections: {
+          sales: {
+            sql: 'CREATE TABLE sale(id INTEGER PRIMARY KEY,item_id INTEGER NOT NULL); INSERT INTO sale VALUES (1,1),(2,2),(3,404);',
+          },
+          stock: { sql: STOCK },
+        },
+        accounts: { reader: 'reader' },
+      });
+      const reads = await readOwner(f, engine, 'number');
+      const token = await f.issue('reader', ['reader']);
+      const list = async (key: string) => json(await reads.list(token, 'list:sale', 'item_id.id=' + key)).items;
+      assert.deepEqual(await list('1'), [{ id: 1, item_id: 1, 'item_id.id': 1, 'item_id.sku': 'LNT-01' }]);
+      assert.deepEqual(await list('404'), []);
+      const counted = json(await reads.list(token, 'list:sale', 'item_id.id=2&fields=id&count=true'));
+      assert.deepEqual(counted.items, [{ id: 2 }]);
+      assert.equal(counted.count.value, 1);
+      for (const invalid of ['fields=item_id.qty', 'item_id.id=1,2', 'item_id.id=1..2', 'item_id.id[ne]=1'])
+        assert.ok('refused' in (await reads.list(token, 'list:sale', invalid)), invalid);
+    },
+  );
+}

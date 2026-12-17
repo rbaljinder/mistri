@@ -95,6 +95,8 @@ A different correlation key leaves the wait open. Use `approve` or `deny` for hu
 
 Set `"interruptAfter": "prepare"` at the top level of the scenario, where `prepare` is a command **step name**. End the first segment with `{ "restart": true }` immediately after the action that reaches the step. If the command runs on start, restart first. The simulator records its fixture receipt before interrupting the engine. A fresh worker reads that receipt on retry, so the execution list shows a single effect for that key. A separate step invoking the same command gets its own key. The temporary receipts are removed with the scenario. External calls still require their own idempotency handling.
 
+For several interruptions, supply one entry per segment ending in a restart. With `"interruptAfter": ["prepare", null, "finish"]`, interrupt the first worker after prepare, let the second run normally and interrupt the third after finish. Include three restarts so the fourth worker can recover. A named step must actually be reached before its restart. If replay diverges, inspect `divergence.stepIndex` (zero-based in the frame's steps, or null if unavailable) and the hint. Neither includes the original inputs or hashes.
+
 Only load trusted modules. They execute local code. The simulator uses the workflow driver with JSON results from `commands` and `calls`, keyed by command or connection name. It never starts delivery workers. Missing fixtures fail the corresponding step. A guard blocks ordinary TCP, UDP and fetch sends, but the worker is not a security sandbox. Use up to 100 steps and ten restarts per scenario.
 
 ## Related

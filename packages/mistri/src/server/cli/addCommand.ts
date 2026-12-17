@@ -6,7 +6,7 @@ import { previewAdd } from './addPlan.js';
 const USAGE = `mistri add auth --dry-run [--app <dir>] [--json]
 mistri add auth --apply <review> [--app <dir>] [--json]
 mistri add notifications --resource <table> --to <emailColumn> --dry-run [--app <dir>] [--json]
-mistri add approvals --resource <table> --role <name> [--to <emailColumn>] --dry-run [--app <dir>] [--json]
+mistri add approvals --resource <table> --role <name> [--requester <emailColumn>] [--to <emailColumn>] --dry-run [--app <dir>] [--json]
 Preview sign-in, a pending-to-approved action or an inbox notice (Preview).
 Replace --dry-run with --apply <review> to install the reviewed changes.
 Review all edits first. Only --apply writes files.
@@ -24,6 +24,7 @@ export async function runAddCommand(argv: string[]): Promise<number> {
         apply: { type: 'string' },
         resource: { type: 'string' },
         role: { type: 'string' },
+        requester: { type: 'string' },
         to: { type: 'string' },
         json: { type: 'boolean' },
         help: { type: 'boolean', short: 'h' },
@@ -39,14 +40,14 @@ export async function runAddCommand(argv: string[]): Promise<number> {
     return 0;
   }
   const [feature] = positionals;
-  const { resource, role, to } = values;
+  const { resource, role, to, requester } = values;
   const request =
-    feature === 'auth' && resource === undefined && role === undefined && to === undefined
+    feature === 'auth' && requester === undefined && resource === undefined && role === undefined && to === undefined
       ? ({ feature } as const)
-      : feature === 'notifications' && resource && to && role === undefined
+      : feature === 'notifications' && requester === undefined && resource && to && role === undefined
         ? ({ feature, resource, to } as const)
         : feature === 'approvals' && resource && role
-          ? ({ feature, resource, role, to } as const)
+          ? ({ feature, resource, role, to, requester } as const)
           : undefined;
   if (
     positionals.length !== 1 ||

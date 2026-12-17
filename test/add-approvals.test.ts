@@ -111,6 +111,8 @@ test(
           'claim',
           '--role',
           'manager',
+          '--requester',
+          'requester',
           '--to',
           'requester',
           '--json',
@@ -152,6 +154,21 @@ test(
     const change = (id: number) => manager.update('claim', { id }, { status: 'approved' }, { status: 'pending' });
     const denied = await reader.update('claim', { id: 1 }, { status: 'approved' }, { status: 'pending' });
     assert.equal(denied.status, 403);
+    assert.equal((await list()).length, 0);
+    const admin = await host.as('admin');
+    const path = '/api/accounts?app=claims';
+    const { accounts } = await (await admin.request(path)).json();
+    const accountId = accounts.find((a: { roles: string[] }) => a.roles.includes('reader')).id;
+    const assigned = await admin.request(path, {
+      method: 'POST',
+      json: { app: 'claims', operation: 'setRoles', accountId, roles: ['reader', 'manager'] },
+    });
+    assert.equal(assigned.status, 200);
+    const attempts: Record<string, string>[] = [{ status: 'approved' }, { status: 'approved', requester: 'manager@example.test' }];
+    for (const values of attempts) {
+      const self = await reader.update('claim', { id: 1 }, values, { status: 'pending' });
+      assert.equal(self.ok, false);
+    }
     assert.equal((await list()).length, 0);
     const first = await change(1);
     assert.ok(first.ok, JSON.stringify(first));
@@ -215,7 +232,7 @@ test('the expense walkthrough applies once and its generated test passes twice o
   run('node seed.mjs');
   const plan = run('mistri plan "approval and inbox notifications" --app . --json');
   assert.match(plan, /inbox/);
-  const add = 'mistri add approvals --app . --resource claim --role manager --to requester';
+  const add = 'mistri add approvals --app . --resource claim --role manager --requester requester --to requester';
   const preview = JSON.parse(run(add + ' --dry-run --json'));
   assert.equal(preview.status, 'proposed');
   review = preview.review;
@@ -227,4 +244,36 @@ test('the expense walkthrough applies once and its generated test passes twice o
     assert.match(run('node --test tests/approval.test.ts'), /only the reviewer can approve/);
     assert.deepEqual(readFileSync(file), before);
   }
+});
+
+test('new approvals creates a working expense queue, runs twice on copies and refuses overwrites', { timeout: 150000 }, (t) => {
+  const dir = mkdtempSync(join(process.cwd(), 'test', '.new-expense-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const args = ['--import', import.meta.resolve('tsx'), entryFor([]), 'new', '--template', 'approvals', 'Travel', dir];
+  const made = spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 30000 });
+  assert.equal(made.status, 0, made.stderr);
+  const appFile = join(dir, 'app.json');
+  const manifest = readFileSync(appFile, 'utf8');
+  assert.equal(JSON.parse(manifest).resources.claim.actions.approve.when, 'status = pending and requester != me');
+  const before = readFileSync(join(dir, 'travel.db'));
+  for (let round = 0; round < 2; round++) {
+    const result = spawnSync(process.execPath, ['--import', import.meta.resolve('tsx'), '--test', 'tests/approval.test.ts'], {
+      cwd: dir,
+      encoding: 'utf8',
+      timeout: 55000,
+      env: {
+        ...process.env,
+        NODE_TEST_CONTEXT: undefined,
+        MISTRI_TEST_CONFIG: undefined,
+        TSX_TSCONFIG_PATH: join(process.cwd(), 'tsconfig.json'),
+      },
+    });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.match(result.stdout, /only the reviewer can approve/);
+    assert.deepEqual(readFileSync(join(dir, 'travel.db')), before);
+  }
+  const repeated = spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 30000 });
+  assert.equal(repeated.status, 1);
+  assert.match(repeated.stderr, /is not empty/);
+  assert.equal(readFileSync(appFile, 'utf8'), manifest);
 });
