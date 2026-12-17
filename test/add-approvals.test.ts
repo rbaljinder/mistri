@@ -48,6 +48,70 @@ test('notifications and approvals compose, preserve other actions and only grant
   assert.doesNotMatch(source, /"write":true/);
 });
 
+test('adding a requester to a role-only approval reviews just the condition and preserves local tests', (t) => {
+  const { directory } = scratch(t, 'mistri-upgrade-approval-');
+  const file = join(directory, 'app.ts');
+  writeFileSync(file, 'export default ' + JSON.stringify(app, null, 2) + ' as const');
+  const initial = previewAdd(directory, approval);
+  assert.equal(initial.status, 'proposed');
+  assert.ok(applyReviewed(directory, initial, initial.review));
+  const local = join(directory, 'tests/approval.test.ts');
+  writeFileSync(local, '// local tests');
+  const before = readFileSync(file, 'utf8').replace('"status = pending"', "/* keep */ 'status = pending'");
+  writeFileSync(file, before);
+  const request = { ...approval, requester: 'owner' };
+  assert.equal(previewAdd(directory, { ...request, to: 'someone_else' }).status, 'manual');
+  const plan = previewAdd(directory, request);
+  assert.equal(plan.status, 'proposed', plan.reason);
+  assert.deepEqual(plan.creates, []);
+  assert.equal(plan.edits.length, 1);
+  const edit = plan.edits[0];
+  assert.equal(edit.insert, ' and owner != me');
+  assert.equal(before.split('\n')[edit.line - 1][edit.column - 1], "'");
+  assert.equal(readFileSync(file, 'utf8'), before);
+  writeFileSync(file, before + '\n');
+  assert.ok(!applyReviewed(directory, plan, plan.review));
+  assert.equal(readFileSync(file, 'utf8'), before + '\n');
+  writeFileSync(file, before);
+  assert.ok(applyReviewed(directory, plan, plan.review));
+  assert.equal(readFileSync(file, 'utf8'), before.replace('status = pending', 'status = pending and owner != me'));
+  assert.equal(readFileSync(local, 'utf8'), '// local tests');
+  assert.equal(previewAdd(directory, request).status, 'existing');
+  assert.equal(previewAdd(directory, approval).status, 'existing');
+  assert.equal(previewAdd(directory, { ...request, requester: 'different' }).status, 'manual');
+});
+
+test('requester upgrades leave custom actions, conflicting recipients and broad grants for manual review', (t) => {
+  const { directory } = scratch(t, 'mistri-manual-upgrade-');
+  const file = join(directory, 'app.mjs');
+  const request = { ...approval, requester: 'owner', to: undefined };
+  const source = `export default {
+    auth: {roles: {manager: {read: true, actions: {claim: ['approve']}}}},
+    resources: {claim: {access: 'write', actions: {
+      approve: {label: 'Approve', set: {status: 'approved'}, when: 'status = pending'}
+    }}}
+  }`;
+  writeFileSync(file, source);
+  assert.equal(previewAdd(directory, request).status, 'proposed');
+  assert.equal(previewAdd(directory, { ...request, to: 'owner' }).status, 'manual');
+  for (const changed of [
+    source.replace('status = pending', 'status = pending and urgent = true'),
+    source.replace("'status = pending'", 'condition'),
+    source.replace("status: 'approved'", "status: 'approved', paid: true"),
+    source.replace('label:', '...custom, label:'),
+    source.replace('label:', 'reason: true, label:'),
+    source.replace("['approve']", "['approve', 'reject']"),
+    source.replace("['approve']", 'permissions'),
+    source.replace('read: true', 'read: true, write: true'),
+  ]) {
+    writeFileSync(file, changed);
+    const plan = previewAdd(directory, request);
+    assert.equal(plan.status, 'manual');
+    assert.deepEqual(plan.edits, []);
+    assert.equal(readFileSync(file, 'utf8'), changed);
+  }
+});
+
 test('approval test creation is reviewed and existing test files survive', (t) => {
   const { directory } = scratch(t, 'mistri-reviewed-approval-');
   const file = join(directory, 'app.json');
@@ -111,8 +175,6 @@ test(
           'claim',
           '--role',
           'manager',
-          '--requester',
-          'requester',
           '--to',
           'requester',
           '--json',
@@ -129,7 +191,12 @@ test(
     assert.match(plan.creates[0].content, /notices\(reviewer\)/);
     assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), app);
     assert.equal(run(['--apply', plan.review]).status, 'applied');
-    assert.equal(run(['--apply', plan.review]).status, 'existing');
+    const protect = ['--requester', 'requester'];
+    const upgrade = run([...protect, '--dry-run']);
+    assert.equal(upgrade.status, 'proposed');
+    assert.deepEqual(upgrade.creates, []);
+    assert.equal(run([...protect, '--apply', upgrade.review]).status, 'applied');
+    assert.equal(run([...protect, '--apply', upgrade.review]).status, 'existing');
     const database = await workspace.database('claims.db', (db) => {
       // The second claim lacks its sign-off. The deferred constraint fails at
       // commit, after the write and notice have both been staged.
