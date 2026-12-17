@@ -106,6 +106,6 @@ export function previewAdd(dir: string, request: ApprovalRequest | { feature: 'a
       (withRoles
         ? 'Only admin gets resource grants, within the declared read and write limits. Verify the resources are nonempty and review other roles and commands.'
         : 'Email sign-in gives every signed-in account the same access. Review grants.') +
-      ' Configure the first account, BETTER_AUTH_SECRET and reset email before rollout.',
+      ' The generated test checks account administration before and after a role change. Test business records and row access separately. Configure the first account, BETTER_AUTH_SECRET and reset email before rollout.',
   };
 }
