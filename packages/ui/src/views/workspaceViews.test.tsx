@@ -1,9 +1,25 @@
 import { cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { CommentComposer } from './ActivityTimeline.js';
 import { CardGridView } from './CardGridView.js';
 import { SplitView } from './SplitView.js';
 
 afterEach(cleanup);
+
+it('keeps the caret in a drawer composer until the mouse click submits', async () => {
+  const send = vi.fn();
+  const view = render(<CommentComposer onSubmit={send} />);
+  const box = view.getByLabelText('Write a comment');
+  box.focus();
+  fireEvent.change(box, { target: { value: 'Review Tuesday' } });
+  const submit = view.getByRole('button', { name: 'Comment' });
+  expect(fireEvent.mouseDown(submit, { button: 0 })).toBe(false);
+  expect(fireEvent.mouseDown(submit, { button: 2 })).toBe(true);
+  expect(send).not.toHaveBeenCalled();
+  fireEvent.click(submit);
+  expect(send).toHaveBeenCalledWith('Review Tuesday');
+  await vi.waitFor(() => expect(box).toHaveValue(''));
+});
 
 it('lets card controls act independently of pointer and keyboard activation on the grid card', () => {
   const open = vi.fn();
@@ -11,6 +27,7 @@ it('lets card controls act independently of pointer and keyboard activation on t
   const item = {
     id: 'p',
     title: 'Project',
+    cover: <span>Site artwork</span>,
     status: (
       <button onClick={pin}>
         <span>Pin</span>
@@ -24,7 +41,7 @@ it('lets card controls act independently of pointer and keyboard activation on t
   fireEvent.click(view.getByText('Details'));
   expect(pin).toHaveBeenCalledTimes(1);
   expect(open).not.toHaveBeenCalled();
-  fireEvent.click(view.getByText('Project'));
+  fireEvent.click(view.getByText('Site artwork'));
   fireEvent.keyDown(view.getByRole('listitem'), { key: 'Enter' });
   expect(open).toHaveBeenCalledTimes(2);
 });

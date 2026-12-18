@@ -504,6 +504,7 @@ export function TopBar({ breadcrumbs = [], onToggleSidebar, sidebarCollapsed, is
             type="button"
             className="nx-topbar-toggle"
             onClick={onToggleSidebar}
+            aria-expanded={isMobile ? undefined : !sidebarCollapsed}
             aria-label={isMobile ? 'Open navigation menu' : sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           >
             {isMobile ? <Icon name="list" size={16} weight="bold" /> : <Icon name="sidebar-simple" size={16} />}
@@ -717,9 +718,8 @@ export function AppShell({
   );
   const componentScope = useContext(ComponentStyleScope);
   const portalContainer = useDialogContainer(shellRef) ?? popupContainer();
-  const [isMobile, setIsMobile] = useState<boolean>(
-    () => typeof window !== 'undefined' && viewportSize().width > 0 && viewportSize().width < mobileBreakpoint,
-  );
+  // Keep the server and first client render identical. CSS reserves the stage until we know the shell width.
+  const [isMobile, setIsMobile] = useState<boolean | null>(null);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const drag = useDrawerDrag(mobileDrawerOpen);
   const [internalCollapsed, setInternalCollapsed] = useState(defaultCollapsed);
@@ -729,12 +729,16 @@ export function AppShell({
 
   useIsomorphicLayoutEffect(() => {
     const el = shellRef.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
+    if (!el) return;
     const update = () => {
-      const w = viewportBox(el).width;
-      if (w > 0) setIsMobile(w < mobileBreakpoint);
+      const w = viewportBox(el).width || viewportSize().width;
+      if (w > 0) {
+        setIsMobile(w < mobileBreakpoint);
+        if (w >= mobileBreakpoint) setMobileDrawerOpen(false);
+      }
     };
     update();
+    if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(update);
     observer.observe(el);
     return () => observer.disconnect();
@@ -755,6 +759,7 @@ export function AppShell({
       ref={setShellRef}
       className={cx('nx-app-shell', className)}
       data-layout={layout}
+      data-unmeasured={isMobile === null ? '' : undefined}
       data-mobile={isMobile ? '' : undefined}
       data-sidebar-collapsed={!isMobile && collapsed ? '' : undefined}
     >
@@ -791,6 +796,24 @@ export function AppShell({
             <Sidebar
               {...sidebarProps}
               collapsed={false}
+              onSearchTrigger={
+                sidebarProps.onSearchTrigger &&
+                (() => {
+                  setMobileDrawerOpen(false);
+                  sidebarProps.onSearchTrigger?.();
+                })
+              }
+              onSettingsClick={
+                sidebarProps.onSettingsClick &&
+                (() => {
+                  setMobileDrawerOpen(false);
+                  sidebarProps.onSettingsClick?.();
+                })
+              }
+              onWorkspaceChange={(id) => {
+                setMobileDrawerOpen(false);
+                sidebarProps.onWorkspaceChange?.(id);
+              }}
               onSelectItem={(id, item) => {
                 sidebarProps.onSelectItem?.(id, item);
                 setMobileDrawerOpen(false);
@@ -807,7 +830,7 @@ export function AppShell({
           breadcrumbs={breadcrumbs}
           onToggleSidebar={handleToggleSidebar}
           sidebarCollapsed={collapsed}
-          isMobile={isMobile}
+          isMobile={isMobile === true}
           actions={topBarActions}
         />
         {header}

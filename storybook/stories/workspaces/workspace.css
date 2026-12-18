@@ -1,0 +1,322 @@
+/* Example composition. Each surface inherits the active theme, including a nested preview. */
+.ws-shell {
+  --ws-line: color-mix(in srgb, var(--line) 76%, transparent);
+  --ws-lift: var(--shadow-card, none);
+  --ws-edge: var(--radius-card);
+  --ws-display: var(--heading-font, var(--sans));
+  container-type: inline-size;
+}
+.ws-shell .nx-app-shell-main {
+  background: var(--ground);
+}
+.ws-shell .nx-app-shell-stage,
+.ws-shell .nx-app-shell-main > * {
+  min-width: 0;
+}
+.ws-shell .nx-page-head {
+  align-items: center;
+}
+.ws-shell .nx-page-head-title,
+.ws-shell .nx-card-grid-title {
+  font-family: var(--ws-display);
+}
+.ws-shell .nx-sidebar-section-btn {
+  letter-spacing: var(--track-caps);
+  color: var(--nav-muted, var(--ink-muted));
+}
+.ws-shell .nx-sidebar-nav {
+  scrollbar-width: thin;
+}
+.ws-shell .nx-sidebar-item[data-active] {
+  box-shadow: inset 3px 0 currentColor;
+}
+.ws-shell .nx-card-grid-card {
+  background: var(--surface);
+  box-shadow: var(--ws-lift);
+  border-radius: var(--ws-edge);
+}
+.ws-tools,
+.ws-identity,
+.ws-form-actions,
+.ws-banner {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-3);
+}
+.ws-tools,
+.ws-form-actions {
+  flex-wrap: wrap;
+}
+.ws-tools > :first-child {
+  flex: 1 1 14rem;
+  max-width: 24rem;
+  min-width: 0;
+}
+.ws-tools > :last-child:not(:nth-child(2)) {
+  margin-inline-start: auto;
+}
+.ws-banner {
+  border-radius: var(--radius-card);
+  padding: var(--space-4);
+  background: linear-gradient(115deg, var(--accent-soft), var(--raised));
+  overflow-wrap: anywhere;
+}
+.ws-banner > svg {
+  color: var(--accent-ink);
+  flex: none;
+}
+.ws-note {
+  padding: var(--space-4);
+  border-inline-start: 3px solid var(--accent);
+  background: var(--raised);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.ws-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr));
+  gap: var(--space-3);
+  align-items: end;
+}
+.ws-fields > * {
+  min-width: 0;
+}
+.ws-form-actions {
+  position: sticky;
+  bottom: 0;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+  padding-block: var(--space-3);
+  z-index: 1;
+}
+.ws-drop {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius);
+  overflow-wrap: anywhere;
+}
+.ws-drop[data-over] {
+  background: var(--accent-soft);
+  outline: 2px solid var(--focus);
+}
+.ws-preview {
+  width: 100%;
+  object-fit: contain;
+  max-height: 10rem;
+}
+.ws-legend {
+  display: grid;
+  min-width: 0;
+}
+.ws-legend button,
+.ws-map button {
+  border: 0;
+  color: var(--ink);
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 2.75rem;
+}
+.ws-legend button {
+  text-align: start;
+  border-block-start: 1px solid var(--ws-line);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+.ws-legend button strong {
+  margin-inline-start: auto;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.ws-legend svg {
+  color: var(--ink-muted);
+  flex: none;
+}
+.ws-map {
+  position: relative;
+  isolation: isolate;
+  min-height: 21rem;
+  aspect-ratio: 1.45;
+  background: var(--accent-soft);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.ws-map > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -1;
+}
+.ws-map button {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  padding: var(--space-2);
+  font-size: var(--text-sm);
+  box-shadow: var(--shadow-control);
+  width: fit-content;
+  max-width: 30%;
+  line-height: 1.2;
+}
+.ws-map button[aria-pressed='true'],
+.ws-legend button[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.ws-shell :is(.ws-map, .ws-legend) button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.ws-cover {
+  width: 100%;
+  display: block;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-radius: var(--radius);
+}
+.ws-cover[data-place='1'] {
+  color: var(--status-good);
+}
+.ws-cover[data-place='2'] {
+  color: var(--status-warning);
+}
+.ws-cover[data-place='3'] {
+  color: var(--status-info);
+}
+.ws-cover[data-place='4'] {
+  color: var(--ink-muted);
+}
+.ws-cover:not([data-place='0']) {
+  background: color-mix(in srgb, currentColor 11%, var(--surface));
+}
+
+/* The recipes distinguish workspaces without replacing the palette or focus colors. */
+[data-theme-style='workshop'] .ws-shell .nx-card-grid-card {
+  border-top: 3px solid var(--ink);
+}
+[data-theme-style='lumen'] .ws-shell {
+  --ws-lift: var(--shadow-panel);
+}
+[data-theme-style='mono'] .ws-shell {
+  --ws-edge: 0;
+  --ws-display: var(--mono);
+}
+[data-theme-style='mono'] .ws-shell .ws-cover {
+  color: var(--ink);
+}
+[data-theme-style='ledger'] .ws-shell .ws-tools {
+  padding-block-end: var(--space-3);
+  border-block-end: 3px double var(--line-strong);
+}
+[data-theme-style='ledger'] .ws-shell .ws-legend strong {
+  font-family: var(--mono);
+}
+[data-theme-style='atelier'] .ws-shell .nx-card-grid-card {
+  border-inline-start: 3px solid var(--accent);
+}
+[data-theme-style='graphite'] .ws-shell .nx-card-grid-card {
+  background: linear-gradient(150deg, var(--raised), var(--surface));
+}
+[data-theme-style='gallery'] .ws-shell .nx-card-grid-card {
+  padding: var(--space-5);
+}
+[data-theme-style='parlor'] .ws-shell .nx-page-head {
+  border-radius: var(--radius-card);
+  padding: var(--space-5);
+  background: linear-gradient(120deg, var(--accent-soft), var(--surface));
+}
+[data-theme-style='signal'] .ws-shell .nx-page-head {
+  padding-inline-start: var(--space-4);
+  border-inline-start: var(--space-2) solid var(--accent);
+}
+[data-theme-style='porcelain'] .ws-shell .nx-card-grid-card {
+  box-shadow: none;
+  border: 1px solid var(--line);
+}
+@container (max-width: 48rem) {
+  .ws-tools > :first-child {
+    flex-basis: 100%;
+    max-width: none;
+  }
+  .ws-tools {
+    gap: var(--space-2);
+  }
+  .ws-shell .nx-topbar-left {
+    min-width: 0;
+  }
+  .ws-map button {
+    flex-direction: column;
+    gap: var(--space-1);
+    padding: var(--space-1);
+  }
+}
+@media (hover: hover) {
+  .ws-legend button:not([aria-pressed='true']):hover {
+    background: var(--raised);
+  }
+  .ws-shell .nx-card-grid-card:hover {
+    border-color: var(--accent);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ws-shell:not([data-nx-motion='reduced'], [data-nx-motion='reduced'] *) {
+    & .ws-success {
+      animation: ws-arrive var(--t-popover) var(--ease-out);
+    }
+    & :is(.nx-card-grid-card, .nx-sidebar-item, .ws-legend button, .nx-kanban-card) {
+      transition:
+        background-color var(--t-hover) var(--ease-out),
+        border-color var(--t-hover) var(--ease-out),
+        scale var(--t-hover) var(--ease-out);
+    }
+    & :is(.nx-card-grid-card, .ws-legend button, .nx-sidebar-item):active {
+      scale: 0.985;
+    }
+  }
+  @keyframes ws-arrive {
+    from {
+      opacity: 0;
+      translate: 0 -0.25rem;
+    }
+    to {
+      opacity: 1;
+      translate: 0 0;
+    }
+  }
+}
+
+.ws-identity {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.ws-identity > :first-child {
+  flex: none;
+}
+.ws-identity > :last-child {
+  min-width: 0;
+}
+.ws-shell .nx-sidebar-nav :focus-visible {
+  outline-offset: -2px;
+}
+.ws-shell .nx-sidebar-user-name,
+.ws-shell .nx-workspace-name {
+  overflow-wrap: anywhere;
+}
+.ws-shell :is(.nx-card-grid-card, .nx-kanban-card) {
+  overflow-wrap: anywhere;
+}
+.ws-success {
+  overflow-wrap: anywhere;
+}
+.ws-form-actions {
+  scroll-margin-block: var(--space-3);
+}

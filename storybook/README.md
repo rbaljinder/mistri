@@ -73,12 +73,13 @@ npm run review
 npm run test:interactions
 npm run test:themes
 npm run test:records
+npm run test:workspaces
 ```
 
-The theme check reads the preset registry. With ten themes it runs 640 cases across the
-seven workspaces and the playground example, both modes and widths of 1366, 960, 390 and 320 px.
+The theme check reads the preset registry. With ten themes it runs 800 cases across the
+nine workspaces and the playground example, both modes and widths of 1366, 960, 390 and 320 px.
 It checks layout, desktop sidebar contrast, and keyboard tooltips under reduced motion.
-It also runs 160 touch journeys in a 320 px mobile browser, covering record updates and
+It also runs 180 touch journeys in a 320 px mobile browser, covering record updates and
 undo, invoice navigation and dismissal, and independent theme selection in Compare.
 
 The record check runs 880 cases with ten presets, including the task list, expandable data table,
@@ -88,11 +89,27 @@ keyboard disclosure, validation, and navigation from the mobile agenda.
 
 ### Try the connected workspaces
 
-In **Applications**, try CRM, Inventory, Projects, Finance, Employees, Appointments or Operations.
+In **Applications**, try CRM, Inventory, Projects, Finance, Employees, Appointments, Service Desk,
+Analytics or Operations. Switch workspaces using the menu above Quick find. Use Ctrl/Command+K
+for commands, recent records and views. The collapsed rail and mobile drawer use the same actions.
 These examples use local sample data. A reload clears edits, saved views, comments and file selections.
 Search for a record and save the view. Select a record to change its status or edit its owner,
 schedule, attachment and notes. Undo reverses the latest update. The totals cover the full
 workspace while the search and sidebar narrow the records and calendar together.
+
+In Projects, choose Table and press Enter on an editable owner or group. Move between cells
+with the arrow keys, Home and End. The column picker, density menu and group totals operate
+on the visible table. Save a filtered view to return to that search and layout. Open the same
+record in the board, timeline, gallery, hierarchy or split pane. Board changes across stages
+update the record. Drag order within a lane lasts while the board stays open.
+
+Use Review before saving or keep the draft for later. Each workspace keeps one draft in memory.
+Files can be dropped or picked. They stay in the browser. The site map is an illustrated campus
+plan with selectable markers. In Analytics, pick a channel or owner to see the contributing
+records. In Employees, schedule a day off from the employee record.
+
+The workspace check runs 800 additional layout cases across the ten connected views,
+ten themes, two modes and four widths. It also opens Quick find from the mobile drawer.
 
 In Appointments, open an event or create one, then switch to Day or Week. Drag a timed event,
 resize its edges or edit the time and duration in its record. In a panel narrower than 540 px,

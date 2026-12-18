@@ -141,6 +141,27 @@ describe('AppShell', () => {
     expect(chosen).toHaveBeenCalledWith('plain', expect.objectContaining({ id: 'plain' }));
   });
 
+  it('hands the initial rail fallback over to the measured shell breakpoint', () => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 640, 800));
+    const shell = (mobileBreakpoint: number) => (
+      <AppShell sidebarProps={{}} mobileBreakpoint={mobileBreakpoint}>
+        View
+      </AppShell>
+    );
+    const { container, getByRole, rerender } = render(shell(768));
+    expect(getByRole('button', { name: 'Open navigation menu' })).toBeTruthy();
+    rerender(shell(600));
+    expect(getByRole('button', { name: 'Collapse sidebar' })).toBeTruthy();
+    expect(container.querySelector('.nx-app-shell')?.hasAttribute('data-unmeasured')).toBe(false);
+  });
+
+  it('announces the state of the desktop navigation rail', () => {
+    const { getByRole } = render(<AppShell sidebarProps={{ items: [{ id: 'home', label: 'Home' }] }}>View</AppShell>);
+    const button = getByRole('button', { name: 'Collapse sidebar' });
+    expect(button.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(button);
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+  });
   it('opens with a skip link to its main content', () => {
     const { container } = render(<AppShell sidebarProps={{ items: [{ id: 'a', label: 'A', href: '/a' }] }}>Body</AppShell>);
     const skip = container.querySelector<HTMLAnchorElement>('a.nx-skip-link');
@@ -391,6 +412,37 @@ describe('CalendarView', () => {
 });
 
 describe('DataTable', () => {
+  it('navigates editable columns across visible groups and supplies sorted entries for subtotals', () => {
+    const { container } = render(
+      <DataTable
+        data={[
+          { id: 'a', group: 'X', amount: 2 },
+          { id: 'b', group: 'Y', amount: 4 },
+          { id: 'c', group: 'X', amount: 3 },
+        ]}
+        columns={[
+          { id: 'id', header: 'Code', editable: true },
+          { id: 'group', header: 'Group' },
+          { id: 'amount', header: 'Amount', editable: true },
+        ]}
+        groupBy="group"
+        defaultSort={{ columnId: 'amount', direction: 'desc' }}
+        renderGroupHeader={(name, count, rows) =>
+          name + count + ' ' + rows.map((r) => r.id).join() + ': ' + rows.reduce((sum, r) => sum + r.amount, 0)
+        }
+      />,
+    );
+    expect(container.textContent).toContain('X2 c,a: 5');
+    const fields = container.querySelectorAll<HTMLElement>('.nx-table-editable');
+    fields[0]!.focus();
+    fireEvent.keyDown(fields[0]!, { key: 'ArrowRight' });
+    expect(fields[1]).toHaveFocus();
+    fireEvent.keyDown(fields[1]!, { key: 'ArrowDown' });
+    expect(fields[3]).toHaveFocus();
+    fireEvent.keyDown(fields[3]!, { key: 'Home' });
+    expect(fields[2]).toHaveFocus();
+  });
+
   it('orders dates by time and numbers by size, with nothing-to-order-by last either way', () => {
     const monday = new Date('2026-09-07T00:00:00Z');
     const friday = new Date('2026-09-11T00:00:00Z');

@@ -270,7 +270,18 @@ export function CommentComposer({
           </span>
         </div>
 
-        <Button type="submit" data-size="sm" data-variant="solid" disabled={body.trim().length === 0}>
+        <Button
+          type="submit"
+          data-size="sm"
+          data-variant="solid"
+          disabled={body.trim().length === 0 || submitting}
+          onMouseDown={(event) => {
+            // Focusing a partly visible button can scroll the drawer between pointer down and up.
+            // Keep the caret in the composer for a mouse submission. Keyboard focus still follows Tab.
+            const form = event.currentTarget.form;
+            if (event.button === 0 && form && form.ownerDocument.activeElement === form.querySelector('textarea')) event.preventDefault();
+          }}
+        >
           <span>{submitLabel}</span>
           <Icon name="paper-plane-tilt" size={13} weight="bold" />
         </Button>

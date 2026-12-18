@@ -71,6 +71,8 @@ export interface CardGridItem<T = unknown> {
   id: string;
   code?: string;
   title: ReactNode;
+  /** Non-interactive media shown above the card title. */
+  cover?: ReactNode;
   subtitle?: ReactNode;
   description?: ReactNode;
   status?: CardGridStatus | ReactNode;
@@ -341,6 +343,7 @@ export function CardGridView<T = unknown>(props: CardGridViewProps<T>) {
                 </div>
 
                 {/* Title, Subtitle & Optional Description */}
+                {item.cover != null && <div className="nx-card-grid-cover">{item.cover}</div>}
                 <div className="nx-card-grid-heading">
                   <h3 className="nx-card-grid-title">{item.title}</h3>
                   {item.subtitle !== undefined && <p className="nx-card-grid-subtitle">{item.subtitle}</p>}

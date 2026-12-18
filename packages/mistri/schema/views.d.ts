@@ -874,6 +874,8 @@ export interface CardGridItem<T = unknown> {
     id: string;
     code?: string;
     title: ReactNode;
+    /** Non-interactive media shown above the card title. */
+    cover?: ReactNode;
     subtitle?: ReactNode;
     description?: ReactNode;
     status?: CardGridStatus | ReactNode;
@@ -1169,7 +1171,8 @@ export interface DataTableProps<T> {
     onHiddenColumnIdsChange?: (hiddenIds: string[]) => void;
     onCellEdit?: (rowId: string, columnId: string, nextValue: string, row: T) => boolean | void;
     groupBy?: keyof T | ((row: T) => string);
-    renderGroupHeader?: (groupKey: string, count: number) => ReactNode;
+    /** Group entries in visible sort and page order, for subtotals and other summaries. */
+    renderGroupHeader?: (groupKey: string, count: number, rows: readonly T[]) => ReactNode;
     onRowClick?: (row: T) => void;
     rowActions?: (row: T) => DataTableRowAction<T>[];
     toolbar?: ReactNode;

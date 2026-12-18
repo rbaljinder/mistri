@@ -78,7 +78,7 @@
 
     @media (hover: hover) {
       &:hover {
-      background: color-mix(in srgb, var(--ink) 5%, var(--surface));
+      background: var(--nx-view-hover);
       color: var(--ink);
     }
     }
@@ -104,7 +104,7 @@
 
     @media (hover: hover) {
       &:hover:not([data-disabled]) {
-      background: color-mix(in srgb, var(--ink) 5%, var(--surface));
+      background: var(--nx-view-hover);
     }
     }
 
@@ -250,7 +250,7 @@
 
     &[data-tone='accent'] {
       background: var(--accent-soft);
-      border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+      border-color: var(--nx-view-edge);
       color: var(--accent-ink);
     }
     &[data-tone='good'],
@@ -323,7 +323,7 @@
   }
 
   .nx-activity-event-title {
-    color: color-mix(in srgb, var(--ink) 78%, var(--surface));
+    color: var(--nx-view-secondary);
   }
 
   .nx-activity-author-inline {
@@ -406,7 +406,7 @@
 
     @media (hover: hover) {
       &:hover {
-      background: color-mix(in srgb, var(--ink) 5%, var(--surface));
+      background: var(--nx-view-hover);
       border-color: var(--line-strong);
     }
     }
@@ -434,20 +434,20 @@
     border-radius: var(--pill-radius, 999px);
     border: 1px solid var(--line);
     background: var(--raised);
-    color: color-mix(in srgb, var(--ink) 78%, var(--surface));
+    color: var(--nx-view-secondary);
     font-size: var(--text-sm);
     cursor: pointer;
     transition: background-color var(--t-hover), border-color var(--t-hover);
 
     @media (hover: hover) {
       &:hover {
-      background: color-mix(in srgb, var(--ink) 5%, var(--surface));
+      background: var(--nx-view-hover);
     }
     }
 
     &[data-reacted] {
       background: var(--accent-soft);
-      border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+      border-color: var(--nx-view-edge);
       color: var(--accent-ink);
     }
   }
@@ -471,7 +471,7 @@
     @media (hover: hover) {
       &:hover {
       border-style: solid;
-      background: color-mix(in srgb, var(--ink) 5%, var(--surface));
+      background: var(--nx-view-hover);
       color: var(--ink);
     }
     }
@@ -499,7 +499,7 @@
 
     @media (hover: hover) {
       &:hover {
-      background: color-mix(in srgb, var(--ink) 5%, var(--surface));
+      background: var(--nx-view-hover);
       transform: scale(1.12);
     }
     }
@@ -541,7 +541,7 @@
     justify-content: space-between;
     gap: var(--space-3);
     padding: var(--space-2h) var(--space-3h);
-    border-top: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+    border-top: 1px solid var(--nx-view-line-soft);
     background: var(--raised);
   }
 
@@ -567,7 +567,7 @@
 
     @media (hover: hover) {
       &:hover {
-      background: color-mix(in srgb, var(--ink) 5%, var(--surface));
+      background: var(--nx-view-hover);
       color: var(--ink);
     }
     }
@@ -700,7 +700,7 @@
     flex-direction: column;
     gap: var(--space-3);
     padding: var(--space-3h) var(--space-4);
-    border-bottom: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+    border-bottom: 1px solid var(--nx-view-line-soft);
     background: var(--surface);
   }
 
@@ -788,7 +788,7 @@
 
     @media (hover: hover) {
       &:hover {
-      background: color-mix(in srgb, var(--ink) 5%, var(--surface));
+      background: var(--nx-view-hover);
     }
     }
 
@@ -853,7 +853,7 @@
   .nx-split-item-subtitle {
     font-size: var(--text-sm);
     font-weight: 500;
-    color: color-mix(in srgb, var(--ink) 78%, var(--surface));
+    color: var(--nx-view-secondary);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -892,7 +892,7 @@
     align-items: center;
     justify-content: space-between;
     padding: var(--space-3) var(--space-4);
-    border-bottom: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+    border-bottom: 1px solid var(--nx-view-line-soft);
     background: var(--raised);
   }
 
@@ -913,7 +913,7 @@
 
     @media (hover: hover) {
       &:hover {
-      background: color-mix(in srgb, var(--ink) 5%, var(--surface));
+      background: var(--nx-view-hover);
     }
     }
   }

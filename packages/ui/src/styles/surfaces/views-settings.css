@@ -45,7 +45,7 @@
 
       & + & {
         padding-top: var(--space-4h);
-        border-top: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+        border-top: 1px solid var(--nx-view-line-soft);
       }
     }
   }
@@ -81,7 +81,7 @@
     padding: var(--space-3h);
     border-radius: var(--radius);
     background: var(--raised);
-    border: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+    border: 1px solid var(--nx-view-line-soft);
   }
 
   .nx-account-profile-meta {
@@ -123,7 +123,7 @@
     justify-content: space-between;
     gap: var(--space-3h);
     padding-top: var(--space-3h);
-    border-top: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+    border-top: 1px solid var(--nx-view-line-soft);
   }
 
   .nx-account-foot-hint {
@@ -160,7 +160,7 @@
     align-items: center;
     gap: var(--space-3h);
     padding: var(--space-3h) var(--space-4h);
-    border-bottom: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+    border-bottom: 1px solid var(--nx-view-line-soft);
 
     &:last-child {
       border-bottom: 0;
@@ -189,8 +189,8 @@
     height: 2.125rem;
     border-radius: var(--radius);
     background: var(--raised);
-    border: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
-    color: color-mix(in srgb, var(--ink) 78%, var(--surface));
+    border: 1px solid var(--nx-view-line-soft);
+    color: var(--nx-view-secondary);
     flex-shrink: 0;
   }
 
@@ -240,7 +240,7 @@
     justify-content: space-between;
     gap: var(--space-3h);
     padding: var(--space-3h) var(--space-4h);
-    border-bottom: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+    border-bottom: 1px solid var(--nx-view-line-soft);
     background: var(--surface);
 
     &:last-child {
@@ -278,7 +278,7 @@
   .nx-account-scopes-label {
     font-size: var(--text-sm);
     font-weight: 500;
-    color: color-mix(in srgb, var(--ink) 78%, var(--surface));
+    color: var(--nx-view-secondary);
   }
 
   .nx-account-scopes-grid {
@@ -295,7 +295,7 @@
     border-radius: var(--radius);
     border: 1px solid var(--line);
     background: var(--raised);
-    color: color-mix(in srgb, var(--ink) 78%, var(--surface));
+    color: var(--nx-view-secondary);
     cursor: pointer;
     user-select: none;
     transition:
@@ -303,7 +303,7 @@
       background-color var(--t-hover) var(--ease-out);
 
     &[data-checked] {
-      border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+      border-color: var(--nx-view-edge);
       background: var(--accent-soft);
       color: var(--ink);
     }
@@ -343,7 +343,7 @@
   .nx-account-secret-warning {
     margin: var(--space-2) 0 0;
     font-size: var(--text-sm);
-    color: color-mix(in srgb, var(--ink) 78%, var(--surface));
+    color: var(--nx-view-secondary);
   }
 
   .nx-account-secret-box {
@@ -464,14 +464,14 @@
     padding-right: var(--space-7);
   }
 
-  /* Mobile & Compact Tablet Breakpoint (<= 768px) */
-  @media (max-width: 768px) {
-    .nx-app-shell:not([data-mobile]) > .nx-sidebar {
-      display: none;
-    }
+  /* Before hydration the desktop rail must not squeeze phone content. Once measured,
+     AppShell owns its breakpoint, including when the host sets it below 768px. */
+  @media (width < 768px) {
+    .nx-app-shell[data-unmeasured] > .nx-sidebar { display: none; }
+  }
 
-    /* GanttView keeps its two columns here: stacked, the sheet's names and the timeline's bars were two blocks and
-       no bar stood on its task's row. The sheet narrows by the view's own width (views-schedule.css). */
+  .nx-shell-drawer-content :is(.nx-sidebar-item, .nx-sidebar-section-btn, .nx-sidebar-search-btn, .nx-sidebar-settings-btn) {
+    min-height: 44px;
   }
 
   /* Phone Viewport Breakpoint (<= 640px — 390px / 375px / 320px) */
@@ -723,7 +723,7 @@
         align-items: center;
         gap: var(--space-2h) var(--space-3);
         padding: var(--space-3h) var(--space-4);
-        border-bottom: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+        border-bottom: 1px solid var(--nx-view-line-soft);
       }
       & tbody tr:last-child {
         border-bottom: 0;

@@ -31,15 +31,15 @@
        back to the board's own drawing where no look is worn. */
     padding: var(--nx-lane-pad, 0);
     border-radius: var(--nx-lane-radius, var(--radius-card));
-    border: 1px solid var(--nx-lane-edge, color-mix(in srgb, var(--line) 72%, transparent));
-    border-top: var(--nx-lane-rule, 1px solid var(--nx-lane-edge, color-mix(in srgb, var(--line) 72%, transparent)));
+    border: 1px solid var(--nx-lane-edge, var(--nx-view-line-soft));
+    border-top: var(--nx-lane-rule, 1px solid var(--nx-lane-edge, var(--nx-view-line-soft)));
     background: var(--nx-lane-ground, var(--raised));
     transition:
       background-color var(--t-hover) var(--ease-out),
       border-color var(--t-hover) var(--ease-out);
 
     &[data-takes] {
-      border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+      border-color: var(--nx-view-edge);
     }
 
     &[data-collapsed] {
@@ -74,7 +74,7 @@
 
     @media (hover: hover) {
       &:hover {
-        background: color-mix(in srgb, var(--ink) 5%, var(--surface));
+        background: var(--nx-view-hover);
         color: var(--ink);
       }
     }
@@ -279,7 +279,7 @@
     padding: 1px var(--space-2h);
     border-radius: max(0px, calc(var(--radius) - 3px));
     background: var(--raised);
-    border: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+    border: 1px solid var(--nx-view-line-soft);
     font-family: var(--code);
   }
 
@@ -291,7 +291,7 @@
     height: 1.375rem;
     border-radius: 50%;
     background: var(--accent-soft);
-    border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+    border: 1px solid var(--nx-view-edge);
     overflow: hidden;
     flex-shrink: 0;
   }
@@ -406,7 +406,7 @@
     align-items: center;
     padding: var(--space-1);
     border-radius: var(--control-radius, var(--radius));
-    border: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+    border: 1px solid var(--nx-view-line-soft);
     background: color-mix(in srgb, var(--raised) 76%, var(--ground));
     gap: var(--space-1);
   }
@@ -440,7 +440,7 @@
   .nx-calendar-weekdays {
     display: grid;
     grid-template-columns: repeat(7, minmax(0, 1fr));
-    border-bottom: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+    border-bottom: 1px solid var(--nx-view-line-soft);
     background: var(--raised);
   }
 
@@ -452,7 +452,7 @@
   .nx-calendar-week-row {
     display: grid;
     grid-template-columns: repeat(7, minmax(0, 1fr));
-    border-bottom: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+    border-bottom: 1px solid var(--nx-view-line-soft);
 
     &:last-child {
       border-bottom: 0;
@@ -465,7 +465,7 @@
     gap: var(--space-2);
     min-height: 6.75rem;
     padding: var(--space-2h);
-    border-right: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+    border-right: 1px solid var(--nx-view-line-soft);
     background: var(--surface);
     cursor: pointer;
     transition: background-color var(--t-hover) var(--ease-out);
@@ -488,7 +488,7 @@
     }
 
     &[data-selected] {
-      box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 30%, transparent);
+      box-shadow: inset 0 0 0 1.5px var(--nx-view-edge);
       background: color-mix(in srgb, var(--accent-soft) 35%, var(--surface));
     }
 
@@ -516,7 +516,7 @@
     font-size: var(--text-sm);
     font-weight: 500;
     font-variant-numeric: tabular-nums;
-    color: color-mix(in srgb, var(--ink) 78%, var(--surface));
+    color: var(--nx-view-secondary);
   }
 
   .nx-calendar-day-add {
@@ -543,7 +543,7 @@
 
     @media (hover: hover) {
       &:hover {
-      background: color-mix(in srgb, var(--ink) 5%, var(--surface));
+      background: var(--nx-view-hover);
       color: var(--ink);
     }
     }
@@ -580,7 +580,7 @@
     }
     &[data-tone='neutral'] {
       background: color-mix(in srgb, var(--ink) 9%, var(--surface));
-      color: color-mix(in srgb, var(--ink) 78%, var(--surface));
+      color: var(--nx-view-secondary);
     }
 
     &[data-all-day] {
@@ -615,7 +615,7 @@
 
     @media (hover: hover) {
       &:hover {
-      background: color-mix(in srgb, var(--ink) 5%, var(--surface));
+      background: var(--nx-view-hover);
       color: var(--ink);
     }
     }
@@ -664,7 +664,7 @@
     }
 
     & [data-slot='spans-axis-line'] {
-      background: color-mix(in srgb, var(--line) 72%, transparent);
+      background: var(--nx-view-line-soft);
     }
 
     & [data-slot='spans-axis'][data-axis='y'] {
@@ -726,7 +726,7 @@
   .nx-calendar-allday-row {
     display: grid;
     grid-template-columns: 4rem minmax(0, 1fr);
-    border-bottom: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+    border-bottom: 1px solid var(--nx-view-line-soft);
     background: var(--raised);
   }
 
@@ -736,7 +736,7 @@
     align-items: center;
     justify-content: flex-end;
     padding-right: var(--space-3);
-    border-right: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+    border-right: 1px solid var(--nx-view-line-soft);
     font-size: var(--text-xs);
     color: var(--ink-subtle);
   }
@@ -757,9 +757,9 @@
     min-width: 0;
     padding: var(--space-3) var(--space-1);
     border: 0;
-    border-right: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+    border-right: 1px solid var(--nx-view-line-soft);
     background: transparent;
-    color: color-mix(in srgb, var(--ink) 78%, var(--surface));
+    color: var(--nx-view-secondary);
     font-family: var(--sans);
     cursor: pointer;
 
@@ -769,7 +769,7 @@
 
     @media (hover: hover) {
       &:hover {
-      background: color-mix(in srgb, var(--ink) 5%, var(--surface));
+      background: var(--nx-view-hover);
     }
     }
 
@@ -804,7 +804,7 @@
     flex-direction: column;
     gap: var(--space-1);
     padding: var(--space-2) var(--space-2h);
-    border-right: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+    border-right: 1px solid var(--nx-view-line-soft);
 
     &:last-child {
       border-right: 0;
@@ -823,7 +823,7 @@
 
   .nx-calendar-time-gutter {
     position: relative;
-    border-right: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+    border-right: 1px solid var(--nx-view-line-soft);
     background: var(--raised);
 
     /* The first and last hours sit on the gutter's own edges, where a label centred on its line would be cut in
@@ -849,7 +849,7 @@
   .nx-calendar-day-track {
     position: relative;
     height: 100%;
-    border-right: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+    border-right: 1px solid var(--nx-view-line-soft);
 
     &:last-child {
       border-right: 0;
@@ -871,7 +871,7 @@
     position: absolute;
     margin-inline: var(--space-1);
     border-radius: max(0px, calc(var(--radius) - 2px));
-    border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+    border: 1px solid var(--nx-view-edge);
     border-left-width: 3px;
     border-left-color: var(--accent);
     background: color-mix(in srgb, var(--accent-soft) 92%, var(--surface));
@@ -998,7 +998,7 @@
     gap: var(--space-3);
     height: var(--gantt-row-h);
     padding-inline: var(--space-4);
-    border-bottom: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+    border-bottom: 1px solid var(--nx-view-line-soft);
     font-size: var(--text-sm);
 
     &:last-child {
@@ -1076,14 +1076,14 @@
   .nx-gantt-avatar-fallback {
     font-size: var(--text-2xs);
     font-weight: 600;
-    color: color-mix(in srgb, var(--ink) 78%, var(--surface));
+    color: var(--nx-view-secondary);
   }
 
   .nx-gantt-owner-name {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    color: color-mix(in srgb, var(--ink) 78%, var(--surface));
+    color: var(--nx-view-secondary);
   }
 
   .nx-gantt-col-status .nx-status-dot {
@@ -1157,7 +1157,7 @@
   .nx-gantt-track {
     position: relative;
     height: var(--gantt-row-h);
-    border-bottom: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+    border-bottom: 1px solid var(--nx-view-line-soft);
 
     &:last-child {
       border-bottom: 0;
@@ -1171,7 +1171,7 @@
     display: flex;
     align-items: center;
     border-radius: max(0px, calc(var(--radius) - 2px));
-    border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+    border: 1px solid var(--nx-view-edge);
     background: var(--accent-soft);
     color: var(--accent-ink);
     overflow: hidden;
@@ -1289,7 +1289,7 @@
     justify-content: space-between;
     gap: var(--space-3);
     padding: var(--space-3) var(--space-4h);
-    border-bottom: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+    border-bottom: 1px solid var(--nx-view-line-soft);
     background: var(--raised);
   }
 
@@ -1345,7 +1345,7 @@
     position: relative;
     height: 100%;
     padding-inline: var(--space-3);
-    border-left: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+    border-left: 1px solid var(--nx-view-line-soft);
     overflow: hidden;
   }
 
@@ -1407,7 +1407,7 @@
     min-width: 0;
     align-items: center;
     min-height: 2.125rem;
-    border-bottom: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+    border-bottom: 1px solid var(--nx-view-line-soft);
     cursor: pointer;
 
     &[hidden] {
@@ -1456,7 +1456,7 @@
 
     @media (hover: hover) {
       &:hover {
-      background: color-mix(in srgb, var(--ink) 5%, var(--surface));
+      background: var(--nx-view-hover);
       color: var(--ink);
     }
     }
@@ -1493,7 +1493,7 @@
     display: flex;
     align-items: center;
     padding-inline: var(--space-3);
-    border-left: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+    border-left: 1px solid var(--nx-view-line-soft);
   }
 
   .nx-waterfall-bar-track {
@@ -1523,7 +1523,7 @@
     align-items: center;
     gap: var(--space-4h);
     padding: var(--space-3) var(--space-4h);
-    border-top: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+    border-top: 1px solid var(--nx-view-line-soft);
     background: var(--raised);
     font-size: var(--text-sm);
   }
