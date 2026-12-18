@@ -413,7 +413,10 @@ test('Cmd+K search palette and Import dialog stay within viewport bounds on desk
     await page.keyboard.press('Control+k');
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible();
+    const search = dialog.getByRole('combobox', { name: 'Search', exact: true });
+    await expect(search).toBeFocused();
     await page.keyboard.type('Acme');
+    await expect(search).toHaveValue('Acme');
     await expect(dialog.getByText('Acme Robotics').first()).toBeVisible();
     const paletteBox = await dialog.boundingBox();
     expect(paletteBox, `palette box (${viewport.name})`).not.toBeNull();
