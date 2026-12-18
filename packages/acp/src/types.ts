@@ -29,11 +29,11 @@ export type AcpPresetName = 'claude-code' | 'codex' | 'gemini';
 export const ACP_PRESET_SPECS: Readonly<Record<AcpPresetName, { readonly binary: string; readonly installHint: string }>> = Object.freeze({
   'claude-code': Object.freeze({
     binary: 'claude-agent-acp',
-    installHint: 'Install with: npm install -g @zed-industries/claude-agent-acp (or configure a custom command path).',
+    installHint: 'Install with: npm install -g @agentclientprotocol/claude-agent-acp (or configure a custom command path).',
   }),
   codex: Object.freeze({
     binary: 'codex-acp',
-    installHint: 'Install with: npm install -g @zed-industries/codex-acp (or configure a custom command path).',
+    installHint: 'Install with: npm install -g @agentclientprotocol/codex-acp (or configure a custom command path).',
   }),
   gemini: Object.freeze({
     binary: 'gemini',
@@ -229,6 +229,8 @@ export interface AcpClientOptions {
   readonly principal?: AgentPrincipal;
   /** Shared Mistri permission broker for `session/request_permission` and sandbox writes. */
   readonly permissions?: PermissionBroker;
+  /** Require an exact option (default true). False permits only always-to-once narrowing. */
+  readonly strictPermissions?: boolean;
   /** Optional Mistri `SandboxAdapter` used to serve `fs/*` and `terminal/*` callbacks safely. */
   readonly sandbox?: SandboxAdapter;
   /** Optional custom `fs/*` callbacks (takes precedence over `sandbox` for file operations). */

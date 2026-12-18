@@ -6825,7 +6825,8 @@
     },
     "package @mistriwork/acp": {
       "public": [
-        "entry @mistriwork/acp"
+        "entry @mistriwork/acp",
+        "entry @mistriwork/acp/client"
       ]
     },
     "package @mistriwork/agent-ui": {

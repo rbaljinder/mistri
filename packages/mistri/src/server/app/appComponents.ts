@@ -392,6 +392,16 @@ async function compileOne(
   const boundary: import('rolldown').Plugin = {
     name: 'mistri:component-boundary',
     async resolveId(source, importer, options) {
+      // Standalone agent workspaces depend on the small UI package. Inside
+      // an App they must share the host's controls and UiKit context. Only
+      // redirect the package's public import, never its files or other Apps' imports.
+      if (
+        source === '@mistriwork/ui' &&
+        importer &&
+        /\/node_modules\/@mistriwork\/agent-ui\/(?:src|dist)\/[^/]+$/.test(importer.replaceAll('\\', '/'))
+      ) {
+        return { id: '@mistriwork/mistri/ui', external: true };
+      }
       if (Object.hasOwn(HOST_MODULES, source)) return { id: source, external: true };
       const surfaceEntry = HOST_SURFACES_CSS.get(source);
       if (surfaceEntry) return { id: surfaceEntryId(surfaceEntry), external: true };

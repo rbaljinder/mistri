@@ -207,8 +207,7 @@ export interface StatusDotProps extends CleanElementProps<'span'> {
   pulse?: boolean;
 }
 
-/** Semantic status dot and optional text label dressed in the active theme's status ink. */
-export function StatusDot({ tone = 'neutral', pulse = false, ariaLabel, className, children, ref, ...props }: StatusDotProps) {
+function DefaultStatusDot({ tone = 'neutral', pulse = false, ariaLabel, className, children, ref, ...props }: StatusDotProps) {
   const kitTone = toKitTone(tone) ?? 'neutral';
   const dataTone = toDataTone(tone) ?? 'neutral';
   return (
@@ -224,6 +223,8 @@ export function StatusDot({ tone = 'neutral', pulse = false, ariaLabel, classNam
     </span>
   );
 }
+/** Semantic status dot and optional text label dressed in the active theme's status ink. */
+export const StatusDot = slotted('StatusDot', DefaultStatusDot);
 
 export { AiBadge, type AiBadgeProps };
 
@@ -410,6 +411,10 @@ export interface StatCardDelta {
 export interface StatCardProps extends Omit<CleanElementProps<'div'>, 'children' | 'ref'> {
   label: ReactNode;
   value: ReactNode;
+  /** Place the metric before its label in both reading and visual order. */
+  valueFirst?: boolean;
+  /** Local action via a native button. A safe href takes precedence. */
+  onActivate?: () => void;
   /** Optional secondary figure shown beside `value` (for example, `"/ $50"`). */
   secondaryValue?: ReactNode;
   /** Period-over-period delta descriptor or compact formatted delta string (for example, `"+12.4%"`). */
@@ -436,6 +441,8 @@ const InKpiStrip = createContext(false);
 function DefaultStatCard({
   label,
   value,
+  valueFirst,
+  onActivate,
   secondaryValue,
   delta,
   deltaTone,
@@ -516,19 +523,41 @@ function DefaultStatCard({
   const inlineStringDelta =
     isStringDelta && resolvedText !== undefined && againstText === undefined && !given(hint) && sparkNode === undefined;
 
+  const cleanHref = safeHref(href);
+  const action = cleanHref === undefined ? onActivate : undefined;
+  const metricId = useId();
+  const labelRow = (
+    <div className="kit-stat-label nx-stat-top">
+      <span className="nx-stat-label" part="stat-label">
+        {action ? (
+          <button
+            type="button"
+            part="stat-action"
+            aria-label={ariaLabel}
+            aria-describedby={[metricId, given(caption) && metricId + '-caption', props['aria-describedby']].filter(Boolean).join(' ')}
+            onClick={action}
+          >
+            {label}
+          </button>
+        ) : (
+          label
+        )}
+      </span>
+      {given(icon) && (
+        <span className="kit-stat-icon nx-stat-icon" aria-hidden="true">
+          {icon}
+        </span>
+      )}
+    </div>
+  );
   const content = (
     <>
-      <div className="kit-stat-label nx-stat-top">
-        <span className="nx-stat-label">{label}</span>
-        {given(icon) && (
-          <span className="kit-stat-icon nx-stat-icon" aria-hidden="true">
-            {icon}
-          </span>
-        )}
-      </div>
+      {!valueFirst && labelRow}
       <div className="kit-stat-row nx-stat-middle">
-        <div className="nx-stat-value-group">
-          <div className="kit-stat-figure nx-stat-value">{value}</div>
+        <div className="nx-stat-value-group" id={action ? metricId : undefined}>
+          <div className="kit-stat-figure nx-stat-value" part="stat-figure">
+            {value}
+          </div>
           {given(secondaryValue) && <span className="nx-stat-secondary">{secondaryValue}</span>}
         </div>
         {sparkNode !== undefined ? (
@@ -547,6 +576,7 @@ function DefaultStatCard({
           <span className="nx-stat-percent">{`${clampedPercent}%`}</span>
         ) : null}
       </div>
+      {valueFirst && labelRow}
       {clampedPercent !== undefined && (
         <div
           className="nx-stat-progress"
@@ -571,13 +601,16 @@ function DefaultStatCard({
           )}
           {againstText !== undefined && <span className="kit-stat-against nx-stat-hint">{againstText}</span>}
           {given(hint) && <span className="kit-stat-against nx-stat-hint">{hint}</span>}
-          {given(caption) && <span className="nx-stat-caption">{caption}</span>}
+          {given(caption) && (
+            <span className="nx-stat-caption" part="stat-caption" id={action ? metricId + '-caption' : undefined}>
+              {caption}
+            </span>
+          )}
         </div>
       )}
     </>
   );
 
-  const cleanHref = safeHref(href);
   const rootClass = cx(
     'kit-stat nx-stat-card',
     nested ? 'kit-stat-plain' : 'kit-card nx-card',
@@ -590,6 +623,7 @@ function DefaultStatCard({
       <a
         ref={ref as Ref<HTMLAnchorElement>}
         data-slot="stat-card"
+        aria-describedby={props['aria-describedby']}
         aria-label={ariaLabel}
         href={safeHref(linkProps.href) ?? cleanHref}
         onClick={linkProps.onClick}
@@ -601,7 +635,14 @@ function DefaultStatCard({
   }
 
   return (
-    <div ref={ref as Ref<HTMLDivElement>} data-slot="stat-card" aria-label={ariaLabel} className={rootClass} {...props}>
+    <div
+      ref={ref as Ref<HTMLDivElement>}
+      data-slot="stat-card"
+      data-action={action ? '' : undefined}
+      aria-label={action ? undefined : ariaLabel}
+      className={rootClass}
+      {...props}
+    >
       {content}
     </div>
   );

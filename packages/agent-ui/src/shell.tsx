@@ -5,8 +5,19 @@
  * - `<StatusBar>`: compact bottom IDE status strip
  * - `<CommandPalette>`: keyboard-first filterable command / file / session launcher
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
-import { Badge, Button, EmptyState, StatusDot, TextField, type Tone } from '@mistriwork/mistri/ui';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+} from 'react';
+import { Badge, Button, EmptyState, StatusDot, TextField, type Tone } from '@mistriwork/ui';
 import { BudgetMeter, type BudgetLimits, type BudgetMeterLabels, type BudgetUsage } from './budgetMeter.js';
 import { fitWorkbench } from './workbenchFit.js';
 import './workbench.css';
@@ -590,23 +601,43 @@ export interface CommandPaletteItem {
   readonly group?: string;
   readonly shortcut?: string;
   readonly keywords?: readonly string[];
+  /** Defaults to the group name for scoped searches. */
+  readonly scope?: string;
   readonly disabled?: boolean;
 }
 
 export interface CommandPaletteProps {
+  readonly query?: string;
+  readonly onQueryChange?: (value: string) => void;
+  /** Use manual with grouped={false} to preserve a host's ranked results. */
+  readonly filterMode?: 'substring' | 'words' | 'manual';
+  readonly grouped?: boolean;
+  /** Use the empty ID for an all-commands scope. Defaults to the first scope. */
+  readonly scopes?: readonly { id: string; label: string }[];
+  readonly scope?: string;
+  readonly onScopeChange?: (id: string) => void;
+  readonly scopesLabel?: string;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly items: readonly CommandPaletteItem[];
   readonly onSelect: (item: CommandPaletteItem) => void;
   readonly placeholder?: string;
   readonly emptyTitle?: string;
-  /** Bind global `Cmd/Ctrl+K` shortcut to toggle the palette. Default `false`. */
   readonly allowInEditable?: boolean;
+  /** Bind global `Cmd/Ctrl+K` shortcut to toggle the palette. Default `false`. */
   readonly bindHotkey?: boolean;
   readonly className?: string;
 }
 
 export function CommandPalette({
+  query: controlledQuery,
+  onQueryChange,
+  filterMode = 'substring',
+  grouped = true,
+  scopes,
+  scope: controlledScope,
+  onScopeChange,
+  scopesLabel = 'Search scope',
   open,
   onOpenChange,
   items,
@@ -617,17 +648,28 @@ export function CommandPalette({
   bindHotkey = false,
   className,
 }: CommandPaletteProps) {
-  const [query, setQuery] = useState('');
-  const [activeIndex, setActiveIndex] = useState(0);
+  const [localScope, setLocalScope] = useState<string>();
+  const scope = scopes?.find((s) => s.id === (controlledScope ?? localScope))?.id ?? scopes?.[0]?.id;
+  const [localQuery, setLocalQuery] = useState('');
+  const query = controlledQuery ?? localQuery;
+  const [activeId, setActiveId] = useState<string>();
+  const listId = useId();
+  const results = useRef<HTMLDivElement>(null);
+  const activeOption = useRef<HTMLButtonElement>(null);
+  function updateQuery(next: string) {
+    if (controlledQuery === undefined) setLocalQuery(next);
+    onQueryChange?.(next);
+  }
 
   const dialog = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
-    const previous = globalThis.document.activeElement;
     const dialogEl = dialog.current;
-    dialogEl?.querySelector('input')?.focus();
+    const root = dialogEl?.getRootNode() as Document | ShadowRoot;
+    const previous = root?.activeElement;
+    dialogEl?.querySelector('input')?.focus({ preventScroll: true });
     return () => {
-      const current = globalThis.document.activeElement;
+      const current = root?.activeElement;
       const stayedInPalette = !current || current === globalThis.document.body || Boolean(dialogEl?.contains(current));
       if (stayedInPalette && previous instanceof globalThis.HTMLElement && previous.isConnected) previous.focus();
     };
@@ -658,35 +700,50 @@ export function CommandPalette({
     return () => globalThis.removeEventListener('keydown', onGlobalKey);
   }, [bindHotkey, open, onOpenChange, allowInEditable]);
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return items;
-    return items.filter((item) => {
-      const hay = [item.label, item.description ?? '', item.group ?? '', ...(item.keywords ?? [])].join(' ').toLowerCase();
-      return hay.includes(q);
-    });
-  }, [items, query]);
-
-  const clampedIndex = filtered.length === 0 ? 0 : Math.min(activeIndex, filtered.length - 1);
-
-  const grouped = useMemo(() => {
-    const map = new Map<string, Array<{ item: CommandPaletteItem; index: number }>>();
-    filtered.forEach((item, index) => {
-      const key = item.group ?? '';
-      const bucket = map.get(key) ?? [];
-      bucket.push({ item, index });
-      map.set(key, bucket);
-    });
-    return [...map.entries()];
-  }, [filtered]);
+  const rows = useMemo(() => {
+    const text = query.trim().toLowerCase();
+    const terms = filterMode === 'words' ? text.split(/\s+/) : [text];
+    const groups = new Map<string, CommandPaletteItem[]>();
+    for (const item of items) {
+      if (scope && filterMode !== 'manual' && (item.scope ?? item.group) !== scope) continue;
+      if (text && filterMode !== 'manual') {
+        const hay = [item.label, item.description, item.group, ...(item.keywords ?? [])].join(' ').toLowerCase();
+        if (!terms.every((term) => hay.includes(term))) continue;
+      }
+      const name = grouped ? (item.group ?? '') : '';
+      const bucket = groups.get(name);
+      if (bucket) bucket.push(item);
+      else groups.set(name, [item]);
+    }
+    return [...groups].flatMap(([group, entries]) => entries.map((item, i) => ({ item, heading: i === 0 ? group : '' })));
+  }, [items, query, filterMode, grouped, scope]);
+  const enabled = useMemo(() => rows.filter((row) => !row.item.disabled), [rows]);
+  const index = Math.max(
+    0,
+    enabled.findIndex((row) => row.item.id === activeId),
+  );
+  const active = enabled[index]?.item;
+  const optionId = (id: string) => listId + '-option-' + encodeURIComponent(id);
+  useLayoutEffect(() => {
+    setActiveId(open ? active?.id : undefined);
+    const list = results.current,
+      row = activeOption.current;
+    if (!open || !list || !row) return;
+    // Scroll only the results. scrollIntoView can also move a host pane.
+    const box = list.getBoundingClientRect(),
+      rect = row.getBoundingClientRect();
+    if (rows[0]?.item === active) list.scrollTop = 0;
+    else if (rect.bottom > box.bottom) list.scrollTop += Math.ceil(rect.bottom - box.bottom);
+    else if (rect.top < box.top) list.scrollTop -= Math.ceil(box.top - rect.top);
+  }, [open, active, rows]);
 
   if (!open) return null;
 
   const choose = (item: CommandPaletteItem) => {
     if (item.disabled) return;
     onSelect(item);
-    setQuery('');
-    setActiveIndex(0);
+    updateQuery('');
+    setActiveId(undefined);
     onOpenChange(false);
   };
 
@@ -698,7 +755,7 @@ export function CommandPalette({
       );
       const first = stops[0],
         last = stops[stops.length - 1];
-      if (first && last && globalThis.document.activeElement === (event.shiftKey ? first : last)) {
+      if (first && last && (event.currentTarget.getRootNode() as Document | ShadowRoot).activeElement === (event.shiftKey ? first : last)) {
         event.preventDefault();
         (event.shiftKey ? last : first).focus();
       }
@@ -707,15 +764,15 @@ export function CommandPalette({
     if (event.key === 'Escape') {
       event.preventDefault();
       onOpenChange(false);
-    } else if (event.key === 'ArrowDown' && filtered.length > 0) {
+    } else if (event.target instanceof globalThis.HTMLButtonElement) {
+      return;
+    } else if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && enabled.length) {
       event.preventDefault();
-      setActiveIndex((clampedIndex + 1) % filtered.length);
-    } else if (event.key === 'ArrowUp' && filtered.length > 0) {
+      const next = (index + (event.key === 'ArrowDown' ? 1 : -1) + enabled.length) % enabled.length;
+      setActiveId(enabled[next].item.id);
+    } else if (event.key === 'Enter' && active) {
       event.preventDefault();
-      setActiveIndex((clampedIndex - 1 + filtered.length) % filtered.length);
-    } else if (event.key === 'Enter' && filtered[clampedIndex]) {
-      event.preventDefault();
-      choose(filtered[clampedIndex]);
+      choose(active);
     }
   };
 
@@ -741,39 +798,64 @@ export function CommandPalette({
             labelHidden
             reserve={false}
             value={query}
-            onValueChange={(next) => {
-              setQuery(next);
-              setActiveIndex(0);
-            }}
+            combobox={{ controls: listId, expanded: true, activeDescendant: active ? optionId(active.id) : undefined }}
+            onValueChange={updateQuery}
             placeholder={placeholder}
           />
         </div>
-        <div className="aui-palette-list" role="listbox" aria-label="Commands">
-          {filtered.length === 0 ? (
+        {scopes?.length ? (
+          <div className="aui-palette-scopes" role="group" aria-label={scopesLabel}>
+            {scopes.map(({ id, label }) => (
+              <Button
+                key={id}
+                size="sm"
+                variant={scope === id ? 'soft' : 'ghost'}
+                aria-pressed={scope === id}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => {
+                  if (controlledScope === undefined) setLocalScope(id);
+                  onScopeChange?.(id);
+                  dialog.current?.querySelector('input')?.focus({ preventScroll: true });
+                }}
+              >
+                {label}
+              </Button>
+            ))}
+          </div>
+        ) : null}
+        <div ref={results} id={listId} className="aui-palette-list" role="listbox" aria-label="Commands">
+          {rows.length === 0 ? (
             <EmptyState compact title={emptyTitle} />
           ) : (
-            grouped.map(([group, entries]) => (
-              <div key={group || '__default'}>
-                {group ? <div className="aui-palette-group">{group}</div> : null}
-                {entries.map(({ item, index }) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    role="option"
-                    aria-selected={index === clampedIndex}
-                    data-active={index === clampedIndex ? 'true' : undefined}
-                    disabled={item.disabled}
-                    className="aui-palette-item"
-                    onMouseEnter={() => setActiveIndex(index)}
-                    onClick={() => choose(item)}
-                  >
-                    <span className="aui-palette-item-main">
-                      <span>{item.label}</span>
-                      {item.description ? <span className="aui-palette-item-desc">{item.description}</span> : null}
-                    </span>
-                    {item.shortcut ? <span className="aui-palette-shortcut">{item.shortcut}</span> : null}
-                  </button>
-                ))}
+            rows.map(({ item, heading }) => (
+              <div key={item.id} role="presentation">
+                {heading ? (
+                  <div aria-hidden="true" className="aui-palette-group">
+                    {heading}
+                  </div>
+                ) : null}
+                <button
+                  ref={item === active ? activeOption : undefined}
+                  id={optionId(item.id)}
+                  type="button"
+                  role="option"
+                  tabIndex={-1}
+                  aria-selected={item === active}
+                  data-active={item === active ? 'true' : undefined}
+                  disabled={item.disabled}
+                  className="aui-palette-item"
+                  onMouseDown={(event) => event.preventDefault()}
+                  onMouseMove={() => {
+                    if (!item.disabled) setActiveId(item.id);
+                  }}
+                  onClick={() => choose(item)}
+                >
+                  <span className="aui-palette-item-main">
+                    <span>{item.label}</span>
+                    {item.description ? <span className="aui-palette-item-desc">{item.description}</span> : null}
+                  </span>
+                  {item.shortcut ? <span className="aui-palette-shortcut">{item.shortcut}</span> : null}
+                </button>
               </div>
             ))
           )}

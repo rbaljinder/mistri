@@ -43,7 +43,12 @@ import { TextArea } from './TextArea.js';
 import { MaskedField, MoneyField, TextField, ValidMark } from './TextField.js';
 import { Tooltip } from './Tooltip.js';
 import { Typeahead } from './Typeahead.js';
-import { CopyField, KpiStrip, StatCard } from './primitives/display.js';
+import { NavigationGroup, ProgressSummary } from './NavigationGroup.js';
+import { Chip } from './primitives/actions.js';
+import { EmptyState } from './primitives/feedbackStatic.js';
+import { Meter } from './primitives/meter.js';
+import { SegmentedControl } from './primitives/segmentedControl.js';
+import { CopyField, KpiStrip, StatCard, StatusDot } from './primitives/display.js';
 import { Stepper } from './primitives/navigation.js';
 import { FileDropzone } from './primitives/numericAndTokenInputs.js';
 import { UiKitProvider, type UiKit } from './UiKit.js';
@@ -960,6 +965,43 @@ export function uiKitConformance(kit: UiKit, test: ConformanceTest): void {
       all('region').find((one) => nameOf(one) === 'Recent payments') ?? all('group').find((one) => nameOf(one) === 'Recent payments');
     check(scroller, 'ScrollArea: nothing under its name is drawn');
     check(scroller.textContent?.includes('Payment one'), 'ScrollArea: what it holds is not inside it');
+  });
+
+  it('navigation and progress keep destinations and empty states visible', async (mount) => {
+    await mount(
+      <>
+        <NavigationGroup ariaLabel="Views">
+          <a href="/projects">Project list</a>
+        </NavigationGroup>
+        <ProgressSummary status="Clear" value={0} max={0} label="Tasks" empty="Nothing scheduled" />
+      </>,
+    );
+    showsText('Project list', 'NavigationGroup');
+    showsText('Nothing scheduled', 'ProgressSummary');
+  });
+
+  it('agent controls keep their status, usage, filter and empty labels', async (mount) => {
+    await mount(
+      <>
+        <Chip>Patch</Chip>
+        <StatusDot tone="good">Connected</StatusDot>
+        <Meter value={25} label="25 tokens" ariaLabel="Budget" />
+        <SegmentedControl
+          ariaLabel="Session filter"
+          defaultValue="live"
+          options={[
+            { value: 'live', label: 'Active sessions' },
+            { value: 'archived', label: 'Archived sessions' },
+          ]}
+        />
+        <EmptyState title="No pending approvals" />
+      </>,
+    );
+    showsText('Patch', 'Chip');
+    showsText('Connected', 'StatusDot');
+    showsText('25 tokens', 'Meter');
+    showsText('Active sessions', 'SegmentedControl');
+    showsText('No pending approvals', 'EmptyState');
   });
 
   it('CopyField, StatCard, KpiStrip, Stepper and FileDropzone draw their values, steps and file trigger', async (mount) => {

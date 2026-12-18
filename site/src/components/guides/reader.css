@@ -317,7 +317,71 @@
   height: 1.5rem;
 }
 .reader .manual {
+  container: article / inline-size;
   overflow-wrap: anywhere;
+}
+/* Prose needs whole words for column sizing. Keep very wide comparisons scrollable inside Starlight's table. */
+.manual .sl-markdown-content table {
+  overflow-wrap: normal;
+}
+.manual .sl-markdown-content th {
+  min-inline-size: 7rem;
+}
+.manual .sl-markdown-content td code {
+  overflow-wrap: anywhere;
+}
+@container article (max-width: 38rem) {
+  .manual .sl-markdown-content table[data-fields] {
+    --sl-content-gap-y: 0;
+    position: relative;
+    overflow-wrap: anywhere;
+    line-height: 1.55;
+  }
+  .manual table[data-fields] thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .manual table[data-fields] tbody {
+    display: grid;
+    gap: 0.875rem;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .manual table[data-fields] tbody tr {
+    display: block;
+    border: 1px solid var(--tw-line);
+    border-radius: 0.75rem;
+    padding-block-end: 0.875rem;
+  }
+  .manual table[data-fields] td {
+    display: block;
+    padding: 0.75rem 1rem 0;
+    border: 0;
+    text-align: start;
+  }
+  .manual table[data-fields] td:first-child {
+    padding-block: 0.75rem;
+    border-radius: 0.75rem 0.75rem 0 0;
+    border-bottom: 1px solid var(--tw-line);
+    background: var(--sl-color-gray-7);
+    color: var(--sl-color-white);
+    font-weight: 600;
+  }
+  .manual table[data-fields] td::before {
+    display: block;
+    content: attr(data-label);
+    content: attr(data-label) / '';
+    color: var(--quiet);
+    font: 600 0.8125rem/1.5 var(--__sl-font);
+    margin-bottom: 0.1875rem;
+  }
+  .manual table[data-fields] td:first-child::before {
+    display: inline-block;
+    margin: 0;
+    margin-inline-end: 0.75rem;
+  }
 }
 .reader .sl-markdown-content :not(pre) > code {
   color: var(--sl-color-text-accent);

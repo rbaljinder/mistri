@@ -1,18 +1,17 @@
 /**
- * `@mistriwork/agent-ui` workbench components built on `@mistriwork/mistri/ui`
+ * `@mistriwork/agent-ui` workbench components built on `@mistriwork/ui`
  * primitives and Mistri design tokens:
  * - `<AgentThread>`: chronological conversation with fenced code blocks,
  *   collapsible reasoning traces, tool-call pills, and inline approval cards.
- * - `<AgentComposer>`: docked composer with hidden-label `TextArea`,
- *   model/mode slot bar, Cmd/Ctrl+Enter submit, and optional Stop action.
  * - `<DiffView>`: unified diff parser + line-numbered renderer with file
  *   summary pills (`M`/`A`/`D`/`R` + `+add`/`-del`) and `onLineComment`.
  */
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Badge, Button, Chip, TextArea } from '@mistriwork/mistri/ui';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Badge, Button } from '@mistriwork/ui';
 import { BudgetMeter, type BudgetLimits, type BudgetMeterLabels, type BudgetUsage } from './budgetMeter.js';
 import { parseFileReference, parseStreamingMarkdownSegments } from './streamingMarkdown.js';
 import { DiffView, type DiffFile, type DiffHunkRef, type DiffHunkStatus, type DiffViewLabels } from './agentDiffView.js';
+import { PermissionReview, type AgentSessionCapabilities, type PermissionDetails } from './sessionControls.js';
 import './agentIde.css';
 import './workbench.css';
 
@@ -30,7 +29,7 @@ export interface AgentThreadToolCall {
   readonly output?: string;
 }
 
-export interface AgentThreadApproval {
+export interface AgentThreadApproval extends PermissionDetails {
   readonly id: string;
   readonly tool: string;
   readonly risk?: 'low' | 'medium' | 'high';
@@ -49,6 +48,8 @@ export interface AgentThreadMessage {
   readonly model?: string;
   readonly timestamp?: string;
   readonly streaming?: boolean;
+  /** An explicit lifecycle state takes precedence over a stale streaming flag. */
+  readonly turnState?: 'streaming' | 'pending_decision' | 'paused' | 'stopped' | 'completed' | 'failed';
 }
 
 export type AgentThreadTraceStyle = 'quiet' | 'cards';
@@ -68,6 +69,9 @@ export interface AgentThreadLabels {
   readonly approveAll?: (count: number) => string;
   readonly denyAll?: (count: number) => string;
   readonly streaming?: string;
+  readonly pendingDecision?: string;
+  readonly paused?: string;
+  readonly stopped?: string;
   readonly copy?: string;
   readonly copied?: string;
   readonly stop?: string;
@@ -86,6 +90,9 @@ export interface AgentThreadCodeBlock {
 }
 
 export interface AgentThreadProps {
+  readonly density?: 'compact' | 'regular';
+  readonly renderRole?: (message: AgentThreadMessage) => ReactNode;
+  readonly capabilities?: AgentSessionCapabilities;
   readonly messages: readonly AgentThreadMessage[];
   readonly onApprove?: (callId: string) => void;
   readonly onDeny?: (callId: string) => void;
@@ -676,6 +683,7 @@ function formatQuietTraceSummary(msg: AgentThreadMessage, labels?: AgentThreadLa
 }
 
 interface AgentThreadMessageRowProps {
+  readonly renderRole?: AgentThreadProps['renderRole'];
   readonly msg: AgentThreadMessage;
   readonly onApprove?: (callId: string) => void;
   readonly onDeny?: (callId: string) => void;
@@ -693,7 +701,8 @@ interface AgentThreadMessageRowProps {
 }
 
 const AgentThreadMessageRow = memo(function AgentThreadMessageRow({
-  msg,
+  msg: original,
+  renderRole,
   onApprove,
   onDeny,
   hunkStatuses,
@@ -709,6 +718,9 @@ const AgentThreadMessageRow = memo(function AgentThreadMessageRow({
   maxToolOutputChars,
 }: AgentThreadMessageRowProps) {
   const [copied, setCopied] = useState(false);
+  const state =
+    original.approvals?.length && (!original.turnState || original.turnState === 'streaming') ? 'pending_decision' : original.turnState;
+  const msg = state ? { ...original, streaming: state === 'streaming' } : original;
   const segments = useMemo(() => parseStreamingMarkdownSegments(msg.content, Boolean(msg.streaming)), [msg.content, msg.streaming]);
   const hasTrace = Boolean(msg.reasoning || (msg.toolCalls && msg.toolCalls.length > 0));
   const quietSummary = useMemo(
@@ -736,11 +748,15 @@ const AgentThreadMessageRow = memo(function AgentThreadMessageRow({
   return (
     <article data-message-id={msg.id} className="kit-agent-msg" data-role={msg.role} data-streaming={msg.streaming ? 'true' : undefined}>
       <header className="kit-agent-msg-head">
-        <span className="kit-agent-msg-role">{roleLabel(msg.role, labels)}</span>
+        <span className="kit-agent-msg-role">{renderRole ? renderRole(msg) : roleLabel(msg.role, labels)}</span>
         {showModel ? <Badge tone="neutral">{msg.model}</Badge> : null}
+        {state === 'pending_decision' ? <Badge tone="warning">{labels?.pendingDecision ?? 'Awaiting decision'}</Badge> : null}
+        {state === 'paused' || state === 'stopped' ? (
+          <Badge tone="neutral">{state === 'paused' ? (labels?.paused ?? 'Paused') : (labels?.stopped ?? 'Stopped')}</Badge>
+        ) : null}
         {msg.streaming ? <Badge tone="info">{labels?.streaming ?? 'Streaming…'}</Badge> : null}
         <span className="aui-msg-actions">
-          {msg.streaming && onStop ? (
+          {(msg.streaming || state === 'pending_decision' || state === 'paused') && onStop ? (
             <Button size="sm" variant="ghost" onClick={onStop}>
               {labels?.stop ?? 'Stop'}
             </Button>
@@ -842,7 +858,7 @@ const AgentThreadMessageRow = memo(function AgentThreadMessageRow({
 
       {msg.approvals && msg.approvals.length > 0
         ? msg.approvals.map((approval) => {
-            const compact = !approval.input;
+            const compact = !approval.input && !approval.details?.length && approval.rawInput === undefined;
             return (
               <div
                 key={approval.id}
@@ -857,21 +873,17 @@ const AgentThreadMessageRow = memo(function AgentThreadMessageRow({
                   {compact ? <span className="kit-agent-approval-summary">{approval.summary}</span> : null}
                 </div>
                 {!compact ? <p className="kit-agent-approval-summary">{approval.summary}</p> : null}
-                {approval.input ? (
-                  <pre className="kit-agent-code">
-                    <code>{JSON.stringify(approval.input, null, 2)}</code>
-                  </pre>
-                ) : null}
+                <PermissionReview approval={approval} />
                 {onApprove || onDeny ? (
                   <div className="kit-agent-approval-actions">
-                    {onApprove ? (
+                    {onApprove && (!approval.once || approval.once.includes('allow')) ? (
                       <Button size="sm" variant="primary" onClick={() => onApprove(approval.id)}>
-                        {labels?.approve ?? 'Approve'}
+                        {approval.once ? 'Allow once' : (labels?.approve ?? 'Approve')}
                       </Button>
                     ) : null}
-                    {onDeny ? (
+                    {onDeny && (!approval.once || approval.once.includes('deny')) ? (
                       <Button size="sm" variant="secondary" onClick={() => onDeny(approval.id)}>
-                        {labels?.deny ?? 'Deny'}
+                        {approval.once ? 'Deny once' : (labels?.deny ?? 'Deny')}
                       </Button>
                     ) : null}
                   </div>
@@ -886,6 +898,9 @@ const AgentThreadMessageRow = memo(function AgentThreadMessageRow({
 
 export function AgentThread({
   messages,
+  density,
+  renderRole,
+  capabilities,
   onApprove,
   onDeny,
   onApproveAll,
@@ -939,7 +954,10 @@ export function AgentThread({
   const effectiveLimit = windowEnabled ? Math.max(initialVisibleCount, visibleLimit) : messages.length;
   const hiddenCount = windowEnabled ? Math.max(0, messages.length - effectiveLimit) : 0;
   const visibleMessages = useMemo(() => (hiddenCount > 0 ? messages.slice(hiddenCount) : messages), [messages, hiddenCount]);
-  const pendingApprovalIds = useMemo(() => messages.flatMap((msg) => (msg.approvals ?? []).map((approval) => approval.id)), [messages]);
+  const pendingApprovalIds = useMemo(
+    () => messages.flatMap((msg) => (msg.approvals ?? []).filter((approval) => !approval.once).map((approval) => approval.id)),
+    [messages],
+  );
 
   const lastMessage = visibleMessages[visibleMessages.length - 1];
   const tailSignature = lastMessage
@@ -992,7 +1010,13 @@ export function AgentThread({
   const showBatchBar = pendingApprovalIds.length > 1 && Boolean(onApproveAll || onDenyAll);
 
   return (
-    <div ref={stickyScroll ? scrollRef : undefined} className={rootClass} onScroll={stickyScroll ? handleScroll : undefined}>
+    <div
+      part="thread"
+      data-density={density}
+      ref={stickyScroll ? scrollRef : undefined}
+      className={rootClass}
+      onScroll={stickyScroll ? handleScroll : undefined}
+    >
       {usage ? (
         <header className="aui-thread-header">
           <BudgetMeter usage={usage} budget={budget} labels={budgetLabels} compact />
@@ -1059,6 +1083,7 @@ export function AgentThread({
         <AgentThreadMessageRow
           key={msg.id}
           msg={msg}
+          renderRole={renderRole}
           onApprove={onApprove}
           onDeny={onDeny}
           hunkStatuses={hunkStatuses}
@@ -1066,7 +1091,7 @@ export function AgentThread({
           onRejectHunk={onRejectHunk}
           renderCodeBlock={renderCodeBlock}
           inlineOptions={inlineOptions}
-          onStop={onStop}
+          onStop={capabilities && !capabilities.cancel ? undefined : onStop}
           traceStyle={traceStyle}
           compactHeader={compactHeader}
           defaultExpandTrace={defaultExpandTrace}
@@ -1082,254 +1107,6 @@ export function AgentThread({
         </div>
       ) : null}
     </div>
-  );
-}
-
-/* ============================================================================
- * 2. <AgentComposer>
- * ========================================================================== */
-
-export interface ComposerAttachment {
-  readonly id: string;
-  readonly label: string;
-  readonly path?: string;
-  readonly range?: string;
-  readonly text?: string;
-}
-
-export interface ComposerSlashCommand {
-  readonly name: string;
-  readonly description?: string;
-  /** Text inserted when selected (defaults to `/${name} `). */
-  readonly insertText?: string;
-}
-
-export interface AgentComposerProps {
-  readonly value: string;
-  readonly onValueChange: (value: string) => void;
-  readonly onSubmit?: (value: string) => void | Promise<void>;
-  /** Opt in to Enter to send/queue and Mod+Enter to steer. Resolve true to clear the unchanged draft. */
-  readonly onIntent?: (request: {
-    readonly intent: 'send' | 'queue' | 'steer';
-    readonly value: string;
-    readonly attachments: readonly ComposerAttachment[];
-  }) => boolean | Promise<boolean>;
-  readonly running?: boolean;
-  readonly submitDisabled?: boolean;
-  readonly queueLabel?: string;
-  /** Call preventDefault to accept a suggestion before composer shortcuts. */
-  readonly onComposerKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
-  readonly label?: string;
-  readonly placeholder?: string;
-  readonly submitLabel?: string;
-  readonly stopLabel?: string;
-  readonly busy?: boolean;
-  readonly disabled?: boolean;
-  readonly rows?: number;
-  readonly onStop?: () => void;
-  readonly slots?: ReactNode;
-  /** Optional context chips attached to the prompt (e.g. code snippets from Pierre "Add to chat"). */
-  readonly attachments?: readonly ComposerAttachment[];
-  readonly onRemoveAttachment?: (id: string) => void;
-  /** Optional slash-command suggestions shown when the prompt starts with `/`. */
-  readonly slashCommands?: readonly ComposerSlashCommand[];
-  readonly onSelectSlashCommand?: (command: ComposerSlashCommand) => void;
-  readonly className?: string;
-}
-
-export function AgentComposer({
-  value,
-  onValueChange,
-  onIntent,
-  onComposerKeyDown,
-  running,
-  submitDisabled = false,
-  queueLabel = 'Queue',
-  onSubmit,
-  label = 'Message',
-  placeholder = 'Send a prompt or instruction…',
-  submitLabel = 'Send',
-  stopLabel = 'Stop',
-  busy = false,
-  disabled = false,
-  rows = 2,
-  onStop,
-  slots,
-  attachments,
-  onRemoveAttachment,
-  slashCommands,
-  onSelectSlashCommand,
-  className,
-}: AgentComposerProps) {
-  const [slashIndex, setSlashIndex] = useState(0);
-  const active = running ?? busy;
-  const pending = useRef(false);
-  const [submitting, setSubmitting] = useState(false);
-  const revision = useRef(0);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-  const attachmentSignatureOf = (items: readonly ComposerAttachment[] | undefined) =>
-    items?.length ? JSON.stringify(items.map((item) => [item.id, item.label, item.path ?? '', item.range ?? '', item.text ?? ''])) : '';
-  const attachmentSignature = attachmentSignatureOf(attachments);
-  const draftState = useRef({ value, attachmentSignature });
-  if (draftState.current.value !== value || draftState.current.attachmentSignature !== attachmentSignature) {
-    draftState.current = { value, attachmentSignature };
-    revision.current++;
-  }
-  const canSend =
-    Boolean(onSubmit || onIntent) &&
-    !submitDisabled &&
-    !submitting &&
-    !busy &&
-    !disabled &&
-    (value.trim().length > 0 || Boolean(attachments && attachments.length > 0));
-
-  const matchingSlashCommands = useMemo(() => {
-    if (!slashCommands || slashCommands.length === 0) return [];
-    const trimmed = value.trimStart();
-    if (!trimmed.startsWith('/') || trimmed.includes(' ') || trimmed.includes('\n')) return [];
-    const prefix = trimmed.slice(1).toLowerCase();
-    return slashCommands.filter((cmd) => cmd.name.toLowerCase().startsWith(prefix));
-  }, [slashCommands, value]);
-
-  const activeSlashIdx = matchingSlashCommands.length === 0 ? 0 : Math.min(slashIndex, matchingSlashCommands.length - 1);
-
-  const applySlashCommand = (command: ComposerSlashCommand) => {
-    onSelectSlashCommand?.(command);
-    onValueChange(command.insertText ?? `/${command.name} `);
-    setSlashIndex(0);
-  };
-
-  const triggerSubmit = async (steer = false) => {
-    if (!canSend || pending.current) return;
-    if (!onIntent) {
-      void onSubmit?.(value);
-      return;
-    }
-    draftState.current = { value, attachmentSignature: attachmentSignatureOf(attachments) };
-    const draft = revision.current;
-    pending.current = true;
-    setSubmitting(true);
-    try {
-      const accepted = await onIntent(
-        Object.freeze({
-          intent: active ? (steer ? 'steer' : 'queue') : 'send',
-          value,
-          attachments: Object.freeze((attachments ?? []).map((item) => Object.freeze({ ...item }))),
-        }),
-      );
-      if (accepted && mounted.current && draft === revision.current) onValueChange('');
-    } catch {
-      // Hosts own error presentation. A rejected dispatch preserves the draft.
-    } finally {
-      pending.current = false;
-      setSubmitting(false);
-    }
-  };
-
-  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229) return;
-    onComposerKeyDown?.(event);
-    if (event.defaultPrevented || (event.key === 'Enter' && (event.shiftKey || event.altKey || event.repeat))) return;
-    if (matchingSlashCommands.length > 0) {
-      if (event.key === 'ArrowDown') {
-        event.preventDefault();
-        setSlashIndex((activeSlashIdx + 1) % matchingSlashCommands.length);
-        return;
-      }
-      if (event.key === 'ArrowUp') {
-        event.preventDefault();
-        setSlashIndex((activeSlashIdx - 1 + matchingSlashCommands.length) % matchingSlashCommands.length);
-        return;
-      }
-      if ((event.key === 'Tab' || (onIntent && event.key === 'Enter')) && matchingSlashCommands[activeSlashIdx]) {
-        event.preventDefault();
-        applySlashCommand(matchingSlashCommands[activeSlashIdx]);
-        return;
-      }
-    }
-    if ((onIntent || event.metaKey || event.ctrlKey) && event.key === 'Enter') {
-      event.preventDefault();
-      void triggerSubmit(event.metaKey || event.ctrlKey);
-    }
-  };
-
-  return (
-    <form
-      className={className ? `kit-agent-composer ${className}` : 'kit-agent-composer'}
-      onSubmit={(e) => {
-        e.preventDefault();
-        void triggerSubmit();
-      }}
-    >
-      {attachments && attachments.length > 0 ? (
-        <div className="kit-agent-composer-attachments" aria-label="Attached context">
-          {attachments.map((att) => (
-            <Chip
-              key={att.id}
-              size="sm"
-              tone="neutral"
-              onRemove={onRemoveAttachment ? () => onRemoveAttachment(att.id) : undefined}
-              removeLabel={`Remove ${att.label}`}
-            >
-              {att.range ? `${att.label}:${att.range}` : att.label}
-            </Chip>
-          ))}
-        </div>
-      ) : null}
-      {matchingSlashCommands.length > 0 ? (
-        <div className="kit-agent-composer-slash" role="listbox" aria-label="Slash commands">
-          {matchingSlashCommands.map((cmd, idx) => (
-            <button
-              key={cmd.name}
-              type="button"
-              role="option"
-              aria-selected={idx === activeSlashIdx}
-              data-active={idx === activeSlashIdx ? 'true' : undefined}
-              className="kit-agent-composer-slash-item"
-              onClick={() => applySlashCommand(cmd)}
-            >
-              <code>{`/${cmd.name}`}</code>
-              {cmd.description ? <span className="aui-palette-item-desc">{cmd.description}</span> : null}
-            </button>
-          ))}
-        </div>
-      ) : null}
-      <div onKeyDown={handleKeyDown}>
-        <TextArea
-          label={label}
-          labelHidden
-          reserve={false}
-          rows={rows}
-          value={value}
-          onValueChange={(next) => {
-            revision.current++;
-            onValueChange(next);
-            setSlashIndex(0);
-          }}
-          placeholder={placeholder}
-          disabled={disabled}
-        />
-      </div>
-      <div className="kit-agent-composer-foot">
-        {slots ? <div className="kit-agent-composer-slots">{slots}</div> : null}
-        <div className="kit-agent-composer-actions">
-          {active && onStop ? (
-            <Button type="button" size="sm" variant="secondary" onClick={onStop}>
-              {stopLabel}
-            </Button>
-          ) : null}
-          <Button type="submit" size="sm" variant="primary" loading={busy || submitting} disabled={!canSend}>
-            {active && onIntent ? queueLabel : submitLabel}
-          </Button>
-        </div>
-      </div>
-    </form>
   );
 }
 

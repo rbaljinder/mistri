@@ -4,7 +4,7 @@
  *      with deterministic non-destructive planning, exit code 2 argument validation, and
  *      live PostgreSQL coverage gated by `liveSkip`.
  *   2. Complete external `uiKit` reference adapter constructed with `defineUiKit` covering
- *      every slot in `UiKitSlots` (all 46 slots in `SLOT_NAMES`) and verified end-to-end
+ *      every slot in `UiKitSlots` (all 58 slots in `SLOT_NAMES`) and verified end-to-end
  *      against `@mistriwork/ui/conformance`.
  */
 import assert from 'node:assert/strict';
@@ -375,7 +375,7 @@ describe('Wave 5.3 — mistri shard operator CLI', () => {
 });
 
 /* ============================================================================
- * 2. Complete external `uiKit` reference adapter covering all 46 `UiKitSlots`
+ * 2. Complete external `uiKit` reference adapter covering all 58 `UiKitSlots`
  * ============================================================================ */
 
 const invokedSlots = new Set<SlotName>();
@@ -674,13 +674,13 @@ function buildReferenceExternalUiKit() {
 const referenceExternalUiKit = buildReferenceExternalUiKit();
 
 describe('Wave 5.4 — External uiKit reference adapter metadata & slot coverage', () => {
-  it('covers every slot in UiKitSlots (51/51), freezes cleanly, and has zero uiKitProblems', () => {
+  it('covers every slot in UiKitSlots (58/58), freezes cleanly, and has zero uiKitProblems', () => {
     assert.equal(Object.isFrozen(referenceExternalUiKit), true);
     assert.deepEqual(uiKitProblems(referenceExternalUiKit), []);
     const declared = Object.keys(referenceExternalUiKit).sort();
     const expected = [...SLOT_NAMES].sort();
     assert.deepEqual(declared, expected);
-    assert.equal(declared.length, 51);
+    assert.equal(declared.length, 58);
   });
 });
 

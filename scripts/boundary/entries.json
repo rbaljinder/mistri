@@ -191,6 +191,11 @@
       "source": "packages/acp/src/index.ts",
       "types": "packages/acp/src/index.ts"
     },
+    "@mistriwork/acp/client": {
+      "layer": "acp",
+      "source": "packages/acp/src/client.ts",
+      "types": "packages/acp/src/client.ts"
+    },
     "@mistriwork/agent-ui": {
       "layer": "agent-ui",
       "source": "packages/agent-ui/src/index.ts",

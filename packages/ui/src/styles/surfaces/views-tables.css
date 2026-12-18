@@ -394,11 +394,15 @@
     gap: var(--space-3h);
     width: 100%;
     min-width: 0;
+  }
+
+  .nx-kanban-wrap,
+  .nx-data-table-wrap {
     /* The table's width is never the wrapper's: without this a grid or flex cell holding the table grew to the
        columns' full width, the panel ran past the page, and the last column was cut off by whatever clipped the
        panel, with nothing to scroll. Contained, the wrapper keeps the width it is given and `.nx-table-scroll`
        scrolls the columns that do not fit. */
-    container: m-data-table / inline-size;
+    container: m-panel / inline-size;
   }
 
   .nx-table-toolbar {
@@ -533,7 +537,7 @@
   .nx-table-th {
     height: var(--nx-th-h, 2.25rem);
     padding: 0 var(--space-3);
-    @media (min-width: 641px) {
+    @container m-panel (width > 640px) {
       &[data-has-width] {
         width: var(--table-col-w);
         min-width: var(--table-col-w);
@@ -670,7 +674,7 @@
     background: var(--nx-row-tint, transparent);
     border-bottom: 1px solid var(--nx-row-rule, var(--nx-view-line-soft));
 
-    &:last-child {
+    :last-child > &:last-child {
       border-bottom: 0;
     }
 
@@ -704,8 +708,8 @@
   }
 
   /* The row's actions and pinned columns stay in reach while the columns scroll under them, over
-     an opaque ground in the row's own tint. Not on a phone, where a row is a card and nothing scrolls sideways. */
-  @media (min-width: 641px) {
+     an opaque ground in the row's own tint. Narrow panels can show cards instead. */
+  @container m-panel (width > 640px) {
     .nx-table-th-actions,
     .nx-table-cell-actions {
       position: sticky;
@@ -824,7 +828,7 @@
 
   .nx-table-cell {
     padding: var(--space-2) var(--space-3);
-    @media (min-width: 641px) {
+    @container m-panel (width > 640px) {
       &:not([data-has-width], .nx-table-cell-check, .nx-table-cell-actions, .nx-table-cell-expand) {
         max-width: 14rem;
       }
@@ -859,9 +863,15 @@
     white-space: nowrap;
   }
 
+  /* A dense table lets its title wrap before the final metric leaves the panel. */
+  .nx-data-table-surface[data-grouped] :is(.nx-table-th-label, [data-primary] .nx-table-cell-inner) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
   /* A figure is never cut (docs/design.md): a right-aligned cell keeps its whole value on one line and takes the
      width it needs, and the table scrolls inside its wrapper before a price loses its pence. */
-  @media (min-width: 641px) {
+  @container m-panel (width > 640px) {
     .nx-table-cell[data-align='right']:not([data-has-width]) {
       max-width: none;
     }
@@ -1090,7 +1100,7 @@
   }
 
   /* Keep the two counts together, with a full row for both actions in a narrow card. */
-  @container m-data-table (max-width: 26rem) {
+  @container m-panel (max-width: 26rem) {
     .nx-table-footer {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));

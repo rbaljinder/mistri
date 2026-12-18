@@ -103,7 +103,7 @@ describe('Workbench shell primitives', () => {
       />,
     );
 
-    const input = screen.getByRole('textbox', { name: 'Search commands' });
+    const input = screen.getByRole('combobox', { name: 'Search commands' });
     fireEvent.change(input, { target: { value: 'race' } });
     expect(screen.queryByText('Open diff view')).toBeNull();
     expect(screen.getByText('Start race run')).toBeTruthy();
@@ -363,7 +363,8 @@ describe('Tools, terminal, controls, enhanced thread/composer & streamBridge', (
     };
 
     const msg = streamStateToThreadMessage(stream, { id: 'live-1', model: 'claude-sonnet' });
-    expect(msg?.streaming).toBe(true);
+    expect(msg?.streaming).toBe(false);
+    expect(msg?.turnState).toBe('pending_decision');
     expect(msg?.model).toBe('claude-sonnet');
     expect(msg?.toolCalls?.[0]?.name).toBe('edit_file');
 

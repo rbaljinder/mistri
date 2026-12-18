@@ -1,0 +1,24 @@
+/* Build input for the standalone sheet. scripts/agent-ui-styles.mjs resolves
+   these imports before applying the workspace scope and remapping root tokens. */
+@import '../../ui/src/tokens.css';
+@import '../../ui/src/controls.css';
+@import '../../ui/src/behaviors.css';
+@import '../../ui/src/preferences.css';
+@import '../../ui/src/styles/surfaces/base.css';
+@import '../../ui/src/styles/surfaces/overlays-menus.css';
+@import '../../ui/src/styles/surfaces/layout-display.css';
+@import './agentIde.css';
+@import './workbench.css';
+
+:root {
+  color: var(--ink);
+  background: var(--surface);
+  font: var(--text-base)/1.5 var(--sans);
+}
+:root, :root * { box-sizing: border-box; }
+.nx-gauge-track, .nx-gauge-indicator { display: block; }
+:root[data-density='compact'] {
+  --control-h: 30px;
+  --agent-row-gap: var(--space-1);
+}
+:root :is(button, a, summary):focus-visible { outline: var(--agent-focus-ring, 2px solid var(--focus)); outline-offset: -2px; }

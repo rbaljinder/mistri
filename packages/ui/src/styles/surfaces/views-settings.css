@@ -534,18 +534,6 @@
       max-width: none;
     }
 
-    /* KanbanBoard: stack lanes vertically on phone so cards never scroll sideways */
-    .nx-kanban-board {
-      flex-wrap: wrap;
-      overflow-x: hidden;
-      scroll-snap-type: none;
-      padding-bottom: var(--space-2);
-    }
-    .nx-kanban-lane {
-      flex: 1 1 100%;
-      min-width: 0;
-      max-width: 100%;
-    }
     .nx-calendar-title-group {
       width: 100%;
       justify-content: space-between;
@@ -590,105 +578,6 @@
     .nx-account-secret-code {
       white-space: normal;
       overflow-wrap: anywhere;
-    }
-
-    /* DataTable: responsive stacked record cards on phones (unless mobileLayout="scroll") */
-    .nx-data-table-surface:not([data-mobile-layout='scroll']) {
-      /* Stacked cards are several times a row's height, so the desktop cap cut the list off in the middle of a
-         card behind a second scrollbar; here the list is as tall as its cards and the page scrolls. A `maxHeight`
-         the host passes is an inline style and still holds. */
-      & .nx-table-scroll {
-        max-height: none;
-        overflow-x: hidden;
-      }
-      & .nx-table,
-      & .nx-table tbody {
-        display: block;
-        width: 100%;
-      }
-      & .nx-table-head {
-        display: block;
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        padding: 0;
-        margin: -1px;
-        overflow: hidden;
-        clip-path: inset(50%);
-
-        & tr,
-        & th {
-          display: block;
-          white-space: normal;
-        }
-      }
-      & .nx-table-expanded-row,
-      & .nx-table-expanded-cell,
-      & .nx-table-group-row,
-      & .nx-table-group-cell,
-      & .nx-table-empty-row,
-      & .nx-table-empty-cell {
-        display: block;
-        width: 100%;
-      }
-      & .nx-table-row {
-        display: grid;
-        grid-template-columns: auto minmax(0, 1fr) auto auto;
-        align-items: center;
-        row-gap: var(--space-2h);
-        height: auto;
-        padding: var(--space-4) var(--space-4h);
-      }
-      & .nx-table-cell {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: var(--space-3);
-        grid-column: 1 / -1;
-        width: auto;
-        min-width: 0;
-        max-width: none;
-        padding: 0;
-        text-align: start;
-      }
-      & .nx-table-cell-check {
-        grid-area: 1 / 1;
-        margin-inline-end: var(--space-3);
-      }
-      & .nx-table-cell[data-primary] {
-        grid-area: 1 / 2;
-        font-weight: 500;
-      }
-      & .nx-table-cell-expand {
-        grid-area: 1 / 3;
-      }
-      & .nx-table-cell-actions {
-        grid-area: 1 / 4;
-      }
-      & .nx-table-cell .nx-table-expand-btn {
-        width: 2.75rem;
-        height: 2.75rem;
-        margin-block: calc(-1 * var(--space-2));
-      }
-      & .nx-table-cell[data-label]:not([data-primary])::before {
-        content: attr(data-label);
-        max-width: 45%;
-        flex: none;
-        overflow-wrap: anywhere;
-        font-size: var(--text-sm);
-        font-weight: 500;
-        color: var(--ink-muted);
-      }
-      & .nx-table-cell:not([data-primary]) .nx-table-cell-inner,
-      & .nx-table-cell:not([data-primary]) .nx-table-cell-truncate {
-        flex: 0 1 auto;
-        min-width: 0;
-        text-align: end;
-        white-space: normal;
-        overflow: visible;
-        text-overflow: clip;
-        overflow-wrap: break-word;
-      }
     }
 
     /* ReviewQueueView: stacked field-diff cards on phones so approvals never scroll sideways */
@@ -755,6 +644,108 @@
     }
   }
 
+  @container m-panel (max-width: 640px) {
+    .nx-kanban-board:not([data-mobile-layout='scroll']) {
+      flex-wrap: wrap;
+      overflow-x: hidden;
+      & .nx-kanban-lane { flex: 1 1 100%; min-width: 0; }
+    }
+
+    /* DataTable: responsive stacked record cards in narrow panels (unless mobileLayout="scroll") */
+    .nx-data-table-surface:not([data-mobile-layout='scroll']) {
+      /* Stacked cards are several times a row's height, so the desktop cap cut the list off in the middle of a
+         card behind a second scrollbar; here the list is as tall as its cards and the page scrolls. A `maxHeight`
+         the host passes is an inline style and still holds. */
+      & .nx-table-scroll {
+        max-height: none;
+        overflow-x: hidden;
+      }
+      & .nx-table,
+      & .nx-table :is(tbody, tfoot),
+      & .nx-table-body > tr:not(.nx-table-row),
+      & .nx-table-body > tr > td[colspan] {
+        display: block;
+        width: 100%;
+      }
+      & .nx-table-head {
+        display: block;
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+
+        & tr,
+        & th {
+          display: block;
+          white-space: normal;
+        }
+      }
+      & .nx-table-row {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr) auto auto;
+        align-items: center;
+        row-gap: var(--space-2h);
+        height: auto;
+        padding: var(--space-4) var(--space-4h);
+      }
+      & .nx-table-cell {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-3);
+        grid-column: 1 / -1;
+        width: auto;
+        min-width: 0;
+        max-width: none;
+        padding: 0;
+        text-align: start;
+      }
+      & .nx-table-cell-check {
+        grid-area: 1 / 1;
+        margin-inline-end: var(--space-3);
+      }
+      & .nx-table-cell[data-primary] {
+        grid-area: 1 / 2 / 2 / -3;
+        font-weight: 500;
+      }
+      & .nx-table-cell-expand {
+        grid-area: 1 / -3;
+      }
+      & .nx-table-cell-actions {
+        grid-area: 1 / -2;
+      }
+      & .nx-table-cell .nx-table-expand-btn {
+        width: 2.75rem;
+        height: 2.75rem;
+        margin-block: calc(-1 * var(--space-2));
+      }
+      & .nx-table-cell[data-label]:not([data-primary])::before {
+        content: attr(data-label);
+        max-width: 45%;
+        flex: none;
+        overflow-wrap: anywhere;
+        font-size: var(--text-sm);
+        font-weight: 500;
+        color: var(--ink-muted);
+      }
+      & :is(.nx-table-cell-inner, .nx-table-cell-truncate) {
+        min-width: 0;
+        white-space: normal;
+        overflow-wrap: anywhere;
+      }
+      &[data-grouped] .nx-table-cell[data-label]:not([data-primary]) {
+        flex-direction: column;
+        align-items: start;
+        justify-content: start;
+        gap: var(--space-1);
+        &::before { max-width: 100%; }
+      }
+    }
+  }
+
   /* Coarse Touch Pointer Ergonomics (40px+ targets & 16px input text floor to prevent iOS zoom) */
   @media (pointer: coarse) {
     .nx-filter-search-input,
@@ -777,7 +768,11 @@
       /* The field inside is the target: it stands 44px between the frame's own edges. */
       height: calc(2.75rem + 2 * var(--control-border-w, 1px));
     }
+    /* Reserve the full touch width so the two targets cannot overlap or spill outside the card. */
+    .nx-kanban-edit,
+    .nx-kanban-card-grip { width: 2.75rem; }
     .nx-kanban-header-add,
+    .nx-kanban-edit,
     .nx-kanban-card-grip {
       position: relative;
 

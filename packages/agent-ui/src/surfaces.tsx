@@ -6,7 +6,7 @@
  *   in the workbench.
  */
 import { createContext, useContext, useMemo, useState, type ComponentType, type ReactNode } from 'react';
-import { Badge, Button, TextArea } from '@mistriwork/mistri/ui';
+import { Badge, Button, TextArea } from '@mistriwork/ui';
 import { DiffView, type DiffFile, type DiffViewRoot } from './agentIde.js';
 import { DefaultFileTree, type FileTreeProps } from './fileTree.js';
 import './workbench.css';

@@ -3,7 +3,7 @@ import { activatesCard } from './cardActivation.js';
 import { Icon } from '../Icon.js';
 import { Avatar, AvatarFallback, AvatarImage } from '@ui-sdk/react/avatar';
 import { Button } from '@ui-sdk/react/button';
-import { type FormEvent, type ReactNode, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, type FormEvent, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   type Change,
   Transfer,
@@ -47,6 +47,8 @@ export interface KanbanCard {
   /** Trailing information or actions, such as linked records or comment counts. */
   metadata?: ReactNode;
   dueDate?: string;
+  /** The host resolves date, timezone and completion policy. */
+  overdue?: boolean;
   metric?: number;
   tone?: Tone;
 }
@@ -79,11 +81,16 @@ export interface KanbanBoardWords {
   cancel?: string;
   collapseLane?: string;
   expandLane?: string;
+  overdue?: string;
   priorityUrgent?: string;
   priorityHigh?: string;
   priorityMedium?: string;
   priorityLow?: string;
   priorityNone?: string;
+  editTitle?: string;
+  saveTitle?: string;
+  savingTitle?: string;
+  titleError?: string;
 }
 
 /** Props for the `KanbanBoard` component. */
@@ -101,21 +108,30 @@ export interface KanbanBoardProps {
   defaultCollapsedLanes?: readonly string[];
   onToggleLaneCollapse?: (laneId: string) => void;
   /* Card interactions & inline quick creator */
+  /** Observe cards without drag or creation. Collapse and opening a card stay available. */
+  readOnly?: boolean;
   onCardClick?: (card: KanbanCard) => void;
+  /** Accessible name for the primary action on a read-only card. */
+  cardActionLabel?: (card: KanbanCard) => string;
   /* Draws each lane's quick-add. Defaults to whether `onCreateCard` is given: without it a new card is kept only in
      the board's own state, which on a board drawn from data persists nothing. */
   allowCreate?: boolean;
   onCreateCard?: (columnId: string, title: string, createdCard: KanbanCard) => void;
   /** The host owns insertion and IDs. Reject or return false to retain the draft. Takes precedence over onCreateCard. */
   onCreateRequest?: (columnId: string, title: string) => void | boolean | Promise<void | boolean>;
-  /** Detailed cards separate labels from the assignee and activity row. */
-  cardLayout?: 'compact' | 'detailed';
+  /** The host updates cards after saving. Return false or reject to keep the draft open. */
+  onTitleChangeRequest?: (card: KanbanCard, title: string) => boolean | void | Promise<boolean | void>;
+  /** Dense cards keep detailed labels with tighter spacing and a visible owner name. */
+  cardLayout?: 'compact' | 'detailed' | 'dense';
   /** Content lanes grow with their cards instead of scrolling inside a capped list. */
   laneHeight?: 'bounded' | 'content';
-  /** Arrange lanes vertically on phones by default, or keep a horizontally scrollable row. */
+  /** Arrange lanes vertically in narrow panels by default, or keep a horizontally scrollable row. */
   mobileLayout?: 'stack' | 'scroll';
   formatMetric?: (sum: number, column: KanbanColumn) => string;
   renderCard?: (card: KanbanCard) => ReactNode;
+  renderPriority?: (card: KanbanCard) => ReactNode;
+  renderOwner?: (card: KanbanCard) => ReactNode;
+  renderDueDate?: (card: KanbanCard) => ReactNode;
   empty?: EmptyStateSpec | ReactNode;
   words?: KanbanBoardWords;
   ariaLabel?: string;
@@ -194,6 +210,90 @@ function PriorityIcon({ priority = 'none', words, detailed }: { priority?: Kanba
   }
 }
 
+function TitleEditor({
+  card,
+  request,
+  words,
+  finish,
+}: {
+  card: KanbanCard;
+  request: NonNullable<KanbanBoardProps['onTitleChangeRequest']>;
+  words?: KanbanBoardWords;
+  finish: () => void;
+}) {
+  const [draft, setDraft] = useState(card.title);
+  const [status, setStatus] = useState<'editing' | 'saving' | 'error'>('editing');
+  const input = useRef<HTMLInputElement>(null);
+  const saving = status === 'saving';
+  const pending = useRef(false);
+  useLayoutEffect(() => {
+    input.current?.focus();
+    input.current?.select();
+  }, []);
+  useLayoutEffect(() => {
+    if (status === 'error') input.current?.focus();
+  }, [status]);
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    event.stopPropagation();
+    const title = draft.trim();
+    if (!title || pending.current) return;
+    if (title === card.title) {
+      finish();
+      return;
+    }
+    pending.current = true;
+    setStatus('saving');
+    try {
+      const accepted = await request(card, title);
+      if (!input.current) return;
+      if (accepted !== false) {
+        finish();
+        return;
+      }
+    } catch {
+      // The host owns the error details. Keep the draft available for retry.
+    }
+    pending.current = false;
+    setStatus('error');
+  }
+  return (
+    <form
+      onSubmit={save}
+      aria-busy={saving}
+      onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+        if (event.key === 'Escape' && !saving) {
+          event.preventDefault();
+          event.stopPropagation();
+          finish();
+        }
+      }}
+    >
+      <input
+        className="nx-kanban-creator-input"
+        ref={input}
+        value={draft}
+        aria-label={words?.editTitle ?? 'Edit title'}
+        readOnly={saving}
+        onChange={(e) => {
+          if (status === 'error') setStatus('editing');
+          setDraft(e.target.value);
+        }}
+      />
+      {status === 'error' && <span role="alert">{words?.titleError ?? 'Could not save title. Try again.'}</span>}
+      <div className="nx-kanban-creator-actions">
+        <Button type="submit" disabled={saving || !draft.trim()}>
+          {saving ? (words?.savingTitle ?? 'Saving…') : (words?.saveTitle ?? 'Save')}
+        </Button>
+        <Button type="button" data-variant="quiet" disabled={saving} onClick={finish}>
+          {words?.cancel ?? 'Cancel'}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
 /** Multi-lane drag-and-drop Kanban board with WIP limits, priority tags, and inline card creation. */
 export function KanbanBoard({
   columns,
@@ -206,20 +306,29 @@ export function KanbanBoard({
   defaultCollapsedLanes,
   onToggleLaneCollapse,
   onCardClick,
+  cardActionLabel,
+  readOnly = false,
   allowCreate: allowCreateProp,
   onCreateCard,
   onCreateRequest,
+  onTitleChangeRequest,
   cardLayout,
   laneHeight,
   mobileLayout,
   formatMetric,
   renderCard,
+  renderPriority,
+  renderOwner,
+  renderDueDate,
   empty,
   words,
   ariaLabel,
   className,
 }: KanbanBoardProps) {
-  const allowCreate = allowCreateProp ?? Boolean(onCreateRequest || onCreateCard);
+  const dense = cardLayout === 'dense';
+  const [editing, setEditing] = useState<string | null>(null);
+  const restoreEdit = useRef<string | null>(null);
+  const allowCreate = !readOnly && (allowCreateProp ?? Boolean(onCreateRequest || onCreateCard));
   const resolvedAriaLabel = ariaLabel ?? words?.ariaLabel ?? 'Kanban board';
   const [createdCards, setCreatedCards] = useState<Record<string, KanbanCard>>({});
   const [createdIn, setCreatedIn] = useState<Record<string, string>>({});
@@ -259,6 +368,8 @@ export function KanbanBoard({
     }
     return map;
   }, [cards, createdCards]);
+
+  if (editing !== null && (readOnly || !onTitleChangeRequest || !cardLookup[editing] || renderCard)) setEditing(null);
 
   const computedInitialLanes = useMemo<KanbanLaneMap>(() => {
     const empty: KanbanLaneMap = {};
@@ -390,17 +501,18 @@ export function KanbanBoard({
     setAddingColumnId(null);
   };
 
-  return (
+  const board = (
     <Transfer
       value={lanes}
-      onValueChange={handleLanesChange}
+      onValueChange={readOnly ? undefined : handleLanesChange}
       accepts={resolvedAccepts}
       order={columnOrder}
       label={(key) => cardLookup[key]?.title ?? key}
       listLabel={(colId) => columnTitleMap[colId] ?? colId}
       aria-label={resolvedAriaLabel}
       className={cx('nx-kanban-board', className)}
-      data-card-layout={cardLayout}
+      data-card-layout={dense ? 'detailed' : cardLayout}
+      data-density={dense ? 'dense' : undefined}
       data-lane-height={laneHeight}
       data-mobile-layout={mobileLayout}
       /* Lanes that cannot all fit at their floor scroll sideways inside the board, on purpose (gradeProbe.ts). */
@@ -419,6 +531,9 @@ export function KanbanBoard({
             around={(items, state) => {
               const count = state.keys.length;
               const overWip = col.wipLimit !== undefined && count > col.wipLimit;
+              // Resolve the header tone once. A warning on a nested counter must not recolor a critical lane.
+              const tone = toDataTone(col.tone);
+              const headingTone = tone && tone !== 'neutral' && tone !== 'accent' ? tone : overWip ? 'warning' : undefined;
               const atWip = col.wipLimit !== undefined && count >= col.wipLimit;
               const metricSum = state.keys.reduce((acc, key) => acc + (cardLookup[key]?.metric ?? 0), 0);
               const hasMetric = state.keys.some((key) => cardLookup[key]?.metric !== undefined);
@@ -433,11 +548,12 @@ export function KanbanBoard({
 
               return (
                 <>
-                  <header className="nx-kanban-lane-header">
+                  <header className="nx-kanban-lane-header" data-tone={headingTone}>
                     <div className="nx-kanban-lane-title-group">
                       <button
                         type="button"
                         className="nx-kanban-collapse-btn"
+                        disabled={editing !== null && state.keys.includes(editing)}
                         aria-expanded={!isCollapsed}
                         aria-label={`${collapseLabel}: ${col.title}`}
                         title={collapseLabel}
@@ -582,7 +698,9 @@ export function KanbanBoard({
               const card = cardLookup[cardId];
               if (!card) return null;
 
-              const detailed = cardLayout === 'detailed';
+              const detailed = dense || cardLayout === 'detailed';
+              const editable = !readOnly && !renderCard && onTitleChangeRequest;
+              const editingTitle = editing === card.id ? editable : undefined;
               const tags = renderCard
                 ? undefined
                 : card.tags?.map((tag) => (
@@ -591,11 +709,182 @@ export function KanbanBoard({
                       className="nx-badge"
                       data-tone={tag.series ? undefined : toDataTone(tag.tone)}
                       data-series={tag.series}
+                      style={
+                        tag.series && Number.isInteger(tag.series)
+                          ? ({ '--nx-category': `var(--chart-${tag.series}, var(--ink-muted))` } as CSSProperties)
+                          : undefined
+                      }
                     >
                       {tag.label}
                     </span>
                   ));
-              const hasBottomTags = (!detailed && !!tags?.length) || !!card.dueDate || card.metric !== undefined;
+              const hasBottomTags = (!detailed && !!tags?.length) || !!card.dueDate || !!renderDueDate || card.metric !== undefined;
+              const body = (
+                <>
+                  {renderCard ? (
+                    renderCard(card)
+                  ) : (
+                    <>
+                      <div className="nx-kanban-card-top">
+                        <div className="nx-kanban-card-id-group">
+                          {renderPriority ? (
+                            renderPriority(card)
+                          ) : (
+                            <PriorityIcon detailed={detailed} priority={card.priority} words={words} />
+                          )}
+                          {card.code && <span className="nx-kanban-card-code">{card.code}</span>}
+                        </div>
+                        {editable && !editingTitle && (
+                          <button
+                            type="button"
+                            className="nx-kanban-edit"
+                            ref={(button) => {
+                              if (button && restoreEdit.current === card.id) {
+                                restoreEdit.current = null;
+                                button.focus({ preventScroll: true });
+                              }
+                            }}
+                            aria-label={`${words?.editTitle ?? 'Edit title'}: ${card.title}`}
+                            title={words?.editTitle ?? 'Edit title'}
+                            disabled={editing !== null}
+                            onClick={() => setEditing(card.id)}
+                          >
+                            <svg
+                              width="14"
+                              height="14"
+                              viewBox="0 0 16 16"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="1.5"
+                              strokeLinejoin="round"
+                              aria-hidden="true"
+                            >
+                              <path d="m2 14 1-4 9-9 3 3-9 9-4 1ZM10 3l3 3" />
+                            </svg>
+                          </button>
+                        )}
+                        {!readOnly && !editingTitle && (
+                          <TransferHandle
+                            aria-label={`Move ${card.code ? `${card.code} ` : ''}${card.title}`}
+                            className="nx-kanban-card-grip"
+                          />
+                        )}
+                      </div>
+
+                      {card.cover != null && <div className="nx-kanban-cover">{card.cover}</div>}
+                      {editingTitle ? (
+                        <TitleEditor
+                          card={card}
+                          request={editingTitle}
+                          words={words}
+                          finish={() => {
+                            restoreEdit.current = card.id;
+                            setEditing(null);
+                          }}
+                        />
+                      ) : (
+                        <div className="nx-kanban-card-title">{card.title}</div>
+                      )}
+                      {card.description && <div className="nx-kanban-card-desc">{card.description}</div>}
+
+                      {detailed && !!tags?.length && <div className="nx-kanban-card-tags">{tags}</div>}
+                      {(hasBottomTags || renderOwner || card.assignee || card.metadata != null) && (
+                        <div className="nx-kanban-card-bottom">
+                          {hasBottomTags && (
+                            <div className="nx-kanban-card-tags">
+                              {!detailed && tags}
+                              {(card.dueDate || renderDueDate) && (
+                                <span className="nx-kanban-card-due" data-overdue={card.overdue || undefined}>
+                                  <Icon name="calendar-blank" size={12} />
+                                  <span>
+                                    {card.overdue ? (words?.overdue ?? 'Overdue') + ' ' : ''}
+                                    {renderDueDate ? renderDueDate(card) : card.dueDate}
+                                  </span>
+                                </span>
+                              )}
+                              {card.metric !== undefined && <span className="nx-kanban-card-metric">{card.metric}</span>}
+                            </div>
+                          )}
+
+                          {card.metadata != null && <div className="nx-kanban-metadata">{card.metadata}</div>}
+                          {renderOwner
+                            ? renderOwner(card)
+                            : card.assignee && (
+                                <>
+                                  <Avatar className="nx-kanban-avatar" title={card.assignee.name}>
+                                    {card.assignee.avatarUrl && <AvatarImage src={card.assignee.avatarUrl} alt={card.assignee.name} />}
+                                    <AvatarFallback className="nx-kanban-avatar-fallback">
+                                      {card.assignee.initials ?? initialsOf(card.assignee.name)}
+                                    </AvatarFallback>
+                                  </Avatar>
+                                  {dense && <span className="nx-kanban-owner">{card.assignee.name}</span>}
+                                </>
+                              )}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </>
+              );
+              // A TransferItem starts a pointer drag anywhere on the row, even
+              // without its handle. Observed cards stay outside that primitive.
+              if (editingTitle)
+                return (
+                  <li key={card.id} className="nx-kanban-card" data-read-only="">
+                    {body}
+                  </li>
+                );
+              if (readOnly)
+                return (
+                  <li
+                    key={card.id}
+                    className="nx-kanban-card"
+                    data-read-only=""
+                    aria-label={onCardClick ? cardActionLabel?.(card) : undefined}
+                    role={onCardClick ? 'button' : undefined}
+                    tabIndex={onCardClick ? 0 : undefined}
+                    onClick={(event) => {
+                      if (onCardClick && activatesCard(event)) onCardClick(card);
+                    }}
+                    onKeyDown={(event) => {
+                      if (
+                        !onCardClick ||
+                        event.target !== event.currentTarget ||
+                        event.defaultPrevented ||
+                        event.altKey ||
+                        event.metaKey ||
+                        event.ctrlKey
+                      )
+                        return;
+                      if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault();
+                        if (!event.repeat) onCardClick(card);
+                        return;
+                      }
+                      const row = event.currentTarget;
+                      const list = row.parentElement;
+                      if (!list) return;
+                      const items = Array.from(list.querySelectorAll<HTMLElement>(':scope > [data-read-only]'));
+                      const index = items.indexOf(row);
+                      const target =
+                        event.key === 'ArrowDown'
+                          ? items[index + 1]
+                          : event.key === 'ArrowUp'
+                            ? items[index - 1]
+                            : event.key === 'Home'
+                              ? items[0]
+                              : event.key === 'End'
+                                ? items.at(-1)
+                                : undefined;
+                      if (target) {
+                        event.preventDefault();
+                        target.focus();
+                      }
+                    }}
+                  >
+                    {body}
+                  </li>
+                );
               return (
                 <TransferItem
                   key={card.id}
@@ -606,54 +895,7 @@ export function KanbanBoard({
                     onCardClick(card);
                   }}
                 >
-                  {renderCard ? (
-                    renderCard(card)
-                  ) : (
-                    <>
-                      <div className="nx-kanban-card-top">
-                        <div className="nx-kanban-card-id-group">
-                          <PriorityIcon detailed={detailed} priority={card.priority} words={words} />
-                          {card.code && <span className="nx-kanban-card-code">{card.code}</span>}
-                        </div>
-                        <TransferHandle
-                          aria-label={`Move ${card.code ? `${card.code} ` : ''}${card.title}`}
-                          className="nx-kanban-card-grip"
-                        />
-                      </div>
-
-                      {card.cover != null && <div className="nx-kanban-cover">{card.cover}</div>}
-                      <div className="nx-kanban-card-title">{card.title}</div>
-                      {card.description && <div className="nx-kanban-card-desc">{card.description}</div>}
-
-                      {detailed && !!tags?.length && <div className="nx-kanban-card-tags">{tags}</div>}
-                      {(hasBottomTags || card.assignee || card.metadata != null) && (
-                        <div className="nx-kanban-card-bottom">
-                          {hasBottomTags && (
-                            <div className="nx-kanban-card-tags">
-                              {!detailed && tags}
-                              {card.dueDate && (
-                                <span className="nx-kanban-card-due">
-                                  <Icon name="calendar-blank" size={12} />
-                                  <span>{card.dueDate}</span>
-                                </span>
-                              )}
-                              {card.metric !== undefined && <span className="nx-kanban-card-metric">{card.metric}</span>}
-                            </div>
-                          )}
-
-                          {card.metadata != null && <div className="nx-kanban-metadata">{card.metadata}</div>}
-                          {card.assignee && (
-                            <Avatar className="nx-kanban-avatar" title={card.assignee.name}>
-                              {card.assignee.avatarUrl && <AvatarImage src={card.assignee.avatarUrl} alt={card.assignee.name} />}
-                              <AvatarFallback className="nx-kanban-avatar-fallback">
-                                {card.assignee.initials ?? initialsOf(card.assignee.name)}
-                              </AvatarFallback>
-                            </Avatar>
-                          )}
-                        </div>
-                      )}
-                    </>
-                  )}
+                  {body}
                 </TransferItem>
               );
             }}
@@ -661,5 +903,10 @@ export function KanbanBoard({
         );
       })}
     </Transfer>
+  );
+  return (
+    <div className="nx-kanban-wrap" data-lane-height={laneHeight}>
+      {board}
+    </div>
   );
 }

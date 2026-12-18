@@ -17,6 +17,7 @@
  * whenever the box resizes.
  */
 import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
+import { Button } from './Button.js';
 import { slotted } from './internal/uiKitContext.js';
 import {
   ScrollArea as Scroller,
@@ -35,14 +36,21 @@ export interface ScrollAreaProps {
   orientation?: 'vertical' | 'horizontal' | 'both';
   /** A cap on the region's height, as a CSS length (for example "320px"). */
   maxHeight?: string;
+  /** Show progress and paging controls while content overflows horizontally. */
+  navigation?: {
+    previousLabel: string;
+    nextLabel: string;
+    selected?: { label: string; ref: { readonly current: HTMLElement | null } };
+  };
   className?: string;
   ref?: Ref<HTMLDivElement>;
 }
 
-function DefaultScrollArea({ children, ariaLabel, orientation = 'vertical', maxHeight, className, ref }: ScrollAreaProps) {
+function DefaultScrollArea({ children, ariaLabel, orientation = 'vertical', maxHeight, navigation, className, ref }: ScrollAreaProps) {
   const vertical = orientation === 'vertical' || orientation === 'both';
   const horizontal = orientation === 'horizontal' || orientation === 'both';
   const viewportRef = useRef<HTMLDivElement>(null);
+  const [position, setPosition] = useState<number>();
   const [overflows, setOverflows] = useState(false);
   useEffect(() => {
     const viewport = viewportRef.current;
@@ -53,6 +61,18 @@ function DefaultScrollArea({ children, ariaLabel, orientation = 'vertical', maxH
       const tall = vertical && at.scrollHeight - at.clientHeight > 1;
       const wide = horizontal && at.scrollWidth - at.clientWidth > 1;
       setOverflows(tall || wide);
+      const max = at.scrollWidth - at.clientWidth;
+      const offset = Math.abs(at.scrollLeft);
+      // Reserve 0 and 100 for the actual ends, even for very wide diagrams.
+      setPosition(
+        !navigation || !wide
+          ? undefined
+          : offset < 1
+            ? 0
+            : offset >= max - 1
+              ? 100
+              : Math.max(1, Math.min(99, Math.round((100 * offset) / max))),
+      );
     };
     measure();
     /* Content growth changes scroll size without resizing the viewport,
@@ -64,13 +84,27 @@ function DefaultScrollArea({ children, ariaLabel, orientation = 'vertical', maxH
       observer.observe(viewport);
       if (viewport.firstElementChild) observer.observe(viewport.firstElementChild);
     }
+    if (navigation) viewport.addEventListener('scroll', measure);
     window.addEventListener('resize', measure);
     return () => {
+      viewport.removeEventListener('scroll', measure);
       observer?.disconnect();
       window.removeEventListener('resize', measure);
     };
-  }, [vertical, horizontal, children]);
-  return (
+  }, [vertical, horizontal, children, navigation]);
+  function page(direction: number) {
+    const el = viewportRef.current;
+    if (el) el.scrollLeft += direction * el.clientWidth * 0.8 * (getComputedStyle(el).direction === 'rtl' ? -1 : 1);
+  }
+  function reveal() {
+    const el = viewportRef.current,
+      target = navigation?.selected?.ref.current;
+    if (!el || !target || !el.contains(target)) return;
+    const node = target.getBoundingClientRect(),
+      box = el.getBoundingClientRect();
+    el.scrollLeft += node.left + node.width / 2 - box.left - box.width / 2;
+  }
+  const scroller = (
     <Scroller ref={ref} className={className}>
       <ScrollAreaViewport
         ref={viewportRef}
@@ -98,6 +132,28 @@ function DefaultScrollArea({ children, ariaLabel, orientation = 'vertical', maxH
       ) : null}
       {vertical && horizontal ? <ScrollAreaCorner /> : null}
     </Scroller>
+  );
+  if (!navigation) return scroller;
+  return (
+    <>
+      {position !== undefined && (
+        <div role="group" aria-label={ariaLabel} data-slot="navigation-group">
+          {navigation.selected && (
+            <Button size="sm" variant="ghost" onClick={reveal}>
+              {navigation.selected.label}
+            </Button>
+          )}
+          <Button size="sm" variant="outline" disabled={position === 0} onClick={() => page(-1)}>
+            {navigation.previousLabel}
+          </Button>
+          <span>{position}%</span>
+          <Button size="sm" variant="outline" disabled={position === 100} onClick={() => page(1)}>
+            {navigation.nextLabel}
+          </Button>
+        </div>
+      )}
+      {scroller}
+    </>
   );
 }
 

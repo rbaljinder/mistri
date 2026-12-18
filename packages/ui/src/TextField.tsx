@@ -37,6 +37,8 @@ export interface TextFieldProps extends FieldFrame {
   valid?: boolean;
   /** A picture for the mark in place of the drawn check. */
   validIcon?: ReactNode;
+  /** For editable pickers where the host supplies the listbox and handles the keys. */
+  combobox?: { controls: string; expanded: boolean; activeDescendant?: string };
   type?: 'text' | 'email' | 'tel' | 'url';
   inputMode?: 'text' | 'email' | 'tel' | 'numeric' | 'decimal' | 'url';
   autoComplete?: string;
@@ -59,6 +61,11 @@ function DefaultTextField(props: TextFieldProps): ReactNode {
       <div data-slot="field-box" data-shape={pill} data-has-mark={props.valid === undefined ? undefined : ''}>
         <Input
           id={props.id}
+          role={props.combobox ? 'combobox' : undefined}
+          aria-autocomplete={props.combobox ? 'list' : undefined}
+          aria-controls={props.combobox?.controls}
+          aria-expanded={props.combobox?.expanded}
+          aria-activedescendant={props.combobox?.activeDescendant}
           ref={targetRef}
           type={props.type ?? 'text'}
           name={props.name}

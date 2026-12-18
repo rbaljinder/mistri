@@ -604,3 +604,46 @@
     }
   }
 }
+
+@layer components {
+  .aui-permission-fields { display: grid; gap: var(--space-2); margin: 0; }
+  .aui-permission-fields > div { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
+  .aui-permission-fields dt { color: var(--ink-muted); flex: 1; }
+  .aui-permission-fields dd { margin: 0; flex: 3; overflow-wrap: anywhere; white-space: pre-wrap; }
+}
+
+@layer components {
+  .kit-agent-thread[data-density='compact'] {
+    gap: var(--agent-row-gap, var(--space-2));
+    .kit-agent-msg { padding: var(--space-3); gap: var(--space-2); }
+  }
+  .kit-agent-composer {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    [part='composer-toolbar'] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+    [part='composer-toolbar'] > *, [part='composer-footer'] > *, [part='composer-toolbar'] :is(input,select) { min-width: 0; max-width: 100%; }
+    [part='composer-error'] { color: var(--status-critical); }
+    [role='status'] { color: var(--ink-muted); font-size: var(--text-sm); }
+    .kit-agent-composer-actions { flex-wrap: wrap; }
+    &[data-variant='borderless'], &[data-variant='integrated'] {
+      padding: 0;
+      gap: 0;
+      &:has(textarea:focus) { outline: var(--agent-focus-ring, 2px solid var(--focus)); outline-offset: -2px; }
+      [part='composer-toolbar'], [part='composer-footer'], [part='composer-error'] { padding: var(--space-3); }
+      [part='composer-footer'] { background: var(--agent-footer-bg, var(--raised)); border-end-start-radius: inherit; border-end-end-radius: inherit; }
+    }
+    &[data-variant='borderless'] { border: 0; background: transparent; }
+  }
+  .kit-agent-approval { min-width: 0; overflow-wrap: anywhere; }
+}
+
+/* Keep the input reset at the same cascade priority as the standalone SDK sheet. */
+.kit-agent-composer:is([data-variant='borderless'], [data-variant='integrated']) textarea[data-slot='textarea'] {
+  width: 100%;
+  max-width: 100%;
+  resize: vertical;
+  border: 0;
+  box-shadow: none;
+  outline: none;
+  background: transparent;
+}

@@ -12,7 +12,6 @@ export interface EmptyStateSpec {
   body?: React.ReactNode;
   action?: React.ReactNode;
 }
-/** Unified `SegmentedControl` radio pill bar isolated from `@ui-sdk/react/toggle` and `@ui-sdk/react/toolbar`. */
 /** Single exclusive choice in `SegmentedControl`. */
 export interface SegmentOption<T extends string = string> {
     value: T;
@@ -43,8 +42,9 @@ export interface SegmentedControlProps<T extends string = string> {
     style?: React.CSSProperties;
     ref?: React.Ref<HTMLDivElement>;
 }
+declare function DefaultSegmentedControl<T extends string = string>(props: SegmentedControlProps<T>): React.JSX.Element;
 /** Exclusive radio pill bar backed by `@ui-sdk/react/segmented-control`, folding to a native `<select>` past four options on narrow viewports. */
-export declare function SegmentedControl<T extends string = string>(props: SegmentedControlProps<T>): React.JSX.Element;
+export declare const SegmentedControl: typeof DefaultSegmentedControl;
 /** Interaction metadata passed to `Button` press callbacks. */
 interface ButtonActionDetails {
     source: string;
@@ -133,8 +133,9 @@ export interface ChipProps {
     className?: string;
     ref?: React.Ref<HTMLButtonElement>;
 }
+declare function DefaultChip({ children, selected, onSelectedChange, onClick, onRemove, removeLabel, leadingIcon, count, tone, size, disabled, ariaLabel, className, ref, }: ChipProps): React.JSX.Element;
 /** Interactive pill chip for toggleable filters, quick facets, and removable active selections. */
-export declare function Chip({ children, selected, onSelectedChange, onClick, onRemove, removeLabel, leadingIcon, count, tone, size, disabled, ariaLabel, className, ref, }: ChipProps): React.JSX.Element;
+export declare const Chip: typeof DefaultChip;
 /** Internal field shell and ARIA control-attribute bridge shared across form primitives. */
 /** Shared field framing props (`label`, `hint`, `error`, `optional`, `required`, `reserve`) accepted by form primitives. */
 export interface FieldFrameProps {
@@ -447,6 +448,12 @@ export interface TextFieldProps extends FieldFrame {
     valid?: boolean;
     /** A picture for the mark in place of the drawn check. */
     validIcon?: ReactNode;
+    /** For editable pickers where the host supplies the listbox and handles the keys. */
+    combobox?: {
+        controls: string;
+        expanded: boolean;
+        activeDescendant?: string;
+    };
     type?: 'text' | 'email' | 'tel' | 'url';
     inputMode?: 'text' | 'email' | 'tel' | 'numeric' | 'decimal' | 'url';
     autoComplete?: string;
@@ -1185,8 +1192,9 @@ export interface EmptyStateProps extends CleanElementProps<'div', 'title'> {
     secondaryAction?: ReactNode;
     compact?: boolean;
 }
+declare function DefaultEmptyState({ icon, title, headingLevel, body, description, action, secondaryAction, compact, ariaLabel, className, children, ...props }: EmptyStateProps): import("react").JSX.Element;
 /** Placeholder card shown when a collection, search, or view has no items to display. */
-export declare function EmptyState({ icon, title, headingLevel, body, description, action, secondaryAction, compact, ariaLabel, className, children, ...props }: EmptyStateProps): import("react").JSX.Element;
+export declare const EmptyState: typeof DefaultEmptyState;
 /** Props for the `Skeleton` loading placeholder bar. */
 export interface SkeletonProps extends CleanElementProps<'span'> {
     width?: number | string;
@@ -1446,10 +1454,21 @@ export interface ScrollAreaProps {
     orientation?: 'vertical' | 'horizontal' | 'both';
     /** A cap on the region's height, as a CSS length (for example "320px"). */
     maxHeight?: string;
+    /** Show progress and paging controls while content overflows horizontally. */
+    navigation?: {
+        previousLabel: string;
+        nextLabel: string;
+        selected?: {
+            label: string;
+            ref: {
+                readonly current: HTMLElement | null;
+            };
+        };
+    };
     className?: string;
     ref?: Ref<HTMLDivElement>;
 }
-declare function DefaultScrollArea({ children, ariaLabel, orientation, maxHeight, className, ref }: ScrollAreaProps): import("react").JSX.Element;
+declare function DefaultScrollArea({ children, ariaLabel, orientation, maxHeight, navigation, className, ref }: ScrollAreaProps): import("react").JSX.Element;
 /** Bounded scroll container with custom scrollbars and keyboard-focusable overflow viewport. */
 export declare const ScrollArea: typeof DefaultScrollArea;
 /** Props for the `SplitLayout` responsive two-column catalog/filter layout with sticky side rail and optional mobile drawer. */
@@ -1545,13 +1564,17 @@ export interface TabsProps<T extends string = string> {
     orientation?: 'horizontal' | 'vertical';
     activationMode?: 'automatic' | 'manual';
     fitted?: boolean;
+    /** Extend an underline list through this much horizontal panel padding, e.g. '16px'. */
+    listInset?: string;
+    /** Hide decorative icons and reduce tab spacing in narrow horizontal panels. */
+    hideIconsOnNarrow?: boolean;
     className?: string;
     /** The tablist's accessible name ("Settings sections"). */
     ariaLabel?: string;
     children?: ReactNode;
     ref?: Ref<HTMLDivElement>;
 }
-declare function DefaultTabs<T extends string = string>({ tabs, items, value, defaultValue, param, width, onValueChange, variant, orientation, activationMode, fitted, className, ariaLabel, children, ref, }: TabsProps<T>): import("react").JSX.Element;
+declare function DefaultTabs<T extends string = string>({ tabs, items, value, defaultValue, param, width, onValueChange, variant, orientation, activationMode, fitted, listInset, hideIconsOnNarrow, className, ariaLabel, children, ref, }: TabsProps<T>): import("react").JSX.Element;
 /** Accessible tabbed panel switcher with arrow-key roving focus, indicator bar, and optional URL query param sync. */
 export declare const Tabs: typeof DefaultTabs;
 /** Single step descriptor for the connected `Stepper` progress indicator. */
@@ -1701,8 +1724,9 @@ export interface StatusDotProps extends CleanElementProps<'span'> {
     tone?: Tone;
     pulse?: boolean;
 }
+declare function DefaultStatusDot({ tone, pulse, ariaLabel, className, children, ref, ...props }: StatusDotProps): import("react").JSX.Element;
 /** Semantic status dot and optional text label dressed in the active theme's status ink. */
-export declare function StatusDot({ tone, pulse, ariaLabel, className, children, ref, ...props }: StatusDotProps): import("react").JSX.Element;
+export declare const StatusDot: typeof DefaultStatusDot;
 /** Props for the `Person` identity lockup. */
 export interface PersonProps extends CleanElementProps<'div', 'role' | 'ref'> {
     name: string;
@@ -1731,6 +1755,10 @@ export interface StatCardDelta {
 export interface StatCardProps extends CleanElementProps<'div', 'children' | 'ref'> {
     label: ReactNode;
     value: ReactNode;
+    /** Place the metric before its label in both reading and visual order. */
+    valueFirst?: boolean;
+    /** Local action via a native button. A safe href takes precedence. */
+    onActivate?: () => void;
     /** Optional secondary figure shown beside `value` (for example, `"/ $50"`). */
     secondaryValue?: ReactNode;
     /** Period-over-period delta descriptor or compact formatted delta string (for example, `"+12.4%"`). */
@@ -1754,7 +1782,7 @@ export interface StatCardProps extends CleanElementProps<'div', 'children' | 're
     className?: string;
     ref?: Ref<HTMLElement>;
 }
-declare function DefaultStatCard({ label, value, secondaryValue, delta, deltaTone, percent, caption, trend, sparkline, formatValue, hint, icon, href, locale, ariaLabel, className, ref, ...props }: StatCardProps): import("react").JSX.Element;
+declare function DefaultStatCard({ label, value, valueFirst, onActivate, secondaryValue, delta, deltaTone, percent, caption, trend, sparkline, formatValue, hint, icon, href, locale, ariaLabel, className, ref, ...props }: StatCardProps): import("react").JSX.Element;
 /** KPI metric figure with optional secondary figure, delta pill, progress meter, caption, and inline trend sparkline. */
 export declare const StatCard: typeof DefaultStatCard;
 /** Props for the `KpiStrip` responsive metric card strip. */
@@ -2017,13 +2045,33 @@ export interface LineItemsEditorProps<TRow extends LineItemRow = LineItemRow> ex
 }
 /** Sortable repeating line-items grid with live row amounts, tax, and currency totals. */
 export declare function LineItemsEditor<TRow extends LineItemRow = LineItemRow>(props: LineItemsEditorProps<TRow>): React.JSX.Element;
+interface NavigationGroupProps {
+    ariaLabel: string;
+    children: ReactNode;
+    className?: string;
+}
+/** A named row of links and buttons. Arrow keys move focus without activating a destination. */
+declare function DefaultNavigationGroup({ ariaLabel, children, className }: NavigationGroupProps): import("react").JSX.Element;
+interface ProgressSummaryProps {
+    status: ReactNode;
+    value: number;
+    max: number;
+    label: string;
+    empty: ReactNode;
+    actions?: ReactNode;
+    className?: string;
+}
+/** A wrapping status row. For an empty range the host supplies a message instead of a progress indicator. */
+declare function DefaultProgressSummary({ status, value, max, label, empty, actions, className }: ProgressSummaryProps): import("react").JSX.Element;
+declare const NavigationGroup: typeof DefaultNavigationGroup;
+declare const ProgressSummary: typeof DefaultProgressSummary;
 /**
  * The slots a control kit may fill and the rules a kit is held to before it draws (UiKit.tsx, Preview), in a module
  * with no React and no primitive in it: an App's load and `mistri check` judge a kit with these on the server, where
  * an App's own typecheck follows the import and has no JSX to read a primitive's module with.
  */
 /** Every slot a kit may fill, in the order the docs list them. */
-declare const SLOT_NAMES: readonly ['Button', 'ButtonLink', 'TextField', 'MaskedField', 'MoneyField', 'SensitiveField', 'Select', 'MultiSelect', 'Dropdown', 'MultiDropdown', 'Typeahead', 'DateField', 'Checkbox', 'YesNo', 'ChoiceCards', 'CheckCards', 'Consent', 'Switch', 'Slider', 'Modal', 'Drawer', 'Popover', 'Tooltip', 'DropMenu', 'DropGroup', 'DropItem', 'DropSeparator', 'Tabs', 'Pagination', 'Avatar', 'Field', 'TextArea', 'FileField', 'ValidMark', 'HelpTip', 'ProgressBar', 'StepHeader', 'ActionBar', 'Columns', 'ReviewList', 'Badge', 'PhotoTiles', 'IconRows', 'Carousel', 'Resizable', 'ScrollArea', 'CopyField', 'StatCard', 'KpiStrip', 'Stepper', 'FileDropzone'];
+declare const SLOT_NAMES: readonly ['Button', 'ButtonLink', 'TextField', 'MaskedField', 'MoneyField', 'SensitiveField', 'Select', 'MultiSelect', 'Dropdown', 'MultiDropdown', 'Typeahead', 'DateField', 'Checkbox', 'YesNo', 'ChoiceCards', 'CheckCards', 'Consent', 'Switch', 'Slider', 'Modal', 'Drawer', 'Popover', 'Tooltip', 'DropMenu', 'DropGroup', 'DropItem', 'DropSeparator', 'Tabs', 'Pagination', 'Avatar', 'Field', 'TextArea', 'FileField', 'ValidMark', 'HelpTip', 'ProgressBar', 'StepHeader', 'ActionBar', 'Columns', 'ReviewList', 'Badge', 'PhotoTiles', 'IconRows', 'Carousel', 'Resizable', 'ScrollArea', 'CopyField', 'StatCard', 'KpiStrip', 'Stepper', 'FileDropzone', 'Chip', 'Meter', 'StatusDot', 'EmptyState', 'SegmentedControl', 'NavigationGroup', 'ProgressSummary'];
 export type SlotName = (typeof SLOT_NAMES)[number];
 /**
  * A control kit (Preview): another drawing of the primitives here, slot by slot. Every slotted primitive reads the
@@ -2105,6 +2153,13 @@ export interface UiKitSlots {
     KpiStrip: Slot<typeof KpiStrip>;
     Stepper: Slot<typeof Stepper>;
     FileDropzone: Slot<typeof FileDropzone>;
+    NavigationGroup: Slot<typeof NavigationGroup>;
+    ProgressSummary: Slot<typeof ProgressSummary>;
+    Chip: Slot<typeof Chip>;
+    Meter: Slot<typeof Meter>;
+    StatusDot: Slot<typeof StatusDot>;
+    EmptyState: Slot<typeof EmptyState>;
+    SegmentedControl: Slot<typeof SegmentedControl>;
 }
 /** The props a slot is drawn with. */
 export type SlotProps<Name extends SlotName> = UiKitSlots[Name] extends (props: infer Props) => unknown ? Props : UiKitSlots[Name] extends ComponentType<infer Props> ? Props : never;

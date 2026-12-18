@@ -1,6 +1,7 @@
 /** Inline alerts, callouts, empty states, and loading skeletons (zero `@ui-sdk` runtime imports). */
 'use client';
 
+import { slotted } from '../internal/uiKitContext.js';
 import type { CSSProperties, ComponentProps, ReactNode } from 'react';
 import { Icon } from '../Icon.js';
 import { cx, toDataTone, type Tone } from '../internal/cx.js';
@@ -104,8 +105,7 @@ export interface EmptyStateProps extends Omit<CleanElementProps<'div'>, 'title'>
   compact?: boolean;
 }
 
-/** Placeholder card shown when a collection, search, or view has no items to display. */
-export function EmptyState({
+function DefaultEmptyState({
   icon,
   title,
   headingLevel = 3,
@@ -149,6 +149,8 @@ export function EmptyState({
     </div>
   );
 }
+/** Placeholder card shown when a collection, search, or view has no items to display. */
+export const EmptyState = slotted('EmptyState', DefaultEmptyState);
 
 /* ============================================================================
  * Skeleton, SkeletonText & SkeletonCard

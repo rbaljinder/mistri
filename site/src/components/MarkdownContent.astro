@@ -1,5 +1,6 @@
 ---
 import Default from '@astrojs/starlight/components/MarkdownContent.astro';
+import { labelTables } from '../readingTables.mjs';
 import { REPOSITORY_URL } from '../repository.mjs';
 import Guide from './guides/Guide.astro';
 import Glyph from './guides/Glyph.astro';
@@ -66,7 +67,7 @@ if (image && !lesson && (heading < 0 || html.indexOf(image) < heading)) {
       </section>
     </div>
     <div class="manual">
-      <Default><Fragment set:html={html} /></Default>
+      <Default><Fragment set:html={labelTables(html)} /></Default>
     </div>
   </div>
 )}

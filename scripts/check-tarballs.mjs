@@ -104,7 +104,7 @@ const need = {
   '@mistriwork/search-postgres': [...common, 'dist/index.js', 'dist/index.d.ts'],
   '@mistriwork/search-typesense': [...common, 'dist/index.js', 'dist/index.d.ts'],
   '@mistriwork/challenge-turnstile': [...common, 'dist/index.js', 'dist/index.d.ts'],
-  '@mistriwork/acp': [...common, 'dist/index.js', 'dist/index.d.ts'],
+  '@mistriwork/acp': [...common, 'dist/index.js', 'dist/index.d.ts', 'dist/client.js', 'dist/client.d.ts'],
   '@mistriwork/agent-ui': [
     ...common,
     'dist/index.js',
@@ -113,6 +113,7 @@ const need = {
     'dist/pierre.d.ts',
     'dist/workbench.css',
     'dist/agentIde.css',
+    'dist/style.css',
   ],
 };
 let failed = problems.length > 0;

@@ -18,7 +18,14 @@ export type PermissionMode = 'plan' | 'ask' | 'auto';
 export type PermissionKind = 'read' | 'edit' | 'delete' | 'execute' | 'fetch' | 'mcp' | 'tool' | 'other';
 export type PermissionDecisionKind = 'allow_once' | 'allow_always' | 'reject_once' | 'reject_always';
 
-export interface PermissionRequest {
+interface PermissionReview {
+  /** Validated choices offered by the requesting adapter, when supplied. */
+  readonly options?: readonly { readonly optionId: string; readonly name: string; readonly kind: string }[];
+  /** Complete file edits for review. The legacy diff field carries the first replacement. */
+  readonly diffs?: readonly { readonly path: string; readonly oldText?: string; readonly newText: string }[];
+}
+
+export interface PermissionRequest extends PermissionReview {
   readonly id: string;
   readonly sessionId?: string;
   readonly agentId?: string;
@@ -44,7 +51,7 @@ export interface PermissionDecision {
   readonly decidedBy?: string;
 }
 
-export interface PermissionRequestInput {
+export interface PermissionRequestInput extends PermissionReview {
   readonly id?: string;
   readonly sessionId?: string;
   readonly agentId?: string;
@@ -135,7 +142,11 @@ export function createPermissionBroker(options: PermissionBrokerOptions = {}): P
   const memoryKey = (req: PermissionRequest) => `${req.principal.accountId}\0${req.principal.tenantId ?? ''}\0${req.scopeKey}`;
 
   const recordAndReturn = async (req: PermissionRequest, decision: PermissionDecision, automatic: boolean): Promise<PermissionDecision> => {
-    if (!automatic && (decision.outcome === 'allow_always' || decision.outcome === 'reject_always')) {
+    if (
+      !automatic &&
+      (!req.options || req.options.some((choice) => choice.kind === decision.outcome)) &&
+      (decision.outcome === 'allow_always' || decision.outcome === 'reject_always')
+    ) {
       touchLru(remembered, memoryKey(req), decision.outcome, maxMemory);
     }
     await options.onDecision?.(req, decision, automatic);
@@ -161,6 +172,8 @@ export function createPermissionBroker(options: PermissionBrokerOptions = {}): P
         input: Object.freeze({ ...(input.input ?? {}) }),
         ...(input.readOnly !== undefined ? { readOnly: input.readOnly } : {}),
         ...(input.destructive !== undefined ? { destructive: input.destructive } : {}),
+        ...(input.options ? { options: input.options } : {}),
+        ...(input.diffs ? { diffs: input.diffs } : {}),
         ...(input.diff !== undefined ? { diff: input.diff } : {}),
         ...(input.reason !== undefined ? { reason: input.reason } : {}),
         scopeKey: input.scopeKey ?? input.toolName,

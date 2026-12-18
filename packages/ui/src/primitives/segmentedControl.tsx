@@ -1,4 +1,5 @@
 /** Unified `SegmentedControl` radio pill bar isolated from `@ui-sdk/react/toggle` and `@ui-sdk/react/toolbar`. */
+import { slotted } from '../internal/uiKitContext.js';
 import * as React from 'react';
 import { SegmentedControl as SdkSegmentedControl, SegmentedControlItem as SdkSegmentedControlItem } from '@ui-sdk/react/segmented-control';
 import { cx, type ControlSize } from '../internal/cx.js';
@@ -36,8 +37,7 @@ export interface SegmentedControlProps<T extends string = string> {
   ref?: React.Ref<HTMLDivElement>;
 }
 
-/** Exclusive radio pill bar backed by `@ui-sdk/react/segmented-control`, folding to a native `<select>` past four options on narrow viewports. */
-export function SegmentedControl<T extends string = string>(props: SegmentedControlProps<T>): React.JSX.Element {
+function DefaultSegmentedControl<T extends string = string>(props: SegmentedControlProps<T>): React.JSX.Element {
   const {
     options,
     value: controlledValue,
@@ -137,3 +137,5 @@ export function SegmentedControl<T extends string = string>(props: SegmentedCont
     </>
   );
 }
+/** Exclusive radio pill bar backed by `@ui-sdk/react/segmented-control`, folding to a native `<select>` past four options on narrow viewports. */
+export const SegmentedControl = slotted('SegmentedControl', DefaultSegmentedControl);

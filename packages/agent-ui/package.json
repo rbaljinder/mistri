@@ -29,6 +29,7 @@
     "LICENSE"
   ],
   "type": "module",
+  "sideEffects": ["**/*.css"],
   "exports": {
     ".": {
       "mistri-built": {
@@ -43,6 +44,10 @@
         "default": "./dist/pierre.js"
       },
       "default": "./src/pierre.ts"
+    },
+    "./style.css": {
+      "mistri-built": "./dist/style.css",
+      "default": "./src/style.css"
     }
   },
   "scripts": {
@@ -51,7 +56,6 @@
     "postpack": "node ../../scripts/pack-manifest.mjs restore"
   },
   "peerDependencies": {
-    "@mistriwork/mistri": "1.15.11",
     "@pierre/diffs": ">=1.0.0",
     "@pierre/trees": ">=1.0.0",
     "react": ">=19"
@@ -69,5 +73,8 @@
   },
   "engines": {
     "node": ">=24"
+  },
+  "dependencies": {
+    "@mistriwork/ui": "1.15.11"
   }
 }

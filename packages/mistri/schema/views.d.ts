@@ -1185,8 +1185,16 @@ export interface DataTableProps<T> {
     defaultPage?: number;
     onPageChange?: (page: number) => void;
     totalCount?: number;
-    /** Responsive behavior on narrow viewports (<= 640px): stacked labeled cards by default, or horizontal scroll. */
+    /** Responsive behavior on narrow panels (<= 640px): stacked labeled cards by default, or horizontal scroll. */
     mobileLayout?: 'cards' | 'scroll';
+    /** In cards, lead with this column ID and group the remaining visible fields in the requested order. */
+    cardLayout?: {
+        primary: string;
+        columns: 2 | 3;
+        order?: readonly string[];
+    };
+    /** Footer values by column ID. The caller supplies totals independently of sorting and pagination. */
+    summary?: Readonly<Record<string, ReactNode>>;
     ariaLabel?: string;
     words?: DataTableWords;
     className?: string;
@@ -1409,6 +1417,8 @@ export interface KanbanCard {
     /** Trailing information or actions, such as linked records or comment counts. */
     metadata?: ReactNode;
     dueDate?: string;
+    /** The host resolves date, timezone and completion policy. */
+    overdue?: boolean;
     metric?: number;
     tone?: Tone;
 }
@@ -1438,11 +1448,16 @@ export interface KanbanBoardWords {
     cancel?: string;
     collapseLane?: string;
     expandLane?: string;
+    overdue?: string;
     priorityUrgent?: string;
     priorityHigh?: string;
     priorityMedium?: string;
     priorityLow?: string;
     priorityNone?: string;
+    editTitle?: string;
+    saveTitle?: string;
+    savingTitle?: string;
+    titleError?: string;
 }
 /** Props for the `KanbanBoard` component. */
 export interface KanbanBoardProps {
@@ -1455,26 +1470,35 @@ export interface KanbanBoardProps {
     collapsedLanes?: ReadonlySet<string>;
     defaultCollapsedLanes?: readonly string[];
     onToggleLaneCollapse?: (laneId: string) => void;
+    /** Observe cards without drag or creation. Collapse and opening a card stay available. */
+    readOnly?: boolean;
     onCardClick?: (card: KanbanCard) => void;
+    /** Accessible name for the primary action on a read-only card. */
+    cardActionLabel?: (card: KanbanCard) => string;
     allowCreate?: boolean;
     onCreateCard?: (columnId: string, title: string, createdCard: KanbanCard) => void;
     /** The host owns insertion and IDs. Reject or return false to retain the draft. Takes precedence over onCreateCard. */
     onCreateRequest?: (columnId: string, title: string) => void | boolean | Promise<void | boolean>;
-    /** Detailed cards separate labels from the assignee and activity row. */
-    cardLayout?: 'compact' | 'detailed';
+    /** The host updates cards after saving. Return false or reject to keep the draft open. */
+    onTitleChangeRequest?: (card: KanbanCard, title: string) => boolean | void | Promise<boolean | void>;
+    /** Dense cards keep detailed labels with tighter spacing and a visible owner name. */
+    cardLayout?: 'compact' | 'detailed' | 'dense';
     /** Content lanes grow with their cards instead of scrolling inside a capped list. */
     laneHeight?: 'bounded' | 'content';
-    /** Arrange lanes vertically on phones by default, or keep a horizontally scrollable row. */
+    /** Arrange lanes vertically in narrow panels by default, or keep a horizontally scrollable row. */
     mobileLayout?: 'stack' | 'scroll';
     formatMetric?: (sum: number, column: KanbanColumn) => string;
     renderCard?: (card: KanbanCard) => ReactNode;
+    renderPriority?: (card: KanbanCard) => ReactNode;
+    renderOwner?: (card: KanbanCard) => ReactNode;
+    renderDueDate?: (card: KanbanCard) => ReactNode;
     empty?: EmptyStateSpec | ReactNode;
     words?: KanbanBoardWords;
     ariaLabel?: string;
     className?: string;
 }
 /** Multi-lane drag-and-drop Kanban board with WIP limits, priority tags, and inline card creation. */
-export declare function KanbanBoard({ columns, cards, value: controlledLanes, defaultValue, onValueChange, accepts, collapsedLanes: controlledCollapsed, defaultCollapsedLanes, onToggleLaneCollapse, onCardClick, allowCreate: allowCreateProp, onCreateCard, onCreateRequest, cardLayout, laneHeight, mobileLayout, formatMetric, renderCard, empty, words, ariaLabel, className, }: KanbanBoardProps): import("react").JSX.Element;
+export declare function KanbanBoard({ columns, cards, value: controlledLanes, defaultValue, onValueChange, accepts, collapsedLanes: controlledCollapsed, defaultCollapsedLanes, onToggleLaneCollapse, onCardClick, cardActionLabel, readOnly, allowCreate: allowCreateProp, onCreateCard, onCreateRequest, onTitleChangeRequest, cardLayout, laneHeight, mobileLayout, formatMetric, renderCard, renderPriority, renderOwner, renderDueDate, empty, words, ariaLabel, className, }: KanbanBoardProps): import("react").JSX.Element;
 /** Procedural SVG artwork motif index (`1..6`) for media fallbacks. */
 export type MediaArtworkVariant = 1 | 2 | 3 | 4 | 5 | 6;
 /** Supported attachment document or media kind in `AttachmentList`, `MediaGallery`, and `FileLightbox`. */

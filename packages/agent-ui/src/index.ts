@@ -2,9 +2,8 @@
  * `@mistriwork/agent-ui`: Opt-in React primitives for building coding agents,
  * multi-agent orchestrators, and AI IDEs on Mistri.
  */
-export { AgentComposer, AgentThread, DiffView, parseUnifiedDiff } from './agentIde.js';
+export { AgentThread, DiffView, parseUnifiedDiff } from './agentIde.js';
 export type {
-  AgentComposerProps,
   AgentThreadApproval,
   AgentThreadCodeBlock,
   AgentThreadLabels,
@@ -12,8 +11,6 @@ export type {
   AgentThreadProps,
   AgentThreadToolCall,
   AgentThreadTraceStyle,
-  ComposerAttachment,
-  ComposerSlashCommand,
   DiffFile,
   DiffHunkRef,
   DiffHunkStatus,
@@ -55,6 +52,8 @@ export type {
   RaceCheck,
   RaceCompareLabels,
   RaceCompareProps,
+  SessionFilter,
+  SessionTreeSlots,
   SessionTreeLabels,
   SessionTreeProps,
 } from './orchestrator.js';
@@ -118,3 +117,9 @@ export type {
   DiffSurfaceProps,
   DiffSurfaceRoot,
 } from './surfaces.js';
+
+export type { AgentSessionCapabilities, PermissionDetails } from './sessionControls.js';
+
+export { AgentComposer, type AgentComposerProps, type ComposerAttachment, type ComposerSlashCommand } from './composer.js';
+export { AgentActivity, SessionHeader } from './activity.js';
+export type { AgentActivityEvent, AgentActivityProps, SessionHeaderProps } from './activity.js';

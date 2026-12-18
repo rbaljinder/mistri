@@ -13,6 +13,7 @@ import { spawnSync } from 'node:child_process';
 import { HOW_TO_PAGES, lintHowTo } from '../scripts/docs-lint.mjs';
 import { build, OUT, owned } from '../scripts/dsl-reference.mjs';
 import { build as buildCli, PAGES as CLI_PAGES } from '../scripts/cli-reference.mjs';
+import { labelTables } from '../site/src/readingTables.mjs';
 import { readInventory } from '../scripts/public-surface.mjs';
 
 const ROOT = new URL('..', import.meta.url).pathname;
@@ -24,6 +25,17 @@ const walk = (dir: string): string[] =>
   readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
     entry.isDirectory() ? walk(join(dir, entry.name)) : [join(dir, entry.name)],
   );
+
+test('article tables derive labels from formatted headers and leave complex headings alone', () => {
+  const source =
+    '<table><thead><tr><th><code>key</code> &amp; &quot;value&quot;</th></tr></thead><tbody><tr><td><a href="#details">Read</a></td></tr></tbody></table>';
+  const result = labelTables(source);
+  assert.match(result, /<th role="columnheader" scope="col"><code>key<\/code>/);
+  assert.ok(result.includes('data-label="key &amp; &quot;value&quot;"><a href="#details">Read</a>'));
+  assert.equal(labelTables(result), result);
+  const spanning = source.replace('<th>', '<th colspan="2">');
+  assert.ok(!labelTables(spanning).includes('data-fields'));
+});
 
 describe('the sidebar', () => {
   const config = readFileSync(join(SITE, 'astro.config.mjs'), 'utf8');

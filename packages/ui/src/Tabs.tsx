@@ -46,6 +46,10 @@ export interface TabsProps<T extends string = string> {
   orientation?: 'horizontal' | 'vertical';
   activationMode?: 'automatic' | 'manual';
   fitted?: boolean;
+  /** Extend an underline list through this much horizontal panel padding, e.g. '16px'. */
+  listInset?: string;
+  /** Hide decorative icons and reduce tab spacing in narrow horizontal panels. */
+  hideIconsOnNarrow?: boolean;
   className?: string;
   /** The tablist's accessible name ("Settings sections"). */
   ariaLabel?: string;
@@ -69,6 +73,8 @@ function DefaultTabs<T extends string = string>({
   orientation = 'horizontal',
   activationMode,
   fitted = false,
+  listInset,
+  hideIconsOnNarrow = false,
   className,
   ariaLabel,
   children,
@@ -88,11 +94,15 @@ function DefaultTabs<T extends string = string>({
       : undefined;
 
   const controlledValue = value ?? paramValue;
-  const hasRichVariant = variant !== undefined || fitted || list.some((t) => t.icon !== undefined || t.count !== undefined);
+  const compact = hideIconsOnNarrow && orientation === 'horizontal';
+  const bleed = listInset && orientation === 'horizontal' && (!variant || variant === 'underline');
+  const hasRichVariant =
+    compact || bleed || variant !== undefined || fitted || list.some((t) => t.icon !== undefined || t.count !== undefined);
 
   return (
     <TabSet
       ref={ref}
+      data-responsive-tabs={compact ? '' : undefined}
       className={cx(hasRichVariant ? 'nx-tabs' : undefined, className)}
       orientation={orientation}
       activation={activationMode}
@@ -116,6 +126,18 @@ function DefaultTabs<T extends string = string>({
       {list.length > 0 ? (
         <>
           <TabsList
+            part="tab-list"
+            style={
+              bleed
+                ? {
+                    marginInline: 'calc(0px - ' + listInset + ')',
+                    paddingInline: listInset,
+                    width: 'calc(100% + 2 * ' + listInset + ')',
+                    boxSizing: 'border-box',
+                    maxWidth: 'none',
+                  }
+                : undefined
+            }
             aria-label={ariaLabel}
             className={hasRichVariant ? 'nx-tabs-list' : undefined}
             data-variant={variant}
@@ -124,14 +146,24 @@ function DefaultTabs<T extends string = string>({
             {list.map((tab) => {
               const id = resolveTabId(tab);
               return (
-                <TabsTab key={id} value={id} disabled={tab.disabled} className={hasRichVariant ? 'nx-tabs-tab' : undefined}>
+                <TabsTab
+                  style={compact ? { outlineOffset: '-2px' } : undefined}
+                  key={id}
+                  value={id}
+                  disabled={tab.disabled}
+                  className={hasRichVariant ? 'nx-tabs-tab' : undefined}
+                >
                   {tab.icon ? (
-                    <span className="nx-tab-icon" aria-hidden="true">
+                    <span part="tab-icon" className="nx-tab-icon" aria-hidden="true">
                       {tab.icon}
                     </span>
                   ) : null}
                   <span>{tab.label}</span>
-                  {tab.count !== undefined && tab.count !== null ? <span className="nx-tabs-count">{tab.count}</span> : null}
+                  {tab.count !== undefined && tab.count !== null ? (
+                    <span part="tab-count" className="nx-tabs-count">
+                      {tab.count}
+                    </span>
+                  ) : null}
                 </TabsTab>
               );
             })}
