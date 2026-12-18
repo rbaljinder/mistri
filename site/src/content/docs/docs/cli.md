@@ -21,7 +21,7 @@ The first line of the help says it: *mistri — the App framework: a few lines o
 | `mistri check [--app <dir>]` | types, typecheck and validation of an App (see below) |
 | `mistri build [--app <dir>]` | make an App ready for production (see below) |
 | `mistri new [<name>] [<dir>]` | a starter App with its own SQLite database: a task list in one app.ts, a schema and rows, for mistri dev |
-| `mistri new --brief <BRIEF.md> [<dir>]` | an App drafted from an approved brief: its schema, database, roles, commands and look (the mistri skill's step 0) |
+| `mistri new --brief <BRIEF.md> [<dir>] [--exact]` | an App drafted from an approved brief: its schema, database, roles, commands and look (the mistri skill's step 0) |
 | `mistri new --template approvals` | [<name>] [<dir>] a signed-in expense approval queue with a disposable test fixture |
 | `mistri new --template intake [<name>] [<dir>]` | a public multi-step intake: the stock form over one table, no page or CSS of its own |
 | `mistri new --api <name> [<dir>]` | an App that is only an API: a resource, a command, its event, tokens and MCP; no pages |
@@ -58,7 +58,7 @@ The first line of the help says it: *mistri — the App framework: a few lines o
 | `mistri simulate <module.ts>` | rehearse a workflow with fixtures (Preview) |
 | `mistri plan [<request>]` | match a request to built-in features (Preview) |
 | `mistri docs [topic]` | the App reference, offline: access, relationships, dates, dashboards, reload and restart, … |
-| `mistri agent init|status` | install or inspect the agent skill in a project (see below) |
+| `mistri agent init|status|setup` | install the agent skill or inspect setup progress (see below) |
 | `mistri acp [--app <dir>] [--config <file>] [--sessions-dir <dir>] [--session-store-url <postgres-url>]` | run Mistri as an Agent Client Protocol (ACP v1) agent over stdio |
 | `mistri mcp config|inspect` | emit safe MCP client config or inspect a Streamable HTTP MCP server |
 | `mistri upgrade [--app <dir>] [--check]` | rewrite an App's source to the names this mistri reads (see below) |
@@ -1063,8 +1063,13 @@ phrases. Check each suggestion against the App. A match does not prove coverage.
 ```text
 mistri agent init [--dir <project>] [--tool claude|codex|cursor|copilot|gemini|windsurf|zed|all] [--force]
 mistri agent status [--dir <project>] [--json]
+mistri agent setup [--dir <project>] [--json] [--record migrate|seed|check]
 
-Copies the skill mistri ships (a decision guide for building an App:
+new --brief --exact pins the runtime and writes mistri.setup.json.
+agent setup reads the local files without loading the App. Use --record only
+after the named command succeeds. This records progress without running it.
+
+agent init copies the skill mistri ships (a decision guide for building an App:
 which block fits, the design language, the choices that are hard to undo,
 and a rubric for screenshots) into the project, and points at it from a
 marked block in AGENTS.md. Claude Code reads .claude/skills/mistri;
@@ -1073,7 +1078,7 @@ Codex, Cursor, Copilot and Zed read .agents/skills/mistri; Gemini CLI reads
     --dir <project> where to install or inspect (default: the current directory)
     --tool <name>   claude, codex, cursor, copilot, gemini, windsurf, zed or all; comma-separated
     --force         replace a copy the project has changed
-    --json          with agent status: print machine-readable JSON status
+    --json          with agent status or setup, print machine-readable JSON
 A re-run updates a copy it installed and says so; one the project changed
 is left alone, and the exit code is 1.
 ```
@@ -1234,7 +1239,7 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--batch-size` | [Copying data between SQLite and PostgreSQL](#copying-data-between-sqlite-and-postgresql) |
 | `--before` | [Reading the read audit](#reading-the-read-audit) |
 | `--both` | [Looking at an App](#looking-at-an-app) |
-| `--brief` | [Commands](#commands), [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Reading the reference offline](#reading-the-reference-offline) |
+| `--brief` | [Commands](#commands), [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Reading the reference offline](#reading-the-reference-offline), [Giving a coding agent the App skill](#giving-a-coding-agent-the-app-skill) |
 | `--browser` | [Looking at an App](#looking-at-an-app), [Grading an App](#grading-an-app) |
 | `--budget` | [Checking database round-trip budgets (Server-Timing flights=N)](#checking-database-round-trip-budgets-server-timing-flightsn) |
 | `--bump` | [Options](#options), [Checking an App while authoring it](#checking-an-app-while-authoring-it) |
@@ -1268,6 +1273,7 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--env` | [Deploying an App](#deploying-an-app) |
 | `--errors` | [Watching what a --dev server did](#watching-what-a---dev-server-did) |
 | `--evals` | [Commands](#commands) |
+| `--exact` | [Commands](#commands), [Giving a coding agent the App skill](#giving-a-coding-agent-the-app-skill) |
 | `--expect-app` | [Verifiable tenant data portability archives](#verifiable-tenant-data-portability-archives) |
 | `--expect-tenant` | [Verifiable tenant data portability archives](#verifiable-tenant-data-portability-archives) |
 | `--explorer` | [Commands](#commands), [Scaffolding an App API declaration from an existing App](#scaffolding-an-app-api-declaration-from-an-existing-app) |
@@ -1338,7 +1344,7 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--rate` | [A tenant App's sandboxes](#a-tenant-apps-sandboxes) |
 | `--read-pool` | [Options](#options) |
 | `--recipes` | [Looking at an App](#looking-at-an-app) |
-| `--record` | [Reading the read audit](#reading-the-read-audit) |
+| `--record` | [Reading the read audit](#reading-the-read-audit), [Giving a coding agent the App skill](#giving-a-coding-agent-the-app-skill) |
 | `--reindex` | [Options](#options) |
 | `--repeatable` | [Changing the schema](#changing-the-schema) |
 | `--replicas` | [Options](#options), [Checking an App while authoring it](#checking-an-app-while-authoring-it) |
