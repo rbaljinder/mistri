@@ -236,7 +236,7 @@ function WorkspaceExample({ app }: { app: Workspace }) {
         <KpiStrip columns={3} ariaLabel="Workspace totals">
           <StatCard label={app.pending} value={app.format(sum(app.items, false))} hint={count(app.items.length - done.size)} />
           <StatCard label={app.complete} value={app.format(sum(app.items, true))} hint={count(done.size)} />
-          <StatCard label="Completion" value={progress + '%'} percent={progress} deltaTone="good" />
+          <StatCard label="Completion" value={done.size + ' of ' + app.items.length} percent={progress} deltaTone="good" />
         </KpiStrip>
         {last && (
           <Alert
@@ -286,7 +286,14 @@ function WorkspaceExample({ app }: { app: Workspace }) {
               <Heading level={2}>
                 {section} ({rows.length})
               </Heading>
-              <TextField label="Search records" labelHidden placeholder="Search records" value={query} onValueChange={setQuery} />
+              <TextField
+                reserve={false}
+                label="Search records"
+                labelHidden
+                placeholder="Search records"
+                value={query}
+                onValueChange={setQuery}
+              />
             </Card.Header>
             <Card.Body>
               {rows.length === 0 ? (

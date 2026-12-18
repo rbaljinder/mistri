@@ -59,18 +59,29 @@ context column, long values and unavailable data. `Forms/Command fields` covers
 shared validation and repeating groups. The complete-form stories include a guided
 request with preserved drafts and a slow submission.
 
-Run checks from this directory while the development Storybook is running:
+## Try a complete workflow
+
+- **Applications → CRM, Inventory, Operations**. Filter the list, search for a record, and open its details. Try winning a deal, receiving stock or resolving an order. The totals and chart update together. Close the drawer and use Undo to restore the previous state. These examples use local sample data.
+- **Receivables → Workspace**. Compare monthly receipts with billings, hide a series, or inspect an invoice. With a chart focused, use the arrow keys, Home and End to inspect readings. Escape dismisses the readout.
+- **Playground → Compare**. Choose any two built-in themes and set light or dark mode independently. Change the title, chart, card treatment and loading state. Copy code exports a React component with sample data. The host supplies its theme. **Example** is the isolated component rendered inside each preview.
+
+Run checks from this directory while the development Storybook is running.
 
 ```sh
 npm run typecheck
 npm run review
 npm run test:interactions
+npm run test:themes
 ```
 
-The review script captures every story in Workshop, Lumen and Sage at desktop and phone
+The theme check reads the preset registry. With ten themes it runs 400 cases across the
+four applications and playground example, both modes and widths of 1366, 960, 390 and 320 px.
+It checks layout, desktop sidebar contrast, and keyboard tooltips under reduced motion.
+
+The review script captures every story in Workshop, Lumen and Parlor at desktop and phone
 widths, each in both light and dark mode. It checks theme application, render errors and document overflow, and
 writes screenshots and JSON under the ignored `.artifacts/` directory. Set
-`STORYBOOK_LOOKS=workshop,lumen,mono,sage,ledger` for every look,
+`STORYBOOK_LOOKS=workshop,lumen,mono,ledger,atelier,graphite,gallery,parlor,signal,porcelain` for all ten looks,
 `STORYBOOK_FILTER=records-` for a focused pass, or `STORYBOOK_URL` for another
 running preview. Interaction checks exercise keyboard navigation, nested popups,
 form validation, Back, submission, refusal and draft retention.

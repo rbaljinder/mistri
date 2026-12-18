@@ -275,6 +275,83 @@ try {
   assert.deepEqual(errors, [], 'No uncaught browser errors');
   console.log('PASS workspace invoice details, focus return, mobile navigation and filters');
 
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await story('receivables--workspace');
+  await page.getByRole('button', { name: 'Compare with invoices' }).click();
+  const comparison = page.getByRole('img', { name: 'Payments and billings by month' });
+  await comparison.press('End');
+  const tip = page.locator('.nx-chart-tooltip');
+  assert.match(await tip.innerText(), /53,400/);
+  await page.getByRole('button', { name: 'Invoiced', exact: true }).click();
+  await comparison.press('End');
+  assert.doesNotMatch(await tip.innerText(), /53,400/);
+  await comparison.press('Escape');
+  await tip.waitFor({ state: 'hidden' });
+
+  for (const [app, record, action] of [
+    ['crm', 'Northline Studio', 'Mark as won'],
+    ['inventory', 'Linen notebooks', 'Receive shipment'],
+    ['operations', 'Loading bay sensor', 'Resolve order'],
+  ]) {
+    await story('applications--' + app);
+    const search = page.getByRole('textbox', { name: 'Search records' });
+    await search.fill('not in the list');
+    await page.getByRole('button', { name: 'Show all records' }).click();
+    await search.fill(record);
+    const list = page.getByRole('list', { name: 'Records' });
+    assert.equal(await list.getByRole('listitem').count(), 1);
+    const totals = page.getByRole('group', { name: 'Workspace totals' });
+    const before = await totals.innerText();
+    await list.getByRole('button', { name: record }).press('Enter');
+    const detail = page.getByRole('dialog');
+    await detail.getByRole('button', { name: action }).click();
+    await detail.getByRole('button', { name: 'Reopen' }).waitFor();
+    await detail.getByRole('button', { name: 'Done' }).click();
+    await detail.waitFor({ state: 'hidden' });
+    assert.notEqual(await totals.innerText(), before);
+    await page.getByRole('button', { name: 'Undo' }).click();
+    assert.equal(await totals.innerText(), before);
+    await page.getByRole('img', { name: / by / }).press('Home');
+    await tip.locator('.nx-chart-tooltip-total').waitFor();
+  }
+  console.log('PASS comparing income, searching, updating and undoing changes across the application templates');
+
+  await story('playground--compare');
+  const first = page.frameLocator('iframe[title="First preview"]');
+  const second = page.frameLocator('iframe[title="Second preview"]');
+  const sampleTitle = 'Orders "Q2" & returns';
+  await page.getByRole('textbox', { name: 'Title' }).fill(sampleTitle);
+  await page.getByRole('button', { name: 'Chart Area' }).click();
+  await page.getByRole('option', { name: 'Bar', exact: true }).click();
+  await page.getByRole('radiogroup', { name: 'Second mode' }).getByRole('radio', { name: 'Dark' }).click();
+  for (const pane of [first, second]) {
+    await pane.getByRole('heading', { name: sampleTitle }).waitFor();
+    await pane.locator('.nx-chart-bar-group').first().waitFor();
+  }
+  await page.getByRole('button', { name: 'First theme Workshop' }).click();
+  await page.getByRole('option', { name: 'Ledger', exact: true }).click();
+  await first.locator('html[data-theme="light"][data-theme-style="ledger"]').waitFor();
+  await first.getByRole('heading', { name: sampleTitle }).waitFor();
+  await second.locator('html[data-theme="dark"]').waitFor();
+  const source = page.locator('#storybook-root pre code');
+  assert((await source.innerText()).includes(JSON.stringify(sampleTitle)));
+  assert.match(await source.innerText(), /<BarChart/);
+  await page.getByRole('button', { name: 'State Ready' }).click();
+  await page.getByRole('option', { name: 'Loading' }).click();
+  await first.getByRole('status', { name: 'Loading orders' }).waitFor();
+  assert.match(await source.innerText(), /<Skeleton/);
+  await page.getByRole('button', { name: 'State Loading' }).click();
+  await page.getByRole('option', { name: 'Empty' }).click();
+  await second.getByRole('heading', { name: 'No orders' }).waitFor();
+  assert.match(await source.innerText(), /<EmptyState/);
+  await page.getByRole('button', { name: 'Reset' }).click();
+  await first.getByRole('img', { name: 'Monthly orders' }).waitFor();
+  await first.locator('html[data-theme-style="workshop"]').waitFor();
+  await page.setViewportSize({ width: 320, height: 820 });
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'The playground fits on phones');
+  assert.deepEqual(errors, [], 'No uncaught browser errors');
+  console.log('PASS isolated light and dark themes, live chart settings, code and feedback states');
+
   // The journeys above are written by hand and so name only the stories someone thought to name; a story added since ran
   // in no script. Every story in Storybook's own index is opened here, so a new one is covered the day it lands: it must
   // paint into the root with no uncaught error and no error screen, and its play function (which runs on load) must pass.
