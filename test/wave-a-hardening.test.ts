@@ -595,7 +595,7 @@ test('A7: ACP ENOENT rejects with typed AcpBinaryNotFoundError + installHint and
   assert.ok(caught instanceof AcpBinaryNotFoundError, `expected AcpBinaryNotFoundError, got ${String(caught)}`);
   assert.equal(caught.code, 'ENOENT');
   assert.equal(caught.binary, 'claude-agent-acp');
-  assert.match(caught.installHint ?? '', /@zed-industries\/claude-agent-acp/);
+  assert.match(caught.installHint ?? '', /@agentclientprotocol\/claude-agent-acp/);
 
   const missing = checkAcpPresetAvailability('claude-code', { env: { PATH: '' } });
   assert.equal(missing.preset, 'claude-code');
@@ -603,6 +603,10 @@ test('A7: ACP ENOENT rejects with typed AcpBinaryNotFoundError + installHint and
   assert.equal(missing.available, false);
   assert.equal(missing.resolvedPath, null);
   assert.match(missing.installHint, /claude-agent-acp/);
+
+  const codex = checkAcpPresetAvailability('codex', { env: { PATH: '' } });
+  assert.equal(codex.binary, 'codex-acp');
+  assert.match(codex.installHint, /@agentclientprotocol\/codex-acp/);
 
   const binDir = await mkdtemp(join(tmpdir(), 'mistri-acp-bin-'));
   try {

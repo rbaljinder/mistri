@@ -74,3 +74,58 @@ test('review preserves all offered IDs and complete edits, including empty origi
   assert.deepEqual(review?.diffs, edits);
   assert.equal(review?.diff, 'after');
 });
+
+test('a selected edit covers only the reviewed contents, once, within its turn', async () => {
+  const a = new PassThrough(),
+    b = new PassThrough();
+  const saved: string[] = [];
+  const permissions = createPermissionBroker({
+    onRequest(req) {
+      return { outcome: req.options ? 'allow_once' : 'reject_once' };
+    },
+  });
+  const client = createAcpClient({
+    streams: { input: b, output: a },
+    permissions,
+    fs: {
+      async writeTextFile({ content }) {
+        saved.push(content);
+      },
+    },
+  });
+  const peer = createJsonRpcPeer({
+    input: a,
+    output: b,
+    onRequest: async (method) => {
+      assert.equal(method, 'session/prompt');
+      const sessionId = 's';
+      const write = (path: string, content: string) => peer.request('fs/write_text_file', { sessionId, path, content });
+      const review = async (path: string, kind: string) => {
+        const { outcome } = await peer.request<{ outcome: unknown }>('session/request_permission', {
+          sessionId,
+          toolCall: { toolCallId: path, kind: 'edit', rawInput: { path, content: 'approved' } },
+          options: [choice(kind)],
+        });
+        return outcome;
+      };
+      assert.deepEqual(await review('a', 'allow_always'), cancelled);
+      await assert.rejects(write('a', 'approved'));
+      assert.deepEqual(await review('b', 'allow_once'), selected('allow_once'));
+      await assert.rejects(write('b', 'changed'));
+      assert.deepEqual(await review('c', 'allow_once'), selected('allow_once'));
+      await write('c', 'approved');
+      await assert.rejects(write('c', 'approved'));
+      await assert.rejects(write('other', 'approved'));
+      return { stopReason: 'end_turn' };
+    },
+  });
+  try {
+    await client.prompt('s', 'fixture', { timeoutMs: 5000 });
+    assert.deepEqual(saved, ['approved']);
+  } finally {
+    await client.close();
+    peer.close();
+    a.end();
+    b.end();
+  }
+});
