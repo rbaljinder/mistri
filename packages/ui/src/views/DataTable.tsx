@@ -139,7 +139,8 @@ export interface DataTableProps<T> {
   onCellEdit?: (rowId: string, columnId: string, nextValue: string, row: T) => boolean | void;
   /* Grouping */
   groupBy?: keyof T | ((row: T) => string);
-  renderGroupHeader?: (groupKey: string, count: number) => ReactNode;
+  /** Group entries in visible sort and page order, for subtotals and other summaries. */
+  renderGroupHeader?: (groupKey: string, count: number, rows: readonly T[]) => ReactNode;
   /* Row interaction & Actions */
   onRowClick?: (row: T) => void;
   rowActions?: (row: T) => DataTableRowAction<T>[];
@@ -200,6 +201,55 @@ function subscribePhone(change: () => void) {
 }
 const isPhone = () => phoneQuery()?.matches ?? false;
 const desktop = () => false;
+
+// Traverse only mounted cells in this table. Editing inputs keep their native caret keys.
+function moveEditable(event: React.KeyboardEvent<HTMLTableRowElement>) {
+  const target = event.target as HTMLElement;
+  if (
+    event.defaultPrevented ||
+    event.altKey ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.shiftKey ||
+    !target.matches('.nx-table-editable') ||
+    target.closest('tr') !== event.currentTarget
+  )
+    return;
+  const row = event.currentTarget;
+  const body = row.parentElement;
+  if (!body) return;
+  const cells = (r: Element) => Array.from(r.querySelectorAll<HTMLElement>(':scope > td > .nx-table-editable'));
+  const current = cells(row);
+  const col = current.indexOf(target);
+  if (col < 0) return;
+  const rtl = getComputedStyle(row).direction === 'rtl';
+  let next: HTMLElement | undefined;
+  switch (event.key) {
+    case 'ArrowUp':
+    case 'ArrowDown': {
+      const rows = Array.from(body.children).filter((r) => r.classList.contains('nx-table-row'));
+      const sibling = rows[rows.indexOf(row) + (event.key === 'ArrowDown' ? 1 : -1)];
+      if (sibling) next = cells(sibling)[col];
+      break;
+    }
+    case 'ArrowRight':
+    case 'ArrowLeft':
+      next = current[col + ((event.key === 'ArrowRight') !== rtl ? 1 : -1)];
+      break;
+    case 'Home':
+      next = current[0];
+      break;
+    case 'End':
+      next = current.at(-1);
+      break;
+    default:
+      return;
+  }
+  if (next) {
+    event.preventDefault();
+    next.focus();
+  }
+}
 
 const CELL_SEP = '\u001f';
 
@@ -680,7 +730,11 @@ export function DataTable<T>(props: DataTableProps<T>) {
             onRowClick(row);
           }}
           onKeyDown={(e) => {
-            if (!onRowClick || e.target !== e.currentTarget) return;
+            if (e.target !== e.currentTarget) {
+              moveEditable(e);
+              return;
+            }
+            if (!onRowClick) return;
             if (e.key === 'Enter' || e.key === ' ') {
               e.preventDefault();
               onRowClick(row);
@@ -1048,7 +1102,11 @@ export function DataTable<T>(props: DataTableProps<T>) {
                                 data-open={!isCollapsed ? '' : undefined}
                               />
                               {renderGroupHeader ? (
-                                renderGroupHeader(groupKey, entries.length)
+                                renderGroupHeader(
+                                  groupKey,
+                                  entries.length,
+                                  entries.map((entry) => entry.row),
+                                )
                               ) : (
                                 <>
                                   <span className="nx-table-group-title">{groupKey}</span>
