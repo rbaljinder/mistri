@@ -87,6 +87,9 @@ test('an empty App is fresh: the welcome, the first step primary, each opening i
   expect(first).toHaveAttribute('href', '/crm/accounts!new');
   expect(first).toHaveAttribute('data-variant', 'solid');
   expect(first.closest('li')).toHaveClass('is-next');
+  expect(first.closest('li')).toHaveAttribute('aria-current', 'step');
+  expect(first).toHaveAccessibleDescription('Add your first account');
+  expect(second).toHaveAccessibleDescription('Log a lead');
   expect(second).not.toHaveAttribute('data-variant');
 });
 

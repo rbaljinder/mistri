@@ -205,11 +205,12 @@ describe('scaffoldApp', () => {
   });
 
   test('a list hides keys, versions, long text and raw reference ids, and tabs by its status', () => {
-    const orders = draft.views.orders as { show: string[]; tabs: Array<string | { label: string }>; sort: string };
+    const orders = draft.views.orders as { show: string[]; tabCounts: boolean; tabs: Array<string | { label: string }>; sort: string };
     assert.ok(orders.show.includes('customer_id.name'), 'a reference reads by name');
     for (const hidden of ['id', 'customer_id', 'version', 'notes']) assert.ok(!orders.show.includes(hidden), `${hidden} is not in a list`);
     assert.equal(orders.show[0], 'reference', 'the label column leads');
     // The states in order, All last, as every sample App's lists run: each a segment its resource declares once.
+    assert.equal(orders.tabCounts, true);
     assert.deepEqual(orders.tabs, ['open', 'on_hold', 'completed', 'cancelled', { label: 'All' }]);
     assert.deepEqual((draft.resources.orders as { segments?: unknown }).segments, {
       open: 'status = open',
@@ -306,7 +307,8 @@ describe('scaffoldApp', () => {
   test('over an empty database the Overview opens on a first run, parents first, and each main list says what belongs there', () => {
     /* Only over a connection that takes writes: a read-only one is never asked to add a first record. */
     assert.ok(!(draft.views.overview as { sections: Array<{ kind: string }> }).sections.some((section) => section.kind === 'firstRun'));
-    assert.deepEqual((draft.views.orders as { empty?: unknown }).empty, { title: 'No orders yet' });
+    assert.equal((draft.views.orders as { empty?: unknown }).empty, undefined);
+    assert.deepEqual((draft.views.customers as { empty?: unknown }).empty, { title: 'No customers yet' });
     const { app: writing, files } = scaffoldApp(SCHEMA, { writable: true });
     const draft2 = writing as unknown as Draft;
     const overview = draft2.views.overview as { sections: Array<{ kind: string; steps?: Array<{ label: string; to: string }> }> };
@@ -316,12 +318,12 @@ describe('scaffoldApp', () => {
       title: 'Get started',
       steps: [
         { label: 'Add your first customer', to: 'customers' },
-        { label: 'Add your first order', to: 'orders' },
+        { label: 'Add your first order', to: 'orders', description: 'Related lists: Customers' },
       ],
     });
-    assert.deepEqual((draft2.views.orders as { empty?: unknown }).empty, {
-      title: 'No orders yet',
-      description: 'Add the first order with New.',
+    assert.deepEqual((draft2.views.customers as { empty?: unknown }).empty, {
+      title: 'No customers yet',
+      description: 'Add the first customer with New.',
     });
     assert.match(files['dashboard.ts'], /firstRun\('Get started', \[/);
   });

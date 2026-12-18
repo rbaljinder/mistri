@@ -545,9 +545,9 @@ export function scaffoldApp(physicalSchema: DatabaseSchema, opts: ScaffoldOption
       ...(info.show.length ? { show: info.show } : {}),
       ...(filters.length ? { filters } : {}),
       ...(info.date ? { sort: `${info.date.name} desc` } : {}),
-      ...(tabs ? { tabs } : {}),
-      /* A main list with nothing in it says what belongs there, not "No rows": it is where a new App starts. */
-      ...(main.includes(info)
+      ...(tabs ? { tabs, tabCounts: true } : {}),
+      /* A quiet first status need not mean an empty table. Tabbed lists use the kit's per-status and All messages. */
+      ...(!tabs && main.includes(info)
         ? { empty: { title: `No ${info.many} yet`, ...(writable(info) ? { description: `Add the first ${info.one} with New.` } : {}) } }
         : {}),
     });
@@ -602,7 +602,16 @@ export function scaffoldApp(physicalSchema: DatabaseSchema, opts: ScaffoldOption
             call(
               'firstRun',
               'Get started',
-              addable.map((info) => ({ label: `Add your first ${info.one}`, to: info.key })),
+              addable.map((info, index) => {
+                const earlier = addable
+                  .slice(0, index)
+                  .filter((parent) => [...info.refs.values()].some((ref) => ref.target.id === parent.table.id));
+                return {
+                  label: `Add your first ${info.one}`,
+                  to: info.key,
+                  ...(earlier.length ? { description: `Related lists: ${earlier.map((parent) => parent.label).join(', ')}` } : {}),
+                };
+              }),
             ),
           ]
         : []),
