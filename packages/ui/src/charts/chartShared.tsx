@@ -2,7 +2,7 @@
 import { type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, useEffect, useRef, useState } from 'react';
 import { toDataTone, type Tone } from '../internal/cx.js';
 import { viewportBox } from '../internal/ruler.js';
-import { compactAround } from './chartFormat.js';
+import { compactAround, readChartValue, type ChartReading } from './chartFormat.js';
 import { AXIS_CHAR_PX, estimateTextWidth, stepTarget, thinAxisLabels, valueAxisGutter, type AxisMark } from './chartScale.js';
 
 /** Named data series descriptor shared across cartesian SVG charts. */
@@ -141,6 +141,84 @@ export function useChartStepping(count: number, setActive: (update: (prev: numbe
       },
     },
   };
+}
+
+/** Keep the readout inside the stage, including when a narrow card cannot fit it beside the point. */
+export function CartesianReadout({
+  row,
+  title,
+  series,
+  sayReading,
+  totalLabel,
+  formatValue,
+  focused,
+  width,
+  x,
+  top,
+}: {
+  row?: Record<string, string | number>;
+  title: string;
+  series: readonly (ChartSeries & { color: string })[];
+  sayReading: (reading: ChartReading) => string;
+  totalLabel?: string;
+  formatValue: (n: number) => string;
+  focused: boolean;
+  width: number;
+  x: number;
+  top: number;
+}) {
+  const entries = row
+    ? series.map((s) => {
+        const reading = readChartValue(row[s.key]);
+        return { ...s, reading, text: sayReading(reading) };
+      })
+    : [];
+  // A partial or rounded sum would be misleading when a reading is absent or requires exact formatting.
+  const sum = entries.reduce((acc, entry) => acc + (entry.reading.value ?? 0), 0);
+  const total =
+    totalLabel &&
+    entries.length > 1 &&
+    entries.every(({ reading }) => reading.value !== null && reading.exact === undefined) &&
+    Math.abs(sum) <= Number.MAX_SAFE_INTEGER
+      ? formatValue(sum)
+      : undefined;
+  const readings = entries.map((s) => `${s.label} ${s.text}`);
+  if (total !== undefined) readings.push(`${totalLabel} ${total}`);
+  const span = Math.min(width, 216);
+  const flip = x > width / 2;
+  const left = Math.max(0, Math.min(width - span, flip ? x - span - 12 : x + 12));
+  return (
+    <>
+      {row && (
+        <div
+          className="nx-chart-tooltip"
+          data-flip={flip ? '' : undefined}
+          style={{ left, top, width: span, minWidth: 0, maxWidth: '100%' }}
+          aria-hidden="true"
+        >
+          <div className="nx-chart-tooltip-title">{title}</div>
+          <div className="nx-chart-tooltip-rows">
+            {entries.map((s) => (
+              <div key={s.key} className="nx-chart-tooltip-row">
+                <span className="nx-chart-tooltip-key">
+                  <span className="nx-chart-swatch" style={{ background: s.color }} />
+                  <span>{s.label}</span>
+                </span>
+                <span className="nx-chart-tooltip-val">{s.text}</span>
+              </div>
+            ))}
+            {total !== undefined && (
+              <div className="nx-chart-tooltip-row nx-chart-tooltip-total">
+                <span>{totalLabel}</span>
+                <span className="nx-chart-tooltip-val">{total}</span>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+      <ChartLiveReadout text={focused && row ? `${title}: ${readings.join(', ')}` : ''} />
+    </>
+  );
 }
 
 /** The stepped-to point, said aloud: a live region that exists before its text changes, as announcements need. */

@@ -8,7 +8,7 @@ import { donutArcs } from './chartPath.js';
 import { AXIS_CHAR_PX, bandsAlong, barSpan, estimateTextWidth, extentOf, stackExtent, valueScale } from './chartScale.js';
 import {
   ChartAccessibleTable,
-  ChartLiveReadout,
+  CartesianReadout,
   SR_ONLY_STYLE,
   SeriesLegend,
   chartColorAt,
@@ -348,7 +348,7 @@ function BarVisualization({
             const vertLabel = vertLabels.get(rIdx);
 
             return (
-              <g key={rIdx} onMouseEnter={() => setHoverIdx(rIdx)} className="nx-chart-bar-group">
+              <g key={rIdx} onPointerDown={() => setHoverIdx(rIdx)} onMouseEnter={() => setHoverIdx(rIdx)} className="nx-chart-bar-group">
                 {/* Hover Band */}
                 <rect
                   x={isHorizontal ? padLeft : bandStart}
@@ -508,47 +508,19 @@ function BarVisualization({
           })}
         </svg>
 
-        {hoverIdx !== null && hoverRow && (
-          <div
-            className="nx-chart-tooltip"
-            style={{
-              right: 14,
-              top: padTop + 4,
-            }}
-          >
-            <div className="nx-chart-tooltip-title">{formatX(hoverRow[xKey] ?? '')}</div>
-            <div className="nx-chart-tooltip-rows">
-              {visibleSeries.map((s) => {
-                const reading = readChartValue(hoverRow[s.key]);
-                return (
-                  <div key={s.key} className="nx-chart-tooltip-row">
-                    <span className="nx-chart-tooltip-key">
-                      <span className="nx-chart-swatch" style={{ background: s.color }} />
-                      <span>{s.label}</span>
-                    </span>
-                    <span className="nx-chart-tooltip-val">{sayReading(reading)}</span>
-                  </div>
-                );
-              })}
-              {stacked && visibleSeries.length > 1 && (
-                <div className="nx-chart-tooltip-row nx-chart-tooltip-total">
-                  <span>{totalLabel}</span>
-                  <span className="nx-chart-tooltip-val">
-                    {formatValue(visibleSeries.reduce((sum, s) => sum + (readChartValue(hoverRow[s.key]).value ?? 0), 0))}
-                  </span>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
+        <CartesianReadout
+          row={hoverRow}
+          title={hoverRow ? formatX(hoverRow[xKey] ?? '') : ''}
+          series={visibleSeries}
+          sayReading={sayReading}
+          formatValue={formatValue}
+          focused={focused}
+          width={width}
+          x={isHorizontal || hoverIdx === null ? width / 2 : bands.mid(hoverIdx)}
+          top={padTop + 4}
+          totalLabel={stacked ? totalLabel : undefined}
+        />
       </div>
-      <ChartLiveReadout
-        text={
-          focused && hoverRow
-            ? `${formatX(hoverRow[xKey] ?? '')}: ${visibleSeries.map((s) => `${s.label} ${sayReading(readChartValue(hoverRow[s.key]))}`).join(', ')}`
-            : ''
-        }
-      />
       <ChartAccessibleTable
         headers={[xKey, ...visibleSeries.map((s) => s.label)]}
         rows={data.map((row) => [formatX(row[xKey] ?? ''), ...visibleSeries.map((s) => sayReading(readChartValue(row[s.key])))])}

@@ -55,6 +55,8 @@
   }
 
   .nx-chart-legend-item {
+    max-width: 100%;
+    overflow-wrap: anywhere;
     display: inline-flex;
     align-items: center;
     gap: var(--space-2h);
@@ -123,6 +125,7 @@
   }
 
   .nx-chart-tooltip {
+    overflow-wrap: anywhere;
     position: absolute;
     z-index: 15;
     min-width: 9.5rem;
@@ -167,6 +170,7 @@
   }
 
   .nx-chart-tooltip-val {
+    text-align: end;
     font-family: var(--code);
     font-size: var(--text-sm);
     font-weight: 600;
