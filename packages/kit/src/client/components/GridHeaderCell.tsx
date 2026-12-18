@@ -119,16 +119,27 @@ export function GridHeaderCell({
           return;
         }
         if (!e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 'Home' || e.key === 'End')) {
-          const buttons = [...(e.currentTarget.closest('thead')?.querySelectorAll<HTMLElement>('th[data-col] button') ?? [])];
+          const buttons = [...(e.currentTarget.closest('thead')?.querySelectorAll<HTMLElement>('th[data-col] .th-sort') ?? [])];
           if (buttons.length > 1) {
             e.preventDefault();
             (e.key === 'Home' ? buttons[0] : buttons[buttons.length - 1])?.focus();
           }
           return;
         }
-        if (!e.altKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+        if (e.defaultPrevented || e.ctrlKey || e.metaKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+        const forward = (e.key === 'ArrowRight') !== (e.currentTarget.closest('[dir]')?.getAttribute('dir') === 'rtl');
+        if (!e.altKey) {
+          if (!(e.target as HTMLElement).closest('.th-sort')) return;
+          const adjacent = forward ? e.currentTarget.nextElementSibling : e.currentTarget.previousElementSibling;
+          const button = adjacent?.querySelector<HTMLElement>('.th-sort');
+          if (button) {
+            e.preventDefault();
+            button.focus();
+          }
+          return;
+        }
         e.preventDefault();
-        stepColumn(name, e.key === 'ArrowLeft' ? 'left' : 'right');
+        stepColumn(name, forward ? 'right' : 'left');
       }}
       aria-sort={explicit ? (explicit === 'desc' ? 'descending' : 'ascending') : undefined}
       title={

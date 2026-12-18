@@ -155,6 +155,23 @@ test('the move buttons are not tab stops, so a head costs a keyboard no more tha
   expect(headerOrder()[0]).toMatch(/^name/);
 });
 
+test('arrows move focus between sort controls and Home/End skip column tools', () => {
+  draw();
+  const sort = screen.getByRole('button', { name: 'name' });
+  const buttons = document.querySelectorAll('th[data-col] .th-sort');
+  sort.focus();
+  fireEvent.keyDown(sort, { key: 'ArrowRight' });
+  expect(buttons[2]).toHaveFocus();
+  fireEvent.keyDown(buttons[2], { key: 'Home' });
+  expect(buttons[0]).toHaveFocus();
+  fireEvent.keyDown(buttons[0], { key: 'End' });
+  expect(buttons[buttons.length - 1]).toHaveFocus();
+  sort.closest('thead')!.dir = 'rtl';
+  fireEvent.keyDown(sort, { key: 'ArrowRight' });
+  expect(buttons[0]).toHaveFocus();
+  expect(headerOrder()[1]).toMatch(/^name/);
+});
+
 test('Alt+arrows move a column from its head', () => {
   draw();
   const sort = screen.getByRole('button', { name: 'name' });

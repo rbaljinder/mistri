@@ -399,6 +399,12 @@ test('the month is one Tab stop: arrows move by day and week, Home and End to th
   const day = (date: string) => grid.querySelector<HTMLElement>(`td[data-date="${date}"]`)!;
   const focused = () => (document.activeElement as HTMLElement).dataset.date!;
   day(`${month()}-10`).focus();
+  grid.dir = 'rtl';
+  await user.keyboard('{ArrowRight}');
+  expect(day(`${month()}-09`)).toHaveFocus();
+  await user.keyboard('{ArrowLeft}');
+  expect(day(`${month()}-10`)).toHaveFocus();
+  grid.dir = 'ltr';
   await user.keyboard('{ArrowRight}');
   expect(day(`${month()}-11`)).toHaveFocus();
   await user.keyboard('{ArrowDown}');

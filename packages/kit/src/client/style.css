@@ -224,6 +224,16 @@ button:where(:not([data-slot], [class^='nx-'], [class*=' nx-']), [data-own]):foc
   line-height: 1;
 }
 .app-mode #table-list li.nav-group { color: var(--nav-ink); }
+body.app-mode:not(.sidebar-hidden) #table-list li.nav-group {
+  margin-block-start: var(--space-3); border-block-start: 1px solid color-mix(in srgb, var(--nav-ink) 12%, transparent);
+  padding-block-end: var(--space-2);
+}
+body.app-mode:not(.sidebar-hidden) #table-list li:first-child.nav-group { margin-block-start: 0; border: 0; }
+body.app-mode:not(.sidebar-hidden) #table-list li > button[aria-current='true'] .nav-label { font-weight: 650; }
+body.app-mode:not(.sidebar-hidden) #table-list li > button[aria-current='true'] .nav-icon {
+  background: color-mix(in srgb, currentColor 10%, transparent); border-radius: var(--radius);
+  outline: var(--space-1) solid color-mix(in srgb, currentColor 10%, transparent);
+}
 #table-list .nav-missing { color: var(--ink-muted); }
 /* A heading that folds keeps the plain heading's geometry: the button is the
    heading's own line box, and the chevron hangs into the padding rather than
@@ -484,61 +494,6 @@ html[data-starting] .content.nav-holding.nav-holding-focusable > :not(.nav-held)
   display: flex; align-items: center; color: var(--ink-muted); pointer-events: none;
 }
 .palette-glyph + .palette-input { padding-inline-start: calc(var(--space-5) + 16px + var(--space-3)); }
-.palette-list { overflow-y: auto; padding: var(--space-2h); }
-.palette-item {
-  display: grid; grid-template-columns: 4.6rem 1fr auto;
-  align-items: baseline; gap: var(--space-3h);
-  padding: var(--space-3) var(--space-3h); border-radius: var(--radius); cursor: pointer;
-}
-.palette-item.active { background: var(--accent-soft); }
-.palette-kind {
-  font: var(--text-xs) var(--mono); text-transform: uppercase; letter-spacing: 0.06em;
-  color: var(--ink-subtle);
-}
-.palette-kind.kind-view, .palette-kind.kind-filter { color: var(--link); }
-.palette-kind.kind-recent { color: var(--ink-subtle); }
-.palette-kind.kind-action { color: var(--accent-ink); }
-.palette-kind.kind-page { color: var(--accent-ink); }
-.palette-kind.kind-sql { color: var(--status-info); }
-.palette-label {
-  font: var(--text-base) var(--mono); color: var(--ink);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.palette-item.active .palette-label { color: var(--accent-ink); }
-.palette-detail { font: var(--text-xs) var(--mono); color: var(--ink-subtle); }
-.palette-empty { padding: var(--space-5); margin: 0; font-size: var(--text-sm); color: var(--ink-muted); }
-.palette-note { padding: var(--space-2) var(--space-3h); margin: 0; font-size: var(--text-xs); color: var(--ink-subtle); }
-
-/* An App's palette (Palette.tsx, `palette-grouped`; the Workbench keeps the flat list above): rows in groups under
-   quiet headings, each with the mark its room or table has in the menu, the kind said in the line under the name and
-   not as a badge, and the keys it answers to in a footer. The list is one height whatever it holds, so typing —
-   which empties some groups and fills others — never moves the box the reader's eye is in. */
-.palette-grouped .palette-list { block-size: min(30rem, 56vh); min-block-size: 0; overscroll-behavior: contain; }
-.palette-group-head {
-  padding: var(--space-3) var(--space-3h) var(--space-2);
-  font: 600 var(--text-xs) var(--sans); color: var(--ink-subtle);
-}
-.palette-group + .palette-group { margin-top: var(--space-2); }
-.palette-grouped .palette-item { grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; column-gap: var(--space-3); }
-.palette-icon { display: grid; place-items: center; color: var(--ink-muted); }
-.palette-item.active .palette-icon { color: var(--ink); }
-.palette-grouped :is(.palette-label, .palette-detail) { font-family: var(--sans); }
-.palette-grouped .palette-label { min-width: 0; font-size: var(--text-md); }
-.palette-grouped .palette-detail { white-space: nowrap; }
-.palette-foot {
-  flex: none; display: flex; align-items: center; gap: var(--space-5);
-  block-size: 28px; padding: 0 var(--space-5);
-  border-top: 1px solid var(--line);
-  font: var(--text-xs) var(--sans); color: var(--ink-subtle);
-}
-.palette-hint { display: inline-flex; align-items: center; gap: var(--space-2); }
-.palette-foot kbd {
-  display: inline-grid; place-items: center; min-inline-size: 16px; padding: 0 var(--space-1h);
-  border: 1px solid var(--line); border-radius: min(3px, var(--radius));
-  font: inherit; color: var(--ink-muted);
-}
-@media (pointer: coarse) { .palette-foot { display: none; } }
-
 /* ---------- the sidebar toggle ---------- */
 
 /* Header controls that are not the primary action: an icon's worth of space
@@ -2352,4 +2307,47 @@ td.face-code, .face-code, .face-code .prose { font-family: var(--code); }
   :where([aria-current]:not([aria-current='false']), [aria-selected='true'], [aria-pressed='true'], [aria-checked='true'], [data-checked], [data-selected]) { --focus-width: 4px; outline: 2px solid; outline-offset: -2px; }
   :focus-visible { outline: var(--focus-width, 2px) solid Highlight; }
   :has(> :is(input, textarea):focus-visible) { outline-color: Highlight; }
+}
+
+@layer components {
+  .app-mode .applist-room .table-wrap th[aria-sort] .th-sort { color: var(--link); font-weight: 600; }
+  @media (hover: hover) {
+    .app-mode .applist-room .table-wrap tbody tr[data-row]:nth-child(even):not(:hover, :focus-within, :has(.row-select:checked), [style]) > td:not(.pinned, [style]) {
+      background-color: color-mix(in srgb, var(--raised) 38%, var(--surface));
+    }
+  }
+  .app-mode .table-wrap tr:has(.row-select:checked) > td { background-color: var(--accent-soft); }
+  .app-mode .table-wrap tr:has(.row-select:checked) > td:first-child { border-inline-start-color: var(--accent); }
+  .app-mode .table-wrap .th-sort:focus-visible { outline-offset: -2px; }
+}
+
+@layer components {
+  @media (max-width: 760px) {
+    .app-mode .applist-room .record-summaries > .record-summary.is-navigable {
+      padding: var(--space-4);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-lg);
+      background: var(--surface);
+      box-shadow: var(--shadow-control);
+    }
+    .app-mode .applist-room .record-summaries > .record-summary + .record-summary { margin-top: var(--space-3); }
+    .app-mode .applist-room .record-summary.is-navigable .record-summary-title {
+      line-height: 1.35; color: var(--ink); text-align: start; overflow-wrap: anywhere;
+    }
+    .app-mode .applist-room .record-summary:focus-within { outline: var(--focus-width) solid var(--focus); outline-offset: -2px; }
+    .app-mode .applist-room .record-summary.is-navigable:active { background: var(--raised); }
+  }
+}
+
+@layer components {
+  .app-mode .crumbs .current { color: var(--ink); font-weight: 600; }
+  .app-mode .crumbs > button:focus-visible { outline-offset: -2px; }
+  .app-mode .toast :is(.toast-action, .toast-dismiss):active { background: var(--accent-soft); color: var(--accent-ink); }
+  @media (prefers-reduced-motion: no-preference) {
+    .app-mode .toast :is(.toast-action, .toast-dismiss),
+    .app-mode .crumbs > button,
+    .app-mode .applist-room .record-summary.is-navigable {
+      transition: background-color var(--t-hover) var(--ease-out);
+    }
+  }
 }

@@ -35,3 +35,24 @@
   .board-list .triage-card-title { font-weight: 600; line-height: 1.35; letter-spacing: var(--track-title); color: var(--ink); }
   .board-list .triage-card-facts { font-size: var(--text-xs); color: var(--ink-muted); }
 }
+
+@layer look {
+  .app-mode .board-list .triage-board:not(.has-rows) > .triage-lane:not(.is-folded) {
+    padding: var(--space-3);
+    border: 1px solid var(--line); border-radius: var(--radius-lg);
+    background: color-mix(in srgb, var(--raised) 65%, transparent);
+  }
+  .app-mode .board-list .triage-lane .triage-lane-head {
+    padding: var(--space-1) var(--space-1) var(--space-3);
+    margin-bottom: var(--space-2);
+    border-bottom: 1px solid var(--line);
+  }
+  .app-mode .board-list .triage-lane.is-over {
+    outline: var(--focus-width) dashed var(--accent); outline-offset: -2px;
+  }
+  .app-mode .board-list .triage-card:focus-within { border-color: var(--focus); }
+  .app-mode .board-list .triage-lane .triage-card-foot {
+    border-top: 1px solid var(--line); padding-top: var(--space-2h);
+  }
+  .app-mode .board-list .triage-lane-count.is-over { color: var(--ink); font-weight: 700; }
+}

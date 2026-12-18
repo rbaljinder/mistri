@@ -47,6 +47,7 @@ import { appAssignedKey, autoKey, enteredNow, isRequired, platformWritten } from
 import { columnTextRule, textRuleBreak, type TextRule } from '@mistriwork/engine/shared/textRules.js';
 import { shell } from '../shellMode.js';
 import { resourceOf } from './appRooms.js';
+import './NewRecord.css';
 import { Icon } from './Icon.js';
 import { isAppIcon, type AppIconName } from '@mistriwork/engine/shared/appIcons.js';
 import { onDemand, useArrived } from './onDemand.js';
@@ -708,6 +709,7 @@ function NewRecordFormBody({
                             </p>
                           )}
                           <span id={errorId} className="insert-missing" aria-live="polite" hidden={!fieldMessage}>
+                            {app && fieldMessage && <Icon name="warning" size={16} />}
                             {fieldMessage}
                           </span>
                         </div>

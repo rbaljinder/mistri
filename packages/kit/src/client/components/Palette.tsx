@@ -6,6 +6,7 @@
  * ranking (`score`) and the list of everything nameable (`entries`) stay in
  * `palette.js`; this is the surface.
  */
+import './Palette.css';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { humanName } from '@mistriwork/engine/shared/model.js';
 import { isAppIcon } from '@mistriwork/engine/shared/appIcons.js';
@@ -469,10 +470,13 @@ export function Palette({
     onClose();
     item.run();
   };
-  const keyLatest = useRef({ current, choose, onClose });
-  keyLatest.current = { current, choose, onClose };
+  const groups = inApp ? grouped.map((section) => section.from) : [];
+  const keyLatest = useRef({ current, choose, onClose, groups });
+  keyLatest.current = { current, choose, onClose, groups };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // Enter during text composition belongs to the input method.
+      if (e.isComposing) return;
       const latest = keyLatest.current;
       switch (e.key) {
         case 'Escape':
@@ -481,6 +485,15 @@ export function Palette({
           e.stopPropagation();
           latest.onClose();
           return;
+        case 'PageDown':
+        case 'PageUp': {
+          if (latest.groups.length < 2 || e.altKey || e.metaKey || e.ctrlKey) return;
+          e.preventDefault();
+          const index = latest.groups.findLastIndex((start) => start <= latest.current);
+          const delta = e.key === 'PageDown' ? 1 : -1;
+          setActive(latest.groups[(index + delta + latest.groups.length) % latest.groups.length]);
+          return;
+        }
         case 'ArrowDown':
           e.preventDefault();
           setActive(latest.current + 1);
@@ -535,6 +548,7 @@ export function Palette({
           autoComplete="off"
           spellCheck={false}
           role="combobox"
+          aria-keyshortcuts={groups.length > 1 ? 'PageUp PageDown' : undefined}
           aria-autocomplete="list"
           aria-expanded={shown.length > 0}
           aria-controls={shown.length ? 'palette-list' : undefined}

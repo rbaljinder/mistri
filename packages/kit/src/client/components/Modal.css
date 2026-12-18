@@ -25,3 +25,12 @@
     border-top: 1px solid var(--line);
   }
 }
+
+@layer components {
+  @media (max-width: 600px) {
+    [data-slot='sheet-foot'] button,
+    [data-slot='sheet-head-actions'] button,
+    [data-kind='sheet'] > [data-slot='action-bar'] button { min-height: 44px; min-width: 44px; }
+    [data-slot='sheet-body'] { overscroll-behavior-y: contain; }
+  }
+}

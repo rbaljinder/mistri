@@ -759,3 +759,21 @@
     }
   }
 }
+
+@layer components {
+  .calendar-list .calendar-head {
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    padding: var(--space-3) var(--space-4); background: var(--surface);
+    flex-wrap: wrap;
+  }
+  .calendar-grid .calendar-day[data-weekend]:not(.is-outside,.is-today,.is-over,[data-backdrop]) {
+    background: color-mix(in srgb, var(--raised) 60%,var(--surface));
+  }
+  .calendar-grid .calendar-day:not(.is-outside,.is-today) .calendar-date { font-weight: 600; }
+  .calendar-list .calendar-card { border-radius: var(--radius); }
+  .calendar-grid .calendar-card:focus-visible, .calendar-grid .calendar-day.is-over {
+    outline: var(--focus-width) solid var(--focus); outline-offset: -2px;
+  }
+  .calendar-agenda-day.is-today { color: var(--link); }
+}

@@ -74,7 +74,13 @@ const weekOf = (day: string) => {
   return iso(date);
 };
 /** Alt and an arrow: a day either way, or a week. */
-const STEPS: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
+function dayStep(event: KeyboardEvent<HTMLElement>) {
+  if (event.key === 'ArrowUp') return -7;
+  if (event.key === 'ArrowDown') return 7;
+  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return undefined;
+  const rtl = event.currentTarget.closest('[dir]')?.getAttribute('dir') === 'rtl';
+  return (event.key === 'ArrowRight') !== rtl ? 1 : -1;
+}
 /** The same day of the month `months` away, held inside that month's length. */
 const sameDayIn = (day: string, months: number) => {
   const date = at(day);
@@ -578,7 +584,7 @@ export function CalendarList({ table, spec, entry, interactive = true, label, re
     commit(card, values, sayCopy('movedTitleToAt', { title: card.title, at: fullDate.format(at(date)) }), date);
   };
   const onCardKey = (event: KeyboardEvent<HTMLButtonElement>, card: CalendarCard) => {
-    const step = event.altKey && !event.metaKey && !event.ctrlKey ? STEPS[event.key] : undefined;
+    const step = event.altKey && !event.metaKey && !event.ctrlKey ? dayStep(event) : undefined;
     if (!step || !movable) return;
     event.preventDefault();
     reschedule(card, addDays(card.day, step));
@@ -615,9 +621,10 @@ export function CalendarList({ table, spec, entry, interactive = true, label, re
     // What a day holds keeps its own keys; only the day itself moves the grid.
     if (event.target !== event.currentTarget || event.altKey || event.metaKey || event.ctrlKey) return;
     const weekday = (at(date).getDay() + 6) % 7;
+    const step = dayStep(event);
     const target =
-      event.key in STEPS
-        ? addDays(date, STEPS[event.key])
+      step !== undefined
+        ? addDays(date, step)
         : event.key === 'Home'
           ? addDays(date, -weekday)
           : event.key === 'End'
@@ -898,6 +905,7 @@ export function CalendarList({ table, spec, entry, interactive = true, label, re
                     aria-current={date === today ? 'date' : undefined}
                     onKeyDown={(event) => onDayKey(event, date)}
                     onFocus={() => setActive(date)}
+                    data-weekend={column >= 5 ? '' : undefined}
                     data-backdrop={shaded[0]?.tone}
                     className={`calendar-day${outside ? ' is-outside' : ''}${date === today ? ' is-today' : ''}${over === date ? ' is-over' : ''}`}
                   >

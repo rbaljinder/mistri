@@ -1042,52 +1042,6 @@ body.app-mode .insert-field .req { color: var(--status-critical); font-size: var
 }
 .insert-field.missing .insert-input, .insert-field.missing .picker, .insert-field.missing [data-slot='select-trigger'] { border-color: var(--status-critical); }
 
-/* ---------- the New drawer ---------- */
-
-/* The app's New form is a drawer over the list, in the peek drawer's
-   frame: the list stays where it was, the form has the height it needs,
-   and the picker's menu has room. The foot stays put while the body scrolls. */
-.newpanel { width: min(38rem, 94%); }
-.newpanel-body .insert-fields { max-height: none; overflow: visible; }
-/* The foot is the body's last child, so it is pinned to the body's bottom edge rather than drawn after the
-   fields: in a phone's drawer a lead's Create sat under the fold, past six fields. */
-.newpanel-foot {
-  display: flex; justify-content: flex-end; gap: var(--space-3);
-  /* No padding at its sides: the body has the drawer's, and with its own the buttons stood a step in from the
-     fields they end. */
-  padding: var(--space-4) 0; border-top: 1px solid var(--line); background: var(--surface);
-  /* The body's own padding would leave a strip of fields showing under it. */
-  position: sticky; bottom: calc(-1 * var(--space-4h)); z-index: 1;
-  /* The last field's help stood on the foot's rule with no room between: the gap a field keeps from the next. */
-  margin-top: calc(var(--space-6) - var(--space-2));
-}
-/* The drawer's form fills its body, so the foot stands at the drawer's foot however few the fields: under three
-   fields it stood mid-air, the buttons a different place in every form. It is a band from the drawer's edge to
-   its edge, a step off the surface, so what ends the form is not read as one more row of it. */
-.newpanel-body { display: flex; flex-direction: column; }
-.newpanel-body > .insert-form { flex: 1 0 auto; display: flex; flex-direction: column; }
-.newpanel-body > .insert-form > .insert-fields { flex: 1 0 auto; align-content: start; }
-.newpanel-body > .insert-form > .newpanel-foot {
-  /* Out over the body's own padding on three sides, so the band ends at the drawer's edges and its foot. */
-  margin: calc(var(--space-6) - var(--space-2)) calc(-1 * var(--space-4h)) calc(-1 * var(--space-4h));
-  padding: var(--space-4) var(--space-4h);
-  background: color-mix(in srgb, var(--raised) 60%, var(--surface));
-}
-/* At a desk a drawer stands off the window's edge, in the look's larger corner: a sheet laid over the page, as a
-   dialog is, and not a wall of the window. A phone's fills the screen (structure.css). */
-@media (min-width: 761px) {
-  .peekpanel {
-    top: var(--space-3); right: var(--space-3); bottom: var(--space-3);
-    border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: clip;
-  }
-}
-
-/* An App's New form reads as its command forms do (components/Field.tsx): each
-   label over its control, the help under it, then what is wrong — one column,
-   20px between fields, a section a hairline and a heading. The Workbench's
-   dialog keeps the schema's label-beside-value. */
-.insert-form-app .insert-fields { gap: var(--field-gap); padding-right: 0; }
-.insert-form-app .insert-group-fields { gap: calc(var(--space-6) - var(--space-2)); }
 /* Fields are laid on a grid of 200px-or-wider cells: a field takes the whole row, and a short answer (a count, an
    amount, a day, a time — `data-answer`, which Field and the New form's field set from the data) takes one cell, so
    consecutive short answers share a row and wrap at narrow widths, one to a row where two cells do not fit (the
@@ -1097,14 +1051,15 @@ body.app-mode .insert-field .req { color: var(--status-critical); font-size: var
 :is(.insert-form-app .insert-group-fields, .command-fields) { grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); column-gap: var(--space-5); align-items: start; }
 :is(.insert-form-app .insert-group-fields, .command-fields) > * { grid-column: 1 / -1; min-width: 0; }
 :is(.insert-form-app .insert-group-fields, .command-fields) > [data-answer] { grid-column: auto; }
-.insert-form-app .insert-field { grid-template-columns: minmax(0, 1fr); gap: var(--space-2h); align-items: stretch; }
-/* The label sits in a row with its optional word, so the row's label is named as well as a bare one: `> :is(label,
-   the row's label)` matched only the bare one, and the muted 12px Workbench rule drew the rest. */
-body.app-mode .insert-form-app .insert-field > label,
-body.app-mode .insert-form-app .insert-field > [data-slot='field-head'] > label { font: 400 var(--text-md)/1.3 var(--sans); color: var(--ink); }
-.insert-form-app .insert-field .insert-input, .insert-form-app .insert-field [data-slot='select-trigger'] { width: 100%; box-sizing: border-box; font-family: var(--sans); font-size: var(--text-md); }
-.insert-form-app .insert-field textarea.insert-input { min-height: 88px; resize: vertical; line-height: 1.45; }
-.insert-form-app .insert-missing { grid-column: 1; font: var(--text-sm)/1.45 var(--sans); }
+/* At a desk a drawer stands off the window's edge, in the look's larger corner: a sheet laid over the page, as a
+   dialog is, and not a wall of the window. A phone's fills the screen (structure.css). */
+@media (min-width: 761px) {
+  .peekpanel {
+    top: var(--space-3); right: var(--space-3); bottom: var(--space-3);
+    border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: clip;
+  }
+}
+
 /* What a refused form got wrong, said together at its head (NewRecord.tsx): the critical tone's wash and edge, a
    line that says how many, and each problem a press from its field. The field's name is the press, in the critical
    ink and underlined as a link in a sentence is; what is wrong with it follows in the ink, to be read. */
@@ -1124,37 +1079,7 @@ div.form-problems button {
   color: var(--status-critical); font: inherit; font-weight: 600;
   text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
 }
-.insert-form-app .insert-group + .insert-group { margin-top: var(--space-5); }
-.insert-form-app .insert-group { border-top: 1px solid var(--line); padding-top: var(--space-4h); }
-.insert-form-app .insert-group legend { float: left; width: 100%; margin: 0; padding: 0; border: 0;
-  font: 600 var(--text-md)/1.35 var(--sans); letter-spacing: 0; text-transform: none; color: var(--ink); }
-.insert-form-app .insert-group > :not(legend) { clear: both; }
-.insert-group-description { margin: 0; padding-top: var(--space-1); font-size: var(--text-base); line-height: 1.45; color: var(--ink-muted); }
-.insert-form-app .insert-group .insert-group-fields { padding-top: var(--space-4); }
-.insert-form-app .insert-lede { margin: 0 0 var(--space-5); font-size: var(--text-base); line-height: 1.5; }
 .insert-choices { min-height: 36px; align-items: center; }
-/* A flag answered either way: a switch, its word beside it. */
-.insert-switch { display: inline-flex; align-items: center; gap: var(--space-3h); justify-self: start; min-height: 36px; font-size: var(--text-md); color: var(--ink); cursor: pointer; }
-.insert-switch input { appearance: none; margin: 0; width: 34px; height: 20px; border-radius: 999px; border: 1px solid var(--line-control);
-  background: var(--raised); position: relative; cursor: pointer; flex: none; }
-.insert-switch input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%;
-  background: var(--ink-muted); }
-@media (prefers-reduced-motion: no-preference) {
-  .insert-switch input { transition: background-color var(--t-hover) var(--ease-out); }
-  .insert-switch input::after { transition: transform var(--t-hover) var(--ease-out); }
-}
-.insert-switch input:checked { background: var(--accent); border-color: var(--accent); }
-.insert-switch input:checked::after { transform: translateX(14px); background: var(--surface); }
-.insert-switch input:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; }
-/* Money says its currency inside the box, before the figure. */
-.insert-affix { position: relative; display: grid; min-width: 0; }
-.insert-affix-unit { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--ink-muted); font-size: var(--text-md); pointer-events: none; }
-/* Before the sign is measured (NewRecord's MoneyAffix sets the box's own padding from it). */
-.insert-form-app .insert-affix .insert-input { padding-left: calc(var(--space-3h) + 2.4ch); }
-/* The New form as a page: the content pane's room, its list kept but not drawn. */
-#content.has-new-page > :not(.newrecord-page-host) { display: none !important; }
-.newrecord-page .insert-fields { max-height: none; overflow: visible; }
-.newrecord-page .form-actions { margin-top: var(--space-6); }
 
 /* ---------- signing in ---------- */
 

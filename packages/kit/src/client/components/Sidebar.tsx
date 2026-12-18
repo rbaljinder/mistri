@@ -157,6 +157,15 @@ export function identityInitials(title: string): string {
 /* Where the shell follows no targets of the nav. */
 const followNothing = () => {};
 
+function foldByArrow(event: React.KeyboardEvent<HTMLButtonElement>) {
+  if (event.altKey || event.metaKey || event.ctrlKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return;
+  const button = event.currentTarget;
+  const expand = (event.key === 'ArrowRight') !== (button.closest('[dir]')?.getAttribute('dir') === 'rtl');
+  event.preventDefault();
+  event.stopPropagation();
+  if (!button.getAttribute('aria-disabled') && expand !== (button.getAttribute('aria-expanded') === 'true')) button.click();
+}
+
 export function Sidebar({ host, footerHost: suppliedFooterHost, onSelect, tabNavigation = false }: SidebarProps) {
   useMessageLanguage();
   useWalk();
@@ -306,6 +315,7 @@ export function Sidebar({ host, footerHost: suppliedFooterHost, onSelect, tabNav
                         type="button"
                         className="nav-group-fold nav-group-rail"
                         aria-expanded={item.expanded}
+                        onKeyDown={foldByArrow}
                         aria-disabled={item.reveal || undefined}
                         aria-label={item.label}
                         title={item.reveal ? say('keptOpenForTheCurrent') : item.label}
@@ -321,6 +331,7 @@ export function Sidebar({ host, footerHost: suppliedFooterHost, onSelect, tabNav
                         type="button"
                         className="nav-group-fold"
                         aria-expanded={item.expanded}
+                        onKeyDown={foldByArrow}
                         aria-disabled={item.reveal || undefined}
                         title={item.reveal ? say('keptOpenForTheCurrent') : undefined}
                         onClick={() => {

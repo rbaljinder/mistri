@@ -434,14 +434,15 @@
       overscroll-behavior-x: contain;
       scrollbar-width: none;
     }
+    .workflow-steps:dir(rtl) { --workflow-fade: 270deg; }
     .workflow-steps[data-more-after] {
-      mask-image: linear-gradient(90deg, var(--ink) calc(100% - 24px), transparent);
+      mask-image: linear-gradient(var(--workflow-fade, 90deg), var(--ink) calc(100% - 24px), transparent);
     }
     .workflow-steps[data-more-before] {
-      mask-image: linear-gradient(90deg, transparent, var(--ink) 24px);
+      mask-image: linear-gradient(var(--workflow-fade, 90deg), transparent, var(--ink) 24px);
     }
     .workflow-steps[data-more-before][data-more-after] {
-      mask-image: linear-gradient(90deg, transparent, var(--ink) 24px, var(--ink) calc(100% - 24px), transparent);
+      mask-image: linear-gradient(var(--workflow-fade, 90deg), transparent, var(--ink) 24px, var(--ink) calc(100% - 24px), transparent);
     }
     .workflow-steps::-webkit-scrollbar {
       display: none;
