@@ -86,15 +86,19 @@ test('grouped nav targets navigate fresh documents at target mounts and disappea
     const link = page.getByRole('menuitem', { name: 'Lender file', exact: true });
     await expect(link).toHaveAttribute('href', '/tools/work/9007199254740993');
     await expect(link).not.toHaveAttribute('aria-current');
-    // The new tab is waited for by its document request, not as a page: a tab whose navigation commits while
-    // Playwright attaches is never reported as one (suite-links.spec.ts says more).
+    // Chromium can commit a new tab while Playwright attaches. Depending on
+    // timing we may see only its document request or only the committed URL.
     const target = `${origin}/tools/work/9007199254740993`;
-    const requested = context.waitForEvent('request', {
-      timeout: 15_000,
-      predicate: (sent) => sent.isNavigationRequest() && sent.url() === target,
+    const source = page.url();
+    let requested = false;
+    context.on('request', (sent) => {
+      if (sent.isNavigationRequest() && sent.url() === target) requested = true;
     });
     await link.click({ modifiers: ['ControlOrMeta'] });
-    await requested;
+    await expect
+      .poll(() => requested || context.pages().some((other) => other !== page && other.url() === target), { timeout: 15_000 })
+      .toBe(true);
+    await expect(page).toHaveURL(source);
     for (const other of context.pages()) if (other !== page) await other.close();
     await page.keyboard.press('Escape');
     await menu.click();

@@ -420,6 +420,7 @@ test('Cmd+K search palette and Import dialog stay within viewport bounds on desk
     await expect(dialog.getByText('Acme Robotics').first()).toBeVisible();
     const paletteBox = await dialog.boundingBox();
     expect(paletteBox, `palette box (${viewport.name})`).not.toBeNull();
+    expect(paletteBox!.x).toBeGreaterThanOrEqual(-1);
     expect(paletteBox!.x + paletteBox!.width).toBeLessThanOrEqual(viewport.width + 1);
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
@@ -435,4 +436,18 @@ test('Cmd+K search palette and Import dialog stay within viewport bounds on desk
       await page.keyboard.press('Escape');
     }
   }
+});
+
+test('a zoomed Porcelain palette fits a narrow phone', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('mistri.visual-theme', 'porcelain'));
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.goto(`${origin}/customers`);
+  await expect(page.getByText('Acme Robotics').first()).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-theme-style', 'porcelain');
+  await page.keyboard.press('Control+k');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  const box = await dialog.boundingBox();
+  expect(box!.x).toBeGreaterThanOrEqual(0);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(320);
 });

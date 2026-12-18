@@ -461,13 +461,15 @@ html[data-starting] .content.nav-holding.nav-holding-focusable > :not(.nav-held)
   position: fixed; inset: 0; z-index: 100;
   background: var(--scrim);
   display: grid; place-content: start center;
+  /* A density zoom scales vw twice. Size the track from the actual scrim. */
+  grid-template-columns: min(620px, 92%);
   padding-top: 12vh;
 }
 /* As tall as its results, up to 62vh (the backdrop's grid packs it to the start):
    stretched by a flex row, it stood at 62vh over six results and a blank half.
    It hangs from 12vh, so a list that grows as records arrive moves nothing above it. */
 .palette {
-  width: min(620px, 92vw); max-height: 62vh;
+  min-width: 0; max-height: 62vh;
   display: flex; flex-direction: column;
   background: var(--surface);
   border: 1px solid var(--line-strong);
