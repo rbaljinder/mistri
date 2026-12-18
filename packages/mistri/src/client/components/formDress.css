@@ -11,6 +11,18 @@
    page can draw a form, and a sheet fetched after it would repaint each field as it landed. Each state is a role set
    once on the form and read by one rule, since every selector here is a first page's bytes (scripts/bundle-budget.mjs). */
 @layer look {
+  .form-page[data-presentation='page'] .command-choice {
+    background: var(--surface);
+    padding-inline: var(--space-4);
+  }
+  .form-page[data-presentation='page'] .command-choice:has(input:checked) {
+    box-shadow: inset 0 0 0 1px var(--accent);
+    font-weight: 600;
+  }
+  .form-page[data-presentation='page'] > .form-page-description {
+    text-wrap: pretty;
+  }
+
   /* The edge is `--field-edge`, which the App's theme writer derives from the look (appTheme.js, themeColor.ts
      fieldEdge): the look's control edge where it reads quietly, so a form's field and a record's inline edit wear one
      line (Lumen, Sage); a stronger one, Mono's ink, lightened to about 3.5:1. Hover takes it a step toward the ink. The

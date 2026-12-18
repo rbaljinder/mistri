@@ -28,6 +28,31 @@
   display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-3);
   margin-top: var(--space-5); padding-top: var(--space-5); border-top: 1px solid var(--line);
 }
+/* Keep actions close on tall forms. Short screens need the whole height for the keyboard. */
+@media (min-height: 38rem) {
+  .form-page[data-presentation='page'] > form > .form-actions {
+    position: sticky;
+    inset-block-end: 0;
+    z-index: 1;
+    background: var(--surface);
+    padding-block: var(--space-4);
+  }
+  .form-page[data-presentation='page'] > form > .command-fields :focus {
+    scroll-margin-block-end: calc(var(--form-control-h) + var(--space-8));
+  }
+}
+.form-page[data-presentation='page']:not([data-style='intake']) > .eyebrow {
+  border-inline-start: var(--space-1h) solid var(--accent);
+  padding-inline-start: var(--space-3);
+}
+.form-unsent {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--ink-muted);
+}
+.form-page .command-field:focus-within [data-slot='field-label'] {
+  color: var(--accent-ink);
+}
 .form-page-steps { padding-top: var(--space-2); min-width: 0; }
 .form-page .command-field input[type="checkbox"] { width: auto; }
 .form-page-failure { margin: 0; font: var(--text-base) var(--sans); line-height: 1.45; color: var(--status-critical); overflow-wrap: anywhere; }

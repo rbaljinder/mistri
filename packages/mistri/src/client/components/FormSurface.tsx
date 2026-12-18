@@ -345,6 +345,7 @@ export function FormSurface({
   onDismiss,
   homeHref,
   review = false,
+  unsentLabel,
   attempt,
   inDialog = false,
   headingLevel = 1,
@@ -368,6 +369,8 @@ export function FormSurface({
   /** A public form with steps: a last step reviewing every answer from this page's memory, and leaving guarded until it is sent.
       An intake form decides this itself (its own `review`, on unless it says false), signed in or not. */
   review?: boolean;
+  /** Localized reminder for an in-memory form. Omit when the host saves drafts. */
+  unsentLabel?: string;
   /** Drawn in a dialog: the step's title is the dialog's heading and the actions stay at its foot. */
   inDialog?: boolean;
   /** Drawn inside a page that has its own h1 (a page's `<Steps>`): 2, and the step's title and the receipt's heading
@@ -543,7 +546,9 @@ export function FormSurface({
         ? // A grid's blank line is where it starts; a line with anything in it is typed.
           Array.isArray(value) && value.some((row) => Object.values((row as { values?: object }).values ?? {}).some(Boolean))
         : value !== undefined && value !== null && value !== '' && value !== false && !(Array.isArray(value) && !value.length);
-  const typed = reviewing && !receipt && Object.entries(values).some(([name, value]) => holds(byName.get(name), value));
+  const hasAnswers =
+    (reviewing || !!unsentLabel) && !receipt && Object.entries(values).some(([name, value]) => holds(byName.get(name), value));
+  const typed = reviewing && hasAnswers;
   /* A sensitive answer on the review shows its last four; Change asks for it again. The names asked for again. */
   const [asked, setAsked] = useState<ReadonlySet<string>>(new Set());
   /* The review's steps opened by their Change, to be answered again in place. */
@@ -969,6 +974,11 @@ export function FormSurface({
       {/* Said once: over a one-page form, and on a stepped form's first step only, under its title — over the bar on
           every step it was the same paragraph read again at each, pushing each question down. */}
       {!steps && description}
+      {unsentLabel && !draft && !attempt?.recovery && hasAnswers && !pending && (
+        <p className="form-unsent" role="status">
+          {unsentLabel}
+        </p>
+      )}
       {attempt?.recovery ? (
         <>
           <fieldset className="command-fields" disabled>

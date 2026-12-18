@@ -29,7 +29,17 @@ const meta = {
   },
 } satisfies Meta<typeof FormSurface>;
 export default meta;
-export const Request: StoryObj<typeof meta> = {};
+export const Request: StoryObj<typeof meta> = {
+  args: {
+    unsentLabel: 'Not submitted yet. Keep this page open until you receive a reference.',
+    form: {
+      ...meta.args.form,
+      input: meta.args.form.input.map((field) =>
+        field.name === 'needed' ? { ...field, help: 'Allow two business days for delivery.' } : field,
+      ),
+    },
+  },
+};
 
 /* A refusal and a slow answer only exist after a submission, so these stories
    fill the form and send it: drawn at rest they were the Request story again,
@@ -77,6 +87,26 @@ export const GuidedRequest: StoryObj<typeof meta> = {
     },
   },
 };
+export const ReviewRequest: StoryObj<typeof meta> = {
+  args: {
+    review: true,
+    unsentLabel: 'Your changes are on this device until you submit.',
+    form: {
+      ...meta.args.form,
+      steps: [
+        {
+          id: 'request',
+          label: 'Request details',
+          lead: 'Identify the recipient and choose a delivery date.',
+          fields: ['name', 'needed'],
+          rows: [['name', 'needed']],
+        },
+        { id: 'equipment', label: 'Equipment', lead: 'Choose one item and add any setup instructions.', fields: ['equipment', 'note'] },
+      ],
+    },
+  },
+};
+
 /* Long enough that a capture always lands while it is still sending; the
    story is about the wait, not what follows it. */
 export const SlowSubmission: StoryObj<typeof meta> = {
