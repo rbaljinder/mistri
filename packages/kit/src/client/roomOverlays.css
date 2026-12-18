@@ -351,6 +351,10 @@ body.app-mode .confirm:is(.insert-dialog, .command-form, .set-field-dialog) > h2
 @media (min-width: 641px) {
   [data-slot='dialog-content'][data-kind='modal'].peekpanel-modal.record-modal {
     width: min(80rem, 94vw); height: 88%; max-height: none;
+    /* A single-column article has no side rail. Keep its frame stable while stepping between records. */
+    &:has(.peekpanel-body > .page-body[data-layout='article']) {
+      width: min(46rem, 94vw); height: min(32rem, 88%);
+    }
     display: flex; flex-direction: column;
   }
 }

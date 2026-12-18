@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { TableMeta } from '@mistriwork/engine/shared/schema.js';
+import { Button } from '@mistriwork/ui/Button.js';
 import { humanName } from '@mistriwork/engine/shared/model.js';
 import { allowMutationExit, state, subscribeWalk, walkVersion, whenConnectionChanges } from '../core.js';
 import { canInsert, formProps } from '../insert.js';
@@ -50,10 +51,11 @@ function QuickAddHost({ table, form, label, onAdded }: QuickAddProps) {
   }, [opened]);
   return (
     <div className="quick-add" ref={host}>
-      <button
+      <Button
         ref={trigger}
         type="button"
-        className="ghost quick-add-trigger"
+        variant="primary"
+        className="quick-add-trigger"
         hidden={opened !== null}
         aria-expanded={opened !== null}
         onClick={() => {
@@ -71,7 +73,7 @@ function QuickAddHost({ table, form, label, onAdded }: QuickAddProps) {
         }}
       >
         {say('quickAdd', { label: label ?? humanName(table.name).toLowerCase() })}
-      </button>
+      </Button>
       {opened && <InlineForm {...opened} />}
     </div>
   );

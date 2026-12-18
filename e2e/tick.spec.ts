@@ -131,6 +131,12 @@ test.describe('Tick checklist', () => {
         expect(box?.y).toBeCloseTo(0);
         expect(box?.width).toBeCloseTo(width);
         expect(box?.height).toBeCloseTo(900);
+      } else {
+        const modal = page.locator('.peekpanel-modal');
+        await expect(modal.locator('.page-body[data-layout="article"]')).toBeVisible();
+        const box = await modal.boundingBox();
+        expect(box!.width).toBeLessThan(width * 0.75);
+        expect(box!.height).toBeLessThan(900 * 0.75);
       }
       await page.locator('.peekpanel-modal').getByRole('button', { name: 'Details →', exact: true }).click();
       await expect(page.locator('.page-body')).toBeVisible();
