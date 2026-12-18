@@ -75,16 +75,36 @@ npm run test:themes
 npm run test:records
 ```
 
-The theme check reads the preset registry. With ten themes it runs 400 cases across the
-four applications and playground example, both modes and widths of 1366, 960, 390 and 320 px.
+The theme check reads the preset registry. With ten themes it runs 640 cases across the
+seven workspaces and the playground example, both modes and widths of 1366, 960, 390 and 320 px.
 It checks layout, desktop sidebar contrast, and keyboard tooltips under reduced motion.
-It also runs 100 touch journeys in a 320 px mobile browser, covering record updates and
+It also runs 160 touch journeys in a 320 px mobile browser, covering record updates and
 undo, invoice navigation and dismissal, and independent theme selection in Compare.
 
-The record check runs 640 cases with ten presets, including the task list, expandable data table,
+The record check runs 880 cases with ten presets, including the task list, expandable data table,
 record properties, long record names, standard and long request forms, and
-month and week calendars across the same widths and modes. It exercises sorting, selection,
+the guided review, people directory, appointments, and month and week calendars across the same widths and modes. It exercises sorting, selection,
 keyboard disclosure, validation, and navigation from the mobile agenda.
+
+### Try the connected workspaces
+
+In **Applications**, try CRM, Inventory, Projects, Finance, Employees, Appointments or Operations.
+These examples use local sample data. A reload clears edits, saved views, comments and file selections.
+Search for a record and save the view. Select a record to change its status or edit its owner,
+schedule, attachment and notes. Undo reverses the latest update. The totals cover the full
+workspace while the search and sidebar narrow the records and calendar together.
+
+In Appointments, open an event or create one, then switch to Day or Week. Drag a timed event,
+resize its edges or edit the time and duration in its record. In a panel narrower than 540 px,
+the optional `CalendarView mobileAgenda` groups month and week events by day. Use
+`words.emptyAgenda` to translate the empty state. Day retains the interactive schedule.
+
+In **Standalone Views → Extended Views**, edit the Owner of a work order or use Shift-click
+or Shift-Space on a checkbox to extend selection in displayed order. A folded group is skipped.
+On a page wrapper, `data-nx-density` accepts `compact`, `comfortable` or `spacious` to adjust
+metric padding and list row spacing without scaling text.
+
+### Visual review
 
 The review script captures every story in Workshop, Lumen and Parlor at desktop and phone
 widths, each in both light and dark mode. It checks theme application, render errors and document overflow, and

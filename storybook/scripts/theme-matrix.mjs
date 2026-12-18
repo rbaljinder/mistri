@@ -10,6 +10,9 @@ const failures = [];
 const actions = [
   ['applications--crm', 'Northline Studio', 'Mark as won'],
   ['applications--inventory', 'Linen notebooks', 'Receive shipment'],
+  ['applications--finance', 'Northline Studio', 'Record payment'],
+  ['applications--projects', 'Confirm rollout dates', 'Complete task'],
+  ['applications--employees', 'Maya Chen', 'Finish onboarding'],
   ['applications--operations', 'Loading bay sensor', 'Resolve order'],
 ];
 const stories = [...actions.map(([id]) => id), 'receivables--workspace', 'playground--example'];

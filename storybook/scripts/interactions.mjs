@@ -316,6 +316,47 @@ try {
   }
   console.log('PASS comparing income, searching, updating and undoing changes across the application templates');
 
+  await story('applications--appointments');
+  const booking = page.getByRole('dialog');
+  const eventTitle = 'Review agenda';
+  await page.getByRole('button', { name: 'New event', exact: true }).click();
+  await booking.getByRole('button', { name: 'Save record' }).click();
+  await booking.getByText(/Enter a name/).waitFor();
+  await booking.getByLabel('Name', { exact: true }).fill(eventTitle);
+  await booking
+    .locator('input[type=file]')
+    .setInputFiles({ name: 'agenda.txt', mimeType: 'text/plain', buffer: Buffer.from('Prepare notes') });
+  await booking.getByRole('button', { name: 'Save record' }).click();
+  await booking.getByRole('button', { name: 'agenda.txt' }).waitFor();
+  await booking.getByLabel('Write a comment').fill('Bring the launch brief');
+  await booking.getByRole('button', { name: 'Comment', exact: true }).click();
+  await booking.getByText('Bring the launch brief').waitFor();
+  await booking.getByRole('button', { name: 'Done', exact: true }).click();
+  await page.getByRole('tab', { name: 'Day', exact: true }).click();
+  const event = page.locator('.nx-calendar-span-event').filter({ hasText: eventTitle });
+  await event.waitFor();
+  const original = await event.getAttribute('aria-label');
+  await event.press('Alt+ArrowDown');
+  assert.notEqual(await event.getAttribute('aria-label'), original);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  assert.equal(await event.getAttribute('aria-label'), original);
+  await page.getByText('Records', { exact: true }).first().click();
+  const lookup = page.getByRole('textbox', { name: 'Search records' });
+  await lookup.fill('agenda');
+  await page.getByRole('button', { name: 'Save view' }).click();
+  await page.getByRole('button', { name: 'Reset filters' }).click();
+  await page.getByRole('button', { name: 'All records · agenda', exact: true }).click();
+  assert.equal(await lookup.inputValue(), 'agenda');
+  await page.getByRole('list', { name: 'Records' }).getByText(eventTitle).click();
+  await booking.getByText('Bring the launch brief').waitFor();
+  await booking.getByRole('button', { name: 'Edit', exact: true }).click();
+  await booking.getByLabel('Name', { exact: true }).fill('Updated agenda');
+  await booking.getByRole('button', { name: 'Save record' }).click();
+  await booking.getByRole('heading', { name: 'Updated agenda' }).waitFor();
+  await booking.getByRole('button', { name: 'Done', exact: true }).click();
+  await page.getByRole('list', { name: 'Records' }).getByText('Updated agenda').waitFor();
+  console.log('PASS creating and rescheduling appointments, attachments, comments, saved views and edits');
+
   await story('playground--compare');
   const first = page.frameLocator('iframe[title="First preview"]');
   const second = page.frameLocator('iframe[title="Second preview"]');

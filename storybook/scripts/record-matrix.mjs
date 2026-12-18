@@ -6,6 +6,9 @@ import { THEME_PRESETS } from '../../packages/engine/src/shared/themePresets.ts'
 const origin = process.env.STORYBOOK_URL || 'http://localhost:6006';
 const widths = [1366, 960, 390, 320];
 const pages = [
+  ['lists-cards--people-directory', '.cards-profile'],
+  ['forms-complete-form--review-request', '.form-page-steps'],
+  ['applications--appointments', '.nx-calendar-month', '.nx-calendar-agenda'],
   ['rooms-list--room', '.grid-fit', '.record-summary-title'],
   ['standalone-views-extended-views--data-table-density-pinned-expand', '.nx-table-sort-btn', '.nx-table-sort'],
   ['records-complete-page--main-and-context', '.page-fold-head'],
@@ -21,6 +24,32 @@ let checks = 0;
 
 async function interact(page, id, width) {
   const first = (selector) => page.locator(selector).first();
+  if (id === 'lists-cards--people-directory') {
+    assert.equal(await page.locator('.cards-profile').count(), 4);
+    return;
+  }
+  if (id === 'forms-complete-form--review-request') {
+    if (width === 320) {
+      await page.getByLabel('Your name (required)').fill('Maya Chen');
+      await page.getByRole('button', { name: 'Continue' }).click();
+      await first('[aria-invalid="true"]').waitFor();
+      await first('.form-unsent').waitFor();
+    }
+    return;
+  }
+  if (id === 'applications--appointments') {
+    if (width === 320) {
+      await page.getByRole('button', { name: 'New record', exact: true }).click();
+      const form = page.getByRole('dialog');
+      await form.getByLabel('Name', { exact: true }).fill('Client intake');
+      await form.getByRole('button', { name: 'Save record' }).click();
+      await form.getByRole('heading', { name: 'Client intake' }).waitFor();
+      await form.getByRole('button', { name: 'Done', exact: true }).click();
+      await page.getByText('Records', { exact: true }).first().click();
+      await page.getByRole('list', { name: 'Records' }).getByText('Client intake').waitFor();
+    }
+    return;
+  }
   if (id === 'rooms-list--room' && width === 1366) {
     const dock = first('.grid-select-float');
     await dock.waitFor({ state: 'hidden' });
@@ -71,6 +100,8 @@ async function interact(page, id, width) {
     await page.getByRole('option', { name: 'Clear sort' }).click();
     assert.equal(await first('.nx-table-cell[data-primary]').innerText(), 'WO-101');
   } else if (id.startsWith('records-')) {
+    await first('.timeline-row').waitFor();
+    assert.equal(await page.locator('.timeline-row').count(), 2);
     const fold = first('.page-fold-head');
     assert(await fold.evaluate((el) => el.querySelector('span').getBoundingClientRect().left - el.getBoundingClientRect().left < 3));
     await fold.press('Enter');
@@ -117,7 +148,7 @@ try {
             [
               document.documentElement,
               ...document.querySelectorAll(
-                '.record-summary,.nx-table-toolbar,.nx-table-expanded-cell,.page-fold-head,.form-page,.command-choices,.calendar-head,.calendar-agenda',
+                '.cards-profile,.cards-body,.nx-calendar-header,.nx-app-shell-main,.record-summary,.nx-table-toolbar,.nx-table-expanded-cell,.page-fold-head,.form-page,.command-choices,.calendar-head,.calendar-agenda',
               ),
             ]
               .filter((el) => el.scrollWidth > el.clientWidth + 1)
