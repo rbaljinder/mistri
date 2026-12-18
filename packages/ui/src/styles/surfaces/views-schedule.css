@@ -367,6 +367,7 @@
 
   .nx-calendar-title-group {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-4);
   }

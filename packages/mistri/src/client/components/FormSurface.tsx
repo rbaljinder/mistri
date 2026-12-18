@@ -546,6 +546,7 @@ export function FormSurface({
         ? // A grid's blank line is where it starts; a line with anything in it is typed.
           Array.isArray(value) && value.some((row) => Object.values((row as { values?: object }).values ?? {}).some(Boolean))
         : value !== undefined && value !== null && value !== '' && value !== false && !(Array.isArray(value) && !value.length);
+  const [touched, setTouched] = useState(false);
   const hasAnswers =
     (reviewing || !!unsentLabel) && !receipt && Object.entries(values).some(([name, value]) => holds(byName.get(name), value));
   const typed = reviewing && hasAnswers;
@@ -569,6 +570,7 @@ export function FormSurface({
 
   const change = (next: CommandValues, path: string) => {
     if (attempt?.locked) return;
+    if (unsentLabel) setTouched(true);
     setValues(next);
     // A changed field, or a group whose rows moved, drops what was said about it and everything under it.
     setProblems((before) => {
@@ -974,7 +976,7 @@ export function FormSurface({
       {/* Said once: over a one-page form, and on a stepped form's first step only, under its title — over the bar on
           every step it was the same paragraph read again at each, pushing each question down. */}
       {!steps && description}
-      {unsentLabel && !draft && !attempt?.recovery && hasAnswers && !pending && (
+      {unsentLabel && touched && !draft && !attempt?.recovery && hasAnswers && !pending && (
         <p className="form-unsent" role="status">
           {unsentLabel}
         </p>

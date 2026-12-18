@@ -30,7 +30,7 @@
       width: var(--space-8);
       height: var(--space-8);
       font-size: var(--text-md);
-      box-shadow: 0 0 0 var(--space-1h) var(--surface), 0 0 0 var(--space-2) var(--line);
+      box-shadow: 0 0 0 3px var(--surface), 0 0 0 4px var(--line);
       margin-inline-start: var(--space-2);
     }
   }
@@ -1705,7 +1705,7 @@
       transition: border-color var(--t-hover) var(--ease-out), box-shadow var(--t-hover) var(--ease-out);
     }
     .cards-card:has(.cards-open:active) {
-      box-shadow: inset 0 0 0 var(--space-1) var(--accent);
+      box-shadow: inset 0 0 0 2px var(--accent);
     }
   }
   .cards-media {

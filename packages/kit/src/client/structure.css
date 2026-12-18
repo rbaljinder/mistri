@@ -1147,6 +1147,16 @@
   /* A calendar card's status gives way inside its pill, ellipsized: kept whole, it pushed past the card and the
    card's edge cut it mid-word ("Ready for pic"). A look draws the pill as a flex row, whose bare word cannot
    ellipsize, so in a card it is a line of text with its dot inline. */
+  /* A monthly event's detail can itself be a status. It must fit inside the lane. */
+  .calendar-grid .calendar-card-detail .tone {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    vertical-align: top;
+    min-height: 0;
+  }
   .calendar-card-badge .tone {
     display: inline-block;
     min-width: 0;

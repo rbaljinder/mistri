@@ -40,7 +40,7 @@
 }
 :root[data-look-nav='inverted'] .cards-profile {
   border-color: var(--ink);
-  box-shadow: var(--space-1h) var(--space-1h) var(--ink);
+  box-shadow: var(--shadow-control);
 }
 :root[data-look-rules='double'] .cards-profile .cards-facts {
   border-block-start: var(--space-1h) double var(--line-strong);
@@ -51,7 +51,7 @@
   border-block-color: transparent;
 }
 :root[data-look-stat='icon'] .cards-profile .cards-avatar {
-  box-shadow: 0 0 0 var(--space-2) var(--accent-soft);
+  box-shadow: 0 0 0 4px var(--accent-soft);
 }
 :root[data-look-bar='dark'][data-look-section='card'] .cards-profile {
   background: linear-gradient(120deg, var(--raised), var(--surface) 65%);
@@ -65,6 +65,10 @@
   text-align: center;
   & .cards-body { width: 100%; align-items: center; }
   & .cards-title, & .cards-open { text-align: center; }
+  & .cards-body > .cards-badge { align-self: center; }
+  & .cards-fact { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2); }
+  & .cards-fact > :is(dt, dd) { min-width: 0; overflow-wrap: anywhere; }
+
   & .cards-facts { width: 100%; text-align: start; }
   & .cards-avatar :is(.cards-avatar-mark, .cards-image) {
     width: var(--space-9, 4rem);
@@ -74,7 +78,7 @@
 }
 :root[data-look-header='hero'] .cards-profile {
   background: linear-gradient(var(--accent-soft) 0 3rem, var(--surface) 3rem);
-  & .cards-avatar { box-shadow: 0 0 0 var(--space-2) var(--surface); }
+  & .cards-avatar { box-shadow: 0 0 0 4px var(--surface); }
 }
 :root[data-look-pane='edge'][data-look-section='card'][data-look-bar='ruled'] .cards-profile {
   border-inline-start: var(--space-2) solid var(--accent);
@@ -100,11 +104,24 @@
     border-radius: var(--control-radius, var(--radius));
     background: color-mix(in srgb, currentColor 7%, transparent);
   }
-  & .cell-edit-launch:is(:focus-visible, :hover) {
+  @media (hover: hover) {
+    & .cell-edit-launch:hover { background: var(--surface); outline-color: var(--focus); }
+  }
+  & .cell-edit-launch:focus-visible {
     background: var(--surface);
     outline-color: var(--focus);
   }
 }
+/* Scan the introduction and answers as separate groups on a page. */
+:root[data-theme-style] .form-page[data-presentation='page']:not([data-style='intake']) > .form-page-description {
+  padding-block-end: var(--space-5);
+  border-block-end: 1px solid var(--line);
+  margin: 0;
+}
+:root[data-theme-style] .form-page[data-presentation='page'] > form > .command-fields {
+  row-gap: var(--space-5);
+}
+
 /* Some looks already frame the whole page. Keep the inputs aligned with its title
    and leave the outer frame in charge of the available width. */
 :root:is([data-look-fields='card'], [data-look-fields='panel']) .form-page[data-presentation='page'] > form {

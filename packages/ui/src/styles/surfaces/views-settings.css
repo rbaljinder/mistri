@@ -553,10 +553,8 @@
       min-width: 0;
     }
     .nx-calendar-title {
-      font-size: var(--text-md);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
+      white-space: normal;
+      overflow-wrap: anywhere;
     }
     .nx-calendar-controls {
       width: 100%;

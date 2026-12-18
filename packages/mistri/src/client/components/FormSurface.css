@@ -47,8 +47,11 @@
 }
 .form-unsent {
   margin: 0;
+  padding: var(--space-3) var(--space-4);
   font-size: var(--text-sm);
-  color: var(--ink-muted);
+  border-inline-start: var(--space-1h) solid var(--accent);
+  color: var(--ink);
+  background: var(--accent-soft);
 }
 .form-page .command-field:focus-within [data-slot='field-label'] {
   color: var(--accent-ink);

@@ -332,6 +332,33 @@ describe('CalendarView', () => {
     fireEvent.keyDown(part, { key: 'ArrowDown', altKey: true });
   };
 
+  it('uses the actual panel width for an opt-in agenda, keeping day order, bounds and event actions', () => {
+    const bounds = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 312, 600));
+    try {
+      const pick = vi.fn();
+      const { container, rerender } = render(
+        <CalendarView
+          mobileAgenda
+          defaultMode="week"
+          defaultSelectedDate="2026-09-04"
+          events={[...week, { id: 'past', title: 'Previous week', date: '2026-08-30' }]}
+          onEventClick={pick}
+        />,
+      );
+      const agenda = container.querySelector('.nx-calendar-agenda')!;
+      const buttons = [...agenda.querySelectorAll('button')];
+      expect(buttons.map((b) => b.textContent)).toEqual(['Call supplier', 'Night inspection', 'Pump alignment']);
+      fireEvent.click(buttons[2]!);
+      expect(pick).toHaveBeenCalledWith(week[0]);
+      rerender(<CalendarView mobileAgenda events={[]} words={{ emptyAgenda: 'Keine Termine' }} />);
+      expect(container.textContent).toContain('Keine Termine');
+      rerender(<CalendarView events={week} />);
+      expect(container.querySelector('.nx-calendar-schedule')).toBeTruthy();
+    } finally {
+      bounds.mockRestore();
+    }
+  });
+
   it('labels an event drawn inside the visible hours with its own time', () => {
     const { container } = render(view(week));
     expect(span(container, 'late').getAttribute('aria-label')).toBe('Night inspection, 9 PM to 10 PM');

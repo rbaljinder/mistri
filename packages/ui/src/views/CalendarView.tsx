@@ -1,4 +1,6 @@
 /** Month, week, and day schedule surface with timed event blocks and navigation controls. */
+import { ItemList, ItemRow, StatusDot } from '../primitives/display.js';
+import { useElementWidth } from './axisLabels.js';
 import { Icon } from '../Icon.js';
 import { Button } from '@ui-sdk/react/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@ui-sdk/react/popover';
@@ -45,6 +47,7 @@ export interface CalendarEvent {
 
 /** Localized UI strings and accessibility labels for `CalendarView`. */
 export interface CalendarViewWords {
+  emptyAgenda?: string;
   navigationAriaLabel?: string;
   previousPeriodLabel?: string;
   todayLabel?: string;
@@ -62,6 +65,8 @@ export interface CalendarViewWords {
 
 /** Props for the `CalendarView` component. */
 export interface CalendarViewProps {
+  /** Replace the month and week grids with a chronological list in narrow panels. */
+  mobileAgenda?: boolean;
   events: ReadonlyArray<CalendarEvent>;
   onEventsChange?: (events: CalendarEvent[]) => void;
   /* View Mode */
@@ -128,6 +133,7 @@ function currentLocalMinutes(): number {
 /** Month, week, and day schedule surface with timed event blocks and navigation controls. */
 export function CalendarView({
   events: propEvents,
+  mobileAgenda = false,
   onEventsChange,
   mode: controlledMode,
   defaultMode = 'month',
@@ -348,6 +354,8 @@ export function CalendarView({
   );
 
   const rootRef = useRef<HTMLDivElement>(null);
+  const width = useElementWidth(rootRef);
+  const agenda = mobileAgenda && width > 0 && width < 540 && mode !== 'day';
   const setRootRef = useCallback(
     (node: HTMLDivElement | null) => {
       rootRef.current = node;
@@ -423,7 +431,42 @@ export function CalendarView({
       </header>
 
       {/* MONTH MODE */}
-      {mode === 'month' ? (
+      {agenda ? (
+        <ItemList
+          className="nx-calendar-agenda"
+          ariaLabel={headerTitle}
+          flush={false}
+          bordered={false}
+          empty={words?.emptyAgenda ?? 'No scheduled events'}
+          groups={[...eventsByDate.keys()]
+            .filter((day) => (mode === 'month' ? monthOf(day) === activeMonth : weekDays.includes(day)))
+            .sort()
+            .map((day) => ({
+              key: day,
+              title: <time dateTime={day}>{dayFullFormatter.format(parseUtcDate(day))}</time>,
+              items: eventsByDate
+                .get(day)!
+                .map((event) => (
+                  <ItemRow
+                    key={event.id}
+                    leading={<StatusDot tone={event.tone} />}
+                    title={event.title}
+                    description={[
+                      event.allDay || event.startMinutes === undefined
+                        ? (words?.allDayLabel ?? 'All day')
+                        : [event.startMinutes, event.endMinutes]
+                            .flatMap((m) => (m === undefined ? [] : [formatShortClock(m, resolvedLocale)]))
+                            .join(' – '),
+                      event.location,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                    onClick={onEventClick ? () => onEventClick(event) : undefined}
+                  />
+                )),
+            }))}
+        />
+      ) : mode === 'month' ? (
         <div className="nx-calendar-month">
           <div className="nx-calendar-weekdays" aria-hidden="true">
             {weekdayLabels.map((label, idx) => (
