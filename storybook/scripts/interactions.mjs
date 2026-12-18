@@ -227,8 +227,34 @@ try {
   await page.keyboard.press('Escape');
   await invoice.waitFor({ state: 'hidden' });
   assert(await haven.evaluate((node) => node === document.activeElement), 'The drawer returns focus to its invoice');
+  // Ledger has a dark sidebar on a light page. Keep the navigation colors paired in the mobile portal too.
+  const checkSidebar = async () => {
+    const colors = await page.locator('.nx-sidebar').evaluate((sidebar) => {
+      const probe = document.createElement('span');
+      sidebar.append(probe);
+      const token = (name) => {
+        probe.style.color = `var(--nav-${name})`;
+        return getComputedStyle(probe).color;
+      };
+      const ink = (selector) => getComputedStyle(sidebar.querySelector(selector)).color;
+      const surface = sidebar.closest('.nx-shell-drawer-content') ?? sidebar;
+      const actual = [
+        getComputedStyle(surface).backgroundColor,
+        ink('.nx-sidebar-item:not([data-active])'),
+        ink('.nx-sidebar-user-name'),
+        ink('.nx-sidebar-user-sub'),
+      ];
+      const expected = [token('ground'), token('muted'), token('ink'), token('muted')];
+      probe.remove();
+      return { actual, expected };
+    });
+    assert.deepEqual(colors.actual, colors.expected, 'Sidebar and profile use their own palette');
+  };
+  await page.goto(`${origin}/iframe.html?id=receivables--workspace&viewMode=story&globals=look:ledger;mode:light`);
+  await checkSidebar();
   await page.setViewportSize({ width: 320, height: 740 });
   await page.getByRole('button', { name: 'Open navigation menu' }).click();
+  await checkSidebar();
   await page.getByRole('button', { name: /^Invoices/ }).click();
   await page.getByText('Overdue', { exact: true }).click();
   await page.getByRole('button', { name: 'Clear filters' }).press('Enter');
