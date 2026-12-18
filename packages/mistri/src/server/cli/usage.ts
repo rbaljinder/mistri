@@ -1186,7 +1186,7 @@ Giving a coding agent the App skill:
   agent setup reads the local files without loading the App. Use --record only
   after the named command succeeds. This records progress without running it.
 
-  Copies the skill mistri ships (a decision guide for building an App:
+  agent init copies the skill mistri ships (a decision guide for building an App:
   which block fits, the design language, the choices that are hard to undo,
   and a rubric for screenshots) into the project, and points at it from a
   marked block in AGENTS.md. Claude Code reads .claude/skills/mistri;
@@ -1195,7 +1195,7 @@ Giving a coding agent the App skill:
       --dir <project> where to install or inspect (default: the current directory)
       --tool <name>   claude, codex, cursor, copilot, gemini, windsurf, zed or all; comma-separated
       --force         replace a copy the project has changed
-      --json          with agent status: print machine-readable JSON status
+      --json          with agent status or setup, print machine-readable JSON
   A re-run updates a copy it installed and says so; one the project changed
   is left alone, and the exit code is 1.
 

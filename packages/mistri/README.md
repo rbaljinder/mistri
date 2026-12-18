@@ -188,7 +188,7 @@ mistri deploy [init <cloudflare|cloudrun|ecs|fly|k8s>|doctor|plan|status|verify|
                               check, migrate, deploy and verify an App on Cloudflare Containers, Cloud Run, ECS, Fly.io or Kubernetes (below)
 mistri new [<name>] [<dir>]   a starter App with its own SQLite database: a task
                               list in one app.ts, a schema and rows, for mistri dev
-mistri new --brief <BRIEF.md> [<dir>]
+mistri new --brief <BRIEF.md> [<dir>] [--exact]
                               an App drafted from an approved brief: its schema, database, roles,
                               commands and look (the mistri skill's step 0)
 mistri new --template approvals [<name>] [<dir>]
@@ -246,7 +246,8 @@ mistri add auth --apply <review>
                               apply the reviewed changes to the same App
 mistri plan [<request>]       find built-in features for a request (Preview)
 mistri docs [topic]           the App reference, offline (below)
-mistri agent init|status      install or inspect the agent skill in a project (below)
+mistri agent init|status|setup
+                              install or inspect the agent skill or check setup progress (below)
 mistri acp [--app <dir>] [--config <file>] [--sessions-dir <dir>] [--session-store-url <postgres-url>]
                               run Mistri as an Agent Client Protocol (ACP v1) agent over stdio
 mistri mcp config|inspect     emit safe MCP client config or inspect a Streamable HTTP MCP server
@@ -1091,6 +1092,13 @@ mistri agent status [--dir <project>] [--json]
       --dir <project>         with agent init/status: where (default: here)
       --tool <name>           with agent init: which agents; default all
       --force                 with agent init: replace a changed copy
+
+mistri agent setup [--dir <project>] [--json] [--record migrate|seed|check]
+
+With new --brief, --exact pins the runtime in a standalone project and
+writes mistri.setup.json. Run agent setup to inspect local files and find
+the next step without loading the App. Use --record only after that step
+succeeds. It records your acknowledgement and does not run the step.
 
 mistri completion <bash|zsh|fish>
                               emit a shell completion script for bash, zsh or fish
