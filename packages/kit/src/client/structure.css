@@ -674,12 +674,25 @@
     border-top: 0;
     padding-top: 0;
   }
+  /* A fixed selection column holds a checkbox. The text cell's trailing padding and
+     ellipsis otherwise cut into the checkbox on dense and framed grids. */
+  .grid-fit .expander-cell.row-host {
+    padding-inline-end: 0;
+    text-overflow: clip;
+    vertical-align: middle;
+  }
+  .grid-fit .row-host .row-select {
+    vertical-align: middle;
+  }
   /* On a phone a caption keeps its value beside it where the value fits whole, and the value takes the line under
    the caption where it does not: beside it at a fixed track, a 120px caption left an email address a hundred
    pixels and broke it mid-word; over every value, a lead's eight short facts took 500px of a 844px screen. A
    value is placed by its whole width (flex-basis: auto), so it moves under before it would break. The section's
    last row draws no rule: the next section's rule follows it, and two rules 40px apart read as an empty row. */
   @media (max-width: 760px) {
+    .page-layout:not(.dashboard-layout) > .page-main:has(> .page-fields) {
+      --page-row-gap: min(var(--section-seam), var(--space-6));
+    }
     dl.page-properties > .page-field:not(.page-field-wide) {
       display: flex;
       flex-direction: row;
@@ -689,10 +702,16 @@
     }
     dl.page-properties > .page-field:not(.page-field-wide) > dt {
       flex: 0 0 7.5rem;
+      max-width: 100%;
+      white-space: normal;
+      overflow-wrap: anywhere;
     }
     dl.page-properties > .page-field:not(.page-field-wide) > dd {
       flex: 1 1 auto;
       min-width: 0;
+      max-width: 100%;
+      white-space: normal;
+      overflow-wrap: anywhere;
     }
     dl.page-properties > .page-field-wide {
       gap: var(--space-1);

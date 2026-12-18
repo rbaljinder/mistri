@@ -1323,7 +1323,7 @@ body.session-locked > :not(#session-lock) { display: none !important; }
 /* While it stands, the rows end with the bar's own height under them: at the list's foot the bar rests in that room
    and the last rows are read above it, where it lay over them. The room is after the rows, so ticking one still
    moves none. */
-.grid-select-bar:has(.grid-select-float) { margin-top: calc(var(--control-h) + var(--space-7)); }
+.grid-select-bar:has(.queue-bulk, .queue-status, .queue-result:not([hidden])) { margin-top: calc(var(--control-h) + var(--space-7)); }
 .grid-select-float {
   --float-ground: var(--ink); --float-ink: var(--surface);
   display: flex; flex-direction: column; gap: var(--space-2); box-sizing: border-box; max-width: 100%; pointer-events: auto;

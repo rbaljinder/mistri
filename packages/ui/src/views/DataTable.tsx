@@ -1,4 +1,5 @@
 /** Sortable, resizable, selectable data table with density modes, pinned columns, row menus, and narrow-screen card layout. */
+import { Select } from '../Select.js';
 import { Icon } from '../Icon.js';
 import { EmptyState } from '../primitives/feedbackStatic.js';
 import { Button } from '@ui-sdk/react/button';
@@ -16,6 +17,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react';
 import {
   Editable,
@@ -165,6 +167,7 @@ export interface DataTableWords {
   selectAllVisible?: string;
   rowActions?: string;
   actionsHeader?: string;
+  sortBy?: string;
   sortAscending?: string;
   sortDescending?: string;
   clearSort?: string;
@@ -187,6 +190,16 @@ export interface DataTableWords {
   expandRow?: string;
   collapseRow?: string;
 }
+
+// Match the stacked layout in views-settings.css, including a resize after hydration.
+const phoneQuery = () => (typeof window !== 'undefined' ? window.matchMedia?.('(max-width: 640px)') : undefined);
+function subscribePhone(change: () => void) {
+  const query = phoneQuery();
+  query?.addEventListener?.('change', change);
+  return () => query?.removeEventListener?.('change', change);
+}
+const isPhone = () => phoneQuery()?.matches ?? false;
+const desktop = () => false;
 
 const CELL_SEP = '\u001f';
 
@@ -771,6 +784,44 @@ export function DataTable<T>(props: DataTableProps<T>) {
     );
   };
 
+  const phone = useSyncExternalStore(subscribePhone, isPhone, desktop);
+  const cards = mobileLayout === 'cards' && phone;
+  const selectAll = (
+    <Checkbox
+      checked={headerCheckState}
+      onCheckedChange={toggleAllVisible}
+      aria-label={words?.selectAllVisible ?? 'Select all visible rows'}
+      className="nx-table-checkbox"
+    >
+      <CheckboxIndicator className="nx-table-checkbox-ind">
+        {headerCheckState === 'indeterminate' ? (
+          <Icon name="minus" size={11} weight="bold" />
+        ) : (
+          <Icon name="check" size={11} weight="bold" />
+        )}
+      </CheckboxIndicator>
+    </Checkbox>
+  );
+  // Stacked cards have no visible header. Offer the same sort and selection state above them.
+  const sortLabel = (direction: SortDirection) =>
+    direction === 'asc' ? (words?.sortAscending ?? 'Sort ascending') : (words?.sortDescending ?? 'Sort descending');
+  const sortOptions = cards
+    ? normalizedOrder
+        .map((id) => columnsById.get(id)!)
+        .filter((col) => col.sortable && (!hiddenSet.has(col.id) || sort?.columnId === col.id))
+        .flatMap((col) =>
+          (['asc', 'desc'] as const).map((direction) => ({
+            value: direction + col.id,
+            label: columnLabelOf(col),
+            detail: sortLabel(direction),
+            icon: <Icon name={direction === 'asc' ? 'arrow-up' : 'arrow-down'} size={14} />,
+            columnId: col.id,
+            direction,
+          })),
+        )
+    : [];
+  const cardTools = cards && (selectable || sortOptions.length > 0 || !!sort);
+
   const renderTableContents = (editingKey: string | null) => (
     <Widths value={colWidths} onValueChange={setWidths} min={72} max={640}>
       {(sizedWidths) => {
@@ -790,25 +841,18 @@ export function DataTable<T>(props: DataTableProps<T>) {
                   {renderExpandedRow && <th scope="col" className="nx-table-th nx-table-th-expand" />}
                   {selectable && (
                     <th scope="col" className="nx-table-th nx-table-th-check">
-                      <Checkbox
-                        checked={headerCheckState}
-                        onCheckedChange={toggleAllVisible}
-                        aria-label={words?.selectAllVisible ?? 'Select all visible rows'}
-                        className="nx-table-checkbox"
-                      >
-                        <CheckboxIndicator className="nx-table-checkbox-ind">
-                          {headerCheckState === 'indeterminate' ? (
-                            <Icon name="minus" size={11} weight="bold" />
-                          ) : (
-                            <Icon name="check" size={11} weight="bold" />
-                          )}
-                        </CheckboxIndicator>
-                      </Checkbox>
+                      {!cards && selectAll}
                     </th>
                   )}
 
                   {visibleColumns.map((col) => {
                     const isSorted = sort?.columnId === col.id ? sort.direction : null;
+                    if (cards)
+                      return (
+                        <th key={col.id} scope="col" aria-sort={isSorted ? (isSorted === 'asc' ? 'ascending' : 'descending') : undefined}>
+                          {columnLabelOf(col)}
+                        </th>
+                      );
                     const canHide = col.hideable !== false && visibleColumns.length > 1;
                     const labelText = columnLabelOf(col);
                     const pinOffset = col.pinned ? pinOffsets[col.id] : undefined;
@@ -1004,9 +1048,24 @@ export function DataTable<T>(props: DataTableProps<T>) {
 
   return (
     <div ref={setRootRef} className={cx('nx-data-table-wrap', className)} data-density={density}>
-      {(toolbar || columnConfigurable) && (
+      {(toolbar || columnConfigurable || cardTools) && (
         <div className="nx-table-toolbar">
-          <div className="nx-table-toolbar-left">{toolbar}</div>
+          {(toolbar || !cardTools) && <div className="nx-table-toolbar-left">{toolbar}</div>}
+          {cards && selectable && selectAll}
+          {cards && (sortOptions.length > 0 || sort) && (
+            <div className="nx-table-sort">
+              <Select
+                ariaLabel={sort ? sortLabel(sort.direction) : undefined}
+                placeholder={words?.sortBy ?? 'Sort by'}
+                value={sort ? sort.direction + sort.columnId : null}
+                options={sort ? [{ value: 'clear', label: words?.clearSort ?? 'Clear sort' }, ...sortOptions] : sortOptions}
+                onValueChange={(value) => {
+                  const choice = sortOptions.find((item) => item.value === value);
+                  setSort(choice ? { columnId: choice.columnId, direction: choice.direction } : null);
+                }}
+              />
+            </div>
+          )}
           {columnConfigurable && (
             <div className="nx-table-toolbar-right">
               <Popover container={portalContainer}>

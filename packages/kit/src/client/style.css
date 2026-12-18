@@ -1498,6 +1498,25 @@ button.danger { background: var(--status-critical); color: var(--surface); borde
   .record-summary-group-sum { font: var(--text-sm)/1.45 var(--sans); color: var(--ink-muted); }
   .record-summary.is-navigable { cursor: pointer; }
   .record-summary.is-navigable:active { background: var(--raised); }
+  .record-summary.is-navigable .record-summary-title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    text-align: start;
+    overflow-wrap: anywhere;
+  }
+  .record-summary.is-navigable .record-summary-title::after {
+    content: '';
+    flex: none;
+    width: var(--space-2h);
+    height: var(--space-2h);
+    border-block-start: 1.5px solid var(--ink-muted);
+    border-inline-end: 1.5px solid var(--ink-muted);
+    transform: rotate(45deg);
+    margin-inline-end: var(--space-1);
+  }
+  .record-summary-title:dir(rtl)::after { transform: rotate(-45deg); }
   .record-summary-title { display: block; width: 100%; min-height: 32px; padding: var(--space-1h) 0; border: 0; border-radius: 0; background: none; text-align: left; font: 600 var(--text-lg)/1.45 var(--sans); letter-spacing: 0; color: var(--ink); overflow-wrap: break-word; }
   @media (hover: hover) { .record-summary-title:hover:not(:disabled) { color: var(--accent-ink); } }
   .record-summary dl { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--field-gap); margin: var(--space-1) 0 0; }

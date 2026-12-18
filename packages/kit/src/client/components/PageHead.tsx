@@ -318,7 +318,7 @@ export function PageHead({
             </div>
           ) : (
             <h1 className="root-current">
-              {/* One line, cut short where it must: the whole name is the crumb's and this one's title. */}
+              {/* Keep the full name available even when a long heading is clamped. */}
               <span title={label}>{label}</span>
             </h1>
           )}

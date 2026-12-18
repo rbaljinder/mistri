@@ -419,9 +419,10 @@
    with a chevron that turns, so the heading reads the same folded or not. */
   .page-fold > summary {
     cursor: pointer;
-    /* inline-flex, so the chip is the width of its name rather than the width
-     of the page — a full-width bar reads as a rule, not a label. */
-    display: inline-flex;
+    display: flex;
+    justify-content: space-between;
+    text-align: start;
+    overflow-wrap: anywhere;
     align-items: center;
     gap: var(--space-2h);
     list-style: none;
@@ -438,6 +439,7 @@
    and turned open it read as a stray dash before the heading. */
   .page-fold > summary::before {
     content: '';
+    order: 1;
     flex: none;
     width: 5px;
     height: 5px;
@@ -445,6 +447,9 @@
     border: solid var(--ink-subtle);
     border-width: 0 1.5px 1.5px 0;
     transform: rotate(-45deg);
+  }
+  .page-fold:not([open]) > summary:dir(rtl)::before {
+    transform: rotate(135deg);
   }
   @media (prefers-reduced-motion: no-preference) {
     .page-fold > summary::before {
@@ -843,8 +848,8 @@
       justify-content: flex-start;
     }
   }
-  /* The name is one line, cut short with an ellipsis where the column ends: a name that wrapped beside the verbs
-   pushed the facts down and read as a paragraph. The whole name is its title and the crumb's. */
+  /* Keep the name on one line beside the actions. Where the actions move below it,
+     a touch user can read a longer name without relying on a hover title. */
   .root-current > span:first-child {
     min-width: 0;
     overflow: hidden;
@@ -853,6 +858,15 @@
   }
   .page-head.has-record .root-bar > .root-current {
     overflow: hidden;
+  }
+  @media (max-width: 600px) {
+    .page-head.has-record h1.root-current > span[title] {
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 3;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
   }
   /* A record header (useRecordHeader in PageHead.tsx): its status is a chip beside the name, in
    the tone's own dress, and its facts are the line under the name, in the

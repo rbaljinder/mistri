@@ -358,10 +358,11 @@ export function CalendarTimeGrid({
                 {here.map((piece) => {
                   const key = pieceKey(piece);
                   const to = stretch?.key === key ? stretch.to : piece.to;
-                  /* A half hour has room for one line, its title and times beside each other; an hour and a half, a title
-                     on two. */
+                  /* Below an hour there is only room for one line. Reserve a second
+                     title line for appointments with space for the location and time. */
                   const minutes = Math.max(to, piece.from + SLOT_MINUTES) - piece.from;
-                  const size = minutes <= SLOT_MINUTES ? ' is-short' : minutes >= 3 * SLOT_MINUTES ? ' is-tall' : '';
+                  const size = minutes < 60 ? ' is-short' : minutes >= 90 ? ' is-tall' : '';
+                  const timeLabel = times(piece);
                   return (
                     <li
                       key={key}
@@ -400,11 +401,11 @@ export function CalendarTimeGrid({
                             ? `Alt+ArrowUp Alt+ArrowDown${days.length > 1 ? ' Alt+ArrowLeft Alt+ArrowRight' : ''}${resizable && piece.last ? ' Alt+Shift+ArrowUp Alt+Shift+ArrowDown' : ''}`
                             : undefined
                         }
-                        title={movable ? sayCopy('dragToAnotherTime') : undefined}
+                        title={[piece.record.title, timeLabel, movable && sayCopy('dragToAnotherTime')].filter(Boolean).join(' · ')}
                       >
                         {content(piece.record)}
                         <span className="calendar-card-line calendar-time-times">
-                          <span className="calendar-card-detail">{times(piece)}</span>
+                          <span className="calendar-card-detail">{timeLabel}</span>
                           <span className="calendar-sr">, {fullDay.format(dayDate(day))}</span>
                         </span>
                         {resizable && movable && piece.last && (

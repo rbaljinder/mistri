@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { DataTable, type DataTableColumn } from './DataTable.js';
 import { KanbanBoard } from './KanbanBoard.js';
@@ -10,6 +10,32 @@ afterEach(() => {
 });
 
 describe('Wave 4 @mistriwork/ui extended views', () => {
+  it('keeps translated sorting and selection available on cards while scrolling tables retain their header', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    try {
+      const props = {
+        data: [
+          { id: 'a', title: 'Alpha' },
+          { id: 'b', title: 'Beta' },
+        ],
+        columns: [{ id: 'title', header: 'Nom', sortable: true }],
+        words: { sortBy: 'Trier', sortDescending: 'Décroissant', selectAllVisible: 'Tout sélectionner' },
+        selectable: true,
+        defaultSort: { columnId: 'title', direction: 'desc' as const },
+      };
+      const { container, rerender } = render(<DataTable {...props} />);
+      expect(screen.getByRole('button', { name: /Décroissant.*Nom/ })).toBeTruthy();
+      expect(container.querySelector('.nx-table-cell[data-primary]')?.textContent).toBe('Beta');
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Tout sélectionner' }));
+      rerender(<DataTable {...props} mobileLayout="scroll" />);
+      expect(container.querySelector('.nx-table-sort')).toBeNull();
+      expect(container.querySelector('th[aria-sort="descending"]')).toBeTruthy();
+      expect(screen.getByRole('checkbox', { name: 'Tout sélectionner' }).getAttribute('aria-checked')).toBe('true');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('DataTable supports density, pinned columns, and expandable rows', () => {
     interface RowItem {
       id: string;

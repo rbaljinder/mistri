@@ -17,6 +17,21 @@
   background: var(--surface); box-shadow: var(--shadow-control);
 }
 .form-page:not([data-presentation='dialog']) > form, .form-receipt-card { padding: var(--space-7); }
+/* Some looks already frame the whole page. Keep the inputs aligned with its title
+   and leave the outer frame in charge of the available width. */
+:root:is([data-look-fields='card'], [data-look-fields='panel']) .form-page[data-presentation='page'] > form {
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+}
+.form-page :is(h1, .form-page-description, .form-page-failure) {
+  overflow-wrap: anywhere;
+}
+.form-page > form > .command-fields {
+  margin: 0;
+  min-width: 0;
+}
 .form-page:not([data-presentation='dialog']) .form-actions {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-3);
   margin-top: var(--space-5); padding-top: var(--space-5); border-top: 1px solid var(--line);

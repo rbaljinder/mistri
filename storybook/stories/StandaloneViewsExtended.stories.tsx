@@ -47,6 +47,7 @@ export const DataTableDensityPinnedExpand: StoryObj = {
       columns={orderColumns}
       getRowId={(row) => row.id}
       density="compact"
+      selectable
       defaultExpandedKeys={['wo-1']}
       renderExpandedRow={(row) => <div>{row.notes}</div>}
     />

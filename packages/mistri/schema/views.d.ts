@@ -1191,6 +1191,7 @@ export interface DataTableWords {
     selectAllVisible?: string;
     rowActions?: string;
     actionsHeader?: string;
+    sortBy?: string;
     sortAscending?: string;
     sortDescending?: string;
     clearSort?: string;

@@ -413,8 +413,18 @@
     gap: var(--space-2h);
   }
 
+  .nx-table-sort {
+    flex: 1 1 0;
+    min-width: 0;
+
+    & [data-slot='select-trigger'] {
+      width: 100%;
+    }
+  }
+
   .nx-table-columns-btn {
     height: var(--control-h-sm);
+    @media (max-width: 640px) { min-height: 2.75rem; }
     padding-inline: var(--space-3h);
     font-size: var(--text-sm);
     box-shadow: var(--shadow-control, 0 1px 2px color-mix(in srgb, var(--ink) 6%, transparent));
