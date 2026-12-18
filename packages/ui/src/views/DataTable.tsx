@@ -17,7 +17,8 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
+  useId,
+  useLayoutEffect,
 } from 'react';
 import {
   Editable,
@@ -155,8 +156,12 @@ export interface DataTableProps<T> {
   defaultPage?: number;
   onPageChange?: (page: number) => void;
   totalCount?: number;
-  /** Responsive behavior on narrow viewports (<= 640px): stacked labeled cards by default, or horizontal scroll. */
+  /** Responsive behavior on narrow panels (<= 640px): stacked labeled cards by default, or horizontal scroll. */
   mobileLayout?: 'cards' | 'scroll';
+  /** In cards, lead with this column ID and group the remaining visible fields in the requested order. */
+  cardLayout?: { primary: string; columns: 2 | 3; order?: readonly string[] };
+  /** Footer values by column ID. The caller supplies totals independently of sorting and pagination. */
+  summary?: Readonly<Record<string, ReactNode>>;
   ariaLabel?: string;
   words?: DataTableWords;
   className?: string;
@@ -191,16 +196,6 @@ export interface DataTableWords {
   expandRow?: string;
   collapseRow?: string;
 }
-
-// Match the stacked layout in views-settings.css, including a resize after hydration.
-const phoneQuery = () => (typeof window !== 'undefined' ? window.matchMedia?.('(max-width: 640px)') : undefined);
-function subscribePhone(change: () => void) {
-  const query = phoneQuery();
-  query?.addEventListener?.('change', change);
-  return () => query?.removeEventListener?.('change', change);
-}
-const isPhone = () => phoneQuery()?.matches ?? false;
-const desktop = () => false;
 
 // Traverse only mounted cells in this table. Editing inputs keep their native caret keys.
 function moveEditable(event: React.KeyboardEvent<HTMLTableRowElement>) {
@@ -312,6 +307,8 @@ export function DataTable<T>(props: DataTableProps<T>) {
     onPageChange,
     totalCount,
     mobileLayout = 'cards',
+    cardLayout,
+    summary,
     ariaLabel = 'Data table',
     words,
     className,
@@ -698,6 +695,49 @@ export function DataTable<T>(props: DataTableProps<T>) {
     return style as CSSProperties;
   };
 
+  // Match the panel query in views-settings.css. Keep the keyed rows mounted across splitter changes.
+  const [narrow, setNarrow] = useState(false);
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!root || mobileLayout === 'scroll') return;
+    const measure = () => setNarrow(root.clientWidth ? root.clientWidth <= 640 : !!window.matchMedia?.('(max-width: 640px)').matches);
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', measure);
+      return () => window.removeEventListener('resize', measure);
+    }
+    const observer = new ResizeObserver(([entry]) => setNarrow(entry.contentRect.width <= 640));
+    observer.observe(root);
+    return () => observer.disconnect();
+  }, [mobileLayout]);
+  const cards = mobileLayout === 'cards' && narrow;
+  const headerPrefix = useId();
+  const primary = visibleColumns.find((col) => col.id === cardLayout?.primary) ?? visibleColumns[0];
+  const grouping = cards && cardLayout;
+  const fields = visibleColumns.filter((col) => col !== primary).map((col) => col.id);
+  const ordered = grouping ? [...new Set([...(grouping.order ?? []).filter((id) => fields.includes(id)), ...fields])] : [];
+  const rowStyle = grouping ? { gridTemplateColumns: `auto repeat(${grouping.columns}, minmax(0, 1fr)) auto auto` } : undefined;
+  const cellProps = (col: DataTableColumn<T>, index: number, sizedWidths: Record<string, number>, pinOffsets: Record<string, number>) => {
+    const position = ordered.indexOf(col.id);
+    return {
+      className: cx('nx-table-cell', col.mono && 'nx-table-cell-mono'),
+      headers: `${headerPrefix}-${index}`,
+      'data-align': col.align ?? 'left',
+      'data-label': columnLabelOf(col),
+      'data-primary': col === primary ? '' : undefined,
+      'data-pinned': cards ? undefined : col.pinned,
+      'data-has-width': !cards && sizedWidths[col.id] !== undefined ? '' : undefined,
+      style: !cards
+        ? cellStyleFor(col, sizedWidths, pinOffsets)
+        : grouping && position >= 0
+          ? {
+              gridColumn: 2 + (position % grouping.columns),
+              gridRow: 2 + Math.floor(position / grouping.columns),
+            }
+          : undefined,
+    };
+  };
+
   const renderDataRow = (
     entry: { row: T; id: string; index: number },
     sizedWidths: Record<string, number>,
@@ -713,6 +753,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
       <Fragment key={rowId}>
         <tr
           className="nx-table-row"
+          style={rowStyle}
           data-selected={isSelected ? '' : undefined}
           data-expanded={isExpanded ? '' : undefined}
           data-clickable={onRowClick ? '' : undefined}
@@ -798,16 +839,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
               editedText !== undefined ? editedText : col.cell ? col.cell(row, index) : String(readColumnRawValue(row, col) ?? '—');
 
             return (
-              <td
-                key={col.id}
-                className={cx('nx-table-cell', col.mono && 'nx-table-cell-mono')}
-                data-align={col.align ?? 'left'}
-                data-label={columnLabelOf(col)}
-                data-primary={colIdx === 0 ? '' : undefined}
-                data-pinned={col.pinned}
-                data-has-width={sizedWidths[col.id] !== undefined ? '' : undefined}
-                style={cellStyleFor(col, sizedWidths, pinOffsets)}
-              >
+              <td key={col.id} {...cellProps(col, colIdx, sizedWidths, pinOffsets)}>
                 {col.editable ? (
                   <EditableValue value={cellKey} tabIndex={0} className="nx-table-editable">
                     {editingKey === cellKey ? (
@@ -870,8 +902,6 @@ export function DataTable<T>(props: DataTableProps<T>) {
     );
   };
 
-  const phone = useSyncExternalStore(subscribePhone, isPhone, desktop);
-  const cards = mobileLayout === 'cards' && phone;
   const selectAll = (
     <Checkbox
       checked={headerCheckState}
@@ -931,11 +961,17 @@ export function DataTable<T>(props: DataTableProps<T>) {
                     </th>
                   )}
 
-                  {visibleColumns.map((col) => {
+                  {visibleColumns.map((col, colIdx) => {
+                    const headerId = `${headerPrefix}-${colIdx}`;
                     const isSorted = sort?.columnId === col.id ? sort.direction : null;
                     if (cards)
                       return (
-                        <th key={col.id} scope="col" aria-sort={isSorted ? (isSorted === 'asc' ? 'ascending' : 'descending') : undefined}>
+                        <th
+                          key={col.id}
+                          id={headerId}
+                          scope="col"
+                          aria-sort={isSorted ? (isSorted === 'asc' ? 'ascending' : 'descending') : undefined}
+                        >
                           {columnLabelOf(col)}
                         </th>
                       );
@@ -945,6 +981,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
 
                     return (
                       <WidthsColumn
+                        id={headerId}
                         key={col.id}
                         value={col.id}
                         label={labelText}
@@ -1126,6 +1163,20 @@ export function DataTable<T>(props: DataTableProps<T>) {
                   visibleRows.map((entry) => renderDataRow(entry, sizedWidths, pinOffsets, editingKey))
                 )}
               </tbody>
+              {summary && (
+                <tfoot>
+                  <tr className="nx-table-row" style={rowStyle}>
+                    {renderExpandedRow && <td className="nx-table-cell-expand" />}
+                    {selectable && <td className="nx-table-cell-check" />}
+                    {visibleColumns.map((col, index) => (
+                      <td key={col.id} {...cellProps(col, index, sizedWidths, pinOffsets)}>
+                        <strong className="nx-table-cell-inner">{Object.hasOwn(summary, col.id) ? summary[col.id] : null}</strong>
+                      </td>
+                    ))}
+                    {rowActions && <td className="nx-table-cell-actions" />}
+                  </tr>
+                </tfoot>
+              )}
             </table>
           </div>
         );
@@ -1213,7 +1264,11 @@ export function DataTable<T>(props: DataTableProps<T>) {
         </div>
       )}
 
-      <div className="nx-data-table-surface" data-mobile-layout={mobileLayout}>
+      <div
+        className="nx-data-table-surface"
+        data-mobile-layout={mobileLayout}
+        data-grouped={cardLayout && mobileLayout !== 'scroll' ? '' : undefined}
+      >
         {hasEditableColumns ? (
           <Editable text={getCellText} onCommit={commitCellEdit}>
             {(editingKey) => renderTableContents(editingKey)}

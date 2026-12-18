@@ -125,7 +125,7 @@ export interface KanbanBoardProps {
   cardLayout?: 'compact' | 'detailed' | 'dense';
   /** Content lanes grow with their cards instead of scrolling inside a capped list. */
   laneHeight?: 'bounded' | 'content';
-  /** Arrange lanes vertically on phones by default, or keep a horizontally scrollable row. */
+  /** Arrange lanes vertically in narrow panels by default, or keep a horizontally scrollable row. */
   mobileLayout?: 'stack' | 'scroll';
   formatMetric?: (sum: number, column: KanbanColumn) => string;
   renderCard?: (card: KanbanCard) => ReactNode;
@@ -501,7 +501,7 @@ export function KanbanBoard({
     setAddingColumnId(null);
   };
 
-  return (
+  const board = (
     <Transfer
       value={lanes}
       onValueChange={readOnly ? undefined : handleLanesChange}
@@ -903,5 +903,10 @@ export function KanbanBoard({
         );
       })}
     </Transfer>
+  );
+  return (
+    <div className="nx-kanban-wrap" data-lane-height={laneHeight}>
+      {board}
+    </div>
   );
 }

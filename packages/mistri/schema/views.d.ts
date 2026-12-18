@@ -1185,8 +1185,16 @@ export interface DataTableProps<T> {
     defaultPage?: number;
     onPageChange?: (page: number) => void;
     totalCount?: number;
-    /** Responsive behavior on narrow viewports (<= 640px): stacked labeled cards by default, or horizontal scroll. */
+    /** Responsive behavior on narrow panels (<= 640px): stacked labeled cards by default, or horizontal scroll. */
     mobileLayout?: 'cards' | 'scroll';
+    /** In cards, lead with this column ID and group the remaining visible fields in the requested order. */
+    cardLayout?: {
+        primary: string;
+        columns: 2 | 3;
+        order?: readonly string[];
+    };
+    /** Footer values by column ID. The caller supplies totals independently of sorting and pagination. */
+    summary?: Readonly<Record<string, ReactNode>>;
     ariaLabel?: string;
     words?: DataTableWords;
     className?: string;
@@ -1477,7 +1485,7 @@ export interface KanbanBoardProps {
     cardLayout?: 'compact' | 'detailed' | 'dense';
     /** Content lanes grow with their cards instead of scrolling inside a capped list. */
     laneHeight?: 'bounded' | 'content';
-    /** Arrange lanes vertically on phones by default, or keep a horizontally scrollable row. */
+    /** Arrange lanes vertically in narrow panels by default, or keep a horizontally scrollable row. */
     mobileLayout?: 'stack' | 'scroll';
     formatMetric?: (sum: number, column: KanbanColumn) => string;
     renderCard?: (card: KanbanCard) => ReactNode;

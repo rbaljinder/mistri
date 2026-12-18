@@ -232,6 +232,22 @@
     padding: var(--space-2h) var(--space-3);
     border-bottom: 1px solid var(--line);
   }
+  .aui-palette-scopes {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-1);
+    padding: var(--space-2);
+    border-bottom: 1px solid var(--line);
+    max-height: 7rem;
+    overflow-y: auto;
+
+    & button {
+      min-width: 0;
+      padding-inline: var(--space-1);
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+  }
   .aui-palette-list {
     display: flex;
     flex-direction: column;

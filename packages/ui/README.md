@@ -72,6 +72,30 @@ number. The table announces the range as the reader changes pages. Row and
 page numbers start at 1. An empty table passes three zeros to `range`.
 In cards up to 26rem wide, the counts share a row above the page buttons.
 
+At panel widths of 640px or less, `DataTable` switches to labeled cards and
+`KanbanBoard` stacks its lanes. Set `mobileLayout="scroll"` on either to keep
+the horizontal layout. For usage data, choose a full-width primary field and
+two or three fields per line. Unlisted visible columns follow in table order.
+The host computes the footer for the desired scope, such as all filtered rows.
+Sorting and pagination only move the body rows.
+
+```tsx
+<DataTable columns={columns} data={agents} getRowId={row => row.id}
+  cardLayout={{ primary: 'agent', columns: 3, order: ['spend', 'rate', 'context'] }}
+  summary={{ agent: 'Total', spend: totalSpend, input: totalTokens }} />
+```
+
+For a wide diagram, give `ScrollArea` a ref to the current node. Horizontal
+overflow reveals paging buttons, progress and a shortcut to that node.
+
+```tsx
+<ScrollArea orientation="horizontal" ariaLabel="Dependencies"
+  navigation={{ previousLabel: 'Back', nextLabel: 'Next',
+    selected: { label: 'Show task', ref: selectedTask } }}>
+  {diagram}
+</ScrollArea>
+```
+
 ## The behaviors
 
 `@mistriwork/ui/behaviors/index.js` is what a component of your own is built on

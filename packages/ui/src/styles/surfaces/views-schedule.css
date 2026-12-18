@@ -7,8 +7,7 @@
 
   /* One row of lanes, never wrapped: a fifth lane under the other four read as a second board. Lanes share the
      width down to a floor of 10.75rem (five fit beside a side menu at 1280px), and past that the board scrolls
-     sideways inside itself, which it says with `data-scrolls` (KanbanBoard.tsx). A phone stacks them instead
-     (views-settings-charts.css). */
+     sideways inside itself, which it says with `data-scrolls` (KanbanBoard.tsx). Narrow panels stack lanes (views-settings.css). */
   .nx-kanban-board {
     display: flex;
     align-items: flex-start;
@@ -1619,14 +1618,11 @@
     .nx-kanban-card-bottom { margin-top: var(--space-1); }
   }
 
-  @media (max-width: 640px) {
+  @container m-panel (max-width: 640px) {
     .nx-kanban-board[data-mobile-layout='scroll'] {
-      flex-wrap: nowrap;
-      overflow-x: auto;
       scroll-snap-type: x proximity;
-      gap: var(--space-4);
       .nx-kanban-lane { scroll-snap-align: start; }
-      .nx-kanban-lane:not([data-collapsed]) { flex: 0 0 min(76vw, 100%); min-width: 0; }
+      .nx-kanban-lane:not([data-collapsed]) { flex: 0 0 76%; min-width: 0; }
     }
   }
 }

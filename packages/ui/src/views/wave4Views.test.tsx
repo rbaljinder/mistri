@@ -10,6 +10,43 @@ afterEach(() => {
 });
 
 describe('Wave 4 @mistriwork/ui extended views', () => {
+  it('groups visible fields by ID and keeps the footer outside sorting', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    try {
+      const data = [
+        { id: 'Beta', input: 0, rate: null },
+        { id: 'Alpha', input: 8, rate: 2 },
+      ];
+      const columns = [
+        { id: 'input', header: 'Input' },
+        { id: 'id', header: 'Agent', sortable: true },
+        { id: 'rate', header: 'Rate' },
+      ];
+      const props = {
+        columns,
+        data,
+        summary: { id: 'Total', input: 8 },
+        cardLayout: { primary: 'id', columns: 2 as const, order: ['hidden', 'rate', 'rate'] },
+      };
+      const { container, rerender } = render(<DataTable {...props} />);
+      const table = container.querySelector('table')!;
+      const row = table.querySelector('tbody tr')!;
+      const cells = row.querySelectorAll('td');
+      expect(row.querySelector('[data-primary]')?.textContent).toBe('Beta');
+      expect(cells[0].textContent).toBe('0');
+      expect(cells[2].textContent).toBe('—');
+      expect(cells[2].style.gridColumn).toBe('2');
+      expect(cells[0].style.gridColumn).toBe('3');
+      rerender(<DataTable {...props} mobileLayout="scroll" />);
+      fireEvent.click(table.querySelector('.nx-table-sort-btn')!);
+      expect(table.querySelector('tbody tr td:nth-child(2)')?.textContent).toBe('Alpha');
+      expect(table.querySelector('tfoot:last-child td:nth-child(2)')?.textContent).toBe('Total');
+      expect(table.querySelector('tfoot td')?.textContent).toBe('8');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('extends selection in displayed group order, excluding folded rows', () => {
     const data = ['one', 'two', 'three', 'four'].map((id, i) => ({ id, group: i % 2 ? 'Y' : 'X' }));
     const { container } = render(<DataTable data={data} columns={[{ id: 'id', header: 'Name' }]} selectable groupBy="group" />);

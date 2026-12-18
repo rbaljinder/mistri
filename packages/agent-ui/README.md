@@ -151,6 +151,12 @@ Give each command a stable, unique `id`. Results group by first appearance, keep
 
 The default filter matches a substring. Set `filterMode="words"` to match every word across the label, description, group and keywords. For example, `agents handoffs` finds `{ id: 'discovery', label: 'Discovery', group: 'Agents', keywords: ['harnesses', 'handoffs'] }`.
 
+Pass `scopes={[{ id: '', label: 'All' }, { id: 'Agents', label: 'Agents' }]}` to
+filter by the item's `scope` or, by default, its `group`. The empty ID includes
+every item. The first scope starts selected. Supply `scope` and `onScopeChange`
+to control selection. Switching scopes leaves search text intact. In manual
+mode the host supplies the results for the selected scope and query.
+
 For project scopes, aliases, exact title ranking and recent destinations, let the host compute the results. Disable grouping to keep that order. Selection calls `onQueryChange('')` and asks the host to close the palette. The host can also clear the query on dismissal.
 
 ```tsx

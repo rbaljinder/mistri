@@ -601,6 +601,8 @@ export interface CommandPaletteItem {
   readonly group?: string;
   readonly shortcut?: string;
   readonly keywords?: readonly string[];
+  /** Defaults to the group name for scoped searches. */
+  readonly scope?: string;
   readonly disabled?: boolean;
 }
 
@@ -610,6 +612,11 @@ export interface CommandPaletteProps {
   /** Use manual with grouped={false} to preserve a host's ranked results. */
   readonly filterMode?: 'substring' | 'words' | 'manual';
   readonly grouped?: boolean;
+  /** Use the empty ID for an all-commands scope. Defaults to the first scope. */
+  readonly scopes?: readonly { id: string; label: string }[];
+  readonly scope?: string;
+  readonly onScopeChange?: (id: string) => void;
+  readonly scopesLabel?: string;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly items: readonly CommandPaletteItem[];
@@ -627,6 +634,10 @@ export function CommandPalette({
   onQueryChange,
   filterMode = 'substring',
   grouped = true,
+  scopes,
+  scope: controlledScope,
+  onScopeChange,
+  scopesLabel = 'Search scope',
   open,
   onOpenChange,
   items,
@@ -637,6 +648,8 @@ export function CommandPalette({
   bindHotkey = false,
   className,
 }: CommandPaletteProps) {
+  const [localScope, setLocalScope] = useState<string>();
+  const scope = scopes?.find((s) => s.id === (controlledScope ?? localScope))?.id ?? scopes?.[0]?.id;
   const [localQuery, setLocalQuery] = useState('');
   const query = controlledQuery ?? localQuery;
   const [activeId, setActiveId] = useState<string>();
@@ -692,6 +705,7 @@ export function CommandPalette({
     const terms = filterMode === 'words' ? text.split(/\s+/) : [text];
     const groups = new Map<string, CommandPaletteItem[]>();
     for (const item of items) {
+      if (scope && filterMode !== 'manual' && (item.scope ?? item.group) !== scope) continue;
       if (text && filterMode !== 'manual') {
         const hay = [item.label, item.description, item.group, ...(item.keywords ?? [])].join(' ').toLowerCase();
         if (!terms.every((term) => hay.includes(term))) continue;
@@ -702,7 +716,7 @@ export function CommandPalette({
       else groups.set(name, [item]);
     }
     return [...groups].flatMap(([group, entries]) => entries.map((item, i) => ({ item, heading: i === 0 ? group : '' })));
-  }, [items, query, filterMode, grouped]);
+  }, [items, query, filterMode, grouped, scope]);
   const enabled = useMemo(() => rows.filter((row) => !row.item.disabled), [rows]);
   const index = Math.max(
     0,
@@ -750,6 +764,8 @@ export function CommandPalette({
     if (event.key === 'Escape') {
       event.preventDefault();
       onOpenChange(false);
+    } else if (event.target instanceof globalThis.HTMLButtonElement) {
+      return;
     } else if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && enabled.length) {
       event.preventDefault();
       const next = (index + (event.key === 'ArrowDown' ? 1 : -1) + enabled.length) % enabled.length;
@@ -787,6 +803,26 @@ export function CommandPalette({
             placeholder={placeholder}
           />
         </div>
+        {scopes?.length ? (
+          <div className="aui-palette-scopes" role="group" aria-label={scopesLabel}>
+            {scopes.map(({ id, label }) => (
+              <Button
+                key={id}
+                size="sm"
+                variant={scope === id ? 'soft' : 'ghost'}
+                aria-pressed={scope === id}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => {
+                  if (controlledScope === undefined) setLocalScope(id);
+                  onScopeChange?.(id);
+                  dialog.current?.querySelector('input')?.focus({ preventScroll: true });
+                }}
+              >
+                {label}
+              </Button>
+            ))}
+          </div>
+        ) : null}
         <div ref={results} id={listId} className="aui-palette-list" role="listbox" aria-label="Commands">
           {rows.length === 0 ? (
             <EmptyState compact title={emptyTitle} />

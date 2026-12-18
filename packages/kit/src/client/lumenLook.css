@@ -539,7 +539,7 @@
     font-size: var(--text-base);
     border-bottom-color: var(--row-rule);
   }
-  :root[data-look-table='card'] .app-mode :is(td, th) {
+  :root[data-look-table='card'] .app-mode :is(td, th):where(:not(.nx-table *)) {
     padding-block: var(--space-3h);
   }
   /* The band is a row's height: at a title's, the head of a tight look stood half as tall again as its rows. */
@@ -1872,7 +1872,7 @@
     font-size: var(--text-base);
     border-bottom-color: var(--row-rule);
   }
-  :root[data-look-table='quiet'] .app-mode :is(td, th) {
+  :root[data-look-table='quiet'] .app-mode :is(td, th):where(:not(.nx-table *)) {
     padding-block: calc(var(--space-3h) - 1px);
   }
   :root[data-look-table='quiet'] .app-mode {

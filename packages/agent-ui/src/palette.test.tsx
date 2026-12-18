@@ -87,3 +87,26 @@ test('independent roots never share a list or option ID', () => {
     ids.forEach((id, i) => expect(inputs[i].closest('[role="dialog"]')?.contains(globalThis.document.getElementById(id!))).toBe(true));
   }
 });
+
+test('changing scope keeps the search query and leaves manual ranking to the host', () => {
+  const onScopeChange = vi.fn();
+  const props = {
+    ...base,
+    scopes: [
+      { id: '', label: 'All' },
+      { id: 'Delivery', label: 'Ship' },
+    ],
+    onScopeChange,
+  };
+  const { rerender } = render(<CommandPalette {...props} />);
+  const input = screen.getByRole('combobox') as HTMLInputElement;
+  fireEvent.change(input, { target: { value: 'i' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Ship' }));
+  expect(input.value).toBe('i');
+  expect(onScopeChange).toHaveBeenCalledWith('Delivery');
+  selected('Review');
+  expect(screen.getAllByRole('option')).toHaveLength(1);
+  rerender(<CommandPalette {...props} filterMode="manual" scope="Delivery" />);
+  expect(screen.getAllByRole('option')).toHaveLength(3);
+  expect(screen.getByRole('button', { name: 'Ship', pressed: true })).toBeTruthy();
+});

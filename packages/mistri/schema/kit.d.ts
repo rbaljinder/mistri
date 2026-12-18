@@ -1454,10 +1454,21 @@ export interface ScrollAreaProps {
     orientation?: 'vertical' | 'horizontal' | 'both';
     /** A cap on the region's height, as a CSS length (for example "320px"). */
     maxHeight?: string;
+    /** Show progress and paging controls while content overflows horizontally. */
+    navigation?: {
+        previousLabel: string;
+        nextLabel: string;
+        selected?: {
+            label: string;
+            ref: {
+                readonly current: HTMLElement | null;
+            };
+        };
+    };
     className?: string;
     ref?: Ref<HTMLDivElement>;
 }
-declare function DefaultScrollArea({ children, ariaLabel, orientation, maxHeight, className, ref }: ScrollAreaProps): import("react").JSX.Element;
+declare function DefaultScrollArea({ children, ariaLabel, orientation, maxHeight, navigation, className, ref }: ScrollAreaProps): import("react").JSX.Element;
 /** Bounded scroll container with custom scrollbars and keyboard-focusable overflow viewport. */
 export declare const ScrollArea: typeof DefaultScrollArea;
 /** Props for the `SplitLayout` responsive two-column catalog/filter layout with sticky side rail and optional mobile drawer. */

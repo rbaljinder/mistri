@@ -278,6 +278,13 @@ try {
       root.render(<CommandPalette open items={items} onSelect={v=>window.choice=v.id} onOpenChange={()=>{}}/>);
     }
     window.more=()=>show(long);
+    window.scoped=()=>{
+      const scopes=['All','Mission','Agents','Projects','Delivery','Knowledge'].map((label,i)=>({id:i?label:'',label}));
+      const open=()=>root.render(<><button onClick={open}>Open search</button>
+        <CommandPalette open scopes={scopes} items={long.map((item,i)=>({...item,group:i%2?'Agents':'Mission'}))}
+          onSelect={v=>window.choice=v.id} onOpenChange={()=>window.scoped()}/></>);
+      root.render(<><button onClick={open}>Open search</button></>);
+    };
     window.activations=0;
     window.card=()=>root.render(<StatCard valueFirst label="Blocked" value="17" caption="Open dependencies"
       onActivate={()=>window.activations++}/>);
@@ -286,7 +293,7 @@ try {
   });
   const input = nav.getByRole('combobox', { name: 'Search commands' });
   await input.waitFor({ timeout: 5000 });
-  async function assertActive(label) {
+  async function assertActive(label, scroll = 480) {
     assert.deepEqual(
       await input.evaluate((el) => {
         const list = el.ownerDocument.getElementById(el.getAttribute('aria-controls'));
@@ -302,7 +309,7 @@ try {
           globalThis.scrollY,
         ];
       }),
-      [true, true, 'true', label, true, 480],
+      [true, true, 'true', label, true, scroll],
     );
   }
   await assertActive('Monitor');
@@ -330,6 +337,22 @@ try {
   const figure = await nav.locator('[part="stat-figure"]').boundingBox();
   await nav.mouse.click(figure.x + 2, figure.y + 2);
   assert.equal(await nav.evaluate(() => globalThis.window.activations), 3);
+  await nav.setViewportSize({ width: 390, height: 744 });
+  await nav.evaluate(() => globalThis.window.scoped());
+  const openSearch = nav.getByRole('button', { name: 'Open search' });
+  await openSearch.click({ timeout: 5000 });
+  await input.fill('View');
+  const scopes = nav.getByRole('group', { name: 'Search scope' });
+  assert.equal(await scopes.locator('button').evaluateAll((els) => new Set(els.map((el) => el.offsetTop)).size), 2);
+  await scopes.getByRole('button', { name: 'Agents' }).press('Enter');
+  assert.equal(await input.inputValue(), 'View');
+  assert.equal(await nav.getByRole('option').count(), 20);
+  await nav.keyboard.press('ArrowUp');
+  await assertActive('View 39', await nav.evaluate(() => globalThis.scrollY));
+  assert.ok(await scopes.getByRole('button', { name: 'Agents', pressed: true }).isVisible());
+  await nav.keyboard.press('Escape');
+  await input.waitFor({ state: 'detached', timeout: 5000 });
+  assert.ok(await openSearch.evaluate((el) => el.matches(':focus')));
   // A light-DOM dashboard uses the complete UI sheet, independently of the agent scope.
   const board = await browser.newPage({ viewport: { width: 1060, height: 680 }, reducedMotion: 'reduce' });
   board.setDefaultTimeout(5000);
@@ -345,9 +368,16 @@ try {
     content: await bundle(`
     import {createRoot} from 'react-dom/client';
     import {useState} from 'react';
-    import {NavigationGroup,ProgressSummary,Badge,ButtonLink} from '@mistriwork/ui';
-    import {KanbanBoard} from '@mistriwork/ui/views.js';
+    import {NavigationGroup,ProgressSummary,Badge,ButtonLink,ScrollArea} from '@mistriwork/ui';
+    import {KanbanBoard,DataTable} from '@mistriwork/ui/views.js';
+    import {useRef} from 'react';
+    const columns=['Agent','Input','Cached input','Output','Est. spend','Rate','Context'].map((header,i)=>({
+      id:'c'+i,header,accessor:r=>r[i],mono:!!i,align:i?'right':'left',cell:i?undefined:r=><a href="#agent">{r[0]}</a>
+    }));
+    const usage={columns,density:'compact',data:[['Session validator · subagent',20800,8000,4200,'$0.14','$0.03/min','12%'],
+      ['Authorisation migration and repository verification',0,null,19,'$0.01','$0.00/min','0%']],getRowId:r=>r[0]};
     function Dashboard(){
+      const selected=useRef(null);
       const [title,setTitle]=useState('Verify project');
       return <>
         <NavigationGroup ariaLabel="Views"><ButtonLink href="/board">Board</ButtonLink><ButtonLink href="/review">Review</ButtonLink></NavigationGroup>
@@ -356,6 +386,12 @@ try {
         <KanbanBoard cardLayout="dense" cards={[{title,id:'task',priority:'high',assignee:{name:'Ada Stone'},dueDate:'Jan 12',metadata:'3 comments'}]}
           columns={[{id:'start',title:'Start'},{id:'done',title:'Done'},{id:'full',title:'Full',wipLimit:0}]}
           onTitleChangeRequest={(_,value)=>setTitle(value)}/>
+        <DataTable {...usage} ariaLabel="Usage"/>
+        <DataTable {...usage} ariaLabel="Grouped" cardLayout={{primary:'c0',columns:3,order:['c4','c5','c6']}} summary={{c0:'Total',c1:20800}}/>
+        <DataTable {...usage} ariaLabel="Compare" mobileLayout="scroll"/>
+        <ScrollArea ariaLabel="Graph" orientation="horizontal" navigation={{previousLabel:'Previous',nextLabel:'Next',selected:{label:'Locate',ref:selected}}}>
+          <div style={{width:1800}}><span ref={selected} style={{marginLeft:910}}>API-155</span></div>
+        </ScrollArea>
       </>;
     }
     createRoot(document.querySelector('main')).render(<Dashboard/>);
@@ -395,6 +431,69 @@ try {
   }
   await board.getByRole('link', { name: 'Board' }).press('End');
   assert.ok(await board.getByRole('link', { name: 'Review' }).evaluate((el) => el.matches(':focus')));
+  await board.setViewportSize({ width: 1376, height: 900 });
+  const usage = board.getByRole('table', { name: 'Usage' });
+  const agent = usage.getByRole('link').first();
+  await agent.focus();
+  for (const width of [722, 360, 722, 360]) {
+    await board.locator('main').evaluate((el, w) => (el.style.width = w + 'px'), width);
+    await board.waitForFunction(
+      (narrow) => !!globalThis.document.querySelector('[data-grouped] tbody tr')?.style.gridTemplateColumns === narrow,
+      width === 360,
+    );
+    assert.ok(await agent.evaluate((el) => el.matches(':focus')));
+    for (const name of ['Usage', 'Grouped']) {
+      assert.ok(
+        await board.getByRole('table', { name }).evaluate((table) => {
+          const panel = table.closest('main').getBoundingClientRect();
+          return [...table.querySelectorAll('tbody td,tfoot td')].every((cell) => {
+            const box = cell.getBoundingClientRect();
+            return (
+              box.left >= panel.left - 1 &&
+              box.right <= panel.right + 1 &&
+              cell.scrollWidth <= cell.clientWidth + 1 &&
+              cell.ownerDocument.getElementById(cell.headers)?.textContent === cell.dataset.label
+            );
+          });
+        }),
+        name + ' at ' + width,
+      );
+    }
+    const stacked = await board.locator('.nx-kanban-lane').evaluateAll((lanes) => lanes[1].offsetTop > lanes[0].offsetTop);
+    assert.equal(stacked, width === 360);
+  }
+  assert.ok(
+    await board.getByRole('table', { name: 'Compare' }).evaluate((el) => el.parentElement.scrollWidth > el.parentElement.clientWidth),
+  );
+  assert.ok(
+    await board
+      .getByRole('table', { name: 'Grouped' })
+      .evaluate((el) => el.tBodies[0].rows[0].offsetHeight < el.ownerDocument.querySelector('tbody tr').offsetHeight),
+  );
+  const previous = board.getByRole('button', { name: 'Previous', exact: true }),
+    next = board.getByRole('button', { name: 'Next', exact: true });
+  assert.ok(await previous.isDisabled());
+  for (let i = 0; i < 10; i++) {
+    if (await next.isDisabled()) break;
+    const previousPosition = await next.evaluate((el) => el.parentElement.textContent);
+    await next.click();
+    await board.waitForFunction(
+      (text) => globalThis.document.querySelector('[role="group"][aria-label="Graph"]').textContent !== text,
+      previousPosition,
+    );
+  }
+  await board.getByText('100%', { exact: true }).waitFor();
+  assert.ok(await next.isDisabled());
+  await previous.click();
+  await board.getByRole('button', { name: 'Locate' }).click();
+  assert.ok(
+    await board.getByText('API-155').evaluate((el) => {
+      const region = el.closest('[role="region"]').getBoundingClientRect(),
+        rect = el.getBoundingClientRect();
+      return rect.left >= region.left && rect.right <= region.right;
+    }),
+  );
+  await board.locator('main').evaluate((el) => (el.style.width = ''));
   for (const width of [390, 320]) {
     await board.setViewportSize({ width, height: 760 });
     assert.ok(
