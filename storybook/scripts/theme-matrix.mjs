@@ -8,6 +8,7 @@ const origin = process.env.STORYBOOK_URL || 'http://localhost:6006';
 const browser = await chromium.launch();
 const failures = [];
 const actions = [
+  ['applications--service-desk', 'Unlock billing access', 'Resolve ticket'],
   ['applications--crm', 'Northline Studio', 'Mark as won'],
   ['applications--inventory', 'Linen notebooks', 'Receive shipment'],
   ['applications--finance', 'Northline Studio', 'Record payment'],
@@ -15,7 +16,7 @@ const actions = [
   ['applications--employees', 'Maya Chen', 'Finish onboarding'],
   ['applications--operations', 'Loading bay sensor', 'Resolve order'],
 ];
-const stories = [...actions.map(([id]) => id), 'receivables--workspace', 'playground--example'];
+const stories = [...actions.map(([id]) => id), 'applications--analytics', 'receivables--workspace', 'playground--example'];
 const widths = [1366, 960, 390, 320];
 
 // A tap during the drawer's opening fade must reach its button. Waiting for the
