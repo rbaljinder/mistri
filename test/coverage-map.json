@@ -1160,6 +1160,11 @@
       "tests": [{ "file": "test/flows-start.test.ts" }, { "file": "test/migrate-desired.test.ts" }]
     },
     {
+      "id": "cli-flag-exact",
+      "surface": ["cli: flag --exact"],
+      "tests": [{ "file": "test/agent-setup.test.ts" }]
+    },
+    {
       "id": "cli-flag-explorer",
       "surface": ["cli: flag --explorer"],
       "tests": [{ "file": "test/api-first-class.test.ts" }]
