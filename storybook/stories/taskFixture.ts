@@ -155,7 +155,7 @@ export async function taskApp({
             priority: { tone: { high: 'bad', normal: 'neutral', low: 'neutral' } },
           },
         },
-        rep: { table: 'rep', label: 'Person', plural: 'People' },
+        rep: { table: 'rep', label: 'Person', plural: 'People', display: { name: { avatar: true } } },
       },
     },
     answer: {

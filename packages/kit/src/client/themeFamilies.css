@@ -17,6 +17,27 @@
   line-gap-override: 0%;
 }
 @layer look {
+/* Show applied filters and row identity even before the pointer enters the table. */
+:root[data-theme-style] .applist-host .applist-fields .applist-chip {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 30%, var(--line));
+}
+:root[data-theme-style] .applist-grid .grid-fit {
+  & thead th { background-color: var(--raised); }
+  & .th-label { font-weight: 600; }
+  & th[aria-sort]:not([aria-sort="none"]) { color: var(--accent-ink); }
+  & tr[data-row] > td:first-child:not(.expander-cell),
+  & tr[data-row] > .expander-cell + td { font-weight: 500; }
+  & .tone:not(.tone-figure, .tone-marked) {
+    padding-inline: var(--space-2);
+    border-radius: var(--control-radius, var(--radius));
+    background: color-mix(in srgb, currentColor 7%, transparent);
+  }
+  & .cell-edit-launch:is(:focus-visible, :hover) {
+    background: var(--surface);
+    outline-color: var(--focus);
+  }
+}
 /* Some looks already frame the whole page. Keep the inputs aligned with its title
    and leave the outer frame in charge of the available width. */
 :root:is([data-look-fields='card'], [data-look-fields='panel']) .form-page[data-presentation='page'] > form {

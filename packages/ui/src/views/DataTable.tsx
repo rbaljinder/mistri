@@ -460,7 +460,9 @@ export function DataTable<T>(props: DataTableProps<T>) {
   const headerCheckState: boolean | 'indeterminate' =
     allVisibleIds.length > 0 && selectedVisibleCount === allVisibleIds.length ? true : selectedVisibleCount > 0 ? 'indeterminate' : false;
 
+  const anchor = useRef<string | null>(null);
   const toggleAllVisible = () => {
+    anchor.current = null;
     if (headerCheckState === true) {
       const visibleSet = new Set(allVisibleIds);
       setSelectedIds(selectedIds.filter((id) => !visibleSet.has(id)));
@@ -470,12 +472,26 @@ export function DataTable<T>(props: DataTableProps<T>) {
     }
   };
 
-  const toggleOneRow = (rowId: string) => {
-    if (selectedSet.has(rowId)) {
-      setSelectedIds(selectedIds.filter((id) => id !== rowId));
-    } else {
-      setSelectedIds([...selectedIds, rowId]);
+  // Use rendered order, including sorted groups. Never cross a page or select a folded row.
+  const toggleOneRow = (rowId: string, extend = false) => {
+    const next = new Set(selectedIds);
+    const remove = next.has(rowId);
+    const toggle = (id: string) => (remove ? next.delete(id) : next.add(id));
+    if (extend && anchor.current !== null) {
+      const order = groupedSections
+        ? groupedSections.flatMap(({ groupKey, entries }) => (collapsedGroups.has(groupKey) ? [] : entries.map((r) => r.id)))
+        : allVisibleIds;
+      const start = order.indexOf(anchor.current);
+      const end = order.indexOf(rowId);
+      if (start >= 0 && end >= 0) {
+        order.slice(Math.min(start, end), Math.max(start, end) + 1).forEach(toggle);
+        setSelectedIds([...next]);
+        return;
+      }
     }
+    anchor.current = rowId;
+    toggle(rowId);
+    setSelectedIds([...next]);
   };
 
   /* The rows a bulk action is handed, one for each selected id the table has ever been shown. Under server paging
@@ -531,6 +547,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
     const before = lastData.current;
     lastData.current = data;
     if (!idsArePositional || sameRows(before, data)) return;
+    anchor.current = null;
     if (selectedIds.length > 0) setSelectedIds([]);
     setLocalEdits((prev) => (Object.keys(prev).length === 0 ? prev : {}));
     // Only a change of the rows is the occasion; the selection is read as it stands then.
@@ -691,7 +708,22 @@ export function DataTable<T>(props: DataTableProps<T>) {
           )}
 
           {selectable && (
-            <td className="nx-table-cell nx-table-cell-check" onClick={(e) => e.stopPropagation()}>
+            <td
+              className="nx-table-cell nx-table-cell-check"
+              onClick={(e) => e.stopPropagation()}
+              onClickCapture={(event) => {
+                if (!event.shiftKey || event.target === event.currentTarget) return;
+                event.preventDefault();
+                event.stopPropagation();
+                toggleOneRow(rowId, true);
+              }}
+              onKeyDownCapture={(event) => {
+                if (!event.shiftKey || event.key !== ' ') return;
+                event.preventDefault();
+                event.stopPropagation();
+                if (!event.repeat) toggleOneRow(rowId, true);
+              }}
+            >
               <Checkbox
                 checked={isSelected}
                 onCheckedChange={() => toggleOneRow(rowId)}
@@ -1161,7 +1193,10 @@ export function DataTable<T>(props: DataTableProps<T>) {
             <button
               type="button"
               className="nx-table-bulk-clear"
-              onClick={() => setSelectedIds([])}
+              onClick={() => {
+                anchor.current = null;
+                setSelectedIds([]);
+              }}
               aria-label={words?.clearSelection ?? 'Clear selection'}
             >
               <Icon name="x" size={12} weight="bold" />

@@ -10,6 +10,23 @@ afterEach(() => {
 });
 
 describe('Wave 4 @mistriwork/ui extended views', () => {
+  it('extends selection in displayed group order, excluding folded rows', () => {
+    const data = ['one', 'two', 'three', 'four'].map((id, i) => ({ id, group: i % 2 ? 'Y' : 'X' }));
+    const { container } = render(<DataTable data={data} columns={[{ id: 'id', header: 'Name' }]} selectable groupBy="group" />);
+    const boxes = () => [...container.querySelectorAll<HTMLElement>('tbody [role=checkbox]')];
+    const checked = () => boxes().map((el) => el.getAttribute('aria-checked') === 'true');
+    fireEvent.click(boxes()[0]);
+    fireEvent.click(boxes()[2], { shiftKey: true });
+    expect(checked()).toEqual([true, true, true, false]);
+    fireEvent.keyDown(boxes()[1], { key: ' ', shiftKey: true });
+    expect(checked()).toEqual([false, false, true, false]);
+    fireEvent.click(container.querySelector('.nx-table-group-btn')!);
+    fireEvent.click(boxes()[1], { shiftKey: true });
+    expect(checked()).toEqual([true, true]);
+    fireEvent.click(container.querySelector('.nx-table-group-btn')!);
+    expect(checked()).toEqual([false, false, true, true]);
+  });
+
   it('keeps translated sorting and selection available on cards while scrolling tables retain their header', () => {
     vi.stubGlobal('matchMedia', () => ({ matches: true }));
     try {
