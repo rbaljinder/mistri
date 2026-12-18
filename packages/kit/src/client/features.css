@@ -127,11 +127,12 @@ body.app-mode .page-edit { font-family: var(--sans); }
   padding-inline: var(--space-1h); border-radius: var(--radius); background: var(--raised);
   color: var(--ink-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums;
 }
+.tab-count:empty { visibility: hidden; }
 .tab-count::before, .tab-count > span { grid-area: 1 / 1; }
 .tab-count::before { content: '00' / ''; visibility: hidden; }
 /* Preserve the selected tab's foreground on themes with a solid fill. */
 :is(.page-tab, .tab):is([aria-selected="true"], [aria-pressed="true"]) .tab-count {
-  color: inherit; background: color-mix(in srgb, currentColor 10%, transparent);
+  color: inherit; background: transparent; outline: 1px solid color-mix(in srgb, currentColor 28%, transparent);
 }
 /* Quick filters: the list's key vocabularies as one-click conditions. */
 .applist-quick {
