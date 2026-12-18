@@ -22,7 +22,7 @@
     pointer-events: auto;
     padding: var(--space-2) var(--space-2h) var(--space-2) var(--space-4h);
     border: 1px solid color-mix(in srgb, var(--float-ink) 14%, var(--float-ground));
-    border-radius: 999px;
+    border-radius: var(--radius-pop, var(--radius));
     background: var(--float-ground);
     color: var(--float-ink);
     box-shadow: var(--shadow-panel);
@@ -38,7 +38,8 @@
     display: flex;
     align-items: center;
     gap: var(--space-1h);
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
+    justify-content: center;
   }
 
   .grid-select-bar .queue-count {
@@ -68,13 +69,30 @@
     min-height: var(--control-h-sm);
     padding: var(--space-1h) var(--space-3);
     border: 1px solid transparent;
-    border-radius: 999px;
+    border-radius: var(--control-radius, var(--radius));
     background: transparent;
     color: color-mix(in srgb, var(--float-ink) 92%, var(--float-ground));
     font: 500 var(--text-sm)/1.2 var(--sans);
-    white-space: nowrap;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
+  .grid-select-bar .queue-bulk button.ghost:not(.queue-clear) {
+    background: color-mix(in srgb, var(--float-ink) 14%, transparent);
+    border-color: var(--line);
+  }
+  .grid-select-bar .queue-bulk button.ghost:focus-visible {
+    outline: var(--focus-width) solid var(--float-ink);
+    outline-offset: var(--space-1);
+  }
+  .grid-select-bar .queue-bulk button.ghost:active:not(:disabled) {
+    background: var(--float-ink);
+    color: var(--float-ground);
+  }
+  @media (pointer: coarse) {
+    .grid-select-bar .queue-bulk button.ghost { min-height: calc(44px / var(--density-zoom, 1)); }
+  }
   .grid-select-bar .queue-bulk button.queue-clear {
     position: relative;
     margin-inline-start: var(--space-1);
@@ -122,12 +140,12 @@
   }
 
   @media (hover: hover) {
-    .grid-select-bar .queue-bulk button.ghost:hover:not(:disabled) {
-      background: color-mix(in srgb, var(--float-ink) 14%, var(--float-ground));
+    .grid-select-bar .queue-bulk button.ghost:hover:not(:disabled, :active) {
+      background: color-mix(in srgb, var(--float-ink) 23%, var(--float-ground));
       color: var(--float-ink);
     }
 
-    .grid-select-bar .queue-bulk button.queue-clear:hover:not(:disabled) {
+    .grid-select-bar .queue-bulk button.queue-clear:hover:not(:disabled, :active) {
       color: var(--float-ink);
     }
   }

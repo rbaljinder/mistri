@@ -1699,9 +1699,15 @@
     border: 1px solid var(--line);
     border-radius: var(--radius);
     background: var(--surface);
-    transition: border-color var(--t-hover) var(--ease-out);
   }
-  
+  @media (prefers-reduced-motion: no-preference) {
+    .cards-card {
+      transition: border-color var(--t-hover) var(--ease-out), box-shadow var(--t-hover) var(--ease-out);
+    }
+    .cards-card:has(.cards-open:active) {
+      box-shadow: inset 0 0 0 var(--space-1) var(--accent);
+    }
+  }
   .cards-media {
     position: relative;
     aspect-ratio: var(--cards-aspect, 4 / 3);
