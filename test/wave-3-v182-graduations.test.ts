@@ -1085,7 +1085,7 @@ describe('Goal 3 — Second-App domain proof (Clinical Lab Triage) & graduation 
       assert.ok(key in pkg.exports, `packages/mistri/package.json must export ${key}`);
     }
 
-    // Verify our second-App Clinical Triage control kit freezes with 56/56 slots and zero uiKitProblems
+    // Verify our second-App Clinical Triage control kit freezes with 58/58 slots and zero uiKitProblems
     assert.equal(Object.isFrozen(clinicUiKit), true);
     assert.deepEqual(uiKitProblems(clinicUiKit), []);
     assert.equal(Object.keys(clinicUiKit).length, SLOT_NAMES.length);
@@ -1095,7 +1095,7 @@ describe('Goal 3 — Second-App domain proof (Clinical Lab Triage) & graduation 
 /* Run the full `@mistriwork/ui/conformance` suite against the second-App Clinical Triage uiKit. */
 uiKitConformance(clinicUiKit, test);
 
-test('Goal 3 — Clinical Triage second-App uiKit conformance exercised all 56 slots', () => {
+test('Goal 3 — Clinical Triage second-App uiKit conformance exercised all 58 slots', () => {
   assert.ok(clinicInvokedSlots.has('Button'));
   assert.ok(clinicInvokedSlots.has('Badge'));
   assert.ok(clinicInvokedSlots.has('TextField'));

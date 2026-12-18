@@ -36,9 +36,42 @@
 .mistri-icon { display: inline-block; flex: none; vertical-align: middle; }
 
 @layer m-components {
+  [data-slot='navigation-group'], [data-slot='progress-summary'] {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--m-space-3);
+  }
+  [part='progress-value'] { flex: 1 1 12rem; min-width: 0; }
+
+  /* Stretch the native action across the card while keeping block markup outside the button. */
+  [data-slot='stat-card'][data-action] {
+    position: relative;
+    & [part='stat-action'] {
+      background: none;
+      border: 0;
+      padding: 0;
+      color: inherit;
+      font: inherit;
+      letter-spacing: inherit;
+      text-transform: inherit;
+      text-align: inherit;
+      cursor: pointer;
+      &::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+      }
+      &:focus-visible::after {
+        outline: 2px solid var(--m-ink);
+        outline-offset: -2px;
+      }
+    }
+  }
+
   /* Semantic dot-pill Badge (`<Badge tone="..." dot>`): crisp 6px indicator matching tone ink. */
   :is([data-slot='badge'], .nx-badge)[data-dot='true'] {
-    gap: var(--m-space-2h);
+    gap: var(--m-badge-gap, var(--m-space-2h));
     border-radius: var(--m-radius-pill, var(--pill-radius, 999px));
 
     &::before {

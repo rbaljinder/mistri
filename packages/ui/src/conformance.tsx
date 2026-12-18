@@ -43,6 +43,7 @@ import { TextArea } from './TextArea.js';
 import { MaskedField, MoneyField, TextField, ValidMark } from './TextField.js';
 import { Tooltip } from './Tooltip.js';
 import { Typeahead } from './Typeahead.js';
+import { NavigationGroup, ProgressSummary } from './NavigationGroup.js';
 import { Chip } from './primitives/actions.js';
 import { EmptyState } from './primitives/feedbackStatic.js';
 import { Meter } from './primitives/meter.js';
@@ -964,6 +965,19 @@ export function uiKitConformance(kit: UiKit, test: ConformanceTest): void {
       all('region').find((one) => nameOf(one) === 'Recent payments') ?? all('group').find((one) => nameOf(one) === 'Recent payments');
     check(scroller, 'ScrollArea: nothing under its name is drawn');
     check(scroller.textContent?.includes('Payment one'), 'ScrollArea: what it holds is not inside it');
+  });
+
+  it('navigation and progress keep destinations and empty states visible', async (mount) => {
+    await mount(
+      <>
+        <NavigationGroup ariaLabel="Views">
+          <a href="/projects">Project list</a>
+        </NavigationGroup>
+        <ProgressSummary status="Clear" value={0} max={0} label="Tasks" empty="Nothing scheduled" />
+      </>,
+    );
+    showsText('Project list', 'NavigationGroup');
+    showsText('Nothing scheduled', 'ProgressSummary');
   });
 
   it('agent controls keep their status, usage, filter and empty labels', async (mount) => {

@@ -72,11 +72,11 @@ function DefaultBadge({
       className={cx('nx-badge', className)}
     >
       {icon ? (
-        <span className="nx-badge-icon" aria-hidden="true">
+        <span part="badge-icon" className="nx-badge-icon" aria-hidden="true">
           {icon}
         </span>
       ) : null}
-      <span>{children}</span>
+      <span part="badge-label">{children}</span>
       {onRemove ? (
         <button type="button" className="nx-badge-remove" aria-label={removeLabel} onClick={onRemove}>
           <svg

@@ -144,3 +144,26 @@ export function PierreWorkbench({ children }: { children: React.ReactNode }) {
 ```
 
 Every `<CodeSurface>`, `<DiffSurface>`, and `<FileTree>` inside the provider upgrades automatically to Pierre's Shiki viewer, virtualized split/unified diff, lazy `@pierre/diffs/edit` editor (`editable`), "Add to chat" selection action (`onAddToChat`), and `@pierre/trees` explorer.
+
+## Search and navigate a workspace
+
+Give each command a stable, unique `id`. Results group by first appearance, keeping input order inside each group. Up and Down wrap in display order, skip disabled rows and keep the highlighted result in view. Enter chooses that result unless text composition is in progress. The search input keeps focus and exposes the selected option through `aria-activedescendant`. If an async refresh inserts rows, the palette keeps the active ID while it remains eligible.
+
+The default filter matches a substring. Set `filterMode="words"` to match every word across the label, description, group and keywords. For example, `agents handoffs` finds `{ id: 'discovery', label: 'Discovery', group: 'Agents', keywords: ['harnesses', 'handoffs'] }`.
+
+For project scopes, aliases, exact title ranking and recent destinations, let the host compute the results. Disable grouping to keep that order. Selection calls `onQueryChange('')` and asks the host to close the palette. The host can also clear the query on dismissal.
+
+```tsx
+<CommandPalette
+  open={open}
+  onOpenChange={setOpen}
+  query={query}
+  onQueryChange={setQuery}
+  items={rankViews(project, query, recent)}
+  filterMode="manual"
+  grouped={false}
+  onSelect={item => navigate(item.id)}
+/>
+```
+
+When embedding multiple roots, give only the current workspace the global shortcut or handle it at the shell. For server-rendered roots supply a distinct React `identifierPrefix` per root and reuse it during hydration.

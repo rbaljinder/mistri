@@ -261,6 +261,75 @@ try {
   assert.ok(await editor.evaluate((el) => el.matches(':focus')));
   assert.equal(await editor.inputValue(), 'Keep this draft');
   assert.equal(await page.getByRole('button', { name: 'Review' }).isDisabled(), true);
+  const nav = await browser.newPage({ viewport: { width: 900, height: 680 } });
+  nav.on('pageerror', (e) => errors.push(e.message));
+  await nav.setContent('<main data-agent-ui style="min-height:3000px"></main>');
+  await nav.addStyleTag({ content: css });
+  await nav.evaluate(() => globalThis.scrollTo(0, 480));
+  await nav.addScriptTag({
+    content: await bundle(`
+    import {createRoot} from 'react-dom/client';
+    import {CommandPalette} from '@mistriwork/agent-ui';
+    import {StatCard} from '@mistriwork/ui';
+    const root=createRoot(document.querySelector('main'));
+    const short=[{id:'monitor',label:'Monitor',group:'Agents'},{id:'review',label:'Review',group:'Delivery'},{id:'discovery',label:'Discovery',group:'Agents'}];
+    const long=Array.from({length:40},(_,i)=>({id:String(i),label:'View '+i}));
+    function show(items){
+      root.render(<CommandPalette open items={items} onSelect={v=>window.choice=v.id} onOpenChange={()=>{}}/>);
+    }
+    window.more=()=>show(long);
+    window.activations=0;
+    window.card=()=>root.render(<StatCard valueFirst label="Blocked" value="17" caption="Open dependencies"
+      onActivate={()=>window.activations++}/>);
+    show(short);
+  `),
+  });
+  const input = nav.getByRole('combobox', { name: 'Search commands' });
+  await input.waitFor({ timeout: 5000 });
+  async function assertActive(label) {
+    assert.deepEqual(
+      await input.evaluate((el) => {
+        const list = el.ownerDocument.getElementById(el.getAttribute('aria-controls'));
+        const row = el.ownerDocument.getElementById(el.getAttribute('aria-activedescendant'));
+        const bounds = list.getBoundingClientRect(),
+          rect = row.getBoundingClientRect();
+        return [
+          el.matches(':focus'),
+          list.contains(row),
+          row.getAttribute('aria-selected'),
+          row.textContent,
+          rect.top >= bounds.top && rect.bottom <= bounds.bottom,
+          globalThis.scrollY,
+        ];
+      }),
+      [true, true, 'true', label, true, 480],
+    );
+  }
+  await assertActive('Monitor');
+  await nav.keyboard.press('ArrowDown');
+  await assertActive('Discovery');
+  await input.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
+  assert.equal(await nav.evaluate(() => globalThis.window.choice), undefined);
+  await nav.keyboard.press('Enter');
+  assert.equal(await nav.evaluate(() => globalThis.window.choice), 'discovery');
+  await nav.evaluate(() => globalThis.window.more());
+  await nav.getByText('View 39').waitFor({ state: 'attached', timeout: 5000 });
+  for (let i = 0; i < 30; i++) await nav.keyboard.press('ArrowDown');
+  await assertActive('View 30');
+  for (let i = 30; i < 40; i++) await nav.keyboard.press('ArrowDown');
+  await assertActive('View 0');
+  await nav.keyboard.press('ArrowUp');
+  await assertActive('View 39');
+  await input.fill('absent');
+  assert.equal(await input.getAttribute('aria-activedescendant'), null);
+  await nav.evaluate(() => globalThis.window.card());
+  const action = nav.getByRole('button', { name: 'Blocked', exact: true });
+  await action.focus({ timeout: 5000 });
+  await action.press('Enter');
+  await action.press('Space');
+  const figure = await nav.locator('[part="stat-figure"]').boundingBox();
+  await nav.mouse.click(figure.x + 2, figure.y + 2);
+  assert.equal(await nav.evaluate(() => globalThis.window.activations), 3);
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

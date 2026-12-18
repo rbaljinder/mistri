@@ -185,4 +185,36 @@ export function UsageCard() {
 }
 ```
 
-Load `@mistriwork/ui/style.css` once in the host. This entry only needs the card import. The production check in `scripts/agent-ui-smoke.mjs --built` bundles the example with esbuild, automatic JSX, minification and ESM output. The measured JS was 50,725 bytes and 20,157 bytes gzipped, excluding React, React DOM and styles. The host's fonts, data and other panels are outside that measurement.
+Load `@mistriwork/ui/style.css` once in the host. This entry only needs the card import. The production check in `scripts/agent-ui-smoke.mjs --built` bundles the example with esbuild, automatic JSX, minification and ESM output. The measured JS was 51,142 bytes and 20,302 bytes gzipped, excluding React, React DOM and styles. The host's fonts, data and other panels are outside that measurement.
+
+## Project navigation and health
+
+Keep a named navigation landmark for each independent row. Use links for destinations so people can copy a URL or open it in a new tab. Use `NavigationGroup` from `@mistriwork/ui` for Left, Right, Home and End within a row. Arrows follow the reading direction and skip unavailable buttons. Tab and normal link activation still work. Keep global shortcuts and recent destinations in the host.
+
+```tsx
+<NavigationGroup ariaLabel="Project views">
+  {views.map(view => <ButtonLink key={view.href} href={view.href}
+    aria-current={view.href === current ? 'page' : undefined}>{view.title}</ButtonLink>)}
+</NavigationGroup>
+```
+
+Use a wrapping header so status and links stay together on a phone. When no tasks are scheduled, show the empty state in words and omit the progress bar. For a local action, the native button in the card uses its label as the name and its figure and caption as the description. Enter and Space work without extra keyboard handlers. Avoid nesting controls in an actionable card. A valid `href` takes precedence over `onActivate`.
+
+```tsx
+<ProgressSummary
+  status={<Badge tone={blocked ? 'warning' : 'good'} dot>{blocked ? 'Blocked' : 'Clear'}</Badge>}
+  value={done} max={total} label={`${done} of ${total} complete`} empty="No tasks scheduled"
+  actions={<><ButtonLink href="./blocked">Blocked work</ButtonLink><ButtonLink href="./review">Review</ButtonLink></>}
+/>
+<StatCard label="Blocked" value={blocked} caption="Open dependencies"
+  valueFirst onActivate={() => showPanel('dependencies')} />
+<Badge className="ticket-state" dot tone="info">{localizedState}</Badge>
+```
+
+Omit `valueFirst` for label-first order. The parts `stat-label`, `stat-figure` and `stat-caption` accept local typography. Use `--m-badge-gap` for chip icon and dot spacing. In a fixed-layout table, allow the label to wrap while the icon keeps its width. Shadow hosts can use `::part(badge-label)` and `::part(badge-icon)`.
+
+```css
+.ticket-state { --m-badge-gap: .25rem; max-width: 100%; height: auto; min-height: 1.375rem; }
+.ticket-state [part="badge-icon"] { flex: none; }
+.ticket-state [part="badge-label"] { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+```

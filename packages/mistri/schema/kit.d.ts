@@ -448,6 +448,12 @@ export interface TextFieldProps extends FieldFrame {
     valid?: boolean;
     /** A picture for the mark in place of the drawn check. */
     validIcon?: ReactNode;
+    /** For editable pickers where the host supplies the listbox and handles the keys. */
+    combobox?: {
+        controls: string;
+        expanded: boolean;
+        activeDescendant?: string;
+    };
     type?: 'text' | 'email' | 'tel' | 'url';
     inputMode?: 'text' | 'email' | 'tel' | 'numeric' | 'decimal' | 'url';
     autoComplete?: string;
@@ -1738,6 +1744,10 @@ export interface StatCardDelta {
 export interface StatCardProps extends CleanElementProps<'div', 'children' | 'ref'> {
     label: ReactNode;
     value: ReactNode;
+    /** Place the metric before its label in both reading and visual order. */
+    valueFirst?: boolean;
+    /** Local action via a native button. A safe href takes precedence. */
+    onActivate?: () => void;
     /** Optional secondary figure shown beside `value` (for example, `"/ $50"`). */
     secondaryValue?: ReactNode;
     /** Period-over-period delta descriptor or compact formatted delta string (for example, `"+12.4%"`). */
@@ -1761,7 +1771,7 @@ export interface StatCardProps extends CleanElementProps<'div', 'children' | 're
     className?: string;
     ref?: Ref<HTMLElement>;
 }
-declare function DefaultStatCard({ label, value, secondaryValue, delta, deltaTone, percent, caption, trend, sparkline, formatValue, hint, icon, href, locale, ariaLabel, className, ref, ...props }: StatCardProps): import("react").JSX.Element;
+declare function DefaultStatCard({ label, value, valueFirst, onActivate, secondaryValue, delta, deltaTone, percent, caption, trend, sparkline, formatValue, hint, icon, href, locale, ariaLabel, className, ref, ...props }: StatCardProps): import("react").JSX.Element;
 /** KPI metric figure with optional secondary figure, delta pill, progress meter, caption, and inline trend sparkline. */
 export declare const StatCard: typeof DefaultStatCard;
 /** Props for the `KpiStrip` responsive metric card strip. */
@@ -2024,13 +2034,33 @@ export interface LineItemsEditorProps<TRow extends LineItemRow = LineItemRow> ex
 }
 /** Sortable repeating line-items grid with live row amounts, tax, and currency totals. */
 export declare function LineItemsEditor<TRow extends LineItemRow = LineItemRow>(props: LineItemsEditorProps<TRow>): React.JSX.Element;
+interface NavigationGroupProps {
+    ariaLabel: string;
+    children: ReactNode;
+    className?: string;
+}
+/** A named row of links and buttons. Arrow keys move focus without activating a destination. */
+declare function DefaultNavigationGroup({ ariaLabel, children, className }: NavigationGroupProps): import("react").JSX.Element;
+interface ProgressSummaryProps {
+    status: ReactNode;
+    value: number;
+    max: number;
+    label: string;
+    empty: ReactNode;
+    actions?: ReactNode;
+    className?: string;
+}
+/** A wrapping status row. For an empty range the host supplies a message instead of a progress indicator. */
+declare function DefaultProgressSummary({ status, value, max, label, empty, actions, className }: ProgressSummaryProps): import("react").JSX.Element;
+declare const NavigationGroup: typeof DefaultNavigationGroup;
+declare const ProgressSummary: typeof DefaultProgressSummary;
 /**
  * The slots a control kit may fill and the rules a kit is held to before it draws (UiKit.tsx, Preview), in a module
  * with no React and no primitive in it: an App's load and `mistri check` judge a kit with these on the server, where
  * an App's own typecheck follows the import and has no JSX to read a primitive's module with.
  */
 /** Every slot a kit may fill, in the order the docs list them. */
-declare const SLOT_NAMES: readonly ['Button', 'ButtonLink', 'TextField', 'MaskedField', 'MoneyField', 'SensitiveField', 'Select', 'MultiSelect', 'Dropdown', 'MultiDropdown', 'Typeahead', 'DateField', 'Checkbox', 'YesNo', 'ChoiceCards', 'CheckCards', 'Consent', 'Switch', 'Slider', 'Modal', 'Drawer', 'Popover', 'Tooltip', 'DropMenu', 'DropGroup', 'DropItem', 'DropSeparator', 'Tabs', 'Pagination', 'Avatar', 'Field', 'TextArea', 'FileField', 'ValidMark', 'HelpTip', 'ProgressBar', 'StepHeader', 'ActionBar', 'Columns', 'ReviewList', 'Badge', 'PhotoTiles', 'IconRows', 'Carousel', 'Resizable', 'ScrollArea', 'CopyField', 'StatCard', 'KpiStrip', 'Stepper', 'FileDropzone', 'Chip', 'Meter', 'StatusDot', 'EmptyState', 'SegmentedControl'];
+declare const SLOT_NAMES: readonly ['Button', 'ButtonLink', 'TextField', 'MaskedField', 'MoneyField', 'SensitiveField', 'Select', 'MultiSelect', 'Dropdown', 'MultiDropdown', 'Typeahead', 'DateField', 'Checkbox', 'YesNo', 'ChoiceCards', 'CheckCards', 'Consent', 'Switch', 'Slider', 'Modal', 'Drawer', 'Popover', 'Tooltip', 'DropMenu', 'DropGroup', 'DropItem', 'DropSeparator', 'Tabs', 'Pagination', 'Avatar', 'Field', 'TextArea', 'FileField', 'ValidMark', 'HelpTip', 'ProgressBar', 'StepHeader', 'ActionBar', 'Columns', 'ReviewList', 'Badge', 'PhotoTiles', 'IconRows', 'Carousel', 'Resizable', 'ScrollArea', 'CopyField', 'StatCard', 'KpiStrip', 'Stepper', 'FileDropzone', 'Chip', 'Meter', 'StatusDot', 'EmptyState', 'SegmentedControl', 'NavigationGroup', 'ProgressSummary'];
 export type SlotName = (typeof SLOT_NAMES)[number];
 /**
  * A control kit (Preview): another drawing of the primitives here, slot by slot. Every slotted primitive reads the
@@ -2112,6 +2142,8 @@ export interface UiKitSlots {
     KpiStrip: Slot<typeof KpiStrip>;
     Stepper: Slot<typeof Stepper>;
     FileDropzone: Slot<typeof FileDropzone>;
+    NavigationGroup: Slot<typeof NavigationGroup>;
+    ProgressSummary: Slot<typeof ProgressSummary>;
     Chip: Slot<typeof Chip>;
     Meter: Slot<typeof Meter>;
     StatusDot: Slot<typeof StatusDot>;

@@ -103,7 +103,7 @@ describe('Workbench shell primitives', () => {
       />,
     );
 
-    const input = screen.getByRole('textbox', { name: 'Search commands' });
+    const input = screen.getByRole('combobox', { name: 'Search commands' });
     fireEvent.change(input, { target: { value: 'race' } });
     expect(screen.queryByText('Open diff view')).toBeNull();
     expect(screen.getByText('Start race run')).toBeTruthy();

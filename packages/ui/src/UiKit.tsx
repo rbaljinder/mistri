@@ -40,6 +40,7 @@ import type { TextArea } from './TextArea.js';
 import type { MaskedField, MoneyField, TextField, ValidMark } from './TextField.js';
 import type { Tooltip } from './Tooltip.js';
 import type { TypeaheadProps } from './Typeahead.js';
+import type { NavigationGroup, ProgressSummary } from './NavigationGroup.js';
 import type { Chip } from './primitives/actions.js';
 import type { Meter } from './primitives/meter.js';
 import type { EmptyState } from './primitives/feedbackStatic.js';
@@ -123,6 +124,8 @@ export interface UiKitSlots {
   KpiStrip: Slot<typeof KpiStrip>;
   Stepper: Slot<typeof Stepper>;
   FileDropzone: Slot<typeof FileDropzone>;
+  NavigationGroup: Slot<typeof NavigationGroup>;
+  ProgressSummary: Slot<typeof ProgressSummary>;
   Chip: Slot<typeof Chip>;
   Meter: Slot<typeof Meter>;
   StatusDot: Slot<typeof StatusDot>;

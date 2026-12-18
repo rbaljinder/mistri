@@ -14,6 +14,11 @@ import { Resizable } from './Resizable.js';
 import { ScrollArea } from './ScrollArea.js';
 import { Tooltip } from './Tooltip.js';
 import {
+  Badge,
+  ButtonLink,
+  Button,
+  NavigationGroup,
+  ProgressSummary,
   CopyField,
   FileDropzone,
   KpiStrip,
@@ -658,4 +663,88 @@ test('FileDropzone renders accept format badges, filename readout, drag-over hig
   fireEvent.change(input, { target: { files: [file] } });
   expect(onFiles).toHaveBeenCalledTimes(1);
   expect(onFiles.mock.calls[0]?.[0]?.[0]?.name).toBe('report.csv');
+});
+
+test('local metrics expose the figure and caption to a native action, keeping links intact', async () => {
+  const onActivate = vi.fn();
+  const { container } = render(
+    <>
+      <StatCard valueFirst label="Blocked" value={17} caption="Open dependencies" onActivate={onActivate} />
+      <StatCard label="Due" value={5} href="/due" onActivate={onActivate} aria-describedby="help" />
+      <span id="help">Details</span>
+      <Badge dot tone="warning" icon={<span>!</span>}>
+        Waiting for review
+      </Badge>
+    </>,
+  );
+  const action = screen.getByRole('button', { name: 'Blocked' });
+  expect(action).toHaveAccessibleDescription('17 Open dependencies');
+  const user = userEvent.setup();
+  await user.tab();
+  expect(action).toHaveFocus();
+  await user.keyboard('{Enter} ');
+  expect(onActivate).toHaveBeenCalledTimes(2);
+  const link = screen.getByRole('link', { name: /Due/ });
+  expect(link).toHaveAccessibleDescription('Details');
+  const order = (el: Element) => Array.from(el.querySelectorAll('[part]'), (node) => node.getAttribute('part'));
+  expect(order(container.querySelector('[data-slot="stat-card"]')!)).toEqual(['stat-figure', 'stat-label', 'stat-action', 'stat-caption']);
+  expect(order(link)).toEqual(['stat-label', 'stat-figure']);
+  expect(order(container.querySelector('[data-slot="badge"]')!)).toEqual(['badge-icon', 'badge-label']);
+});
+
+test('navigation keys stay within the row, skipping unavailable destinations without activating them', () => {
+  const press = vi.fn();
+  render(
+    <>
+      <NavigationGroup ariaLabel="Main">
+        <ButtonLink href="/projects" aria-current="page">
+          Projects
+        </ButtonLink>
+        <Button disabled>Unavailable</Button>
+        <button type="button" hidden>
+          Hidden
+        </button>
+        <Button onClick={press}>Recent</Button>
+      </NavigationGroup>
+      <NavigationGroup ariaLabel="Section">
+        <ButtonLink href="/board">Board</ButtonLink>
+      </NavigationGroup>
+    </>,
+  );
+  const first = screen.getByRole('link', { name: 'Projects' }),
+    last = screen.getByRole('button', { name: 'Recent' });
+  first.focus();
+  for (const [key, expected] of [
+    ['ArrowRight', last],
+    ['ArrowRight', first],
+    ['ArrowLeft', last],
+    ['Home', first],
+    ['End', last],
+  ] as const) {
+    fireEvent.keyDown(globalThis.document.activeElement!, { key });
+    expect(expected).toHaveFocus();
+  }
+  fireEvent.keyDown(last, { key: 'Home', ctrlKey: true });
+  expect(last).toHaveFocus();
+  expect(press).not.toHaveBeenCalled();
+  expect(first).toHaveAttribute('aria-current', 'page');
+});
+
+test('a project with no scheduled work keeps its status and actions without a misleading bar', () => {
+  const props = {
+    label: 'Tasks',
+    status: (
+      <Badge dot tone="good">
+        Clear
+      </Badge>
+    ),
+    empty: 'No tasks',
+    actions: <ButtonLink href="/work">Work</ButtonLink>,
+  };
+  const { rerender } = render(<ProgressSummary {...props} max={0} value={0} />);
+  expect(screen.queryByRole('progressbar')).toBeNull();
+  expect(screen.getByText('No tasks')).toBeVisible();
+  expect(screen.getByRole('link')).toHaveAttribute('href', '/work');
+  rerender(<ProgressSummary {...props} max={4} value={2} />);
+  expect(screen.getByRole('progressbar', { name: 'Tasks' })).toBeVisible();
 });
