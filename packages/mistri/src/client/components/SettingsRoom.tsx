@@ -19,20 +19,10 @@ import { say } from '../copy/account/components/AccountProfile.js';
 import { say as words } from '../copy/account/components/SettingsRoom.js';
 import './SettingsRoom.css';
 
-function Section({
-  title,
-  about,
-  children,
-  at,
-}: {
-  title: string;
-  about: string;
-  children: ReactNode;
-  at?: (node: HTMLElement | null) => void;
-}) {
+function Section({ title, about, children }: { title: string; about: string; children: ReactNode }) {
   const id = useId();
   return (
-    <section className="settings-section" aria-labelledby={id} ref={at}>
+    <section className="settings-section" aria-labelledby={id}>
       <div className="settings-about">
         <h2 id={id}>{title}</h2>
         <p>{about}</p>
@@ -49,11 +39,14 @@ export function SettingsRoom({ section }: { section?: string }) {
   const identity = useSyncExternalStore(subscribeSessionIdentity, sessionIdentity);
   const profile = identity.mode === 'authenticated' && profileIsOffered();
   const person = personFacing();
-  const preferences = useRef<HTMLElement | null>(null);
+  const preferences = useRef<HTMLDivElement>(null);
   /* Opened at its preferences, the page shows them: on a short screen the profile would fill it. The profile is
      first, so opening at it needs no move, and its name takes the focus as it does in the dialog. */
   useEffect(() => {
-    if (section === 'preferences' && profile) preferences.current?.scrollIntoView({ block: 'start' });
+    if (section === 'preferences' && profile) {
+      preferences.current?.focus({ preventScroll: true });
+      preferences.current?.scrollIntoView({ block: 'start' });
+    }
   }, [section, profile]);
   /* The pane bar's trail reads the menu's current row, and this room has none: it says its own name there while
      it stands (sidebarShell.js hears it). */
@@ -78,14 +71,7 @@ export function SettingsRoom({ section }: { section?: string }) {
         </Section>
       )}
       {/* One region by the dialog's name: the reader's preferences are these two sections, wherever they are met. */}
-      <div
-        className="settings-group"
-        role="region"
-        aria-label={message('preferences.title')}
-        ref={(node) => {
-          preferences.current = node;
-        }}
-      >
+      <div className="settings-group" role="region" aria-label={message('preferences.title')} tabIndex={-1} ref={preferences}>
         {/* The look is the App owner's, and how lists are drawn is the office's: the App's own public keeps their
             language alone (audience.ts). */}
         {!person && (
