@@ -88,8 +88,13 @@ for (const [where, size] of [
       }
       const tabs = strip.locator('[role="tab"]');
       const count = await tabs.count();
+      // Selecting through More hands focus to the newly visible tab, including when the menu closes.
+      await strip.locator('.page-tab-more button').first().click();
+      await page.locator('.page-actions-popup .page-actions-item').first().click();
+      await expect(strip.locator('[role="tab"][aria-selected="true"]')).toBeFocused();
+      await page.keyboard.press('Home');
+      await expect(tabs.first()).toBeFocused();
       // End reaches the last tab, folded or not: it is drawn in the row, chosen.
-      await tabs.first().focus();
       await page.keyboard.press('End');
       const lastTab = tabs.nth(count - 1);
       await expect(lastTab).toHaveAttribute('aria-selected', 'true');

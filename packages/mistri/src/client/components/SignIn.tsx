@@ -147,10 +147,10 @@ function placed(logo: unknown): MarkShape {
     arrives. Only a picture with no shape said (a tenant's logo saved before that) is measured once it has loaded, and
     until then it stands over the heading.
 
-    A wordmark already says the App's name, so the heading under it is said to a screen reader alone (`data-wordmark`,
+    A wordmark replaces only the App's name, never a task like resetting a password. The name stays accessible (`data-wordmark`,
     appBrand.css): it stays the page's h1, and the name is not printed twice. Never for a tile, which is a letter or a
     glyph and names nothing, and not while a picture's shape is unknown, so a square logo never flashes its heading. */
-function SignInHead({ info, title }: { info: SignInInfo; title: string }) {
+function SignInHead({ info, title, nameOnly }: { info: SignInInfo; title: string; nameOnly: boolean }) {
   const host = useRef<HTMLSpanElement>(null);
   const [shape, setShape] = useState<MarkShape>(() => placed(headBrandingMark() ?? info.look?.logo));
   useLayoutEffect(() => {
@@ -175,7 +175,7 @@ function SignInHead({ info, title }: { info: SignInInfo; title: string }) {
     <div
       className="signin-head"
       data-mark={shape === 'inline' ? 'inline' : 'stacked'}
-      data-wordmark={shape === 'wordmark' ? '' : undefined}
+      data-wordmark={nameOnly && shape === 'wordmark' ? '' : undefined}
     >
       <span ref={host} className="signin-logo brand-mark" aria-hidden="true" />
       <h1 className="signin-title">{title}</h1>
@@ -612,7 +612,7 @@ export function SignIn({
       <div className="signin-card">
         {/* The heading says what this screen is for, and whose; the mark with it is the App's, on the column's own
             edge: one line down the left from the mark through the fields to the links. */}
-        <SignInHead info={info} title={title} />
+        <SignInHead info={info} title={title} nameOnly={mode === 'in'} />
         {mode === 'claim' && claims && (
           <ClaimInvitation
             appId={info.invitationClaim!}

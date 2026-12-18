@@ -7,6 +7,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { loadApp } from '../packages/mistri/src/server/app/apps.js';
 import { runCli } from './appApiCli.js';
 import { installMistri } from './support/installedMistri.js';
 
@@ -52,6 +53,16 @@ test('new writes a starter App that has rows, checks, and names its database for
   }
 
   installMistri(join(dir, 'node_modules'));
+  const { app } = await loadApp(dir);
+  const tasks = app.views.tasks;
+  assert.ok('tabCounts' in tasks);
+  assert.equal(tasks.tabCounts, true);
+  assert.equal(tasks.quickAdd, true);
+  assert.equal(tasks.open, 'modal');
+  assert.equal(tasks.tabs?.length, 5);
+  assert.ok(tasks.tabs?.every((tab) => tab.empty?.title));
+  assert.deepEqual(app.resources?.task?.form?.show, ['name', 'due_on']);
+  assert.deepEqual(app.resources?.task?.form?.defaults, { completed: false });
   /* From another folder, --app alone finds the App's own mistri.json: the rule dev reads it by. */
   const checked = await runCli(['check', '--app', dir, '--json']);
   assert.equal(JSON.parse(checked.out).ok, true, checked.out);

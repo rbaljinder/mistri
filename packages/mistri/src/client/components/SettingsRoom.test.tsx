@@ -42,6 +42,7 @@ test('the preferences are one region of two sections, each saying what it is abo
 test('the profile leads where it is offered, drawn in the page, and takes the focus only when the page is opened at it', () => {
   mocks.offered = true;
   const view = render(<SettingsRoom section="preferences" />);
+  expect(screen.getByRole('region', { name: 'Preferences' })).toHaveFocus();
   const profile = screen.getByRole('region', { name: 'Your profile' });
   expect(profile.querySelector('[data-profile]')).toHaveAttribute('data-embedded', 'true');
   expect(profile.querySelector('[data-profile]')).toHaveAttribute('data-focus', 'false');

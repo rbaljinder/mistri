@@ -1,8 +1,7 @@
 /* Imported by features.css: part of the tool's own rules (style.css names the order). */
 @layer base {
 .quick-add { min-width: 0; padding-block: var(--space-4); }
-.quick-add-trigger { color: var(--ink-muted); }
-.quick-add .insert-form { max-width: 46rem; }
+.quick-add .insert-form { max-width: 46rem; padding: var(--space-4h); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
 .quick-add .insert-fields {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
   gap: var(--space-4) var(--field-gap); max-height: none; overflow: visible; padding: 0;

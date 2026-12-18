@@ -10,6 +10,7 @@
  * the dashboard, `done` (or no steps this reader can take) draws nothing.
  */
 import { useQueries } from '@tanstack/react-query';
+import { useId } from 'react';
 import { findTable, state } from '@mistriwork/kit/client/core.js';
 import { batchedRun } from '@mistriwork/kit/client/breakdownBatch.js';
 import { canInsert } from '@mistriwork/kit/client/insert.js';
@@ -47,15 +48,16 @@ export function useFirstRun(section: Section | undefined): { stage: FirstRunStag
 
 export function FirstRun({ section, done, fresh }: { section: Section; done: boolean[]; fresh: boolean }) {
   const steps = section.steps ?? [];
+  const id = useId();
   const next = done.indexOf(false);
   const completed = done.filter(Boolean).length;
   const total = steps.length;
   const percent = total ? Math.round((completed / total) * 100) : 0;
   const progressText = say('progressCount', { done: completed, total });
   return (
-    <section className={`page-section width-full dash-first-run${fresh ? ' is-fresh' : ''}`} aria-labelledby="first-run-title">
+    <section className={`page-section width-full dash-first-run${fresh ? ' is-fresh' : ''}`} aria-labelledby={id}>
       <div className="first-run-head">
-        <h2 className="page-section-title" id="first-run-title">
+        <h2 className="page-section-title" id={id}>
           {section.title ?? say('getStarted')}
         </h2>
         <span className="first-run-count">{progressText}</span>
@@ -80,27 +82,31 @@ export function FirstRun({ section, done, fresh }: { section: Section; done: boo
           const link = viewLink(step.view, 'push', { adding });
           const isNext = !done[i] && i === next;
           return (
-            <li key={step.view} className={`first-run-step${done[i] ? ' is-done' : ''}${isNext ? ' is-next' : ''}`}>
+            <li
+              key={step.view}
+              aria-current={isNext ? 'step' : undefined}
+              className={`first-run-step${done[i] ? ' is-done' : ''}${isNext ? ' is-next' : ''}`}
+            >
               <span className="first-run-mark" aria-hidden="true">
                 {done[i] ? <Icon name="check" size={14} weight="bold" /> : <span className="first-run-number">{i + 1}</span>}
               </span>
               <span className="first-run-words">
-                <span className="first-run-label">
+                <span className="first-run-label" id={`${id}-step-${i}`}>
                   {step.label}
                   {done[i] ? <span className="visually-hidden"> {say('done')}</span> : null}
                 </span>
                 {step.detail && <span className="first-run-detail">{step.detail}</span>}
               </span>
-              {link &&
-                (done[i] ? (
-                  <ButtonLink variant="ghost" size="sm" {...link}>
-                    {say('open')}
-                  </ButtonLink>
-                ) : (
-                  <ButtonLink variant={isNext ? 'primary' : 'secondary'} size="sm" {...link}>
-                    {adding ? say('common.add') : say('open')}
-                  </ButtonLink>
-                ))}
+              {link && (
+                <ButtonLink
+                  variant={done[i] ? 'ghost' : isNext ? 'primary' : 'secondary'}
+                  size="sm"
+                  {...link}
+                  aria-describedby={`${id}-step-${i}`}
+                >
+                  {adding ? say('common.add') : say('open')}
+                </ButtonLink>
+              )}
             </li>
           );
         })}

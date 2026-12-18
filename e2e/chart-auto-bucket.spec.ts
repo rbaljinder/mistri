@@ -136,6 +136,17 @@ test('a sparse month is drawn in weeks, a year in months, and the chart says whi
   expect(year.buckets).toBeLessThanOrEqual(2);
 });
 
+for (const look of ['lumen', 'atelier']) {
+  test(`${look}: a sparse chart shows its points without a pointer`, async ({ page }) => {
+    await page.addInitScript((preset) => localStorage.setItem('mistri.visual-theme', preset), look);
+    await page.goto(`${origin}/overview?period=last-12-months`);
+    await expect(page.locator('html')).toHaveAttribute('data-theme-style', look);
+    await expect(page.locator('.chart-unit')).toHaveText('by month');
+    await expect(page.locator('.chart-line .chart-dot').first()).toHaveCSS('opacity', '1');
+    await expect(page.locator('.chart-line .chart-stroke')).toHaveCount(0);
+  });
+}
+
 test('the unit is said from the first paint and the slot does not move when it is', async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 800 });
   await page.goto(`${origin}/overview?period=last-30-days`);

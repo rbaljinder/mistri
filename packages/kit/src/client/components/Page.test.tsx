@@ -533,6 +533,24 @@ test.each(['config', 'saved'] as const)(
   },
 );
 
+test('related tabs follow the visual direction and keep focus on the new selection', async () => {
+  appMode = true;
+  const user = userEvent.setup();
+  draw({
+    page: { ...page, listTabs: true, sections: [...page.sections, { kind: 'list', title: 'Receipts', from: 'invoice', columns: ['id'] }] },
+  });
+  const last = await screen.findByRole('tab', { name: 'Receipts' });
+  const strip = last.closest('[role="tablist"]') as HTMLElement;
+  strip.dir = 'rtl';
+  const tabs = within(strip).getAllByRole('tab');
+  tabs[0].focus();
+  await user.keyboard('{ArrowRight}');
+  expect(last).toHaveFocus();
+  expect(last).toHaveAttribute('aria-selected', 'true');
+  await user.keyboard('{ArrowLeft}');
+  expect(tabs[0]).toHaveFocus();
+});
+
 test('an App page lays its lists out as written: no tab strip unless it says listTabs, and a width is kept', async () => {
   appMode = true;
   const sections = page.sections.map((section) =>
@@ -1287,6 +1305,12 @@ describe('typed section reads', () => {
       expect(document.querySelector('.page-field-grid, .page-metric-value, .page-breakdown-rows, .page-list-body, .timeline')).toBeNull();
       expect(screen.queryByText('That record is no longer there.')).toBeNull();
       expect(onLabel).not.toHaveBeenCalled();
+      if (kind === 'list') {
+        viewOverride = viewResponse(invalidView, { rows: [{ id: 1 }], total: 1 });
+        await userEvent.setup().click(within(problem.closest('.page-section') as HTMLElement).getByRole('button'));
+        await waitFor(() => expect(document.querySelector('.page-list-body')).not.toBeNull());
+        expect(problem).not.toBeInTheDocument();
+      }
     });
   }
 

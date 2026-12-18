@@ -37,6 +37,7 @@ export function SectionBox({
   body,
   foldable,
   broken,
+  retry,
   crashed,
   hidden,
   tools,
@@ -50,6 +51,7 @@ export function SectionBox({
   tools?: ReactNode;
   foldable: boolean;
   broken?: string;
+  retry?: () => void;
   /** Kept drawn but taking no place: a custom section whose component draws nothing. */
   hidden?: boolean;
   /** A boundary's note, for a section that threw while drawing: said under its heading like a failed read. */
@@ -88,7 +90,7 @@ export function SectionBox({
     return (
       <section className={`${sectionClass(section)} page-broken`}>
         <h2 className="page-section-head">{heading || say('thisSection')}</h2>
-        {crashed ?? <Problem text={broken ?? ''} />}
+        {crashed ?? <Problem text={broken ?? ''} retry={retry} />}
       </section>
     );
   }
@@ -143,7 +145,7 @@ export function SectionBox({
 
 export function Loading({ section }: { section: PageSection }) {
   return (
-    <section className={`${sectionClass(section)} loading`}>
+    <section className={`${sectionClass(section)} loading`} aria-busy="true">
       {section.title && (
         <h2 className="page-section-head">
           {mark(section)}

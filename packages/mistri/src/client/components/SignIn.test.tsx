@@ -649,6 +649,14 @@ describe('the sign-in screen', () => {
       expect(head(container)).toHaveAttribute('data-mark', 'inline');
     });
 
+    test('a wordmark keeps the recovery heading visible', async () => {
+      const user = userEvent.setup();
+      const wide = draw(<SignIn info={{ ...info, reset: 'link', look: { logo: { src, aspect: 4 } } } as unknown as SignInInfo} />);
+      await user.click(screen.getByRole('button', { name: 'Forgot password?' }));
+      expect(head(wide.container)).not.toHaveAttribute('data-wordmark');
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/reset/i);
+    });
+
     test('a wide picture is the name, so the heading under it is said only to a screen reader', () => {
       const wide = draw(<SignIn info={{ ...info, look: { logo: { src, aspect: 4 } } } as unknown as SignInInfo} />);
       expect(head(wide.container)).toHaveAttribute('data-wordmark');
