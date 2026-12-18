@@ -4,6 +4,13 @@ import type { MouseEvent, ReactNode, Ref } from 'react';
 import { type EmptyStateSpec, type Tone } from './kit.js';
 
 export { type BreakdownItem, BreakdownList, type BreakdownListProps, type ControlSize, type EmptyStateSpec, type MiniBarDatum, MiniBars, type MiniBarsProps, Sparkline, type SparklineProps, type Tone } from './kit.js';
+/** A plotted value as read from a row: where it stands on the scale, and how it is said when a number cannot hold it. */
+interface ChartReading {
+    /** The scale position, or `null` for a reading that is absent (missing, null, empty, or not a number). */
+    value: number | null;
+    /** The digits as written, kept when a `Number` would round them (beyond 2^53, or past 15 significant digits). */
+    exact?: string;
+}
 /** A value axis: round levels over the figures, and how far up it a value stands. */
 interface ValueScale extends NiceScale {
     /** `max - min`, never zero. */
@@ -36,13 +43,6 @@ interface AxisThinning {
     gap: number;
     /** How a label is anchored to its point, given where the point is and how wide the label is. */
     anchor: (index: number, at: number, width: number) => AxisAnchor;
-}
-/** A plotted value as read from a row: where it stands on the scale, and how it is said when a number cannot hold it. */
-interface ChartReading {
-    /** The scale position, or `null` for a reading that is absent (missing, null, empty, or not a number). */
-    value: number | null;
-    /** The digits as written, kept when a `Number` would round them (beyond 2^53, or past 15 significant digits). */
-    exact?: string;
 }
 /** Shared palette, formatting, responsive container sizing, series legend, and accessible table helpers for SVG charts. */
 /** Named data series descriptor shared across cartesian SVG charts. */
