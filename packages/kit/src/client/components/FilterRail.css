@@ -141,6 +141,7 @@ legend.facet-label ~ * { clear: left; }
 .filter-sheet .facet-option { min-height: 40px; }
 .filter-sheet-foot {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--space-3);
   padding: var(--space-4) var(--space-5);
@@ -148,6 +149,9 @@ legend.facet-label ~ * { clear: left; }
   background: color-mix(in srgb, var(--raised) 55%, var(--surface));
 }
 .filter-sheet-foot button { min-height: 44px; }
+@media (max-width: 600px) {
+  .filter-sheet-foot { padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom, 0px)); }
+}
 
 /* Beside a rail the results carry their own head: the chips that say the
    selection and one Clear all, then the Sort — where the eye lands on the

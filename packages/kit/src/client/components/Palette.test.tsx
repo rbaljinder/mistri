@@ -263,7 +263,8 @@ test('in an app the rows stand in groups, in the order recent, pages, create, co
   // The walk has taken the reader through Visits and on to Sites.
   noteVisit({ kind: 'table', view: 'visits' });
   noteVisit({ kind: 'table', view: 'sites' });
-  render(<Palette onClose={vi.fn()} />);
+  const close = vi.fn();
+  render(<Palette onClose={close} />);
   const groups = screen.getAllByRole('group');
   expect(groups.map((g) => g.querySelector('.palette-group-head')!.textContent)).toEqual(['Recent', 'Pages', 'Create', 'Commands']);
   // Where they were comes first and is not said again under Pages; where they are is not a recent place at all.
@@ -272,6 +273,14 @@ test('in an app the rows stand in groups, in the order recent, pages, create, co
   expect(labels()).toEqual(['Visits', 'Sites', 'New site', 'Log a visit', 'Preferences']);
   // Each group is named for what reads it; the options sit in the listbox's groups.
   expect(screen.getByRole('listbox')).toContainElement(groups[0]);
+  fireEvent.keyDown(document, { key: 'PageDown' });
+  expect(screen.getAllByRole('option')[1]).toHaveAttribute('aria-selected', 'true');
+  fireEvent.keyDown(document, { key: 'PageUp' });
+  fireEvent.keyDown(document, { key: 'PageUp' });
+  expect(groups[3].querySelector('[role="option"]')).toHaveAttribute('aria-selected', 'true');
+  fireEvent.keyDown(document, { key: 'PageDown' });
+  fireEvent.keyDown(document, { key: 'Enter', isComposing: true });
+  expect(close).not.toHaveBeenCalled();
   expect(screen.getAllByRole('option')[0]).toHaveAttribute('aria-selected', 'true');
 });
 

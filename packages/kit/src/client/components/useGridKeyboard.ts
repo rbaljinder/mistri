@@ -149,6 +149,9 @@ export function useGridKeyboard(
          trigger is: its keys are its own. Taken here, Escape left the menu open and sent the focus to the filter,
          and an arrow moved the cursor out from under the list. */
       if ((e.target as Element).closest('[popover]')) return;
+      // Header controls own horizontal navigation and resizing. The native
+      // table listener runs before their delegated React handlers.
+      if ((e.target as Element).closest('thead') && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
       if (e.altKey) return;
       /* A control inside the grid — a header's sort, a row's expander, what a
          decoration puts in a row — answers its own Enter. The cursor's Enter

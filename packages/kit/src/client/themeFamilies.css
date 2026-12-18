@@ -1726,3 +1726,17 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
     border-style: dashed;
   }
 }
+
+@layer components {
+  @media (max-width: 760px) {
+    /* Card tables already supply one frame and gutter around the whole list. */
+    :root:not([data-look-table='card']) .app-mode .applist-room .record-summaries > .record-summary.is-navigable {
+      padding: var(--space-4);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-lg);
+      background: var(--surface);
+      box-shadow: var(--shadow-control);
+    }
+    :root:not([data-look-table='card']) .app-mode .applist-room .record-summaries > .record-summary + .record-summary { margin-top: var(--space-3); }
+  }
+}

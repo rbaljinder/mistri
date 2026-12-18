@@ -417,6 +417,11 @@ test('a top-level section folds without moving what is above it, and an App may 
   const above = Array.from(host.querySelectorAll('#table-list > li, ul > li')).indexOf(
     host.querySelector('button[data-dash]')!.closest('li')!,
   );
+  folds()[0].focus();
+  await user.keyboard('{ArrowLeft}');
+  expect(folds()[0]).toHaveAttribute('aria-expanded', 'false');
+  await user.keyboard('{ArrowRight}');
+  expect(folds()[0]).toHaveAttribute('aria-expanded', 'true');
   await user.click(folds()[0]);
   expect(host.querySelector('button[data-table="customer"]')).toBeNull();
   // Nothing above the folded heading moved: the rows before it are the same rows in the same places.

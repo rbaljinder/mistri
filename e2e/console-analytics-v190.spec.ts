@@ -561,7 +561,8 @@ test('Suite Console multi-room E2E: Flags + CAS, Welch/mSPRT experiments, Operat
     await page.getByRole('switch', { name: 'Turn legacy_toggle on' }).click();
     await page.getByRole('textbox', { name: 'Reason' }).fill('Re-enable after incident');
     await page.getByRole('button', { name: 'Turn on', exact: true }).click();
-    await expect(page.getByRole('alert')).toBeVisible();
+    // The shell also owns an always-mounted live region for toast alerts.
+    await expect(page.getByRole('alert').filter({ hasText: 'The revision changed' })).toBeVisible();
     // Ensure the concurrent edit was NOT silently overwritten.
     expect(fixture.flagState.overrides.legacy_toggle?.disabled).toBe(true);
     expect(fixture.flagState.revision).toBe(2);

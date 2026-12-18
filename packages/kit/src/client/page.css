@@ -2881,3 +2881,21 @@
   color: var(--ink-subtle);
 }
 }
+
+@layer components {
+  .app-mode .page-main > .workflow-status,
+  .app-mode .page-main .page-section > .workflow-status {
+    background: var(--surface); border: 1px solid var(--line);
+    border-radius: var(--radius-lg); padding: var(--space-4);
+  }
+  .app-mode .page-head-facts > .page-fact:has(> .page-fact-caption) {
+    padding-inline-start: var(--space-3);
+    border-inline-start: 2px solid var(--line);
+  }
+  .app-mode .page-head-facts .page-fact-caption { font-weight: 600; }
+  .app-mode .page-head-facts button.ref-jump {
+    text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px;
+  }
+  .app-mode .page-aside .page-card-caption { color: var(--ink-muted); letter-spacing: var(--track-caps); }
+  .app-mode .page-card:focus-within { border-color: var(--focus); }
+}

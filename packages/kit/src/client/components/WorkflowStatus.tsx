@@ -50,7 +50,9 @@ export function WorkflowStatus({
     /* The strip starts at the step before the current one, whole, so the way in reads "Proposal — Negotiation"
        rather than from the middle of a word. */
     const from = (step.previousElementSibling as HTMLElement | null) ?? step;
-    ol.scrollLeft = Math.max(0, from.offsetLeft - ol.offsetLeft);
+    const offset = from.offsetLeft - ol.offsetLeft;
+    ol.scrollLeft =
+      ol.closest('[dir]')?.getAttribute('dir') === 'rtl' ? Math.min(0, offset + from.offsetWidth - ol.clientWidth) : Math.max(0, offset);
     edges(ol);
   }, [current]);
   const leftOut = useSyncExternalStore(whenLookChanges, stripLeftOut, () => false);
@@ -103,6 +105,7 @@ export function WorkflowStatus({
 
 /* Which ends of a scrolling strip have more beyond them, for its fade (page.css). */
 function edges(ol: HTMLOListElement) {
-  ol.toggleAttribute('data-more-before', ol.scrollLeft > 1);
-  ol.toggleAttribute('data-more-after', ol.scrollLeft + ol.clientWidth < ol.scrollWidth - 1);
+  const offset = Math.abs(ol.scrollLeft);
+  ol.toggleAttribute('data-more-before', offset > 1);
+  ol.toggleAttribute('data-more-after', offset + ol.clientWidth < ol.scrollWidth - 1);
 }
