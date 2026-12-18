@@ -1345,9 +1345,16 @@
     gap: var(--space-4);
     padding-block: var(--space-3);
   }
+  .page-related-create [role='status']:empty { position: absolute; }
   .page-related-create [role='status'] {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
     font-size: var(--text-base);
-    color: var(--ink-muted);
+    color: var(--ink);
+  }
+  .page-related-create [role='status'] svg {
+    color: var(--status-good);
   }
   .page-related-create button {
     min-height: 40px;
@@ -2464,9 +2471,7 @@
     font-variant-numeric: tabular-nums;
   }
   .page-card-foot {
-    margin: var(--space-2) 0 0;
-    padding-top: var(--space-4);
-    border-top: 1px solid var(--line);
+    margin: 0;
   }
   /* The card's links are words, not chips: the reference pill is the Workbench's. */
   button.ref-jump:is(.page-card-name, .page-card-more) {
@@ -2478,7 +2483,7 @@
     box-shadow: none;
     font: inherit;
     color: inherit;
-    text-align: left;
+    text-align: start;
     cursor: pointer;
   }
   @media (hover: hover) {
@@ -2492,11 +2497,22 @@
   /* "View home →" is the way on from the card, and the one link in it that is not a value: it is set in the link
      colour so it is found, its arrow always, and underlined under the pointer. */
   button.ref-jump.page-card-more {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    width: 100%;
+    min-height: 36px;
+    padding-inline: var(--space-3);
+    background: var(--raised);
+    border-radius: var(--radius);
     color: var(--link);
     font: 500 var(--text-base) var(--sans);
   }
-  button.ref-jump.page-card-more::after {
-    content: ' →';
+  button.page-card-more::after { content: '→' / ''; }
+  button.page-card-more:dir(rtl)::after { content: '←' / ''; }
+  @media (pointer: coarse) {
+    button.ref-jump.page-card-more { min-height: 44px; }
   }
   
   .page-aside .page-headline-facts {

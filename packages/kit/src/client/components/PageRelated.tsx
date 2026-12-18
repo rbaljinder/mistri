@@ -358,8 +358,19 @@ function RelatedList({ section, plan, base, recordKey, onEdit, collapsed, counte
   const groupsGot = grouped && groupsAsked.data && !('errors' in groupsAsked.data) ? groupsAsked.data : undefined;
   /* A grouped list draws its rows group by group (PageGroups.tsx): the flat read below stands as an empty page. */
   const got = grouped ? ((groupsGot ? { view: view, columns: [], rows: [] } : undefined) as typeof data.data) : data.data;
-  if (!got || !('view' in got))
-    return <SectionBox section={section} body={null} foldable={false} broken={got?.errors[0]?.message ?? say('thisListCouldNotBeRead')} />;
+  // A refusal in a successful HTTP reply is not among the failed queries Problem retries automatically.
+  if (!got || !('view' in got)) {
+    if (asking.isFetching) return <Loading section={section} />;
+    return (
+      <SectionBox
+        section={section}
+        body={null}
+        foldable={false}
+        broken={got?.errors[0]?.message ?? say('thisListCouldNotBeRead')}
+        retry={() => void asking.refetch()}
+      />
+    );
+  }
   /* Its children's names say the word that tells them apart, not the page's title again. */
   const rows = app && !section.similar ? withoutParentName(got.rows, Object.values(labelColumns), recordName) : got.rows;
   const summed = sums.data && 'rows' in sums.data ? ((sums.data.rows?.[0] ?? {}) as Record<string, unknown>) : undefined;
@@ -800,7 +811,14 @@ function RelatedList({ section, plan, base, recordKey, onEdit, collapsed, counte
   const tools =
     (canCreate && !file) || placed.length > 0 ? (
       <div className="page-related-create">
-        {added && <span role="status">{say('recordAdded')}</span>}
+        <span role="status">
+          {added && (
+            <>
+              <Icon name="check-circle" size={16} />
+              {say('recordAdded')}
+            </>
+          )}
+        </span>
         {placed.length > 0 && ActionBar && (
           <ActionBar
             tableId={base.id}

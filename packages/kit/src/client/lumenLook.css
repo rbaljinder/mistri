@@ -1586,11 +1586,6 @@
       text-underline-offset: 3px;
     }
   }
-  :root[data-look-fields='rail'] .page-card-foot {
-    margin-top: var(--space-3);
-    padding-top: 0;
-    border-top: 0;
-  }
 
   /* A record's summary is the record's own metric row: the figures set as the dashboard's are, a size down. */
   :root[data-look-stat='divided'] .page-field-summary .page-field > dt {

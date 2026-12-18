@@ -286,7 +286,7 @@ export function TabStrip({
   /* The tabs that do not fit go under More (useTabFold.ts); the chosen one is never among them. */
   const yields = new Set(tabs.flatMap((tab, i) => (tab.yields ? [i] : [])));
   const { strip, folded } = useTabFold(tabs.length, active, yields);
-  /* A tab reached by the keyboard may have been under More: it is focused once the fold has made room for it. */
+  /* A tab reached by the keyboard or picked from More may have been folded: it is focused once the fold has made room for it. */
   const focusing = useRef<number | undefined>(undefined);
   useEffect(() => {
     if (focusing.current === undefined || folded.has(focusing.current)) return;
@@ -298,6 +298,7 @@ export function TabStrip({
     else if (tab.token === 'flows') void RecordFlows.ready();
   };
   const show = (i: number) => {
+    if (folded.has(i)) focusing.current = i;
     gatherReads();
     setChosen(tabs[i].key);
     setSeen((s) => new Set(s).add(tabs[i].key));
@@ -329,13 +330,13 @@ export function TabStrip({
               onPointerDown={() => prewarmTab(tab)}
               onClick={() => show(i)}
               onKeyDown={(e) => {
-                const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+                const right = e.currentTarget.closest('[dir]')?.getAttribute('dir') === 'rtl' ? -1 : 1;
+                const step = e.key === 'ArrowRight' ? right : e.key === 'ArrowLeft' ? -right : 0;
                 const to = step ? (i + step + tabs.length) % tabs.length : e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : -1;
                 if (to < 0) return;
                 e.preventDefault();
                 show(to);
-                if (folded.has(to)) focusing.current = to;
-                else buttons.current[to]?.focus();
+                if (!folded.has(to)) buttons.current[to]?.focus();
               }}
             >
               {tab.label}
