@@ -219,3 +219,46 @@ test('detail tabs keep the draft, expose unknown usage and replace stale streami
   expect(screen.getByText('Awaiting decision')).toBeTruthy();
   expect(screen.queryByText(/Streaming/)).toBeNull();
 });
+
+test('search reveals matching children temporarily and restores the selection path without discarding other expanded IDs', () => {
+  const change = vi.fn();
+  const props = {
+    sessions: [parent, { ...last, children: [{ ...child, id: 'aux', title: 'Other' }] }],
+    expandedIds: ['end'],
+    onExpandedIdsChange: change,
+    onSelect: vi.fn(),
+    revealSelected: true,
+  };
+  const { rerender } = render(<SessionTree {...props} query="inspect" />);
+  expect(screen.getByText('Inspect changes')).toBeTruthy();
+  expect(change).not.toHaveBeenCalled();
+  rerender(<SessionTree {...props} query="" />);
+  expect(screen.queryByText('Inspect changes')).toBeNull();
+  expect(screen.getByText('Other')).toBeTruthy();
+  rerender(<SessionTree {...props} query="inspect" selectedId="sub" />);
+  expect(change).not.toHaveBeenCalled();
+  rerender(<SessionTree {...props} query="" selectedId="sub" />);
+  expect(change).toHaveBeenCalledWith(['end', 'run']);
+});
+
+test('polling with a custom activity renderer retains an open patch and keyboard focus', () => {
+  const view = (text: string) => (
+    <AgentActivity
+      events={[{ id: 'edit', title: text }]}
+      renderEvent={(item) => (
+        <details>
+          <summary>Patch</summary>
+          {item.title}
+        </details>
+      )}
+    />
+  );
+  const { rerender } = render(view('Before'));
+  const summary = screen.getByText('Patch');
+  summary.focus();
+  fireEvent.click(summary);
+  rerender(view('After'));
+  expect(globalThis.document.activeElement).toBe(summary);
+  expect(summary.closest('details')!.open).toBe(true);
+  expect(screen.getByText('After')).toBeTruthy();
+});

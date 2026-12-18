@@ -574,6 +574,17 @@ export function SessionTree({
     }
   }
   index(sessions);
+  // Matching ancestors are temporarily open. Do not send these IDs back
+  // to a controlled host or lose the user's expansion on clearing search.
+  const searching = !!normalizedQuery || filter !== 'all';
+  const [searchClosed, setSearchClosed] = useState<ReadonlySet<string>>(() => new Set());
+  useLayoutEffect(() => {
+    setSearchClosed((previous) => (previous.size ? new Set() : previous));
+  }, [normalizedQuery, filter]);
+  if (searching) {
+    collapsed.clear();
+    for (const id of searchClosed) collapsed.add(id);
+  }
   function update(changes: string[], value: boolean) {
     const next = new Map(open);
     for (const id of changes) {
@@ -587,7 +598,14 @@ export function SessionTree({
     }
     onExpandedIdsChange?.([...ids]);
   }
-  const toggleCollapse = (id: string) => update([id], collapsed.has(id));
+  const toggleCollapse = (id: string) => {
+    if (!searching) return update([id], collapsed.has(id));
+    setSearchClosed((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  };
   const ids: string[] = [];
   function visit(nodes: readonly AgentSessionNode[]) {
     for (const node of nodes) {
@@ -599,7 +617,7 @@ export function SessionTree({
   const focusId = focused && ids.includes(focused) ? focused : selectedId && ids.includes(selectedId) ? selectedId : ids[0];
   const revealed = useRef<string | undefined>(undefined);
   useLayoutEffect(() => {
-    if (!revealSelected || !selectedId) {
+    if (searching || !revealSelected || !selectedId) {
       revealed.current = undefined;
       return;
     }
@@ -615,6 +633,19 @@ export function SessionTree({
     if (path.length) update(path, true);
   });
   const lastSelection = useRef<string | undefined>(undefined);
+  const beforeSearch = useRef<{ id?: string; top: number } | null>(null);
+  const scroll = useRef(0);
+  useLayoutEffect(() => {
+    if (searching && !beforeSearch.current) {
+      beforeSearch.current = { id: selectedId, top: scroll.current };
+      if (tree.current) tree.current.scrollTop = 0;
+    } else if (!searching && beforeSearch.current) {
+      const prior = beforeSearch.current;
+      beforeSearch.current = null;
+      if (prior.id === selectedId && tree.current) tree.current.scrollTop = prior.top;
+      else lastSelection.current = undefined;
+    }
+  });
   useLayoutEffect(() => {
     if (!revealSelected || !selectedId) {
       lastSelection.current = undefined;
@@ -727,7 +758,16 @@ export function SessionTree({
       {visible.length === 0 ? (
         (empty ?? <EmptyState compact title={labels?.emptyTitle ?? 'No agent sessions'} />)
       ) : (
-        <ul ref={tree} onKeyDown={navigate} className="aui-session-list" role="tree" aria-label={labels?.treeAriaLabel ?? 'Agent sessions'}>
+        <ul
+          ref={tree}
+          onScroll={(e) => {
+            if (!searching) scroll.current = e.currentTarget.scrollTop;
+          }}
+          onKeyDown={navigate}
+          className="aui-session-list"
+          role="tree"
+          aria-label={labels?.treeAriaLabel ?? 'Agent sessions'}
+        >
           {visible.map((node) => (
             <SessionRow
               key={node.id}

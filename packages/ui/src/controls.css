@@ -190,3 +190,18 @@
   }
 }
 
+
+/* Compact tab labels respond to their panel, including a narrow desktop rail. */
+[data-responsive-tabs] { container-type: inline-size; min-width: 0; }
+[data-responsive-tabs] > [part="tab-list"] > [role="tab"]:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+@container (max-width: 28rem) {
+  [data-responsive-tabs] > [part="tab-list"] {
+    gap: var(--space-1);
+    [part="tab-icon"] { display: none; }
+    [part="tab-count"] { margin-inline-start: 0; }
+    > [role="tab"] { padding-inline: var(--space-2); gap: var(--space-1); font-size: var(--text-sm); }
+  }
+}

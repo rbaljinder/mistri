@@ -662,6 +662,37 @@ describe('KanbanBoard lanes and quick-add', () => {
     );
     for (const label of ['Blocked', 'Analyst', 'Overdue', 'Friday']) expect(container.textContent).toContain(label);
   });
+  it('keeps the labelled primary ticket action separate from nested controls', () => {
+    const open = vi.fn(),
+      nested = vi.fn();
+    const { container } = render(
+      <KanbanBoard
+        columns={columns}
+        cards={[
+          {
+            ...cards[0]!,
+            metadata: (
+              <button type="button" onClick={nested}>
+                Assign
+              </button>
+            ),
+          },
+        ]}
+        readOnly
+        value={{ queued: ['k1'], active: [] }}
+        onCardClick={open}
+        cardActionLabel={(card) => 'Open ticket ' + card.id}
+      />,
+    );
+    const row = container.querySelector('[aria-label="Open ticket k1"]')!;
+    const button = row.querySelector('button')!;
+    fireEvent.keyDown(button, { key: 'Enter' });
+    fireEvent.click(button);
+    expect(nested).toHaveBeenCalledOnce();
+    expect(open).not.toHaveBeenCalled();
+    fireEvent.click(row);
+    expect(open).toHaveBeenCalledOnce();
+  });
   it('opens controlled read-only cards without exposing drag or creation', () => {
     const open = vi.fn(),
       move = vi.fn();

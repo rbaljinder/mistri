@@ -1547,13 +1547,17 @@ export interface TabsProps<T extends string = string> {
     orientation?: 'horizontal' | 'vertical';
     activationMode?: 'automatic' | 'manual';
     fitted?: boolean;
+    /** Extend an underline list through this much horizontal panel padding, e.g. '16px'. */
+    listInset?: string;
+    /** Hide decorative icons and reduce tab spacing in narrow horizontal panels. */
+    hideIconsOnNarrow?: boolean;
     className?: string;
     /** The tablist's accessible name ("Settings sections"). */
     ariaLabel?: string;
     children?: ReactNode;
     ref?: Ref<HTMLDivElement>;
 }
-declare function DefaultTabs<T extends string = string>({ tabs, items, value, defaultValue, param, width, onValueChange, variant, orientation, activationMode, fitted, className, ariaLabel, children, ref, }: TabsProps<T>): import("react").JSX.Element;
+declare function DefaultTabs<T extends string = string>({ tabs, items, value, defaultValue, param, width, onValueChange, variant, orientation, activationMode, fitted, listInset, hideIconsOnNarrow, className, ariaLabel, children, ref, }: TabsProps<T>): import("react").JSX.Element;
 /** Accessible tabbed panel switcher with arrow-key roving focus, indicator bar, and optional URL query param sync. */
 export declare const Tabs: typeof DefaultTabs;
 /** Single step descriptor for the connected `Stepper` progress indicator. */

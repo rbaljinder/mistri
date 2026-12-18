@@ -23,6 +23,19 @@ async function bundle(contents, external = []) {
   });
   return outputFiles.find((file) => file.path.endsWith('.js')).text;
 }
+const dashboard = await bundle(
+  `
+  import {StatCard} from '@mistriwork/ui';
+  export function UsageCard(){
+    return <StatCard label={<><span aria-hidden="true">◉</span> Active agents</>} value="4" secondaryValue="/ 6"
+      caption="$0.56 per minute" sparkline={<svg viewBox="0 0 64 22" width="64" height="22" aria-hidden="true">
+        <path d="M0 20H12V12H24V16H36V8H48V10H56V2H64" stroke="currentColor" fill="none"/>
+      </svg>}/>;
+  }
+`,
+  ['react', 'react-dom'],
+);
+console.log('StatCard example excluding React and CSS', Buffer.byteLength(dashboard), 'bytes,', gzipSync(dashboard).length, 'gzip bytes.');
 const composer = await bundle("export {AgentComposer} from '@mistriwork/agent-ui'", ['react', 'react-dom']);
 console.log(
   'AgentComposer JS excluding React',
@@ -127,6 +140,7 @@ try {
     content: await bundle(`
     import {createRoot} from 'react-dom/client';
     import {useState} from 'react';
+    import {Tabs} from '@mistriwork/ui';
     import {SessionTree,AgentComposer,AgentActivity,SessionHeader} from '@mistriwork/agent-ui';
     const titles=['Auth refactor','Dashboard UI','API integration','Database migration','Test coverage','Update docs'];
     const sessions=titles.map((title,i)=>({
@@ -147,6 +161,8 @@ try {
              secondary:node=>node.model,trailing:node=><><span>{node.status==='running'?'Running':'Waiting'}</span><span>$4.28</span></>}}/>
         </main>
         <SessionHeader title="Auth refactor" folder={'/src/'+ 'long'.repeat(45)} usage={0}/>
+        <div style={{padding:20}}><Tabs variant="underline" ariaLabel="Detail views" listInset="20px" hideIconsOnNarrow
+          items={['Activity','Subagents','Files','Diff'].map((label,i)=>({label,value:label,icon:'◆',count:i===1?2:i===2?6:undefined,content:label+' panel'}))}/></div>
         <AgentActivity follow events={Array.from({length:count},(_,i)=>({id:String(i),title:'Edit '+i}))}/>
         <AgentComposer pendingDecision={count>30} variant="integrated" value={draft} onValueChange={edit} action="review" onSubmit={()=>{}}
           toolbar={<><input aria-label="Folder"/><select aria-label="Provider"><option>Provider</option></select></>}
@@ -191,6 +207,30 @@ try {
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   assert.equal(await page.getByRole('treeitem', { name: 'Dashboard UI' }).getAttribute('aria-selected'), 'true');
+  const tabs = page.getByRole('tablist', { name: 'Detail views' });
+  const tabLayout = await tabs.evaluate((el) => {
+    const bounds = el.getBoundingClientRect();
+    const buttons = [...el.querySelectorAll('[role=tab]')];
+    return [
+      Math.round(bounds.width),
+      buttons.length,
+      buttons.every((tab) => tab.getBoundingClientRect().right <= bounds.right && tab.getBoundingClientRect().left >= bounds.left),
+      el.querySelectorAll('[part=tab-count]').length,
+      [...el.querySelectorAll('[part=tab-icon]')].every((icon) => !icon.getBoundingClientRect().width),
+    ];
+  });
+  assert.deepEqual(tabLayout, [390, 4, true, 2, true]);
+  await tabs.getByRole('tab').first().focus();
+  await page.keyboard.press('ArrowRight');
+  const second = tabs.getByRole('tab').nth(1);
+  await page.waitForFunction(
+    () =>
+      globalThis.document.activeElement?.getAttribute('role') === 'tab' &&
+      globalThis.document.activeElement.textContent.includes('Subagents'),
+    null,
+    { timeout: 4000 },
+  );
+  assert.ok(await second.evaluate((el) => el.matches(':focus-visible') && parseFloat(globalThis.getComputedStyle(el).outlineOffset) < 0));
   const editor = page.getByRole('textbox', { name: 'Message' });
   await editor.fill('Keep this draft');
   await page.locator('[data-agent-ui]').evaluate((el) => {

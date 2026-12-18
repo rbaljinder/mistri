@@ -1461,6 +1461,8 @@ export interface KanbanBoardProps {
     /** Observe cards without drag or creation. Collapse and opening a card stay available. */
     readOnly?: boolean;
     onCardClick?: (card: KanbanCard) => void;
+    /** Accessible name for the primary action on a read-only card. */
+    cardActionLabel?: (card: KanbanCard) => string;
     allowCreate?: boolean;
     onCreateCard?: (columnId: string, title: string, createdCard: KanbanCard) => void;
     /** The host owns insertion and IDs. Reject or return false to retain the draft. Takes precedence over onCreateCard. */
@@ -1482,7 +1484,7 @@ export interface KanbanBoardProps {
     className?: string;
 }
 /** Multi-lane drag-and-drop Kanban board with WIP limits, priority tags, and inline card creation. */
-export declare function KanbanBoard({ columns, cards, value: controlledLanes, defaultValue, onValueChange, accepts, collapsedLanes: controlledCollapsed, defaultCollapsedLanes, onToggleLaneCollapse, onCardClick, readOnly, allowCreate: allowCreateProp, onCreateCard, onCreateRequest, cardLayout, laneHeight, mobileLayout, formatMetric, renderCard, renderPriority, renderOwner, renderDueDate, empty, words, ariaLabel, className, }: KanbanBoardProps): import("react").JSX.Element;
+export declare function KanbanBoard({ columns, cards, value: controlledLanes, defaultValue, onValueChange, accepts, collapsedLanes: controlledCollapsed, defaultCollapsedLanes, onToggleLaneCollapse, onCardClick, cardActionLabel, readOnly, allowCreate: allowCreateProp, onCreateCard, onCreateRequest, cardLayout, laneHeight, mobileLayout, formatMetric, renderCard, renderPriority, renderOwner, renderDueDate, empty, words, ariaLabel, className, }: KanbanBoardProps): import("react").JSX.Element;
 /** Procedural SVG artwork motif index (`1..6`) for media fallbacks. */
 export type MediaArtworkVariant = 1 | 2 | 3 | 4 | 5 | 6;
 /** Supported attachment document or media kind in `AttachmentList`, `MediaGallery`, and `FileLightbox`. */

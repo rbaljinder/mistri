@@ -107,6 +107,8 @@ export interface KanbanBoardProps {
   /** Observe cards without drag or creation. Collapse and opening a card stay available. */
   readOnly?: boolean;
   onCardClick?: (card: KanbanCard) => void;
+  /** Accessible name for the primary action on a read-only card. */
+  cardActionLabel?: (card: KanbanCard) => string;
   /* Draws each lane's quick-add. Defaults to whether `onCreateCard` is given: without it a new card is kept only in
      the board's own state, which on a board drawn from data persists nothing. */
   allowCreate?: boolean;
@@ -214,6 +216,7 @@ export function KanbanBoard({
   defaultCollapsedLanes,
   onToggleLaneCollapse,
   onCardClick,
+  cardActionLabel,
   readOnly = false,
   allowCreate: allowCreateProp,
   onCreateCard,
@@ -679,6 +682,7 @@ export function KanbanBoard({
                     key={card.id}
                     className="nx-kanban-card"
                     data-read-only=""
+                    aria-label={onCardClick ? cardActionLabel?.(card) : undefined}
                     role={onCardClick ? 'button' : undefined}
                     tabIndex={onCardClick ? 0 : undefined}
                     onClick={(event) => {

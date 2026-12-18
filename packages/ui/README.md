@@ -154,3 +154,35 @@ Part of [mistri](https://mistriwork.dev);
 Set `readOnly` on `KanbanBoard` when the host owns all changes. Pass the current lane map as `value`. Cards have no drag handle, pickup behavior or quick-add action. Lane collapse still works. With `onCardClick`, use Enter or Space to open a card and Up, Down, Home or End to move within a lane.
 
 Use `renderPriority`, `renderOwner` and `renderDueDate` to customize individual fields while retaining the default card. Supply `overdue` on the card when the host's calendar and workflow mark a deadline as missed. The card keeps a visible text label alongside the due date, localized through `words.overdue`. Use a text tag such as “Blocked” for workflow states that need to remain legible in either theme.
+
+Give the primary action an accessible name through `cardActionLabel={card => 'Open ticket ' + card.code}`. A button inside `metadata` keeps its own action. Do not give the nested button a second handler for opening the same ticket.
+
+## Tabs inside a panel
+
+On a panel with 20px padding, use `<Tabs variant="underline" listInset="20px" hideIconsOnNarrow items={items} ariaLabel="Detail views" />`. The underline reaches both edges while the labels stay inset. Below 28rem of available panel width, decorative icons disappear. Counts and text remain visible. The list, icons and counts expose the parts `tab-list`, `tab-icon` and `tab-count`, including for shadow hosts. Keep the selection in `value` and `onValueChange` when changing panels.
+
+## Dashboard entry
+
+Use a dedicated module for a dashboard. Put the leading icon in the label, the secondary number in `secondaryValue`, the rate in `caption` and the host's chart in `sparkline`.
+
+```tsx
+import { StatCard } from '@mistriwork/ui';
+
+export function UsageCard() {
+  return (
+    <StatCard
+      label={<><span aria-hidden="true">◉</span> Active agents</>}
+      value="4"
+      secondaryValue="/ 6"
+      caption="$0.56 per minute"
+      sparkline={
+        <svg viewBox="0 0 64 22" width="64" height="22" aria-hidden="true">
+          <path d="M0 20H12V12H24V16H36V8H48V10H56V2H64" stroke="currentColor" fill="none" />
+        </svg>
+      }
+    />
+  );
+}
+```
+
+Load `@mistriwork/ui/style.css` once in the host. This entry only needs the card import. The production check in `scripts/agent-ui-smoke.mjs --built` bundles the example with esbuild, automatic JSX, minification and ESM output. The measured JS was 50,725 bytes and 20,157 bytes gzipped, excluding React, React DOM and styles. The host's fonts, data and other panels are outside that measurement.
