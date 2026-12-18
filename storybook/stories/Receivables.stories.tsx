@@ -5,7 +5,7 @@ import { Button } from '@mistriwork/ui/Button.js';
 import { Avatar } from '@mistriwork/ui/Avatar.js';
 import { AppShell } from '@mistriwork/ui/views.js';
 import { Icon } from '../../packages/kit/src/client/components/Icon.js';
-import { AreaChart } from '@mistriwork/ui/charts.js';
+import { AreaChart, BarChart } from '@mistriwork/ui/charts.js';
 import {
   Beside,
   Card,
@@ -63,11 +63,13 @@ function focusResults(node: HTMLUListElement | null) {
 
 function Receivables({ onOpen }: { onOpen?: (invoice: Invoice) => void }) {
   const [period, setPeriod] = useState('six');
+  const [compare, setCompare] = useState(false);
   const [upcoming, setUpcoming] = useState(Boolean(onOpen));
   const queue = useRef<HTMLHeadingElement>(null);
   const [focusQueue, setFocusQueue] = useState(false);
   const start = period === 'three' ? -3 : -6;
   const received = collected.slice(start);
+  const payments = months.map((month, i) => ({ month, received: collected[i]!, billed: billed[i]! })).slice(start);
   return (
     <Stack gap="lg">
       <PageHead
@@ -169,12 +171,40 @@ function Receivables({ onOpen }: { onOpen?: (invoice: Invoice) => void }) {
                 {dollars.format(received.reduce((sum, value) => sum + value, 0))} · {months.at(start)}–Jun
               </Text>
             </Row>
-            <AreaChart
-              data={months.map((month, i) => ({ month, received: collected[i]! })).slice(start)}
-              xKey="month"
-              series={[{ key: 'received', label: 'Received ($)' }]}
-              height={224}
-            />
+            {compare ? (
+              <BarChart
+                data={payments}
+                xKey="month"
+                height={224}
+                formatValue={dollars.format}
+                ariaLabel="Payments and billings by month"
+                series={[
+                  { key: 'received', label: 'Received' },
+                  { key: 'billed', label: 'Invoiced' },
+                ]}
+              />
+            ) : (
+              <AreaChart
+                data={payments}
+                xKey="month"
+                series={[{ key: 'received', label: 'Received' }]}
+                formatValue={dollars.format}
+                height={224}
+                ariaLabel="Payments by month"
+              />
+            )}
+            {onOpen && (
+              <Row>
+                <Button
+                  variant="secondary"
+                  aria-pressed={compare}
+                  onClick={() => setCompare(!compare)}
+                  leadingIcon={<Icon name="chart-bar" size={16} />}
+                >
+                  Compare with invoices
+                </Button>
+              </Row>
+            )}
           </Stack>
         </Card>
       </Beside>
