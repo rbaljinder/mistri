@@ -17,6 +17,73 @@
   line-gap-override: 0%;
 }
 @layer look {
+/* Profile cards follow the same recipes as the surrounding page. Custom
+   themes can mix a masthead, rule weight and avatar treatment independently. */
+:root[data-theme-style] .cards-profile {
+  border-radius: var(--radius-card);
+  box-shadow: var(--m-lift-card, none);
+  & .cards-title {
+    font-family: var(--heading-font, var(--sans));
+    font-weight: var(--heading-weight);
+    letter-spacing: var(--track-display);
+    overflow-wrap: anywhere;
+  }
+  & .cards-facts {
+    margin-block-start: var(--space-3);
+    border-block-start: 1px solid var(--line);
+    padding-block-start: var(--space-3);
+  }
+  & .cards-avatar { border-radius: 50%; }
+}
+:root[data-look-header='band'] .cards-profile {
+  border-block-start: var(--space-1h) solid var(--accent);
+}
+:root[data-look-nav='inverted'] .cards-profile {
+  border-color: var(--ink);
+  box-shadow: var(--space-1h) var(--space-1h) var(--ink);
+}
+:root[data-look-rules='double'] .cards-profile .cards-facts {
+  border-block-start: var(--space-1h) double var(--line-strong);
+  font-family: var(--figures, var(--mono));
+}
+:root[data-look-fields='rail'] .cards-profile {
+  border-inline-start: var(--space-1h) solid var(--line-strong);
+  border-block-color: transparent;
+}
+:root[data-look-stat='icon'] .cards-profile .cards-avatar {
+  box-shadow: 0 0 0 var(--space-2) var(--accent-soft);
+}
+:root[data-look-bar='dark'][data-look-section='card'] .cards-profile {
+  background: linear-gradient(120deg, var(--raised), var(--surface) 65%);
+  border-color: var(--line-strong);
+}
+:root[data-look-section='panel'][data-look-bar='plain'] .cards-profile:not(:has(.cards-foot)),
+:root[data-look-header='hero'] .cards-profile:not(:has(.cards-foot)) {
+  flex-direction: column;
+  align-items: center;
+  padding-block: var(--space-6);
+  text-align: center;
+  & .cards-body { width: 100%; align-items: center; }
+  & .cards-title, & .cards-open { text-align: center; }
+  & .cards-facts { width: 100%; text-align: start; }
+  & .cards-avatar :is(.cards-avatar-mark, .cards-image) {
+    width: var(--space-9, 4rem);
+    height: var(--space-9, 4rem);
+    font-size: var(--text-xl);
+  }
+}
+:root[data-look-header='hero'] .cards-profile {
+  background: linear-gradient(var(--accent-soft) 0 3rem, var(--surface) 3rem);
+  & .cards-avatar { box-shadow: 0 0 0 var(--space-2) var(--surface); }
+}
+:root[data-look-pane='edge'][data-look-section='card'][data-look-bar='ruled'] .cards-profile {
+  border-inline-start: var(--space-2) solid var(--accent);
+}
+:root[data-look-table='hairline'] .cards-profile {
+  border-color: var(--line);
+  box-shadow: var(--shadow-control);
+}
+
 /* Show applied filters and row identity even before the pointer enters the table. */
 :root[data-theme-style] .applist-host .applist-fields .applist-chip {
   background: var(--accent-soft);
