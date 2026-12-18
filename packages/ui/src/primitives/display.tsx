@@ -207,8 +207,7 @@ export interface StatusDotProps extends CleanElementProps<'span'> {
   pulse?: boolean;
 }
 
-/** Semantic status dot and optional text label dressed in the active theme's status ink. */
-export function StatusDot({ tone = 'neutral', pulse = false, ariaLabel, className, children, ref, ...props }: StatusDotProps) {
+function DefaultStatusDot({ tone = 'neutral', pulse = false, ariaLabel, className, children, ref, ...props }: StatusDotProps) {
   const kitTone = toKitTone(tone) ?? 'neutral';
   const dataTone = toDataTone(tone) ?? 'neutral';
   return (
@@ -224,6 +223,8 @@ export function StatusDot({ tone = 'neutral', pulse = false, ariaLabel, classNam
     </span>
   );
 }
+/** Semantic status dot and optional text label dressed in the active theme's status ink. */
+export const StatusDot = slotted('StatusDot', DefaultStatusDot);
 
 export { AiBadge, type AiBadgeProps };
 

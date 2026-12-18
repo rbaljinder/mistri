@@ -1,6 +1,7 @@
 /** Proportional bar meter (`Meter`) isolated from `@ui-sdk/react/toast`. */
 'use client';
 
+import { slotted } from '../internal/uiKitContext.js';
 import {
   Meter as SdkMeter,
   MeterIndicator as SdkMeterIndicator,
@@ -185,7 +186,7 @@ function MeterBase(props: MeterProps) {
 }
 
 /** Proportional bar meter supporting inline kit layout, labeled header gauge layout, and compound subparts. */
-export const Meter = Object.assign(MeterBase, {
+export const Meter = Object.assign(slotted('Meter', MeterBase), {
   Root: MeterBase,
   Track: MeterTrackPart,
   Indicator: MeterIndicatorPart,

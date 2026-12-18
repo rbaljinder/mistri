@@ -707,6 +707,18 @@ describe("an App's control kit (Preview)", () => {
 });
 
 describe('first-class host UI deduplication across custom pages', () => {
+  test('installed agent workspaces share the App control kit without bundling the standalone controls', async () => {
+    const at = dir('agent-host-controls', {
+      'node_modules/@mistriwork/agent-ui/package.json': JSON.stringify({ name: '@mistriwork/agent-ui', exports: './dist/index.js' }),
+      'node_modules/@mistriwork/agent-ui/dist/index.js': "export { Button as Action } from '@mistriwork/ui';",
+      'pages/a.page.tsx': "import { Action } from '@mistriwork/agent-ui'; export default () => <Action>Review</Action>;",
+    });
+    const compiled = (await compileComponents(at, new Map([['a', { id: 'a', module: './pages/a.page.tsx', kind: 'page' }]])))!;
+    const js = compiled.files[compiled.entries.a.js];
+    assert.match(js, /@mistriwork\/mistri\/ui/);
+    assert.doesNotMatch(js, /@mistriwork\/ui/);
+  });
+
   test('custom pages share host UI views/charts/primitives with zero per-page CSS duplication and resolve quoted, url(), layer, and media CSS @imports', async () => {
     const at = dir('relay-pages', {
       'pages/quoted.css': '.relay-badge { font-weight: 600; }\n',

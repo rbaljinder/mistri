@@ -12,7 +12,6 @@ export interface EmptyStateSpec {
   body?: React.ReactNode;
   action?: React.ReactNode;
 }
-/** Unified `SegmentedControl` radio pill bar isolated from `@ui-sdk/react/toggle` and `@ui-sdk/react/toolbar`. */
 /** Single exclusive choice in `SegmentedControl`. */
 export interface SegmentOption<T extends string = string> {
     value: T;
@@ -43,8 +42,9 @@ export interface SegmentedControlProps<T extends string = string> {
     style?: React.CSSProperties;
     ref?: React.Ref<HTMLDivElement>;
 }
+declare function DefaultSegmentedControl<T extends string = string>(props: SegmentedControlProps<T>): React.JSX.Element;
 /** Exclusive radio pill bar backed by `@ui-sdk/react/segmented-control`, folding to a native `<select>` past four options on narrow viewports. */
-export declare function SegmentedControl<T extends string = string>(props: SegmentedControlProps<T>): React.JSX.Element;
+export declare const SegmentedControl: typeof DefaultSegmentedControl;
 /** Interaction metadata passed to `Button` press callbacks. */
 interface ButtonActionDetails {
     source: string;
@@ -133,8 +133,9 @@ export interface ChipProps {
     className?: string;
     ref?: React.Ref<HTMLButtonElement>;
 }
+declare function DefaultChip({ children, selected, onSelectedChange, onClick, onRemove, removeLabel, leadingIcon, count, tone, size, disabled, ariaLabel, className, ref, }: ChipProps): React.JSX.Element;
 /** Interactive pill chip for toggleable filters, quick facets, and removable active selections. */
-export declare function Chip({ children, selected, onSelectedChange, onClick, onRemove, removeLabel, leadingIcon, count, tone, size, disabled, ariaLabel, className, ref, }: ChipProps): React.JSX.Element;
+export declare const Chip: typeof DefaultChip;
 /** Internal field shell and ARIA control-attribute bridge shared across form primitives. */
 /** Shared field framing props (`label`, `hint`, `error`, `optional`, `required`, `reserve`) accepted by form primitives. */
 export interface FieldFrameProps {
@@ -1185,8 +1186,9 @@ export interface EmptyStateProps extends CleanElementProps<'div', 'title'> {
     secondaryAction?: ReactNode;
     compact?: boolean;
 }
+declare function DefaultEmptyState({ icon, title, headingLevel, body, description, action, secondaryAction, compact, ariaLabel, className, children, ...props }: EmptyStateProps): import("react").JSX.Element;
 /** Placeholder card shown when a collection, search, or view has no items to display. */
-export declare function EmptyState({ icon, title, headingLevel, body, description, action, secondaryAction, compact, ariaLabel, className, children, ...props }: EmptyStateProps): import("react").JSX.Element;
+export declare const EmptyState: typeof DefaultEmptyState;
 /** Props for the `Skeleton` loading placeholder bar. */
 export interface SkeletonProps extends CleanElementProps<'span'> {
     width?: number | string;
@@ -1701,8 +1703,9 @@ export interface StatusDotProps extends CleanElementProps<'span'> {
     tone?: Tone;
     pulse?: boolean;
 }
+declare function DefaultStatusDot({ tone, pulse, ariaLabel, className, children, ref, ...props }: StatusDotProps): import("react").JSX.Element;
 /** Semantic status dot and optional text label dressed in the active theme's status ink. */
-export declare function StatusDot({ tone, pulse, ariaLabel, className, children, ref, ...props }: StatusDotProps): import("react").JSX.Element;
+export declare const StatusDot: typeof DefaultStatusDot;
 /** Props for the `Person` identity lockup. */
 export interface PersonProps extends CleanElementProps<'div', 'role' | 'ref'> {
     name: string;
@@ -2023,7 +2026,7 @@ export declare function LineItemsEditor<TRow extends LineItemRow = LineItemRow>(
  * an App's own typecheck follows the import and has no JSX to read a primitive's module with.
  */
 /** Every slot a kit may fill, in the order the docs list them. */
-declare const SLOT_NAMES: readonly ['Button', 'ButtonLink', 'TextField', 'MaskedField', 'MoneyField', 'SensitiveField', 'Select', 'MultiSelect', 'Dropdown', 'MultiDropdown', 'Typeahead', 'DateField', 'Checkbox', 'YesNo', 'ChoiceCards', 'CheckCards', 'Consent', 'Switch', 'Slider', 'Modal', 'Drawer', 'Popover', 'Tooltip', 'DropMenu', 'DropGroup', 'DropItem', 'DropSeparator', 'Tabs', 'Pagination', 'Avatar', 'Field', 'TextArea', 'FileField', 'ValidMark', 'HelpTip', 'ProgressBar', 'StepHeader', 'ActionBar', 'Columns', 'ReviewList', 'Badge', 'PhotoTiles', 'IconRows', 'Carousel', 'Resizable', 'ScrollArea', 'CopyField', 'StatCard', 'KpiStrip', 'Stepper', 'FileDropzone'];
+declare const SLOT_NAMES: readonly ['Button', 'ButtonLink', 'TextField', 'MaskedField', 'MoneyField', 'SensitiveField', 'Select', 'MultiSelect', 'Dropdown', 'MultiDropdown', 'Typeahead', 'DateField', 'Checkbox', 'YesNo', 'ChoiceCards', 'CheckCards', 'Consent', 'Switch', 'Slider', 'Modal', 'Drawer', 'Popover', 'Tooltip', 'DropMenu', 'DropGroup', 'DropItem', 'DropSeparator', 'Tabs', 'Pagination', 'Avatar', 'Field', 'TextArea', 'FileField', 'ValidMark', 'HelpTip', 'ProgressBar', 'StepHeader', 'ActionBar', 'Columns', 'ReviewList', 'Badge', 'PhotoTiles', 'IconRows', 'Carousel', 'Resizable', 'ScrollArea', 'CopyField', 'StatCard', 'KpiStrip', 'Stepper', 'FileDropzone', 'Chip', 'Meter', 'StatusDot', 'EmptyState', 'SegmentedControl'];
 export type SlotName = (typeof SLOT_NAMES)[number];
 /**
  * A control kit (Preview): another drawing of the primitives here, slot by slot. Every slotted primitive reads the
@@ -2105,6 +2108,11 @@ export interface UiKitSlots {
     KpiStrip: Slot<typeof KpiStrip>;
     Stepper: Slot<typeof Stepper>;
     FileDropzone: Slot<typeof FileDropzone>;
+    Chip: Slot<typeof Chip>;
+    Meter: Slot<typeof Meter>;
+    StatusDot: Slot<typeof StatusDot>;
+    EmptyState: Slot<typeof EmptyState>;
+    SegmentedControl: Slot<typeof SegmentedControl>;
 }
 /** The props a slot is drawn with. */
 export type SlotProps<Name extends SlotName> = UiKitSlots[Name] extends (props: infer Props) => unknown ? Props : UiKitSlots[Name] extends ComponentType<infer Props> ? Props : never;

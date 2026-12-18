@@ -1,4 +1,5 @@
 /** Action buttons, icon buttons, toggles, segmented controls, toolbars, and bulk-selection bars over UI SDK. */
+import { slotted } from '../internal/uiKitContext.js';
 import * as React from 'react';
 import { Button, ButtonLink, type ButtonLinkProps, type ButtonProps, type ButtonSize, type ButtonVariant } from '../Button.js';
 import { Toggle as SdkToggle, ToggleGroup as SdkToggleGroup, ToggleIcon as SdkToggleIcon } from '@ui-sdk/react/toggle';
@@ -401,8 +402,7 @@ export interface ChipProps {
   ref?: React.Ref<HTMLButtonElement>;
 }
 
-/** Interactive pill chip for toggleable filters, quick facets, and removable active selections. */
-export function Chip({
+function DefaultChip({
   children,
   selected = false,
   onSelectedChange,
@@ -490,3 +490,5 @@ export function Chip({
     </button>
   );
 }
+/** Interactive pill chip for toggleable filters, quick facets, and removable active selections. */
+export const Chip = slotted('Chip', DefaultChip);

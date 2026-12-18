@@ -40,7 +40,11 @@ import type { TextArea } from './TextArea.js';
 import type { MaskedField, MoneyField, TextField, ValidMark } from './TextField.js';
 import type { Tooltip } from './Tooltip.js';
 import type { TypeaheadProps } from './Typeahead.js';
-import type { CopyField, KpiStrip, StatCard } from './primitives/display.js';
+import type { Chip } from './primitives/actions.js';
+import type { Meter } from './primitives/meter.js';
+import type { EmptyState } from './primitives/feedbackStatic.js';
+import type { SegmentedControl } from './primitives/segmentedControl.js';
+import type { CopyField, KpiStrip, StatCard, StatusDot } from './primitives/display.js';
 import type { Stepper } from './primitives/navigation.js';
 import type { FileDropzone } from './primitives/numericAndTokenInputs.js';
 import { ComponentStyleScope } from './internal/ComponentStyleScope.js';
@@ -119,6 +123,11 @@ export interface UiKitSlots {
   KpiStrip: Slot<typeof KpiStrip>;
   Stepper: Slot<typeof Stepper>;
   FileDropzone: Slot<typeof FileDropzone>;
+  Chip: Slot<typeof Chip>;
+  Meter: Slot<typeof Meter>;
+  StatusDot: Slot<typeof StatusDot>;
+  EmptyState: Slot<typeof EmptyState>;
+  SegmentedControl: Slot<typeof SegmentedControl>;
 }
 
 /** The props a slot is drawn with. */

@@ -486,7 +486,9 @@ test.describe('Bare-layout appearance controls & @mistriwork/agent-ui browser E2
     await expect(page.locator('table th', { hasText: 'Metric' })).toBeVisible();
     await expect(page.locator('table td', { hasText: 'Half-up cents' })).toBeVisible();
     await expect(page.locator('pre', { hasText: 'roundCents' })).toBeVisible();
-    await expect(page.locator('.aui-streaming-caret')).toBeVisible();
+    // A permission request pauses this otherwise streaming turn.
+    await expect(page.getByText('Awaiting decision', { exact: true })).toBeVisible();
+    await expect(page.locator('.aui-streaming-caret')).toHaveCount(0);
 
     // Clickable file reference button invokes onFileRefClick; plain inline code remains <code>
     const fileRefBtn = page.getByRole('button', { name: 'server/worktree.ts:142' });
@@ -516,10 +518,14 @@ test.describe('Bare-layout appearance controls & @mistriwork/agent-ui browser E2
     await expect(page.getByTestId('last-batch')).toHaveText('approveAll:call-1,call-2');
     await expect(page.getByRole('button', { name: /Approve all/ })).toHaveCount(0);
 
+    await expect(page.getByText('Awaiting decision', { exact: true })).toHaveCount(0);
+    await expect(page.locator('.aui-streaming-caret')).toBeVisible();
+
     // Reset approvals and verify keyboard Enter on Deny all (2)
     await page.getByRole('button', { name: 'Reset approvals' }).click();
     const denyAllBtn = page.getByRole('button', { name: 'Deny all (2)' });
     await expect(denyAllBtn).toBeVisible();
+    await expect(page.locator('.aui-streaming-caret')).toHaveCount(0);
     await denyAllBtn.focus();
     await page.keyboard.press('Enter');
     await expect(page.getByTestId('last-batch')).toHaveText('denyAll:call-1,call-2');

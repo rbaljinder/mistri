@@ -40,6 +40,7 @@ import * as searchPostgres from '@mistriwork/search-postgres';
 import * as searchTypesense from '@mistriwork/search-typesense';
 import * as challengeTurnstile from '@mistriwork/challenge-turnstile';
 import * as acp from '@mistriwork/acp';
+import * as acpClient from '@mistriwork/acp/client';
 import * as agentUi from '@mistriwork/agent-ui';
 import * as agentUiPierre from '@mistriwork/agent-ui/pierre';
 
@@ -84,6 +85,7 @@ export const entries = {
   '@mistriwork/search-typesense': some<keyof typeof searchTypesense>(true),
   '@mistriwork/challenge-turnstile': some<keyof typeof challengeTurnstile>(true),
   '@mistriwork/acp': some<keyof typeof acp>(true),
+  '@mistriwork/acp/client': some<keyof typeof acpClient>(true),
   '@mistriwork/agent-ui': some<keyof typeof agentUi>(true),
   '@mistriwork/agent-ui/pierre': some<keyof typeof agentUiPierre>(true),
 };

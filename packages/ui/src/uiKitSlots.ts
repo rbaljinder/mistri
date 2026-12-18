@@ -56,6 +56,11 @@ export const SLOT_NAMES = [
   'KpiStrip',
   'Stepper',
   'FileDropzone',
+  'Chip',
+  'Meter',
+  'StatusDot',
+  'EmptyState',
+  'SegmentedControl',
 ] as const;
 export type SlotName = (typeof SLOT_NAMES)[number];
 
