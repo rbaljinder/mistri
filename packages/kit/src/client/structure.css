@@ -1147,17 +1147,13 @@
   /* A calendar card's status gives way inside its pill, ellipsized: kept whole, it pushed past the card and the
    card's edge cut it mid-word ("Ready for pic"). A look draws the pill as a flex row, whose bare word cannot
    ellipsize, so in a card it is a line of text with its dot inline. */
-  /* A monthly event's detail can itself be a status. It must fit inside the lane. */
   .calendar-grid .calendar-card-detail .tone {
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: inherit;
-    font: inherit;
-    vertical-align: top;
+    padding-block: 0;
     min-height: 0;
+    vertical-align: top;
+    line-height: inherit;
   }
-  .calendar-card-badge .tone {
+  :is(.calendar-card-badge, .calendar-grid .calendar-card-detail) .tone {
     display: inline-block;
     min-width: 0;
     max-width: 100%;
@@ -1165,12 +1161,12 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .calendar-card-badge .tone::before {
+  :is(.calendar-card-badge, .calendar-grid .calendar-card-detail) .tone::before {
     display: inline-block;
     margin-right: var(--space-2h);
     vertical-align: 0.05em;
   }
-  .calendar-card-badge .tone-marked .value-mark-icon {
+  :is(.calendar-card-badge, .calendar-grid .calendar-card-detail) .tone-marked .value-mark-icon {
     display: inline-block;
     vertical-align: -2px;
     margin-right: var(--space-2);
