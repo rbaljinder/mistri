@@ -73,7 +73,7 @@
         border-radius: max(2px, calc(var(--control-radius, var(--radius)) - 2px));
         border: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
         background: var(--surface);
-        box-shadow: var(--shadow-control, 0 1px 2px color-mix(in srgb, var(--ink) 6%, transparent));
+        box-shadow: var(--shadow-control);
         transition:
           translate var(--t-popover) var(--ease-out),
           width var(--t-popover) var(--ease-out),
@@ -618,6 +618,11 @@
   /* StatCard & KpiStrip */
   /* One strip owns the rules. Size the row to its panel, including a rail on a wide screen.
      A four-figure strip steps through pairs so the fourth figure never stands alone. */
+  /* Match the table's three densities without scaling text or touch targets. */
+  [data-nx-density="compact"] { --nx-inset: var(--space-4); --nx-row-pad: var(--space-2h); }
+  [data-nx-density="comfortable"] { --nx-inset: var(--space-5); --nx-row-pad: var(--space-3h); }
+  [data-nx-density="spacious"] { --nx-inset: var(--space-6); --nx-row-pad: var(--space-4h); }
+
   .nx-kpi-strip {
     container: kpi / inline-size;
     display: flex;
@@ -632,7 +637,6 @@
     }
 
     & > .nx-stat-card {
-      padding: var(--space-5);
       gap: var(--space-3);
     }
 
@@ -684,7 +688,7 @@
     display: flex;
     flex-direction: column;
     min-width: 0;
-    padding: var(--space-5) var(--space-5);
+    padding: var(--nx-inset, var(--space-5));
     gap: var(--space-3h);
   }
 
@@ -694,6 +698,12 @@
     justify-content: space-between;
     gap: var(--space-3);
     min-width: 0;
+  }
+
+  .nx-page-head-eyebrow:not(:empty) {
+    padding-inline-start: var(--space-3);
+    border-inline-start: var(--space-1h) solid var(--accent);
+    line-height: 1.25;
   }
 
   .nx-page-head-eyebrow,
@@ -711,7 +721,7 @@
 
   .nx-stat-icon {
     display: inline-flex;
-    color: var(--ink-subtle);
+    color: var(--accent-ink);
     flex-shrink: 0;
   }
 
@@ -927,7 +937,7 @@
     align-items: center;
     gap: var(--space-4);
     width: 100%;
-    padding: var(--space-3h) var(--space-4h);
+    padding: var(--nx-row-pad, var(--space-3h)) var(--space-4h);
     background: transparent;
     border: 0;
     color: var(--ink);

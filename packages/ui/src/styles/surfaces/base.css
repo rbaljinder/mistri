@@ -73,7 +73,7 @@
     &:is([data-checked], [aria-checked="true"], [data-active], [aria-selected="true"]) {
       background: var(--surface);
       border-color: color-mix(in srgb, var(--line) 72%, transparent);
-      box-shadow: var(--shadow-control, 0 1px 2px color-mix(in srgb, var(--ink) 6%, transparent));
+      box-shadow: var(--shadow-control);
       color: var(--ink);
       font-weight: 600;
     }

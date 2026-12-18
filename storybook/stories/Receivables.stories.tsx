@@ -71,7 +71,7 @@ function Receivables({ onOpen }: { onOpen?: (invoice: Invoice) => void }) {
   const received = collected.slice(start);
   const payments = months.map((month, i) => ({ month, received: collected[i]!, billed: billed[i]! })).slice(start);
   return (
-    <Stack gap="lg">
+    <Stack gap="lg" data-nx-density="spacious">
       <PageHead
         eyebrow="Finance"
         title="Receivables"
@@ -166,7 +166,7 @@ function Receivables({ onOpen }: { onOpen?: (invoice: Invoice) => void }) {
         <Card variant="elevated">
           <Stack gap="md">
             <Row justify="between" align="baseline">
-              <Heading level={2}>Payments received</Heading>
+              <Heading level={2}>{compare ? 'Payments and invoices' : 'Payments received'}</Heading>
               <Text tabular weight="semibold" aria-live="polite">
                 {dollars.format(received.reduce((sum, value) => sum + value, 0))} · {months.at(start)}–Jun
               </Text>
@@ -193,18 +193,16 @@ function Receivables({ onOpen }: { onOpen?: (invoice: Invoice) => void }) {
                 ariaLabel="Payments by month"
               />
             )}
-            {onOpen && (
-              <Row>
-                <Button
-                  variant="secondary"
-                  aria-pressed={compare}
-                  onClick={() => setCompare(!compare)}
-                  leadingIcon={<Icon name="chart-bar" size={16} />}
-                >
-                  Compare with invoices
-                </Button>
-              </Row>
-            )}
+            <Row>
+              <Button
+                variant="secondary"
+                aria-pressed={compare}
+                onClick={() => setCompare(!compare)}
+                leadingIcon={<Icon name="chart-bar" size={16} />}
+              >
+                Compare with invoices
+              </Button>
+            </Row>
           </Stack>
         </Card>
       </Beside>

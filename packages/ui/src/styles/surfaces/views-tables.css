@@ -106,7 +106,7 @@
     border-radius: var(--control-radius, var(--radius));
     border: 1px solid var(--line);
     background: var(--surface);
-    box-shadow: var(--shadow-control, 0 1px 2px color-mix(in srgb, var(--ink) 6%, transparent));
+    box-shadow: var(--shadow-control);
     font-size: var(--text-sm);
     overflow: hidden;
   }
@@ -427,7 +427,7 @@
     @media (max-width: 640px) { min-height: 2.75rem; }
     padding-inline: var(--space-3h);
     font-size: var(--text-sm);
-    box-shadow: var(--shadow-control, 0 1px 2px color-mix(in srgb, var(--ink) 6%, transparent));
+    box-shadow: var(--shadow-control);
   }
 
   .nx-table-columns-popover {
@@ -492,7 +492,7 @@
     border: var(--nx-table-edge, 1px solid var(--line));
     border-radius: var(--nx-table-radius, var(--radius-card));
     background: var(--nx-table-ground, var(--surface));
-    box-shadow: var(--nx-table-lift, var(--shadow-control, 0 1px 2px color-mix(in srgb, var(--ink) 6%, transparent)));
+    box-shadow: var(--nx-table-lift, var(--shadow-control));
     overflow: hidden;
   }
 
@@ -660,6 +660,7 @@
 
   .nx-table-row {
     height: var(--row-h);
+    background: var(--nx-row-tint, transparent);
     border-bottom: 1px solid var(--nx-row-rule, color-mix(in srgb, var(--line) 72%, transparent));
 
     &:last-child {
@@ -673,28 +674,23 @@
     /* `table: 'banded'`: every other row on the look's band. Under the hover and the selection, which say more. */
     &:nth-child(even) {
       --nx-row-tint: var(--nx-row-band, transparent);
-      background: var(--nx-row-band, transparent);
     }
 
     @media (hover: hover) {
       &:hover {
         --nx-row-tint: var(--nx-row-hover, var(--raised));
-        background: var(--nx-row-hover, var(--raised));
       }
       &:nth-child(even):hover {
         --nx-row-tint: var(--nx-row-band-hover, var(--nx-row-hover, var(--raised)));
-        background: var(--nx-row-band-hover, var(--nx-row-hover, var(--raised)));
       }
     }
 
     &[data-selected] {
       --nx-row-tint: var(--nx-row-chosen, var(--accent-soft));
-      background: var(--nx-row-chosen, var(--accent-soft));
 
       @media (hover: hover) {
         &:hover {
           --nx-row-tint: color-mix(in srgb, var(--accent-soft) 85%, var(--accent) 8%);
-          background: color-mix(in srgb, var(--accent-soft) 85%, var(--accent) 8%);
         }
       }
     }
@@ -713,14 +709,6 @@
       background: var(--nx-th-ground, var(--raised));
       box-shadow: var(--nx-th-rule, inset 0 -1px 0 var(--line));
     }
-    .nx-table-cell-actions {
-      background:
-        linear-gradient(var(--nx-row-tint, transparent), var(--nx-row-tint, transparent)),
-        var(--surface);
-      /* The pinned column's own edge, so a cell cut under it reads as passing beneath and not as cut short. */
-      box-shadow: -1px 0 0 var(--nx-row-rule, color-mix(in srgb, var(--line) 72%, transparent));
-    }
-
     .nx-table-th[data-pinned='left'],
     .nx-table-cell[data-pinned='left'] {
       position: sticky;
@@ -741,17 +729,15 @@
       background: var(--nx-th-ground, var(--raised));
       box-shadow: var(--nx-th-rule, inset 0 -1px 0 var(--line)), -1px 0 0 var(--line);
     }
-    .nx-table-cell[data-pinned='left'] {
-      background:
-        linear-gradient(var(--nx-row-tint, transparent), var(--nx-row-tint, transparent)),
-        var(--surface);
-      box-shadow: 1px 0 0 var(--nx-row-rule, color-mix(in srgb, var(--line) 72%, transparent));
-    }
-    .nx-table-cell[data-pinned='right'] {
+    .nx-table-cell-actions,
+    .nx-table-cell[data-pinned] {
       background:
         linear-gradient(var(--nx-row-tint, transparent), var(--nx-row-tint, transparent)),
         var(--surface);
       box-shadow: -1px 0 0 var(--nx-row-rule, color-mix(in srgb, var(--line) 72%, transparent));
+    }
+    .nx-table-cell[data-pinned='left'] {
+      box-shadow: 1px 0 0 var(--nx-row-rule, color-mix(in srgb, var(--line) 72%, transparent));
     }
   }
 
