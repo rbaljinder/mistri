@@ -722,7 +722,7 @@ export function CalendarList({ table, spec, entry, interactive = true, label, re
         }}
         {...drag.source(item, movable)}
         aria-keyshortcuts={movable ? 'Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown' : undefined}
-        title={movable ? sayCopy('dragToAnotherDay') : undefined}
+        title={[item.title, fullDate.format(at(item.day)), movable && sayCopy('dragToAnotherDay')].filter(Boolean).join(' · ')}
       >
         {titleOf(item, badge, agenda)}
         {/* A range says its days: in words to a reader of the grid, as its line on the agenda. */}
@@ -940,9 +940,10 @@ export function CalendarList({ table, spec, entry, interactive = true, label, re
     <section className="calendar-list" aria-label={label ?? sayCopy('calendar')}>
       <div className="calendar-head">
         <h2 className="calendar-title" aria-live="polite">
+          <Icon name="calendar-blank" size={20} />
           {periodTitle}
         </h2>
-        <div className="calendar-nav">
+        <div className="calendar-nav" role="group" aria-label={periodTitle}>
           <button
             type="button"
             className="ghost"
