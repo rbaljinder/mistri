@@ -114,6 +114,24 @@ try {
         assert.ok(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth + 1), route);
         checks++;
       }
+      if (width === 390) {
+        // A table can fit the page while a single column breaks into one-letter lines.
+        const broken = await page.locator('.manual table[data-fields]').evaluateAll((tables) =>
+          tables.some((table) => {
+            const labels = [...table.tHead.rows[0].cells].map((th) => th.textContent.trim());
+            return (
+              table.scrollWidth > table.clientWidth + 1 ||
+              [...table.tBodies[0].rows].some((row) =>
+                [...row.cells].some(
+                  (cell, i) =>
+                    cell.dataset.label !== labels[i] || cell.clientWidth < table.clientWidth - 4 || cell.scrollWidth > cell.clientWidth + 1,
+                ),
+              )
+            );
+          }),
+        );
+        assert.equal(broken, false, 'Narrow documentation table on ' + route);
+      }
       assert.ok(
         await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth + 1),
         `Horizontal page overflow at ${width}px: ${route}`,
@@ -305,6 +323,29 @@ try {
   assert.ok(await page.locator('#a-workflow').isVisible());
   checks++;
   assert.ok((await page.locator('main pre').count()) > 0, 'Code examples must not depend on JavaScript');
+  await page.goto(origin + '/docs/web-platform/');
+  const modes = page
+    .getByRole('table')
+    .filter({ has: page.getByRole('columnheader', { name: 'Scope' }) })
+    .first();
+  for (const width of [320, 390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const scope = modes.getByRole('cell', { name: 'Public & signed-in' }).first();
+    const field = await scope.evaluate((el) => ({
+      label: globalThis.getComputedStyle(el, '::before').content,
+      display: globalThis.getComputedStyle(el).display,
+      lines: el.offsetHeight / parseFloat(globalThis.getComputedStyle(el).lineHeight),
+    }));
+    if (width < 400) {
+      assert.match(field.label, /Scope/);
+      assert.ok(field.lines < 4);
+    } else {
+      assert.equal(field.display, 'table-cell');
+      assert.equal(field.label, 'none');
+    }
+    checks++;
+  }
+  await page.setViewportSize({ width: 390, height: 900 });
   await page.goto(origin + '/docs/build-with-an-agent/');
   assert.ok(
     (await page.locator('main pre').allTextContents()).some((text) => text.includes('npx @mistriwork/mistri check --app')),

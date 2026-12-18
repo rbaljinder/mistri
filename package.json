@@ -102,6 +102,7 @@
     "knip": "^6.49.0",
     "oxfmt": "^0.81.0",
     "oxlint": "^1.96.0",
+    "parse5": "7.3.0",
     "pg": "^8.23.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -134,6 +135,7 @@
           "examples/**/*.{ts,tsx,mjs,d.mts}",
           "storybook/**/*.{ts,tsx,mjs}",
           "site/astro.config.mjs",
+          "site/src/readingTables.mjs",
           "vite*.config.ts",
           "config/vite*.config.ts"
         ],
