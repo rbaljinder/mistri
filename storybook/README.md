@@ -77,6 +77,8 @@ npm run test:themes
 The theme check reads the preset registry. With ten themes it runs 400 cases across the
 four applications and playground example, both modes and widths of 1366, 960, 390 and 320 px.
 It checks layout, desktop sidebar contrast, and keyboard tooltips under reduced motion.
+It also runs 100 touch journeys in a 320 px mobile browser, covering record updates and
+undo, invoice navigation and dismissal, and independent theme selection in Compare.
 
 The review script captures every story in Workshop, Lumen and Parlor at desktop and phone
 widths, each in both light and dark mode. It checks theme application, render errors and document overflow, and

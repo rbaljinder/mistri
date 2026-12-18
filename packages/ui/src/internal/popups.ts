@@ -25,6 +25,14 @@ export function drawPopupsIn(where: () => HTMLElement | undefined): void {
   container = where;
 }
 
+// A touch during the SDK's opening fade can interrupt it as a drag and move the drawer
+// away from the finger before the browser sends the click. Keep controls live throughout.
+export function useDrawerDrag(open: boolean) {
+  const [settled, setSettled] = useState(open);
+  if (!open && settled) setSettled(false);
+  return { onOpenChangeComplete: setSettled, noDrag: open && !settled ? '' : undefined };
+}
+
 /**
  * The dialog a trigger stands in, read once it is mounted: its layer is drawn there and not on the page, so it
  * shares the dialog's stacking context and focus trap rather than landing behind it, inert, on the body. A popover

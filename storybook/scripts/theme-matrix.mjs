@@ -7,21 +7,73 @@ import { contrastReadings, inPage } from '../../packages/mistri/src/server/build
 const origin = process.env.STORYBOOK_URL || 'http://localhost:6006';
 const browser = await chromium.launch();
 const failures = [];
-const presets = THEME_PRESETS.map(({ id }) => id);
-const stories = [
-  'applications--crm',
-  'applications--inventory',
-  'applications--operations',
-  'receivables--workspace',
-  'playground--example',
+const actions = [
+  ['applications--crm', 'Northline Studio', 'Mark as won'],
+  ['applications--inventory', 'Linen notebooks', 'Receive shipment'],
+  ['applications--operations', 'Loading bay sensor', 'Resolve order'],
 ];
+const stories = [...actions.map(([id]) => id), 'receivables--workspace', 'playground--example'];
 const widths = [1366, 960, 390, 320];
+
+// A tap during the drawer's opening fade must reach its button. Waiting for the
+// animation before pressing it would hide a jump between touchstart and click.
+async function touchJourneys(phone, look, label, mode) {
+  const open = (id) => phone.goto(`${origin}/iframe.html?id=${id}&viewMode=story&globals=look:${look};mode:${mode}`);
+  const tap = (name) => phone.getByRole('button', { name, exact: typeof name === 'string' }).tap();
+  const drawer = phone.getByRole('dialog');
+  for (const [id, record, action] of actions) {
+    await open(id);
+    await phone.getByRole('textbox', { name: 'Search records' }).fill(record);
+    const totals = phone.getByRole('group', { name: 'Workspace totals' });
+    const before = await totals.innerText();
+    await phone.getByRole('list', { name: 'Records' }).getByRole('button', { name: record }).tap();
+    await tap(action);
+    await drawer.getByRole('button', { name: 'Reopen' }).waitFor();
+    await tap('Done');
+    await drawer.waitFor({ state: 'hidden' });
+    assert.notEqual(await totals.innerText(), before, id);
+    await tap('Undo');
+    assert.equal(await totals.innerText(), before, id);
+  }
+
+  await open('receivables--workspace');
+  await tap('Open navigation menu');
+  await tap(/^Invoices/);
+  await phone.getByText('Overdue', { exact: true }).tap();
+  await tap('Clear filters');
+  await tap('Atlas Print');
+  await drawer.getByText('$1,200', { exact: true }).waitFor();
+  await tap('Close');
+  await drawer.waitFor({ state: 'hidden' });
+
+  await open('playground--compare');
+  const first = phone.frameLocator('iframe[title="First preview"]');
+  const second = phone.frameLocator('iframe[title="Second preview"]');
+  await tap('First theme Workshop');
+  await phone.getByRole('option', { name: label, exact: true }).tap();
+  await phone
+    .getByRole('radiogroup', { name: 'First mode' })
+    .getByRole('radio', { name: mode === 'dark' ? 'Dark' : 'Light' })
+    .tap();
+  await first.locator(`html[data-theme-style="${look}"][data-theme="${mode}"] .nx-chart-svg`).waitFor();
+  await second.locator('html[data-theme-style="lumen"][data-theme="light"] .nx-chart-svg').waitFor();
+  await tap('State Ready');
+  await phone.getByRole('option', { name: 'Empty' }).tap();
+  for (const pane of [first, second]) await pane.getByRole('heading', { name: 'No orders' }).waitFor();
+  await tap('Reset');
+  await first.locator('html[data-theme-style="workshop"] .nx-chart-svg').waitFor();
+  assert(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Playground fits on a phone');
+}
+
 let checks = 0;
 try {
   const page = await browser.newPage({ viewport: { width: 1366, height: 860 }, reducedMotion: 'reduce' });
+  const phone = await browser.newPage({ viewport: { width: 320, height: 780 }, hasTouch: true, isMobile: true, reducedMotion: 'reduce' });
+  phone.setDefaultTimeout(15000);
+  phone.on('pageerror', (error) => failures.push([phone.url(), error.message]));
   page.setDefaultTimeout(15000);
   page.on('pageerror', (error) => failures.push([page.url(), error.message]));
-  for (const look of presets)
+  for (const { id: look, label } of THEME_PRESETS)
     for (const mode of ['light', 'dark']) {
       for (const id of stories) {
         await page.setViewportSize({ width: widths[0], height: 860 });
@@ -88,9 +140,10 @@ try {
           checks++;
         }
       }
-      console.log('Checked', look, mode, checks, 'cases,', failures.length, 'failures');
+      await touchJourneys(phone, look, label, mode);
+      console.log('Checked', look, mode, 'including touch,', checks, 'layout cases,', failures.length, 'failures');
     }
-  assert.equal(checks, presets.length * 2 * stories.length * widths.length);
+  assert.equal(checks, THEME_PRESETS.length * 2 * stories.length * widths.length);
   assert.deepEqual(failures, []);
 } finally {
   await browser.close();

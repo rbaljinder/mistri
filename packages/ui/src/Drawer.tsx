@@ -20,7 +20,7 @@ import { useContext, type CSSProperties, type KeyboardEventHandler, type ReactNo
 import type { ChangeDetails } from './changeDetails.js';
 import { ComponentStyleScope } from './internal/ComponentStyleScope.js';
 import { heard } from './internal/layers.js';
-import { popupContainer } from './internal/popups.js';
+import { popupContainer, useDrawerDrag } from './internal/popups.js';
 import { useSurfaceSeam } from './internal/surfaceSeam.js';
 import { slotted } from './internal/uiKitContext.js';
 
@@ -116,10 +116,12 @@ function DefaultDrawer({
   const seam = useSurfaceSeam();
   const resolvedCloseLabel = closeLabel ?? words?.close ?? seam?.defaultWords?.().close ?? 'Close';
   const resolvedModal = modal ?? (beside ? false : true);
+  const drag = useDrawerDrag(open);
   return (
     <Sheet
       container={popupContainer()}
       open={open}
+      onOpenChangeComplete={drag.onOpenChangeComplete}
       side={side}
       modal={resolvedModal}
       dismissible={dismissible}
@@ -137,6 +139,7 @@ function DefaultDrawer({
         onKeyDown={onKeyDown}
         initialFocus={initialFocus}
         data-kind="sheet"
+        data-drawer-no-drag={drag.noDrag}
         data-beside={beside ? '' : undefined}
         data-docked={docked ? '' : undefined}
         data-mode={dataMode}

@@ -20,7 +20,7 @@ import {
 } from 'react';
 import { cx, toDataTone, type Tone } from '../internal/cx.js';
 import { ComponentStyleScope } from '../internal/ComponentStyleScope.js';
-import { popupContainer, useDialogContainer } from '../internal/popups.js';
+import { popupContainer, useDialogContainer, useDrawerDrag } from '../internal/popups.js';
 import { viewportBox, viewportSize } from '../internal/ruler.js';
 import { safeHref } from '../internal/safeHref.js';
 import { type UiSurfaceSeam, useSurfaceSeam } from '../internal/surfaceSeam.js';
@@ -721,6 +721,7 @@ export function AppShell({
     () => typeof window !== 'undefined' && viewportSize().width > 0 && viewportSize().width < mobileBreakpoint,
   );
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const drag = useDrawerDrag(mobileDrawerOpen);
   const [internalCollapsed, setInternalCollapsed] = useState(defaultCollapsed);
 
   const collapsed = controlledCollapsed !== undefined ? controlledCollapsed : internalCollapsed;
@@ -767,9 +768,20 @@ export function AppShell({
 
       {/* Mobile Navigation Drawer */}
       {isMobile && (
-        <Drawer side="left" open={mobileDrawerOpen} onOpenChange={setMobileDrawerOpen} container={portalContainer}>
+        <Drawer
+          side="left"
+          open={mobileDrawerOpen}
+          onOpenChange={setMobileDrawerOpen}
+          onOpenChangeComplete={drag.onOpenChangeComplete}
+          container={portalContainer}
+        >
           <DrawerBackdrop className="nx-shell-drawer-backdrop" />
-          <DrawerContent container={portalContainer} data-component={componentScope} className="nx-shell-drawer-content">
+          <DrawerContent
+            container={portalContainer}
+            data-component={componentScope}
+            className="nx-shell-drawer-content"
+            data-drawer-no-drag={drag.noDrag}
+          >
             <div className="nx-shell-drawer-bar">
               <DrawerTitle className="nx-sr-only">Workspace navigation</DrawerTitle>
               <DrawerClose className="nx-shell-drawer-close" aria-label="Close navigation drawer">
