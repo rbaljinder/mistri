@@ -370,6 +370,7 @@ function CardBase({
     <div
       aria-label={ariaLabel}
       data-ground={ground}
+      data-compound={isCompound ? '' : undefined}
       data-variant={nested ? undefined : variant}
       data-interactive={interactive ? '' : undefined}
       className={cx(nested ? 'kit-group' : 'kit-card nx-card', interactive && 'nx-focusable', className)}

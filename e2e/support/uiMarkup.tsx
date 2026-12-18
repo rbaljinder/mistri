@@ -273,6 +273,19 @@ if (process.argv.includes('--surfaces')) {
             <Card variant="elevated">Payments</Card>
           </div>
         </section>
+        <section id="report">
+          <Card>
+            <Card.Header bordered>
+              <Card.Title>Outstanding receipts</Card.Title>
+              <Button>New receipt</Button>
+            </Card.Header>
+            <Card.Body>June 2026</Card.Body>
+            <Card.Footer>
+              <span>Three open invoices</span>
+              <Button>View invoices</Button>
+            </Card.Footer>
+          </Card>
+        </section>
         <section id="balances">
           <PageHead eyebrow="Finance" title="Receivables" meta="June 2026" actions={<Button>New invoice</Button>} />
           <KpiStrip columns={4} ariaLabel="Balances">

@@ -573,23 +573,9 @@
     cursor: pointer;
     overflow: hidden;
 
-    &[data-tone='good'],
-    &[data-tone='success'] {
-      background: color-mix(in srgb, var(--status-good) 12%, var(--surface));
-      color: color-mix(in srgb, var(--status-good) 80%, var(--ink));
-    }
-    &[data-tone='warning'] {
-      background: color-mix(in srgb, var(--status-warning) 12%, var(--surface));
-      color: color-mix(in srgb, var(--status-warning) 80%, var(--ink));
-    }
-    &[data-tone='critical'],
-    &[data-tone='danger'] {
-      background: color-mix(in srgb, var(--status-critical) 12%, var(--surface));
-      color: color-mix(in srgb, var(--status-critical) 80%, var(--ink));
-    }
-    &[data-tone='info'] {
-      background: color-mix(in srgb, var(--status-info) 12%, var(--surface));
-      color: color-mix(in srgb, var(--status-info) 80%, var(--ink));
+    &:is([data-tone='good'], [data-tone='success'], [data-tone='warning'], [data-tone='critical'], [data-tone='danger'], [data-tone='info']) {
+      background: color-mix(in srgb, var(--nx-tone) 12%, var(--surface));
+      color: color-mix(in srgb, var(--nx-tone) 80%, var(--ink));
     }
     &[data-tone='neutral'] {
       background: color-mix(in srgb, var(--ink) 9%, var(--surface));
@@ -893,31 +879,11 @@
     cursor: grab;
     user-select: none;
 
-    &[data-tone='good'],
-    &[data-tone='success'] {
-      border-color: color-mix(in srgb, var(--status-good) 28%, transparent);
-      border-left-color: var(--status-good);
-      background: color-mix(in srgb, color-mix(in srgb, var(--status-good) 12%, var(--surface)) 92%, var(--surface));
-      color: color-mix(in srgb, var(--status-good) 80%, var(--ink));
-    }
-    &[data-tone='warning'] {
-      border-color: color-mix(in srgb, var(--status-warning) 28%, transparent);
-      border-left-color: var(--status-warning);
-      background: color-mix(in srgb, color-mix(in srgb, var(--status-warning) 12%, var(--surface)) 92%, var(--surface));
-      color: color-mix(in srgb, var(--status-warning) 80%, var(--ink));
-    }
-    &[data-tone='critical'],
-    &[data-tone='danger'] {
-      border-color: color-mix(in srgb, var(--status-critical) 28%, transparent);
-      border-left-color: var(--status-critical);
-      background: color-mix(in srgb, color-mix(in srgb, var(--status-critical) 12%, var(--surface)) 92%, var(--surface));
-      color: color-mix(in srgb, var(--status-critical) 80%, var(--ink));
-    }
-    &[data-tone='info'] {
-      border-color: color-mix(in srgb, var(--status-info) 28%, transparent);
-      border-left-color: var(--status-info);
-      background: color-mix(in srgb, color-mix(in srgb, var(--status-info) 12%, var(--surface)) 92%, var(--surface));
-      color: color-mix(in srgb, var(--status-info) 80%, var(--ink));
+    &:is([data-tone='good'], [data-tone='success'], [data-tone='warning'], [data-tone='critical'], [data-tone='danger'], [data-tone='info']) {
+      border-color: color-mix(in srgb, var(--nx-tone) 28%, transparent);
+      border-left-color: var(--nx-tone);
+      background: color-mix(in srgb, color-mix(in srgb, var(--nx-tone) 12%, var(--surface)) 92%, var(--surface));
+      color: color-mix(in srgb, var(--nx-tone) 80%, var(--ink));
     }
 
     &[data-dragging],
@@ -1212,27 +1178,10 @@
     user-select: none;
     z-index: 2;
 
-    &[data-tone='good'],
-    &[data-tone='success'] {
-      border-color: color-mix(in srgb, var(--status-good) 28%, transparent);
-      background: color-mix(in srgb, var(--status-good) 12%, var(--surface));
-      color: color-mix(in srgb, var(--status-good) 80%, var(--ink));
-    }
-    &[data-tone='warning'] {
-      border-color: color-mix(in srgb, var(--status-warning) 28%, transparent);
-      background: color-mix(in srgb, var(--status-warning) 12%, var(--surface));
-      color: color-mix(in srgb, var(--status-warning) 80%, var(--ink));
-    }
-    &[data-tone='critical'],
-    &[data-tone='danger'] {
-      border-color: color-mix(in srgb, var(--status-critical) 28%, transparent);
-      background: color-mix(in srgb, var(--status-critical) 12%, var(--surface));
-      color: color-mix(in srgb, var(--status-critical) 80%, var(--ink));
-    }
-    &[data-tone='info'] {
-      border-color: color-mix(in srgb, var(--status-info) 28%, transparent);
-      background: color-mix(in srgb, var(--status-info) 12%, var(--surface));
-      color: color-mix(in srgb, var(--status-info) 80%, var(--ink));
+    &:is([data-tone='good'], [data-tone='success'], [data-tone='warning'], [data-tone='critical'], [data-tone='danger'], [data-tone='info']) {
+      border-color: color-mix(in srgb, var(--nx-tone) 28%, transparent);
+      background: color-mix(in srgb, var(--nx-tone) 12%, var(--surface));
+      color: color-mix(in srgb, var(--nx-tone) 80%, var(--ink));
     }
     &[data-tone='neutral'] {
       border-color: var(--line-strong);
@@ -1563,12 +1512,7 @@
     border-radius: max(0px, calc(var(--radius) - 3px));
     background: var(--accent);
 
-    &[data-tone='good'],
-    &[data-tone='success'] { background: var(--status-good); }
-    &[data-tone='warning'] { background: var(--status-warning); }
-    &[data-tone='critical'],
-    &[data-tone='danger'] { background: var(--status-critical); }
-    &[data-tone='info'] { background: var(--status-info); }
+    &:is([data-tone='good'], [data-tone='success'], [data-tone='warning'], [data-tone='critical'], [data-tone='danger'], [data-tone='info']) { background: var(--nx-tone); }
     &[data-tone='neutral'] { background: var(--ink-muted); }
   }
 

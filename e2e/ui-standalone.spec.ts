@@ -102,6 +102,21 @@ test('card depth follows the nearest theme and linked metrics respect reduced mo
     expect(raised).not.toBe('none');
     expect(flat).toContain('0px 0px 0px 1px');
     expect(new Set([raised, flat, hairline]).size).toBe(3);
+    const report = page.locator('#report');
+    for (const dir of ['ltr', 'rtl']) {
+      const gutters = await report.evaluate((el, direction) => {
+        el.setAttribute('dir', direction);
+        el.style.width = '235px';
+        return [...el.querySelectorAll<HTMLElement>('.nx-card > div')].map((section) => ({
+          aligned: section.clientWidth === section.parentElement!.clientWidth,
+          fits: section.scrollWidth <= section.clientWidth,
+          inset: getComputedStyle(section).paddingInlineStart,
+        }));
+      }, dir);
+      expect(gutters).toHaveLength(3);
+      expect(gutters.every((section) => section.aligned && section.fits)).toBe(true);
+      expect(new Set(gutters.map((section) => section.inset)).size).toBe(1);
+    }
     const metric = page.getByRole('link', { name: /Collected/ });
     await expect(metric).toHaveCSS('transition-duration', '0s');
     const resting = await metric.evaluate((node) => getComputedStyle(node).backgroundColor);
