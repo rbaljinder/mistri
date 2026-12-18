@@ -1455,6 +1455,8 @@ export interface KanbanBoardProps {
     collapsedLanes?: ReadonlySet<string>;
     defaultCollapsedLanes?: readonly string[];
     onToggleLaneCollapse?: (laneId: string) => void;
+    /** Observe cards without drag or creation. Collapse and opening a card stay available. */
+    readOnly?: boolean;
     onCardClick?: (card: KanbanCard) => void;
     allowCreate?: boolean;
     onCreateCard?: (columnId: string, title: string, createdCard: KanbanCard) => void;
@@ -1474,7 +1476,7 @@ export interface KanbanBoardProps {
     className?: string;
 }
 /** Multi-lane drag-and-drop Kanban board with WIP limits, priority tags, and inline card creation. */
-export declare function KanbanBoard({ columns, cards, value: controlledLanes, defaultValue, onValueChange, accepts, collapsedLanes: controlledCollapsed, defaultCollapsedLanes, onToggleLaneCollapse, onCardClick, allowCreate: allowCreateProp, onCreateCard, onCreateRequest, cardLayout, laneHeight, mobileLayout, formatMetric, renderCard, empty, words, ariaLabel, className, }: KanbanBoardProps): import("react").JSX.Element;
+export declare function KanbanBoard({ columns, cards, value: controlledLanes, defaultValue, onValueChange, accepts, collapsedLanes: controlledCollapsed, defaultCollapsedLanes, onToggleLaneCollapse, onCardClick, readOnly, allowCreate: allowCreateProp, onCreateCard, onCreateRequest, cardLayout, laneHeight, mobileLayout, formatMetric, renderCard, empty, words, ariaLabel, className, }: KanbanBoardProps): import("react").JSX.Element;
 /** Procedural SVG artwork motif index (`1..6`) for media fallbacks. */
 export type MediaArtworkVariant = 1 | 2 | 3 | 4 | 5 | 6;
 /** Supported attachment document or media kind in `AttachmentList`, `MediaGallery`, and `FileLightbox`. */
