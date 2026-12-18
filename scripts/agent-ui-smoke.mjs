@@ -402,6 +402,7 @@ try {
         const doc = globalThis.document;
         return (
           doc.documentElement.scrollWidth <= globalThis.innerWidth &&
+          [...doc.querySelectorAll('.nx-kanban-edit,.nx-kanban-card-grip')].every((el) => el.getBoundingClientRect().width >= 44) &&
           [...doc.querySelectorAll('[data-slot="progress-summary"],.nx-kanban-card,.nx-kanban-card-top')].every(
             (el) => el.scrollWidth <= el.clientWidth + 1,
           )

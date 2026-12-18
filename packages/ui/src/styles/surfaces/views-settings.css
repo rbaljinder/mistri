@@ -777,8 +777,9 @@
       /* The field inside is the target: it stands 44px between the frame's own edges. */
       height: calc(2.75rem + 2 * var(--control-border-w, 1px));
     }
-    .nx-kanban-edit { margin-inline-end: 1.25rem; }
-    .nx-kanban-card-grip { margin-inline-end: .875rem; }
+    /* Reserve the full touch width so the two targets cannot overlap or spill outside the card. */
+    .nx-kanban-edit,
+    .nx-kanban-card-grip { width: 2.75rem; }
     .nx-kanban-header-add,
     .nx-kanban-edit,
     .nx-kanban-card-grip {
