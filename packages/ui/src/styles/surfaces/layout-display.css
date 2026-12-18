@@ -639,6 +639,7 @@
     & > a.nx-stat-card {
       color: inherit;
       text-decoration: none;
+      transition: background-color var(--t-hover) var(--ease-out);
 
       &:focus-visible {
         outline-offset: calc(-1 * var(--focus-width));
@@ -646,15 +647,17 @@
       @media (hover: hover) {
         &:hover { background: var(--raised); }
       }
+      &:is(:focus-visible, :active) { background: var(--accent-soft); }
     }
   }
   /* Framed looks dress the entire strip as one surface. */
-  @scope (:is([data-look-stat="framed"], [data-look-stat="panel"], [data-look-stat="bento"])) to ([data-custom-theme], [data-look-stat]) {
+  @scope (:is([data-look-stat="framed"], [data-look-stat="panel"], [data-look-stat="bento"], [data-look-stat="icon"])) to ([data-custom-theme], [data-look-stat]) {
     .nx-kpi-strip {
       background: var(--surface);
       border: 1px solid var(--line);
       border-block-end: 0;
       border-radius: var(--radius-lg, var(--radius));
+      box-shadow: var(--nx-card-lift, var(--m-lift-card, none));
       overflow: clip;
     }
   }
@@ -710,6 +713,18 @@
     display: inline-flex;
     color: var(--ink-subtle);
     flex-shrink: 0;
+  }
+
+  @scope ([data-look-stat="icon"]) to ([data-custom-theme], [data-look-stat]) {
+    .nx-stat-icon {
+      align-items: center;
+      justify-content: center;
+      width: 1.75rem;
+      height: 1.75rem;
+      border-radius: 50%;
+      background: var(--accent-soft);
+      color: var(--accent-ink);
+    }
   }
 
   .nx-stat-middle {
@@ -777,7 +792,7 @@
     font-variant-numeric: tabular-nums;
   }
 
-  .nx-kpi-strip .nx-stat-delta[data-tone] {
+  .nx-kpi-strip .nx-badge.nx-stat-delta[data-tone] {
     height: auto;
     padding: 0;
     background: none;
@@ -927,11 +942,12 @@
 
     @media (hover: hover) {
       &[data-interactive]:hover {
-      background: color-mix(in srgb, var(--ink) 5%, var(--surface));
-    }
+        background: var(--raised);
+      }
     }
 
-    &[data-selected] {
+    &[data-selected],
+    &[data-interactive]:is(:active, :has(:focus-visible)) {
       background: var(--accent-soft);
     }
 

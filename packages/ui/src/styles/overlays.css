@@ -102,6 +102,8 @@
 
     & :is([data-slot='dialog-title'], [data-slot='drawer-title']) {
       margin: 0;
+      min-width: 0;
+      overflow-wrap: anywhere;
     }
 
     & :is([data-slot='dialog-description'], [data-slot='drawer-description']) {
@@ -113,8 +115,15 @@
       flex: none;
       width: calc(var(--ui-spacing) * 7);
       height: calc(var(--ui-spacing) * 7);
-      margin: calc(var(--m-space-1) * -1) calc(var(--m-space-2h) * -1) 0 0;
+      margin-block-start: calc(var(--m-space-1) * -1);
+      margin-inline-end: calc(var(--m-space-2h) * -1);
       padding: 0;
+
+      @media (pointer: coarse), (max-width: 40rem) {
+        width: 2.75rem;
+        height: 2.75rem;
+        margin-block: calc(-1 * var(--m-space-3));
+      }
     }
   }
 

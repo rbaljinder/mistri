@@ -113,6 +113,12 @@ and its available width determines how many fit on a row. A four-column
 strip reflows into pairs and then single figures inside a narrow panel.
 Standalone `StatCard` components keep their own frame.
 
+Use `Card variant="elevated"` to emphasize a chart beside a regular card.
+The theme controls the depth. Flat themes use a solid edge and soft or
+raised themes use layered shadows. The **Receivables → Workspace** story
+combines these cards with `AppShell`. Open a customer from the dashboard
+or invoice list and press Escape to return to the same row.
+
 ```tsx
 import { EmptyState, KpiStrip, PageHead, StatCard, Stack } from '@mistriwork/ui/primitives.js';
 

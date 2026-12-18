@@ -197,6 +197,7 @@ try {
   const trend = balances.locator('.nx-sparkline svg').first();
   const sixMonths = await trend.getAttribute('aria-label');
   await page.getByText('3 months', { exact: true }).click();
+  await page.getByText('$135,100 · Apr–Jun', { exact: true }).waitFor();
   assert.notEqual(await trend.getAttribute('aria-label'), sixMonths, 'Changing the period updates the trend');
   const upcoming = page.getByRole('button', { name: 'View upcoming invoices' });
   await upcoming.press('Enter');
@@ -215,6 +216,38 @@ try {
   assert(await invoices.evaluate((node) => node === document.activeElement && node.scrollWidth <= node.clientWidth));
   assert.deepEqual(errors, [], 'No uncaught browser errors');
   console.log('PASS dashboard period, empty-state actions and keyboard focus');
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await story('receivables--workspace');
+  const haven = page.getByRole('button', { name: 'Haven Supply' });
+  await haven.press('Enter');
+  const invoice = page.getByRole('dialog', { name: 'INV-1043' });
+  await invoice.getByText('$2,640', { exact: true }).waitFor();
+  await invoice.getByText('Product photography').waitFor();
+  await page.keyboard.press('Escape');
+  await invoice.waitFor({ state: 'hidden' });
+  assert(await haven.evaluate((node) => node === document.activeElement), 'The drawer returns focus to its invoice');
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.getByRole('button', { name: 'Open navigation menu' }).click();
+  await page.getByRole('button', { name: /^Invoices/ }).click();
+  await page.getByText('Overdue', { exact: true }).click();
+  await page.getByRole('button', { name: 'Clear filters' }).press('Enter');
+  await invoices.waitFor();
+  assert(await invoices.evaluate((node) => node === document.activeElement && node.scrollWidth <= node.clientWidth));
+  await page.getByRole('button', { name: 'Atlas Print' }).click();
+  const mobileInvoice = page.getByRole('dialog', { name: 'INV-1044' });
+  await mobileInvoice.getByText('$1,200', { exact: true }).waitFor();
+  // The drawer's outer box includes a six-rem extension for swiping. The body is the scrolling content.
+  const sheetBody = mobileInvoice.locator('[data-slot="sheet-body"]');
+  assert(await sheetBody.evaluate((node) => node.scrollWidth <= node.clientWidth), 'Invoice fits its mobile drawer');
+  const dismiss = mobileInvoice.getByRole('button', { name: 'Close' });
+  await dismiss.click({ trial: true }); // Measure once the drawer has finished sliding into place.
+  const target = await dismiss.boundingBox();
+  assert(target && target.width >= 44 && target.height >= 44 && target.x + target.width <= 320, 'Mobile dismiss target fits');
+  await dismiss.click();
+  await mobileInvoice.waitFor({ state: 'hidden' });
+  assert.deepEqual(errors, [], 'No uncaught browser errors');
+  console.log('PASS workspace invoice details, focus return, mobile navigation and filters');
 
   // The journeys above are written by hand and so name only the stories someone thought to name; a story added since ran
   // in no script. Every story in Storybook's own index is opened here, so a new one is covered the day it lands: it must

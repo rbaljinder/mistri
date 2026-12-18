@@ -93,6 +93,25 @@ test('a page drawn with @mistriwork/ui alone wears its stylesheet, under any rul
   }
 });
 
+test('card depth follows the nearest theme and linked metrics respect reduced motion', async ({ browser }) => {
+  const context = await browser.newContext({ reducedMotion: 'reduce' });
+  try {
+    const page = await standalonePage(context);
+    const shadows = await page.locator('#depth .nx-card').evaluateAll((cards) => cards.map((card) => getComputedStyle(card).boxShadow));
+    const [raised, flat, hairline] = shadows;
+    expect(raised).not.toBe('none');
+    expect(flat).toContain('0px 0px 0px 1px');
+    expect(new Set([raised, flat, hairline]).size).toBe(3);
+    const metric = page.getByRole('link', { name: /Collected/ });
+    await expect(metric).toHaveCSS('transition-duration', '0s');
+    const resting = await metric.evaluate((node) => getComputedStyle(node).backgroundColor);
+    await metric.focus();
+    await expect(metric).not.toHaveCSS('background-color', resting);
+  } finally {
+    await context.close();
+  }
+});
+
 test('a dashboard follows its own panel width and aligns amounts at the reading edge', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   try {

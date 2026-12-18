@@ -93,7 +93,7 @@
     border: 1px solid var(--line);
     border-radius: var(--radius-card);
     /* A card's lift is the look's where one is worn (its `elevation`), the control's own shade otherwise. */
-    box-shadow: var(--nx-card-lift, var(--shadow-control, 0 1px 2px color-mix(in srgb, var(--ink) 6%, transparent)));
+    box-shadow: var(--nx-card-lift, var(--shadow-control));
     overflow: hidden;
 
     &[data-variant="subtle"] {
@@ -102,8 +102,8 @@
     }
 
     &[data-variant="elevated"] {
-      background: var(--surface);
-      box-shadow: var(--shadow-control, 0 1px 3px color-mix(in srgb, var(--ink) 8%, transparent));
+      /* Use the theme's explicit elevation, including the hard edge of a flat look. */
+      box-shadow: var(--m-lift-card, var(--shadow-pop));
     }
 
     &[data-variant="ghost"] {
@@ -114,15 +114,12 @@
 
     &[data-interactive] {
       cursor: pointer;
-      transition:
-        border-color var(--t-hover) var(--ease-out),
-        box-shadow var(--t-hover) var(--ease-out),
-        transform var(--t-hover) var(--ease-out);
+      transition: border-color var(--t-hover) var(--ease-out);
 
+      &:focus-visible { border-color: var(--accent-ink); }
       @media (hover: hover) {
         &:hover {
-          border-color: var(--line-strong);
-          box-shadow: var(--nx-card-lift, var(--shadow-control, 0 1px 3px color-mix(in srgb, var(--ink) 8%, transparent)));
+          border-color: color-mix(in srgb, var(--accent-ink) 55%, var(--line));
         }
       }
     }

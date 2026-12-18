@@ -254,7 +254,7 @@
   /* The lift is a token, and a token goes down into a theme worn inside this one: the hairline says its own. */
   @scope ([data-look-elevation='hairline']) to ([data-custom-theme], [data-look-elevation]) {
     :scope {
-      --m-lift-card: initial;
+      --m-lift-card: var(--m-shadow-control);
     }
   }
 

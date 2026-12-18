@@ -14,6 +14,7 @@ import { Icon, registerIcons } from '../../packages/ui/src/Icon.tsx';
 import {
   Alert,
   Badge,
+  Card,
   EmptyState,
   Grid,
   ItemList,
@@ -263,6 +264,15 @@ if (process.argv.includes('--surfaces')) {
           words={words}
           calendarIcon={<Icon name="check" />}
         />
+        <section id="depth" data-look-elevation="raised">
+          <Card variant="elevated">Receipts</Card>
+          <div data-look-elevation="flat">
+            <Card variant="elevated">Invoices</Card>
+          </div>
+          <div data-look-elevation="hairline">
+            <Card variant="elevated">Payments</Card>
+          </div>
+        </section>
         <section id="balances">
           <PageHead eyebrow="Finance" title="Receivables" meta="June 2026" actions={<Button>New invoice</Button>} />
           <KpiStrip columns={4} ariaLabel="Balances">
