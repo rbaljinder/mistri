@@ -905,15 +905,31 @@ test('a list narrowed past its tab to nothing says No matches, and Clear keeps t
 
 test('a tab that carries its own order, with nothing under it, says the tab is empty, not that a search missed', () => {
   const sortedTabs = { ...spec, tabs: [{ label: 'All' }, { label: 'Open', query: 'status = open sort title' }] };
-  draw('task status = open sort title', { spec: sortedTabs });
+  const opened = draw('task status = open sort title', { spec: sortedTabs });
   expect(screen.queryByText('No matches')).toBeNull();
   expect(screen.getByText('No tasks in Open right now.')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'View all' }));
+  expect(opened.navigate).toHaveBeenCalledWith(`task ${PLUMBING}`);
   cleanup();
   // Narrowed past that tab, only what narrowed it is named, and Clear keeps the tab and its order.
   const { navigate } = draw('task status = open and priority = 2 sort title', { spec: sortedTabs });
   expect(document.querySelector('.list-no-matches')).toHaveTextContent('No tasks match Priority is 2.');
   fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
   expect(navigate).toHaveBeenCalledWith(`task status = open sort title ${PLUMBING}`);
+});
+
+test('an empty status offers no route beyond the tabs the app exposes', () => {
+  draw('task status = open', {
+    spec: {
+      ...spec,
+      tabs: [
+        { label: 'Open', query: 'status = open' },
+        { label: 'Closed', query: 'status = closed' },
+      ],
+    },
+  });
+  expect(screen.getByText('No tasks in Open right now.')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'View all' })).toBeNull();
 });
 
 test('authored empty guidance survives sorting but yields to a filter or embedded list', () => {

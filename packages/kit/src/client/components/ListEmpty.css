@@ -3,6 +3,15 @@
 /* The empty block (Notes.css) on the list's own 14px inset, where its rows and its controls start. */
 /* A list that could not be read stands where its empty block would, on the same inset. */
 .list-empty.empty-note, .list-problem > .problem { padding: var(--field-gap) var(--space-4h); }
+.applist-room .list-empty.empty-note {
+  margin-block: var(--space-6); padding-block: var(--space-7);
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg);
+}
+.applist-room .list-empty .empty-note-mark {
+  box-sizing: content-box; padding: var(--space-3); border-radius: var(--radius); color: var(--accent-ink);
+  background: var(--accent-soft); font-size: var(--text-xl); margin-bottom: var(--space-2);
+}
+.applist-room .list-empty .empty-note-text { color: var(--ink); text-wrap: balance; }
 .list-empty .empty-note-detail { display: block; }
 .list-empty a { display: inline-flex; align-items: center; min-height: 36px; padding: var(--space-2h) var(--space-4h); border: 1px solid transparent; border-radius: var(--radius); background: var(--primary, var(--accent)); color: var(--on-primary, var(--on-accent)); font-size: var(--text-md); font-weight: 600; text-decoration: none; }
 @media (hover: hover) { .list-empty a:hover { background: color-mix(in srgb, var(--primary, var(--accent)) 86%, var(--ink)); } }

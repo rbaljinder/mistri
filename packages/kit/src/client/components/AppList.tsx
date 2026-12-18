@@ -842,10 +842,18 @@ export function AppList({ entry, spec, navigate, embedded = false, newButton, in
     ) : undefined;
   /* A tab with nothing under it is not a search that missed: it says the tab is empty, by the records' noun and the
      tab's own word, with nothing to clear. Left to the grid, it said nothing at all. */
+  const allTab = tabs.find((tab) => !tab.query?.trim());
   const tabEmpty =
     !embedded && !unrefined && !narrowedPast && filterTab >= 0 && table ? (
       <Empty
         className="list-empty"
+        action={
+          allTab && (
+            <Button size="sm" onClick={() => applyNow.current('')}>
+              {message('list.viewAll')}
+            </Button>
+          )
+        }
         text={say('noneInTab', { things: noun?.many ?? pluralOf(recordNoun(noun, table.name)), tab: tabs[filterTab].label ?? '' })}
       />
     ) : undefined;
