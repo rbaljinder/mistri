@@ -173,3 +173,10 @@ export {
   type UiKit,
   type UiKitSlots,
 } from './UiKit.js';
+
+/* Agent workspaces use these independently of the full app and its view catalog. */
+export { Chip, type ChipProps } from './primitives/actions.js';
+export { EmptyState, type EmptyStateProps } from './primitives/feedbackStatic.js';
+export { Meter, type MeterProps } from './primitives/meter.js';
+export { StatusDot, type StatusDotProps } from './primitives/display.js';
+export { SegmentedControl, type SegmentedControlProps } from './primitives/segmentedControl.js';

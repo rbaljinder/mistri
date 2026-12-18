@@ -6,7 +6,8 @@
  * - `<PlanView>`: structured agent execution plan with progress meter
  */
 import { memo, useCallback, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Badge, Button, EmptyState, Meter, SegmentedControl, StatusDot, TextField, type Tone } from '@mistriwork/mistri/ui';
+import { Badge, Button, EmptyState, Meter, SegmentedControl, StatusDot, TextField, type Tone } from '@mistriwork/ui';
+import { PermissionReview, type AgentSessionCapabilities } from './sessionControls.js';
 import type { ApprovalQueueItem } from './streamBridge.js';
 import './workbench.css';
 
@@ -17,6 +18,7 @@ import './workbench.css';
 export type AgentSessionStatus = 'idle' | 'running' | 'paused' | 'waiting_approval' | 'completed' | 'failed';
 
 export interface AgentSessionNode {
+  readonly capabilities?: AgentSessionCapabilities;
   readonly id: string;
   readonly title: string;
   readonly status: AgentSessionStatus;
@@ -64,6 +66,7 @@ export interface SessionTreeLabels {
   readonly rename?: string;
   readonly fork?: string;
   readonly stop?: string;
+  readonly resume?: string;
   readonly archive?: string;
   readonly restore?: string;
 }
@@ -73,6 +76,7 @@ export interface SessionTreeProps {
   readonly selectedId?: string;
   readonly onSelect: (id: string) => void;
   readonly onCancel?: (id: string) => void;
+  readonly onResume?: (id: string) => void;
   readonly onFork?: (id: string) => void;
   /** Inline rename callback invoked when the user confirms a new session title. */
   readonly onRename?: (id: string, nextTitle: string) => void;
@@ -181,6 +185,7 @@ interface SessionRowProps {
   readonly onToggleCollapse: (id: string) => void;
   readonly onSelect: (id: string) => void;
   readonly onCancel?: (id: string) => void;
+  readonly onResume?: (id: string) => void;
   readonly onFork?: (id: string) => void;
   readonly onRename?: (id: string, nextTitle: string) => void;
   readonly onWatch?: (id: string, nextWatched: boolean) => void;
@@ -204,6 +209,7 @@ const SessionRow = memo(function SessionRow({
   onToggleCollapse,
   onSelect,
   onCancel,
+  onResume,
   onFork,
   onRename,
   onWatch,
@@ -317,7 +323,14 @@ const SessionRow = memo(function SessionRow({
                 {labels?.fork ?? 'Fork'}
               </Button>
             ) : null}
-            {onCancel && (node.status === 'running' || node.status === 'paused') ? (
+            {onResume && node.capabilities?.resume && node.status !== 'running' && node.status !== 'waiting_approval' ? (
+              <Button size="sm" variant="ghost" onClick={() => onResume(node.id)}>
+                {labels?.resume ?? 'Resume'}
+              </Button>
+            ) : null}
+            {onCancel &&
+            (!node.capabilities || node.capabilities.cancel) &&
+            (node.status === 'running' || node.status === 'paused' || (node.status === 'waiting_approval' && node.capabilities?.cancel)) ? (
               <Button size="sm" variant="ghost" onClick={() => onCancel(node.id)}>
                 {labels?.stop ?? 'Stop'}
               </Button>
@@ -354,6 +367,7 @@ const SessionRow = memo(function SessionRow({
               onToggleCollapse={onToggleCollapse}
               onSelect={onSelect}
               onCancel={onCancel}
+              onResume={onResume}
               onFork={onFork}
               onRename={onRename}
               onWatch={onWatch}
@@ -374,6 +388,7 @@ export function SessionTree({
   selectedId,
   onSelect,
   onCancel,
+  onResume,
   onFork,
   onRename,
   onWatch,
@@ -482,6 +497,7 @@ export function SessionTree({
               onToggleCollapse={toggleCollapse}
               onSelect={onSelect}
               onCancel={onCancel}
+              onResume={onResume}
               onFork={onFork}
               onRename={onRename}
               onWatch={onWatch}
@@ -699,11 +715,7 @@ export function ApprovalQueue({
             {approval.createdAt ? <span className="kit-agent-msg-meta">{approval.createdAt}</span> : null}
           </div>
           <p className="kit-agent-approval-summary">{approval.summary}</p>
-          {approval.input ? (
-            <pre className="kit-agent-code">
-              <code>{JSON.stringify(approval.input, null, 2)}</code>
-            </pre>
-          ) : null}
+          <PermissionReview approval={approval} />
           <div className="kit-agent-approval-actions">
             <Button size="sm" variant="primary" onClick={() => onApprove(approval.id)}>
               {labels?.approve ?? 'Approve'}

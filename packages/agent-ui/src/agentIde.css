@@ -604,3 +604,10 @@
     }
   }
 }
+
+@layer components {
+  .aui-permission-fields { display: grid; gap: var(--space-2); margin: 0; }
+  .aui-permission-fields > div { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
+  .aui-permission-fields dt { color: var(--ink-muted); flex: 1; }
+  .aui-permission-fields dd { margin: 0; flex: 3; overflow-wrap: anywhere; white-space: pre-wrap; }
+}

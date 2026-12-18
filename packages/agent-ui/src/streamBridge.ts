@@ -92,7 +92,9 @@ export function streamStateToThreadMessage(stream: AgentStreamSnapshot, options?
   if (!hasPayload && !turnInFlight) return null;
 
   const content = stream.error ? (stream.text ? `${stream.text}\n\nError: ${stream.error}` : `Error: ${stream.error}`) : stream.text;
-  const isStreaming = stream.turnStatus !== undefined ? stream.turnStatus === 'streaming' : stream.status === 'streaming';
+  const waiting = stream.pendingApprovals.length > 0;
+  const isStreaming =
+    !waiting && !stream.error && (stream.turnStatus !== undefined ? stream.turnStatus === 'streaming' : stream.status === 'streaming');
 
   return {
     id: options?.id ?? 'streaming-turn',
@@ -124,6 +126,7 @@ export function streamStateToThreadMessage(stream: AgentStreamSnapshot, options?
       : {}),
     ...(options?.model !== undefined ? { model: options.model } : {}),
     ...(options?.timestamp !== undefined ? { timestamp: options.timestamp } : {}),
+    ...(waiting ? { turnState: 'pending_decision' as const } : stream.turnStatus === 'paused' ? { turnState: 'paused' as const } : {}),
     streaming: isStreaming,
   };
 }

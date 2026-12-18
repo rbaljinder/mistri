@@ -363,7 +363,8 @@ describe('Tools, terminal, controls, enhanced thread/composer & streamBridge', (
     };
 
     const msg = streamStateToThreadMessage(stream, { id: 'live-1', model: 'claude-sonnet' });
-    expect(msg?.streaming).toBe(true);
+    expect(msg?.streaming).toBe(false);
+    expect(msg?.turnState).toBe('pending_decision');
     expect(msg?.model).toBe('claude-sonnet');
     expect(msg?.toolCalls?.[0]?.name).toBe('edit_file');
 

@@ -101,6 +101,8 @@ export interface KanbanBoardProps {
   defaultCollapsedLanes?: readonly string[];
   onToggleLaneCollapse?: (laneId: string) => void;
   /* Card interactions & inline quick creator */
+  /** Observe cards without drag or creation. Collapse and opening a card stay available. */
+  readOnly?: boolean;
   onCardClick?: (card: KanbanCard) => void;
   /* Draws each lane's quick-add. Defaults to whether `onCreateCard` is given: without it a new card is kept only in
      the board's own state, which on a board drawn from data persists nothing. */
@@ -206,6 +208,7 @@ export function KanbanBoard({
   defaultCollapsedLanes,
   onToggleLaneCollapse,
   onCardClick,
+  readOnly = false,
   allowCreate: allowCreateProp,
   onCreateCard,
   onCreateRequest,
@@ -219,7 +222,7 @@ export function KanbanBoard({
   ariaLabel,
   className,
 }: KanbanBoardProps) {
-  const allowCreate = allowCreateProp ?? Boolean(onCreateRequest || onCreateCard);
+  const allowCreate = !readOnly && (allowCreateProp ?? Boolean(onCreateRequest || onCreateCard));
   const resolvedAriaLabel = ariaLabel ?? words?.ariaLabel ?? 'Kanban board';
   const [createdCards, setCreatedCards] = useState<Record<string, KanbanCard>>({});
   const [createdIn, setCreatedIn] = useState<Record<string, string>>({});
@@ -393,7 +396,7 @@ export function KanbanBoard({
   return (
     <Transfer
       value={lanes}
-      onValueChange={handleLanesChange}
+      onValueChange={readOnly ? undefined : handleLanesChange}
       accepts={resolvedAccepts}
       order={columnOrder}
       label={(key) => cardLookup[key]?.title ?? key}
@@ -596,16 +599,9 @@ export function KanbanBoard({
                     </span>
                   ));
               const hasBottomTags = (!detailed && !!tags?.length) || !!card.dueDate || card.metric !== undefined;
-              return (
-                <TransferItem
-                  key={card.id}
-                  value={card.id}
-                  className="nx-kanban-card"
-                  onClick={(e) => {
-                    if (!onCardClick || !activatesCard(e)) return;
-                    onCardClick(card);
-                  }}
-                >
+              const body = (
+                <>
+                  {' '}
                   {renderCard ? (
                     renderCard(card)
                   ) : (
@@ -615,10 +611,12 @@ export function KanbanBoard({
                           <PriorityIcon detailed={detailed} priority={card.priority} words={words} />
                           {card.code && <span className="nx-kanban-card-code">{card.code}</span>}
                         </div>
-                        <TransferHandle
-                          aria-label={`Move ${card.code ? `${card.code} ` : ''}${card.title}`}
-                          className="nx-kanban-card-grip"
-                        />
+                        {!readOnly && (
+                          <TransferHandle
+                            aria-label={`Move ${card.code ? `${card.code} ` : ''}${card.title}`}
+                            className="nx-kanban-card-grip"
+                          />
+                        )}
                       </div>
 
                       {card.cover != null && <div className="nx-kanban-cover">{card.cover}</div>}
@@ -654,6 +652,71 @@ export function KanbanBoard({
                       )}
                     </>
                   )}
+                </>
+              );
+              // A TransferItem starts a pointer drag anywhere on the row, even
+              // without its handle. Observed cards stay outside that primitive.
+              if (readOnly)
+                return (
+                  <li
+                    key={card.id}
+                    className="nx-kanban-card"
+                    data-read-only=""
+                    role={onCardClick ? 'button' : undefined}
+                    tabIndex={onCardClick ? 0 : undefined}
+                    onClick={(event) => {
+                      if (onCardClick && activatesCard(event)) onCardClick(card);
+                    }}
+                    onKeyDown={(event) => {
+                      if (
+                        !onCardClick ||
+                        event.target !== event.currentTarget ||
+                        event.defaultPrevented ||
+                        event.altKey ||
+                        event.metaKey ||
+                        event.ctrlKey
+                      )
+                        return;
+                      if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault();
+                        if (!event.repeat) onCardClick(card);
+                        return;
+                      }
+                      const row = event.currentTarget;
+                      const list = row.parentElement;
+                      if (!list) return;
+                      const items = Array.from(list.querySelectorAll<HTMLElement>(':scope > [data-read-only]'));
+                      const index = items.indexOf(row);
+                      const target =
+                        event.key === 'ArrowDown'
+                          ? items[index + 1]
+                          : event.key === 'ArrowUp'
+                            ? items[index - 1]
+                            : event.key === 'Home'
+                              ? items[0]
+                              : event.key === 'End'
+                                ? items.at(-1)
+                                : undefined;
+                      if (target) {
+                        event.preventDefault();
+                        target.focus();
+                      }
+                    }}
+                  >
+                    {body}
+                  </li>
+                );
+              return (
+                <TransferItem
+                  key={card.id}
+                  value={card.id}
+                  className="nx-kanban-card"
+                  onClick={(e) => {
+                    if (!onCardClick || !activatesCard(e)) return;
+                    onCardClick(card);
+                  }}
+                >
+                  {body}
                 </TransferItem>
               );
             }}

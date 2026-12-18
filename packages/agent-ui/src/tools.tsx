@@ -6,7 +6,7 @@
  * - `<ModelPicker>`: compact model / ACP provider selector
  */
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Badge, Button, EmptyState, SegmentedControl, Select, StatusDot, TextField, type Tone } from '@mistriwork/mistri/ui';
+import { Badge, Button, EmptyState, SegmentedControl, Select, StatusDot, TextField, type Tone } from '@mistriwork/ui';
 import type { ToolCallRecord } from './streamBridge.js';
 import './workbench.css';
 

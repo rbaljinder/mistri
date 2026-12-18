@@ -36,6 +36,13 @@
         "default": "./dist/index.js"
       },
       "default": "./src/index.ts"
+    },
+    "./client": {
+      "mistri-built": {
+        "types": "./dist/client.d.ts",
+        "default": "./dist/client.js"
+      },
+      "default": "./src/client.ts"
     }
   },
   "scripts": {

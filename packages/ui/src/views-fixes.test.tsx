@@ -648,6 +648,36 @@ describe('KanbanBoard lanes and quick-add', () => {
   const cards = [{ id: 'k1', title: 'Seal replacement' }];
   const adds = (host: ParentNode) => host.querySelectorAll('.nx-kanban-header-add, .nx-kanban-add-btn').length;
 
+  it('opens controlled read-only cards without exposing drag or creation', () => {
+    const open = vi.fn(),
+      move = vi.fn();
+    const { container } = render(
+      <KanbanBoard
+        readOnly
+        columns={columns}
+        cards={[...cards, { id: 'k2', title: 'Review' }]}
+        value={{ queued: ['k1', 'k2'], active: [] }}
+        onCardClick={open}
+        onValueChange={move}
+        accepts={() => false}
+        allowCreate
+      />,
+    );
+    expect(adds(container)).toBe(0);
+    expect(container.querySelector('.nx-kanban-card-grip,[data-slot="transfer-item"],[data-slot="transfer-handle"]')).toBeNull();
+    const [first, last] = container.querySelectorAll<HTMLElement>('.nx-kanban-card');
+    fireEvent.pointerDown(first);
+    fireEvent.click(first);
+    fireEvent.keyDown(first, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(last);
+    fireEvent.keyDown(last, { key: 'Enter' });
+    fireEvent.keyDown(last, { key: ' ' });
+    expect(open.mock.calls.map(([card]) => card.id)).toEqual(['k1', 'k2', 'k2']);
+    expect(move).not.toHaveBeenCalled();
+    fireEvent.click(container.querySelector('.nx-kanban-collapse-btn')!);
+    expect(container.querySelector('.nx-kanban-card')).toBeNull();
+  });
+
   it('draws the quick-add only where a created card has somewhere to go, unless asked outright', () => {
     expect(adds(render(<KanbanBoard columns={columns} cards={cards} />).container)).toBe(0);
     expect(adds(render(<KanbanBoard columns={columns} cards={cards} onCreateCard={() => undefined} />).container)).toBe(4);

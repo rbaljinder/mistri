@@ -148,3 +148,7 @@ stylesheets (`style.css`, `tokens.css`, `controls.css`, `behaviors.css`,
 
 Part of [mistri](https://mistriwork.dev);
 [source](https://github.com/rbaljinder/mistri/tree/main/packages/ui).
+
+## Read-only boards
+
+Set `readOnly` on `KanbanBoard` when the host owns all changes. Pass the current lane map as `value`. Cards have no drag handle, pickup behavior or quick-add action. Lane collapse still works. With `onCardClick`, use Enter or Space to open a card and Up, Down, Home or End to move within a lane.

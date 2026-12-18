@@ -9,13 +9,8 @@
  */
 import { randomUUID } from 'node:crypto';
 import { createJsonRpcPeer, JSON_RPC_ERRORS, JsonRpcError } from '@mistriwork/engine/server/jsonrpc.js';
-import {
-  isPermissionAllowed,
-  type AgentEvent,
-  type AgentPrincipal,
-  type PermissionDecisionKind,
-  type PermissionKind,
-} from '@mistriwork/mistri/agents';
+import type { AgentEvent, AgentPrincipal, PermissionDecision, PermissionDecisionKind, PermissionKind } from '@mistriwork/mistri/agents';
+export type { AcpClient, AcpClientOptions } from './types.js';
 import { killProcessTree, spawnManagedSubprocess } from './env.js';
 import {
   ACP_PROTOCOL_VERSION,
@@ -40,6 +35,7 @@ import {
 
 const DEFAULT_CLIENT_INFO = Object.freeze({ name: 'mistri-acp', version: '1.6.0', title: 'Mistri ACP Host' });
 const DEFAULT_PRINCIPAL: AgentPrincipal = Object.freeze({ accountId: 'system', roles: [] });
+const writeScope = (sessionId: string, path: string) => JSON.stringify(['acp:fs:write_text_file', sessionId, path]);
 const DEFAULT_CONTROL_TIMEOUT_MS = 30_000;
 
 interface TurnAccumulator {
@@ -50,7 +46,7 @@ interface TurnAccumulator {
   readonly toolCalls: Map<string, AcpToolCallRecord>;
   plan: AcpPlanEntry[];
   readonly diffs: AcpDiffEntry[];
-  readonly approvedWritePaths: Set<string>;
+  readonly approvedWrites: Map<string, string>;
 }
 
 interface ManagedTerminal {
@@ -101,13 +97,40 @@ function mapAcpKindToPermissionKind(kind: string | undefined): PermissionKind {
   }
 }
 
-function pickPermissionOption(options: readonly AcpPermissionOption[], outcome: PermissionDecisionKind): AcpPermissionOption | undefined {
+// Keep the standalone client independent of the server agents entry point.
+const isPermissionAllowed = ({ outcome }: PermissionDecision) => outcome === 'allow_once' || outcome === 'allow_always';
+
+function permissionOptions(input: unknown): readonly AcpPermissionOption[] | undefined {
+  if (!Array.isArray(input) || !input.length) return;
+  const choices: AcpPermissionOption[] = [];
+  const ids = new Set<string>();
+  const kinds = new Set<string>();
+  for (const item of input) {
+    if (!item || typeof item !== 'object') return;
+    const { optionId, kind, name } = item;
+    if (
+      typeof optionId !== 'string' ||
+      !optionId.trim() ||
+      ids.has(optionId) ||
+      typeof name !== 'string' ||
+      !name.trim() ||
+      kinds.has(kind) ||
+      !['allow_once', 'reject_once', 'allow_always', 'reject_always'].includes(kind)
+    )
+      return;
+    ids.add(optionId);
+    kinds.add(kind);
+    choices.push(Object.freeze({ optionId, kind, name }));
+  }
+  return Object.freeze(choices);
+}
+
+function pickPermissionOption(options: readonly AcpPermissionOption[], outcome: PermissionDecisionKind, strict = true) {
   const exact = options.find((o) => o.kind === outcome);
-  if (exact) return exact;
+  if (exact || strict) return exact;
+  // Compatibility can shorten a persistent choice, never extend a one-time choice.
   if (outcome === 'allow_always') return options.find((o) => o.kind === 'allow_once');
-  if (outcome === 'allow_once') return options.find((o) => o.kind === 'allow_always');
   if (outcome === 'reject_always') return options.find((o) => o.kind === 'reject_once');
-  if (outcome === 'reject_once') return options.find((o) => o.kind === 'reject_always');
   return undefined;
 }
 
@@ -201,7 +224,6 @@ export function createAcpClient(options: AcpClientOptions): AcpClient {
 
   const activeTurns = new Map<string, TurnAccumulator>();
   const terminals = new Map<string, ManagedTerminal>();
-  const sessionWriteAlways = new Set<string>();
   let initialized: AcpInitializeResult | undefined;
 
   const emitBoth = (turn: TurnAccumulator | undefined, event: AgentEvent) => {
@@ -321,10 +343,14 @@ export function createAcpClient(options: AcpClientOptions): AcpClient {
         const sessionId = typeof req.sessionId === 'string' ? req.sessionId : '';
         const turn = activeTurns.get(sessionId);
         const toolCall = req.toolCall ?? { toolCallId: `tc_${randomUUID()}` };
-        const opts = Array.isArray(req.options) ? req.options : [];
+        const opts = permissionOptions(req.options);
+        if (!opts || !sessionId) return { outcome: { outcome: 'cancelled' } };
         const permKind = mapAcpKindToPermissionKind(toolCall.kind);
-        const diffs = extractDiffs(toolCall.content);
+        const diffs = Object.freeze(extractDiffs(toolCall.content).map((diff) => Object.freeze(diff)));
+        const targetPath = typeof toolCall.rawInput?.path === 'string' ? toolCall.rawInput.path : undefined;
         const title = toolCall.title ?? toolCall.toolCallId;
+        // Mistri's workspace tool and its file callback describe the same write.
+        const workspaceWrite = permKind === 'tool' && title === 'workspace_write_file' && typeof toolCall.rawInput?.content === 'string';
 
         if (!options.permissions) {
           // Safe default when no broker is supplied: never silently allow writes; deny non-reads.
@@ -344,23 +370,25 @@ export function createAcpClient(options: AcpClientOptions): AcpClient {
           readOnly: permKind === 'read',
           destructive: permKind === 'delete',
           ...(diffs[0] ? { diff: diffs[0].newText } : {}),
-          scopeKey: `acp:${toolCall.kind ?? 'tool'}:${title}`,
+          options: opts,
+          diffs,
+          scopeKey:
+            workspaceWrite && targetPath
+              ? writeScope(sessionId, targetPath)
+              : JSON.stringify(['acp', sessionId, toolCall.kind ?? 'tool', title, targetPath]),
         };
         emitBoth(turn, { event: 'permission_request', data: { sessionId, request: permInput, options: opts } });
         const decision = await options.permissions.authorize(permInput);
         emitBoth(turn, { event: 'permission_resolved', data: { sessionId, requestId: permInput.id, decision } });
 
-        if (isPermissionAllowed(decision)) {
-          const targetPath = typeof toolCall.rawInput?.path === 'string' ? toolCall.rawInput.path : undefined;
-          if (targetPath) turn?.approvedWritePaths.add(targetPath);
-          if (decision.outcome === 'allow_always' && (permKind === 'edit' || targetPath)) {
-            sessionWriteAlways.add(sessionId);
-          }
-        }
-
-        const picked = pickPermissionOption(opts, decision.outcome);
-        if (!picked) {
-          return { outcome: { outcome: 'cancelled' } };
+        const picked = pickPermissionOption(opts, decision.outcome, options.strictPermissions);
+        if (!picked) return { outcome: { outcome: 'cancelled' } };
+        // Only a selected edit can cover its matching write callback. Never
+        // authorize other paths in the session or remember a cancelled choice.
+        if (isPermissionAllowed(decision) && (permKind === 'edit' || workspaceWrite) && targetPath) {
+          const changes = diffs.filter((diff) => diff.path === targetPath);
+          const text = diffs.length ? (changes.length === 1 ? changes[0].newText : undefined) : toolCall.rawInput?.content;
+          if (typeof text === 'string') turn?.approvedWrites.set(targetPath, text);
         }
         return {
           outcome: {
@@ -404,9 +432,8 @@ export function createAcpClient(options: AcpClientOptions): AcpClient {
           }
         }
         const alreadyApprovedInTurn =
-          options.permissions &&
-          options.permissions.getMode() !== 'plan' &&
-          (turn?.approvedWritePaths.has(filePath) || sessionWriteAlways.has(sessionId));
+          options.permissions && options.permissions.getMode() !== 'plan' && turn?.approvedWrites.get(filePath) === content;
+        turn?.approvedWrites.delete(filePath);
         if (options.permissions && !alreadyApprovedInTurn) {
           const permInput = {
             id: `acp_fs_${randomUUID().slice(0, 8)}`,
@@ -417,7 +444,8 @@ export function createAcpClient(options: AcpClientOptions): AcpClient {
             kind: 'edit' as const,
             input: { path: filePath, bytes: Buffer.byteLength(content, 'utf8') },
             diff: content,
-            scopeKey: 'acp:fs:write_text_file',
+            diffs: [{ path: filePath, ...(oldText !== undefined ? { oldText } : {}), newText: content }],
+            scopeKey: writeScope(sessionId, filePath),
           };
           emitBoth(turn, { event: 'permission_request', data: { sessionId, request: permInput } });
           const decision = await options.permissions.authorize(permInput);
@@ -729,7 +757,7 @@ export function createAcpClient(options: AcpClientOptions): AcpClient {
         toolCalls: new Map(),
         plan: [],
         diffs: [],
-        approvedWritePaths: new Set(),
+        approvedWrites: new Map(),
       };
       activeTurns.set(sessionId, acc);
       const onAbort = () => {

@@ -181,6 +181,9 @@
     background: var(--surface);
     box-shadow: var(--nx-lane-card-lift, var(--shadow-control));
     cursor: grab;
+    &[data-read-only] { cursor: default; }
+    &[data-read-only][role="button"] { cursor: pointer; }
+    &[data-read-only]:focus-visible { outline: var(--focus-width, 2px) solid var(--focus); }
     transition:
       border-color var(--t-hover) var(--ease-out),
       box-shadow var(--t-hover) var(--ease-out);

@@ -6,7 +6,7 @@
  * - `<CommandPalette>`: keyboard-first filterable command / file / session launcher
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
-import { Badge, Button, EmptyState, StatusDot, TextField, type Tone } from '@mistriwork/mistri/ui';
+import { Badge, Button, EmptyState, StatusDot, TextField, type Tone } from '@mistriwork/ui';
 import { BudgetMeter, type BudgetLimits, type BudgetMeterLabels, type BudgetUsage } from './budgetMeter.js';
 import { fitWorkbench } from './workbenchFit.js';
 import './workbench.css';

@@ -1,8 +1,8 @@
 /**
  * `<BudgetMeter>`: compact, accessible token & USD cost budget meter for
- * `@mistriwork/agent-ui`, built on `@mistriwork/mistri/ui`'s `<Meter>` primitive.
+ * `@mistriwork/agent-ui`, built on `@mistriwork/ui`'s `<Meter>` primitive.
  */
-import { Badge, Meter, type Tone } from '@mistriwork/mistri/ui';
+import { Badge, Meter, type Tone } from '@mistriwork/ui';
 import './workbench.css';
 
 export interface BudgetUsage {

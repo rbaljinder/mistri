@@ -236,6 +236,7 @@ jobs:
         env:
           MISTRI_REQUIRE_BUILT_ARTIFACTS: '1'
         run: node --import tsx --test test/repo/server-dependencies.test.ts test/component-sdk-artifact.test.ts
+      - run: node scripts/agent-ui-smoke.mjs --built
       - run: npm run test:built:browser
       - name: Installed public testing package
         run: |
@@ -318,6 +319,11 @@ jobs:
       # The destination has to exist; npm will not create it, and the error
       # it gives for a missing one names the tarball rather than the folder.
       - run: npm run build
+      - name: Isolated ACP client and adapter initialization
+        run: |
+          adapters="$RUNNER_TEMP/adapter-smoke"
+          npm install --prefix "$adapters" --ignore-scripts --no-audit --no-fund --no-save @agentclientprotocol/claude-agent-acp@0.118.1 @agentclientprotocol/codex-acp@2.16.1
+          node scripts/acp-client-smoke.mjs --built "$adapters/node_modules/@agentclientprotocol/"{claude-agent-acp,codex-acp}/dist/index.js
       - run: mkdir -p /tmp/pack && npm pack --workspaces --pack-destination /tmp/pack
       # What each tarball must carry, read by the release's preflight as well (scripts/check-tarballs.mjs): run
       # here too, so a package that stops shipping a file is caught on the change, not on the tag.
