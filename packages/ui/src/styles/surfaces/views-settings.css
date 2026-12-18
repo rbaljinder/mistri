@@ -659,7 +659,7 @@
       }
       & .nx-table-cell[data-primary] {
         grid-area: 1 / 2;
-        font-weight: 600;
+        font-weight: 500;
       }
       & .nx-table-cell-expand {
         grid-area: 1 / 3;

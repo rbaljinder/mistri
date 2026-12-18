@@ -17,6 +17,15 @@
   line-gap-override: 0%;
 }
 @layer look {
+/* Some looks already frame the whole page. Keep the inputs aligned with its title
+   and leave the outer frame in charge of the available width. */
+:root:is([data-look-fields='card'], [data-look-fields='panel']) .form-page[data-presentation='page'] > form {
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+}
+
 /* Structural identities for the built-in looks, which dress Apps only
    (docs/design.md, Tokens): every rule keys on a look being worn
    (`data-theme-style`, which an App's own theme takes from its base), and the
