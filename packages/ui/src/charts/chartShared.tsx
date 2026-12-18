@@ -222,7 +222,7 @@ export function CartesianReadout({
 }
 
 /** The stepped-to point, said aloud: a live region that exists before its text changes, as announcements need. */
-export function ChartLiveReadout({ text }: { text: string }) {
+function ChartLiveReadout({ text }: { text: string }) {
   return (
     <div className="visually-hidden" style={SR_ONLY_STYLE} aria-live="polite" aria-atomic="true">
       {text}
