@@ -141,6 +141,20 @@ describe('AppShell', () => {
     expect(chosen).toHaveBeenCalledWith('plain', expect.objectContaining({ id: 'plain' }));
   });
 
+  it('hands the initial rail fallback over to the measured shell breakpoint', () => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 640, 800));
+    const shell = (mobileBreakpoint: number) => (
+      <AppShell sidebarProps={{}} mobileBreakpoint={mobileBreakpoint}>
+        View
+      </AppShell>
+    );
+    const { container, getByRole, rerender } = render(shell(768));
+    expect(getByRole('button', { name: 'Open navigation menu' })).toBeTruthy();
+    rerender(shell(600));
+    expect(getByRole('button', { name: 'Collapse sidebar' })).toBeTruthy();
+    expect(container.querySelector('.nx-app-shell')?.hasAttribute('data-unmeasured')).toBe(false);
+  });
+
   it('announces the state of the desktop navigation rail', () => {
     const { getByRole } = render(<AppShell sidebarProps={{ items: [{ id: 'home', label: 'Home' }] }}>View</AppShell>);
     const button = getByRole('button', { name: 'Collapse sidebar' });

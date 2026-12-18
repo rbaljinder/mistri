@@ -464,7 +464,12 @@
     padding-right: var(--space-7);
   }
 
-  /* AppShell owns its breakpoint, including when the host sets it below 768px. */
+  /* Before hydration the desktop rail must not squeeze phone content. Once measured,
+     AppShell owns its breakpoint, including when the host sets it below 768px. */
+  @media (width < 768px) {
+    .nx-app-shell[data-unmeasured] > .nx-sidebar { display: none; }
+  }
+
   .nx-shell-drawer-content :is(.nx-sidebar-item, .nx-sidebar-section-btn, .nx-sidebar-search-btn, .nx-sidebar-settings-btn) {
     min-height: 44px;
   }
