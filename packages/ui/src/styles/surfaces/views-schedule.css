@@ -1640,3 +1640,5 @@
     }
   }
 }
+
+.nx-kanban-card-due[data-overdue] { color: var(--status-critical); font-weight: 600; }

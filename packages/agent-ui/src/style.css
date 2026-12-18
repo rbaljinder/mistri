@@ -17,3 +17,8 @@
 }
 :root, :root * { box-sizing: border-box; }
 .nx-gauge-track, .nx-gauge-indicator { display: block; }
+:root[data-density='compact'] {
+  --control-h: 30px;
+  --agent-row-gap: var(--space-1);
+}
+:root :is(button, a, summary):focus-visible { outline: var(--agent-focus-ring, 2px solid var(--focus)); outline-offset: -2px; }

@@ -6,6 +6,7 @@
  */
 import type { AgentThreadApproval, AgentThreadMessage, AgentThreadToolCall, DiffFile } from './agentIde.js';
 import { parseUnifiedDiff } from './agentIde.js';
+import type { PermissionDetails } from './sessionControls.js';
 import type { PlanStep } from './orchestrator.js';
 
 export type AgentStreamStatusLike = 'idle' | 'connecting' | 'streaming' | 'done' | 'error';
@@ -21,7 +22,7 @@ export interface AgentStreamToolCallLike {
   readonly output?: string;
 }
 
-export interface AgentStreamApprovalLike {
+export interface AgentStreamApprovalLike extends PermissionDetails {
   readonly id: string;
   readonly tool: string;
   readonly risk?: 'low' | 'medium' | 'high';
@@ -68,6 +69,17 @@ export interface StreamToMessageOptions {
   readonly timestamp?: string;
 }
 
+function reviewFields({ once, scope, checkout, patch, details, rawInput, rawLabel }: PermissionDetails): PermissionDetails {
+  return {
+    ...(once && { once }),
+    ...(scope !== undefined && { scope }),
+    ...(checkout !== undefined && { checkout }),
+    ...(patch !== undefined && { patch }),
+    ...(details && { details }),
+    ...(rawInput !== undefined && { rawInput }),
+    ...(rawLabel !== undefined && { rawLabel }),
+  };
+}
 export interface ApprovalQueueItem extends AgentThreadApproval {
   readonly sessionId?: string;
   readonly agentLabel?: string;
@@ -117,6 +129,7 @@ export function streamStateToThreadMessage(stream: AgentStreamSnapshot, options?
       ? {
           approvals: stream.pendingApprovals.map((ap) => ({
             id: ap.id,
+            ...reviewFields(ap),
             tool: ap.tool,
             ...(ap.risk !== undefined ? { risk: ap.risk } : {}),
             summary: ap.summary,
@@ -165,6 +178,7 @@ export function streamStateToApprovals(
 ): ApprovalQueueItem[] {
   return stream.pendingApprovals.map((ap) => ({
     id: ap.id,
+    ...reviewFields(ap),
     tool: ap.tool,
     ...(ap.risk !== undefined ? { risk: ap.risk } : {}),
     summary: ap.summary,

@@ -152,3 +152,5 @@ Part of [mistri](https://mistriwork.dev);
 ## Read-only boards
 
 Set `readOnly` on `KanbanBoard` when the host owns all changes. Pass the current lane map as `value`. Cards have no drag handle, pickup behavior or quick-add action. Lane collapse still works. With `onCardClick`, use Enter or Space to open a card and Up, Down, Home or End to move within a lane.
+
+Use `renderPriority`, `renderOwner` and `renderDueDate` to customize individual fields while retaining the default card. Supply `overdue` on the card when the host's calendar and workflow mark a deadline as missed. The card keeps a visible text label alongside the due date, localized through `words.overdue`. Use a text tag such as “Blocked” for workflow states that need to remain legible in either theme.

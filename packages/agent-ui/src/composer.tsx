@@ -24,6 +24,13 @@ export interface ComposerSlashCommand {
 }
 
 export interface AgentComposerProps {
+  readonly variant?: 'framed' | 'integrated' | 'borderless';
+  readonly toolbar?: ReactNode;
+  readonly footer?: ReactNode;
+  readonly draftStatus?: ReactNode;
+  readonly error?: ReactNode;
+  /** Review and resume dispatch only through onSubmit. The default uses the run state. */
+  readonly action?: 'review' | 'resume' | 'readOnly';
   readonly capabilities?: AgentSessionCapabilities;
   readonly pendingDecision?: boolean;
   readonly steerLabel?: string;
@@ -61,6 +68,12 @@ export interface AgentComposerProps {
 
 export function AgentComposer({
   value,
+  variant,
+  toolbar,
+  footer,
+  draftStatus,
+  error,
+  action,
   onValueChange,
   onIntent,
   onComposerKeyDown,
@@ -73,7 +86,7 @@ export function AgentComposer({
   onSubmit,
   label = 'Message',
   placeholder = 'Send a prompt or instruction…',
-  submitLabel = 'Send',
+  submitLabel = action === 'review' ? 'Review' : action === 'resume' ? 'Resume' : 'Send',
   stopLabel = 'Stop',
   busy = false,
   disabled = false,
@@ -87,7 +100,8 @@ export function AgentComposer({
   className,
 }: AgentComposerProps) {
   const [slashIndex, setSlashIndex] = useState(0);
-  const active = running ?? busy;
+  const readOnly = action === 'readOnly';
+  const active = !action && (running ?? busy);
   const pending = useRef(false);
   const [submitting, setSubmitting] = useState(false);
   const revision = useRef(0);
@@ -101,30 +115,52 @@ export function AgentComposer({
   const attachmentSignatureOf = (items: readonly ComposerAttachment[] | undefined) =>
     items?.length ? JSON.stringify(items.map((item) => [item.id, item.label, item.path ?? '', item.range ?? '', item.text ?? ''])) : '';
   const attachmentSignature = attachmentSignatureOf(attachments);
-  const draftState = useRef({ value, attachmentSignature });
-  if (draftState.current.value !== value || draftState.current.attachmentSignature !== attachmentSignature) {
-    draftState.current = { value, attachmentSignature };
+  const policy = JSON.stringify([
+    action,
+    active,
+    pendingDecision,
+    capabilities?.reply,
+    capabilities?.resume,
+    capabilities?.review,
+    capabilities?.queue,
+    capabilities?.steer,
+  ]);
+  const draftState = useRef({ value, attachmentSignature, policy });
+  if (
+    draftState.current.value !== value ||
+    draftState.current.attachmentSignature !== attachmentSignature ||
+    draftState.current.policy !== policy
+  ) {
+    draftState.current = { value, attachmentSignature, policy };
     revision.current++;
   }
   const canSend =
+    !readOnly &&
     !pendingDecision &&
-    Boolean(onSubmit || onIntent) &&
+    Boolean(onSubmit || (!action && onIntent)) &&
     !submitDisabled &&
     !submitting &&
     !busy &&
     !disabled &&
-    (value.trim().length > 0 || Boolean(attachments && attachments.length > 0));
+    (action === 'resume' || value.trim().length > 0 || Boolean(attachments && attachments.length > 0));
 
-  const canSubmit = canSend && (!capabilities || (active ? Boolean(onIntent && capabilities.queue) : capabilities.reply === true));
+  const canSubmit =
+    canSend &&
+    (!capabilities ||
+      (action === 'resume' || action === 'review'
+        ? capabilities[action] === true
+        : active
+          ? Boolean(onIntent && capabilities.queue)
+          : capabilities.reply === true));
   const canSteer = canSend && active && Boolean(onIntent) && (!capabilities || capabilities.steer === true);
 
   const matchingSlashCommands = useMemo(() => {
-    if (!slashCommands || slashCommands.length === 0) return [];
+    if (readOnly || !slashCommands || slashCommands.length === 0) return [];
     const trimmed = value.trimStart();
     if (!trimmed.startsWith('/') || trimmed.includes(' ') || trimmed.includes('\n')) return [];
     const prefix = trimmed.slice(1).toLowerCase();
     return slashCommands.filter((cmd) => cmd.name.toLowerCase().startsWith(prefix));
-  }, [slashCommands, value]);
+  }, [slashCommands, value, readOnly]);
 
   const activeSlashIdx = matchingSlashCommands.length === 0 ? 0 : Math.min(slashIndex, matchingSlashCommands.length - 1);
 
@@ -136,11 +172,11 @@ export function AgentComposer({
 
   const triggerSubmit = async (steer = false) => {
     if (pending.current || !(active && steer && onIntent ? canSteer : canSubmit)) return;
-    if (!onIntent) {
+    if (!onIntent || action) {
       void onSubmit?.(value);
       return;
     }
-    draftState.current = { value, attachmentSignature: attachmentSignatureOf(attachments) };
+    draftState.current = { value, attachmentSignature: attachmentSignatureOf(attachments), policy };
     const draft = revision.current;
     pending.current = true;
     setSubmitting(true);
@@ -162,7 +198,7 @@ export function AgentComposer({
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (readOnly || event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229) return;
     onComposerKeyDown?.(event);
     if (event.defaultPrevented || (event.key === 'Enter' && (event.shiftKey || event.altKey || event.repeat))) return;
     if (matchingSlashCommands.length > 0) {
@@ -190,12 +226,16 @@ export function AgentComposer({
 
   return (
     <form
+      part="composer"
+      data-variant={variant}
+      aria-busy={busy || submitting}
       className={className ? `kit-agent-composer ${className}` : 'kit-agent-composer'}
       onSubmit={(e) => {
         e.preventDefault();
         void triggerSubmit();
       }}
     >
+      {toolbar && <div part="composer-toolbar">{toolbar}</div>}
       {attachments && attachments.length > 0 ? (
         <div className="kit-agent-composer-attachments" aria-label="Attached context">
           {attachments.map((att) => (
@@ -203,7 +243,7 @@ export function AgentComposer({
               key={att.id}
               size="sm"
               tone="neutral"
-              onRemove={onRemoveAttachment ? () => onRemoveAttachment(att.id) : undefined}
+              onRemove={!readOnly && onRemoveAttachment ? () => onRemoveAttachment(att.id) : undefined}
               removeLabel={`Remove ${att.label}`}
             >
               {att.range ? `${att.label}:${att.range}` : att.label}
@@ -243,25 +283,35 @@ export function AgentComposer({
           }}
           placeholder={placeholder}
           disabled={disabled}
+          readOnly={readOnly}
         />
       </div>
-      <div className="kit-agent-composer-foot">
-        {slots ? <div className="kit-agent-composer-slots">{slots}</div> : null}
-        <div className="kit-agent-composer-actions">
-          {active && capabilities?.steer && onIntent ? (
-            <Button type="button" size="sm" variant="secondary" disabled={!canSteer} onClick={() => void triggerSubmit(true)}>
-              {steerLabel}
-            </Button>
-          ) : null}
-          {active && onStop && (!capabilities || capabilities.cancel) ? (
-            <Button type="button" size="sm" variant="secondary" onClick={onStop}>
-              {stopLabel}
-            </Button>
-          ) : null}
-          <Button type="submit" size="sm" variant="primary" loading={busy || submitting} disabled={!canSubmit}>
-            {active && onIntent ? queueLabel : submitLabel}
-          </Button>
+      {error && (
+        <div role="alert" part="composer-error">
+          {error}
         </div>
+      )}
+      <div part="composer-footer" className="kit-agent-composer-foot">
+        {draftStatus && <span role="status">{draftStatus}</span>}
+        {footer}
+        {slots ? <div className="kit-agent-composer-slots">{slots}</div> : null}
+        {!readOnly && (
+          <div className="kit-agent-composer-actions">
+            {active && capabilities?.steer && onIntent ? (
+              <Button type="button" size="sm" variant="secondary" disabled={!canSteer} onClick={() => void triggerSubmit(true)}>
+                {steerLabel}
+              </Button>
+            ) : null}
+            {active && onStop && (!capabilities || capabilities.cancel) ? (
+              <Button type="button" size="sm" variant="secondary" onClick={onStop}>
+                {stopLabel}
+              </Button>
+            ) : null}
+            <Button type="submit" size="sm" variant="primary" loading={busy || submitting} disabled={!canSubmit}>
+              {active && onIntent ? queueLabel : submitLabel}
+            </Button>
+          </div>
+        )}
       </div>
     </form>
   );

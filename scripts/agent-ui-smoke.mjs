@@ -35,7 +35,7 @@ console.log(
 );
 const code = await bundle(`
  import {createRoot} from 'react-dom/client';
- import {SessionTree, AgentComposer, AgentThread, ApprovalQueue, DiffView, BudgetMeter} from '@mistriwork/agent-ui';
+ import {SessionTree, AgentComposer, AgentThread, ApprovalQueue, DiffView, BudgetMeter,PlanView} from '@mistriwork/agent-ui';
  const noop=()=>{};
  for(const host of document.querySelectorAll('main')){
   const shadow=host.attachShadow({mode:'open'});
@@ -51,6 +51,7 @@ const code = await bundle(`
    <AgentThread messages={[{id:'one', role:'assistant',content:'Reviewing'}]}/>
    <ApprovalQueue approvals={[{id:'request',tool:'Review',summary:'Edit'}]} onApprove={noop} onDeny={noop}/>
    <DiffView diff={'--- a/demo\\n+++ b/demo\\n@@ -1 +1 @@\\n-before\\n+after'}/>
+   <PlanView steps={[{id:'step', title:'Review',status:'completed'}]}/>
    <BudgetMeter usage={{inputTokens:2,outputTokens:3}} budget={{maxTokens:10}}/>
   </>);
  }
@@ -96,6 +97,19 @@ try {
       assert.notEqual(sample.header, 121);
     }
   }
+  const backgrounds = () =>
+    page
+      .locator('main')
+      .evaluateAll((hosts) => hosts.map((host) => globalThis.getComputedStyle(host.shadowRoot.querySelector('section')).backgroundColor));
+  const [light, dark] = await backgrounds();
+  await page.locator('#light').evaluate((host) => {
+    host.shadowRoot.querySelector('section').dataset.theme = 'dark';
+  });
+  assert.deepEqual(await backgrounds(), [dark, dark]);
+  await page.locator('#light').evaluate((host) => {
+    host.shadowRoot.querySelector('section').dataset.theme = 'light';
+  });
+  assert.deepEqual(await backgrounds(), [light, dark]);
   await page.addStyleTag({ content: css });
   assert.deepEqual(
     await page.evaluate(() => [
@@ -105,6 +119,108 @@ try {
     ]),
     [121, 'rgb(1, 2, 3)', ''],
   );
+  await page.setContent(
+    '<style>body {margin:0}main {width:min(400px,100%);height:590px;display:flex;flex-direction:column}</style><main data-agent-ui data-theme="light" data-density="compact"></main>',
+  );
+  await page.addStyleTag({ content: css });
+  await page.addScriptTag({
+    content: await bundle(`
+    import {createRoot} from 'react-dom/client';
+    import {useState} from 'react';
+    import {SessionTree,AgentComposer,AgentActivity,SessionHeader} from '@mistriwork/agent-ui';
+    const titles=['Auth refactor','Dashboard UI','API integration','Database migration','Test coverage','Update docs'];
+    const sessions=titles.map((title,i)=>({
+      id:String(i), title, model:'Model '+(i+1), branch:'feat/'+('feature'.repeat(12)), durationLabel:'5m',
+      status:i===3?'waiting_approval':'running',pendingApprovals:i===3?1:0,
+      repositories:['one','two'].map(id=>({id,name:'api',path:'/'+id+'/api'})),
+      children:(i===0?['Inspect','Check']:i===1?['Chart']:[]).map(id=>({id,title:id,status:'running'}))
+    }));
+    function Demo(){
+      const [id,select]=useState('0');
+      const [draft,edit]=useState('');
+      const [count,setCount]=useState(30);
+      window.append=()=>setCount(n=>n+1);
+      return <>
+        <main>
+        <SessionTree sessions={sessions} selectedId={id} onSelect={select} density="compact" defaultCollapsed
+          slots={{leading:node=><span style={{width:40,height:40}}>{node.title[0]}</span>,
+             secondary:node=>node.model,trailing:node=><><span>{node.status==='running'?'Running':'Waiting'}</span><span>$4.28</span></>}}/>
+        </main>
+        <SessionHeader title="Auth refactor" folder={'/src/'+ 'long'.repeat(45)} usage={0}/>
+        <AgentActivity follow events={Array.from({length:count},(_,i)=>({id:String(i),title:'Edit '+i}))}/>
+        <AgentComposer pendingDecision={count>30} variant="integrated" value={draft} onValueChange={edit} action="review" onSubmit={()=>{}}
+          toolbar={<><input aria-label="Folder"/><select aria-label="Provider"><option>Provider</option></select></>}
+          draftStatus="Saved"/>
+      </>
+    }
+    const root=document.querySelector('main');
+    const host=document.createElement('section');
+    host.setAttribute('data-agent-ui','');
+    host.dataset.theme='light';
+    host.dataset.density='compact';
+    host.style.setProperty('--agent-activity-height','120px');
+    root.replaceWith(host);
+    createRoot(host).render(<Demo/>);
+  `),
+  });
+  await page.getByRole('tree').waitFor({ timeout: 8000 });
+  for (const [width, height] of [
+    [1376, 940],
+    [1024, 768],
+    [688, 470],
+    [390, 844],
+  ]) {
+    await page.setViewportSize({ width, height });
+    const geometry = await page.evaluate(() => {
+      const rail = globalThis.document.querySelector('main').getBoundingClientRect();
+      const rows = [...globalThis.document.querySelectorAll('[role=treeitem]')];
+      return [
+        globalThis.document.documentElement.scrollWidth,
+        rows.length,
+        rows.every((row) => row.getBoundingClientRect().bottom <= rail.bottom + 1),
+        new Set(rows.map((row) => row.querySelector('[part=session-trailing]').getBoundingClientRect().right)).size,
+      ];
+    });
+    assert.deepEqual(geometry, [width, 6, true, 1]);
+  }
+  await page.keyboard.press('Tab');
+  const first = page.getByRole('treeitem', { name: 'Auth refactor' });
+  assert.ok(
+    await first.evaluate((el) => el.matches(':focus-visible') && globalThis.getComputedStyle(el.firstElementChild).outlineStyle !== 'none'),
+  );
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  assert.equal(await page.getByRole('treeitem', { name: 'Dashboard UI' }).getAttribute('aria-selected'), 'true');
+  const editor = page.getByRole('textbox', { name: 'Message' });
+  await editor.fill('Keep this draft');
+  await page.locator('[data-agent-ui]').evaluate((el) => {
+    el.dataset.theme = 'dark';
+  });
+  assert.equal(await editor.inputValue(), 'Keep this draft');
+  assert.ok(await editor.evaluate((el) => el.matches(':focus')));
+  assert.deepEqual(
+    await editor.evaluate((el) => [
+      globalThis.getComputedStyle(el).borderTopWidth,
+      globalThis.getComputedStyle(el.closest('form')).outlineStyle,
+    ]),
+    ['0px', 'solid'],
+  );
+  assert.equal(await page.getByRole('button', { name: 'Review' }).isEnabled(), true);
+  const activity = page.getByRole('list', { name: 'Activity' });
+  await activity.evaluate((el) => {
+    el.scrollTop = 100;
+  });
+  await activity.evaluate(
+    () => new Promise((resolve) => globalThis.requestAnimationFrame(() => globalThis.requestAnimationFrame(() => resolve()))),
+  );
+  const top = await activity.evaluate((el) => el.scrollTop);
+  assert.ok(top > 0);
+  await page.evaluate(() => globalThis.window.append());
+  await page.getByText('Edit 30', { exact: true }).waitFor({ state: 'attached', timeout: 5000 });
+  assert.equal(await activity.evaluate((el) => el.scrollTop), top);
+  assert.ok(await editor.evaluate((el) => el.matches(':focus')));
+  assert.equal(await editor.inputValue(), 'Keep this draft');
+  assert.equal(await page.getByRole('button', { name: 'Review' }).isDisabled(), true);
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

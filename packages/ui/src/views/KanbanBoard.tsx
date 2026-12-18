@@ -47,6 +47,8 @@ export interface KanbanCard {
   /** Trailing information or actions, such as linked records or comment counts. */
   metadata?: ReactNode;
   dueDate?: string;
+  /** The host resolves date, timezone and completion policy. */
+  overdue?: boolean;
   metric?: number;
   tone?: Tone;
 }
@@ -79,6 +81,7 @@ export interface KanbanBoardWords {
   cancel?: string;
   collapseLane?: string;
   expandLane?: string;
+  overdue?: string;
   priorityUrgent?: string;
   priorityHigh?: string;
   priorityMedium?: string;
@@ -118,6 +121,9 @@ export interface KanbanBoardProps {
   mobileLayout?: 'stack' | 'scroll';
   formatMetric?: (sum: number, column: KanbanColumn) => string;
   renderCard?: (card: KanbanCard) => ReactNode;
+  renderPriority?: (card: KanbanCard) => ReactNode;
+  renderOwner?: (card: KanbanCard) => ReactNode;
+  renderDueDate?: (card: KanbanCard) => ReactNode;
   empty?: EmptyStateSpec | ReactNode;
   words?: KanbanBoardWords;
   ariaLabel?: string;
@@ -217,6 +223,9 @@ export function KanbanBoard({
   mobileLayout,
   formatMetric,
   renderCard,
+  renderPriority,
+  renderOwner,
+  renderDueDate,
   empty,
   words,
   ariaLabel,
@@ -598,7 +607,7 @@ export function KanbanBoard({
                       {tag.label}
                     </span>
                   ));
-              const hasBottomTags = (!detailed && !!tags?.length) || !!card.dueDate || card.metric !== undefined;
+              const hasBottomTags = (!detailed && !!tags?.length) || !!card.dueDate || !!renderDueDate || card.metric !== undefined;
               const body = (
                 <>
                   {' '}
@@ -608,7 +617,11 @@ export function KanbanBoard({
                     <>
                       <div className="nx-kanban-card-top">
                         <div className="nx-kanban-card-id-group">
-                          <PriorityIcon detailed={detailed} priority={card.priority} words={words} />
+                          {renderPriority ? (
+                            renderPriority(card)
+                          ) : (
+                            <PriorityIcon detailed={detailed} priority={card.priority} words={words} />
+                          )}
                           {card.code && <span className="nx-kanban-card-code">{card.code}</span>}
                         </div>
                         {!readOnly && (
@@ -624,15 +637,17 @@ export function KanbanBoard({
                       {card.description && <div className="nx-kanban-card-desc">{card.description}</div>}
 
                       {detailed && !!tags?.length && <div className="nx-kanban-card-tags">{tags}</div>}
-                      {(hasBottomTags || card.assignee || card.metadata != null) && (
+                      {(hasBottomTags || renderOwner || card.assignee || card.metadata != null) && (
                         <div className="nx-kanban-card-bottom">
                           {hasBottomTags && (
                             <div className="nx-kanban-card-tags">
                               {!detailed && tags}
-                              {card.dueDate && (
-                                <span className="nx-kanban-card-due">
+                              {(card.dueDate || renderDueDate) && (
+                                <span className="nx-kanban-card-due" data-overdue={card.overdue || undefined}>
                                   <Icon name="calendar-blank" size={12} />
-                                  <span>{card.dueDate}</span>
+                                  <span>
+                                    {card.overdue && (words?.overdue ?? 'Overdue')} {renderDueDate ? renderDueDate(card) : card.dueDate}
+                                  </span>
                                 </span>
                               )}
                               {card.metric !== undefined && <span className="nx-kanban-card-metric">{card.metric}</span>}
@@ -640,14 +655,16 @@ export function KanbanBoard({
                           )}
 
                           {card.metadata != null && <div className="nx-kanban-metadata">{card.metadata}</div>}
-                          {card.assignee && (
-                            <Avatar className="nx-kanban-avatar" title={card.assignee.name}>
-                              {card.assignee.avatarUrl && <AvatarImage src={card.assignee.avatarUrl} alt={card.assignee.name} />}
-                              <AvatarFallback className="nx-kanban-avatar-fallback">
-                                {card.assignee.initials ?? initialsOf(card.assignee.name)}
-                              </AvatarFallback>
-                            </Avatar>
-                          )}
+                          {renderOwner
+                            ? renderOwner(card)
+                            : card.assignee && (
+                                <Avatar className="nx-kanban-avatar" title={card.assignee.name}>
+                                  {card.assignee.avatarUrl && <AvatarImage src={card.assignee.avatarUrl} alt={card.assignee.name} />}
+                                  <AvatarFallback className="nx-kanban-avatar-fallback">
+                                    {card.assignee.initials ?? initialsOf(card.assignee.name)}
+                                  </AvatarFallback>
+                                </Avatar>
+                              )}
                         </div>
                       )}
                     </>

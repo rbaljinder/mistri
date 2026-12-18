@@ -52,6 +52,8 @@ export type {
   RaceCheck,
   RaceCompareLabels,
   RaceCompareProps,
+  SessionFilter,
+  SessionTreeSlots,
   SessionTreeLabels,
   SessionTreeProps,
 } from './orchestrator.js';
@@ -119,3 +121,5 @@ export type {
 export type { AgentSessionCapabilities, PermissionDetails } from './sessionControls.js';
 
 export { AgentComposer, type AgentComposerProps, type ComposerAttachment, type ComposerSlashCommand } from './composer.js';
+export { AgentActivity, SessionHeader } from './activity.js';
+export type { AgentActivityEvent, AgentActivityProps, SessionHeaderProps } from './activity.js';

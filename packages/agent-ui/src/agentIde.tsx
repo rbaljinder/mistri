@@ -90,6 +90,8 @@ export interface AgentThreadCodeBlock {
 }
 
 export interface AgentThreadProps {
+  readonly density?: 'compact' | 'regular';
+  readonly renderRole?: (message: AgentThreadMessage) => ReactNode;
   readonly capabilities?: AgentSessionCapabilities;
   readonly messages: readonly AgentThreadMessage[];
   readonly onApprove?: (callId: string) => void;
@@ -681,6 +683,7 @@ function formatQuietTraceSummary(msg: AgentThreadMessage, labels?: AgentThreadLa
 }
 
 interface AgentThreadMessageRowProps {
+  readonly renderRole?: AgentThreadProps['renderRole'];
   readonly msg: AgentThreadMessage;
   readonly onApprove?: (callId: string) => void;
   readonly onDeny?: (callId: string) => void;
@@ -699,6 +702,7 @@ interface AgentThreadMessageRowProps {
 
 const AgentThreadMessageRow = memo(function AgentThreadMessageRow({
   msg: original,
+  renderRole,
   onApprove,
   onDeny,
   hunkStatuses,
@@ -714,7 +718,8 @@ const AgentThreadMessageRow = memo(function AgentThreadMessageRow({
   maxToolOutputChars,
 }: AgentThreadMessageRowProps) {
   const [copied, setCopied] = useState(false);
-  const state = original.turnState ?? (original.approvals?.length ? 'pending_decision' : undefined);
+  const state =
+    original.approvals?.length && (!original.turnState || original.turnState === 'streaming') ? 'pending_decision' : original.turnState;
   const msg = state ? { ...original, streaming: state === 'streaming' } : original;
   const segments = useMemo(() => parseStreamingMarkdownSegments(msg.content, Boolean(msg.streaming)), [msg.content, msg.streaming]);
   const hasTrace = Boolean(msg.reasoning || (msg.toolCalls && msg.toolCalls.length > 0));
@@ -743,7 +748,7 @@ const AgentThreadMessageRow = memo(function AgentThreadMessageRow({
   return (
     <article data-message-id={msg.id} className="kit-agent-msg" data-role={msg.role} data-streaming={msg.streaming ? 'true' : undefined}>
       <header className="kit-agent-msg-head">
-        <span className="kit-agent-msg-role">{roleLabel(msg.role, labels)}</span>
+        <span className="kit-agent-msg-role">{renderRole ? renderRole(msg) : roleLabel(msg.role, labels)}</span>
         {showModel ? <Badge tone="neutral">{msg.model}</Badge> : null}
         {state === 'pending_decision' ? <Badge tone="warning">{labels?.pendingDecision ?? 'Awaiting decision'}</Badge> : null}
         {state === 'paused' || state === 'stopped' ? (
@@ -871,14 +876,14 @@ const AgentThreadMessageRow = memo(function AgentThreadMessageRow({
                 <PermissionReview approval={approval} />
                 {onApprove || onDeny ? (
                   <div className="kit-agent-approval-actions">
-                    {onApprove ? (
+                    {onApprove && (!approval.once || approval.once.includes('allow')) ? (
                       <Button size="sm" variant="primary" onClick={() => onApprove(approval.id)}>
-                        {labels?.approve ?? 'Approve'}
+                        {approval.once ? 'Allow once' : (labels?.approve ?? 'Approve')}
                       </Button>
                     ) : null}
-                    {onDeny ? (
+                    {onDeny && (!approval.once || approval.once.includes('deny')) ? (
                       <Button size="sm" variant="secondary" onClick={() => onDeny(approval.id)}>
-                        {labels?.deny ?? 'Deny'}
+                        {approval.once ? 'Deny once' : (labels?.deny ?? 'Deny')}
                       </Button>
                     ) : null}
                   </div>
@@ -893,6 +898,8 @@ const AgentThreadMessageRow = memo(function AgentThreadMessageRow({
 
 export function AgentThread({
   messages,
+  density,
+  renderRole,
   capabilities,
   onApprove,
   onDeny,
@@ -947,7 +954,10 @@ export function AgentThread({
   const effectiveLimit = windowEnabled ? Math.max(initialVisibleCount, visibleLimit) : messages.length;
   const hiddenCount = windowEnabled ? Math.max(0, messages.length - effectiveLimit) : 0;
   const visibleMessages = useMemo(() => (hiddenCount > 0 ? messages.slice(hiddenCount) : messages), [messages, hiddenCount]);
-  const pendingApprovalIds = useMemo(() => messages.flatMap((msg) => (msg.approvals ?? []).map((approval) => approval.id)), [messages]);
+  const pendingApprovalIds = useMemo(
+    () => messages.flatMap((msg) => (msg.approvals ?? []).filter((approval) => !approval.once).map((approval) => approval.id)),
+    [messages],
+  );
 
   const lastMessage = visibleMessages[visibleMessages.length - 1];
   const tailSignature = lastMessage
@@ -1000,7 +1010,13 @@ export function AgentThread({
   const showBatchBar = pendingApprovalIds.length > 1 && Boolean(onApproveAll || onDenyAll);
 
   return (
-    <div ref={stickyScroll ? scrollRef : undefined} className={rootClass} onScroll={stickyScroll ? handleScroll : undefined}>
+    <div
+      part="thread"
+      data-density={density}
+      ref={stickyScroll ? scrollRef : undefined}
+      className={rootClass}
+      onScroll={stickyScroll ? handleScroll : undefined}
+    >
       {usage ? (
         <header className="aui-thread-header">
           <BudgetMeter usage={usage} budget={budget} labels={budgetLabels} compact />
@@ -1067,6 +1083,7 @@ export function AgentThread({
         <AgentThreadMessageRow
           key={msg.id}
           msg={msg}
+          renderRole={renderRole}
           onApprove={onApprove}
           onDeny={onDeny}
           hunkStatuses={hunkStatuses}

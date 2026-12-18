@@ -1409,6 +1409,8 @@ export interface KanbanCard {
     /** Trailing information or actions, such as linked records or comment counts. */
     metadata?: ReactNode;
     dueDate?: string;
+    /** The host resolves date, timezone and completion policy. */
+    overdue?: boolean;
     metric?: number;
     tone?: Tone;
 }
@@ -1438,6 +1440,7 @@ export interface KanbanBoardWords {
     cancel?: string;
     collapseLane?: string;
     expandLane?: string;
+    overdue?: string;
     priorityUrgent?: string;
     priorityHigh?: string;
     priorityMedium?: string;
@@ -1470,13 +1473,16 @@ export interface KanbanBoardProps {
     mobileLayout?: 'stack' | 'scroll';
     formatMetric?: (sum: number, column: KanbanColumn) => string;
     renderCard?: (card: KanbanCard) => ReactNode;
+    renderPriority?: (card: KanbanCard) => ReactNode;
+    renderOwner?: (card: KanbanCard) => ReactNode;
+    renderDueDate?: (card: KanbanCard) => ReactNode;
     empty?: EmptyStateSpec | ReactNode;
     words?: KanbanBoardWords;
     ariaLabel?: string;
     className?: string;
 }
 /** Multi-lane drag-and-drop Kanban board with WIP limits, priority tags, and inline card creation. */
-export declare function KanbanBoard({ columns, cards, value: controlledLanes, defaultValue, onValueChange, accepts, collapsedLanes: controlledCollapsed, defaultCollapsedLanes, onToggleLaneCollapse, onCardClick, readOnly, allowCreate: allowCreateProp, onCreateCard, onCreateRequest, cardLayout, laneHeight, mobileLayout, formatMetric, renderCard, empty, words, ariaLabel, className, }: KanbanBoardProps): import("react").JSX.Element;
+export declare function KanbanBoard({ columns, cards, value: controlledLanes, defaultValue, onValueChange, accepts, collapsedLanes: controlledCollapsed, defaultCollapsedLanes, onToggleLaneCollapse, onCardClick, readOnly, allowCreate: allowCreateProp, onCreateCard, onCreateRequest, cardLayout, laneHeight, mobileLayout, formatMetric, renderCard, renderPriority, renderOwner, renderDueDate, empty, words, ariaLabel, className, }: KanbanBoardProps): import("react").JSX.Element;
 /** Procedural SVG artwork motif index (`1..6`) for media fallbacks. */
 export type MediaArtworkVariant = 1 | 2 | 3 | 4 | 5 | 6;
 /** Supported attachment document or media kind in `AttachmentList`, `MediaGallery`, and `FileLightbox`. */

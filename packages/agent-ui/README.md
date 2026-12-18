@@ -31,6 +31,58 @@ Pass `capabilities` to each session node, thread and composer. With a map, an om
 
 Approval cards take `details` as label and value rows. Supply `rawInput` only to reviewers authorized to see the original text. A collapsed disclosure still puts the text in the DOM. Omit sensitive fields and raw input for other audiences.
 
+## Compact session workspace
+
+Import the public stylesheet once in the same root as the workspace. A minimal Vite or esbuild entry can import the following alongside React. With esbuild, use `esbuild workspace.tsx --bundle --jsx=automatic --outdir=dist` and load both `workspace.css` and `workspace.js`. In a shadow root install the CSS there. The sheet requires CSS `@scope` support.
+
+```tsx
+import { useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import '@mistriwork/agent-ui/style.css';
+import { SessionTree, type AgentSessionNode } from '@mistriwork/agent-ui';
+
+const sessions: AgentSessionNode[] = [{
+  id: 'a', title: 'Check billing', status: 'running', model: 'Local',
+  repositories: [{ id: 'api-a', name: 'api', path: '/checkout/a/api' }],
+  children: [{ id: 'b', title: 'Review totals', status: 'waiting_approval' }]
+}];
+function Rail() {
+  const [id, select] = useState('a');
+  const [expanded, expand] = useState<readonly string[]>([]);
+  const [query, search] = useState('');
+  return <aside data-agent-ui="" data-theme="light" data-density="compact">
+    <SessionTree sessions={sessions} selectedId={id} onSelect={select}
+      density="compact" expandedIds={expanded} onExpandedIdsChange={expand}
+      revealSelected query={query} onQueryChange={search} searchable
+      slots={{
+        leading: node => <span aria-hidden="true">{node.title[0]}</span>,
+        secondary: node => node.model,
+        trailing: node => <><span>{node.status}</span><span>{node.id === 'a' ? '$0.00' : '—'}</span></>
+      }}/>
+  </aside>;
+}
+createRoot(document.getElementById('root')!).render(<Rail/>);
+```
+
+Use stable, unique session IDs. Use `defaultCollapsed` for an uncontrolled tree. The regular tree stays expanded by default. `revealSelected` opens the parent path on selection changes, without unlocking a filter or repeatedly reopening a manually closed branch. Arrow keys move and expand, Enter or Space selects. Interactive descendants and actions stay independent. Mark custom action containers with `data-session-action`. Use `slots.primary` for a custom title or `slots.body` for the entire compact row body. Give status a text label even with a custom visual. The controlled `filter`, `onFilterChange`, `query` and `onQueryChange` work with an external toolbar even when the inline controls are closed. Keep search text and drafts in host state.
+
+### Styling the container
+
+An explicit `data-theme` wins over the OS preference. Set `data-density="compact"` on the container for smaller controls and gaps. Choose compact tree or thread markup separately with `density="compact"`. Set custom properties directly on the workspace element. The stable styling hooks include the following.
+
+- Use `--surface`, `--raised`, `--line`, `--ink`, `--ink-muted`, `--accent`, `--status-info`, `--status-good`, `--status-warning` and `--status-critical` for colors.
+- Set `--sans`, `--mono`, `--type-k`, `--control-h`, `--radius`, `--radius-card`, `--agent-row-gap` and `--agent-row-shadow` for typography and spacing.
+- Use `--agent-selected-bg`, `--agent-selected-edge`, `--agent-focus-ring` (a complete outline) and `--agent-footer-bg`. Shadow hosts can style named parts including `session-row`, `session-leading`, `session-primary`, `session-secondary`, `session-trailing`, `session-header`, `activity-row`, `thread`, `composer`, `composer-toolbar` and `composer-footer`.
+
+### Session detail
+
+Keep a single selected ID and a draft per ID above the tabs. Pass `SessionHeader` an avatar, title, model, folder, branch, status, elapsed time and replay button through `actions`. Use `usage={usage == null ? 'Usage unavailable' : <BudgetMeter usage={usage} />}` to distinguish missing counters from real zeros. Pass a controlled `TabStrip` through `tabs`. Render the selected panel below it and keep the composer mounted outside it.
+
+- For Activity, pass chronological events to `AgentActivity`. Give each a stable ID, an icon, title, status and timestamp. Put a command or `<DiffView diff={patch} />` in `detail` for a disclosure, or supply `renderEvent`. Use `child` and `onSelectSession` to navigate. Set `--agent-activity-height` to bound the scroll area. With `follow`, scrolling away from the end pauses following. Save `onAnchorChange` by session and restore through `initialAnchor` when switching panels. Key the activity by session.
+- For Subagents, Files and Diff, reuse the same selection with a child `SessionTree`, `FileTree` or `DiffView`. For conversation use `AgentThread` with `stickyScroll`, `renderRole` and the same anchor strategy. Supply each tab's content and choose which view opens in your host.
+- `AgentComposer` accepts `variant="integrated"` or `"borderless"`, `toolbar`, `footer`, `draftStatus` and `error`. Choose `action="review"` or `"resume"` with `onSubmit` and the matching capability. Use `action="readOnly"` for observation. Leave action unset for send, queue and steer. Toolbar buttons should explicitly set `type="button"`.
+- For scoped approvals, pass the checkout, scope, exact patch and `once` containing only supported actions such as `['deny']`. An empty array is inspect-only. Scoped items never enter bulk or persistent actions. Map allow and deny to validated, matching one-use IDs in the host. Never infer a grant from a UI state.
+
 ## Quick Start (Zero Extra Dependencies)
 
 ```tsx

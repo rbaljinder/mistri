@@ -648,6 +648,20 @@ describe('KanbanBoard lanes and quick-add', () => {
   const cards = [{ id: 'k1', title: 'Seal replacement' }];
   const adds = (host: ParentNode) => host.querySelectorAll('.nx-kanban-header-add, .nx-kanban-add-btn').length;
 
+  it('keeps host metadata and a textual overdue indicator in observed lanes', () => {
+    const { container } = render(
+      <KanbanBoard
+        columns={columns}
+        cards={[{ ...cards[0]!, overdue: true }]}
+        readOnly
+        value={{ queued: ['k1'], active: [] }}
+        renderPriority={() => 'Blocked'}
+        renderOwner={() => 'Analyst'}
+        renderDueDate={() => 'Friday'}
+      />,
+    );
+    for (const label of ['Blocked', 'Analyst', 'Overdue', 'Friday']) expect(container.textContent).toContain(label);
+  });
   it('opens controlled read-only cards without exposing drag or creation', () => {
     const open = vi.fn(),
       move = vi.fn();

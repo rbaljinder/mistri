@@ -1049,3 +1049,113 @@
     font-weight: 500;
   }
 }
+
+@layer components {
+  .aui-session-row { cursor: pointer; }
+  .aui-session-row[data-selected='true'] {
+    border-color: var(--agent-selected-edge, var(--accent));
+    background: var(--agent-selected-bg, color-mix(in srgb, var(--accent) 8%, var(--surface)));
+  }
+  .aui-session-list > [role='treeitem']:focus-visible { outline: none; }
+  .aui-session-list > [role='treeitem']:focus-visible > .aui-session-row {
+    outline: var(--agent-focus-ring, 2px solid var(--focus));
+    outline-offset: -2px;
+  }
+  .aui-session-tree[data-density='compact'] {
+    min-height: 0;
+    .aui-session-list { gap: var(--agent-row-gap, var(--space-1)); }
+    > .aui-session-list { overflow: auto; min-height: 0; }
+    .aui-session-row {
+      padding: var(--space-3h) var(--space-3h) var(--space-3h) var(--space-2);
+      border-radius: var(--radius-card);
+      box-shadow: var(--agent-row-shadow, none);
+    }
+    .aui-session-row:not([data-selected]) { border-color: transparent; border-block-end-color: var(--line); }
+    .aui-session-row:not([data-selected]):hover { background: var(--raised); }
+    .aui-session-meta:has(> .aui-session-actions:only-child:empty) { display: none; }
+    .aui-session-actions:empty { display: none; }
+    .aui-session-meta { padding-inline-start: calc(var(--space-7) + var(--space-3h)); }
+    .aui-session-list:not(:has(> [aria-expanded])) {
+      > li > .aui-session-row > .aui-compact-row > [part='session-expander'] { display: none; }
+      > li > .aui-session-row > .aui-session-meta { padding-inline-start: 0; }
+    }
+    .aui-session-children { margin-inline-start: var(--space-3); }
+  }
+  .aui-compact-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3h);
+    min-width: 0;
+    min-height: var(--control-h);
+    [part='session-expander'] {
+      flex: none;
+      inline-size: var(--space-7);
+      display: flex;
+      justify-content: center;
+      button { padding-inline: var(--space-2); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+    }
+    [part='session-leading'] { display: flex; flex-shrink: 0; }
+    [part='session-copy'] { flex: 1; min-width: 0; }
+    [part='session-primary'], [part='session-secondary'] {
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      overflow: hidden;
+    }
+    [part='session-primary'] { font-size: var(--text-md); font-weight: 600; }
+    [part='session-secondary'] { color: var(--ink-muted); font-size: var(--text-sm); }
+    [part='session-trailing'] {
+      display: grid;
+      justify-items: end;
+      gap: var(--space-1);
+      font-size: var(--text-sm);
+      font-variant-numeric: tabular-nums;
+      max-width: 42%;
+      overflow-wrap: anywhere;
+    }
+  }
+  .aui-session-repos, .aui-session-meta, .aui-session-actions, .aui-session-row-head { overflow-wrap: anywhere; }
+  .aui-session-repos { flex-wrap: wrap; }
+  .aui-session-filters { max-width: 100%; overflow-x: auto; }
+  .aui-session-detail, .aui-activity {
+    min-width: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-4);
+    overflow-wrap: anywhere;
+  }
+  .aui-session-detail [part='session-heading'], .aui-session-detail [part='session-context'], .aui-event-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
+    min-width: 0;
+  }
+  .aui-session-detail [part='session-context'], .aui-event-time {
+    color: var(--ink-muted);
+    font-size: var(--text-sm);
+  }
+  .aui-session-detail [part='session-heading'] > strong { font-size: var(--text-lg); }
+  .aui-session-detail [part='session-actions'], .aui-event-time { margin-inline-start: auto; }
+  .aui-activity {
+    padding: 0;
+    margin: 0;
+    overflow: auto;
+    max-height: var(--agent-activity-height, none);
+    list-style: none;
+    gap: var(--agent-row-gap, var(--space-3));
+  }
+  .aui-activity > li {
+    min-width: 0;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: var(--space-3);
+    align-items: start;
+    padding-block: var(--space-2h);
+    border-block-end: 1px solid var(--line);
+  }
+  .aui-event-time { font-family: var(--mono); }
+  .aui-activity details { margin-block-start: var(--space-2); }
+  .aui-activity summary { color: var(--ink-muted); cursor: pointer; }
+  .aui-activity pre { overflow: auto; }
+  .aui-activity button { color: var(--accent); background: none; border: none; cursor: pointer; font: inherit; }
+}
