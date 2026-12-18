@@ -44,7 +44,7 @@
     margin-bottom: var(--space-2);
     border-radius: var(--radius);
     background: var(--accent-soft);
-    border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+    border: 1px solid var(--nx-view-edge);
     color: var(--accent-ink);
   }
 
@@ -136,7 +136,7 @@
     gap: var(--space-3);
     padding: var(--space-5) var(--space-5);
     border-radius: var(--radius);
-    border: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+    border: 1px solid var(--nx-view-line-soft);
     background: var(--raised);
   }
 
@@ -148,7 +148,7 @@
     height: 2.375rem;
     border-radius: 50%;
     background: var(--accent-soft);
-    border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+    border: 1px solid var(--nx-view-edge);
     color: var(--accent-ink);
   }
 
@@ -163,7 +163,7 @@
     margin: 0;
     font-size: var(--text-sm);
     line-height: 1.5;
-    color: color-mix(in srgb, var(--ink) 78%, var(--surface));
+    color: var(--nx-view-secondary);
   }
 
   .nx-auth-state-actions {
@@ -179,7 +179,7 @@
     gap: var(--space-4);
     padding: var(--space-4) var(--space-4h);
     border-radius: var(--radius);
-    border: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+    border: 1px solid var(--nx-view-line-soft);
     background: var(--raised);
   }
 
@@ -191,7 +191,7 @@
     height: 2.25rem;
     border-radius: var(--radius);
     background: var(--accent-soft);
-    border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+    border: 1px solid var(--nx-view-edge);
     color: var(--accent-ink);
     flex-shrink: 0;
   }
@@ -242,7 +242,7 @@
 
   .nx-auth-footer {
     padding-top: var(--space-4);
-    border-top: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+    border-top: 1px solid var(--nx-view-line-soft);
   }
 
   .nx-auth-footer-note {
@@ -267,7 +267,7 @@
     height: 2.625rem;
     border-radius: var(--radius);
     background: var(--accent-soft);
-    border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+    border: 1px solid var(--nx-view-edge);
     color: var(--accent-ink);
     font-family: var(--heading-font, var(--sans));
     font-size: var(--text-md);
@@ -310,7 +310,7 @@
     gap: var(--space-3h);
     padding: var(--space-3h) var(--space-4);
     border-radius: var(--radius);
-    border: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+    border: 1px solid var(--nx-view-line-soft);
     background: var(--raised);
   }
 
@@ -338,7 +338,7 @@
     background: var(--raised);
     border-radius: 0 max(0px, calc(var(--radius) - 2px)) max(0px, calc(var(--radius) - 2px)) 0;
     font-size: var(--text-sm);
-    color: color-mix(in srgb, var(--ink) 78%, var(--surface));
+    color: var(--nx-view-secondary);
     line-height: 1.5;
   }
 
@@ -379,7 +379,7 @@
     align-items: center;
     gap: var(--space-2);
     font-size: var(--text-sm);
-    color: color-mix(in srgb, var(--ink) 78%, var(--surface));
+    color: var(--nx-view-secondary);
   }
 
   .nx-invite-actions,
@@ -447,7 +447,7 @@
 
   .nx-consent-node-brand {
     background: var(--accent-soft);
-    border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+    border-color: var(--nx-view-edge);
     color: var(--accent-ink);
   }
 
@@ -496,7 +496,7 @@
     gap: var(--space-3h);
     padding: var(--space-3) var(--space-4);
     border-radius: var(--radius);
-    border: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+    border: 1px solid var(--nx-view-line-soft);
     background: var(--raised);
   }
 
@@ -532,7 +532,7 @@
   .nx-consent-scopes-header {
     padding: var(--space-2h) var(--space-4);
     background: var(--raised);
-    border-bottom: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+    border-bottom: 1px solid var(--nx-view-line-soft);
     font-size: var(--text-xs);
     font-weight: 600;
     letter-spacing: var(--track-caps);
@@ -548,7 +548,7 @@
     background: var(--surface);
 
     & + .nx-consent-scope-row {
-      border-top: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+      border-top: 1px solid var(--nx-view-line-soft);
     }
   }
 
@@ -560,7 +560,7 @@
     height: 1.625rem;
     border-radius: max(0px, calc(var(--radius) - 2px));
     background: var(--raised);
-    border: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+    border: 1px solid var(--nx-view-line-soft);
     color: var(--accent-ink);
     flex-shrink: 0;
   }
@@ -616,7 +616,7 @@
     gap: var(--space-3);
     padding: var(--space-3h) var(--space-4);
     border-radius: var(--radius);
-    border: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+    border: 1px solid var(--nx-view-line-soft);
     background: var(--raised);
   }
 
@@ -637,7 +637,7 @@
     margin: 0;
     font-size: var(--text-xs);
     line-height: 1.45;
-    color: color-mix(in srgb, var(--ink) 78%, var(--surface));
+    color: var(--nx-view-secondary);
   }
 
   .nx-consent-redirect {
@@ -649,7 +649,7 @@
 
     code {
       font-family: var(--code);
-      color: color-mix(in srgb, var(--ink) 78%, var(--surface));
+      color: var(--nx-view-secondary);
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;

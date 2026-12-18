@@ -504,6 +504,7 @@ export function TopBar({ breadcrumbs = [], onToggleSidebar, sidebarCollapsed, is
             type="button"
             className="nx-topbar-toggle"
             onClick={onToggleSidebar}
+            aria-expanded={isMobile ? undefined : !sidebarCollapsed}
             aria-label={isMobile ? 'Open navigation menu' : sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           >
             {isMobile ? <Icon name="list" size={16} weight="bold" /> : <Icon name="sidebar-simple" size={16} />}
@@ -732,7 +733,10 @@ export function AppShell({
     if (!el || typeof ResizeObserver === 'undefined') return;
     const update = () => {
       const w = viewportBox(el).width;
-      if (w > 0) setIsMobile(w < mobileBreakpoint);
+      if (w > 0) {
+        setIsMobile(w < mobileBreakpoint);
+        if (w >= mobileBreakpoint) setMobileDrawerOpen(false);
+      }
     };
     update();
     const observer = new ResizeObserver(update);
@@ -791,6 +795,24 @@ export function AppShell({
             <Sidebar
               {...sidebarProps}
               collapsed={false}
+              onSearchTrigger={
+                sidebarProps.onSearchTrigger &&
+                (() => {
+                  setMobileDrawerOpen(false);
+                  sidebarProps.onSearchTrigger?.();
+                })
+              }
+              onSettingsClick={
+                sidebarProps.onSettingsClick &&
+                (() => {
+                  setMobileDrawerOpen(false);
+                  sidebarProps.onSettingsClick?.();
+                })
+              }
+              onWorkspaceChange={(id) => {
+                setMobileDrawerOpen(false);
+                sidebarProps.onWorkspaceChange?.(id);
+              }}
               onSelectItem={(id, item) => {
                 sidebarProps.onSelectItem?.(id, item);
                 setMobileDrawerOpen(false);
