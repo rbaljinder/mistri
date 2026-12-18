@@ -479,8 +479,28 @@ export function useBulkSelection({
       {/* Nothing until something is chosen: a row of disabled verbs and "0
         selected" above every list was a bar of things that could not be done. */}
       {(bulk.length > 0 || commands.length > 0 || fields.length > 0) && (selection.length > 0 || running) && (
-        <div role="toolbar" aria-label={say('selectedRecords')} className="queue-bulk" aria-busy={Boolean(running)}>
-          <span className="queue-count">{say('selected', { selectionCount: selection.length })}</span>
+        <div
+          role="toolbar"
+          aria-label={say('selectedRecords')}
+          className="queue-bulk"
+          aria-busy={Boolean(running)}
+          onKeyDown={(event) => {
+            if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+            const { key, currentTarget } = event;
+            if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(key)) return;
+            const choices = Array.from(currentTarget.querySelectorAll('button')).filter((button) => !button.disabled);
+            const from = choices.findIndex((button) => button === event.target);
+            if (from < 0) return;
+            const forward = (key === 'ArrowRight') !== (currentTarget.closest('[dir]')?.getAttribute('dir') === 'rtl');
+            const to =
+              key === 'Home' ? 0 : key === 'End' ? choices.length - 1 : (from + choices.length + (forward ? 1 : -1)) % choices.length;
+            event.preventDefault();
+            choices[to].focus();
+          }}
+        >
+          <span className="queue-count" aria-live="polite" aria-atomic="true">
+            {say('selected', { selectionCount: selection.length })}
+          </span>
           {fields.length > 0 && (
             <button
               type="button"

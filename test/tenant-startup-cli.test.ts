@@ -196,11 +196,12 @@ test('auth alias installed during a paused policy import cannot migrate business
     if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
     await ended;
   });
-  for (let tries = 0; !existsSync(ready) && tries < 200; tries++) {
+  // A cold CLI import can take several seconds. Use the test's deadline for the handshake.
+  while (!existsSync(ready)) {
     assert.equal(child.exitCode, null, output);
-    await delay(20);
+    assert.equal(child.signalCode, null, output);
+    await delay(20, undefined, { signal: t.signal });
   }
-  assert.equal(existsSync(ready), true, output);
   symlinkSync(f.data, f.auth);
   writeFileSync(resume, 'resume');
   const [code] = await ended;

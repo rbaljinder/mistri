@@ -28,6 +28,7 @@ import {
 } from './index.js';
 import {
   CopyField as PrimitiveCopyField,
+  EmptyState,
   FileDropzone as PrimitiveFileDropzone,
   KpiStrip as PrimitiveKpiStrip,
   StatCard as PrimitiveStatCard,
@@ -492,6 +493,46 @@ test('CopyField supports omitting label, disabling monospace, custom labels, and
   }
 });
 
+test('only metrics in the strip share its frame, including linked metrics', () => {
+  const { container } = render(
+    <>
+      <KpiStrip columns={2}>
+        <StatCard label="Due" value={3} href="/due" />
+        <StatCard label="Paid" value={8} />
+      </KpiStrip>
+      <StatCard label="Open" value={11} />
+    </>,
+  );
+  const due = screen.getByRole('link', { name: /Due/ });
+  expect(due).toHaveAttribute('href', '/due');
+  expect(due).toHaveClass('kit-stat-plain');
+  expect(container.querySelectorAll('.nx-card')).toHaveLength(1);
+  expect(screen.getByText('Open').closest('.nx-card')).not.toBeNull();
+});
+
+test('an empty state follows the page outline and leaves no gap for missing slots', async () => {
+  const onClear = vi.fn();
+  const { container, rerender } = render(
+    <EmptyState
+      ariaLabel="Invoices"
+      headingLevel={2}
+      title="No matches"
+      body="Check the date range."
+      action={
+        <button type="button" onClick={onClear}>
+          Clear
+        </button>
+      }
+    />,
+  );
+  expect(screen.getByRole('group', { name: 'Invoices' })).toContainElement(screen.getByRole('heading', { level: 2 }));
+  await userEvent.click(screen.getByRole('button', { name: 'Clear' }));
+  expect(onClear).toHaveBeenCalledOnce();
+  rerender(<EmptyState compact title="No payments" action={false} secondaryAction={null} icon={null} description={false} />);
+  expect(screen.getByRole('heading', { level: 3, name: 'No payments' })).toBeVisible();
+  expect(container.querySelector('.nx-empty-state-icon, .nx-empty-state-description, .nx-empty-state-actions')).toBeNull();
+});
+
 test('StatCard and KpiStrip render tabular figures, string deltas, secondary values, progress bars, and unified exports', () => {
   expect(StatCard).toBe(PrimitiveStatCard);
   expect(KpiStrip).toBe(PrimitiveKpiStrip);
@@ -520,6 +561,9 @@ test('StatCard and KpiStrip render tabular figures, string deltas, secondary val
   );
 
   const strip = container.querySelector('[data-slot="kpi-strip"]')!;
+  expect(screen.getByRole('group', { name: 'Key metrics' })).toBe(strip);
+  expect(strip.querySelectorAll('.kit-stat-plain')).toHaveLength(3);
+  expect(strip.querySelector('.nx-card')).toBeNull();
   expect(strip).toHaveClass('nx-kpi-strip', 'ops-strip');
   expect(strip).toHaveAttribute('data-columns', '3');
   expect(screen.getByText('$148,200')).toBeVisible();

@@ -1375,11 +1375,14 @@
     align-items: center;
     justify-content: center;
     text-align: center;
-    gap: var(--space-4h);
-    padding: var(--space-8) var(--space-6);
+    gap: var(--space-5);
+    padding: var(--space-8) min(6%, var(--space-6));
+    overflow-wrap: anywhere;
 
     &[data-compact] {
-      padding: var(--space-6) var(--space-5);
+      padding: var(--space-4) 0;
+      align-items: flex-start;
+      text-align: start;
       gap: var(--space-3);
     }
   }

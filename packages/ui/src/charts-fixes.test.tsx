@@ -2,7 +2,18 @@
 import { cleanup, fireEvent, render } from '@testing-library/react';
 import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { BarChart, BreakdownList, DonutChart, FunnelChart, LineChart, MiniBars, RadialGauge, Sparkline } from './charts.js';
+import {
+  AreaChart,
+  StackedBarChart,
+  BarChart,
+  BreakdownList,
+  DonutChart,
+  FunnelChart,
+  LineChart,
+  MiniBars,
+  RadialGauge,
+  Sparkline,
+} from './charts.js';
 import { pickAxisLabels } from './charts/chartShared.js';
 import { UiSurfaceSeamContext } from './internal/surfaceSeam.js';
 
@@ -319,5 +330,33 @@ describe('a chart says what its marks are, and its value axis has room for its l
     );
     expect(said).toContain('$12K USD');
     for (const label of said) expect(label!.length * 7.2 + 10).toBeLessThanOrEqual(88);
+  });
+});
+
+describe('Stacked chart inspection', () => {
+  it('shares the total with keyboard users and omits uncertain totals', () => {
+    const data = [
+      { x: 'Apr', a: 12, b: 7 },
+      { x: 'May', a: 14, b: '' },
+      { x: 'Jun', a: 1, b: '9007199254740993' },
+    ];
+    const series = [
+      { key: 'a', label: 'Card' },
+      { key: 'b', label: 'Cash' },
+    ];
+    const props = { data, series, xKey: 'x', totalLabel: 'Received', formatValue: (n: number) => '$' + n };
+    for (const chart of [<AreaChart {...props} stacked />, <StackedBarChart {...props} />]) {
+      const { container, unmount } = render(chart);
+      const svg = container.querySelector('svg')!;
+      fireEvent.focus(svg);
+      expect(container.querySelector('.nx-chart-tooltip-total')?.textContent).toBe('Received$19');
+      expect(container.querySelector('[aria-live]')?.textContent).toBe('Apr: Card $12, Cash $7, Received $19');
+      for (const key of ['ArrowRight', 'End']) {
+        fireEvent.keyDown(svg, { key });
+        expect(container.querySelector('.nx-chart-tooltip-total')).toBeNull();
+        expect(container.querySelector('[aria-live]')?.textContent).not.toContain('Received');
+      }
+      unmount();
+    }
   });
 });

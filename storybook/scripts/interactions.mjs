@@ -190,6 +190,209 @@ try {
   assert.deepEqual(errors, [], 'No uncaught browser errors');
   console.log('PASS compact controls, nested Escape and translated pagination');
 
+  await story('receivables--overview');
+  const balances = page.getByRole('group', { name: 'June balances' });
+  await balances.waitFor();
+  assert.equal(await balances.locator('[data-slot="stat-card"]').count(), 4);
+  const trend = balances.locator('.nx-sparkline svg').first();
+  const sixMonths = await trend.getAttribute('aria-label');
+  await page.getByText('3 months', { exact: true }).click();
+  await page.getByText('$135,100 · Apr–Jun', { exact: true }).waitFor();
+  assert.notEqual(await trend.getAttribute('aria-label'), sixMonths, 'Changing the period updates the trend');
+  const upcoming = page.getByRole('button', { name: 'View upcoming invoices' });
+  await upcoming.press('Enter');
+  const payments = page.getByRole('list', { name: 'Next payments' });
+  await payments.waitFor();
+  assert(await payments.evaluate((node) => node === document.activeElement));
+  assert.equal(await payments.getByRole('listitem').count(), 3);
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await upcoming.waitFor();
+  assert(await page.getByRole('heading', { name: 'Overdue', exact: true }).evaluate((node) => node === document.activeElement));
+  await story('receivables--filtered-list');
+  await page.getByRole('button', { name: 'Clear filters' }).press('Enter');
+  const invoices = page.getByRole('list', { name: 'Open invoices' });
+  await invoices.waitFor();
+  assert(await invoices.evaluate((node) => node === document.activeElement && node.scrollWidth <= node.clientWidth));
+  assert.deepEqual(errors, [], 'No uncaught browser errors');
+  console.log('PASS dashboard period, empty-state actions and keyboard focus');
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await story('receivables--workspace');
+  const haven = page.getByRole('button', { name: 'Haven Supply' });
+  await haven.press('Enter');
+  const invoice = page.getByRole('dialog', { name: 'INV-1043' });
+  await invoice.getByText('$2,640', { exact: true }).waitFor();
+  await invoice.getByText('Product photography').waitFor();
+  await page.keyboard.press('Escape');
+  await invoice.waitFor({ state: 'hidden' });
+  assert(await haven.evaluate((node) => node === document.activeElement), 'The drawer returns focus to its invoice');
+  // Ledger has a dark sidebar on a light page. Keep the navigation colors paired in the mobile portal too.
+  const checkSidebar = async () => {
+    const colors = await page.locator('.nx-sidebar').evaluate((sidebar) => {
+      const probe = document.createElement('span');
+      sidebar.append(probe);
+      const token = (name) => {
+        probe.style.color = `var(--nav-${name})`;
+        return getComputedStyle(probe).color;
+      };
+      const ink = (selector) => getComputedStyle(sidebar.querySelector(selector)).color;
+      const surface = sidebar.closest('.nx-shell-drawer-content') ?? sidebar;
+      const actual = [
+        getComputedStyle(surface).backgroundColor,
+        ink('.nx-sidebar-item:not([data-active])'),
+        ink('.nx-sidebar-user-name'),
+        ink('.nx-sidebar-user-sub'),
+      ];
+      const expected = [token('ground'), token('muted'), token('ink'), token('muted')];
+      probe.remove();
+      return { actual, expected };
+    });
+    assert.deepEqual(colors.actual, colors.expected, 'Sidebar and profile use their own palette');
+  };
+  await page.goto(`${origin}/iframe.html?id=receivables--workspace&viewMode=story&globals=look:ledger;mode:light`);
+  await checkSidebar();
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.getByRole('button', { name: 'Open navigation menu' }).click();
+  await checkSidebar();
+  await page.getByRole('button', { name: /^Invoices/ }).click();
+  await page.getByText('Overdue', { exact: true }).click();
+  await page.getByRole('button', { name: 'Clear filters' }).press('Enter');
+  await invoices.waitFor();
+  assert(await invoices.evaluate((node) => node === document.activeElement && node.scrollWidth <= node.clientWidth));
+  await page.getByRole('button', { name: 'Atlas Print' }).click();
+  const mobileInvoice = page.getByRole('dialog', { name: 'INV-1044' });
+  await mobileInvoice.getByText('$1,200', { exact: true }).waitFor();
+  // The drawer's outer box includes a six-rem extension for swiping. The body is the scrolling content.
+  const sheetBody = mobileInvoice.locator('[data-slot="sheet-body"]');
+  assert(await sheetBody.evaluate((node) => node.scrollWidth <= node.clientWidth), 'Invoice fits its mobile drawer');
+  const dismiss = mobileInvoice.getByRole('button', { name: 'Close' });
+  await dismiss.click({ trial: true }); // Measure once the drawer has finished sliding into place.
+  const target = await dismiss.boundingBox();
+  assert(target && target.width >= 44 && target.height >= 44 && target.x + target.width <= 320, 'Mobile dismiss target fits');
+  await dismiss.click();
+  await mobileInvoice.waitFor({ state: 'hidden' });
+  assert.deepEqual(errors, [], 'No uncaught browser errors');
+  console.log('PASS workspace invoice details, focus return, mobile navigation and filters');
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await story('receivables--workspace');
+  await page.getByRole('button', { name: 'Compare with invoices' }).click();
+  const comparison = page.getByRole('img', { name: 'Payments and billings by month' });
+  await comparison.press('End');
+  const tip = page.locator('.nx-chart-tooltip');
+  assert.match(await tip.innerText(), /53,400/);
+  await page.getByRole('button', { name: 'Invoiced', exact: true }).click();
+  await comparison.press('End');
+  assert.doesNotMatch(await tip.innerText(), /53,400/);
+  await comparison.press('Escape');
+  await tip.waitFor({ state: 'hidden' });
+
+  for (const [app, record, action] of [
+    ['crm', 'Northline Studio', 'Mark as won'],
+    ['inventory', 'Linen notebooks', 'Receive shipment'],
+    ['operations', 'Loading bay sensor', 'Resolve order'],
+  ]) {
+    await story('applications--' + app);
+    const search = page.getByRole('textbox', { name: 'Search records' });
+    await search.fill('not in the list');
+    await page.getByRole('button', { name: 'Show all records' }).click();
+    await search.fill(record);
+    const list = page.getByRole('list', { name: 'Records' });
+    assert.equal(await list.getByRole('listitem').count(), 1);
+    const totals = page.getByRole('group', { name: 'Workspace totals' });
+    const before = await totals.innerText();
+    await list.getByRole('button', { name: record }).press('Enter');
+    const detail = page.getByRole('dialog');
+    await detail.getByRole('button', { name: action }).click();
+    await detail.getByRole('button', { name: 'Reopen' }).waitFor();
+    await detail.getByRole('button', { name: 'Done' }).click();
+    await detail.waitFor({ state: 'hidden' });
+    assert.notEqual(await totals.innerText(), before);
+    await page.getByRole('button', { name: 'Undo' }).click();
+    assert.equal(await totals.innerText(), before);
+    await page.getByRole('img', { name: / by / }).press('Home');
+    await tip.locator('.nx-chart-tooltip-total').waitFor();
+  }
+  console.log('PASS comparing income, searching, updating and undoing changes across the application templates');
+
+  await story('applications--appointments');
+  const booking = page.getByRole('dialog');
+  const eventTitle = 'Review agenda';
+  await page.getByRole('button', { name: 'New event', exact: true }).click();
+  await booking.getByRole('button', { name: 'Save record' }).click();
+  await booking.getByText(/Enter a name/).waitFor();
+  await booking.getByLabel('Name', { exact: true }).fill(eventTitle);
+  await booking
+    .locator('input[type=file]')
+    .setInputFiles({ name: 'agenda.txt', mimeType: 'text/plain', buffer: Buffer.from('Prepare notes') });
+  await booking.getByRole('button', { name: 'Save record' }).click();
+  await booking.getByRole('button', { name: 'agenda.txt' }).waitFor();
+  await booking.getByLabel('Write a comment').fill('Bring the launch brief');
+  await booking.getByRole('button', { name: 'Comment', exact: true }).click();
+  await booking.getByText('Bring the launch brief').waitFor();
+  await booking.getByRole('button', { name: 'Done', exact: true }).click();
+  await page.getByRole('tab', { name: 'Day', exact: true }).click();
+  const event = page.locator('.nx-calendar-span-event').filter({ hasText: eventTitle });
+  await event.waitFor();
+  const original = await event.getAttribute('aria-label');
+  await event.press('Alt+ArrowDown');
+  assert.notEqual(await event.getAttribute('aria-label'), original);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  assert.equal(await event.getAttribute('aria-label'), original);
+  await page.getByText('Records', { exact: true }).first().click();
+  const lookup = page.getByRole('textbox', { name: 'Search records' });
+  await lookup.fill('agenda');
+  await page.getByRole('button', { name: 'Save view' }).click();
+  await page.getByRole('button', { name: 'Reset filters' }).click();
+  await page.getByRole('button', { name: 'All records · agenda', exact: true }).click();
+  assert.equal(await lookup.inputValue(), 'agenda');
+  await page.getByRole('list', { name: 'Records' }).getByText(eventTitle).click();
+  await booking.getByText('Bring the launch brief').waitFor();
+  await booking.getByRole('button', { name: 'Edit', exact: true }).click();
+  await booking.getByLabel('Name', { exact: true }).fill('Updated agenda');
+  await booking.getByRole('button', { name: 'Save record' }).click();
+  await booking.getByRole('heading', { name: 'Updated agenda' }).waitFor();
+  await booking.getByRole('button', { name: 'Done', exact: true }).click();
+  await page.getByRole('list', { name: 'Records' }).getByText('Updated agenda').waitFor();
+  console.log('PASS creating and rescheduling appointments, attachments, comments, saved views and edits');
+
+  await story('playground--compare');
+  const first = page.frameLocator('iframe[title="First preview"]');
+  const second = page.frameLocator('iframe[title="Second preview"]');
+  const sampleTitle = 'Orders "Q2" & returns';
+  await page.getByRole('textbox', { name: 'Title' }).fill(sampleTitle);
+  await page.getByRole('button', { name: 'Chart Area' }).click();
+  await page.getByRole('option', { name: 'Bar', exact: true }).click();
+  await page.getByRole('radiogroup', { name: 'Second mode' }).getByRole('radio', { name: 'Dark' }).click();
+  for (const pane of [first, second]) {
+    await pane.getByRole('heading', { name: sampleTitle }).waitFor();
+    await pane.locator('.nx-chart-bar-group').first().waitFor();
+  }
+  await page.getByRole('button', { name: 'First theme Workshop' }).click();
+  await page.getByRole('option', { name: 'Ledger', exact: true }).click();
+  await first.locator('html[data-theme="light"][data-theme-style="ledger"]').waitFor();
+  await first.getByRole('heading', { name: sampleTitle }).waitFor();
+  await second.locator('html[data-theme="dark"]').waitFor();
+  const source = page.locator('#storybook-root pre code');
+  assert((await source.innerText()).includes(JSON.stringify(sampleTitle)));
+  assert.match(await source.innerText(), /<BarChart/);
+  await page.getByRole('button', { name: 'State Ready' }).click();
+  await page.getByRole('option', { name: 'Loading' }).click();
+  await first.getByRole('status', { name: 'Loading orders' }).waitFor();
+  assert.match(await source.innerText(), /<Skeleton/);
+  await page.getByRole('button', { name: 'State Loading' }).click();
+  await page.getByRole('option', { name: 'Empty' }).click();
+  await second.getByRole('heading', { name: 'No orders' }).waitFor();
+  assert.match(await source.innerText(), /<EmptyState/);
+  await page.getByRole('button', { name: 'Reset' }).click();
+  await first.getByRole('img', { name: 'Monthly orders' }).waitFor();
+  await first.locator('html[data-theme-style="workshop"]').waitFor();
+  await page.setViewportSize({ width: 320, height: 820 });
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'The playground fits on phones');
+  assert.deepEqual(errors, [], 'No uncaught browser errors');
+  console.log('PASS isolated light and dark themes, live chart settings, code and feedback states');
+
   // The journeys above are written by hand and so name only the stories someone thought to name; a story added since ran
   // in no script. Every story in Storybook's own index is opened here, so a new one is covered the day it lands: it must
   // paint into the root with no uncaught error and no error screen, and its play function (which runs on load) must pass.

@@ -116,6 +116,26 @@ test('the bar appears only once something is chosen, and Clear selection takes i
   expect(toolbar()).toBeNull();
 });
 
+test('selection tools wrap with arrow keys without invoking an action', async () => {
+  draw([1, 2].map(record));
+  await userEvent.click(screen.getByRole('button', { name: 'pick two' }));
+  const first = within(toolbar()!).getByRole('button', { name: 'Close' });
+  const last = within(toolbar()!).getByRole('button', { name: 'Clear selection' });
+  first.focus();
+  await userEvent.keyboard('{ArrowLeft}');
+  expect(last).toHaveFocus();
+  await userEvent.keyboard('{ArrowRight}');
+  expect(first).toHaveFocus();
+  await userEvent.keyboard('{End}');
+  expect(last).toHaveFocus();
+  await userEvent.keyboard('{Home}');
+  expect(first).toHaveFocus();
+  toolbar()!.dir = 'rtl';
+  await userEvent.keyboard('{ArrowRight}');
+  expect(last).toHaveFocus();
+  expect(mocks.api).not.toHaveBeenCalled();
+});
+
 test('a selection past the limit is capped, and says so', async () => {
   draw(Array.from({ length: BULK_LIMIT + 5 }, (_, i) => record(i + 1)));
   await userEvent.click(screen.getByRole('button', { name: 'pick all' }));

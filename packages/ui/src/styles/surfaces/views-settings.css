@@ -32,7 +32,7 @@
     border-radius: var(--radius-card);
     border: 1px solid var(--line);
     background: var(--surface);
-    box-shadow: var(--shadow-control, 0 1px 2px color-mix(in srgb, var(--ink) 6%, transparent));
+    box-shadow: var(--shadow-control);
 
     /* `framed={false}`: inside a host's Card or Panel the sections are that box's contents, told apart by a rule
        rather than each boxed again. */
@@ -553,10 +553,8 @@
       min-width: 0;
     }
     .nx-calendar-title {
-      font-size: var(--text-md);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
+      white-space: normal;
+      overflow-wrap: anywhere;
     }
     .nx-calendar-controls {
       width: 100%;
@@ -624,70 +622,59 @@
           white-space: normal;
         }
       }
-      & .nx-table-group-row {
-        display: block;
-        width: 100%;
-      }
-      & .nx-table-group-cell {
+      & .nx-table-expanded-row,
+      & .nx-table-expanded-cell,
+      & .nx-table-group-row,
+      & .nx-table-group-cell,
+      & .nx-table-empty-row,
+      & .nx-table-empty-cell {
         display: block;
         width: 100%;
       }
       & .nx-table-row {
         display: grid;
-        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-columns: auto minmax(0, 1fr) auto auto;
         align-items: center;
-        gap: var(--space-2h) var(--space-3h);
+        row-gap: var(--space-2h);
         height: auto;
         padding: var(--space-4) var(--space-4h);
-
-        &:has(> .nx-table-cell-check) {
-          grid-template-columns: auto minmax(0, 1fr) auto;
-        }
       }
       & .nx-table-cell {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: var(--space-4);
+        gap: var(--space-3);
         grid-column: 1 / -1;
         width: auto;
         min-width: 0;
         max-width: none;
         padding: 0;
-        text-align: left;
+        text-align: start;
       }
       & .nx-table-cell-check {
-        display: inline-flex;
-        align-items: center;
-        justify-content: flex-start;
-        grid-column: 1;
-        grid-row: 1;
-        width: auto;
-        min-width: 0;
-        max-width: none;
+        grid-area: 1 / 1;
+        margin-inline-end: var(--space-3);
       }
       & .nx-table-cell[data-primary] {
-        grid-column: 1;
-        grid-row: 1;
+        grid-area: 1 / 2;
         font-weight: 500;
       }
-      & .nx-table-row:has(> .nx-table-cell-check) > .nx-table-cell[data-primary] {
-        grid-column: 2;
+      & .nx-table-cell-expand {
+        grid-area: 1 / 3;
       }
       & .nx-table-cell-actions {
-        display: inline-flex;
-        align-items: center;
-        justify-content: flex-end;
-        grid-column: -2 / -1;
-        grid-row: 1;
-        width: auto;
-        min-width: 0;
-        max-width: none;
+        grid-area: 1 / 4;
       }
-      & .nx-table-cell:not([data-primary], .nx-table-cell-check, .nx-table-cell-actions, .nx-table-empty-cell)::before {
+      & .nx-table-cell .nx-table-expand-btn {
+        width: 2.75rem;
+        height: 2.75rem;
+        margin-block: calc(-1 * var(--space-2));
+      }
+      & .nx-table-cell[data-label]:not([data-primary])::before {
         content: attr(data-label);
-        flex-shrink: 0;
-        font-family: var(--sans);
+        max-width: 45%;
+        flex: none;
+        overflow-wrap: anywhere;
         font-size: var(--text-sm);
         font-weight: 500;
         color: var(--ink-muted);
@@ -696,15 +683,11 @@
       & .nx-table-cell:not([data-primary]) .nx-table-cell-truncate {
         flex: 0 1 auto;
         min-width: 0;
-        text-align: right;
+        text-align: end;
         white-space: normal;
         overflow: visible;
         text-overflow: clip;
         overflow-wrap: break-word;
-      }
-      & .nx-table-empty-cell {
-        display: block;
-        padding: var(--space-7) var(--space-5);
       }
     }
 

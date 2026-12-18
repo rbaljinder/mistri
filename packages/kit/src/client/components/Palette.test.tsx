@@ -2,6 +2,7 @@
  * The palette: ranked as you type, moved with the arrows, chosen with
  * Enter, and record hits from the app's own tables a beat later.
  */
+import { useLayoutEffect } from 'react';
 import { afterEach, expect, test, vi, beforeEach } from 'vitest';
 import { bridgeShell } from '../../../../../test/shellBridge.js';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -124,6 +125,18 @@ afterEach(() => {
   morePages = [];
   extraLists = 0;
   reply = northYard;
+});
+
+test('the search box is ready for the first keystroke before the palette paints', () => {
+  let ready = false;
+  function Host() {
+    useLayoutEffect(() => {
+      ready = document.activeElement === screen.getByRole('combobox', { name: 'Search' });
+    }, []);
+    return <Palette onClose={vi.fn()} />;
+  }
+  render(<Host />);
+  expect(ready).toBe(true);
 });
 
 test('is a named modal whose one Tab stop is its box', () => {

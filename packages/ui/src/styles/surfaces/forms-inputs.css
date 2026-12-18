@@ -74,7 +74,7 @@
     border-radius: var(--radius-card);
     border: 1px solid var(--line);
     background: var(--surface);
-    box-shadow: var(--shadow-control, 0 1px 2px color-mix(in srgb, var(--ink) 6%, transparent));
+    box-shadow: var(--shadow-control);
 
     &[data-variant="subtle"] {
       background: var(--raised);
@@ -126,7 +126,7 @@
     border-radius: var(--radius-card);
     border: 1px solid var(--line);
     background: var(--surface);
-    box-shadow: var(--shadow-control, 0 1px 3px color-mix(in srgb, var(--ink) 8%, transparent));
+    box-shadow: var(--shadow-control);
 
     &[data-floating] {
       position: fixed;
@@ -479,10 +479,7 @@
     transition: background-color var(--t-popover) var(--ease-out);
   }
 
-  .nx-password-strength:is([data-tone="critical"], [data-tone="danger"]) .nx-password-strength-bar[data-active] { background: var(--status-critical); }
-  .nx-password-strength[data-tone="warning"] .nx-password-strength-bar[data-active] { background: var(--status-warning); }
-  .nx-password-strength[data-tone="info"] .nx-password-strength-bar[data-active] { background: var(--status-info); }
-  .nx-password-strength:is([data-tone="good"], [data-tone="success"]) .nx-password-strength-bar[data-active] { background: var(--status-good); }
+  .nx-password-strength-bar[data-active] { background: var(--nx-tone); }
 
   .nx-password-strength-label {
     font-size: var(--text-xs);
@@ -881,7 +878,7 @@
     border-radius: var(--control-radius, var(--radius));
     border: 1px solid var(--line);
     background: var(--surface);
-    box-shadow: var(--shadow-control, 0 1px 2px color-mix(in srgb, var(--ink) 6%, transparent));
+    box-shadow: var(--shadow-control);
   }
 
   .nx-file-item-icon {

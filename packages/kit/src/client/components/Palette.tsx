@@ -6,7 +6,7 @@
  * ranking (`score`) and the list of everything nameable (`entries`) stay in
  * `palette.js`; this is the surface.
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { humanName } from '@mistriwork/engine/shared/model.js';
 import { isAppIcon } from '@mistriwork/engine/shared/appIcons.js';
 import { shell } from '../shellMode.js';
@@ -241,7 +241,8 @@ export function Palette({
   /* Commands can arrive while the palette is open — the pages group is
      registered asynchronously on load. */
   useEffect(() => whenMenuChanges(() => setAll(entries() as PaletteItem[])) as () => void, []);
-  useEffect(() => {
+  // A keyboard shortcut can be followed by typing as soon as the dialog appears.
+  useLayoutEffect(() => {
     input.current?.focus();
   }, []);
 

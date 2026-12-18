@@ -176,14 +176,13 @@ test('a file held on a challenged form takes a token of its own, and the submit 
     input: [...form.input, { name: 'photos', label: 'Photos', type: 'files', from: 'repair_photo', max: 3, accept: ['image/*'] }],
   };
   await formArrives(challenged);
-  const { container } = render(
-    <FormSurface form={challenged} appName="Paints" submit={submit} visitor={{ app: 'paints' }} held={{ form: 'ask' }} />,
-  );
+  render(<FormSurface form={challenged} appName="Paints" submit={submit} visitor={{ app: 'paints' }} held={{ form: 'ask' }} />);
   loadProviderScript();
   await waitFor(() => expect(rendered).toHaveLength(1));
   const give = rendered[0].options.callback as (token: string) => void;
   give('token-1');
-  fireEvent.change(container.querySelector('input[type=file]')!, {
+  // HeldInput loads independently of the challenge widget.
+  fireEvent.change(await screen.findByLabelText('Photos', { selector: 'input[type=file]' }), {
     target: { files: [new File([new Uint8Array([137, 80, 78, 71])], 'front.png', { type: 'image/png' })] },
   });
   await waitFor(() => expect(FakeXhr.sent).toHaveLength(1));

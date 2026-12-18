@@ -99,7 +99,14 @@ const people = [
   { id: 3, name: 'Priya Shah', role: 'People partner', team: 'People', location: 'Chicago', status: 'Active' },
   { id: 4, name: 'Noah Williams', role: 'Account executive', team: 'Sales', location: 'Denver', status: 'Active' },
 ];
-const peopleSpec: AppCardsList = { kind: 'cards', primary: 'name', media: 'avatar', badge: 'team', facts: ['role'], lines: ['location'] };
+const peopleSpec: AppCardsList = {
+  kind: 'cards',
+  primary: 'name',
+  media: 'avatar',
+  badge: 'team',
+  facts: ['role'],
+  lines: ['location', 'status'],
+};
 
 export const PeopleDirectory: StoryObj<typeof meta> = {
   args: { table: person, rows: people, spec: peopleSpec, label: 'People' },

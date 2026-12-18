@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { DataTable, type DataTableColumn } from './DataTable.js';
 import { KanbanBoard } from './KanbanBoard.js';
@@ -10,6 +10,49 @@ afterEach(() => {
 });
 
 describe('Wave 4 @mistriwork/ui extended views', () => {
+  it('extends selection in displayed group order, excluding folded rows', () => {
+    const data = ['one', 'two', 'three', 'four'].map((id, i) => ({ id, group: i % 2 ? 'Y' : 'X' }));
+    const { container } = render(<DataTable data={data} columns={[{ id: 'id', header: 'Name' }]} selectable groupBy="group" />);
+    const boxes = () => [...container.querySelectorAll<HTMLElement>('tbody [role=checkbox]')];
+    const checked = () => boxes().map((el) => el.getAttribute('aria-checked') === 'true');
+    fireEvent.click(boxes()[0]);
+    fireEvent.click(boxes()[2], { shiftKey: true });
+    expect(checked()).toEqual([true, true, true, false]);
+    fireEvent.keyDown(boxes()[1], { key: ' ', shiftKey: true });
+    expect(checked()).toEqual([false, false, true, false]);
+    fireEvent.click(container.querySelector('.nx-table-group-btn')!);
+    fireEvent.click(boxes()[1], { shiftKey: true });
+    expect(checked()).toEqual([true, true]);
+    fireEvent.click(container.querySelector('.nx-table-group-btn')!);
+    expect(checked()).toEqual([false, false, true, true]);
+  });
+
+  it('keeps translated sorting and selection available on cards while scrolling tables retain their header', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    try {
+      const props = {
+        data: [
+          { id: 'a', title: 'Alpha' },
+          { id: 'b', title: 'Beta' },
+        ],
+        columns: [{ id: 'title', header: 'Nom', sortable: true }],
+        words: { sortBy: 'Trier', sortDescending: 'Décroissant', selectAllVisible: 'Tout sélectionner' },
+        selectable: true,
+        defaultSort: { columnId: 'title', direction: 'desc' as const },
+      };
+      const { container, rerender } = render(<DataTable {...props} />);
+      expect(screen.getByRole('button', { name: /Décroissant.*Nom/ })).toBeTruthy();
+      expect(container.querySelector('.nx-table-cell[data-primary]')?.textContent).toBe('Beta');
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Tout sélectionner' }));
+      rerender(<DataTable {...props} mobileLayout="scroll" />);
+      expect(container.querySelector('.nx-table-sort')).toBeNull();
+      expect(container.querySelector('th[aria-sort="descending"]')).toBeTruthy();
+      expect(screen.getByRole('checkbox', { name: 'Tout sélectionner' }).getAttribute('aria-checked')).toBe('true');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('DataTable supports density, pinned columns, and expandable rows', () => {
     interface RowItem {
       id: string;

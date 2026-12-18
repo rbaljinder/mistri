@@ -35,7 +35,7 @@ const workOrders: WorkOrder[] = [
 const orderColumns: DataTableColumn<WorkOrder>[] = [
   { id: 'code', header: 'Code', pinned: 'left', sortable: true },
   { id: 'title', header: 'Title', sortable: true },
-  { id: 'owner', header: 'Owner', sortable: true },
+  { id: 'owner', header: 'Owner', sortable: true, editable: true },
   { id: 'priority', header: 'Priority', sortable: true },
 ];
 
@@ -47,6 +47,7 @@ export const DataTableDensityPinnedExpand: StoryObj = {
       columns={orderColumns}
       getRowId={(row) => row.id}
       density="compact"
+      selectable
       defaultExpandedKeys={['wo-1']}
       renderExpandedRow={(row) => <div>{row.notes}</div>}
     />

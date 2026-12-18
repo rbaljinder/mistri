@@ -7,7 +7,7 @@ import { areaPath as areaBack, linePath as pathThrough } from './chartPath.js';
 import { extentOf, nearestPoint, pointAlong, stackExtent, valueScale } from './chartScale.js';
 import {
   ChartAccessibleTable,
-  ChartLiveReadout,
+  CartesianReadout,
   SeriesLegend,
   chartColorAt,
   pageValueGutter,
@@ -266,6 +266,7 @@ function CartesianLineOrArea({
   locale,
   ariaLabel,
   seriesLabel = 'Chart series',
+  totalLabel = 'Total',
   missingLabel = 'No data',
   formatValue: explicitFormatValue,
   formatX = String,
@@ -440,7 +441,6 @@ function CartesianLineOrArea({
 
   const hoverX = hoverIdx !== null ? geometry.xPositions[hoverIdx] : undefined;
   const hoverRow = hoverIdx !== null ? data[hoverIdx] : undefined;
-  const flipTooltip = hoverX !== undefined && hoverX > padLeft + plotW * 0.62;
   return (
     <div ref={setHostRef} className={cx('nx-chart', className)}>
       {showLegend && series.length > 1 && (
@@ -456,6 +456,7 @@ function CartesianLineOrArea({
           aria-label={ariaLabel ?? series.map((s) => s.label).join(', ')}
           className="nx-chart-svg nx-focusable"
           onMouseMove={handlePointerMove}
+          onPointerDown={handlePointerMove}
           onMouseLeave={() => setHoverIdx(null)}
           {...stepProps}
         >
@@ -574,41 +575,19 @@ function CartesianLineOrArea({
           )}
         </svg>
 
-        {hoverIdx !== null && hoverRow && hoverX !== undefined && (
-          <div
-            className="nx-chart-tooltip"
-            data-flip={flipTooltip ? '' : undefined}
-            style={{
-              left: flipTooltip ? undefined : Math.min(width - 170, hoverX + 12),
-              right: flipTooltip ? Math.max(8, width - hoverX + 12) : undefined,
-              top: padTop + 4,
-            }}
-          >
-            <div className="nx-chart-tooltip-title">{formatX(hoverRow[xKey] ?? '')}</div>
-            <div className="nx-chart-tooltip-rows">
-              {visibleSeries.map((s) => {
-                const reading = readChartValue(hoverRow[s.key]);
-                return (
-                  <div key={s.key} className="nx-chart-tooltip-row">
-                    <span className="nx-chart-tooltip-key">
-                      <span className="nx-chart-swatch" style={{ background: s.color }} />
-                      <span>{s.label}</span>
-                    </span>
-                    <span className="nx-chart-tooltip-val">{sayReading(reading)}</span>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
+        <CartesianReadout
+          row={hoverRow}
+          title={hoverRow ? formatX(hoverRow[xKey] ?? '') : ''}
+          series={visibleSeries}
+          sayReading={sayReading}
+          formatValue={formatValue}
+          focused={focused}
+          width={width}
+          x={hoverX ?? 0}
+          top={padTop + 4}
+          totalLabel={stacked ? totalLabel : undefined}
+        />
       </div>
-      <ChartLiveReadout
-        text={
-          focused && hoverRow
-            ? `${formatX(hoverRow[xKey] ?? '')}: ${visibleSeries.map((s) => `${s.label} ${sayReading(readChartValue(hoverRow[s.key]))}`).join(', ')}`
-            : ''
-        }
-      />
       <ChartAccessibleTable
         headers={[xKey, ...visibleSeries.map((s) => s.label)]}
         rows={data.map((row) => [formatX(row[xKey] ?? ''), ...visibleSeries.map((s) => sayReading(readChartValue(row[s.key])))])}

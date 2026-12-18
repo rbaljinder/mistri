@@ -68,6 +68,123 @@ test('a page drawn with @mistriwork/ui alone wears its stylesheet, under any rul
     expect(await style('[data-slot="date-field"]', 'border-top-width')).toBe('1px');
     expect(await style('[data-slot="date-field"] > [data-slot="input"]', 'border-top-width')).toBe('0px');
     expect(await style('[data-slot="date-field-hint"]', 'position')).toBe('absolute');
+    // Each status inside an alert should pick up its own theme color, including the neutral fallback.
+    const colors = await page.locator('.nx-alert').evaluate((alert) => {
+      const probe = document.createElement('span');
+      alert.append(probe);
+      const token = (name: string) => {
+        probe.style.color = 'var(--' + name + ')';
+        return getComputedStyle(probe).color;
+      };
+      const read = (selector: string, pseudo?: string) => getComputedStyle(alert.querySelector(selector)!, pseudo);
+      const actual = [
+        read('.nx-alert-icon').color,
+        read('.nx-status-dot', '::before').backgroundColor,
+        read('.nx-text').color,
+        read('.nx-tone-mark').color,
+      ];
+      const expected = ['status-warning', 'ink-subtle', 'status-critical', 'status-good'].map(token);
+      probe.remove();
+      return { actual, expected };
+    });
+    expect(colors.actual).toEqual(colors.expected);
+  } finally {
+    await context.close();
+  }
+});
+
+test('card depth follows the nearest theme and linked metrics respect reduced motion', async ({ browser }) => {
+  const context = await browser.newContext({ reducedMotion: 'reduce' });
+  try {
+    const page = await standalonePage(context);
+    const shadows = await page.locator('#depth .nx-card').evaluateAll((cards) => cards.map((card) => getComputedStyle(card).boxShadow));
+    const [raised, flat, hairline] = shadows;
+    expect(raised).not.toBe('none');
+    expect(flat).toContain('0px 0px 0px 1px');
+    expect(new Set([raised, flat, hairline]).size).toBe(3);
+    const report = page.locator('#report');
+    for (const dir of ['ltr', 'rtl']) {
+      const gutters = await report.evaluate((el, direction) => {
+        el.setAttribute('dir', direction);
+        el.style.width = '235px';
+        return [...el.querySelectorAll<HTMLElement>('.nx-card > div')].map((section) => ({
+          aligned: section.clientWidth === section.parentElement!.clientWidth,
+          fits: section.scrollWidth <= section.clientWidth,
+          inset: getComputedStyle(section).paddingInlineStart,
+        }));
+      }, dir);
+      expect(gutters).toHaveLength(3);
+      expect(gutters.every((section) => section.aligned && section.fits)).toBe(true);
+      expect(new Set(gutters.map((section) => section.inset)).size).toBe(1);
+    }
+    const metric = page.getByRole('link', { name: /Collected/ });
+    await expect(metric).toHaveCSS('transition-duration', '0s');
+    await expect(page.locator('.nx-alert')).toHaveCSS('transition-duration', '0s');
+    await expect(page.locator('#balances .nx-empty-state')).toHaveCSS('transition-duration', '0s');
+    const resting = await metric.evaluate((node) => getComputedStyle(node).backgroundColor);
+    await metric.focus();
+    await expect(metric).not.toHaveCSS('background-color', resting);
+  } finally {
+    await context.close();
+  }
+});
+
+test('a dashboard follows its own panel width and aligns amounts at the reading edge', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  try {
+    const page = await standalonePage(context);
+    const panel = page.locator('#balances');
+    const payments = panel.getByRole('link', { name: /Collected/ });
+    await payments.focus();
+    for (const dir of ['ltr', 'rtl']) {
+      for (const [width, expectedRows] of [
+        [1120, 1],
+        [540, 2],
+        [260, 4],
+      ] as const) {
+        const layout = await panel.evaluate(
+          (root, size) => {
+            root.setAttribute('dir', size.dir);
+            root.style.width = size.width + 'px';
+            const all = (selector: string) => [...root.querySelectorAll<HTMLElement>(selector)];
+            const edge = (el: HTMLElement) => el.getBoundingClientRect()[size.dir === 'rtl' ? 'left' : 'right'];
+            return {
+              rows: new Set(all('.nx-stat-card').map((el) => el.offsetTop)).size,
+              clipped: all('.nx-stat-card, .nx-stat-label, .nx-stat-value, .nx-stat-sparkline, .nx-item-row, .nx-page-head')
+                .filter((el) => el.scrollWidth > el.clientWidth + 1)
+                .map((el) => el.className),
+              offsets: all('.nx-item-row-actions').map((el) => Math.abs(edge(el) - edge(root))),
+              overflow: root.scrollWidth - root.clientWidth,
+            };
+          },
+          { dir, width },
+        );
+        expect(layout.rows).toBe(expectedRows);
+        expect(layout.clipped).toEqual([]);
+        expect(layout.overflow).toBeLessThanOrEqual(1);
+        expect(layout.offsets).toHaveLength(2);
+        for (const offset of layout.offsets) expect(offset).toBeLessThanOrEqual(1);
+        await expect(payments).toBeFocused();
+      }
+    }
+  } finally {
+    await context.close();
+  }
+});
+
+test('a short empty state spans the full table on a phone', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 320, height: 720 } });
+  try {
+    const page = await standalonePage(context);
+    const empty = page.getByRole('cell', { name: 'No invoices' });
+    const widths = await empty.evaluate((cell) => ({
+      cell: cell.clientWidth,
+      table: cell.closest('table')!.clientWidth,
+      content: cell.scrollWidth,
+    }));
+    expect(widths.cell).toBeGreaterThan(0);
+    expect(widths.cell).toBe(widths.table);
+    expect(widths.content).toBe(widths.cell);
   } finally {
     await context.close();
   }

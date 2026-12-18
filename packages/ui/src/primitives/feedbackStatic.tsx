@@ -95,6 +95,8 @@ export type CalloutProps = AlertProps;
 export interface EmptyStateProps extends Omit<CleanElementProps<'div'>, 'title'> {
   icon?: ReactNode;
   title: ReactNode;
+  /** Match the surrounding section's outline. The visual scale follows compact mode. */
+  headingLevel?: 2 | 3 | 4;
   body?: ReactNode;
   description?: ReactNode;
   action?: ReactNode;
@@ -106,6 +108,7 @@ export interface EmptyStateProps extends Omit<CleanElementProps<'div'>, 'title'>
 export function EmptyState({
   icon,
   title,
+  headingLevel = 3,
   body,
   description,
   action,
@@ -117,19 +120,27 @@ export function EmptyState({
   ...props
 }: EmptyStateProps) {
   const detail = body ?? description;
+  const Title = `h${headingLevel}` as const;
+  const present = (node: ReactNode) => node !== undefined && node !== null && typeof node !== 'boolean';
   return (
-    <div aria-label={ariaLabel} data-compact={compact ? '' : undefined} className={cx('nx-empty-state', className)} {...props}>
-      {icon !== undefined && (
+    <div
+      role={ariaLabel ? 'group' : undefined}
+      aria-label={ariaLabel}
+      data-compact={compact ? '' : undefined}
+      className={cx('nx-empty-state', className)}
+      {...props}
+    >
+      {present(icon) && (
         <div className="nx-empty-state-icon" aria-hidden="true">
           {icon}
         </div>
       )}
       <div className="nx-empty-state-copy">
-        <h3 className="nx-empty-state-title">{title}</h3>
-        {detail !== undefined && <p className="nx-empty-state-description">{detail}</p>}
+        <Title className="nx-empty-state-title">{title}</Title>
+        {present(detail) && <div className="nx-empty-state-description">{detail}</div>}
       </div>
       {children}
-      {(action !== undefined || secondaryAction !== undefined) && (
+      {(present(action) || present(secondaryAction)) && (
         <div className="nx-empty-state-actions">
           {action}
           {secondaryAction}

@@ -215,7 +215,7 @@
     border-radius: var(--control-radius, var(--radius));
     border: 1px solid var(--line);
     background: var(--surface);
-    box-shadow: var(--shadow-control, 0 1px 2px color-mix(in srgb, var(--ink) 6%, transparent));
+    box-shadow: var(--shadow-control);
   }
 
   .nx-menubar-trigger {
@@ -249,7 +249,7 @@
     border-radius: var(--radius-card);
     border: 1px solid var(--line);
     background: var(--surface);
-    box-shadow: var(--shadow-control, 0 1px 3px color-mix(in srgb, var(--ink) 8%, transparent));
+    box-shadow: var(--shadow-control);
     overflow: hidden;
   }
 
@@ -604,17 +604,22 @@
   }
 
   /* EmptyState */
+  /* A full-page pause and an inline answer use the same content. Compact answers
+     share their section's starting edge, including in a right-to-left rail. */
   .nx-empty-state {
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     text-align: center;
-    gap: var(--space-4h);
-    padding: var(--space-8) var(--space-6);
+    gap: var(--space-5);
+    padding: var(--space-8) min(6%, var(--space-6));
+    overflow-wrap: anywhere;
 
     &[data-compact] {
-      padding: var(--space-6) var(--space-5);
+      padding: var(--space-4) 0;
+      align-items: flex-start;
+      text-align: start;
       gap: var(--space-3);
     }
   }
@@ -623,50 +628,47 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 2.5rem;
-    height: 2.5rem;
-    border-radius: var(--radius);
-    border: 1px solid var(--line);
-    background: var(--surface);
-    box-shadow: var(--shadow-control, 0 1px 2px color-mix(in srgb, var(--ink) 6%, transparent));
-    color: var(--ink-muted);
-
-    [data-compact] > & {
-      width: 2rem;
-      height: 2rem;
-    }
+    color: var(--accent-ink);
   }
 
   .nx-empty-state-copy {
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
-    max-width: 26rem;
+    max-inline-size: min(100%, 48ch);
   }
 
   .nx-empty-state-title {
     margin: 0;
     font-family: var(--heading-font, var(--sans));
-    font-size: var(--text-md);
-    font-weight: 600;
+    font-size: var(--text-lg);
+    font-weight: var(--heading-weight);
     letter-spacing: var(--track-title);
+    line-height: 1.3;
+    text-wrap: balance;
     color: var(--ink);
+
+    .nx-empty-state[data-compact] & { font-size: var(--text-md); }
   }
 
   .nx-empty-state-description {
     margin: 0;
-    font-size: var(--text-sm);
+    font-size: var(--text-base);
     color: var(--ink-muted);
     line-height: 1.5;
+    text-wrap: pretty;
   }
 
   .nx-empty-state-actions {
-    display: inline-flex;
+    display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: center;
+    max-inline-size: 100%;
     gap: var(--space-3);
-    margin-top: var(--space-2);
+    margin-block-start: var(--space-2);
+
+    .nx-empty-state[data-compact] & { justify-content: flex-start; }
   }
 
   /* Skeletons */
@@ -750,23 +752,11 @@
     position: relative;
     height: 100%;
     border-radius: inherit;
-    background: var(--accent);
+    background: var(--nx-tone, var(--accent));
     transition: width var(--t-popover) var(--ease-out);
 
     [data-tone="neutral"] & {
       background: color-mix(in srgb, var(--ink) 78%, var(--surface));
-    }
-    :is([data-tone="good"], [data-tone="success"]) & {
-      background: var(--status-good);
-    }
-    [data-tone="warning"] & {
-      background: var(--status-warning);
-    }
-    :is([data-tone="critical"], [data-tone="danger"]) & {
-      background: var(--status-critical);
-    }
-    [data-tone="info"] & {
-      background: var(--status-info);
     }
 
     [data-status="indeterminate"] & {
@@ -811,7 +801,7 @@
     }
     &[data-surface="elevated"] {
       background: var(--surface);
-      box-shadow: var(--shadow-control, 0 1px 3px color-mix(in srgb, var(--ink) 8%, transparent));
+      box-shadow: var(--shadow-control);
     }
     &[data-surface="inset"] {
       background: color-mix(in srgb, var(--raised) 76%, var(--ground));
@@ -1122,7 +1112,7 @@
     border-radius: var(--pill-radius, 999px);
     border: 1px solid var(--line-strong);
     background: var(--surface);
-    box-shadow: var(--shadow-control, 0 1px 2px color-mix(in srgb, var(--ink) 6%, transparent));
+    box-shadow: var(--shadow-control);
     pointer-events: none;
 
     [aria-orientation="horizontal"] > & {

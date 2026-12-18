@@ -722,7 +722,7 @@ export function CalendarList({ table, spec, entry, interactive = true, label, re
         }}
         {...drag.source(item, movable)}
         aria-keyshortcuts={movable ? 'Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown' : undefined}
-        title={movable ? sayCopy('dragToAnotherDay') : undefined}
+        title={[item.title, fullDate.format(at(item.day)), movable && sayCopy('dragToAnotherDay')].filter(Boolean).join(' · ')}
       >
         {titleOf(item, badge, agenda)}
         {/* A range says its days: in words to a reader of the grid, as its line on the agenda. */}
@@ -843,7 +843,11 @@ export function CalendarList({ table, spec, entry, interactive = true, label, re
           const starting = spans.filter((span) => (span.day < first ? first : span.day) === day);
           return (
             <li key={day} {...zone(day)} className={over === day ? 'is-over' : undefined}>
-              <h3 className={`calendar-agenda-day${day === today ? ' is-today' : ''}`}>{fullDate.format(new Date(`${day}T00:00:00`))}</h3>
+              <h3 className={`calendar-agenda-day${day === today ? ' is-today' : ''}`}>
+                <time dateTime={day} aria-current={day === today ? 'date' : undefined}>
+                  {fullDate.format(at(day))}
+                </time>
+              </h3>
               {starting.length > 0 && (
                 <div className="calendar-agenda-backdrops">{starting.map((span, i) => spanLabel(span, i, true))}</div>
               )}
@@ -897,10 +901,10 @@ export function CalendarList({ table, spec, entry, interactive = true, label, re
                     data-backdrop={shaded[0]?.tone}
                     className={`calendar-day${outside ? ' is-outside' : ''}${date === today ? ' is-today' : ''}${over === date ? ' is-over' : ''}`}
                   >
-                    <span className="calendar-date">
+                    <time dateTime={date} className="calendar-date">
                       <span aria-hidden="true">{day.getDate() === 1 ? firstOf.format(day) : day.getDate()}</span>
                       <span className="calendar-sr">{fullDate.format(day)}</span>
-                    </span>
+                    </time>
                     {named.map((span, n) => spanLabel(span, n))}
                     {lanesOf(placed, column, shown)}
                     {hidden > 0 && (
@@ -936,9 +940,10 @@ export function CalendarList({ table, spec, entry, interactive = true, label, re
     <section className="calendar-list" aria-label={label ?? sayCopy('calendar')}>
       <div className="calendar-head">
         <h2 className="calendar-title" aria-live="polite">
+          <Icon name="calendar-blank" size={20} />
           {periodTitle}
         </h2>
-        <div className="calendar-nav">
+        <div className="calendar-nav" role="group" aria-label={periodTitle}>
           <button
             type="button"
             className="ghost"

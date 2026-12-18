@@ -11,6 +11,18 @@
    page can draw a form, and a sheet fetched after it would repaint each field as it landed. Each state is a role set
    once on the form and read by one rule, since every selector here is a first page's bytes (scripts/bundle-budget.mjs). */
 @layer look {
+  .form-page[data-presentation='page'] .command-choice {
+    background: var(--surface);
+    padding-inline: var(--space-4);
+  }
+  .form-page[data-presentation='page'] .command-choice:has(input:checked) {
+    box-shadow: inset 0 0 0 1px var(--accent);
+    font-weight: 600;
+  }
+  .form-page[data-presentation='page'] > .form-page-description {
+    text-wrap: pretty;
+  }
+
   /* The edge is `--field-edge`, which the App's theme writer derives from the look (appTheme.js, themeColor.ts
      fieldEdge): the look's control edge where it reads quietly, so a form's field and a record's inline edit wear one
      line (Lumen, Sage); a stronger one, Mono's ink, lightened to about 3.5:1. Hover takes it a step toward the ink. The
@@ -64,6 +76,31 @@
   :is(.form-page, .command-form, .insert-form-app) [data-slot='field'][data-required] > [data-slot='field-label']::after { content: none; }
   /* A checkbox's words beside it are an answer, not a question: the regular weight; a question's label stays medium. */
   :is(.form-page, .command-form, .insert-form-app) [data-slot='field-check-row'] > [data-slot='field-label'] { font-weight: 400; }
+  /* The entire label changes the choice, including the space around a wrapped answer. */
+  :is(.form-page, .command-form, .insert-form-app) .command-choices:not(.form-lines *) {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+    gap: var(--space-2);
+  }
+  :is(.form-page, .command-form, .insert-form-app) .command-choices > .command-choice:not(.form-lines *) {
+    box-sizing: border-box;
+    padding: var(--space-3) var(--space-3h);
+    min-height: max(44px, var(--control-h));
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    line-height: 1.4;
+    cursor: pointer;
+    &:has(input:checked) {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent-ink);
+    }
+    &:has(input:focus-visible) {
+      outline: var(--focus-width) solid var(--focus);
+      outline-offset: 2px;
+    }
+    &:has(input:disabled) { cursor: default; }
+  }
   /* An accept box the browser draws (CommandFields' yes-or-no, IntakeControls' consent) wears the kit's Checkbox's
      measure: its square, the App's accent, level with its words' first line. Undressed it took a field's width and
      stood its words on the line under it. */

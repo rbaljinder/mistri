@@ -332,6 +332,33 @@ describe('CalendarView', () => {
     fireEvent.keyDown(part, { key: 'ArrowDown', altKey: true });
   };
 
+  it('uses the actual panel width for an opt-in agenda, keeping day order, bounds and event actions', () => {
+    const bounds = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 312, 600));
+    try {
+      const pick = vi.fn();
+      const { container, rerender } = render(
+        <CalendarView
+          mobileAgenda
+          defaultMode="week"
+          defaultSelectedDate="2026-09-04"
+          events={[...week, { id: 'past', title: 'Previous week', date: '2026-08-30' }]}
+          onEventClick={pick}
+        />,
+      );
+      const agenda = container.querySelector('.nx-calendar-agenda')!;
+      const buttons = [...agenda.querySelectorAll('button')];
+      expect(buttons.map((b) => b.textContent)).toEqual(['Call supplier', 'Night inspection', 'Pump alignment']);
+      fireEvent.click(buttons[2]!);
+      expect(pick).toHaveBeenCalledWith(week[0]);
+      rerender(<CalendarView mobileAgenda events={[]} words={{ emptyAgenda: 'Keine Termine' }} />);
+      expect(container.textContent).toContain('Keine Termine');
+      rerender(<CalendarView events={week} />);
+      expect(container.querySelector('.nx-calendar-schedule')).toBeTruthy();
+    } finally {
+      bounds.mockRestore();
+    }
+  });
+
   it('labels an event drawn inside the visible hours with its own time', () => {
     const { container } = render(view(week));
     expect(span(container, 'late').getAttribute('aria-label')).toBe('Night inspection, 9 PM to 10 PM');
@@ -436,6 +463,21 @@ describe('DataTable', () => {
     fireEvent.click(container.querySelector('[aria-label="Select row r2"]')!);
     fireEvent.click(button(container, 'Archive'));
     expect(onAction).toHaveBeenCalledWith(['r1', 'r2'], [pages[0]![0], pages[1]![0]]);
+  });
+
+  it('supports block content and actions in a table empty state and preserves custom content', () => {
+    const columns = [{ id: 'name', header: 'Name', accessor: 'name' as const }];
+    const clear = vi.fn();
+    const empty = { title: 'No invoices', body: <p>Try another month.</p>, action: <button onClick={clear}>Clear dates</button> };
+    const { container, rerender } = render(<DataTable<{ name: string }> data={[]} columns={columns} empty={empty} />);
+    expect(container.querySelector('td h3')?.textContent).toBe('No invoices');
+    expect(container.querySelector('td p p')).toBeNull();
+    expect(container.querySelector('td p')?.textContent).toBe('Try another month.');
+    fireEvent.click(button(container, 'Clear dates'));
+    expect(clear).toHaveBeenCalledOnce();
+    rerender(<DataTable<{ name: string }> data={[]} columns={columns} empty={<aside>No access</aside>} />);
+    expect(container.querySelector('td aside')?.textContent).toBe('No access');
+    expect(container.querySelector('td h3')).toBeNull();
   });
 
   it('shows rows on their way as placeholders, not as an empty table, and scrolls in one marked place', () => {

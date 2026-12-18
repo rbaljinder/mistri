@@ -30,7 +30,7 @@
     border-radius: max(0px, calc(var(--radius) - 3px));
     background: var(--surface);
     border: 1px solid var(--line);
-    box-shadow: var(--shadow-control, 0 1px 3px color-mix(in srgb, var(--ink) 8%, transparent));
+    box-shadow: var(--shadow-control);
     color: var(--ink);
     font-family: var(--code);
     font-size: var(--text-xs);
@@ -55,6 +55,8 @@
   }
 
   .nx-chart-legend-item {
+    max-width: 100%;
+    overflow-wrap: anywhere;
     display: inline-flex;
     align-items: center;
     gap: var(--space-2h);
@@ -119,10 +121,13 @@
   }
 
   .nx-chart-bar-group {
-    cursor: pointer;
+    cursor: crosshair;
+    & path { transition: opacity var(--t-hover) var(--ease-out); }
+    & > rect { transition: fill var(--t-hover) var(--ease-out); }
   }
 
   .nx-chart-tooltip {
+    overflow-wrap: anywhere;
     position: absolute;
     z-index: 15;
     min-width: 9.5rem;
@@ -132,6 +137,9 @@
     background: var(--surface);
     box-shadow: var(--shadow-pop);
     pointer-events: none;
+    /* Only the first reveal fades. Moving through readings follows the pointer immediately. */
+    transition: opacity var(--t-hover) var(--ease-out);
+    @starting-style { opacity: 0; }
   }
 
   .nx-chart-tooltip-title {
@@ -167,6 +175,7 @@
   }
 
   .nx-chart-tooltip-val {
+    text-align: end;
     font-family: var(--code);
     font-size: var(--text-sm);
     font-weight: 600;

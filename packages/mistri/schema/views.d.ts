@@ -780,6 +780,7 @@ export interface CalendarEvent {
 }
 /** Localized UI strings and accessibility labels for `CalendarView`. */
 export interface CalendarViewWords {
+    emptyAgenda?: string;
     navigationAriaLabel?: string;
     previousPeriodLabel?: string;
     todayLabel?: string;
@@ -796,6 +797,8 @@ export interface CalendarViewWords {
 }
 /** Props for the `CalendarView` component. */
 export interface CalendarViewProps {
+    /** Replace the month and week grids with a chronological list in narrow panels. */
+    mobileAgenda?: boolean;
     events: ReadonlyArray<CalendarEvent>;
     onEventsChange?: (events: CalendarEvent[]) => void;
     mode?: CalendarViewMode;
@@ -819,7 +822,7 @@ export interface CalendarViewProps {
     ref?: Ref<HTMLDivElement>;
 }
 /** Month, week, and day schedule surface with timed event blocks and navigation controls. */
-export declare function CalendarView({ events: propEvents, onEventsChange, mode: controlledMode, defaultMode, onModeChange, selectedDate: controlledDate, defaultSelectedDate, onSelectedDateChange, onEventClick, onCreateEvent, locale, words, weekStart, today: explicitToday, dayStartHour, dayEndHour, stepMinutes, maxMonthEventsPerDay, scheduleHeight, className, ref, }: CalendarViewProps): import("react").JSX.Element;
+export declare function CalendarView({ events: propEvents, mobileAgenda, onEventsChange, mode: controlledMode, defaultMode, onModeChange, selectedDate: controlledDate, defaultSelectedDate, onSelectedDateChange, onEventClick, onCreateEvent, locale, words, weekStart, today: explicitToday, dayStartHour, dayEndHour, stepMinutes, maxMonthEventsPerDay, scheduleHeight, className, ref, }: CalendarViewProps): import("react").JSX.Element;
 /** Supported desktop column count for `CardGridView`. */
 export type CardGridColumns = 2 | 3 | 4;
 /** Key/value metric cell displayed inside a `CardGridView` card. */
@@ -1191,6 +1194,7 @@ export interface DataTableWords {
     selectAllVisible?: string;
     rowActions?: string;
     actionsHeader?: string;
+    sortBy?: string;
     sortAscending?: string;
     sortDescending?: string;
     clearSort?: string;

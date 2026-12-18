@@ -810,16 +810,16 @@ export function ReviewQueueView<T = unknown>({
                     </article>
                   ) : (
                     /* Queue Zero Celebration & Summary State */
-                    <div className="nx-review-zero">
-                      <div className="nx-review-zero-emblem" aria-hidden="true">
+                    <div className="nx-review-zero nx-empty-state">
+                      <div className="nx-empty-state-icon" aria-hidden="true">
                         <Icon name="sparkle" size={24} weight="bold" />
                       </div>
 
-                      <TurnsName tabIndex={0} className="nx-review-zero-title nx-focusable">
+                      <TurnsName tabIndex={0} className="nx-empty-state-title nx-focusable">
                         Queue zero: all items reviewed
                       </TurnsName>
 
-                      <p className="nx-review-zero-desc">
+                      <p className="nx-empty-state-description">
                         Every queued item has been triaged and recorded. You completed all {total} {total === 1 ? 'decision' : 'decisions'}{' '}
                         in this review session.
                       </p>
@@ -860,7 +860,7 @@ export function ReviewQueueView<T = unknown>({
                         </ul>
                       )}
 
-                      <div className="nx-review-zero-actions">
+                      <div className="nx-empty-state-actions">
                         <Button
                           variant="secondary"
                           leadingIcon={<Icon name="arrow-counter-clockwise" size={14} weight="bold" />}

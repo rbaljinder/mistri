@@ -164,7 +164,7 @@
       border-radius: var(--radius-card);
       border: 1px solid var(--line);
       background: var(--surface);
-      box-shadow: var(--shadow-control, 0 1px 2px color-mix(in srgb, var(--ink) 6%, transparent));
+      box-shadow: var(--shadow-control);
 
       .nx-attachment-trigger {
         flex-direction: column;
@@ -213,32 +213,15 @@
     color: color-mix(in srgb, var(--ink) 78%, var(--surface));
     flex-shrink: 0;
 
-    &[data-tone="critical"],
-    &[data-tone="danger"] {
-      background: color-mix(in srgb, var(--status-critical) 12%, var(--surface));
-      border-color: color-mix(in srgb, var(--status-critical) 28%, transparent);
-      color: var(--status-critical);
-    }
     &[data-tone="accent"] {
       background: var(--accent-soft);
       border-color: color-mix(in srgb, var(--accent) 30%, transparent);
       color: var(--accent-ink);
     }
-    &[data-tone="warning"] {
-      background: color-mix(in srgb, var(--status-warning) 12%, var(--surface));
-      border-color: color-mix(in srgb, var(--status-warning) 28%, transparent);
-      color: var(--status-warning);
-    }
-    &[data-tone="good"],
-    &[data-tone="success"] {
-      background: color-mix(in srgb, var(--status-good) 12%, var(--surface));
-      border-color: color-mix(in srgb, var(--status-good) 28%, transparent);
-      color: var(--status-good);
-    }
-    &[data-tone="info"] {
-      background: color-mix(in srgb, var(--status-info) 12%, var(--surface));
-      border-color: color-mix(in srgb, var(--status-info) 28%, transparent);
-      color: var(--status-info);
+    &:is([data-tone='good'], [data-tone='success'], [data-tone='warning'], [data-tone='critical'], [data-tone='danger'], [data-tone='info']) {
+      background: color-mix(in srgb, var(--nx-tone) 12%, var(--surface));
+      border-color: color-mix(in srgb, var(--nx-tone) 28%, transparent);
+      color: var(--nx-tone);
     }
   }
 
@@ -824,7 +807,7 @@
     border-radius: var(--radius-card);
     border: 1px solid var(--line);
     background: var(--surface);
-    box-shadow: var(--shadow-control, 0 1px 2px color-mix(in srgb, var(--ink) 6%, transparent));
+    box-shadow: var(--shadow-control);
     overflow: hidden;
     text-align: left;
     cursor: pointer;
@@ -933,7 +916,7 @@
     border-radius: var(--radius-card);
     border: 1px solid var(--line);
     background: var(--surface);
-    box-shadow: var(--shadow-control, 0 1px 2px color-mix(in srgb, var(--ink) 6%, transparent));
+    box-shadow: var(--shadow-control);
     overflow: hidden;
   }
 
