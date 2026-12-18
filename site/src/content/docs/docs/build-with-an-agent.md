@@ -269,6 +269,32 @@ a public command form or page where customers interact, `history()`, a
 `mistri test init` with green tests, `check --design` clean and
 `mistri grade` with nothing to fix.
 
+### Resume a standalone build
+
+Use `mistri new --brief BRIEF.md ./my-app --exact` for a standalone npm project. This pins the Mistri
+runtime and writes `mistri.setup.json` beside the generated files. Keep the npm lockfile to reproduce
+transitive versions. The manifest lists the runtime, relative file names and SHA-256 hashes. The SQLite
+file and regenerated schema declarations can change during setup and are excluded from hashing.
+
+The examples below assume the local Mistri binary is on your path. With a local npm install,
+use `npx @mistriwork/mistri` in place of `mistri`.
+
+After an interruption, inspect the manifest and package lock as plain files. If your execution host
+requires confirmation, describe what succeeded and which command needs approval. A checkpoint conveys
+no permission to execute. Once permitted, run `mistri agent setup --json` from the generated directory.
+This reads local files without importing the application or connecting to its database.
+
+- Follow the reported installation step, then inspect again. Keep the existing scaffold.
+- When asked for `migrate`, run `mistri migrate up`. After success, run `mistri agent setup --record migrate`.
+- For a disposable sample database run `mistri seed`, then `mistri agent setup --record seed` on success.
+- Run `mistri check` and, if successful, `mistri agent setup --record check`.
+
+A record is the operator's acknowledgement. If a command completed before a pause, verify the log before
+recording it. Never reseed on the strength of a missing acknowledgement. The report returns zero for
+`pending` or `complete`, and a nonzero status for an untracked project, invalid input or drift requiring
+review. Changes to tracked files or a missing database require inspection. The report describes initial
+setup only. It cannot detect every local edit or prove that a database still has its original contents.
+
 ## 3. Acceptance: the rubric
 
 <!-- The same checks are the skill's (skills/mistri/references/rubric.md); test/agent-skill.test.ts keeps the two identical. -->

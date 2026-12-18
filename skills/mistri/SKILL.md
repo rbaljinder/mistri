@@ -16,7 +16,7 @@ For login, read `npx @mistriwork/mistri docs sign-in`. Preview with `npx @mistri
 
 0. **Brief**: interview first, in rounds of at most four questions with a default each, skipping what the request or
    `npx @mistriwork/mistri schema --brief` says; fill [BRIEF.md](references/brief-template.md) and get it approved
-   ([interview.md](references/interview.md)). Nothing is scaffolded or seeded before approval; then `npx @mistriwork/mistri new --brief BRIEF.md ./my-app`.
+   ([interview.md](references/interview.md)). Nothing is scaffolded or seeded before approval; then `npx @mistriwork/mistri new --brief BRIEF.md ./my-app`. For resumable evaluations see `--exact` in the interview guide.
 1. **Orient**: `npx @mistriwork/mistri schema --brief`. Tell the person the records, the first journey, who uses it
    and what the App cannot do. Ask before touching existing data or widening scope.
 2. **Settle the hard-to-undo choices** with the person: [choices.md](references/choices.md),

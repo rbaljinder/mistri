@@ -73,7 +73,8 @@ function unknownNames(file: string, text: string): string[] {
       if (!word.startsWith('-') && !database && !SUBCOMMANDS.has(word)) problems.push(`${file}: "${bin} ${word}" is not a command`);
       if (word === 'docs' && next && !next.startsWith('-') && !next.startsWith('<') && !docPage(next))
         problems.push(`${file}: mistri docs ${next} has no page`);
-      if (word === 'agent' && next !== 'init' && next !== 'status') problems.push(`${file}: "mistri agent ${next}" is not a command`);
+      if (word === 'agent' && next !== 'init' && next !== 'status' && next !== 'setup')
+        problems.push(`${file}: "mistri agent ${next}" is not a command`);
     }
     const at = piece.search(/\bmistri\b/);
     const flags =
