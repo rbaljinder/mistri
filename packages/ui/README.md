@@ -157,6 +157,31 @@ Use `renderPriority`, `renderOwner` and `renderDueDate` to customize individual 
 
 Give the primary action an accessible name through `cardActionLabel={card => 'Open ticket ' + card.code}`. A button inside `metadata` keeps its own action. Do not give the nested button a second handler for opening the same ticket.
 
+### Dense project boards
+
+Use `cardLayout="dense"` for the detailed hierarchy with tighter gutters, a stronger title and the owner's name alongside the avatar. Keep short labels in `tags` and put activity counts or independent ticket actions in `metadata`. On small screens lanes stack by default. Choose `mobileLayout="scroll"` when comparing adjacent lanes matters more. Use `laneHeight="content"` to avoid a second vertical scroll area.
+
+```tsx
+import { KanbanBoard } from '@mistriwork/ui/views.js';
+
+<KanbanBoard
+  columns={columns}
+  cards={tickets}
+  cardLayout="dense"
+  laneHeight="content"
+  value={lanes}
+  onValueChange={setLanes}
+  accepts={canMove}
+  onTitleChangeRequest={async (card, title) => {
+    const updated = await saveTitle(card.id, title);
+    if (!updated) return false;
+    setTickets(rows => rows.map(row => row.id === card.id ? updated : row));
+  }}
+/>
+```
+
+The edit button appears when the host supplies `onTitleChangeRequest` on a writable board with standard cards. Enter saves, Escape cancels, and a rejection or `false` keeps the draft available to retry. The host owns the saved title, authorization and transition rules. With a custom `renderCard`, supply your own editor. To move a ticket by keyboard, focus its grip, press Space, use arrow keys, then press Space to drop or Escape to cancel.
+
 ## Tabs inside a panel
 
 On a panel with 20px padding, use `<Tabs variant="underline" listInset="20px" hideIconsOnNarrow items={items} ariaLabel="Detail views" />`. The underline reaches both edges while the labels stay inset. Below 28rem of available panel width, decorative icons disappear. Counts and text remain visible. The list, icons and counts expose the parts `tab-list`, `tab-icon` and `tab-count`, including for shadow hosts. Keep the selection in `value` and `onValueChange` when changing panels.
@@ -185,7 +210,7 @@ export function UsageCard() {
 }
 ```
 
-Load `@mistriwork/ui/style.css` once in the host. This entry only needs the card import. The production check in `scripts/agent-ui-smoke.mjs --built` bundles the example with esbuild, automatic JSX, minification and ESM output. The measured JS was 51,142 bytes and 20,302 bytes gzipped, excluding React, React DOM and styles. The host's fonts, data and other panels are outside that measurement.
+Load `@mistriwork/ui/style.css` once in the host. This entry only needs the card import. The production check in `scripts/agent-ui-smoke.mjs --built` bundles the example with esbuild, automatic JSX, minification and ESM output. The measured JS was 51,142 bytes and 20,292 bytes gzipped, excluding React, React DOM and styles. The host's fonts, data and other panels are outside that measurement.
 
 ## Project navigation and health
 

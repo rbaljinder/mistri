@@ -6,15 +6,33 @@
    pseudo-element cannot be written this way and is missing from the copy. */
 const BOX = ['display', 'grid-template-columns', 'row-gap', 'column-gap', 'align-items', 'color', 'font-family', 'font-size'];
 
-function dress(from: Element, to: Element, whole = false): void {
-  if (to instanceof HTMLElement || to instanceof SVGElement) {
-    const computed = getComputedStyle(from);
-    for (const name of whole ? computed : BOX) to.style.setProperty(name, computed.getPropertyValue(name));
+// getComputedStyle is live. Snapshot resolved properties before writing to the
+// preview, otherwise every next read can force a new style calculation. The
+// source's inherited theme variables are already resolved in these values.
+function snapshotStyle(from: Element, to: HTMLElement | SVGElement, whole = true) {
+  const computed = getComputedStyle(from);
+  const values: [string, string][] = [];
+  for (const name of whole ? computed : BOX) {
+    if (!name.startsWith('--')) values.push([name, computed.getPropertyValue(name)]);
   }
-  for (let at = 0; at < from.children.length; at += 1) {
-    const child = to.children[at];
-    if (child) dress(from.children[at]!, child, true);
+  return () => {
+    for (const [name, value] of values) to.style.setProperty(name, value);
+  };
+}
+
+function dress(from: Element, to: HTMLElement): void {
+  const writes = [snapshotStyle(from, to, false)];
+  function collect(source: Element, target: Element) {
+    for (let at = 0; at < source.children.length; at += 1) {
+      const child = target.children[at];
+      if (!child) continue;
+      const original = source.children[at]!;
+      if (child instanceof HTMLElement || child instanceof SVGElement) writes.push(snapshotStyle(original, child));
+      collect(original, child);
+    }
   }
+  collect(from, to);
+  for (const write of writes) write();
 }
 
 /* How much the page around an element is zoomed: what it measures on the screen over what it is laid out at. A
@@ -37,7 +55,8 @@ function unzoom(source: HTMLElement, copy: HTMLElement): void {
   if (zoom === 1) return;
   const inner = source.ownerDocument.createElement('div');
   const look = getComputedStyle(source);
-  for (const name of look) inner.style.setProperty(name, look.getPropertyValue(name));
+  const applyStyle = snapshotStyle(source, inner);
+  applyStyle();
   Object.assign(inner.style, {
     position: 'static',
     boxSizing: 'border-box',

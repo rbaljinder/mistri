@@ -1446,6 +1446,10 @@ export interface KanbanBoardWords {
     priorityMedium?: string;
     priorityLow?: string;
     priorityNone?: string;
+    editTitle?: string;
+    saveTitle?: string;
+    savingTitle?: string;
+    titleError?: string;
 }
 /** Props for the `KanbanBoard` component. */
 export interface KanbanBoardProps {
@@ -1467,8 +1471,10 @@ export interface KanbanBoardProps {
     onCreateCard?: (columnId: string, title: string, createdCard: KanbanCard) => void;
     /** The host owns insertion and IDs. Reject or return false to retain the draft. Takes precedence over onCreateCard. */
     onCreateRequest?: (columnId: string, title: string) => void | boolean | Promise<void | boolean>;
-    /** Detailed cards separate labels from the assignee and activity row. */
-    cardLayout?: 'compact' | 'detailed';
+    /** The host updates cards after saving. Return false or reject to keep the draft open. */
+    onTitleChangeRequest?: (card: KanbanCard, title: string) => boolean | void | Promise<boolean | void>;
+    /** Dense cards keep detailed labels with tighter spacing and a visible owner name. */
+    cardLayout?: 'compact' | 'detailed' | 'dense';
     /** Content lanes grow with their cards instead of scrolling inside a capped list. */
     laneHeight?: 'bounded' | 'content';
     /** Arrange lanes vertically on phones by default, or keep a horizontally scrollable row. */
@@ -1484,7 +1490,7 @@ export interface KanbanBoardProps {
     className?: string;
 }
 /** Multi-lane drag-and-drop Kanban board with WIP limits, priority tags, and inline card creation. */
-export declare function KanbanBoard({ columns, cards, value: controlledLanes, defaultValue, onValueChange, accepts, collapsedLanes: controlledCollapsed, defaultCollapsedLanes, onToggleLaneCollapse, onCardClick, cardActionLabel, readOnly, allowCreate: allowCreateProp, onCreateCard, onCreateRequest, cardLayout, laneHeight, mobileLayout, formatMetric, renderCard, renderPriority, renderOwner, renderDueDate, empty, words, ariaLabel, className, }: KanbanBoardProps): import("react").JSX.Element;
+export declare function KanbanBoard({ columns, cards, value: controlledLanes, defaultValue, onValueChange, accepts, collapsedLanes: controlledCollapsed, defaultCollapsedLanes, onToggleLaneCollapse, onCardClick, cardActionLabel, readOnly, allowCreate: allowCreateProp, onCreateCard, onCreateRequest, onTitleChangeRequest, cardLayout, laneHeight, mobileLayout, formatMetric, renderCard, renderPriority, renderOwner, renderDueDate, empty, words, ariaLabel, className, }: KanbanBoardProps): import("react").JSX.Element;
 /** Procedural SVG artwork motif index (`1..6`) for media fallbacks. */
 export type MediaArtworkVariant = 1 | 2 | 3 | 4 | 5 | 6;
 /** Supported attachment document or media kind in `AttachmentList`, `MediaGallery`, and `FileLightbox`. */

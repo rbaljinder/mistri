@@ -330,6 +330,85 @@ try {
   const figure = await nav.locator('[part="stat-figure"]').boundingBox();
   await nav.mouse.click(figure.x + 2, figure.y + 2);
   assert.equal(await nav.evaluate(() => globalThis.window.activations), 3);
+  // A light-DOM dashboard uses the complete UI sheet, independently of the agent scope.
+  const board = await browser.newPage({ viewport: { width: 1060, height: 680 }, reducedMotion: 'reduce' });
+  board.setDefaultTimeout(5000);
+  board.on('pageerror', (e) => errors.push(e.message));
+  await board.setContent('<style>* {box-sizing:border-box}</style><main></main>');
+  const sheet = await build({
+    entryPoints: [built ? 'packages/ui/dist/style.css' : 'packages/ui/src/style.css'],
+    bundle: true,
+    write: false,
+  });
+  await board.addStyleTag({ content: sheet.outputFiles[0].text });
+  await board.addScriptTag({
+    content: await bundle(`
+    import {createRoot} from 'react-dom/client';
+    import {useState} from 'react';
+    import {NavigationGroup,ProgressSummary,Badge,ButtonLink} from '@mistriwork/ui';
+    import {KanbanBoard} from '@mistriwork/ui/views.js';
+    function Dashboard(){
+      const [title,setTitle]=useState('Verify project');
+      return <>
+        <NavigationGroup ariaLabel="Views"><ButtonLink href="/board">Board</ButtonLink><ButtonLink href="/review">Review</ButtonLink></NavigationGroup>
+        <ProgressSummary status={<Badge dot tone="warning">Blocked</Badge>} value={2} max={4} label="Two completed"
+          empty="None" actions={<ButtonLink href="/dependencies">Dependencies</ButtonLink>}/>
+        <KanbanBoard cardLayout="dense" cards={[{title,id:'task',priority:'high',assignee:{name:'Ada Stone'},dueDate:'Jan 12',metadata:'3 comments'}]}
+          columns={[{id:'start',title:'Start'},{id:'done',title:'Done'},{id:'full',title:'Full',wipLimit:0}]}
+          onTitleChangeRequest={(_,value)=>setTitle(value)}/>
+      </>;
+    }
+    createRoot(document.querySelector('main')).render(<Dashboard/>);
+  `),
+  });
+  const edit = board.getByRole('button', { name: 'Edit title: Verify project' });
+  await edit.click();
+  const field = board.getByRole('textbox', { name: 'Edit title' });
+  await field.fill('Updated title');
+  await field.press('Enter');
+  const changed = board.getByRole('button', { name: 'Edit title: Updated title' });
+  await changed.waitFor();
+  assert.ok(await changed.evaluate((el) => el.matches(':focus')));
+  const grip = board.getByRole('button', { name: 'Move Updated title' });
+  await grip.press('Space');
+  await board.locator('[data-list="full"][data-refuses]').waitFor();
+  await board.keyboard.press('ArrowRight');
+  await board.locator('[data-list="done"] [data-carried]').first().waitFor();
+  await board.keyboard.press('Space');
+  await board.locator('[data-list="done"] [data-slot="transfer-item"]:not([data-carried])').waitFor();
+  // A themed copy leaves its original subtree during a pointer drag.
+  await board.addStyleTag({ content: 'main .nx-kanban-card-title { color: rgb(12, 53, 85) }' });
+  for (const lane of ['full', 'start']) {
+    const source = await grip.boundingBox();
+    const target = await board.locator('[data-list="' + lane + '"]').boundingBox();
+    await board.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
+    await board.mouse.down();
+    await board.mouse.move(source.x - 12, source.y);
+    const preview = board.locator('[data-drag-preview] .nx-kanban-card-title');
+    await preview.waitFor();
+    assert.equal(await preview.evaluate((el) => globalThis.getComputedStyle(el).color), 'rgb(12, 53, 85)');
+    await board.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 6 });
+    await board.mouse.up();
+    await board
+      .locator('[data-list="' + (lane === 'full' ? 'done' : 'start') + '"] [data-slot="transfer-item"]:not([data-carried])')
+      .waitFor();
+  }
+  await board.getByRole('link', { name: 'Board' }).press('End');
+  assert.ok(await board.getByRole('link', { name: 'Review' }).evaluate((el) => el.matches(':focus')));
+  for (const width of [390, 320]) {
+    await board.setViewportSize({ width, height: 760 });
+    assert.ok(
+      await board.evaluate(() => {
+        const doc = globalThis.document;
+        return (
+          doc.documentElement.scrollWidth <= globalThis.innerWidth &&
+          [...doc.querySelectorAll('[data-slot="progress-summary"],.nx-kanban-card,.nx-kanban-card-top')].every(
+            (el) => el.scrollWidth <= el.clientWidth + 1,
+          )
+        );
+      }),
+    );
+  }
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

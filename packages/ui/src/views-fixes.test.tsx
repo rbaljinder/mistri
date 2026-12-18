@@ -648,6 +648,86 @@ describe('KanbanBoard lanes and quick-add', () => {
   const cards = [{ id: 'k1', title: 'Seal replacement' }];
   const adds = (host: ParentNode) => host.querySelectorAll('.nx-kanban-header-add, .nx-kanban-add-btn').length;
 
+  it('a warning counter keeps the critical lane tone and chart series', () => {
+    const { container } = render(
+      <KanbanBoard
+        columns={[{ id: 'held', title: 'Held', tone: 'critical', wipLimit: 0 }]}
+        cards={[{ ...cards[0]!, tags: [{ label: 'Design', series: 3 }] }]}
+      />,
+    );
+    expect(container.querySelector('.nx-kanban-lane-header')?.getAttribute('data-tone')).toBe('critical');
+    expect(container.querySelector('.nx-kanban-lane-header .nx-badge')?.getAttribute('data-tone')).toBe('warning');
+    expect(container.querySelector<HTMLElement>('[data-series="3"]')?.style.getPropertyValue('--nx-category')).toContain('--chart-3');
+  });
+
+  it('dense cards show their owner, keep edits local until accepted and return focus', async () => {
+    const open = vi.fn();
+    const save = vi.fn().mockResolvedValueOnce(false).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(true);
+    const { container, getByRole, getByText, queryByRole, rerender } = render(
+      <KanbanBoard
+        columns={columns}
+        cards={[{ ...cards[0]!, assignee: { name: 'Maya Chen' } }]}
+        cardLayout="dense"
+        onTitleChangeRequest={save}
+        onCardClick={open}
+      />,
+    );
+    expect(getByText('Maya Chen')).toBeTruthy();
+    const edit = () => getByRole('button', { name: /Edit title:/ });
+    fireEvent.click(edit());
+    expect(open).not.toHaveBeenCalled();
+    const field = getByRole('textbox') as HTMLInputElement;
+    expect(document.activeElement).toBe(field);
+    expect(container.querySelector('[data-slot="transfer-item"]')).toBeNull();
+    fireEvent.change(field, { target: { value: '   ' } });
+    expect((getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(field, { target: { value: ' Revised ' } });
+    for (let i = 0; i < 2; i++) {
+      await act(async () => {
+        fireEvent.submit(field.form!);
+        fireEvent.submit(field.form!);
+      });
+      expect(save).toHaveBeenCalledTimes(i + 1);
+      expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'k1' }), 'Revised');
+      expect(field.value).toBe(' Revised ');
+      expect(getByRole('alert')).toBeTruthy();
+    }
+    await act(async () => {
+      fireEvent.submit(field.form!);
+    });
+    expect(document.activeElement).toBe(edit());
+    expect(getByText('Seal replacement')).toBeTruthy();
+    fireEvent.click(edit());
+    fireEvent.keyDown(getByRole('textbox'), { key: 'Escape' });
+    expect(save).toHaveBeenCalledTimes(3);
+    expect(document.activeElement).toBe(edit());
+    rerender(<KanbanBoard readOnly columns={columns} cards={cards} onTitleChangeRequest={save} />);
+    expect(queryByRole('button', { name: /Edit title:/ })).toBeNull();
+  });
+
+  it('keyboard carry marks an allowed lane, warns on a full lane and returns on Escape', () => {
+    const change = vi.fn();
+    const { container, getByRole, getByText } = render(
+      <KanbanBoard
+        columns={[...columns, { id: 'held', title: 'Held', wipLimit: 0 }]}
+        cards={cards}
+        cardLayout="dense"
+        onValueChange={change}
+      />,
+    );
+    const grip = () => getByRole('button', { name: /Move Seal/ });
+    grip().focus();
+    fireEvent.keyDown(grip(), { key: ' ' });
+    expect(container.querySelector('[data-list="active"][data-takes]')).toBeTruthy();
+    expect(container.querySelector('[data-list="held"][data-refuses]')).toBeTruthy();
+    expect(getByText('Cannot move here')).toBeTruthy();
+    fireEvent.keyDown(grip(), { key: 'ArrowRight' });
+    expect(container.querySelector('[data-list="active"] [data-carried]')).toBeTruthy();
+    fireEvent.keyDown(grip(), { key: 'Escape' });
+    expect(container.querySelector('[data-list="queued"] [data-slot="transfer-item"]')).toBeTruthy();
+    expect(change).not.toHaveBeenCalled();
+  });
+
   it('keeps host metadata and a textual overdue indicator in observed lanes', () => {
     const { container } = render(
       <KanbanBoard
