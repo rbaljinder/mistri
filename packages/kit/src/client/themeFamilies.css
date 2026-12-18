@@ -99,11 +99,6 @@
   & th[aria-sort]:not([aria-sort="none"]) { color: var(--accent-ink); }
   & tr[data-row] > td:first-child:not(.expander-cell),
   & tr[data-row] > .expander-cell + td { font-weight: 500; }
-  & .tone:not(.tone-figure, .tone-marked) {
-    padding-inline: var(--space-2);
-    border-radius: var(--control-radius, var(--radius));
-    background: color-mix(in srgb, currentColor 7%, transparent);
-  }
   @media (hover: hover) {
     & .cell-edit-launch:hover { background: var(--surface); outline-color: var(--focus); }
   }
