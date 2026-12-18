@@ -1,3 +1,4 @@
+/* Keyboard navigation within a row of destinations and a wrapping project progress summary. */
 import { slotted } from './internal/uiKitContext.js';
 import type { ReactNode } from 'react';
 import { ProgressBar } from './FormParts.js';
