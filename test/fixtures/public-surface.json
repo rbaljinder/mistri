@@ -6945,6 +6945,7 @@
         "flag --env",
         "flag --errors",
         "flag --evals",
+        "flag --exact",
         "flag --expect-app",
         "flag --expect-tenant",
         "flag --explorer",

@@ -108,7 +108,10 @@ export const MISTRI_COMMANDS: Subcommands = {
   /* The loop's eyes: the App served and photographed. */
   shot: { run: async (argv) => (await import('../build/shot.js')).runShot(argv) },
   /* The skill a coding agent loads, copied into the project it works in. */
-  agent: { run: async (argv) => (await import('./agentInit.js')).runAgent(argv) },
+  agent: {
+    run: async (argv) =>
+      argv[0] === 'setup' ? (await import('./agentSetup.js')).runSetup(argv.slice(1)) : (await import('./agentInit.js')).runAgent(argv),
+  },
   /* Mistri as an Agent Client Protocol (ACP v1) agent over stdio. */
   acp: { run: async (argv) => (await import('./acpCommand.js')).runAcpCommand(argv) },
   /* MCP client config generator and live server inspector. */

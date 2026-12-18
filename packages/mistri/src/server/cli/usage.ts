@@ -16,7 +16,7 @@ over your own database.
   mistri build [--app <dir>]      make an App ready for production (see below)
   mistri new [<name>] [<dir>]     a starter App with its own SQLite database: a task
                                   list in one app.ts, a schema and rows, for mistri dev
-  mistri new --brief <BRIEF.md> [<dir>]
+  mistri new --brief <BRIEF.md> [<dir>] [--exact]
                                   an App drafted from an approved brief: its schema, database, roles,
                                   commands and look (the mistri skill's step 0)
   mistri new --template approvals [<name>] [<dir>]
@@ -76,7 +76,7 @@ over your own database.
   mistri plan [<request>]         match a request to built-in features (Preview)
   mistri docs [topic]             the App reference, offline: access, relationships,
                                   dates, dashboards, reload and restart, …
-  mistri agent init|status        install or inspect the agent skill in a project (see below)
+  mistri agent init|status|setup  install the agent skill or inspect setup progress (see below)
   mistri acp [--app <dir>] [--config <file>] [--sessions-dir <dir>] [--session-store-url <postgres-url>]
                                   run Mistri as an Agent Client Protocol (ACP v1) agent over stdio
   mistri mcp config|inspect       emit safe MCP client config or inspect a Streamable HTTP MCP server
@@ -1180,8 +1180,13 @@ Giving a coding agent the App skill:
 
   mistri agent init [--dir <project>] [--tool claude|codex|cursor|copilot|gemini|windsurf|zed|all] [--force]
   mistri agent status [--dir <project>] [--json]
+  mistri agent setup [--dir <project>] [--json] [--record migrate|seed|check]
 
-  Copies the skill mistri ships (a decision guide for building an App:
+  new --brief --exact pins the runtime and writes mistri.setup.json.
+  agent setup reads the local files without loading the App. Use --record only
+  after the named command succeeds. This records progress without running it.
+
+  agent init copies the skill mistri ships (a decision guide for building an App:
   which block fits, the design language, the choices that are hard to undo,
   and a rubric for screenshots) into the project, and points at it from a
   marked block in AGENTS.md. Claude Code reads .claude/skills/mistri;
@@ -1190,7 +1195,7 @@ Giving a coding agent the App skill:
       --dir <project> where to install or inspect (default: the current directory)
       --tool <name>   claude, codex, cursor, copilot, gemini, windsurf, zed or all; comma-separated
       --force         replace a copy the project has changed
-      --json          with agent status: print machine-readable JSON status
+      --json          with agent status or setup, print machine-readable JSON
   A re-run updates a copy it installed and says so; one the project changed
   is left alone, and the exit code is 1.
 

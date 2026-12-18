@@ -28,7 +28,8 @@ import { PREVIEW_ENTRIES } from '../../shared/preview.js';
 
 const AGENT_USAGE =
   'mistri agent init [--dir <project>] [--tool claude|codex|cursor|copilot|gemini|windsurf|zed|all] [--force]\n' +
-  'mistri agent status [--dir <project>] [--json]';
+  'mistri agent status [--dir <project>] [--json]\n' +
+  'mistri agent setup [--dir <project>] [--json] [--record migrate|seed|check]';
 
 /* Every tool and the directory it reads project skills from. */
 const SKILL_HOMES = {

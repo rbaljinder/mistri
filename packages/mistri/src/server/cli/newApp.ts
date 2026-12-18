@@ -252,12 +252,12 @@ export default defineApp({
 }
 
 /**
- * `mistri new --brief <BRIEF.md> [<dir>]`: the App a brief describes, drafted by the same machinery as `--scaffold-app`.
+ * `mistri new --brief <BRIEF.md> [--exact] [<dir>]`: the App a brief describes, drafted by the same machinery as `--scaffold-app`.
  * The brief's entities become `db/schema.sql` and the first migration, a SQLite database is made from that and seeded,
  * and the draft is scaffolded over it with the brief's look, roles and commands stubs. The brief is kept beside the
  * App as BRIEF.md: it is what the person approved.
  */
-async function runNewFromBrief(file: string, rest: readonly string[]): Promise<number> {
+async function runNewFromBrief(file: string, rest: readonly string[], exact: boolean): Promise<number> {
   const { BriefRefusal, commandsModule, parseBrief, schemaSql } = await import('./brief.js');
   let text: string;
   try {
@@ -280,6 +280,10 @@ async function runNewFromBrief(file: string, rest: readonly string[]): Promise<n
     return 1;
   }
   const dir = resolve(rest[0] ?? id);
+  if (exact && insideCheckout(dir)) {
+    console.error('mistri: --exact needs a standalone package. Choose a directory outside the Mistri checkout.');
+    return 1;
+  }
   if (existsSync(dir) && readdirSync(dir).length) {
     console.error(`mistri: ${shownPath(dir)} is not empty — new refuses to write over anything. Choose a new directory.`);
     return 1;
@@ -337,12 +341,34 @@ async function runNewFromBrief(file: string, rest: readonly string[]): Promise<n
   );
   if (brief.commands.length) writeFileSync(join(dir, 'commands.ts'), commandsModule(brief, connection));
   writeFileSync(join(dir, 'BRIEF.md'), text);
+  if (exact && !drafted.problems.length) {
+    const { writeSetup } = await import('./agentSetup.js');
+    writeSetup(
+      dir,
+      basename(database),
+      [
+        ...drafted.written,
+        'BRIEF.md',
+        'mistri.json',
+        'db/schema.sql',
+        'db/migrations/V1__create.sql',
+        ...(brief.commands.length ? ['commands.ts'] : []),
+      ],
+      brief.commands.length > 0,
+    );
+  }
   for (const problem of drafted.problems) console.error(`mistri: scaffold problem (a bug, not your brief): ${problem}`);
   console.log(
     `mistri: wrote ${brief.name} from the brief to ${shownPath(dir)}: ${brief.entities.length} entit${brief.entities.length === 1 ? 'y' : 'ies'}, ` +
       `${drafted.navCount} view${drafted.navCount === 1 ? '' : 's'}, ${brief.roles.length} role${brief.roles.length === 1 ? '' : 's'}, ` +
       `${brief.commands.length} command${brief.commands.length === 1 ? '' : 's'}.`,
   );
+  if (exact && !drafted.problems.length) {
+    console.log(
+      `Setup recorded in mistri.setup.json. Next: cd ${shownPath(dir)} && npm install, then inspect with npx @mistriwork/mistri agent setup.`,
+    );
+    return 0;
+  }
   console.log(
     `Next: cd ${shownPath(dir)} && npm install${brief.commands.length ? ' && npx @mistriwork/mistri migrate up' : ''} && npx @mistriwork/mistri seed && npx @mistriwork/mistri check && npm run dev`,
   );
@@ -354,7 +380,7 @@ export async function runNewApp(args: readonly string[]): Promise<number> {
   const usage = 'Usage: mistri new [<name>] [<dir>]';
   if (args.length === 1 && (args[0] === '--help' || args[0] === '-h')) {
     console.log(
-      `${usage}. An App that is only an API is mistri new --api <name>; a public form or expense review queue, mistri new --template intake or approvals; one from a database you have, mistri --scaffold-app; one from an approved brief, mistri new --brief <BRIEF.md>.`,
+      `${usage}. An App that is only an API is mistri new --api <name>; a public form or expense review queue, mistri new --template intake or approvals; one from a database you have, mistri --scaffold-app; one from an approved brief, mistri new --brief <BRIEF.md> [--exact].`,
     );
     return 0;
   }
@@ -377,15 +403,17 @@ export async function runNewApp(args: readonly string[]): Promise<number> {
   if (briefIdx >= 0) {
     const briefFile = args[briefIdx + 1];
     const rest = [...args.slice(0, briefIdx), ...args.slice(briefIdx + 2)];
+    const exact = rest.indexOf('--exact');
+    if (exact >= 0) rest.splice(exact, 1);
     if (!briefFile || briefFile.startsWith('-') || rest.length > 1 || rest.some((arg) => arg.startsWith('-'))) {
-      console.error('mistri: Usage: mistri new --brief <BRIEF.md> [<dir>].');
+      console.error('mistri: Usage: mistri new --brief <BRIEF.md> [--exact] [<dir>].');
       return 1;
     }
-    return runNewFromBrief(briefFile, rest);
+    return runNewFromBrief(briefFile, rest, exact >= 0);
   }
   if (args.length > 2 || args.some((arg) => arg.startsWith('-'))) {
     console.error(
-      `mistri: ${usage}. An App that is only an API is mistri new --api <name>; a public form or expense review queue, mistri new --template intake or approvals; one from a database you have, mistri --scaffold-app; one from an approved brief, mistri new --brief <BRIEF.md>.`,
+      `mistri: ${usage}. An App that is only an API is mistri new --api <name>; a public form or expense review queue, mistri new --template intake or approvals; one from a database you have, mistri --scaffold-app; one from an approved brief, mistri new --brief <BRIEF.md> [--exact].`,
     );
     return 1;
   }
