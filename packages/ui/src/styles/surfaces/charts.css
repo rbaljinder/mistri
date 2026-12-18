@@ -121,7 +121,9 @@
   }
 
   .nx-chart-bar-group {
-    cursor: pointer;
+    cursor: crosshair;
+    & path { transition: opacity var(--t-hover) var(--ease-out); }
+    & > rect { transition: fill var(--t-hover) var(--ease-out); }
   }
 
   .nx-chart-tooltip {
@@ -135,6 +137,9 @@
     background: var(--surface);
     box-shadow: var(--shadow-pop);
     pointer-events: none;
+    /* Only the first reveal fades. Moving through readings follows the pointer immediately. */
+    transition: opacity var(--t-hover) var(--ease-out);
+    @starting-style { opacity: 0; }
   }
 
   .nx-chart-tooltip-title {

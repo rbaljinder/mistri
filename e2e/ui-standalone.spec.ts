@@ -119,6 +119,8 @@ test('card depth follows the nearest theme and linked metrics respect reduced mo
     }
     const metric = page.getByRole('link', { name: /Collected/ });
     await expect(metric).toHaveCSS('transition-duration', '0s');
+    await expect(page.locator('.nx-alert')).toHaveCSS('transition-duration', '0s');
+    await expect(page.locator('#balances .nx-empty-state')).toHaveCSS('transition-duration', '0s');
     const resting = await metric.evaluate((node) => getComputedStyle(node).backgroundColor);
     await metric.focus();
     await expect(metric).not.toHaveCSS('background-color', resting);

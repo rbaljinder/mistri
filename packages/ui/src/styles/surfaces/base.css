@@ -285,6 +285,14 @@
     }
   }
 
+  /* State changes appear in place, without moving the surrounding controls.
+     Both the system preference and a reduced-motion subtree zero these tokens. */
+  .nx-empty-state,
+  .nx-alert {
+    transition: opacity var(--t-popover) var(--ease-out);
+    @starting-style { opacity: 0; }
+  }
+
   /* === Skeleton Shimmer === */
   @keyframes nx-shimmer {
     0% { background-position: 200% 0; }
