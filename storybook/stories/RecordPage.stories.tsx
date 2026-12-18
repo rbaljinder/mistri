@@ -43,7 +43,7 @@ const app = {
       label: 'Person',
       plural: 'People',
       labels: { started: 'Start date', email: 'Email address' },
-      display: { name: { avatar: true } },
+      display: { name: { avatar: true }, status: { tone: { Active: 'good' } } },
     },
   },
 };
@@ -63,12 +63,28 @@ async function setup(values = row, failure = false) {
     tables: [table],
     writable: false,
     answer: {
-      '/api/view/run': ({ view }: { view: { columns: Array<{ path: string }> } }) => {
+      '/api/view/run': ({ view }: { view: { base: string; columns: Array<{ path: string }> } }) => {
         if (failure) throw new Error('This record could not be loaded. Try again in a moment.');
         return {
           view,
           columns: view.columns.map((column) => column.path),
-          rows: [values],
+          rows:
+            view.base === 'activity'
+              ? [
+                  {
+                    at: new Date(Date.now() - 2 * 3600000).toISOString(),
+                    by: 'Maya Chen',
+                    body: 'Shared the onboarding checklist with the support team.',
+                    detail: 'Handover',
+                  },
+                  {
+                    at: new Date(Date.now() - 26 * 3600000).toISOString(),
+                    by: 'Owen Brooks',
+                    body: 'Assigned Maya to the Northline rollout. Kickoff is on Tuesday.',
+                    detail: 'Project',
+                  },
+                ]
+              : [values],
           resolved: [],
           errors: [],
           joinCount: 0,
@@ -96,7 +112,30 @@ function Record({ page = standard }: { page?: PageDef }) {
       entry={{ kind: 'page', pageId: page.id, table: table.id, key: { id: 1 }, label, tab }}
       page={page}
       base={table}
-      plans={[]}
+      plans={page.sections.flatMap((section, index) =>
+        section.kind === 'timeline'
+          ? [
+              {
+                index,
+                streams: [
+                  {
+                    from: 'activity',
+                    at: 'at',
+                    text: 'body',
+                    by: 'by',
+                    badge: 'detail',
+                    view: {
+                      id: 'person-activity',
+                      name: 'Activity',
+                      base: 'activity',
+                      columns: ['at', 'body', 'by', 'detail'].map((path) => ({ path })),
+                    },
+                  },
+                ],
+              },
+            ]
+          : [],
+      )}
       others={[]}
       onLabel={onLabel}
       onTab={onTab}
@@ -111,7 +150,8 @@ export const MainAndContext: StoryObj = {
       page={{
         ...standard,
         sections: [
-          ...standard.sections,
+          ...standard.sections.map((section, i) => (i === 1 ? { ...section, columns: 2 } : section)),
+          { kind: 'timeline', title: 'Recent activity' },
           { kind: 'fields', title: 'Working with Maya', paths: ['notes'], region: 'aside', presentation: 'properties' },
         ],
       }}

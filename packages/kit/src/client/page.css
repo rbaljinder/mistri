@@ -8,9 +8,7 @@
 
   /* Two rows — see `.page-head-top` below. The head was a single flex row and
    an earlier rule here set it, so the two-row version quietly did nothing. */
-  .page-head {
-    margin-bottom: var(--space-4h);
-  }
+
   .page-title {
     margin: 0;
     font: 600 var(--text-lg) var(--mono);
@@ -22,6 +20,32 @@
   .page-record-avatar {
     flex: none;
   }
+
+  /* Give a person an identity at title scale, leaving constrained hosts their full text measure. */
+  @media (min-width: 761px) {
+    .page-head.is-room.has-avatar .root-bar {
+      gap: var(--space-4);
+    }
+    .page-head.is-room .page-record-avatar {
+      width: var(--space-8);
+      height: var(--space-8);
+      font-size: var(--text-md);
+      box-shadow: 0 0 0 var(--space-1h) var(--surface), 0 0 0 var(--space-2) var(--line);
+      margin-inline-start: var(--space-2);
+    }
+  }
+
+  .page-layout:not([data-layout], .dashboard-layout) .page-aside .page-properties:has(.page-field-prose:only-child) {
+    padding: var(--space-4h);
+    background: color-mix(in srgb, var(--accent) 5%, var(--surface));
+    border-inline-start: var(--space-1h) solid var(--accent);
+    border-radius: var(--radius);
+  }
+  .page-properties > .page-field:focus-within {
+    background: var(--accent-soft);
+  }
+  .page-properties > .page-field > dt { font-weight: 500; }
+
 
   /* ---------- the layout ---------- */
 

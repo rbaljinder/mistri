@@ -7,6 +7,13 @@
     color: var(--ink-muted);
   }
 
+  .timeline-row:not(.is-compact, .is-other) .timeline-kind {
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius);
+    background: var(--raised);
+    color: var(--ink-muted);
+  }
+
   .timeline-row {
     position: relative;
   }
