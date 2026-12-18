@@ -708,6 +708,10 @@
     }
   }
 
+  /* A fluid meter can sit inside the value half of a narrow table card. */
+  .meter-fluid {
+    min-width: 0;
+  }
   .nx-meter {
     display: flex;
     flex-direction: column;

@@ -1642,26 +1642,6 @@
     font-weight: 600;
   }
 
-  /* Surface progress meter & segmented control refinements */
-  :is([data-slot='meter'], .meter-wrap) {
-    font-variant-numeric: tabular-nums;
-
-    & :is(.pct-bar, .nx-meter-track, .nx-gauge-track) {
-      border-radius: var(--pill-radius, 999px);
-      overflow: hidden;
-    }
-
-    & :is(.pct-fill, .nx-gauge-indicator) {
-      border-radius: inherit;
-      transition: width var(--t-popover) var(--ease-out);
-    }
-  }
-
-  @media (hover: hover) {
-    [data-slot='segmented-control-item']:hover:not([data-disabled], [data-checked], [aria-checked='true'], [data-active], [aria-selected='true']) {
-      background: color-mix(in srgb, var(--ink) 5%, transparent);
-    }
-  }
+  /* Meter and segmented control treatments are shared with controls.css. */
 }
 }
-

@@ -874,6 +874,8 @@ export interface CardGridItem<T = unknown> {
     id: string;
     code?: string;
     title: ReactNode;
+    /** Non-interactive media shown above the card title. */
+    cover?: ReactNode;
     subtitle?: ReactNode;
     description?: ReactNode;
     status?: CardGridStatus | ReactNode;
