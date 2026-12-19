@@ -522,7 +522,7 @@ try {
     const columns=['Planned','Building','Blocked','Review','Done'].map(id=>({id,title:id}));
     createRoot(document.querySelector('main')).render(<>
       <Alert tone="critical" description="The adapter stopped. Inspect the checkout before retrying."
-        action={<Button size="sm">Recover prompt</Button>} onDismiss={()=>{}} />
+        action={<Button size="sm">Review your recovery options before retrying</Button>} onDismiss={()=>{}} />
       <KanbanBoard laneLayout="wrap" minLaneWidth={240} cardLayout="detailed" readOnly
         columns={columns} cards={[{id:'test',title:'Review a change',priority:'high'}]} />
     </>);
@@ -544,11 +544,14 @@ try {
       const alert = host.querySelector('[role="alert"]');
       const text = alert.querySelector('.nx-alert-content').getBoundingClientRect();
       const button = alert.querySelector('.nx-alert-actions').getBoundingClientRect();
+      const action = alert.querySelector('.nx-alert-actions button');
       return {
         across: lanes.filter((l) => l.offsetTop === lanes[0].offsetTop).length,
         fits:
           lanes.every((l) => l.getBoundingClientRect().right <= host.getBoundingClientRect().right + 1) &&
-          alert.scrollWidth <= alert.clientWidth + 1,
+          alert.scrollWidth <= alert.clientWidth + 1 &&
+          action.scrollWidth <= action.clientWidth + 1 &&
+          action.getBoundingClientRect().width <= button.width + 1,
         below: button.top >= text.bottom,
       };
     }, width);
