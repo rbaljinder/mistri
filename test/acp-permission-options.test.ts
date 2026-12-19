@@ -129,3 +129,52 @@ test('a selected edit covers only the reviewed contents, once, within its turn',
     b.end();
   }
 });
+
+test('adapter output failure cancels an outstanding decision and cannot authorize a write', async () => {
+  const input = new PassThrough(),
+    output = new PassThrough();
+  let asked!: (id: string) => void;
+  const question = new Promise<string>((r) => {
+    asked = r;
+  });
+  const permissions = createPermissionBroker({
+    onRequest(request) {
+      asked(request.id);
+    },
+  });
+  const writes: string[] = [];
+  const client = createAcpClient({
+    streams: { input, output },
+    permissions,
+    strictPermissions: true,
+    fs: {
+      async writeTextFile({ content }) {
+        writes.push(content);
+      },
+    },
+  });
+  try {
+    const prompt = client.prompt('s', 'fixture', { timeoutMs: 2000 });
+    input.write(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 4,
+        method: 'session/request_permission',
+        params: {
+          sessionId: 's',
+          toolCall: { toolCallId: 'change', kind: 'edit', rawInput: { path: 'a', content: 'draft' } },
+          options: [choice('allow_once')],
+        },
+      }) + '\n',
+    );
+    const id = await question;
+    output.destroy(Object.assign(Error('private'), { code: 'EPIPE' }));
+    await assert.rejects(prompt, /JSON-RPC output failed/);
+    assert.deepEqual(permissions.listPending(), []);
+    assert.equal(permissions.resolve(id, { outcome: 'allow_once' }), false);
+    assert.deepEqual(writes, []);
+  } finally {
+    await client.close();
+    input.destroy();
+  }
+});

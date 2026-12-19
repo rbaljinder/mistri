@@ -378,9 +378,10 @@ export function createAcpClient(options: AcpClientOptions): AcpClient {
               : JSON.stringify(['acp', sessionId, toolCall.kind ?? 'tool', title, targetPath]),
         };
         emitBoth(turn, { event: 'permission_request', data: { sessionId, request: permInput, options: opts } });
-        const decision = await options.permissions.authorize(permInput);
+        const decision = await options.permissions.authorize(permInput, peer.signal);
         emitBoth(turn, { event: 'permission_resolved', data: { sessionId, requestId: permInput.id, decision } });
 
+        if (peer.signal.aborted) return { outcome: { outcome: 'cancelled' } };
         const picked = pickPermissionOption(opts, decision.outcome, options.strictPermissions);
         if (!picked) return { outcome: { outcome: 'cancelled' } };
         // Only a selected edit can cover its matching write callback. Never
@@ -448,12 +449,13 @@ export function createAcpClient(options: AcpClientOptions): AcpClient {
             scopeKey: writeScope(sessionId, filePath),
           };
           emitBoth(turn, { event: 'permission_request', data: { sessionId, request: permInput } });
-          const decision = await options.permissions.authorize(permInput);
+          const decision = await options.permissions.authorize(permInput, peer.signal);
           emitBoth(turn, { event: 'permission_resolved', data: { sessionId, requestId: permInput.id, decision } });
           if (!isPermissionAllowed(decision)) {
             throw new JsonRpcError(JSON_RPC_ERRORS.REQUEST_CANCELLED, decision.reason ?? 'Write denied by permission policy.');
           }
         }
+        peer.signal.throwIfAborted();
         if (options.fs?.writeTextFile) {
           await options.fs.writeTextFile({ sessionId, path: filePath, content });
         } else {
@@ -490,12 +492,13 @@ export function createAcpClient(options: AcpClientOptions): AcpClient {
             scopeKey: 'acp:terminal:create',
           };
           emitBoth(turn, { event: 'permission_request', data: { sessionId, request: permInput } });
-          const decision = await options.permissions.authorize(permInput);
+          const decision = await options.permissions.authorize(permInput, peer.signal);
           emitBoth(turn, { event: 'permission_resolved', data: { sessionId, requestId: permInput.id, decision } });
           if (!isPermissionAllowed(decision)) {
             throw new JsonRpcError(JSON_RPC_ERRORS.REQUEST_CANCELLED, decision.reason ?? 'Command execution denied.');
           }
         }
+        peer.signal.throwIfAborted();
         const terminalId = `term_${randomUUID().slice(0, 12)}`;
         const controller = new AbortController();
         const applyLimit = (raw: string): { readonly text: string; readonly truncated: boolean } =>
