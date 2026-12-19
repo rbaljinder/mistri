@@ -58,8 +58,9 @@ export function createJobRunner(options: {
   readonly authorize: JobAuthorizer;
   readonly now?: () => number;
   readonly attemptTimeoutMs: number;
+  readonly onHandlerError?: (runId: string, job: string, error: unknown) => void;
 }) {
-  const { store, registry, authorize } = options,
+  const { store, registry, authorize, onHandlerError } = options,
     now = options.now ?? Date.now,
     timeoutMs = options.attemptTimeoutMs;
   if (
@@ -238,6 +239,11 @@ export function createJobRunner(options: {
       if (result.kind === 'error') {
         if (result.error instanceof JobRejected) return record(claim, 'rejected', () => store.fail(id, fence, now(), 'rejected'));
         if (result.error instanceof JobCancelled) return record(claim, 'cancelled', () => store.fail(id, fence, now(), 'cancelled'));
+        try {
+          onHandlerError?.(id, claim.job, result.error);
+        } catch {
+          /* Never allow diagnostic observer errors to interfere with retry recording. */
+        }
         return record(claim, 'handler_error', () => store.retry(id, fence, now(), 'handler_error'));
       }
       // The handler resolved, so its effect happened; but authority did not

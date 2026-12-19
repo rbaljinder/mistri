@@ -123,10 +123,25 @@ export const Choose = reserved(onDemand(paramControls, 'Choose', { quiet: true }
 export const Search = reserved(onDemand(paramControls, 'Search', { quiet: true }));
 export const DateRange = reserved(onDemand(paramControls, 'DateRange', { quiet: true }));
 
-/** The page's grid: blocks and panels side by side by their `width`, or evenly across `columns` (2, 3, or 4). */
-export function PageGrid({ columns, children, className }: { columns?: 2 | 3 | 4; children?: ReactNode; className?: string }) {
-  const cols = columns ? ` page-grid-cols-${columns}` : '';
-  return <div className={`page-body${cols}${className ? ` ${className}` : ''}`}>{children}</div>;
+/** The page's grid: blocks and panels side by side by their `width`, evenly across `columns` (2 to 6), or auto-fitted with `minColumnWidth`. */
+export function PageGrid({
+  columns,
+  minColumnWidth,
+  children,
+  className,
+}: {
+  columns?: 2 | 3 | 4 | 5 | 6;
+  minColumnWidth?: string;
+  children?: ReactNode;
+  className?: string;
+}) {
+  const cols = columns ? ` page-grid-cols-${columns}` : minColumnWidth ? ' page-grid-auto' : '';
+  const style = !columns && minColumnWidth ? ({ '--page-grid-min': minColumnWidth } as Record<string, string>) : undefined;
+  return (
+    <div className={`page-body${cols}${className ? ` ${className}` : ''}`} style={style}>
+      {children}
+    </div>
+  );
 }
 
 /** A titled region of the grid, a dashboard section's box: `<Panel title="Open lines" width="half" actions={...}>…</Panel>`. */

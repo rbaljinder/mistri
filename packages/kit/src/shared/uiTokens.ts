@@ -61,6 +61,8 @@ const SHEET_TOKENS = [
   '--scrim-light',
   '--focus-width',
   '--focus-offset',
+  '--status-warn',
+  '--status-bad',
 ] as const;
 
 /** Every token a component may name, theme roles first, then faces, corners and the sheets' own steps. */

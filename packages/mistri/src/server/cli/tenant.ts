@@ -508,6 +508,7 @@ export async function startTenantServing(
             }
           : {}),
         notifyChange: owner.notifyChange,
+        resolveCustomDomain: owner.resolveCustomDomain,
         close: () => stop(0),
       };
     }

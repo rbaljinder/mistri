@@ -465,12 +465,22 @@ function subset<T extends string>(raw: unknown, allowed: readonly T[], where: st
 }
 
 function parseExclude(raw: unknown, context: AssistantContext, where: string): string[] {
-  if (!Array.isArray(raw)) throw new Error(`${where} is a list of "resource.action".`);
+  if (!Array.isArray(raw)) throw new Error(`${where} is a list of "resource.action", "resource.new", or command names.`);
   const exclude: string[] = [];
   for (const entry of raw) {
-    const [resource, action, rest] = typeof entry === 'string' ? entry.split('.') : [];
+    if (typeof entry !== 'string' || !entry) {
+      throw new Error(`${where} has "${String(entry)}"; each is "resource.action", "resource.new", or a command name.`);
+    }
+    if (!entry.includes('.')) {
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(entry)) {
+        throw new Error(`${where} has "${entry}"; each is "resource.action", "resource.new", or a command identifier.`);
+      }
+      exclude.push(entry);
+      continue;
+    }
+    const [resource, action, rest] = entry.split('.');
     if (!resource || !action || rest !== undefined)
-      throw new Error(`${where} has "${String(entry)}"; each is "resource.action", or "resource.new" for its New form.`);
+      throw new Error(`${where} has "${entry}"; each is "resource.action", "resource.new", or a command name.`);
     const actions = context.actions[resource];
     if (!actions) throw new Error(`${where} names "${resource}", which is not one of the App's resources.`);
     if (action !== 'new' && !actions.includes(action)) {

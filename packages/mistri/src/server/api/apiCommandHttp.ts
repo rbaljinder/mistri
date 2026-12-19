@@ -143,8 +143,12 @@ export function createApiCommandHttp<
     if (yaml) return { body: renderOpenApiYaml(JSON.parse(body)), headers: { 'content-type': 'application/yaml; charset=utf-8', ...vary } };
     return { body, headers: vary };
   };
-  const refuseEarly = (res: ServerResponse, code: Parameters<typeof apiTransportProblem>[0]) => {
-    const problem = apiTransportProblem(code);
+  const refuseEarly = (
+    res: ServerResponse,
+    code: Parameters<typeof apiTransportProblem>[0],
+    diagnostic?: Readonly<{ field?: string; detail?: string }>,
+  ) => {
+    const problem = apiTransportProblem(code, diagnostic);
     send(res, problem.status, JSON.stringify(problem.value));
   };
   // The owner may have had the request: its outcome cannot be denied.
@@ -341,7 +345,11 @@ export function createApiCommandHttp<
               // The browser command path's reader: 512 KiB, fatal UTF-8, BOM refusal.
               body = route.method === 'POST' ? await commandBody(req) : undefined;
             } catch (error) {
-              refuseEarly(res, error instanceof ApiCommandRequestError ? error.code : 'invalid_request');
+              if (error instanceof ApiCommandRequestError) {
+                refuseEarly(res, error.code, { field: error.field, detail: error.detail });
+              } else {
+                refuseEarly(res, 'invalid_request');
+              }
               return true;
             }
           }
@@ -360,7 +368,7 @@ export function createApiCommandHttp<
               envelope = active.map(route, headers!, taken.body, taken.said);
             } catch (error) {
               if (error instanceof ApiCommandRequestError) {
-                refuseEarly(res, error.code);
+                refuseEarly(res, error.code, { field: error.field, detail: error.detail });
                 return true;
               }
               if (error instanceof ApiReadFailure && error.detail !== undefined) {

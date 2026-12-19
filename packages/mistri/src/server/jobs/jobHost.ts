@@ -449,10 +449,26 @@ export async function openJobHost(options: JobHostOptions): Promise<JobHost> {
   });
   const admit = options.admit;
   const workflowTeardowns: Array<() => void> = [];
+  const lastHandlerErrors = new Map<string, string>();
   const runner = createJobRunner({
     store: jobs,
     now,
     attemptTimeoutMs: deployment.attemptTimeoutMs,
+    onHandlerError: (runId, _jobName, error) => {
+      const name = error instanceof Error && error.name ? error.name : 'Error';
+      const raw = error instanceof Error ? error.message : String(error ?? '');
+      const firstLine = raw
+        .split(/\r?\n/, 1)[0]
+        .replace(/(postgres(?:ql)?|mysql|mariadb|mssql|redis|rediss|amqps?|https?):\/\/[^@\s]+@/gi, '$1://[redacted]@')
+        .trim()
+        .slice(0, 220);
+      const summary = firstLine ? `${name}: ${firstLine}` : name;
+      if (lastHandlerErrors.size >= 256) {
+        const oldest = lastHandlerErrors.keys().next().value;
+        if (oldest !== undefined) lastHandlerErrors.delete(oldest);
+      }
+      lastHandlerErrors.set(runId, summary);
+    },
     registry: jobHandlers({
       module,
       appId: deployment.appId,
@@ -972,18 +988,21 @@ export async function openJobHost(options: JobHostOptions): Promise<JobHost> {
             await new Promise((done) => setTimeout(done, 25));
           }
         }
-        let ended: Readonly<{ state: string; code: string | null }> = {
+        let ended: Readonly<{ state: string; code: string | null; error?: string }> = {
           state: 'succeeded',
           code: null,
         };
         for (const id of ids) {
           const found = await findRun(jobs, timer.id, id);
-          if (found && found.state !== 'succeeded' && ended.state === 'succeeded') ended = { state: found.state, code: found.lastCode };
+          if (found && found.state !== 'succeeded' && ended.state === 'succeeded') {
+            const error = found.lastCode === 'handler_error' ? lastHandlerErrors.get(id) : undefined;
+            ended = { state: found.state, code: found.lastCode, ...(error ? { error } : {}) };
+          }
         }
         return Object.freeze({ ...ended, ran: ids.length });
       }
       if (declared?.every && declared.realm === 'tenant' && tenantId === undefined)
-        throw new JobDeclarationError(`Jobs: "${name}" runs per tenant: name the tenant, host.runJob('${name}', { tenant }).`);
+        throw new JobDeclarationError(`Jobs: "${name}" runs per tenant: name the tenant, host.runJob('${name}', { tenantId }).`);
       const job = jobToRun(module, name, tenantId !== undefined);
       if (typeof job === 'string') throw new JobDeclarationError(`Jobs: ${job}`);
       if (tenantId !== undefined && job.realm !== 'tenant')
@@ -996,7 +1015,10 @@ export async function openJobHost(options: JobHostOptions): Promise<JobHost> {
         const found = await findRun(jobs, job.id, id);
         /* Its first attempt has ended: done, refused, or waiting for a retry, which a test reads as not done. */
         const ended = attemptEnded(found);
-        if (ended) return Object.freeze({ state: ended.state, code: ended.lastCode });
+        if (ended) {
+          const error = ended.lastCode === 'handler_error' ? lastHandlerErrors.get(id) : undefined;
+          return Object.freeze({ state: ended.state, code: ended.lastCode, ...(error ? { error } : {}) });
+        }
         if (Date.now() > deadline)
           throw new Error(`Jobs: "${name}" did not finish within ${timeoutMs}ms (it is ${found?.state ?? 'unknown'}).`);
         if (!(await tick())) await new Promise((done) => setTimeout(done, 25));

@@ -1175,7 +1175,9 @@ export type Token =
   | '--scrim'
   | '--scrim-light'
   | '--focus-width'
-  | '--focus-offset';
+  | '--focus-offset'
+  | '--status-warn'
+  | '--status-bad';
 /** The same list as a value, for a picker or a test. */
 export declare const tokens: readonly Token[];
 /** One token's value as the look resolves it — `useToken('--accent')` — for an SVG attribute or a canvas. CSS says `var(--accent)` itself. */

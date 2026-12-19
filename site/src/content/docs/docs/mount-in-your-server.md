@@ -123,6 +123,16 @@ gives it.
   notifies live SSE subscribers when your host server writes directly to the
   App's database outside a Mistri command; it is a safe no-op when live sync
   is off.
+- `await mistri.resolveCustomDomain(host)` looks up a verified tenant custom
+  domain (registered via `domainsForm()` or `mistri tenant host`) and returns
+  `{ tenantId, host, verified: true }`, or `null` when unknown, unverified, or
+  not a tenant App.
+- **Docker and reverse proxies:** when `publicOrigin` is a loopback URL
+  (`http://127.0.0.1:…`), the App API runs in loopback-only mode and refuses
+  requests arriving over a non-loopback peer address (such as Docker's bridge
+  gateway `172.17.0.1`) with `403`. In container or proxied deployments,
+  declare `api: { network: true }` on the App and configure a non-loopback
+  `publicOrigin` and `trustedProxies`.
 - A `basePath` that says one of the server's own paths (`/api`, `/assets`,
   `/_mistri`, `/healthz`, `/readyz`) is refused; under your API, as
   `/api/mistri`, is fine.

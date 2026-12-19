@@ -98,9 +98,11 @@ export interface MountedServing {
   readonly runJob?: (
     name: string,
     options?: { tenantId?: string; timeoutMs?: number },
-  ) => Promise<Readonly<{ state: string; code: string | null; ran?: number }>>;
+  ) => Promise<Readonly<{ state: string; code: string | null; ran?: number; error?: string }>>;
   /** Notify active `/api/live` subscribers of an out-of-band database write. */
   readonly notifyChange?: (changes: readonly LiveChangeNotification[]) => Promise<void>;
+  /** Resolve a verified tenant custom domain to its tenantId, or null when unverified/unknown. */
+  readonly resolveCustomDomain?: (host: string) => Promise<Readonly<{ tenantId: string; host: string; verified: boolean }> | null>;
   /** The same shutdown a signal runs, short of exiting the process. */
   close(): Promise<void>;
 }

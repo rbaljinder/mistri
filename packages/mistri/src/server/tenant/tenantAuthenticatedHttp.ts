@@ -1365,6 +1365,17 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
       readAudit: readAudit.read,
       /* The suite router's host refresh: a plain read on the running reader, never a maintenance transaction. */
       readHosts: enrollment.deployment.readHosts,
+      /** Read-only host lookup for hybrid host servers (`handler.resolveCustomDomain(host)`). */
+      resolveCustomDomain: async (host: string): Promise<Readonly<{ tenantId: string; host: string; verified: boolean }> | null> => {
+        if (retired || typeof host !== 'string' || !host.trim()) return null;
+        const fromStore = await customDomainBridge?.resolveDomain(host);
+        if (fromStore) return fromStore;
+        const normalized = host.trim().toLowerCase().replace(/:\d+$/, '').replace(/\.+$/, '');
+        if (!normalized) return null;
+        const rows = await enrollment!.deployment.readHosts();
+        const found = rows.find((row) => row.host.toLowerCase() === normalized && row.status === 'live');
+        return found ? Object.freeze({ tenantId: found.tenantId, host: found.host, verified: true }) : null;
+      },
       /** Out-of-band live sync notification for external writes (`handler.notifyChange`). */
       notifyChange: (changes: readonly LiveChangeNotification[]) => notifyTenantLiveChanges(loaded.app, captured.ownership, changes),
       /** Wear a look a save changed in place (tenantLook.ts): the next page and payload are dressed in it. */

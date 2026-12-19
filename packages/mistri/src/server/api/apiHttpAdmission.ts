@@ -345,6 +345,8 @@ type ApiAdmitted = Readonly<
   { ok: true; client: string } | { ok: false; status: 400; code: 'invalid_request' } | { ok: false; status: 403; code: 'forbidden' }
 >;
 
+const warnedLoopbackPeers = new Set<string>();
+
 /** Decided before any credential is read: a repeated Host/Origin is ambiguous,
  * and a foreign peer (off the network), Host or Origin is refused. `client` is
  * the address a later unauthenticated request is charged to. */
@@ -361,14 +363,27 @@ export function admitApiRequest(req: IncomingMessage, bound: Bound, admission: A
       if (++originCount > 1) return { ok: false, status: 400, code: 'invalid_request' };
     }
   }
+  const nonLoopbackPeer =
+    !admission.network &&
+    !loopbackAddress(req.socket.remoteAddress) &&
+    !(req.socket.remoteAddress === 'embedded' && loopbackAddress(bound.host));
   if (
-    (!admission.network &&
-      !loopbackAddress(req.socket.remoteAddress) &&
-      !(req.socket.remoteAddress === 'embedded' && loopbackAddress(bound.host))) ||
+    nonLoopbackPeer ||
     /* The bearer is the credential and no browser's: the Origin is checked on every request, a host's vouch never
        passes, and the body's type is the API's own reader's to refuse, in the API's own error shape. */
     doorRefusal(req, bound, { writing: writes(req), origin: 'always', json: false })
   ) {
+    if (nonLoopbackPeer) {
+      const peer = req.socket.remoteAddress ?? 'unknown';
+      const key = `${bound.host}|${peer}`;
+      if (warnedLoopbackPeers.size < 32 && !warnedLoopbackPeers.has(key)) {
+        warnedLoopbackPeers.add(key);
+        console.warn(
+          `mistri: refused API request from non-loopback peer "${peer}" (403) because the API is in loopback-only mode (bound host "${bound.host}"). ` +
+            'Behind Docker bridge NAT or a reverse proxy, declare api: { network: true } and configure a non-loopback publicOrigin / trustedProxies.',
+        );
+      }
+    }
     return { ok: false, status: 403, code: 'forbidden' };
   }
   return { ok: true, client: forwardedClient(req, bound.trustedProxies ?? []) };

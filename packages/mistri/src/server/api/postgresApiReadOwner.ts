@@ -28,6 +28,7 @@ import { createApiCursorReadView } from './apiCursorReadView.js';
 import { chosenAskOf, resolveApiChosen } from './apiChosen.js';
 import { serializeApiReadResult } from './apiReadResult.js';
 import { ApiReadFailure } from './apiReadFailure.js';
+import { ApiListParamError } from './apiListParams.js';
 import { ApiTokenStoreUnavailable } from '../auth/apiTokenStoreFailure.js';
 import { resolveAutoApi } from './apiAutoExposure.js';
 import { sharedPgConnections } from '@mistriwork/engine/adapters/postgresPool.js';
@@ -675,6 +676,9 @@ export async function createPostgresApiReadOwner(
         if (failed) {
           if (actualSendEntered) return uncertain();
           if (failure instanceof ApiReadFailure) throw failure;
+          if (failure instanceof ApiListParamError && failure.detail) {
+            throw new ApiReadFailure('invalid_request', failure.detail, failure.field);
+          }
           return refuse();
         }
         return answer ?? refuse();

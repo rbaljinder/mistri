@@ -220,17 +220,26 @@ export function createApiReadHandoffHttp<Owner extends HandoffReadOwner>(
     ),
     not_found: Buffer.from(JSON.stringify({ error: { code: 'not_found', message: 'The API request could not be completed.' } })),
   };
-  /** `detail` is a caller's own mistake about a choice, named by the sentence it is told (apiReadFailure.ts); never a row. */
-  const respond = (res: ServerResponse, status: number, code: string, detail?: string) => {
+  /** `detail` is a caller's own mistake about a choice or syntactic filter, named by the sentence it is told (apiReadFailure.ts); never a row. */
+  const respond = (res: ServerResponse, status: number, code: string, detail?: string, field?: string) => {
     if (res.destroyed || res.writableEnded) return;
-    const prebuilt = detail === undefined ? DEFAULT_ERROR_BODIES[code] : undefined;
+    const prebuilt = detail === undefined && field === undefined ? DEFAULT_ERROR_BODIES[code] : undefined;
     if (prebuilt) {
       res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'content-length': prebuilt.length });
       res.end(prebuilt);
       return;
     }
     res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
-    res.end(JSON.stringify({ error: { code, message: detail ?? 'The API request could not be completed.' } }));
+    res.end(
+      JSON.stringify({
+        error: {
+          code,
+          message: detail ?? 'The API request could not be completed.',
+          ...(field ? { field } : {}),
+          ...(detail && code === 'invalid_request' ? { detail } : {}),
+        },
+      }),
+    );
   };
   return Object.freeze({
     prepare: async (): Promise<void> => {
@@ -517,7 +526,13 @@ export function createApiReadHandoffHttp<Owner extends HandoffReadOwner>(
           if (status === 401 && client !== undefined) admission.charge(client);
           if (status === 401 && !res.destroyed && !res.writableEnded)
             res.setHeader('www-authenticate', bearerChallenge(auth, 'rest', true));
-          respond(res, status, wire, error instanceof ApiReadFailure ? error.detail : undefined);
+          respond(
+            res,
+            status,
+            wire,
+            error instanceof ApiReadFailure ? error.detail : undefined,
+            error instanceof ApiReadFailure ? error.field : undefined,
+          );
           return true;
         } finally {
           req.removeListener('aborted', disconnect);

@@ -7,8 +7,12 @@ import type { ApiCommandRoute } from './apiCommandRoute.js';
 
 /** Value-free request errors the route answers before the owner has the request. */
 export class ApiCommandRequestError extends Error {
-  constructor(readonly code: 'invalid_request' | 'not_found' | 'precondition_required' | 'idempotency_key_required') {
-    super('The API command request is invalid.');
+  constructor(
+    readonly code: 'invalid_request' | 'not_found' | 'precondition_required' | 'idempotency_key_required',
+    readonly field?: string,
+    readonly detail?: string,
+  ) {
+    super(detail ?? 'The API command request is invalid.');
     this.name = 'ApiCommandRequestError';
   }
 }
@@ -52,7 +56,13 @@ export function readApiCommandHeaders(
     return Object.freeze({});
   }
   if (idempotency === undefined) throw new ApiCommandRequestError('idempotency_key_required');
-  if (!IDEMPOTENCY_KEY.test(idempotency)) throw new ApiCommandRequestError('invalid_request');
+  if (!IDEMPOTENCY_KEY.test(idempotency)) {
+    throw new ApiCommandRequestError(
+      'invalid_request',
+      'Idempotency-Key',
+      'Idempotency-Key must be 16 to 128 characters matching [A-Za-z0-9_-].',
+    );
+  }
   if (kind === 'many') {
     // Several revisions travel in the body; one header cannot hold them.
     if (ifMatch !== undefined) throw new ApiCommandRequestError('invalid_request');
@@ -61,7 +71,8 @@ export function readApiCommandHeaders(
   if (ifMatch === undefined) throw new ApiCommandRequestError('precondition_required');
   const tag = REVISION_TAG.exec(ifMatch);
   const expectedVersion = tag ? Number(tag[1]) : NaN;
-  if (!Number.isSafeInteger(expectedVersion) || expectedVersion >= Number.MAX_SAFE_INTEGER)
-    throw new ApiCommandRequestError('invalid_request');
+  if (!Number.isSafeInteger(expectedVersion) || expectedVersion >= Number.MAX_SAFE_INTEGER) {
+    throw new ApiCommandRequestError('invalid_request', 'If-Match', 'If-Match must be a quoted canonical revision integer, such as "1".');
+  }
   return Object.freeze({ expectedVersion, idempotencyKey: idempotency });
 }

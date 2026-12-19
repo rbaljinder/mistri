@@ -1161,7 +1161,7 @@
     },
     {
       "id": "cli-flag-exact",
-      "surface": ["cli: flag --exact"],
+      "surface": ["cli: flag --exact", "cli: flag --upgrade"],
       "tests": [{ "file": "test/agent-setup.test.ts" }]
     },
     {

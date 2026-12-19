@@ -259,7 +259,8 @@ export function attachTenantAuthPlatformRoutes(args: {
     );
   });
   /* Outermost, so a request's timing covers every listener above (serverTiming.ts); nothing when off. */
-  timeRequests(args.server);
-  applyServerTimeouts(args.server);
+  const { server } = args;
+  timeRequests(server);
+  applyServerTimeouts(server);
   return { stop: () => warmup.stop() };
 }

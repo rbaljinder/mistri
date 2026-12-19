@@ -81,6 +81,7 @@ import type { ApiCommandRoute } from './apiCommandRoute.js';
 import { commandProblem, projectApiCommandAnswer, refusalHeaders, REFUSAL_STATUS } from './apiCommandResponse.js';
 import { ApiCommandUnauthenticated } from './sqliteApiCommandOwner.js';
 import { ApiReadFailure } from './apiReadFailure.js';
+import { ApiListParamError } from './apiListParams.js';
 import { createApiScopeMint } from './apiScopeMint.js';
 import { ApiTokenStoreUnavailable } from '../auth/apiTokenStoreFailure.js';
 import { apiPublicForm, shapeApiPublicResult, spendApiPublicBudget } from './apiPublicLane.js';
@@ -342,6 +343,7 @@ export async function createTenantApiOwner(input: {
             planned = plan(askedChosen(app, asked));
           } catch (error) {
             if (error instanceof ApiReadFailure && error.code.startsWith('chosen_')) throw error;
+            if (error instanceof ApiListParamError && error.detail) throw new ApiReadFailure('invalid_request', error.detail, error.field);
             return refuse('invalid_request');
           }
           /** The answer over the reads this caller was admitted to; `reader` is who the read audit names. */

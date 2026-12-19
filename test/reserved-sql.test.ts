@@ -115,5 +115,7 @@ describe('reserved relations in a Postgres plan', () => {
     assert.equal(isReservedRelation('public', '__mistri_x'), true);
     assert.equal(isReservedRelation('public', 'mistri'), false);
     assert.equal(isReservedRelation('mistri', 'flag_binding'), true);
+    assert.equal(isReservedRelation('mistri_search', 'mistri_thump_monitor'), true);
+    assert.equal(isReservedRelation('MISTRI_SEARCH', 'mistri_thump_monitor'), true);
   });
 });

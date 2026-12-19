@@ -389,7 +389,8 @@ The platform's sections are components of `@mistriwork/mistri/page`, each taking
 - `<Tree from parent primary />` and `<Gantt from start end primary />`: a list's `tree()` and `gantt()`.
 - `<Board from by … />`, `<Calendar from date … />`, `<Gallery from image … />` and `<RecordSplit from row … />`: a list's `board()`, `calendar()`, `cards()` with an `image`, and `split()`; see [Lists as blocks](#lists-as-blocks).
 - `<Assistant />`: the App's assistant, where it declares one.
-- `<PageGrid>`, `<Panel title width>` and `<Tabs tabs param>`: the layout, with `width` `full`, `half`, `third` or `two-thirds`.
+- `<PageGrid columns minColumnWidth>`, `<Panel title width>` and `<Tabs tabs param>`: the layout, with `width` `full`, `half`, `third` or `two-thirds`, or `columns` `2`–`6` / `minColumnWidth` (for example `minColumnWidth="14rem"`) for even multi-column grids.
+- **SDK quick reference:** `useRows()` returns `{ data, loading, error }` (read `.data`, not `.rows`), `TextField` / `TextArea` take `onValueChange` (not `onChange`), and CSS status tokens support both canonical names (`--status-good`, `--status-warning`, `--status-critical`) and display-tone aliases (`--status-warn`, `--status-bad`).
 - `<PageHeader title description actions back />`: the head for a page that sets `head: false` and draws its own, in the platform's head markup so it reads like every other page's in every theme. `actions` is the page's verbs at the head's far end (typically `<CommandForm>` buttons), `back` is `{ label, href }`, an address of this App followed in place. It draws an `h2`: the page's one `h1` is the platform's.
 
 A word a block does not take, or a resource the page does not read, stands as a problem note in the block's place.

@@ -430,6 +430,27 @@ describe('the authentication store on PostgreSQL', { skip: liveSkip('postgres', 
           }) as never,
         );
         assert.deepEqual([fullPlanned.toBeCreated, fullPlanned.toBeAdded], [[], []]);
+        // Opting in to twoFactor adds "twoFactorEnabled" on auth_user and auth_two_factor idempotently.
+        assert.deepEqual(await migratePostgresAuthStore(LIVE!, { federation: true, scim: true, twoFactor: true }), {
+          version: 1,
+          migrated: true,
+        });
+        assert.deepEqual(await migratePostgresAuthStore(LIVE!, { federation: true, scim: true, twoFactor: true }), {
+          version: 1,
+          migrated: false,
+        });
+        const { twoFactor } = await import('better-auth/plugins/two-factor');
+        const twoFactorPlanned = await getMigrations(
+          withPostgresAuthModels({
+            database: pool,
+            emailAndPassword: { enabled: true },
+            plugins: [admin({ defaultRole: 'user' }), accountAuditPlugin(), identityStorePlugin(), twoFactor({ issuer: 'MistriTest' })],
+            secret: process.env.BETTER_AUTH_SECRET,
+            baseURL: 'http://127.0.0.1:1',
+            telemetry: { enabled: false },
+          }) as never,
+        );
+        assert.deepEqual([twoFactorPlanned.toBeCreated, twoFactorPlanned.toBeAdded], [[], []]);
       } finally {
         await pool.end();
       }

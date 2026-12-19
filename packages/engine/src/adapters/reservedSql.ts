@@ -31,7 +31,8 @@ type Dialect = DatabaseSchema['dialect'];
    because the tables inside are named plainly (`command`, `auth_user`); the
    schema does. The name is the engine's, not an import of a store: the engine
    hides it in a database the browser opens with no App framework installed. */
-export const RESERVED_SCHEMAS: readonly string[] = [RUNTIME_SCHEMA];
+export const SEARCH_SCHEMA = 'mistri_search';
+export const RESERVED_SCHEMAS: readonly string[] = [RUNTIME_SCHEMA, SEARCH_SCHEMA];
 
 /* Postgres planner statistics catalogs can expose most-common-value samples and
    histograms from reserved runtime/sign-in tables even when those tables are blocked. */

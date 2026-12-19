@@ -5,8 +5,20 @@ import { isApiReadExportFormat } from './apiReadExportFormat.js';
 
 const CONTROLS = new Set(['limit', 'cursor', 'fields', 'sort', 'count', 'segment', 'format', 'q', 'offset', 'where', 'totals']);
 const FILTER_OP_PARAM = /^([A-Za-z_][A-Za-z0-9_.]*)\[(ne|contains|startsWith|isNull)\]$(?![\s\S])/;
+const ANY_BRACKET_OP = /^([A-Za-z_][A-Za-z0-9_.]*)\[([A-Za-z0-9_.-]{1,32})\]$(?![\s\S])/;
 const TIMESTAMP_ENDPOINT = '\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?(?:Z|[+-]\\d{2}:\\d{2})';
 const TIMESTAMP_RANGE = new RegExp(`^(${TIMESTAMP_ENDPOINT})?\\.\\.(${TIMESTAMP_ENDPOINT})?$(?![\\s\\S])`);
+
+export class ApiListParamError extends Error {
+  constructor(
+    message: string,
+    readonly field?: string,
+    readonly detail?: string,
+  ) {
+    super(message);
+    this.name = 'ApiListParamError';
+  }
+}
 
 type ApiFilterLexeme =
   | { readonly kind: 'values'; readonly values: readonly string[] }
@@ -16,8 +28,8 @@ type ApiFilterLexeme =
   | { readonly kind: 'startsWith'; readonly value: string }
   | { readonly kind: 'isNull'; readonly value: string };
 const LIMITS = { bytes: 16384, parameters: 64, cursorBytes: 4096, values: 100 } as const;
-function fail(reason: string): never {
-  throw new Error(`API list parameters: ${reason}.`);
+function fail(reason: string, field?: string, detail?: string): never {
+  throw new ApiListParamError(`API list parameters: ${reason}.`, field, detail);
 }
 const bytes = (value: string) => Buffer.byteLength(value, 'utf8');
 const path = (value: string) => value.split('.').every((part) => /^[A-Za-z_][A-Za-z0-9_]*(?![\s\S])/.test(part) && !reservedKeys.has(part));
@@ -131,6 +143,15 @@ export function parseApiListParams(
     if (opMatch && filters.has(opMatch[1]!)) {
       parameters.set(name, value);
       continue;
+    }
+    const unknownBracket = ANY_BRACKET_OP.exec(name);
+    if (unknownBracket && filters.has(unknownBracket[1]!)) {
+      const field = unknownBracket[1]!;
+      const op = unknownBracket[2]!;
+      const detail = /^(?:gt|gte|lt|lte)$/i.test(op)
+        ? `Unsupported filter operator "${op}" on "${field}". Use range syntax "${field}=min..max", "${field}=min..", or "${field}=..max" (supported bracket operators: [ne], [contains], [startsWith], [isNull]).`
+        : `Unsupported filter operator "${op}" on "${field}". Supported bracket operators: [ne], [contains], [startsWith], [isNull] (or "${field}=min..max" for ranges).`;
+      fail('unknown or unsupported parameter', field, detail);
     }
     if (
       reservedKeys.has(name) ||

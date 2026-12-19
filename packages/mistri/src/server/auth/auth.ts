@@ -507,9 +507,16 @@ export async function createAppAuth(
   const adminPassword = environment.MISTRI_AUTH_ADMIN_PASSWORD;
   const halfSet = sessions ? ignoredAdminEnvironment(environment, loaded.app.name, true) : undefined;
   const hasAdminBootstrap = sessions && Boolean(adminEmail && adminPassword);
-  const authFeatures = { federation: hasFederation, scim: directories.length > 0 };
+  const hasTwoFactor = sessions && Boolean(spec.twoFactor);
+  const authFeatures = { federation: hasFederation, scim: directories.length > 0, twoFactor: hasTwoFactor };
   const canDeferBetterAuth =
-    postgres && Boolean(installedBetterAuthVersion()) && !hasFederation && !directories.length && !hasEmbed && !hasAdminBootstrap;
+    postgres &&
+    Boolean(installedBetterAuthVersion()) &&
+    !hasFederation &&
+    !directories.length &&
+    !hasEmbed &&
+    !hasAdminBootstrap &&
+    !hasTwoFactor;
 
   const earlyPgStore = postgres ? openPostgresAuthStore(store, authFeatures) : undefined;
   void earlyPgStore?.catch(() => {});
@@ -840,7 +847,7 @@ export async function createAppAuth(
           const direct = readSqlite(req);
           if (direct !== undefined) return direct;
         }
-        if (fixed && postgresPool) {
+        if (fixed && postgresPool && !hasTwoFactor) {
           const direct = await readPostgresSessionDirect(postgresPool, req, sessionCookie, secret, Date.now, absoluteMs);
           if (direct !== undefined) return direct;
         }
