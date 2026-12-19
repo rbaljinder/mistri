@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import type { Node } from '@babel/types';
 import { unwrap, declaration, fields } from './addManifest.js';
 import { approvalEdits, approvalTest, type ApprovalRequest } from './addApproval.js';
+import { planWorkflowOrApi, type WorkflowApiRequest } from './addWorkflowApi.js';
 import { runtimeVersion } from '@mistriwork/engine/server/packageVersion.js';
 
 function existingAuth(node: Node) {
@@ -36,7 +37,7 @@ export function previewAuth(dir: string) {
   return previewAdd(dir, { feature: 'auth' });
 }
 
-export function previewAdd(dir: string, request: ApprovalRequest | { feature: 'auth' }) {
+export function previewAdd(dir: string, request: ApprovalRequest | WorkflowApiRequest | { feature: 'auth' }) {
   const base = { schemaVersion: 2, mistriVersion: runtimeVersion(), feature: request.feature, dryRun: true };
   const manual = (reason: string) => ({ ...base, status: 'manual' as const, reason, found: [] as string[], edits: [], creates: [] });
   let file: string;
@@ -61,6 +62,17 @@ export function previewAdd(dir: string, request: ApprovalRequest | { feature: 'a
     return manual('Review the App by hand. Expected a direct object or a defineApp object.');
   const app = fields(obj);
   if (!app) return manual('Review the App by hand. A spread, computed key or duplicate could hide an auth declaration.');
+  if (request.feature === 'workflow' || request.feature === 'api') {
+    const change = planWorkflowOrApi(dir, request, obj, app, file, source);
+    if (change.status === 'manual') return manual(change.reason);
+    if (change.status === 'existing') return { ...base, ...change, edits: [], creates: [] };
+    try {
+      if (!available(dir, change.creates)) return manual('Keep existing generated files. Inspect workflows/ and tests/ before applying.');
+    } catch {
+      return manual('Could not inspect the target directory. Check permissions.');
+    }
+    return { ...base, manifestFile: file, ...change, ...reviewed(source, change.edits, change.creates) };
+  }
   if (request.feature !== 'auth') {
     const change = approvalEdits(request, app, file, source);
     if (change.status === 'manual') return manual(change.reason);

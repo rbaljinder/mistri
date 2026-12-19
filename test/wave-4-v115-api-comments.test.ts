@@ -297,10 +297,11 @@ describe('Wave 4 (v1.15.0): Enterprise App API unlocks', () => {
     const field = 'product_id.id';
     const options = { integers: 'number' } as const;
     const shape = createApiFilterParameter(field, op, schema, options).schema;
-    assert.ok('maxItems' in shape && shape.maxItems === 1);
+    assert.ok('maxItems' in shape && shape.maxItems === 50);
     const apply = (values: string[]) => validateApiFilters([{ field, value: { kind: 'values', values } }], op, schema, options);
     assert.doesNotThrow(() => apply(['1']));
-    assert.throws(() => apply(['1', '2']));
+    assert.doesNotThrow(() => apply(['1', '2']));
+    assert.throws(() => apply(Array.from({ length: 51 }, (_, i) => String(i + 1))));
     assert.throws(() => validateApiFilters([{ field, value: { kind: 'range', min: '1' } }], op, schema, options));
     assert.throws(() => checkApiReadCatalog(badFilterApp.api!, { ...catalogApp, api: badFilterApp.api }, schema), /api-multi-source/);
     const revoked = { ...catalogApp, auth: { rows: 'all', roles: { reader: { read: ['orders'] } } } } as unknown as AppDef;

@@ -127,9 +127,17 @@ interface RawMssqlRequest {
   }>;
 }
 
+interface RawMssqlTransaction {
+  begin(): Promise<void>;
+  commit(): Promise<void>;
+  rollback(): Promise<void>;
+  request(): RawMssqlRequest;
+}
+
 interface RawMssqlPool {
   connect(): Promise<RawMssqlPool>;
   request(): RawMssqlRequest;
+  transaction(): RawMssqlTransaction;
   close(): Promise<void>;
 }
 
@@ -560,7 +568,30 @@ export class MssqlAdapter implements Adapter {
   async transaction<T>(run: (tx: WriteTransaction) => Promise<T>): Promise<T> {
     this.assertWritable();
     const schema = await this.ensureSchema();
-    return this.writes.run([], () => executeMssqlTransaction(schema, (sql, params) => this.runQuery(sql, params ?? []), run));
+    if (this.injectedRunner) {
+      return this.writes.run([], () => executeMssqlTransaction(schema, (sql, params) => this.runQuery(sql, params ?? []), run));
+    }
+    return this.writes.run([], async () => {
+      const pool = await this.ensurePool();
+      const mssqlTx = pool.transaction();
+      const exec = (sql: string, params: readonly unknown[] = []): Promise<MssqlQueryResult> =>
+        observeStatement('mssql', sql, params, async () => {
+          const req = mssqlTx.request();
+          for (let i = 0; i < params.length; i += 1) {
+            req.input(`p${i + 1}`, params[i]);
+          }
+          const res = await req.query(sql);
+          const recordset = res.recordset ?? [];
+          const colMeta = recordset.columns ?? {};
+          const columns = Object.keys(colMeta).length ? Object.keys(colMeta) : recordset[0] ? Object.keys(recordset[0]) : [];
+          return { rows: [...recordset], columns };
+        });
+      return executeMssqlTransaction(schema, exec, run, {
+        begin: () => mssqlTx.begin(),
+        commit: () => mssqlTx.commit(),
+        rollback: () => mssqlTx.rollback(),
+      });
+    });
   }
 
   async close(): Promise<void> {

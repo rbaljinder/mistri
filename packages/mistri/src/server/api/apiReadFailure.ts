@@ -17,8 +17,10 @@ export type ApiReadFailureCode =
 export class ApiReadFailure extends Error {
   constructor(
     readonly code: ApiReadFailureCode,
-    /** For a `chosen_*` code: the words the caller is told. */
+    /** For a `chosen_*` or syntactic `invalid_request` code: the words the caller is told. */
     readonly detail?: string,
+    /** Optional syntactic parameter/header name for `invalid_request`. */
+    readonly field?: string,
   ) {
     super('The API item read is unavailable.');
     this.name = 'ApiReadFailure';

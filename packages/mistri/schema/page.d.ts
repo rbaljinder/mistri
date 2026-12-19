@@ -1196,9 +1196,10 @@ export declare function RecordList<
 /** A block's place in the page's grid, as a dashboard section's: the whole width, half, a third or two thirds. */
 export type BlockWidth = 'full' | 'half' | 'third' | 'two-thirds';
 
-/** The page's grid: blocks and panels side by side by their `width`, or evenly across `columns` (2, 3, or 4). */
+/** The page's grid: blocks and panels side by side by their `width`, evenly across `columns` (2 to 6), or auto-fitted with `minColumnWidth`. */
 export declare function PageGrid(props: {
-  columns?: 2 | 3 | 4;
+  columns?: 2 | 3 | 4 | 5 | 6;
+  minColumnWidth?: string;
   children?: ReactTypes.ReactNode;
   className?: string;
 }): ReactTypes.ReactElement;

@@ -103,6 +103,8 @@ a coordinated restore with your own stores and keys.
    Restore service credentials from the secret manager. Check sign-in, both
    organizations, receipt replay, attachment hashes, pending jobs and the
    audit chain. Compare restored state with the checkpoint.
+
+The automated [bucket restore drill](../test/bucket-restore-drill.test.ts) rehearses a coordinated database + S3 object-version restore against a SigV4-checked in-process bucket: it proves `mistri migrate files sweep` pauses without deleting objects when `ListObjectsV2` omits a referenced key, `mistri migrate files verify` catches missing keys and SHA-256 mismatches, and both succeed once matching bucket object versions are restored.
 3. Resume deliveries against a test receiver. Redrive one interrupted job,
    repeat its callback and verify one business effect. Keep receipts for the
    entire retry window. Record elapsed time and the newest recovered commit.

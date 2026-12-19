@@ -211,6 +211,7 @@ interface PgPool extends PgQueryable {
 
 type PgPoolConstructor = new (options: {
   connectionString: string;
+  options?: string;
   max?: number;
   idleTimeoutMillis?: number;
   connectionTimeoutMillis?: number;
@@ -218,7 +219,7 @@ type PgPoolConstructor = new (options: {
 }) => PgPool;
 
 /** The `pg` pool, loaded the way the engine loads it: a missing package is a sentence, not a crash on import. */
-async function openPool(connectionString: string): Promise<PgPool> {
+async function openPool(connectionString: string, schema?: string): Promise<PgPool> {
   const specifier = 'pg';
   const pg = (await import(specifier).catch(() => {
     throw new Error('Postgres search needs the "pg" package. Install it with: npm install pg');
@@ -227,6 +228,7 @@ async function openPool(connectionString: string): Promise<PgPool> {
   if (!Pool) throw new Error('Could not find a Pool export in the "pg" package.');
   const pool = new Pool({
     connectionString,
+    ...(schema ? { options: `-c search_path=${schema},pg_catalog` } : {}),
     max: 8,
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 10_000,
@@ -236,6 +238,14 @@ async function openPool(connectionString: string): Promise<PgPool> {
      (adapters/postgresPool.ts) is told. This pool sits outside the engine's admission — its own connections,
      not the connection's capped writer pool — so a search is neither queued nor counted there. */
   pool.on('error', () => {});
+  if (schema) {
+    try {
+      await pool.query(`CREATE SCHEMA IF NOT EXISTS "${schema}"`);
+    } catch (error) {
+      await pool.end().catch(() => {});
+      throw error;
+    }
+  }
   return pool;
 }
 
@@ -243,6 +253,7 @@ async function openPool(connectionString: string): Promise<PgPool> {
 export class PostgresTsvectorIndex implements SearchIndex {
   readonly collectionPrefix: string;
   readonly textConfig: string;
+  readonly schema: string | undefined;
   private pool: PgPool | undefined;
   private poolOpening: Promise<PgPool> | undefined;
   /** The searchable fields each table held when last read; see `readFields` for when it is read again. */
@@ -252,16 +263,21 @@ export class PostgresTsvectorIndex implements SearchIndex {
     private readonly connectionString: string,
     collectionPrefix: string,
     textConfig: string = DEFAULT_TEXT_CONFIG,
+    schema?: string,
   ) {
     this.collectionPrefix = collectionPrefix;
     this.textConfig = textSearchConfigOf(textConfig);
+    if (schema !== undefined && !TEXT_CONFIG_IDENTIFIER.test(schema)) {
+      throw new Error(`A Postgres search schema "${schema}" is not a valid identifier of letters, digits and underscores.`);
+    }
+    this.schema = schema;
   }
 
   /** The pool, opened on first use with single-flight coalescing, never at plug-in, so a deployment that declares the connection but serves no searched App never connects. */
   private async db(): Promise<PgPool> {
     if (this.pool) return this.pool;
     if (!this.poolOpening) {
-      this.poolOpening = openPool(this.connectionString)
+      this.poolOpening = openPool(this.connectionString, this.schema)
         .then((opened) => {
           this.pool = opened;
           return opened;

@@ -54,7 +54,9 @@
   --accent-soft: #2455df14;
   --link: #1d4ed8;
   --status-warning: #a14b08;
+  --status-warn: var(--status-warning);
   --status-critical: #c92626;
+  --status-bad: var(--status-critical);
   --status-info: #087562;
   /* What an AI made (a generated draft's badge, a suggestion's edge, the
      assistant's mark): a fuchsia, a hue no status colour and no look's info

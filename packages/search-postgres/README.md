@@ -35,7 +35,9 @@ const mistri = createHandler({
   config: './mistri.json',
   basePath: '/desk',
   publicOrigin: 'https://example.com',
-  search: postgresSearch([{ name: 'pgsearch', url: '${DATABASE_URL}' }]),
+  // Set `schema: 'mistri_search'` when sharing a Tenant App's DATABASE_URL:
+  // Mistri reserves `mistri_search` so tenant ownership attestation ignores it.
+  search: postgresSearch([{ name: 'pgsearch', url: '${DATABASE_URL}', schema: 'mistri_search' }]),
 });
 ```
 

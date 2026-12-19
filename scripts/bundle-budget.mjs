@@ -240,9 +240,10 @@ export function localeSizes(client = CLIENTS.mistri) {
    `ToneMark`, `CountedLabel`, `LinkEndedCard`, `GhostTrigger`, `ScopeChoice`): views measured 421,900 / 46,900;
    set ~3% above. First-paint, embed, charts, and primitives targets held.
    Raised for 1.13.0 `@mistriwork/ui` primitives (`CopyField`, `StatCard`/`KpiStrip`, `Stepper`, `FileDropzone`,
-   calendar/toast/timeline/skeleton polish): primitives measured 230.8 KB raw / 26.5 KB br; brotli ceiling set ~2.5% above. */
+   calendar/toast/timeline/skeleton polish): primitives measured 230.8 KB raw / 26.5 KB br; brotli ceiling set ~2.5% above.
+   Lowered charts style for 1.16.2 budget audit: measured 27.6 KB raw / 4.5 KB br (>5% under 31.4 KB / 4.9 KB); set ~3% above. */
 export const ON_DEMAND_STYLE_BUDGET = {
-  charts: { raw: 32_200, br: 5_030 },
+  charts: { raw: 29_200, br: 4_750 },
   primitives: { raw: 238_000, br: 27_800 },
   views: { raw: 434_500, br: 48_300 },
 };

@@ -493,6 +493,19 @@ export async function createTenantCustomDomainHostBridge(
       const store = currentStore();
       return Boolean(store?.resolveTenantByHost(host));
     },
+    /** Resolve a verified custom domain hostname to `{ tenantId, host, verified: true }`, or `null`. */
+    async resolveDomain(host: string): Promise<Readonly<{ tenantId: string; host: string; verified: true }> | null> {
+      const normalized = normalizeCustomHostHeader(host);
+      if (!normalized) return null;
+      const store = currentStore();
+      if (!store) return null;
+      let tenantId = store.resolveTenantByHost(normalized);
+      if (!tenantId && store.sync) {
+        await store.sync();
+        tenantId = store.resolveTenantByHost(normalized);
+      }
+      return tenantId ? Object.freeze({ tenantId, host: normalized, verified: true as const }) : null;
+    },
     /** Primary verified custom domain for `tenantId`, for capability and intake links. */
     primaryDomain(tenantId: string): string | undefined {
       return currentStore()?.primaryDomainForTenant(tenantId);

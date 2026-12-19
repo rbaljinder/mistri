@@ -155,12 +155,20 @@ export async function runMssqlRemove(schema: DatabaseSchema, request: DeleteRequ
   return { affected: res.rows.length, sql: { text: sql, params: keyWhere.params } };
 }
 
+interface MssqlTransactionLifecycle {
+  begin(): Promise<void>;
+  commit(): Promise<void>;
+  rollback(): Promise<void>;
+}
+
 export async function executeMssqlTransaction<T>(
   schema: DatabaseSchema,
   exec: MssqlWriteExec,
   run: (tx: WriteTransaction) => Promise<T>,
+  lifecycle?: MssqlTransactionLifecycle,
 ): Promise<T> {
-  await exec('BEGIN TRANSACTION');
+  if (lifecycle) await lifecycle.begin();
+  else await exec('BEGIN TRANSACTION');
   let finished = false;
   const tx: WriteTransaction = {
     insert: (req) => runMssqlInsert(schema, req, exec),
@@ -195,13 +203,15 @@ export async function executeMssqlTransaction<T>(
   };
   try {
     const result = await run(tx);
-    await exec('COMMIT TRANSACTION');
+    if (lifecycle) await lifecycle.commit();
+    else await exec('COMMIT TRANSACTION');
     finished = true;
     return result;
   } catch (error) {
     if (!finished) {
       try {
-        await exec('ROLLBACK TRANSACTION');
+        if (lifecycle) await lifecycle.rollback();
+        else await exec('ROLLBACK TRANSACTION');
       } catch {
         /* Ignore rollback failure on dead socket. */
       }

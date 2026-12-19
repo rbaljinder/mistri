@@ -260,3 +260,18 @@ All 180 warm requests returned HTTP 200 and HIT with zero measured database
 trips. The linked CSS and JS measured 74.6 KiB and 243.3 KiB respectively
 after Brotli compression. These sequential samples describe this machine
 and fixture. Use the load harness above to measure concurrent traffic.
+
+### Foundry 1.16.2 measurement
+
+On 19 December 2026, `node scripts/bench-web-platform.mjs --production --runs 20 --check`
+ran on Node 24.24.0 (Linux x64, loopback HTTP) against the built `v1.16.2`
+workspace (20 warm requests per route after cold start):
+
+| Route | Cold TTFB (ms) | Warm TTFB p50 / p95 (ms) | Warm completion p50 / p95 (ms) | Warm DB | Cache | HTML br |
+| --- | ---: | ---: | ---: | ---: | --- | ---: |
+| `/` | 541.1 | 1.8 / 4.7 | 1.8 / 4.8 | 0 | 20/20 HIT | 11.7 KB |
+| `/browse` | 17.0 | 1.5 / 2.6 | 1.6 / 2.7 | 0 | 20/20 HIT | 9.9 KB |
+| `/category/lighting` | 22.6 | 1.5 / 2.5 | 1.6 / 2.5 | 0 | 20/20 HIT | 10.7 KB |
+
+All 60 warm requests returned HTTP 200 and HIT with zero database round trips.
+Linked built assets measured 76.3 KB CSS and 243.5 KB JS after Brotli compression.

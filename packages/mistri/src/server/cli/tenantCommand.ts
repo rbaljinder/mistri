@@ -28,10 +28,10 @@ const TENANT_USAGE = `mistri tenant init [<tenant>...] [--app <dir>] --policy <f
        mistri tenant host verify <tenant> <host> --suite <suite.json> [--app <dir>] --policy <file>
        mistri tenant host remove <host> [--suite <suite.json>] [--app <dir>] --policy <file>
        mistri tenant host primary <tenant> <host> [--app <dir>] --policy <file>
-       mistri tenant grant <email> --roles <role,...> [--tenant <id>] [--name <name>] [--days <n>] [--store <path|url>]
+       mistri tenant grant <email> --roles <role,...> [--tenant <id>] [--name <name>] [--days <n>] [--store <path|url>] [--json]
                  [--app <dir>] --policy <file>
-       mistri tenant grant --account <email>... [--tenant <id>...] --roles <role,...> [--days <n>] [--store <path|url>] [--app <dir>] --policy <file>
-       mistri tenant grant --from <file.csv> [--days <n>] [--store <path|url>] [--app <dir>] --policy <file>
+       mistri tenant grant --account <email>... [--tenant <id>...] --roles <role,...> [--days <n>] [--store <path|url>] [--json] [--app <dir>] --policy <file>
+       mistri tenant grant --from <file.csv> [--days <n>] [--store <path|url>] [--json] [--app <dir>] --policy <file>
        mistri tenant brand <tenant> [--name <name>] [--preset <theme>] [--file <branding.json>]
                  [--app <dir>] --policy <file>
        mistri tenant clone <source> <sandbox> [--app <dir>] --policy <file> [--samples]
@@ -264,7 +264,8 @@ export async function runTenantCommand(
     if (flags[flag] !== undefined && (command !== 'verify-archive' || !flags[flag].trim()))
       return fail(flag + ' needs a non-empty value for verify-archive.');
   }
-  if (json && command !== 'export' && command !== 'verify-archive') return fail('--json is for export and verify-archive.');
+  if (json && command !== 'grant' && command !== 'export' && command !== 'verify-archive')
+    return fail('--json is for grant, export and verify-archive.');
   if (flags['--out'] !== undefined && command !== 'export') return fail(`--out is export's.\n${TENANT_USAGE}`);
   if (flags['--sign-key-env'] !== undefined && command !== 'export' && command !== 'verify-archive')
     return fail(`--sign-key-env is export's and verify-archive's.\n${TENANT_USAGE}`);
@@ -690,14 +691,27 @@ export async function runTenantCommand(
             pending = [...still, ...pending.slice(batch.length)];
           }
         }
-        for (const [address] of found) {
-          write(madeNow.has(address) ? `${address}: an account was made in ${kept}.` : `${address}: the account in ${kept}.`);
+        if (!json) {
+          for (const [address] of found) {
+            write(madeNow.has(address) ? `${address}: an account was made in ${kept}.` : `${address}: the account in ${kept}.`);
+          }
         }
         const validUntil = Date.now() + days * 86_400_000;
         const until = new Date(validUntil).toISOString().slice(0, 10);
         // One transaction per tenant (the platform realm is one more): a tenant is granted whole or not at all.
         const groups = new Map<string | null, GrantRow[]>();
         for (const row of plan) groups.set(row.tenant, [...(groups.get(row.tenant) ?? []), row]);
+        const jsonGrants: Array<{
+          accountId: string;
+          email: string;
+          created: boolean;
+          tenantId: string | null;
+          membershipId: string | null;
+          status: 'granted' | 'held';
+          roles: readonly string[];
+          receiptId: string | null;
+          validUntil: string;
+        }> = [];
         for (const [tenantId, rows] of groups) {
           const label = tenantId ?? 'the platform realm';
           const byAccount = new Map(rows.map((row) => [found.get(row.account)!, row]));
@@ -723,12 +737,47 @@ export async function runTenantCommand(
               );
             throw error;
           }
-          for (const grant of done.granted)
-            write(
-              `${byAccount.get(grant.accountId)!.account}: ${byAccount.get(grant.accountId)!.roles.join(', ')} of ${label} until ${until}. Receipt ${grant.receiptId}.`,
-            );
-          for (const held of done.held) write(`${byAccount.get(held)!.account}: already holds a membership of ${label}, left as it is.`);
-          if (plan.length > 1) write(`${label}: granted ${done.granted.length}, already held ${done.held.length}.`);
+          for (const grant of done.granted) {
+            const row = byAccount.get(grant.accountId)!;
+            if (json) {
+              jsonGrants.push({
+                accountId: grant.accountId,
+                email: row.account,
+                created: madeNow.has(row.account),
+                tenantId,
+                membershipId: grant.membershipId,
+                status: 'granted',
+                roles: row.roles,
+                receiptId: grant.receiptId,
+                validUntil: until,
+              });
+            } else {
+              write(`${row.account}: ${row.roles.join(', ')} of ${label} until ${until}. Receipt ${grant.receiptId}.`);
+            }
+          }
+          for (const held of done.held) {
+            const row = byAccount.get(held)!;
+            if (json) {
+              jsonGrants.push({
+                accountId: held,
+                email: row.account,
+                created: madeNow.has(row.account),
+                tenantId,
+                membershipId: null,
+                status: 'held',
+                roles: row.roles,
+                receiptId: null,
+                validUntil: until,
+              });
+            } else {
+              write(`${row.account}: already holds a membership of ${label}, left as it is.`);
+            }
+          }
+          if (!json && plan.length > 1) write(`${label}: granted ${done.granted.length}, already held ${done.held.length}.`);
+        }
+        if (json) {
+          const payload = jsonGrants.length === 1 ? { ...jsonGrants[0], grants: jsonGrants } : { grants: jsonGrants };
+          write(JSON.stringify(payload, null, 2));
         }
         return 0;
       } catch (error) {

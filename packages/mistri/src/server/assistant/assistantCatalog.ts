@@ -106,7 +106,9 @@ function catalogOf(
     const run = assistant?.tools.includes('run') ?? true;
     if (run && source.mayNew(name) && !excluded.has(`${name}.new`)) verbs.push({ resource: name, id: 'new', label: 'New', kind: 'new' });
     for (const action of resource.actions ?? []) {
-      if (!run || excluded.has(`${name}.${action.id}`) || !source.mayAction(name, action)) continue;
+      const cmd = commandId(action.command);
+      if (!run || excluded.has(`${name}.${action.id}`) || (cmd !== undefined && excluded.has(cmd)) || !source.mayAction(name, action))
+        continue;
       verbs.push({ resource: name, id: action.id, label: action.label, kind: action.command ? 'command' : 'set' });
     }
     return { name, label: views.find((view) => view.table === name)?.label ?? humane(name), verbs };

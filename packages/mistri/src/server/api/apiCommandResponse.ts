@@ -98,9 +98,19 @@ export function apiCommandProblemStatuses(): number[] {
 
 /** Answered before the owner has the request, so it carries no outcome: a
  * refusal here says nothing about an earlier request under the same key. */
-export function apiTransportProblem(code: keyof typeof TRANSPORT) {
+export function apiTransportProblem(code: keyof typeof TRANSPORT, diagnostic?: Readonly<{ field?: string; detail?: string }>) {
   const [status, title] = TRANSPORT[code];
-  return Object.freeze({ status, value: Object.freeze({ type: `urn:mistri:problem:${code}`, title, status, code }) });
+  return Object.freeze({
+    status,
+    value: Object.freeze({
+      type: `urn:mistri:problem:${code}`,
+      title,
+      status,
+      code,
+      ...(diagnostic?.field ? { field: diagnostic.field } : {}),
+      ...(diagnostic?.detail ? { detail: diagnostic.detail } : {}),
+    }),
+  });
 }
 
 const refuse = (): never => {

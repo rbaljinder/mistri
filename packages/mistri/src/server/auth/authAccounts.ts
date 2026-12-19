@@ -62,7 +62,10 @@ type NativeAccountMaker =
 /** Why an account was not made. `exists` is only ever said to a caller that
  * is entitled to know the address has an account (see the module comment). */
 export class NativeAccountRefusal extends Error {
-  constructor(readonly reason: 'invalid' | 'exists' | 'unavailable') {
+  constructor(
+    readonly reason: 'invalid' | 'exists' | 'unavailable',
+    readonly causeDetail?: string,
+  ) {
     super(
       reason === 'invalid'
         ? 'The account details are not valid: an email address, a name of 1 to 120 characters and a password of 8 to 128.'
@@ -315,11 +318,21 @@ export async function createNativeAccount(runtime: AppAuthRuntime, input: Native
     });
   } catch (error) {
     if (error instanceof NativeAccountRefusal) throw error;
-    // Better Auth's own words, matched and dropped: they never reach a caller.
+    // Better Auth's own words never appear on public refusal messages; only a scrubbed structural cause is kept for operator diagnostics.
     const message = error instanceof Error ? error.message : '';
     if (/already exists/i.test(message)) throw new NativeAccountRefusal('exists');
     if (/invalid email/i.test(message)) throw new NativeAccountRefusal('invalid');
-    throw new NativeAccountRefusal('unavailable');
+    const cause = (error as { cause?: unknown; code?: unknown } | null)?.cause ?? error;
+    const pgCode = typeof (cause as { code?: unknown } | null)?.code === 'string' ? (cause as { code: string }).code : undefined;
+    const rawDetail = cause instanceof Error ? cause.message : message;
+    const scrubbed = rawDetail
+      .split(/\r?\n/, 1)[0]
+      .replaceAll(account.password, '[redacted]')
+      .replace(/postgres(?:ql)?:\/\/\S+/gi, '[url]')
+      .trim()
+      .slice(0, 160);
+    const detail = [pgCode ? `code ${pgCode}` : '', scrubbed].filter(Boolean).join(': ') || undefined;
+    throw new NativeAccountRefusal('unavailable', detail);
   }
 }
 

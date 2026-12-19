@@ -23,6 +23,7 @@ import { serializeApiReadResult } from './apiReadResult.js';
 import { createApiCursorReadView } from './apiCursorReadView.js';
 import { chosenAskOf, resolveApiChosen } from './apiChosen.js';
 import { ApiReadFailure, type ApiReadFailureCode } from './apiReadFailure.js';
+import { ApiListParamError } from './apiListParams.js';
 import { ApiTokenStoreUnavailable } from '../auth/apiTokenStoreFailure.js';
 import { renderApiReadOpenApi } from './apiReadOpenApi.js';
 import { resolveAutoApi } from './apiAutoExposure.js';
@@ -495,6 +496,7 @@ export async function createSqliteApiReadOwner(
           return buffer(credential, before, serialized.status, serialized.body, signal);
         } catch (error) {
           if (error instanceof ApiReadFailure) throw error;
+          if (error instanceof ApiListParamError && error.detail) throw new ApiReadFailure('invalid_request', error.detail, error.field);
           return refuse(storeDown(error) ? 'temporarily_unavailable' : failure);
         } finally {
           for (const release of releases.reverse()) release();

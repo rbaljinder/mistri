@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { planCapabilities, renderPlan } from '../capabilities.js';
 
 const USAGE = `mistri plan [<request>] [--app <dir>] [--json]
-Find built-in features for a request, or omit the request to list the catalog (Preview).
+Find built-in features for a request, or omit the request to list the catalog.
 Only use --app on trusted projects. It loads the App and its commands to report declarations.
 Example: mistri plan "staff login and password resets" --json`;
 

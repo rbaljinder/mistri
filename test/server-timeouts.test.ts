@@ -23,7 +23,7 @@ test('every server tablewalk creates applies them and sets none of its own', () 
   for (const file of [
     'packages/engine/src/server/http/serverCore.ts',
     'packages/mistri/src/server/tenant/tenantHttp.ts',
-    'packages/mistri/src/server/tenant/tenantAuthenticatedHttp.ts',
+    'packages/mistri/src/server/tenant/tenantAuthHttpLifecycle.ts',
   ]) {
     const text = readFileSync(file, 'utf8');
     assert.match(text, /applyServerTimeouts\(server\)/, file);

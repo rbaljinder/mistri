@@ -1,6 +1,3 @@
-import { startTenantWarmup } from './tenantWarmup.js';
-import { pausedTenantWriters } from './tenantWriterHealth.js';
-import { DEFAULT_SHUTDOWN_TIMINGS } from '@mistriwork/engine/server/cli/args.js';
 import { dirname } from 'node:path';
 import { namedTenants } from './tenantNames.js';
 import { createTenantBrandingService, BRANDING_LOGO_PATH } from './tenantBranding.js';
@@ -13,28 +10,16 @@ import {
   EXPERIMENT_VISITOR_PATH,
   EXPERIMENT_FORM_HEADER,
 } from '../../shared/appFlagValues.js';
-import { applyServerTimeouts } from '@mistriwork/engine/server/serverTimeouts.js';
-import { platformRequests, routedPath, servedApp } from '@mistriwork/engine/server/http/traceRequest.js';
-import { routeAddress } from '@mistriwork/engine/server/http/serverCore.js';
 import { arrivedUrls } from '@mistriwork/engine/server/http/context.js';
 import { NO_MOUNT, outward, type AddressMount } from '@mistriwork/engine/shared/mount.js';
-import { probe } from '@mistriwork/engine/server/http/probes.js';
-import { embedBoot } from '../embed/boot.js';
-import { observerRoute } from '../observe/mount.js';
-import type { TestControl } from '../http/testControl.js';
 import type { TenantDomainsService } from '../http/customDomains.js';
-import { signInOf } from '../../shared/app.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { isDeepStrictEqual } from 'node:util';
 import { isPromise } from 'node:util/types';
-import { LOADED_APP_KEYS, type LoadedApp } from '../app/apps.js';
 import {
   authHoldsOwnProof,
-  captureAppAuthRuntime,
   captureNativeDisplayName,
   captureHostSignIn,
   captureNativeSignInAge,
-  signInInfo,
   type AppAuthRuntime,
   type VerifiedSessionInstance,
 } from '../auth/auth.js';
@@ -43,25 +28,13 @@ import { hostSignInPath } from '../auth/hostHandoff.js';
 import { createTenantHostSignIn } from './tenantHostSignIn.js';
 import { nativeAccountEmailOf, nativeAccountProfileOf, nativeAccountProfilesOf } from '../auth/authAccounts.js';
 import { tenantTeamService } from './tenantTeamRoute.js';
-import { doorRefusal, writes, type Bound, type ProxyRange } from '@mistriwork/engine/server/http/trust.js';
+import { doorRefusal, writes, type Bound } from '@mistriwork/engine/server/http/trust.js';
 import { frontDoor } from '@mistriwork/engine/server/http/frontDoor.js';
 import { embedDoor } from '../embed/crossOrigin.js';
 import { TENANT_HTTP_HEADERS as headers } from '../../shared/tenantContext.js';
-import {
-  captureTenantData,
-  databaseUnanswered,
-  denyTenant,
-  tenantIdentifier,
-  tenantOptions,
-  tenantRecord,
-} from '@mistriwork/engine/server/evidence.js';
+import { captureTenantData, databaseUnanswered, denyTenant, tenantRecord } from '@mistriwork/engine/server/evidence.js';
 import { poolBusyRetryAfterSeconds } from '@mistriwork/engine/adapters/poolMetrics.js';
-import {
-  captureTenantAdministrationEnrollment,
-  captureTenantEnrollment,
-  createTenantEnrollment,
-  type TenantEnrollmentOptions,
-} from './tenantEnrollment.js';
+import { captureTenantAdministrationEnrollment, captureTenantEnrollment, createTenantEnrollment } from './tenantEnrollment.js';
 import { openTenantAdministration, type TenantAdministration } from './tenantAdministration.js';
 import { tenantClonePlan } from './tenantClonePlan.js';
 import { openTenantSupport, type TenantSupport } from './tenantSupportOperations.js';
@@ -76,10 +49,9 @@ import { INVITATION_HTTP_HEADER } from '../../shared/tenantInvitations.js';
 import { createTenantInvitationHttp, isTenantInvitationHttpRequest } from './tenantInvitationHttp.js';
 import { preferencesAt } from '../app/appPreferences.js';
 import { tenantPreferences } from './tenantPreferences.js';
-import { createTenantHttpServer, tenantHttpBinding, tenantHttpHeader } from './tenantHttp.js';
+import { createTenantHttpServer, tenantHttpHeader } from './tenantHttp.js';
 import { readRouteOf, withReadRoute } from '../readAudit.js';
 import type { PageLoader } from '../commands/pageLoaders.js';
-import { challengesOf, namedChallenge } from '../commands/challenges.js';
 import { openTenantInboundHost, openTenantJobHost, tenantDecisionProviders, type TenantJobHost } from './tenantJobs.js';
 import { tenantServiceActor } from './tenantServiceActor.js';
 import type { TenantMail } from './tenantMail.js';
@@ -99,11 +71,9 @@ import { LINK_PATH, linkDoor, type LinkStep } from '../links/linkDoor.js';
 import { servesLinks } from '../links/linkLookup.js';
 import { tenantPublicLinks, withPublicUrls } from '../links/publicLink.js';
 import { openTenantSearch, type TenantSearch } from './tenantSearch.js';
-import { answerOAuthWellKnown, bindOAuthTenancy } from '../auth/oauthResource.js';
-import { claimsApiNamespace } from '../api/apiHttpAdmission.js';
+import { bindOAuthTenancy } from '../auth/oauthResource.js';
 import { SHARE_CARD_PATH } from '../http/shareCard.js';
-import { captureCompiledComponents } from '../app/componentCapture.js';
-import { attachDevClient, closeDevClientHmr, SOURCE_CLIENT, retireDevClient } from '@mistriwork/engine/server/devclient.js';
+import { attachDevClient, closeDevClientHmr, retireDevClient } from '@mistriwork/engine/server/devclient.js';
 import { endAdmissionSession, noteAdmissionSession } from './tenantAdmissionCache.js';
 import { admitAs } from '@mistriwork/engine/adapters/poolAdmission.js';
 import { getTenantHostIntent, type TenantHostIntent } from '../http/tenantHosts.js';
@@ -114,7 +84,6 @@ import { tenantFilesSweep } from './tenantFilesSweep.js';
 import type { TenantLook } from './tenantLook.js';
 import { isPublicReadRequest } from '../../shared/tenantPublicReads.js';
 import { emailOf } from '../serviceConnections.js';
-import { timeRequests } from '@mistriwork/engine/adapters/telemetry/serverTiming.js';
 import { notifyTenantLiveChanges } from './tenantLiveNotify.js';
 import type { LiveChangeNotification } from '../live/liveStore.js';
 import type { CacheStore } from '@mistriwork/engine/adapters/cache/cacheStore.js';
@@ -141,6 +110,7 @@ import { createTenantAuthPublicHandlers } from './tenantAuthHttpPublic.js';
 import { createTenantReadAuditService, openTenantAuthOutbound, openTenantAuthPrimaryMail } from './tenantAuthHttpServices.js';
 import { createTenantAuthShell, resolveVisitorComponents } from './tenantAuthHttpShell.js';
 import { createTenantAuthWebhooksAndBilling } from './tenantAuthHttpWebhooks.js';
+import { attachTenantAuthPlatformRoutes, parseTenantAuthenticatedOptions } from './tenantAuthHttpLifecycle.js';
 import {
   AuthRequestRefusal,
   createWhoamiAnswer,
@@ -228,136 +198,24 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
     ];
   }
   try {
-    const raw = tenantOptions(options, [
-      'loaded',
-      'auth',
-      'enrollment',
-      'bound',
-      'browser',
-      'api',
-      'mount',
-      'sourceClient',
-      'registry',
-      'publicURL',
-      'hosts',
-      'primaryHost',
-      'hostIntent',
-      'platformHost',
-      'suiteBase',
-      'domains',
-      'testControl',
-      'trustedProxies',
-      'shutdown',
-      'jobsMode',
-      'acceptHost',
-      'webhooks',
-      'quotas',
-      'quotaCache',
-      'quotaMeter',
-      'usedStorageBytes',
-      'billing',
-      'customDomains',
-      'usage',
-      'auditLog',
-      'sso',
-      'export',
-      'knowledge',
-    ]);
-    if (raw.jobsMode !== undefined && raw.jobsMode !== 'auto' && raw.jobsMode !== 'manual' && raw.jobsMode !== 'disabled')
-      return denyTenant();
-    const jobsMode = raw.jobsMode as 'auto' | 'manual' | 'disabled' | undefined;
-    if (raw.acceptHost !== undefined && typeof raw.acceptHost !== 'function') return denyTenant();
-    const acceptHost = raw.acceptHost as ((req: IncomingMessage) => boolean) | undefined;
-    let shutdown = DEFAULT_SHUTDOWN_TIMINGS as { readonly drainMs: number; readonly graceMs: number };
-    if (raw.shutdown !== undefined) {
-      const timings = tenantOptions(raw.shutdown, ['drainMs', 'graceMs']);
-      if (
-        typeof timings.drainMs !== 'number' ||
-        !Number.isFinite(timings.drainMs) ||
-        timings.drainMs < 0 ||
-        typeof timings.graceMs !== 'number' ||
-        !Number.isFinite(timings.graceMs) ||
-        timings.graceMs <= 0
-      )
-        return denyTenant();
-      shutdown = Object.freeze({ drainMs: timings.drainMs, graceMs: timings.graceMs });
-    }
-    if (raw.trustedProxies !== undefined && !Array.isArray(raw.trustedProxies)) return denyTenant();
-    if (Object.hasOwn(raw, 'testControl') && typeof (raw.testControl as TestControl | undefined)?.handle !== 'function')
-      return denyTenant();
-    const testControl = raw.testControl as TestControl | undefined;
-    if (Object.hasOwn(raw, 'browser') && raw.browser !== true) return denyTenant();
-    if (Object.hasOwn(raw, 'sourceClient') && raw.sourceClient !== false) return denyTenant();
-    const browser = raw.browser === true;
-    const sourceClient = browser && SOURCE_CLIENT && raw.sourceClient !== false;
-    // `build` is admitted because a tenant App served from a `mistri build`
-    // output carries it (apps.ts) — production is exactly the case a tenant
-    // App is built for, and leaving it off this list refused every built
-    // tenant deployment with a message that named nothing. `components` is
-    // the App's compiled custom components (appComponents.ts): code served
-    // to a signed-in reader, never a row.
-    // Handlers belong to enrollment, not to the browser/auth metadata snapshot.
-    const metadata = tenantOptions(raw.loaded, LOADED_APP_KEYS);
-    /* A page's loaders are code beside the commands, so they are not data to capture: they are handed to the
-       data server as they are, which holds each one by its own check (tenantHttp.ts capturedLoaders). */
-    const pageLoaders = metadata.loaders;
-    /* The App's human checks are code too: held apart, each one defineChallenges made, and the one `auth.challenge`
-       names asked by every tenant's public doors (tenantPublicHttp.ts). One check for the App — its secret is the
-       deployment's, in the verifier — never a tenant's, and never in anything a tenant or a visitor is sent. */
-    const challenges = metadata.challenges === undefined ? undefined : challengesOf({ challenges: metadata.challenges }, 'commands');
-    const compiledComponents = captureCompiledComponents(metadata.components);
-    const capturedLoaded = captureTenantData({
-      ...metadata,
-      commands: undefined,
-      loaders: undefined,
-      challenges: undefined,
-      routes: undefined,
-      middleware: undefined,
-      components: undefined,
-    }) as unknown as LoadedApp;
-    const loaded: LoadedApp = compiledComponents ? Object.freeze({ ...capturedLoaded, components: compiledComponents }) : capturedLoaded;
-    tenantIdentifier(loaded.path, 32768);
-    tenantRecord(loaded.app);
-    const challenge = namedChallenge(loaded.app.auth?.challenge, challenges, loaded.path);
-    if (!Array.isArray(loaded.pages)) return denyTenant();
-    const auth = captureAppAuthRuntime(raw.auth as AppAuthRuntime);
-    if (loaded.app.id !== auth.appId || !isDeepStrictEqual(signInOf(loaded.app.auth), signInOf(auth.spec))) return denyTenant();
-    const originalBinding = tenantHttpBinding(raw.bound);
-    const baseBound = originalBinding();
-    const allowsWithCustomDomains = (host: string) =>
-      Boolean(originalBinding().allowsHost?.(host)) || Boolean(customDomainBridge?.allowsHost(host));
-    const dataBound: Bound = { ...baseBound, allowsHost: allowsWithCustomDomains };
-    /* The public doors' boundary: the host's, with the proxies whose forwarded address names a visitor, as the App API's
-       is given its own (`api.trustedProxies`); the tenant binding itself takes none. */
-    const publicBound: Bound = {
-      ...baseBound,
-      allowsHost: allowsWithCustomDomains,
-      ...((raw.trustedProxies as readonly ProxyRange[] | undefined)?.length
-        ? { trustedProxies: captureTenantData(raw.trustedProxies) as readonly ProxyRange[] }
-        : {}),
-    };
-    const binding = (): Bound => {
-      const live = originalBinding();
-      if (dataBound.port !== live.port) dataBound.port = live.port;
-      if (publicBound.port !== live.port) publicBound.port = live.port;
-      return Object.freeze({ ...live, allowsHost: allowsWithCustomDomains });
-    };
-    // `platformSources` travels with the source it belongs to: an App that
-    // declares one is refused without it (tenantEnrollment's capture).
-    const input = tenantOptions(raw.enrollment, [
-      'policy',
-      'source',
-      'platformSources',
-      'deployment',
-      'roles',
-      'maxLifetimeMs',
-      'commands',
-      'jobs',
-      'now',
-      'supportAuditKey',
-    ]) as unknown as Omit<TenantEnrollmentOptions<IncomingMessage>, 'app' | 'pages' | 'verifySession'>;
-    auth.assertCurrent();
-    const signIn = captureTenantData(signInInfo(raw.auth as AppAuthRuntime, loaded.app.name));
+    const {
+      raw,
+      jobsMode,
+      acceptHost,
+      shutdown,
+      testControl,
+      browser,
+      sourceClient,
+      pageLoaders,
+      loaded,
+      challenge,
+      auth,
+      dataBound,
+      publicBound,
+      binding,
+      input,
+      signIn,
+    } = parseTenantAuthenticatedOptions(options, () => customDomainBridge);
     // Reserve before acquisition yields: two successful hosts must not each
     // believe they can close the same native store beneath the other's work.
     if (ownedAuth.has(raw.auth as AppAuthRuntime)) return denyTenant();
@@ -1433,59 +1291,22 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
     /* Every address read through the mount first, as createApp reads it
        (http/server.ts): the base path off `req.url`, which every route below
        reads, and the page's inside address kept for the shell. */
-    /* Warm the shared connection pool and catalog attestation on boot (bounded so /readyz stays O(1) at 1,000+ tenants). */
-    const warmup = startTenantWarmup(captureTenantEnrollment(enrollment).services.reader, { maxTenants: 8 });
-    stopWarmup = () => warmup.stop();
-    platformRequests(server, (req, res) => {
-      let url: URL;
-      try {
-        url = new URL(req.url ?? '/', 'http://localhost');
-      } catch {
-        return false;
-      }
-      acceptHost?.(req);
-      customDomainBridge?.acceptSync(req);
-      /* The OAuth documents a client discovers the API's authorization server by (auth/oauthResource.ts), read
-         before the base path as the App server reads them (http/server.ts). Only where the API is served. */
-      if (api && answerOAuthWellKnown(raw.auth, req, res, url.pathname)) {
-        routedPath(req, url.pathname);
-        return true;
-      }
-      if (api && apiBase !== mount.base) {
-        const stripped = apiBase
-          ? url.pathname === apiBase || url.pathname.startsWith(`${apiBase}/`)
-            ? url.pathname.slice(apiBase.length) || '/'
-            : undefined
-          : url.pathname;
-        if (stripped !== undefined && claimsApiNamespace(stripped)) {
-          if (apiBase) {
-            arrivedUrls.set(req, req.url ?? '/');
-            const rawUrl = req.url ?? '/';
-            req.url = rawUrl.startsWith(apiBase) ? rawUrl.slice(apiBase.length) || '/' : stripped + url.search;
-          }
-          separateApiReq.add(req);
-          routedPath(req, stripped);
-          servedApp(req, loaded.app.id);
-          return false;
-        }
-      }
-      if (!routeAddress(req, res, url, mount)) {
-        routedPath(req, undefined);
-        return true;
-      }
-      routedPath(req, url.pathname);
-      servedApp(req, loaded.app.id);
-      insidePaths.set(req, url.pathname);
-      /* Bare whatever it is asked: the tenant host carries no first answers, and its shell asks for itself. */
-      return (
-        probe(req, res, url.pathname, () => (draining || retired || pausedTenantWriters().length > 0 ? false : warmup.answer())) ||
-        embedBoot(req, res, url.pathname, { origins: auth.embed?.origins }) ||
-        observerRoute(req, res, url, mount)
-      );
+    const warmup = attachTenantAuthPlatformRoutes({
+      server,
+      reader: captureTenantEnrollment(enrollment).services.reader,
+      appId: loaded.app.id,
+      rawAuth: raw.auth,
+      embedOrigins: auth.embed?.origins,
+      mount,
+      hasApi: Boolean(api),
+      apiBase,
+      acceptHost,
+      customDomainBridge,
+      separateApiReq,
+      insidePaths,
+      isUnavailable: () => draining || retired,
     });
-    /* Outermost, so a request's timing covers every listener above (serverTiming.ts); nothing when off. */
-    timeRequests(server);
-    applyServerTimeouts(server);
+    stopWarmup = () => warmup.stop();
     const { drainMs, graceMs } = shutdown;
     // The API first: nothing may answer a bearer once the deployment begins to drain.
     // The job host too: no attempt starts once it does, and one running is waited for.
@@ -1544,6 +1365,17 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
       readAudit: readAudit.read,
       /* The suite router's host refresh: a plain read on the running reader, never a maintenance transaction. */
       readHosts: enrollment.deployment.readHosts,
+      /** Read-only host lookup for hybrid host servers (`handler.resolveCustomDomain(host)`). */
+      resolveCustomDomain: async (host: string): Promise<Readonly<{ tenantId: string; host: string; verified: boolean }> | null> => {
+        if (retired || typeof host !== 'string' || !host.trim()) return null;
+        const fromStore = await customDomainBridge?.resolveDomain(host);
+        if (fromStore) return fromStore;
+        const normalized = host.trim().toLowerCase().replace(/:\d+$/, '').replace(/\.+$/, '');
+        if (!normalized) return null;
+        const rows = await enrollment!.deployment.readHosts();
+        const found = rows.find((row) => row.host.toLowerCase() === normalized && row.status === 'live');
+        return found ? Object.freeze({ tenantId: found.tenantId, host: found.host, verified: true }) : null;
+      },
       /** Out-of-band live sync notification for external writes (`handler.notifyChange`). */
       notifyChange: (changes: readonly LiveChangeNotification[]) => notifyTenantLiveChanges(loaded.app, captured.ownership, changes),
       /** Wear a look a save changed in place (tenantLook.ts): the next page and payload are dressed in it. */

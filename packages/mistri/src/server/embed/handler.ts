@@ -140,12 +140,17 @@ export interface Handler {
   runJob(
     name: string,
     options?: { tenantId?: string; timeoutMs?: number },
-  ): Promise<Readonly<{ state: string; code: string | null; ran?: number }>>;
+  ): Promise<Readonly<{ state: string; code: string | null; ran?: number; error?: string }>>;
   /**
    * Notify active `/api/live` SSE subscribers of an out-of-band database write (such as external SQL,
    * webhook handlers, or host-app ORM writes). Cleanly no-ops if live sync is disabled or unprovisioned.
    */
   notifyChange(change: LiveChangeNotification | readonly LiveChangeNotification[]): Promise<void>;
+  /**
+   * Resolve a verified tenant custom domain (from `domainsForm()` or `mistri tenant host`) to its
+   * `{ tenantId, host, verified }`, or `null` when unknown, unverified, or not a tenant App.
+   */
+  resolveCustomDomain(host: string): Promise<Readonly<{ tenantId: string; host: string; verified: boolean }> | null>;
   /** Settles when the Apps, sign-in and pools are loaded. Requests before it wait; past ten seconds they are answered 503 with Retry-After. */
   readonly ready: Promise<void>;
   /** Stops the jobs, drains what is in flight and closes the pools and sign-in stores. Requests after it are answered 503. */
@@ -607,6 +612,12 @@ export function createHandler(options: HandlerOptions): Handler {
       await ready;
       if (closing || !served?.notifyChange) return;
       return withServerSettings(settings!, () => served!.notifyChange!(list));
+    },
+    async resolveCustomDomain(host) {
+      if (closing) return null;
+      await ready;
+      if (closing || !served?.resolveCustomDomain) return null;
+      return withServerSettings(settings!, () => served!.resolveCustomDomain!(host));
     },
     ready,
     close() {

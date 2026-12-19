@@ -450,13 +450,19 @@ for (const engine of ['sqlite', 'postgres'] as const) {
       });
       const reads = await readOwner(f, engine, 'number');
       const token = await f.issue('reader', ['reader']);
-      const list = async (key: string) => json(await reads.list(token, 'list:sale', 'item_id.id=' + key)).items;
+      const list = async (key: string) => json(await reads.list(token, 'list:sale', 'sort=id&item_id.id=' + key)).items;
       assert.deepEqual(await list('1'), [{ id: 1, item_id: 1, 'item_id.id': 1, 'item_id.sku': 'LNT-01' }]);
       assert.deepEqual(await list('404'), []);
-      const counted = json(await reads.list(token, 'list:sale', 'item_id.id=2&fields=id&count=true'));
-      assert.deepEqual(counted.items, [{ id: 2 }]);
-      assert.equal(counted.count.value, 1);
-      for (const invalid of ['fields=item_id.qty', 'item_id.id=1,2', 'item_id.id=1..2', 'item_id.id[ne]=1'])
+      // Batched multi-key IN lookup resolves visible targets in one cross-source read and omits missing/invisible keys.
+      assert.deepEqual(await list('1,2,404'), [
+        { id: 1, item_id: 1, 'item_id.id': 1, 'item_id.sku': 'LNT-01' },
+        { id: 2, item_id: 2, 'item_id.id': 2, 'item_id.sku': 'STV-02' },
+      ]);
+      const counted = json(await reads.list(token, 'list:sale', 'sort=id&item_id.id=1,2&fields=id&count=true'));
+      assert.deepEqual(counted.items, [{ id: 1 }, { id: 2 }]);
+      assert.equal(counted.count.value, 2);
+      const tooMany = Array.from({ length: 51 }, (_, i) => i + 1).join(',');
+      for (const invalid of ['fields=item_id.qty', `item_id.id=${tooMany}`, 'item_id.id=1..2', 'item_id.id[ne]=1'])
         assert.ok('refused' in (await reads.list(token, 'list:sale', invalid)), invalid);
     },
   );

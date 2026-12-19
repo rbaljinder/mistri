@@ -44,9 +44,11 @@ export interface PostgresSearchConnectionConfig {
   url: string;
   /** Collections are `<prefix>_<app>_<resource>`, so deployments can share one database. Default `mistri`. */
   collectionPrefix?: string;
+  /** Optional Postgres schema to isolate index tables (e.g. `mistri_search`, which Tenant App ownership ignores). */
+  schema?: string;
 }
 
-const KEYS = ['name', 'url', 'collectionPrefix'];
+const KEYS = ['name', 'url', 'collectionPrefix', 'schema'];
 
 /** A connection entry, checked; `where` names it in a refusal. A config someone wrote is refused rather than half-read. */
 export function postgresSearchConnectionOf(entry: Record<string, unknown>, where: string): PostgresSearchConnectionConfig {
@@ -63,10 +65,14 @@ export function postgresSearchConnectionOf(entry: Record<string, unknown>, where
   ) {
     throw new Error(`${where} has a "collectionPrefix" that is not a name of letters, digits and underscores, starting with a letter.`);
   }
+  if (entry.schema !== undefined && (typeof entry.schema !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]{0,62}$/.test(entry.schema))) {
+    throw new Error(`${where} has a "schema" that is not a valid Postgres schema identifier.`);
+  }
   return {
     name: entry.name,
     url: entry.url,
     ...(typeof entry.collectionPrefix === 'string' ? { collectionPrefix: entry.collectionPrefix } : {}),
+    ...(typeof entry.schema === 'string' ? { schema: entry.schema } : {}),
   };
 }
 
@@ -79,7 +85,12 @@ export function postgresSearch(connections: readonly PostgresSearchConnectionCon
   const open = (connection: PostgresSearchConnectionConfig): PostgresTsvectorIndex => {
     const known = opened.get(connection.name);
     if (known) return known;
-    const index = new PostgresTsvectorIndex(expandEnvReferences(connection.url), connection.collectionPrefix ?? 'mistri');
+    const index = new PostgresTsvectorIndex(
+      expandEnvReferences(connection.url),
+      connection.collectionPrefix ?? 'mistri',
+      undefined,
+      connection.schema,
+    );
     opened.set(connection.name, index);
     return index;
   };

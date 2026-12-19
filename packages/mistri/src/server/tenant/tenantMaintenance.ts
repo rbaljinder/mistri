@@ -1260,8 +1260,9 @@ export async function createAppAccounts(
         // Refused before anything went out, and nothing made yet: nothing to look for.
         if (error instanceof NativeAccountRefusal && error.reason !== 'unavailable' && !ids.length)
           return refuse(`${input.email}: ${error.message}`);
+        const detail = error instanceof NativeAccountRefusal && error.causeDetail ? ` (${error.causeDetail})` : '';
         throw new TenantMaintenanceRefusal(
-          `${input.email} could not be confirmed as created; the ${ids.length} before it were. ` +
+          `${input.email} could not be confirmed as created; the ${ids.length} before it were.${detail} ` +
             'Look the addresses up before running this again.',
           'unknown',
         );
