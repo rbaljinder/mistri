@@ -1487,6 +1487,10 @@ export interface KanbanBoardProps {
     laneHeight?: 'bounded' | 'content';
     /** Arrange lanes vertically in narrow panels by default, or keep a horizontally scrollable row. */
     mobileLayout?: 'stack' | 'scroll';
+    /** Wrap lanes above the mobile breakpoint. Defaults to one scrollable row. */
+    laneLayout?: 'row' | 'wrap';
+    /** Minimum expanded lane width in CSS pixels when wrapping. Defaults to the card layout's floor. */
+    minLaneWidth?: number;
     formatMetric?: (sum: number, column: KanbanColumn) => string;
     renderCard?: (card: KanbanCard) => ReactNode;
     renderPriority?: (card: KanbanCard) => ReactNode;
@@ -1498,7 +1502,7 @@ export interface KanbanBoardProps {
     className?: string;
 }
 /** Multi-lane drag-and-drop Kanban board with WIP limits, priority tags, and inline card creation. */
-export declare function KanbanBoard({ columns, cards, value: controlledLanes, defaultValue, onValueChange, accepts, collapsedLanes: controlledCollapsed, defaultCollapsedLanes, onToggleLaneCollapse, onCardClick, cardActionLabel, readOnly, allowCreate: allowCreateProp, onCreateCard, onCreateRequest, onTitleChangeRequest, cardLayout, laneHeight, mobileLayout, formatMetric, renderCard, renderPriority, renderOwner, renderDueDate, empty, words, ariaLabel, className, }: KanbanBoardProps): import("react").JSX.Element;
+export declare function KanbanBoard({ columns, cards, value: controlledLanes, defaultValue, onValueChange, accepts, collapsedLanes: controlledCollapsed, defaultCollapsedLanes, onToggleLaneCollapse, onCardClick, cardActionLabel, readOnly, allowCreate: allowCreateProp, onCreateCard, onCreateRequest, onTitleChangeRequest, cardLayout, laneHeight, mobileLayout, laneLayout, minLaneWidth, formatMetric, renderCard, renderPriority, renderOwner, renderDueDate, empty, words, ariaLabel, className, }: KanbanBoardProps): import("react").JSX.Element;
 /** Procedural SVG artwork motif index (`1..6`) for media fallbacks. */
 export type MediaArtworkVariant = 1 | 2 | 3 | 4 | 5 | 6;
 /** Supported attachment document or media kind in `AttachmentList`, `MediaGallery`, and `FileLightbox`. */
