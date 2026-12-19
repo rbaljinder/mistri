@@ -7,6 +7,13 @@ Releases are tagged `v<version>`. The App framework is published to npm as
 `@mistriwork/search-typesense`, `@mistriwork/challenge-turnstile`,
 `@mistriwork/acp`, and `@mistriwork/agent-ui`.
 
+## 1.16.1 — 2026-12-19
+
+Ships opt-in collaborative workspace primitives (`@mistriwork/ui/workspace.js` & `workspace.css`) with an editable `RangeGrid` and the Relay project workspace example, smoother grouped-view move refreshes, broken-pipe containment in JSON-RPC/ACP transports, and narrow-panel wrapping for Kanban boards and alerts.
+
+- **Collaborative workspace views, editable `RangeGrid` & Relay example (#289).** Added opt-in `@mistriwork/ui/workspace.js` and `@mistriwork/ui/workspace.css` exports (`RangeGrid`, `useDataViews`, `ViewSwitcher`, `usePresence`, `activePeers`, `Presence`, `Discussion`, `DraftWizard`, `PlanReview`, `WorkspaceSplit`, `useWorkspacePreferences`) with the headless `examples/relay` project workspace app; updated `PageGroups` (`packages/kit/src/client/components/PageGroups.tsx`) to hold the last complete group snapshot during parallel same-page refreshes so moved rows never flicker or duplicate mid-refresh.
+- **Broken ACP pipe containment & narrow-panel board/alert layouts (#290).** Hardened `createJsonRpcPeer` (`packages/engine/src/server/jsonrpc.ts`) and `createAcpClient` (`packages/acp/src/client.ts`) to watch output pipe errors/destroyed streams, expose `peer.signal`, and abort pending permission checks before executing file writes or terminal launches; added container-responsive `Alert` action wrapping (`packages/ui/src/primitives/feedbackStatic.tsx`) and `laneLayout="wrap"` with `minLaneWidth` on `KanbanBoard` (`packages/ui/src/views/KanbanBoard.tsx`).
+
 ## 1.16.0 — 2026-12-19
 
 Ships scoped ACP write permissions and `@mistriwork/acp/client`, standalone embedded `@mistriwork/agent-ui` workspaces with `@scope`-isolated styles, resumable exact-version agent brief setup (`mistri new --brief --exact` and `mistri agent setup`), requester-separated approval guards, single-hop stitched API primary-key lookups, Console Operations queue diagnostics & redrive previews, and a comprehensive polish pass across all ten UI themes, Storybook, and generated Apps.
