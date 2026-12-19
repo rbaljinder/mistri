@@ -11,6 +11,7 @@
  * (businessCommandExecution.ts) runs it, and the authorizer binds it to one
  * App's grants.
  */
+import { types } from 'node:util';
 import { parseComputed } from '@mistriwork/engine/shared/computedParse.js';
 import { appTime } from '@mistriwork/engine/server/http/clock.js';
 import {
@@ -879,6 +880,7 @@ export function defineCommand<
  */
 function adoptCommand(command: AnyBusinessCommand, id?: string): void {
   if (registered.has(command)) return;
+  if (types.isProxy(command)) fail(`${id ? `Command "${id}"` : 'Command'} must be created with defineCommand.`);
   const foreignOrigin = (command as unknown as Record<symbol, unknown>)[COMMAND_ORIGIN];
   const { version: _version, ...definition } = command as unknown as Record<string, unknown>;
   let adopted: AnyBusinessCommand;
@@ -1132,7 +1134,7 @@ export function defineCommands<const Commands extends Record<string, AnyBusiness
     }
     const candidate = definition as object;
     if (!registered.has(candidate)) {
-      if (DECLARED_READS in candidate || COMMAND_ORIGIN in candidate) {
+      if (!types.isProxy(candidate) && (DECLARED_READS in candidate || COMMAND_ORIGIN in candidate)) {
         adoptCommand(candidate as unknown as AnyBusinessCommand, id);
       } else {
         fail(`Command "${id}" must be created with defineCommand.`);
@@ -1196,7 +1198,7 @@ function recommand(
   changes: { version?: number; fields?: readonly AppCommandField[] },
 ): AnyBusinessCommand {
   if (!registered.has(command)) {
-    if (DECLARED_READS in command || COMMAND_ORIGIN in command) adoptCommand(command, id);
+    if (!types.isProxy(command) && (DECLARED_READS in command || COMMAND_ORIGIN in command)) adoptCommand(command, id);
     else fail(`Command "${id}" must be created with defineCommand.`);
   }
   const copy = { ...command, ...(changes.version === undefined ? {} : { version: changes.version }) };

@@ -148,7 +148,7 @@ test('a pace is the five durations and nothing else: brisk a quarter quicker, st
   const block = (value: string) => /\{([^}]*)\}/.exec(css.slice(css.indexOf(`[data-look-motion='${value}']`)))?.[1] ?? '';
   const durations = (body: string) => Object.fromEntries([...body.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)].map((m) => [m[1], m[2]!.trim()]));
   const house = { '--t-press': '140ms', '--t-hover': '120ms', '--t-popover': '160ms', '--t-panel': '200ms', '--t-changed': '1200ms' };
-  const style = durations(/:root\s*\{([\s\S]*?)\n\}/.exec(readFileSync('packages/ui/src/tokens.css', 'utf8'))![1]!);
+  const style = durations(/:root(?:,\s*[^\{]+)?\s*\{([\s\S]*?)\n\}/.exec(readFileSync('packages/ui/src/tokens.css', 'utf8'))![1]!);
   for (const [token, value] of Object.entries(house)) assert.equal(style[token], value, `tokens.css ${token}`);
   const brisk = durations(block('brisk')),
     still = durations(block('still'));
@@ -161,7 +161,7 @@ test("a rhythm moves the layout steps and the seam a quarter, and never a contro
   const css = readFileSync(at('themeFamilies.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   const block = (value: string) => /\{([^}]*)\}/.exec(css.slice(css.indexOf(`[data-look-rhythm='${value}']`)))?.[1] ?? '';
   const steps = (body: string) => Object.fromEntries([...body.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)].map((m) => [m[1], m[2]!.trim()]));
-  const style = steps(/:root\s*\{([\s\S]*?)\n\}/.exec(readFileSync('packages/ui/src/tokens.css', 'utf8'))![1]!);
+  const style = steps(/:root(?:,\s*[^\{]+)?\s*\{([\s\S]*?)\n\}/.exec(readFileSync('packages/ui/src/tokens.css', 'utf8'))![1]!);
   const layout = ['--space-5', '--space-6', '--space-7', '--space-8', '--section-seam'];
   for (const [value, k] of [
     ['tight', 0.75],
