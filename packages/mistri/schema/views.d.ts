@@ -1491,6 +1491,8 @@ export interface KanbanBoardProps {
     laneLayout?: 'row' | 'wrap';
     /** Minimum expanded lane width in CSS pixels when wrapping. Defaults to the card layout's floor. */
     minLaneWidth?: number;
+    /** Controlled ID of the currently selected/inspected card. Stamps `data-selected="true"` and `aria-current="true"` on the matching card. */
+    selectedCardId?: string | number | null;
     formatMetric?: (sum: number, column: KanbanColumn) => string;
     renderCard?: (card: KanbanCard) => ReactNode;
     renderPriority?: (card: KanbanCard) => ReactNode;
@@ -1502,7 +1504,7 @@ export interface KanbanBoardProps {
     className?: string;
 }
 /** Multi-lane drag-and-drop Kanban board with WIP limits, priority tags, and inline card creation. */
-export declare function KanbanBoard({ columns, cards, value: controlledLanes, defaultValue, onValueChange, accepts, collapsedLanes: controlledCollapsed, defaultCollapsedLanes, onToggleLaneCollapse, onCardClick, cardActionLabel, readOnly, allowCreate: allowCreateProp, onCreateCard, onCreateRequest, onTitleChangeRequest, cardLayout, laneHeight, mobileLayout, laneLayout, minLaneWidth, formatMetric, renderCard, renderPriority, renderOwner, renderDueDate, empty, words, ariaLabel, className, }: KanbanBoardProps): import("react").JSX.Element;
+export declare function KanbanBoard({ columns, cards, value: controlledLanes, defaultValue, onValueChange, accepts, collapsedLanes: controlledCollapsed, defaultCollapsedLanes, onToggleLaneCollapse, onCardClick, cardActionLabel, readOnly, allowCreate: allowCreateProp, onCreateCard, onCreateRequest, onTitleChangeRequest, cardLayout, laneHeight, mobileLayout, laneLayout, minLaneWidth, selectedCardId, formatMetric, renderCard, renderPriority, renderOwner, renderDueDate, empty, words, ariaLabel, className, }: KanbanBoardProps): import("react").JSX.Element;
 /** Procedural SVG artwork motif index (`1..6`) for media fallbacks. */
 export type MediaArtworkVariant = 1 | 2 | 3 | 4 | 5 | 6;
 /** Supported attachment document or media kind in `AttachmentList`, `MediaGallery`, and `FileLightbox`. */

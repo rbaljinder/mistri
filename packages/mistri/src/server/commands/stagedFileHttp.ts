@@ -131,6 +131,45 @@ export async function stageFileHttp(ctx: RequestContext, connection: string, act
   });
 }
 
+/** A signed-in form's file on a row-policy App, held inside the caller's scoped command context. */
+export async function stagePolicyFileHttp(
+  ctx: RequestContext,
+  holdFile: (body: unknown) => Promise<{ id: string; name: string; type: string; size: number }>,
+): Promise<void> {
+  const { req, res } = ctx;
+  if (req.method !== 'POST') {
+    res.setHeader('allow', 'POST');
+    send(res, 405, { error: 'A file is held with POST.' });
+    return;
+  }
+  const length = Number(req.headers['content-length']);
+  if (Number.isFinite(length) && length > FILE_UPLOAD_BODY) {
+    res.setHeader('connection', 'close');
+    send(res, 413, { code: 'too_large', error: 'This file is too large.' });
+    return;
+  }
+  let body: Record<string, unknown>;
+  try {
+    body = await readJson(req, FILE_UPLOAD_BODY);
+  } catch (error) {
+    if (!(error instanceof HttpError)) throw error;
+    if (error.status === 413) res.setHeader('connection', 'close');
+    send(res, error.status, { code: error.status === 413 ? 'too_large' : 'invalid_input', error: error.message });
+    return;
+  }
+  try {
+    const held = await holdFile(body);
+    send(res, 200, held);
+  } catch (error) {
+    if (error instanceof BusinessCommandExecutionError || error instanceof AppAccessDenied) {
+      send(res, 503, { code: 'temporarily_unavailable', error: 'Files cannot be held just now.' });
+      return;
+    }
+    if (!(error instanceof StageRefusal)) throw error;
+    send(res, error.status, { code: error.code, error: error.message });
+  }
+}
+
 /** A public form's file, held for the visitor by their cookie, which is set here where they have none. */
 export async function stagePublicFileHttp(
   ctx: RequestContext,

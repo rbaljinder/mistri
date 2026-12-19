@@ -69,13 +69,27 @@ export interface StreamToMessageOptions {
   readonly timestamp?: string;
 }
 
-function reviewFields({ once, scope, checkout, patch, details, rawInput, rawLabel }: PermissionDetails): PermissionDetails {
+function reviewFields({
+  once,
+  scope,
+  checkout,
+  patch,
+  details,
+  command,
+  diffs,
+  rawRequest,
+  rawInput,
+  rawLabel,
+}: PermissionDetails): PermissionDetails {
   return {
     ...(once && { once }),
     ...(scope !== undefined && { scope }),
     ...(checkout !== undefined && { checkout }),
     ...(patch !== undefined && { patch }),
     ...(details && { details }),
+    ...(command !== undefined && { command }),
+    ...(diffs && { diffs }),
+    ...(rawRequest !== undefined && { rawRequest }),
     ...(rawInput !== undefined && { rawInput }),
     ...(rawLabel !== undefined && { rawLabel }),
   };

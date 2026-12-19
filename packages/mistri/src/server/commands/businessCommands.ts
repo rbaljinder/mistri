@@ -11,6 +11,7 @@
  * (businessCommandExecution.ts) runs it, and the authorizer binds it to one
  * App's grants.
  */
+import { types } from 'node:util';
 import { parseComputed } from '@mistriwork/engine/shared/computedParse.js';
 import { appTime } from '@mistriwork/engine/server/http/clock.js';
 import {
@@ -135,6 +136,9 @@ const commandMiddlewares = new WeakMap<object, CapturedCommandMiddleware>();
    read as declared. It names the `read` it was said beside, so a spread that replaces `read` is read afresh.
    Symbol.for, so a second copy of this module reads the first's. */
 const DECLARED_READS = Symbol.for('mistri.command.declaredReads');
+/** Cross-realm origin tag stamped non-enumerably on defineCommand results so duplicate-install diagnostics can name both copies. */
+const COMMAND_ORIGIN = Symbol.for('mistri.command.origin');
+const THIS_COMMAND_MODULE = import.meta.url;
 interface DeclaredReads {
   readonly beside: readonly string[];
   readonly tables: readonly string[];
@@ -827,6 +831,7 @@ export function defineCommand<
   } as BusinessCommand<Input, Output, I>;
   // Derived, so not spread: a registered command spreads back into defineCommand as its definition.
   Object.defineProperty(result, 'fields', { value: fields, enumerable: false });
+  Object.defineProperty(result, COMMAND_ORIGIN, { value: THIS_COMMAND_MODULE, enumerable: false });
   Object.defineProperty(result, DECLARED_READS, {
     value: Object.freeze({ beside: read, tables: Object.freeze(alsoWritten) }),
     enumerable: true,
@@ -873,15 +878,22 @@ export function defineCommand<
  * captured options do not survive re-registration, still fails with the
  * original message, plus the adoption reason, instead of running unvetted.
  */
-function adoptCommand(command: AnyBusinessCommand): void {
+function adoptCommand(command: AnyBusinessCommand, id?: string): void {
   if (registered.has(command)) return;
+  if (types.isProxy(command)) fail(`${id ? `Command "${id}"` : 'Command'} must be created with defineCommand.`);
+  const foreignOrigin = (command as unknown as Record<symbol, unknown>)[COMMAND_ORIGIN];
   const { version: _version, ...definition } = command as unknown as Record<string, unknown>;
   let adopted: AnyBusinessCommand;
   try {
     adopted = defineCommand(definition as unknown as Parameters<typeof defineCommand>[0]);
   } catch (error) {
+    const label = id ? `Command "${id}"` : 'Command';
+    const originNote =
+      typeof foreignOrigin === 'string' && foreignOrigin !== THIS_COMMAND_MODULE
+        ? ` Duplicate @mistriwork/mistri installs detected (command from ${foreignOrigin}, CLI running from ${THIS_COMMAND_MODULE}); run the app-local CLI or deduplicate installs.`
+        : ' A second copy of @mistriwork/mistri was loaded; run the app-local CLI or deduplicate installs.';
     return fail(
-      `Command must be created with defineCommand. (Adopting a command from another copy of the module failed: ${error instanceof Error ? error.message : String(error)})`,
+      `${label} was created by another copy of @mistriwork/mistri and could not be adopted (${error instanceof Error ? error.message : String(error)}).${originNote}`,
     );
   }
   registered.add(command);
@@ -1117,10 +1129,18 @@ export function defineCommands<const Commands extends Record<string, AnyBusiness
   const result: Record<string, AnyBusinessCommand> = Object.create(null);
   for (const [id, definition] of entries) {
     if (!commandIdentifier.test(id)) fail('Command IDs must start with a letter and contain only letters, digits, underscores or hyphens.');
-    if (!definition || typeof definition !== 'object' || !registered.has(definition)) {
+    if (!definition || typeof definition !== 'object') {
       fail(`Command "${id}" must be created with defineCommand.`);
     }
-    const command = definition as AnyBusinessCommand;
+    const candidate = definition as object;
+    if (!registered.has(candidate)) {
+      if (!types.isProxy(candidate) && (DECLARED_READS in candidate || COMMAND_ORIGIN in candidate)) {
+        adoptCommand(candidate as unknown as AnyBusinessCommand, id);
+      } else {
+        fail(`Command "${id}" must be created with defineCommand.`);
+      }
+    }
+    const command = candidate as AnyBusinessCommand;
     if (middlewares.length === 0) {
       result[id] = command;
       continue;
@@ -1177,9 +1197,13 @@ function recommand(
   command: AnyBusinessCommand,
   changes: { version?: number; fields?: readonly AppCommandField[] },
 ): AnyBusinessCommand {
-  if (!registered.has(command)) fail(`Command "${id}" must be created with defineCommand.`);
+  if (!registered.has(command)) {
+    if (!types.isProxy(command) && (DECLARED_READS in command || COMMAND_ORIGIN in command)) adoptCommand(command, id);
+    else fail(`Command "${id}" must be created with defineCommand.`);
+  }
   const copy = { ...command, ...(changes.version === undefined ? {} : { version: changes.version }) };
   Object.defineProperty(copy, 'fields', { value: changes.fields ?? command.fields, enumerable: false });
+  Object.defineProperty(copy, COMMAND_ORIGIN, { value: THIS_COMMAND_MODULE, enumerable: false });
   Object.freeze(copy);
   registered.add(copy);
   for (const map of [commandEvents, commandSlots, commandEffects, commandRules, restatements, commandMiddlewares] as WeakMap<

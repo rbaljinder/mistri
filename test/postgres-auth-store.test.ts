@@ -451,6 +451,51 @@ describe('the authentication store on PostgreSQL', { skip: liveSkip('postgres', 
           }) as never,
         );
         assert.deepEqual([twoFactorPlanned.toBeCreated, twoFactorPlanned.toBeAdded], [[], []]);
+        // Opting in to passkey adds auth_passkey idempotently and matches @better-auth/passkey's schema.
+        assert.deepEqual(await migratePostgresAuthStore(LIVE!, { federation: true, scim: true, twoFactor: true, passkey: true }), {
+          version: 1,
+          migrated: true,
+        });
+        assert.deepEqual(await migratePostgresAuthStore(LIVE!, { federation: true, scim: true, twoFactor: true, passkey: true }), {
+          version: 1,
+          migrated: false,
+        });
+        const passkeySchemaPlugin = {
+          id: 'passkey',
+          schema: {
+            passkey: {
+              fields: {
+                name: { type: 'string', required: false },
+                publicKey: { type: 'string', required: true },
+                userId: { type: 'string', references: { model: 'user', field: 'id' }, required: true, index: true },
+                credentialID: { type: 'string', required: true, index: true },
+                counter: { type: 'number', required: true },
+                deviceType: { type: 'string', required: true },
+                backedUp: { type: 'boolean', required: true },
+                transports: { type: 'string', required: false },
+                createdAt: { type: 'date', required: false },
+                aaguid: { type: 'string', required: false },
+              },
+            },
+          },
+        };
+        const passkeyPlanned = await getMigrations(
+          withPostgresAuthModels({
+            database: pool,
+            emailAndPassword: { enabled: true },
+            plugins: [
+              admin({ defaultRole: 'user' }),
+              accountAuditPlugin(),
+              identityStorePlugin(),
+              twoFactor({ issuer: 'MistriTest' }),
+              passkeySchemaPlugin,
+            ],
+            secret: process.env.BETTER_AUTH_SECRET,
+            baseURL: 'http://127.0.0.1:1',
+            telemetry: { enabled: false },
+          }) as never,
+        );
+        assert.deepEqual([passkeyPlanned.toBeCreated, passkeyPlanned.toBeAdded], [[], []]);
       } finally {
         await pool.end();
       }

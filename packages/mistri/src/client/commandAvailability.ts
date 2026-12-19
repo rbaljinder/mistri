@@ -63,6 +63,15 @@ export function commandAvailable(check: Check): Promise<boolean> {
   });
 }
 
+const offlineAvailability = new Map<string, boolean>();
+const availabilityCacheKey = (first: Pending, command: string, commandVersion: number, key: Record<string, unknown>) =>
+  `${first.identity.epoch}\0${first.connection ?? ''}\0${first.lease?.context ?? ''}\0${command}\0${commandVersion}\0${commandKeyText(key)}`;
+const offlineQueueReady = (): boolean => {
+  const host = (globalThis as { __mistriOfflineQueue?: { enqueue?: unknown } }).__mistriOfflineQueue;
+  return Boolean(host && typeof host.enqueue === 'function');
+};
+const isOfflineNow = (): boolean => typeof navigator !== 'undefined' && navigator.onLine === false;
+
 function flush() {
   const work = pending;
   pending = [];
@@ -141,8 +150,23 @@ function flush() {
             )
           )
             return undefined;
-          return results.map((result) => result.available as boolean[]);
+          const answers = results.map((result) => result.available as boolean[]);
+          asked.forEach((item, i) =>
+            item.keys.forEach((key, k) => {
+              offlineAvailability.set(availabilityCacheKey(first, item.command, item.commandVersion, key), answers[i]![k] === true);
+            }),
+          );
+          if (offlineAvailability.size > 500) {
+            const stale = offlineAvailability.keys().next().value;
+            if (stale !== undefined) offlineAvailability.delete(stale);
+          }
+          return answers;
         } catch {
+          if (offlineQueueReady() && isOfflineNow()) {
+            return asked.map((item) =>
+              item.keys.map((key) => offlineAvailability.get(availabilityCacheKey(first, item.command, item.commandVersion, key)) === true),
+            );
+          }
           return undefined; /* Visibility is false on any transport or protocol failure. */
         }
       };

@@ -22,7 +22,7 @@
  * the page's own, reached through the import map like `@mistriwork/mistri/ui`; its value exports are `PAGE_EXPORTS`
  * (shared/uiSdk.ts), of which `UI_EXPORTS` is a part.
  */
-import { createContext, createElement, useContext, useId, useMemo, type ComponentType, type ReactNode } from 'react';
+import { createContext, createElement, useContext, useEffect, useId, useMemo, useState, type ComponentType, type ReactNode } from 'react';
 import { Button, installSurfaceSeam, type ButtonSize, type ButtonVariant } from '@mistriwork/ui';
 import { Refused } from '@mistriwork/kit/client/components/Notes.js';
 import { mistriSurfaceSeam } from './seam.js';
@@ -92,22 +92,56 @@ const InlineCommandForm = onDemand(() => import('./InlineCommandForm.js'), 'Inli
    platform's rooms, which reach this module again through the host, so the module that draws a free-form page hands
    in how they load (pageBlocks.ts) rather than this one importing them. */
 const blocks = () => pageBlocks<typeof import('./blocks.js')>(say('blocksUnregistered'));
-export const Rows = onDemand(blocks, 'Rows');
-export const RecordCard = onDemand(blocks, 'RecordCard');
-export const Metric = onDemand(blocks, 'Metric');
-export const Chart = onDemand(blocks, 'Chart');
-export const Breakdown = onDemand(blocks, 'Breakdown');
-export const Timeline = onDemand(blocks, 'Timeline');
-export const Tree = onDemand(blocks, 'Tree');
-export const Gantt = onDemand(blocks, 'Gantt');
-export const Board = onDemand(blocks, 'Board');
-export const Calendar = onDemand(blocks, 'Calendar');
-export const Gallery = onDemand(blocks, 'Gallery');
-export const Photos = onDemand(blocks, 'Photos');
-export const ListFilters = onDemand(blocks, 'ListFilters');
-export const RecordSplit = onDemand(blocks, 'RecordSplit');
-export const Assistant = onDemand(blocks, 'Assistant');
-export const Steps = onDemand(blocks, 'Steps');
+type BlockWidth = 'full' | 'half' | 'third' | 'two-thirds';
+type LazyPart<P extends object> = ComponentType<P> & {
+  ready: () => Promise<void>;
+  here: () => boolean;
+};
+function reservedBlock<P extends object>(Part: LazyPart<P>, defaultWidth: BlockWidth, defaultHeight: string): LazyPart<P> {
+  function ReservedBlock(props: P) {
+    const hasHere = typeof Part.here === 'function';
+    const hasReady = typeof Part.ready === 'function';
+    const [loaded, setLoaded] = useState(() => (hasHere ? Part.here() : true));
+    useEffect(() => {
+      if (loaded || !hasReady) return;
+      let alive = true;
+      void Part.ready().then(() => {
+        if (alive) setLoaded(true);
+      });
+      return () => {
+        alive = false;
+      };
+    }, [loaded, hasReady]);
+    if (loaded || !hasHere || Part.here()) return createElement(Part, props);
+    const rec = props as { width?: string; height?: number; className?: string } | undefined;
+    const width = rec?.width ?? defaultWidth;
+    const minBlockSize = typeof rec?.height === 'number' && rec.height > 0 ? `${rec.height + 64}px` : defaultHeight;
+    return (
+      <section
+        className={`page-section width-${width} kit-block-placeholder${rec?.className ? ` ${rec.className}` : ''}`}
+        aria-busy="true"
+        style={{ minBlockSize }}
+      />
+    );
+  }
+  return Object.assign(ReservedBlock, { ready: Part.ready, here: Part.here });
+}
+export const Rows = reservedBlock(onDemand(blocks, 'Rows', { quiet: true }), 'full', '14rem');
+export const RecordCard = reservedBlock(onDemand(blocks, 'RecordCard', { quiet: true }), 'full', '10rem');
+export const Metric = reservedBlock(onDemand(blocks, 'Metric', { quiet: true }), 'third', '7.5rem');
+export const Chart = reservedBlock(onDemand(blocks, 'Chart', { quiet: true }), 'half', '21rem');
+export const Breakdown = reservedBlock(onDemand(blocks, 'Breakdown', { quiet: true }), 'half', '21rem');
+export const Timeline = reservedBlock(onDemand(blocks, 'Timeline', { quiet: true }), 'full', '12rem');
+export const Tree = reservedBlock(onDemand(blocks, 'Tree', { quiet: true }), 'full', '14rem');
+export const Gantt = reservedBlock(onDemand(blocks, 'Gantt', { quiet: true }), 'full', '18rem');
+export const Board = reservedBlock(onDemand(blocks, 'Board', { quiet: true }), 'full', '18rem');
+export const Calendar = reservedBlock(onDemand(blocks, 'Calendar', { quiet: true }), 'full', '20rem');
+export const Gallery = reservedBlock(onDemand(blocks, 'Gallery', { quiet: true }), 'full', '16rem');
+export const Photos = reservedBlock(onDemand(blocks, 'Photos', { quiet: true }), 'full', '14rem');
+export const ListFilters = onDemand(blocks, 'ListFilters', { quiet: true });
+export const RecordSplit = reservedBlock(onDemand(blocks, 'RecordSplit', { quiet: true }), 'full', '18rem');
+export const Assistant = onDemand(blocks, 'Assistant', { quiet: true });
+export const Steps = reservedBlock(onDemand(blocks, 'Steps', { quiet: true }), 'full', '10rem');
 
 /* Controls bound to a param of the page (paramControls.tsx): the address is their state. A part of their own, fetched the
    first time a page draws one; the box they stand in holds a control's height (kit.css), so the part arrives in place. */

@@ -14,7 +14,7 @@ import { sessionActorWords } from '../app/appStamps.js';
 import type { ServerResponse } from 'node:http';
 import type { Identity, RequestContext } from '@mistriwork/engine/server/http/context.js';
 import { captureHttpCommandFlags } from '../flags/httpRuntime.js';
-import { stageFileHttp } from '../commands/stagedFileHttp.js';
+import { stageFileHttp, stagePolicyFileHttp } from '../commands/stagedFileHttp.js';
 import { loadAppRuntimeResources } from '../app/appRuntimeResources.js';
 import { servesLinks, withLinkUrls } from '../links/linkLookup.js';
 import { withAppPublicUrls } from '../links/publicLink.js';
@@ -78,12 +78,19 @@ export async function commandRoutes(ctx: RequestContext, body?: unknown): Promis
       return true;
     }
     if (policyContext) {
-      /* A row policy's commands run in its own transaction and journal, which hold no files: its forms take none. */
-      if (!policyContext.commands || path === COMMAND_ROUTES.files) {
+      if (!policyContext.commands) {
         commandRefusal('forbidden');
         return true;
       }
       res.setHeader('x-mistri-app', signedIn.app.app.id);
+      if (path === COMMAND_ROUTES.files) {
+        if (!policyContext.commands.holdFile) {
+          commandRefusal('forbidden');
+          return true;
+        }
+        await stagePolicyFileHttp(ctx, policyContext.commands.holdFile);
+        return true;
+      }
       /* Their own row, read under their own rows as their pages read it (http/source.ts); else their pick. */
       const runs = path === COMMAND_ROUTES.execute || path === COMMAND_ROUTES.draft;
       const person = runs

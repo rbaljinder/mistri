@@ -7327,6 +7327,7 @@
         "policy-service-rows",
         "policy-service-unnamed",
         "policy-service-unused",
+        "postgres-search-shared-schema",
         "preview-feature",
         "public-command-remove",
         "public-form-picker",

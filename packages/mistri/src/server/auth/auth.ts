@@ -508,7 +508,8 @@ export async function createAppAuth(
   const halfSet = sessions ? ignoredAdminEnvironment(environment, loaded.app.name, true) : undefined;
   const hasAdminBootstrap = sessions && Boolean(adminEmail && adminPassword);
   const hasTwoFactor = sessions && Boolean(spec.twoFactor);
-  const authFeatures = { federation: hasFederation, scim: directories.length > 0, twoFactor: hasTwoFactor };
+  const hasPasskey = sessions && Boolean(spec.passkey);
+  const authFeatures = { federation: hasFederation, scim: directories.length > 0, twoFactor: hasTwoFactor, passkey: hasPasskey };
   const canDeferBetterAuth =
     postgres &&
     Boolean(installedBetterAuthVersion()) &&
@@ -516,7 +517,8 @@ export async function createAppAuth(
     !directories.length &&
     !hasEmbed &&
     !hasAdminBootstrap &&
-    !hasTwoFactor;
+    !hasTwoFactor &&
+    !hasPasskey;
 
   const earlyPgStore = postgres ? openPostgresAuthStore(store, authFeatures) : undefined;
   void earlyPgStore?.catch(() => {});

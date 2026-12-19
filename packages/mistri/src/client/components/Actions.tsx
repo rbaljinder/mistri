@@ -27,7 +27,7 @@ import type { TableMeta } from '@mistriwork/engine/shared/schema.js';
 import { Value } from '@mistriwork/kit/client/components/Value.js';
 import { onDemand } from '@mistriwork/kit/client/components/onDemand.js';
 import { commandOperations, type CommandOperation, type CommandOwner } from '../commandState.js';
-import { readyCommand, sendCommand } from '../commandSend.js';
+import { offlineQueueActive, readyCommand, sendCommand } from '../commandSend.js';
 import { commandFieldsDeep } from '../../shared/commandRuntime.js';
 import { sessionIdentity, subscribeSessionIdentity } from '@mistriwork/kit/client/sessionIdentity.js';
 import { useCommandAnswers } from '../commandAvailability.js';
@@ -342,6 +342,19 @@ export function ActionBar({
   const ready = (action: AppAction) => {
     if (isCurrent(owner) && !busy && atOnce(action)) readyCommand(commandOwner(action));
   };
+  const prewarmKey = checkedCommands
+    .filter((action) => action.command.offline !== 'reject' && atOnce(action))
+    .map((action) => `${action.id}:${action.command.version}`)
+    .join(',');
+  useEffect(() => {
+    if (!offlineQueueActive() || !prewarmKey || !isCurrent(owner)) return;
+    for (const action of checkedCommands) {
+      if (action.command.offline !== 'reject' && atOnce(action)) {
+        readyCommand(commandOwner(action));
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prewarmKey, recordKey]);
   const run = (action: AppAction) => {
     if (!isCurrent(owner)) return;
     if (isCommand(action)) {

@@ -289,4 +289,50 @@ describe('the Postgres search pack, against a real server', { skip: liveSkip('po
       await index.remove(collection, 'g2');
     }
   });
+
+  test('schema: "mistri_search" isolates search tables from business PostgresAdapter.introspect()', async () => {
+    const isolatedCollection = `${prefix}_isolated_item`;
+    const isolated = postgresSearch([{ name: 'pgsearch', url: LIVE!, schema: 'mistri_search', collectionPrefix: prefix }]);
+    const { PostgresAdapter } = await import('@mistriwork/engine/adapters/postgres.js');
+    const business = new PostgresAdapter(LIVE!);
+    const specifier = 'pg';
+    const pg = (await import(specifier)) as {
+      Client: new (options: unknown) => {
+        connect(): Promise<void>;
+        end(): Promise<void>;
+        query(sql: string, values?: readonly unknown[]): Promise<{ rows: Array<Record<string, unknown>> }>;
+      };
+    };
+    const admin = new pg.Client({ connectionString: LIVE });
+    try {
+      const idx = isolated.index('pgsearch')!;
+      await idx.ensureCollection(isolatedCollection, ['title', 'body']);
+      await idx.upsert(isolatedCollection, { id: 'm1', title: 'Primary database alert', body: 'Latency spiked in us-east' });
+      await idx.upsert(isolatedCollection, { id: 'm2', title: 'CDN edge cache', body: 'Healthy' });
+      const hits = await idx.search(isolatedCollection, 'latency', ['title', 'body'], 10);
+      assert.deepEqual(hits, ['m1']);
+
+      // Confirm the table actually lives in the mistri_search schema and is hidden from business introspection.
+      await admin.connect();
+      const { rows } = await admin.query(
+        `SELECT schemaname, tablename FROM pg_tables WHERE schemaname = 'mistri_search' AND tablename = $1`,
+        [isolatedCollection],
+      );
+      assert.equal(rows.length, 1, 'expected search index table inside mistri_search schema');
+
+      const introspected = await business.introspect();
+      assert.equal(
+        introspected.tables.some((t) => t.schema === 'mistri_search' || t.name === isolatedCollection),
+        false,
+        'PostgresAdapter.introspect() must not expose mistri_search tables to tenant policy coverage',
+      );
+      await idx.remove(isolatedCollection, 'm1');
+      await idx.remove(isolatedCollection, 'm2');
+    } finally {
+      await admin.query(`DROP TABLE IF EXISTS "mistri_search"."${isolatedCollection}"`).catch(() => {});
+      await admin.end().catch(() => {});
+      await Promise.resolve(business.close()).catch(() => {});
+      await Promise.resolve(isolated.close()).catch(() => {});
+    }
+  });
 });

@@ -592,11 +592,9 @@ export async function loadBuiltApp(
         importBuilt,
       )
     : undefined;
-  if (routes?.length && isTenantApp(app)) {
-    throw new Error(`[route-file] ${path}: custom routes and webhooks (routes/*.route.ts) are not supported on tenant Apps.`);
-  }
-  if (routes?.length && isRowPolicyApp(app)) {
-    throw new Error(`[route-file] ${path}: custom routes and webhooks (routes/*.route.ts) are not supported on row-policy Apps.`);
+  if (routes?.length) {
+    const { validateAppRoutes } = await import('./appRoutes.js');
+    validateAppRoutes(routes, app, path);
   }
   const middleware = manifest.outputs.middleware
     ? await (await import('./appMiddleware.js')).loadAppMiddleware(join(dir, manifest.outputs.middleware), importBuilt)

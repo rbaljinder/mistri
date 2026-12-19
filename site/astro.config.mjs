@@ -194,6 +194,7 @@ export default defineConfig({
             { label: 'Sources', slug: 'docs/sources' },
             { label: 'Dates and types', slug: 'docs/dates-and-types' },
             { label: 'Query language', slug: 'docs/query' },
+            { label: 'Full-text search', slug: 'docs/search' },
             { label: 'Segments', slug: 'docs/segments' },
             { label: 'Tags', slug: 'docs/tags' },
             { label: "Stock that can't be oversold", slug: 'docs/stock' },

@@ -47,16 +47,17 @@ import { createJobRunner } from '../packages/mistri/src/server/jobs/jobRunner.js
 import { defineJobHandler, defineJobHandlers } from '../packages/mistri/src/server/jobs/jobs.js';
 
 describe('v1.16.2 production feedback fixes (F1–F10)', () => {
-  test('F1: PostgreSQL auth store computes all 16 layout digests including twoFactor and renames twoFactor model', async () => {
+  test('F1: PostgreSQL auth store computes all 32 layout digests including twoFactor + passkey and renames plugin models', async () => {
     const digests = computePostgresAuthStoreLayoutDigests();
-    assert.equal(digests.length, 16);
-    assert.equal(new Set(digests).size, 16, 'every feature combination has a distinct digest');
+    assert.equal(digests.length, 32);
+    assert.equal(new Set(digests).size, 32, 'every feature combination has a distinct digest');
     const { twoFactor } = await import('better-auth/plugins/two-factor');
     const renamed = withPostgresAuthModels({
-      plugins: [twoFactor({ issuer: 'Thump' })],
+      plugins: [twoFactor({ issuer: 'Thump' }), { id: 'passkey', schema: { passkey: { fields: { credentialID: { type: 'string' } } } } }],
     }) as { plugins: Array<{ schema?: Record<string, { modelName?: string }> }> };
     assert.equal(renamed.plugins[0]?.schema?.twoFactor?.modelName, 'auth_two_factor');
     assert.equal(renamed.plugins[0]?.schema?.user?.modelName, 'auth_user');
+    assert.equal(renamed.plugins[1]?.schema?.passkey?.modelName, 'auth_passkey');
     const refusal = new NativeAccountRefusal('unavailable', 'code 42703: column "twoFactorEnabled" does not exist');
     assert.equal(refusal.message, 'The account could not be created.');
     assert.match(refusal.causeDetail!, /42703.*twoFactorEnabled/);
@@ -169,9 +170,19 @@ describe('v1.16.2 production feedback fixes (F1–F10)', () => {
       field: 'Idempotency-Key',
       detail: 'Idempotency-Key must be 16 to 128 characters matching [A-Za-z0-9_-].',
     });
+    const parsed = parseApiListParams('started_at[gte]=2026-01-01T00:00:00Z&started_at[lt]=2026-02-01T00:00:00Z', {
+      fields: ['id', 'started_at'],
+      filters: ['started_at'],
+      sorts: ['id'],
+      primaryKey: ['id'],
+    });
+    assert.deepEqual(parsed.filters, [
+      { field: 'started_at', value: { kind: 'gte', value: '2026-01-01T00:00:00Z' } },
+      { field: 'started_at', value: { kind: 'lt', value: '2026-02-01T00:00:00Z' } },
+    ]);
     assert.throws(
       () =>
-        parseApiListParams('started_at[gte]=2026-01-01T00:00:00Z', {
+        parseApiListParams('started_at[approx]=2026-01-01T00:00:00Z', {
           fields: ['id', 'started_at'],
           filters: ['started_at'],
           sorts: ['id'],
@@ -180,7 +191,8 @@ describe('v1.16.2 production feedback fixes (F1–F10)', () => {
       (error: unknown) =>
         error instanceof ApiListParamError &&
         error.field === 'started_at' &&
-        /Unsupported filter operator "gte"/.test(error.detail ?? '') &&
+        /Unsupported filter operator "approx"/.test(error.detail ?? '') &&
+        /\[gte\]/.test(error.detail ?? '') &&
         /started_at=min\.\.max/.test(error.detail ?? ''),
     );
   });

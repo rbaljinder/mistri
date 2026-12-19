@@ -131,6 +131,8 @@ export interface KanbanBoardProps {
   laneLayout?: 'row' | 'wrap';
   /** Minimum expanded lane width in CSS pixels when wrapping. Defaults to the card layout's floor. */
   minLaneWidth?: number;
+  /** Controlled ID of the currently selected/inspected card. Stamps `data-selected="true"` and `aria-current="true"` on the matching card. */
+  selectedCardId?: string | number | null;
   formatMetric?: (sum: number, column: KanbanColumn) => string;
   renderCard?: (card: KanbanCard) => ReactNode;
   renderPriority?: (card: KanbanCard) => ReactNode;
@@ -321,6 +323,7 @@ export function KanbanBoard({
   mobileLayout,
   laneLayout,
   minLaneWidth,
+  selectedCardId,
   formatMetric,
   renderCard,
   renderPriority,
@@ -838,11 +841,12 @@ export function KanbanBoard({
                   )}
                 </>
               );
+              const isSelected = selectedCardId != null && String(card.id) === String(selectedCardId);
               // A TransferItem starts a pointer drag anywhere on the row, even
               // without its handle. Observed cards stay outside that primitive.
               if (editingTitle)
                 return (
-                  <li key={card.id} className="nx-kanban-card" data-read-only="">
+                  <li key={card.id} className="nx-kanban-card" data-read-only="" data-selected={isSelected ? 'true' : undefined}>
                     {body}
                   </li>
                 );
@@ -852,6 +856,8 @@ export function KanbanBoard({
                     key={card.id}
                     className="nx-kanban-card"
                     data-read-only=""
+                    data-selected={isSelected ? 'true' : undefined}
+                    aria-current={isSelected ? 'true' : undefined}
                     aria-label={onCardClick ? cardActionLabel?.(card) : undefined}
                     role={onCardClick ? 'button' : undefined}
                     tabIndex={onCardClick ? 0 : undefined}
@@ -902,6 +908,8 @@ export function KanbanBoard({
                   key={card.id}
                   value={card.id}
                   className="nx-kanban-card"
+                  data-selected={isSelected ? 'true' : undefined}
+                  aria-current={isSelected ? 'true' : undefined}
                   onClick={(e) => {
                     if (!onCardClick || !activatesCard(e)) return;
                     onCardClick(card);

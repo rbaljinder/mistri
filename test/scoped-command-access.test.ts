@@ -242,6 +242,8 @@ for (const secondary of [false, true]) {
           'readProposal',
           'revokeLinks',
           'settleProposal',
+          'stage',
+          'takeStaged',
           'taken',
           'unconfirmedProvenance',
         ]);

@@ -156,6 +156,53 @@ export function hasSearchFor(registry: Registry, app: AppDef): boolean {
   return Object.values(app.resources ?? {}).some((resource) => resource.search?.connection === MEMORY_SEARCH_CONNECTION);
 }
 
+const memoryWarms = new WeakMap<Registry, Map<string, Promise<void>>>();
+
+/**
+ * Warm the process-local `memory` search index once per `(registry, app, resource)`
+ * so CLI-served apps (`mistri dev` / `mistri start`) and `GET /api/search` return
+ * ranked hits immediately without an external `--reindex` process.
+ */
+export async function warmMemorySearch(
+  registry: Registry,
+  app: AppDef,
+  connection: string,
+  resourceName?: string,
+  tenantColumns?: Readonly<Record<string, string>>,
+): Promise<void> {
+  if (searchProviderOf(registry)) return;
+  const targets = resourceName
+    ? app.resources?.[resourceName]?.search?.connection === MEMORY_SEARCH_CONNECTION
+      ? [resourceName]
+      : []
+    : Object.entries(app.resources ?? {})
+        .filter(([, def]) => def.search?.connection === MEMORY_SEARCH_CONNECTION)
+        .map(([name]) => name);
+  if (!targets.length) return;
+  let perRegistry = memoryWarms.get(registry);
+  if (!perRegistry) {
+    perRegistry = new Map();
+    memoryWarms.set(registry, perRegistry);
+  }
+  await Promise.all(
+    targets.map((name) => {
+      const key = `${app.id}\0${name}`;
+      let warming = perRegistry!.get(key);
+      if (!warming) {
+        warming = indexerFor(registry)
+          .reindex(app, connection, name, undefined, tenantColumns)
+          .then(() => undefined)
+          .catch((error) => {
+            perRegistry?.delete(key);
+            throw error;
+          });
+        perRegistry!.set(key, warming);
+      }
+      return warming;
+    }),
+  );
+}
+
 /**
  * The request's adapter, with its text filters on searched fields asked of
  * the engine. Everything else — writes, views, the catalog — passes through
@@ -165,7 +212,12 @@ export function searchAwareAdapter(adapter: Adapter, context: SearchContext): Ad
   const { registry, schema } = context;
   const app = appForConnection(context.appHosts, context.connection, registry.configOf(context.connection)?.name)?.app.app;
   if (!app || !hasSearchFor(registry, app)) return adapter;
-  return searchFiltered(adapter, app, schema, engineAsker(registry, app, context.onFallback));
+  return searchFiltered(
+    adapter,
+    app,
+    schema,
+    engineAsker(registry, app, context.onFallback, () => undefined, { connection: context.connection }),
+  );
 }
 
 /** The document field that holds a tenant-owned record's tenant. Never a
@@ -194,6 +246,8 @@ export function tenantSearchAdapter(
   context: Readonly<{
     registry: Registry;
     app: AppDef;
+    /** Registry connection id used to auto-warm process-local `memory` search indexes. */
+    connection?: string;
     schema: DatabaseSchema;
     tenantId: string;
     /** Logical resource → its tenant column; absent for a resource not owned by a tenant. */
@@ -203,12 +257,20 @@ export function tenantSearchAdapter(
 ): Adapter {
   const { registry, app } = context;
   if (!hasSearchFor(registry, app)) return adapter;
+  const warmConnection =
+    context.connection ??
+    (app.connection ? registry.list().find((each) => each.id === app.connection || each.name === app.connection)?.id : undefined) ??
+    registry.active;
   return searchFiltered(
     adapter,
     app,
     context.schema,
-    engineAsker(registry, app, context.onFallback ?? (() => {}), (found) =>
-      context.tenantColumns[found.name] === undefined ? undefined : tenantScope(context.tenantId),
+    engineAsker(
+      registry,
+      app,
+      context.onFallback ?? (() => {}),
+      (found) => (context.tenantColumns[found.name] === undefined ? undefined : tenantScope(context.tenantId)),
+      warmConnection ? { connection: warmConnection, tenantColumns: context.tenantColumns } : undefined,
     ),
   );
 }
@@ -219,6 +281,7 @@ function engineAsker(
   app: AppDef,
   onFallback: () => void,
   scopeOf: (found: SearchedResource) => SearchScope | undefined = () => undefined,
+  warm?: Readonly<{ connection: string; tenantColumns?: Readonly<Record<string, string>> }>,
 ): Asker {
   const asked = new Map<string, Promise<string[] | undefined>>();
   return (found, fields, text) => {
@@ -229,6 +292,7 @@ function engineAsker(
         try {
           const index = indexOf(registry, found);
           if (!index) return undefined;
+          if (warm) await warmMemorySearch(registry, app, warm.connection, found.name, warm.tenantColumns);
           return await index.search(collectionOf(index, app, found), text, [...fields], MAX_HITS, scopeOf(found));
         } catch (error) {
           if (!(error instanceof SearchUnavailable)) throw error;
@@ -261,12 +325,72 @@ function searchFiltered(adapter: Adapter, app: AppDef, schema: DatabaseSchema, e
     return ids.length ? { op: 'in' as const, value: ids.map((id) => keyValue(found, id)) } : { op: 'isNull' as const, value: undefined };
   };
 
+  /* Multi-field OR search: `a contains "q" or b contains "q"` across declared
+     search fields (optionally with shared AND conditions in every group) runs
+     as ONE ranked search across all matched fields so relevance order holds. */
+  const collapseMultiFieldOr = async <C extends { op: string; value?: unknown }>(
+    found: SearchedResource,
+    groups: readonly (readonly C[])[],
+    fieldOf: (c: C) => string | undefined,
+    extraOk: (c: C) => boolean,
+  ): Promise<{ readonly phrase: string; readonly fields: string[]; readonly shared: readonly C[]; readonly ids: string[] } | undefined> => {
+    if (groups.length < 2) return undefined;
+    const first = groups[0]!;
+    if (!first.length) return undefined;
+    const len = first.length;
+    if (!groups.every((g) => g.length === len)) return undefined;
+    // Find the single slot index that varies across groups as `col contains <same phrase>`.
+    let searchIdx = -1;
+    for (let i = 0; i < len; i++) {
+      const sameAcross = groups.every((g) => JSON.stringify(g[i]) === JSON.stringify(first[i]));
+      if (!sameAcross) {
+        if (searchIdx !== -1) return undefined;
+        searchIdx = i;
+      }
+    }
+    if (searchIdx === -1) return undefined;
+    const fields: string[] = [];
+    let phrase: string | undefined;
+    for (const g of groups) {
+      const cond = g[searchIdx]!;
+      if (!extraOk(cond) || cond.op !== 'contains' || typeof cond.value !== 'string') return undefined;
+      const trimmed = cond.value.trim();
+      if (!trimmed) return undefined;
+      if (phrase === undefined) phrase = trimmed;
+      else if (phrase !== trimmed) return undefined;
+      const col = fieldOf(cond);
+      if (!col || !found.search.fields.includes(col)) return undefined;
+      const docField = searchDocField(col);
+      if (!fields.includes(docField)) fields.push(docField);
+    }
+    if (!phrase || fields.length < 2) return undefined;
+    const ids = await engineKeys(found, fields, phrase);
+    if (!ids) return undefined;
+    const shared = first.filter((_, idx) => idx !== searchIdx);
+    return { phrase, fields, shared, ids };
+  };
+
   const filterFor = async (
     table: string,
     filter: Filter | undefined,
   ): Promise<{ readonly filter: Filter | undefined; readonly rankKey?: string; readonly rankedIds?: readonly string[] }> => {
     const found = filter && searchedResource(app, schema, table);
     if (!found) return { filter };
+    const collapsed = await collapseMultiFieldOr(
+      found,
+      filter.groups,
+      (c) => c.column,
+      () => true,
+    );
+    if (collapsed) {
+      const hitCondition: Condition = collapsed.ids.length
+        ? { column: found.key, op: 'in', value: collapsed.ids.map((id) => keyValue(found, id)) }
+        : { column: found.key, op: 'isNull' };
+      return {
+        filter: { groups: [[...collapsed.shared, hitCondition]] },
+        ...(collapsed.ids.length ? { rankKey: found.key, rankedIds: collapsed.ids } : {}),
+      };
+    }
     let rankedIds: string[] | undefined;
     const groups = await Promise.all(
       filter.groups.map((group) =>
@@ -290,6 +414,21 @@ function searchFiltered(adapter: Adapter, app: AppDef, schema: DatabaseSchema, e
   ): Promise<{ readonly filter: ViewFilter | undefined; readonly rankKey?: string; readonly rankedIds?: readonly string[] }> => {
     const found = filter && searchedResource(app, schema, table);
     if (!found) return { filter };
+    const collapsed = await collapseMultiFieldOr(
+      found,
+      filter.groups,
+      (c) => c.path,
+      (c) => (!c.path.includes('.') || found.paths.some((p) => p.field === c.path)) && c.other === undefined,
+    );
+    if (collapsed) {
+      const hitCondition: ViewCondition = collapsed.ids.length
+        ? { path: found.key, op: 'in', value: collapsed.ids.map((id) => keyValue(found, id)) }
+        : { path: found.key, op: 'isNull' };
+      return {
+        filter: { groups: [[...collapsed.shared, hitCondition]] },
+        ...(collapsed.ids.length ? { rankKey: found.key, rankedIds: collapsed.ids } : {}),
+      };
+    }
     let rankedIds: string[] | undefined;
     const groups = await Promise.all(
       filter.groups.map((group) =>

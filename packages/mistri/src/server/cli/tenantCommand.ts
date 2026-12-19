@@ -231,7 +231,8 @@ export async function runTenantCommand(
   const repeated: Record<string, string[]> = {};
   let samples = false,
     primary = false,
-    json = false;
+    json = false,
+    dev = false;
   const rest: string[] = [];
   for (let i = offset + wanted; i < argv.length; i++) {
     const arg = argv[i];
@@ -241,6 +242,10 @@ export async function runTenantCommand(
     }
     if (arg === '--primary') {
       primary = true;
+      continue;
+    }
+    if (arg === '--dev') {
+      dev = true;
       continue;
     }
     if (arg === '--json') {
@@ -607,7 +612,13 @@ export async function runTenantCommand(
          mistri dev signs in to once dev has started the App here (outside NODE_ENV=production), else a plain start's
          (auth.ts localAuthStore). The store follows XDG_CONFIG_HOME, so it is set for this step alone. */
       const { appAuthStore, devConfigHome, localAuthStore } = await import('../auth/auth.js');
-      const local = localAuthStore(grantLoaded);
+      const local =
+        dev && flags['--store'] === undefined
+          ? (() => {
+              const devEnv = { ...process.env, XDG_CONFIG_HOME: devConfigHome(appDir) };
+              return { store: appAuthStore(grantLoaded, devEnv), env: devEnv, kept: 'dev' as const };
+            })()
+          : localAuthStore(grantLoaded);
       const devStore = appAuthStore(grantLoaded, { ...process.env, XDG_CONFIG_HOME: devConfigHome(appDir) });
       const id = loaded.app.id;
       const kept =
@@ -617,7 +628,7 @@ export async function runTenantCommand(
             ? `the store ${id} names (${local.store})`
             : local.kept === 'dev'
               ? `the store mistri dev keeps for ${id} (${local.store})`
-              : `the store a start of ${id} keeps (${local.store}); mistri dev keeps its own at ${devStore} (pass --store ${devStore} or grant again once mistri dev has started the App)`;
+              : `the store a start of ${id} keeps (${local.store}); mistri dev keeps its own at ${devStore} (pass --dev or --store ${devStore}, or grant again once mistri dev has started the App)`;
       const saved = process.env.XDG_CONFIG_HOME;
       if (local.env.XDG_CONFIG_HOME === undefined) delete process.env.XDG_CONFIG_HOME;
       else process.env.XDG_CONFIG_HOME = local.env.XDG_CONFIG_HOME;

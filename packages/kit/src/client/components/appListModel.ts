@@ -459,6 +459,33 @@ export function wholeQuery(spec: ListSpec, typed: string): string {
 }
 
 /**
+ * When a resource declares `search.fields` with more than one field, expand the list
+ * search box's `<naming> contains <term>` clause into an OR across every declared search
+ * field (distributing any sibling AND conditions) so the server runs one ranked search
+ * across all indexed fields while keeping the URL and filter chip concise.
+ */
+export function expandResourceSearchQuery(query: string, naming: string | undefined, searchFields: readonly string[] | undefined): string {
+  if (!naming || !searchFields || searchFields.length < 2) return query;
+  const parts = splitQuery(query) as { table?: string; filter?: string; tail?: string; sort?: string; show?: string; limit?: string };
+  const filter = parts.filter?.trim() ?? '';
+  if (!filter || /\bor\b/i.test(maskQuoted(filter))) return query;
+  const conditions = (splitConditions(filter) as string[]).map(squeeze).filter(Boolean);
+  const pattern = new RegExp(`^${naming.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+contains\\s+(.+)$`, 'i');
+  const idx = conditions.findIndex((c) => pattern.test(c));
+  if (idx < 0) return query;
+  const match = pattern.exec(conditions[idx]!);
+  if (!match) return query;
+  const term = match[1]!.trim();
+  if (!term) return query;
+  const others = conditions.filter((_, i) => i !== idx);
+  const branches = searchFields.map((field) => [...others, `${field} contains ${term}`].join(' and '));
+  const expandedFilter = branches.join(' or ');
+  const tail = query.slice(query.indexOf(filter) + filter.length);
+  const prefix = query.slice(0, query.indexOf(filter));
+  return squeeze(`${prefix}${expandedFilter}${tail}`);
+}
+
+/**
  * Which tab the state is, boxes aside. A box column can also be a tab's
  * own dimension — status is both, on many lists — so each tab is compared
  * with only the *other* box columns stripped: the tab's own condition

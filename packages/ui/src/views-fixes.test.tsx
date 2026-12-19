@@ -816,6 +816,31 @@ describe('KanbanBoard lanes and quick-add', () => {
     const { container } = render(<KanbanBoard columns={columns} cards={cards} />);
     expect(container.querySelector('.nx-kanban-board')!.hasAttribute('data-scrolls')).toBe(true);
   });
+
+  it('marks the controlled selectedCardId with data-selected and aria-current', () => {
+    const { container, rerender } = render(
+      <KanbanBoard
+        columns={columns}
+        cards={[...cards, { id: 'k2', title: 'Review' }]}
+        value={{ queued: ['k1', 'k2'], active: [] }}
+        selectedCardId="k2"
+      />,
+    );
+    const [first, second] = container.querySelectorAll<HTMLElement>('.nx-kanban-card');
+    expect(first?.hasAttribute('data-selected')).toBe(false);
+    expect(first?.getAttribute('aria-current')).toBeNull();
+    expect(second?.getAttribute('data-selected')).toBe('true');
+    expect(second?.getAttribute('aria-current')).toBe('true');
+    rerender(
+      <KanbanBoard
+        columns={columns}
+        cards={[...cards, { id: 'k2', title: 'Review' }]}
+        value={{ queued: ['k1', 'k2'], active: [] }}
+        selectedCardId={null}
+      />,
+    );
+    expect(container.querySelector('[data-selected="true"]')).toBeNull();
+  });
 });
 
 describe('sentence case and the outer frame', () => {

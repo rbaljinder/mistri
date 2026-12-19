@@ -165,6 +165,10 @@ const SURFACES: Record<string, { rules: string[]; why: string }> = {
     why: 'A public page’s command: from the page’s own origin, never a host an embed token vouches for, since the ticket is the page’s.',
   },
   'packages/mistri/src/server/tenant/tenantPublicReadHttp.ts': { rules: ['{ writing: !get }'], why: 'A visitor’s reads.' },
+  'packages/mistri/src/server/tenant/tenantPublicRouteDispatch.ts': {
+    rules: ['{ writing: false }'],
+    why: 'A tenant App’s read-only public custom route (GET/HEAD only, never writes).',
+  },
   'packages/mistri/src/server/tenant/tenantAssistant.ts': {
     rules: ["{ writing: req.method !== 'GET' }"],
     why: 'A HEAD is held as a write: the assistant answers none.',

@@ -54,6 +54,9 @@ export async function loadBusinessCommands(file: string): Promise<BusinessComman
     // A declaration refusal names the command and the rule it broke: said as it is.
     return defineCommands(module.default as Parameters<typeof defineCommands>[0]);
   } catch (error) {
+    if (error instanceof BusinessCommandDefinitionError && /another copy of @mistriwork\/mistri/.test(error.message)) {
+      throw error;
+    }
     if (error instanceof BusinessCommandDefinitionError && /must be created with defineCommand/.test(error.message)) {
       /* Loaded as CommonJS, the module's `import { defineCommand }` became a require of a second copy of mistri, whose
          commands this copy does not know: "must be created with defineCommand" sent an external assessment to look

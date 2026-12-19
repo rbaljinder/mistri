@@ -56,7 +56,7 @@ import { commandRestatedWarnings } from '../commands/commandRestated.js';
 import { indexStep, problem, queryStep, shown, type Step } from './checkSteps.js';
 import { previewFieldsUsed, previewKeysUsed } from '../../shared/preview.js';
 import { whereTemplateWarnings } from '../app/appMachineChecks.js';
-import { appPreviewImports, jobLeaseIntegrationWarnings } from './checkExtras.js';
+import { appPreviewImports, jobLeaseIntegrationWarnings, postgresSearchSchemaWarnings } from './checkExtras.js';
 import { startupReport } from '@mistriwork/engine/shared/refusal.js';
 import { appCommandOccurrences } from '../../shared/appCommandOccurrences.js';
 import { hint, parseTsc, readableTypeErrors, shorten, typecheckApp } from './typecheck.js';
@@ -974,6 +974,27 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
               'job-lease-below-integration-budget',
               said,
               opts.jobs ? { file: shown(opts.jobs) } : undefined,
+              'warning',
+            ),
+          ),
+        ];
+      }
+    }
+
+    /* A Tenant App calling postgresSearch() without schema: 'mistri_search' risks sharing public with business tables. */
+    const pgSearchWarnings = await postgresSearchSchemaWarnings(loaded, appDir);
+    if (pgSearchWarnings.length) {
+      const judged = steps.findLast((step) => step.name === 'validation');
+      if (judged) {
+        judged.lines = [...judged.lines, ...pgSearchWarnings.map(({ message }) => `warning: ${message}`)];
+        judged.problems = [
+          ...(judged.problems ?? []),
+          ...pgSearchWarnings.map(({ file, message }) =>
+            problem(
+              'validation',
+              'postgres-search-shared-schema',
+              message,
+              { file: shown(file), fix: "schema: 'mistri_search'" },
               'warning',
             ),
           ),

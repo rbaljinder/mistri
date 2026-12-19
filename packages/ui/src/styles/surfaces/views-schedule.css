@@ -189,6 +189,12 @@
       }
     }
 
+    &[data-selected="true"] {
+      border-color: var(--accent-ink);
+      background: var(--accent-soft);
+      box-shadow: 0 0 0 1px var(--accent-ink);
+    }
+
     &[data-carried] {
       outline: 2px dashed var(--focus);
       outline-offset: -2px;

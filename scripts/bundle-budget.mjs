@@ -241,11 +241,13 @@ export function localeSizes(client = CLIENTS.mistri) {
    set ~3% above. First-paint, embed, charts, and primitives targets held.
    Raised for 1.13.0 `@mistriwork/ui` primitives (`CopyField`, `StatCard`/`KpiStrip`, `Stepper`, `FileDropzone`,
    calendar/toast/timeline/skeleton polish): primitives measured 230.8 KB raw / 26.5 KB br; brotli ceiling set ~2.5% above.
-   Lowered charts style for 1.16.2 budget audit: measured 27.6 KB raw / 4.5 KB br (>5% under 31.4 KB / 4.9 KB); set ~3% above. */
+   Lowered charts style for 1.16.2 budget audit: measured 27.6 KB raw / 4.5 KB br (>5% under 31.4 KB / 4.9 KB); set ~3% above.
+   Raised views style brotli for 1.17.0 (`KanbanBoard` controlled `selectedCardId` styles + `:host` Shadow DOM token rules):
+   measured 409.5 KB raw / 47.2 KB br (over 48,300 B); set ~3% above (49,800 B). */
 export const ON_DEMAND_STYLE_BUDGET = {
   charts: { raw: 29_200, br: 4_750 },
   primitives: { raw: 238_000, br: 27_800 },
-  views: { raw: 434_500, br: 48_300 },
+  views: { raw: 434_500, br: 49_800 },
 };
 
 /* A selector only one of the four surface sheets holds, in the order the sheets stand in the cascade. They tie on

@@ -255,6 +255,7 @@ for (const secondary of [false, true]) {
         'check',
         'draft',
         'execute',
+        'holdFile',
         'prepare',
         'proposals',
         'propose',

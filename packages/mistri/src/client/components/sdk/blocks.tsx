@@ -52,13 +52,13 @@ import { BLOCK_RENAMED, renamedMessages } from '../../../shared/renamedWords.js'
 import { useRows } from './hooks.js';
 import { useInCard, Value } from './kit.js';
 
-const DashboardBlock = onDemand(() => import('../Dashboard.js'), 'DashboardBlock');
-const RecordPageBody = onDemand(() => import('../RecordPageBody.js'), 'RecordPageBody');
-const TreeList = onDemand(() => import('../TreeList.js'), 'TreeList');
-const GanttList = onDemand(() => import('../GanttList.js'), 'GanttList');
-const PresentedList = onDemand(() => import('./PresentedList.js'), 'PresentedList');
-const SplitListDetail = onDemand(() => import('../SplitListDetail.js'), 'SplitListDetail');
-const AssistantRoom = onDemand(() => import('../AssistantPanel.js'), 'AssistantRoom');
+const DashboardBlock = onDemand(() => import('../Dashboard.js'), 'DashboardBlock', { quiet: true });
+const RecordPageBody = onDemand(() => import('../RecordPageBody.js'), 'RecordPageBody', { quiet: true });
+const TreeList = onDemand(() => import('../TreeList.js'), 'TreeList', { quiet: true });
+const GanttList = onDemand(() => import('../GanttList.js'), 'GanttList', { quiet: true });
+const PresentedList = onDemand(() => import('./PresentedList.js'), 'PresentedList', { quiet: true });
+const SplitListDetail = onDemand(() => import('../SplitListDetail.js'), 'SplitListDetail', { quiet: true });
+const AssistantRoom = onDemand(() => import('../AssistantPanel.js'), 'AssistantRoom', { quiet: true });
 
 const WIDTHS = ['full', 'half', 'third', 'two-thirds'] as const;
 const CURVES = ['smooth', 'straight'] as const;
@@ -176,12 +176,43 @@ function SectionBlock({ section }: { section: Section }) {
   const frame = useInCard();
   const words = JSON.stringify(section);
   const held = useMemo(() => section, [words]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!frame) return <DashboardBlock section={held} />;
+  const hasHere = typeof DashboardBlock.here === 'function';
+  const hasReady = typeof DashboardBlock.ready === 'function';
+  const [ready, setReady] = useState(() => (hasHere ? DashboardBlock.here() : true));
+  useEffect(() => {
+    if (ready || !hasReady) return;
+    let alive = true;
+    void DashboardBlock.ready().then(() => {
+      if (alive) setReady(true);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [ready, hasReady]);
+  const placeholderHeight =
+    section.kind === 'metric'
+      ? '7.5rem'
+      : section.kind === 'chart' || section.kind === 'breakdown'
+        ? typeof section.height === 'number' && section.height > 0
+          ? `${section.height + 64}px`
+          : '21rem'
+        : '14rem';
+  const blockNode =
+    ready || !hasHere || DashboardBlock.here() ? (
+      <DashboardBlock section={held} />
+    ) : (
+      <section
+        className={`page-section width-${section.width ?? (section.kind === 'metric' ? 'third' : 'full')} kit-block-placeholder`}
+        aria-busy="true"
+        style={{ minBlockSize: placeholderHeight }}
+      />
+    );
+  if (!frame) return blockNode;
   const Head = `h${frame.level}` as 'h2' | 'h3' | 'h4';
   return (
     <div className={`kit-card-part kit-card-part-${section.kind}`}>
       {!frame.titled && section.kind !== 'metric' && section.title && <Head className="kit-card-title">{section.title}</Head>}
-      <DashboardBlock section={held} />
+      {blockNode}
     </div>
   );
 }

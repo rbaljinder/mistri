@@ -48,7 +48,7 @@ type AppResource = NonNullable<AppDef['resources']>[string];
 import { searchCollection, searchDocField } from '../../shared/appSearch.js';
 import { AppAccessDenied, type ResourceAccess } from '../app/appAccess.js';
 import type { AppHost } from '../app/apps.js';
-import { memorySearchProvider } from '../app/memorySearch.js';
+import { MEMORY_SEARCH_CONNECTION, memorySearchProvider } from '../app/memorySearch.js';
 import {
   SearchUnavailable,
   searchProviderOf,
@@ -605,6 +605,16 @@ async function searchSingleResource(
     const index = resolveSearchIndex(scope, searchDecl.connection);
     const readableDeclaredFields = searchDecl.fields.filter((field: string) => isFieldReadable(scope.schema, candidate, field, scope.app));
     if (index && readableDeclaredFields.length > 0) {
+      if (searchDecl.connection === MEMORY_SEARCH_CONNECTION && !scope.searchProvider && scope.registry) {
+        const namedConn = scope.app.connection;
+        const connId =
+          (namedConn ? scope.registry.list().find((each) => each.id === namedConn || each.name === namedConn)?.id : undefined) ??
+          scope.registry.active;
+        if (connId) {
+          const { warmMemorySearch } = await import('../app/appSearchRuntime.js');
+          await warmMemorySearch(scope.registry, scope.app, connId, candidate.resourceName, scope.tenantColumns).catch(() => {});
+        }
+      }
       const docFields = readableDeclaredFields.map(searchDocField);
       const collection = searchCollection(index.collectionPrefix, scope.app.id, candidate.resourceName);
       const isTenantOwned =

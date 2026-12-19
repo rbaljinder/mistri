@@ -61,6 +61,7 @@ export type PostgresAuthFeatures = Readonly<{
   federation?: boolean;
   scim?: boolean;
   twoFactor?: boolean;
+  passkey?: boolean;
 }>;
 
 /** The prefix every table of the store carries in the runtime schema: the
@@ -80,6 +81,7 @@ const POSTGRES_AUTH_TABLES = Object.freeze({
   accountAudit: 'auth_account_audit',
   idpSession: 'auth_idp_session',
   twoFactor: 'auth_two_factor',
+  passkey: 'auth_passkey',
   scimConnectionBinding: 'auth_scim_connection_binding',
   scimIdentityTombstone: 'auth_scim_identity_tombstone',
   scimSubject: 'auth_scim_subject',
@@ -242,6 +244,25 @@ const twoFactorDefinitions: readonly string[] = [
 )`,
   `CREATE INDEX "${T.twoFactor}_secret_idx" ON ${q(T.twoFactor)} ("secret")`,
   `CREATE INDEX "${T.twoFactor}_userId_idx" ON ${q(T.twoFactor)} ("userId")`,
+];
+
+/* Better Auth 1.7's own `compileMigrations()` output for the opt-in @better-auth/passkey plugin. */
+const passkeyDefinitions: readonly string[] = [
+  `CREATE TABLE ${q(T.passkey)} (
+  "id" text NOT NULL PRIMARY KEY,
+  "name" text,
+  "publicKey" text NOT NULL,
+  "userId" text NOT NULL REFERENCES ${q(T.user)} ("id") ON DELETE CASCADE,
+  "credentialID" text NOT NULL,
+  "counter" integer NOT NULL,
+  "deviceType" text NOT NULL,
+  "backedUp" boolean NOT NULL,
+  "transports" text,
+  "createdAt" timestamptz,
+  "aaguid" text
+)`,
+  `CREATE INDEX "${T.passkey}_userId_idx" ON ${q(T.passkey)} ("userId")`,
+  `CREATE INDEX "${T.passkey}_credentialID_idx" ON ${q(T.passkey)} ("credentialID")`,
 ];
 
 /* Better Auth 1.7's own `compileMigrations()` output for @better-auth/scim 1.7.29's opt-in tables,
@@ -741,6 +762,27 @@ const twoFactorRelations: readonly PostgresRelationDescription[] = [
   ),
 ];
 
+const passkeyRelations: readonly PostgresRelationDescription[] = [
+  identityTable(
+    'passkey',
+    [
+      text('name'),
+      text('publicKey', true),
+      text('userId', true),
+      text('credentialID', true),
+      int('counter'),
+      text('deviceType', true),
+      bool('backedUp', true),
+      text('transports'),
+      when('createdAt'),
+      text('aaguid'),
+    ],
+    [],
+    [['userId', 'user']],
+    ['userId', 'credentialID'],
+  ),
+];
+
 const coreRelationsWithTwoFactor: readonly PostgresRelationDescription[] = coreRelations.map((relation) =>
   relation.name === T.user ? { ...relation, columns: [...relation.columns, bool('twoFactorEnabled')] } : relation,
 );
@@ -750,22 +792,23 @@ declare const __MISTRI_AUTH_LAYOUT_SHA256__: readonly string[] | undefined;
 const canonicalFolded = (value: readonly PostgresRelationDescription[]) => canonicalCommandJson(value, 1_048_576);
 const digestFolded = (value: readonly PostgresRelationDescription[]) => createHash('sha256').update(canonicalFolded(value)).digest('hex');
 
-type LayoutVariant = Readonly<{ idp: boolean; scim: boolean; tokens: boolean; twoFactor: boolean; digest: string }>;
+type LayoutVariant = Readonly<{ idp: boolean; scim: boolean; tokens: boolean; twoFactor: boolean; passkey: boolean; digest: string }>;
 let foldedCore: readonly PostgresRelationDescription[] | undefined;
 let foldedCoreTwoFactor: readonly PostgresRelationDescription[] | undefined;
 let foldedIdp: readonly PostgresRelationDescription[] | undefined;
 let foldedScim: readonly PostgresRelationDescription[] | undefined;
 let foldedTokens: readonly PostgresRelationDescription[] | undefined;
 let foldedTwoFactor: readonly PostgresRelationDescription[] | undefined;
+let foldedPasskey: readonly PostgresRelationDescription[] | undefined;
 const variantCache = new Map<number, LayoutVariant>();
 
-function variantFor(idp: boolean, scim: boolean, tokens: boolean, twoFactor = false): LayoutVariant {
-  const key = (twoFactor ? 8 : 0) | (idp ? 4 : 0) | (scim ? 2 : 0) | (tokens ? 1 : 0);
+function variantFor(idp: boolean, scim: boolean, tokens: boolean, twoFactor = false, passkey = false): LayoutVariant {
+  const key = (passkey ? 16 : 0) | (twoFactor ? 8 : 0) | (idp ? 4 : 0) | (scim ? 2 : 0) | (tokens ? 1 : 0);
   let cached = variantCache.get(key);
   if (cached) return cached;
   const precomputed = typeof __MISTRI_AUTH_LAYOUT_SHA256__ !== 'undefined' ? __MISTRI_AUTH_LAYOUT_SHA256__[key] : undefined;
   if (precomputed) {
-    cached = { idp, scim, tokens, twoFactor, digest: precomputed };
+    cached = { idp, scim, tokens, twoFactor, passkey, digest: precomputed };
     variantCache.set(key, cached);
     return cached;
   }
@@ -776,23 +819,25 @@ function variantFor(idp: boolean, scim: boolean, tokens: boolean, twoFactor = fa
   if (scim) foldedScim ??= foldRelations(scimRelations);
   if (tokens) foldedTokens ??= foldRelations(postgresApiTokenCatalog());
   if (twoFactor) foldedTwoFactor ??= foldRelations(twoFactorRelations);
+  if (passkey) foldedPasskey ??= foldRelations(passkeyRelations);
   const combined = [
     ...baseCore,
     ...(idp ? foldedIdp! : []),
     ...(scim ? foldedScim! : []),
     ...(tokens ? foldedTokens! : []),
     ...(twoFactor ? foldedTwoFactor! : []),
+    ...(passkey ? foldedPasskey! : []),
   ].sort(byName);
-  cached = { idp, scim, tokens, twoFactor, digest: digestFolded(combined) };
+  cached = { idp, scim, tokens, twoFactor, passkey, digest: digestFolded(combined) };
   variantCache.set(key, cached);
   return cached;
 }
 
-/** Precomputes all 16 static auth-store variant SHA-256 digests (called at build time by scripts/bundle-server.mjs). */
+/** Precomputes all 32 static auth-store variant SHA-256 digests (called at build time by scripts/bundle-server.mjs). */
 export function computePostgresAuthStoreLayoutDigests(): readonly string[] {
   const digests: string[] = [];
-  for (let key = 0; key < 16; key++) {
-    digests.push(variantFor(Boolean(key & 4), Boolean(key & 2), Boolean(key & 1), Boolean(key & 8)).digest);
+  for (let key = 0; key < 32; key++) {
+    digests.push(variantFor(Boolean(key & 4), Boolean(key & 2), Boolean(key & 1), Boolean(key & 8), Boolean(key & 16)).digest);
   }
   return digests;
 }
@@ -800,6 +845,7 @@ export function computePostgresAuthStoreLayoutDigests(): readonly string[] {
 const IDP_MARKER = idpRelations[0]?.name;
 const SCIM_MARKER = scimRelations[0]?.name;
 const TWO_FACTOR_MARKER = twoFactorRelations[0]?.name;
+const PASSKEY_MARKER = passkeyRelations[0]?.name;
 let tokenMarker: string | undefined;
 let tokenCount: number | undefined;
 
@@ -813,21 +859,24 @@ function matchVariant(described: readonly PostgresRelationDescription[], already
   let hasScim = false;
   let hasTokens = false;
   let hasTwoFactor = false;
+  let hasPasskey = false;
   for (let i = 0; i < described.length; i++) {
     const name = described[i]!.name;
     if (name === IDP_MARKER) hasIdp = true;
     else if (name === SCIM_MARKER) hasScim = true;
     else if (name === tokenMarker) hasTokens = true;
     else if (name === TWO_FACTOR_MARKER) hasTwoFactor = true;
+    else if (name === PASSKEY_MARKER) hasPasskey = true;
   }
   const expectedCount =
     coreRelations.length +
     (hasIdp ? idpRelations.length : 0) +
     (hasScim ? scimRelations.length : 0) +
     (hasTokens ? tokenCount! : 0) +
-    (hasTwoFactor ? twoFactorRelations.length : 0);
+    (hasTwoFactor ? twoFactorRelations.length : 0) +
+    (hasPasskey ? passkeyRelations.length : 0);
   if (described.length !== expectedCount) return undefined;
-  const candidate = variantFor(hasIdp, hasScim, hasTokens, hasTwoFactor);
+  const candidate = variantFor(hasIdp, hasScim, hasTokens, hasTwoFactor, hasPasskey);
   return digestFolded(alreadyFolded ? described : foldRelations(described)) === candidate.digest ? candidate : undefined;
 }
 
@@ -847,7 +896,7 @@ export function authStoreLayoutTrust(pool: PgPool): LayoutTrust {
 /**
  * Exact layout attestation: no `auth_` relations in the runtime schema, one
  * of another name, an altered column or constraint, an added index, trigger,
- * rule or policy, a missing required optional feature (federation/SCIM/twoFactor), or a
+ * rule or policy, a missing required optional feature (federation/SCIM/twoFactor/passkey), or a
  * `store_meta` row of another version all refuse; and so, with its own message,
  * does a schema or a store table that is not solely this role's
  * (`postgresRuntimeSchemaProblems`).
@@ -873,7 +922,11 @@ export async function assertPostgresAuthStore(client: PgQuery, required?: Postgr
     const described = await describePostgresRelations(client, POSTGRES_AUTH_PREFIX);
     const matched = matchVariant(described, true);
     same = Boolean(
-      matched && (!required?.federation || matched.idp) && (!required?.scim || matched.scim) && (!required?.twoFactor || matched.twoFactor),
+      matched &&
+      (!required?.federation || matched.idp) &&
+      (!required?.scim || matched.scim) &&
+      (!required?.twoFactor || matched.twoFactor) &&
+      (!required?.passkey || matched.passkey),
     );
     if (same) {
       const expectedMeta = [
@@ -924,8 +977,8 @@ export async function assertPostgresAuthStore(client: PgQuery, required?: Postgr
 export async function attestPostgresAuthStore(pool: PgPool, required?: PostgresAuthFeatures): Promise<void> {
   const trust = authStoreLayoutTrust(pool);
   const key =
-    required?.federation || required?.scim || required?.twoFactor
-      ? `auth:${required?.federation ? '1' : '0'}:${required?.scim ? '1' : '0'}:${required?.twoFactor ? '1' : '0'}`
+    required?.federation || required?.scim || required?.twoFactor || required?.passkey
+      ? `auth:${required?.federation ? '1' : '0'}:${required?.scim ? '1' : '0'}:${required?.twoFactor ? '1' : '0'}:${required?.passkey ? '1' : '0'}`
       : 'auth';
   await trust.through(key, async () => {
     const client = await pool.connect();
@@ -956,8 +1009,9 @@ export async function attestPostgresAuthStore(pool: PgPool, required?: PostgresA
  * is this role's (the maintenance transaction creates the schema where it is
  * absent; other stores' tables may already be in it); idempotent once it is
  * there, and can idempotently add opt-in federation (`auth_idp_session`),
- * SCIM (`auth_scim_*`), or two-factor (`auth_two_factor` + `twoFactorEnabled`)
- * tables onto an already-attested store when those features are enabled later.
+ * SCIM (`auth_scim_*`), two-factor (`auth_two_factor` + `twoFactorEnabled`),
+ * or passkey (`auth_passkey`) tables onto an already-attested store when
+ * those features are enabled later.
  * Any foreign `auth_` content is refused unchanged. Under the same server-wide
  * advisory lock as the journal migration, so two operators running maintenance
  * at once serialise.
@@ -979,9 +1033,10 @@ export async function migratePostgresAuthStore(
       if (features?.federation) for (const ddl of idpDefinitions) await client.query(ddl);
       if (features?.scim) for (const ddl of scimDefinitions) await client.query(ddl);
       if (features?.twoFactor) for (const ddl of twoFactorDefinitions) await client.query(ddl);
+      if (features?.passkey) for (const ddl of passkeyDefinitions) await client.query(ddl);
       await ensurePostgresStoreMeta(client, POSTGRES_AUTH_STORE_ID, POSTGRES_AUTH_STORE_VERSION);
       migrated = true;
-    } else if (features?.federation || features?.scim || features?.twoFactor) {
+    } else if (features?.federation || features?.scim || features?.twoFactor || features?.passkey) {
       const matched = matchVariant(existing);
       const authMeta = matched ? await postgresStoreMetaReady(client, POSTGRES_AUTH_STORE_ID, POSTGRES_AUTH_STORE_VERSION) : null;
       if (matched && authMeta && authMeta.bindingJson === null && !authMeta.immutable) {
@@ -995,6 +1050,10 @@ export async function migratePostgresAuthStore(
         }
         if (features.twoFactor && !matched.twoFactor) {
           for (const ddl of twoFactorDefinitions) await client.query(ddl);
+          migrated = true;
+        }
+        if (features.passkey && !matched.passkey) {
+          for (const ddl of passkeyDefinitions) await client.query(ddl);
           migrated = true;
         }
       }
