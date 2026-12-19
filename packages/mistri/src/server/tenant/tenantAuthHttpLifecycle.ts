@@ -208,7 +208,7 @@ export function attachTenantAuthPlatformRoutes(args: {
   separateApiReq: WeakSet<IncomingMessage>;
   insidePaths: WeakMap<IncomingMessage, string>;
   isUnavailable: () => boolean;
-}) {
+}): { stop(): void } {
   /* Warm the shared connection pool and catalog attestation on boot (bounded so /readyz stays O(1) at 1,000+ tenants). */
   const warmup = startTenantWarmup(args.reader, { maxTenants: 8 });
   platformRequests(args.server, (req: IncomingMessage, res: ServerResponse) => {
@@ -261,5 +261,5 @@ export function attachTenantAuthPlatformRoutes(args: {
   /* Outermost, so a request's timing covers every listener above (serverTiming.ts); nothing when off. */
   timeRequests(args.server);
   applyServerTimeouts(args.server);
-  return warmup;
+  return { stop: () => warmup.stop() };
 }

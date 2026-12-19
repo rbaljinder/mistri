@@ -22,4 +22,6 @@ export const say = defineMessages({
   requiredMark: 'required',
   optionalWord: '(optional)',
   addAtLeastLines: 'Add at least {min} lines.',
+  answersNeedALook: { one: 'One answer needs another look.', other: '{count} answers need another look.' },
+  fieldsNeedFixing: { one: 'One field needs fixing.', other: '{count} fields need fixing.' },
 });
