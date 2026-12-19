@@ -475,6 +475,9 @@ function parseExclude(raw: unknown, context: AssistantContext, where: string): s
       if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(entry)) {
         throw new Error(`${where} has "${entry}"; each is "resource.action", "resource.new", or a command identifier.`);
       }
+      if (Object.hasOwn(context.actions, entry)) {
+        throw new Error(`${where} names resource "${entry}"; write "${entry}.action" or "${entry}.new" to exclude a resource action.`);
+      }
       exclude.push(entry);
       continue;
     }

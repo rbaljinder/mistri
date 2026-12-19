@@ -205,10 +205,10 @@ describe('fast-path parsers, serializers, and digests', () => {
     assert.equal(foldConstraint('PRIMARY KEY (id)'), 'PRIMARY KEY (id)');
   });
 
-  test('computePostgresAuthStoreLayoutDigests returns 8 distinct SHA-256 hex digests and layout trust honors window(0)', async () => {
+  test('computePostgresAuthStoreLayoutDigests returns 16 distinct SHA-256 hex digests and layout trust honors window(0)', async () => {
     const digests = computePostgresAuthStoreLayoutDigests();
-    assert.equal(digests.length, 8);
-    assert.equal(new Set(digests).size, 8);
+    assert.equal(digests.length, 16);
+    assert.equal(new Set(digests).size, 16);
     for (const d of digests) assert.match(d, /^[0-9a-f]{64}$/);
 
     const fakePool = {} as never;
