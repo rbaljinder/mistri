@@ -153,7 +153,7 @@ and `package.json` are files, not entry points.
 | `@mistriwork/mistri/page` | `definePage`, `defineLayout`, `defineUiKit`, `useAssistantContext`, and the free-form page API | Stable |
 | `@mistriwork/mistri/ui` | Custom components, `useCommand`, `useFlags`, `useVisitor`, `useAnalytics`, `useAssistantContext`, the kit | Stable |
 | `@mistriwork/mistri/ui/testing` | Rendering a component against a served App in a test | Stable |
-| `@mistriwork/mistri/commands` | `defineCommand`, `defineEvent`, `defineChallenges`, `defineRoute`, `defineWebhook`, `defineMiddleware`, `defineExperimentConversion`, `createRichTextSync`, aggregates, effects | Stable |
+| `@mistriwork/mistri/commands` | `defineCommand`, `defineEvent`, `defineChallenges`, `defineRoute`, `defineWebhook`, `defineMiddleware`, `defineExperimentConversion`, `createRichTextSync`, `createSqliteRichTextDraftStore`, `createPostgresRichTextDraftStore`, aggregates, effects | Stable |
 | `@mistriwork/mistri/policy` | `defineAppRowPolicy`, `defineAppTenantPolicy` and `via()` (a row scope through a relationship) | Stable |
 | `@mistriwork/mistri/jobs` | `defineJobs`, `defineJob`, `defineInbound`, `defineDecision`, `defineDecisions` | Stable |
 | `@mistriwork/mistri/workflows` | `defineWorkflow`, `defineWorkflows`, `flowRunner` | Stable |
@@ -171,7 +171,7 @@ and `package.json` are files, not entry points.
 | `@mistriwork/mistri/views`, `/charts`, `/primitives` | Bundled composite views, SVG charts and operational controls for custom pages | Stable |
 | `@mistriwork/mistri/openfeature` | An OpenFeature provider over the App's flags | Stable |
 | `@mistriwork/ui` (the root and each component path, `style.css`) | The [primitives](/docs/mistri-ui/) | Stable |
-| `@mistriwork/ui/workspace.js`, `@mistriwork/ui/workspace.css` | Opt-in collaborative workspace views (`RangeGrid`, `useDataViews`, `ViewSwitcher`, `Presence`, `Discussion`, `DraftWizard`, `PlanReview`, `WorkspaceSplit`) | Stable |
+| `@mistriwork/ui/workspace.js`, `@mistriwork/ui/workspace.css` | Opt-in collaborative workspace views (`RangeGrid`, `useDataViews`, `ViewSwitcher`, `Presence`, `Discussion`, `DraftWizard`, `PlanReview`, `WorkspaceSplit`, `createRangeGridCommitter`, `createPresenceTransport`, `createDiscussionTransport`) | Stable |
 | `@mistriwork/search-sqlite`, `@mistriwork/search-postgres`, `@mistriwork/search-typesense` | SQLite FTS5, PostgreSQL `tsvector`, and Typesense search provider packs | Stable |
 | `@mistriwork/challenge-turnstile` | Cloudflare Turnstile human-check pack and local test stub | Stable |
 | `@mistriwork/cloudflare` | The target `mistri deploy` rolls on Cloudflare Containers | Preview |
@@ -226,7 +226,7 @@ The database browser, `@mistriwork/engine`, and Mistri Apps support SQLite, Post
 
 ## Still refused
 
-- Cross-source filters other than exact single primary key lookups, sorts, standing query filters, multi-hop traversals, and generic writes across sources in the App API (`api-multi-source`): opt-in `api.resources.<name>.stitch: true` unlocks bounded single-hop stitched read projections and equality on a target primary key explicitly listed in filters.
+- Cross-source filters other than bounded target primary key equality/IN lookups (up to 50 keys), sorts, standing query filters, multi-hop traversals, and generic writes across sources in the App API (`api-multi-source`): opt-in `api.resources.<name>.stitch: true` unlocks bounded single-hop stitched read projections and equality or batched `IN` lookups (up to 50 keys) on a target primary key explicitly listed in filters.
 - A row-policy App's default event feed and generic writes through the App API (`policy-events-feed`, `api-write-unsupported`): opt-in `api.eventScope: 'policy'` enables row-scope-filtered event feeds for `auth.rows: 'policy'` Apps; writes continue to go through the commands the App exposes.
 - A suite's App API beyond loopback: a suite serves its Apps' APIs on
   loopback only.

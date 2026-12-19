@@ -2,6 +2,7 @@
 import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
 import { resolvePath } from '@mistriwork/engine/shared/view.js';
 import type { checkApiReadCatalog } from './apiReadCatalog.js';
+import { STITCHED_LOOKUP_MAX } from '../app/appStitchedReads.js';
 import { apiDialectOf, apiIntegerRepresentation, apiValueCodec } from './apiValueCodec.js';
 import { parseApiListParams } from './apiListParams.js';
 
@@ -17,7 +18,7 @@ export function createApiFilterParameter(
   const resolved = resolvePath(schema, operation.resource, field);
   const codec = apiValueCodec(resolved.column, apiDialectOf(schema, resolved.table.id), apiIntegerRepresentation(options));
   const exactKey = resolved.hops.some((hop) => hop.stitched);
-  const values = Object.freeze({ type: 'array', minItems: 1, maxItems: exactKey ? 1 : 100, items: codec.schema });
+  const values = Object.freeze({ type: 'array', minItems: 1, maxItems: exactKey ? STITCHED_LOOKUP_MAX : 100, items: codec.schema });
   const numeric = codec.kind === 'integer' || codec.kind === 'number' || codec.kind === 'decimal';
   const ranged = !exactKey && (numeric || codec.kind === 'date' || codec.kind === 'timestamp');
   const endpoint =
@@ -41,7 +42,7 @@ export function createApiFilterParameter(
     schema: ranged ? Object.freeze({ anyOf: Object.freeze([values, range]) }) : values,
     description:
       (exactKey
-        ? 'One visible target primary key, matched by equality. '
+        ? `One or more visible target primary keys (up to ${STITCHED_LOOKUP_MAX}), matched by equality or IN. `
         : 'Comma-separated values (one value means equality). Array items describe decoded typed values, not raw query text. ') +
       (ranged ? 'Alternatively min..max, min.. or ..max; endpoints obey the same scalar schema and must be ordered. ' : '') +
       (numeric

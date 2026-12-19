@@ -2,6 +2,7 @@
 import { snapshot } from '@mistriwork/engine/adapters/commands/canonicalJson.js';
 import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
 import { resolvePath } from '@mistriwork/engine/shared/view.js';
+import { STITCHED_LOOKUP_MAX } from '../app/appStitchedReads.js';
 import { apiDialectOf, apiIntegerRepresentation, apiValueCodec } from './apiValueCodec.js';
 import type { checkApiReadCatalog } from './apiReadCatalog.js';
 import type { parseApiListParams } from './apiListParams.js';
@@ -73,7 +74,10 @@ export function validateApiFilters(
     if (seen.has(dedupeKey)) return fail();
     seen.add(dedupeKey);
     const resolved = resolvePath(schema, operation.resource, filter.field);
-    if (resolved.hops.some((hop) => hop.stitched) && (value.kind !== 'values' || !Array.isArray(value.values) || value.values.length !== 1))
+    if (
+      resolved.hops.some((hop) => hop.stitched) &&
+      (value.kind !== 'values' || !Array.isArray(value.values) || value.values.length < 1 || value.values.length > STITCHED_LOOKUP_MAX)
+    )
       return fail();
     const codec = apiValueCodec(resolved.column, apiDialectOf(schema, resolved.table.id), integers);
     const lexeme = (raw: unknown): Value => {

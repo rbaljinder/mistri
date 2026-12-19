@@ -362,14 +362,16 @@ jobs:
           npm run draft
           npm --prefix draft run check
 
-  # Live multi-database adapter verification (MySQL 8, ClickHouse 24, and DuckDB/Parquet/CSV/JSONL).
-  # Optional peer drivers (`mysql2`, `@duckdb/node-api`) are installed with `--no-save` only inside this job
+  # Live multi-database adapter verification (MySQL 8, MariaDB 11, SQL Server 2022, ClickHouse 24, and DuckDB/Parquet/CSV/JSONL).
+  # Optional peer drivers (`mysql2`, `mssql`, `@duckdb/node-api`) are installed with `--no-save` only inside this job
   # so default installs keep zero extra driver bloat while every PR proves live multi-DB fidelity.
   multi-db:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
       TABLEWALK_TEST_MYSQL: mysql://root:tablewalk@127.0.0.1:3306/tablewalk
+      TABLEWALK_TEST_MARIADB: mariadb://root:tablewalk@127.0.0.1:3307/tablewalk
+      TABLEWALK_TEST_MSSQL: mssql://sa:Tablewalk!2026@127.0.0.1:1433/master?encrypt=true&trustServerCertificate=true
       TABLEWALK_TEST_CLICKHOUSE: clickhouse://default:tablewalk@127.0.0.1:8123/default
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -380,8 +382,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npm install --no-save mysql2 @duckdb/node-api
-      - name: Exercise MySQL and ClickHouse over live connections
+      - run: npm install --no-save mysql2 mssql @duckdb/node-api
+      - name: Exercise MySQL, MariaDB, SQL Server, and ClickHouse over live connections
         run: node --import tsx --test test/live-adapters.ts
       - run: npx tsx --test test/multi-dialect-adapters.test.ts test/wave-2-v115-universal-app-sources.test.ts
       - name: Stop live test services

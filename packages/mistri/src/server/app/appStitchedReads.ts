@@ -27,6 +27,8 @@ import { filterPaths, measureConditions, measurePaths, type BreakdownDef } from 
 
 /** The most distinct keys one page may ask another source for, as an API is asked (httpAdapter.ts). */
 export const MAX_STITCHED_KEYS = 500;
+/** The most target primary keys one stitched primary-key IN filter may ask another source for. */
+export const STITCHED_LOOKUP_MAX = 50;
 
 export interface StitchedCatalog {
   /** The App's one resource graph, stitched edges included. */
@@ -61,27 +63,36 @@ function farRefusal(stitch: Stitch, path: string, what: string): never {
   throw new Refusal(stitchedFarProblem({ ...stitch, deep: false }, path, what));
 }
 
-/** The value of a stitched reference's key the target's primary key names: read through the target's own reads. */
+/** The value(s) of a stitched reference's key the target's primary key names: read through the target's own reads. */
 async function keyOf(stitch: Stitch, conditions: ViewCondition[], readFar: Read): Promise<ViewCondition> {
   const column = stitch.edge.from.columns[0],
     toColumn = stitch.edge.to.columns[0];
+  const batched = conditions.length === 1 && conditions[0].op === 'in';
+  const requested = batched && Array.isArray(conditions[0].value) ? conditions[0].value.length : 1;
+  if (batched && requested === 0) return { path: column, op: 'in', value: [] };
   const found = await readFar({
     id: 'stitched-root',
     name: 'Stitched root',
     base: stitch.edge.to.table,
     columns: [{ path: toColumn }],
     filter: { groups: [conditions.map((condition) => ({ ...condition, path: condition.path.slice(stitch.prefix.length + 1) }))] },
-    limit: 2,
+    limit: batched ? Math.min(STITCHED_LOOKUP_MAX, requested) + 1 : 2,
   });
-  const values = found.rows.map((row) => row[found.resolved[0]?.name ?? toColumn]).filter((value) => value !== null && value !== undefined);
+  const values = [
+    ...new Set(found.rows.map((row) => row[found.resolved[0]?.name ?? toColumn]).filter((value) => value !== null && value !== undefined)),
+  ] as (string | number)[];
+  if (batched) {
+    if (values.length === 0 || found.rows.length > STITCHED_LOOKUP_MAX) return { path: column, op: 'in', value: [] };
+    return values.length === 1 ? { path: column, op: '=', value: values[0] } : { path: column, op: 'in', value: values };
+  }
   // Nothing matched, or two did: the list names no one record, so it lists nothing.
-  return values.length === 1 ? { path: column, op: '=', value: values[0] as string | number } : { path: column, op: 'in', value: [] };
+  return values.length === 1 ? { path: column, op: '=', value: values[0] } : { path: column, op: 'in', value: [] };
 }
 
 /**
  * The view as its own source can run it: every stitched condition refused
- * but the related-list one, answered by the target's key, and each path
- * through a stitched hop gathered for the second step.
+ * but the related-list / batched primary-key one, answered by the target's key,
+ * and each path through a stitched hop gathered for the second step.
  */
 async function localPart(catalog: StitchedCatalog, view: ViewDef, readFar: (edge: ForeignKey) => Read) {
   const { schema } = catalog;
@@ -120,7 +131,14 @@ async function localPart(catalog: StitchedCatalog, view: ViewDef, readFar: (edge
       }
       const rest = condition.path.slice(stitch.prefix.length + 1);
       const target = schema.tables.find((table) => table.id === stitch.edge.to.table);
-      if (condition.op !== '=' || !target || !primaryKey(target).includes(rest)) farRefusal(stitch, condition.path, 'filter');
+      const targetKey = target ? primaryKey(target) : [];
+      const batchedKey =
+        condition.op === 'in' &&
+        targetKey.length === 1 &&
+        targetKey[0] === rest &&
+        Array.isArray(condition.value) &&
+        condition.value.length <= STITCHED_LOOKUP_MAX;
+      if ((!batchedKey && condition.op !== '=') || !target || !targetKey.includes(rest)) farRefusal(stitch, condition.path, 'filter');
       rooted.set(stitch.prefix, [...(rooted.get(stitch.prefix) ?? []), condition]);
     }
     const rootedEntries = [...rooted.entries()];
@@ -130,6 +148,9 @@ async function localPart(catalog: StitchedCatalog, view: ViewDef, readFar: (edge
           const stitch = stitches.get(prefix)!;
           const target = schema.tables.find((table) => table.id === stitch.edge.to.table)!;
           if (primaryKey(target).some((key) => !conditions.some((condition) => condition.path === `${prefix}.${key}`))) {
+            farRefusal(stitch, conditions[0].path, 'filter');
+          }
+          if (conditions.some((condition) => condition.op === 'in') && conditions.length !== 1) {
             farRefusal(stitch, conditions[0].path, 'filter');
           }
           return keyOf(stitch, conditions, readFar(stitch.edge));
