@@ -19,6 +19,9 @@ interface RangeGridProps<T> {
   getId: (row: T) => string;
   onCommit?: (changes: GridEdit<T>[]) => Promise<void> | void;
   onOpen?: (row: T) => void;
+  /** Record selection is independent of the transient clipboard range. */
+  selectedIds?: readonly string[];
+  onSelectedIdsChange?: (ids: string[]) => void;
   groupBy?: (row: T) => string;
   frozen?: number;
   height?: number;
@@ -35,6 +38,8 @@ export function RangeGrid<T>({
   getId,
   onCommit,
   onOpen,
+  selectedIds = [],
+  onSelectedIdsChange,
   groupBy,
   frozen = 1,
   height = 440,
@@ -59,10 +64,13 @@ export function RangeGrid<T>({
         data.push(row);
       }
     }
-    return { data, lines, offsets, ids: data.map(getId) };
-  }, [rows, groupBy, getId]);
+    const ids = data.map(getId);
+    if (new Set(ids).size !== ids.length || new Set(columns.map((c) => c.id)).size !== columns.length)
+      throw Error('Grid row and column IDs must be unique.');
+    return { data, lines, offsets, ids };
+  }, [rows, groupBy, getId, columns]);
   const { data, lines, offsets, ids } = model;
-  const [scroll, setScroll] = useState(0);
+  const [firstRow, setFirstRow] = useState(0);
   const [message, say] = useState('');
   const [busy, setBusy] = useState(false);
   const [editing, edit] = useState<{ id: string; column: string; value: string; original: T } | null>(null);
@@ -88,7 +96,7 @@ export function RangeGrid<T>({
   }
   const widths = columns.map((c) => Math.max(88, c.width ?? 152));
   const starts = widths.map((_, i) => widths.slice(0, i).reduce((x, y) => x + y, 0));
-  const from = Math.max(0, Math.floor(scroll / rowHeight) - 5),
+  const from = Math.max(0, firstRow - 5),
     to = from + Math.ceil(height / rowHeight) + 11;
   const { row, col } = range.focus;
   const bounds = rectangle({ anchor: normalize(range.anchor), focus: normalize(range.focus) });
@@ -105,7 +113,7 @@ export function RangeGrid<T>({
     else if (y + 2 * rowHeight > root.scrollTop + root.clientHeight) root.scrollTop = y + 2 * rowHeight - root.clientHeight;
     const cell = root.querySelector<HTMLElement>('[data-current]');
     if (!cell) {
-      setScroll(root.scrollTop);
+      setFirstRow(Math.floor(root.scrollTop / rowHeight));
       return;
     }
     const inset = starts[frozen] ?? 0;
@@ -116,7 +124,7 @@ export function RangeGrid<T>({
     }
     cell.focus({ preventScroll: true });
     focus.current = false;
-  }, [range, scroll, editing]);
+  }, [range, firstRow, editing]);
   if (!limits) return <div role="status">No rows to display.</div>;
   const select = (point: Coordinate, extend = false) => {
     if (pending.current) return;
@@ -143,6 +151,31 @@ export function RangeGrid<T>({
       setBusy(false);
     }
   };
+  const currentColumn = columns[col],
+    currentRow = data[row];
+  const editable = !!(onCommit && currentColumn?.parse && currentRow && currentColumn.editable?.(currentRow) !== false);
+  function begin(value?: string) {
+    if (!editable || busy) return;
+    say('');
+    edit({ id: ids[row], column: currentColumn.id, value: value ?? String(currentColumn.value(currentRow) ?? ''), original: currentRow });
+  }
+  function finish(next?: Coordinate) {
+    if (!editing || busy) return;
+    if (!editable || currentColumn.value(editing.original) !== currentColumn.value(currentRow)) {
+      say('Changed by another editor. Cancel and review the new value.');
+      return;
+    }
+    void commit([[editing.value]], single({ row, col }), next);
+  }
+  const selected = new Set(selectedIds);
+  const allSelected = ids.slice(bounds.top, bounds.bottom + 1).every((id) => selected.has(id));
+  function toggleRows() {
+    for (let i = bounds.top; i <= bounds.bottom; i++) {
+      if (allSelected) selected.delete(ids[i]);
+      else selected.add(ids[i]);
+    }
+    onSelectedIdsChange?.([...selected]);
+  }
   const key = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.nativeEvent.isComposing || busy || editing) return;
     const steps: Record<string, [number, number]> = {
@@ -159,6 +192,9 @@ export function RangeGrid<T>({
       e.preventDefault();
       const [dy, dx] = steps[e.key];
       select({ row: row + dy, col: col + dx }, e.shiftKey);
+    } else if ((e.ctrlKey || e.metaKey) && e.key === ' ' && onSelectedIdsChange) {
+      e.preventDefault();
+      toggleRows();
     } else if (e.key === 'Escape') {
       select({ row, col });
     } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
@@ -167,12 +203,8 @@ export function RangeGrid<T>({
       focus.current = true;
     } else if (e.key === 'F2' || e.key === 'Enter' || (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1)) {
       e.preventDefault();
-      const c = columns[col],
-        r = data[row];
-      if (!r || !c) return;
-      if (onCommit && c.parse && c.editable?.(r) !== false)
-        edit({ id: getId(r), column: c.id, value: e.key.length === 1 ? e.key : String(c.value(r) ?? ''), original: r });
-      else if (e.key === 'Enter') onOpen?.(r);
+      if (editable) begin(e.key.length === 1 ? e.key : undefined);
+      else if (e.key === 'Enter') onOpen?.(currentRow);
     }
   };
   const columnStyle = (i: number): CSSProperties => ({
@@ -194,7 +226,7 @@ export function RangeGrid<T>({
         aria-colcount={columns.length}
         aria-busy={busy}
         style={{ height, '--mw-row': rowHeight + 'px' } as CSSProperties}
-        onScroll={(e) => setScroll(e.currentTarget.scrollTop)}
+        onScroll={(e) => setFirstRow(Math.floor(e.currentTarget.scrollTop / rowHeight))}
         onKeyDown={key}
         onCopy={(e) => {
           if (!editing) {
@@ -238,17 +270,23 @@ export function RangeGrid<T>({
               );
             const r = data[line];
             return (
-              <div key={'row:' + ids[line]} role="row" aria-rowindex={index + 2} style={style}>
+              <div
+                key={'row:' + ids[line]}
+                role="row"
+                data-picked={selected.has(ids[line]) || undefined}
+                aria-rowindex={index + 2}
+                style={style}
+              >
                 {columns.map((c, i) => {
                   const current = line === row && i === col,
-                    selected = line >= bounds.top && line <= bounds.bottom && i >= bounds.left && i <= bounds.right;
+                    inRange = line >= bounds.top && line <= bounds.bottom && i >= bounds.left && i <= bounds.right;
                   const val = String(c.value(r) ?? '—');
                   const writable = !!(onCommit && c.parse && c.editable?.(r) !== false);
                   return (
                     <div
                       key={c.id}
                       role="gridcell"
-                      aria-selected={selected}
+                      aria-selected={inRange}
                       aria-readonly={!writable}
                       title={val}
                       tabIndex={current ? 0 : -1}
@@ -273,7 +311,7 @@ export function RangeGrid<T>({
                         if (!editing && (!current || e.detail === 0)) select({ row: line, col: i }, e.shiftKey);
                       }}
                       onDoubleClick={() => {
-                        if (writable && !editing) edit({ id: ids[line], column: c.id, value: val, original: r });
+                        if (writable && current && !editing && !busy) begin();
                         else if (!editing) onOpen?.(r);
                       }}
                     >
@@ -297,15 +335,7 @@ export function RangeGrid<T>({
                             }
                             if (e.key === 'Enter' || e.key === 'Tab') {
                               e.preventDefault();
-                              if (c.value(editing.original) !== c.value(r)) {
-                                say('Changed by another editor. Cancel and review the new value.');
-                                return;
-                              }
-                              void commit(
-                                [[editing.value]],
-                                single({ row, col }),
-                                e.key === 'Enter' ? { row: row + 1, col } : { row, col: col + (e.shiftKey ? -1 : 1) },
-                              );
+                              finish(e.key === 'Enter' ? { row: row + 1, col } : { row, col: col + (e.shiftKey ? -1 : 1) });
                             }
                           }}
                         />
@@ -321,8 +351,40 @@ export function RangeGrid<T>({
         </div>
       </div>
       <div className="mw-stats">
-        <span role="status">{message || 'Shift + arrows to select · Enter to edit'}</span>
-        <b>{limits.cells} cells</b>
+        <span role="status">
+          {busy ? 'Saving…' : message || (editing ? 'Enter to save · Escape to cancel' : 'Shift + arrows to select')}
+        </span>
+        {editing ? (
+          <>
+            <button type="button" disabled={busy} onClick={() => select({ row, col })}>
+              Cancel
+            </button>
+            <button type="button" disabled={busy} onClick={() => finish()}>
+              Save cell
+            </button>
+          </>
+        ) : (
+          <>
+            {onSelectedIdsChange && (
+              <button type="button" disabled={busy} onClick={toggleRows}>
+                {allSelected ? 'Deselect' : 'Select'} {bounds.top === bounds.bottom ? 'row' : 'rows'}
+              </button>
+            )}
+            {onOpen && (
+              <button type="button" disabled={busy} onClick={() => onOpen(currentRow)}>
+                Open record
+              </button>
+            )}
+            {editable && (
+              <button type="button" disabled={busy} onClick={() => begin()}>
+                Edit cell
+              </button>
+            )}
+          </>
+        )}
+        <b>
+          {limits.cells} {limits.cells === 1 ? 'cell' : 'cells'}
+        </b>
         {limits.count > 0 && (
           <>
             <span>

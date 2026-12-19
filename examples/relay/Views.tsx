@@ -171,6 +171,8 @@ export function Views({
     return (
       <RangeGrid
         label="Task estimates"
+        selectedIds={visibleSelection}
+        onSelectedIdsChange={selectVisible}
         rows={rows}
         columns={grid}
         getId={keyOf}

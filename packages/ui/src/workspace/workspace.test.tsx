@@ -61,3 +61,45 @@ it('windows long grids and refuses a whole invalid paste', () => {
   fireEvent.paste(grid, { clipboardData: { getData: () => '6' } });
   expect(onCommit.mock.calls[0][0]).toHaveLength(2);
 });
+
+it('keeps record selection separate from clipboard cells and clears the rectangle when the order changes', () => {
+  const select = vi.fn();
+  const subject = (data: typeof rows) => (
+    <RangeGrid
+      label="Tasks"
+      rows={data}
+      columns={columns}
+      getId={id}
+      initialRange={range}
+      selectedIds={['elsewhere']}
+      onSelectedIdsChange={select}
+    />
+  );
+  const page = render(subject(rows));
+  fireEvent.click(screen.getByText('Select rows'));
+  expect(select).toHaveBeenCalledWith(['elsewhere', 'a', 'b']);
+  page.rerender(subject([...rows].reverse()));
+  expect(screen.getByText('1 cell')).toBeTruthy();
+  fireEvent.keyDown(screen.getByRole('grid'), { key: ' ', ctrlKey: true });
+  expect(select).toHaveBeenLastCalledWith(['elsewhere', 'b']);
+});
+it('supports touch editing and protects an inline draft against a remote change', async () => {
+  const commit = vi.fn();
+  const subject = (data: typeof rows) => (
+    <RangeGrid label="Tasks" rows={data} columns={columns} getId={id} onCommit={commit} initialRange={range} />
+  );
+  const page = render(subject(rows));
+  fireEvent.click(screen.getByText('Edit cell'));
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: '9' } });
+  page.rerender(subject([{ id: 'a', n: 8 }, rows[1]]));
+  fireEvent.click(screen.getByText('Save cell'));
+  expect(screen.getByText(/Changed by another editor/)).toBeTruthy();
+  expect(commit).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('Cancel'));
+  fireEvent.click(screen.getByText('Edit cell'));
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: '9' } });
+  await act(async () => {
+    fireEvent.click(screen.getByText('Save cell'));
+  });
+  expect(commit).toHaveBeenCalledWith([{ column: 'n', row: { id: 'a', n: 8 }, value: 9 }]);
+});

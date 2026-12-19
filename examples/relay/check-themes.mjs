@@ -71,6 +71,24 @@ try {
           await measure([id, mode, wave, width].join(' '));
           if (capture && width === 1360) await p.screenshot({ path: join(output, 'after-' + id + '-' + wave + '.png') });
         }
+        if (wave === 2) {
+          // At phone width the range footer must work without a physical keyboard.
+          const footer = p.locator('.mw-stats');
+          await footer.getByRole('button', { name: 'Select rows' }).click();
+          await p
+            .locator('.rl-filters')
+            .getByText(/5 selected/)
+            .waitFor();
+          await footer.getByRole('button', { name: 'Edit cell' }).click();
+          await p.locator('.mw-grid input').fill('14');
+          await footer.getByRole('button', { name: 'Save cell' }).click();
+          await footer.getByText('1 cell updated').waitFor();
+          await p.locator('.mw-switch').getByRole('button', { name: 'List', exact: true }).click();
+          await p
+            .locator('.rl-filters')
+            .getByText(/5 selected/)
+            .waitFor();
+        }
       }
       await p.goto(base + '&w=1');
       for (const [label, root] of [

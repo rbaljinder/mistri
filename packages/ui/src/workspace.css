@@ -119,6 +119,35 @@
   color: var(--ink-muted);
   border-top: 1px solid var(--line);
 }
+.mw-grid [data-picked] > [role='gridcell']:first-child {
+  border-inline-start: var(--space-2) solid var(--accent);
+  color: var(--accent-ink);
+  font-weight: 650;
+}
+.mw-stats button {
+  font: 550 var(--text-base)/1.4 var(--sans);
+
+  color: var(--ink);
+  background: var(--surface);
+  padding: var(--space-2h) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.mw-stats button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+@media (hover: hover) {
+  .mw-stats button:hover {
+    background: var(--raised);
+  }
+}
+@media (pointer: coarse) {
+  .mw-stats button {
+    min-height: 2.75rem;
+  }
+}
 .mw-stats b {
   color: var(--ink);
 }

@@ -67,7 +67,8 @@ export function Desk({ tasks, notes, participants, viewer, name, save, comment, 
   const { activeRow: task, visible, visibleSelection, filters } = state;
   const offline = usePresence(task ? keyOf(task) : null, editing, visit);
   const recent = prefs.recent.flatMap((id) => tasks.filter((t) => keyOf(t) === id));
-  const pending = propose(visible.filter((t) => visibleSelection.includes(keyOf(t))));
+  const selectedKeys = new Set(visibleSelection);
+  const pending = propose(visible.filter((t) => selectedKeys.has(keyOf(t))));
   const target = useRef<HTMLDivElement>(null);
   const open = (id: string | null) => {
     review(null);
@@ -267,7 +268,7 @@ export function Desk({ tasks, notes, participants, viewer, name, save, comment, 
             </div>
             <button
               className="rl-button rl-action"
-              disabled={!pending.length}
+              disabled={!!plan || !pending.length}
               onClick={() => {
                 open(null);
                 review(pending);
