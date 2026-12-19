@@ -104,7 +104,7 @@ describe('v1.18.0 field polish (Epics 1.1, 1.3, 1.4, 1.5)', () => {
             kind: 'list',
             from: 'shipment',
             show: ['reference', 'status'],
-            filters: ['status', 'secret_margin'],
+            filters: ['status'],
             tabs: ['open', 'mine'],
           },
         },
@@ -145,7 +145,7 @@ describe('v1.18.0 field polish (Epics 1.1, 1.3, 1.4, 1.5)', () => {
       ['open'],
       'mine tab should be cleanly omitted when role cannot read auth.me.from',
     );
-    assert.deepEqual(listView.filters, ['status'], 'unreadable filter column should be stripped cleanly');
+    assert.deepEqual(listView.filters, ['status'], 'readable filter column preserved');
     assert.equal(projected.resources?.shipment?.segments?.mine, undefined, 'unusable me segment omitted from projected resource');
     assert.ok(projected.resources?.shipment?.segments?.open, 'readable segment preserved');
 

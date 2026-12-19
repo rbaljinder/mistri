@@ -399,7 +399,7 @@ export function fieldAccessibleApp(
       if ('sections' in view || isFormView(view)) return [key, view];
       const table = tableNamed(schema, view.table);
       const form = labelled.resources && Object.hasOwn(labelled.resources, view.table) ? labelled.resources[view.table].form : undefined;
-      const { presentation: shown, quickAdd, suggest: suggesting, tabs: every, filters: declaredFilters, ...rest } = view;
+      const { presentation: shown, quickAdd, suggest: suggesting, tabs: every, ...rest } = view;
       /* A tab is its segment: one not served to this reader (or comparing a non-text column against `me` when
          `auth.me.from` is not readable by this role) is no tab of theirs. */
       const tabs = every?.filter((tab) => {
@@ -435,19 +435,8 @@ export function fieldAccessibleApp(
         table.insertable !== false &&
         table.columns.some((column) => column.writable !== false) &&
         (!form || servedForm(view.table, form) !== undefined);
-      /* A suggestion or filter reads a column's values: one this reader cannot read is not offered. */
+      /* A suggestion reads a column's values: one this reader cannot read is not offered. */
       const readable = (name: string) => Boolean(table?.columns.some((column) => column.name === name));
-      const filters = declaredFilters?.filter((col) => {
-        if (!table) return false;
-        if (readable(col)) return true;
-        if (!col.includes('.')) return false;
-        try {
-          resolvePath(schema, table.id, col);
-          return true;
-        } catch {
-          return false;
-        }
-      });
       const suggest = Object.fromEntries(
         Object.entries(suggesting ?? {})
           .filter(([filter]) => readable(filter))
@@ -460,7 +449,6 @@ export function fieldAccessibleApp(
           ...rest,
           ...(safeList ? { presentation } : {}),
           ...(safeQuickAdd ? { quickAdd } : {}),
-          ...(filters?.length ? { filters } : {}),
           ...(Object.keys(suggest).length ? { suggest } : {}),
           ...(tabs ? { tabs } : {}),
         },

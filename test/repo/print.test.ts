@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-const css = readFileSync(fileURLToPath(new URL('../../packages/kit/src/client/style.css', import.meta.url)), 'utf8').replace(
+const css = readFileSync(fileURLToPath(new URL('../../packages/kit/src/client/roomEditing.css', import.meta.url)), 'utf8').replace(
   /\/\*[\s\S]*?\*\//g,
   '',
 );
@@ -18,7 +18,7 @@ const css = readFileSync(fileURLToPath(new URL('../../packages/kit/src/client/st
 /** The whole `@media print { … }` block, braces matched. */
 function printBlock(): string {
   const start = css.indexOf('@media print');
-  assert.notEqual(start, -1, 'style.css has no @media print block');
+  assert.notEqual(start, -1, 'roomEditing.css has no @media print block');
   let depth = 0;
   for (let at = css.indexOf('{', start); at < css.length; at += 1) {
     if (css[at] === '{') depth += 1;
