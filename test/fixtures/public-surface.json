@@ -7079,6 +7079,7 @@
         "flag --type",
         "flag --until",
         "flag --update-baseline",
+        "flag --upgrade",
         "flag --url",
         "flag --verbose",
         "flag --version",

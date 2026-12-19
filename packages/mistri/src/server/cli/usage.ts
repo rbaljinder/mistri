@@ -70,7 +70,7 @@ over your own database.
                                   an App on Cloudflare Containers, Google Cloud Run, AWS ECS Fargate, Fly.io or Kubernetes (see below)
   mistri completion <bash|zsh|fish>
                                   emit shell completion script for bash, zsh, or fish
-  mistri add auth|approvals|notifications --dry-run   preview an App change
+  mistri add auth|approvals|notifications|workflow|api --dry-run   preview an App change
   mistri mail preview <app-id>    check due customer email without sending
   mistri simulate <module.ts>     rehearse a workflow with fixtures
   mistri plan [<request>]         match a request to built-in features
@@ -1128,18 +1128,22 @@ Reading the reference offline:
   mistri docs <topic> --brief     its headings and the first sentence under each, one screen
   mistri docs --search <words>    every line of the shipped pages that says them
 
-Adding sign-in, approvals and notifications:
+Adding sign-in, approvals, notifications, workflows and API exposure:
 
   mistri add auth --dry-run [--app <dir>] [--json]
 
   mistri add auth --apply <review> [--app <dir>] [--json]
   mistri add approvals --resource <table> --role <name> [--requester <emailColumn>] [--to <column>] --dry-run [--app <dir>] [--json]
   mistri add notifications --resource <table> --to <column> --dry-run [--app <dir>] [--json]
+  mistri add workflow --name <id> [--resource <table>] --dry-run [--app <dir>] [--json]
+  mistri add api --resource <table> [--role <name>] --dry-run [--app <dir>] [--json]
 
   For an inline writable resource, preview an approval from pending to approved.
   Choose an existing role with read access and no general writes. --to names an
   email column for an inbox notice. Use notifications alone for an existing
-  transition. Replace --dry-run with --apply <review> after checking the edits.
+  transition. Use workflow to generate a starter workflow module and simulation
+  scenario, or api to add minimal signed-in App API v1 exposure for a resource.
+  Replace --dry-run with --apply <review> after checking the edits.
   See mistri docs actions for store setup and limits.
 
   Read app.ts, app.mjs or app.json in the current directory or --app. No App code
@@ -1180,11 +1184,13 @@ Giving a coding agent the App skill:
 
   mistri agent init [--dir <project>] [--tool claude|codex|cursor|copilot|gemini|windsurf|zed|all] [--force]
   mistri agent status [--dir <project>] [--json]
-  mistri agent setup [--dir <project>] [--json] [--record migrate|seed|check]
+  mistri agent setup [--dir <project>] [--json] [--record migrate|seed|check] [--upgrade]
 
   new --brief --exact pins the runtime and writes mistri.setup.json.
   agent setup reads the local files without loading the App. Use --record only
   after the named command succeeds. This records progress without running it.
+  Use --upgrade to bump the pinned @mistriwork/mistri version in package.json
+  and refresh mistri.setup.json digests atomically when tracked files are clean.
 
   agent init copies the skill mistri ships (a decision guide for building an App:
   which block fits, the design language, the choices that are hard to undo,
@@ -1354,7 +1360,7 @@ over your own database.
   mistri grade [--app <dir>]      an App's pages measured against the rubric
   mistri test [run|init] [--app <dir>]
                                   run the App's test suite or scaffold a starter suite
-  mistri add auth|approvals|notifications --dry-run   preview an App change
+  mistri add auth|approvals|notifications|workflow|api --dry-run   preview an App change
   mistri mail preview <app-id>    check due customer email without sending
   mistri simulate <module.ts>     rehearse a workflow with fixtures
   mistri plan [<request>]         match a request to built-in features

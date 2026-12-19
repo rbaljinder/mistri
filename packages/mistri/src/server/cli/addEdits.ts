@@ -34,17 +34,17 @@ export function available(dir: string, creates: Creation[]) {
 }
 
 /** Inputs come only from the static planner. The CLI never accepts file paths or edits from a plan on disk. */
-export function applyReviewed(dir: string, plan: ReturnType<typeof reviewed>, digest: string) {
+export function applyReviewed(dir: string, plan: ReturnType<typeof reviewed>, digest: string, manifestFile?: string) {
   const undo: (() => void)[] = [];
   try {
-    if (plan.review !== digest || !plan.edits.length || !available(dir, plan.creates)) return false;
-    const [edit] = plan.edits;
-    const target = join(dir, edit.file);
+    if (plan.review !== digest || (!plan.edits.length && !plan.creates.length) || !available(dir, plan.creates)) return false;
+    const targetFile = plan.edits[0]?.file ?? manifestFile;
+    if (!targetFile) return false;
+    const target = join(dir, targetFile);
     const original = lstatSync(target);
     if (!original.isFile() || original.nlink !== 1) return false;
     const source = readFileSync(target, 'utf8');
     if (reviewed(source, plan.edits, plan.creates).review !== digest) return false;
-    const temp = join(dir, '.mistri-add-' + randomUUID());
     const create = (path: string, content: string, mode: number) => {
       writeFileSync(path, content, { flag: 'wx', mode });
       const owned = lstatSync(path);
@@ -53,16 +53,20 @@ export function applyReviewed(dir: string, plan: ReturnType<typeof reviewed>, di
         if (current?.ino === owned.ino && current.dev === owned.dev && readFileSync(path, 'utf8') === content) unlinkSync(path);
       });
     };
-    // Offsets refer to the unmodified file. Insert from the bottom up.
-    let changed = source;
-    let previous = source.length + 1;
-    for (const item of [...plan.edits].sort((a, b) => b.offset - a.offset)) {
-      if (item.file !== edit.file || item.offset >= previous || item.offset < 0) return false;
-      previous = item.offset;
-      changed = changed.slice(0, item.offset) + item.insert + changed.slice(item.offset);
+    let temp: string | undefined;
+    if (plan.edits.length) {
+      temp = join(dir, '.mistri-add-' + randomUUID());
+      // Offsets refer to the unmodified file. Insert from the bottom up.
+      let changed = source;
+      let previous = source.length + 1;
+      for (const item of [...plan.edits].sort((a, b) => b.offset - a.offset)) {
+        if (item.file !== targetFile || item.offset >= previous || item.offset < 0) return false;
+        previous = item.offset;
+        changed = changed.slice(0, item.offset) + item.insert + changed.slice(item.offset);
+      }
+      create(temp, changed, 0o600);
+      chmodSync(temp, original.mode & 0o777);
     }
-    create(temp, changed, 0o600);
-    chmodSync(temp, original.mode & 0o777);
     for (const file of plan.creates) {
       const path = join(dir, file.file);
       const parent = dirname(path);
@@ -76,7 +80,7 @@ export function applyReviewed(dir: string, plan: ReturnType<typeof reviewed>, di
     const current = lstatSync(target);
     if (current.ino !== original.ino || current.dev !== original.dev || current.nlink !== 1 || readFileSync(target, 'utf8') !== source)
       throw Error();
-    renameSync(temp, target);
+    if (temp) renameSync(temp, target);
     return true;
   } catch {
     for (const remove of undo.reverse()) {

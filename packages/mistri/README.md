@@ -241,10 +241,14 @@ mistri add approvals --resource <table> --role <name> [--requester <emailColumn>
                               preview an approval action and optional inbox notice
 mistri add notifications --resource <table> --to <column> --dry-run
                               preview an inbox rule for a change to approved
-mistri add auth --dry-run     preview email sign-in and an account access test (Preview)
+mistri add workflow --name <id> [--resource <table>] --dry-run
+                              preview a starter durable workflow module and scenario
+mistri add api --resource <table> [--role <name>] --dry-run
+                              preview minimal signed-in App API v1 exposure and test
+mistri add auth --dry-run     preview email sign-in and an account access test
 mistri add auth --apply <review>
                               apply the reviewed changes to the same App
-mistri plan [<request>]       find built-in features for a request (Preview)
+mistri plan [<request>]       find built-in features for a request
 mistri docs [topic]           the App reference, offline (below)
 mistri agent init|status|setup
                               install or inspect the agent skill or check setup progress (below)
@@ -1093,12 +1097,14 @@ mistri agent status [--dir <project>] [--json]
       --tool <name>           with agent init: which agents; default all
       --force                 with agent init: replace a changed copy
 
-mistri agent setup [--dir <project>] [--json] [--record migrate|seed|check]
+mistri agent setup [--dir <project>] [--json] [--record migrate|seed|check] [--upgrade]
 
 With new --brief, --exact pins the runtime in a standalone project and
 writes mistri.setup.json. Run agent setup to inspect local files and find
 the next step without loading the App. Use --record only after that step
-succeeds. It records your acknowledgement and does not run the step.
+succeeds. It records your acknowledgement and does not run the step. Use
+--upgrade to bump the pinned @mistriwork/mistri version in package.json and
+refresh mistri.setup.json digests atomically when tracked files are clean.
 
 mistri completion <bash|zsh|fish>
                               emit a shell completion script for bash, zsh or fish
