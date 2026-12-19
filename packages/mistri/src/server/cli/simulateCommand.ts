@@ -10,7 +10,7 @@ import { pathToFileURL } from 'node:url';
 import { provisionSqliteWorkflowStore } from '../../adapters/workflows/workflowStoreSchema.js';
 
 const usage = `mistri simulate <module.ts> --workflow <export> --scenario <file.json> [--json]
-Run one trusted workflow with fixture commands and calls (Preview).
+Run one trusted workflow with fixture commands and calls.
 Only load trusted code. See mistri docs workflows for a scenario.`;
 
 type Replacements = { commands?: Record<string, unknown>; calls?: Record<string, unknown> };

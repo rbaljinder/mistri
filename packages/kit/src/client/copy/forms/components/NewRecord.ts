@@ -3,8 +3,6 @@ import { defineMessages } from '../../../messages.js';
 
 export const say = defineMessages({
   fill: 'Fill in {column}.',
-  answersNeedALook: { one: 'One answer needs another look.', other: '{count} answers need another look.' },
-  fieldsNeedFixing: { one: 'One field needs fixing.', other: '{count} fields need fixing.' },
   enterAValidDate: 'Enter a valid date and time.',
   enterAValidDateInYyyy: 'Enter a valid date in YYYY-MM-DD format.',
   useAtLeast: 'Use at least {min} characters.',
@@ -16,9 +14,6 @@ export const say = defineMessages({
   addRow: 'Add row',
   adding: 'Adding...',
   cannotAddThisRecord: 'Cannot add this record. Required fields hidden by this form need valid defaults or visible controls: {map}.',
-  assignedByTheDatabase: 'assigned by the database',
-  defaultValue: 'Default: {value}',
-  one: ' (one of {allowed})',
   newThing: 'New {thing}',
   discardNewRecord: 'Discard new record?',
   yourEntriesHaveNotBeen: 'Your entries have not been saved.',
@@ -26,7 +21,5 @@ export const say = defineMessages({
   keepEditing: 'Keep editing',
   requiredMark: 'required',
   optionalWord: '(optional)',
-  choosePlaceholder: 'Choose {label}',
-  chooseOne: 'Choose one',
   addAtLeastLines: 'Add at least {min} lines.',
 });

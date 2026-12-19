@@ -6844,6 +6844,7 @@
     "cli": {
       "public": [
         "command acp",
+        "command add",
         "command agent",
         "command analytics",
         "command api",
@@ -6865,6 +6866,7 @@
         "command flows",
         "command grade",
         "command jobs",
+        "command mail",
         "command mail-dns",
         "command mcp",
         "command messages",
@@ -6872,12 +6874,14 @@
         "command new",
         "command observe",
         "command perf",
+        "command plan",
         "command policy",
         "command schema",
         "command secrets",
         "command seed",
         "command shard",
         "command shot",
+        "command simulate",
         "command suite",
         "command tenant",
         "command test",
@@ -6902,6 +6906,7 @@
         "flag --app-entry",
         "flag --app-mcp",
         "flag --append",
+        "flag --apply",
         "flag --as",
         "flag --as-of",
         "flag --auth-proxy-from",
@@ -7035,6 +7040,7 @@
         "flag --sarif",
         "flag --scaffold-app",
         "flag --scale",
+        "flag --scenario",
         "flag --schema",
         "flag --schema-file",
         "flag --search",
@@ -7077,19 +7083,13 @@
         "flag --where",
         "flag --width",
         "flag --workers",
+        "flag --workflow",
         "flag --write-authority",
         "flag --write-pool",
         "flag --yes"
       ],
       "preview": [
-        "command add",
-        "command deploy",
-        "command mail",
-        "command plan",
-        "command simulate",
-        "flag --apply",
-        "flag --scenario",
-        "flag --workflow"
+        "command deploy"
       ]
     },
     "checkCodes": {

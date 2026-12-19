@@ -7,7 +7,7 @@ const USAGE = `mistri add auth --dry-run [--app <dir>] [--json]
 mistri add auth --apply <review> [--app <dir>] [--json]
 mistri add notifications --resource <table> --to <emailColumn> --dry-run [--app <dir>] [--json]
 mistri add approvals --resource <table> --role <name> [--requester <emailColumn>] [--to <emailColumn>] --dry-run [--app <dir>] [--json]
-Preview sign-in, a pending-to-approved action or an inbox notice (Preview).
+Preview sign-in, a pending-to-approved action or an inbox notice.
 Replace --dry-run with --apply <review> to install the reviewed changes.
 Review all edits first. Only --apply writes files.
 The default directory is the current one. See mistri docs sign-in.`;
@@ -76,7 +76,7 @@ export async function runAddCommand(argv: string[]): Promise<number> {
         : { ...preview, dryRun: false, status: 'manual', reason: 'Could not apply this review. Inspect the files and preview again.' };
   if (values.json) console.log(JSON.stringify(plan, null, 2));
   else {
-    console.log(`Add ${feature} · ${plan.status} (Preview)`);
+    console.log(`Add ${feature} · ${plan.status}`);
     if (plan.found.length) console.log('Found ' + plan.found.join(', '));
     for (const edit of plan.edits) console.log(`${edit.file}:${edit.line}:${edit.column}\n+ ${edit.insert.trim()}`);
     for (const file of plan.creates) console.log('Create ' + file.file + '\n' + file.content);
