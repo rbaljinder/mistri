@@ -188,6 +188,8 @@ interface JsonRpcPeerOptions {
 }
 
 interface JsonRpcPeer {
+  /** Aborts as soon as the transport closes, before inbound handlers drain. */
+  readonly signal: AbortSignal;
   /** Send an outbound JSON-RPC request and await its matched response. */
   request<T = unknown>(
     method: string,
@@ -202,11 +204,39 @@ interface JsonRpcPeer {
   readonly closed: Promise<void>;
 }
 
+// A write can fail after the reader has already closed. Keep one guard for the
+// lifetime of the writable, dropping each peer's callback on its own shutdown.
+// A reused stream never accumulates listeners or retains a closed peer.
+const outputGuards = new WeakMap<NodeJS.WritableStream, Set<() => void>>();
+function guardOutput(output: NodeJS.WritableStream) {
+  const clients = new Set<() => void>();
+  const onError = () => {
+    for (const notify of clients) notify();
+  };
+  output.on('error', onError);
+  output.once('close', () => {
+    output.removeListener('error', onError);
+    outputGuards.delete(output);
+    onError();
+  });
+  outputGuards.set(output, clients);
+  return clients;
+}
+
+function watchOutput(writer: JsonRpcPeerOptions['output'], fail: () => void) {
+  const output = writer as NodeJS.WritableStream;
+  if (typeof output.on !== 'function' || typeof output.once !== 'function' || typeof output.removeListener !== 'function') return;
+  const watchers = outputGuards.get(output) ?? guardOutput(output);
+  watchers.add(fail);
+  return () => watchers.delete(fail);
+}
+
 /**
  * Bidirectional NDJSON JSON-RPC 2.0 peer over any readable/writable stream pair.
  * Supports concurrent outbound calls and inbound callbacks (required by ACP and MCP stdio).
  */
 export function createJsonRpcPeer(options: JsonRpcPeerOptions): JsonRpcPeer {
+  const lifetime = new AbortController();
   let nextId = 0;
   let isClosed = false;
   let closedError: Error | undefined;
@@ -222,7 +252,14 @@ export function createJsonRpcPeer(options: JsonRpcPeerOptions): JsonRpcPeer {
 
   const writeMessage = (message: unknown) => {
     if (isClosed) return;
-    options.output.write(formatNdjsonLine(message));
+    // Serialization errors belong to the individual message. A broken
+    // transport invalidates all outstanding calls, even when a notification fails.
+    const line = formatNdjsonLine(message);
+    try {
+      options.output.write(line);
+    } catch {
+      outputFailed();
+    }
   };
 
   const rejectAllPending = (reason: Error) => {
@@ -277,6 +314,7 @@ export function createJsonRpcPeer(options: JsonRpcPeerOptions): JsonRpcPeer {
 
   const reader = createInterface({ input: options.input, crlfDelay: Infinity });
   reader.on('line', (line) => {
+    if (isClosed) return;
     const trimmed = line.trim();
     if (!trimmed) return;
     const parsed = parseJsonRpcLine(trimmed);
@@ -309,17 +347,30 @@ export function createJsonRpcPeer(options: JsonRpcPeerOptions): JsonRpcPeer {
     }
   });
 
+  function outputFailed() {
+    close(new JsonRpcError(JSON_RPC_ERRORS.INTERNAL_ERROR, 'JSON-RPC output failed. Work may have started.', { reason: 'output_failed' }));
+  }
+  const unwatch = watchOutput(options.output, outputFailed);
+  function close(reason?: string | Error) {
+    if (isClosed) return;
+    isClosed = true;
+    closedError = reason instanceof Error ? reason : new JsonRpcError(JSON_RPC_ERRORS.INTERNAL_ERROR, reason ?? 'JSON-RPC peer closed.');
+    unwatch?.();
+    rejectAllPending(closedError);
+    lifetime.abort();
+    reader.close();
+  }
   const closed = new Promise<void>((resolve) => {
-    const finish = () => {
-      isClosed = true;
-      rejectAllPending(new JsonRpcError(JSON_RPC_ERRORS.INTERNAL_ERROR, 'JSON-RPC transport closed.'));
+    reader.once('close', () => {
+      close('JSON-RPC transport closed.');
       void Promise.allSettled([...inflightInbound]).then(() => resolve());
-    };
-    reader.once('close', finish);
-    options.input.once('error', finish);
+    });
+    reader.on('error', () => close('JSON-RPC input failed.'));
   });
+  if ('destroyed' in options.output && options.output.destroyed) outputFailed();
 
   return Object.freeze({
+    signal: lifetime.signal,
     request<T = unknown>(
       method: string,
       params?: Record<string, unknown>,
@@ -381,14 +432,7 @@ export function createJsonRpcPeer(options: JsonRpcPeerOptions): JsonRpcPeer {
         ...(params !== undefined ? { params } : {}),
       });
     },
-    close(reason?: string | Error): void {
-      if (isClosed) return;
-      isClosed = true;
-      const error = reason instanceof Error ? reason : new JsonRpcError(JSON_RPC_ERRORS.INTERNAL_ERROR, reason ?? 'JSON-RPC peer closed.');
-      closedError = error;
-      rejectAllPending(error);
-      reader.close();
-    },
+    close,
     closed,
   });
 }

@@ -644,6 +644,10 @@
     }
   }
 
+  @container m-panel (width > 640px) {
+    .nx-kanban-board[data-wrap] { flex-wrap: wrap; }
+  }
+
   @container m-panel (max-width: 640px) {
     .nx-kanban-board:not([data-mobile-layout='scroll']) {
       flex-wrap: wrap;

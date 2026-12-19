@@ -581,6 +581,14 @@
     flex-shrink: 0;
   }
 
+  @container m-alert (max-width: 22rem) {
+    .nx-alert-actions {
+      flex-basis: 100%;
+      order: 1;
+      > * { white-space: normal; }
+    }
+  }
+
   .nx-alert-dismiss {
     display: inline-flex;
     align-items: center;

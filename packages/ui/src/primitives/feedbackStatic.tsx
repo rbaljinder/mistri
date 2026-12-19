@@ -50,6 +50,7 @@ export function Alert({
   action,
   onDismiss,
   dismissLabel = 'Dismiss alert',
+  style,
   role,
   ariaLabel,
   className,
@@ -61,18 +62,29 @@ export function Alert({
   const resolvedRole = role ?? (dataTone === 'critical' || dataTone === 'warning' ? 'alert' : 'status');
 
   return (
-    <div role={resolvedRole} aria-label={ariaLabel} data-tone={dataTone} className={cx('nx-alert', className)} {...props}>
+    <div
+      role={resolvedRole}
+      aria-label={ariaLabel}
+      data-tone={dataTone}
+      className={cx('nx-alert', className)}
+      style={action === undefined ? style : { container: 'm-alert / inline-size', flexWrap: 'wrap', overflowWrap: 'anywhere', ...style }}
+      {...props}
+    >
       {resolvedIcon !== null && (
         <span className="nx-alert-icon" aria-hidden="true">
           {resolvedIcon}
         </span>
       )}
-      <div className="nx-alert-content">
+      <div className="nx-alert-content" style={action === undefined ? undefined : { flexBasis: 0 }}>
         {title !== undefined && <div className="nx-alert-title">{title}</div>}
         {description !== undefined && <div className="nx-alert-description">{description}</div>}
         {children}
       </div>
-      {action !== undefined && <div className="nx-alert-actions">{action}</div>}
+      {action !== undefined && (
+        <div className="nx-alert-actions" style={{ maxWidth: '100%', flexWrap: 'wrap' }}>
+          {action}
+        </div>
+      )}
       {onDismiss !== undefined && (
         <button type="button" onClick={onDismiss} className="nx-alert-dismiss" aria-label={dismissLabel}>
           <Icon name="x" size={14} weight="bold" />

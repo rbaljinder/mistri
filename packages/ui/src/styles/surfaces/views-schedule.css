@@ -5,7 +5,7 @@
   /* 4. KanbanBoard (src/views/KanbanBoard.tsx)                               */
   /* ======================================================================== */
 
-  /* One row of lanes, never wrapped: a fifth lane under the other four read as a second board. Lanes share the
+  /* By default one row of lanes: a fifth lane under the other four read as a second board. Lanes share the
      width down to a floor of 10.75rem (five fit beside a side menu at 1280px), and past that the board scrolls
      sideways inside itself, which it says with `data-scrolls` (KanbanBoard.tsx). Narrow panels stack lanes (views-settings.css). */
   .nx-kanban-board {
@@ -23,7 +23,7 @@
     display: flex;
     flex-direction: column;
     flex: 1 1 0;
-    min-width: min(10.75rem, 100%);
+    min-width: min(var(--nx-lane-min, 10.75rem), 100%);
     max-width: 100%;
     /* The lane, its head and its cards read the look's `board` recipe (the host's sheet says each value) and fall
        back to the board's own drawing where no look is worn. */
@@ -1563,7 +1563,7 @@
     --nx-lane-cards-pad: 0 var(--space-3h) var(--space-3h);
     --nx-lane-head-pad: var(--space-4) var(--space-3h);
     --nx-lane-title-size: var(--text-md);
-    .nx-kanban-lane:not([data-collapsed]) { min-width: min(13.5rem, 100%); }
+    --nx-lane-min: 13.5rem;
     .nx-kanban-lane:not([data-takes]) { border-color: var(--nx-lane-edge, transparent); }
     .nx-kanban-priority:is([data-priority='low'], [data-priority='medium']) { color: var(--ink-muted); }
     &:not([data-density]) .nx-kanban-cards { gap: var(--space-3h); }

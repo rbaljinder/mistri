@@ -127,6 +127,10 @@ export interface KanbanBoardProps {
   laneHeight?: 'bounded' | 'content';
   /** Arrange lanes vertically in narrow panels by default, or keep a horizontally scrollable row. */
   mobileLayout?: 'stack' | 'scroll';
+  /** Wrap lanes above the mobile breakpoint. Defaults to one scrollable row. */
+  laneLayout?: 'row' | 'wrap';
+  /** Minimum expanded lane width in CSS pixels when wrapping. Defaults to the card layout's floor. */
+  minLaneWidth?: number;
   formatMetric?: (sum: number, column: KanbanColumn) => string;
   renderCard?: (card: KanbanCard) => ReactNode;
   renderPriority?: (card: KanbanCard) => ReactNode;
@@ -315,6 +319,8 @@ export function KanbanBoard({
   cardLayout,
   laneHeight,
   mobileLayout,
+  laneLayout,
+  minLaneWidth,
   formatMetric,
   renderCard,
   renderPriority,
@@ -515,7 +521,13 @@ export function KanbanBoard({
       data-density={dense ? 'dense' : undefined}
       data-lane-height={laneHeight}
       data-mobile-layout={mobileLayout}
-      /* Lanes that cannot all fit at their floor scroll sideways inside the board, on purpose (gradeProbe.ts). */
+      data-wrap={laneLayout === 'wrap' ? '' : undefined}
+      style={
+        laneLayout === 'wrap' && minLaneWidth !== undefined && Number.isFinite(minLaneWidth) && minLaneWidth > 0
+          ? ({ '--nx-lane-min': minLaneWidth + 'px' } as CSSProperties)
+          : undefined
+      }
+      /* Lanes scroll inside the board by default. Narrow containers follow mobileLayout. */
       data-scrolls=""
     >
       {columns.map((col) => {

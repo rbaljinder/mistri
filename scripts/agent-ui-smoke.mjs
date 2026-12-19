@@ -509,6 +509,54 @@ try {
       }),
     );
   }
+  // A split panel on a wide desktop has the same constraints as a phone.
+  await board.setViewportSize({ width: 1376, height: 920 });
+  await board.setContent('<style>*{box-sizing:border-box}</style><main></main>');
+  await board.addStyleTag({ content: sheet.outputFiles[0].text });
+  await board.addScriptTag({
+    content: await bundle(`
+    import {createRoot} from 'react-dom/client';
+    import {KanbanBoard} from '@mistriwork/ui/views.js';
+    import {Alert} from '@mistriwork/ui/primitives/feedback.js';
+    import {Button} from '@mistriwork/ui';
+    const columns=['Planned','Building','Blocked','Review','Done'].map(id=>({id,title:id}));
+    createRoot(document.querySelector('main')).render(<>
+      <Alert tone="critical" description="The adapter stopped. Inspect the checkout before retrying."
+        action={<Button size="sm">Review your recovery options before retrying</Button>} onDismiss={()=>{}} />
+      <KanbanBoard laneLayout="wrap" minLaneWidth={240} cardLayout="detailed" readOnly
+        columns={columns} cards={[{id:'test',title:'Review a change',priority:'high'}]} />
+    </>);
+  `),
+  });
+  const panel = board.locator('main');
+  await panel.locator('.nx-kanban-card').first().waitFor();
+  for (const [width, across] of [
+    [1252, 4],
+    [902, 3],
+    [722, 2],
+    [460, 1],
+    [320, 1],
+    [252, 1],
+  ]) {
+    const result = await panel.evaluate((host, w) => {
+      host.style.width = w + 'px';
+      const lanes = Array.from(host.querySelectorAll('.nx-kanban-lane'));
+      const alert = host.querySelector('[role="alert"]');
+      const text = alert.querySelector('.nx-alert-content').getBoundingClientRect();
+      const button = alert.querySelector('.nx-alert-actions').getBoundingClientRect();
+      const action = alert.querySelector('.nx-alert-actions button');
+      return {
+        across: lanes.filter((l) => l.offsetTop === lanes[0].offsetTop).length,
+        fits:
+          lanes.every((l) => l.getBoundingClientRect().right <= host.getBoundingClientRect().right + 1) &&
+          alert.scrollWidth <= alert.clientWidth + 1 &&
+          action.scrollWidth <= action.clientWidth + 1 &&
+          action.getBoundingClientRect().width <= button.width + 1,
+        below: button.top >= text.bottom,
+      };
+    }, width);
+    assert.deepEqual(result, { across, fits: true, below: width <= 320 }, 'Panel ' + width);
+  }
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

@@ -181,7 +181,13 @@ Use `renderPriority`, `renderOwner` and `renderDueDate` to customize individual 
 
 Give the primary action an accessible name through `cardActionLabel={card => 'Open ticket ' + card.code}`. A button inside `metadata` keeps its own action. Do not give the nested button a second handler for opening the same ticket.
 
+### Actions in narrow alerts
+
+An `Alert` with an action puts the action below its message when the available content width is 22rem or less. This follows the alert’s container even inside a wide desktop viewport. A dismiss button stays beside the message.
+
 ### Dense project boards
+
+Set `laneLayout="wrap"` to keep every lane inside a tablet or split panel. Above 640 CSS pixels, lanes wrap at the minimum width for the card layout. Set `minLaneWidth={220}` to use a different floor in CSS pixels. Narrower panels still honor `mobileLayout`. Omit `laneLayout` to retain horizontal scrolling.
 
 Use `cardLayout="dense"` for the detailed hierarchy with tighter gutters, a stronger title and the owner's name alongside the avatar. Keep short labels in `tags` and put activity counts or independent ticket actions in `metadata`. On small screens lanes stack by default. Choose `mobileLayout="scroll"` when comparing adjacent lanes matters more. Use `laneHeight="content"` to avoid a second vertical scroll area.
 

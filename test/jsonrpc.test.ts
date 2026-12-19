@@ -5,7 +5,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PassThrough } from 'node:stream';
+import { PassThrough, Writable } from 'node:stream';
 import {
   createJsonRpcPeer,
   formatNdjsonLine,
@@ -133,4 +133,99 @@ test('parseSseMessages decodes multi-line data events, ids, and ignores comments
   assert.equal(events[0]?.event, 'message');
   assert.equal(events[0]?.id, '1');
   assert.deepEqual(JSON.parse(events[1]!.data), { jsonrpc: '2.0', id: 7, result: { ok: true } });
+});
+
+test('a broken JSON-RPC pipe rejects all calls and isolates peers without exposing adapter output', async () => {
+  const input = new PassThrough();
+  const output = new Writable({
+    write(_chunk, _encoding, done) {
+      process.nextTick(() => done(Object.assign(Error('private contents'), { code: 'EPIPE' })));
+    },
+  });
+  const broken = createJsonRpcPeer({ input, output });
+  const goodInput = new PassThrough();
+  const healthy = createJsonRpcPeer({
+    input: goodInput,
+    output: {
+      write() {
+        goodInput.write('{"jsonrpc":"2.0","id":1,"result":"ready"}\n');
+      },
+    },
+  });
+  const fails = (error: unknown) => {
+    assert.ok(error instanceof JsonRpcError);
+    assert.deepEqual(error.data, { reason: 'output_failed' });
+    assert.doesNotMatch(error.message, /private contents/);
+    return true;
+  };
+  await Promise.all([
+    assert.rejects(broken.request('initialize'), fails),
+    assert.rejects(broken.request('session/prompt'), fails),
+    broken.closed,
+  ]);
+  assert.equal(await healthy.request('initialize'), 'ready');
+  await assert.rejects(broken.request('again'), fails);
+  assert.equal(output.listenerCount('error'), 0);
+  healthy.close();
+});
+
+test('a thrown write closes the peer including calls already waiting, without leaking the thrown message', async () => {
+  let writes = 0;
+  const peer = createJsonRpcPeer({
+    input: new PassThrough(),
+    output: {
+      write() {
+        if (++writes === 2) throw Error('private contents');
+      },
+    },
+  });
+  const request = peer.request('initialize');
+  peer.notify('session/update');
+  await assert.rejects(request, /^JsonRpcError: JSON-RPC output failed\. Work may have started\.$/);
+  await peer.closed;
+  await assert.rejects(peer.request('another'), /output failed/);
+  assert.equal(writes, 2);
+});
+
+test('reader teardown still contains delayed writes and reused streams keep one guard until close', async () => {
+  const output = new PassThrough();
+  const input = new PassThrough();
+  const prior = input.listenerCount('error');
+  for (let i = 0; i < 16; i++) {
+    const peer = createJsonRpcPeer({ input, output });
+    peer.close();
+    await peer.closed;
+    assert.equal(input.listenerCount('error'), prior);
+    assert.equal(output.listenerCount('error'), 1);
+  }
+  const peer = createJsonRpcPeer({ input, output });
+  const pending = peer.request('session/prompt');
+  input.end();
+  await assert.rejects(pending, /transport closed/);
+  await peer.closed;
+  const closed = new Promise<void>((resolve) => output.once('close', resolve));
+  output.destroy(Object.assign(Error('late error'), { code: 'EPIPE' }));
+  await closed;
+  assert.equal(output.listenerCount('error'), 0);
+});
+
+test('a reader error rejects calls and a late approval response cannot be written', async () => {
+  let release!: () => void;
+  const input = new PassThrough();
+  const writes: string[] = [];
+  const peer = createJsonRpcPeer({
+    input,
+    output: { write: (s) => writes.push(s) },
+    onRequest: () =>
+      new Promise<void>((r) => {
+        release = r;
+      }),
+  });
+  input.write('{"jsonrpc":"2.0","id":2,"method":"session/request_permission"}\n');
+  const call = peer.request('session/prompt');
+  input.destroy(Error('private details'));
+  await assert.rejects(call, /input failed/);
+  release();
+  await peer.closed;
+  assert.equal(writes.length, 1);
 });
