@@ -1047,7 +1047,7 @@ export interface AlertProps extends CleanElementProps<'div', 'title'> {
     dismissLabel?: string;
 }
 /** Inline status alert banner with semantic tone icon, title, description, and optional dismiss action. */
-export declare function Alert({ tone, title, description, icon, action, onDismiss, dismissLabel, role, ariaLabel, className, children, ...props }: AlertProps): import("react").JSX.Element;
+export declare function Alert({ tone, title, description, icon, action, onDismiss, dismissLabel, style, role, ariaLabel, className, children, ...props }: AlertProps): import("react").JSX.Element;
 /** Contextual callout banner alias for `Alert`. */
 export declare const Callout: typeof Alert;
 /** Props for `Callout`. */
