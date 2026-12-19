@@ -139,6 +139,10 @@ export function buildCheckedReadView(schema: DatabaseSchema, plan: ReadPlan, opt
       else if (filter.kind === 'contains') refinements.push({ path: filter.field, op: 'contains', value: filter.value });
       else if (filter.kind === 'startsWith') refinements.push({ path: filter.field, op: 'startsWith', value: filter.value });
       else if (filter.kind === 'isNull') refinements.push({ path: filter.field, op: filter.isNull ? 'isNull' : 'isNotNull' });
+      else if (filter.kind === 'gt') refinements.push({ path: filter.field, op: '>', value: filter.value });
+      else if (filter.kind === 'gte') refinements.push({ path: filter.field, op: '>=', value: filter.value });
+      else if (filter.kind === 'lt') refinements.push({ path: filter.field, op: '<', value: filter.value });
+      else if (filter.kind === 'lte') refinements.push({ path: filter.field, op: '<=', value: filter.value });
       else if (filter.kind === 'in') {
         if (filter.values.every((value): value is boolean => typeof value === 'boolean')) {
           booleanChoices.push({ path: filter.field, values: [...filter.values] });
@@ -146,7 +150,7 @@ export function buildCheckedReadView(schema: DatabaseSchema, plan: ReadPlan, opt
           if (!list(filter.values)) return refuse();
           refinements.push({ path: filter.field, op: 'in', value: [...filter.values] });
         }
-      } else {
+      } else if (filter.kind === 'range') {
         if (filter.min !== undefined) refinements.push({ path: filter.field, op: '>=', value: filter.min });
         if (filter.max !== undefined) refinements.push({ path: filter.field, op: '<=', value: filter.max });
       }

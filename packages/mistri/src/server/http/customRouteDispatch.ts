@@ -181,7 +181,7 @@ function resolveWebhookServiceRole(app: AppDef, route: AppRoute): string | undef
   return serviceRoles[0];
 }
 
-function readOnlyTable(handle: ReadTable<UntypedRow>): ReadTable<UntypedRow> {
+export function readOnlyTable(handle: ReadTable<UntypedRow>): ReadTable<UntypedRow> {
   const refuseWrite = () => {
     throw new Error('Custom routes have read-only database access; mutate state through App commands.');
   };
@@ -298,7 +298,7 @@ function normalizeInit(init: ResponseInit | number | undefined, contentType: str
   return { ...base, headers };
 }
 
-function createResponseHelpers(mount: AddressMount, rawId: string): RouteResponseHelpers {
+export function createResponseHelpers(mount: AddressMount, rawId: string): RouteResponseHelpers {
   return {
     json(data, init) {
       return new Response(JSON.stringify(data), normalizeInit(init, 'application/json; charset=utf-8'));
@@ -376,14 +376,14 @@ function createResponseHelpers(mount: AddressMount, rawId: string): RouteRespons
   };
 }
 
-function coerceRouteResponse(result: RouteReturn, helpers: RouteResponseHelpers): Response {
+export function coerceRouteResponse(result: RouteReturn, helpers: RouteResponseHelpers): Response {
   if (result instanceof Response) return result;
   if (result === undefined) return new Response(null, { status: 204 });
   return helpers.json(result);
 }
 
 /** Write a Web standard `Response` (including streaming `ReadableStream` bodies like SSE) to Node's `ServerResponse`. */
-async function writeWebResponse(
+export async function writeWebResponse(
   res: ServerResponse,
   webRes: Response,
   head: boolean,

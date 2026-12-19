@@ -10,6 +10,7 @@ import { isPublicForm } from '../../shared/app.js';
 import { PLATFORM_TENANT_ID, TENANT_HTTP_HEADERS as headers } from '../../shared/tenantContext.js';
 import { isPublicReadRequest } from '../../shared/tenantPublicReads.js';
 import type { LoadedApp } from '../app/apps.js';
+import type { LoadedAppRoute } from '../app/appRoutes.js';
 import type { AppAuthRuntime, VerifiedSessionInstance } from '../auth/auth.js';
 import { nativeMailAccount } from '../auth/authAccounts.js';
 import type { namedChallenge } from '../commands/challenges.js';
@@ -33,6 +34,7 @@ import { tenantPublicPlacement } from './tenantPublicPlacement.js';
 import { publicAddress } from './tenantPublicRead.js';
 import { createTenantPublicReadHttp, resolvePublicPathPlacement } from './tenantPublicReadHttp.js';
 import { TenantPublicNotFound } from './tenantPublicReadRuntime.js';
+import { createTenantPublicRouteDispatch } from './tenantPublicRouteDispatch.js';
 import type { TenantSearch } from './tenantSearch.js';
 import { createSavedFormLinkAccountResolver, refuse } from './tenantAuthHttpHelpers.js';
 
@@ -52,6 +54,7 @@ export function createTenantAuthPublicHandlers(deps: {
   readonly challenge: ReturnType<typeof namedChallenge>;
   readonly search: TenantSearch | undefined;
   readonly pageLoaders: unknown;
+  readonly publicRoutes?: readonly LoadedAppRoute[];
   readonly visitorHrefs: Readonly<Record<string, { kind: string; href: string; css?: string; sharedCss?: readonly string[] }>> | undefined;
   readonly publicUrl: ReturnType<typeof tenantPublicLinks>;
   readonly platformEmailFallback: ReturnType<typeof createTenantPlatformEmailFallback> | undefined;
@@ -80,6 +83,7 @@ export function createTenantAuthPublicHandlers(deps: {
     challenge,
     search,
     pageLoaders,
+    publicRoutes,
     visitorHrefs,
     publicUrl,
     platformEmailFallback,
@@ -330,6 +334,21 @@ export function createTenantAuthPublicHandlers(deps: {
     await handler(req, res);
   };
 
+  const publicRouteDispatch =
+    deployment.publicReads && publicRoutes?.length
+      ? createTenantPublicRouteDispatch({
+          app: loaded.app,
+          routes: publicRoutes,
+          policy,
+          mount,
+          withPublicContext: deployment.withPublicContext,
+          mappedHost,
+          bound: publicBound,
+          now,
+          assertActive: active,
+        })
+      : undefined;
+
   return {
     hostBranding,
     placedBranding,
@@ -338,5 +357,8 @@ export function createTenantAuthPublicHandlers(deps: {
     handleVisitorRead,
     handlePublicSlugRead,
     handlePublicFlagValues,
+    matchesPublicCustomRoute: (path: string) => publicRouteDispatch?.matchesPath(path) ?? false,
+    handlePublicCustomRoute: (req: IncomingMessage, res: ServerResponse, path: string, url: URL) =>
+      publicRouteDispatch ? publicRouteDispatch.handle(req, res, path, url) : Promise.resolve(false),
   };
 }

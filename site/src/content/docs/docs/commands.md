@@ -249,9 +249,9 @@ the file is held in the place its address names, and counted there: a form
 takes it for a submission placed in that tenant (or in the platform's triage)
 and for no other, and one tenant's visitors never spend another's share. A form
 saved on every step takes no files, and neither does a placed form under a row
-policy; signed-in commands take them in plain and tenant Apps (in a tenant App held
-in the member's tenant for that account alone), while row-policy Apps refuse
-`field.files` and `field.signature` on commands (`[row-policy-command-files]`)
+policy; signed-in commands take `field.files` and `field.signature` in plain, row-policy,
+and tenant Apps (staged in the command journal per signed-in actor, and in a tenant App
+held in the member's tenant for that account alone)
 ([what each kind of App can do](/docs/row-access/#what-each-kind-of-app-can-do)).
 
 A refusal names its field by path

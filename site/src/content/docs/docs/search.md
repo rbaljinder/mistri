@@ -1,0 +1,42 @@
+---
+title: Full-text search
+description: Declare ranked, row-policy-scoped search on any resource with the built-in memory provider or an external search pack.
+keywords: [search, full-text, memory, typesense, postgres, sqlite, reindex, ranking, row policy, list search]
+---
+
+Declare ranked, row-policy-scoped search on any resource with the built-in `memory` provider or an external search pack.
+
+```ts title="app.ts"
+resources: {
+  shipment: {
+    access: 'write',
+    search: {
+      connection: 'memory',
+      fields: ['reference', 'origin', 'destination', 'client.name'],
+    },
+  },
+}
+```
+
+## How it works
+
+- **Zero-config `memory` connection.** Naming `connection: 'memory'` uses Mistri's built-in in-process search index with no extra packages or services. The server automatically warms the index from your database on startup / first query and keeps it in sync on every insert, update, delete, command, and import.
+- **Multi-field list search & ranking.** Typing into a list's search box searches every field listed in `search.fields` (including one-hop references such as `client.name`), ranked with whole-phrase hits above word hits and earlier fields above later ones. `GET /api/search?q=…` and the command palette use the same index.
+- **Row policies and tenant boundaries stay authoritative.** The search index returns candidate primary keys only; every returned row is still read through the caller's own adapter, grants, row policy, and tenant scope. An index never exposes a row the caller cannot read.
+- **Graceful fallback.** If an external search engine is unreachable, Mistri falls back to database filtering and sets `x-mistri-search: database` on the response.
+
+## Production search packs
+
+Use `connection: 'memory'` for local development and moderate tables. For large or multi-process deployments, plug in a persistent pack via `createHandler({ search })` or `plugSearch(registry, provider)` from `@mistriwork/mistri/search`:
+
+- `@mistriwork/search-postgres` — PostgreSQL full-text (`tsvector` + GIN) in a dedicated `mistri_search` schema.
+- `@mistriwork/search-sqlite` — SQLite FTS5 index beside your SQLite database.
+- `@mistriwork/search-typesense` — Typesense cluster for high-throughput typo-tolerant catalogs.
+
+Run `mistri --reindex` (plus `--policy <file>` for tenant apps) after bulk external writes or when first enabling a persistent pack.
+
+## See also
+
+- [Lists](/docs/lists/): search boxes, filters, and saved views.
+- [Row access](/docs/row-access/): how row policies filter every search hit.
+- [CLI reference](/docs/cli/): `--reindex` flags and options.

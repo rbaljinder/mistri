@@ -207,6 +207,7 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
       browser,
       sourceClient,
       pageLoaders,
+      publicRoutes,
       loaded,
       challenge,
       auth,
@@ -740,6 +741,7 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
       challenge,
       search,
       pageLoaders,
+      publicRoutes,
       visitorHrefs,
       publicUrl,
       platformEmailFallback,
@@ -988,6 +990,7 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
             !(deployment.links && LINK_PATH.test(insidePaths.get(req) ?? path)) &&
             !(browser && path === SHARE_CARD_PATH) &&
             !(browser && path.startsWith('/') && path !== '/api' && !path.startsWith('/api/')) &&
+            !publicHandlers.matchesPublicCustomRoute(path) &&
             !pinned
           )
             return refuse(403);
@@ -1098,6 +1101,7 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
         }
         if (visitorRead(req, path, url)) return publicHandlers.handleVisitorRead(req, res, url);
         if (await publicHandlers.handlePublicSlugRead(req, res, path, url)) return;
+        if (await publicHandlers.handlePublicCustomRoute(req, res, path, url)) return;
         /* A tenant's logo: public, as its sign-in page and its email need it, and named by the hash of its bytes,
            which only its tenant's pages say. Served as an image that runs nothing, whatever it holds. */
         if (branding && path.startsWith(BRANDING_LOGO_PATH)) return authShell.handleBrandingLogo(req, res, path, url);

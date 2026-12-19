@@ -39,6 +39,14 @@ export async function reindexApps(registry: Registry, loadedApps: LoadedApp[], o
         for (const { resource, indexed } of await indexer.reindex(loaded.app, owner, only || undefined, undefined, tenantColumns)) {
           console.error(`mistri: indexed ${indexed} record(s) of "${resource}" for app "${loaded.app.name}"`);
         }
+        const { searchProviderOf } = await import('../app/searchProvider.js');
+        const { MEMORY_SEARCH_CONNECTION } = await import('../app/memorySearch.js');
+        const usesMemory = Object.values(loaded.app.resources ?? {}).some((r) => r.search?.connection === MEMORY_SEARCH_CONNECTION);
+        if (usesMemory && !searchProviderOf(registry)) {
+          console.error(
+            'mistri: note — connection "memory" lives in-process and auto-warms when the server starts; --reindex verifies indexing against the database and exits.',
+          );
+        }
       } finally {
         indexer.readThrough(owner, undefined);
         await reader?.close();

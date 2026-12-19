@@ -9,7 +9,7 @@
  *
  * Loaded lazily by `mistriCommands.ts` so `mistri --help` pays zero startup cost.
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createConnection } from 'node:net';
 import { dirname, resolve } from 'node:path';
@@ -42,7 +42,7 @@ interface DoctorInput {
   readonly live?: boolean;
 }
 
-const USAGE = `mistri doctor [--config <file>] [--workers <n>] [--pg-max-connections <n>] [--live] [--json]
+const USAGE = `mistri doctor [--app <dir>] [--config <file>] [--workers <n>] [--pg-max-connections <n>] [--live] [--json]
 
 Audit runtime, security, PostgreSQL pool sizing, and optional live Valkey checks.
 Exit codes: 0 healthy (or warnings only), 1 one or more failures, 2 invalid arguments.`;
@@ -691,6 +691,7 @@ export async function runDoctorCommand(
   const stderr = io.stderr ?? process.stderr;
   let json = false;
   let live = false;
+  let appDir: string | undefined;
   let configPath: string | undefined;
   let workers: number | undefined;
   let pgMaxConnections: number | undefined;
@@ -707,6 +708,16 @@ export async function runDoctorCommand(
     }
     if (arg === '--live') {
       live = true;
+      continue;
+    }
+    if (arg === '--app') {
+      const next = argv[++i];
+      if (!next) {
+        stderr.write('mistri doctor: --app requires a directory or app file path.\n');
+        return 2;
+      }
+      const resolved = resolve(io.cwd ?? process.cwd(), next);
+      appDir = existsSync(resolved) && statSync(resolved).isFile() ? dirname(resolved) : resolved;
       continue;
     }
     if (arg === '--config') {
@@ -740,7 +751,7 @@ export async function runDoctorCommand(
     return 2;
   }
 
-  const report = await diagnoseDeployment({ env: io.env, cwd: io.cwd, configPath, workers, pgMaxConnections, live });
+  const report = await diagnoseDeployment({ env: io.env, cwd: appDir ?? io.cwd, configPath, workers, pgMaxConnections, live });
   if (json) {
     stdout.write(`${JSON.stringify(report, null, 2)}\n`);
   } else {

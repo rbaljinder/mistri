@@ -228,6 +228,30 @@
       "mistri-built": "./dist/styles/surfaces/charts.css",
       "default": "./src/styles/surfaces/charts.css"
     },
+    "./styles/surfaces/editors-inputs.css": {
+      "mistri-built": "./dist/styles/surfaces/editors-inputs.css",
+      "default": "./src/styles/surfaces/editors-inputs.css"
+    },
+    "./styles/surfaces/editors-system.css": {
+      "mistri-built": "./dist/styles/surfaces/editors-system.css",
+      "default": "./src/styles/surfaces/editors-system.css"
+    },
+    "./styles/surfaces/forms-inputs.css": {
+      "mistri-built": "./dist/styles/surfaces/forms-inputs.css",
+      "default": "./src/styles/surfaces/forms-inputs.css"
+    },
+    "./styles/surfaces/forms-pickers.css": {
+      "mistri-built": "./dist/styles/surfaces/forms-pickers.css",
+      "default": "./src/styles/surfaces/forms-pickers.css"
+    },
+    "./styles/surfaces/layout-display.css": {
+      "mistri-built": "./dist/styles/surfaces/layout-display.css",
+      "default": "./src/styles/surfaces/layout-display.css"
+    },
+    "./styles/surfaces/overlays-menus.css": {
+      "mistri-built": "./dist/styles/surfaces/overlays-menus.css",
+      "default": "./src/styles/surfaces/overlays-menus.css"
+    },
     "./styles/surfaces/primitives.css": {
       "mistri-built": "./dist/styles/surfaces/primitives.css",
       "default": "./src/styles/surfaces/primitives.css"
@@ -239,6 +263,38 @@
     "./styles/surfaces/views-ai.css": {
       "mistri-built": "./dist/styles/surfaces/views-ai.css",
       "default": "./src/styles/surfaces/views-ai.css"
+    },
+    "./styles/surfaces/views-auth.css": {
+      "mistri-built": "./dist/styles/surfaces/views-auth.css",
+      "default": "./src/styles/surfaces/views-auth.css"
+    },
+    "./styles/surfaces/views-media-onboarding.css": {
+      "mistri-built": "./dist/styles/surfaces/views-media-onboarding.css",
+      "default": "./src/styles/surfaces/views-media-onboarding.css"
+    },
+    "./styles/surfaces/views-schedule.css": {
+      "mistri-built": "./dist/styles/surfaces/views-schedule.css",
+      "default": "./src/styles/surfaces/views-schedule.css"
+    },
+    "./styles/surfaces/views-settings.css": {
+      "mistri-built": "./dist/styles/surfaces/views-settings.css",
+      "default": "./src/styles/surfaces/views-settings.css"
+    },
+    "./styles/surfaces/views-shell.css": {
+      "mistri-built": "./dist/styles/surfaces/views-shell.css",
+      "default": "./src/styles/surfaces/views-shell.css"
+    },
+    "./styles/surfaces/views-tables.css": {
+      "mistri-built": "./dist/styles/surfaces/views-tables.css",
+      "default": "./src/styles/surfaces/views-tables.css"
+    },
+    "./styles/surfaces/views-tree-timeline.css": {
+      "mistri-built": "./dist/styles/surfaces/views-tree-timeline.css",
+      "default": "./src/styles/surfaces/views-tree-timeline.css"
+    },
+    "./styles/surfaces/views-workflows.css": {
+      "mistri-built": "./dist/styles/surfaces/views-workflows.css",
+      "default": "./src/styles/surfaces/views-workflows.css"
     },
     "./styles/ui-sdk-surfaces.css": {
       "mistri-built": "./dist/styles/ui-sdk-surfaces.css",

@@ -63,6 +63,7 @@ import { bindScopedBusinessCommands, type ScopedCommandOptions } from '../comman
 import type { BusinessCommandBinding } from '../commands/businessCommandAccess.js';
 import type { CommandFlags } from '../commands/commandFlags.js';
 import { authorizedCommandFlags, commandFlagsOnce } from '../commands/commandFlagCapture.js';
+import { stageCommandFile } from '../commands/stagedFiles.js';
 
 export interface PolicyPrincipal {
   readonly id: string;
@@ -128,6 +129,8 @@ export interface AppPolicyContext {
     check?(raw: unknown): Promise<{ problems: Record<string, string> }>;
     /** A proposal route (commands/proposals.ts): listed, decided and approved in this principal's rows and grants. */
     proposals?(path: string, raw: unknown, options?: PolicyCommandOptions): Promise<unknown>;
+    /** A signed-in form's file held for this principal's command inside the row-policy context (stagedFiles.ts). */
+    holdFile?(raw: unknown): Promise<{ id: string; name: string; type: string; size: number }>;
     /** The assistant's proposal for this principal (commands/proposals.ts): under their grant and row policy. The host
      * builds the draft; no route passes a client's body here. */
     propose?(draft: ProposalDraft): Promise<CommandProposalRow>;
@@ -990,6 +993,12 @@ export function createAppPolicyContext<Request>(options: AppPolicyContextOptions
                     ...execution,
                     flags: await authorizedCommandFlags(commandBinding, principal, body, flags, true),
                   });
+                }),
+              holdFile: (raw) =>
+                track(async () => {
+                  assertActive();
+                  // Not snapshotted: a file's base64 exceeds scoped value string bounds; stageCommandFile validates every field.
+                  return stageCommandFile(commandBinding, principal, raw);
                 }),
             }),
           }

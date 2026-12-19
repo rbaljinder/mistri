@@ -4,7 +4,7 @@
 /* Light is the bare :root; dark is redefined twice — once for the
    OS preference (guarded so an explicit light choice still wins) and once for
    the explicit stamp. Nothing outside these blocks names a colour directly. */
-:root {
+:host, :root {
   /* Every text size is written over this (calc(12px * var(--type-k))): a
      theme's type.base worn as base / 13px, so one setting grows the whole
      scale together. 1 draws every size as written. */
@@ -201,17 +201,17 @@
   color-scheme: light;
 }
 
-:root[data-density='comfortable'] { --row-h: calc(40px / var(--density-zoom, 1)); }
-:root[data-density='spacious'] { --row-h: calc(44px / var(--density-zoom, 1)); }
+:host([data-density='comfortable']), :root[data-density='comfortable'] { --row-h: calc(40px / var(--density-zoom, 1)); }
+:host([data-density='spacious']), :root[data-density='spacious'] { --row-h: calc(44px / var(--density-zoom, 1)); }
 @media (pointer: coarse) {
-  :root, :root[data-density] { --row-h: calc(44px / var(--density-zoom, 1)); }
+  :host, :host([data-density]), :root, :root[data-density] { --row-h: calc(44px / var(--density-zoom, 1)); }
 }
 @media (max-width: 760px) {
-  :root { --page-top: var(--space-5); }
+  :host, :root { --page-top: var(--space-5); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :root {
+  :host, :root {
     --t-press: 0ms;
     --t-hover: 0ms;
     --t-popover: 0ms;
@@ -233,6 +233,7 @@
    colours, last in its block (the root's light above, the two dark blocks and the light island below), so the two
    cannot part. */
 @media (prefers-color-scheme: dark) {
+  :host(:not([data-theme="light"])),
   :root:not([data-theme="light"]) {
     --ground: #0c0e12;
     --surface: #13161c;
@@ -263,6 +264,7 @@
   }
 }
 
+:host([data-theme="dark"]),
 :root[data-theme="dark"],
 [data-theme="dark"] {
   --ground: #0c0e12;
@@ -296,6 +298,7 @@
    dark blocks move back to the root's light value. Stamped on the element, so it stands over the palette the page
    hands down, whether the page is dark by its own stamp or by the system's preference. `--heat-top` has no light
    value here (its readers carry the fallback), so it is unset. test/ui-tokens.test.ts holds this block to the dark one. */
+:host([data-theme="light"]),
 [data-theme="light"]:not(:root) {
   --ground: #f8fafc;
   --surface: #ffffff;
@@ -327,6 +330,7 @@
 /* A name that reads another is worked out where it is written, not where it is used: the root's `--on-accent` is the
    root's ground, and an island would inherit that colour, not the rule. So the names the root derives from the palette
    are derived again on a stamped island, light or dark, from the palette it now holds. */
+:host([data-theme]),
 [data-theme]:not(:root) {
   --focus: var(--accent);
   --on-accent: var(--ground);

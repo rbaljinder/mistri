@@ -15,7 +15,8 @@ type Predicate =
   | { readonly field: string; readonly kind: 'ne'; readonly value: Value }
   | { readonly field: string; readonly kind: 'contains'; readonly value: string }
   | { readonly field: string; readonly kind: 'startsWith'; readonly value: string }
-  | { readonly field: string; readonly kind: 'isNull'; readonly isNull: boolean };
+  | { readonly field: string; readonly kind: 'isNull'; readonly isNull: boolean }
+  | { readonly field: string; readonly kind: 'gt' | 'gte' | 'lt' | 'lte'; readonly value: Value };
 const fail = (): never => {
   throw new TypeError('API filter value is unsupported or invalid for its exposed field.');
 };
@@ -111,6 +112,10 @@ export function validateApiFilters(
     if (value.kind === 'isNull') {
       if (Object.keys(value).length !== 2 || (value.value !== 'true' && value.value !== 'false')) return fail();
       return Object.freeze({ field: filter.field, kind: 'isNull' as const, isNull: value.value === 'true' });
+    }
+    if (value.kind === 'gt' || value.kind === 'gte' || value.kind === 'lt' || value.kind === 'lte') {
+      if (Object.keys(value).length !== 2 || !['integer', 'number', 'decimal', 'date', 'timestamp'].includes(codec.kind)) return fail();
+      return Object.freeze({ field: filter.field, kind: value.kind, value: lexeme(value.value) });
     }
     if (
       value.kind !== 'range' ||

@@ -29,6 +29,7 @@ export const DOC_TOPICS: ReadonlyArray<{ topic: string; page: string }> = [
   { topic: 'vocabularies', page: 'vocabularies' },
   { topic: 'conventions', page: 'conventions' },
   { topic: 'lists', page: 'lists' },
+  { topic: 'search', page: 'search' },
   { topic: 'segments', page: 'segments' },
   { topic: 'icons', page: 'icons' },
   { topic: 'stock', page: 'stock' },

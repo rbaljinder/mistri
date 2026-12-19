@@ -328,6 +328,28 @@ export function bindScopedBusinessCommands(options: ScopedCommandOptions & { app
                             ),
                         }
                       : {}),
+                    ...(journal.stage
+                      ? {
+                          stage: (
+                            appId: string,
+                            row: Parameters<NonNullable<CommandJournal['stage']>>[1],
+                            most: Parameters<NonNullable<CommandJournal['stage']>>[2],
+                            now: number,
+                          ) => {
+                            const data = new Uint8Array(row.data);
+                            const meta = { ...row, data: undefined };
+                            return accept({ appId, meta, most, now }, (input) =>
+                              journal.stage!(input.appId, { ...input.meta, data } as typeof row, input.most, input.now),
+                            );
+                          },
+                        }
+                      : {}),
+                    ...(journal.takeStaged
+                      ? {
+                          takeStaged: (appId: string, take: Parameters<NonNullable<CommandJournal['takeStaged']>>[1]) =>
+                            accept({ appId, take }, (input) => readResult(journal.takeStaged!(input.appId, input.take))),
+                        }
+                      : {}),
                     ...(journal.insert
                       ? {
                           insert: (

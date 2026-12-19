@@ -85,6 +85,8 @@ export interface AppRouteContext<Src = string, R extends string = string> extend
   readonly db: CommandTables<SourceTables<Src, string>, R, never>;
   /** Authenticated caller identity (or anonymous visitor for `auth: 'public'`). */
   readonly actor: AppRouteActor;
+  /** Resolved tenant identifier on a Tenant App's public route (absent on single-tenant Apps). */
+  readonly tenantId?: string;
   /** Execute one of the route's declared `commands` transactionally with Mistri audit & ISR invalidation. */
   readonly run: (
     command: string,
@@ -471,7 +473,15 @@ export async function loadAppRoutes(
 export function validateAppRoutes(routes: readonly LoadedAppRoute[], app: AppDef, where: string, commandNames?: ReadonlySet<string>): void {
   if (!routes.length) return;
   if (isTenantApp(app)) {
-    throw new Error(`[route-file] ${where}: custom routes and webhooks (routes/*.route.ts) are not supported on tenant Apps.`);
+    for (const entry of routes) {
+      const r = entry.route;
+      const safeOnly = r.methods.every((method) => method === 'GET' || method === 'HEAD');
+      if (r.kind !== 'route' || r.auth !== 'public' || !safeOnly || r.commands.length > 0 || (r.middleware?.length ?? 0) > 0) {
+        throw new Error(
+          `[route-file] ${where}: ${entry.file}: tenant Apps only support read-only public routes (auth: "public", GET/HEAD, no commands or middleware) in routes/*.route.ts; use defineInbound in jobs.ts for signed webhooks.`,
+        );
+      }
+    }
   }
   if (isRowPolicyApp(app)) {
     throw new Error(`[route-file] ${where}: custom routes and webhooks (routes/*.route.ts) are not supported on row-policy Apps.`);

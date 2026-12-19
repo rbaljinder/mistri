@@ -1095,7 +1095,7 @@ Comparing exported App API documents:
 
 Checking deployment and environment readiness:
 
-  mistri doctor [--config <file>] [--workers <n>] [--pg-max-connections <n>] [--live] [--json]
+  mistri doctor [--app <dir>] [--config <file>] [--workers <n>] [--pg-max-connections <n>] [--live] [--json]
 
   Audits Node runtime, security secrets, PostgreSQL connection pool sizing against
   --pg-max-connections (default 100), and optional live Valkey connectivity and

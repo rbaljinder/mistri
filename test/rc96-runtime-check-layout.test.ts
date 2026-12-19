@@ -61,7 +61,7 @@ describe('rowPolicyFileInputProblems (#5)', () => {
     }),
   });
 
-  test('refuses field.files and field.signature on a row-policy App', () => {
+  test('allows field.files and field.signature on a row-policy App (staged file holds wired into scoped transactions)', () => {
     const app = parseAppConfig(
       {
         id: 'freight',
@@ -80,10 +80,7 @@ describe('rowPolicyFileInputProblems (#5)', () => {
       'app.ts',
     );
     const problems = rowPolicyFileInputProblems(app, commands);
-    assert.equal(problems.length, 2);
-    assert.match(problems[0], /\[row-policy-command-files\]/);
-    assert.match(problems[0], /field\.files \("photos"\)/);
-    assert.match(problems[1], /field\.signature \("signed"\)/);
+    assert.deepEqual(problems, []);
   });
 
   test('allows field.files on a non-row-policy App and on a tenant App', () => {

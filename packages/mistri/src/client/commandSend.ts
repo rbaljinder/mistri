@@ -9,6 +9,7 @@ import { commandRequest } from './commandDelivery.js';
 import type { AppCommandAction } from '../shared/app.js';
 import { api } from '@mistriwork/kit/client/core.js';
 import { ownedBy } from '@mistriwork/kit/client/requestIdentity.js';
+import { sessionIdentity } from '@mistriwork/kit/client/sessionIdentity.js';
 import { requiresConnection, commandOperations, type CommandOperation, type CommandOwner } from './commandState.js';
 import { message as say } from '@mistriwork/kit/client/messages.js';
 
@@ -19,7 +20,32 @@ type CommandSent = { operation: CommandOperation } | { refused: string };
    have from the start; so a stale one costs a round trip, never a wrong write. */
 const READY_MS = 10_000;
 const ready = new Map<string, { at: number; version: Promise<number> }>();
+/* Last prepared revision per session epoch, used only as an offline fallback when `pwa.offline.queue` is enabled so
+   a queued command carries the exact optimistic-concurrency revision observed while online. */
+const offlinePrepared = new Map<string, { epoch: number; version: number }>();
 const readyKey = (owner: CommandOwner) => JSON.stringify([owner.connection, owner.command, owner.commandVersion, owner.key]);
+
+export function offlineQueueActive(): boolean {
+  const host = (globalThis as { __mistriOfflineQueue?: { enqueue?: unknown } }).__mistriOfflineQueue;
+  return Boolean(host && typeof host.enqueue === 'function');
+}
+
+const isBrowserOffline = (): boolean => typeof navigator !== 'undefined' && navigator.onLine === false;
+
+function rememberVersion(owner: CommandOwner, version: number): void {
+  const epoch = sessionIdentity().epoch;
+  offlinePrepared.set(readyKey(owner), { epoch, version });
+  if (offlinePrepared.size > 250) {
+    const first = offlinePrepared.keys().next().value;
+    if (first !== undefined) offlinePrepared.delete(first);
+  }
+}
+
+function cachedOfflineVersion(owner: CommandOwner): number | undefined {
+  const entry = offlinePrepared.get(readyKey(owner));
+  if (!entry || entry.epoch !== sessionIdentity().epoch) return undefined;
+  return entry.version;
+}
 
 /**
  * The record's revision for this command, and the values its form would start from: what a page shows a person to
@@ -34,8 +60,10 @@ export async function prepareCommand(owner: CommandOwner): Promise<{ expectedVer
   });
   if (!Number.isSafeInteger(prepared?.expectedVersion) || prepared.expectedVersion < 0)
     throw new Error(say('common.theRecordVersionIsUnavailable'));
+  const expectedVersion = prepared.expectedVersion as number;
+  rememberVersion(owner, expectedVersion);
   const initial = prepared.initial && typeof prepared.initial === 'object' ? (prepared.initial as Record<string, unknown>) : undefined;
-  return { expectedVersion: prepared.expectedVersion as number, ...(initial ? { initial } : {}) };
+  return { expectedVersion, ...(initial ? { initial } : {}) };
 }
 
 const prepare = async (owner: CommandOwner): Promise<number> => (await prepareCommand(owner)).expectedVersion;
@@ -45,6 +73,7 @@ const prepare = async (owner: CommandOwner): Promise<number> => (await prepareCo
  * or focus. Asked once while it is fresh; the click's `sendCommand` takes it, or the request still on its way.
  */
 export function readyCommand(owner: CommandOwner): void {
+  if (isBrowserOffline()) return;
   const key = readyKey(owner);
   const kept = ready.get(key);
   if (kept && Date.now() - kept.at < READY_MS) return;
@@ -67,19 +96,36 @@ export async function sendCommand(
      preparing again here would run the command over a revision nobody saw. */
   if (options.pinned !== undefined) {
     const sent = await execute(action, owner, input, options.pinned, options);
-    if ('operation' in sent && sent.operation.phase === 'success') ready.clear();
+    if ('operation' in sent && sent.operation.phase === 'success') {
+      ready.clear();
+      offlinePrepared.clear();
+    }
     return sent;
   }
   const key = readyKey(owner);
   const kept = ready.get(key);
   ready.delete(key);
   const early = kept && Date.now() - kept.at < READY_MS ? kept.version : undefined;
+  const canQueueOffline = action.command.offline !== 'reject' && offlineQueueActive();
   let expectedVersion: number;
-  try {
-    // One asked ahead that failed is asked again here, so its refusal is this click's own.
-    expectedVersion = early ? await early.catch(() => prepare(owner)) : await prepare(owner);
-  } catch (error) {
-    return { refused: (error as Error).message };
+  if (canQueueOffline && isBrowserOffline()) {
+    const cached = cachedOfflineVersion(owner);
+    if (cached === undefined) {
+      return { refused: say('common.theRecordVersionIsUnavailable') };
+    }
+    expectedVersion = cached;
+  } else {
+    try {
+      // One asked ahead that failed is asked again here, so its refusal is this click's own.
+      expectedVersion = early ? await early.catch(() => prepare(owner)) : await prepare(owner);
+    } catch (error) {
+      const cached = canQueueOffline ? cachedOfflineVersion(owner) : undefined;
+      if (cached !== undefined && (isBrowserOffline() || error instanceof TypeError)) {
+        expectedVersion = cached;
+      } else {
+        return { refused: (error as Error).message };
+      }
+    }
   }
   const sent = await execute(action, owner, input, expectedVersion, options);
   if (early && 'operation' in sent && sent.operation.phase === 'error' && sent.operation.code === 'stale_record') {
@@ -87,7 +133,10 @@ export async function sendCommand(
     return sendCommand(action, owner, input, options);
   }
   // A command that ran moved its record, so no revision asked ahead still holds.
-  if ('operation' in sent && sent.operation.phase === 'success') ready.clear();
+  if ('operation' in sent && sent.operation.phase === 'success') {
+    ready.clear();
+    offlinePrepared.clear();
+  }
   return sent;
 }
 

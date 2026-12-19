@@ -82,7 +82,7 @@ ui: {
 | Option | What happens when the connection drops |
 | --- | --- |
 | `reads` | A failed fetch can reuse a matching successful GET for rows, records, views, dashboards, App metadata or references. The worker tries the network first. An HTTP refusal still reaches the reader. |
-| `queue` | An eligible write, such as a record edit or command execution, can wait on the device. A queued edit still needs the server to accept it. |
+| `queue` | An eligible write — record updates (`/api/update`), inserts (`/api/insert`), confirmed deletes, and business commands (`/api/commands/execute`, `/api/run`) — waits on the device when disconnected. Eligible one-click commands pre-cache their target revision while online so clicking them offline queues immediately with the command's idempotency key; commands marked `offline: 'reject'` stay online-only. |
 
 The read cache defaults to 200 responses per scope for up to 24 hours.
 Use `maxEntries` and `maxAgeMs` to change those limits. Sign-out clears
@@ -90,8 +90,9 @@ offline data. Consider what data may be stored on a shared device before
 enabling either option.
 
 When the browser comes back online, the queue retries pending writes in
-order with their idempotency keys. Conflicts are set aside for review.
-Retry or discard a conflicting change after checking the current record.
+order with their idempotency keys and optimistic-concurrency revisions.
+Conflicts (such as `stale_record`) are set aside for review so you can
+retry or discard after checking the current record.
 Queued writes have no age limit by default. Set `queueMaxAgeMs` to prevent
 old changes from replaying after a long interruption.
 

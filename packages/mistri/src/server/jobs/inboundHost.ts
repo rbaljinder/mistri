@@ -110,6 +110,8 @@ export interface InboundPlan {
 /** A body the endpoint read: the sender's id for the delivery (what a retry repeats) and what it runs. */
 export interface InboundReading {
   readonly key: string;
+  /** Resolved tenant id when the endpoint determines its tenant from the verified payload/headers. */
+  readonly tenant?: string;
   /** Throws for a body whose input or target the endpoint cannot read (400). */
   plan(): InboundPlan;
 }
@@ -118,6 +120,8 @@ export interface InboundReading {
 export interface InboundEndpoint {
   /** Its address under `/api/inbound/`, its span's and its requests' name. */
   readonly name: string;
+  /** True when the endpoint resolves its tenant from the verified payload/headers at `/api/inbound/{name}`. */
+  readonly resolvesTenant?: boolean;
   /** How far the signed time may be from now, either side. */
   readonly windowMs: number;
   /** The most a delivery may weigh, when it is not 256 KiB: an endpoint that takes files. */
@@ -138,7 +142,7 @@ export interface InboundEndpoint {
     now: number,
   ): Readonly<{ at: number; payload: unknown }> | undefined;
   /** The verified payload, read. Throws for one it cannot read (400). */
-  read(payload: unknown): InboundReading;
+  read(payload: unknown, headers?: IncomingMessage['headers']): InboundReading;
   /** The command receipts' namespace, per tenant: a sender's id is its own only within one endpoint and tenant. */
   receipts(tenant: string): string;
 }
@@ -274,6 +278,7 @@ export function inboundEndpoint(endpoint: CapturedInbound, environment: NodeJS.P
     throw new Error(`inbound endpoint "${endpoint.name}" takes files into "${endpoint.files}", which is not a file resource.`);
   return Object.freeze({
     name: endpoint.name,
+    ...(endpoint.tenant ? { resolvesTenant: true } : {}),
     windowMs: verify.windowMs,
     /* One file at the resource's cap, in base64 (4 bytes for every 3), beside the usual delivery: the cap is the
        whole body's, so twenty files share it. Raised only here; every other endpoint stays at 256 KiB. */
@@ -292,7 +297,7 @@ export function inboundEndpoint(endpoint: CapturedInbound, environment: NodeJS.P
       const at = signedAt(verify, delivery.headers, delivery.body, secrets.secret ?? '');
       return at === undefined ? undefined : Object.freeze({ at, payload: delivery.body });
     },
-    read(payload: unknown): InboundReading {
+    read(payload: unknown, headers?: IncomingMessage['headers']): InboundReading {
       let parsed: unknown;
       try {
         parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(payload as Buffer));
@@ -304,8 +309,25 @@ export function inboundEndpoint(endpoint: CapturedInbound, environment: NodeJS.P
       let parts: unknown = [];
       if (files && Object.hasOwn(body, 'files')) ({ files: parts, ...body } = body);
       const key = deliveryKey(endpoint.key(body)) ?? unreadable();
+      let resolvedTenant: string | undefined;
+      if (endpoint.tenant) {
+        const flat: Record<string, string | undefined> = Object.create(null);
+        if (headers) {
+          for (const [hKey, hVal] of Object.entries(headers)) {
+            flat[hKey.toLowerCase()] = Array.isArray(hVal) ? hVal[0] : hVal;
+          }
+        }
+        let rawTenant: unknown;
+        try {
+          rawTenant = endpoint.tenant(body, Object.freeze(flat));
+        } catch {
+          rawTenant = undefined;
+        }
+        resolvedTenant = typeof rawTenant === 'string' && TENANT.test(rawTenant) ? rawTenant : '';
+      }
       return Object.freeze({
         key,
+        ...(resolvedTenant === undefined ? {} : { tenant: resolvedTenant }),
         plan(): InboundPlan {
           const read = endpoint.input(body);
           const target = endpoint.target ? (plainKey(endpoint.target(body)) ?? unreadable()) : undefined;
@@ -410,7 +432,7 @@ export function createInboundHost(
     outcome: (value: string) => void,
     headers: Record<string, string> = {},
   ): Promise<Readonly<Record<string, string>> | undefined> {
-    if (options.active && !(await options.active(tenant).catch(() => false))) {
+    if (options.active && !(options.tenants && endpoint.resolvesTenant && !tenant) && !(await options.active(tenant).catch(() => false))) {
       outcome('no_tenant');
       status(res, 404, headers);
       return undefined;
@@ -452,16 +474,25 @@ export function createInboundHost(
     }
     let reading: InboundReading;
     try {
-      reading = endpoint.read(verified.payload);
+      reading = endpoint.read(verified.payload, req.headers);
     } catch {
       outcome('unreadable');
       return status(res, 400);
+    }
+    let effectiveTenant = tenant;
+    if (options.tenants && endpoint.resolvesTenant) {
+      const resolved = reading.tenant;
+      if (!resolved || !TENANT.test(resolved) || (options.active && !(await options.active(resolved).catch(() => false)))) {
+        outcome('no_tenant');
+        return status(res, 404);
+      }
+      effectiveTenant = resolved;
     }
     // The same delivery twice, while its signed time is still inside the window, is a replay: it answers what
     // the first did. What it records (consent) is not recorded again, or an old opt-out resent after a newer
     // opt-in would undo it; what it runs replays the command's receipt, keyed by the sender's id.
     const seen = createHash('sha256')
-      .update(JSON.stringify(['mistri.inbound-delivery.v1', endpoint.name, tenant, reading.key, verified.at]))
+      .update(JSON.stringify(['mistri.inbound-delivery.v1', endpoint.name, effectiveTenant, reading.key, verified.at]))
       .digest('hex');
     const fresh = await deliveries.firstSeen(appId, seen, at, verified.at + 2 * endpoint.windowMs);
     let plan: InboundPlan;
@@ -475,7 +506,7 @@ export function createInboundHost(
       // At the time the sender signed, not ours: consent is newest-wins, so an old event resent late changes nothing.
       // A write that fails lets the delivery go, or the sender's retry would be taken for a replay and never kept.
       try {
-        await plan.record(tenant, verified.at);
+        await plan.record(effectiveTenant, verified.at);
       } catch {
         await deliveries.forgetSeen(appId, seen).catch(() => {});
         outcome('unavailable');
@@ -492,7 +523,7 @@ export function createInboundHost(
     let bound: JobCommandBinding | undefined;
     try {
       await asBackgroundWork(async () => {
-        bound = await options.bind(Object.freeze({ endpoint: endpoint.name, runAs: run.runAs, tenant }));
+        bound = await options.bind(Object.freeze({ endpoint: endpoint.name, runAs: run.runAs, tenant: effectiveTenant }));
         const authorized = bound.binding.authorize(run.command.id, actor);
         // Judged as an upload is, before the command opens: a refusal here runs nothing.
         const brought = run.parts?.length ? deliveredFiles(authorized, run.parts, reading.key) : undefined;
@@ -506,7 +537,7 @@ export function createInboundHost(
             commandVersion: run.command.version,
             key: run.target ?? {},
             expectedVersion: 0,
-            idempotencyKey: inboundCommandKey(endpoint.receipts(tenant), reading.key),
+            idempotencyKey: inboundCommandKey(endpoint.receipts(effectiveTenant), reading.key),
             input: brought ? { ...(run.input as object), ...brought.input } : run.input,
           },
           {
@@ -553,7 +584,11 @@ export function createInboundHost(
       if (!url.pathname.startsWith(INBOUND_PREFIX)) return false;
       const [name = '', tenant, ...rest] = url.pathname.slice(INBOUND_PREFIX.length).split('/');
       const endpoint = endpoints.get(name);
-      const addressed = options.tenants ? tenant !== undefined && TENANT.test(tenant) && !rest.length : tenant === undefined;
+      const addressed = options.tenants
+        ? endpoint?.resolvesTenant
+          ? tenant === undefined && !rest.length
+          : tenant !== undefined && TENANT.test(tenant) && !rest.length
+        : tenant === undefined;
       if (!endpoint || !addressed) {
         status(res, 404);
         return true;

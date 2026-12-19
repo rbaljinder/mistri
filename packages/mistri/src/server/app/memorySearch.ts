@@ -75,6 +75,26 @@ class MemorySearchIndex implements SearchIndex {
     scored.sort((a, b) => b.score - a.score || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     return scored.slice(0, limit).map((entry) => entry.id);
   }
+
+  async pruneOrphans(collection: string, keepKeys: ReadonlySet<string>, scope?: SearchScope): Promise<number> {
+    const docs = this.collections.get(collection)?.docs;
+    if (!docs) return 0;
+    let removed = 0;
+    for (const [id, doc] of docs.entries()) {
+      if (scope && doc[scope.field] !== scope.value) continue;
+      const tenant = doc.mistri_tenant;
+      const key = tenant ? `${tenant}\0${id}` : id;
+      if (!keepKeys.has(key) && !keepKeys.has(id)) {
+        docs.delete(id);
+        removed++;
+      }
+    }
+    return removed;
+  }
+
+  hasCollection(name: string): boolean {
+    return this.collections.has(name);
+  }
 }
 
 /** The provider, one index shared by every App in this process: collection names already carry the App and resource. */
@@ -83,5 +103,8 @@ export const memorySearchProvider: SearchProvider = {
     return connection === MEMORY_SEARCH_CONNECTION ? memorySearchIndex : undefined;
   },
 };
+
+/** Whether the process-local memory search provider already has documents ensured for `collection`. */
+export const memorySearchHasCollection = (collection: string): boolean => memorySearchIndex.hasCollection(collection);
 
 const memorySearchIndex = new MemorySearchIndex();

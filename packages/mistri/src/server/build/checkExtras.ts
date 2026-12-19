@@ -5,6 +5,7 @@
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { LoadedApp } from '../app/apps.js';
+import { isTenantApp } from '../../shared/appModel.js';
 import { previewImportsUsed } from '../../shared/preview.js';
 
 /** Built-in per-attempt integration call timeout (integrations/integrationRuntime.ts CALL_LIMITS.timeoutMs). */
@@ -79,4 +80,70 @@ export async function jobLeaseIntegrationWarnings(jobsFile: string | undefined):
   } catch {
     return [];
   }
+}
+
+/**
+ * Advisory when a Tenant App configures `postgresSearch(...)` in its source files without specifying
+ * an isolated `schema` (such as `schema: 'mistri_search'`). Sharing the business PostgreSQL database's
+ * `public` schema causes search index tables to appear during schema introspection and fail tenant
+ * policy coverage checks.
+ */
+export async function postgresSearchSchemaWarnings(
+  loaded: LoadedApp | undefined,
+  appDir: string,
+): Promise<Array<{ file: string; message: string }>> {
+  if (!loaded || !isTenantApp(loaded.app)) return [];
+  const { readdir } = await import('node:fs/promises');
+  const candidates = new Set<string>();
+  const addDir = async (dir: string) => {
+    try {
+      const entries = await readdir(dir, { withFileTypes: true });
+      for (const entry of entries) {
+        if (!entry.isFile()) continue;
+        if (!/\.[cm]?[jt]sx?$/i.test(entry.name) || /\.test\.[cm]?[jt]sx?$/i.test(entry.name)) continue;
+        candidates.add(join(dir, entry.name));
+      }
+    } catch {
+      /* directory absent or unreadable */
+    }
+  };
+  await addDir(appDir);
+  await addDir(join(appDir, 'src'));
+  for (const mod of loaded.modules ?? []) {
+    if (/\.[cm]?[jt]sx?$/i.test(mod)) candidates.add(mod.startsWith('/') ? mod : join(appDir, mod));
+  }
+  const findings: Array<{ file: string; message: string }> = [];
+  for (const file of candidates) {
+    const text = await readFile(file, 'utf8').catch(() => '');
+    if (!text.includes('postgresSearch(')) continue;
+    // Match each postgresSearch(...) call block up to a reasonable window and check for an explicit schema option.
+    const pattern = /\bpostgresSearch\s*\(/g;
+    let match: RegExpExecArray | null;
+    let missingSchema = false;
+    while ((match = pattern.exec(text)) !== null) {
+      let depth = 1;
+      let i = match.index + match[0].length;
+      const limit = Math.min(text.length, i + 4000);
+      while (i < limit && depth > 0) {
+        const ch = text[i];
+        if (ch === '(') depth++;
+        else if (ch === ')') depth--;
+        i++;
+      }
+      const callBody = text.slice(match.index + match[0].length, i);
+      if (!/\bschema\s*:/.test(callBody)) {
+        missingSchema = true;
+        break;
+      }
+    }
+    if (missingSchema) {
+      findings.push({
+        file,
+        message:
+          `Tenant App calls postgresSearch() without an isolated schema [postgres-search-shared-schema]: ` +
+          `if the search index shares the business PostgreSQL database, pass schema: 'mistri_search' so search tables live outside public and never collide with tenant policy coverage.`,
+      });
+    }
+  }
+  return findings;
 }

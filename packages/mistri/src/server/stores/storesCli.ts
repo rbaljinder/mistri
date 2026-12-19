@@ -871,10 +871,11 @@ async function postgresSignInStore(loaded: LoadedApp): Promise<string | undefine
 export async function signInStoreFeatures(
   loaded: LoadedApp,
   registry?: Registry,
-): Promise<{ federation?: true; scim?: true; twoFactor?: true }> {
+): Promise<{ federation?: true; scim?: true; twoFactor?: true; passkey?: true }> {
   const providers = loaded.app.auth?.providers ?? [];
   const federation = providers.some((provider) => provider.startsWith('oidc:') || provider.startsWith('saml:'));
   const twoFactor = Boolean(loaded.app.auth?.twoFactor);
+  const passkey = Boolean(loaded.app.auth?.passkey);
   let scim = false;
   if (registry) {
     const [{ identityProvidersOf, scimDirectoriesOf }, { scimEntriesFor }] = await Promise.all([
@@ -895,6 +896,7 @@ export async function signInStoreFeatures(
     ...(federation ? { federation: true as const } : {}),
     ...(scim ? { scim: true as const } : {}),
     ...(twoFactor ? { twoFactor: true as const } : {}),
+    ...(passkey ? { passkey: true as const } : {}),
   };
 }
 
@@ -907,7 +909,7 @@ async function postgresRuntimeTableExists(db: MigrationDb, relname: string): Pro
   return rows.length > 0;
 }
 
-/** Whether the App's PostgreSQL `auth.store` holds every sign-in table it requires (including opt-in federation/SCIM/twoFactor); undefined when it keeps none there. Throws when it cannot be read. */
+/** Whether the App's PostgreSQL `auth.store` holds every sign-in table it requires (including opt-in federation/SCIM/twoFactor/passkey); undefined when it keeps none there. Throws when it cannot be read. */
 export async function signInStorePresent(loaded: LoadedApp, registry?: Registry): Promise<boolean | undefined> {
   const store = await postgresSignInStore(loaded);
   if (store === undefined) return undefined;
@@ -918,6 +920,7 @@ export async function signInStorePresent(loaded: LoadedApp, registry?: Registry)
     if (features.federation && !(await postgresRuntimeTableExists(db, 'auth_idp_session'))) return false;
     if (features.scim && !(await postgresRuntimeTableExists(db, 'auth_scim_connection_binding'))) return false;
     if (features.twoFactor && !(await postgresRuntimeTableExists(db, 'auth_two_factor'))) return false;
+    if (features.passkey && !(await postgresRuntimeTableExists(db, 'auth_passkey'))) return false;
     return true;
   } finally {
     await db.close().catch(() => {});
@@ -925,7 +928,7 @@ export async function signInStorePresent(loaded: LoadedApp, registry?: Registry)
 }
 
 /**
- * The App's PostgreSQL `auth.store`, made where it is absent or missing opt-in federation/SCIM/twoFactor tables (decision D4 of
+ * The App's PostgreSQL `auth.store`, made where it is absent or missing opt-in federation/SCIM/twoFactor/passkey tables (decision D4 of
  * docs/bootstrap-plan.md): the one bootstrap step that was a `node -e` call to migratePostgresAuthStore. In its own
  * transaction; its URL is never said.
  */
@@ -936,7 +939,7 @@ export async function provisionSignInStore(loaded: LoadedApp, write: (line: stri
     const features = await signInStoreFeatures(loaded, registry);
     await migratePostgresAuthStore(
       (await postgresSignInStore(loaded))!,
-      features.federation || features.scim || features.twoFactor ? features : undefined,
+      features.federation || features.scim || features.twoFactor || features.passkey ? features : undefined,
     );
     write('  auth.store: sign-in store provisioned');
     return EXIT.ok;

@@ -1113,10 +1113,12 @@ export function AgentThread({
 export {
   DiffView,
   parseUnifiedDiff,
+  diffTextsToFile,
   type DiffFile,
   type DiffHunkRef,
   type DiffHunkStatus,
   type DiffLine,
+  type DiffTextInput,
   type DiffViewLabels,
   type DiffViewProps,
   type DiffViewRoot,

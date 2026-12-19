@@ -99,7 +99,7 @@ export function openTenantSearch(
   });
   return Object.freeze({
     reader: (adapter: Adapter, schema: DatabaseSchema, tenantId: string) =>
-      tenantSearchAdapter(adapter, { registry, app, schema, tenantId, tenantColumns }),
+      tenantSearchAdapter(adapter, { registry, app, connection, schema, tenantId, tenantColumns }),
     close: () => {
       stop();
       if (closed) return;

@@ -626,6 +626,8 @@ export interface CommandPaletteProps {
   readonly allowInEditable?: boolean;
   /** Bind global `Cmd/Ctrl+K` shortcut to toggle the palette. Default `false`. */
   readonly bindHotkey?: boolean;
+  /** Optional custom predicate overriding built-in substring/words filtering when filterMode !== 'manual'. */
+  readonly match?: (item: CommandPaletteItem, query: string) => boolean;
   readonly className?: string;
 }
 
@@ -633,6 +635,7 @@ export function CommandPalette({
   query: controlledQuery,
   onQueryChange,
   filterMode = 'substring',
+  match,
   grouped = true,
   scopes,
   scope: controlledScope,
@@ -707,8 +710,12 @@ export function CommandPalette({
     for (const item of items) {
       if (scope && filterMode !== 'manual' && (item.scope ?? item.group) !== scope) continue;
       if (text && filterMode !== 'manual') {
-        const hay = [item.label, item.description, item.group, ...(item.keywords ?? [])].join(' ').toLowerCase();
-        if (!terms.every((term) => hay.includes(term))) continue;
+        if (match) {
+          if (!match(item, query)) continue;
+        } else {
+          const hay = [item.label, item.description, item.group, ...(item.keywords ?? [])].join(' ').toLowerCase();
+          if (!terms.every((term) => hay.includes(term))) continue;
+        }
       }
       const name = grouped ? (item.group ?? '') : '';
       const bucket = groups.get(name);
@@ -716,7 +723,7 @@ export function CommandPalette({
       else groups.set(name, [item]);
     }
     return [...groups].flatMap(([group, entries]) => entries.map((item, i) => ({ item, heading: i === 0 ? group : '' })));
-  }, [items, query, filterMode, grouped, scope]);
+  }, [items, query, filterMode, match, grouped, scope]);
   const enabled = useMemo(() => rows.filter((row) => !row.item.disabled), [rows]);
   const index = Math.max(
     0,

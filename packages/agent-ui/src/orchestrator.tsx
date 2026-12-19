@@ -924,6 +924,7 @@ export interface ApprovalQueueLabels {
   readonly approve?: string;
   readonly deny?: string;
   readonly alwaysAllow?: string;
+  readonly rawRequest?: string;
   readonly approveAllLowRisk?: (count: number) => string;
   readonly approveAll?: (count: number) => string;
   readonly denyAll?: (count: number) => string;
@@ -939,6 +940,8 @@ export interface ApprovalQueueProps {
   readonly onApproveAll?: (ids: readonly string[]) => void;
   /** Batch deny all pending requests when multiple approvals are queued. */
   readonly onDenyAll?: (ids: readonly string[]) => void;
+  /** Optional custom slot rendered inside each approval card between structured evidence and action buttons. */
+  readonly renderEvidence?: (approval: ApprovalQueueItem) => ReactNode;
   readonly title?: string;
   readonly labels?: ApprovalQueueLabels;
   readonly empty?: ReactNode;
@@ -959,6 +962,7 @@ export function ApprovalQueue({
   onApproveAllLowRisk,
   onApproveAll,
   onDenyAll,
+  renderEvidence,
   title,
   labels,
   empty,
@@ -1000,13 +1004,14 @@ export function ApprovalQueue({
       {approvals.map((approval) => (
         <article key={approval.id} className="kit-agent-approval">
           <div className="kit-agent-approval-head">
-            <Badge tone={approvalRiskTone(approval.risk)}>{approval.risk ?? 'medium'}</Badge>
+            {approval.risk !== undefined ? <Badge tone={approvalRiskTone(approval.risk)}>{approval.risk}</Badge> : null}
             <code>{approval.tool}</code>
             {approval.agentLabel ? <Badge tone="neutral">{approval.agentLabel}</Badge> : null}
             {approval.createdAt ? <span className="kit-agent-msg-meta">{approval.createdAt}</span> : null}
           </div>
           <p className="kit-agent-approval-summary">{approval.summary}</p>
-          <PermissionReview approval={approval} />
+          <PermissionReview approval={approval} rawRequestLabel={labels?.rawRequest} />
+          {renderEvidence ? renderEvidence(approval) : null}
           <div className="kit-agent-approval-actions">
             <Button
               size="sm"
@@ -1014,7 +1019,7 @@ export function ApprovalQueue({
               disabled={!!approval.once && !approval.once.includes('allow')}
               onClick={() => onApprove(approval.id)}
             >
-              {approval.once ? 'Allow once' : (labels?.approve ?? 'Approve')}
+              {labels?.approve ?? (approval.once ? 'Allow once' : 'Approve')}
             </Button>
             <Button
               size="sm"
@@ -1022,7 +1027,7 @@ export function ApprovalQueue({
               disabled={!!approval.once && !approval.once.includes('deny')}
               onClick={() => onDeny(approval.id)}
             >
-              {approval.once ? 'Deny once' : (labels?.deny ?? 'Deny')}
+              {labels?.deny ?? (approval.once ? 'Deny once' : 'Deny')}
             </Button>
             {onAlwaysAllow && !approval.once ? (
               <Button size="sm" variant="ghost" onClick={() => onAlwaysAllow(approval)}>

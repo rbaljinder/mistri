@@ -55,6 +55,7 @@ import {
   shownTabs,
   visibleQuestion,
   wholeQuery,
+  expandResourceSearchQuery,
   type ListEntry,
   type ListSpec,
   subtitleColumns,
@@ -624,12 +625,19 @@ export function AppList({ entry, spec, navigate, embedded = false, newButton, in
         : null,
     [spec.opens, spec.show, referenceLabels],
   );
-  const gridEntry = useMemo(() => ({ kind: 'table' as const, table: entry.table, query: entry.query }), [entry.table, entry.query]);
+  const resourceSearchFields = table
+    ? (resourceOf(shell().app(), table.id) as { search?: { fields?: readonly string[] } } | undefined)?.search?.fields
+    : undefined;
+  const effectiveQuery = useMemo(
+    () => expandResourceSearchQuery(entry.query, naming, resourceSearchFields),
+    [entry.query, naming, resourceSearchFields],
+  );
+  const gridEntry = useMemo(() => ({ kind: 'table' as const, table: entry.table, query: effectiveQuery }), [entry.table, effectiveQuery]);
   /* Totals are over everything the conditions match, not the page: one
      measure per column, asked in the list's own query family so a write
      that refreshes the rows refreshes the sums too. */
   // The conditions alone: a sort, a column list or a limit is the page's, not the sum's.
-  const totalText = (column: string) => [entry.table, splitQuery(entry.query).filter, `sum ${column}`].filter(Boolean).join(' ');
+  const totalText = (column: string) => [entry.table, splitQuery(effectiveQuery).filter, `sum ${column}`].filter(Boolean).join(' ');
   const totalAnswers = useQueries({
     queries: (spec.presentation ? [] : (spec.totals ?? [])).map((column) => ({
       queryKey: ['run', connection ?? '', 'total', totalText(column)],
