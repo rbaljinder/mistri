@@ -5459,6 +5459,9 @@ export type TypedAppAction<S extends SchemaShape, T extends TableOf<S>> =
     } & MadeBy<'action'>)
   | (CommandAction<CommandOn<T>, string | AppMessageRef> & MadeBy<'action'>);
 
+type TypedReferenceTarget<S extends SchemaShape> = { [To in TableOf<S>]: { to: To; column?: ColumnOf<S, To> } }[TableOf<S>];
+type TypedFormLine<S extends SchemaShape> = { [F in TableOf<S>]: AppFormLines<F, ColumnOf<S, F>> }[TableOf<S>];
+
 /** Each resource block keyed by its table, its column-valued keys checked against that table. `hidden`, `fields`
     and `audit.redact` govern columns, so they also take the ones no reader is served (`H`), as do a file's `object`
     and `hash`, which the server alone reads; every other key shows or writes one, so it takes only those a reader may
@@ -5475,7 +5478,7 @@ export type TypedResources<S extends SchemaShape, R extends SchemaReferences = n
       object?: GovernedOf<S, H, T>;
       hash?: GovernedOf<S, H, T>;
     };
-    references?: Partial<Record<ColumnOf<S, T>, { [To in TableOf<S>]: { to: To; column?: ColumnOf<S, To> } }[TableOf<S>]>>;
+    references?: Partial<Record<ColumnOf<S, T>, TypedReferenceTarget<S>>>;
     display?: Partial<Record<ColumnOf<S, T>, AppDisplayRule | ComponentDecl<string, 'value'>>>;
     inputs?: Partial<Record<ColumnOf<S, T>, ComponentDecl<string, 'input'>>>;
     validation?: readonly FormRule[];
@@ -5484,7 +5487,7 @@ export type TypedResources<S extends SchemaShape, R extends SchemaReferences = n
     form?: Omit<AppForm<ColumnOf<S, T>>, 'lines' | 'defaults'> & {
       /** As `AppForm.defaults`, a `from` path checked: one reference of this table, then a column of the table it names. */
       defaults?: Partial<Record<ColumnOf<S, T>, FormDefault | FromReference<OneHop<S, R, T>>>>;
-      lines?: readonly { [F in TableOf<S>]: AppFormLines<F, ColumnOf<S, F>> }[TableOf<S>][];
+      lines?: readonly TypedFormLine<S>[];
     };
     actions?: Readonly<Record<string, TypedAppAction<S, T>>>;
     audit?: { redact?: 'values' | readonly GovernedOf<S, H, T>[]; reads?: true | AppReadAuditOptions };
@@ -5527,15 +5530,23 @@ export type TypedListView<S extends SchemaShape, R extends SchemaReferences = ne
    — `over`, a board's `by`, a list's `show`, a board's card. One that
    inherits the dashboard's table keeps them as strings: which table it is
    cannot be known from here. */
-type TableSectionNames<Sec, S extends SchemaShape, R, T> = { from: T; over?: ColumnOf<S, T> }
-  & (Sec extends BoardDashSection ? { by: ColumnOf<S, T>; primary?: LabelPath<S, R, T>; lines?: readonly LabelPath<S, R, T>[]; sort?: SortOf<S, R, T> }
-    : Sec extends RowsDashSection ? { show?: readonly LabelPath<S, R, T>[]; sort?: SortOf<S, R, T> }
-      : Sec extends { by: string } ? { by: string } : {});
-type TypedTableSection<Sec extends Exclude<AppDashSection, NoteDashSection | BannerDashSection>, S extends SchemaShape, R> =
-  | { [T in TableOf<S>]: Omit<Sec, 'from' | 'over' | 'by' | 'show' | 'primary' | 'lines' | (Sec extends RowsDashSection | BoardDashSection ? 'sort' : never)>
-    & TableSectionNames<Sec, S, R, T> }[TableOf<S>]
-  | (Omit<Sec, 'from'> & { from?: undefined });
-type EachTableSection<Sec, S extends SchemaShape, R> = Sec extends Exclude<AppDashSection, NoteDashSection | BannerDashSection> ? TypedTableSection<Sec, S, R> : never;
+type SimpleTableDashSection =
+  | MetricDashSection | BreakdownDashSection | ChartDashSection | MatrixDashSection | FunnelDashSection;
+type NonTableDashSection =
+  | NoteDashSection | BannerDashSection | FirstRunDashSection | FindDashSection
+  | BrandingDashSection | IntegrationsDashSection | WebhooksDashSection | DomainsDashSection
+  | UsageDashSection | AuditLogDashSection | SsoDashSection | DataExportDashSection
+  | KnowledgeDashSection | CommandDashSection;
+type TypedSimpleDashSection<Sec, S extends SchemaShape> = Sec extends SimpleTableDashSection
+  ? | ({ [T in TableOf<S>]: Omit<Sec, 'from' | 'over'> & { from: T; over?: ColumnOf<S, T> } }[TableOf<S>])
+    | (Omit<Sec, 'from'> & { from?: undefined })
+  : never;
+type TypedRowsDashSection<S extends SchemaShape, R> =
+  | ({ [T in TableOf<S>]: Omit<RowsDashSection, 'from' | 'over' | 'show' | 'sort'> & { from: T; over?: ColumnOf<S, T>; show?: readonly LabelPath<S, R, T>[]; sort?: SortOf<S, R, T> } }[TableOf<S>])
+  | (Omit<RowsDashSection, 'from'> & { from?: undefined });
+type TypedBoardDashSection<S extends SchemaShape, R> =
+  | ({ [T in TableOf<S>]: Omit<BoardDashSection, 'from' | 'over' | 'by' | 'primary' | 'lines' | 'sort'> & { from: T; over?: ColumnOf<S, T>; by: ColumnOf<S, T>; primary?: LabelPath<S, R, T>; lines?: readonly LabelPath<S, R, T>[]; sort?: SortOf<S, R, T> } }[TableOf<S>])
+  | (Omit<BoardDashSection, 'from'> & { from?: undefined });
 /* An activity's resources are the schema's tables. */
 type TypedActivityDashSection<S extends SchemaShape> = Omit<ActivityDashSection, 'resources'> & { resources: Partial<Readonly<Record<TableOf<S>, ActivityResource>>> };
 /* A custom section's reads, each checked against its own resource: what it shows and sorts by, and its `over`. */
@@ -5548,8 +5559,10 @@ type TypedCustomDashSection<S extends SchemaShape, R> = Omit<CustomDashSection, 
   figures?: Readonly<Record<string, TypedCustomDashFigure<S>>>;
 };
 export type TypedDashSection<S extends SchemaShape, R extends SchemaReferences = never> =
-  NoteDashSection | BannerDashSection | TypedCustomDashSection<S, R> | TypedActivityDashSection<S>
-  | EachTableSection<Exclude<AppDashSection, NoteDashSection | BannerDashSection | CustomDashSection | ActivityDashSection>, S, R>;
+  | NonTableDashSection | TypedCustomDashSection<S, R> | TypedActivityDashSection<S>
+  | TypedSimpleDashSection<SimpleTableDashSection, S>
+  | TypedRowsDashSection<S, R>
+  | TypedBoardDashSection<S, R>;
 
 export interface TypedDashboardView<S extends SchemaShape, R extends SchemaReferences = never> extends Omit<AppDashboardView, 'sections' | 'aside' | 'from' | 'filters'> {
   from?: TableOf<S>;
@@ -5574,17 +5587,17 @@ export type TypedView<S extends SchemaShape, R extends SchemaReferences = never>
    a string. */
 type Reach<R, T, Hops extends unknown[] = []> = { [H in HopOf<R, T>]:
   LandsOn<R, T, H> | (Hops['length'] extends 2 ? never : Reach<R, LandsOn<R, T, H>, [...Hops, 0]>) }[HopOf<R, T>];
-type Anchor<S extends SchemaShape, R, Base, From> = {
+type Anchor<S extends SchemaShape, R, Base, From, Target = Base | Reach<R, Base>> = {
   from: From;
   about?: ReferencePath<S, R, Base>;
-  whose: ReferencePathTo<S, R, From, Base | Reach<R, Base>>;
+  whose: ReferencePathTo<S, R, From, Target>;
 };
 type TypedShowEntry<S extends SchemaShape, R, T> = LabelPath<S, R, T> | { column: LabelPath<S, R, T>; label?: string | AppMessageRef };
 type TypedCards<S extends SchemaShape, R, T> = 'gallery' | (AppCardsList<ColumnOf<S, T>, OneHopPath<S, R, T>> & { primary: ColumnOf<S, T> });
 
-export type TypedMetricSection<S extends SchemaShape, R extends SchemaReferences = never, Base extends string = TableOf<S>> =
-  { [F in TableOf<S>]: Omit<MetricSection, 'from' | 'whose' | 'about'> & Anchor<S, R, Base, F> }[TableOf<S>];
-export type TypedRelatedSection<S extends SchemaShape, R extends SchemaReferences = never, Base extends string = TableOf<S>> =
+export type TypedMetricSection<S extends SchemaShape, R extends SchemaReferences = never, Base extends string = TableOf<S>, Target = Base | Reach<R, Base>> =
+  { [F in TableOf<S>]: Omit<MetricSection, 'from' | 'whose' | 'about'> & Anchor<S, R, Base, F, Target> }[TableOf<S>];
+export type TypedRelatedSection<S extends SchemaShape, R extends SchemaReferences = never, Base extends string = TableOf<S>, Target = Base | Reach<R, Base>> =
   { [F in TableOf<S>]: Omit<ListSection, 'from' | 'whose' | 'same' | 'near' | 'show' | 'totals' | 'presentation' | 'create' | 'sort'> & {
     from: F;
     show?: readonly TypedShowEntry<S, R, F>[];
@@ -5593,20 +5606,20 @@ export type TypedRelatedSection<S extends SchemaShape, R extends SchemaReference
     presentation?: TypedCards<S, R, F>;
     create?: string | AppMessageRef | (Omit<RelatedCreate, 'show'> & { show?: readonly ColumnOf<S, F>[] }) | false;
     /* Either a path to the record (`whose`) or a match on values it shares (`same`, `near`); the parser refuses both. */
-    whose?: ReferencePathTo<S, R, F, Base | Reach<R, Base>>;
+    whose?: ReferencePathTo<S, R, F, Target>;
     same?: readonly ColumnOf<S, F>[];
     near?: Partial<Record<ColumnOf<S, F>, number>>;
   } }[TableOf<S>];
 /** The one current related row: its table's columns and label paths. */
-export type TypedCurrentSection<S extends SchemaShape, R extends SchemaReferences = never, Base extends string = TableOf<S>> =
+export type TypedCurrentSection<S extends SchemaShape, R extends SchemaReferences = never, Base extends string = TableOf<S>, Target = Base | Reach<R, Base>> =
   { [F in TableOf<S>]: Omit<CurrentSection, 'from' | 'whose' | 'show' | 'sort'> & {
     from: F;
     show?: readonly TypedShowEntry<S, R, F>[];
     sort?: SortOf<S, R, F>;
-    whose: ReferencePathTo<S, R, F, Base | Reach<R, Base>>;
+    whose: ReferencePathTo<S, R, F, Target>;
   } }[TableOf<S>];
-export type TypedBreakdownSection<S extends SchemaShape, R extends SchemaReferences = never, Base extends string = TableOf<S>> =
-  { [F in TableOf<S>]: Omit<BreakdownSection, 'from' | 'whose' | 'about' | 'by'> & { by: LabelPath<S, R, F> } & Anchor<S, R, Base, F> }[TableOf<S>];
+export type TypedBreakdownSection<S extends SchemaShape, R extends SchemaReferences = never, Base extends string = TableOf<S>, Target = Base | Reach<R, Base>> =
+  { [F in TableOf<S>]: Omit<BreakdownSection, 'from' | 'whose' | 'about' | 'by'> & { by: LabelPath<S, R, F> } & Anchor<S, R, Base, F, Target> }[TableOf<S>];
 export type TypedTimelineStream<S extends SchemaShape, R extends SchemaReferences = never, Base extends string = TableOf<S>> =
   { [F in TableOf<S>]: Omit<TimelineStream, 'from' | 'whose' | 'at' | 'text' | 'badge' | 'author' | 'about'> & {
     from: F;
@@ -5634,19 +5647,19 @@ export type TypedHeadlineSection<S extends SchemaShape, R extends SchemaReferenc
 export type TypedHeaderSection<S extends SchemaShape, R extends SchemaReferences = never, Base extends string = TableOf<S>> =
   Omit<HeaderSection, 'status' | 'facts'> & { status?: ColumnOf<S, Base>; facts?: readonly FactEntry<LabelPath<S, R, Base>>[] };
 /* A chart's `by` is grammar — "month issued_on", two keys — so it stays a string, as a dashboard's does. */
-export type TypedChartSection<S extends SchemaShape, R extends SchemaReferences = never, Base extends string = TableOf<S>> =
-  { [F in TableOf<S>]: Omit<ChartSection, 'from' | 'whose' | 'about'> & Anchor<S, R, Base, F> }[TableOf<S>];
+export type TypedChartSection<S extends SchemaShape, R extends SchemaReferences = never, Base extends string = TableOf<S>, Target = Base | Reach<R, Base>> =
+  { [F in TableOf<S>]: Omit<ChartSection, 'from' | 'whose' | 'about'> & Anchor<S, R, Base, F, Target> }[TableOf<S>];
 /* An embed's `whose` leads from its view's table, which only the App knows: the catalog check judges it. */
-export type TypedPageSection<S extends SchemaShape, R extends SchemaReferences = never, Base extends string = TableOf<S>> =
+export type TypedPageSection<S extends SchemaShape, R extends SchemaReferences = never, Base extends string = TableOf<S>, Target = Base | Reach<R, Base>> =
   | TypedFieldsSection<S, R, Base>
   | TypedHeaderSection<S, R, Base>
-  | TypedCurrentSection<S, R, Base>
-  | TypedMetricSection<S, R, Base>
-  | TypedRelatedSection<S, R, Base>
+  | TypedCurrentSection<S, R, Base, Target>
+  | TypedMetricSection<S, R, Base, Target>
+  | TypedRelatedSection<S, R, Base, Target>
   | TypedCardSection<S, R, Base>
   | TypedHeadlineSection<S, R, Base>
-  | TypedBreakdownSection<S, R, Base>
-  | TypedChartSection<S, R, Base>
+  | TypedBreakdownSection<S, R, Base, Target>
+  | TypedChartSection<S, R, Base, Target>
   | NoteSection
   | EmbedSection
   | (Omit<TimelineSection, 'streams'> & { streams: readonly TypedTimelineStream<S, R, Base>[] })

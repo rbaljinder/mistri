@@ -20,6 +20,7 @@
 @import './components/PeekPanel.css';
 @import './components/PageTimeline.css';
 @import './roomOverlays.css';
+@import './roomEditing.css';
 
 @layer base {
   /* ---------- the board ---------- */

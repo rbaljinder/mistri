@@ -587,7 +587,12 @@ export function createAdministrationRunner(deps: AdministrationRunnerDeps) {
                   const record = await sandboxes.read(intent.sandboxTenantId);
                   // Only a sandbox, only into the tenant it was cloned from, and never into another sandbox.
                   if (record?.sourceTenantId !== intent.tenantId || (await sandboxes.read(intent.tenantId))) return denyTenant();
-                  const planned = await planImport(rows, clonePlan, sandboxes, intent);
+                  const planned = await planImport(rows, clonePlan, sandboxes, intent, {
+                    actor: proof!.identity.id,
+                    ...(proof!.identity.name ? { actorName: proof!.identity.name } : {}),
+                    via: 'app',
+                    action: 'Sandbox import',
+                  });
                   if (planned.summary.conflicts.length) return denyTenant();
                   await planned.apply();
                   active();

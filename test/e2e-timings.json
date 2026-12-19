@@ -1,5 +1,7 @@
 {
- "e2e/accessibility.spec.ts": 375.5,
+ "e2e/accessibility-samples-a.spec.ts": 125.0,
+ "e2e/accessibility-samples-b.spec.ts": 125.0,
+ "e2e/accessibility.spec.ts": 125.5,
  "e2e/account-menu.spec.ts": 20.1,
  "e2e/account-profile.spec.ts": 17,
  "e2e/action-stamps.spec.ts": 10.2,

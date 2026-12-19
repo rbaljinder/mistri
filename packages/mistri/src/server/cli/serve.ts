@@ -14,7 +14,6 @@ import { expandEnvReferences } from '@mistriwork/engine/server/auth/credentials.
 import type { TestControl } from '../http/testControl.js';
 import type { Webhook } from '../commands/commandEffects.js';
 import type { Registry } from '@mistriwork/engine/server/connections.js';
-import { configLocations } from '@mistriwork/engine/server/config/locations.js';
 import { appMissingTables, resolveAppAccess } from '../../shared/appAccess.js';
 import { isRowPolicyApp, isTenantApp } from '../../shared/appModel.js';
 import { appSignUpProblems } from '../../shared/appWarnings.js';
@@ -24,9 +23,8 @@ import { assertAppScopes, mergeAppPages } from '../app/appScopes.js';
 import { loadAppRuntimeResources } from '../app/appRuntimeResources.js';
 import type { HttpAppPolicy } from '../policy/appPolicyHttp.js';
 import { appEntrypoint } from '../app/appEntrypoint.js';
-import { ensureAppLive, liveStartupLines, liveSyncOn, settleLiveStartup } from '../live/liveBinding.js';
-import { buildLiveNotificationEntry, liveStoreOf, validateLiveNotification, type LiveChangeNotification } from '../live/liveStore.js';
-import { bareTable, type LiveEntry } from '../../adapters/live/liveChange.js';
+import { ensureAppLive, liveStartupLines, settleLiveStartup } from '../live/liveBinding.js';
+import type { LiveChangeNotification } from '../live/liveStore.js';
 import { closeLiveStreams } from '../live/liveStream.js';
 import { appKeepsInbox } from '../../shared/appNotify.js';
 import { closeAgentStreams } from '../http/agentStreamRoute.js';
@@ -42,7 +40,8 @@ import type { StartupConfig } from '@mistriwork/engine/server/cli/config.js';
 import type { CommandHost } from './commandHost.js';
 import { readinessOf } from '../jobs/readinessOf.js';
 import { assertApiReadStartupComposition } from './api-read-startup-options.js';
-import { apiReadStartupOptions, apiServingLine, exposureLines, proxyIdentityLines } from '@mistriwork/engine/server/cli/startupOptions.js';
+import { apiReadStartupOptions, apiServingLine } from '@mistriwork/engine/server/cli/startupOptions.js';
+import { createNotifyChange, logListeningSummary } from './serveLifecycle.js';
 import { refusalReasons } from '@mistriwork/engine/server/evidence.js';
 import { authoringApp } from '@mistriwork/engine/server/http/refusalReport.js';
 import { appHome, outward, parseBasePath, publicRoot, settingsMount, type AddressMount } from '@mistriwork/engine/shared/mount.js';
@@ -1315,73 +1314,7 @@ export async function startServing(
         return false;
       }
     };
-    const notifyChange = async (changes: readonly LiveChangeNotification[]): Promise<void> => {
-      if (!changes.length) return;
-      const validated = changes.map((item) => validateLiveNotification(item));
-      if (!liveSyncOn()) return;
-      const byConnection = new Map<string, LiveEntry[]>();
-      const releases: Array<() => void> = [];
-      try {
-        const loadedResources = new Map<AppHost, Awaited<ReturnType<typeof loadAppRuntimeResources>>>();
-        for (const host of serving.apps) {
-          const entry = appEntrypoint(host, registry);
-          if (!entry) continue;
-          loadedResources.set(
-            host,
-            await loadAppRuntimeResources(registry, host.app.app, entry, (id) => releases.push(registry.lease(id))),
-          );
-        }
-        for (const change of validated) {
-          let matchedConnection: string | undefined;
-          let matchedPhysical: string | undefined;
-          let liveSkipped = false;
-          let appLive = false;
-          for (const [host, resources] of loadedResources) {
-            const app = host.app.app;
-            const qualified = change.source ? `${change.source}.${change.table}` : undefined;
-            const targetBare = bareTable(change.table);
-            const table =
-              (qualified ? resources.schema.tables.find((t) => t.id === qualified) : undefined) ??
-              resources.schema.tables.find((t) => t.id === change.table) ??
-              resources.schema.tables.find((t) => {
-                if (change.source && app.resources?.[t.id]?.source !== change.source) return false;
-                const phys = resources.toPhysical(t.id);
-                return phys === change.table || bareTable(phys) === targetBare;
-              });
-            if (!table) continue;
-            if (app.resources?.[table.id]?.live === false) {
-              liveSkipped = true;
-              break;
-            }
-            appLive = Boolean(app.live);
-            matchedPhysical = resources.toPhysical(table.id);
-            matchedConnection = resources.connectionFor(table.id);
-            break;
-          }
-          if (liveSkipped) continue;
-          if (!matchedConnection || !matchedPhysical) {
-            throw new Error(`notifyChange: unknown table "${change.table}".`);
-          }
-          if (!appLive) continue;
-          const entry = buildLiveNotificationEntry(matchedPhysical, change);
-          if (!entry) continue;
-          const bucket = byConnection.get(matchedConnection) ?? [];
-          bucket.push(entry);
-          byConnection.set(matchedConnection, bucket);
-        }
-      } finally {
-        for (const release of releases.reverse()) release();
-      }
-      for (const [connection, entries] of byConnection) {
-        if (!entries.length) continue;
-        await registry.open(connection);
-        const adapter = registry.dialedAdapter(connection);
-        if (!adapter) continue;
-        const store = liveStoreOf(adapter);
-        if (!store?.append || !(await store.ready().catch(() => false))) continue;
-        await store.append({ at: Date.now(), actor: '', tenant: null, entries });
-      }
-    };
+    const notifyChange = createNotifyChange(registry, () => serving.apps);
     if (opts.embedded) {
       if (!startBackground()) throw new Error('Background workers could not start.');
       listening = true;
@@ -1469,62 +1402,17 @@ export async function startServing(
       void adviseConnectionLimits((line) => console.log(`mistri: warning: ${line}`));
       const shown = opts.host === '127.0.0.1' ? 'localhost' : opts.host;
       listening = true;
-      console.log(`Listening on http://${shown}:${opts.port}${mount.base}`);
       observer?.listening(`http://${shown}:${opts.port}${mount.base}`);
       bench?.listening(`http://${shown}:${opts.port}${mount.base}`);
-      /* The App's address, said where the person who started it is looking:
-       where it is mounted (the root for one App, its id beside others), which
-       is easy to guess wrong. */
-      for (const host of serving.apps)
-        console.log(`  ${host.app.app.name}: http://${shown}:${opts.port}${appHome(mount, host.app.app.id)}`);
-      if (serving.apiReads) for (const host of serving.apps) console.log(apiServingLine(host.app.app, serving.apiReads, false, apiBase));
-      if (nothingToOpen) {
-        /* Said here rather than left for the browser to explain, because
-         somebody who meant to pass a database and mistyped the flag is
-         looking at this terminal, not at the page. The config paths go with
-         it for the same reason they go with the usage: "no connection" and
-         "your config file is not where I looked" are the same sentence from
-         the reader's side. */
-        console.log('mistri: no connection yet — open the page and it will ask for one.');
-        console.log(`  A config file would have been read from:\n    ${configLocations(opts.config).join('\n    ')}`);
-      }
-      for (const line of exposureLines(
-        opts.host,
-        serving.apps.map((host) => host.app.app),
-        opts.authProxyHeader,
-      ))
-        console.log(line);
-      if (opts.allowedHosts.length) {
-        // Printed because it relaxes a security check, and a relaxed check that
-        // nobody can see in the log is one nobody remembers turning on.
-        console.log(`mistri: also answering writes for host ${opts.allowedHosts.join(', ')}`);
-      }
-      for (const line of proxyIdentityLines(opts.host, opts.authProxyHeader, opts.authProxies)) console.log(line);
-      if (opts.trustProxyHops !== undefined) {
-        console.log(
-          `mistri: the client address is ${opts.trustProxyHops} place(s) from the right of X-Forwarded-For, for rate limits and sign-in lockout`,
-        );
-      }
-      if (opts.trustProxyCloudflare) {
-        console.log('mistri: the client address is CF-Connecting-IP; keep this server reachable through Cloudflare only');
-      }
-      if (opts.trustedProxies?.length) {
-        console.log(
-          `mistri: the public form rate limit reads X-Forwarded-For from ${opts.trustedProxies.map((range) => range.text).join(', ')} as well as loopback`,
-        );
-      }
-      /* MISTRI_OPEN, when set, has the last word on the browser. The desktop
-       app runs this server as a child and shows the page in its own window, so
-       it sets MISTRI_OPEN='' — a second copy opening in Safari or Chrome
-       alongside the window is a bug, not a courtesy. An explicit empty (or
-       0/false) suppresses the open whatever asked for it — the flag, --demo,
-       anything; '1'/'true' forces it. Unset leaves the flags in charge. */
-      const envOpen = process.env.MISTRI_OPEN;
-      const wantOpen = envOpen === undefined ? opts.open : !(envOpen === '' || envOpen === '0' || envOpen.toLowerCase() === 'false');
-      if (wantOpen) {
-        const targetUrl = `http://${shown}:${opts.port}${mount.base || ''}${mount.base ? '/' : ''}`;
-        void import('@mistriwork/engine/server/cli/browser.js').then(({ openBrowser }) => openBrowser(targetUrl));
-      }
+      logListeningSummary({
+        opts,
+        mount,
+        apps: serving.apps,
+        apiReads: serving.apiReads,
+        apiBase,
+        nothingToOpen,
+        shown,
+      });
     });
     if (devSupervisorMod) devSupervisorMod.listenForDev(activeServer, opts.port, opts.host);
     else activeServer.listen(opts.port, opts.host);

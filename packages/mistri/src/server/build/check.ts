@@ -313,6 +313,10 @@ async function runSteps(argv: string[], write: (line: string) => void, emit?: (r
     let config: Awaited<ReturnType<typeof readStartupConfig>>;
     try {
       config = await readStartupConfig(opts, registry, CONFIG_SECTIONS, { throwOnError: true });
+      if (config.search) {
+        const { plugConfiguredSearch } = await import('../app/searchConfig.js');
+        await plugConfiguredSearch(registry, config.search);
+      }
     } catch (error) {
       console.error(`Config error: ${startupReport(error)}`);
       return CHECK_EXIT.couldNotCheck;

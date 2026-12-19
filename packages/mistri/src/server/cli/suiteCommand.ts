@@ -105,6 +105,7 @@ async function openSuite(config: SuiteConfiguration, environment: NodeJS.Process
     flagGraph: ReturnType<typeof captureAppFlagCatalog>;
     experimentConversions: Awaited<ReturnType<typeof loadExperimentConversions>> | undefined;
     analytics?: NonNullable<Awaited<ReturnType<typeof loadConfig>>>['analytics'];
+    search?: NonNullable<Awaited<ReturnType<typeof loadConfig>>>['search'];
   }> = [];
   // No registry or session store opens until every declaration is accepted.
   for (const deployment of config.apps) {
@@ -197,6 +198,7 @@ async function openSuite(config: SuiteConfiguration, environment: NodeJS.Process
       flagGraph,
       experimentConversions,
       ...(connections.analytics ? { analytics: connections.analytics } : {}),
+      ...(connections.search ? { search: connections.search } : {}),
     });
   }
   const analyticsApp = config.analytics && (config.analytics.app ?? config.apps[0].id);
@@ -293,251 +295,261 @@ async function openSuite(config: SuiteConfiguration, environment: NodeJS.Process
   let suite: Awaited<ReturnType<typeof createSuite>>;
   try {
     suite = await createSuite(
-      apps.map(({ deployment, app, connections, services: deploymentServices, publicSurface, analytics: own }) => ({
-        id: deployment.id,
-        public: publicSurface,
-        open: async (
-          basePath: string,
-          {
-            allowedHosts,
-            allowsHost,
-            primaryHost,
-            hostIntent,
-            platformHost,
-            suiteBase,
-            hosts,
-            domains,
-          }: {
-            allowedHosts: readonly string[];
-            allowsHost?: (host: string) => boolean;
-            primaryHost?: (tenant: string) => string | undefined;
-            hostIntent?: (host: string) => TenantHostIntent | undefined;
-            platformHost?: (host: string) => boolean;
-            suiteBase?: string;
-            hosts: readonly TenantHostIntent[];
-            domains?: (store: TenantDomainsStore) => TenantDomainsService;
-          },
-        ) => {
-          const publicPlacement = await placements?.forApp(app.app, deployment.policy, basePath);
-          if (publicPlacement) await captureSuitePlacementPolicy(deployment.policy!, publicPlacement.policyRevision);
-          if (isTenantApp(app.app)) {
-            // The tenant App's services — its email for mail, its search engine — as `mistri tenant` has them; never its data.
-            const configured = connections.map((connection) => ({
-              ...connection,
-              id: slug(connection.name, 'connection'),
-              source: 'config' as const,
-            }));
-            const services = new Registry({ environment: deployment.environment });
-            let child: Awaited<ReturnType<typeof openSuiteTenant>>;
-            try {
-              for (const connection of configured) services.add(connection);
-              for (const service of deploymentServices) services.addService(service);
-              assertAppSearch([app.app], services);
-              child = await openSuiteTenant({
-                registry: services,
-                app,
-                connections: configured,
-                policyFile: deployment.policy!,
-                jobsFile: deployment.jobs,
-                environment: deployment.environment,
-                basePath,
-                publicURL,
-                port: config.port,
-                allowedHosts,
-                ...(allowsHost ? { allowsHost } : {}),
-                ...(primaryHost ? { primaryHost } : {}),
-                ...(hostIntent ? { hostIntent } : {}),
-                ...(platformHost ? { platformHost } : {}),
-                ...(suiteBase !== undefined ? { suiteBase } : {}),
-                hosts,
-                ...(domains ? { domains } : {}),
-                suiteAuth: identity?.forApp(app, basePath),
-                ...(identity ? { accountEmail: (accountId: string) => nativeAccountEmailOf(identity.native, accountId) } : {}),
-              });
-            } catch (error) {
-              await services.closeAll();
-              throw error;
-            }
-            if (child.links) linkHosts.set(deployment.id, child.links);
-            return child;
-          }
-          const registry = new Registry({ environment: deployment.environment });
-          try {
-            for (const connection of connections) registry.add({ ...connection, source: 'config' });
-            for (const service of deploymentServices) registry.addService(service);
-            // A search names a search connection the config has, said at startup, as serve says it.
-            assertAppSearch([app.app], registry);
-            const owner = appEntrypoint({ app, pages: app.pages }, registry);
-            if (!owner) throw new Error(`Suite App "${deployment.id}" has no entry connection.`);
-            const resources = await loadAppRuntimeResources(registry, app.app, owner);
-            const problems = [
-              ...appProblems(app, resources.schema),
-              ...mountClashes(appRoutes(app, resources.schema), segmentsTakenFrom(mount, app.app.id)),
-            ];
-            if (problems.length) throw new Error(problems.join('\n'));
-            const locate = (id: string) => {
-              const url = registry.configOf(id)?.url;
-              return url === undefined ? undefined : expandEnv(url, deployment.environment);
-            };
-            // The App's commands, effects, jobs and inbound endpoints, hosted exactly as `mistri serve` hosts them.
-            let flagRuntime: FlagRequestRuntime | undefined;
-            let servedPolicy: HttpAppPolicy | undefined;
-            let hosted: AppCommandHost | undefined;
-            try {
-              hosted =
-                app.commands &&
-                (await hostAppCommands({
-                  app: app.app,
-                  commands: app.commands.registry,
-                  registry,
-                  owner,
-                  ...(deployment.policy ? { policy: () => servedPolicy } : {}),
+      apps.map(
+        ({ deployment, app, connections, services: deploymentServices, publicSurface, analytics: own, search: configuredSearch }) => ({
+          id: deployment.id,
+          public: publicSurface,
+          open: async (
+            basePath: string,
+            {
+              allowedHosts,
+              allowsHost,
+              primaryHost,
+              hostIntent,
+              platformHost,
+              suiteBase,
+              hosts,
+              domains,
+            }: {
+              allowedHosts: readonly string[];
+              allowsHost?: (host: string) => boolean;
+              primaryHost?: (tenant: string) => string | undefined;
+              hostIntent?: (host: string) => TenantHostIntent | undefined;
+              platformHost?: (host: string) => boolean;
+              suiteBase?: string;
+              hosts: readonly TenantHostIntent[];
+              domains?: (store: TenantDomainsStore) => TenantDomainsService;
+            },
+          ) => {
+            const publicPlacement = await placements?.forApp(app.app, deployment.policy, basePath);
+            if (publicPlacement) await captureSuitePlacementPolicy(deployment.policy!, publicPlacement.policyRevision);
+            if (isTenantApp(app.app)) {
+              // The tenant App's services — its email for mail, its search engine — as `mistri tenant` has them; never its data.
+              const configured = connections.map((connection) => ({
+                ...connection,
+                id: slug(connection.name, 'connection'),
+                source: 'config' as const,
+              }));
+              const services = new Registry({ environment: deployment.environment });
+              let child: Awaited<ReturnType<typeof openSuiteTenant>>;
+              try {
+                for (const connection of configured) services.add(connection);
+                for (const service of deploymentServices) services.addService(service);
+                if (configuredSearch) {
+                  const { plugConfiguredSearch } = await import('../app/searchConfig.js');
+                  await plugConfiguredSearch(services, configuredSearch);
+                }
+                assertAppSearch([app.app], services);
+                child = await openSuiteTenant({
+                  registry: services,
+                  app,
+                  connections: configured,
+                  policyFile: deployment.policy!,
                   jobsFile: deployment.jobs,
                   environment: deployment.environment,
-                  locate,
-                  current: () => app.app,
-                  flagRuntime: () => flagRuntime,
-                  ...decisionsDirectoryOf(app),
-                }));
-            } catch (error) {
-              throw new Error(`Suite App "${deployment.id}": ${(error as Error).message}`, { cause: error });
+                  basePath,
+                  publicURL,
+                  port: config.port,
+                  allowedHosts,
+                  ...(allowsHost ? { allowsHost } : {}),
+                  ...(primaryHost ? { primaryHost } : {}),
+                  ...(hostIntent ? { hostIntent } : {}),
+                  ...(platformHost ? { platformHost } : {}),
+                  ...(suiteBase !== undefined ? { suiteBase } : {}),
+                  hosts,
+                  ...(domains ? { domains } : {}),
+                  suiteAuth: identity?.forApp(app, basePath),
+                  ...(identity ? { accountEmail: (accountId: string) => nativeAccountEmailOf(identity.native, accountId) } : {}),
+                });
+              } catch (error) {
+                await services.closeAll();
+                throw error;
+              }
+              if (child.links) linkHosts.set(deployment.id, child.links);
+              return child;
             }
-            const commands: CommandHosting | undefined = hosted?.commandHosting;
-            const jobs = readinessOf(hosted?.jobHost, hosted?.effectHost),
-              inbound = hosted?.inbound;
-            const background = [hosted?.jobHost, hosted?.effectHost].filter((owner) => owner !== undefined);
-            const analytics = config.analytics && analyticsApp === deployment.id ? config.analytics : own;
-            // The Console's Operations room: this App's queues, workflows and store layouts, as its hosts hold them.
-            const operations = {
-              ...(hosted?.jobHost ? { jobs: hosted.jobHost.queue.jobs } : {}),
-              ...(hosted?.jobHost?.schedules ? { schedules: hosted.jobHost.schedules } : {}),
-              ...(hosted?.jobHost?.workflows ? { workflows: hosted.jobHost.workflows } : {}),
-              deliveries: [...(hosted?.jobHost?.queue.deliveries ?? []), ...(hosted?.effectHost?.deliveries ?? [])],
-              stores: consoleStoreStatuses(() => [
-                ...registry
-                  .configs()
-                  .filter((connection) => !connection.http)
-                  .map((connection) => ({ name: connection.name, url: locate(connection.id) })),
-                ...(analytics ? [{ name: 'analytics', url: analytics.store }] : []),
-              ]),
-              governance: suiteGovernance({
-                app,
-                book: appRoutes(app, resources.schema),
-                bookFor: (roles) => appRoutes(app, resources.schema, undefined, roles),
-                tables: resources.schema.tables,
-                basePath,
-                startedAt: Date.now(),
-                audit: consoleCommandAudit(app.app.id, () =>
-                  registry
+            const registry = new Registry({ environment: deployment.environment });
+            try {
+              for (const connection of connections) registry.add({ ...connection, source: 'config' });
+              for (const service of deploymentServices) registry.addService(service);
+              if (configuredSearch) {
+                const { plugConfiguredSearch } = await import('../app/searchConfig.js');
+                await plugConfiguredSearch(registry, configuredSearch);
+              }
+              // A search names a search connection the config has, said at startup, as serve says it.
+              assertAppSearch([app.app], registry);
+              const owner = appEntrypoint({ app, pages: app.pages }, registry);
+              if (!owner) throw new Error(`Suite App "${deployment.id}" has no entry connection.`);
+              const resources = await loadAppRuntimeResources(registry, app.app, owner);
+              const problems = [
+                ...appProblems(app, resources.schema),
+                ...mountClashes(appRoutes(app, resources.schema), segmentsTakenFrom(mount, app.app.id)),
+              ];
+              if (problems.length) throw new Error(problems.join('\n'));
+              const locate = (id: string) => {
+                const url = registry.configOf(id)?.url;
+                return url === undefined ? undefined : expandEnv(url, deployment.environment);
+              };
+              // The App's commands, effects, jobs and inbound endpoints, hosted exactly as `mistri serve` hosts them.
+              let flagRuntime: FlagRequestRuntime | undefined;
+              let servedPolicy: HttpAppPolicy | undefined;
+              let hosted: AppCommandHost | undefined;
+              try {
+                hosted =
+                  app.commands &&
+                  (await hostAppCommands({
+                    app: app.app,
+                    commands: app.commands.registry,
+                    registry,
+                    owner,
+                    ...(deployment.policy ? { policy: () => servedPolicy } : {}),
+                    jobsFile: deployment.jobs,
+                    environment: deployment.environment,
+                    locate,
+                    current: () => app.app,
+                    flagRuntime: () => flagRuntime,
+                    ...decisionsDirectoryOf(app),
+                  }));
+              } catch (error) {
+                throw new Error(`Suite App "${deployment.id}": ${(error as Error).message}`, { cause: error });
+              }
+              const commands: CommandHosting | undefined = hosted?.commandHosting;
+              const jobs = readinessOf(hosted?.jobHost, hosted?.effectHost),
+                inbound = hosted?.inbound;
+              const background = [hosted?.jobHost, hosted?.effectHost].filter((owner) => owner !== undefined);
+              const analytics = config.analytics && analyticsApp === deployment.id ? config.analytics : own;
+              // The Console's Operations room: this App's queues, workflows and store layouts, as its hosts hold them.
+              const operations = {
+                ...(hosted?.jobHost ? { jobs: hosted.jobHost.queue.jobs } : {}),
+                ...(hosted?.jobHost?.schedules ? { schedules: hosted.jobHost.schedules } : {}),
+                ...(hosted?.jobHost?.workflows ? { workflows: hosted.jobHost.workflows } : {}),
+                deliveries: [...(hosted?.jobHost?.queue.deliveries ?? []), ...(hosted?.effectHost?.deliveries ?? [])],
+                stores: consoleStoreStatuses(() => [
+                  ...registry
                     .configs()
                     .filter((connection) => !connection.http)
                     .map((connection) => ({ name: connection.name, url: locate(connection.id) })),
-                ),
+                  ...(analytics ? [{ name: 'analytics', url: analytics.store }] : []),
+                ]),
+                governance: suiteGovernance({
+                  app,
+                  book: appRoutes(app, resources.schema),
+                  bookFor: (roles) => appRoutes(app, resources.schema, undefined, roles),
+                  tables: resources.schema.tables,
+                  basePath,
+                  startedAt: Date.now(),
+                  audit: consoleCommandAudit(app.app.id, () =>
+                    registry
+                      .configs()
+                      .filter((connection) => !connection.http)
+                      .map((connection) => ({ name: connection.name, url: locate(connection.id) })),
+                  ),
+                  ...(identity
+                    ? {
+                        identity: {
+                          native: identity.native,
+                          grants: identity.grants,
+                          authority: identity.authority,
+                          basePath: config.basePath,
+                        },
+                      }
+                    : {}),
+                }),
+                agents: createConsoleAgentsProvider({
+                  app: () => app.app,
+                  appDir: deployment.directory,
+                  databases: () =>
+                    registry
+                      .configs()
+                      .filter((connection) => !connection.http)
+                      .map((connection) => ({ name: connection.name, url: locate(connection.id) })),
+                }),
+              };
+              const apiReads =
+                deployment.api && app.app.api
+                  ? {
+                      integers: app.app.api.integers,
+                      requestsPerMinute: app.app.api.requestsPerMinute,
+                      engine: assertApiReadStartupComposition([app], registry.configs(), Boolean(app.commands)),
+                    }
+                  : undefined;
+              const notifications = {
+                mount: () => mount,
                 ...(identity
                   ? {
-                      identity: {
-                        native: identity.native,
-                        grants: identity.grants,
-                        authority: identity.authority,
-                        basePath: config.basePath,
+                      account: async (email: string) => {
+                        // Shared identity: the suite's account, with the roles this App granted it, never the native account's own role.
+                        const found = await nativeMailAccount(identity.native, email);
+                        const granted = found && (await identity.grants.read(found.id, app.app.id)),
+                          allowed = suiteAppRoles(app.app);
+                        return found && granted?.roles.length && granted.roles.every((role) => allowed.includes(role))
+                          ? { id: found.id, roles: granted.roles }
+                          : null;
                       },
                     }
                   : {}),
-              }),
-              agents: createConsoleAgentsProvider({
-                app: () => app.app,
-                appDir: deployment.directory,
-                databases: () =>
-                  registry
-                    .configs()
-                    .filter((connection) => !connection.http)
-                    .map((connection) => ({ name: connection.name, url: locate(connection.id) })),
-              }),
-            };
-            const apiReads =
-              deployment.api && app.app.api
-                ? {
-                    integers: app.app.api.integers,
-                    requestsPerMinute: app.app.api.requestsPerMinute,
-                    engine: assertApiReadStartupComposition([app], registry.configs(), Boolean(app.commands)),
-                  }
-                : undefined;
-            const notifications = {
-              mount: () => mount,
-              ...(identity
-                ? {
-                    account: async (email: string) => {
-                      // Shared identity: the suite's account, with the roles this App granted it, never the native account's own role.
-                      const found = await nativeMailAccount(identity.native, email);
-                      const granted = found && (await identity.grants.read(found.id, app.app.id)),
-                        allowed = suiteAppRoles(app.app);
-                      return found && granted?.roles.length && granted.roles.every((role) => allowed.includes(role))
-                        ? { id: found.id, roles: granted.roles }
-                        : null;
-                    },
-                  }
-                : {}),
-            };
-            const child = await openSuiteApp({
-              registry,
-              app,
-              commands,
-              jobs,
-              inbound,
-              ...(background.length ? { background } : {}),
-              basePath,
-              publicURL,
-              environment: deployment.environment,
-              ...(apiReads ? { apiReads } : {}),
-              notifications,
-              operations,
-              ...(analytics
-                ? {
-                    analytics: async ({ subject }) => {
-                      const opened = new Map<string, Webhook>();
-                      return (await import('../analytics/host.js')).openAnalyticsHost({
-                        configuration: analytics,
-                        app,
-                        environment: analytics.deploymentId,
-                        mount: basePath,
-                        bound: { host: '127.0.0.1', port: config.port, allowedHosts },
-                        subject,
-                        variables: deployment.environment,
-                        webhook: (name) => {
-                          const service = opened.has(name) ? undefined : webhookConfigOf(registry, name);
-                          if (service) opened.set(name, openWebhook(service));
-                          return opened.get(name);
-                        },
-                        onSinkError: (sink, message) => console.error(`mistri: analytics sink "${sink}": ${message}`),
-                      });
-                    },
-                  }
-                : {}),
-              onFlagRuntime: (runtime) => {
-                flagRuntime = runtime;
-              },
-              linkCatalog: {
-                app: app.app,
-                pages: app.pages,
-                surfaces: [{ realm: 'app', schema: resources.schema, book: appRoutes(app, resources.schema) }],
-              },
-              policyFile: deployment.policy,
-              ...(hosted?.jobPrincipals.size ? { policyServices: hosted.jobPrincipals } : {}),
-              onPolicy: (policy) => {
-                servedPolicy = policy;
-              },
-              publicPlacement,
-              bound: { host: '127.0.0.1', port: config.port, allowedHosts },
-              suiteAuth: identity?.forApp(app, basePath),
-            });
-            if (child.links) linkHosts.set(deployment.id, child.links);
-            return child;
-          } catch (error) {
-            await registry.closeAll();
-            throw error;
-          }
-        },
-      })),
+              };
+              const child = await openSuiteApp({
+                registry,
+                app,
+                commands,
+                jobs,
+                inbound,
+                ...(background.length ? { background } : {}),
+                basePath,
+                publicURL,
+                environment: deployment.environment,
+                ...(apiReads ? { apiReads } : {}),
+                notifications,
+                operations,
+                ...(analytics
+                  ? {
+                      analytics: async ({ subject }) => {
+                        const opened = new Map<string, Webhook>();
+                        return (await import('../analytics/host.js')).openAnalyticsHost({
+                          configuration: analytics,
+                          app,
+                          environment: analytics.deploymentId,
+                          mount: basePath,
+                          bound: { host: '127.0.0.1', port: config.port, allowedHosts },
+                          subject,
+                          variables: deployment.environment,
+                          webhook: (name) => {
+                            const service = opened.has(name) ? undefined : webhookConfigOf(registry, name);
+                            if (service) opened.set(name, openWebhook(service));
+                            return opened.get(name);
+                          },
+                          onSinkError: (sink, message) => console.error(`mistri: analytics sink "${sink}": ${message}`),
+                        });
+                      },
+                    }
+                  : {}),
+                onFlagRuntime: (runtime) => {
+                  flagRuntime = runtime;
+                },
+                linkCatalog: {
+                  app: app.app,
+                  pages: app.pages,
+                  surfaces: [{ realm: 'app', schema: resources.schema, book: appRoutes(app, resources.schema) }],
+                },
+                policyFile: deployment.policy,
+                ...(hosted?.jobPrincipals.size ? { policyServices: hosted.jobPrincipals } : {}),
+                onPolicy: (policy) => {
+                  servedPolicy = policy;
+                },
+                publicPlacement,
+                bound: { host: '127.0.0.1', port: config.port, allowedHosts },
+                suiteAuth: identity?.forApp(app, basePath),
+              });
+              if (child.links) linkHosts.set(deployment.id, child.links);
+              return child;
+            } catch (error) {
+              await registry.closeAll();
+              throw error;
+            }
+          },
+        }),
+      ),
       addresses,
       routing,
       config.flags

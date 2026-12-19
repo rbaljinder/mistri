@@ -171,11 +171,14 @@ export const period = Object.freeze({
   weekday: periodOf('weekday'),
 });
 
+type ScopeRows<Scope, Names extends string> = { readonly [To in Names]: RowIn<Scope, To> };
+type SourceRows<Src, Names extends string> = { readonly [To in Names]: RowOf<Src, To> };
+
 /** A command's tables: read `R`, written `W`. */
 export type CommandTables<Scope, R extends string, W extends string> = {
   readonly [T in R | W]: T extends W
-    ? WriteTable<RowIn<Scope, T>, { readonly [To in W]: RowIn<Scope, To> }, { readonly [To in R | W]: RowIn<Scope, To> }>
-    : ReadTable<RowIn<Scope, T>, { readonly [To in R | W]: RowIn<Scope, To> }>;
+    ? WriteTable<RowIn<Scope, T>, ScopeRows<Scope, W>, ScopeRows<Scope, R | W>>
+    : ReadTable<RowIn<Scope, T>, ScopeRows<Scope, R | W>>;
 };
 /** One table's row on a source: `RowOf<typeof lending, 'lead'>`. */
 export type RowOf<Src, Table extends string> = RowIn<SourceTables<Src, Table>, LocalName<Table>>;
@@ -188,8 +191,8 @@ export type RowOf<Src, Table extends string> = RowIn<SourceTables<Src, Table>, L
  */
 export type CommandDb<Src, Tables extends string, Writes extends string = never> = {
   readonly [T in Tables | Writes]: T extends Writes
-    ? WriteTable<RowOf<Src, T>, { readonly [To in Writes]: RowOf<Src, To> }, { readonly [To in Tables | Writes]: RowOf<Src, To> }>
-    : ReadTable<RowOf<Src, T>, { readonly [To in Tables | Writes]: RowOf<Src, To> }>;
+    ? WriteTable<RowOf<Src, T>, SourceRows<Src, Writes>, SourceRows<Src, Tables | Writes>>
+    : ReadTable<RowOf<Src, T>, SourceRows<Src, Tables | Writes>>;
 };
 
 /* ---------- the catalog ---------- */

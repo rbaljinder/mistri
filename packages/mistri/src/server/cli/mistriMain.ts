@@ -481,6 +481,10 @@ const start = async (): Promise<void> => {
   /* Config first, then the command line, so an explicitly named database is
      the one you land on even when a config file lists others. */
   const config = await readStartupConfig(opts, registry, async () => (await import('../serviceConnections.js')).CONFIG_SECTIONS);
+  if (config.search) {
+    const { plugConfiguredSearch } = await import('../app/searchConfig.js');
+    await plugConfiguredSearch(registry, config.search);
+  }
   /* A server with no App to serve, from the command line or the config, is the database browser's, whose dispatcher
      (http/browserHandler.ts) is the one that manages connections: this one's is an App's. Said before an App or a
      connection is opened. */

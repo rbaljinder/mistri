@@ -136,12 +136,18 @@ const EMBED = join(ROOT, 'packages/mistri/dist/embed/react');
    Lowered for 1.12.0 Wave 1 script slimdown: split lightweight `commandRuntime.ts` out of `command.ts`, fixed the
    `Dropdown` barrel import, and moved `CommandFields`, `PageTimeline`, `PageMetrics`, and `RecordPicker` behind
    `onDemand()`. Measured: site script 865.2 KB / 241.9 KB br, app script 1,585.4 KB / 441.5 KB br (-58.1 KB raw);
-   lowered the >5%-under ceilings (`site.script`, `app.script.br`, `embed.provider`, `embed.shell.br`) to ~3.5% above. */
+   lowered the >5%-under ceilings (`site.script`, `app.script.br`, `embed.provider`, `embed.shell.br`) to ~3.5% above.
+
+   Lowered for 1.18.0 CSS slimdown: extracted non-first-paint command palette, cell editor, pending edits, insert
+   dialog, preferences, grid bulk-selection/totals/menus, pointer drag, rich-text prose, Workbench home, and print
+   rules into `roomEditing.css` (imported via `roomParts.css`). Measured: public style 415.6 KB / 53.7 KB br, site
+   style 420.8 KB / 54.8 KB br, app style 422.8 KB / 55.5 KB br (-20.5 KB raw / -2.8 KB br across all three); lowered
+   the six >5%-under first-paint style ceilings to ~3.5% above. */
 export const BUDGET = {
   mistri: {
-    public: { script: { raw: 889_000, br: 247_000 }, style: { raw: 452_000, br: 59_100 } },
-    site: { script: { raw: 915_000, br: 256_000 }, style: { raw: 456_000, br: 60_000 } },
-    app: { script: { raw: 1_701_000, br: 468_000 }, style: { raw: 457_000, br: 60_300 } },
+    public: { script: { raw: 889_000, br: 247_000 }, style: { raw: 441_000, br: 57_000 } },
+    site: { script: { raw: 915_000, br: 256_000 }, style: { raw: 446_000, br: 58_100 } },
+    app: { script: { raw: 1_701_000, br: 468_000 }, style: { raw: 448_000, br: 58_900 } },
   },
 };
 
@@ -193,8 +199,9 @@ export const EMBED_BUDGET = {
      Lowered for 1.8.2 CSS slimdown (`roomParts.css` + lazy component sheets extracted): measured 659.8 KB / 95.9 KB br;
      set ~4% above.
      Lowered for 1.12.0 Wave 1 script slimdown: measured 659.4 KB / 94.7 KB br; brotli lowered to ~3.5% above.
-     Lowered raw for 1.15.0 Wave 1 overlay CSS & RecordPicker cleanup: measured 651.3 KB (5.3% under); set ~3% above. */
-  shell: { raw: 687_000, br: 100_400 },
+     Lowered raw for 1.15.0 Wave 1 overlay CSS & RecordPicker cleanup: measured 651.3 KB (5.3% under); set ~3% above.
+     Lowered for 1.18.0 first-paint CSS diet (`roomEditing.css` extracted to `roomParts.css`): measured 633.8 KB / 92.1 KB br; set ~3.5% above. */
+  shell: { raw: 672_000, br: 97_600 },
 };
 
 /* The chrome's words in a language besides English (vite.config.ts LOCALE_GROUP, src/client/copy/<lang>.ts), one chunk

@@ -2,7 +2,7 @@
  * `@mistriwork/agent-ui`: Opt-in React primitives for building coding agents,
  * multi-agent orchestrators, and AI IDEs on Mistri.
  */
-export { AgentThread, DiffView, diffTextsToFile, parseUnifiedDiff } from './agentIde.js';
+export { AgentThread } from './agentIde.js';
 export type {
   AgentThreadApproval,
   AgentThreadCodeBlock,
@@ -11,15 +11,11 @@ export type {
   AgentThreadProps,
   AgentThreadToolCall,
   AgentThreadTraceStyle,
-  DiffFile,
-  DiffHunkRef,
-  DiffHunkStatus,
-  DiffLine,
-  DiffTextInput,
-  DiffViewLabels,
-  DiffViewProps,
-  DiffViewRoot,
 } from './agentIde.js';
+export { DiffView } from './agentDiffView.js';
+export type { DiffHunkRef, DiffHunkStatus, DiffViewLabels, DiffViewProps, DiffViewRoot } from './agentDiffView.js';
+export { diffTextsToFile, parseUnifiedDiff } from './diffParser.js';
+export type { DiffFile, DiffLine, DiffTextInput } from './diffParser.js';
 export { normalizeStreamingMarkdown, parseFileReference, parseStreamingMarkdownSegments } from './streamingMarkdown.js';
 export type { FileReference, StreamingMarkdownSegment } from './streamingMarkdown.js';
 

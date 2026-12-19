@@ -201,10 +201,85 @@
       "source": "packages/agent-ui/src/index.ts",
       "types": "packages/agent-ui/src/index.ts"
     },
+    "@mistriwork/agent-ui/activity": {
+      "layer": "agent-ui",
+      "source": "packages/agent-ui/src/activity.tsx",
+      "types": "packages/agent-ui/src/activity.tsx"
+    },
+    "@mistriwork/agent-ui/budget-meter": {
+      "layer": "agent-ui",
+      "source": "packages/agent-ui/src/budgetMeter.tsx",
+      "types": "packages/agent-ui/src/budgetMeter.tsx"
+    },
+    "@mistriwork/agent-ui/composer": {
+      "layer": "agent-ui",
+      "source": "packages/agent-ui/src/composer.tsx",
+      "types": "packages/agent-ui/src/composer.tsx"
+    },
+    "@mistriwork/agent-ui/context-picker": {
+      "layer": "agent-ui",
+      "source": "packages/agent-ui/src/contextPicker.tsx",
+      "types": "packages/agent-ui/src/contextPicker.tsx"
+    },
+    "@mistriwork/agent-ui/diff": {
+      "layer": "agent-ui",
+      "source": "packages/agent-ui/src/agentDiffView.tsx",
+      "types": "packages/agent-ui/src/agentDiffView.tsx"
+    },
+    "@mistriwork/agent-ui/diff-parser": {
+      "layer": "agent-ui",
+      "source": "packages/agent-ui/src/diffParser.ts",
+      "types": "packages/agent-ui/src/diffParser.ts"
+    },
+    "@mistriwork/agent-ui/file-tree": {
+      "layer": "agent-ui",
+      "source": "packages/agent-ui/src/fileTree.tsx",
+      "types": "packages/agent-ui/src/fileTree.tsx"
+    },
+    "@mistriwork/agent-ui/orchestrator": {
+      "layer": "agent-ui",
+      "source": "packages/agent-ui/src/orchestrator.tsx",
+      "types": "packages/agent-ui/src/orchestrator.tsx"
+    },
     "@mistriwork/agent-ui/pierre": {
       "layer": "agent-ui",
       "source": "packages/agent-ui/src/pierre.ts",
       "types": "packages/agent-ui/src/pierre.ts"
+    },
+    "@mistriwork/agent-ui/session-controls": {
+      "layer": "agent-ui",
+      "source": "packages/agent-ui/src/sessionControls.tsx",
+      "types": "packages/agent-ui/src/sessionControls.tsx"
+    },
+    "@mistriwork/agent-ui/shell": {
+      "layer": "agent-ui",
+      "source": "packages/agent-ui/src/shell.tsx",
+      "types": "packages/agent-ui/src/shell.tsx"
+    },
+    "@mistriwork/agent-ui/stream-bridge": {
+      "layer": "agent-ui",
+      "source": "packages/agent-ui/src/streamBridge.ts",
+      "types": "packages/agent-ui/src/streamBridge.ts"
+    },
+    "@mistriwork/agent-ui/streaming-markdown": {
+      "layer": "agent-ui",
+      "source": "packages/agent-ui/src/streamingMarkdown.ts",
+      "types": "packages/agent-ui/src/streamingMarkdown.ts"
+    },
+    "@mistriwork/agent-ui/surfaces": {
+      "layer": "agent-ui",
+      "source": "packages/agent-ui/src/surfaces.tsx",
+      "types": "packages/agent-ui/src/surfaces.tsx"
+    },
+    "@mistriwork/agent-ui/thread": {
+      "layer": "agent-ui",
+      "source": "packages/agent-ui/src/agentIde.tsx",
+      "types": "packages/agent-ui/src/agentIde.tsx"
+    },
+    "@mistriwork/agent-ui/tools": {
+      "layer": "agent-ui",
+      "source": "packages/agent-ui/src/tools.tsx",
+      "types": "packages/agent-ui/src/tools.tsx"
     },
     "@mistriwork/kit": {
       "layer": "kit",

@@ -18,10 +18,54 @@
  * live tenant changed, are conflicts as well. One conflict refuses the whole
  * import and nothing is written.
  */
+import { randomUUID } from 'node:crypto';
+import type { WriteVia } from '@mistriwork/engine/adapters/writeAttribution.js';
+import { runtimeTable } from '@mistriwork/engine/shared/runtimeTables.js';
+import {
+  historyKey,
+  RECORD_HISTORY_LIMITS,
+  RECORD_HISTORY_TABLES,
+  sayableActorName,
+  type StoredChange,
+} from '../../adapters/history/recordHistory.js';
 import type { AdministrationImportConflictReason, AdministrationImportPlan } from '../../shared/tenantAdministration.js';
 import type { CloneRow, CloneTable, CloneValue, TenantClonePlan } from './tenantClonePlan.js';
 import { cloneKey, cloneText, copyRow, rowDigest, rowKey } from './tenantClonePlan.js';
 import type { SandboxItem, SandboxRows, SandboxSession } from './tenantSandboxStore.js';
+
+/** Attribution for record history entries written during a sandbox import. */
+interface SandboxImportHistory {
+  readonly actor?: string;
+  readonly actorName?: string;
+  readonly via?: WriteVia;
+  readonly action?: string;
+  readonly now?: () => Date;
+}
+
+const historyVal = (value: CloneValue): { value: string | number | boolean | null; cut?: true } => {
+  if (value === null || value === undefined) return { value: null };
+  if (typeof value === 'boolean') return { value };
+  if (typeof value === 'number') return { value: Number.isFinite(value) ? value : String(value) };
+  if (typeof value === 'bigint') return { value: value.toString() };
+  if (value instanceof Uint8Array) return { value: `<${value.byteLength} bytes>` };
+  const text = String(value);
+  return text.length > RECORD_HISTORY_LIMITS.text ? { value: `${text.slice(0, RECORD_HISTORY_LIMITS.text)}…`, cut: true } : { value: text };
+};
+
+const sameVal = (a: CloneValue | undefined, b: CloneValue | undefined): boolean =>
+  a === null || a === undefined || b === null || b === undefined ? (a ?? null) === (b ?? null) : String(a) === String(b);
+
+async function historyStorePresent(session: SandboxSession): Promise<boolean> {
+  if (session.dialect === 'sqlite') {
+    const rows = await session.all(`SELECT 1 AS ok FROM main.sqlite_master WHERE type = 'table' AND name = ? LIMIT 1`, [
+      RECORD_HISTORY_TABLES.change,
+    ]);
+    return rows.length > 0;
+  }
+  const pgTable = runtimeTable('postgres', RECORD_HISTORY_TABLES.change);
+  const rows = await session.all(`SELECT to_regclass(?) AS reg`, [pgTable]);
+  return rows.length > 0 && rows[0]?.reg !== null && rows[0]?.reg !== undefined;
+}
 
 /** The most rows one clone copies, or one import reads, in all: the copy is held in memory. */
 export const CLONE_ROWS_MOST = 200_000;
@@ -187,6 +231,7 @@ export async function planImport(
   plan: TenantClonePlan,
   sandboxes: SandboxRows,
   input: Readonly<{ tenantId: string; sandboxTenantId: string }>,
+  history?: SandboxImportHistory,
 ): Promise<Planned> {
   const tables = plan.tables.filter((table) => table.copy === 'config');
   const budget = { left: CLONE_ROWS_MOST };
@@ -301,9 +346,39 @@ export async function planImport(
         sql: [quoted(table.tenant), ...table.keys.map(quoted)].map((column) => `${column} = ?`).join(' AND '),
         params: [input.tenantId, ...table.keys.map((key) => row[key] ?? null)],
       });
+      const keepHistory = changes.length > 0 && (await historyStorePresent(session));
+      const writeId = keepHistory ? randomUUID() : '';
+      const at = keepHistory ? (history?.now?.() ?? new Date()).toISOString() : '';
+      const actor = (history?.actor ?? '').slice(0, RECORD_HISTORY_LIMITS.actor);
+      const actorName = actor ? sayableActorName(history?.actorName) : '';
+      const via: WriteVia = history?.via ?? 'system';
+      const action = (history?.action ?? 'Sandbox import').slice(0, RECORD_HISTORY_LIMITS.action);
+      const changeTable =
+        session.dialect === 'postgres' ? runtimeTable('postgres', RECORD_HISTORY_TABLES.change) : quoted(RECORD_HISTORY_TABLES.change);
+      const recordHistoryRow = async (
+        table: CloneTable,
+        kind: 'insert' | 'update' | 'delete',
+        row: CloneRow,
+        storedChanges: StoredChange[],
+      ) => {
+        if (!keepHistory) return;
+        const keyMap: Record<string, unknown> = { [table.tenant]: input.tenantId };
+        for (const k of table.keys) keyMap[k] = row[k] ?? null;
+        let kept = storedChanges;
+        while (Buffer.byteLength(JSON.stringify(kept), 'utf8') > RECORD_HISTORY_LIMITS.changes) {
+          const idx = kept.findLastIndex((item) => item.b !== undefined || item.a !== undefined);
+          if (idx === -1) break;
+          kept = kept.map((item, i) => (i === idx ? { c: item.c, r: 1 } : item));
+        }
+        await session.run(
+          `INSERT INTO ${changeTable} (write_id, at, resource, key_json, kind, changes_json, actor, actor_name, via, action, actor_kind, proposal_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [writeId, at, table.physical, historyKey(keyMap), kind, JSON.stringify(kept), actor, actorName, via, action, null, null],
+        );
+      };
       /* Inserts referenced-first, parents first; then updates; then deletes in reverse. */
       for (const table of tables) {
         const rows = changes.filter((change) => change.table === table && change.kind === 'insert');
+        const keyCols = new Set([...table.keys, table.tenant]);
         for (const row of parentsFirst(
           table,
           rows.map((change) => change.row),
@@ -315,6 +390,15 @@ export async function planImport(
             liveKey: rowKey(table, row),
             base: rowDigest(table, row),
           });
+          if (keepHistory) {
+            const cols = table.columns
+              .filter((c) => !keyCols.has(c) && row[c] !== null && row[c] !== undefined)
+              .map((c): StoredChange => {
+                const a = historyVal(row[c]!);
+                return { c, a: a.value, ...(a.cut ? { t: 1 } : {}) };
+              });
+            await recordHistoryRow(table, 'insert', row, cols);
+          }
         }
       }
       for (const change of changes.filter((candidate) => candidate.kind === 'update')) {
@@ -335,6 +419,16 @@ export async function planImport(
           liveKey: rowKey(table, change.row),
           base: rowDigest(table, change.row),
         });
+        if (keepHistory) {
+          const diffs: StoredChange[] = [];
+          for (const c of set) {
+            if (sameVal(change.live![c], change.row[c])) continue;
+            const b = historyVal(change.live![c] ?? null);
+            const a = historyVal(change.row[c] ?? null);
+            diffs.push({ c, b: b.value, a: a.value, ...(b.cut || a.cut ? { t: 1 } : {}) });
+          }
+          if (diffs.length) await recordHistoryRow(table, 'update', change.row, diffs);
+        }
       }
       for (const table of [...tables].reverse())
         for (const change of changes.filter((candidate) => candidate.table === table && candidate.kind === 'delete')) {
@@ -342,6 +436,7 @@ export async function planImport(
           if ((await session.run(`DELETE FROM ${table.from} WHERE ${target.sql}`, target.params)) !== 1)
             throw new TenantCloneConflict('A live row moved while the import was written; nothing was written.');
           await sandboxes.deleteItem(input.sandboxTenantId, table.resource, change.sandboxKey);
+          if (keepHistory) await recordHistoryRow(table, 'delete', change.row, []);
         }
     },
   };
