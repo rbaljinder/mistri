@@ -125,7 +125,7 @@ function draw(props: Partial<Props> = {}) {
       />
     </QueryClientProvider>,
   );
-  return { onOffset };
+  return { onOffset, client };
 }
 
 beforeEach(() => {
@@ -302,6 +302,45 @@ const rowsIn = (name: string) =>
   within(groupOf(name))
     .queryAllByRole('row')
     .map((row) => row.textContent);
+
+test.each(['source', 'destination'])('a moved row stays in exactly one group when the %s refresh arrives first', async (first) => {
+  const { moves, done } = moving();
+  const { client } = draw({ grid: tableGrid, moves });
+  await waitFor(() => expect(rowsIn('Estimate #7')).toHaveLength(3));
+  const [source, destination] = client
+    .getQueryCache()
+    .getAll()
+    .map((q) => q.queryKey);
+  type Reply = { rows: Array<{ id: number; lender: string }> };
+  const before = client.getQueryData<Reply>(source)!;
+  const after = client.getQueryData<Reply>(destination)!;
+  const row = before.rows[1];
+  let release!: () => void;
+  let read!: Promise<unknown>;
+  done.mockImplementation(async () => {
+    const from = { ...before, rows: before.rows.filter((r) => r.id !== row.id) };
+    const to = { ...after, rows: [...after.rows, { ...row, lender: 'saved lender' }] };
+    // Only one of the two independent group reads has returned. The new snapshot must not mix them.
+    read = client.fetchQuery({
+      queryKey: first === 'source' ? destination : source,
+      queryFn: () =>
+        new Promise<Reply>((resolve) => {
+          release = () => resolve(first === 'source' ? to : from);
+        }),
+    });
+    if (first === 'source') client.setQueryData(source, from);
+    else client.setQueryData(destination, to);
+    await read;
+  });
+  dragOnto(screen.getByText(row.lender).closest('tr')!, groupOf('Estimate #7').querySelector('tr')!);
+  await waitFor(() => expect(done).toHaveBeenCalledOnce());
+  expect(rowsIn('Estimate #4')).not.toContain(row.lender);
+  expect(rowsIn('Estimate #7').filter((t) => t === row.lender)).toHaveLength(1);
+  release();
+  await read;
+  await waitFor(() => expect(rowsIn('Estimate #7')).toContain('saved lender'));
+  expect(screen.queryByText(row.lender)).toBeNull();
+});
 
 test('a row dragged into another group stands there at once, its count moved with it, and the write is the group’s value', async () => {
   let answer: (refusal: string | null) => void = () => undefined;

@@ -11,8 +11,8 @@
  * Nothing here moves a page that is already drawn: a page of groups turned, or a group opened, keeps what stood until
  * the answer is in (`keepPreviousData`), and a group's rows hold their height as one place.
  */
-import { Fragment, useId, useState, type ReactNode } from 'react';
-import { keepPreviousData, useQueries } from '@tanstack/react-query';
+import { Fragment, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { hashKey, keepPreviousData, useQueries } from '@tanstack/react-query';
 import type { ResourceClientReply } from '@mistriwork/engine/shared/resourceHttp.js';
 import type { HttpViewDefinition } from '@mistriwork/engine/shared/resourceHttp.js';
 import { columnDisplay, columnLabel, findTable, openRecord, state } from '../core.js';
@@ -94,26 +94,37 @@ export function GroupedBody({
       ? noValue
       : groupLabel(columnDisplay(section.from ?? '', group.by) as DisplayRule | null, key, allowed),
   );
-  const asked = useQueries({
-    queries: rows.map((row) => {
-      const limit = open[keyText(row)] ? GROUP_ROWS_MOST : rowsPerGroup;
-      /* A ranked list reads each row's place, shown or not, for the number a moved row takes. */
-      const ranked =
-        moves?.rank && !view.columns?.some((column) => column.path === moves.rank!.column)
-          ? { ...view, columns: [...(view.columns ?? []), { path: moves.rank.column, alias: RANK }] }
-          : view;
-      const narrowed = groupView(ranked, group.by, keyOf(row), limit);
-      return {
-        queryKey: ['page-list', narrowed, 0],
-        queryFn: () => api('/api/view/run', { view: narrowed, offset: 0, count: 'none' }),
-        staleTime: 0,
-        placeholderData: keepPreviousData,
-      };
-    }),
+  const queries = rows.map((row) => {
+    const limit = open[keyText(row)] ? GROUP_ROWS_MOST : rowsPerGroup;
+    /* A ranked list reads each row's place, shown or not, for the number a moved row takes. */
+    const ranked =
+      moves?.rank && !view.columns?.some((column) => column.path === moves.rank!.column)
+        ? { ...view, columns: [...(view.columns ?? []), { path: moves.rank.column, alias: RANK }] }
+        : view;
+    const narrowed = groupView(ranked, group.by, keyOf(row), limit);
+    return {
+      queryKey: ['page-list', narrowed, 0],
+      queryFn: () => api('/api/view/run', { view: narrowed, offset: 0, count: 'none' }),
+      staleTime: 0,
+      placeholderData: keepPreviousData,
+    };
   });
-  const answers = asked.map((each) =>
-    each.data && 'view' in each.data ? (each.data as { rows?: unknown[]; columns?: string[] }) : undefined,
-  );
+  const asked = useQueries({ queries });
+  // Every group refreshes independently after a move. Mixing one new answer with its old
+  // neighbor would briefly show the moved row twice or nowhere, and could settle its
+  // optimistic move early. Keep the last complete set only during a same-page refresh.
+  const incoming = asked.map((each) => each.data);
+  const page = moves ? hashKey(queries.map((q) => q.queryKey)) : undefined;
+  const complete = useRef<{ page: string; data: typeof incoming } | null>(null);
+  const ready = page && asked.every((each) => each.isSuccess && !each.isPlaceholderData && each.data && 'view' in each.data);
+  const refreshing = ready && asked.some((each) => each.isFetching);
+  const shown = refreshing && complete.current?.page === page ? complete.current.data : incoming;
+  useLayoutEffect(() => {
+    if (!ready || !page) complete.current = null;
+    else if (!refreshing) complete.current = { page, data: incoming };
+    else if (complete.current?.page !== page) complete.current = null;
+  });
+  const answers = shown.map((each) => (each && 'view' in each ? (each as { rows?: unknown[]; columns?: string[] }) : undefined));
   const shownColumns = answers.find((answer) => answer?.columns)?.columns ?? [];
   const moving = useGroupMoves({ moves, groups: rows.map(keyOf), answers, columns: shownColumns, label: named });
   const things = (section.title ?? from?.name ?? '').toLocaleLowerCase();
@@ -130,7 +141,7 @@ export function GroupedBody({
           const key = keyOf(row);
           const id = `${heading}-${i}`;
           const count = (Number(row.group_rows) || 0) + moving.drift(i);
-          const answer = asked[i].data;
+          const answer = shown[i];
           const drawn = answer && 'view' in answer ? answer : undefined;
           const body = (moving.movable ? moving.bodies[i] : (drawn?.rows ?? [])) as Array<Record<string, unknown>>;
           const columns = drawn?.columns ?? [];
