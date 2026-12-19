@@ -42,7 +42,22 @@ import * as challengeTurnstile from '@mistriwork/challenge-turnstile';
 import * as acp from '@mistriwork/acp';
 import * as acpClient from '@mistriwork/acp/client';
 import * as agentUi from '@mistriwork/agent-ui';
+import * as agentUiActivity from '@mistriwork/agent-ui/activity';
+import * as agentUiBudgetMeter from '@mistriwork/agent-ui/budget-meter';
+import * as agentUiComposer from '@mistriwork/agent-ui/composer';
+import * as agentUiContextPicker from '@mistriwork/agent-ui/context-picker';
+import * as agentUiDiff from '@mistriwork/agent-ui/diff';
+import * as agentUiDiffParser from '@mistriwork/agent-ui/diff-parser';
+import * as agentUiFileTree from '@mistriwork/agent-ui/file-tree';
+import * as agentUiOrchestrator from '@mistriwork/agent-ui/orchestrator';
 import * as agentUiPierre from '@mistriwork/agent-ui/pierre';
+import * as agentUiSessionControls from '@mistriwork/agent-ui/session-controls';
+import * as agentUiShell from '@mistriwork/agent-ui/shell';
+import * as agentUiStreamBridge from '@mistriwork/agent-ui/stream-bridge';
+import * as agentUiStreamingMarkdown from '@mistriwork/agent-ui/streaming-markdown';
+import * as agentUiSurfaces from '@mistriwork/agent-ui/surfaces';
+import * as agentUiThread from '@mistriwork/agent-ui/thread';
+import * as agentUiTools from '@mistriwork/agent-ui/tools';
 
 /** Compiles only when the module exports at least one value. */
 const some = <A>(any: [A] extends [never] ? false : true) => any;
@@ -87,5 +102,20 @@ export const entries = {
   '@mistriwork/acp': some<keyof typeof acp>(true),
   '@mistriwork/acp/client': some<keyof typeof acpClient>(true),
   '@mistriwork/agent-ui': some<keyof typeof agentUi>(true),
+  '@mistriwork/agent-ui/activity': some<keyof typeof agentUiActivity>(true),
+  '@mistriwork/agent-ui/budget-meter': some<keyof typeof agentUiBudgetMeter>(true),
+  '@mistriwork/agent-ui/composer': some<keyof typeof agentUiComposer>(true),
+  '@mistriwork/agent-ui/context-picker': some<keyof typeof agentUiContextPicker>(true),
+  '@mistriwork/agent-ui/diff': some<keyof typeof agentUiDiff>(true),
+  '@mistriwork/agent-ui/diff-parser': some<keyof typeof agentUiDiffParser>(true),
+  '@mistriwork/agent-ui/file-tree': some<keyof typeof agentUiFileTree>(true),
+  '@mistriwork/agent-ui/orchestrator': some<keyof typeof agentUiOrchestrator>(true),
   '@mistriwork/agent-ui/pierre': some<keyof typeof agentUiPierre>(true),
+  '@mistriwork/agent-ui/session-controls': some<keyof typeof agentUiSessionControls>(true),
+  '@mistriwork/agent-ui/shell': some<keyof typeof agentUiShell>(true),
+  '@mistriwork/agent-ui/stream-bridge': some<keyof typeof agentUiStreamBridge>(true),
+  '@mistriwork/agent-ui/streaming-markdown': some<keyof typeof agentUiStreamingMarkdown>(true),
+  '@mistriwork/agent-ui/surfaces': some<keyof typeof agentUiSurfaces>(true),
+  '@mistriwork/agent-ui/thread': some<keyof typeof agentUiThread>(true),
+  '@mistriwork/agent-ui/tools': some<keyof typeof agentUiTools>(true),
 };

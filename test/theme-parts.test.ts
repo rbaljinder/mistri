@@ -268,8 +268,8 @@ test('table.primary is a published part covering declarative primary cells and S
   );
   const mobile = readFileSync('packages/ui/src/styles/surfaces/views-settings.css', 'utf8');
   assert.match(mobile, /& \.nx-table-cell\[data-primary\] \{[^}]*font-weight: 500;/);
-  const features = readFileSync('packages/kit/src/client/features.css', 'utf8');
-  assert.match(features, /\.grid-totals td \{[^}]*font-weight: 600;/);
+  const editing = readFileSync('packages/kit/src/client/roomEditing.css', 'utf8');
+  assert.match(editing, /\.grid-totals td \{[^}]*font-weight: 600;/);
 });
 
 test('App theme parts reach the corresponding SDK workspace surfaces', () => {

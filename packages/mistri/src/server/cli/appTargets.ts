@@ -234,9 +234,54 @@ export const MIGRATE_APPS: MigrateHost<MigrateAppRun> = {
 /** A machine as seed walks it: the forward path, the side states, the exits, and what entering each state stamps. */
 const isNow = (value: unknown) => Boolean(value) && typeof value === 'object' && (value as { auto?: unknown }).auto === 'now';
 
-export function lifeOfMachine(table: TableMeta, machine: AppMachineDef): SeedLife {
-  const path = machinePath(machine);
+const EXIT_STATE_NAME =
+  /^(void|voided|cancel(?:l?ed)?|reject(?:ed)?|declin(?:ed)?|fail(?:ed)?|lost|closed_lost|withdrawn|expired|abandoned|denied|returned|refunded|disputed|suspended|terminated|archived)$/i;
+
+/** Longest simple forward path from the start state to any non-trouble final state, if one exists. */
+function happyMachinePath(machine: AppMachineDef, isTrouble: (state: string) => boolean): string[] | undefined {
+  const start = machine.states[0]?.name;
+  if (!start) return undefined;
+  const goodFinals = new Set(machine.states.filter((s) => s.final && !isTrouble(s.name)).map((s) => s.name));
+  if (!goodFinals.size) return undefined;
+  const moves = new Map<string, string[]>();
+  for (const edge of machine.edges) {
+    const list = moves.get(edge.from) ?? [];
+    for (const to of edge.to) if (!list.includes(to)) list.push(to);
+    moves.set(edge.from, list);
+  }
+  let budget = 10_000;
+  let best: string[] | undefined;
+  const walk = (trail: string[]) => {
+    if (budget-- <= 0) return;
+    const at = trail[trail.length - 1]!;
+    if (trail.length > 1 && goodFinals.has(at)) {
+      if (!best || trail.length > best.length) best = trail;
+      return;
+    }
+    for (const next of moves.get(at) ?? []) {
+      if (trail.includes(next) || isTrouble(next)) continue;
+      walk([...trail, next]);
+    }
+  };
+  walk([start]);
+  return best;
+}
+
+export function lifeOfMachine(table: TableMeta, machine: AppMachineDef, tones?: Readonly<Record<string, string>>): SeedLife {
+  const isTrouble = (name: string): boolean => EXIT_STATE_NAME.test(name) || tones?.[name] === 'bad' || tones?.[name] === 'warn';
+  const rawPath = [...machinePath(machine)];
+  let path = rawPath;
+  const poppedExits = new Set<string>();
+  if (path.length > 1 && isTrouble(path[path.length - 1]!)) {
+    const happy = happyMachinePath(machine, isTrouble);
+    if (happy) {
+      path = happy;
+    } else if (path.length > 2) {
+      poppedExits.add(path.pop()!);
+    }
+  }
   const finals = new Set(machine.states.filter((state) => state.final).map((state) => state.name));
+  for (const state of poppedExits) finals.add(state);
   const stamps = new Map<string, string[]>();
   const reasons = new Map<string, string>();
   const holds = new Map<string, string>();
@@ -281,10 +326,11 @@ export const SEED_APPS: SeedHost = {
       ? Object.fromEntries(
           Object.entries(app.resources).map(([name, resource]) => {
             const machine = resource.machine;
+            const tones = machine ? resource.display?.[machine.column]?.tone : undefined;
             return [
               name,
               {
-                ...(machine ? { life: (table: TableMeta) => lifeOfMachine(table, machine) } : {}),
+                ...(machine ? { life: (table: TableMeta) => lifeOfMachine(table, machine, tones) } : {}),
                 ...(resource.types ? { types: resource.types } : {}),
                 ...(minorColumns(resource.display) ? { minor: minorColumns(resource.display) } : {}),
               },

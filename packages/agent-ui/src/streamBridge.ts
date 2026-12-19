@@ -4,8 +4,8 @@
  * primitives (`<AgentThread>`, `<ToolCallInspector>`, `<ApprovalQueue>`,
  * `<DiffSurface>`).
  */
-import type { AgentThreadApproval, AgentThreadMessage, AgentThreadToolCall, DiffFile } from './agentIde.js';
-import { parseUnifiedDiff } from './agentIde.js';
+import type { AgentThreadApproval, AgentThreadMessage, AgentThreadToolCall } from './agentIde.js';
+import { parseUnifiedDiff, type DiffFile } from './diffParser.js';
 import type { PermissionDetails } from './sessionControls.js';
 import type { PlanStep } from './orchestrator.js';
 

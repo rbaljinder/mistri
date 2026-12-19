@@ -529,7 +529,10 @@ const conditionsOf = (value) => (value && typeof value === 'object' ? value : { 
 function builtFrom(root, target, source) {
   const file = target.replace(/^\.\//, '');
   if (!file.startsWith('dist/')) return file === source;
-  if (file.endsWith('.d.ts')) return file.replace(/^dist\//, 'src/').replace(/\.d\.ts$/, '.ts') === source;
+  if (file.endsWith('.d.ts')) {
+    const stem = file.replace(/^dist\//, 'src/').replace(/\.d\.ts$/, '');
+    return source === `${stem}.ts` || source === `${stem}.tsx`;
+  }
   const library = Object.keys(VITE_LIBRARIES).find((prefix) => file.startsWith(prefix));
   if (library) {
     const name = file.slice(library.length).replace(/\.js$/, '');
@@ -539,7 +542,9 @@ function builtFrom(root, target, source) {
     if (!existsSync(at)) return false;
     return new RegExp(`['"]?${escape(name)}['"]?\\s*:\\s*resolve\\(\\s*\\w+\\s*,\\s*'${base}'\\s*\\)`).test(readFileSync(at, 'utf8'));
   }
-  return file.endsWith('.js') && file.replace(/^dist\//, 'src/').replace(/\.js$/, '.ts') === source;
+  if (!file.endsWith('.js')) return false;
+  const stem = file.replace(/^dist\//, 'src/').replace(/\.js$/, '');
+  return source === `${stem}.ts` || source === `${stem}.tsx`;
 }
 
 /** One entry's export in its package: the checkout's target is its source, and a package's is built from it. */

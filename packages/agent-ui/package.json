@@ -40,12 +40,117 @@
       },
       "default": "./src/index.ts"
     },
+    "./activity": {
+      "mistri-built": {
+        "types": "./dist/activity.d.ts",
+        "default": "./dist/activity.js"
+      },
+      "default": "./src/activity.tsx"
+    },
+    "./budget-meter": {
+      "mistri-built": {
+        "types": "./dist/budgetMeter.d.ts",
+        "default": "./dist/budgetMeter.js"
+      },
+      "default": "./src/budgetMeter.tsx"
+    },
+    "./composer": {
+      "mistri-built": {
+        "types": "./dist/composer.d.ts",
+        "default": "./dist/composer.js"
+      },
+      "default": "./src/composer.tsx"
+    },
+    "./context-picker": {
+      "mistri-built": {
+        "types": "./dist/contextPicker.d.ts",
+        "default": "./dist/contextPicker.js"
+      },
+      "default": "./src/contextPicker.tsx"
+    },
+    "./diff": {
+      "mistri-built": {
+        "types": "./dist/agentDiffView.d.ts",
+        "default": "./dist/agentDiffView.js"
+      },
+      "default": "./src/agentDiffView.tsx"
+    },
+    "./diff-parser": {
+      "mistri-built": {
+        "types": "./dist/diffParser.d.ts",
+        "default": "./dist/diffParser.js"
+      },
+      "default": "./src/diffParser.ts"
+    },
+    "./file-tree": {
+      "mistri-built": {
+        "types": "./dist/fileTree.d.ts",
+        "default": "./dist/fileTree.js"
+      },
+      "default": "./src/fileTree.tsx"
+    },
+    "./orchestrator": {
+      "mistri-built": {
+        "types": "./dist/orchestrator.d.ts",
+        "default": "./dist/orchestrator.js"
+      },
+      "default": "./src/orchestrator.tsx"
+    },
     "./pierre": {
       "mistri-built": {
         "types": "./dist/pierre.d.ts",
         "default": "./dist/pierre.js"
       },
       "default": "./src/pierre.ts"
+    },
+    "./session-controls": {
+      "mistri-built": {
+        "types": "./dist/sessionControls.d.ts",
+        "default": "./dist/sessionControls.js"
+      },
+      "default": "./src/sessionControls.tsx"
+    },
+    "./shell": {
+      "mistri-built": {
+        "types": "./dist/shell.d.ts",
+        "default": "./dist/shell.js"
+      },
+      "default": "./src/shell.tsx"
+    },
+    "./stream-bridge": {
+      "mistri-built": {
+        "types": "./dist/streamBridge.d.ts",
+        "default": "./dist/streamBridge.js"
+      },
+      "default": "./src/streamBridge.ts"
+    },
+    "./streaming-markdown": {
+      "mistri-built": {
+        "types": "./dist/streamingMarkdown.d.ts",
+        "default": "./dist/streamingMarkdown.js"
+      },
+      "default": "./src/streamingMarkdown.ts"
+    },
+    "./surfaces": {
+      "mistri-built": {
+        "types": "./dist/surfaces.d.ts",
+        "default": "./dist/surfaces.js"
+      },
+      "default": "./src/surfaces.tsx"
+    },
+    "./thread": {
+      "mistri-built": {
+        "types": "./dist/agentIde.d.ts",
+        "default": "./dist/agentIde.js"
+      },
+      "default": "./src/agentIde.tsx"
+    },
+    "./tools": {
+      "mistri-built": {
+        "types": "./dist/tools.d.ts",
+        "default": "./dist/tools.js"
+      },
+      "default": "./src/tools.tsx"
     },
     "./style.css": {
       "mistri-built": "./dist/style.css",

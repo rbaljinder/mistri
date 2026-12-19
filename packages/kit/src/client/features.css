@@ -193,32 +193,7 @@ body.first-run #db-label {
 
 :root { --tour-veil: color-mix(in srgb, var(--ground) 62%, transparent); }
 
-/* ---------- preferences ---------- */
-
-.prefs { width: min(26rem, 92vw); }
-/* A dialog's title, as a command's and a New form's are (page.css): the look's heading face and weight at a list's
-   title size. Set in the sans at 15px and 600 it was the one title in a look with a serif that was not in it, and a
-   size under every other dialog's. */
-.prefs-title { margin: 0 0 var(--space-4h); font: var(--heading-weight, 600) var(--type-list-title, var(--text-xl)) / 1.2 var(--heading-font, var(--sans)); letter-spacing: var(--track-title); }
-.prefs-row {
-  display: flex; align-items: center; justify-content: space-between; gap: var(--space-5);
-  padding: var(--space-3) 0;
-}
-.prefs-row + .prefs-row { border-top: 1px solid var(--line); }
-/* A setting is named as a form names a field, at the label's size and weight, and its hint is a sentence under it in
-   the muted ink: at 12px over an 11px fragment the names were the smallest words in the dialog, under the values
-   they name. */
-.prefs-name { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; font-size: var(--text-md); font-weight: 500; }
-.prefs-hint { color: var(--ink-muted); font-size: var(--text-sm); font-weight: 400; line-height: 1.4; }
-/* A quiet text action under the label, in the accent's ink: it undoes a pick, so it is not a button of its own weight. */
-.prefs-reset { align-self: flex-start; padding: 0; border: 0; background: none; color: var(--accent-ink); font: inherit; font-size: var(--text-sm); font-weight: 400; cursor: pointer; }
-
-.prefs-row [data-slot='select-trigger'] { min-width: 9rem; }
-/* A pick's name stays on one line and the row's words give way: "Safety orange" beside its swatches broke in two
-   and made its box taller than the others. */
-.prefs-row [data-slot='select-value'] { white-space: nowrap; }
-.prefs-row [data-slot='dropdown'] { flex: none; }
-.prefs-foot { display: flex; justify-content: flex-end; margin-top: var(--space-4h); }
+/* Preferences dialog rules live in roomEditing.css (loaded via roomParts.css). */
 
 /* The user's own tabs sit after the app's, set apart by a hairline; the ×
    appears as part of the tab it removes. */
@@ -1229,105 +1204,7 @@ body.session-locked > :not(#session-lock) { display: none !important; }
    padding on top of that floor, which made it 4px taller and moved every row below it on opening and again on closing. */
 .inline-field-open input.cell-edit { padding-block: 0; }
 
-/* A list's cell edited in place (GridCellEditor.tsx). The value is the
-   button, drawn as the cell drew it and aligned as the column is, so an
-   editable list reads like any other until a pointer or the cursor finds a
-   cell: then a hairline of the field's edge says it can be changed. */
-.cell-edit-launch { display: block; width: 100%; min-width: 0; margin: 0; padding: 0; border: 0; border-radius: var(--field-radius, 2px); background: transparent; color: inherit; font: inherit; letter-spacing: inherit; text-align: inherit; white-space: inherit; overflow: hidden; text-overflow: ellipsis; cursor: text; }
-@media (hover: hover) { .cell-edit-launch:hover { outline: 1px solid var(--line); outline-offset: 2px; } }
-.cell-edit-launch:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; }
-.cell-edit-surface { min-width: 0; }
-.cell-edit-surface :is(.cell-edit,[data-slot='dropdown'],[data-slot='select-trigger'], .picker,[data-slot='date-field'],:is([data-slot='date-field'] > [data-slot='input'])) { width: 100%; min-width: 0; }
-.set-field-dialog [data-slot='field'] + [data-slot='field'] { margin-top: var(--space-5); }
-.conn-form-fields { min-width: 0; margin: 0; padding: 0; border: 0; }
-.prompt-multiline { width: 100%; min-width: 0; min-height: 12rem; max-height: 60vh; resize: vertical; font-family: var(--mono); white-space: pre; }
-
-/* The queue's selection on a grid: a checkbox in each row's leading cell, select all in the header row's (no
-   label, no count), and the bulk bar at the rows' foot, held in view while they are. It takes no room of its own
-   (a height of none, its box standing up from it), so ticking a row moves no row, and it is the page's ink with
-   the surface's words: the one thing on the page that is about the rows chosen and not the rows. What stands in
-   it reads the two swapped, so each look's buttons draw there as they do on the page. Nothing chosen and nothing
-   to report is no bar. */
-.grid-select-bar { position: sticky; bottom: var(--space-5); z-index: 5; display: flex; justify-content: center; align-items: flex-end; height: 0; pointer-events: none; }
-/* While it stands, the rows end with the bar's own height under them: at the list's foot the bar rests in that room
-   and the last rows are read above it, where it lay over them. The room is after the rows, so ticking one still
-   moves none. */
-.grid-select-bar:has(.queue-bulk, .queue-status, .queue-result:not([hidden])) { margin-top: calc(var(--control-h) + var(--space-7)); }
-.grid-select-float {
-  --float-ground: var(--ink); --float-ink: var(--surface);
-  display: flex; flex-direction: column; gap: var(--space-2); box-sizing: border-box; max-width: 100%; pointer-events: auto;
-  padding: var(--space-2h) var(--space-2h) var(--space-2h) var(--space-4h);
-  border-radius: var(--radius-pop, var(--radius)); background: var(--float-ground); color: var(--float-ink); box-shadow: var(--shadow-pop);
-}
-.grid-select-float > * {
-  --surface: var(--float-ground); --ground: var(--float-ground); --ink: var(--float-ink);
-  --ink-muted: color-mix(in srgb, var(--float-ink) 76%, var(--float-ground)); --ink-subtle: var(--ink-muted);
-  --line: color-mix(in srgb, var(--float-ink) 26%, var(--float-ground)); --line-strong: var(--line); --line-control: var(--line);
-  --raised: color-mix(in srgb, var(--float-ink) 14%, var(--float-ground)); --shadow-control: none;
-  color: var(--ink);
-}
-.grid-select-float:not(:has(.queue-bulk, .queue-status, .queue-result:not([hidden]))) { display: none; }
-.grid-select-bar .queue-bulk { position: static; margin: 0; padding: 0; border: 0; background: none; flex-wrap: nowrap; }
-.grid-select-bar .queue-count { margin-inline-end: var(--space-3); font-weight: 600; color: var(--ink); white-space: nowrap; }
-/* A line under the row's name keeps the body's weight (the name's is themeFamilies.css's). */
-.app-mode tbody tr > td:is(:first-child:not(.row-host), .row-host + td) .cell-sub { font-weight: 400; }
-/* A chosen row is on the accent's tint: the tick alone was a mark fifteen pixels wide in a row a thousand long.
-   The row carries its tick (GridSelection.tsx): read off the box with :has(), the rule put every cell of the grid
-   under any change inside it, and a header's sort restyled all of them in its click (test/built-client-vitals.mjs).
-   The attribute is named twice to keep the weight the :has() rule had over a hovered row's tint. */
-.table-wrap tbody tr[data-chosen][data-chosen] > td { background: var(--accent-soft); }
-.row-host .row-select { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); cursor: pointer; }
-/* The box's label (GridSelection.tsx) is laid out as nothing under a fine pointer. Under a finger it pads the 15px box
-   to a 44px target without moving it, as the checklist's does (structure.css): a checkbox cannot be padded itself. */
-.row-select-hit { display: contents; }
-@media (pointer: coarse) {
-  .row-select-hit { display: inline-flex; vertical-align: middle; padding: 14.5px; margin: -14.5px; cursor: pointer; } /* off-scale: (44px − the 15px box) / 2, a target's geometry */
-}
-/* Select all sat against the first column's sort button, a finger's 24px
-   round it 0.4px short of clear (WCAG 2.5.8, which a 15px box meets by its
-   spacing): the sort button reaches back over the column's edge. The box
-   steps left instead, in every row alike. */
-.expander-cell.row-host { padding-left: var(--space-3); }
-
-/* Totals: one footer row, each sum over everything the list's conditions
-   match, set apart from the rows by a rule rather than a colour. */
-/* A sum is the one figure that is never cut (docs/design.md): the column is sized by it (gridSizing.ts), and where a
-   font that arrived late or a narrower weight still leaves it short it spills into the cell's padding rather than
-   draw "$102,795....". */
-.grid-totals td { font-weight: 600; border-top: 1px solid var(--line-strong); border-bottom: 0; background: var(--surface); overflow: visible; text-overflow: clip; }
-.grid-totals-label { font-weight: 500; color: var(--ink-muted); }
-.grid-totals-pending { color: var(--ink-subtle); }
-
-/* A grouped grid's heads (a list view's `group`): a hairline row over each run of one value, not a box and not a
-   tint — the value, its count in the quiet figure face, and each subtotal under the column it sums. The value is the
-   button that folds the group. */
-.grid-group-head td { border-top: 1px solid var(--line-strong); border-bottom: 1px solid var(--line); }
-.grid-group-toggle {
-  display: inline-flex; align-items: baseline; gap: var(--space-2); min-height: 0; max-width: 100%; padding: 0; border: 0;
-  background: none; font: inherit; font-weight: 600; color: var(--ink); text-align: start; cursor: pointer;
-}
-.grid-group-caret { align-self: center; flex: none; color: var(--ink-subtle); }
-.grid-group-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.grid-group-count { flex: none; font: var(--text-xs) var(--mono); color: var(--ink-subtle); font-variant-numeric: tabular-nums; }
-.grid-group-sum { font-weight: 600; }
-
-/* A compact list's rows: structure.css, so no look's row padding outranks them. */
-
-/* A row's own menu: the trailing cell, hidden until the row is hovered or
-   the menu has focus, so a list of twenty rows is not twenty buttons — at a
-   third of its ink it was still a column of ⋯ down every list. Still
-   focusable, so Tab reaches it and shows it; always there on touch. */
-.row-trail { width: 44px; min-width: 44px; padding-inline: var(--space-1); text-align: center; overflow: visible; text-overflow: clip; white-space: nowrap; }
-/* The ⋯ keeps inside its own column: with its overflow visible
-   and its padding, it reached left over the last cell's chip. */
-.row-trail .row-actions-trigger { max-width: 40px; box-sizing: border-box; }
-.row-actions-trigger { padding: var(--space-1) var(--space-3); border-color: transparent; background: none; color: var(--ink-muted); font-size: var(--text-lg); line-height: 1; }
-@media (hover: hover) {
-  tr:not(:hover):not(:focus-within) .row-actions-trigger:not(:focus-visible):not([aria-expanded="true"]) { opacity: 0; }
-}
-/* "key" on a column head is the Workbench's word for a primary key; in an
-   App's list (Parcel's "Tracking number key") it is schema talk in a title. */
-body.app-mode th .pk { display: none; }
+/* Grid cell editing, bulk selection, totals, grouped heads, and row menu rules live in roomEditing.css (loaded via roomParts.css). */
 
 /* A list page names itself in the crumb bar: "⌂ › Leads 77 ☆ … Export + New".
    The bar that says where you are also says what this is and what you can
@@ -1482,69 +1359,7 @@ button.multi-step-list-item:focus-visible { outline: var(--focus-width) solid va
 
 .account-sign-in:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; }
 
-/* Dragging with a pointer (usePointerDrag.tsx): the carried item's copy
-   follows the pointer, and the item stays where it was, faded, so the gap it
-   leaves says where it came from. The copy is the item itself, so it wears
-   its own look; only its lift is added. A list that keeps an order opens a
-   gap where the drop would land, and the copy settles into it: the hook
-   writes those slides on the elements, in the house's press duration, and
-   leaves them out under reduced motion (docs/design.md, motion doctrine).
-   These rules live here, not in a stylesheet the hook imports: a list that
-   drags is reached from modules the Node suites import (agreement.test.ts),
-   where a CSS import cannot load. The copy takes the pointer (the hook asks
-   the page past it), so its cursor is the drag's: a rule over every element
-   on the page restyled all of them on each lift and drop. */
-.drag-ghost {
-  position: fixed; left: 0; top: 0; z-index: 1000;
-  cursor: grabbing;
-  box-shadow: var(--shadow-pop);
-  border-radius: var(--radius);
-}
-.drag-ghost [data-ghost] { width: 100% !important; height: 100% !important; margin: 0 !important; box-sizing: border-box; background: var(--ground); border-radius: var(--radius); }
-[data-lifted] { opacity: 0.4; }
-/* No selection while a finger presses: said once, on the root, which every element inherits. A mouse's drag stops a
-   selection from starting instead (the hook refuses selectstart), so a lift restyles nothing on the page. */
-html.is-pressing { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-
-/* A press held on a phone is the start of a drag, not a callout or a text
-   selection; a tap is still a tap, and a swipe still scrolls. */
-[data-draggable="true"] { -webkit-touch-callout: none; touch-action: manipulation; }
-@media (hover: none), (pointer: coarse) {
-  [data-draggable="true"] { -webkit-user-select: none; user-select: none; }
-}
-@media (hover: hover) {
-  [data-draggable="true"] { cursor: grab; }
-}
-
-/* Where a row will land in a list put in order by hand (useListOrder.tsx):
-   a rule above the row it will stand before, or below the last. */
-[data-drop="before"] { box-shadow: 0 -2px 0 var(--accent); }
-[data-drop="after"] { box-shadow: 0 2px 0 var(--accent); }
-tr[data-drop] { box-shadow: none; }
-tr[data-drop="before"] > td { box-shadow: inset 0 2px 0 var(--accent); }
-tr[data-drop="after"] > td { box-shadow: inset 0 -2px 0 var(--accent); }
-/* Cards in columns land beside each other: the rule is at the card's side. */
-[data-drop="start"] { box-shadow: -3px 0 0 var(--accent); }
-[data-drop="end"] { box-shadow: 3px 0 0 var(--accent); }
-
-/* A row's grip: its place menu, and the sign that the row can be dragged.
-   Quiet until its row is hovered or focused where a pointer can hover (a
-   row's own control, docs/design.md); always there on touch. */
-.order-grip { display: inline-flex; flex: none; }
-.order-grip-button {
-  display: grid; place-items: center; width: 22px; height: 22px; padding: 0;
-  border: 1px solid transparent; border-radius: var(--radius); background: transparent;
-  color: var(--ink-subtle); font: var(--text-base)/1 var(--sans); cursor: grab;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .order-grip-button { transition: opacity var(--t-hover) var(--ease-out), border-color var(--t-hover) var(--ease-out); }
-}
-.order-grip-button[data-popup-open] { border-color: var(--line); background: var(--surface); color: var(--ink); }
-
-.order-grip-button:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 1px; opacity: 1; }
-
-.order-menu-list .more-item { width: 100%; border: 0; background: transparent; text-align: left; }
-.order-menu-list .more-item:disabled { color: var(--ink-subtle); cursor: default; }
+/* Pointer drag and manual list ordering rules live in roomEditing.css (loaded via roomParts.css). */
 
 /* The account is a person in the app header, with its full accessible name. */
 button.account { display: inline-flex; align-items: center; gap: var(--space-3); }
@@ -1553,7 +1368,6 @@ button.account { display: inline-flex; align-items: center; gap: var(--space-3);
 .app-mode button.ghost.account { border-color: transparent; background: none; box-shadow: none; }
 
 @media (hover: hover) {
-  .prefs-reset:hover { text-decoration: underline; }
   .home-card:hover { border-color: var(--line-strong); }
   .tn-search:hover { border-color: var(--line-strong); color: var(--ink-muted); }
   .peekpanel-open:hover { color: var(--ink); }

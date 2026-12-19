@@ -1,0 +1,197 @@
+/**
+ * Shared axe-core accessibility audit harness for the App smoke rooms and
+ * sample Apps (`e2e/accessibility*.spec.ts`).
+ */
+import AxeBuilder from '@axe-core/playwright';
+import { expect, type Page, test } from './ownServers';
+import { startSample } from './sampleServer';
+
+const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
+const GATED = new Set(['serious', 'critical']);
+
+/* The App's own default (no chosen look) and every built-in look, light
+   and dark between them. Every page is read in the App's own look; past that,
+   neighbouring pages take alternate looks, so an App's pages together meet
+   every look in both modes without each paying for all of them. */
+export const LOOKS: Array<{ look?: string; mode: 'light' | 'dark' }> = [
+  { mode: 'light' },
+  { look: 'workshop', mode: 'dark' },
+  { look: 'lumen', mode: 'light' },
+  { look: 'lumen', mode: 'dark' },
+  { look: 'mono', mode: 'light' },
+  { look: 'mono', mode: 'dark' },
+  { look: 'atelier', mode: 'light' },
+  { look: 'atelier', mode: 'dark' },
+  { look: 'ledger', mode: 'light' },
+  { look: 'ledger', mode: 'dark' },
+  { look: 'atelier', mode: 'light' },
+  { look: 'atelier', mode: 'dark' },
+  { look: 'graphite', mode: 'light' },
+  { look: 'graphite', mode: 'dark' },
+  { look: 'parlor', mode: 'light' },
+  { look: 'parlor', mode: 'dark' },
+  { look: 'gallery', mode: 'light' },
+  { look: 'gallery', mode: 'dark' },
+  { look: 'parlor', mode: 'light' },
+  { look: 'parlor', mode: 'dark' },
+  { look: 'signal', mode: 'light' },
+  { look: 'signal', mode: 'dark' },
+];
+
+export const reads = (pageIndex: number, lookIndex: number) => lookIndex === 0 || (pageIndex + lookIndex) % 4 === 0;
+
+/** What axe may report and the spec lets stand, and why. Matched on the rule
+    and a piece of the element's selector or markup. */
+const ALLOWED: Array<{ rule: string; target: string; why: string }> = [
+  {
+    rule: 'scrollable-region-focusable',
+    target: 'role="menu"',
+    why:
+      'An open menu (UI SDK) holds the focus itself and moves it through its items with the arrow keys, ' +
+      'which scroll it; axe asks for a Tab stop inside, and a menu has none by design (APG menu pattern).',
+  },
+];
+
+export interface Finding {
+  where: string;
+  rule: string;
+  impact: string;
+  targets: string[];
+  help: string;
+}
+
+export async function audit(page: Page, where: string, findings: Finding[]) {
+  // Motion is off, so a colour mid-transition is not what is measured.
+  await page.waitForTimeout(150);
+  // The skip link is the first thing in the banner landmark, not a stray link before it (282).
+  expect(await page.locator('.skip-link:not(header .skip-link)').count(), `${where}: skip link outside the banner`).toBe(0);
+  const { violations } = await new AxeBuilder({ page }).withTags(TAGS).analyze();
+  /* WCAG 2.5.3 (label in name) is A, but axe-core ships its rule off as experimental. It is on over every room
+     this spec visits: a control's accessible name starts with the words it shows (ALLOWED holds what is known to differ). */
+  violations.push(
+    ...(
+      await new AxeBuilder({ page })
+        .options({ rules: { 'label-content-name-mismatch': { enabled: true } } })
+        .withRules(['label-content-name-mismatch'])
+        .analyze()
+    ).violations,
+  );
+  for (const violation of violations) {
+    if (!GATED.has(violation.impact ?? '')) continue;
+    /* Behind a modal dialog the page is inert (UI SDK sets it on what stands beside the dialog): nothing in it takes
+       the keyboard, by design, and axe, which does not read `inert`, asks a scrolling pane there for a Tab stop. The
+       pane itself is not always the inert element: where it holds a layer the dialog's own page keeps (a record's
+       closed listbox), UI SDK marks what stands beside that layer, one level in, and the pane's every control is
+       inert all the same. So a pane is let stand only while a modal is open and nothing left in it can be focused. */
+    const nodes =
+      violation.id === 'scrollable-region-focusable'
+        ? await page.evaluate(
+            (selectors) => {
+              const modal = document.querySelector('[role="dialog"][aria-modal="true"]');
+              const reachable = 'a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])';
+              return selectors.map((selector) => {
+                const pane = selector ? document.querySelector(selector) : null;
+                if (!pane || !modal || pane.contains(modal)) return false;
+                return (
+                  Boolean(pane.closest('[inert]')) || ![...pane.querySelectorAll(reachable)].some((control) => !control.closest('[inert]'))
+                );
+              });
+            },
+            violation.nodes.map((node) => (node.target.length === 1 && typeof node.target[0] === 'string' ? node.target[0] : '')),
+          )
+        : [];
+    const targets = violation.nodes
+      .filter((_, index) => !nodes[index])
+      .map((node) => `${node.target.join(' ')}  ${node.html.slice(0, 160)}`)
+      .filter((target) => !ALLOWED.some((allowed) => allowed.rule === violation.id && target.includes(allowed.target)));
+    if (targets.length)
+      findings.push({ where, rule: violation.id, impact: violation.impact!, targets: targets.slice(0, 4), help: violation.help });
+  }
+}
+
+export function report(findings: Finding[]) {
+  return findings.map((f) => `${f.where}: ${f.rule} (${f.impact}) — ${f.help}\n    ${f.targets.join('\n    ')}`).join('\n');
+}
+
+/** A page in a look: the look chosen as a reader would, the mode as the system says. */
+export async function dress(page: Page, origin: string, look: string | undefined, mode: 'light' | 'dark') {
+  await page.emulateMedia({ colorScheme: mode, reducedMotion: 'reduce' });
+  await page.goto(`${origin}/api/runtime`);
+  await page.evaluate((chosen) => {
+    localStorage.setItem('mistri.tour.v1', 'done');
+    if (chosen) localStorage.setItem('mistri.visual-theme', chosen);
+    else localStorage.removeItem('mistri.visual-theme');
+  }, look);
+}
+
+export async function painted(page: Page) {
+  // Cold sample servers load the client through dynamic imports after `load`.
+  // Let that module graph settle before starting the short readiness checks.
+  await page.waitForLoadState('networkidle');
+  await expect(page.locator('html')).not.toHaveAttribute('data-starting');
+  await expect.poll(async () => ((await page.locator('#content').textContent()) ?? '').trim().length).toBeGreaterThan(0);
+}
+
+export interface AccessibilitySample {
+  name: Parameters<typeof startSample>[0];
+  account?: { email: string; password: string };
+  public?: readonly string[];
+  pages: readonly string[];
+  queues?: readonly string[];
+}
+
+export function registerSampleAccessibilityTests(samples: readonly AccessibilitySample[]) {
+  // Commons has twelve public audits before its signed-in pages and queues.
+  // Give each authority surface its own case, retaining every look and audit.
+  // Depot's page and selection-grid audits together exceed the per-case budget
+  // on CI. Keep both complete surfaces within that same budget independently.
+  for (const sample of samples)
+    for (const surface of sample.name === 'commons' ? ['public', 'signed-in'] : sample.name === 'depot' ? ['pages', 'queues'] : ['all']) {
+      const label = surface === 'all' ? 'its pages' : surface === 'pages' || surface === 'queues' ? surface : `${surface} pages`;
+      test(`${sample.name}: ${label} in every look`, async ({ page }) => {
+        const server = await startSample(sample.name);
+        try {
+          const findings: Finding[] = [];
+          for (const path of surface !== 'signed-in' && sample.public ? sample.public : []) {
+            for (const [index, { look, mode }] of LOOKS.entries()) {
+              if (!reads(0, index)) continue;
+              await dress(page, server.origin, look, mode);
+              await page.goto(`${server.origin}${path}`);
+              await page.waitForLoadState('networkidle');
+              await audit(page, `${sample.name} ${look ?? 'default'} ${mode} ${path} (signed out)`, findings);
+            }
+          }
+          if (surface !== 'public') {
+            if (sample.account) {
+              const login = await page.request.post(`${server.origin}/api/auth/sign-in/email`, {
+                headers: { origin: server.origin },
+                data: sample.account,
+              });
+              expect(login.ok()).toBe(true);
+            }
+            for (const [index, { look, mode }] of LOOKS.entries()) {
+              await dress(page, server.origin, look, mode);
+              for (const [at, path] of sample.pages.entries()) {
+                if (surface === 'queues' || !reads(at, index)) continue;
+                await page.goto(`${server.origin}${path}`);
+                await painted(page);
+                await audit(page, `${sample.name} ${look ?? 'default'} ${mode} ${path}`, findings);
+              }
+              for (const path of surface !== 'pages' && sample.queues ? sample.queues : []) {
+                await page.goto(`${server.origin}${path}`);
+                await painted(page);
+                // The selection grid itself, with a row selected, as a moderator works it.
+                const grid = page.getByRole('grid').first();
+                await expect(grid).toBeVisible();
+                await grid.getByRole('row').first().click();
+                await audit(page, `${sample.name} ${look ?? 'default'} ${mode} ${path}`, findings);
+              }
+            }
+          }
+          expect(findings, report(findings)).toEqual([]);
+        } finally {
+          await server.stop();
+        }
+      });
+    }
+}

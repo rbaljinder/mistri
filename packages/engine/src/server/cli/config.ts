@@ -93,6 +93,8 @@ export interface StartupConfig {
   auth?: unknown;
   /** Parsed top-level `"analytics"` section from `loadConfig`, when present. */
   analytics?: unknown;
+  /** Parsed top-level `"search"` section from `loadConfig`, when present. */
+  search?: unknown;
 }
 
 /**
@@ -138,6 +140,9 @@ export async function readStartupConfig(
       read.loadedConfigText = await readFile(config.path, 'utf8');
       if ('analytics' in config && (config as { analytics?: unknown }).analytics !== undefined) {
         read.analytics = (config as { analytics?: unknown }).analytics;
+      }
+      if ('search' in config && (config as { search?: unknown }).search !== undefined) {
+        read.search = (config as { search?: unknown }).search;
       }
       for (const c of config.connections) {
         registry.add({

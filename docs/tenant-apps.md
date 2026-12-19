@@ -1606,9 +1606,11 @@ for an App that marks no `clone`); a start
 whose App marks `clone` refuses without it. `mistri tenant clone|import|clock`
 does the same steps from the operator's shell (`import` only prints the plan).
 
-Not yet: an import's writes are not in record history, and a command's
-`now()` in a sandbox still reads real time; only machine timers follow the
-dev clock.
+An import's inserted, updated and deleted rows are recorded in record history
+in the same transaction as the import (attributed to the approving member under
+"Sandbox import") whenever the record history store is provisioned. Not yet: a
+command's `now()` in a sandbox still reads real time; only machine timers follow
+the dev clock.
 
 ## Tenant maintenance
 

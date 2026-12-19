@@ -6838,7 +6838,22 @@
     "package @mistriwork/agent-ui": {
       "public": [
         "entry @mistriwork/agent-ui",
-        "entry @mistriwork/agent-ui/pierre"
+        "entry @mistriwork/agent-ui/activity",
+        "entry @mistriwork/agent-ui/budget-meter",
+        "entry @mistriwork/agent-ui/composer",
+        "entry @mistriwork/agent-ui/context-picker",
+        "entry @mistriwork/agent-ui/diff",
+        "entry @mistriwork/agent-ui/diff-parser",
+        "entry @mistriwork/agent-ui/file-tree",
+        "entry @mistriwork/agent-ui/orchestrator",
+        "entry @mistriwork/agent-ui/pierre",
+        "entry @mistriwork/agent-ui/session-controls",
+        "entry @mistriwork/agent-ui/shell",
+        "entry @mistriwork/agent-ui/stream-bridge",
+        "entry @mistriwork/agent-ui/streaming-markdown",
+        "entry @mistriwork/agent-ui/surfaces",
+        "entry @mistriwork/agent-ui/thread",
+        "entry @mistriwork/agent-ui/tools"
       ]
     },
     "package @mistriwork/kit": {

@@ -23,9 +23,9 @@ import {
   type PageDef,
   type PageList,
 } from '@mistriwork/engine/shared/page.js';
-import { ANYONE } from '@mistriwork/engine/shared/query.js';
+import { ANYONE, expandSegments } from '@mistriwork/engine/shared/query.js';
 import { relatedCreatePlan } from '@mistriwork/engine/shared/relatedCreate.js';
-import { findTable, tableNamed, type DatabaseSchema, type TableMeta } from '@mistriwork/engine/shared/schema.js';
+import { columnKind, findTable, tableNamed, type DatabaseSchema, type TableMeta } from '@mistriwork/engine/shared/schema.js';
 import { compileView, parseViewQuery, resolvePath } from '@mistriwork/engine/shared/view.js';
 
 const writable = (table: TableMeta | undefined, name: string): boolean =>
@@ -322,6 +322,24 @@ export function fieldAccessibleApp(
     const { defaults: _defaults, ...rest } = form;
     return kept.length ? { ...rest, defaults: Object.fromEntries(kept) } : rest;
   };
+  const meFrom = labelled.auth?.me?.from;
+  const meTableId = meFrom ? tableNamed(schema, meFrom)?.id : undefined;
+  /** True when `query` compares a non-text column against `me` without a readable reference to `auth.me.from`. */
+  const queryUsesUnreadableMe = (table: TableMeta | undefined, query: string | undefined): boolean => {
+    if (!table || !query) return false;
+    const expanded = expandSegments(query, table.segments).text;
+    if (!/\bme\b/.test(expanded)) return false;
+    for (const match of expanded.matchAll(/\b([A-Za-z_]\w*)\s*(?:=|!=)\s*me\b|\b([A-Za-z_]\w*)\s+(?:not\s+)?in\s*\([^)]*\bme\b/gi)) {
+      const colName = match[1] ?? match[2];
+      if (!colName) continue;
+      const col = table.columns.find((c) => c.name === colName);
+      if (!col) continue;
+      if (columnKind(col.type) === 'text') continue;
+      const validMeRef = Boolean(meTableId && (col.references?.table === meTableId || (table.id === meTableId && col.primaryKey)));
+      if (!validMeRef) return true;
+    }
+    return false;
+  };
   const resources =
     labelled.resources &&
     Object.fromEntries(
@@ -330,9 +348,13 @@ export function fieldAccessibleApp(
         const { actions, form: declaredForm, hidden: declaredHidden, segments: declared, ...rest } = resource;
         const hidden = declaredHidden?.filter((col) => table?.columns.some((c) => c.name === col));
         const form = declaredForm && servedForm(name, declaredForm);
-        /* A segment whose conditions read a column this reader is not granted is not served to them
-           (appSegments.ts servedSegments), and its text, which names that column, is not sent either. */
-        const segments = declared && Object.fromEntries(Object.entries(declared).filter(([key]) => Boolean(table?.segments?.[key])));
+        /* A segment whose conditions read a column this reader is not granted — or compare a non-text column
+           against `me` whose `auth.me.from` table this reader cannot read — is not served to them. */
+        const segments =
+          declared &&
+          Object.fromEntries(
+            Object.entries(declared).filter(([key, seg]) => Boolean(table?.segments?.[key]) && !queryUsesUnreadableMe(table, seg.query)),
+          );
         const visibleActions = actions?.filter((action) => {
           if (!table) return false;
           /* Whether the condition reads here at all, read as the App loaded it (a path through a reference this reader
@@ -378,14 +400,21 @@ export function fieldAccessibleApp(
       const table = tableNamed(schema, view.table);
       const form = labelled.resources && Object.hasOwn(labelled.resources, view.table) ? labelled.resources[view.table].form : undefined;
       const { presentation: shown, quickAdd, suggest: suggesting, tabs: every, ...rest } = view;
-      /* A tab is its segment: one not served to this reader is no tab of theirs. A tab naming a state or a yes/no column
-         (appSegments.ts implicitTab) is its condition, served while this reader's catalog reads it. */
-      const tabs = every?.filter(
-        (tab) =>
-          !tab.segment ||
-          Boolean(table?.segments?.[tab.segment]) ||
-          Boolean(table && tab.query && !parseViewQuery(schema, table.id, tab.query, undefined, { me: ANYONE }).errors.length),
-      );
+      /* A tab is its segment: one not served to this reader (or comparing a non-text column against `me` when
+         `auth.me.from` is not readable by this role) is no tab of theirs. */
+      const tabs = every?.filter((tab) => {
+        if (tab.segment) {
+          const segQuery = table?.segments?.[tab.segment];
+          if (segQuery) return !queryUsesUnreadableMe(table, segQuery);
+          return Boolean(
+            table &&
+            tab.query &&
+            !queryUsesUnreadableMe(table, tab.query) &&
+            !parseViewQuery(schema, table.id, tab.query, undefined, { me: ANYONE }).errors.length,
+          );
+        }
+        return !queryUsesUnreadableMe(table, tab.query);
+      });
       /* A calendar's span this reader cannot read is left out, and the calendar stands without it: the spans are
          another resource's rows, read through this reader's own grants. */
       const spans = shown?.kind === 'calendar' ? shown.backdrop?.filter((span) => !backdropProblem(span, schema)) : undefined;
@@ -406,8 +435,7 @@ export function fieldAccessibleApp(
         table.insertable !== false &&
         table.columns.some((column) => column.writable !== false) &&
         (!form || servedForm(view.table, form) !== undefined);
-      /* A suggestion reads a column's values: one this reader cannot read is not offered, and a box left with none
-         searches as it always did. */
+      /* A suggestion reads a column's values: one this reader cannot read is not offered. */
       const readable = (name: string) => Boolean(table?.columns.some((column) => column.name === name));
       const suggest = Object.fromEntries(
         Object.entries(suggesting ?? {})

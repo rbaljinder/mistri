@@ -96,4 +96,4 @@ export function searchProviderOf(registry: Registry): SearchProvider | undefined
 /** Said when a `search` block meets a registry with no provider. */
 export const NO_SEARCH_PROVIDER =
   'no search provider is plugged in. Search providers are packs (SQLite FTS5 is @mistriwork/search-sqlite, Postgres tsvector is @mistriwork/search-postgres, Typesense is @mistriwork/search-typesense); ' +
-  'install a pack and pass it to createHandler({ search }) or plugSearch(registry, provider) from @mistriwork/mistri/search, name the connection "memory" for the built-in in-memory provider, or remove the "search" block to search the database.';
+  'install a pack and declare it under top-level "search" in mistri.json, pass it to createHandler({ search }) or plugSearch(registry, provider) from @mistriwork/mistri/search, name the connection "memory" for the built-in in-memory provider, or remove the "search" block to search the database.';

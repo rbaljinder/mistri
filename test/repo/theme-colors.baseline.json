@@ -14,6 +14,20 @@
     "reason": "scan-contrast"
   },
   {
+    "file": "packages/kit/src/client/roomEditing.css",
+    "context": ".landing-top > .shape",
+    "property": "background",
+    "value": "linear-gradient(var(--surface) 30%, rgb(0 0 0 / 0)) top / 100% 14px no-repeat local,\n    linear-gradient(rgb(0 0 0 / 0), var(--surface) 70%) bottom / 100% 14px no-repeat local,\n    radial-gradient(farthest-side at 50% 0, rgb(0 0 0 / 0.09), rgb(0 0 0 / 0)) top / 100% 6px no-repeat,\n    radial-gradient(farthest-side at 50% 100%, rgb(0 0 0 / 0.09), rgb(0 0 0 / 0)) bottom / 100% 6px no-repeat,\n    var(--surface)",
+    "reason": "scroll-shadow"
+  },
+  {
+    "file": "packages/kit/src/client/roomEditing.css",
+    "context": ":where(:root:not([data-visual-theme])) .pending-dock",
+    "property": "box-shadow",
+    "value": "0 4px 20px rgb(0 0 0 / 0.16)",
+    "reason": "shadow"
+  },
+  {
     "file": "packages/kit/src/client/style.css",
     "context": "@keyframes tabs-edge > from",
     "property": "mask-image",
@@ -57,23 +71,9 @@
   },
   {
     "file": "packages/kit/src/client/style.css",
-    "context": ".landing-top > .shape",
-    "property": "background",
-    "value": "linear-gradient(var(--surface) 30%, rgb(0 0 0 / 0)) top / 100% 14px no-repeat local,\n    linear-gradient(rgb(0 0 0 / 0), var(--surface) 70%) bottom / 100% 14px no-repeat local,\n    radial-gradient(farthest-side at 50% 0, rgb(0 0 0 / 0.09), rgb(0 0 0 / 0)) top / 100% 6px no-repeat,\n    radial-gradient(farthest-side at 50% 100%, rgb(0 0 0 / 0.09), rgb(0 0 0 / 0)) bottom / 100% 6px no-repeat,\n    var(--surface)",
-    "reason": "scroll-shadow"
-  },
-  {
-    "file": "packages/kit/src/client/style.css",
     "context": ":where(:root:not([data-visual-theme])) :is([data-slot='select-content'], [data-slot='menu-content'])",
     "property": "box-shadow",
     "value": "0 6px 20px rgb(0 0 0 / 0.16)",
-    "reason": "shadow"
-  },
-  {
-    "file": "packages/kit/src/client/style.css",
-    "context": ":where(:root:not([data-visual-theme])) .pending-dock",
-    "property": "box-shadow",
-    "value": "0 4px 20px rgb(0 0 0 / 0.16)",
     "reason": "shadow"
   },
   {

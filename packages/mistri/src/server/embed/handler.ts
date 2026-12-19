@@ -346,6 +346,9 @@ async function start(
     if (search) {
       const { plugSearch } = await import('../app/searchProvider.js');
       plugSearch(registry, search);
+    } else if (config.search) {
+      const { plugConfiguredSearch } = await import('../app/searchConfig.js');
+      await plugConfiguredSearch(registry, config.search);
     }
     if (opts.noLive) (await import('../live/liveBinding.js')).setLiveSync(false);
     // Settled once the config is read, as the command line settles it (writeLanes.ts).

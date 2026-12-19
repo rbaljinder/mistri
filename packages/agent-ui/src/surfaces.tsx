@@ -7,7 +7,7 @@
  */
 import { createContext, useContext, useMemo, useState, type ComponentType, type ReactNode } from 'react';
 import { Badge, Button, TextArea } from '@mistriwork/ui';
-import { DiffView, type DiffFile, type DiffViewRoot } from './agentIde.js';
+import { DiffView, type DiffFile, type DiffViewRoot } from './agentDiffView.js';
 import { DefaultFileTree, type FileTreeProps } from './fileTree.js';
 import './workbench.css';
 

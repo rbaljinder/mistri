@@ -26,6 +26,7 @@ import type { Registry } from '@mistriwork/engine/server/connections.js';
 import { mergeSections, serviceWhere, type ConfigSections, type ServiceConfig } from '@mistriwork/engine/server/configSections.js';
 import { CACHE_SECTIONS } from '@mistriwork/engine/server/cacheService.js';
 import { parseAnalyticsConfiguration, type AnalyticsConfiguration } from './analytics/config.js';
+import { parseSearchConfiguration, type SearchConfiguration } from './app/searchConfig.js';
 import { webhookConnectionOf, type WebhookServiceConfig } from './webhooks.js';
 import { emailConnectionOf, emailEntry, openEmailTransport, type EmailServiceConfig, type EmailTransport } from './email/email.js';
 import {
@@ -63,6 +64,8 @@ declare module '@mistriwork/engine/server/connections.js' {
   interface LoadedConfig {
     /** Where behavior analytics goes, when the file says (packages/mistri/src/server/analytics/config.ts). */
     analytics?: AnalyticsConfiguration;
+    /** Declarative search provider packs configured in mistri.json (packages/mistri/src/server/app/searchConfig.ts). */
+    search?: SearchConfiguration;
   }
 }
 
@@ -107,7 +110,10 @@ export const CONFIG_SECTIONS: ConfigSections = mergeSections(CACHE_SECTIONS, {
     oauth: { urlless: true, parse: (entry, path) => oauthConnectionOf(entry, serviceWhere(entry, path)), entry: oauthEntry },
   },
   checks: [checkAcross],
-  top: { analytics: (value, path) => parseAnalyticsConfiguration(value, `${path}: analytics`, path) },
+  top: {
+    analytics: (value, path) => parseAnalyticsConfiguration(value, `${path}: analytics`, path),
+    search: (value, path) => parseSearchConfiguration(value, `${path}: search`, path),
+  },
 });
 
 /* ---- the registry's typed readers ---- */

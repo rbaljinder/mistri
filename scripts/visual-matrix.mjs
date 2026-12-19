@@ -155,7 +155,7 @@ const densities = option('--density')?.split(',') ?? [undefined];
 /** The Apps of part `shardAt` of `shardOf`: heaviest first, each to the lightest part. */
 function shardApps(list) {
   if (shardOf <= 1) return list;
-  const weight = (app) => (app.signedOut?.length ?? 0) + app.pages.length;
+  const weight = (app) => app.weight ?? (app.signedOut?.length ?? 0) + app.pages.length;
   const parts = Array.from({ length: shardOf }, () => ({ load: 0, apps: [] }));
   for (const app of [...list].sort((a, b) => weight(b) - weight(a) || a.id.localeCompare(b.id))) {
     const lightest = parts.reduce((low, part) => (part.load < low.load ? part : low));
@@ -631,7 +631,7 @@ provisionSqliteApiTokenStore(store, { appId: loaded.app.id, storeId: randomUUID(
   },
   /* PostgreSQL-only, and two-realm: run where a server is named, and said
      skipped where not, as its browser specs do. */
-  ...(process.env.TABLEWALK_TEST_PG ? [{ id: 'ignition', start: startIgnitionApp, pages: [] }] : []),
+  ...(process.env.TABLEWALK_TEST_PG ? [{ id: 'ignition', start: startIgnitionApp, pages: [], weight: 16 }] : []),
 ];
 
 /** A session for an App that signs people in: its bootstrapped administrator. */

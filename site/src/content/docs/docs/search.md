@@ -34,11 +34,27 @@ export default defineApp({
 
 ## Production search packs
 
-Use `connection: 'memory'` for local development and moderate tables. For large or multi-process deployments, plug in a persistent pack via `createHandler({ search })` or `plugSearch(registry, provider)` from `@mistriwork/mistri/search`:
+Use `connection: 'memory'` for local development and moderate tables. For large or multi-process deployments, declare a top-level `"search"` section in `mistri.json` (recommended — no custom server code required) or plug in a provider programmatically via `createHandler({ search })` / `plugSearch(registry, provider)` from `@mistriwork/mistri/search`:
 
-- `@mistriwork/search-postgres` — PostgreSQL full-text (`tsvector` + GIN) in a dedicated `mistri_search` schema.
-- `@mistriwork/search-sqlite` — SQLite FTS5 index beside your SQLite database.
-- `@mistriwork/search-typesense` — Typesense cluster for high-throughput typo-tolerant catalogs.
+```json title="mistri.json"
+{
+  "connections": [{ "name": "freight", "url": "${DATABASE_URL}" }],
+  "search": {
+    "catalog": {
+      "provider": "postgres",
+      "url": "${DATABASE_URL}",
+      "schema": "mistri_search",
+      "collectionPrefix": "prod"
+    }
+  }
+}
+```
+
+Supported providers:
+
+- `postgres` (`@mistriwork/search-postgres`) — PostgreSQL full-text (`tsvector` + GIN) in a dedicated `mistri_search` schema (`url`, optional `schema`, `collectionPrefix`).
+- `sqlite` (`@mistriwork/search-sqlite`) — SQLite FTS5 index beside your SQLite database (`file`, optional `collectionPrefix`).
+- `typesense` (`@mistriwork/search-typesense`) — Typesense cluster for high-throughput typo-tolerant catalogs (`url`, `auth: { apiKey }`, optional `collectionPrefix`).
 
 Run `mistri --reindex` (plus `--policy <file>` for tenant apps) after bulk external writes or when first enabling a persistent pack.
 

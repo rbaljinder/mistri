@@ -397,9 +397,12 @@ export function appRoleReach(
       const keptSegs = servedTableSegments(table.id);
       /* At runtime `meOperand` resolves `col = me` against `col.references.table === auth.me.from`: when a role
          cannot read `auth.me.from`, `accessibleSchema` strips the FK and a non-text FK column fails at runtime even
-         though static `parseViewQuery(..., { me: ANYONE })` short-circuits before checking the FK. */
+         though static `parseViewQuery(..., { me: ANYONE })` short-circuits before checking the FK. Optional tabs are
+         omitted cleanly by `fieldAccessibleApp`, so only a standing `view.query` blocks the view itself. */
       const meSegmentRefusal = (): { seg?: string } | undefined => {
         if (!meTable || view.reads.has(meTable.id)) return undefined;
+        const standing = typeof (raw as { query?: unknown }).query === 'string' ? (raw as { query: string }).query : undefined;
+        if (!standing) return undefined;
         const usesMeRef = (q: string): boolean => {
           if (!/\bme\b/.test(q)) return false;
           const cols = new Set(queryColumns(whole, table.id, q));
@@ -409,14 +412,11 @@ export function appRoleReach(
           }
           return [...cols].some((colName) => referencesTable(table, colName, meTable.id));
         };
-        for (const word of words) {
+        const tokens = standing.match(/\b[A-Za-z_]\w*\b/g) ?? [];
+        for (const word of tokens) {
           if (Object.hasOwn(allSegs, word) && usesMeRef(allSegs[word]!)) return { seg: word };
         }
-        const rawQueries = [
-          typeof (raw as { query?: unknown }).query === 'string' ? (raw as { query: string }).query : undefined,
-          ...((raw as { tabs?: Array<{ query?: unknown }> }).tabs ?? []).map((t) => (typeof t?.query === 'string' ? t.query : undefined)),
-        ].filter((q): q is string => Boolean(q));
-        if (rawQueries.some(usesMeRef)) return {};
+        if (usesMeRef(standing)) return {};
         return undefined;
       };
       const meBlocked = meSegmentRefusal();

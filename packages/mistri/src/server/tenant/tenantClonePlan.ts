@@ -55,6 +55,8 @@ type CloneColumnRule =
 
 export interface CloneTable {
   readonly resource: string;
+  /** The unquoted physical table id (as record history keys its `resource` column). */
+  readonly physical: string;
   /** The physical table, quoted in the engine's spelling. */
   readonly from: string;
   /** `profile` is the platform's row for the tenant (`auth.tenancy.profile`), copied so the new tenant has one. */
@@ -204,6 +206,7 @@ export function tenantClonePlan(
     tables.push(
       Object.freeze({
         resource: id,
+        physical: owned.resources[id],
         from: physical(id),
         copy,
         tenant: own.tenant,
@@ -280,6 +283,7 @@ function profileTable(
   for (const column of table.columns) rules[column.name] ??= { kind: 'keep' };
   return Object.freeze({
     resource: owned.profile,
+    physical: owned.resources[owned.profile],
     from: physical(owned.profile),
     copy: 'profile' as const,
     tenant: key,
