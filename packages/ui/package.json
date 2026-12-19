@@ -204,6 +204,14 @@
       "mistri-built": "./dist/primitives.js",
       "default": "./src/primitives.ts"
     },
+    "./workspace.js": {
+      "mistri-built": "./dist/workspace.js",
+      "default": "./src/workspace.ts"
+    },
+    "./workspace.css": {
+      "mistri-built": "./dist/workspace.css",
+      "default": "./src/workspace.css"
+    },
     "./views.js": {
       "mistri-built": "./dist/views.js",
       "default": "./src/views.ts"

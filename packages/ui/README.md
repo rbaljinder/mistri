@@ -267,3 +267,42 @@ Omit `valueFirst` for label-first order. The parts `stat-label`, `stat-figure` a
 .ticket-state [part="badge-icon"] { flex: none; }
 .ticket-state [part="badge-label"] { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 ```
+
+## Collaborative workspaces
+
+Use the opt-in React entry with your existing Mistri styles. The [Relay example](https://github.com/rbaljinder/mistri/tree/main/examples/relay) connects these components to a headless Mistri App.
+
+```tsx
+import '@mistriwork/ui/style.css';
+import '@mistriwork/ui/workspace.css';
+import { RangeGrid, useDataViews, ViewSwitcher } from '@mistriwork/ui/workspace.js';
+
+type Item = { id: string; title: string; estimate: number };
+function Estimates({ rows, save }: { rows: Item[]; save: (patch: { id: string; estimate: number }[]) => Promise<void> }) {
+  const state = useDataViews({ rows, getId: row => row.id, searchText: row => row.title, initialView: 'grid' });
+  return <>
+    <input type="search" aria-label="Find work" value={state.query} onChange={e => state.update({ query: e.target.value })} />
+    <ViewSwitcher label="Work" views={[{id:'grid',label:'Grid'},{id:'list',label:'List'}]}
+      value={state.view} onChange={view => state.update({view})}>
+      {state.view === 'list' ? <ul>{state.visible.map(row => <li key={row.id}>{row.title}</li>)}</ul> :
+        <RangeGrid label="Estimates" rows={state.visible} getId={row => row.id}
+          columns={[
+            { id: 'title', label: 'Task', value: row => row.title },
+            { id: 'estimate', label: 'Points', value: row => row.estimate, parse: text => {
+              if (!/^\d+$/.test(text)) throw Error('Enter a whole number.');
+              return Number(text);
+            } },
+          ]}
+          onCommit={edits => save(edits.map(({ row, value }) => ({ id: row.id, estimate: Number(value) })))}
+        />}
+    </ViewSwitcher>
+  </>;
+}
+```
+
+- Keep IDs unique and stable across views. Pass `visibleSelection` and `selectVisible` to a controlled table or card grid. Use the visible selection for bulk actions and resolve the inspector through `activeRow`.
+- `RangeGrid` windows fixed-height rows. Omit a column's parser for read-only cells. Set `frozen` to the number of leading columns and `groupBy` to a group label function. Paste accepts rectangular TSV up to 10,000 cells. Validate again and authorize every target on the server. Commit the full batch in a transaction and update the controlled rows on success.
+- `usePresence`, `activePeers`, `Presence` and `Discussion` work with your transport. Only pass authorized identities and messages. The host handles notifications and expiry. Presence is advisory.
+- Key `DraftWizard` by record and account. Pass a revision for conflict detection. Enable optional session storage only for non-sensitive drafts, using a key scoped by app, tenant, account, form version and record.
+- Key `PlanReview` by immutable proposal ID. Pass immutable steps from a rule or assistant. Persist receipts through `onReceipt` and supply trusted history to resume. Enforce permissions, revisions and idempotency in the host for every approval.
+- `WorkspaceSplit` stacks the inspector in narrow containers. Mount `useWorkspacePreferences` per account, supply a scoped storage key and resolve recent IDs against the current permitted rows.
