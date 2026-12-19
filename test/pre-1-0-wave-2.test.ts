@@ -177,7 +177,15 @@ test('tenant Apps refuse custom routes and middleware at load time', async (t) =
     `import { defineRoute } from ${JSON.stringify(COMMANDS_IMPORT)};
 export default defineRoute({ methods: ['GET'], auth: 'public', handle: () => ({ ok: true }) });`,
   );
-  await assert.rejects(() => loadApp(dir, { lock: 'report' }), /\[route-file\].*not supported on tenant Apps/);
+  const loadedPublic = await loadApp(dir, { lock: 'report' });
+  assert.equal(loadedPublic.routes?.length, 1);
+
+  await writeFile(
+    join(dir, 'routes', 'mutate.route.ts'),
+    `import { defineRoute } from ${JSON.stringify(COMMANDS_IMPORT)};
+export default defineRoute({ methods: ['POST'], auth: 'public', handle: () => ({ ok: true }) });`,
+  );
+  await assert.rejects(() => loadApp(dir, { lock: 'report' }), /\[route-file\].*tenant App/i);
 
   await rm(join(dir, 'routes'), { recursive: true, force: true });
   await writeFile(

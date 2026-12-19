@@ -8,7 +8,7 @@
  * and distinguishes explicit search results from suggestions.
  */
 import { useId, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Badge, Button, Chip, EmptyState, Meter } from '@mistriwork/ui/primitives.js';
+import { Badge, Button, Chip, EmptyState, Meter } from '@mistriwork/ui';
 
 export interface ContextSourceOption {
   readonly id: string;

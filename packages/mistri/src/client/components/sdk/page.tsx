@@ -99,9 +99,11 @@ type LazyPart<P extends object> = ComponentType<P> & {
 };
 function reservedBlock<P extends object>(Part: LazyPart<P>, defaultWidth: BlockWidth, defaultHeight: string): LazyPart<P> {
   function ReservedBlock(props: P) {
-    const [loaded, setLoaded] = useState(() => Part.here());
+    const hasHere = typeof Part.here === 'function';
+    const hasReady = typeof Part.ready === 'function';
+    const [loaded, setLoaded] = useState(() => (hasHere ? Part.here() : true));
     useEffect(() => {
-      if (loaded) return;
+      if (loaded || !hasReady) return;
       let alive = true;
       void Part.ready().then(() => {
         if (alive) setLoaded(true);
@@ -109,8 +111,8 @@ function reservedBlock<P extends object>(Part: LazyPart<P>, defaultWidth: BlockW
       return () => {
         alive = false;
       };
-    }, [loaded]);
-    if (loaded || Part.here()) return createElement(Part, props);
+    }, [loaded, hasReady]);
+    if (loaded || !hasHere || Part.here()) return createElement(Part, props);
     const rec = props as { width?: string; height?: number; className?: string } | undefined;
     const width = rec?.width ?? defaultWidth;
     const minBlockSize = typeof rec?.height === 'number' && rec.height > 0 ? `${rec.height + 64}px` : defaultHeight;

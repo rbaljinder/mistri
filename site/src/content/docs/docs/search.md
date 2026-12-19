@@ -7,15 +7,22 @@ keywords: [search, full-text, memory, typesense, postgres, sqlite, reindex, rank
 Declare ranked, row-policy-scoped search on any resource with the built-in `memory` provider or an external search pack.
 
 ```ts title="app.ts"
-resources: {
-  shipment: {
-    access: 'write',
-    search: {
-      connection: 'memory',
-      fields: ['reference', 'origin', 'destination', 'client.name'],
+import { defineApp, listView } from '@mistriwork/mistri/app';
+
+export default defineApp({
+  name: 'Shipments',
+  connection: 'freight',
+  resources: {
+    shipment: {
+      access: 'write',
+      search: {
+        connection: 'memory',
+        fields: ['reference', 'origin', 'destination', 'client.name'],
+      },
     },
   },
-}
+  views: { shipments: listView('Shipments', 'shipment') },
+});
 ```
 
 ## How it works

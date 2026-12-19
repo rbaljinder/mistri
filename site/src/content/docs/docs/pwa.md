@@ -90,7 +90,7 @@ offline data. Consider what data may be stored on a shared device before
 enabling either option.
 
 When the browser comes back online, the queue retries pending writes in
-order with their idempotency keys and optimistic-concurrency revisions.
+order with their idempotency keys and expected record revisions.
 Conflicts (such as `stale_record`) are set aside for review so you can
 retry or discard after checking the current record.
 Queued writes have no age limit by default. Set `queueMaxAgeMs` to prevent

@@ -102,10 +102,13 @@ test('a nested light island restates every token the dark blocks move, at the ro
   const sheet = readFileSync(`${ROOT}packages/ui/src/tokens.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   /* The last block of a selector: the stamp's first is the one line that says `color-scheme`. */
   const block = (selector: string, last = false) => {
-    const at = last ? sheet.lastIndexOf(`${selector} {`) : sheet.indexOf(`${selector} {`);
-    assert.ok(at >= 0, `tokens.css has a "${selector}" block`);
-    const body = sheet.slice(at + selector.length + 2, sheet.indexOf('}', at));
-    return new Map([...body.matchAll(/(--[a-z0-9-]+)\s*:\s*([^;]+);/g)].map((match) => [match[1]!, match[2]!.trim()]));
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const matches = [...sheet.matchAll(new RegExp(`${escaped}(?:,\\s*[^\\{]+)? \\{`, 'g'))];
+    const match = last ? matches[matches.length - 1] : matches[0];
+    assert.ok(match && match.index !== undefined, `tokens.css has a "${selector}" block`);
+    const from = match.index + match[0].length;
+    const body = sheet.slice(from, sheet.indexOf('}', from));
+    return new Map([...body.matchAll(/(--[a-z0-9-]+)\s*:\s*([^;]+);/g)].map((m) => [m[1]!, m[2]!.trim()]));
   };
   const root = block(':root');
   const bySystem = block('  :root:not([data-theme="light"])', true);

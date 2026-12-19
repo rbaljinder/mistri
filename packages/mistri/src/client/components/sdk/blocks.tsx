@@ -176,9 +176,11 @@ function SectionBlock({ section }: { section: Section }) {
   const frame = useInCard();
   const words = JSON.stringify(section);
   const held = useMemo(() => section, [words]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [ready, setReady] = useState(() => DashboardBlock.here());
+  const hasHere = typeof DashboardBlock.here === 'function';
+  const hasReady = typeof DashboardBlock.ready === 'function';
+  const [ready, setReady] = useState(() => (hasHere ? DashboardBlock.here() : true));
   useEffect(() => {
-    if (ready) return;
+    if (ready || !hasReady) return;
     let alive = true;
     void DashboardBlock.ready().then(() => {
       if (alive) setReady(true);
@@ -186,7 +188,7 @@ function SectionBlock({ section }: { section: Section }) {
     return () => {
       alive = false;
     };
-  }, [ready]);
+  }, [ready, hasReady]);
   const placeholderHeight =
     section.kind === 'metric'
       ? '7.5rem'
@@ -196,7 +198,7 @@ function SectionBlock({ section }: { section: Section }) {
           : '21rem'
         : '14rem';
   const blockNode =
-    ready || DashboardBlock.here() ? (
+    ready || !hasHere || DashboardBlock.here() ? (
       <DashboardBlock section={held} />
     ) : (
       <section

@@ -259,6 +259,7 @@ test('commands expose frozen availability/prepare/execute/status bound to verifi
         'check',
         'draft',
         'execute',
+        'holdFile',
         'prepare',
         'proposals',
         'propose',

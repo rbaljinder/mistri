@@ -1240,644 +1240,644 @@
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": ":root",
+    "context": ":root, :host",
     "property": "--ground",
     "value": "#f8fafc",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": ":root",
+    "context": ":root, :host",
     "property": "--surface",
     "value": "#ffffff",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": ":root",
+    "context": ":root, :host",
     "property": "--raised",
     "value": "#f1f5f9",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": ":root",
+    "context": ":root, :host",
     "property": "--line",
     "value": "#e2e8f0",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": ":root",
+    "context": ":root, :host",
     "property": "--line-strong",
     "value": "#cbd5e1",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": ":root",
+    "context": ":root, :host",
     "property": "--line-control",
     "value": "#64748b",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": ":root",
+    "context": ":root, :host",
     "property": "--ink",
     "value": "#0f172a",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": ":root",
+    "context": ":root, :host",
     "property": "--ink-muted",
     "value": "#475569",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": ":root",
+    "context": ":root, :host",
     "property": "--ink-subtle",
     "value": "#586475",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": ":root",
+    "context": ":root, :host",
     "property": "--accent",
     "value": "#2455df",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": ":root",
+    "context": ":root, :host",
     "property": "--shadow-pop",
     "value": "0 8px 24px rgb(0 0 0 / 0.14)",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": ":root",
+    "context": ":root, :host",
     "property": "--shadow-panel",
     "value": "0 14px 36px rgb(0 0 0 / 0.18)",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": ":root",
+    "context": ":root, :host",
     "property": "--shadow-modal",
     "value": "0 24px 56px rgb(0 0 0 / 0.24)",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": ":root",
+    "context": ":root, :host",
     "property": "--scrim",
     "value": "rgb(0 0 0 / 0.34)",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": ":root",
+    "context": ":root, :host",
     "property": "--scrim-light",
     "value": "rgb(0 0 0 / 0.16)",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": ":root",
+    "context": ":root, :host",
     "property": "--lightbox-ground",
     "value": "rgb(10 12 16 / 0.94)",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": ":root",
+    "context": ":root, :host",
     "property": "--lightbox-ink",
     "value": "rgb(255 255 255 / 0.94)",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": ":root",
+    "context": ":root, :host",
     "property": "--lightbox-line",
     "value": "rgb(255 255 255 / 0.22)",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": ":root",
+    "context": ":root, :host",
     "property": "--accent-soft",
     "value": "#2455df14",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": ":root",
+    "context": ":root, :host",
     "property": "--link",
     "value": "#1d4ed8",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": ":root",
+    "context": ":root, :host",
     "property": "--status-warning",
     "value": "#a14b08",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": ":root",
+    "context": ":root, :host",
     "property": "--status-critical",
     "value": "#c92626",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": ":root",
+    "context": ":root, :host",
     "property": "--status-info",
     "value": "#087562",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": ":root",
+    "context": ":root, :host",
     "property": "--ai",
     "value": "#a62a9c",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": ":root",
+    "context": ":root, :host",
     "property": "--status-good",
     "value": "#15803d",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": ":root",
+    "context": ":root, :host",
     "property": "--changed-hue",
     "value": "#e8a53c",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme=\"light\"])",
+    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme=\"light\"]), :host(:not([data-theme=\"light\"]))",
     "property": "--ground",
     "value": "#0c0e12",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme=\"light\"])",
+    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme=\"light\"]), :host(:not([data-theme=\"light\"]))",
     "property": "--surface",
     "value": "#13161c",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme=\"light\"])",
+    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme=\"light\"]), :host(:not([data-theme=\"light\"]))",
     "property": "--raised",
     "value": "#1b2028",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme=\"light\"])",
+    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme=\"light\"]), :host(:not([data-theme=\"light\"]))",
     "property": "--line",
     "value": "#262c36",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme=\"light\"])",
+    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme=\"light\"]), :host(:not([data-theme=\"light\"]))",
     "property": "--line-strong",
     "value": "#3a4352",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme=\"light\"])",
+    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme=\"light\"]), :host(:not([data-theme=\"light\"]))",
     "property": "--line-control",
     "value": "#707a8c",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme=\"light\"])",
+    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme=\"light\"]), :host(:not([data-theme=\"light\"]))",
     "property": "--ink",
     "value": "#f1f5f9",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme=\"light\"])",
+    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme=\"light\"]), :host(:not([data-theme=\"light\"]))",
     "property": "--ink-muted",
     "value": "#a0acc0",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme=\"light\"])",
+    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme=\"light\"]), :host(:not([data-theme=\"light\"]))",
     "property": "--ink-subtle",
     "value": "#96a2b6",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme=\"light\"])",
+    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme=\"light\"]), :host(:not([data-theme=\"light\"]))",
     "property": "--accent",
     "value": "#85a6ff",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme=\"light\"])",
+    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme=\"light\"]), :host(:not([data-theme=\"light\"]))",
     "property": "--accent-soft",
     "value": "#85a6ff1a",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme=\"light\"])",
+    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme=\"light\"]), :host(:not([data-theme=\"light\"]))",
     "property": "--link",
     "value": "#94b2ff",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme=\"light\"])",
+    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme=\"light\"]), :host(:not([data-theme=\"light\"]))",
     "property": "--status-warning",
     "value": "#fbbf24",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme=\"light\"])",
+    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme=\"light\"]), :host(:not([data-theme=\"light\"]))",
     "property": "--status-critical",
     "value": "#f87171",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme=\"light\"])",
+    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme=\"light\"]), :host(:not([data-theme=\"light\"]))",
     "property": "--status-info",
     "value": "#3cd2b5",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme=\"light\"])",
+    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme=\"light\"]), :host(:not([data-theme=\"light\"]))",
     "property": "--ai",
     "value": "#e58bdc",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme=\"light\"])",
+    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme=\"light\"]), :host(:not([data-theme=\"light\"]))",
     "property": "--status-good",
     "value": "#4ade80",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme=\"light\"])",
+    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme=\"light\"]), :host(:not([data-theme=\"light\"]))",
     "property": "--shadow-pop",
     "value": "0 8px 24px rgb(0 0 0 / 0.5)",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme=\"light\"])",
+    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme=\"light\"]), :host(:not([data-theme=\"light\"]))",
     "property": "--shadow-panel",
     "value": "0 14px 36px rgb(0 0 0 / 0.6)",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme=\"light\"])",
+    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme=\"light\"]), :host(:not([data-theme=\"light\"]))",
     "property": "--shadow-modal",
     "value": "0 24px 56px rgb(0 0 0 / 0.7)",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme=\"light\"])",
+    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme=\"light\"]), :host(:not([data-theme=\"light\"]))",
     "property": "--scrim",
     "value": "rgb(0 0 0 / 0.6)",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme=\"light\"])",
+    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme=\"light\"]), :host(:not([data-theme=\"light\"]))",
     "property": "--scrim-light",
     "value": "rgb(0 0 0 / 0.38)",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": ":root[data-theme=\"dark\"], [data-theme=\"dark\"]",
+    "context": ":root[data-theme=\"dark\"], [data-theme=\"dark\"], :host([data-theme=\"dark\"])",
     "property": "--ground",
     "value": "#0c0e12",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": ":root[data-theme=\"dark\"], [data-theme=\"dark\"]",
+    "context": ":root[data-theme=\"dark\"], [data-theme=\"dark\"], :host([data-theme=\"dark\"])",
     "property": "--surface",
     "value": "#13161c",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": ":root[data-theme=\"dark\"], [data-theme=\"dark\"]",
+    "context": ":root[data-theme=\"dark\"], [data-theme=\"dark\"], :host([data-theme=\"dark\"])",
     "property": "--raised",
     "value": "#1b2028",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": ":root[data-theme=\"dark\"], [data-theme=\"dark\"]",
+    "context": ":root[data-theme=\"dark\"], [data-theme=\"dark\"], :host([data-theme=\"dark\"])",
     "property": "--line",
     "value": "#262c36",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": ":root[data-theme=\"dark\"], [data-theme=\"dark\"]",
+    "context": ":root[data-theme=\"dark\"], [data-theme=\"dark\"], :host([data-theme=\"dark\"])",
     "property": "--line-strong",
     "value": "#3a4352",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": ":root[data-theme=\"dark\"], [data-theme=\"dark\"]",
+    "context": ":root[data-theme=\"dark\"], [data-theme=\"dark\"], :host([data-theme=\"dark\"])",
     "property": "--line-control",
     "value": "#707a8c",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": ":root[data-theme=\"dark\"], [data-theme=\"dark\"]",
+    "context": ":root[data-theme=\"dark\"], [data-theme=\"dark\"], :host([data-theme=\"dark\"])",
     "property": "--ink",
     "value": "#f1f5f9",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": ":root[data-theme=\"dark\"], [data-theme=\"dark\"]",
+    "context": ":root[data-theme=\"dark\"], [data-theme=\"dark\"], :host([data-theme=\"dark\"])",
     "property": "--ink-muted",
     "value": "#a0acc0",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": ":root[data-theme=\"dark\"], [data-theme=\"dark\"]",
+    "context": ":root[data-theme=\"dark\"], [data-theme=\"dark\"], :host([data-theme=\"dark\"])",
     "property": "--ink-subtle",
     "value": "#96a2b6",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": ":root[data-theme=\"dark\"], [data-theme=\"dark\"]",
+    "context": ":root[data-theme=\"dark\"], [data-theme=\"dark\"], :host([data-theme=\"dark\"])",
     "property": "--accent",
     "value": "#85a6ff",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": ":root[data-theme=\"dark\"], [data-theme=\"dark\"]",
+    "context": ":root[data-theme=\"dark\"], [data-theme=\"dark\"], :host([data-theme=\"dark\"])",
     "property": "--accent-soft",
     "value": "#85a6ff1a",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": ":root[data-theme=\"dark\"], [data-theme=\"dark\"]",
+    "context": ":root[data-theme=\"dark\"], [data-theme=\"dark\"], :host([data-theme=\"dark\"])",
     "property": "--link",
     "value": "#94b2ff",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": ":root[data-theme=\"dark\"], [data-theme=\"dark\"]",
+    "context": ":root[data-theme=\"dark\"], [data-theme=\"dark\"], :host([data-theme=\"dark\"])",
     "property": "--status-warning",
     "value": "#fbbf24",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": ":root[data-theme=\"dark\"], [data-theme=\"dark\"]",
+    "context": ":root[data-theme=\"dark\"], [data-theme=\"dark\"], :host([data-theme=\"dark\"])",
     "property": "--status-critical",
     "value": "#f87171",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": ":root[data-theme=\"dark\"], [data-theme=\"dark\"]",
+    "context": ":root[data-theme=\"dark\"], [data-theme=\"dark\"], :host([data-theme=\"dark\"])",
     "property": "--status-info",
     "value": "#3cd2b5",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": ":root[data-theme=\"dark\"], [data-theme=\"dark\"]",
+    "context": ":root[data-theme=\"dark\"], [data-theme=\"dark\"], :host([data-theme=\"dark\"])",
     "property": "--ai",
     "value": "#e58bdc",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": ":root[data-theme=\"dark\"], [data-theme=\"dark\"]",
+    "context": ":root[data-theme=\"dark\"], [data-theme=\"dark\"], :host([data-theme=\"dark\"])",
     "property": "--status-good",
     "value": "#4ade80",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": ":root[data-theme=\"dark\"], [data-theme=\"dark\"]",
+    "context": ":root[data-theme=\"dark\"], [data-theme=\"dark\"], :host([data-theme=\"dark\"])",
     "property": "--shadow-pop",
     "value": "0 8px 24px rgb(0 0 0 / 0.5)",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": ":root[data-theme=\"dark\"], [data-theme=\"dark\"]",
+    "context": ":root[data-theme=\"dark\"], [data-theme=\"dark\"], :host([data-theme=\"dark\"])",
     "property": "--shadow-panel",
     "value": "0 14px 36px rgb(0 0 0 / 0.6)",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": ":root[data-theme=\"dark\"], [data-theme=\"dark\"]",
+    "context": ":root[data-theme=\"dark\"], [data-theme=\"dark\"], :host([data-theme=\"dark\"])",
     "property": "--shadow-modal",
     "value": "0 24px 56px rgb(0 0 0 / 0.7)",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": ":root[data-theme=\"dark\"], [data-theme=\"dark\"]",
+    "context": ":root[data-theme=\"dark\"], [data-theme=\"dark\"], :host([data-theme=\"dark\"])",
     "property": "--scrim",
     "value": "rgb(0 0 0 / 0.6)",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": ":root[data-theme=\"dark\"], [data-theme=\"dark\"]",
+    "context": ":root[data-theme=\"dark\"], [data-theme=\"dark\"], :host([data-theme=\"dark\"])",
     "property": "--scrim-light",
     "value": "rgb(0 0 0 / 0.38)",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": "[data-theme=\"light\"]:not(:root)",
+    "context": "[data-theme=\"light\"]:not(:root), :host([data-theme=\"light\"])",
     "property": "--ground",
     "value": "#f8fafc",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": "[data-theme=\"light\"]:not(:root)",
+    "context": "[data-theme=\"light\"]:not(:root), :host([data-theme=\"light\"])",
     "property": "--surface",
     "value": "#ffffff",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": "[data-theme=\"light\"]:not(:root)",
+    "context": "[data-theme=\"light\"]:not(:root), :host([data-theme=\"light\"])",
     "property": "--raised",
     "value": "#f1f5f9",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": "[data-theme=\"light\"]:not(:root)",
+    "context": "[data-theme=\"light\"]:not(:root), :host([data-theme=\"light\"])",
     "property": "--line",
     "value": "#e2e8f0",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": "[data-theme=\"light\"]:not(:root)",
+    "context": "[data-theme=\"light\"]:not(:root), :host([data-theme=\"light\"])",
     "property": "--line-strong",
     "value": "#cbd5e1",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": "[data-theme=\"light\"]:not(:root)",
+    "context": "[data-theme=\"light\"]:not(:root), :host([data-theme=\"light\"])",
     "property": "--line-control",
     "value": "#64748b",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": "[data-theme=\"light\"]:not(:root)",
+    "context": "[data-theme=\"light\"]:not(:root), :host([data-theme=\"light\"])",
     "property": "--ink",
     "value": "#0f172a",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": "[data-theme=\"light\"]:not(:root)",
+    "context": "[data-theme=\"light\"]:not(:root), :host([data-theme=\"light\"])",
     "property": "--ink-muted",
     "value": "#475569",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": "[data-theme=\"light\"]:not(:root)",
+    "context": "[data-theme=\"light\"]:not(:root), :host([data-theme=\"light\"])",
     "property": "--ink-subtle",
     "value": "#586475",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": "[data-theme=\"light\"]:not(:root)",
+    "context": "[data-theme=\"light\"]:not(:root), :host([data-theme=\"light\"])",
     "property": "--accent",
     "value": "#2455df",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": "[data-theme=\"light\"]:not(:root)",
+    "context": "[data-theme=\"light\"]:not(:root), :host([data-theme=\"light\"])",
     "property": "--accent-soft",
     "value": "#2455df14",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": "[data-theme=\"light\"]:not(:root)",
+    "context": "[data-theme=\"light\"]:not(:root), :host([data-theme=\"light\"])",
     "property": "--link",
     "value": "#1d4ed8",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": "[data-theme=\"light\"]:not(:root)",
+    "context": "[data-theme=\"light\"]:not(:root), :host([data-theme=\"light\"])",
     "property": "--status-warning",
     "value": "#a14b08",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": "[data-theme=\"light\"]:not(:root)",
+    "context": "[data-theme=\"light\"]:not(:root), :host([data-theme=\"light\"])",
     "property": "--status-critical",
     "value": "#c92626",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": "[data-theme=\"light\"]:not(:root)",
+    "context": "[data-theme=\"light\"]:not(:root), :host([data-theme=\"light\"])",
     "property": "--status-info",
     "value": "#087562",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": "[data-theme=\"light\"]:not(:root)",
+    "context": "[data-theme=\"light\"]:not(:root), :host([data-theme=\"light\"])",
     "property": "--ai",
     "value": "#a62a9c",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": "[data-theme=\"light\"]:not(:root)",
+    "context": "[data-theme=\"light\"]:not(:root), :host([data-theme=\"light\"])",
     "property": "--status-good",
     "value": "#15803d",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": "[data-theme=\"light\"]:not(:root)",
+    "context": "[data-theme=\"light\"]:not(:root), :host([data-theme=\"light\"])",
     "property": "--shadow-pop",
     "value": "0 8px 24px rgb(0 0 0 / 0.14)",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": "[data-theme=\"light\"]:not(:root)",
+    "context": "[data-theme=\"light\"]:not(:root), :host([data-theme=\"light\"])",
     "property": "--shadow-panel",
     "value": "0 14px 36px rgb(0 0 0 / 0.18)",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": "[data-theme=\"light\"]:not(:root)",
+    "context": "[data-theme=\"light\"]:not(:root), :host([data-theme=\"light\"])",
     "property": "--shadow-modal",
     "value": "0 24px 56px rgb(0 0 0 / 0.24)",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": "[data-theme=\"light\"]:not(:root)",
+    "context": "[data-theme=\"light\"]:not(:root), :host([data-theme=\"light\"])",
     "property": "--scrim",
     "value": "rgb(0 0 0 / 0.34)",
     "reason": "palette"
   },
   {
     "file": "packages/ui/src/tokens.css",
-    "context": "[data-theme=\"light\"]:not(:root)",
+    "context": "[data-theme=\"light\"]:not(:root), :host([data-theme=\"light\"])",
     "property": "--scrim-light",
     "value": "rgb(0 0 0 / 0.16)",
     "reason": "palette"
