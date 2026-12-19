@@ -118,8 +118,12 @@ test('coordinated bucket object-version restore drill pauses sweep on incomplete
     const registry = new Registry();
     registry.add(connection);
     const config = {
-      connections: [connection],
-      writable: true,
+      views: [],
+      queries: [],
+      pages: [],
+      layouts: [],
+      apps: [],
+      appEnv: {},
     };
     const code = await runFiles(
       sub,

@@ -12,11 +12,15 @@ interface Row {
 
 describe('headless workspace bindings', () => {
   test('createRangeGridCommitter chunks edits into bounded command calls and invokes onCommitted', async () => {
-    const calls: Array<{ edits: Array<{ id: string; col: string; next: string }> }> = [];
+    const calls: Array<{ edits: Array<{ id: string; col: string; next: string | number | null }> }> = [];
     const onCommitted = vi.fn();
-    const commit = createRangeGridCommitter<Row, { edits: Array<{ id: string; col: string; next: string }> }, { ok: number }>({
+    const commit = createRangeGridCommitter<
+      Row,
+      { edits: Array<{ id: string; col: string; next: string | number | null }> },
+      { ok: number }
+    >({
       batchSize: 2,
-      buildInput: (changes) => ({ edits: changes.map((c) => ({ id: c.id, col: c.column, next: c.value })) }),
+      buildInput: (changes) => ({ edits: changes.map((c) => ({ id: c.row.id, col: c.column, next: c.value })) }),
       run: async (input) => {
         calls.push(input);
         return { ok: input.edits.length };
@@ -25,9 +29,9 @@ describe('headless workspace bindings', () => {
     });
 
     const edits: GridEdit<Row>[] = [
-      { id: '1', column: 'title', value: 'A', row: { id: '1', title: 'Old', amount: 1 } },
-      { id: '2', column: 'title', value: 'B', row: { id: '2', title: 'Old', amount: 2 } },
-      { id: '3', column: 'amount', value: '9', row: { id: '3', title: 'Old', amount: 3 } },
+      { column: 'title', value: 'A', row: { id: '1', title: 'Old', amount: 1 } },
+      { column: 'title', value: 'B', row: { id: '2', title: 'Old', amount: 2 } },
+      { column: 'amount', value: 9, row: { id: '3', title: 'Old', amount: 3 } },
     ];
     await commit(edits);
 
