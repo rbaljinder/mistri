@@ -461,7 +461,7 @@ test("a matrix's heat stops where its ink would fade on the accent's tint (G186)
   assert.ok(heatTop({ accent: '#1c1a17', surface: '#ffffff', ink: '#1c1a17' }) < HEAT_TOP);
   // The Workbench's own dark palette (@mistriwork/ui's tokens.css) says its heat top beside its colors; it is the measured one.
   const sheet = readFileSync('packages/ui/src/tokens.css', 'utf8');
-  const dark = /:root\[data-theme="dark"\](?:,\s*[^\{]+)? \{(\s*--ground[^}]*)\}/.exec(sheet)![1]!;
+  const dark = /:root\[data-theme="dark"\](?:,\s*[^{]+)? \{(\s*--ground[^}]*)\}/.exec(sheet)![1]!;
   const token = (name: string) => new RegExp(`--${name}: ([^;]+);`).exec(dark)![1]!;
   assert.equal(
     token('heat-top'),
