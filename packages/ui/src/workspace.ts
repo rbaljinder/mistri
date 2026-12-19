@@ -6,3 +6,4 @@ export * from './workspace/collaboration.js';
 export * from './workspace/DraftWizard.js';
 export * from './workspace/PlanReview.js';
 export * from './workspace/shell.js';
+export * from './workspace/headless.js';

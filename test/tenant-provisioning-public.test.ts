@@ -120,7 +120,9 @@ test('the public commands entry exports no maintenance step, and the maintenance
     'bool',
     'chunked',
     'count',
+    'createPostgresRichTextDraftStore',
     'createRichTextSync',
+    'createSqliteRichTextDraftStore',
     'currentZone',
     'date',
     'defineChallenges',
@@ -474,6 +476,12 @@ test('published declarations type the provisioning steps without exposing privat
       'RichTextDraftStore',
       'RichTextGrant',
       'createRichTextSync',
+      'ManagedRichTextDraftStore',
+      'PostgresRichTextDraftStoreOptions',
+      'RichTextPgQuery',
+      'SqliteRichTextDraftStoreOptions',
+      'createPostgresRichTextDraftStore',
+      'createSqliteRichTextDraftStore',
     ].sort(),
   );
 });

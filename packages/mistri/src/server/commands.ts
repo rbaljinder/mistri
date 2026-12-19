@@ -136,6 +136,13 @@ export type {
   AppMiddlewareMatchContext,
   AppMiddlewareMatcher,
 } from './app/appMiddleware.js';
-/** Signed-in draft synchronization for collaborative rich text fields. */
+/** Signed-in draft synchronization and persistent draft stores for collaborative rich text fields. */
 export { createRichTextSync } from './app/richTextSync.js';
 export type { RichTextDraft, RichTextDraftStore, RichTextGrant } from './app/richTextSync.js';
+export { createPostgresRichTextDraftStore, createSqliteRichTextDraftStore } from './app/richTextDraftStore.js';
+export type {
+  ManagedRichTextDraftStore,
+  PostgresRichTextDraftStoreOptions,
+  RichTextPgQuery,
+  SqliteRichTextDraftStoreOptions,
+} from './app/richTextDraftStore.js';
