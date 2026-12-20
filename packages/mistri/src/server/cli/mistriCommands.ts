@@ -12,10 +12,13 @@ const sections = async () => (await import('../serviceConnections.js')).CONFIG_S
 export const MISTRI_COMMANDS: Subcommands = {
   /* Pre-flight runtime, secret, pool-sizing, and cache diagnostics. */
   doctor: { run: async (argv) => (await import('./doctorCommand.js')).runDoctorCommand(argv) },
-  /* Offline access-policy debugger (`mistri policy explain`). */
+  /* Offline access-policy debugger (`mistri policy explain`) and adversarial fuzz verifier (`mistri policy verify`). */
   policy: {
-    takes: (argv) => argv[0] === 'explain' || argv[0] === '--help' || argv[0] === '-h',
-    run: async (argv) => (await import('./policyExplainCommand.js')).runPolicyCommand(argv),
+    takes: (argv) => argv[0] === 'explain' || argv[0] === 'verify' || argv[0] === '--help' || argv[0] === '-h',
+    run: async (argv) =>
+      argv[0] === 'verify'
+        ? (await import('./policyVerifyCommand.js')).runPolicyVerifyCommand(argv.slice(1))
+        : (await import('./policyExplainCommand.js')).runPolicyCommand(argv),
   },
   /* Manifest breaking-change preview between two App definitions. */
   diff: { run: async (argv) => (await import('./diffCommand.js')).runDiffCommand(argv) },

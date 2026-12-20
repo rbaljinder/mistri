@@ -175,6 +175,49 @@ export async function runTenantCommand(
   }
   const command = argv[0];
   if (!COMMANDS.has(command)) return fail(`"${command}" is not a tenant command.\n${TENANT_USAGE}`);
+  if (command === 'import' && (argv.includes('--dir') || argv.includes('--target'))) {
+    let archivePath: string | undefined;
+    let targetDb: string | undefined;
+    let signKeyEnv: string | undefined;
+    let prevSignKeyEnv: string | undefined;
+    let expectedTenant: string | undefined;
+    let expectedApp: string | undefined;
+    let jsonOut = false;
+    for (let i = 1; i < argv.length; i++) {
+      const a = argv[i]!;
+      if (a === '--json') jsonOut = true;
+      else if ((a === '--dir' || a === '--file') && argv[i + 1]) archivePath = argv[++i];
+      else if (a === '--target' && argv[i + 1]) targetDb = argv[++i];
+      else if (a === '--sign-key-env' && argv[i + 1]) signKeyEnv = argv[++i];
+      else if (a === '--previous-sign-key-env' && argv[i + 1]) prevSignKeyEnv = argv[++i];
+      else if (a === '--expect-tenant' && argv[i + 1]) expectedTenant = argv[++i];
+      else if (a === '--expect-app' && argv[i + 1]) expectedApp = argv[++i];
+      else return fail(`unknown or incomplete archive import option "${a}".`);
+    }
+    if (!archivePath) return fail('mistri tenant import --dir <export-dir> --target <sqlite-path> requires --dir (or --file).');
+    if (!targetDb) return fail('mistri tenant import --dir <export-dir> --target <sqlite-path> requires --target.');
+    const signingKey = signKeyEnv ? process.env[signKeyEnv] : undefined;
+    const previousSigningKey = prevSignKeyEnv ? process.env[prevSignKeyEnv] : undefined;
+    if (signKeyEnv && !signingKey) return fail(`Environment variable ${signKeyEnv} (--sign-key-env) is not set.`);
+    const { importTenantArchiveToSqlite } = await import('../tenant/tenantArchiveImport.js');
+    const result = importTenantArchiveToSqlite({
+      archivePath,
+      targetDbPath: targetDb,
+      ...(signingKey ? { signingKey } : {}),
+      ...(previousSigningKey ? { previousSigningKey } : {}),
+      ...(expectedTenant ? { expectedTenant } : {}),
+      ...(expectedApp ? { expectedApp } : {}),
+    });
+    if (jsonOut) write(JSON.stringify(result, null, 2));
+    else if (result.ok) {
+      write(
+        `Imported tenant ${result.tenant} (${result.tables.length} tables, ${result.totalImportedRows} rows) into ${targetDb}\nattestationSha256: ${result.attestationSha256}`,
+      );
+    } else {
+      return fail(result.error ?? 'Tenant archive import failed.');
+    }
+    return result.ok ? 0 : 1;
+  }
   // init names any number of tenants, grant one address, clone two tenants, the others one; host/domain subcommand comes first.
   const sub = command === 'host' || command === 'domain' ? argv[1] : undefined;
   if (command === 'host' && (sub === undefined || !HOST_COMMANDS.has(sub)))
