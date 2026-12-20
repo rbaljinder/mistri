@@ -1668,6 +1668,47 @@ export interface AppSplitListDetail<Path extends string = AppShowEntry> {
   row?: { primary: Path; lines?: readonly [Path] | readonly [Path, Path]; properties?: readonly Path[]; badge?: Path; avatar?: Path };
 }
 
+/** One tab inside an opt-in 3-pane workstation's collapsible right context pane. */
+export interface AppWorkstationContextTab<Path extends string = AppShowEntry> {
+  readonly id: string;
+  readonly label: string | AppMessageRef;
+  readonly icon?: AppIconName;
+  readonly kind?: 'activity' | 'fields' | 'assistant';
+  readonly fields?: readonly Path[];
+}
+
+/**
+ * Opt-in 3-pane workstation configuration on a list view (`workstation: { ... }`):
+ * optional slim icon rail, dense left watchlist/queue sidebar with tabular metrics/deltas/sparklines,
+ * center record inspector with `1 of N` stepper, `[AI]` field badges, and inline `Ask AI Assistant` CTA,
+ * plus a collapsible right tabbed context pane.
+ */
+export interface AppWorkstationList<Path extends string = AppShowEntry> {
+  /** The picked record's fields, in order: columns or label paths. Absent, its fields as the schema has them. */
+  detail?: readonly Path[];
+  /** The list's page size, 1 to 200. */
+  limit?: number;
+  /** How each row reads in the left watchlist sidebar. */
+  row?: { primary: Path; lines?: readonly [Path] | readonly [Path, Path]; properties?: readonly Path[]; badge?: Path; avatar?: Path };
+  /** Render a slim icon rail beside the watchlist sidebar. */
+  rail?: boolean;
+  /** Column names whose values display an inline `[AI]` provenance micro-badge in the inspector. */
+  aiFields?: readonly Path[];
+  /** Show an inline `Ask AI Assistant` button in the inspector header (defaults to `true`). */
+  askAi?: boolean;
+  /** Optional right-aligned tabular metric column in each watchlist row. */
+  metric?: Path;
+  /** Optional signed delta column in each watchlist row (positive/negative pill). */
+  delta?: Path;
+  /** Optional numeric series column rendered as an inline mini sparkline. */
+  sparkline?: Path;
+  /** Optional collapsible right tabbed context pane (activity, fields/notes, or AI assistant). */
+  contextPane?: {
+    readonly defaultTab?: string;
+    readonly tabs: readonly AppWorkstationContextTab<Path>[];
+  };
+}
+
 /**
  * A responsive grid of cards: a picture, the title, one prominent figure, up
  * to four facts and a badge; the whole card opens its record. One to four
@@ -1793,8 +1834,10 @@ export interface AppListView<Table extends string = string, Column extends strin
   presentation?: AppListPresentation<Column>;
   /** The rows as lanes of cards: `board: { by: 'stage', primary: 'name' }`. Not with `presentation` or `split`. */
   board?: Omit<AppBoardList<Column>, 'kind'>;
-  /** The list beside the picked record: `split: { detail: ['name', 'status'] }`. Not with `presentation` or `board`. */
+  /** The list beside the picked record: `split: { detail: ['name', 'status'] }`. Not with `presentation`, `board` or `workstation`. */
   split?: Omit<AppSplitListDetail, 'kind'>;
+  /** Opt-in 3-pane workstation (rail + watchlist sidebar + center inspector + right tabbed context pane). Not with `presentation`, `board` or `split`. */
+  workstation?: AppWorkstationList;
   /** A split's single keys: a key (one lowercase letter or digit; J and K are the walk's) to the id of an action of the
       picked record — an update action or the action that runs a command. Each shows beside its verb in the record's
       header and works only while focus is not in an input. */
@@ -1874,9 +1917,9 @@ export interface AppListView<Table extends string = string, Column extends strin
       A grid only, and not beside a hand `order`, which ranks the whole list. (A record page's related list groups with
       an object, `group: { by }`, as it pages its groups and reads facts of the record each one is.) */
   group?: Column;
-  /** Row height: 'comfortable' (default) or 'compact', for a list read as a ledger. A reader's zoom still applies. A grid only
-      (a split's list is one). */
-  density?: 'comfortable' | 'compact';
+  /** Row height: 'comfortable' (default), 'compact' for a ledger, or opt-in 'workstation' for high-density 3-pane inspection. A grid only
+      (a split/workstation list is one). */
+  density?: 'comfortable' | 'compact' | 'workstation';
   /** true puts a ⋯ menu at the end of each row with the record's own actions, as its page offers them. A grid only. */
   rowActions?: boolean;
   /** Cells edited in place, where the connection is writable and the reader may write the column: Enter or F2 opens a
@@ -5557,6 +5600,7 @@ export type TypedListView<S extends SchemaShape, R extends SchemaReferences = ne
     presentation?: AppListPresentation<ColumnOf<S, T>, OneHopPath<S, R, T>, LabelPath<S, R, T>>;
     board?: Omit<AppBoardList<ColumnOf<S, T>, OneHopPath<S, R, T>>, 'kind'>;
     split?: Omit<AppSplitListDetail<LabelPath<S, R, T>>, 'kind'>;
+    workstation?: AppWorkstationList<LabelPath<S, R, T>>;
     import?: boolean | AppImport<ColumnOf<S, T>, ImportCommandOn<T>>;
   } }[TableOf<S>];
 

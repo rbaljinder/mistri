@@ -4139,6 +4139,64 @@
         }
       }
     },
+    "workstationList": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Opt-in 3-pane workstation layout beside a dense watchlist sidebar, 55px sticky inspector header, optional AI badges/CTA, and collapsible tabbed context pane.",
+      "properties": {
+        "detail": {
+          "$ref": "#/$defs/splitShow"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200,
+          "description": "The list's page size."
+        },
+        "row": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["primary"],
+          "properties": {
+            "primary": { "$ref": "#/$defs/oneHopName" },
+            "lines": { "type": "array", "minItems": 1, "maxItems": 2, "items": { "$ref": "#/$defs/oneHopName" } },
+            "properties": { "type": "array", "minItems": 1, "maxItems": 6, "items": { "$ref": "#/$defs/oneHopName" } },
+            "badge": { "$ref": "#/$defs/oneHopName" },
+            "avatar": { "$ref": "#/$defs/oneHopName" }
+          }
+        },
+        "rail": { "type": "boolean" },
+        "askAi": { "type": "boolean" },
+        "aiFields": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "metric": { "$ref": "#/$defs/oneHopName" },
+        "delta": { "$ref": "#/$defs/oneHopName" },
+        "sparkline": { "$ref": "#/$defs/oneHopName" },
+        "contextPane": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["tabs"],
+          "properties": {
+            "defaultTab": { "type": "string", "minLength": 1 },
+            "tabs": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 6,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id", "label", "kind"],
+                "properties": {
+                  "id": { "type": "string", "minLength": 1 },
+                  "label": { "type": "string", "minLength": 1 },
+                  "kind": { "enum": ["fields", "activity", "assistant"] },
+                  "fields": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "oneHopName": {
       "type": "string",
       "minLength": 1,
@@ -4785,6 +4843,9 @@
         "split": {
           "$ref": "#/$defs/splitListDetail"
         },
+        "workstation": {
+          "$ref": "#/$defs/workstationList"
+        },
         "empty": {
           "type": "object",
           "additionalProperties": false,
@@ -5005,9 +5066,10 @@
         "density": {
           "enum": [
             "comfortable",
-            "compact"
+            "compact",
+            "workstation"
           ],
-          "description": "Row height: 'comfortable' (default) or 'compact', for a list read as a ledger. A reader's zoom still applies."
+          "description": "Row height: 'comfortable' (default), 'compact', or 'workstation' (36px high-density rows). A reader's zoom still applies."
         },
         "rowActions": {
           "type": "boolean",

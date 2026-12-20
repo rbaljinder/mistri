@@ -688,15 +688,33 @@ export interface DescriptionListItem {
   id?: string;
   label: ReactNode;
   value: ReactNode;
+  /** Optional leading icon rendered beside the label. */
+  icon?: ReactNode;
+  /** Mark this fact as AI-synthesized with an inline `[AI]` micro-badge (or custom badge label). */
+  ai?: boolean | string;
+  /** Optional link URL wrapping the rendered value (validated via `safeHref`). */
+  href?: string;
+  /** Optional secondary badge or status pill displayed beside the value. */
+  badge?: ReactNode;
+  /** Semantic tone for numeric or status emphasis. */
+  tone?: Tone;
+  /** Align numeric values with `tabular-nums`. */
+  tabular?: boolean;
+  /** Render a one-click copy icon button when the value is a string or number. */
+  copyable?: boolean;
 }
 
 /** Field descriptor for record-backed `DescriptionList` (`fields` mode). */
-export type DescriptionField = string | { field: string; label?: ReactNode } | { id?: string; label: ReactNode; value: ReactNode };
+export type DescriptionField = string | { field: string; label?: ReactNode } | DescriptionListItem;
 
 /** Props for `DescriptionList` in explicit `items` mode. */
 export interface DescriptionListItemsProps extends CleanElementProps<'dl'> {
   items: ReadonlyArray<DescriptionListItem>;
   columns?: 1 | 2 | 3;
+  /** `'grid'` renders a bordered hairline fact-grid surface ideal for dense record inspectors. */
+  variant?: 'default' | 'grid';
+  /** Opt-in density override (`'workstation'` tightens cell rhythm for high-density views). */
+  density?: 'default' | 'workstation';
 }
 
 /** Props for `DescriptionList` in schema-aware `resource` + `row` + `fields` mode. */
@@ -707,6 +725,8 @@ export interface DescriptionListRecordProps<
   row: Row;
   fields: ReadonlyArray<DescriptionField>;
   columns?: 1 | 2 | 3;
+  variant?: 'default' | 'grid';
+  density?: 'default' | 'workstation';
 }
 
 /** Props for the unified `DescriptionList` term-and-value grid. */
@@ -727,12 +747,63 @@ function formatFallbackValue(raw: unknown): ReactNode {
   return String(raw);
 }
 
+function renderDescriptionItem(item: DescriptionListItem, key: string) {
+  const hasVal = given(item.value) && item.value !== '';
+  const dataTone = item.tone ? toDataTone(item.tone) : undefined;
+  const href = item.href ? safeHref(item.href) : undefined;
+  const external = href ? /^https?:\/\//i.test(href) : false;
+  const copyText =
+    item.copyable && (typeof item.value === 'string' || typeof item.value === 'number' || typeof item.value === 'bigint')
+      ? String(item.value)
+      : undefined;
+
+  const valueNode = !hasVal ? (
+    <span className="null">{'\u2014'}</span>
+  ) : href ? (
+    <a
+      href={href}
+      target={external ? '_blank' : undefined}
+      rel={external ? 'noopener noreferrer' : undefined}
+      className="nx-dl-value nx-dl-link"
+      data-tone={dataTone}
+      data-tabular={item.tabular ? '' : undefined}
+    >
+      {item.value}
+    </a>
+  ) : (
+    <span className="nx-dl-value" data-tone={dataTone} data-tabular={item.tabular ? '' : undefined}>
+      {item.value}
+    </span>
+  );
+
+  return (
+    <div key={key} className="page-field nx-dl-item" data-ai={item.ai ? '' : undefined}>
+      <dt className="nx-dl-term">
+        {given(item.icon) && (
+          <span className="nx-dl-icon" aria-hidden="true">
+            {item.icon}
+          </span>
+        )}
+        <span>{item.label}</span>
+        {item.ai && <AiBadge size="xs" pill={false} label={typeof item.ai === 'string' ? item.ai : 'AI'} />}
+      </dt>
+      <dd className="nx-dl-details">
+        {valueNode}
+        {given(item.badge) && <span className="nx-dl-badge">{item.badge}</span>}
+        {copyText !== undefined && (
+          <CopyIconButton text={copyText} label={`Copy ${typeof item.label === 'string' ? item.label : 'value'}`} />
+        )}
+      </dd>
+    </div>
+  );
+}
+
 /** Multi-column key-value `<dl>` supporting either explicit `{ label, value }` items or schema-bound record fields. */
 export function DescriptionList<Row extends Readonly<Record<string, unknown>> = Record<string, unknown>>(props: DescriptionListProps<Row>) {
   const seam = useSurfaceSeam();
   if ('fields' in props) {
-    const { resource, row, fields, columns = 2, ariaLabel, className, style, ref, ...rest } = props;
-    if (seam?.renderRecordFacts) {
+    const { resource, row, fields, columns = 2, variant, density, ariaLabel, className, style, ref, ...rest } = props;
+    if (seam?.renderRecordFacts && !variant && !density) {
       return (
         <>
           {seam.renderRecordFacts({
@@ -756,6 +827,8 @@ export function DescriptionList<Row extends Readonly<Record<string, unknown>> = 
         ref={ref}
         aria-label={ariaLabel}
         data-columns={columns}
+        data-variant={variant && variant !== 'default' ? variant : undefined}
+        data-density={density && density !== 'default' ? density : undefined}
         className={cx('page-field-grid kit-details kit-details-wrap kit-facts nx-dl', className)}
         style={dlStyle}
         {...rest}
@@ -781,21 +854,13 @@ export function DescriptionList<Row extends Readonly<Record<string, unknown>> = 
               </div>
             );
           }
-          const val = entry.value;
-          return (
-            <div key={entry.id ?? `dl-${idx}`} className="page-field nx-dl-item">
-              <dt className="nx-dl-term">{entry.label}</dt>
-              <dd className="nx-dl-details">
-                {given(val) && val !== '' ? <span className="nx-dl-value">{val}</span> : <span className="null">{'\u2014'}</span>}
-              </dd>
-            </div>
-          );
+          return renderDescriptionItem(entry, entry.id ?? `dl-${idx}`);
         })}
       </dl>
     );
   }
 
-  const { items, columns = 2, ariaLabel, className, style, ref, ...rest } = props;
+  const { items, columns = 2, variant, density, ariaLabel, className, style, ref, ...rest } = props;
   const dlStyle: CSSProperties = {
     ...(columns ? { '--page-field-columns': `repeat(${columns}, minmax(0, 1fr))` } : undefined),
     ...style,
@@ -806,22 +871,13 @@ export function DescriptionList<Row extends Readonly<Record<string, unknown>> = 
       ref={ref}
       aria-label={ariaLabel}
       data-columns={columns}
+      data-variant={variant && variant !== 'default' ? variant : undefined}
+      data-density={density && density !== 'default' ? density : undefined}
       className={cx('page-field-grid kit-details kit-details-wrap kit-facts nx-dl', className)}
       style={dlStyle}
       {...rest}
     >
-      {items.map((item, idx) => (
-        <div key={item.id ?? `dl-${idx}`} className="page-field nx-dl-item">
-          <dt className="nx-dl-term">{item.label}</dt>
-          <dd className="nx-dl-details">
-            {given(item.value) && item.value !== '' ? (
-              <span className="nx-dl-value">{item.value}</span>
-            ) : (
-              <span className="null">{'\u2014'}</span>
-            )}
-          </dd>
-        </div>
-      ))}
+      {items.map((item, idx) => renderDescriptionItem(item, item.id ?? `dl-${idx}`))}
     </dl>
   );
 }

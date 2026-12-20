@@ -877,7 +877,7 @@ narrows), `windows`, `icon`, `title` and `width` (`full`, `two-thirds`,
 
 | Key | Type | Status | What it does |
 | --- | --- | --- | --- |
-| `views.*[kind=list].density` | `"comfortable"` · `"compact"` | Stable | Row height: 'comfortable' (default) or 'compact', for a list read as a ledger. A reader's zoom still applies. One of `comfortable`, `compact`. |
+| `views.*[kind=list].density` | `"comfortable"` · `"compact"` · `"workstation"` | Stable | Row height: 'comfortable' (default), 'compact', or 'workstation' (36px high-density rows). A reader's zoom still applies. One of `comfortable`, `compact`, `workstation`. |
 
 ## `views.*[kind=list].editable`
 
@@ -1277,3 +1277,30 @@ narrows), `windows`, `icon`, `title` and `width` (`full`, `two-thirds`,
 | Key | Type | Status | What it does |
 | --- | --- | --- | --- |
 | `views.*[kind=list].totals` | array | Stable | Numeric columns, rollups or computed numbers summed in a footer row, over everything the list's conditions match, not just the page. A grid only. Used in `examples/apps/lintel/views.ts`. |
+
+## `views.*[kind=list].workstation`
+
+| Key | Type | Status | What it does |
+| --- | --- | --- | --- |
+| `views.*[kind=list].workstation` | object | Stable | Opt-in 3-pane workstation layout beside a dense watchlist sidebar, 55px sticky inspector header, optional AI badges/CTA, and collapsible tabbed context pane. |
+| `views.*[kind=list].workstation.aiFields` | array | Stable |  |
+| `views.*[kind=list].workstation.askAi` | boolean | Stable |  |
+| `views.*[kind=list].workstation.contextPane` | object | Stable |  |
+| `views.*[kind=list].workstation.contextPane.defaultTab` | string | Stable |  |
+| `views.*[kind=list].workstation.contextPane.tabs` | array | Stable |  Used in `examples/apps/tick/app.ts`. |
+| `views.*[kind=list].workstation.contextPane.tabs[].fields` | array | Stable |  Used in `examples/apps/lintel/app.ts`. |
+| `views.*[kind=list].workstation.contextPane.tabs[].id` | string | Stable |  Used in `examples/apps/tick/app.ts`. |
+| `views.*[kind=list].workstation.contextPane.tabs[].kind` | `"fields"` · `"activity"` · `"assistant"` | Stable |  One of `activity`, `assistant`, `fields`. Used in `examples/apps/lintel/pages/maintenance_request.ts`. |
+| `views.*[kind=list].workstation.contextPane.tabs[].label` | string | Stable |  |
+| `views.*[kind=list].workstation.delta` | string | Stable | A local column or a one-hop reference label path. |
+| `views.*[kind=list].workstation.detail` | array | Stable | Columns for the split workspace: a column or a label path. Presentation only; it grants no access. |
+| `views.*[kind=list].workstation.limit` | integer | Stable | The list's page size. |
+| `views.*[kind=list].workstation.metric` | string | Stable | A local column or a one-hop reference label path. |
+| `views.*[kind=list].workstation.rail` | boolean | Stable |  Used in `examples/apps/lintel/app.ts`. |
+| `views.*[kind=list].workstation.row` | object | Stable |  Used in `examples/apps/lintel/views.ts`. |
+| `views.*[kind=list].workstation.row.avatar` | string | Stable | A local column or a one-hop reference label path. Used in `examples/apps/lintel/resources.ts`. |
+| `views.*[kind=list].workstation.row.badge` | string | Stable | A local column or a one-hop reference label path. Used in `examples/apps/lintel/pages/maintenance_request.ts`. |
+| `views.*[kind=list].workstation.row.lines` | array | Stable |  Used in `examples/apps/tick/app.ts`. |
+| `views.*[kind=list].workstation.row.primary` | string | Stable | A local column or a one-hop reference label path. Used in `examples/apps/lintel/views.ts`. |
+| `views.*[kind=list].workstation.row.properties` | array | Stable |  Used in `examples/apps/lintel/views.ts`. |
+| `views.*[kind=list].workstation.sparkline` | string | Stable | A local column or a one-hop reference label path. |

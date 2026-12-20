@@ -180,7 +180,7 @@ test('cards are refused by name: keys, paths, lines and the shape of a picture',
   );
   assert.throws(
     () => cards({ kind: 'kanban', primary: 'title' }),
-    /"checklist", "queue", "board", "calendar", "tree", "gantt", "cards", "split" or "custom"/,
+    /"checklist", "queue", "board", "calendar", "tree", "gantt", "cards", "split", "workstation" or "custom"/,
   );
 });
 

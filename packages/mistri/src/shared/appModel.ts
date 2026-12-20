@@ -212,7 +212,7 @@ export interface AppListView {
   /** The column the grid's rows are grouped by, each group under a head with its count and subtotals. A grid only. */
   group?: string;
   /** Row height; 'comfortable' is the default. */
-  density?: 'comfortable' | 'compact';
+  density?: 'comfortable' | 'compact' | 'workstation';
   /** A ⋯ menu at the end of each row with the record's own actions. A grid only. */
   rowActions?: true;
   /** Cells edited in place, and a selection's "Set field…": every shown

@@ -75,13 +75,43 @@ export function listProblem(
   /* A split's columns are label paths, judged by the path resolver where the
      entry's own show is; there is no local column of its own to check here. */
   if (list.kind === 'split') {
-    if (!list.row) return undefined;
-    /* Its rows are a queue's, judged as a queue's, the avatar being one more name. */
-    const { avatar, ...queue } = list.row;
-    const bad = listProblem({ kind: 'queue', ...queue }, table, schema, files);
-    if (bad) return bad.replace(/^Queue/, 'Split row');
-    if (avatar !== undefined && !avatar.includes('.') && !table.columns.some((column) => column.name === avatar))
-      return `Split row avatar: "${avatar}" must be a readable column.`;
+    if (list.row) {
+      /* Its rows are a queue's, judged as a queue's, the avatar being one more name. */
+      const { avatar, ...queue } = list.row;
+      const bad = listProblem({ kind: 'queue', ...queue }, table, schema, files);
+      if (bad) return bad.replace(/^Queue/, list.workstation ? 'Workstation row' : 'Split row');
+      if (avatar !== undefined && !avatar.includes('.') && !table.columns.some((column) => column.name === avatar))
+        return `${list.workstation ? 'Workstation' : 'Split'} row avatar: "${avatar}" must be a readable column.`;
+    }
+    if (list.workstation) {
+      const ws = list.workstation;
+      const checkCol = (label: string, col: string) => {
+        if (!col.includes('.') && !table.columns.some((column) => column.name === col)) {
+          return `Workstation ${label}: "${col}" must be a readable column.`;
+        }
+        return undefined;
+      };
+      for (const [label, col] of [
+        ['metric', ws.metric],
+        ['delta', ws.delta],
+        ['sparkline', ws.sparkline],
+      ] as const) {
+        if (col !== undefined) {
+          const err = checkCol(label, col);
+          if (err) return err;
+        }
+      }
+      for (const col of ws.aiFields ?? []) {
+        const err = checkCol('aiFields', col);
+        if (err) return err;
+      }
+      for (const tab of ws.contextPane?.tabs ?? []) {
+        for (const col of tab.fields ?? []) {
+          const err = checkCol(`contextPane.${tab.id}.fields`, col);
+          if (err) return err;
+        }
+      }
+    }
     return undefined;
   }
   /* A custom list reads its label paths as a split's are read: through the path resolver, against this catalog. */

@@ -1,0 +1,139 @@
+#!/usr/bin/env node
+/**
+ * Repeatable Code-to-App showcase capture script for `examples/workstation`.
+ *
+ * Seeds an ephemeral SQLite database, starts the ~60-line TypeScript Meridian
+ * Research Desk app on a free loopback port, verifies zero console/page errors,
+ * and captures light + dark screenshots of the 3-pane Workstation and SheetGrid views.
+ *
+ * Usage:
+ *   node scripts/capture-showcase.mjs --out /tmp/mistri-showcase
+ */
+import { spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { chromium } from 'playwright';
+import { seedWorkstation } from '../examples/workstation/seed.mjs';
+
+function argValue(flag, fallback) {
+  const idx = process.argv.indexOf(flag);
+  return idx >= 0 && process.argv[idx + 1] ? process.argv[idx + 1] : fallback;
+}
+
+function freePort() {
+  return new Promise((done, reject) => {
+    const server = createServer();
+    server.listen(0, '127.0.0.1', () => {
+      const addr = server.address();
+      server.close((err) => (err ? reject(err) : done(typeof addr === 'object' && addr ? addr.port : 0)));
+    });
+    server.on('error', reject);
+  });
+}
+
+async function waitForReady(url, timeoutMs = 30_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetch(url);
+      if (res.ok) return;
+    } catch {
+      /* starting */
+    }
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  throw new Error(`Timed out waiting for ${url}`);
+}
+
+const outDir = resolve(argValue('--out', join(tmpdir(), 'mistri-workstation-showcase')));
+mkdirSync(outDir, { recursive: true });
+const workDir = mkdtempSync(join(tmpdir(), 'mistri-showcase-work-'));
+const dbPath = join(workDir, 'meridian.db');
+const configPath = join(workDir, 'mistri.json');
+seedWorkstation(dbPath);
+writeFileSync(configPath, JSON.stringify({ connections: [{ name: 'main', url: dbPath, writable: true }] }, null, 2));
+
+const port = await freePort();
+const origin = `http://127.0.0.1:${port}`;
+const server = spawn(
+  process.execPath,
+  [
+    '--import',
+    'tsx',
+    resolve('packages/mistri/src/server/index.ts'),
+    '--config',
+    configPath,
+    '--app',
+    resolve('examples/workstation'),
+    '--port',
+    String(port),
+  ],
+  {
+    env: { ...process.env, DATABASE_URL: '', XDG_CONFIG_HOME: join(workDir, 'xdg'), MISTRI_OPEN: '0' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  },
+);
+
+let stderr = '';
+server.stderr.on('data', (chunk) => {
+  stderr += String(chunk);
+});
+
+try {
+  await waitForReady(`${origin}/api/app`);
+  const browser = await chromium.launch();
+  try {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', (err) => errors.push(err.message));
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(msg.text());
+    });
+
+    // 1. Light-first 3-pane Workstation (show All 6 companies and open first company)
+    await page.goto(origin, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('.ws-watchlist-btn', { timeout: 25_000 });
+    const allTab = page.getByRole('tab', { name: 'All' }).or(page.getByRole('button', { name: 'All' }));
+    if ((await allTab.count()) > 0) {
+      await allTab.first().click();
+      await page.waitForTimeout(300);
+    }
+    await page.locator('.ws-watchlist-btn').first().click();
+    await page.waitForSelector('.ws-shell', { timeout: 15_000 });
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: join(outDir, 'workstation-light.png') });
+
+    // 2. Dark mode variant (toggled via data-theme="dark")
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.evaluate(() => globalThis.document.documentElement.setAttribute('data-theme', 'dark'));
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: join(outDir, 'workstation-dark.png') });
+
+    // 3. Light-first Valuation Sheet (Table | Sheet toggle)
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.evaluate(() => globalThis.document.documentElement.removeAttribute('data-theme'));
+    await page.goto(`${origin}/sheet`, { waitUntil: 'domcontentloaded' });
+    const sheetBtn = page.getByRole('button', { name: 'Sheet', exact: true });
+    await sheetBtn.waitFor({ timeout: 25_000 });
+    await sheetBtn.click();
+    await page.waitForSelector('[role="grid"]', { timeout: 15_000 });
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: join(outDir, 'sheet-light.png') });
+
+    if (errors.length) {
+      throw new Error(`Showcase capture encountered browser errors:\n${errors.join('\n')}`);
+    }
+    console.log(`Captured showcase screenshots in ${outDir}`);
+  } finally {
+    await browser.close();
+  }
+} catch (error) {
+  if (stderr) console.error(stderr);
+  throw error;
+} finally {
+  server.kill('SIGTERM');
+  rmSync(workDir, { recursive: true, force: true });
+}

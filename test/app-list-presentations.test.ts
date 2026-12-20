@@ -93,7 +93,7 @@ test('queue and board presentations round-trip with trimmed local columns and or
 test('queue and board parsers refuse unknown kinds, keys, paths and malformed lanes by name', () => {
   assert.throws(
     () => parse({ presentation: { kind: 'kanban', primary: 'title' } }),
-    /presentation needs a "kind" of "checklist", "queue", "board", "calendar", "tree", "gantt", "cards", "split" or "custom"/,
+    /presentation needs a "kind" of "checklist", "queue", "board", "calendar", "tree", "gantt", "cards", "split", "workstation" or "custom"/,
   );
   assert.throws(
     () => parse({ presentation: { ...queue, checked: 'done' } }),

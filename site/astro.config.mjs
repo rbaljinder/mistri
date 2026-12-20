@@ -108,6 +108,7 @@ export default defineConfig({
           label: 'Build your app',
           items: [
             { label: 'Lists & sheets', slug: 'docs/lists' },
+            { label: 'Workstation layout', slug: 'docs/workstation' },
             { label: 'Pages', slug: 'docs/pages' },
             { label: 'Forms', slug: 'docs/forms' },
             { label: 'Dashboards', slug: 'docs/dashboards' },

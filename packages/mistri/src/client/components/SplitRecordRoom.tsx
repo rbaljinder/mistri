@@ -20,9 +20,12 @@ import {
 import type { RowEntry } from '@mistriwork/kit/client/components/Record.js';
 import { RecordKeys } from '@mistriwork/kit/client/components/recordKeys.js';
 import { AppListRoom } from '@mistriwork/kit/client/components/Rooms.js';
+import { onDemand } from '@mistriwork/kit/client/components/onDemand.js';
 import { SplitDetailActions, SplitDetailPane } from './SplitDetailPane.js';
 import { SplitListDetail } from './SplitListDetail.js';
 import { say } from '../copy/shell/components/SplitRecordRoom.js';
+
+const WorkstationLayout = onDemand(() => import('./WorkstationLayout.js'), 'WorkstationLayout', { quiet: true });
 
 function splitListQuery(spec: ListSpec): string {
   // The list's authored limit rides its spec, so the list reads it as the view's own.
@@ -64,7 +67,9 @@ export function SplitRecordRoom({ entry, spec }: { entry: RowEntry & { view?: st
     barePreserved && barePreserved !== entry.table
       ? wholeQuery(listSpec, visibleQuestion(listSpec, preservedQuery!))
       : splitListQuery(spec);
-  const detail = splitOf(spec)?.detail;
+  const split = splitOf(spec);
+  const detail = split?.detail;
+  const workstation = split?.workstation;
   const tableName = (findTable(entry.table) as TableMeta | undefined)?.name ?? entry.table;
   const close = () => {
     if (currentEntry() !== entry) return;
@@ -79,19 +84,41 @@ export function SplitRecordRoom({ entry, spec }: { entry: RowEntry & { view?: st
     }
     go({ ...tableView(entry.table, listQuery), view: entry.view }, 'replace');
   };
+  const keyValues = entry.key ? Object.values(entry.key) : [];
+  const primaryId =
+    keyValues.length === 1 && (typeof keyValues[0] === 'string' || typeof keyValues[0] === 'number') ? keyValues[0] : undefined;
   return (
     <RecordKeys.Provider value={spec.keys ?? noKeys}>
-      <SplitListDetail
-        list={<AppListRoom entry={{ table: entry.table, query: listQuery, view: entry.view }} spec={listSpec} />}
-        selected
-        detailTitle={headingOf(newRecordNoun(spec, tableName))}
-        detailActions={<SplitDetailActions entry={entry} />}
-        detail={<SplitDetailPane entry={entry} show={detail} onClose={close} />}
-        onCloseDetail={close}
-        isCurrent={() => currentEntry() === entry}
-        listLabel={say('list', { label: spec.label })}
-        detailLabel={say('details', { label: spec.label })}
-      />
+      {workstation ? (
+        <WorkstationLayout
+          list={<AppListRoom entry={{ table: entry.table, query: listQuery, view: entry.view }} spec={listSpec} />}
+          selected
+          workstation={workstation}
+          recordRef={primaryId !== undefined ? { table: entry.table, id: primaryId, label: entry.label } : undefined}
+          detailTitle={entry.label || headingOf(newRecordNoun(spec, tableName))}
+          detailActions={<SplitDetailActions entry={entry} />}
+          detail={<SplitDetailPane entry={entry} show={detail} onClose={close} />}
+          renderContextTab={(tab) =>
+            tab.kind === 'fields' && tab.fields?.length ? <SplitDetailPane entry={entry} show={tab.fields} onClose={close} /> : undefined
+          }
+          onCloseDetail={close}
+          isCurrent={() => currentEntry() === entry}
+          listLabel={say('list', { label: spec.label })}
+          detailLabel={say('details', { label: spec.label })}
+        />
+      ) : (
+        <SplitListDetail
+          list={<AppListRoom entry={{ table: entry.table, query: listQuery, view: entry.view }} spec={listSpec} />}
+          selected
+          detailTitle={headingOf(newRecordNoun(spec, tableName))}
+          detailActions={<SplitDetailActions entry={entry} />}
+          detail={<SplitDetailPane entry={entry} show={detail} onClose={close} />}
+          onCloseDetail={close}
+          isCurrent={() => currentEntry() === entry}
+          listLabel={say('list', { label: spec.label })}
+          detailLabel={say('details', { label: spec.label })}
+        />
+      )}
     </RecordKeys.Provider>
   );
 }

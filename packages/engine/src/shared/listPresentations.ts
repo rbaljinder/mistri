@@ -37,6 +37,39 @@ export interface AppListTab {
  * filter bar — so the split says only what is its: the detail's fields and
  * the list's page size. The detail is headed by the resource's noun.
  */
+/** One tab in an opt-in 3-pane workstation's right-side context pane. */
+export interface AppWorkstationContextTab {
+  readonly id: string;
+  readonly label: string;
+  readonly icon?: AppIconName;
+  readonly kind?: 'activity' | 'fields' | 'assistant';
+  readonly fields?: readonly string[];
+}
+
+/** Right-side collapsible context pane configuration for a workstation list view. */
+interface AppWorkstationContextPane {
+  readonly defaultTab?: string;
+  readonly tabs: readonly AppWorkstationContextTab[];
+}
+
+/** Opt-in 3-pane workstation options layered cleanly onto a split list view. */
+export interface AppWorkstationOptions {
+  /** Render a slim icon rail beside the watchlist sidebar. */
+  rail?: boolean;
+  /** Column names whose values render an inline `[AI]` provenance micro-badge in the inspector. */
+  aiFields?: readonly string[];
+  /** Show an inline `Ask AI Assistant` CTA in the inspector header (defaults to `true`). */
+  askAi?: boolean;
+  /** Optional right-aligned tabular metric column in each watchlist sidebar row. */
+  metric?: string;
+  /** Optional signed numeric delta column in each watchlist sidebar row (green/red pill). */
+  delta?: string;
+  /** Optional numeric series / CSV / JSON array column drawn as an inline mini sparkline. */
+  sparkline?: string;
+  /** Optional right-side tabbed context pane (activity, fields/notes, or assistant). */
+  contextPane?: AppWorkstationContextPane;
+}
+
 export interface AppSplitListDetail {
   kind: 'split';
   /** The picked record's fields, in order: columns or label paths. Absent, its fields as the schema has them. */
@@ -45,6 +78,8 @@ export interface AppSplitListDetail {
   limit?: number;
   /** How a row reads in the pane beside the record: the queue's vocabulary, with an avatar. Absent, the plain grid. */
   row?: { primary: string; lines?: string[]; facts?: string[]; badge?: string; avatar?: string };
+  /** Opt-in 3-pane workstation configuration authored via the `workstation: { ... }` block on `listView()`. */
+  workstation?: AppWorkstationOptions;
 }
 
 /*

@@ -136,6 +136,7 @@ export const LIST_VIEW_KEYS = [
   'presentation',
   'board',
   'split',
+  'workstation',
   'empty',
   'link',
   'tabs',
@@ -613,16 +614,16 @@ function viewKind(value: Record<string, unknown>, at: string): ParsedView['kind'
    the two cannot be written together; the rest draw through `presentation`, written with their helpers. Both parse to
    the one `presentation` the rest of the platform reads. */
 function listPresentation(v: Record<string, unknown>, at: string): AppListPresentation | undefined {
-  const keyed = (['board', 'split'] as const).filter((key) => v[key] !== undefined);
+  const keyed = (['board', 'split', 'workstation'] as const).filter((key) => v[key] !== undefined);
   const kind = isRecord(v.presentation) ? v.presentation.kind : undefined;
-  if (kind === 'board' || kind === 'split') {
+  if (kind === 'board' || kind === 'split' || kind === 'workstation') {
     throw new Error(
       `${at} has a "presentation" of kind "${kind}". A ${kind} is a key of the list view: ${kind}: { ${kind === 'board' ? "by: 'status', primary: 'name'" : "detail: ['name']"} }.`,
     );
   }
   if (keyed.length + (v.presentation === undefined ? 0 : 1) > 1) {
     throw new Error(
-      `${at} has ${[...keyed.map((key) => `"${key}"`), ...(v.presentation === undefined ? [] : ['"presentation"'])].join(' and ')}. A list draws its rows one way: a board, a split or a presentation.`,
+      `${at} has ${[...keyed.map((key) => `"${key}"`), ...(v.presentation === undefined ? [] : ['"presentation"'])].join(' and ')}. A list draws its rows one way: a board, a split, a workstation or a presentation.`,
     );
   }
   if (keyed.length === 0) return v.presentation === undefined ? undefined : parsePresentation(v.presentation, at);
@@ -798,8 +799,8 @@ function parseListView(v: Record<string, unknown>, at: string, data: ParsedData)
       throw new Error(`${at} has "rowActions" and a ${presentation.kind} presentation; a row menu belongs to a grid.`);
   }
   const editable = parseEditable(v, at, table, resource, presentation);
-  if (v.density !== undefined && v.density !== 'comfortable' && v.density !== 'compact') {
-    throw new Error(`${at} has a "density" of "${String(v.density)}". Use "comfortable" or "compact".`);
+  if (v.density !== undefined && v.density !== 'comfortable' && v.density !== 'compact' && v.density !== 'workstation') {
+    throw new Error(`${at} has a "density" of "${String(v.density)}". Use "comfortable", "compact" or "workstation".`);
   }
   /* Row height and column sizing are a grid's. A split's list is drawn as
      one; the card presentations draw no grid for either to reach. */
@@ -982,7 +983,7 @@ function parseListView(v: Record<string, unknown>, at: string, data: ParsedData)
     ...(favoriteFlag(v.favorite, at) ? { favorite: true as const } : {}),
     ...(totals ? { totals } : {}),
     ...(group ? { group } : {}),
-    ...(v.density === undefined ? {} : { density: v.density as 'comfortable' | 'compact' }),
+    ...(v.density === undefined ? {} : { density: v.density as 'comfortable' | 'compact' | 'workstation' }),
     ...(v.rowActions === true ? { rowActions: true as const } : {}),
     ...(editable ? { editable } : {}),
     ...(openTarget === undefined ? {} : { open: openTarget }),

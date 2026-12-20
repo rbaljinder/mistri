@@ -153,7 +153,7 @@ interface TableRoomProps {
   totals?: Record<string, unknown>;
   /** The rows' groups (a list view's `group`): read in the group's order, each run under its head (useGridGroups.ts). */
   group?: GridGroup;
-  density?: 'comfortable' | 'compact';
+  density?: 'comfortable' | 'compact' | 'workstation';
   /** A ⋯ menu at the end of each row with the record's own actions. */
   rowActions?: boolean;
   /** The view's `editable`: cells edited in place and the selection's "Set field…". */
@@ -442,7 +442,7 @@ function Rows({
   referenceLabels?: Record<string, string>;
   totals?: Record<string, unknown>;
   group?: GridGroup;
-  density?: 'comfortable' | 'compact';
+  density?: 'comfortable' | 'compact' | 'workstation';
   rowActions?: boolean;
   editable?: true | string[];
   inCrumbs?: boolean;

@@ -1889,7 +1889,7 @@ test('a list view takes totals over its own numeric columns and a density, and r
       () => parseAppConfig({ ...base, views: { orders: { kind: 'list', from: 'work_order', ...view } }, home: 'orders' }, WHERE),
       message,
     );
-  refused({ density: 'tight' }, /"density" of "tight". Use "comfortable" or "compact"/);
+  refused({ density: 'tight' }, /"density" of "tight"\. Use "comfortable", "compact" or "workstation"/);
   refused({ totals: [] }, /"totals" that are not a list of the resource's own numeric columns/);
   refused({ totals: ['account.amount'] }, /"totals" that are not a list of the resource's own numeric columns/);
   refused({ totals: ['hours', 'hours'] }, /"totals" that name one column twice/);

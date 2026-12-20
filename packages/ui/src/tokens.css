@@ -203,6 +203,13 @@
 
 :root[data-density='comfortable'], :host([data-density='comfortable']) { --row-h: calc(40px / var(--density-zoom, 1)); }
 :root[data-density='spacious'], :host([data-density='spacious']) { --row-h: calc(44px / var(--density-zoom, 1)); }
+:root[data-density='workstation'], :host([data-density='workstation']) {
+  --row-h: 36px;
+  --workstation-head-h: 55px;
+  --workstation-rail-w: 48px;
+  --workstation-sidebar-w: 304px;
+  --workstation-context-w: 320px;
+}
 @media (pointer: coarse) {
   :root, :root[data-density], :host, :host([data-density]) { --row-h: calc(44px / var(--density-zoom, 1)); }
 }
