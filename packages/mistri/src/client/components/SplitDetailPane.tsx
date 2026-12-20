@@ -38,7 +38,19 @@ type SplitRow = RowEntry & { view?: string };
    is fenced by its owner (recordSurface.ts). */
 const noProbe = () => {};
 
-export function SplitDetailPane({ entry, show, onClose }: { entry: SplitRow; show?: readonly string[]; onClose: () => void }) {
+export function SplitDetailPane({
+  entry,
+  show,
+  onClose,
+  onRecord,
+  recordColumns,
+}: {
+  entry: SplitRow;
+  show?: readonly string[];
+  onClose: () => void;
+  onRecord?: (row: Record<string, unknown>) => void;
+  recordColumns?: readonly string[];
+}) {
   const owner = useMemo(() => captureRecordSurfaceOwner(() => currentEntry() === entry), [entry]);
   const [pageId, setPageId] = useState<string>();
   const [failed, setFailed] = useState(false);
@@ -108,6 +120,8 @@ export function SplitDetailPane({ entry, show, onClose }: { entry: SplitRow; sho
             setPendingProbe={noProbe}
             onName={named}
             onSettled={settle}
+            onRecord={onRecord}
+            recordColumns={recordColumns}
             sections={sections}
           />
         ) : (

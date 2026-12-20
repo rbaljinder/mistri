@@ -93,8 +93,16 @@ export const RECORD_REFRESH_FAILED = say('couldNotRefreshThisRecord');
 /** Explicit non-route entry point. Never parses a URL, resolves a cold root or
  * falls back to the current route's entry. The host supplies label/tab changes
  * and consumes content only while this surface remains current. */
-export function useRecordSurface({ owner, entry }: { owner: RecordSurfaceOwner; entry: RecordSurfaceEntry }) {
-  const surface = usePageSurface(owner, entry, { explicitRoot: true });
+export function useRecordSurface({
+  owner,
+  entry,
+  extraColumns,
+}: {
+  owner: RecordSurfaceOwner;
+  entry: RecordSurfaceEntry;
+  extraColumns?: readonly string[];
+}) {
+  const surface = usePageSurface(owner, entry, { explicitRoot: true, extraColumns });
   let result: RecordSurfaceState;
   if (!surface.isCurrent()) result = { status: 'retired' };
   else if (surface.definition.isError && !surface.page) result = { status: 'error', message: surface.definition.error.message };
@@ -113,7 +121,11 @@ export function useRecordSurface({ owner, entry }: { owner: RecordSurfaceOwner; 
 
 /** Shared pipeline also used by PageRoom before its routed wrapper has resolved
  * a cold URL or chosen a root. Only that wrapper may mutate the routed entry. */
-export function usePageSurface(owner: RecordSurfaceOwner, entry: PageEntry, options: { explicitRoot?: boolean } = {}) {
+export function usePageSurface(
+  owner: RecordSurfaceOwner,
+  entry: PageEntry,
+  options: { explicitRoot?: boolean; extraColumns?: readonly string[] } = {},
+) {
   useSyncExternalStore(subscribeSessionIdentity, sessionIdentity, sessionIdentity);
   useWalk();
   const keyText = JSON.stringify(entry.key);
@@ -213,13 +225,17 @@ export function usePageSurface(owner: RecordSurfaceOwner, entry: PageEntry, opti
     // The record on screen: a tab coming back re-reads it, however recent.
     meta: FOCUS_ALWAYS,
   });
+  const extraColumnsKey = options.extraColumns?.length ? [...new Set(options.extraColumns)].join(',') : '';
   const probe = useQuery<{ row: Record<string, unknown> | null; unreachable?: boolean }>({
-    queryKey: ['page-root', owner.connection, readPageId, keyText, owner.queryScope],
+    queryKey: ['page-root', owner.connection, readPageId, keyText, owner.queryScope, extraColumnsKey],
     queryFn: () =>
       target.read(async () => {
         try {
           const namePath = labelPath(readBase!) as string | undefined;
           const pk = primaryKey(readBase!) as string[];
+          const known = new Set((readBase!.columns ?? []).map((col) => col.name));
+          const extra = (options.extraColumns ?? []).filter((col) => known.has(col));
+          const cols = [...new Set([...pk, ...(namePath ? [namePath] : []), ...extra])];
           const reply = await api('/api/view/run', {
             ...ownedBy(owner.connection),
             count: 'none',
@@ -227,7 +243,7 @@ export function usePageSurface(owner: RecordSurfaceOwner, entry: PageEntry, opti
               id: `page:${readPageId!}:root`,
               name: readBase!.name,
               base: readBase!.id,
-              columns: [...pk, ...(namePath ? [namePath] : [])].map((path) => ({ path })),
+              columns: cols.map((path) => ({ path })),
               filter: pathEqualityFilter(Object.fromEntries(pk.map((column) => [column, target.key![column]]))),
               limit: 1,
             },

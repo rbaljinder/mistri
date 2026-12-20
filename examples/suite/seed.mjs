@@ -95,7 +95,7 @@ export function seedSuite(dbPath) {
       'draft',
       'Elena Gomez',
       '2026-12-20',
-      '<h1>Kickoff Checklist</h1><p>Import workspace templates, connect identity providers, and verify team permissions.</p><h2>First 30 Days</h2><p>Run weekly executive reviews directly from the live Board Deck.</p><h2>Success Metrics</h2><p>Measure time-to-first-workspace, active editors, and weekly review adoption.</p>',
+      '<p>Standard enterprise rollout guide covering identity setup, workspace templates, and live executive review cadence for every new design partner.</p><h2>Kickoff Checklist</h2><ul><li>Import workspace templates and seed baseline KPI definitions from the customer warehouse.</li><li>Connect Okta or Azure AD SAML SSO and verify row-level role grants before inviting reviewers.</li><li>Pin the live Q4 Board Deck and Budget Sheet to the executive home rail.</li></ul><h2>First 30 Days</h2><p>Run weekly operating reviews directly inside the live Board Deck so leadership inspects live figures instead of static slide exports. Capture follow-up action items in the shared Triage Inbox with explicit SLA owners.</p><h2>Success Metrics</h2><p>Track time-to-first-workspace under 48 hours, weekly active editors above 75%, and zero manual CSV exports during month-end close.</p>',
     );
 
     const insertSlide = db.prepare(
@@ -147,7 +147,7 @@ export function seedSuite(dbPath) {
       'urgent',
       'open',
       'Devon Patel',
-      'Hi team, we are rotating our Okta SAML signing certificate this Friday at 18:00 UTC. Please confirm dual-certificate staging is enabled for our EMEA workspace.',
+      'Hi team, we are rotating our Okta SAML signing certificate this Friday at 18:00 UTC. Please confirm dual-certificate staging is enabled for our EMEA workspace so our analysts experience zero login interruption.',
     );
     insertThread.run(
       'Exporting Q4 financial model to board deck',
@@ -158,7 +158,7 @@ export function seedSuite(dbPath) {
       'high',
       'open',
       'Maya Lin',
-      'We moved our quarterly model into the Sheet view and want the live ARR, NRR, and Gross Margin columns to populate our board deck automatically.',
+      "We moved our quarterly model into the Sheet view and want the live ARR, NRR, and Gross Margin columns to populate our board deck automatically ahead of Thursday's board packet freeze.",
     );
     insertThread.run(
       'Role permissions for external legal reviewers',
@@ -169,7 +169,7 @@ export function seedSuite(dbPath) {
       'normal',
       'waiting',
       'Elena Gomez',
-      'External counsel needs read-only access to selected documents without viewing internal finance sheets.',
+      'Hi Elena — our external counsel team is joining next week for Q4 diligence. They need read-only access to the Architecture RFC and Security folders with inline commenting enabled, while keeping the internal Budget Sheet and Valuation tables completely hidden from their role.',
     );
 
     const insertBudget = db.prepare(

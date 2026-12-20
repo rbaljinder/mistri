@@ -15,4 +15,12 @@ export const say = defineMessages({
   showContext: 'Show context pane',
   contextTabs: 'Context tabs',
   aiGenerated: 'AI',
+  trendHeading: 'Price performance',
+  detailsHeading: 'Key details',
+  aiSynthesisHeading: 'AI synthesis',
+  range1w: '1W',
+  range1m: '1M',
+  range3m: '3M',
+  range1y: '1Y',
+  rangeGroup: 'Chart timeframe',
 });

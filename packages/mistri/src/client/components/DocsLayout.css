@@ -38,6 +38,33 @@
     display: none;
   }
 
+  .docs-canvas {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    max-width: 48rem;
+    margin-inline: auto;
+  }
+
+  .docs-page-title {
+    margin: 0;
+    font-size: var(--text-xl);
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    line-height: 1.2;
+    color: var(--ink);
+  }
+
+  .docs-host .pane-body .page-section,
+  .docs-host .pane-body .page-fields {
+    padding: 0;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
   .docs-host .pane-body .page-field-grid {
     --page-field-columns: minmax(0, 1fr);
     grid-template-columns: minmax(0, 1fr);
@@ -46,11 +73,21 @@
     background: transparent;
   }
 
+  .docs-host .pane-body .page-field {
+    border: 0;
+    padding: 0;
+    background: transparent;
+  }
+
+  .docs-host .pane-body .page-field > dt {
+    display: none;
+  }
+
   .docs-host .pane-body .page-field > dd {
     font-family: var(--sans);
     font-size: var(--text-base);
     font-weight: 400;
-    line-height: 1.65;
+    line-height: 1.7;
     letter-spacing: 0;
     word-break: normal;
     overflow-wrap: break-word;

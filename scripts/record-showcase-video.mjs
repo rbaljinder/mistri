@@ -79,7 +79,7 @@ const INTRO_HTML = `<!doctype html>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
     width: 1600px; height: 900px; overflow: hidden;
-    background: #FBF9F5; color: #1C1917;
+    background: #F7F7F5; color: #111827;
     font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
     display: grid; grid-template-columns: 500px 1fr; padding: 52px 64px; gap: 48px;
     align-items: center;
@@ -87,51 +87,51 @@ const INTRO_HTML = `<!doctype html>
   .eyebrow {
     display: inline-flex; align-items: center; gap: 8px;
     font-size: 13px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
-    color: #C2410C; background: #FFF7ED; border: 1px solid #FDBA74;
+    color: #3B4CCA; background: #EEF0FD; border: 1px solid #C7CEF7;
     padding: 6px 12px; border-radius: 999px; margin-bottom: 22px;
   }
   h1 {
     font-size: 50px; line-height: 1.06; letter-spacing: -0.03em; font-weight: 800;
-    color: #18181B; margin-bottom: 18px;
+    color: #111827; margin-bottom: 18px;
   }
-  h1 span { color: #C2410C; }
+  h1 span { color: #3B4CCA; }
   p.lead {
-    font-size: 19px; line-height: 1.5; color: #57534E; margin-bottom: 28px;
+    font-size: 19px; line-height: 1.5; color: #4B5563; margin-bottom: 28px;
   }
   .pills { display: flex; flex-wrap: wrap; gap: 10px; }
   .pill {
-    font-size: 14px; font-weight: 600; color: #292524; background: #FFFFFF;
-    border: 1px solid #E7E5E4; padding: 8px 14px; border-radius: 8px;
+    font-size: 14px; font-weight: 600; color: #1F2937; background: #FFFFFF;
+    border: 1px solid #E5E7EB; padding: 8px 14px; border-radius: 8px;
     box-shadow: 0 1px 2px rgba(0,0,0,0.03);
   }
   .code-card {
-    background: #FFFFFF; border: 1px solid #E7E5E4; border-radius: 14px;
-    box-shadow: 0 20px 50px rgba(28, 25, 23, 0.08); overflow: hidden;
+    background: #FFFFFF; border: 1px solid #E5E7EB; border-radius: 14px;
+    box-shadow: 0 20px 50px rgba(17, 24, 39, 0.08); overflow: hidden;
   }
   .code-bar {
     display: flex; align-items: center; justify-content: space-between;
-    padding: 13px 20px; background: #F5F2EB; border-bottom: 1px solid #E7E5E4;
-    font-size: 13px; font-weight: 600; color: #57534E;
+    padding: 13px 20px; background: #F9FAFB; border-bottom: 1px solid #E5E7EB;
+    font-size: 13px; font-weight: 600; color: #4B5563;
   }
   .dots { display: flex; gap: 7px; }
-  .dot { width: 10px; height: 10px; border-radius: 50%; background: #D6D3D1; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: #D1D5DB; }
   .code-body {
     padding: 18px 20px; font-family: "JetBrains Mono", "SFMono-Regular", ui-monospace, monospace;
-    font-size: 13.5px; line-height: 1.55; color: #1C1917; white-space: pre;
+    font-size: 13.5px; line-height: 1.55; color: #111827; white-space: pre;
   }
   .line { display: block; padding: 1.5px 10px; border-radius: 5px; transition: background 0.3s ease; }
-  .line.hl { background: #FFF7ED; box-shadow: inset 3px 0 0 #C2410C; }
-  .kw { color: #B45309; font-weight: 600; }
+  .line.hl { background: #EEF0FD; box-shadow: inset 3px 0 0 #3B4CCA; }
+  .kw { color: #3B4CCA; font-weight: 600; }
   .fn { color: #0F766E; font-weight: 600; }
   .str { color: #15803D; }
-  .cm { color: #78716C; }
+  .cm { color: #6B7280; }
 </style>
 </head>
 <body>
   <div>
     <div class="eyebrow">Mistri v1.22 · Code to Live Workspace</div>
     <h1>One TypeScript file.<br/><span>Every workspace surface.</span></h1>
-    <p class="lead">Declare your shell, views, permissions, and assistant once. Mistri compiles the database queries, live UI, and MCP tools automatically.</p>
+    <p class="lead">Declare your theme, shell, views, permissions, and assistant once. Mistri compiles the database queries, live UI, and MCP tools automatically.</p>
     <div class="pills">
       <div class="pill">3-Pane Workstation</div>
       <div class="pill">Compare Matrix</div>
@@ -145,9 +145,9 @@ const INTRO_HTML = `<!doctype html>
     <div class="code-bar">
       <div class="dots"><span class="dot"></span><span class="dot"></span><span class="dot"></span></div>
       <span>app.ts · 70 lines of TypeScript</span>
-      <span>0 KB first-paint bloat</span>
+      <span>10 built-in themes · 0 KB bloat</span>
     </div>
-    <div class="code-body" id="code"><span class="line" data-g="0"><span class="kw">export default</span> <span class="fn">defineApp</span>({</span><span class="line" data-g="1">  ui: { shell: { layout: <span class="str">'rail'</span> } }, <span class="cm">// 'workstation' | 'docs' | 'inbox'</span></span><span class="line" data-g="0">  views: {</span><span class="line" data-g="2">    coverage: <span class="fn">listView</span>(<span class="str">'Coverage'</span>, <span class="str">'company'</span>, {</span><span class="line" data-g="2">      density: <span class="str">'workstation'</span>,</span><span class="line" data-g="2">      workstation: { metric: <span class="str">'price'</span>, delta: <span class="str">'change_pct'</span>,</span><span class="line" data-g="2">        sparkline: <span class="str">'price_trend'</span>, aiFields: [<span class="str">'ai_thesis'</span>] },</span><span class="line" data-g="2">    }),</span><span class="line" data-g="3">    peers: <span class="fn">listView</span>(<span class="str">'Compare Peers'</span>, <span class="str">'company'</span>, {</span><span class="line" data-g="3">      presentation: <span class="fn">compare</span>([{ label: <span class="str">'Valuation'</span>,</span><span class="line" data-g="3">        fields: [{ field: <span class="str">'price'</span>, best: <span class="str">'min'</span> }, <span class="str">'market_cap'</span>] }]),</span><span class="line" data-g="3">    }),</span><span class="line" data-g="4">    docs: <span class="fn">listView</span>(<span class="str">'Docs'</span>, <span class="str">'doc'</span>, {</span><span class="line" data-g="4">      docs: { parent: <span class="str">'parent_id'</span>, body: <span class="str">'body'</span>,</span><span class="line" data-g="4">        drawer: [<span class="str">'outline'</span>, <span class="str">'comments'</span>, <span class="str">'assistant'</span>] },</span><span class="line" data-g="4">    }),</span><span class="line" data-g="5">    slides: <span class="fn">listView</span>(<span class="str">'Board Deck'</span>, <span class="str">'slide'</span>, {</span><span class="line" data-g="5">      presentation: <span class="fn">deck</span>(<span class="str">'heading'</span>, {</span><span class="line" data-g="5">        metrics: [<span class="str">'arr'</span>, <span class="str">'nrr'</span>, <span class="str">'gross_margin'</span>], notes: <span class="str">'notes'</span> }),</span><span class="line" data-g="5">    }),</span><span class="line" data-g="6">    inbox: <span class="fn">listView</span>(<span class="str">'Inbox'</span>, <span class="str">'thread'</span>, {</span><span class="line" data-g="6">      inbox: { sender: <span class="str">'sender'</span>, preview: <span class="str">'preview'</span>,</span><span class="line" data-g="6">        unread: <span class="str">'unread'</span>, sla: <span class="str">'sla'</span>, priority: <span class="str">'priority'</span> },</span><span class="line" data-g="6">    }),</span><span class="line" data-g="0">  },</span><span class="line" data-g="0">});</span></div>
+    <div class="code-body" id="code"><span class="line" data-g="0"><span class="kw">export default</span> <span class="fn">defineApp</span>({</span><span class="line" data-g="1">  ui: { theme: { preset: <span class="str">'porcelain'</span> }, shell: { layout: <span class="str">'rail'</span> } },</span><span class="line" data-g="0">  views: {</span><span class="line" data-g="2">    coverage: <span class="fn">listView</span>(<span class="str">'Coverage'</span>, <span class="str">'company'</span>, {</span><span class="line" data-g="2">      density: <span class="str">'workstation'</span>,</span><span class="line" data-g="2">      workstation: { metric: <span class="str">'price'</span>, delta: <span class="str">'change_pct'</span>,</span><span class="line" data-g="2">        sparkline: <span class="str">'price_trend'</span>, aiFields: [<span class="str">'ai_thesis'</span>] },</span><span class="line" data-g="2">    }),</span><span class="line" data-g="3">    peers: <span class="fn">listView</span>(<span class="str">'Compare Peers'</span>, <span class="str">'company'</span>, {</span><span class="line" data-g="3">      presentation: <span class="fn">compare</span>([{ label: <span class="str">'Valuation'</span>,</span><span class="line" data-g="3">        fields: [{ field: <span class="str">'price'</span>, best: <span class="str">'min'</span> }, <span class="str">'market_cap'</span>] }]),</span><span class="line" data-g="3">    }),</span><span class="line" data-g="4">    docs: <span class="fn">listView</span>(<span class="str">'Docs'</span>, <span class="str">'doc'</span>, {</span><span class="line" data-g="4">      docs: { parent: <span class="str">'parent_id'</span>, body: <span class="str">'body'</span>,</span><span class="line" data-g="4">        drawer: [<span class="str">'outline'</span>, <span class="str">'comments'</span>, <span class="str">'assistant'</span>] },</span><span class="line" data-g="4">    }),</span><span class="line" data-g="5">    slides: <span class="fn">listView</span>(<span class="str">'Board Deck'</span>, <span class="str">'slide'</span>, {</span><span class="line" data-g="5">      presentation: <span class="fn">deck</span>(<span class="str">'heading'</span>, {</span><span class="line" data-g="5">        metrics: [<span class="str">'arr'</span>, <span class="str">'nrr'</span>, <span class="str">'gross_margin'</span>], notes: <span class="str">'notes'</span> }),</span><span class="line" data-g="5">    }),</span><span class="line" data-g="6">    inbox: <span class="fn">listView</span>(<span class="str">'Inbox'</span>, <span class="str">'thread'</span>, {</span><span class="line" data-g="6">      inbox: { sender: <span class="str">'sender'</span>, preview: <span class="str">'preview'</span>,</span><span class="line" data-g="6">        unread: <span class="str">'unread'</span>, sla: <span class="str">'sla'</span>, priority: <span class="str">'priority'</span> },</span><span class="line" data-g="6">    }),</span><span class="line" data-g="0">  },</span><span class="line" data-g="0">});</span></div>
   </div>
 </body>
 </html>`;
@@ -160,41 +160,41 @@ const OUTRO_HTML = `<!doctype html>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
     width: 1600px; height: 900px; overflow: hidden;
-    background: #FBF9F5; color: #1C1917;
+    background: #F7F7F5; color: #111827;
     font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
     display: flex; flex-direction: column; align-items: center; justify-content: center;
     text-align: center; padding: 64px;
   }
   .badge {
     font-size: 14px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
-    color: #C2410C; background: #FFF7ED; border: 1px solid #FDBA74;
+    color: #3B4CCA; background: #EEF0FD; border: 1px solid #C7CEF7;
     padding: 8px 16px; border-radius: 999px; margin-bottom: 28px;
   }
   h1 {
     font-size: 62px; line-height: 1.06; letter-spacing: -0.03em; font-weight: 800;
-    color: #18181B; max-width: 1020px; margin-bottom: 22px;
+    color: #111827; max-width: 1020px; margin-bottom: 22px;
   }
-  h1 span { color: #C2410C; }
+  h1 span { color: #3B4CCA; }
   p {
-    font-size: 23px; line-height: 1.5; color: #57534E; max-width: 820px; margin-bottom: 40px;
+    font-size: 23px; line-height: 1.5; color: #4B5563; max-width: 820px; margin-bottom: 40px;
   }
   .cmd {
     font-family: "JetBrains Mono", "SFMono-Regular", ui-monospace, monospace;
-    font-size: 24px; font-weight: 600; color: #18181B;
-    background: #FFFFFF; border: 1px solid #D6D3D1; border-radius: 12px;
-    padding: 18px 34px; box-shadow: 0 10px 30px rgba(28, 25, 23, 0.07);
+    font-size: 24px; font-weight: 600; color: #111827;
+    background: #FFFFFF; border: 1px solid #E5E7EB; border-radius: 12px;
+    padding: 18px 34px; box-shadow: 0 10px 30px rgba(17, 24, 39, 0.07);
     margin-bottom: 28px;
   }
-  .cmd span { color: #C2410C; }
+  .cmd span { color: #3B4CCA; }
   .meta {
-    display: flex; gap: 28px; font-size: 16px; font-weight: 600; color: #57534E;
+    display: flex; gap: 28px; font-size: 16px; font-weight: 600; color: #4B5563;
   }
 </style>
 </head>
 <body>
-  <div class="badge">Mistri v1.22.0 · Open Source</div>
+  <div class="badge">Mistri v1.22.1 · Open Source</div>
   <h1>Apps &amp; workspaces <span>AI agents can safely operate.</span></h1>
-  <p>System/light-first UI, transactional commands, row-level RBAC, live sync, and native MCP — generated from one TypeScript file.</p>
+  <p>System/light-first UI, 10 built-in themes, transactional commands, row-level RBAC, live sync, and native MCP — generated from one TypeScript file.</p>
   <div class="cmd"><span>$</span> npm create mistri &nbsp;&nbsp;·&nbsp;&nbsp; mistriwork.dev</div>
   <div class="meta">
     <span>PostgreSQL · SQLite · MySQL · DuckDB · ClickHouse</span>
@@ -337,24 +337,32 @@ try {
           await allTab.first().click();
           await page.waitForTimeout(200);
         }
-        await page.locator('.ws-watchlist-btn').first().click();
-        await page.waitForSelector('.ws-shell', { timeout: 15_000 });
+        await page.getByText('Meridian Silicon').first().click();
+        await page.waitForSelector('.ws-hero', { timeout: 15_000 });
+        await page.waitForTimeout(300);
         await setChapterBadge(
           page,
           '01 / 06',
           '3-Pane Workstation · ui.shell.layout: "workstation"',
-          '56px rail · sparklines · [AI] provenance · tabbed drawer',
+          'Smooth spline chart · 4-up KPIs · [AI] synthesis · tabbed drawer',
         );
       },
       async (page) => {
-        await page.waitForTimeout(2200);
-        const rows = page.locator('.ws-watchlist-btn');
-        if ((await rows.count()) >= 5) {
-          await rows.nth(1).click();
-          await page.waitForTimeout(1800);
-          await rows.nth(4).click();
-          await page.waitForTimeout(1800);
+        await page.waitForTimeout(1900);
+        const pill3m = page.getByRole('button', { name: '3M', exact: true });
+        if ((await pill3m.count()) > 0) {
+          await pill3m.first().click();
+          await page.waitForTimeout(950);
+          await page.getByRole('button', { name: '1Y', exact: true }).first().click();
+          await page.waitForTimeout(850);
         }
+        const aurora = page.getByText('Aurora Grid Systems').first();
+        if ((await aurora.count()) > 0) {
+          await aurora.click();
+          await page.waitForTimeout(1500);
+        }
+        await page.getByText('Meridian Silicon').first().click();
+        await page.waitForTimeout(900);
         await page.emulateMedia({ colorScheme: 'dark' });
         await page.evaluate(() => globalThis.document.documentElement.setAttribute('data-theme', 'dark'));
         await setChapterBadge(
