@@ -1306,4 +1306,99 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+
+  /* ==========================================================================
+   * Sub-agent DAG & Patch Review Bar (`<AgentDagView>`, `<PatchReviewBar>`)
+   * ======================================================================== */
+  .aui-dag,
+  .aui-patch-review {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: var(--ink);
+    container-type: inline-size;
+  }
+  .aui-dag-head,
+  .aui-patch-review-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+  .aui-dag-summary,
+  .aui-patch-review-meta,
+  .aui-patch-review-actions,
+  .aui-dag-node-top,
+  .aui-dag-node-deps,
+  .aui-dag-node-metrics,
+  .aui-dag-node-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .aui-dag-layers,
+  .aui-patch-review-hunks {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+  .aui-dag-layer {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+  .aui-dag-layer-label {
+    font-size: var(--text-xs);
+    color: var(--ink-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .aui-dag-layer-nodes {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+    gap: var(--space-2);
+  }
+  .aui-dag-node,
+  .aui-patch-review-hunk,
+  .aui-patch-review-approval {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--raised);
+  }
+  .aui-dag-node[data-selected='true'] {
+    border-color: var(--accent);
+  }
+  .aui-dag-node-title {
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .aui-dag-node-summary,
+  .aui-dag-node-metrics {
+    margin: 0;
+    font-size: var(--text-xs);
+    color: var(--ink-muted);
+  }
+  .aui-patch-review-hunk {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .aui-patch-review-hunk-info {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+  }
 }

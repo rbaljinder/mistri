@@ -6839,6 +6839,7 @@
       "public": [
         "entry @mistriwork/agent-ui",
         "entry @mistriwork/agent-ui/activity",
+        "entry @mistriwork/agent-ui/agent-dag",
         "entry @mistriwork/agent-ui/budget-meter",
         "entry @mistriwork/agent-ui/composer",
         "entry @mistriwork/agent-ui/context-picker",

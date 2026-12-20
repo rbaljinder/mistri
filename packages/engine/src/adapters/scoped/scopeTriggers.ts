@@ -42,19 +42,31 @@ export interface EffectRef {
  */
 export type EffectTerm = EffectRef | { readonly literal: string | number | null } | { readonly expression: true };
 
+/** Bounded read-side invariant metadata for `EXISTS (...)` or aggregate `SELECT` trigger checks. */
+interface TriggerReadScan {
+  readonly aggregate: 'exists' | 'count' | 'sum' | 'min' | 'max' | 'avg';
+  /** Column aggregated (absent for `EXISTS` or `COUNT(*)`). */
+  readonly column?: string;
+  /** Additional columns of the scanned table referenced in bounded range/comparison predicates. */
+  readonly predicateColumns?: readonly string[];
+}
+
 /**
  * One thing a trigger does beyond checking its own row, in the keyed-effect grammar (docs/trigger-effects.md): it
- * writes, inserts or deletes one row of a table it names by a key equal to columns of NEW or OLD, or reads one
- * column of such a row in a condition. `table` is the name the body gives it (PostgreSQL `schema.name`), until the
+ * writes, inserts or deletes one row of a table it names by a key equal to columns of NEW or OLD, reads one
+ * column of such a row in a condition, or evaluates a bounded read-side invariant (`EXISTS` / aggregate) keyed
+ * by columns of NEW or OLD. `table` is the name the body gives it (PostgreSQL `schema.name`), until the
  * catalog resolves it to a table id (triggerEffects.ts).
  */
 export interface TriggerEffect {
   readonly kind: 'update' | 'insert' | 'delete' | 'read';
   readonly table: string;
-  /** update, delete and read: the row it reaches, each key column equal to a column of NEW or OLD. */
+  /** update, delete and read: the row or key slice it reaches, each key column equal to a column of NEW or OLD. */
   readonly key?: Readonly<Record<string, EffectRef>>;
-  /** update: the columns it sets; insert: the columns it gives; read: the column it reads (a null literal). */
+  /** update: the columns it sets; insert: the columns it gives; read: the column(s) it reads (a null literal). */
   readonly values?: Readonly<Record<string, EffectTerm>>;
+  /** Present for bounded read-before-write invariants (`EXISTS` / `COUNT` / `SUM` / `MIN` / `MAX` / `AVG`). */
+  readonly scan?: TriggerReadScan;
 }
 
 /**

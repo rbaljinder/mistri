@@ -12,6 +12,7 @@ import type {
   PermissionMode,
 } from '@mistriwork/mistri/agents';
 import { createAcpClient } from './client.js';
+import type { AcpSessionReplayBundle, AcpSessionStore, ForkAcpSessionOptions } from './sessionStore.js';
 import type { AcpClient, AcpClientOptions, AcpMcpServerSpec, AcpSessionInfo } from './types.js';
 
 export interface AcpAgentRuntimeOptions extends Omit<AcpClientOptions, 'principal' | 'permissions' | 'sandbox'> {
@@ -25,6 +26,10 @@ export interface AcpAgentRuntimeOptions extends Omit<AcpClientOptions, 'principa
   readonly sessionMeta?: Readonly<Record<string, unknown>>;
   /** Optional authentication method id invoked automatically after `initialize` if listed. */
   readonly authMethodId?: string;
+  /** Optional persistent session store (SQLite, PostgreSQL, or memory) for cross-restart resume and turn forking. */
+  readonly sessionStore?: AcpSessionStore;
+  /** Optional display title used when persisting a newly created ACP session. */
+  readonly sessionTitle?: string;
 }
 
 export interface AcpAgentRuntime extends ExternalAgentRuntime {
@@ -32,6 +37,10 @@ export interface AcpAgentRuntime extends ExternalAgentRuntime {
   getClient(): AcpClient | undefined;
   /** Active ACP session info once created or loaded. */
   getSession(): AcpSessionInfo | undefined;
+  /** Configured persistent ACP session store, if any. */
+  getSessionStore(): AcpSessionStore | undefined;
+  /** Fork a persisted session from a historical turn index (requires `sessionStore`). */
+  forkSession(sourceSessionId: string, options?: ForkAcpSessionOptions): Promise<AcpSessionReplayBundle>;
 }
 
 function readNumeric(record: Record<string, unknown>, ...keys: string[]): number {
@@ -144,9 +153,28 @@ export function createAcpAgentRuntime(options: AcpAgentRuntimeOptions): AcpAgent
     kind: 'acp',
     getClient: () => client,
     getSession: () => session,
+    getSessionStore: () => options.sessionStore,
+    async forkSession(sourceSessionId: string, forkOpts?: ForkAcpSessionOptions): Promise<AcpSessionReplayBundle> {
+      if (!options.sessionStore) {
+        throw new Error('Cannot fork ACP session without a configured sessionStore.');
+      }
+      return options.sessionStore.forkSession(sourceSessionId, forkOpts);
+    },
     async prompt(userText: string, turnOpts: ExternalAgentTurnOptions): Promise<AgentTurnResult> {
       const acp = await ensureClient(turnOpts);
       const sess = await ensureSession(acp, turnOpts);
+      const startedAt = new Date().toISOString();
+      if (options.sessionStore) {
+        await options.sessionStore.saveSession({
+          id: sess.sessionId,
+          title: options.sessionTitle ?? `${options.id} session`,
+          agentId: options.id,
+          cwd: turnOpts.cwd ?? options.defaultCwd ?? options.cwd,
+          status: 'active',
+          tenantId: turnOpts.principal?.tenantId,
+          actorId: turnOpts.principal?.accountId,
+        });
+      }
       if (turnOpts.mode) {
         await acp.setMode(sess.sessionId, turnOpts.mode, turnOpts.signal).catch(() => {});
       }
@@ -163,6 +191,18 @@ export function createAcpAgentRuntime(options: AcpAgentRuntimeOptions): AcpAgent
       const usage = extractUsageFromMeta(res._meta);
       const totalTokens = usage.input + usage.output + usage.cacheRead + usage.cacheWrite;
       const artifacts = res.diffs.map((diff) => `diff:${diff.path}`);
+      if (options.sessionStore) {
+        await options.sessionStore.appendTurn(sess.sessionId, {
+          prompt: userText,
+          assistantText: res.text,
+          stopReason: res.stopReason,
+          toolCalls: res.toolCalls,
+          diffs: res.diffs,
+          usage: { tokensIn: usage.input, tokensOut: usage.output },
+          createdAt: startedAt,
+          completedAt: new Date().toISOString(),
+        });
+      }
       return {
         agentId: options.id,
         text: res.text,

@@ -376,6 +376,9 @@ function expression(cursor: Cursor, stop: (cursor: Cursor) => boolean, options: 
       cursor.expectOp(')');
     } else if (EXPRESSION_WORDS.has(word)) {
       continue;
+    } else if (word === 'EXISTS' && options.effects && cursor.op() === '(') {
+      cursor.at += 1;
+      options.effects.push(boundedExistsRead(cursor));
     } else if (word === 'WHERE' && options.where && !parens.length && !cases && !sawWhere) {
       sawWhere = true;
     } else if (cursor.op() === '(' && PURE.has(word)) {
@@ -445,9 +448,148 @@ function effectTable(cursor: Cursor): string {
   return table;
 }
 
-/** `SELECT <column> FROM <table> WHERE <key> = NEW.<column> …)`, its opening parenthesis already taken. */
+const SCAN_AGGREGATES = new Set(['COUNT', 'SUM', 'MIN', 'MAX', 'AVG']);
+
+/** Parse a bounded scan WHERE clause: top-level AND conjuncts with >=1 `<col> = NEW|OLD.<col>` key equality plus optional pure predicates. */
+function scanWhere(cursor: Cursor, table: string): { key: Record<string, EffectRef>; predicateColumns: string[] } {
+  const key: Record<string, EffectRef> = {};
+  const predicateColumns = new Set<string>();
+  const tryKeyEquality = (): boolean => {
+    const save = cursor.at;
+    try {
+      const side = (): string | EffectRef => {
+        const word = cursor.word();
+        if (word === 'NEW' || word === 'OLD') {
+          cursor.at += 1;
+          cursor.expectOp('.');
+          return { row: word === 'NEW' ? 'new' : 'old', column: cursor.name() };
+        }
+        const first = cursor.name();
+        if (cursor.op() !== '.') return first;
+        if (first.toLowerCase() !== table.toLowerCase()) fail();
+        cursor.at += 1;
+        return cursor.name();
+      };
+      const left = side();
+      if (cursor.op() !== '=' && cursor.op() !== '==') fail();
+      cursor.at += 1;
+      const right = side();
+      if (cursor.op() !== ')' && cursor.word() !== 'AND') fail();
+      const col = typeof left === 'string' ? left : typeof right === 'string' ? right : fail();
+      const ref = typeof left === 'string' ? right : left;
+      if (typeof ref === 'string') fail();
+      if (Object.keys(key).some((known) => known.toLowerCase() === col.toLowerCase())) fail();
+      key[col] = ref as EffectRef;
+      return true;
+    } catch {
+      cursor.at = save;
+      return false;
+    }
+  };
+  for (;;) {
+    if (!tryKeyEquality()) {
+      const own = new Set<string>();
+      expression(cursor, (at) => at.op() === ')' || at.word() === 'AND', { own });
+      for (const col of own) predicateColumns.add(col);
+    }
+    if (cursor.op() === ')') break;
+    cursor.expectWord('AND');
+  }
+  if (Object.keys(key).length === 0) fail();
+  return { key, predicateColumns: [...predicateColumns] };
+}
+
+/** `SELECT 1 FROM <table> WHERE <key = NEW.<col> [AND pure predicates]>)`, after `EXISTS (`. */
+function boundedExistsRead(cursor: Cursor): TriggerEffect {
+  cursor.expectWord('SELECT');
+  if (cursor.op() === '*') {
+    cursor.at += 1;
+  } else {
+    const tok = cursor.take();
+    if (tok.kind !== 'literal' && tok.kind !== 'word' && tok.kind !== 'id') fail(tok);
+  }
+  cursor.expectWord('FROM');
+  const table = effectTable(cursor);
+  cursor.expectWord('WHERE');
+  const { key, predicateColumns } = scanWhere(cursor, table);
+  cursor.expectOp(')');
+  return {
+    kind: 'read',
+    table,
+    key,
+    scan: {
+      aggregate: 'exists',
+      ...(predicateColumns.length ? { predicateColumns } : {}),
+    },
+  };
+}
+
+/** `SELECT <column>|<agg> FROM <table> WHERE ... )`, its opening parenthesis already taken. */
 function keyedRead(cursor: Cursor): TriggerEffect {
   cursor.expectWord('SELECT');
+  let wrappedCoalesce = false;
+  if (cursor.word() === 'COALESCE' || cursor.word() === 'IFNULL') {
+    const save = cursor.at;
+    cursor.at += 1;
+    if (cursor.op() === '(') {
+      cursor.at += 1;
+      if (SCAN_AGGREGATES.has(cursor.word() ?? '')) {
+        wrappedCoalesce = true;
+      } else {
+        cursor.at = save;
+      }
+    } else {
+      cursor.at = save;
+    }
+  }
+  const maybeAgg = cursor.word();
+  if (
+    maybeAgg &&
+    SCAN_AGGREGATES.has(maybeAgg) &&
+    cursor.tokens[cursor.at + 1]?.kind === 'op' &&
+    cursor.tokens[cursor.at + 1]?.text === '('
+  ) {
+    const aggName = maybeAgg.toLowerCase() as 'count' | 'sum' | 'min' | 'max' | 'avg';
+    cursor.at += 2; // consume AGG and '('
+    let aggCol: string | undefined;
+    let aggQualifier: string | undefined;
+    if (aggName === 'count' && cursor.op() === '*') {
+      cursor.at += 1;
+    } else {
+      const first = cursor.name();
+      if (cursor.op() === '.') {
+        cursor.at += 1;
+        aggQualifier = first;
+        aggCol = cursor.name();
+      } else {
+        aggCol = first;
+      }
+    }
+    cursor.expectOp(')');
+    if (wrappedCoalesce) {
+      cursor.expectOp(',');
+      const fallback = cursor.take();
+      if (fallback.kind !== 'literal' && fallback.kind !== 'string') fail(fallback);
+      cursor.expectOp(')');
+    }
+    cursor.expectWord('FROM');
+    const table = effectTable(cursor);
+    if (aggQualifier !== undefined && aggQualifier.toLowerCase() !== table.toLowerCase()) fail();
+    cursor.expectWord('WHERE');
+    const { key, predicateColumns } = scanWhere(cursor, table);
+    cursor.expectOp(')');
+    return {
+      kind: 'read',
+      table,
+      key,
+      ...(aggCol ? { values: { [aggCol]: { literal: null } } } : {}),
+      scan: {
+        aggregate: aggName,
+        ...(aggCol ? { column: aggCol } : {}),
+        ...(predicateColumns.length ? { predicateColumns } : {}),
+      },
+    };
+  }
   const column = cursor.name();
   let qualifier: string | undefined;
   let read = column;

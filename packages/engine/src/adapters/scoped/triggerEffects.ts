@@ -136,7 +136,7 @@ export function resolveTriggerEffects(catalog: EffectCatalog): Map<string, reado
     if (blocked) return refuse(`it ${raw.kind === 'read' ? 'reads' : 'writes'} ${JSON.stringify(raw.table)}, which has ${blocked}`);
     if (!table || table.isView || (!catalog.writable.has(table.id) && !catalog.triggered.has(table.id)))
       return refuse(`it ${raw.kind === 'read' ? 'reads' : 'writes'} ${JSON.stringify(raw.table)}, which a scoped write cannot reach`);
-    if (table.id === own.id) return refuse('it writes the table it fires on');
+    if (table.id === own.id && !(raw.kind === 'read' && raw.scan)) return refuse('it writes the table it fires on');
     if (raw.kind === 'insert' || raw.kind === 'update') {
       const conflict = catalog.conflicts?.(table);
       if (conflict)
@@ -152,7 +152,10 @@ export function resolveTriggerEffects(catalog: EffectCatalog): Map<string, reado
       key = {};
       for (const [name, value] of Object.entries(raw.key)) key[column(table, name)] = ref(value);
       const named = new Set(Object.keys(key));
-      if (!catalog.keys(table).some((columns) => columns.length > 0 && columns.every((name) => named.has(name))))
+      if (raw.kind === 'read' && raw.scan) {
+        if (named.size === 0)
+          return refuse(`its read-side invariant on ${JSON.stringify(table.name)} must bind at least one key column to NEW or OLD`);
+      } else if (!catalog.keys(table).some((columns) => columns.length > 0 && columns.every((name) => named.has(name))))
         return refuse(
           `its ${raw.kind === 'read' ? 'read of' : 'write to'} ${JSON.stringify(table.name)} is not by ${catalog.foldCase ? 'the primary key' : 'a key'} of it`,
         );
@@ -178,6 +181,8 @@ export function resolveTriggerEffects(catalog: EffectCatalog): Map<string, reado
             `its key ${said} compares ${theirs.said} with ${ours.said}: a key's two sides must have the same type and collation, or the row it finds is not the one proven`,
           );
       }
+    } else if (raw.kind === 'read' && raw.scan) {
+      return refuse(`its read-side invariant on ${JSON.stringify(table.name)} must bind at least one key column to NEW or OLD`);
     }
     /* Each row an effect reaches is told by its primary key (triggerProof.ts said: history and live sync file it
        there), whatever the effect keys it by; a key that is the primary key was judged above, in its own words. A
@@ -207,11 +212,21 @@ export function resolveTriggerEffects(catalog: EffectCatalog): Map<string, reado
           refuse(`it changes ${JSON.stringify(real)} of ${JSON.stringify(table.name)}, which another table references`);
       }
     }
+    const scan =
+      raw.kind === 'read' && raw.scan
+        ? {
+            aggregate: raw.scan.aggregate,
+            ...(raw.scan.column ? { column: column(table, raw.scan.column) } : {}),
+            ...(raw.scan.predicateColumns?.length
+              ? { predicateColumns: [...new Set(raw.scan.predicateColumns.map((col) => column(table, col)))].sort() }
+              : {}),
+          }
+        : undefined;
     if (raw.kind === 'delete' && referencedTables.has(table.id))
       refuse(
         `it deletes from ${JSON.stringify(table.name)}, which a foreign key references: whether the delete runs would say whether a row the principal cannot see references it`,
       );
-    return { kind: raw.kind, table: table.id, ...(key ? { key } : {}), ...(values ? { values } : {}) };
+    return { kind: raw.kind, table: table.id, ...(key ? { key } : {}), ...(values ? { values } : {}), ...(scan ? { scan } : {}) };
   };
 
   /* Each keyed trigger once, resolved; then depth and cycles over the graph of what each effect fires. */

@@ -17,6 +17,7 @@ import type { AssistantAttachment, AssistantAttachmentMeta } from '../../shared/
 import { estimateModelCostUsd } from '../../shared/appAssistantRouting.js';
 import type { AssistantOwner, AssistantStore, ConversationState, StoredEvent } from '../../adapters/assistant/assistantStore.js';
 import { attachmentBlocksOf } from './assistantAttachments.js';
+import type { createAssistantCostGuard } from './assistantCostBudget.js';
 import type { AssistantModel, ModelBlock, ModelMessage, ModelTool, ModelUsage } from './assistantModel.js';
 import type { ModelRefusal } from './assistantModelRefusal.js';
 import {
@@ -323,6 +324,8 @@ interface TurnContext {
   tokensPerTenantPerDay?: number;
   /** A tenant App's: optional daily USD spend ceiling across all people in one tenant (from tenant policy). */
   usdPerTenantPerDay?: number;
+  /** Optional per-tenant / per-role AI cost guard with soft-warning events and hard-stop enforcement (Epic 4.4). */
+  costGuard?: ReturnType<typeof createAssistantCostGuard>;
   /** A tenant App's: why the assistant is no longer this customer's (the switch turned off), asked before every model
    * call so a switch turned off mid-answer stops the next call, not the next conversation. */
   withdrawn?: () => Promise<string | undefined>;
@@ -350,6 +353,15 @@ async function capReached(context: TurnContext, spentThisTurn: number): Promise<
     return 'This answer reached its length limit. Ask again to continue.';
   const withdrawn = await context.withdrawn?.();
   if (withdrawn) return withdrawn;
+  if (context.costGuard) {
+    const decision = context.costGuard.check({
+      tenantId: context.owner.tenant,
+      roles: context.viewerRoles,
+      runId: context.conversation,
+    });
+    for (const warning of decision.warnings) context.emit('budget_warning', warning);
+    if (!decision.allowed) return decision.reason ?? 'AI budget ceiling reached.';
+  }
   const perTenant = context.tokensPerTenantPerDay;
   const usdPerTenant = minDefined(limits.usdPerTenantPerDay, context.usdPerTenantPerDay);
   const hasTokenCap = limits.tokensPerPersonPerDay !== undefined || limits.tokensPerDay !== undefined || perTenant !== undefined;
@@ -717,7 +729,16 @@ export async function continueTurn(context: TurnContext): Promise<ConversationSt
         },
       );
       spent += turnWeight(reply.usage);
-      await context.store.spend(context.owner, today(), total(reply.usage), costMicrosOf(context.assistant.model, reply.usage));
+      const stepCostUsd = estimateModelCostUsd(context.assistant.model, reply.usage);
+      await context.store.spend(context.owner, today(), total(reply.usage), Math.round(stepCostUsd * 1_000_000));
+      if (context.costGuard) {
+        const recorded = context.costGuard.record(
+          { tenantId: context.owner.tenant, roles: context.viewerRoles, runId: context.conversation },
+          total(reply.usage),
+          stepCostUsd,
+        );
+        for (const warning of recorded.warnings) emit('budget_warning', warning);
+      }
       const uses = reply.content.filter((block) => block.type === 'tool_use') as Array<{
         type: string;
         id: string;

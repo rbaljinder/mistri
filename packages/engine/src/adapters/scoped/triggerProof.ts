@@ -339,6 +339,68 @@ export function createTriggerProof(acceptance: TriggerAcceptance, tools: ProofTo
           `The trigger ${JSON.stringify(trigger.name)} reads a "${table.id}" row by a value only the write assigns: it cannot be proven before the write.`,
         );
       if (key) {
+        if (effect.scan) {
+          // Bounded read-before-write invariant: prove 100% of rows matching `key` are inside the principal's policy
+          // so the invariant can never leak existence or aggregates of hidden rows.
+          const direct = admitted(table, key);
+          if (direct === true) {
+            await tools.holdParent?.(table, filterOf(key));
+            return async () => {};
+          }
+          // Check whether `table`'s policy is a `via` rule whose FK column(s) are fixed by `key`, and prove the parent row is in scope.
+          const rule = tools.scope[table.id];
+          let viaProven = false;
+          if (rule && rule !== true) {
+            const filter = rule as RowScopeFilter;
+            for (const group of filter.groups) {
+              if (group.length === 0) continue;
+              let groupProven = true;
+              for (const cond of group) {
+                if (cond.via !== undefined && 'resource' in cond.via) {
+                  const fromCols = Array.isArray(cond.column) ? cond.column : [cond.column];
+                  const toCols = Array.isArray(cond.via.column) ? cond.via.column : [cond.via.column];
+                  const targetTable = cond.via.resource;
+                  if (cond.via.where?.length || fromCols.length !== toCols.length || !fromCols.every((c) => Object.hasOwn(key, c))) {
+                    groupProven = false;
+                    break;
+                  }
+                  const fk = tools.foreignKeys.find(
+                    (candidate) =>
+                      candidate.from.table === table.id &&
+                      candidate.to.table === targetTable &&
+                      candidate.from.columns.length === fromCols.length &&
+                      candidate.from.columns.every((c, idx) => c === fromCols[idx]),
+                  );
+                  if (!fk) {
+                    groupProven = false;
+                    break;
+                  }
+                  const parentTable = tableOf(targetTable);
+                  const parentKey: Row = {};
+                  for (let idx = 0; idx < fromCols.length; idx += 1) {
+                    parentKey[toCols[idx]!] = key[fromCols[idx]!];
+                  }
+                  const parentFilter = filterOf(parentKey);
+                  await tools.holdParent?.(parentTable, parentFilter);
+                  if ((await tools.guards().count(parentTable.id, parentFilter)) !== 1) {
+                    groupProven = false;
+                    break;
+                  }
+                } else if (holds(table, cond, key) !== true) {
+                  groupProven = false;
+                  break;
+                }
+              }
+              if (groupProven) {
+                viaProven = true;
+                break;
+              }
+            }
+          }
+          if (!viaProven) return tools.refuse(hidden(table, trigger, on.id));
+          await tools.holdParent?.(table, filterOf(key));
+          return async () => {};
+        }
         const filter = filterOf(key);
         await tools.holdParent?.(table, filter);
         if ((await tools.guards().count(table.id, filter)) !== 1) return tools.refuse(hidden(table, trigger, on.id));

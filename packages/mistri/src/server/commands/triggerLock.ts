@@ -59,6 +59,11 @@ export function sayEffect(effect: TriggerEffect): string {
     case 'update':
       return `writes ${values.map(([column]) => `${effect.table}.${column}`).join(', ')} where ${where}`;
     case 'read':
+      if (effect.scan) {
+        const what = effect.scan.column ? `${effect.scan.aggregate}(${effect.scan.column})` : effect.scan.aggregate;
+        const preds = effect.scan.predicateColumns?.length ? ` filtering ${effect.scan.predicateColumns.join(', ')}` : '';
+        return `reads ${what} from ${effect.table} where ${where}${preds}`;
+      }
       return `reads ${values.map(([column]) => `${effect.table}.${column}`).join(', ')} where ${where}`;
     case 'delete':
       return `deletes ${effect.table} where ${where}`;
