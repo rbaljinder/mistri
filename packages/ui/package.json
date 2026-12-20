@@ -196,9 +196,33 @@
       "mistri-built": "./dist/charts/core.js",
       "default": "./src/charts/core.ts"
     },
+    "./NavigationGroup.js": {
+      "mistri-built": "./dist/NavigationGroup.js",
+      "default": "./src/NavigationGroup.tsx"
+    },
+    "./primitives/actions.js": {
+      "mistri-built": "./dist/primitives/actions.js",
+      "default": "./src/primitives/actions.tsx"
+    },
+    "./primitives/display.js": {
+      "mistri-built": "./dist/primitives/display.js",
+      "default": "./src/primitives/display.tsx"
+    },
     "./primitives/feedback.js": {
       "mistri-built": "./dist/primitives/feedback.js",
       "default": "./src/primitives/feedback.tsx"
+    },
+    "./primitives/feedbackStatic.js": {
+      "mistri-built": "./dist/primitives/feedbackStatic.js",
+      "default": "./src/primitives/feedbackStatic.tsx"
+    },
+    "./primitives/meter.js": {
+      "mistri-built": "./dist/primitives/meter.js",
+      "default": "./src/primitives/meter.tsx"
+    },
+    "./primitives/segmentedControl.js": {
+      "mistri-built": "./dist/primitives/segmentedControl.js",
+      "default": "./src/primitives/segmentedControl.tsx"
     },
     "./primitives.js": {
       "mistri-built": "./dist/primitives.js",

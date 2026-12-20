@@ -16,6 +16,7 @@
  * `plain` box is left to place itself.
  */
 import { Dialog, DialogBackdrop, DialogContent } from '@ui-sdk/react/dialog';
+import { activeElementIn } from './internal/activeElement.js';
 import {
   useCallback,
   useContext,
@@ -107,14 +108,14 @@ function DefaultModal({
   /* The caller unmounts the dialog the moment it hears `onClose`, which is before UI SDK has handed the focus
      back. So what had the focus when the dialog arrived is remembered here, read while rendering (before any
      effect has moved it), and given it back when the dialog goes, unless the caller named another place. */
-  const [opener] = useState(() => (typeof document === 'undefined' ? null : (document.activeElement as HTMLElement | null)));
+  const [opener] = useState(() => activeElementIn() as HTMLElement | null);
   const finalFocusRef = useRef(finalFocus);
   finalFocusRef.current = finalFocus;
   useEffect(
     () => () => {
       const to = finalFocusRef.current?.current ?? opener;
       queueMicrotask(() => {
-        const at = document.activeElement;
+        const at = activeElementIn(to);
         if (to?.isConnected && (!at || at === document.body || !at.isConnected)) to.focus({ preventScroll: true });
       });
     },
@@ -165,7 +166,7 @@ function DefaultModal({
         if (!(event.relatedTarget instanceof Node) || !node.contains(event.relatedTarget)) within.current = event.relatedTarget === null;
       };
       const held = () => {
-        const at = page.activeElement;
+        const at = activeElementIn(node);
         if (within.current && node.isConnected && (!at || at === page.body)) node.focus({ preventScroll: true });
       };
       const named = () => {

@@ -2,10 +2,9 @@
  * Unified diff parser and line-numbered `<DiffView>` renderer for `@mistriwork/agent-ui`.
  */
 import { memo, useCallback, useMemo, useState, type ReactNode } from 'react';
-import { Badge, Button } from '@mistriwork/ui';
+import { Badge } from '@mistriwork/ui/HeroBlocks.js';
+import { Button } from '@mistriwork/ui/Button.js';
 import { parsePatchLines, parseUnifiedDiff, type DiffFile } from './diffParser.js';
-import './agentIde.css';
-import './workbench.css';
 
 export type { DiffFile };
 

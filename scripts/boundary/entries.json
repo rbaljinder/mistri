@@ -325,6 +325,11 @@
       "source": "packages/agent-ui/src/contextPicker.tsx",
       "types": "packages/agent-ui/src/contextPicker.tsx"
     },
+    "@mistriwork/agent-ui/dag-core": {
+      "layer": "agent-ui",
+      "source": "packages/agent-ui/src/dagCore.ts",
+      "types": "packages/agent-ui/src/dagCore.ts"
+    },
     "@mistriwork/agent-ui/diff": {
       "layer": "agent-ui",
       "source": "packages/agent-ui/src/agentDiffView.tsx",

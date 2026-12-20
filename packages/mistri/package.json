@@ -43,6 +43,9 @@
     "LICENSE"
   ],
   "type": "module",
+  "sideEffects": [
+    "**/*.css"
+  ],
   "exports": {
     "./app": {
       "types": "./schema/app.d.ts",

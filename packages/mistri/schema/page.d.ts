@@ -80,6 +80,30 @@ export declare function CollaborativeRichText(props: {
   exchange?: (endpoint: string, body: string, signal: AbortSignal) => Promise<Response>;
 }): ReactTypes.ReactElement;
 
+/** A single field whose local edit collided with a remote collaborator's committed update. */
+export interface RemoteFieldConflict {
+  readonly field: string;
+  readonly baselineValue: unknown;
+  readonly localValue: unknown;
+  readonly remoteValue: unknown;
+}
+
+/** Result of merging a remote record snapshot into a local form draft without clobbering active edits. */
+export interface RemoteMergeResult {
+  readonly mergedDraft: Readonly<Record<string, unknown>>;
+  readonly nextBaseline: Readonly<Record<string, unknown>>;
+  readonly appliedRemoteFields: readonly string[];
+  readonly conflicts: readonly RemoteFieldConflict[];
+}
+
+/** Merge a freshly arrived remote record snapshot into a local form draft without clobbering active edits. */
+export declare function mergeRemoteRecordUpdate(input: {
+  readonly baseline: Readonly<Record<string, unknown>>;
+  readonly localDraft: Readonly<Record<string, unknown>>;
+  readonly remoteRow: Readonly<Record<string, unknown>>;
+  readonly activeField?: string | null;
+}): RemoteMergeResult;
+
 /** A day or a week at a time: previous, Today, next and the date field. `T` goes to today from anywhere on the page that is not a box
  * being typed in (a page with its own use for `T` prevents the key first). `skip` names days not to land on when stepping. */
 export declare function DateNav(props: {

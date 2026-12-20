@@ -204,6 +204,7 @@ const PAGE_ONLY = [
   'defineUiKit',
   'useAgentStream',
   'useAgentStreams',
+  'mergeRemoteRecordUpdate',
 ] as const;
 
 /**

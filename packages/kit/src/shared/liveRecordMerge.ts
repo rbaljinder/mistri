@@ -16,7 +16,7 @@ export interface RemoteFieldConflict {
   readonly remoteValue: unknown;
 }
 
-interface RemoteMergeResult {
+export interface RemoteMergeResult {
   /** Next form draft values with non-conflicting remote changes cleanly applied. */
   readonly mergedDraft: Readonly<Record<string, unknown>>;
   /** Updated baseline reflecting the latest committed server row. */

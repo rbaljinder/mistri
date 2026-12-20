@@ -147,9 +147,13 @@ export interface JobStoreOptions {
   readonly maxInFlight?: number;
 }
 
+export type JobLeaderElectionMode = 'none' | 'postgres-advisory';
+
 export interface JobsOptions {
   readonly principals: Readonly<Record<string, JobPrincipal>>;
   readonly store?: JobStoreOptions;
+  /** Optional HA leader election for scheduled cron ticks across multiple replicas (default `'none'`; `'postgres-advisory'` holds a PostgreSQL session advisory lock). */
+  readonly leaderElection?: JobLeaderElectionMode;
   /** Verified inbound endpoints, by name: `POST {mount}/api/inbound/{name}`. An integration's webhooks take its name there. */
   readonly inbound?: Readonly<Record<string, Inbound>>;
   /** Durable workflows: `defineWorkflows({ ... })`. Their steps run as a principal declared here. */
@@ -409,6 +413,7 @@ export interface CapturedJobModule {
   readonly jobs: ReadonlyMap<string, CapturedJob>;
   readonly principals: ReadonlyMap<string, readonly string[]>;
   readonly store: JobStoreOptions;
+  readonly leaderElection?: JobLeaderElectionMode;
   readonly inbound: ReadonlyMap<string, CapturedInbound>;
   readonly workflows: ReadonlyMap<string, CapturedWorkflow>;
   readonly mail?: CapturedMail;
@@ -895,7 +900,23 @@ export function defineJobs(declared: Readonly<Record<string, Job>>, options: Job
   const value = plainRecord(declared, 'Jobs');
   const entries = Object.entries(value);
   const settings = plainRecord(options, 'Jobs options');
-  exactly(settings, ['principals'], 'Jobs options', ['store', 'inbound', 'workflows', 'mail', 'integrations', 'decisions']);
+  exactly(settings, ['principals'], 'Jobs options', [
+    'store',
+    'leaderElection',
+    'inbound',
+    'workflows',
+    'mail',
+    'integrations',
+    'decisions',
+  ]);
+  let leaderElection: JobLeaderElectionMode | undefined;
+  if (Object.hasOwn(settings, 'leaderElection') && settings.leaderElection !== undefined) {
+    const rawLeader = settings.leaderElection;
+    if (rawLeader !== 'none' && rawLeader !== 'postgres-advisory') {
+      fail('Jobs leaderElection must be "none" or "postgres-advisory".');
+    }
+    leaderElection = rawLeader as JobLeaderElectionMode;
+  }
   const endpoints = Object.hasOwn(settings, 'inbound') ? plainRecord(settings.inbound, 'Jobs inbound') : {};
   const declaredWorkflows = Object.hasOwn(settings, 'workflows') ? capturedWorkflows(settings.workflows) : [];
   const mail = Object.hasOwn(settings, 'mail') ? captureMail(settings.mail) : undefined;
@@ -991,6 +1012,7 @@ export function defineJobs(declared: Readonly<Record<string, Job>>, options: Job
     jobs: captured,
     principals,
     store,
+    ...(leaderElection ? { leaderElection } : {}),
     inbound,
     workflows,
     ...(mail ? { mail } : {}),

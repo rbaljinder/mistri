@@ -23,6 +23,7 @@ import {
   type Ref,
 } from 'react';
 import { Button } from '@ui-sdk/react/button';
+import { activeElementIn } from './internal/activeElement.js';
 import { useFieldControl } from '@ui-sdk/react/field';
 import { Input } from '@ui-sdk/react/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@ui-sdk/react/popover';
@@ -407,7 +408,7 @@ function DateFieldControl(props: DateFieldProps) {
   const checkBlur = () => {
     clearTimeout(blurTimer.current);
     blurTimer.current = setTimeout(() => {
-      if (!within(document.activeElement)) commitBlur();
+      if (!within(activeElementIn(group.current ?? popup.current))) commitBlur();
     }, 0);
   };
   const leave = (event: FocusEvent<HTMLSpanElement>) => {

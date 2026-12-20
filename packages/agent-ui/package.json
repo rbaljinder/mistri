@@ -75,6 +75,13 @@
       },
       "default": "./src/contextPicker.tsx"
     },
+    "./dag-core": {
+      "mistri-built": {
+        "types": "./dist/dagCore.d.ts",
+        "default": "./dist/dagCore.js"
+      },
+      "default": "./src/dagCore.ts"
+    },
     "./diff": {
       "mistri-built": {
         "types": "./dist/agentDiffView.d.ts",
@@ -158,6 +165,14 @@
         "default": "./dist/tools.js"
       },
       "default": "./src/tools.tsx"
+    },
+    "./agentIde.css": {
+      "mistri-built": "./dist/agentIde.css",
+      "default": "./src/agentIde.css"
+    },
+    "./workbench.css": {
+      "mistri-built": "./dist/workbench.css",
+      "default": "./src/workbench.css"
     },
     "./style.css": {
       "mistri-built": "./dist/style.css",

@@ -58,6 +58,7 @@ import * as agentUiAgentDag from '@mistriwork/agent-ui/agent-dag';
 import * as agentUiBudgetMeter from '@mistriwork/agent-ui/budget-meter';
 import * as agentUiComposer from '@mistriwork/agent-ui/composer';
 import * as agentUiContextPicker from '@mistriwork/agent-ui/context-picker';
+import * as agentUiDagCore from '@mistriwork/agent-ui/dag-core';
 import * as agentUiDiff from '@mistriwork/agent-ui/diff';
 import * as agentUiDiffParser from '@mistriwork/agent-ui/diff-parser';
 import * as agentUiFileTree from '@mistriwork/agent-ui/file-tree';
@@ -130,6 +131,7 @@ export const entries = {
   '@mistriwork/agent-ui/budget-meter': some<keyof typeof agentUiBudgetMeter>(true),
   '@mistriwork/agent-ui/composer': some<keyof typeof agentUiComposer>(true),
   '@mistriwork/agent-ui/context-picker': some<keyof typeof agentUiContextPicker>(true),
+  '@mistriwork/agent-ui/dag-core': some<keyof typeof agentUiDagCore>(true),
   '@mistriwork/agent-ui/diff': some<keyof typeof agentUiDiff>(true),
   '@mistriwork/agent-ui/diff-parser': some<keyof typeof agentUiDiffParser>(true),
   '@mistriwork/agent-ui/file-tree': some<keyof typeof agentUiFileTree>(true),

@@ -1,11 +1,11 @@
 /* The agent message composer, draft controls, attachments and slash command selection. */
 import { useState, useEffect, useMemo, useRef, type ReactNode, type KeyboardEvent } from 'react';
-import { Button, Chip, TextArea } from '@mistriwork/ui';
+import { Button } from '@mistriwork/ui/Button.js';
+import { TextArea } from '@mistriwork/ui/TextArea.js';
+import { Chip } from '@mistriwork/ui/primitives/actions.js';
 import type { AgentSessionCapabilities } from './sessionControls.js';
 import type { ContextItem } from './contextPicker.js';
 import type { CommandPaletteItem } from './shell.js';
-import './agentIde.css';
-import './workbench.css';
 
 /* ============================================================================
  * 2. <AgentComposer>

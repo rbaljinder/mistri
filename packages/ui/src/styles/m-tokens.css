@@ -17,6 +17,7 @@
    every `light-dark()` in these sheets follows what it says. */
 @layer m-tokens {
   :root,
+  :host,
   body,
   [data-theme]:not(:root) {
     /* Paper, ink, the accent and the four statuses are this package's tokens (../tokens.css), under the names the
@@ -129,6 +130,7 @@
   /* Root- and island-scoped scales that looks override on :root (`data-look-rhythm`, `data-look-elevation`,
      `data-look-motion`). Keeping these off `body` ensures look recipes inherit cleanly into every UI control. */
   :root,
+  :host,
   [data-theme]:not(:root) {
     --m-space-1: 0.125rem;
     --m-space-1h: 0.1875rem;
@@ -157,13 +159,15 @@
 
   @media (prefers-reduced-motion: reduce) {
     :root,
+    :host,
     [data-theme]:not(:root) {
       --m-fast: 0ms;
       --m-enter: 0ms;
     }
   }
 
-  :root[data-nx-motion='reduced'] {
+  :root[data-nx-motion='reduced'],
+  :host([data-nx-motion='reduced']) {
     --m-fast: 0ms;
     --m-enter: 0ms;
   }

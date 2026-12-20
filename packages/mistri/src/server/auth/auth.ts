@@ -678,7 +678,24 @@ export async function createAppAuth(
               database: { joins: true },
             },
             secret,
-            trustedOrigins: [...opts.trustedOrigins],
+            trustedOrigins:
+              environment.NODE_ENV !== 'production' &&
+              [...opts.trustedOrigins, opts.baseURL].some((entry) =>
+                /^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(?:\/|$)/.test(entry),
+              )
+                ? (request?: Request) => {
+                    const list = [...opts.trustedOrigins];
+                    const reqOrigin = request?.headers?.get('origin');
+                    if (
+                      reqOrigin &&
+                      /^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/.test(reqOrigin) &&
+                      !list.includes(reqOrigin)
+                    ) {
+                      list.push(reqOrigin);
+                    }
+                    return list;
+                  }
+                : [...opts.trustedOrigins],
             ...providers,
             ...endsTokens,
             plugins: [

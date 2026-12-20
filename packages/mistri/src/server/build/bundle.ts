@@ -68,6 +68,8 @@ const specifier = (from: string, to: string) => {
   return path.startsWith('.') ? path : `./${path}`;
 };
 
+export type BuildSourcemapMode = boolean | 'inline' | 'hidden';
+
 async function rolldownBuild(
   bundler: Bundler,
   options: {
@@ -76,6 +78,7 @@ async function rolldownBuild(
     inline: boolean;
     external: (id: string) => boolean;
     plugins?: import('rolldown').Plugin[];
+    sourcemap?: BuildSourcemapMode;
   },
 ): Promise<string[]> {
   const warnings: string[] = [];
@@ -96,7 +99,7 @@ async function rolldownBuild(
       output: {
         dir: options.dir,
         format: 'esm',
-        sourcemap: true,
+        sourcemap: options.sourcemap ?? true,
         // Readable, as everything this repository ships: a stack trace names a line a person can open.
         minify: false,
         entryFileNames: '[name].mjs',
@@ -241,7 +244,12 @@ const ownUrl = (dir: string): import('rolldown').Plugin => ({
 });
 
 /** The App definition graph as `<dir>/app.mjs`. Returns bundler warnings. */
-export async function bundleDefinition(bundler: Bundler | undefined, manifest: string, dir: string): Promise<string[]> {
+export async function bundleDefinition(
+  bundler: Bundler | undefined,
+  manifest: string,
+  dir: string,
+  options?: { sourcemap?: BuildSourcemapMode },
+): Promise<string[]> {
   await mkdir(dir, { recursive: true });
   if (!bundler) {
     await stripGraph({ app: manifest }, dir);
@@ -255,11 +263,17 @@ export async function bundleDefinition(bundler: Bundler | undefined, manifest: s
     external: () => false,
     // Node's loader names a module by its real path, so the relative one is measured from the real folder.
     plugins: [appDsl, ownUrl(realpathSync(dir))],
+    ...(options?.sourcemap !== undefined ? { sourcemap: options.sourcemap } : {}),
   });
 }
 
 /** The server entries, by kind, as `<dir>/<kind>.mjs`. Returns bundler warnings. */
-export async function bundleServer(bundler: Bundler | undefined, entries: Record<string, string>, dir: string): Promise<string[]> {
+export async function bundleServer(
+  bundler: Bundler | undefined,
+  entries: Record<string, string>,
+  dir: string,
+  options?: { sourcemap?: BuildSourcemapMode },
+): Promise<string[]> {
   await mkdir(dir, { recursive: true });
   if (!bundler) {
     await stripGraph(entries, dir);
@@ -271,5 +285,6 @@ export async function bundleServer(bundler: Bundler | undefined, entries: Record
     inline: false,
     external: (id) => id !== '@mistriwork/mistri/app' && bare(id),
     plugins: [appDsl],
+    ...(options?.sourcemap !== undefined ? { sourcemap: options.sourcemap } : {}),
   });
 }

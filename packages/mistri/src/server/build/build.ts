@@ -19,6 +19,7 @@ import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/p
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
+import { gzipSync } from 'node:zlib';
 import { Registry } from '@mistriwork/engine/server/connections.js';
 import { besideCommands, loadApp, type LoadedApp } from '../app/apps.js';
 import { AUTHORITY_LOCK, checkAuthorityLock } from '../app/authorityLock.js';
@@ -44,7 +45,7 @@ import { CHECK_BUILD_OF } from '../cli/apps.js';
 import { readStartupConfig } from '@mistriwork/engine/server/cli/config.js';
 import { appTypes } from '../cli/oneShot.js';
 import { sameTypes, typesFileText } from '../typegen.js';
-import { BundleError, bundleDefinition, bundleServer, loadRolldown, type Bundler } from './bundle.js';
+import { BundleError, bundleDefinition, bundleServer, loadRolldown, type BuildSourcemapMode, type Bundler } from './bundle.js';
 import { appDockerfile } from './dockerfile.js';
 import { typecheckApp } from './typecheck.js';
 import type { AppEnvName } from '../../shared/appAuthority.js';
@@ -74,6 +75,8 @@ interface BuildRequest {
   commands?: string;
   jobs?: string;
   policy?: string;
+  /** Sourcemap emission mode (`false` via `--no-sourcemap` / `--sourcemap=none` omits all `.map` files from disk and `mistri-build.json`). */
+  sourcemap?: BuildSourcemapMode;
 }
 
 /** What a caller may swap: the bundler (the fallback's test), and whether to typecheck (the parity suite checks types elsewhere). */
@@ -341,11 +344,13 @@ async function stagedBuild({
           'The build still runs, but ships separate modules rather than a bundle; install rolldown beside mistri to bundle.',
       );
     }
+    const sourcemapMode: BuildSourcemapMode = request.sourcemap ?? true;
+    const omitMaps = sourcemapMode === false;
     const outputs: BuildManifest['outputs'] = { manifest: 'app.json' };
     const warnings: string[] = [];
     try {
       if (loaded.path.endsWith('.ts') || loaded.path.endsWith('.mjs')) {
-        warnings.push(...(await bundleDefinition(bundler, loaded.path, join(staging, 'definition'))));
+        warnings.push(...(await bundleDefinition(bundler, loaded.path, join(staging, 'definition'), { sourcemap: sourcemapMode })));
         outputs.definition = 'definition/app.mjs';
         /* The bundle is proved, not trusted: loaded again from it, the App
            must be the very object its source is. */
@@ -381,7 +386,8 @@ async function stagedBuild({
       if (loaded.middleware) {
         server.middleware = resolve(loaded.middleware.file);
       }
-      if (Object.keys(server).length) warnings.push(...(await bundleServer(bundler, server, join(staging, 'server'))));
+      if (Object.keys(server).length)
+        warnings.push(...(await bundleServer(bundler, server, join(staging, 'server'), { sourcemap: sourcemapMode })));
       if (builtRouteIndex.length) {
         await writeFile(join(staging, 'server', 'routes.json'), `${JSON.stringify(builtRouteIndex, null, 2)}\n`);
         outputs.routes = 'server/routes.json';
@@ -398,7 +404,11 @@ async function stagedBuild({
        build serves them with no compiler at all. */
     if (loaded.components) {
       await mkdir(join(staging, 'components'), { recursive: true });
-      for (const [file, text] of Object.entries(loaded.components.files)) await writeFile(join(staging, 'components', file), text);
+      for (const [file, text] of Object.entries(loaded.components.files)) {
+        if (omitMaps && file.endsWith('.map')) continue;
+        const cleaned = omitMaps && file.endsWith('.js') ? text.replace(/\n?\/\/# sourceMappingURL=[^\n]*\n?$/, '\n') : text;
+        await writeFile(join(staging, 'components', file), cleaned);
+      }
       await writeFile(join(staging, COMPONENTS_INDEX), `${JSON.stringify(componentsIndex(loaded.components), null, 2)}\n`);
       outputs.components = COMPONENTS_INDEX;
       const { kit } = loaded.components;
@@ -503,7 +513,15 @@ async function stagedBuild({
       id: await buildInputId(request),
       sha256: {},
     };
-    for (const file of await filesUnder(staging)) manifest.sha256[file] = sha256(await readFile(join(staging, file)));
+    const stagedFiles = await filesUnder(staging);
+    const chunkStats: Array<{ file: string; raw: number; gzip: number }> = [];
+    for (const file of stagedFiles) {
+      const bytes = await readFile(join(staging, file));
+      manifest.sha256[file] = sha256(bytes);
+      if (/\.(?:m?js|css)$/.test(file)) {
+        chunkStats.push({ file, raw: bytes.length, gzip: gzipSync(bytes).length });
+      }
+    }
     await writeFile(join(staging, BUILD_MANIFEST), `${JSON.stringify(manifest, null, 2)}\n`);
     if (database.status === 'passed') {
       /* The real flag, on exactly what ships: the staged build and its
@@ -528,6 +546,23 @@ async function stagedBuild({
     await rm(out, { recursive: true, force: true });
     await mkdir(dirname(out), { recursive: true });
     await rename(staging, out);
+    if (chunkStats.length) {
+      const fmtKb = (n: number) => `${(n / 1024).toFixed(1)} kB`;
+      const totalRaw = chunkStats.reduce((sum, item) => sum + item.raw, 0);
+      const totalGzip = chunkStats.reduce((sum, item) => sum + item.gzip, 0);
+      const sorted = [...chunkStats].sort((a, b) => b.raw - a.raw);
+      const shownChunks = sorted.slice(0, 12);
+      const pad = Math.max(...shownChunks.map((item) => item.file.length), 12);
+      say(
+        `chunks (${chunkStats.length} files, ${fmtKb(totalRaw)} raw / ${fmtKb(totalGzip)} gzip${omitMaps ? ', sourcemaps omitted' : ''}):`,
+      );
+      for (const item of shownChunks) {
+        say(`  ${item.file.padEnd(pad)}  ${fmtKb(item.raw).padStart(9)} raw  ${fmtKb(item.gzip).padStart(9)} gzip`);
+      }
+      if (sorted.length > shownChunks.length) {
+        say(`  ... +${sorted.length - shownChunks.length} smaller file(s)`);
+      }
+    }
     const flags = Object.entries(built)
       .map(([kind, file]) => ` --${kind} ${shown(join(out, file!))}`)
       .join('');
@@ -539,10 +574,17 @@ async function stagedBuild({
   }
 }
 
+function parseSourcemapFlag(raw: string): BuildSourcemapMode | undefined {
+  if (raw === 'none' || raw === 'false') return false;
+  if (raw === 'true') return true;
+  if (raw === 'inline' || raw === 'hidden') return raw;
+  return undefined;
+}
+
 /** `mistri build …`, as the command line runs it. Returns the exit code. */
 export async function runBuild(argv: string[], usage: string): Promise<number> {
   const request: Partial<BuildRequest & { dockerfile: string }> = {};
-  const flags: Record<string, keyof BuildRequest | 'dockerfile'> = {
+  const flags: Record<string, Exclude<keyof BuildRequest, 'sourcemap'> | 'dockerfile'> = {
     '--app': 'app',
     '--app-entry': 'appEntry',
     '--out': 'out',
@@ -552,11 +594,35 @@ export async function runBuild(argv: string[], usage: string): Promise<number> {
     '--policy': 'policy',
     '--dockerfile': 'dockerfile',
   };
+  const usageLine =
+    'mistri build [--app <dir>] [--app-entry <file>] [--out <dir>] [--config <path>] [--commands <file>] [--jobs <file>] [--policy <file>] [--no-sourcemap | --sourcemap=none|true|inline|hidden] [--dockerfile <file>]';
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--help' || arg === '-h') {
       console.log(usage);
       return BUILD_EXIT.built;
+    }
+    if (arg === '--no-sourcemap') {
+      if (request.sourcemap !== undefined) {
+        console.error(`mistri build: --no-sourcemap may be supplied only once. ${usageLine}`);
+        return BUILD_EXIT.couldNotBuild;
+      }
+      request.sourcemap = false;
+      continue;
+    }
+    if (arg === '--sourcemap' || arg.startsWith('--sourcemap=')) {
+      if (request.sourcemap !== undefined) {
+        console.error(`mistri build: --sourcemap may be supplied only once. ${usageLine}`);
+        return BUILD_EXIT.couldNotBuild;
+      }
+      const raw = arg.startsWith('--sourcemap=') ? arg.slice('--sourcemap='.length) : argv[++i];
+      const parsed = raw !== undefined ? parseSourcemapFlag(raw) : undefined;
+      if (parsed === undefined) {
+        console.error(`mistri build: --sourcemap expects none, true, inline, or hidden. ${usageLine}`);
+        return BUILD_EXIT.couldNotBuild;
+      }
+      request.sourcemap = parsed;
+      continue;
     }
     const key = flags[arg];
     const value = argv[i + 1];
@@ -568,9 +634,7 @@ export async function runBuild(argv: string[], usage: string): Promise<number> {
           ? `${arg} may be supplied only once`
           : undefined;
     if (refusal) {
-      console.error(
-        `mistri build: ${refusal}. mistri build [--app <dir>] [--app-entry <file>] [--out <dir>] [--config <path>] [--commands <file>] [--jobs <file>] [--policy <file>] [--dockerfile <file>]`,
-      );
+      console.error(`mistri build: ${refusal}. ${usageLine}`);
       return BUILD_EXIT.couldNotBuild;
     }
     request[key!] = value;
