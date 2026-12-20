@@ -208,7 +208,7 @@
     border: 1px solid var(--line);
     border-radius: var(--radius-card);
     background: var(--ground);
-    color: var(--accent);
+    color: var(--accent-ink);
   }
 
   .ws-chart-card[data-tone="positive"] {
