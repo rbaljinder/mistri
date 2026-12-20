@@ -137,6 +137,8 @@ export const LIST_VIEW_KEYS = [
   'board',
   'split',
   'workstation',
+  'inbox',
+  'docs',
   'empty',
   'link',
   'tabs',
@@ -614,16 +616,16 @@ function viewKind(value: Record<string, unknown>, at: string): ParsedView['kind'
    the two cannot be written together; the rest draw through `presentation`, written with their helpers. Both parse to
    the one `presentation` the rest of the platform reads. */
 function listPresentation(v: Record<string, unknown>, at: string): AppListPresentation | undefined {
-  const keyed = (['board', 'split', 'workstation'] as const).filter((key) => v[key] !== undefined);
+  const keyed = (['board', 'split', 'workstation', 'inbox', 'docs'] as const).filter((key) => v[key] !== undefined);
   const kind = isRecord(v.presentation) ? v.presentation.kind : undefined;
-  if (kind === 'board' || kind === 'split' || kind === 'workstation') {
+  if (kind === 'board' || kind === 'split' || kind === 'workstation' || kind === 'inbox' || kind === 'docs') {
     throw new Error(
-      `${at} has a "presentation" of kind "${kind}". A ${kind} is a key of the list view: ${kind}: { ${kind === 'board' ? "by: 'status', primary: 'name'" : "detail: ['name']"} }.`,
+      `${at} has a "presentation" of kind "${kind}". A ${kind} is a key of the list view: ${kind}: { ${kind === 'board' ? "by: 'status', primary: 'name'" : kind === 'docs' ? "body: 'content'" : "detail: ['name']"} }.`,
     );
   }
   if (keyed.length + (v.presentation === undefined ? 0 : 1) > 1) {
     throw new Error(
-      `${at} has ${[...keyed.map((key) => `"${key}"`), ...(v.presentation === undefined ? [] : ['"presentation"'])].join(' and ')}. A list draws its rows one way: a board, a split, a workstation or a presentation.`,
+      `${at} has ${[...keyed.map((key) => `"${key}"`), ...(v.presentation === undefined ? [] : ['"presentation"'])].join(' and ')}. A list draws its rows one way: a board, a split, a workstation, an inbox, docs or a presentation.`,
     );
   }
   if (keyed.length === 0) return v.presentation === undefined ? undefined : parsePresentation(v.presentation, at);

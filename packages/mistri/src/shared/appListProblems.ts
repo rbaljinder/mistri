@@ -112,6 +112,94 @@ export function listProblem(
         }
       }
     }
+    if (list.inbox) {
+      const checkCol = (label: string, col: string) =>
+        !col.includes('.') && !table.columns.some((column) => column.name === col)
+          ? `Inbox ${label}: "${col}" must be a readable column.`
+          : undefined;
+      for (const [label, col] of [
+        ['sender', list.inbox.sender],
+        ['preview', list.inbox.preview],
+        ['unread', list.inbox.unread],
+        ['sla', list.inbox.sla],
+        ['priority', list.inbox.priority],
+      ] as const) {
+        if (col !== undefined) {
+          const err = checkCol(label, col);
+          if (err) return err;
+        }
+      }
+      for (const col of list.inbox.contextFields ?? []) {
+        const err = checkCol('contextFields', col);
+        if (err) return err;
+      }
+    }
+    if (list.docs) {
+      const checkCol = (label: string, col: string) =>
+        !col.includes('.') && !table.columns.some((column) => column.name === col)
+          ? `Docs ${label}: "${col}" must be a readable column.`
+          : undefined;
+      for (const [label, col] of [
+        ['body', list.docs.body],
+        ['parent', list.docs.parent],
+        ['status', list.docs.status],
+        ['owner', list.docs.owner],
+        ['updatedAt', list.docs.updatedAt],
+      ] as const) {
+        if (col !== undefined) {
+          const err = checkCol(label, col);
+          if (err) return err;
+        }
+      }
+    }
+    return undefined;
+  }
+  if (list.kind === 'compare') {
+    const checkCol = (label: string, col: string) =>
+      !col.includes('.') && !table.columns.some((column) => column.name === col)
+        ? `Compare ${label}: "${col}" must be a readable column.`
+        : undefined;
+    for (const [label, col] of [
+      ['primary', list.primary],
+      ['subtitle', list.subtitle],
+      ['badge', list.badge],
+    ] as const) {
+      if (col !== undefined) {
+        const err = checkCol(label, col);
+        if (err) return err;
+      }
+    }
+    for (const group of list.groups) {
+      for (const entry of group.fields) {
+        const field = typeof entry === 'string' ? entry : entry.field;
+        const err = checkCol(`group "${group.label}"`, field);
+        if (err) return err;
+      }
+    }
+    return undefined;
+  }
+  if (list.kind === 'deck') {
+    const checkCol = (label: string, col: string) =>
+      !col.includes('.') && !table.columns.some((column) => column.name === col)
+        ? `Deck ${label}: "${col}" must be a readable column.`
+        : undefined;
+    for (const [label, col] of [
+      ['title', list.title],
+      ['subtitle', list.subtitle],
+      ['body', list.body],
+      ['layout', list.layout],
+      ['notes', list.notes],
+      ['order', list.order],
+    ] as const) {
+      if (col !== undefined) {
+        const err = checkCol(label, col);
+        if (err) return err;
+      }
+    }
+    for (const col of list.metrics ?? []) {
+      const err = checkCol('metrics', col);
+      if (err) return err;
+    }
     return undefined;
   }
   /* A custom list reads its label paths as a split's are read: through the path resolver, against this catalog. */

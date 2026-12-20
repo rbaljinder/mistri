@@ -13,6 +13,7 @@ export default defineApp({
   id: 'meridian-desk',
   name: 'Meridian Research Desk',
   shortName: 'Meridian',
+  ui: { shell: { layout: 'workstation' } },
   resources: {
     company: {
       access: 'write',
@@ -100,11 +101,12 @@ export default defineApp({
 
 ```sh
 node examples/workstation/seed.mjs
-npx mistri --config examples/workstation/mistri.json --app examples/workstation --commands examples/workstation/commands.ts
+npx mistri --config examples/workstation/mistri.json --app examples/workstation
 ```
 
 ## Related
 
-- [Lists](/docs/lists/): tabs, filters, splits, boards, and `Table | Sheet` spreadsheet editing.
+- [App shells & layouts](/docs/layouts/): `ui.shell.layout` presets plus Docs, Inbox, Compare Matrix, and Live Deck views.
+- [Lists & sheets](/docs/lists/): tabs, filters, splits, boards, and `Table | Sheet` spreadsheet editing.
 - [Add an assistant](/docs/assistant/): record-scoped AI answers, proposals, and budgets.
 - [Commands](/docs/commands/): typed, idempotent business actions with RBAC and audit logs.

@@ -36,6 +36,10 @@ export const PRESENTATION_KEYS = {
   cards: ['kind', 'primary', 'description', 'value', 'badge', 'icon', 'properties', 'facts', 'footer', 'image', 'media'],
   split: ['kind', 'detail', 'limit', 'row'],
   workstation: ['kind', 'detail', 'limit', 'row', 'rail', 'aiFields', 'askAi', 'metric', 'delta', 'sparkline', 'contextPane'],
+  inbox: ['kind', 'detail', 'limit', 'row', 'sender', 'preview', 'unread', 'sla', 'priority', 'askAi', 'contextFields'],
+  docs: ['kind', 'detail', 'limit', 'row', 'parent', 'body', 'status', 'owner', 'updatedAt', 'drawer'],
+  compare: ['kind', 'primary', 'subtitle', 'badge', 'maxPinned', 'highlightDifferences', 'aiSummary', 'groups'],
+  deck: ['kind', 'title', 'subtitle', 'body', 'layout', 'notes', 'order', 'metrics', 'present'],
 } as const;
 
 /** How many `lines` a card below its primary may carry, by presentation. */
@@ -145,15 +149,23 @@ export function parsePresentation(raw: unknown, at: string): AppListPresentation
     kind !== 'gantt' &&
     kind !== 'cards' &&
     kind !== 'split' &&
-    kind !== 'workstation'
+    kind !== 'workstation' &&
+    kind !== 'inbox' &&
+    kind !== 'docs' &&
+    kind !== 'compare' &&
+    kind !== 'deck'
   ) {
     throw new Error(
-      `${here} needs a "kind" of "checklist", "queue", "board", "calendar", "tree", "gantt", "cards", "split", "workstation" or "custom".`,
+      `${here} needs a "kind" of "checklist", "queue", "board", "calendar", "tree", "gantt", "cards", "split", "workstation", "inbox", "docs", "compare", "deck" or "custom".`,
     );
   }
   allowKeys(raw, PRESENTATION_KEYS[kind], `${here} (a ${kind})`, PRESENTATION_RENAMED[kind as keyof typeof PRESENTATION_RENAMED]);
   if (kind === 'split') return parseSplit(raw, `${here} (a split)`);
   if (kind === 'workstation') return parseWorkstation(raw, `${here} (a workstation)`);
+  if (kind === 'inbox') return parseInbox(raw, `${here} (an inbox)`);
+  if (kind === 'docs') return parseDocs(raw, `${here} (docs)`);
+  if (kind === 'compare') return parseCompare(raw, `${here} (a compare matrix)`);
+  if (kind === 'deck') return parseDeck(raw, `${here} (a deck)`);
   if (kind === 'gantt') {
     const start = localColumn(raw, 'start', here);
     const end = localColumn(raw, 'end', here);
@@ -486,4 +498,128 @@ function parseWorkstation(input: Record<string, unknown>, at: string): AppSplitL
     ws.contextPane = { ...(defaultTab ? { defaultTab } : {}), tabs };
   }
   return { ...base, workstation: ws };
+}
+
+/** Keyboard-first Inbox / Triage workspace layered onto a split list view. */
+function parseInbox(input: Record<string, unknown>, at: string): AppSplitListDetail {
+  const base = parseSplit(input, at);
+  const inbox: NonNullable<AppSplitListDetail['inbox']> = {};
+  if (input.sender !== undefined) inbox.sender = queueColumn(input.sender, 'sender', at);
+  if (input.preview !== undefined) inbox.preview = queueColumn(input.preview, 'preview', at);
+  if (input.unread !== undefined) inbox.unread = localColumn(input, 'unread', at);
+  if (input.sla !== undefined) inbox.sla = queueColumn(input.sla, 'sla', at);
+  if (input.priority !== undefined) inbox.priority = queueColumn(input.priority, 'priority', at);
+  if (input.askAi !== undefined) {
+    if (typeof input.askAi !== 'boolean') throw new Error(`${at}: "askAi" must be true or false.`);
+    inbox.askAi = input.askAi;
+  }
+  if (input.contextFields !== undefined) {
+    if (!Array.isArray(input.contextFields) || !input.contextFields.length || input.contextFields.length > 24) {
+      throw new Error(`${at}: "contextFields" must be a list of 1 to 24 column names.`);
+    }
+    inbox.contextFields = parseShow(input.contextFields, `${at}, contextFields`);
+  }
+  return { ...base, inbox };
+}
+
+/** Collaborative Doc / Wiki workspace layered onto a split list view. */
+function parseDocs(input: Record<string, unknown>, at: string): AppSplitListDetail {
+  const base = parseSplit(input, at);
+  const body = localColumn(input, 'body', at);
+  const docs: NonNullable<AppSplitListDetail['docs']> = { body };
+  if (input.parent !== undefined) docs.parent = localColumn(input, 'parent', at);
+  if (input.status !== undefined) docs.status = queueColumn(input.status, 'status', at);
+  if (input.owner !== undefined) docs.owner = queueColumn(input.owner, 'owner', at);
+  if (input.updatedAt !== undefined) docs.updatedAt = queueColumn(input.updatedAt, 'updatedAt', at);
+  if (input.drawer !== undefined) {
+    if (!Array.isArray(input.drawer) || !input.drawer.length || input.drawer.length > 3) {
+      throw new Error(`${at}: "drawer" must list 1 to 3 tabs ("outline", "comments", "assistant").`);
+    }
+    const allowed = ['outline', 'comments', 'assistant'] as const;
+    const drawer = input.drawer.map((entry) => {
+      if (typeof entry !== 'string' || !(allowed as readonly string[]).includes(entry)) {
+        throw new Error(`${at}: "drawer" entries must be "outline", "comments", or "assistant".`);
+      }
+      return entry as 'outline' | 'comments' | 'assistant';
+    });
+    if (new Set(drawer).size !== drawer.length) throw new Error(`${at}: "drawer" lists one tab twice.`);
+    docs.drawer = drawer;
+  }
+  return { ...base, docs };
+}
+
+/** Side-by-side comparison matrix pinning records as sticky columns. */
+function parseCompare(input: Record<string, unknown>, at: string): AppListPresentation {
+  if (!Array.isArray(input.groups) || !input.groups.length || input.groups.length > 12) {
+    throw new Error(`${at}: "groups" must be a list of 1 to 12 attribute groups.`);
+  }
+  const groups = input.groups.map((rawGroup, gi) => {
+    const gAt = `${at}, groups[${gi}]`;
+    if (!isRecord(rawGroup)) throw new Error(`${gAt} must be an object: { label, fields }.`);
+    allowKeys(rawGroup, ['label', 'fields'], gAt);
+    if (typeof rawGroup.label !== 'string' || !rawGroup.label.trim()) throw new Error(`${gAt}: "label" must be a non-empty string.`);
+    if (!Array.isArray(rawGroup.fields) || !rawGroup.fields.length || rawGroup.fields.length > 24) {
+      throw new Error(`${gAt}: "fields" must be a list of 1 to 24 columns.`);
+    }
+    const fields = rawGroup.fields.map((rawField, fi) => {
+      if (typeof rawField === 'string') return queueColumn(rawField, String(fi), `${gAt}, fields`);
+      if (!isRecord(rawField)) throw new Error(`${gAt}, fields[${fi}] must be a column name or { field, best? }.`);
+      allowKeys(rawField, ['field', 'best'], `${gAt}, fields[${fi}]`);
+      const field = queueColumn(rawField.field, 'field', `${gAt}, fields[${fi}]`);
+      if (rawField.best !== undefined && rawField.best !== 'max' && rawField.best !== 'min') {
+        throw new Error(`${gAt}, fields[${fi}]: "best" must be "max" or "min".`);
+      }
+      return rawField.best ? { field, best: rawField.best as 'max' | 'min' } : { field };
+    });
+    return { label: rawGroup.label.trim(), fields };
+  });
+  let maxPinned: number | undefined;
+  if (input.maxPinned !== undefined) {
+    if (!Number.isInteger(input.maxPinned) || (input.maxPinned as number) < 2 || (input.maxPinned as number) > 8) {
+      throw new Error(`${at}: "maxPinned" must be an integer from 2 to 8.`);
+    }
+    maxPinned = input.maxPinned as number;
+  }
+  if (input.highlightDifferences !== undefined && typeof input.highlightDifferences !== 'boolean') {
+    throw new Error(`${at}: "highlightDifferences" must be true or false.`);
+  }
+  if (input.aiSummary !== undefined && typeof input.aiSummary !== 'boolean') {
+    throw new Error(`${at}: "aiSummary" must be true or false.`);
+  }
+  return {
+    kind: 'compare',
+    ...(input.primary === undefined ? {} : { primary: queueColumn(input.primary, 'primary', at) }),
+    ...(input.subtitle === undefined ? {} : { subtitle: queueColumn(input.subtitle, 'subtitle', at) }),
+    ...(input.badge === undefined ? {} : { badge: queueColumn(input.badge, 'badge', at) }),
+    ...(maxPinned === undefined ? {} : { maxPinned }),
+    ...(input.highlightDifferences === undefined ? {} : { highlightDifferences: input.highlightDifferences as boolean }),
+    ...(input.aiSummary === undefined ? {} : { aiSummary: input.aiSummary as boolean }),
+    groups,
+  };
+}
+
+/** Live 16:9 slide deck backed by resource rows. */
+function parseDeck(input: Record<string, unknown>, at: string): AppListPresentation {
+  const title = queueColumn(input.title, 'title', at);
+  let metrics: string[] | undefined;
+  if (input.metrics !== undefined) {
+    if (!Array.isArray(input.metrics) || !input.metrics.length || input.metrics.length > 6) {
+      throw new Error(`${at}: "metrics" must be a list of 1 to 6 column names.`);
+    }
+    metrics = input.metrics.map((col, i) => queueColumn(col, String(i), `${at}, metrics`));
+  }
+  if (input.present !== undefined && typeof input.present !== 'boolean') {
+    throw new Error(`${at}: "present" must be true or false.`);
+  }
+  return {
+    kind: 'deck',
+    title,
+    ...(input.subtitle === undefined ? {} : { subtitle: queueColumn(input.subtitle, 'subtitle', at) }),
+    ...(input.body === undefined ? {} : { body: localColumn(input, 'body', at) }),
+    ...(input.layout === undefined ? {} : { layout: localColumn(input, 'layout', at) }),
+    ...(input.notes === undefined ? {} : { notes: localColumn(input, 'notes', at) }),
+    ...(input.order === undefined ? {} : { order: localColumn(input, 'order', at) }),
+    ...(metrics ? { metrics } : {}),
+    ...(input.present === undefined ? {} : { present: input.present as boolean }),
+  };
 }

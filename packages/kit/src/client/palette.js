@@ -423,8 +423,12 @@ export function initSidebarToggle() {
     [chevrons('right'), el('span', { class: 'sidebar-reveal-label' }, [say('common.tables2')])],
   );
 
+  let shellFoldOverride = null;
+
   function renderToggle() {
-    const next = narrowWorkbench() ? !compactOpen : tabletRail() ? !tabletOpen : desktopHidden;
+    const foldedByShell = appMode && shellBody().classList.contains('app-shell-folded');
+    const desktopState = foldedByShell ? (shellFoldOverride ?? true) : desktopHidden;
+    const next = narrowWorkbench() ? !compactOpen : tabletRail() ? !tabletOpen : desktopState;
     shellBody().classList.toggle('sidebar-hidden', next);
     const inApp = shellBody().classList.contains('app-mode');
     const wasFocused = document.activeElement === collapse;
@@ -472,6 +476,7 @@ export function initSidebarToggle() {
   function apply(next) {
     if (narrowWorkbench()) compactOpen = !next;
     else if (tabletRail()) tabletOpen = !next;
+    else if (appMode && shellBody().classList.contains('app-shell-folded')) shellFoldOverride = next;
     else {
       desktopHidden = next;
       remember(next);
@@ -510,15 +515,19 @@ export function initSidebarToggle() {
   // the collapse button says while folded, so that switch re-renders it too.
   let railMode = shellBody().classList.contains('app-nav-rail');
   let barMode = shellBody().classList.contains('app-sidebar-shell');
+  let shellFolded = shellBody().classList.contains('app-shell-folded');
   new MutationObserver(() => {
     const next = shellBody().classList.contains('app-mode');
     const nextRail = shellBody().classList.contains('app-nav-rail');
     const nextBar = shellBody().classList.contains('app-sidebar-shell');
-    if (next === appMode && nextRail === railMode && nextBar === barMode) return;
+    const nextFolded = shellBody().classList.contains('app-shell-folded');
+    if (next === appMode && nextRail === railMode && nextBar === barMode && nextFolded === shellFolded) return;
     if (next !== appMode) compactOpen = tabletOpen = false;
+    if (nextFolded !== shellFolded) shellFoldOverride = null;
     appMode = next;
     railMode = nextRail;
     barMode = nextBar;
+    shellFolded = nextFolded;
     renderToggle();
   }).observe(shellBody(), { attributes: true, attributeFilter: ['class'] });
   sidebar.addEventListener('click', (event) => {

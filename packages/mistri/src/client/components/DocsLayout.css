@@ -1,0 +1,145 @@
+/* Collaborative Doc / Wiki Workspace (DocsLayout.tsx & DocsTree.tsx) layered over PaneLayout.css. */
+@layer app {
+  .docs-host {
+    --pane-sidebar-w: 264px;
+    --pane-context-w: 296px;
+  }
+
+  .docs-host .pane-sidebar .applist-head {
+    padding: var(--space-3) var(--space-3h) var(--space-2h);
+    border-bottom: 1px solid var(--line);
+    margin: 0;
+  }
+
+  .docs-host .pane-sidebar .applist-head-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .docs-host .pane-sidebar .applist-head-row > h1,
+  .docs-host .pane-sidebar .applist-head-row > h2 {
+    white-space: nowrap;
+    font-size: var(--text-md);
+    margin: 0;
+  }
+
+  .docs-host .pane-body {
+    padding: var(--space-6) var(--space-7);
+  }
+
+  .docs-host .pane-body .split-detail-body {
+    max-width: 48rem;
+    margin-inline: auto;
+  }
+
+  .docs-host .pane-body .page-head {
+    display: none;
+  }
+
+  .docs-host .pane-body .page-field-grid {
+    --page-field-columns: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-4);
+    border: 0;
+    background: transparent;
+  }
+
+  .docs-host .pane-body .page-field > dd {
+    font-family: var(--sans);
+    font-size: var(--text-base);
+    font-weight: 400;
+    line-height: 1.65;
+    letter-spacing: 0;
+    word-break: normal;
+    overflow-wrap: break-word;
+  }
+
+  .docs-tree {
+    list-style: none;
+    margin: 0;
+    padding: var(--space-2);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+  }
+
+  .docs-tree-node {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+  }
+
+  .docs-tree-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-width: 0;
+  }
+
+  .docs-tree-btn {
+    flex: 1 1 auto;
+    min-width: 0;
+    justify-content: flex-start;
+    gap: var(--space-2);
+    padding: var(--space-1h) var(--space-2h);
+    border-radius: var(--radius);
+    font-size: var(--text-sm);
+    color: var(--ink);
+  }
+
+  .docs-tree-btn[aria-current="true"] {
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+    font-weight: 600;
+  }
+
+  .docs-tree-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .docs-tree-children {
+    list-style: none;
+    margin: 0;
+    padding: 0 0 0 var(--space-4);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+  }
+
+  .docs-outline {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .docs-outline-item {
+    font-size: var(--text-sm);
+    color: var(--ink-muted);
+    line-height: 1.4;
+  }
+
+  .docs-outline-item[data-level="3"] {
+    padding-left: var(--space-3);
+    font-size: var(--text-xs);
+  }
+
+  .docs-note {
+    margin: 0;
+    font-size: var(--text-sm);
+    color: var(--ink-muted);
+    line-height: 1.5;
+  }
+
+  .docs-ask-ai {
+    border-color: color-mix(in srgb, var(--ai) 36%, var(--line));
+    background: color-mix(in srgb, var(--ai) 10%, var(--surface));
+    color: var(--ai);
+  }
+}

@@ -527,6 +527,10 @@ export interface AppShell {
       whose New form it opens or the signed-in form (or the command such a form
       runs) it opens. Each reader sees the entries they may use (appNewMenu.ts). */
   new?: AppShellNew[];
+  /** Whole-app shell layout preset: 'default' (classic sidebar/topbar), 'rail' (slim icon rail),
+      'focus' (minimal top bar + full-bleed viewport), 'workstation' (rail + 3-pane dense desk),
+      'docs' (collapsible page tree + collaborative editor + right drawer), or 'inbox' (rail + triage stream). */
+  layout?: AppShellLayout;
 }
 
 /** One entry of the header's New menu: a view, the command a signed-in form runs, or a free-form page path, and the heading of the group it
@@ -549,6 +553,9 @@ export interface AppSidebar {
 export const PLACEMENTS = ['side', 'top'] as const;
 /** Where a side-placed App's bar stands (`ui.shell.header`). */
 export const SHELL_HEADERS = ['bar', 'sidebar'] as const;
+/** Whole-app shell layout presets (`ui.shell.layout`). Strictly opt-in; `'default'` preserves classic sidebar/topbar chrome. */
+export const SHELL_LAYOUTS = ['default', 'rail', 'focus', 'workstation', 'docs', 'inbox'] as const;
+export type AppShellLayout = (typeof SHELL_LAYOUTS)[number];
 
 /** An entry as served: the view it opens, the command that view runs when it is a form, or the page path, and its words. */
 export interface ServedShellNew {

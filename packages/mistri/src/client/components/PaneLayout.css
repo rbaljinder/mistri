@@ -1,0 +1,248 @@
+/* Shared multi-pane layout engine (PaneLayout.tsx): powers Workstation, Docs, and Inbox shells
+   with 100% system/light-first Mistri tokens, optional multi-record tabs, sticky 55px header,
+   collapsible right tabbed drawer, and edge-to-edge integration with ui.shell.layout. */
+@layer app {
+  .pane-host {
+    container: pane-host / inline-size;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .pane-shell {
+    display: grid;
+    grid-template-columns: minmax(17.5rem, var(--pane-sidebar-w, var(--workstation-sidebar-w, 304px))) minmax(20rem, 1fr);
+    min-height: 36rem;
+    min-width: 0;
+    width: 100%;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+    background: var(--surface);
+    overflow: hidden;
+  }
+
+  body[data-shell-layout] .pane-shell {
+    border-inline: 0;
+    border-bottom: 0;
+    border-radius: 0;
+    min-height: calc(100dvh - 3rem);
+  }
+
+  .pane-shell[data-rail="true"] {
+    grid-template-columns:
+      var(--workstation-rail-w, 48px)
+      minmax(17.5rem, var(--pane-sidebar-w, var(--workstation-sidebar-w, 304px)))
+      minmax(20rem, 1fr);
+  }
+
+  .pane-shell[data-context-open="true"] {
+    grid-template-columns:
+      minmax(17.5rem, var(--pane-sidebar-w, var(--workstation-sidebar-w, 304px)))
+      minmax(20rem, 1fr)
+      minmax(17.5rem, var(--pane-context-w, var(--workstation-context-w, 320px)));
+  }
+
+  .pane-shell[data-rail="true"][data-context-open="true"] {
+    grid-template-columns:
+      var(--workstation-rail-w, 48px)
+      minmax(17.5rem, var(--pane-sidebar-w, var(--workstation-sidebar-w, 304px)))
+      minmax(20rem, 1fr)
+      minmax(17.5rem, var(--pane-context-w, var(--workstation-context-w, 320px)));
+  }
+
+  .pane-rail {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-2);
+    background: var(--ground);
+    border-right: 1px solid var(--line);
+    min-width: 0;
+  }
+
+  .pane-sidebar {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    background: var(--ground);
+    border-right: 1px solid var(--line);
+    overflow: auto;
+  }
+
+  .pane-main {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    background: var(--surface);
+  }
+
+  .pane-tabs-bar {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding: var(--space-1h) var(--space-3) 0;
+    background: var(--ground);
+    border-bottom: 1px solid var(--line);
+    overflow-x: auto;
+  }
+
+  .pane-record-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1h);
+    max-width: 13rem;
+    padding: var(--space-1h) var(--space-2h);
+    border: 1px solid transparent;
+    border-bottom: 0;
+    border-radius: var(--radius) var(--radius) 0 0;
+    background: transparent;
+    color: var(--ink-muted);
+    font-size: var(--text-xs);
+    font-weight: 500;
+  }
+
+  .pane-record-tab[data-active="true"] {
+    background: var(--surface);
+    border-color: var(--line);
+    color: var(--ink);
+    font-weight: 600;
+  }
+
+  .pane-record-tab-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .pane-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: var(--workstation-head-h, 55px);
+    padding: var(--space-2h) var(--space-4);
+    border-bottom: 1px solid var(--line);
+    background: var(--surface);
+    position: sticky;
+    top: 0;
+    z-index: 2;
+  }
+
+  .pane-title {
+    flex: 1 1 8rem;
+    min-width: 0;
+    margin: 0;
+    font-size: var(--text-md);
+    font-weight: 600;
+    color: var(--ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .pane-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex: none;
+  }
+
+  .pane-ribbon {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2h);
+    padding: var(--space-2) var(--space-4);
+    border-bottom: 1px solid var(--line);
+    background: var(--ground);
+  }
+
+  .pane-body {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: var(--space-4) var(--space-5);
+  }
+
+  .pane-empty {
+    margin: 0;
+    padding: var(--space-6) var(--space-5);
+    color: var(--ink-muted);
+    font-size: var(--text-base);
+  }
+
+  .pane-context {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    background: var(--ground);
+    border-left: 1px solid var(--line);
+  }
+
+  .pane-context-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: var(--workstation-head-h, 55px);
+    padding: var(--space-2h) var(--space-3h);
+    border-bottom: 1px solid var(--line);
+  }
+
+  .pane-context-tabs {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-x: auto;
+  }
+
+  .pane-context-tab {
+    flex: none;
+  }
+
+  .pane-context-tab[aria-selected="true"] {
+    background: var(--surface);
+    border-color: var(--line-strong);
+    color: var(--ink);
+  }
+
+  .pane-context-body {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: var(--space-4);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  @container pane-host (max-width: 68rem) {
+    .pane-shell[data-context-open="true"],
+    .pane-shell[data-rail="true"][data-context-open="true"] {
+      grid-template-columns: minmax(17.5rem, var(--pane-sidebar-w, var(--workstation-sidebar-w, 304px))) minmax(20rem, 1fr);
+    }
+    .pane-shell[data-rail="true"] .pane-rail {
+      display: none;
+    }
+    .pane-context {
+      grid-column: 1 / -1;
+      border-left: 0;
+      border-top: 1px solid var(--line);
+    }
+  }
+
+  @container pane-host (max-width: 44rem) {
+    .pane-shell,
+    .pane-shell[data-rail="true"],
+    .pane-shell[data-context-open="true"],
+    .pane-shell[data-rail="true"][data-context-open="true"] {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .pane-rail {
+      display: none;
+    }
+    .pane-sidebar {
+      border-right: 0;
+      border-bottom: 1px solid var(--line);
+    }
+  }
+}

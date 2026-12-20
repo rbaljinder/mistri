@@ -1,9 +1,10 @@
-import { assistant, dashboard, defineApp, listView, metric } from '@mistriwork/mistri/app';
+import { assistant, compare, dashboard, defineApp, listView, metric } from '@mistriwork/mistri/app';
 
 export default defineApp({
   id: 'meridian-desk',
   name: 'Meridian Research Desk',
   shortName: 'Meridian',
+  ui: { shell: { layout: 'workstation' } },
   resources: {
     company: {
       access: 'write',
@@ -46,6 +47,27 @@ export default defineApp({
         },
       },
     }),
+    peers: listView('Compare Peers', 'company', {
+      icon: 'scales',
+      presentation: compare(
+        [
+          {
+            label: 'Valuation',
+            fields: [
+              { field: 'price', best: 'min' },
+              { field: 'target_price', best: 'max' },
+              { field: 'market_cap', best: 'max' },
+              { field: 'change_pct', best: 'max' },
+            ],
+          },
+          {
+            label: 'Coverage',
+            fields: ['sector', 'rating', 'conviction'],
+          },
+        ],
+        { primary: 'name', subtitle: 'ticker', badge: 'rating', maxPinned: 4, highlightDifferences: true, aiSummary: true },
+      ),
+    }),
     sheet: listView('Valuation Sheet', 'company', {
       icon: 'table',
       show: ['ticker', 'name', 'sector', 'rating', 'conviction', 'price', 'target_price', 'market_cap', 'analyst_notes'],
@@ -69,5 +91,5 @@ export default defineApp({
     placement: ['panel', 'record'],
   }),
   home: 'coverage',
-  nav: ['coverage', 'sheet', 'overview'],
+  nav: ['coverage', 'peers', 'sheet', 'overview'],
 });

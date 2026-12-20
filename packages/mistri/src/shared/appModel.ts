@@ -124,7 +124,8 @@ export type {
   LandingSection,
   SeriesColor,
 } from '@mistriwork/engine/shared/servedApp.js';
-export { navViewKeys, PLACEMENTS, SHELL_HEADERS, viewOrder } from '@mistriwork/engine/shared/servedApp.js';
+export { navViewKeys, PLACEMENTS, SHELL_HEADERS, SHELL_LAYOUTS, viewOrder } from '@mistriwork/engine/shared/servedApp.js';
+export type { AppShellLayout } from '@mistriwork/engine/shared/servedApp.js';
 
 /**
  * A list view: the rows of one resource — how they read (`show`, `tabs`,

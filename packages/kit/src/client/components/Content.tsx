@@ -98,9 +98,14 @@ export function Content({ onHome }: { onHome: () => void }) {
   useWalk();
   const frame = shell().inApp() ? shell().app()?.ui.shell : undefined;
   const body = <ContentBody onHome={onHome} />;
+  const layoutPreset = frame?.layout && frame.layout !== 'default' ? frame.layout : undefined;
+  const effectiveWidth = frame?.width ?? (layoutPreset ? 'full' : undefined);
+  const effectiveGutter = frame?.gutter ?? (layoutPreset ? 'none' : undefined);
   /* The frame draws the content's width, gutter and title. Placement, the
      menu, search and breadcrumbs are drawn elsewhere and need no frame. */
-  const framed = frame !== undefined && (frame.width !== undefined || frame.gutter !== undefined || frame.heading === false);
+  const framed =
+    frame !== undefined &&
+    (effectiveWidth !== undefined || effectiveGutter !== undefined || frame.heading === false || layoutPreset !== undefined);
   /* The App's footer belongs to every room, so it is drawn here rather than
      by each room — and inside the frame, so it takes the content's width
      rather than the window's. A landing standing alone draws its own (LandingSurface); one drawn as this
@@ -137,8 +142,9 @@ export function Content({ onHome }: { onHome: () => void }) {
   return framed ? (
     <div
       className={`app-content-frame${frame?.heading === false ? ' app-content-no-title' : ''}`}
-      data-width={frame?.width}
-      data-gutter={frame?.gutter}
+      data-width={effectiveWidth}
+      data-gutter={effectiveGutter}
+      data-shell-layout={layoutPreset}
     >
       {withFooter}
     </div>

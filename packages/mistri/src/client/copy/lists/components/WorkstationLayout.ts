@@ -13,5 +13,6 @@ export const say = defineMessages({
   railNav: 'Workstation navigation',
   selectARecordToSee: 'Select a record to inspect.',
   showContext: 'Show context pane',
+  contextTabs: 'Context tabs',
   aiGenerated: 'AI',
 });

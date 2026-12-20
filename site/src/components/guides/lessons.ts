@@ -267,16 +267,29 @@ const lessons: Record<string, Lesson | undefined> = {
   },
   'docs/workstation': {
     props: [
-      ['workstation.rail', 'Optional 48px slim icon rail beside the watchlist sidebar.'],
+      ['ui.shell.layout', "Set 'workstation' so the outer sidebar folds to a clean 56px icon rail with zero duplicate chrome."],
       ['metric / delta / sparkline', 'Dense 36px watchlist rows with tabular numerals, signed delta pills, and mini sparklines.'],
       ['workstation.aiFields', 'Compact [AI] provenance micro-badges marking AI-synthesized fields in the inspector.'],
       ['workstation.askAi', 'Inline Ask AI Assistant button in the 55px sticky inspector header scoped to the open record.'],
       ['workstation.contextPane', 'Collapsible right tabbed pane with field, activity, and AI assistant tabs.'],
     ],
-    lead: 'Add an opt-in workstation block to listView() for a slim icon rail, 36px watchlist rows with sparklines and deltas, a 1-of-N stepper, AI field badges, and a collapsible context pane.',
+    lead: 'Add ui.shell.layout and an opt-in workstation block to listView() for a 56px icon rail, 36px watchlist rows with sparklines and deltas, a 1-of-N stepper, AI field badges, and a collapsible context pane.',
     heading: 'Sixty lines of TypeScript,',
     accent: 'a three-pane workstation.',
-    text: 'Always system/light-first and lazy-loaded on demand. The same TypeScript file pairs the 3-pane workstation with editable `Table | Sheet` views, dashboards, typed commands, RBAC, and `/$mcp` agent control.',
+    text: 'Always system/light-first and lazy-loaded on demand. The same TypeScript file pairs the 3-pane workstation with editable `Table | Sheet` views, peer comparison matrices, dashboards, and `/$mcp` agent control.',
+  },
+  'docs/layouts': {
+    props: [
+      ['ui.shell.layout', "Whole-app shell presets: 'default', 'rail', 'focus', 'workstation', 'docs', and 'inbox'."],
+      ['docs: { ... }', 'Collapsible nested page tree, editorial reading canvas, and live Outline / Comments / AI drawer.'],
+      ['inbox: { ... }', 'Keyboard-first triage stream with unread indicators, SLA/priority chips, and right properties rail.'],
+      ['compare()', 'Side-by-side comparison matrix pinning 2–8 records with best-in-row badges and CSV export.'],
+      ['deck()', 'Live 16:9 slide deck with numbered filmstrip, KPI cards, speaker notes, and fullscreen Present mode.'],
+    ],
+    lead: 'Combine a whole-app shell preset with lazy-loaded Docs, Inbox, Compare Matrix, and Live Deck views — with zero first-paint bloat for Apps that do not use them.',
+    heading: 'One database,',
+    accent: 'a complete workspace suite.',
+    text: 'Every shell and layout stays opt-in and system/light-first, sharing one responsive `PaneLayout` engine so teams can build collaborative docs, sheets, slides, and queues in a single typed file.',
   },
 };
 

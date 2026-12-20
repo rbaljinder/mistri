@@ -16,6 +16,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { chromium } from 'playwright';
 import { seedWorkstation } from '../examples/workstation/seed.mjs';
+import { seedSuite } from '../examples/suite/seed.mjs';
 
 function argValue(flag, fallback) {
   const idx = process.argv.indexOf(flag);
@@ -47,6 +48,27 @@ async function waitForReady(url, timeoutMs = 30_000) {
   throw new Error(`Timed out waiting for ${url}`);
 }
 
+function launchApp(appDir, configPath, port, xdgDir) {
+  return spawn(
+    process.execPath,
+    [
+      '--import',
+      'tsx',
+      resolve('packages/mistri/src/server/index.ts'),
+      '--config',
+      configPath,
+      '--app',
+      resolve(appDir),
+      '--port',
+      String(port),
+    ],
+    {
+      env: { ...process.env, DATABASE_URL: '', XDG_CONFIG_HOME: xdgDir, MISTRI_OPEN: '0' },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    },
+  );
+}
+
 const outDir = resolve(argValue('--out', join(tmpdir(), 'mistri-workstation-showcase')));
 mkdirSync(outDir, { recursive: true });
 const workDir = mkdtempSync(join(tmpdir(), 'mistri-showcase-work-'));
@@ -55,34 +77,28 @@ const configPath = join(workDir, 'mistri.json');
 seedWorkstation(dbPath);
 writeFileSync(configPath, JSON.stringify({ connections: [{ name: 'main', url: dbPath, writable: true }] }, null, 2));
 
+const suiteDbPath = join(workDir, 'suite.db');
+const suiteConfigPath = join(workDir, 'suite.json');
+seedSuite(suiteDbPath);
+writeFileSync(suiteConfigPath, JSON.stringify({ connections: [{ name: 'main', url: suiteDbPath, writable: true }] }, null, 2));
+
 const port = await freePort();
+const suitePort = await freePort();
 const origin = `http://127.0.0.1:${port}`;
-const server = spawn(
-  process.execPath,
-  [
-    '--import',
-    'tsx',
-    resolve('packages/mistri/src/server/index.ts'),
-    '--config',
-    configPath,
-    '--app',
-    resolve('examples/workstation'),
-    '--port',
-    String(port),
-  ],
-  {
-    env: { ...process.env, DATABASE_URL: '', XDG_CONFIG_HOME: join(workDir, 'xdg'), MISTRI_OPEN: '0' },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  },
-);
+const suiteOrigin = `http://127.0.0.1:${suitePort}`;
+const server = launchApp('examples/workstation', configPath, port, join(workDir, 'xdg-ws'));
+const suiteServer = launchApp('examples/suite', suiteConfigPath, suitePort, join(workDir, 'xdg-suite'));
 
 let stderr = '';
 server.stderr.on('data', (chunk) => {
   stderr += String(chunk);
 });
+suiteServer.stderr.on('data', (chunk) => {
+  stderr += String(chunk);
+});
 
 try {
-  await waitForReady(`${origin}/api/app`);
+  await Promise.all([waitForReady(`${origin}/api/app`), waitForReady(`${suiteOrigin}/api/app`)]);
   const browser = await chromium.launch();
   try {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -93,7 +109,7 @@ try {
       if (msg.type() === 'error') errors.push(msg.text());
     });
 
-    // 1. Light-first 3-pane Workstation (show All 6 companies and open first company)
+    // 1. Light-first 3-pane Workstation (rail shell, zero duplicate sidebar)
     await page.goto(origin, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('.ws-watchlist-btn', { timeout: 25_000 });
     const allTab = page.getByRole('tab', { name: 'All' }).or(page.getByRole('button', { name: 'All' }));
@@ -112,9 +128,15 @@ try {
     await page.waitForTimeout(300);
     await page.screenshot({ path: join(outDir, 'workstation-dark.png') });
 
-    // 3. Light-first Valuation Sheet (Table | Sheet toggle)
+    // 3. Light-first Compare Matrix (/peers)
     await page.emulateMedia({ colorScheme: 'light' });
     await page.evaluate(() => globalThis.document.documentElement.removeAttribute('data-theme'));
+    await page.goto(`${origin}/peers`, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('.cmp-table', { timeout: 25_000 });
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: join(outDir, 'compare-light.png') });
+
+    // 4. Light-first Valuation Sheet (Table | Sheet toggle)
     await page.goto(`${origin}/sheet`, { waitUntil: 'domcontentloaded' });
     const sheetBtn = page.getByRole('button', { name: 'Sheet', exact: true });
     await sheetBtn.waitFor({ timeout: 25_000 });
@@ -122,6 +144,28 @@ try {
     await page.waitForSelector('[role="grid"]', { timeout: 15_000 });
     await page.waitForTimeout(500);
     await page.screenshot({ path: join(outDir, 'sheet-light.png') });
+
+    // 5. Collaborative Docs workspace (/docs on examples/suite)
+    await page.goto(`${suiteOrigin}/docs`, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('.docs-tree-btn', { timeout: 25_000 });
+    await page.locator('.docs-tree-btn').first().click();
+    await page.waitForSelector('.docs-shell', { timeout: 15_000 });
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: join(outDir, 'docs-light.png') });
+
+    // 6. Live 16:9 Board Deck (/slides on examples/suite)
+    await page.goto(`${suiteOrigin}/slides`, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('.deck-slide', { timeout: 25_000 });
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: join(outDir, 'deck-light.png') });
+
+    // 7. Keyboard-first Inbox (/inbox on examples/suite)
+    await page.goto(`${suiteOrigin}/inbox`, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('.inbox-row-btn', { timeout: 25_000 });
+    await page.locator('.inbox-row-btn').first().click();
+    await page.waitForSelector('.inbox-shell', { timeout: 15_000 });
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: join(outDir, 'inbox-light.png') });
 
     if (errors.length) {
       throw new Error(`Showcase capture encountered browser errors:\n${errors.join('\n')}`);
@@ -135,5 +179,6 @@ try {
   throw error;
 } finally {
   server.kill('SIGTERM');
+  suiteServer.kill('SIGTERM');
   rmSync(workDir, { recursive: true, force: true });
 }
