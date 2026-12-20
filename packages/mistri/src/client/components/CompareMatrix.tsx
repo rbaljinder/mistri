@@ -264,10 +264,19 @@ export function CompareMatrix({ table, rows, spec, referenceLabels, label, list 
                       <td className="cmp-attr-col">{humanizeColumn(field)}</td>
                       {values.map((value, colIdx) => {
                         const isBest = winners.has(colIdx);
+                        const compactMoney =
+                          typeof value === 'number' && Number.isFinite(value) && Math.abs(value) >= 1_000_000
+                            ? new Intl.NumberFormat('en-US', {
+                                style: /cap|price|arr|mrr|rev|budget|cost|amount|value/i.test(field) ? 'currency' : 'decimal',
+                                currency: 'USD',
+                                notation: 'compact',
+                                maximumFractionDigits: 1,
+                              }).format(value)
+                            : null;
                         return (
-                          <td key={`${field}-${colIdx}`} className="cmp-cell">
+                          <td key={`${field}-${colIdx}`} className="cmp-cell" title={compactMoney ? String(value) : undefined}>
                             <span className="cmp-cell-inner">
-                              {col ? <Value tableId={table.id} col={col} value={value} compact /> : String(value ?? '—')}
+                              {compactMoney ?? (col ? <Value tableId={table.id} col={col} value={value} compact /> : String(value ?? '—'))}
                               {isBest && <span className="cmp-best-pill">{say('best')}</span>}
                             </span>
                           </td>

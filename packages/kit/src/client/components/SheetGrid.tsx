@@ -6,9 +6,20 @@
  * progression, per-column write-grant skipping, inline per-cell validation, teammate field
  * lock badges, and single-transaction atomic `$batch` commits with optimistic `If-Match`.
  */
-import { memo, useCallback, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent, type PointerEvent } from 'react';
+import {
+  memo,
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type ComponentProps,
+  type KeyboardEvent,
+  type PointerEvent,
+} from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { Button } from '@mistriwork/ui/Button.js';
+import { Icon } from '@mistriwork/ui/Icon.js';
 import { columnKind, primaryKey, type ColumnMeta, type TableMeta } from '@mistriwork/engine/shared/schema.js';
 import type { HttpValues } from '@mistriwork/engine/shared/resourceHttp.js';
 import {
@@ -77,10 +88,49 @@ function cellKey(rowIndex: number, colIndex: number): string {
   return `${rowIndex}:${colIndex}`;
 }
 
-function formatCellValue(value: unknown): string {
+function formatCellValue(value: unknown, colName?: string): string {
   if (value === null || value === undefined) return '';
   if (typeof value === 'boolean') return value ? 'true' : 'false';
+  if (typeof value === 'number' && Number.isFinite(value) && colName) {
+    const looksMoney = /price|cap|arr|mrr|budget|actual|forecast|amount|revenue|cost|salary|balance/i.test(colName);
+    if (looksMoney) {
+      if (Math.abs(value) >= 1_000_000) {
+        return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 1 }).format(
+          value,
+        );
+      }
+      return new Intl.NumberFormat('en-US', {
+        style: 'currency',
+        currency: 'USD',
+        minimumFractionDigits: Math.abs(value) >= 1000 ? 0 : 2,
+        maximumFractionDigits: 2,
+      }).format(value);
+    }
+  }
   return String(value);
+}
+
+function sheetStatusTone(colName: string, value: unknown): 'good' | 'warn' | 'bad' | 'neutral' | null {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  if (!/rating|conviction|status|priority|stage/i.test(colName)) return null;
+  const s = value.trim().toLowerCase();
+  if (/outperform|high|approved|published|active|won|paid|done|open/.test(s)) return 'good';
+  if (/underperform|urgent|critical|blocked|failed|rejected|overdue/.test(s)) return 'bad';
+  if (/review|medium|waiting|pending|in_review|draft|proposal|hold/.test(s)) return 'warn';
+  return 'neutral';
+}
+
+function columnHeaderIcon(col: GridColumnSpec, isFrozen: boolean): ComponentProps<typeof Icon>['name'] {
+  if (isFrozen) return 'push-pin';
+  if (col.type === 'date' || /date|_at$/i.test(col.name)) return 'calendar';
+  if (col.type === 'number' || col.type === 'integer') {
+    return /price|cap|arr|mrr|budget|actual|forecast|amount|revenue|cost|salary|balance/i.test(col.name) ? 'currency-dollar' : 'hash';
+  }
+  if (/rating|conviction|status|priority|stage/i.test(col.name)) return 'tag';
+  if (/owner|assignee|author|user|lead|rep/i.test(col.name)) return 'user';
+  if (/sector|account|company|org|department/i.test(col.name)) return 'buildings';
+  if (/note|body|summary|description|thesis/i.test(col.name)) return 'file-text';
+  return 'list';
 }
 
 interface SheetRowProps {
@@ -258,7 +308,18 @@ const SheetRow = memo(function SheetRow({
               />
             ) : (
               <>
-                <span className="sheet-grid-cell-text">{formatCellValue(value)}</span>
+                {(() => {
+                  const pillTone = sheetStatusTone(col.name, value);
+                  if (pillTone) {
+                    return (
+                      <span className="sheet-grid-pill" data-tone={pillTone}>
+                        <span className="sheet-grid-pill-dot" aria-hidden="true" />
+                        <span>{String(value).replace(/_/g, ' ')}</span>
+                      </span>
+                    );
+                  }
+                  return <span className="sheet-grid-cell-text">{formatCellValue(value, col.name)}</span>;
+                })()}
                 {fieldLock && <span className="sheet-grid-lock-pill">{say('editingBy', { initials: fieldLock.initials })}</span>}
               </>
             )}
@@ -708,6 +769,7 @@ export function SheetGrid({ table, rows, columns, editableColumns, labels, onCom
   }
 
   const totalWidth = visibleColIndices.reduce((acc, idx) => acc + (colWidths[idx] ?? DEFAULT_COL_WIDTH), 0);
+  const showToolbar = pendingCellCount > 0 || skippedReadOnly > 0 || errors.length > 0 || undoStack.length > 0 || redoStack.length > 0;
 
   return (
     <div
@@ -723,44 +785,43 @@ export function SheetGrid({ table, rows, columns, editableColumns, labels, onCom
       onPaste={handlePaste}
       onPointerUp={finishPointerDrag}
     >
-      <div className="sheet-grid-toolbar">
-        <div className="sheet-grid-toolbar-group">
-          {pendingCellCount > 0 && (
-            <span className="sheet-grid-badge is-pending">{say('pendingChanges', { count: pendingCellCount })}</span>
-          )}
-          {skippedReadOnly > 0 && <span className="sheet-grid-badge">{say('skippedReadOnly', { count: skippedReadOnly })}</span>}
-          {errors.length > 0 && (
-            <span className="sheet-grid-badge is-error" role="alert">
-              {say('validationErrors', { count: errors.length })}
-            </span>
-          )}
+      {showToolbar && (
+        <div className="sheet-grid-toolbar">
+          <div className="sheet-grid-toolbar-group">
+            {pendingCellCount > 0 && (
+              <span className="sheet-grid-badge is-pending">{say('pendingChanges', { count: pendingCellCount })}</span>
+            )}
+            {skippedReadOnly > 0 && <span className="sheet-grid-badge">{say('skippedReadOnly', { count: skippedReadOnly })}</span>}
+            {errors.length > 0 && (
+              <span className="sheet-grid-badge is-error" role="alert">
+                {say('validationErrors', { count: errors.length })}
+              </span>
+            )}
+          </div>
+          <div className="sheet-grid-toolbar-group">
+            {undoStack.length > 0 && (
+              <Button variant="ghost" size="sm" onClick={undoPending} disabled={saving}>
+                {say('undo')}
+              </Button>
+            )}
+            {redoStack.length > 0 && (
+              <Button variant="ghost" size="sm" onClick={redoPending} disabled={saving}>
+                {say('redo')}
+              </Button>
+            )}
+            {(pendingByRow.size > 0 || errors.length > 0) && (
+              <Button variant="ghost" size="sm" onClick={discardPending} disabled={saving}>
+                {say('discard')}
+              </Button>
+            )}
+            {pendingByRow.size > 0 && (
+              <Button variant="primary" size="sm" onClick={() => void commitPending()} disabled={saving || errors.length > 0}>
+                {saving ? say('saving') : say('saveChanges', { count: pendingByRow.size })}
+              </Button>
+            )}
+          </div>
         </div>
-        <div className="sheet-grid-toolbar-group">
-          {undoStack.length > 0 && (
-            <Button variant="ghost" size="sm" onClick={undoPending} disabled={saving}>
-              {say('undo')}
-            </Button>
-          )}
-          {redoStack.length > 0 && (
-            <Button variant="ghost" size="sm" onClick={redoPending} disabled={saving}>
-              {say('redo')}
-            </Button>
-          )}
-          <Button variant="ghost" size="sm" onClick={() => handleCopy()}>
-            {say('copyHint')}
-          </Button>
-          {(pendingByRow.size > 0 || errors.length > 0) && (
-            <Button variant="ghost" size="sm" onClick={discardPending} disabled={saving}>
-              {say('discard')}
-            </Button>
-          )}
-          {pendingByRow.size > 0 && (
-            <Button variant="primary" size="sm" onClick={() => void commitPending()} disabled={saving || errors.length > 0}>
-              {saving ? say('saving') : say('saveChanges', { count: pendingByRow.size })}
-            </Button>
-          )}
-        </div>
-      </div>
+      )}
 
       {errors.length > 0 && (
         <div className="sheet-grid-error-bar" role="alert">
@@ -783,16 +844,25 @@ export function SheetGrid({ table, rows, columns, editableColumns, labels, onCom
             const col = colSpecs[colIndex]!;
             const label = labels?.[col.name] ?? columnLabel(table, col.name) ?? col.name;
             const width = colWidths[colIndex] ?? DEFAULT_COL_WIDTH;
+            const isNumeric = col.type === 'number' || col.type === 'integer';
             return (
               <div
                 key={col.name}
                 role="columnheader"
                 aria-colindex={colIndex + 1}
-                className={`sheet-grid-th${colIndex === 0 ? ' is-frozen' : ''}${!col.writable ? ' is-readonly' : ''}`}
+                className={`sheet-grid-th${colIndex === 0 ? ' is-frozen' : ''}${isNumeric ? ' is-numeric' : ''}${!col.writable ? ' is-readonly' : ''}`}
                 style={{ width: `${width}px` }}
                 title={!col.writable ? say('readOnlyColumn') : undefined}
               >
-                <span>{label}</span>
+                <span className="sheet-grid-th-label">
+                  <Icon name={columnHeaderIcon(col, colIndex === 0)} size={13} />
+                  <span>{label}</span>
+                </span>
+                {!col.writable && (
+                  <span className="sheet-grid-th-lock" aria-hidden="true">
+                    <Icon name="lock" size={12} />
+                  </span>
+                )}
                 <span
                   className="sheet-grid-col-resizer"
                   role="presentation"
@@ -859,12 +929,26 @@ export function SheetGrid({ table, rows, columns, editableColumns, labels, onCom
           <span>{say('cellsSelected', { count: stats.cellCount })}</span>
           {stats.numericCount > 0 && (
             <>
+              <span className="sheet-grid-sep" aria-hidden="true">
+                ·
+              </span>
               <span>{say('sumStat', { sum: formatNumber(Number(stats.sum.toFixed(2))) })}</span>
+              <span className="sheet-grid-sep" aria-hidden="true">
+                ·
+              </span>
               <span>{say('avgStat', { avg: formatNumber(Number(stats.avg.toFixed(2))) })}</span>
             </>
           )}
         </span>
-        <span>{say('pasteHint')}</span>
+        <span className="sheet-grid-footer-actions">
+          <Button variant="ghost" size="sm" className="sheet-grid-footer-btn" onClick={() => handleCopy()}>
+            {say('copyHint')}
+          </Button>
+          <span className="sheet-grid-sep" aria-hidden="true">
+            ·
+          </span>
+          <span>{say('pasteHint')}</span>
+        </span>
       </div>
     </div>
   );

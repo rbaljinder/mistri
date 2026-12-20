@@ -105,12 +105,16 @@ export function DocsLayout({
       shellClassName="docs-shell"
       sidebar={list}
       main={
-        <div ref={detailRef} className="docs-canvas">
-          {detail}
+        <div className="docs-canvas">
+          {detailTitle && <h1 className="docs-page-title">{detailTitle}</h1>}
+          <div ref={detailRef} className="docs-body">
+            {detail}
+          </div>
         </div>
       }
       selected={selected}
       title={detailTitle}
+      headerKicker={listLabel.replace(/\s+list$/i, '')}
       headerActions={detailActions}
       contextTabs={contextTabs}
       defaultContextTab={contextTabs[0]?.id}

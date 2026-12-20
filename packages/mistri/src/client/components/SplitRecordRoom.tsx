@@ -4,6 +4,7 @@
  * `KeyedRowRoom`, through the shell's rooms slot `SplitRecord`). The App
  * framework's, so the kit's rooms name neither the split nor its detail pane.
  */
+import { useEffect, useState } from 'react';
 import { allowMutationExit, currentEntry, findTable, go, pageSize, state, tableView } from '@mistriwork/kit/client/core.js';
 import type { RecordTrail } from '@mistriwork/kit/client/recordTrail.js';
 import type { TableMeta } from '@mistriwork/engine/shared/schema.js';
@@ -88,6 +89,26 @@ export function SplitRecordRoom({ entry, spec }: { entry: RowEntry & { view?: st
     }
     go({ ...tableView(entry.table, listQuery), view: entry.view }, 'replace');
   };
+  const [activeRecord, setActiveRecord] = useState<Record<string, unknown> | undefined>(undefined);
+  useEffect(() => {
+    setActiveRecord(undefined);
+  }, [entry]);
+  const rowLines = split?.row?.lines ?? [];
+  const rowBadge = split?.row?.badge;
+  const workstationColumns = workstation
+    ? [
+        workstation.metric,
+        workstation.delta,
+        workstation.sparkline,
+        ...rowLines,
+        rowBadge,
+        ...(detail ?? []),
+        ...(workstation.aiFields ?? []),
+      ].filter((col): col is string => typeof col === 'string' && col.length > 0)
+    : undefined;
+  const inboxColumns = inbox
+    ? [inbox.sender, inbox.sla, inbox.priority, inbox.unread].filter((col): col is string => typeof col === 'string' && col.length > 0)
+    : undefined;
   const keyValues = entry.key ? Object.values(entry.key) : [];
   const primaryId =
     keyValues.length === 1 && (typeof keyValues[0] === 'string' || typeof keyValues[0] === 'number') ? keyValues[0] : undefined;
@@ -100,10 +121,16 @@ export function SplitRecordRoom({ entry, spec }: { entry: RowEntry & { view?: st
           list={listPane}
           selected
           workstation={workstation}
+          rowLines={rowLines}
+          rowBadge={rowBadge}
+          detailFields={detail}
+          record={activeRecord}
           recordRef={recordRef}
           detailTitle={entry.label || headingOf(newRecordNoun(spec, tableName))}
           detailActions={<SplitDetailActions entry={entry} />}
-          detail={<SplitDetailPane entry={entry} show={detail} onClose={close} />}
+          detail={
+            <SplitDetailPane entry={entry} show={detail} onClose={close} onRecord={setActiveRecord} recordColumns={workstationColumns} />
+          }
           renderContextTab={(tab) =>
             tab.kind === 'fields' && tab.fields?.length ? <SplitDetailPane entry={entry} show={tab.fields} onClose={close} /> : undefined
           }
@@ -117,10 +144,11 @@ export function SplitRecordRoom({ entry, spec }: { entry: RowEntry & { view?: st
           list={listPane}
           selected
           inbox={inbox}
+          record={activeRecord}
           recordRef={recordRef}
           detailTitle={entry.label || headingOf(newRecordNoun(spec, tableName))}
           detailActions={<SplitDetailActions entry={entry} />}
-          detail={<SplitDetailPane entry={entry} show={detail} onClose={close} />}
+          detail={<SplitDetailPane entry={entry} show={detail} onClose={close} onRecord={setActiveRecord} recordColumns={inboxColumns} />}
           contextBody={
             inbox.contextFields?.length ? <SplitDetailPane entry={entry} show={inbox.contextFields} onClose={close} /> : undefined
           }

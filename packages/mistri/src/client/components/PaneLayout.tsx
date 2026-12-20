@@ -52,6 +52,8 @@ interface PaneLayoutProps {
   selected?: boolean;
   /** Title shown in the sticky 55px header. */
   title: string;
+  /** Optional subtle breadcrumb/kicker shown in the header bar when the main canvas already renders a prominent hero title. */
+  headerKicker?: string;
   /** Optional multi-record tab strip rendered above the sticky header. */
   recordTabs?: readonly PaneRecordTab[];
   /** Optional header action controls (stepper, Ask AI, Resolve, Details, etc.). */
@@ -100,6 +102,7 @@ export function PaneLayout({
   main,
   selected = false,
   title,
+  headerKicker,
   recordTabs,
   headerActions,
   ribbon,
@@ -178,7 +181,7 @@ export function PaneLayout({
         </div>
       )}
       <div className="pane-head">
-        <h2 className="pane-title">{title}</h2>
+        {headerKicker ? <span className="pane-kicker">{headerKicker}</span> : <h2 className="pane-title">{title}</h2>}
         <div className="pane-actions">
           {headerActions}
           {hasContext && !mobile && (
@@ -248,7 +251,7 @@ export function PaneLayout({
                       key={tab.id}
                       role="tab"
                       size="sm"
-                      variant={active ? 'secondary' : 'ghost'}
+                      variant="ghost"
                       aria-selected={active}
                       className="pane-context-tab"
                       onClick={() => setActiveTabId(tab.id)}

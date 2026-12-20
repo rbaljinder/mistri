@@ -178,11 +178,20 @@ export function DeckView({ table, rows, spec, referenceLabels, label, list }: De
                     const col = listColumn(table, colName);
                     const val = namedCell(table, colName, current, referenceLabels).value;
                     if (val == null || val === '') return null;
+                    const compactMoney =
+                      typeof val === 'number' && Number.isFinite(val) && Math.abs(val) >= 1_000_000
+                        ? new Intl.NumberFormat('en-US', {
+                            style: /arr|mrr|rev|price|cost|budget|cap|amount|value|sales/i.test(colName) ? 'currency' : 'decimal',
+                            currency: 'USD',
+                            notation: 'compact',
+                            maximumFractionDigits: 1,
+                          }).format(val)
+                        : null;
                     return (
-                      <div key={colName} className="deck-kpi-card">
+                      <div key={colName} className="deck-kpi-card" title={compactMoney ? String(val) : undefined}>
                         <span className="deck-kpi-label">{humanizeColumn(colName)}</span>
                         <span className="deck-kpi-value">
-                          {col ? <Value tableId={table.id} col={col} value={val} compact /> : String(val)}
+                          {compactMoney ?? (col ? <Value tableId={table.id} col={col} value={val} compact /> : String(val))}
                         </span>
                       </div>
                     );

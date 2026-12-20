@@ -12,4 +12,8 @@ export const say = defineMessages({
   propertiesTab: 'Properties',
   selectAnItem: 'Select an item from the inbox to review.',
   showContext: 'Show properties',
+  replyLabel: 'Quick reply',
+  replyPlaceholder: 'Write a reply or press R to focus…',
+  draftWithAi: 'Draft with AI',
+  sendReply: 'Send reply',
 });

@@ -93,7 +93,7 @@
     :is(
       .page-body:not(.dash-body):not(.page-aside) > .page-section.page-fields.width-full,
       .page-tabpanel > .page-tab-sections > .page-section.page-fields.width-full
-    ):not(:has(.page-field-summary)):has(.page-field-grid, .page-properties, .page-sheet) {
+    ):not(.pane-shell .page-section):not(:has(.page-field-summary)):has(.page-field-grid, .page-properties, .page-sheet) {
     background: var(--surface);
     border: var(--panel-border-width, 1px) solid var(--line);
     border-radius: var(--radius-lg);

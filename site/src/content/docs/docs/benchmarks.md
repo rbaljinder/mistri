@@ -1,10 +1,10 @@
 ---
 title: Performance & benchmarks
-description: Head-to-head Chirper API and SSR/ISR comparisons against Next.js 16, TanStack Start, Fastify 5, and Laravel Rust, plus Jepsen chaos, Foundry SSR, and client bundle budgets.
+description: Head-to-head Chirper API and SSR/ISR comparisons against Next.js 16, TanStack Start, Fastify 5, and Laravel Rust, plus Jepsen chaos, Foundry SSR, round-trip assertions, and client bundle budgets.
 keywords: [benchmarks, performance, comparisons, nextjs, fastify, tanstack start, laravel, rust, throughput, latency, p50, p95, postgres, ssr, isr, bundle size, jepsen]
 ---
 
-Head-to-head Chirper API and SSR/ISR comparisons against **Next.js 16**, **TanStack Start (Nitro)**, **Fastify 5**, and **Laravel Rust** on live PostgreSQL 16—plus Jepsen chaos tiers, Foundry SSR, and client bundle budgets.
+Head-to-head Chirper API and SSR/ISR comparisons against **Next.js 16**, **TanStack Start (Nitro)**, **Fastify 5**, and **Laravel Rust** on live PostgreSQL 16—plus Jepsen chaos tiers, Foundry SSR, database round-trip assertions, and client bundle budgets.
 
 ```sh title="Terminal"
 # Run the head-to-head Chirper suite (PostgreSQL 16 + k6)
@@ -17,7 +17,13 @@ node test/load/run.mjs --production
 node scripts/bundle-budget.mjs
 ```
 
-All Chirper numbers below come from [`benchmarks/chirper/README.md`](https://github.com/rbaljinder/mistri/blob/main/benchmarks/chirper/README.md), adapted directly from `laravel/laravel-framework-benchmarking-2026` on a **1-vCPU pinned server** (`taskset -c 0`, k6 on core 1, Node 24, live PostgreSQL 16, HTTP compression off, every row validated in k6).
+## Methodology & fairness rules
+
+All Chirper numbers below come from [`benchmarks/chirper/README.md`](https://github.com/rbaljinder/mistri/blob/main/benchmarks/chirper/README.md), adapted directly from `laravel/laravel-framework-benchmarking-2026`:
+
+- **Hardware isolation:** Every server is pinned to a **single vCPU** (`taskset -c 0`), `k6` runs on a separate core (`taskset -c 1`), and live **PostgreSQL 16** serves real rows (`chirps JOIN authors`).
+- **No synthetic shortcuts:** HTTP compression is turned off for apples-to-apples CPU measurement, JSON API benchmarks run with zero response caching, and `k6` validates every response payload shape and row count.
+- **Full production security kept on in Mistri:** While the comparison targets expose bare unauthenticated routes, Mistri's App API keeps bearer-token verification, role and column RBAC, AES-256-GCM authenticated keyset cursors, schema-drift guards, and OpenAPI wire validation enabled on every single request.
 
 ## Head-to-head JSON API comparison (PostgreSQL 16, 1 vCPU)
 
@@ -32,7 +38,7 @@ Traffic mix: 50% latest-50 feed (`chirps JOIN authors`), 20% next-page keyset cu
 | **Mistri `/api/view/run`** | Dynamic view planner + grants | **640 ms** | **4.21 / 13.10 ms** | **9.9%** | **257 MiB** | **706.4** |
 | **Next.js 16 + `pg`** *(App Router)* | None (bare route) | 906 ms | 6.48 / 16.35 ms | 15.9% | 263 MiB | **452.6** |
 
-- **1.81× Next.js 16 and 1.11× Laravel Rust** while enforcing bearer-token auth, role & column RBAC, AES-256-GCM authenticated cursors, schema-drift guards, and OpenAPI wire validation on every request (the comparison targets are bare unauthenticated routes).
+- **1.81× Next.js 16 and 1.11× Laravel Rust** while enforcing auth, RBAC, HMAC-authenticated cursors, and wire validation on every request.
 - **Lowest steady median latency among all Node frameworks (`2.73 ms`)** and faster cold start than Next.js 16 (`874 ms` vs `906 ms`).
 - **Honest trade-offs:** Native Rust (`Laravel Rust`) uses 4–10× less RAM and `< 50 ms` cold start even when executing 3 ORM queries per page; bare Fastify 5 represents the raw Node + `pg` ceiling with zero framework layer.
 
@@ -72,7 +78,7 @@ Under active fault injection (`SIGKILL`, `SIGSTOP`, and PostgreSQL connection cu
 
 ## Database round-trip & client bundle budgets
 
-Every release enforces server flight budgets (`roundTrips(response)`), `scripts/bundle-budget.mjs`, and TypeScript 7 type-budget gates in CI:
+Every release enforces server flight budgets (`Server-Timing: flights=N`), `scripts/bundle-budget.mjs`, and TypeScript 7 type-budget gates in CI:
 
 | Surface / Subpath | Budget / Measured | Notes |
 | --- | ---: | --- |
@@ -83,6 +89,40 @@ Every release enforces server flight budgets (`roundTrips(response)`), `scripts/
 | `@mistriwork/mistri/views/kanban` | 214.3 KiB raw | **−90.4%** vs monolithic `/views` (`2,242.3 KiB`) |
 | `@mistriwork/mistri/views/data-table` | 650.8 KiB raw | **−71.0%** vs monolithic `/views` (`2,242.3 KiB`) |
 | `SheetGrid` (`Table \| Sheet` mode) | 0 B first-paint tax | Lazy via `onDemand`; 10k-cell summary `< 7 ms`; 50-row drag-fill `< 10 ms` |
+| App layouts (`Workstation`, `Docs`, `Inbox`, `Compare`, `Deck`) | 0 B first-paint tax | Shared `PaneLayout` chunk + lazy per-layout chunks loaded only on views that opt in |
+
+### Enforce round-trip budgets in your own CI
+
+Assert `Server-Timing` flight counts automatically in your App's test suite or CI pipeline so N+1 regressions never ship:
+
+```ts title="tests/perf.test.ts"
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { openApp, roundTrips } from '@mistriwork/mistri/testing';
+
+test('list and record routes stay within 3 database round trips', async () => {
+  const app = await openApp({ appDir: '.' });
+  try {
+    const listRes = await app.fetch('/api/view/run', { method: 'POST', body: JSON.stringify({ view: 'invoices' }) });
+    assert.ok(roundTrips(listRes) <= 3, `expected ≤ 3 DB flights, got ${roundTrips(listRes)}`);
+  } finally {
+    await app.close();
+  }
+});
+```
+
+Or run the CLI gate directly against a staging URL or local App directory:
+
+```sh title="Terminal"
+npx @mistriwork/mistri perf --app . --as manager --budget 3
+```
+
+## Production tuning checklist
+
+1. **Enable ISR on public marketing & catalog pages:** Configure `auth.public.cache` (`fresh: '30s', stale: '5m'`) to serve warm HTML in `< 2 ms` with zero database trips.
+2. **Offload read-heavy dashboards to PostgreSQL replicas:** Add `"replicas": ["${REPLICA_URL}"]` in `mistri.json` so analytical breakdowns never contend with transactional writes.
+3. **Add Valkey for multi-pod deployments:** Declare a `"kind": "cache"` connection to share L2 reads and live Pub/Sub invalidation across pods.
+4. **Import per-view subpaths in custom React embeds:** Import `@mistriwork/mistri/views/kanban` or `@mistriwork/mistri/views/data-table` instead of the monolithic `/views` barrel to cut client JS by 70–90%.
 
 ## Reproduce & compare on your own hardware
 

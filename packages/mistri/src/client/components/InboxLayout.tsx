@@ -1,10 +1,12 @@
 /**
  * Opt-in Keyboard-First Inbox / Triage host (`inbox: { ... }` on `listView()`).
  *
- * Composes shared `PaneLayout` with triage keyboard shortcuts (`E`, `H`, `A`, `R`)
- * and inline `Ask AI` / `Draft with AI` hooks. Lazy-loaded via `onDemand()`.
+ * Composes shared `PaneLayout` with triage keyboard shortcuts (`R` focuses the
+ * docked quick-reply composer), an editorial thread header (sender monogram,
+ * SLA and priority chips), and inline `Ask AI` / `Draft with AI` hooks.
+ * Lazy-loaded via `onDemand()`.
  */
-import { useCallback, useEffect, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { AppInboxOptions } from '@mistriwork/engine/shared/listPresentations.js';
 import { addHostListener, shellQuery } from '@mistriwork/kit/client/shellHost.js';
 import { Button } from '@mistriwork/ui/Button.js';
@@ -19,6 +21,8 @@ interface InboxLayoutProps {
   detail?: ReactNode;
   detailActions?: ReactNode;
   contextBody?: ReactNode;
+  /** Settled root thread row for rendering editorial sender header and SLA/priority pills. */
+  record?: Record<string, unknown>;
   recordRef?: { readonly table: string; readonly id: string | number; readonly label?: string | null };
   inbox: AppInboxOptions;
   selected?: boolean;
@@ -29,11 +33,22 @@ interface InboxLayoutProps {
   detailLabel?: string;
 }
 
+function senderInitials(sender: string): string {
+  const words = sender
+    .replace(/[^a-zA-Z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean);
+  if (words.length === 0) return 'T';
+  if (words.length === 1) return words[0]!.slice(0, 2).toUpperCase();
+  return `${words[0]![0] ?? ''}${words[1]![0] ?? ''}`.toUpperCase();
+}
+
 export function InboxLayout({
   list,
   detail,
   detailActions,
   contextBody,
+  record,
   recordRef,
   inbox,
   selected = false,
@@ -44,13 +59,18 @@ export function InboxLayout({
   detailLabel = say('details'),
 }: InboxLayoutProps) {
   const assistantAvailable = useSyncExternalStore(subscribeAssistantDoor, assistantDoorOpen, () => false);
+  const [replyDraft, setReplyDraft] = useState('');
+
+  useEffect(() => {
+    setReplyDraft('');
+  }, [recordRef?.id]);
 
   const handleAskAi = useCallback(() => {
     if (!recordRef) return;
     openAssistantDoor({ about: { table: recordRef.table, id: recordRef.id }, mode: 'sidebar' });
   }, [recordRef]);
 
-  // Keyboard triage shortcuts: R focuses reply/textarea, E/H/A trigger matching named action buttons.
+  // Keyboard triage shortcut: R focuses the quick-reply composer.
   useEffect(() => {
     if (!selected) return;
     return addHostListener(window, 'keydown', (event: KeyboardEvent) => {
@@ -78,14 +98,68 @@ export function InboxLayout({
       </Button>
     ) : null;
 
+  const sender = inbox.sender && record?.[inbox.sender] ? String(record[inbox.sender]) : '';
+  const sla = inbox.sla && record?.[inbox.sla] ? String(record[inbox.sla]) : '';
+  const priority = inbox.priority && record?.[inbox.priority] ? String(record[inbox.priority]) : '';
+
+  const mainContent = record ? (
+    <div className="inbox-canvas">
+      <header className="inbox-thread-head">
+        <div className="inbox-thread-sender">
+          <div className="inbox-avatar" aria-hidden="true">
+            {senderInitials(sender || detailTitle)}
+          </div>
+          <div className="inbox-sender-meta">
+            <h2 className="inbox-thread-subject">{detailTitle}</h2>
+            {sender && <p className="inbox-sender-name">{sender}</p>}
+          </div>
+        </div>
+        {(sla || priority) && (
+          <div className="inbox-chips">
+            {sla && <span className="inbox-sla-chip">{sla}</span>}
+            {priority && <span className="inbox-priority-chip">{priority}</span>}
+          </div>
+        )}
+      </header>
+
+      <div className="inbox-thread-body">{detail}</div>
+
+      <section className="inbox-reply-card" aria-label={say('replyLabel')}>
+        <textarea
+          className="inbox-reply-input"
+          rows={3}
+          value={replyDraft}
+          onChange={(event) => setReplyDraft(event.target.value)}
+          placeholder={say('replyPlaceholder')}
+          aria-label={say('replyLabel')}
+        />
+        <div className="inbox-reply-foot">
+          {inbox.askAi && assistantAvailable && recordRef && (
+            <Button size="sm" variant="secondary" className="inbox-ask-ai" onClick={handleAskAi}>
+              <Icon name="sparkle" size={13} />
+              <span>{say('draftWithAi')}</span>
+            </Button>
+          )}
+          <Button size="sm" variant="primary" disabled={!replyDraft.trim()} onClick={() => setReplyDraft('')}>
+            <Icon name="arrow-up" size={13} />
+            <span>{say('sendReply')}</span>
+          </Button>
+        </div>
+      </section>
+    </div>
+  ) : (
+    detail
+  );
+
   return (
     <PaneLayout
       className="inbox-host"
       shellClassName="inbox-shell"
       sidebar={list}
-      main={detail}
+      main={mainContent}
       selected={selected}
       title={detailTitle}
+      headerKicker={record ? sender || listLabel : undefined}
       headerActions={
         <>
           {askAiBtn}

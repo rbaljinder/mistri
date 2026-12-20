@@ -43,6 +43,10 @@ interface RecordPageBodyProps {
   sections?: PageSections;
   /** Only the page's own sections of this kind, and no head: a free-form page's `<Timeline>` (sdk/blocks.tsx). */
   only?: string;
+  /** Called when the record's root row settles so enclosing layouts (Workstation, Inbox) can render hero metrics and charts with zero extra queries. */
+  onRecord?: (row: Record<string, unknown>) => void;
+  /** Extra columns to include in the existing page-root probe projection for enclosing layouts. */
+  recordColumns?: readonly string[];
 }
 
 export function RecordPageBody({
@@ -57,6 +61,8 @@ export function RecordPageBody({
   onSettled,
   sections,
   only,
+  onRecord,
+  recordColumns,
 }: RecordPageBodyProps) {
   const [tab, setTab] = useState<string>();
   const [name, setName] = useState(label);
@@ -64,7 +70,7 @@ export function RecordPageBody({
     () => ({ kind: 'page', pageId, table: tableId, key: recordKey, label: name, tab }),
     [pageId, tableId, recordKey, name, tab],
   );
-  const { result, rootRow } = useRecordSurface({ owner, entry });
+  const { result, rootRow } = useRecordSurface({ owner, entry, extraColumns: recordColumns });
   const client = useQueryClient();
   useSyncExternalStore(subscribeStaged, stagedVersion, stagedVersion);
   useSyncExternalStore(updateAttempts.subscribe, updateAttempts.version, updateAttempts.version);
@@ -123,6 +129,7 @@ export function RecordPageBody({
     if (!content || !rootRow || !owner.isCurrent()) return;
     const said = rowLabel(content.base, rootRow) as string | null;
     if (said) setName(said);
+    onRecord?.(rootRow as Record<string, unknown>);
   }, [rootRow, content?.base, owner]); // eslint-disable-line react-hooks/exhaustive-deps
   const refresh = (fields: boolean) => {
     if (!owner.isCurrent()) return;

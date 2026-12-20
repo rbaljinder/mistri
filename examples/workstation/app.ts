@@ -4,7 +4,7 @@ export default defineApp({
   id: 'meridian-desk',
   name: 'Meridian Research Desk',
   shortName: 'Meridian',
-  ui: { shell: { layout: 'workstation' } },
+  ui: { theme: { preset: 'porcelain' }, shell: { layout: 'workstation' } },
   resources: {
     company: {
       access: 'write',

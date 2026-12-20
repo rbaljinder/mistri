@@ -748,14 +748,15 @@ export function TableView({
         inCrumbs={inCrumbs}
       />
       {canSheet && (
-        <div className="result-head" role="group" aria-label={say('viewMode')}>
+        <div className="result-head table-mode-switch" role="group" aria-label={say('viewMode')}>
           <Button
             variant={activeGridMode === 'table' ? 'secondary' : 'ghost'}
             size="sm"
             aria-pressed={activeGridMode === 'table'}
             onClick={() => setGridMode('table')}
           >
-            {say('tableMode')}
+            <Icon name="table" size={14} />
+            <span>{say('tableMode')}</span>
           </Button>
           <Button
             variant={activeGridMode === 'sheet' ? 'secondary' : 'ghost'}
@@ -763,7 +764,8 @@ export function TableView({
             aria-pressed={activeGridMode === 'sheet'}
             onClick={() => setGridMode('sheet')}
           >
-            {say('sheetMode')}
+            <Icon name="squares-four" size={14} />
+            <span>{say('sheetMode')}</span>
           </Button>
         </div>
       )}

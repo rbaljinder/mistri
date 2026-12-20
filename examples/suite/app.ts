@@ -4,7 +4,7 @@ export default defineApp({
   id: 'northstar-suite',
   name: 'Northstar Workspace',
   shortName: 'Northstar',
-  ui: { shell: { layout: 'rail' } },
+  ui: { theme: { preset: 'porcelain' }, shell: { layout: 'rail' } },
   resources: {
     doc: {
       access: 'write',
@@ -83,7 +83,7 @@ export default defineApp({
         priority: 'priority',
         askAi: true,
         contextFields: ['status', 'owner', 'sla', 'priority'],
-        detail: ['subject', 'sender', 'body'],
+        detail: ['body'],
       },
     }),
   },

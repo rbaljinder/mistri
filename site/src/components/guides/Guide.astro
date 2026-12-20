@@ -5,10 +5,12 @@ import lamp from '../../assets/home/dome.webp';
 import Glyph from './Glyph.astro';
 import { lessonFor, firstExample } from './lessons';
 
-interface Props { screen?: string }
+interface Props { screen?: string; gallery?: string[] }
 const { id, entry } = Astro.locals.starlightRoute;
 const lesson = lessonFor(id)!;
 const tour = 'name' in lesson ? lesson : undefined;
+const video = 'video' in lesson ? lesson.video : undefined;
+const gallery = Astro.props.gallery ?? [];
 const { code, file, source, lang } = tour
   ? { ...tour, lang: 'ts', code: tour.code.join('\n') }
   : firstExample(id, entry.body ?? '');
@@ -112,6 +114,21 @@ const { code, file, source, lang } = tour
     </div>
   )}
   {Astro.props.screen && <div class="sl-markdown-content lesson-screen" set:html={Astro.props.screen} />}
+  {gallery.length > 0 && (
+    <div class="sl-markdown-content lesson-gallery">
+      {gallery.map((shot) => (
+        <div class="lesson-gallery-item" set:html={shot} />
+      ))}
+    </div>
+  )}
+  {video && (
+    <figure class="lesson-video">
+      <video controls playsinline preload="metadata" poster={video.poster}>
+        <source src={video.src} type="video/mp4" />
+      </video>
+      {video.caption && <figcaption>{video.caption}</figcaption>}
+    </figure>
+  )}
   <div class="example">
     <div class="filename between">
       <div class="inline"><strong>{lang.toUpperCase()}</strong><code>{file}</code></div>
@@ -123,6 +140,7 @@ const { code, file, source, lang } = tour
     <Code lang={lang} code={code} frame="none" wrap />
   </div>
   <p class="bodytext">{lesson.text.split('`').map((part,i) => i%2 ? <code>{part}</code> : part)}</p>
+  <p class="lesson-more"><a href="#full-documentation">Read full guide, SQL schema &amp; recipes →</a></p>
   {id === 'docs/build-with-an-agent' && (
     <p class="bodytext"><a href="/docs/builtins/">What Mistri includes →</a></p>
   )}
