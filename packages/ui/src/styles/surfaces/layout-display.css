@@ -428,6 +428,14 @@
     background: color-mix(in srgb, var(--ai) 12%, var(--surface));
     border-color: color-mix(in srgb, var(--ai) 28%, transparent);
     color: var(--ai);
+
+    &[data-size="xs"] {
+      gap: var(--space-1);
+      padding: var(--space-1) var(--space-2);
+      font-size: var(--text-2xs);
+      line-height: 1;
+      border-radius: var(--radius);
+    }
   }
 
   /* Avatar, AvatarGroup & Person */
@@ -880,6 +888,29 @@
     &[data-columns="3"] {
       grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
     }
+
+    &[data-density="workstation"] {
+      gap: var(--space-3) var(--space-4);
+    }
+
+    &[data-variant="grid"] {
+      gap: 0;
+      border: 1px solid var(--line);
+      border-radius: var(--radius-card);
+      background: var(--surface);
+      overflow: hidden;
+
+      & .nx-dl-item {
+        padding: var(--space-3) var(--space-4);
+        border-bottom: 1px solid var(--line);
+        border-right: 1px solid var(--line);
+      }
+    }
+
+    &[data-variant="grid"][data-density="workstation"] .nx-dl-item {
+      padding: var(--space-2h) var(--space-3h);
+      gap: var(--space-1);
+    }
   }
 
   .nx-dl-item {
@@ -892,19 +923,71 @@
   }
 
   .nx-dl-term {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
     font-size: var(--text-sm);
     font-weight: 500;
     color: var(--ink-muted);
   }
 
+  .nx-dl-icon {
+    display: inline-flex;
+    align-items: center;
+    color: var(--ink-subtle);
+    flex-shrink: 0;
+  }
+
   .nx-dl-details {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: var(--space-2h);
     margin: 0;
     min-height: 1.5rem;
     font-size: var(--text-base);
     color: var(--ink);
+  }
+
+  .nx-dl-value {
+    min-width: 0;
+    overflow-wrap: anywhere;
+
+    &[data-tabular] {
+      font-variant-numeric: tabular-nums;
+      font-family: var(--mono);
+    }
+    &[data-tone="positive"],
+    &[data-tone="good"] {
+      color: var(--status-good);
+    }
+    &[data-tone="warning"],
+    &[data-tone="warn"] {
+      color: var(--status-warning);
+    }
+    &[data-tone="critical"],
+    &[data-tone="bad"] {
+      color: var(--status-critical);
+    }
+    &[data-tone="info"] {
+      color: var(--status-info);
+    }
+  }
+
+  .nx-dl-link {
+    color: var(--link);
+    text-decoration: none;
+  }
+
+  @media (hover: hover) {
+    .nx-dl-link:hover {
+      text-decoration: underline;
+    }
+  }
+
+  .nx-dl-badge {
+    display: inline-flex;
+    align-items: center;
   }
 
   /* ItemList & ItemRow */

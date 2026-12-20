@@ -4534,6 +4534,8 @@
         "./app: AppUpdateAction",
         "./app: AppView",
         "./app: AppViewDashSection",
+        "./app: AppWorkstationContextTab",
+        "./app: AppWorkstationList",
         "./app: AssistantAgentDeclaration",
         "./app: AssistantAttachmentsDeclaration",
         "./app: AssistantBackgroundRunsDeclaration",

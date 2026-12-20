@@ -23,15 +23,27 @@ export function listSecondLineColumns(list: AppListPresentation): string[] {
 /** A split reads through its own show, and the columns of its rows when it chooses them. */
 export function listPresentationColumns(list: AppListPresentation): string[] {
   if (list.kind === 'split') {
-    const { row } = list;
-    return row
+    const { row, workstation } = list;
+    const extra = workstation
+      ? [
+          ...(workstation.metric ? [workstation.metric] : []),
+          ...(workstation.delta ? [workstation.delta] : []),
+          ...(workstation.sparkline ? [workstation.sparkline] : []),
+        ]
+      : [];
+    return row || extra.length
       ? [
           ...new Set([
-            row.primary,
-            ...(row.badge ? [row.badge] : []),
-            ...(row.avatar ? [row.avatar] : []),
-            ...(row.lines ?? []),
-            ...(row.facts ?? []),
+            ...(row
+              ? [
+                  row.primary,
+                  ...(row.badge ? [row.badge] : []),
+                  ...(row.avatar ? [row.avatar] : []),
+                  ...(row.lines ?? []),
+                  ...(row.facts ?? []),
+                ]
+              : []),
+            ...extra,
           ]),
         ]
       : [];

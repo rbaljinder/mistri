@@ -35,6 +35,7 @@ export const PRESENTATION_KEYS = {
   gantt: ['kind', 'start', 'end', 'primary', 'by', 'progress'],
   cards: ['kind', 'primary', 'description', 'value', 'badge', 'icon', 'properties', 'facts', 'footer', 'image', 'media'],
   split: ['kind', 'detail', 'limit', 'row'],
+  workstation: ['kind', 'detail', 'limit', 'row', 'rail', 'aiFields', 'askAi', 'metric', 'delta', 'sparkline', 'contextPane'],
 } as const;
 
 /** How many `lines` a card below its primary may carry, by presentation. */
@@ -143,12 +144,16 @@ export function parsePresentation(raw: unknown, at: string): AppListPresentation
     kind !== 'tree' &&
     kind !== 'gantt' &&
     kind !== 'cards' &&
-    kind !== 'split'
+    kind !== 'split' &&
+    kind !== 'workstation'
   ) {
-    throw new Error(`${here} needs a "kind" of "checklist", "queue", "board", "calendar", "tree", "gantt", "cards", "split" or "custom".`);
+    throw new Error(
+      `${here} needs a "kind" of "checklist", "queue", "board", "calendar", "tree", "gantt", "cards", "split", "workstation" or "custom".`,
+    );
   }
   allowKeys(raw, PRESENTATION_KEYS[kind], `${here} (a ${kind})`, PRESENTATION_RENAMED[kind as keyof typeof PRESENTATION_RENAMED]);
   if (kind === 'split') return parseSplit(raw, `${here} (a split)`);
+  if (kind === 'workstation') return parseWorkstation(raw, `${here} (a workstation)`);
   if (kind === 'gantt') {
     const start = localColumn(raw, 'start', here);
     const end = localColumn(raw, 'end', here);
@@ -406,4 +411,79 @@ function parseSplit(input: Record<string, unknown>, at: string): AppSplitListDet
     };
   }
   return result;
+}
+
+/**
+ * An opt-in 3-pane workstation layered cleanly onto a split list view:
+ * left watchlist/queue sidebar with optional metric/delta/sparkline,
+ * center inspector with `1 of N` stepper, `[AI]` field badges, and
+ * `Ask AI Assistant` CTA, plus a collapsible right tabbed context pane.
+ */
+function parseWorkstation(input: Record<string, unknown>, at: string): AppSplitListDetail {
+  const base = parseSplit(input, at);
+  const ws: NonNullable<AppSplitListDetail['workstation']> = {};
+  if (input.rail !== undefined) {
+    if (typeof input.rail !== 'boolean') throw new Error(`${at}: "rail" must be true or false.`);
+    ws.rail = input.rail;
+  }
+  if (input.askAi !== undefined) {
+    if (typeof input.askAi !== 'boolean') throw new Error(`${at}: "askAi" must be true or false.`);
+    ws.askAi = input.askAi;
+  }
+  if (input.aiFields !== undefined) {
+    if (!Array.isArray(input.aiFields) || input.aiFields.length > 32) {
+      throw new Error(`${at}: "aiFields" must be a list of at most 32 column names.`);
+    }
+    ws.aiFields = input.aiFields.map((field, i) => queueColumn(field, String(i), `${at}, aiFields`));
+  }
+  if (input.metric !== undefined) ws.metric = queueColumn(input.metric, 'metric', at);
+  if (input.delta !== undefined) ws.delta = queueColumn(input.delta, 'delta', at);
+  if (input.sparkline !== undefined) ws.sparkline = queueColumn(input.sparkline, 'sparkline', at);
+  if (input.contextPane !== undefined) {
+    const here = `${at}, "contextPane"`;
+    if (!isRecord(input.contextPane)) throw new Error(`${here} must be an object: { defaultTab?, tabs: [...] }.`);
+    allowKeys(input.contextPane, ['defaultTab', 'tabs'], here);
+    if (!Array.isArray(input.contextPane.tabs) || !input.contextPane.tabs.length || input.contextPane.tabs.length > 6) {
+      throw new Error(`${here}: "tabs" must be a list of 1 to 6 tab definitions.`);
+    }
+    const tabs = input.contextPane.tabs.map((rawTab, i) => {
+      const tabAt = `${here}, tabs[${i}]`;
+      if (!isRecord(rawTab)) throw new Error(`${tabAt} must be an object: { id, label, icon?, kind?, fields? }.`);
+      allowKeys(rawTab, ['id', 'label', 'icon', 'kind', 'fields'], tabAt);
+      if (typeof rawTab.id !== 'string' || !/^[a-z0-9][a-z0-9_-]*$/i.test(rawTab.id.trim())) {
+        throw new Error(`${tabAt}: "id" must be a non-empty identifier.`);
+      }
+      if (typeof rawTab.label !== 'string' || !rawTab.label.trim()) {
+        throw new Error(`${tabAt}: "label" must be a non-empty string.`);
+      }
+      if (rawTab.kind !== undefined && rawTab.kind !== 'activity' && rawTab.kind !== 'fields' && rawTab.kind !== 'assistant') {
+        throw new Error(`${tabAt}: "kind" must be "activity", "fields", or "assistant".`);
+      }
+      let fields: string[] | undefined;
+      if (rawTab.fields !== undefined) {
+        if (!Array.isArray(rawTab.fields) || !rawTab.fields.length || rawTab.fields.length > 32) {
+          throw new Error(`${tabAt}: "fields" must be a list of 1 to 32 column names.`);
+        }
+        fields = parseShow(rawTab.fields, `${tabAt}, fields`);
+      }
+      return {
+        id: rawTab.id.trim(),
+        label: rawTab.label.trim(),
+        ...(rawTab.icon === undefined ? {} : { icon: parseIcon(rawTab.icon, tabAt) }),
+        ...(rawTab.kind === undefined ? {} : { kind: rawTab.kind as 'activity' | 'fields' | 'assistant' }),
+        ...(fields ? { fields } : {}),
+      };
+    });
+    const ids = tabs.map((t) => t.id);
+    if (new Set(ids).size !== ids.length) throw new Error(`${here}: "tabs" names one tab id twice.`);
+    let defaultTab: string | undefined;
+    if (input.contextPane.defaultTab !== undefined) {
+      if (typeof input.contextPane.defaultTab !== 'string' || !ids.includes(input.contextPane.defaultTab.trim())) {
+        throw new Error(`${here}: "defaultTab" must match one of the declared tab ids (${ids.join(', ')}).`);
+      }
+      defaultTab = input.contextPane.defaultTab.trim();
+    }
+    ws.contextPane = { ...(defaultTab ? { defaultTab } : {}), tabs };
+  }
+  return { ...base, workstation: ws };
 }

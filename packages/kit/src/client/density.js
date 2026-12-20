@@ -24,9 +24,9 @@ const KEY = 'mistri.density';
    all. The default look sits in the middle as "comfortable"; spacious is
    a real jump above it, compact the stylesheet's own tightest cut. */
 const SCALE = { comfortable: '1.12', spacious: '1.24' };
-/** @typedef {'compact' | 'comfortable' | 'spacious'} Density */
+/** @typedef {'compact' | 'comfortable' | 'spacious' | 'workstation'} Density */
 /** @param {unknown} value @returns {value is Density} */
-const known = (value) => value === 'compact' || value === 'comfortable' || value === 'spacious';
+const known = (value) => value === 'compact' || value === 'comfortable' || value === 'spacious' || value === 'workstation';
 /** @type {Density} */
 let remembered = 'comfortable';
 let sessionOnly = false;

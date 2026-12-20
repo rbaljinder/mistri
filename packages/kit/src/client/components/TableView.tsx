@@ -148,7 +148,7 @@ export interface TableViewProps {
   totals?: Record<string, unknown>;
   /** The rows' groups, each run of one value under its head (Grid.tsx `group`). */
   group?: GridGroup;
-  density?: 'comfortable' | 'compact';
+  density?: 'comfortable' | 'compact' | 'workstation';
   /** A ⋯ menu at the end of each row with the record's own actions. */
   rowActions?: boolean;
   /** The view's `editable`: cells edited in place, and the selection's "Set field…" (GridCellEditor.tsx). */

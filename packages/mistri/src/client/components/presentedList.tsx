@@ -31,6 +31,7 @@ const TreeList = onDemand(() => import('./TreeList.js'), 'TreeList');
 const GanttList = onDemand(() => import('./GanttList.js'), 'GanttList');
 /* An App's own list presentation, and the page's side of @mistriwork/mistri/ui with it: fetched the first time a list holds one. */
 const CustomList = onDemand(() => import('./sdk/CustomList.js'), 'CustomList');
+const WorkstationWatchlist = onDemand(() => import('./WorkstationWatchlist.js'), 'WorkstationWatchlist', { quiet: true });
 
 /** A split's chosen rows are a queue's, drawn as the pane's list. */
 const splitRowQueue = ({ avatar: _avatar, ...row }: NonNullable<AppSplitListDetail['row']>) => ({ kind: 'queue' as const, ...row });
@@ -119,6 +120,21 @@ export function presentList({
         total={typeof data.total === 'number' && data.exactTotal !== false ? data.total : undefined}
         page={{ index: explicitLimit(entry.query) ? 0 : at.page, size: at.size }}
         useSelection={useBulkSelection}
+      />
+    ) : presentation.kind === 'split' &&
+      presentation.workstation &&
+      presentation.row &&
+      (presentation.workstation.metric || presentation.workstation.delta || presentation.workstation.sparkline) &&
+      canShowQueue(table, data.columns, splitRowQueue(presentation.row)) ? (
+      <WorkstationWatchlist
+        table={table}
+        rows={data.rows}
+        rowSpec={presentation.row}
+        workstation={presentation.workstation}
+        referenceLabels={referenceLabels}
+        label={listLabel}
+        list={list}
+        current={current}
       />
     ) : presentation.kind === 'split' && presentation.row && canShowQueue(table, data.columns, splitRowQueue(presentation.row)) ? (
       <QueueList

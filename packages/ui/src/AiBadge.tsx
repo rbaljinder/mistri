@@ -11,11 +11,12 @@ export interface AiBadgeProps extends Omit<ComponentProps<'span'>, 'onChange' | 
   ariaLabel?: string;
   quiet?: boolean;
   pill?: boolean;
+  size?: 'xs' | 'sm';
   label?: ReactNode;
 }
 
 /** Sparkle badge marking AI-generated or AI-assisted content. */
-export function AiBadge({ quiet = false, label, pill = true, ariaLabel, className, children, ref, ...props }: AiBadgeProps) {
+export function AiBadge({ quiet = false, label, pill = true, size, ariaLabel, className, children, ref, ...props }: AiBadgeProps) {
   const seam = useSurfaceSeam();
   const content = children ?? label ?? seam?.aiLabel?.() ?? 'AI';
   return (
@@ -24,10 +25,11 @@ export function AiBadge({ quiet = false, label, pill = true, ariaLabel, classNam
       aria-label={ariaLabel}
       data-quiet={quiet ? '' : undefined}
       data-pill={pill ? '' : undefined}
+      data-size={size}
       className={cx('ai-mark nx-badge nx-ai-badge', className)}
       {...props}
     >
-      <Icon name="sparkle" size={11.5} weight="bold" />
+      <Icon name="sparkle" size={size === 'xs' ? 10 : 11.5} weight="bold" />
       <span className={quiet ? 'kit-visually-hidden nx-sr-only visually-hidden' : undefined}>{content}</span>
     </span>
   );

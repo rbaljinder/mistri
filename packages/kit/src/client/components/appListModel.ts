@@ -69,7 +69,7 @@ export interface ListSpec {
   /** The column the grid's rows are grouped by: read in its order, each group under a head with its count and subtotals. */
   group?: string;
   /** Row height; 'comfortable' is the default. */
-  density?: 'comfortable' | 'compact';
+  density?: 'comfortable' | 'compact' | 'workstation';
   /** A ⋯ menu at the end of each row with the record's own actions. */
   rowActions?: true;
   /** Cells edited in place, and a selection's "Set field…": every shown writable column, or those named. */

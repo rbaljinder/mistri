@@ -155,7 +155,7 @@ interface GridProps {
   /** The footer's caption: "Total", or what it is a total of when the grid shows fewer rows than it sums. */
   totalsLabel?: string;
   /** Row height: 'compact' tightens the rows of a list read as a ledger. */
-  density?: 'comfortable' | 'compact';
+  density?: 'comfortable' | 'compact' | 'workstation';
   /** Visible raw-key column -> hidden joined label column. Keys remain untouched. */
   referenceLabels?: Record<string, string>;
   /** Whether this grid may navigate the walk: header sort, filter menus, expanders. */
