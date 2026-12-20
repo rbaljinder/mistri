@@ -2,6 +2,8 @@
 import { useState, useEffect, useMemo, useRef, type ReactNode, type KeyboardEvent } from 'react';
 import { Button, Chip, TextArea } from '@mistriwork/ui';
 import type { AgentSessionCapabilities } from './sessionControls.js';
+import type { ContextItem } from './contextPicker.js';
+import type { CommandPaletteItem } from './shell.js';
 import './agentIde.css';
 import './workbench.css';
 
@@ -20,8 +22,27 @@ export interface ComposerAttachment {
 export interface ComposerSlashCommand {
   readonly name: string;
   readonly description?: string;
+  readonly category?: string;
+  readonly shortcut?: string;
   /** Text inserted when selected (defaults to `/${name} `). */
   readonly insertText?: string;
+}
+
+interface ActiveMentionQuery {
+  readonly start: number;
+  readonly query: string;
+}
+
+/** Extract a trailing `@query` mention token at the end of a draft string. */
+function detectTrailingMention(text: string): ActiveMentionQuery | null {
+  const match = /(?:^|\s)@([^\s@]*)$/.exec(text);
+  if (!match) return null;
+  const full = match[0];
+  const atOffset = full.lastIndexOf('@');
+  return {
+    start: match.index + atOffset,
+    query: match[1] ?? '',
+  };
 }
 
 export interface AgentComposerProps {
@@ -61,9 +82,17 @@ export interface AgentComposerProps {
   /** Optional context chips attached to the prompt (e.g. code snippets from Pierre "Add to chat"). */
   readonly attachments?: readonly ComposerAttachment[];
   readonly onRemoveAttachment?: (id: string) => void;
+  /** Optional callback invoked when an inline `@mention` attaches a context item as a chip. */
+  readonly onAddAttachment?: (attachment: ComposerAttachment) => void;
+  /** Optional `<ContextPicker>` items searchable inline by typing `@query`. */
+  readonly contextItems?: readonly ContextItem[];
+  readonly onSelectContextItem?: (item: ContextItem) => void;
   /** Optional slash-command suggestions shown when the prompt starts with `/`. */
   readonly slashCommands?: readonly ComposerSlashCommand[];
   readonly onSelectSlashCommand?: (command: ComposerSlashCommand) => void;
+  /** Optional `<CommandPalette>` items also surfaced in the inline `/` trigger menu. */
+  readonly commandPaletteItems?: readonly CommandPaletteItem[];
+  readonly onSelectCommandPaletteItem?: (item: CommandPaletteItem) => void;
   readonly className?: string;
 }
 
@@ -96,11 +125,18 @@ export function AgentComposer({
   slots,
   attachments,
   onRemoveAttachment,
+  onAddAttachment,
+  contextItems,
+  onSelectContextItem,
   slashCommands,
   onSelectSlashCommand,
+  commandPaletteItems,
+  onSelectCommandPaletteItem,
   className,
 }: AgentComposerProps) {
   const [slashIndex, setSlashIndex] = useState(0);
+  const [mentionIndex, setMentionIndex] = useState(0);
+  const [dismissedPopupForValue, setDismissedPopupForValue] = useState<string | null>(null);
   const readOnly = action === 'readOnly';
   const active = !action && (running ?? busy);
   const pending = useRef(false);
@@ -155,20 +191,119 @@ export function AgentComposer({
           : capabilities.reply === true));
   const canSteer = canSend && active && Boolean(onIntent) && (!capabilities || capabilities.steer === true);
 
-  const matchingSlashCommands = useMemo(() => {
-    if (readOnly || !slashCommands || slashCommands.length === 0) return [];
+  const popupDismissed = dismissedPopupForValue === value;
+
+  type UnifiedSlashEntry =
+    | {
+        readonly kind: 'slash';
+        readonly key: string;
+        readonly name: string;
+        readonly description?: string;
+        readonly category?: string;
+        readonly shortcut?: string;
+        readonly command: ComposerSlashCommand;
+      }
+    | {
+        readonly kind: 'palette';
+        readonly key: string;
+        readonly name: string;
+        readonly description?: string;
+        readonly category?: string;
+        readonly shortcut?: string;
+        readonly item: CommandPaletteItem;
+      };
+
+  const matchingSlashEntries = useMemo<readonly UnifiedSlashEntry[]>(() => {
+    if (readOnly || popupDismissed) return [];
+    const hasSources = Boolean((slashCommands && slashCommands.length > 0) || (commandPaletteItems && commandPaletteItems.length > 0));
+    if (!hasSources) return [];
     const trimmed = value.trimStart();
     if (!trimmed.startsWith('/') || trimmed.includes(' ') || trimmed.includes('\n')) return [];
     const prefix = trimmed.slice(1).toLowerCase();
-    return slashCommands.filter((cmd) => cmd.name.toLowerCase().startsWith(prefix));
-  }, [slashCommands, value, readOnly]);
+    const out: UnifiedSlashEntry[] = [];
+    const seen = new Set<string>();
+    for (const cmd of slashCommands ?? []) {
+      const low = cmd.name.toLowerCase();
+      if (low.startsWith(prefix) || (prefix && cmd.description?.toLowerCase().includes(prefix))) {
+        seen.add(low);
+        out.push({
+          kind: 'slash',
+          key: `slash:${cmd.name}`,
+          name: cmd.name,
+          description: cmd.description,
+          category: cmd.category,
+          shortcut: cmd.shortcut,
+          command: cmd,
+        });
+      }
+    }
+    for (const item of commandPaletteItems ?? []) {
+      if (item.disabled) continue;
+      const slug = item.id.toLowerCase();
+      if (seen.has(slug)) continue;
+      const hay = `${item.id} ${item.label} ${item.group ?? ''} ${item.description ?? ''} ${(item.keywords ?? []).join(' ')}`.toLowerCase();
+      if (!prefix || hay.includes(prefix)) {
+        out.push({
+          kind: 'palette',
+          key: `palette:${item.id}`,
+          name: item.label,
+          description: item.description ?? item.group,
+          category: item.group,
+          shortcut: item.shortcut,
+          item,
+        });
+      }
+    }
+    return out;
+  }, [slashCommands, commandPaletteItems, value, readOnly, popupDismissed]);
 
-  const activeSlashIdx = matchingSlashCommands.length === 0 ? 0 : Math.min(slashIndex, matchingSlashCommands.length - 1);
+  const activeMention = useMemo(() => {
+    if (readOnly || popupDismissed || !contextItems || contextItems.length === 0) return null;
+    if (matchingSlashEntries.length > 0) return null;
+    return detectTrailingMention(value);
+  }, [readOnly, popupDismissed, contextItems, matchingSlashEntries.length, value]);
 
-  const applySlashCommand = (command: ComposerSlashCommand) => {
-    onSelectSlashCommand?.(command);
-    onValueChange(command.insertText ?? `/${command.name} `);
+  const matchingMentions = useMemo(() => {
+    if (!activeMention || !contextItems || contextItems.length === 0) return [];
+    const q = activeMention.query.trim().toLowerCase();
+    return contextItems.filter((item) => {
+      if (item.disabled) return false;
+      if (!q) return true;
+      const hay = `${item.label} ${item.id} ${item.sourceLabel ?? ''} ${item.excerpt ?? ''}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }, [activeMention, contextItems]);
+
+  const activeSlashIdx = matchingSlashEntries.length === 0 ? 0 : Math.min(slashIndex, matchingSlashEntries.length - 1);
+  const activeMentionIdx = matchingMentions.length === 0 ? 0 : Math.min(mentionIndex, matchingMentions.length - 1);
+
+  const applySlashEntry = (entry: UnifiedSlashEntry) => {
+    if (entry.kind === 'slash') {
+      onSelectSlashCommand?.(entry.command);
+      onValueChange(entry.command.insertText ?? `/${entry.command.name} `);
+    } else {
+      onSelectCommandPaletteItem?.(entry.item);
+      onValueChange('');
+    }
     setSlashIndex(0);
+    setDismissedPopupForValue(null);
+  };
+
+  const applyMentionItem = (item: ContextItem) => {
+    if (activeMention) {
+      const before = value.slice(0, activeMention.start);
+      const nextText = onAddAttachment || onSelectContextItem ? before : `${before}@${item.label} `;
+      onValueChange(nextText);
+    }
+    onSelectContextItem?.(item);
+    onAddAttachment?.({
+      id: item.id,
+      label: item.label,
+      ...(item.sourceLabel ? { path: item.sourceLabel } : {}),
+      ...(item.excerpt ? { text: item.excerpt } : {}),
+    });
+    setMentionIndex(0);
+    setDismissedPopupForValue(null);
   };
 
   const triggerSubmit = async (steer = false) => {
@@ -202,20 +337,47 @@ export function AgentComposer({
     if (readOnly || event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229) return;
     onComposerKeyDown?.(event);
     if (event.defaultPrevented || (event.key === 'Enter' && (event.shiftKey || event.altKey || event.repeat))) return;
-    if (matchingSlashCommands.length > 0) {
+    if (matchingMentions.length > 0) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setDismissedPopupForValue(value);
+        return;
+      }
       if (event.key === 'ArrowDown') {
         event.preventDefault();
-        setSlashIndex((activeSlashIdx + 1) % matchingSlashCommands.length);
+        setMentionIndex((activeMentionIdx + 1) % matchingMentions.length);
         return;
       }
       if (event.key === 'ArrowUp') {
         event.preventDefault();
-        setSlashIndex((activeSlashIdx - 1 + matchingSlashCommands.length) % matchingSlashCommands.length);
+        setMentionIndex((activeMentionIdx - 1 + matchingMentions.length) % matchingMentions.length);
         return;
       }
-      if ((event.key === 'Tab' || (onIntent && event.key === 'Enter')) && matchingSlashCommands[activeSlashIdx]) {
+      if ((event.key === 'Tab' || event.key === 'Enter') && matchingMentions[activeMentionIdx]) {
         event.preventDefault();
-        applySlashCommand(matchingSlashCommands[activeSlashIdx]);
+        applyMentionItem(matchingMentions[activeMentionIdx]);
+        return;
+      }
+    }
+    if (matchingSlashEntries.length > 0) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setDismissedPopupForValue(value);
+        return;
+      }
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        setSlashIndex((activeSlashIdx + 1) % matchingSlashEntries.length);
+        return;
+      }
+      if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        setSlashIndex((activeSlashIdx - 1 + matchingSlashEntries.length) % matchingSlashEntries.length);
+        return;
+      }
+      if ((event.key === 'Tab' || (onIntent && event.key === 'Enter')) && matchingSlashEntries[activeSlashIdx]) {
+        event.preventDefault();
+        applySlashEntry(matchingSlashEntries[activeSlashIdx]);
         return;
       }
     }
@@ -252,20 +414,40 @@ export function AgentComposer({
           ))}
         </div>
       ) : null}
-      {matchingSlashCommands.length > 0 ? (
-        <div className="kit-agent-composer-slash" role="listbox" aria-label="Slash commands">
-          {matchingSlashCommands.map((cmd, idx) => (
+      {matchingMentions.length > 0 ? (
+        <div part="composer-mentions" className="kit-agent-composer-slash" role="listbox" aria-label="Context mentions">
+          {matchingMentions.map((item, idx) => (
             <button
-              key={cmd.name}
+              key={item.id}
+              type="button"
+              role="option"
+              aria-selected={idx === activeMentionIdx}
+              data-active={idx === activeMentionIdx ? 'true' : undefined}
+              className="kit-agent-composer-slash-item"
+              onClick={() => applyMentionItem(item)}
+            >
+              <code>{`@${item.label}`}</code>
+              {item.sourceLabel ? <span className="aui-palette-item-desc">{item.sourceLabel}</span> : null}
+              {item.tokens !== undefined ? <span className="aui-palette-item-desc">{`${item.tokens} tok`}</span> : null}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {matchingSlashEntries.length > 0 ? (
+        <div part="composer-slash" className="kit-agent-composer-slash" role="listbox" aria-label="Slash commands">
+          {matchingSlashEntries.map((entry, idx) => (
+            <button
+              key={entry.key}
               type="button"
               role="option"
               aria-selected={idx === activeSlashIdx}
               data-active={idx === activeSlashIdx ? 'true' : undefined}
               className="kit-agent-composer-slash-item"
-              onClick={() => applySlashCommand(cmd)}
+              onClick={() => applySlashEntry(entry)}
             >
-              <code>{`/${cmd.name}`}</code>
-              {cmd.description ? <span className="aui-palette-item-desc">{cmd.description}</span> : null}
+              <code>{entry.kind === 'slash' ? `/${entry.name}` : entry.name}</code>
+              {entry.description ? <span className="aui-palette-item-desc">{entry.description}</span> : null}
+              {entry.shortcut ? <kbd className="aui-palette-item-desc">{entry.shortcut}</kbd> : null}
             </button>
           ))}
         </div>
@@ -281,6 +463,8 @@ export function AgentComposer({
             revision.current++;
             onValueChange(next);
             setSlashIndex(0);
+            setMentionIndex(0);
+            setDismissedPopupForValue(null);
           }}
           placeholder={placeholder}
           disabled={disabled}

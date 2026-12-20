@@ -40,3 +40,17 @@ export { createCliAgentAdapter } from './cliAdapter.js';
 export type { CliAgentAdapter, CliAgentAdapterOptions, CliAgentKind, CliAgentRunOptions, CliAgentRunResult } from './cliAdapter.js';
 export { createStdioMcpClient, createStdioMcpTransport } from './stdioMcp.js';
 export type { CreateStdioMcpClientOptions, StdioMcpTransportOptions } from './stdioMcp.js';
+export { createMemoryAcpSessionStore, createPostgresAcpSessionStore, createSqliteAcpSessionStore } from './sessionStore.js';
+export type {
+  AcpSessionReplayBundle,
+  AcpSessionStore,
+  AppendAcpTurnInput,
+  ForkAcpSessionOptions,
+  ListAcpSessionsOptions,
+  PersistedAcpSession,
+  PersistedAcpSessionStatus,
+  PersistedAcpTurn,
+  PersistedAcpUsage,
+  PostgresQueryable,
+  SaveAcpSessionInput,
+} from './sessionStore.js';

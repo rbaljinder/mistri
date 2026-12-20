@@ -47,6 +47,13 @@
       },
       "default": "./src/activity.tsx"
     },
+    "./agent-dag": {
+      "mistri-built": {
+        "types": "./dist/agentDag.d.ts",
+        "default": "./dist/agentDag.js"
+      },
+      "default": "./src/agentDag.tsx"
+    },
     "./budget-meter": {
       "mistri-built": {
         "types": "./dist/budgetMeter.d.ts",

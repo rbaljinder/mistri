@@ -122,9 +122,16 @@ export const MISTRI_COMMANDS: Subcommands = {
   upgrade: { run: async (argv) => (await import('./upgrade.js')).runUpgrade(argv) },
   /* Test suite runner (`mistri test` / `mistri test run`) and starter suite scaffolder (`mistri test init`). */
   test: { run: async (argv) => (await import('./testInit.js')).runTestCommand(argv) },
+  /* Deterministic AI evaluation runner (`mistri eval run`). */
+  eval: { run: async (argv) => (await import('./evalCommand.js')).runEvalCommand(argv) },
+  /* Local loopback Dev Studio v2 cockpit (`mistri studio`). */
+  studio: { run: async (argv) => (await import('./studioCommand.js')).runStudioCommand(argv) },
   /* Schema changes as versioned SQL files, with an App's stores and files. */
   migrate: {
     async run(argv) {
+      if (argv[0] === 'diff' && (argv.includes('--from') || argv.includes('--to'))) {
+        return (await import('./migrateDiffCommand.js')).runMigrateDiffCommand(argv.slice(1));
+      }
       if (argv[0] === 'check' && (argv.includes('--against') || argv.includes('--against-dir'))) {
         return (await import('./migrateCheckCommand.js')).runMigrateCheckCommand(argv.slice(1));
       }

@@ -206,6 +206,11 @@
       "source": "packages/agent-ui/src/activity.tsx",
       "types": "packages/agent-ui/src/activity.tsx"
     },
+    "@mistriwork/agent-ui/agent-dag": {
+      "layer": "agent-ui",
+      "source": "packages/agent-ui/src/agentDag.tsx",
+      "types": "packages/agent-ui/src/agentDag.tsx"
+    },
     "@mistriwork/agent-ui/budget-meter": {
       "layer": "agent-ui",
       "source": "packages/agent-ui/src/budgetMeter.tsx",
