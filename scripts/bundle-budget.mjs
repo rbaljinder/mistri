@@ -142,11 +142,16 @@ const EMBED = join(ROOT, 'packages/mistri/dist/embed/react');
    dialog, preferences, grid bulk-selection/totals/menus, pointer drag, rich-text prose, Workbench home, and print
    rules into `roomEditing.css` (imported via `roomParts.css`). Measured: public style 415.6 KB / 53.7 KB br, site
    style 420.8 KB / 54.8 KB br, app style 422.8 KB / 55.5 KB br (-20.5 KB raw / -2.8 KB br across all three); lowered
-   the six >5%-under first-paint style ceilings to ~3.5% above. */
+   the six >5%-under first-paint style ceilings to ~3.5% above.
+
+   Raised `public.script.raw` and `site.script.raw` for 1.22.2: added the 11th built-in `storefront` theme preset
+   (with 14 light/dark palettes in `builtInThemesExtended.ts`, zero `parts`) and `ui.shell.layout: 'storefront'`.
+   Measured: public script 870.1 KB raw (over 868.2 KB) / 240.3 KB br (held), site script 893.9 KB raw (over 893.6 KB)
+   / 249.3 KB br (held); set raw targets ~3% above (918,000 and 943,000). All brotli, style, app, and embed budgets held. */
 export const BUDGET = {
   mistri: {
-    public: { script: { raw: 889_000, br: 247_000 }, style: { raw: 441_000, br: 57_000 } },
-    site: { script: { raw: 915_000, br: 256_000 }, style: { raw: 446_000, br: 58_100 } },
+    public: { script: { raw: 918_000, br: 247_000 }, style: { raw: 441_000, br: 57_000 } },
+    site: { script: { raw: 943_000, br: 256_000 }, style: { raw: 446_000, br: 58_100 } },
     app: { script: { raw: 1_701_000, br: 468_000 }, style: { raw: 448_000, br: 58_900 } },
   },
 };

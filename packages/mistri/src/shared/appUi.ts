@@ -113,8 +113,9 @@ export function placementIn(
   const where = (placement: Placement) =>
     placement === 'top' ? 'on top' : placement === 'side' ? 'at the side' : `on top for ${placement.top.join(', ')}`;
   if (!own) {
-    const placement = suggested ?? 'side';
-    const drawn = typeof ui.shell?.placement === 'string' ? ui.shell.placement : 'side';
+    const fallback: Placement = ui.shell?.layout === 'storefront' ? 'top' : 'side';
+    const placement = suggested ?? fallback;
+    const drawn = typeof ui.shell?.placement === 'string' ? ui.shell.placement : fallback;
     return { placement, ...(placement !== drawn ? { moved: placement } : {}) };
   }
   const same = typeof own.placement === 'string' && own.placement === suggested;

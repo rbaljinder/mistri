@@ -78,8 +78,8 @@ const SUITE_TABLES: Record<string, TableMeta> = {
   },
 };
 
-test('v1.22.0: ui.shell.layout accepts all 6 presets and refuses invalid or conflicting placement', () => {
-  for (const layout of ['default', 'rail', 'focus', 'workstation', 'docs', 'inbox'] as const) {
+test('v1.22.0: ui.shell.layout accepts all 7 presets and refuses invalid or conflicting placement', async () => {
+  for (const layout of ['default', 'rail', 'focus', 'workstation', 'docs', 'inbox', 'storefront'] as const) {
     const def = defineApp({
       id: `app-${layout}`,
       name: 'Layout Test',
@@ -91,6 +91,35 @@ test('v1.22.0: ui.shell.layout accepts all 6 presets and refuses invalid or conf
     const parsed = parseAppConfig(def, `app-${layout}`);
     assert.equal(parsed.ui.shell?.layout, layout);
   }
+
+  const { placementIn } = await import('../packages/mistri/src/shared/appUi.js');
+  const storefrontDefault = parseAppConfig(
+    defineApp({
+      id: 'app-storefront-default',
+      name: 'Storefront Default',
+      ui: { shell: { layout: 'storefront' }, theme: { preset: 'storefront' } },
+      resources: { doc: {} },
+      views: { docs: listView('Docs', 'doc') },
+      home: 'docs',
+    }),
+    'app-storefront-default',
+  );
+  assert.equal(storefrontDefault.ui.shell?.layout, 'storefront');
+  assert.equal(storefrontDefault.ui.theme?.preset, 'storefront');
+  assert.equal(placementIn(storefrontDefault.ui, undefined).placement, 'top');
+
+  const storefrontSide = parseAppConfig(
+    defineApp({
+      id: 'app-storefront-side',
+      name: 'Storefront Side',
+      ui: { shell: { layout: 'storefront', placement: 'side' } },
+      resources: { doc: {} },
+      views: { docs: listView('Docs', 'doc') },
+      home: 'docs',
+    }),
+    'app-storefront-side',
+  );
+  assert.equal(placementIn(storefrontSide.ui, undefined).placement, 'side');
 
   assert.throws(
     () =>

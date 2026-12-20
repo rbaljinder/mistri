@@ -8266,7 +8266,7 @@
           "type": "object",
           "additionalProperties": false,
           "required": ["preset"],
-          "properties": { "preset": { "enum": ["workshop", "lumen", "mono", "ledger", "atelier", "graphite", "gallery", "parlor", "signal", "porcelain"] } }
+          "properties": { "preset": { "enum": ["workshop", "lumen", "mono", "ledger", "atelier", "graphite", "gallery", "parlor", "signal", "porcelain", "storefront"] } }
         },
         "fields": {
           "type": "object",
@@ -8439,9 +8439,10 @@
                 "focus",
                 "workstation",
                 "docs",
-                "inbox"
+                "inbox",
+                "storefront"
               ],
-              "description": "Whole-app shell layout preset: 'default' (classic sidebar/topbar), 'rail' (slim icon rail), 'focus' (minimal top bar + full-bleed viewport), 'workstation' (rail + 3-pane dense desk), 'docs' (collapsible page tree + collaborative editor + right drawer), or 'inbox' (rail + triage stream)."
+              "description": "Whole-app shell layout preset: 'default' (classic sidebar/topbar), 'rail' (slim icon rail), 'focus' (minimal top bar + full-bleed viewport), 'workstation' (rail + 3-pane dense desk), 'docs' (collapsible page tree + collaborative editor + right drawer), 'inbox' (rail + triage stream), or 'storefront' (top-bar editorial commerce shell for SRP catalog grids and PDP split detail pages)."
             },
             "gutter": {
               "type": "string",

@@ -394,10 +394,12 @@ export function appMenuShell() {
   const rooms = Boolean(app && Object.keys(app.views).length);
   const site = Boolean(appMode && rooms && isPublicVisitor() && app?.ui.site);
   const noMenu = Boolean(app && rooms && !app.nav.length && !site);
+  const shellLayout = appMode && app?.ui.shell?.layout && app.ui.shell.layout !== 'default' ? app.ui.shell.layout : undefined;
   /* A signed-out visitor of an App that opens pages to the public is shown a public site, not the staff shell with
      its menu emptied: when `ui.site` is configured, it wears its own site header (`app-site`)
-     with the desk's `nav` nowhere on it; otherwise it falls back to the top bar. */
-  const placement = site || isPublicVisitor() ? 'top' : shellPlacement(app);
+     with the desk's `nav` nowhere on it; otherwise it falls back to the top bar.
+     The `'storefront'` shell layout also defaults to top-bar navigation unless placement is explicitly `'side'`. */
+  const placement = site || isPublicVisitor() ? 'top' : (shellPlacement(app) ?? (shellLayout === 'storefront' ? 'top' : undefined));
   const mobileDrawer = Boolean(app && rooms && !noMenu && !site && placement !== 'top' && compactAppNavigation.matches);
   const topMode = Boolean(app && rooms && (placement === 'top' || noMenu) && !mobileDrawer);
   const siteConfig = site ? app?.ui.site : undefined;
@@ -415,7 +417,6 @@ export function appMenuShell() {
   shellBody().classList.toggle('app-custom-gutter', appMode && app?.ui.shell?.gutter !== undefined);
   shellBody().classList.toggle('app-topnav', topMode);
   shellBody().classList.toggle('app-mobile-nav', mobileDrawer);
-  const shellLayout = appMode && app?.ui.shell?.layout && app.ui.shell.layout !== 'default' ? app.ui.shell.layout : undefined;
   if (shellLayout) shellBody().dataset.shellLayout = shellLayout;
   else delete shellBody().dataset.shellLayout;
   const railFirstLayout = shellLayout === 'rail' || shellLayout === 'workstation' || shellLayout === 'inbox';

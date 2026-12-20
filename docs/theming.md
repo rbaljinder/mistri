@@ -29,6 +29,8 @@ this file is the contract.
 | Gallery | Editorial catalog and storefront: warm linen paper under lifted white tiles, book-serif display headlines, rounded controls and accent primary buttons, open tables and quiet nav, Safety orange unless a palette says another. |
 | Parlor | Warm and friendly front-of-house workspace: warm stone (`#f8f4ef`) ground, a peach wash on the menu (`#fdeee2`), deep navy ink (`#1b2444`), and confident raspberry (`#c2255c`) for what to do next (deep plum-eggplant `#171320` with soft rose `#ff8fb3` in dark mode). Gabarito sets names, titles and figures; Onest carries the rest (both shipped with the look). Generous corners (`12px` controls, `20px` panels), soft elevation, pill nav and tabs, hero record heads, quiet filters, raised action bar, and Rose at Parlor's raspberry depth by default. |
 | Signal | A Swiss dot-matrix data journal and telemetry workspace: edge-to-edge blueprint pane (`pane: 'edge'`) dotted with crisp drafting dots (`surface.ground: dots`, deep obsidian `#0b0d11` in dark mode), hairline 1px white panels with razor `0px` controls and `2px` panels, deep carbon ink (`#12151c`) and inverted-ink primary actions. Calm regular-weight (400) oversized Geist Mono (shipped with the look) sets titles, headings and KPI figures beside tracked uppercase micro-labels and recessed-slot nav over Inter tables and prose; segmented switches and workflow bar, divided metric strips, dot statuses, electric Violet default accent and high-chroma telemetry charts. |
+| Porcelain | Quiet neo-minimalist workspace by day and atmospheric Obsidian dark studio by night: alabaster sidebar (`#f7f7f5`) with a floating white active slot beside an edge-to-edge pure white canvas, mineral-indigo Cobalt default accent, optical Inter typography, borderless inline ghost filters, open divided KPI strips, hairline tables and quiet dot statuses. |
+| Storefront | Architectural editorial commerce aesthetic: pure white cards and warm alabaster/sand surface alternation (`#faf9f7` / `#ffffff` / `#f2f0ec`), crisp `2px` architectural corners (`4px` panels), flat hairline borders instead of heavy shadows, Newsreader editorial serif headings and large figures over optical Inter body/UI with tracked uppercase micro-labels, monochrome obsidian primary CTA (`#111110` light / `#f5f3ef` dark), airy rhythm, and muted botanical Fern default palette. Pairs cleanly with `ui.shell.layout: 'storefront'`. |
 
 Mono stands on the shared structure: rules instead of boxes (a table unboxed
 under a 2px rule in the ink, board lanes under the same rule), a status said as
@@ -56,7 +58,7 @@ sheet, fetched where a theme picks one of them (tilesLook.css).
 Each includes light and dark colors. Selecting one never rewrites the App's
 manifest. An author picks the App's default with
 `ui: { theme: { preset: 'atelier' } }`, or builds on one in a custom definition
-with `extends: 'atelier'`; the same goes for `workshop`, `lumen`, `mono`, `ledger`, `graphite`, `gallery`, `parlor` and `signal`. A
+with `extends: 'atelier'`; the same goes for `workshop`, `lumen`, `mono`, `ledger`, `graphite`, `gallery`, `parlor`, `signal`, `porcelain` and `storefront`. A
 built-in look's palette is chosen the same way
 (`ui: { theme: { preset: 'lumen', palette: 'teal' } }`). A reader can pick
 another under Palette in Preferences while that look is on.
@@ -70,9 +72,8 @@ A palette is a colour identity apart from the look, from one registry
 **Cobalt** (`cobalt`), **Violet** (`violet`), **Plum** (`plum`), **Rose** (`rose`),
 **Slate** (`slate`) and **Ink** (`ink`). Every built-in look offers all fourteen, in that order, and
 wears one by default: Workshop, Atelier and Gallery Safety orange (Atelier at its rust depth),
-Lumen Cobalt, Signal Violet (with Cobalt at its electric telemetry blue depth), Parlor Rose (at its raspberry depth), Mono and Sage Ink
-(each look's own ink), Ledger Emerald (in the book's own deeper green),
-Graphite Teal and Bloom Slate (grey until an App picks a hue; its page, hairlines and ink turn with the palette, so Violet is a lavender room and Emerald a green one). The look keeps its grounds, neutrals, type, shape and
+Lumen and Porcelain Cobalt, Signal Violet (with Cobalt at its electric telemetry blue depth), Parlor Rose (at its raspberry depth), Mono Ink, Ledger Emerald (in the book's own deeper green),
+Graphite Teal, and Storefront Fern. The look keeps its grounds, neutrals, type, shape and
 recipes and decides which roles the hue reaches:
 
 | Look | What a palette changes |
@@ -85,6 +86,8 @@ recipes and decides which roles the hue reaches:
 | Graphite | The same as Lumen, and the dark menu's marker in the hue's night depth by day as by night. |
 | Bloom, Gallery, Parlor | The same as Lumen, and the primary button's fill. |
 | Signal | The same as Lumen (accent, soft tint, links, focus ring, menu slot marker, and first telemetry series), while the primary button stays inverted carbon ink / chalk under every palette. |
+| Porcelain | Accent, soft tint, light-mode primary CTA, links, focus ring, sidebar tick and lead chart series; dark mode keeps monochrome white primary actions. |
+| Storefront | Accent, soft tint, links, focus ring, nav accent and lead chart series, while the primary CTA stays monochrome obsidian / chalk under every palette. |
 
 A palette's first series takes the place of the look's series nearest its
 hue, and the rest follow in the look's order wherever each neighbour stays

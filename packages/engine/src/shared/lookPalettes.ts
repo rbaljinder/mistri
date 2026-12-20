@@ -632,5 +632,17 @@ export function paletteColors(look: ThemeBase, palette: LookPalette, mode: 'ligh
         nav: { accent: tone.navAccent ?? link },
         chart: ledSeries(series, tone.chart),
       };
+    case 'storefront':
+      /* Architectural editorial commerce: monochrome obsidian / chalk primary actions over pure white and warm
+         alabaster surfaces, while the palette colors the accent, soft wash, links, focus ring, nav accent and
+         lead chart series. */
+      return {
+        accent: tone.accent,
+        accentSoft: tone.soft,
+        link,
+        focus: tone.focus,
+        nav: { accent: tone.navAccent ?? link },
+        chart: ledSeries(series, tone.chart),
+      };
   }
 }

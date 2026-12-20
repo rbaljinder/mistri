@@ -16,6 +16,7 @@ export const THEME_BASES = [
   'parlor',
   'signal',
   'porcelain',
+  'storefront',
 ] as const;
 /** Each role as the custom property it is worn as: its spec path, hyphenated (`nav.ground` is `--nav-ground`, `chart[0]` is `--chart-1`). */
 export const PALETTE_TOKENS = {

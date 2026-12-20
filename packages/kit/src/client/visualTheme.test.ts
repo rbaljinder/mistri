@@ -172,6 +172,7 @@ test("the picker offers the built-in looks, then the App's own themes", () => {
     'parlor',
     'signal',
     'porcelain',
+    'storefront',
   ]);
   app([CUSTOM]);
   expect(visualThemeOptions().map((theme) => theme.value)).toEqual([
@@ -185,6 +186,7 @@ test("the picker offers the built-in looks, then the App's own themes", () => {
     'parlor',
     'signal',
     'porcelain',
+    'storefront',
     'custom',
   ]);
 });

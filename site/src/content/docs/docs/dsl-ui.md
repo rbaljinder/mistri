@@ -21,7 +21,7 @@ ui: {
 `logo` is either a curated App icon or `{ src, dark?, mark? }` naming a local
 image file inside the App directory served from its own origin, never an
 external URL. `theme.preset` is one of the
-built-in looks (`workshop` by default, `lumen`, `mono`, `ledger`, `atelier`, `graphite`, `gallery`, `parlor`, `signal`, `porcelain`) or one registered with
+built-in looks (`workshop` by default, `lumen`, `mono`, `ledger`, `atelier`, `graphite`, `gallery`, `parlor`, `signal`, `porcelain`, `storefront`) or one registered with
 `defineTheme`; `accent`, `radius` and `font`
 adjust it. `currency` is US dollars unless the App says otherwise, and a money
 rule names its own only for a column in another. `site` configures a dedicated
@@ -200,7 +200,7 @@ variant folder, `messages/<kind>/<locale>.ts`, by a shared profile column. See
 
 | Key | Type | Status | What it does |
 | --- | --- | --- | --- |
-| `branding.themes[][kind=theme].extends` | object | Stable | Start from a built-in look, or from a theme, and say only what differs. Without it, colors names ground, surface, ink and accent in both modes and the rest is derived. One of `atelier`, `gallery`, `graphite`, `ledger`, `lumen`, `mono`, `parlor`, `porcelain`, `signal`, `workshop`. Used in `examples/apps/lintel/hearth.ts`. |
+| `branding.themes[][kind=theme].extends` | object | Stable | Start from a built-in look, or from a theme, and say only what differs. Without it, colors names ground, surface, ink and accent in both modes and the rest is derived. One of `atelier`, `gallery`, `graphite`, `ledger`, `lumen`, `mono`, `parlor`, `porcelain`, `signal`, `storefront`, `workshop`. Used in `examples/apps/lintel/hearth.ts`. |
 
 ## `branding.themes[][kind=theme].extends[kind=theme]`
 
@@ -675,7 +675,7 @@ variant folder, `messages/<kind>/<locale>.ts`, by a shared profile column. See
 | `ui.shell.header` | `"bar"` · `"sidebar"` | Stable | With the side placement, where the bar's furniture stands on a signed-in screen at a desk: beside the sidebar ('sidebar', the default): the sidebar runs the window's height with the App's mark and New at its head and Collapse at its foot, and the room is a pane beside it whose own bar holds the trail, the search, the bell and the account; or across the top of the window ('bar'). A phone, the top placement, public pages and sign-in keep the bar; with rail: false and no header, the bar. One of `bar`, `sidebar`. Default `"sidebar"`. |
 | `ui.shell.headerWidth` | `"full"` · `"content"` | Stable | content aligns header contents to shell width and gutter while its background and border remain full width. Omit or use full to keep the existing header. One of `content`, `full`. Used in `examples/apps/tick/app.ts`. |
 | `ui.shell.heading` | boolean | Stable | false keeps each room's heading for a screen reader only, and drops a list's empty chip row and count. Default `true`. Used in `examples/apps/tick/app.ts`. |
-| `ui.shell.layout` | `"default"` · `"rail"` · `"focus"` · `"workstation"` · `"docs"` · `"inbox"` | Stable | Whole-app shell layout preset: 'default' (classic sidebar/topbar), 'rail' (slim icon rail), 'focus' (minimal top bar + full-bleed viewport), 'workstation' (rail + 3-pane dense desk), 'docs' (collapsible page tree + collaborative editor + right drawer), or 'inbox' (rail + triage stream). One of `default`, `docs`, `focus`, `inbox`, `rail`, `workstation`. Used in `examples/apps/tick/app.ts`. |
+| `ui.shell.layout` | `"default"` · `"rail"` · `"focus"` · `"workstation"` · `"docs"` · `"inbox"` · `"storefront"` | Stable | Whole-app shell layout preset: 'default' (classic sidebar/topbar), 'rail' (slim icon rail), 'focus' (minimal top bar + full-bleed viewport), 'workstation' (rail + 3-pane dense desk), 'docs' (collapsible page tree + collaborative editor + right drawer), 'inbox' (rail + triage stream), or 'storefront' (top-bar editorial commerce shell for SRP catalog grids and PDP split detail pages). One of `default`, `docs`, `focus`, `inbox`, `rail`, `storefront`, `workstation`. Used in `examples/apps/tick/app.ts`. |
 | `ui.shell.menuSearch` | boolean | Stable | Show the sidebar menu filter. Hidden by default in App mode; Workbench is unchanged. Default `false`. |
 | `ui.shell.new` | array | Stable | The header's New menu: one "+ New" button beside the bell listing every way to make something, each a list by its view key (its New form) or a signed-in form by its view key or the command it runs. Each reader sees the entries they may use; none, no button. The palette lists the same entries, and naming a form here counts as referencing it. A long menu groups its lines under headings, as nav groups do: { label, children }. Used in `examples/apps/lintel/app.ts`. |
 | `ui.shell.new[].children` | array | Stable | Its lines, in order. |
@@ -750,7 +750,7 @@ variant folder, `messages/<kind>/<locale>.ts`, by a shared profile column. See
 | --- | --- | --- | --- |
 | `ui.theme[kind=fromRecord].by` | `"host"` · `"tenant"` | Stable |  One of `host`, `tenant`. Used in `examples/apps/lintel/pages/resident.ts`. |
 | `ui.theme[kind=fromRecord].fallback` | object | Stable |  |
-| `ui.theme[kind=fromRecord].fallback.preset` | `"workshop"` · `"lumen"` · `"mono"` · `"ledger"` · `"atelier"` · `"graphite"` · `"gallery"` · `"parlor"` · `"signal"` · `"porcelain"` | Stable |  One of `atelier`, `gallery`, `graphite`, `ledger`, `lumen`, `mono`, `parlor`, `porcelain`, `signal`, `workshop`. Used in `examples/apps/tick/app.ts`. |
+| `ui.theme[kind=fromRecord].fallback.preset` | `"workshop"` · `"lumen"` · `"mono"` · `"ledger"` · `"atelier"` · `"graphite"` · `"gallery"` · `"parlor"` · `"signal"` · `"porcelain"` · `"storefront"` | Stable |  One of `atelier`, `gallery`, `graphite`, `ledger`, `lumen`, `mono`, `parlor`, `porcelain`, `signal`, `storefront`, `workshop`. Used in `examples/apps/tick/app.ts`. |
 | `ui.theme[kind=fromRecord].fields` | object | Stable |  Used in `examples/apps/lintel/app.ts`. |
 | `ui.theme[kind=fromRecord].fields.about` | string | Stable |  Used in `examples/apps/lintel/views.ts`. |
 | `ui.theme[kind=fromRecord].fields.accent` | string | Stable |  Used in `examples/apps/tick/app.ts`. |
@@ -904,7 +904,7 @@ variant folder, `messages/<kind>/<locale>.ts`, by a shared profile column. See
 
 | Key | Type | Status | What it does |
 | --- | --- | --- | --- |
-| `theme.extends` | object | Stable | Start from a built-in look, or from a theme, and say only what differs. Without it, colors names ground, surface, ink and accent in both modes and the rest is derived. One of `atelier`, `gallery`, `graphite`, `ledger`, `lumen`, `mono`, `parlor`, `porcelain`, `signal`, `workshop`. Used in `examples/apps/lintel/app.ts`. |
+| `theme.extends` | object | Stable | Start from a built-in look, or from a theme, and say only what differs. Without it, colors names ground, surface, ink and accent in both modes and the rest is derived. One of `atelier`, `gallery`, `graphite`, `ledger`, `lumen`, `mono`, `parlor`, `porcelain`, `signal`, `storefront`, `workshop`. Used in `examples/apps/lintel/app.ts`. |
 
 ## `theme file: theme.extends[kind=theme]`
 

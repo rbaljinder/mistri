@@ -65,6 +65,7 @@ export const CANARY_LOOKS = [
   'parlor',
   'signal',
   'porcelain',
+  'storefront',
   'own',
 ];
 

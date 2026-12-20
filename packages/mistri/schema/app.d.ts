@@ -3813,8 +3813,9 @@ export interface AppShell {
   header?: 'bar' | 'sidebar';
   /** Whole-app shell layout preset: `'default'` (classic sidebar/topbar), `'rail'` (slim icon rail),
       `'focus'` (minimal top bar + full-bleed viewport), `'workstation'` (rail + 3-pane dense desk),
-      `'docs'` (collapsible page tree + collaborative editor + right drawer), or `'inbox'` (rail + triage stream). */
-  layout?: 'default' | 'rail' | 'focus' | 'workstation' | 'docs' | 'inbox';
+      `'docs'` (collapsible page tree + collaborative editor + right drawer), `'inbox'` (rail + triage stream),
+      or `'storefront'` (top-bar editorial commerce shell for SRP catalog grids and PDP split detail pages). */
+  layout?: 'default' | 'rail' | 'focus' | 'workstation' | 'docs' | 'inbox' | 'storefront';
   /** Show the sidebar menu filter. Defaults to false in Apps. */
   menuSearch?: boolean;
   /** Show live row counts beside the App menu's lists of work: a list whose condition picks its machine's unfinished states, a date at or before today (said in the danger's ink), or the reader (me). A list's own count: true or false says otherwise. Defaults to false; Workbench estimates remain. */

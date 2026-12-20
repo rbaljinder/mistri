@@ -270,4 +270,11 @@ describe('v1.22.0 Shell-First Layouts & Presentations', () => {
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.getByRole('button', { name: 'Present' })).toBeTruthy();
   });
+
+  test('storefront shell layout defaults placement to top and respects explicit side placement', async () => {
+    const { shellPlacement } = await import('../appTheme.js');
+    expect(shellPlacement({ ui: { shell: { layout: 'storefront' } } })).toBe('top');
+    expect(shellPlacement({ ui: { shell: { layout: 'storefront', placement: 'side' } } })).toBe('side');
+    expect(shellPlacement({ ui: { shell: { layout: 'workstation' } } })).toBeUndefined();
+  });
 });

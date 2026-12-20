@@ -99,11 +99,12 @@ export function whenHostPlacementMoves(listener) {
 }
 
 /**
- * Where the App's menu stands: the bench's word while it dresses the App, else the App's `ui.shell.placement`.
- * @param {{ ui: { shell?: { placement?: unknown } } } | null | undefined} app
+ * Where the App's menu stands: the bench's word while it dresses the App, else the App's `ui.shell.placement`
+ * (defaulting to `'top'` for the `'storefront'` shell layout).
+ * @param {{ ui: { shell?: { placement?: unknown, layout?: unknown } } } | null | undefined} app
  */
 export function shellPlacement(app) {
-  return hostPlacement ?? app?.ui.shell?.placement;
+  return hostPlacement ?? app?.ui.shell?.placement ?? (app?.ui.shell?.layout === 'storefront' ? 'top' : undefined);
 }
 
 /** Where the default dress comes from: the active App, once the shell has one. @param {typeof source} answer */

@@ -9,7 +9,8 @@ export type ThemeBase =
   | 'gallery'
   | 'parlor'
   | 'signal'
-  | 'porcelain';
+  | 'porcelain'
+  | 'storefront';
 
 /**
  * One mode's colors as a compiled theme holds them: `ThemeColors` flattened, each
