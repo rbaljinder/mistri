@@ -310,6 +310,8 @@ export interface AppDisplayRule {
   whole?: true;
   /** For "money": round to whole major units ("$679" for 679.17), for estimated figures like monthly payments. */
   round?: true;
+  /** For "money" or "number": format large values (100K+) in compact notation ("$48.2B", "1.4M") while keeping the exact figure in the tooltip. */
+  compact?: true;
   /** With "number", "money" or no format on a numeric column: the unit said after (or before with `unitPosition: 'prefix'`) the figure — "mi", "kg", "/mo", "+", "-". At most 12 characters. */
   unit?: string;
   /** Where `unit` is placed relative to the figure: `'suffix'` (default, e.g. `120 ms`) or `'prefix'` (e.g. `+148`, `-24`). */

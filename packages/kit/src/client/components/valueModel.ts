@@ -65,6 +65,8 @@ export interface DisplayRule {
   whole?: true;
   /** Money rounded to whole major units ("$679" for 679.17), for estimates like monthly figures. */
   round?: true;
+  /** Format large money/number figures (100K+) compactly ("$48.2B") while preserving the full value in the tooltip. */
+  compact?: true;
   tone?: Record<string, string>;
   bar?: boolean;
   max?: number;
@@ -161,6 +163,10 @@ const exactFigure = (value: unknown) =>
  * is read to settle something, and "$5,917" beside "$5,917.40" reads as two kinds of figure.
  */
 function moneyText(rule: DisplayRule, value: number | string): string {
+  const num = typeof value === 'number' ? value : Number(value);
+  if (rule.compact && Number.isFinite(num) && Math.abs(num) >= 100_000) {
+    return formatMoney(num, rule.currency, { notation: 'compact', minimumFractionDigits: 0, maximumFractionDigits: 1 });
+  }
   if (rule.round) return formatMoney(value, rule.currency, { minimumFractionDigits: 0, maximumFractionDigits: 0 });
   return rule.whole ? formatWholeMoney(value, rule.currency) : formatMoney(value, rule.currency);
 }
@@ -536,12 +542,14 @@ export function dressFor(rule: DisplayRule | null | undefined, value: unknown): 
   if (rule.format === 'money' && safe) {
     const isZero = Number.isFinite(n) ? n === 0 : /^[+-]?0+(?:\.0+)?$/.test(text.trim());
     if (isZero && rule.zero === 'blank') return { kind: 'empty', text: '' };
-    const parts = unitParts(moneyText(rule, typeof value === 'string' ? text : n), rule.unit, rule.unitPosition);
+    const raw = typeof value === 'string' ? text : n;
+    const parts = unitParts(moneyText(rule, raw), rule.unit, rule.unitPosition);
+    const fullTitle = rule.compact && Number.isFinite(n) && Math.abs(n) >= 100_000 ? formatWholeMoney(raw, rule.currency) : text;
     return {
       kind: 'money',
       ...parts,
       ...(isZero ? { zero: true as const } : {}),
-      title: text,
+      title: fullTitle,
     };
   }
   if (rule.format === 'percent' && safe) {
@@ -557,7 +565,13 @@ export function dressFor(rule: DisplayRule | null | undefined, value: unknown): 
   /* A unit with no format is a number's: a numeric value says "85,780 mi", and a text one stays itself. */
   if ((rule.format === 'number' || (rule.format === undefined && rule.unit)) && safe && text.trim() !== '') {
     if (n === 0 && rule.zero === 'blank') return { kind: 'empty', text: '' };
-    return { kind: 'number', ...unitParts(formatNumber(n), rule.unit, rule.unitPosition), title: text };
+    const formatted =
+      rule.compact && Math.abs(n) >= 100_000 ? formatNumber(n, { notation: 'compact', maximumFractionDigits: 1 }) : formatNumber(n);
+    return {
+      kind: 'number',
+      ...unitParts(formatted, rule.unit, rule.unitPosition),
+      title: rule.compact && Math.abs(n) >= 100_000 ? formatNumber(n) : text,
+    };
   }
   /* A duration is a figure too: tabular, and the stored seconds in the title.
      An interval the database hands back as text is not a number, and stays itself. */

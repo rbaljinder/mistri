@@ -185,6 +185,7 @@ export function entries() {
       label: action.label.replace(/…$/, ''),
       search: `${action.label} ${detailOf(action) ?? ''}`.trim(),
       detail: detailOf(action),
+      ...(action.icon ? { icon: action.icon } : {}),
       run: () => action.onSelect(),
     });
   }

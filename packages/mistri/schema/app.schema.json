@@ -2114,6 +2114,10 @@
           "const": true,
           "description": "With \"money\": rounds to the nearest whole major unit (\"$679\" for 67917 cents). For monthly estimates or headline figures. A CSV export stays exact."
         },
+        "compact": {
+          "const": true,
+          "description": "With \"money\" or \"number\": formats large figures (100,000+) in compact notation (\"$48.2B\") while keeping the full figure in tooltips."
+        },
         "unit": {
           "type": "string",
           "minLength": 1,

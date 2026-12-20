@@ -231,6 +231,8 @@ export interface Probe {
   /** Every vertical scroll container in the room that is not a deliberate one: the room's own pane, plus any
       second box that scrolls the same way. One is the policy; two are a finding. */
   scrolls?: string[];
+  /** Identical visible page/section headings rendered simultaneously on the same screen. */
+  duplicateHeadings?: string[];
 }
 
 /**
@@ -616,6 +618,15 @@ export function probePage(input: { tap: number; record: boolean }): Probe {
     }
   }
 
+  const headingCounts = new Map<string, number>();
+  for (const el of document.querySelectorAll('h1, .page-title, .applist-title')) {
+    if (!shown(el) || el.classList.contains('visually-hidden')) continue;
+    const text = (el.textContent ?? '').replace(/\s+/g, ' ').trim();
+    if (!text) continue;
+    headingCounts.set(text, (headingCounts.get(text) ?? 0) + 1);
+  }
+  const duplicateHeadings = [...headingCounts.entries()].filter(([, c]) => c > 1).map(([text]) => text);
+
   const windows = (globalThis as unknown as { __twShift?: { windows: number[] } }).__twShift?.windows ?? [0];
   return {
     sideways,
@@ -627,6 +638,7 @@ export function probePage(input: { tap: number; record: boolean }): Probe {
     figures,
     axes,
     ...(title ? { title } : {}),
+    ...(duplicateHeadings.length ? { duplicateHeadings } : {}),
     shift: Math.round(Math.max(...windows) * 1000) / 1000,
     scrolls,
   };

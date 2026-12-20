@@ -22,7 +22,7 @@ import { filterLabel } from '@mistriwork/engine/shared/listFilters.js';
 import { BoardNewForm, BoardTotal } from './boardNew.js';
 import { useMessageLanguage } from './useMessageLanguage.js';
 import { createPortal } from 'react-dom';
-import { listControlsRef, listHeadRef, useCrumbSlots } from './crumbSlot.js';
+import { listActionsRef, listControlsRef, listHeadRef, useCrumbSlots } from './crumbSlot.js';
 import { FavoriteStar } from './FavoriteStar.js';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -1238,6 +1238,7 @@ export function AppList({ entry, spec, navigate, embedded = false, newButton, in
                     {say('advanced')}
                   </button>
                 )}
+                {inCrumbs && <span className="applist-actions-slot" ref={listActionsRef} />}
                 {choosable.length > 0 && !personFacing() && (
                   <ListColumns
                     columns={choosable.map((name) => ({ name, label: captionOf(name) }))}

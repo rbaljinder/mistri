@@ -24,4 +24,8 @@ export const say = defineMessages({
   dragFillHandle: 'Drag to fill cells',
   editingBy: '{initials} editing',
   emptySheet: 'No rows to edit in sheet mode.',
+  fxBarLabel: 'Cell value bar',
+  fxInputLabel: 'Edit {column} value',
+  fxReadOnly: 'Read-only cell',
+  fxSymbol: 'fx',
 });

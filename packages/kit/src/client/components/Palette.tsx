@@ -622,7 +622,7 @@ export function Palette({
                             onMouseMove={() => setActive(i)}
                           >
                             <span className="palette-icon" aria-hidden="true">
-                              {isAppIcon(item.icon) ? <Icon name={item.icon} size={16} /> : null}
+                              {isAppIcon(item.icon) ? <Icon name={item.icon} size={15} /> : null}
                             </span>
                             <span className="palette-label" id={`palette-o${i}-name`}>
                               {group === 'records' && term ? highlightMatch(item.label, term) : item.label}

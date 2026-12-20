@@ -127,6 +127,8 @@ npx @mistriwork/mistri grade --config mistri.json --theme all --palette all --as
 | `long-measure` | At 1280, prose runs past 80 characters a line (warning) | a narrower column, not smaller type |
 | `unsafe-motion` | At 1280, a part moves under reduced motion, or takes past 200ms otherwise; a spinner loops only while it waits (warning) | the platform's motion; a `prefers-reduced-motion` guard around your own is what satisfies it (only a part that still moves under reduced motion is reported); report a part that moves |
 | `heavy-theme` | The theme's own faces and logo pass 200 KB on a cold visit (warning) | fewer weights, a variable face, a smaller or SVG logo |
+| `duplicate-heading` | Two visible page headings (`h1`, `.page-title`, `.applist-title`) repeat the same title on one screen at 1280 (warning) | show each title once, or hide the redundant heading when the chrome already names the room |
+| `raw-large-figure` | A visible table column or KPI card prints a raw multi-million money string (`$10,000,000+`) without compact notation (warning) | add `compact: true` on the column's money display rule or `figure: 'compact'` on the dashboard metric |
 
 ## What it does not check
 

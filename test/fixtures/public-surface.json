@@ -1921,6 +1921,8 @@
         "app: resources.*.display.*.bar",
         "app: resources.*.display.*.bar = true",
         "app: resources.*.display.*.colors",
+        "app: resources.*.display.*.compact",
+        "app: resources.*.display.*.compact = true",
         "app: resources.*.display.*.component",
         "app: resources.*.display.*.component = <component>",
         "app: resources.*.display.*.copy",

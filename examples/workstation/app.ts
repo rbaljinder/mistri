@@ -13,7 +13,7 @@ export default defineApp({
         review: { label: 'Needs review', query: 'rating = review' },
       },
       display: {
-        market_cap: { format: 'money', whole: true },
+        market_cap: { format: 'money', compact: true },
         rating: {
           tone: { outperform: 'good', hold: 'neutral', review: 'warn', underperform: 'bad' },
         },
@@ -80,7 +80,7 @@ export default defineApp({
       [
         metric('Covered companies', 'company'),
         metric('Focus list', 'company', { query: 'conviction = high' }),
-        metric('Combined market cap', 'company', { measure: 'sum market_cap' }),
+        metric('Combined market cap', 'company', { measure: 'sum market_cap', figure: 'compact' }),
       ],
       { icon: 'chart-bar' },
     ),

@@ -540,6 +540,7 @@ command's id; never a support visit's id or a row's key.
 | `resources.*.display.*.avatar.whose` | string | Stable | Its column that points at the record the avatar is of. Used in `examples/apps/lintel/resources.ts`. |
 | `resources.*.display.*.bar` | number | Stable | Draw the value as a small bar: true on format "percent", which fills against 100; for any other number, the value that fills it (bar: 5 for a rating out of five). A tone rule colors the bar. One of `true`. |
 | `resources.*.display.*.colors` | object | Stable | Value → one of the theme's eight chart colors (1–8): the stripe and chip of a board card's category. |
+| `resources.*.display.*.compact` |  | Stable | With "money" or "number": formats large figures (100,000+) in compact notation ("$48.2B") while keeping the full figure in tooltips. One of `true`. |
 | `resources.*.display.*.component` | object | Stable | A value renderer (kind 'value'): the App draws the value with it; sort, filter, totals and export keep the raw value. One of `&lt;component>`. |
 | `resources.*.display.*.copy` |  | Stable | A copy button beside the value on a record: the stored value copied, a toast saying so. Not with masked: true or signature. One of `true`. |
 | `resources.*.display.*.currency` | string \| object | Stable | ISO 4217, for "money"; defaults to the App's currency, then USD. { column: 'currency_code' }: each row's own code, read from that text column of the resource. Used in `examples/apps/lintel/app.ts`. |

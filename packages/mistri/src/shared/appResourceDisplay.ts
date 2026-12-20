@@ -32,6 +32,7 @@ export function parseDisplayRule(value: unknown, at: string): AppDisplayRule {
     'minor',
     'whole',
     'round',
+    'compact',
     'unit',
     'unitPosition',
     'tone',
@@ -223,6 +224,12 @@ export function parseDisplayRule(value: unknown, at: string): AppDisplayRule {
     if (r.round !== true) throw new Error(`${at} has a "round" that is not true; money rounded to whole units says round: true.`);
     if (r.format !== 'money') throw new Error(`${at} has "round", which only format "money" carries: { format: 'money', round: true }.`);
   }
+  /* Compact formats large money or number figures (100K+) as "$48.2B" / "1.4M" while keeping exact value in tooltips. */
+  if (r.compact !== undefined) {
+    if (r.compact !== true) throw new Error(`${at} has a "compact" that is not true; compact figures say compact: true.`);
+    if (r.format !== 'money' && r.format !== 'number')
+      throw new Error(`${at} has "compact", which only format "money" or "number" carries: { format: 'money', compact: true }.`);
+  }
   /* The bar's scale is its value: `bar: true` for a percent, which fills
      against 100, and `bar: 5` for any other number, filled against 5. */
   let max: number | undefined;
@@ -297,6 +304,7 @@ export function parseDisplayRule(value: unknown, at: string): AppDisplayRule {
     ...(r.minor === true ? { minor: true as const } : {}),
     ...(r.whole === true ? { whole: true as const } : {}),
     ...(r.round === true ? { round: true as const } : {}),
+    ...(r.compact === true ? { compact: true as const } : {}),
     ...(r.unit === undefined ? {} : { unit: (r.unit as string).trim() }),
     ...(r.unitPosition === undefined ? {} : { unitPosition: r.unitPosition as 'prefix' | 'suffix' }),
     ...(r.tone === undefined ? {} : { tone: r.tone as AppDisplayRule['tone'] }),

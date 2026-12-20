@@ -539,7 +539,7 @@ export function TableView({
   /* The records are drawn only where they can be seen. Wider, the stylesheet hides them, and a desk drew every row
      twice for it — once as a summary nobody saw — in every sort, filter and tab (test/built-client-vitals.mjs). */
   const narrow = useMediaQuery(RECORDS_QUERY);
-  const { controls } = useCrumbSlots();
+  const { controls, listActions } = useCrumbSlots();
   const presentationSwitch = (element: ReactNode) => (inCrumbs && controls ? createPortal(element, controls) : element);
   const table = findTable(data.table) as TableMeta | undefined;
   /* The cells this reader may edit in place: the view's `editable` over the
@@ -735,6 +735,32 @@ export function TableView({
     );
   const canSheet = Boolean(table && cells.size > 0 && primaryKey(table).length > 0 && !embedded && !presentation);
   const activeGridMode = canSheet ? gridMode : 'table';
+  const modeSwitch = canSheet ? (
+    <div
+      className={listActions ? 'table-mode-switch is-inline' : 'result-head table-mode-switch'}
+      role="group"
+      aria-label={say('viewMode')}
+    >
+      <Button
+        variant={activeGridMode === 'table' ? 'secondary' : 'ghost'}
+        size="sm"
+        aria-pressed={activeGridMode === 'table'}
+        onClick={() => setGridMode('table')}
+      >
+        <Icon name="table" size={14} />
+        <span>{say('tableMode')}</span>
+      </Button>
+      <Button
+        variant={activeGridMode === 'sheet' ? 'secondary' : 'ghost'}
+        size="sm"
+        aria-pressed={activeGridMode === 'sheet'}
+        onClick={() => setGridMode('sheet')}
+      >
+        <Icon name="squares-four" size={14} />
+        <span>{say('sheetMode')}</span>
+      </Button>
+    </div>
+  ) : null;
   return (
     <>
       <ResultHead
@@ -747,28 +773,7 @@ export function TableView({
         headRef={head}
         inCrumbs={inCrumbs}
       />
-      {canSheet && (
-        <div className="result-head table-mode-switch" role="group" aria-label={say('viewMode')}>
-          <Button
-            variant={activeGridMode === 'table' ? 'secondary' : 'ghost'}
-            size="sm"
-            aria-pressed={activeGridMode === 'table'}
-            onClick={() => setGridMode('table')}
-          >
-            <Icon name="table" size={14} />
-            <span>{say('tableMode')}</span>
-          </Button>
-          <Button
-            variant={activeGridMode === 'sheet' ? 'secondary' : 'ghost'}
-            size="sm"
-            aria-pressed={activeGridMode === 'sheet'}
-            onClick={() => setGridMode('sheet')}
-          >
-            <Icon name="squares-four" size={14} />
-            <span>{say('sheetMode')}</span>
-          </Button>
-        </div>
-      )}
+      {modeSwitch ? (listActions ? createPortal(modeSwitch, listActions) : modeSwitch) : null}
       <div className={hasSummaries ? `responsive-results show-${embedded || !choice ? 'records' : layout}` : undefined}>
         {hasSummaries && activeGridMode === 'table' && (
           <>

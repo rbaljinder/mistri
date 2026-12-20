@@ -1218,14 +1218,14 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
     background: var(--accent);
     color: var(--on-accent);
   }
-  /* Porcelain open divided KPI strip: unboxed vertical hairlines on bright light canvas; elevated card with sheen in Obsidian dark. */
+  /* Porcelain open divided KPI strip: separated tonal bento cards on bright light canvas and Obsidian dark. */
   :root[data-look-stat='divided'][data-look-section='open'][data-look-pane='edge'] .dash-strip .home-cards {
     border: 0;
     border-radius: 0;
     background: transparent;
   }
   :root[data-look-stat='divided'][data-look-section='open'][data-look-pane='edge'] .dash-strip .home-card:first-child {
-    padding-inline-start: 0;
+    padding-inline-start: var(--field-gap);
   }
   :root[data-look-stat='divided'][data-look-section='open'][data-look-pane='edge'] .dash-strip .home-card-label {
     font-size: var(--text-sm);
@@ -1234,13 +1234,12 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
   }
   @media (prefers-color-scheme: dark) {
     :root[data-look-stat='divided'][data-look-section='open'][data-look-pane='edge']:not([data-theme='light']) .dash-strip .home-cards {
-      border: 1px solid var(--line);
-      border-radius: var(--radius-lg);
-      background: var(--surface);
-      box-shadow: var(--shadow-edge);
+      border: 0;
+      border-radius: 0;
+      background: transparent;
     }
     :root[data-look-stat='divided'][data-look-section='open'][data-look-pane='edge']:not([data-theme='light']) .dash-strip .home-card:first-child {
-      padding-inline-start: var(--space-5);
+      padding-inline-start: var(--field-gap);
     }
     :root[data-look-stat='divided'][data-look-section='open'][data-look-pane='edge']:not([data-theme='light']) .dash-strip .home-card-label {
       font-size: var(--type-label-size, var(--text-xs));
@@ -1249,13 +1248,12 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
     }
   }
   :root[data-look-stat='divided'][data-look-section='open'][data-look-pane='edge'][data-theme='dark'] .dash-strip .home-cards {
-    border: 1px solid var(--line);
-    border-radius: var(--radius-lg);
-    background: var(--surface);
-    box-shadow: var(--shadow-edge);
+    border: 0;
+    border-radius: 0;
+    background: transparent;
   }
   :root[data-look-stat='divided'][data-look-section='open'][data-look-pane='edge'][data-theme='dark'] .dash-strip .home-card:first-child {
-    padding-inline-start: var(--space-5);
+    padding-inline-start: var(--field-gap);
   }
   :root[data-look-stat='divided'][data-look-section='open'][data-look-pane='edge'][data-theme='dark'] .dash-strip .home-card-label {
     font-size: var(--type-label-size, var(--text-xs));

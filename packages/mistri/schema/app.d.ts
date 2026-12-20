@@ -652,6 +652,8 @@ export interface AppDisplayRule {
   /** For "money": round to whole major units — "$679" for 679.17 — for estimated figures such as a monthly payment:
       `est_monthly: { format: 'money', minor: true, round: true }`. Use `whole: true` when cents should only drop if zero. */
   round?: true;
+  /** Format large money or numeric figures (100K+) compactly ("$48.2B") while preserving the exact value on hover. */
+  compact?: true;
   /** With "number", "money" or no format on a numeric column: the unit said after (or before with `unitPosition: 'prefix'`) the figure — "mi", "kg", "/mo", "+", "-". At most 12 characters. */
   unit?: string | AppMessageRef;
   /** Where `unit` is placed relative to the figure: `'suffix'` (default) or `'prefix'` (e.g. `+148`, `-24`). */

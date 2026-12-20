@@ -135,6 +135,10 @@ describe('each measurement is its finding', () => {
     assert.deepEqual(codes({ title }, phone), ['header-wrap']);
     assert.deepEqual(codes({ title }, desk), [], 'only a phone 390 wide is held to two lines');
     assert.deepEqual(codes({ title: { ...title, lines: 2 } }, phone), []);
+    assert.deepEqual(codes({ duplicateHeadings: ['Coverage'] }, desk), ['duplicate-heading']);
+    assert.deepEqual(codes({ figures: [{ where: 'the "Market cap" column', values: ['$48,200,000,000', '$4,100,000,000'] }] }, desk), [
+      'raw-large-figure',
+    ]);
   });
   test('contrast below its rule, a page error and a failed request', () => {
     const found = judge(
