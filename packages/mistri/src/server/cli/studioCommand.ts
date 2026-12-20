@@ -4,8 +4,8 @@
  * row-policy grants, full-text search indexes, offline PWA queues, and inbound
  * webhook replays.
  */
-import { createServer } from 'node:http';
 import { resolve } from 'node:path';
+import { frontDoor } from '@mistriwork/engine/server/http/frontDoor.js';
 import { loadApp } from '../app/apps.js';
 import { createDevStudio } from '../http/devStudio.js';
 
@@ -51,7 +51,7 @@ export async function runStudioCommand(
     app: loadedApp?.app,
     targetOrigin,
   });
-  const server = createServer((req, res) => {
+  const server = frontDoor({ admit: false }, (req, res) => {
     void studio.handle(req, res).then((handled) => {
       if (!handled && !res.writableEnded) {
         res.writeHead(404).end('Not found');
