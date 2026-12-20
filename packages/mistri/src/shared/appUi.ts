@@ -8,6 +8,7 @@ import {
   SHELL_GUTTERS,
   SHELL_HEADERS,
   SHELL_HEADER_WIDTHS,
+  SHELL_LAYOUTS,
   SHELL_WIDTHS,
   THEME_KEYS,
   type AppEditing,
@@ -78,6 +79,7 @@ export const SHELL_KEYS = [
   'counts',
   'sidebar',
   'new',
+  'layout',
 ] as const;
 
 /** The shells parseUi gave the placement its own theme suggested: what the App did not write itself. */
@@ -570,6 +572,16 @@ function parseShell(raw: unknown, where: string): AppShell {
   }
   if (input.sidebar !== undefined) shell.sidebar = parseSidebar(input.sidebar, where);
   if (input.new !== undefined) shell.new = parseShellNew(input.new, where);
+  if (input.layout !== undefined) {
+    if (!(SHELL_LAYOUTS as readonly string[]).includes(String(input.layout))) {
+      throw new Error(`${where}: ui.shell.layout must be one of: ${SHELL_LAYOUTS.join(', ')}.`);
+    }
+    const layout = input.layout as NonNullable<AppShell['layout']>;
+    if ((layout === 'rail' || layout === 'workstation' || layout === 'inbox') && shell.placement === 'top') {
+      throw new Error(`${where}: ui.shell.layout "${layout}" uses the side rail, so it cannot be paired with placement "top".`);
+    }
+    shell.layout = layout;
+  }
   return shell;
 }
 

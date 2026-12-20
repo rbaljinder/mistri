@@ -801,6 +801,17 @@ function embedSection(
   }
   /* A custom list embedded is still its component's to draw (the rows section hands the view's presentation on). */
   if (presentation.kind === 'custom') return { kind: 'rows', ...base, show: [...presentation.show] };
+  if (presentation.kind === 'compare') {
+    const show = [
+      ...(presentation.primary ? [presentation.primary] : []),
+      ...presentation.groups.flatMap((g) => g.fields.map((f) => (typeof f === 'string' ? f : f.field))),
+    ];
+    return { kind: 'rows', ...base, ...(show.length ? { show } : {}) };
+  }
+  if (presentation.kind === 'deck') {
+    const show = [presentation.title, ...(presentation.subtitle ? [presentation.subtitle] : []), ...(presentation.metrics ?? [])];
+    return { kind: 'rows', ...base, show };
+  }
   const card = [presentation.primary, ...('lines' in presentation ? (presentation.lines ?? []) : [])];
   if (presentation.kind === 'board') {
     if (s.width !== undefined) throw new Error(`${at} embeds "${key}", a board, which a dashboard draws full width. Remove "width".`);

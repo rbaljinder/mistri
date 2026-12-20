@@ -505,7 +505,7 @@ test('a record header is a kind of its own: a status and facts, drawn in the hea
   assert.doesNotThrow(() => page({ kind: 'header', facts: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] }));
   assert.throws(
     () => page({ kind: 'fields', show: ['price'], status: 'status' }),
-    /has no "status"\. "status" belongs inside a record header/,
+    /has no "status"\. "status" belongs inside "presentation" \(docs\) or inside a record header/,
   );
   assert.throws(
     () => page({ kind: 'fields', presentation: 'header', status: 'status' }),

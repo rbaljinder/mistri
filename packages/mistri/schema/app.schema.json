@@ -4197,6 +4197,46 @@
         }
       }
     },
+    "inboxList": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Opt-in keyboard-first Inbox / Triage workspace layered onto a split list view.",
+      "properties": {
+        "detail": { "$ref": "#/$defs/splitShow" },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 200, "description": "The list's page size." },
+        "row": { "$ref": "#/$defs/workstationList/properties/row" },
+        "sender": { "$ref": "#/$defs/oneHopName" },
+        "preview": { "$ref": "#/$defs/oneHopName" },
+        "unread": { "type": "string", "minLength": 1, "pattern": "^[^.]*[^.\\s][^.]*$" },
+        "sla": { "$ref": "#/$defs/oneHopName" },
+        "priority": { "$ref": "#/$defs/oneHopName" },
+        "askAi": { "type": "boolean" },
+        "contextFields": { "type": "array", "minItems": 1, "maxItems": 24, "items": { "type": "string", "minLength": 1 } }
+      }
+    },
+    "docsList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["body"],
+      "description": "Opt-in collaborative Doc / Wiki workspace with collapsible page tree, centered editorial canvas, and Outline/Comments/AI drawer.",
+      "properties": {
+        "detail": { "$ref": "#/$defs/splitShow" },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 200, "description": "The list's page size." },
+        "row": { "$ref": "#/$defs/workstationList/properties/row" },
+        "body": { "type": "string", "minLength": 1, "pattern": "^[^.]*[^.\\s][^.]*$" },
+        "parent": { "type": "string", "minLength": 1, "pattern": "^[^.]*[^.\\s][^.]*$" },
+        "status": { "$ref": "#/$defs/oneHopName" },
+        "owner": { "$ref": "#/$defs/oneHopName" },
+        "updatedAt": { "$ref": "#/$defs/oneHopName" },
+        "drawer": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "uniqueItems": true,
+          "items": { "enum": ["outline", "comments", "assistant"] }
+        }
+      }
+    },
     "oneHopName": {
       "type": "string",
       "minLength": 1,
@@ -4784,6 +4824,70 @@
               "description": "The component's props, checked against its declaration."
             }
           }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "groups"],
+          "description": "Side-by-side comparison matrix pinning 2–8 records as sticky columns with grouped attribute rows and best-value badges.",
+          "properties": {
+            "kind": { "const": "compare" },
+            "primary": { "$ref": "#/$defs/oneHopName" },
+            "subtitle": { "$ref": "#/$defs/oneHopName" },
+            "badge": { "$ref": "#/$defs/oneHopName" },
+            "maxPinned": { "type": "integer", "minimum": 2, "maximum": 8 },
+            "highlightDifferences": { "type": "boolean" },
+            "aiSummary": { "type": "boolean" },
+            "groups": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 12,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["label", "fields"],
+                "properties": {
+                  "label": { "$ref": "page.schema.json#/$defs/presentationCopy" },
+                  "fields": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 24,
+                    "items": {
+                      "oneOf": [
+                        { "$ref": "#/$defs/oneHopName" },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": ["field"],
+                          "properties": {
+                            "field": { "$ref": "#/$defs/oneHopName" },
+                            "best": { "enum": ["max", "min"] }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "title"],
+          "description": "Live 16:9 slide deck with left thumbnail filmstrip, KPI cards, speaker notes, and fullscreen Present mode.",
+          "properties": {
+            "kind": { "const": "deck" },
+            "title": { "$ref": "#/$defs/oneHopName" },
+            "subtitle": { "$ref": "#/$defs/oneHopName" },
+            "body": { "type": "string", "minLength": 1, "pattern": "^[^.]*[^.\\s][^.]*$" },
+            "layout": { "type": "string", "minLength": 1, "pattern": "^[^.]*[^.\\s][^.]*$" },
+            "notes": { "type": "string", "minLength": 1, "pattern": "^[^.]*[^.\\s][^.]*$" },
+            "order": { "type": "string", "minLength": 1, "pattern": "^[^.]*[^.\\s][^.]*$" },
+            "metrics": { "type": "array", "minItems": 1, "maxItems": 6, "items": { "$ref": "#/$defs/oneHopName" } },
+            "present": { "type": "boolean" }
+          }
         }
       ]
     },
@@ -4845,6 +4949,12 @@
         },
         "workstation": {
           "$ref": "#/$defs/workstationList"
+        },
+        "inbox": {
+          "$ref": "#/$defs/inboxList"
+        },
+        "docs": {
+          "$ref": "#/$defs/docsList"
         },
         "empty": {
           "type": "object",
@@ -8320,6 +8430,18 @@
                 "content"
               ],
               "description": "content aligns header contents to shell width and gutter while its background and border remain full width. Omit or use full to keep the existing header."
+            },
+            "layout": {
+              "type": "string",
+              "enum": [
+                "default",
+                "rail",
+                "focus",
+                "workstation",
+                "docs",
+                "inbox"
+              ],
+              "description": "Whole-app shell layout preset: 'default' (classic sidebar/topbar), 'rail' (slim icon rail), 'focus' (minimal top bar + full-bleed viewport), 'workstation' (rail + 3-pane dense desk), 'docs' (collapsible page tree + collaborative editor + right drawer), or 'inbox' (rail + triage stream)."
             },
             "gutter": {
               "type": "string",

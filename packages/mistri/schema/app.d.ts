@@ -1710,6 +1710,120 @@ export interface AppWorkstationList<Path extends string = AppShowEntry> {
 }
 
 /**
+ * Opt-in keyboard-first Inbox / Triage configuration on a list view (`inbox: { ... }`):
+ * unread indicator, sender, 1-line preview snippet, SLA/priority chips, quick keyboard triage,
+ * and collapsible right context rail.
+ */
+export interface AppInboxList<Path extends string = AppShowEntry> {
+  /** The picked record's fields, in order: columns or label paths. Absent, its fields as the schema has them. */
+  detail?: readonly Path[];
+  /** The list's page size, 1 to 200. */
+  limit?: number;
+  /** How each row reads in the left triage stream. */
+  row?: { primary: Path; lines?: readonly [Path] | readonly [Path, Path]; properties?: readonly Path[]; badge?: Path; avatar?: Path };
+  /** Column holding the sender/customer name or one-hop label path. */
+  sender?: Path;
+  /** Column holding the 1-line preview snippet beneath the subject. */
+  preview?: Path;
+  /** Boolean column indicating an unread item. */
+  unread?: Path;
+  /** Column holding an SLA deadline or remaining time label. */
+  sla?: Path;
+  /** Column holding priority/urgency level. */
+  priority?: Path;
+  /** Show inline `Ask AI` controls when an assistant is configured. */
+  askAi?: boolean;
+  /** Optional columns rendered in the collapsible right context rail. */
+  contextFields?: readonly Path[];
+}
+
+/**
+ * Opt-in collaborative Doc / Wiki configuration on a list view (`docs: { ... }`):
+ * collapsible page/folder tree, centered editorial document canvas, and collapsible right
+ * `Outline | Comments | AI Assistant` drawer.
+ */
+export interface AppDocsList<Path extends string = AppShowEntry> {
+  /** The picked record's fields, in order: columns or label paths. Absent, its fields as the schema has them. */
+  detail?: readonly Path[];
+  /** The list's page size, 1 to 200. */
+  limit?: number;
+  /** How each row reads in the left page tree. */
+  row?: { primary: Path; lines?: readonly [Path] | readonly [Path, Path]; properties?: readonly Path[]; badge?: Path; avatar?: Path };
+  /** Local column holding the document's rich-text or Markdown body. */
+  body: Path;
+  /** Optional self-referencing parent column for nested folder/page navigation. */
+  parent?: Path;
+  /** Optional status column (e.g. draft, in_review, published). */
+  status?: Path;
+  /** Optional owner/author column or one-hop label path. */
+  owner?: Path;
+  /** Optional updated-at timestamp column. */
+  updatedAt?: Path;
+  /** Optional right drawer tabs (`'outline' | 'comments' | 'assistant'`). */
+  drawer?: readonly ('outline' | 'comments' | 'assistant')[];
+}
+
+/** One attribute row inside a comparison matrix group, with an optional best-value direction. */
+export interface AppCompareField<OneHop extends string = string> {
+  readonly field: OneHop;
+  readonly best?: 'max' | 'min';
+}
+
+/** One titled attribute section inside a comparison matrix (`compare([...])`). */
+export interface AppCompareGroup<OneHop extends string = string> {
+  readonly label: string | AppMessageRef;
+  readonly fields: readonly (OneHop | AppCompareField<OneHop>)[];
+}
+
+/**
+ * Side-by-side comparison matrix pinning 2–8 records as sticky columns with grouped attribute rows,
+ * difference highlighting, best-in-row badges, CSV export, and optional AI trade-off summary.
+ */
+export interface AppCompareList<OneHop extends string = string> {
+  kind: 'compare';
+  readonly [madeBy]: 'compare';
+  /** Column naming each pinned record header; omitted uses the record's label. */
+  primary?: OneHop;
+  /** Optional muted subtitle beneath each pinned record title. */
+  subtitle?: OneHop;
+  /** Optional badge column rendered in each pinned column header. */
+  badge?: OneHop;
+  /** Maximum number of pinned records (2–8, default 5). */
+  maxPinned?: number;
+  /** Start with differences-only highlighting enabled. */
+  highlightDifferences?: boolean;
+  /** Show an inline AI Trade-off Summary banner when an assistant is configured. */
+  aiSummary?: boolean;
+  /** Grouped attribute rows rendered down the left sticky column. */
+  groups: readonly AppCompareGroup<OneHop>[];
+}
+
+/**
+ * Live 16:9 slide deck backed by resource rows: left numbered thumbnail filmstrip, live KPI cards,
+ * collapsible speaker notes, keyboard stepping, and fullscreen Present mode.
+ */
+export interface AppDeckList<Column extends string = string, OneHop extends string = Column | `${string}.${string}`> {
+  kind: 'deck';
+  readonly [madeBy]: 'deck';
+  /** Column holding each slide's main heading. */
+  title: OneHop;
+  /** Optional column holding each slide's eyebrow or subtitle. */
+  subtitle?: OneHop;
+  /** Optional local column holding the slide's rich-text or plain body. */
+  body?: Column;
+  /** Optional local column naming the slide layout (`'title' | 'metrics' | 'split' | 'quote'`). */
+  layout?: Column;
+  /** Optional local column holding presenter speaker notes. */
+  notes?: Column;
+  /** Optional local numeric column ordering slides. */
+  order?: Column;
+  /** Up to six columns rendered as live KPI cards on each slide. */
+  metrics?: readonly OneHop[];
+  /** Enable fullscreen Present mode (defaults to `true`). */
+  present?: boolean;
+}
+
+/**
  * A responsive grid of cards: a picture, the title, one prominent figure, up
  * to four facts and a badge; the whole card opens its record. One to four
  * columns by the room's width.
@@ -1769,6 +1883,8 @@ export type AppListPresentation<Column extends string = string, OneHop extends s
   | AppTreeList<Column, OneHop>
   | AppGanttList<Column, OneHop>
   | AppCardsList<Column, OneHop>
+  | AppCompareList<OneHop>
+  | AppDeckList<Column, OneHop>
   | AppCustomList<Path>;
 
 /**
@@ -1836,8 +1952,12 @@ export interface AppListView<Table extends string = string, Column extends strin
   board?: Omit<AppBoardList<Column>, 'kind'>;
   /** The list beside the picked record: `split: { detail: ['name', 'status'] }`. Not with `presentation`, `board` or `workstation`. */
   split?: Omit<AppSplitListDetail, 'kind'>;
-  /** Opt-in 3-pane workstation (rail + watchlist sidebar + center inspector + right tabbed context pane). Not with `presentation`, `board` or `split`. */
+  /** Opt-in 3-pane workstation (rail + watchlist sidebar + center inspector + right tabbed context pane). Not with `presentation`, `board`, `split`, `inbox`, or `docs`. */
   workstation?: AppWorkstationList;
+  /** Opt-in keyboard-first Inbox / Triage workspace (triage stream + detail/thread + right properties rail). Not with `presentation`, `board`, `split`, `workstation`, or `docs`. */
+  inbox?: AppInboxList;
+  /** Opt-in collaborative Doc / Wiki workspace (collapsible page tree + centered doc canvas + Outline/Comments/AI drawer). Not with `presentation`, `board`, `split`, `workstation`, or `inbox`. */
+  docs?: AppDocsList;
   /** A split's single keys: a key (one lowercase letter or digit; J and K are the walk's) to the id of an action of the
       picked record — an update action or the action that runs a command. Each shows beside its verb in the record's
       header and works only while focus is not in an input. */
@@ -3691,6 +3811,10 @@ export interface AppShell {
       phone, the top placement, public pages and sign-in keep the bar. Folding leaves the rail, so `'sidebar'` refuses
       `rail: false`, and an App that says `rail: false` and no header keeps the bar. */
   header?: 'bar' | 'sidebar';
+  /** Whole-app shell layout preset: `'default'` (classic sidebar/topbar), `'rail'` (slim icon rail),
+      `'focus'` (minimal top bar + full-bleed viewport), `'workstation'` (rail + 3-pane dense desk),
+      `'docs'` (collapsible page tree + collaborative editor + right drawer), or `'inbox'` (rail + triage stream). */
+  layout?: 'default' | 'rail' | 'focus' | 'workstation' | 'docs' | 'inbox';
   /** Show the sidebar menu filter. Defaults to false in Apps. */
   menuSearch?: boolean;
   /** Show live row counts beside the App menu's lists of work: a list whose condition picks its machine's unfinished states, a date at or before today (said in the danger's ink), or the reader (me). A list's own count: true or false says otherwise. Defaults to false; Workbench estimates remain. */
@@ -5344,6 +5468,14 @@ export declare function cards<const P extends string, const O extends Omit<AppCa
   primary: P, opts?: O,
 ): NoInfer<{ kind: 'cards'; readonly [madeBy]: 'cards'; primary: P } & O>;
 export declare function cards<const O extends Omit<AppCardsList, Made | 'kind' | 'primary'> = {}>(opts?: O): NoInfer<{ kind: 'cards'; readonly [madeBy]: 'cards' } & O>;
+/** Side-by-side comparison matrix pinning 2–8 records as sticky columns: `compare([{ label: 'Valuation', fields: ['price', { field: 'upside_pct', best: 'max' }] }])`. */
+export declare function compare<const G extends readonly AppCompareGroup[], const O extends Omit<AppCompareList, Made | 'kind' | 'groups'> = {}>(
+  groups: G, opts?: O,
+): NoInfer<{ kind: 'compare'; readonly [madeBy]: 'compare'; groups: G } & O>;
+/** Live 16:9 slide deck backed by resource rows: `deck('heading', { subtitle: 'subheading', body: 'content', notes: 'speaker_notes' })`. */
+export declare function deck<const T extends string, const O extends Omit<AppDeckList, Made | 'kind' | 'title'> = {}>(
+  title: T, opts?: O,
+): NoInfer<{ kind: 'deck'; readonly [madeBy]: 'deck'; title: T } & O>;
 /** The record's own change history, in the aside, eight writes at first: `history()`, or `history('Changes', { limit: 50 })`. */
 export declare function history(title?: string | AppMessageRef, opts?: Omit<HistorySection, Made | 'kind' | 'title'>): HistorySection;
 /** The record's row-driven flow runs: `flows()`, or `flows('Automation')`. The base resource must declare `flows`. */

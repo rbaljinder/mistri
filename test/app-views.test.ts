@@ -702,7 +702,7 @@ describe('a list view keeps its own words', () => {
     );
     assert.throws(
       () => view({ primary: 'name' }),
-      /needs a "kind" of "checklist", "queue", "board", "calendar", "tree", "gantt", "cards", "split", "workstation" or "custom"/,
+      /needs a "kind" of "checklist", "queue", "board", "calendar", "tree", "gantt", "cards", "split", "workstation", "inbox", "docs", "compare", "deck" or "custom"/,
     );
     assert.throws(
       () => view({ kind: 'queue', title: 'name' }),

@@ -93,7 +93,7 @@ test('queue and board presentations round-trip with trimmed local columns and or
 test('queue and board parsers refuse unknown kinds, keys, paths and malformed lanes by name', () => {
   assert.throws(
     () => parse({ presentation: { kind: 'kanban', primary: 'title' } }),
-    /presentation needs a "kind" of "checklist", "queue", "board", "calendar", "tree", "gantt", "cards", "split", "workstation" or "custom"/,
+    /presentation needs a "kind" of "checklist", "queue", "board", "calendar", "tree", "gantt", "cards", "split", "workstation", "inbox", "docs", "compare", "deck" or "custom"/,
   );
   assert.throws(
     () => parse({ presentation: { ...queue, checked: 'done' } }),
@@ -556,7 +556,7 @@ test("JSON schema offers the list kinds and names a bulk action's command", () =
     option.$ref ? json.$defs[option.$ref.split('/').pop()!] : option,
   );
   const kinds = presentations.map((option: { properties: { kind: { const: string } } }) => option.properties.kind.const);
-  assert.deepEqual(kinds, ['checklist', 'queue', 'tree', 'gantt', 'calendar', 'cards', 'custom']);
+  assert.deepEqual(kinds, ['checklist', 'queue', 'tree', 'gantt', 'calendar', 'cards', 'custom', 'compare', 'deck']);
   assert.deepEqual(
     Object.keys(json.$defs.listView.properties).filter((key) => key === 'board' || key === 'split'),
     ['board', 'split'],
@@ -592,7 +592,8 @@ test("JSON schema offers the list kinds and names a bulk action's command", () =
       if (!option.properties[key]) continue;
       // Cards, queues, calendars, trees and gantt charts may follow one reference (a card's title too, since 0.8.14).
       if (key === 'lines' && ['cards', 'queue', 'calendar', 'tree', 'board'].includes(option.properties.kind.const)) continue;
-      if (key === 'primary' && ['cards', 'queue', 'calendar', 'tree', 'gantt', 'board'].includes(option.properties.kind.const)) continue;
+      if (key === 'primary' && ['cards', 'queue', 'calendar', 'tree', 'gantt', 'board', 'compare'].includes(option.properties.kind.const))
+        continue;
       // A gantt chart's rows may be named through one reference (`owner_id.name`); a board's lanes stay its own column.
       if (key === 'by' && option.properties.kind.const === 'gantt') continue;
       const pattern = new RegExp((key === 'lines' ? option.properties[key].items : option.properties[key]).pattern);

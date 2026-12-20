@@ -32,6 +32,10 @@ const GanttList = onDemand(() => import('./GanttList.js'), 'GanttList');
 /* An App's own list presentation, and the page's side of @mistriwork/mistri/ui with it: fetched the first time a list holds one. */
 const CustomList = onDemand(() => import('./sdk/CustomList.js'), 'CustomList');
 const WorkstationWatchlist = onDemand(() => import('./WorkstationWatchlist.js'), 'WorkstationWatchlist', { quiet: true });
+const InboxStream = onDemand(() => import('./InboxStream.js'), 'InboxStream', { quiet: true });
+const DocsTree = onDemand(() => import('./DocsTree.js'), 'DocsTree', { quiet: true });
+const CompareMatrix = onDemand(() => import('./CompareMatrix.js'), 'CompareMatrix');
+const DeckView = onDemand(() => import('./DeckView.js'), 'DeckView');
 
 /** A split's chosen rows are a queue's, drawn as the pane's list. */
 const splitRowQueue = ({ avatar: _avatar, ...row }: NonNullable<AppSplitListDetail['row']>) => ({ kind: 'queue' as const, ...row });
@@ -105,10 +109,14 @@ export function presentList({
   }
   /* A custom list draws when the answer carries its keys and every column its component reads, as every presentation does. */
   const element: ReactNode =
-    presentation.kind === 'custom' &&
-    table &&
-    primaryKey(table).length &&
-    [...presentation.show, ...primaryKey(table)].every((name) => data.columns?.includes(name)) ? (
+    presentation.kind === 'compare' && table ? (
+      <CompareMatrix table={table} rows={data.rows} spec={presentation} referenceLabels={referenceLabels} label={listLabel} list={list} />
+    ) : presentation.kind === 'deck' && table ? (
+      <DeckView table={table} rows={data.rows} spec={presentation} referenceLabels={referenceLabels} label={listLabel} list={list} />
+    ) : presentation.kind === 'custom' &&
+      table &&
+      primaryKey(table).length &&
+      [...presentation.show, ...primaryKey(table)].every((name) => data.columns?.includes(name)) ? (
       <CustomList
         table={table}
         rows={data.rows}
@@ -120,6 +128,31 @@ export function presentList({
         total={typeof data.total === 'number' && data.exactTotal !== false ? data.total : undefined}
         page={{ index: explicitLimit(entry.query) ? 0 : at.page, size: at.size }}
         useSelection={useBulkSelection}
+      />
+    ) : presentation.kind === 'split' &&
+      presentation.inbox &&
+      presentation.row &&
+      canShowQueue(table, data.columns, splitRowQueue(presentation.row)) ? (
+      <InboxStream
+        table={table}
+        rows={data.rows}
+        rowSpec={presentation.row}
+        inbox={presentation.inbox}
+        referenceLabels={referenceLabels}
+        label={listLabel}
+        list={list}
+        current={current}
+      />
+    ) : presentation.kind === 'split' && presentation.docs && table ? (
+      <DocsTree
+        table={table}
+        rows={data.rows}
+        rowSpec={presentation.row}
+        docs={presentation.docs}
+        referenceLabels={referenceLabels}
+        label={listLabel}
+        list={list}
+        current={current}
       />
     ) : presentation.kind === 'split' &&
       presentation.workstation &&

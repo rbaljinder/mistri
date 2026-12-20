@@ -233,7 +233,7 @@ describe('a landing is refused by name', () => {
     refused({ sections: [] }, /views "welcome" needs a "hero": \{ heading, description\?, actions \}\./);
     refused(
       { hero: { ...HERO, subtitle: 'Hi' } },
-      /hero has no "subtitle"\. "subtitle" belongs inside a page section \(headline\)\. It takes: heading, description, actions, image, layout, search, highlights, badge, tiles, points\./,
+      /hero has no "subtitle"\. "subtitle" belongs inside "presentation" \(compare, deck\) or inside a page section \(headline\)\. It takes: heading, description, actions, image, layout, search, highlights, badge, tiles, points\./,
     );
     refused(
       { hero: HERO, image: 'car.png' },

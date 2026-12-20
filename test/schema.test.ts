@@ -312,6 +312,8 @@ describe('the schemas repeat the parser, and the tests keep them honest', () => 
       'headerWidth',
       /* `heading` (0.9.9): was `title`, the word a view's own switch uses. */
       'heading',
+      /* `layout` (1.22.0): whole-app shell layout preset ('default', 'rail', 'focus', 'workstation', 'docs', 'inbox'). */
+      'layout',
       'menuSearch',
       /* `new` (0.8.14, Preview): the header's New menu — a list's view or a command's form per line. */
       'new',
@@ -878,7 +880,8 @@ describe('the schemas repeat the parser, and the tests keep them honest', () => 
     // 1.15.0: opt-in row-policy API event feed (`api.eventScope`: 1 entry, 1 new name) and bounded single-hop stitched API reads (`api.resources.*.stitch`: 1 entry, 1 new name): 2119/658.
     // 1.15.1: offline mutation queue expiry (`ui.pwa.offline.queueMaxAgeMs`: 1 entry, 1 new name): 2120/659.
     // 1.21.0: opt-in 3-pane workstation (`workstation` + `rail`, `askAi`, `aiFields`, `metric`, `delta`, `sparkline`, `contextPane`, `defaultTab`, `tabs`, etc.: 22 entries, 8 new names): 2142/667.
-    assert.deepEqual({ entries, names: names.size }, { entries: 2142, names: 667 });
+    // 1.22.0: shell-first app layouts (`ui.shell.layout`, `inbox`, `docs`, `compare`, `deck`: 43 entries, 16 new names): 2185/683.
+    assert.deepEqual({ entries, names: names.size }, { entries: 2185, names: 683 });
   });
 
   test('every enumeration in the app schema is the parser constant', () => {

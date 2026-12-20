@@ -80,6 +80,44 @@ export interface AppSplitListDetail {
   row?: { primary: string; lines?: string[]; facts?: string[]; badge?: string; avatar?: string };
   /** Opt-in 3-pane workstation configuration authored via the `workstation: { ... }` block on `listView()`. */
   workstation?: AppWorkstationOptions;
+  /** Opt-in keyboard-first inbox/triage configuration authored via the `inbox: { ... }` block on `listView()`. */
+  inbox?: AppInboxOptions;
+  /** Opt-in collaborative document/wiki configuration authored via the `docs: { ... }` block on `listView()`. */
+  docs?: AppDocsOptions;
+}
+
+/** Opt-in keyboard-first Inbox / Triage workspace options (`inbox: { ... }` on `listView()`). */
+export interface AppInboxOptions {
+  /** Column holding the sender/customer name or one-hop reference label. */
+  sender?: string;
+  /** Column holding the 1-line snippet preview beneath the subject. */
+  preview?: string;
+  /** Boolean column indicating an unread item. */
+  unread?: string;
+  /** Column holding an SLA deadline or remaining time label. */
+  sla?: string;
+  /** Column holding priority/urgency level. */
+  priority?: string;
+  /** Show inline `Ask AI` / `Draft with AI` controls when an assistant is configured. */
+  askAi?: boolean;
+  /** Optional columns rendered in the collapsible right context rail. */
+  contextFields?: string[];
+}
+
+/** Opt-in collaborative Doc / Wiki workspace options (`docs: { ... }` on `listView()`). */
+export interface AppDocsOptions {
+  /** Self-referencing parent column for nested folder/page tree navigation. */
+  parent?: string;
+  /** Column holding the document rich-text/HTML or Markdown body. */
+  body: string;
+  /** Optional document status column (e.g. draft, in_review, published). */
+  status?: string;
+  /** Optional owner/author column or one-hop label path. */
+  owner?: string;
+  /** Optional updated-at timestamp column. */
+  updatedAt?: string;
+  /** Optional right drawer tabs (`'outline' | 'comments' | 'assistant'`). */
+  drawer?: ReadonlyArray<'outline' | 'comments' | 'assistant'>;
 }
 
 /*
@@ -237,6 +275,41 @@ export interface AppGanttList {
   progress?: string;
 }
 
+interface AppCompareField {
+  field: string;
+  best?: 'max' | 'min';
+}
+
+interface AppCompareGroup {
+  label: string;
+  fields: Array<string | AppCompareField>;
+}
+
+/** Side-by-side comparison matrix pinning 2–8 records as sticky columns with grouped rows and best-value badges. */
+export interface AppCompareList {
+  kind: 'compare';
+  primary?: string;
+  subtitle?: string;
+  badge?: string;
+  maxPinned?: number;
+  highlightDifferences?: boolean;
+  aiSummary?: boolean;
+  groups: AppCompareGroup[];
+}
+
+/** Live 16:9 slide deck with left thumbnail filmstrip, KPI cards, speaker notes, and fullscreen Present mode. */
+export interface AppDeckList {
+  kind: 'deck';
+  title: string;
+  subtitle?: string;
+  body?: string;
+  layout?: string;
+  notes?: string;
+  order?: string;
+  metrics?: string[];
+  present?: boolean;
+}
+
 export type AppListPresentation =
   | AppTreeList
   | AppGanttList
@@ -246,6 +319,8 @@ export type AppListPresentation =
   | AppCalendarList
   | AppCardsList
   | AppSplitListDetail
+  | AppCompareList
+  | AppDeckList
   | CustomListPresentation;
 
 /** An optional empty-list action opens another App list or dashboard, or a signed-in form (the one that makes the first row). */

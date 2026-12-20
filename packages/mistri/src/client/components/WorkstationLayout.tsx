@@ -1,22 +1,19 @@
 /**
  * Opt-in 3-pane Workstation host (`workstation: { ... }` on `listView()`).
  *
- * Lazy-loaded from `SplitRecordRoom.tsx` so non-workstation Apps pay zero first-paint bundle bytes.
- * Always system/light-first, layered strictly on Mistri's semantic tokens (`--ground`, `--surface`,
- * `--line`, `--ink*`, `--ai`, `--status-*`) so both light and dark modes stay crisp.
+ * Composes the shared `PaneLayout` multi-pane engine with workstation-specific
+ * AI provenance badges, inline `Ask AI Assistant` CTA, and watchlist helpers.
+ * Lazy-loaded from `SplitRecordRoom.tsx` so ordinary Apps pay zero first-paint bytes.
  */
-import { useCallback, useId, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useSyncExternalStore, type ReactNode } from 'react';
 import type { AppWorkstationContextTab, AppWorkstationOptions } from '@mistriwork/engine/shared/listPresentations.js';
-import { BesideDetail } from '@mistriwork/kit/client/components/besideDetail.js';
 import { AiBadge } from '@mistriwork/ui/AiBadge.js';
 import { Button } from '@mistriwork/ui/Button.js';
 import { Icon } from '@mistriwork/ui/Icon.js';
-import { Modal } from '@mistriwork/ui/Modal.js';
 import { assistantDoorOpen, openAssistantDoor, subscribeAssistantDoor } from './assistantDoor.js';
+import { PaneLayout, type PaneRecordTab } from './PaneLayout.js';
 import { say } from '../copy/lists/components/WorkstationLayout.js';
 import './WorkstationLayout.css';
-
-const MOBILE_QUERY = '(max-width: 760px)';
 
 interface WorkstationLayoutProps {
   /** The left watchlist/collection surface. */
@@ -25,7 +22,9 @@ interface WorkstationLayoutProps {
   detail?: ReactNode;
   /** Header actions (record stepper, open-page link, etc.). */
   detailActions?: ReactNode;
-  /** Optional slim icon rail content when `workstation.rail` is true. */
+  /** Optional multi-record tab strip for jumping across recently opened records. */
+  recordTabs?: readonly PaneRecordTab[];
+  /** Optional slim icon rail content when `workstation.rail` is true and no App-level rail shell is active. */
   railContent?: ReactNode;
   /** Optional render callback for the active right context tab. */
   renderContextTab?: (tab: AppWorkstationContextTab) => ReactNode;
@@ -44,21 +43,6 @@ interface WorkstationLayoutProps {
   /** Accessible names for the landmark regions. */
   listLabel?: string;
   detailLabel?: string;
-}
-
-function mobileSnapshot(): boolean {
-  return typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia(MOBILE_QUERY).matches : false;
-}
-
-function subscribeMobile(listener: () => void): () => void {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return () => {};
-  const query = window.matchMedia(MOBILE_QUERY);
-  query.addEventListener?.('change', listener);
-  if (!query.addEventListener) query.addListener(listener);
-  return () => {
-    query.removeEventListener?.('change', listener);
-    if (!query.removeEventListener) query.removeListener(listener);
-  };
 }
 
 /** Parse a numeric series from a JSON array, numeric array, or comma-separated string for watchlist sparklines. */
@@ -92,10 +76,20 @@ export function classifyWorkstationDelta(raw: unknown): 'positive' | 'negative' 
   return n > 0 ? 'positive' : 'negative';
 }
 
+function humanizeAiField(field: string): string {
+  return field
+    .replace(/^ai_/i, '')
+    .split('_')
+    .filter(Boolean)
+    .map((word) => (word.toLowerCase() === 'ai' ? 'AI' : word.charAt(0).toUpperCase() + word.slice(1)))
+    .join(' ');
+}
+
 export function WorkstationLayout({
   list,
   detail,
   detailActions,
+  recordTabs,
   railContent,
   renderContextTab,
   recordRef,
@@ -103,203 +97,99 @@ export function WorkstationLayout({
   selected = false,
   detailTitle = say('details'),
   onCloseDetail,
-  isCurrent,
+  isCurrent = () => true,
   listLabel = say('list'),
   detailLabel = say('details'),
 }: WorkstationLayoutProps) {
-  const mobile = useSyncExternalStore(subscribeMobile, mobileSnapshot, () => false);
   const assistantAvailable = useSyncExternalStore(subscribeAssistantDoor, assistantDoorOpen, () => false);
   const tabs = workstation.contextPane?.tabs ?? [];
-  const hasContextPane = tabs.length > 0;
-  const initialTab = useMemo(() => {
-    const wanted = workstation.contextPane?.defaultTab;
-    return wanted && tabs.some((t) => t.id === wanted) ? wanted : (tabs[0]?.id ?? '');
-  }, [tabs, workstation.contextPane?.defaultTab]);
-
-  const [contextOpen, setContextOpen] = useState(hasContextPane);
-  const [activeTabId, setActiveTabId] = useState(initialTab);
-  const tabBaseId = useId();
-
-  const close = useCallback(() => {
-    if (isCurrent && !isCurrent()) return;
-    onCloseDetail?.();
-  }, [isCurrent, onCloseDetail]);
-
-  const resolvedTab = tabs.find((t) => t.id === activeTabId) ?? tabs[0];
-  const showAskAi = workstation.askAi !== false && (assistantAvailable || tabs.some((t) => t.kind === 'assistant'));
 
   const handleAskAi = useCallback(() => {
-    if (recordRef && assistantAvailable) {
-      const opened = openAssistantDoor({
-        about: { table: recordRef.table, id: recordRef.id },
-        mode: 'sidebar',
-      });
-      if (opened) return;
-    }
-    const aiTab = tabs.find((t) => t.kind === 'assistant');
-    if (aiTab) {
-      setActiveTabId(aiTab.id);
-      setContextOpen(true);
-    }
-  }, [assistantAvailable, recordRef, tabs]);
+    if (!recordRef) return;
+    openAssistantDoor({ about: { table: recordRef.table, id: recordRef.id }, mode: 'sidebar' });
+  }, [recordRef]);
 
-  const inspectorBody = (
-    <>
-      <div className="ws-inspector-head">
-        <h2 className="ws-inspector-title">{detailTitle}</h2>
-        <div className="ws-inspector-actions">
-          {showAskAi && (
-            <Button size="sm" variant="secondary" className="ws-ask-ai" onClick={handleAskAi}>
-              <Icon name="sparkle" size={13} />
-              <span>{say('askAi')}</span>
-            </Button>
-          )}
-          {detailActions}
-          {hasContextPane && !mobile && (
-            <Button
-              size="sm"
-              variant="ghost"
-              ariaLabel={contextOpen ? say('hideContext') : say('showContext')}
-              aria-pressed={contextOpen}
-              onClick={() => setContextOpen((open) => !open)}
-            >
-              <Icon name="sidebar-simple" size={14} />
-            </Button>
-          )}
-          {onCloseDetail && (
-            <Button size="sm" variant="ghost" ariaLabel={say('close', { title: detailTitle.toLowerCase() })} onClick={close}>
-              <Icon name="x" size={14} />
-            </Button>
-          )}
-        </div>
+  const askAiButton =
+    workstation.askAi && assistantAvailable && recordRef ? (
+      <Button size="sm" variant="secondary" className="ws-ask-ai" onClick={handleAskAi}>
+        <Icon name="sparkle" size={13} />
+        <span>{say('askAi')}</span>
+      </Button>
+    ) : null;
+
+  const aiRibbon =
+    workstation.aiFields && workstation.aiFields.length > 0 ? (
+      <div className="ws-ai-strip" data-ai-fields={workstation.aiFields.join(',')}>
+        {workstation.aiFields.map((field) => (
+          <span key={field} className="ws-ai-chip">
+            <AiBadge size="xs" pill={false} label={say('aiGenerated')} />
+            <span>{humanizeAiField(field)}</span>
+          </span>
+        ))}
       </div>
-      {workstation.aiFields && workstation.aiFields.length > 0 && (
-        <div className="ws-ai-strip" data-ai-fields={workstation.aiFields.join(',')}>
-          {workstation.aiFields.map((field) => (
-            <span key={field} className="ws-ai-chip">
-              <AiBadge size="xs" pill={false} label={say('aiGenerated')} />
-              <span>
-                {field
-                  .replace(/^ai_/i, '')
-                  .split('_')
-                  .filter(Boolean)
-                  .map((w) => (w.toLowerCase() === 'ai' ? 'AI' : w.charAt(0).toUpperCase() + w.slice(1)))
-                  .join(' ')}
-              </span>
-            </span>
-          ))}
-        </div>
-      )}
-      <div className="ws-inspector-body">{detail}</div>
-    </>
-  );
+    ) : null;
 
-  const renderDefaultTabBody = (tab: AppWorkstationContextTab) => {
-    const custom = renderContextTab?.(tab);
-    if (custom !== undefined) return custom;
-    if (tab.kind === 'assistant') {
-      return (
-        <div>
-          <p className="ws-context-note">{say('openAssistantHint')}</p>
-          {assistantAvailable && recordRef && (
-            <Button size="sm" variant="secondary" className="ws-ask-ai" onClick={handleAskAi}>
-              <Icon name="sparkle" size={13} />
-              <span>{say('askAi')}</span>
-            </Button>
-          )}
-        </div>
-      );
-    }
-    return <p className="ws-context-note">{say('noActivity')}</p>;
-  };
+  const railNode = workstation.rail
+    ? (railContent ?? (
+        <Button size="sm" variant="ghost" ariaLabel={listLabel} aria-current="page">
+          <Icon name="list" size={16} />
+        </Button>
+      ))
+    : undefined;
 
   return (
-    <div className="ws-host" data-density="workstation">
-      <div
-        className="ws-shell"
-        data-rail={workstation.rail ? 'true' : 'false'}
-        data-context-open={hasContextPane && contextOpen && !mobile ? 'true' : 'false'}
-        data-selected={selected ? 'true' : 'false'}
-      >
-        {workstation.rail && (
-          <nav className="ws-rail" aria-label={say('railNav')}>
-            {railContent ?? (
-              <>
-                <Button size="sm" variant="ghost" ariaLabel={listLabel} aria-current="page">
-                  <Icon name="list" size={16} />
+    <PaneLayout
+      className="ws-host"
+      shellClassName="ws-shell"
+      density="workstation"
+      sidebar={list}
+      main={detail}
+      selected={selected}
+      title={detailTitle}
+      recordTabs={recordTabs}
+      rail={railNode}
+      ribbon={aiRibbon}
+      headerActions={
+        <>
+          {askAiButton}
+          {detailActions}
+        </>
+      }
+      contextTabs={tabs}
+      defaultContextTab={workstation.contextPane?.defaultTab}
+      renderContextTab={(paneTab) => {
+        const tab = tabs.find((entry) => entry.id === paneTab.id);
+        if (!tab) return null;
+        const custom = renderContextTab?.(tab);
+        if (custom !== undefined) return custom;
+        if (tab.kind === 'assistant') {
+          return (
+            <div>
+              <p className="ws-context-note">{say('openAssistantHint')}</p>
+              {assistantAvailable && recordRef && (
+                <Button size="sm" variant="secondary" className="ws-ask-ai" onClick={handleAskAi}>
+                  <Icon name="sparkle" size={13} />
+                  <span>{say('askAi')}</span>
                 </Button>
-                {hasContextPane && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    ariaLabel={contextOpen ? say('hideContext') : say('showContext')}
-                    onClick={() => setContextOpen((open) => !open)}
-                  >
-                    <Icon name="sidebar-simple" size={16} />
-                  </Button>
-                )}
-              </>
-            )}
-          </nav>
-        )}
-
-        <section className="ws-sidebar" aria-label={listLabel}>
-          <BesideDetail.Provider value={selected && !mobile}>{list}</BesideDetail.Provider>
-        </section>
-
-        {!mobile && (
-          <main className="ws-inspector" aria-label={detailLabel}>
-            {selected ? (
-              inspectorBody
-            ) : (
-              <p className="ws-inspector-empty" role="status">
-                {say('selectARecordToSee')}
-              </p>
-            )}
-          </main>
-        )}
-
-        {!mobile && hasContextPane && contextOpen && resolvedTab && (
-          <aside className="ws-context" aria-label={say('contextPane')}>
-            <div className="ws-context-head">
-              <div className="ws-context-tabs" role="tablist" aria-label={say('contextPane')}>
-                {tabs.map((tab) => {
-                  const active = tab.id === resolvedTab.id;
-                  return (
-                    <Button
-                      key={tab.id}
-                      id={`${tabBaseId}-tab-${tab.id}`}
-                      role="tab"
-                      size="sm"
-                      variant="ghost"
-                      className="ws-context-tab"
-                      aria-selected={active}
-                      aria-controls={`${tabBaseId}-panel-${tab.id}`}
-                      onClick={() => setActiveTabId(tab.id)}
-                    >
-                      {tab.label}
-                    </Button>
-                  );
-                })}
-              </div>
+              )}
             </div>
-            <div
-              id={`${tabBaseId}-panel-${resolvedTab.id}`}
-              role="tabpanel"
-              aria-labelledby={`${tabBaseId}-tab-${resolvedTab.id}`}
-              className="ws-context-body"
-            >
-              {renderDefaultTabBody(resolvedTab)}
-            </div>
-          </aside>
-        )}
-
-        {mobile && selected && (
-          <Modal className="split-list-detail-modal" fullscreen="mobile" ariaLabel={detailLabel} onClose={close}>
-            {inspectorBody}
-          </Modal>
-        )}
-      </div>
-    </div>
+          );
+        }
+        return <p className="ws-context-note">{say('noActivity')}</p>;
+      }}
+      sidebarLabel={listLabel}
+      mainLabel={detailLabel}
+      contextLabel={say('contextPane')}
+      emptyMessage={say('selectARecordToSee')}
+      labels={{
+        showContext: say('showContext'),
+        hideContext: say('hideContext'),
+        close: say('close', { title: detailTitle.toLowerCase() }),
+        contextTabs: say('contextTabs'),
+        railNav: say('railNav'),
+      }}
+      onClose={onCloseDetail}
+      isCurrent={isCurrent}
+    />
   );
 }

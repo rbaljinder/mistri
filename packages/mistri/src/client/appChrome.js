@@ -415,11 +415,18 @@ export function appMenuShell() {
   shellBody().classList.toggle('app-custom-gutter', appMode && app?.ui.shell?.gutter !== undefined);
   shellBody().classList.toggle('app-topnav', topMode);
   shellBody().classList.toggle('app-mobile-nav', mobileDrawer);
+  const shellLayout = appMode && app?.ui.shell?.layout && app.ui.shell.layout !== 'default' ? app.ui.shell.layout : undefined;
+  if (shellLayout) shellBody().dataset.shellLayout = shellLayout;
+  else delete shellBody().dataset.shellLayout;
+  const railFirstLayout = shellLayout === 'rail' || shellLayout === 'workstation' || shellLayout === 'inbox';
+  const focusLayout = shellLayout === 'focus' || shellLayout === 'docs';
   /* The bar in the sidebar (`ui.shell.header`, the default): at a desk, where the side menu is drawn. A phone's
      drawer, the top placement, a signed-out visitor's site and `header: 'bar'` keep the bar (sidebarShell.js). */
   /* An App with workspaces keeps the bar across the window: their tabs stand in it, after the mark, where a sidebar's head is too narrow for five. */
   const workspaced = Boolean(app?.nav.some((node) => 'group' in node && node.workspace));
-  const sidebarHead = Boolean(appMode && rooms && !noMenu && !topMode && !mobileDrawer && !workspaced && headerInSidebar(app?.ui.shell));
+  const sidebarHead = Boolean(
+    appMode && rooms && !noMenu && !topMode && !mobileDrawer && !workspaced && !focusLayout && headerInSidebar(app?.ui.shell),
+  );
   shellBody().classList.toggle('app-sidebar-shell', sidebarHead);
   dockBar(sidebarHead);
   /* The icon rail: folding this App's side menu leaves its icons standing
@@ -431,9 +438,11 @@ export function appMenuShell() {
       appMode &&
       !topMode &&
       !mobileDrawer &&
-      (railed() || sidebarHead || (app?.ui.shell?.rail !== false && rooms && !noMenu && tabletAppNavigation.matches)),
+      !focusLayout &&
+      (railFirstLayout || railed() || sidebarHead || (app?.ui.shell?.rail !== false && rooms && !noMenu && tabletAppNavigation.matches)),
     ),
   );
+  shellBody().classList.toggle('app-shell-folded', Boolean(appMode && !topMode && !mobileDrawer && (railFirstLayout || focusLayout)));
   const header = shellQuery('.topbar');
   /* In the sidebar the head is the sidebar's width: the content's ruler (`headerWidth`) is a band's. */
   if (header instanceof HTMLElement) applyHeaderShell(header, $('content'), appMode && !sidebarHead ? app?.ui.shell : undefined);

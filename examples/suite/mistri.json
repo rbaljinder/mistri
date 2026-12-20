@@ -1,0 +1,9 @@
+{
+  "connections": [
+    {
+      "name": "main",
+      "url": "suite.db",
+      "writable": true
+    }
+  ]
+}

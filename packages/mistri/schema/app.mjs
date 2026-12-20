@@ -205,6 +205,10 @@ export const gantt = (start, end, primary, opts = {}) => ({ kind: 'gantt', start
 /** list presentation: a grid of cards — `cards('title', { value: 'price', facts: ['year', 'mileage'] })`, or
     `cards({ value: 'price' })` titled by the record's name. */
 export const cards = (primary, opts = {}) => (typeof primary === 'string' ? { kind: 'cards', primary, ...opts } : { kind: 'cards', ...(primary ?? {}) });
+/** list presentation: side-by-side comparison matrix pinning 2–8 records as sticky columns — `compare([{ label: 'Valuation', fields: ['price', { field: 'upside_pct', best: 'max' }] }])`. */
+export const compare = (groups, opts = {}) => ({ kind: 'compare', groups, ...opts });
+/** list presentation: live 16:9 slide deck with thumbnail filmstrip, KPI cards, speaker notes, and fullscreen Present mode — `deck('heading', { subtitle: 'subheading', body: 'content', notes: 'speaker_notes' })`. */
+export const deck = (title, opts = {}) => ({ kind: 'deck', title, ...opts });
 /** page section: the record's own change history — who changed which fields, from what to what, and when. */
 export const history = (title, opts = {}) => ({ kind: 'history', ...(title === undefined ? {} : { title }), ...opts });
 /** page section: the record's row-driven flow runs — each run's state, its steps and what it waits for; a workflow operator may start a manual flow. */

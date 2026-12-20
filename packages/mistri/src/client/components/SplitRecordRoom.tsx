@@ -26,6 +26,8 @@ import { SplitListDetail } from './SplitListDetail.js';
 import { say } from '../copy/shell/components/SplitRecordRoom.js';
 
 const WorkstationLayout = onDemand(() => import('./WorkstationLayout.js'), 'WorkstationLayout', { quiet: true });
+const InboxLayout = onDemand(() => import('./InboxLayout.js'), 'InboxLayout', { quiet: true });
+const DocsLayout = onDemand(() => import('./DocsLayout.js'), 'DocsLayout', { quiet: true });
 
 function splitListQuery(spec: ListSpec): string {
   // The list's authored limit rides its spec, so the list reads it as the view's own.
@@ -70,6 +72,8 @@ export function SplitRecordRoom({ entry, spec }: { entry: RowEntry & { view?: st
   const split = splitOf(spec);
   const detail = split?.detail;
   const workstation = split?.workstation;
+  const inbox = split?.inbox;
+  const docs = split?.docs;
   const tableName = (findTable(entry.table) as TableMeta | undefined)?.name ?? entry.table;
   const close = () => {
     if (currentEntry() !== entry) return;
@@ -87,14 +91,16 @@ export function SplitRecordRoom({ entry, spec }: { entry: RowEntry & { view?: st
   const keyValues = entry.key ? Object.values(entry.key) : [];
   const primaryId =
     keyValues.length === 1 && (typeof keyValues[0] === 'string' || typeof keyValues[0] === 'number') ? keyValues[0] : undefined;
+  const recordRef = primaryId !== undefined ? { table: entry.table, id: primaryId, label: entry.label } : undefined;
+  const listPane = <AppListRoom entry={{ table: entry.table, query: listQuery, view: entry.view }} spec={listSpec} />;
   return (
     <RecordKeys.Provider value={spec.keys ?? noKeys}>
       {workstation ? (
         <WorkstationLayout
-          list={<AppListRoom entry={{ table: entry.table, query: listQuery, view: entry.view }} spec={listSpec} />}
+          list={listPane}
           selected
           workstation={workstation}
-          recordRef={primaryId !== undefined ? { table: entry.table, id: primaryId, label: entry.label } : undefined}
+          recordRef={recordRef}
           detailTitle={entry.label || headingOf(newRecordNoun(spec, tableName))}
           detailActions={<SplitDetailActions entry={entry} />}
           detail={<SplitDetailPane entry={entry} show={detail} onClose={close} />}
@@ -106,9 +112,40 @@ export function SplitRecordRoom({ entry, spec }: { entry: RowEntry & { view?: st
           listLabel={say('list', { label: spec.label })}
           detailLabel={say('details', { label: spec.label })}
         />
+      ) : inbox ? (
+        <InboxLayout
+          list={listPane}
+          selected
+          inbox={inbox}
+          recordRef={recordRef}
+          detailTitle={entry.label || headingOf(newRecordNoun(spec, tableName))}
+          detailActions={<SplitDetailActions entry={entry} />}
+          detail={<SplitDetailPane entry={entry} show={detail} onClose={close} />}
+          contextBody={
+            inbox.contextFields?.length ? <SplitDetailPane entry={entry} show={inbox.contextFields} onClose={close} /> : undefined
+          }
+          onCloseDetail={close}
+          isCurrent={() => currentEntry() === entry}
+          listLabel={say('list', { label: spec.label })}
+          detailLabel={say('details', { label: spec.label })}
+        />
+      ) : docs ? (
+        <DocsLayout
+          list={listPane}
+          selected
+          docs={docs}
+          recordRef={recordRef}
+          detailTitle={entry.label || headingOf(newRecordNoun(spec, tableName))}
+          detailActions={<SplitDetailActions entry={entry} />}
+          detail={<SplitDetailPane entry={entry} show={detail ?? [docs.body]} onClose={close} />}
+          onCloseDetail={close}
+          isCurrent={() => currentEntry() === entry}
+          listLabel={say('list', { label: spec.label })}
+          detailLabel={say('details', { label: spec.label })}
+        />
       ) : (
         <SplitListDetail
-          list={<AppListRoom entry={{ table: entry.table, query: listQuery, view: entry.view }} spec={listSpec} />}
+          list={listPane}
           selected
           detailTitle={headingOf(newRecordNoun(spec, tableName))}
           detailActions={<SplitDetailActions entry={entry} />}

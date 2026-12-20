@@ -317,7 +317,20 @@ test('JSON schema pins the exact shell shape, enums, and list-only filterBar', (
   // `placement` is where the nav sits, beside the shell's other settings.
   assert.deepEqual(
     Object.keys(definition.properties).sort(),
-    [...booleans, 'breadcrumbs', 'search', 'placement', 'rail', 'header', 'width', 'headerWidth', 'gutter', 'sidebar', 'new'].sort(),
+    [
+      ...booleans,
+      'breadcrumbs',
+      'search',
+      'placement',
+      'rail',
+      'header',
+      'width',
+      'headerWidth',
+      'gutter',
+      'sidebar',
+      'new',
+      'layout',
+    ].sort(),
   );
   // The trail: true, false, or which of its parts a room reached from the menu keeps.
   const trail = definition.properties.breadcrumbs;

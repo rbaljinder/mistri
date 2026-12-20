@@ -23,14 +23,22 @@ export function listSecondLineColumns(list: AppListPresentation): string[] {
 /** A split reads through its own show, and the columns of its rows when it chooses them. */
 export function listPresentationColumns(list: AppListPresentation): string[] {
   if (list.kind === 'split') {
-    const { row, workstation } = list;
-    const extra = workstation
-      ? [
-          ...(workstation.metric ? [workstation.metric] : []),
-          ...(workstation.delta ? [workstation.delta] : []),
-          ...(workstation.sparkline ? [workstation.sparkline] : []),
-        ]
-      : [];
+    const { row, workstation, inbox, docs } = list;
+    const extra = [
+      ...(workstation?.metric ? [workstation.metric] : []),
+      ...(workstation?.delta ? [workstation.delta] : []),
+      ...(workstation?.sparkline ? [workstation.sparkline] : []),
+      ...(inbox?.sender ? [inbox.sender] : []),
+      ...(inbox?.preview ? [inbox.preview] : []),
+      ...(inbox?.unread ? [inbox.unread] : []),
+      ...(inbox?.sla ? [inbox.sla] : []),
+      ...(inbox?.priority ? [inbox.priority] : []),
+      ...(docs?.parent ? [docs.parent] : []),
+      ...(docs?.body ? [docs.body] : []),
+      ...(docs?.status ? [docs.status] : []),
+      ...(docs?.owner ? [docs.owner] : []),
+      ...(docs?.updatedAt ? [docs.updatedAt] : []),
+    ];
     return row || extra.length
       ? [
           ...new Set([
@@ -47,6 +55,29 @@ export function listPresentationColumns(list: AppListPresentation): string[] {
           ]),
         ]
       : [];
+  }
+  if (list.kind === 'compare') {
+    return [
+      ...new Set([
+        ...(list.primary ? [list.primary] : []),
+        ...(list.subtitle ? [list.subtitle] : []),
+        ...(list.badge ? [list.badge] : []),
+        ...list.groups.flatMap((group) => group.fields.map((entry) => (typeof entry === 'string' ? entry : entry.field))),
+      ]),
+    ];
+  }
+  if (list.kind === 'deck') {
+    return [
+      ...new Set([
+        list.title,
+        ...(list.subtitle ? [list.subtitle] : []),
+        ...(list.body ? [list.body] : []),
+        ...(list.layout ? [list.layout] : []),
+        ...(list.notes ? [list.notes] : []),
+        ...(list.order ? [list.order] : []),
+        ...(list.metrics ?? []),
+      ]),
+    ];
   }
   if (list.kind === 'custom') return [...list.show];
   if (list.kind === 'cards') return cardsColumns(list);

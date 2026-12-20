@@ -879,6 +879,26 @@ narrows), `windows`, `icon`, `title` and `width` (`full`, `two-thirds`,
 | --- | --- | --- | --- |
 | `views.*[kind=list].density` | `"comfortable"` · `"compact"` · `"workstation"` | Stable | Row height: 'comfortable' (default), 'compact', or 'workstation' (36px high-density rows). A reader's zoom still applies. One of `comfortable`, `compact`, `workstation`. |
 
+## `views.*[kind=list].docs`
+
+| Key | Type | Status | What it does |
+| --- | --- | --- | --- |
+| `views.*[kind=list].docs` | object | Stable | Opt-in collaborative Doc / Wiki workspace with collapsible page tree, centered editorial canvas, and Outline/Comments/AI drawer. |
+| `views.*[kind=list].docs.body` | string | Stable |  |
+| `views.*[kind=list].docs.detail` | array | Stable | Columns for the split workspace: a column or a label path. Presentation only; it grants no access. |
+| `views.*[kind=list].docs.drawer` | array | Stable |  |
+| `views.*[kind=list].docs.limit` | integer | Stable | The list's page size. |
+| `views.*[kind=list].docs.owner` | string | Stable | A local column or a one-hop reference label path. |
+| `views.*[kind=list].docs.parent` | string | Stable |  |
+| `views.*[kind=list].docs.row` | object | Stable |  Used in `examples/apps/lintel/views.ts`. |
+| `views.*[kind=list].docs.row.avatar` | string | Stable | A local column or a one-hop reference label path. Used in `examples/apps/lintel/resources.ts`. |
+| `views.*[kind=list].docs.row.badge` | string | Stable | A local column or a one-hop reference label path. Used in `examples/apps/lintel/pages/maintenance_request.ts`. |
+| `views.*[kind=list].docs.row.lines` | array | Stable |  Used in `examples/apps/tick/app.ts`. |
+| `views.*[kind=list].docs.row.primary` | string | Stable | A local column or a one-hop reference label path. Used in `examples/apps/lintel/views.ts`. |
+| `views.*[kind=list].docs.row.properties` | array | Stable |  Used in `examples/apps/lintel/views.ts`. |
+| `views.*[kind=list].docs.status` | string | Stable | A local column or a one-hop reference label path. |
+| `views.*[kind=list].docs.updatedAt` | string | Stable | A local column or a one-hop reference label path. |
+
 ## `views.*[kind=list].editable`
 
 | Key | Type | Status | What it does |
@@ -957,6 +977,27 @@ narrows), `windows`, `icon`, `title` and `width` (`full`, `two-thirds`,
 | `views.*[kind=list].import.command` | string | Stable | A command, by its name in the App's commands module (defineCommands). The server fills in its input, target and version from the registration; mistri-commands.d.ts types the names. Used in `examples/apps/lintel/app.ts`. |
 | `views.*[kind=list].import.group` | array | Stable | Top-level inputs of the command that say which consecutive rows are one run: the run's first row fills them and each row is one entry of the command's one repeated group. Used in `examples/apps/lintel/pages/resident.ts`. |
 | `views.*[kind=list].import.match` | array | Stable | The resource's own columns that find the record each row runs on; a reference column is found by its record's address key, then by its name. Required unless the command names no record (targets: 'none'). |
+
+## `views.*[kind=list].inbox`
+
+| Key | Type | Status | What it does |
+| --- | --- | --- | --- |
+| `views.*[kind=list].inbox` | object | Stable | Opt-in keyboard-first Inbox / Triage workspace layered onto a split list view. |
+| `views.*[kind=list].inbox.askAi` | boolean | Stable |  |
+| `views.*[kind=list].inbox.contextFields` | array | Stable |  |
+| `views.*[kind=list].inbox.detail` | array | Stable | Columns for the split workspace: a column or a label path. Presentation only; it grants no access. |
+| `views.*[kind=list].inbox.limit` | integer | Stable | The list's page size. |
+| `views.*[kind=list].inbox.preview` | string | Stable | A local column or a one-hop reference label path. |
+| `views.*[kind=list].inbox.priority` | string | Stable | A local column or a one-hop reference label path. Used in `examples/apps/lintel/resources.ts`. |
+| `views.*[kind=list].inbox.row` | object | Stable |  Used in `examples/apps/lintel/views.ts`. |
+| `views.*[kind=list].inbox.row.avatar` | string | Stable | A local column or a one-hop reference label path. Used in `examples/apps/lintel/resources.ts`. |
+| `views.*[kind=list].inbox.row.badge` | string | Stable | A local column or a one-hop reference label path. Used in `examples/apps/lintel/pages/maintenance_request.ts`. |
+| `views.*[kind=list].inbox.row.lines` | array | Stable |  Used in `examples/apps/tick/app.ts`. |
+| `views.*[kind=list].inbox.row.primary` | string | Stable | A local column or a one-hop reference label path. Used in `examples/apps/lintel/views.ts`. |
+| `views.*[kind=list].inbox.row.properties` | array | Stable |  Used in `examples/apps/lintel/views.ts`. |
+| `views.*[kind=list].inbox.sender` | string | Stable | A local column or a one-hop reference label path. |
+| `views.*[kind=list].inbox.sla` | string | Stable | A local column or a one-hop reference label path. |
+| `views.*[kind=list].inbox.unread` | string | Stable |  |
 
 ## `views.*[kind=list].kind`
 
@@ -1074,6 +1115,23 @@ narrows), `windows`, `icon`, `title` and `width` (`full`, `two-thirds`,
 | `views.*[kind=list].presentation[kind=checklist].lines` | array | Stable |  Used in `examples/apps/tick/app.ts`. |
 | `views.*[kind=list].presentation[kind=checklist].primary` | string | Stable | The card's title: a local text column. Used in `examples/apps/lintel/views.ts`. |
 
+## `views.*[kind=list].presentation[kind=compare]`
+
+| Key | Type | Status | What it does |
+| --- | --- | --- | --- |
+| `views.*[kind=list].presentation[kind=compare].aiSummary` | boolean | Stable |  |
+| `views.*[kind=list].presentation[kind=compare].badge` | string | Stable | A local column or a one-hop reference label path. Used in `examples/apps/lintel/pages/maintenance_request.ts`. |
+| `views.*[kind=list].presentation[kind=compare].groups` | array | Stable |  Used in `examples/apps/lintel/resources.ts`. |
+| `views.*[kind=list].presentation[kind=compare].groups[].fields` | array | Stable |  Used in `examples/apps/lintel/app.ts`. |
+| `views.*[kind=list].presentation[kind=compare].groups[].fields[].best` | `"max"` · `"min"` | Stable |  One of `max`, `min`. |
+| `views.*[kind=list].presentation[kind=compare].groups[].fields[].field` | string | Stable | A local column or a one-hop reference label path. |
+| `views.*[kind=list].presentation[kind=compare].groups[].label` | string \| object | Stable |  One of `&lt;presentationCopy>`. |
+| `views.*[kind=list].presentation[kind=compare].highlightDifferences` | boolean | Stable |  |
+| `views.*[kind=list].presentation[kind=compare].kind` |  | Stable |  One of `compare`. Used in `examples/apps/lintel/pages/maintenance_request.ts`. |
+| `views.*[kind=list].presentation[kind=compare].maxPinned` | integer | Stable |  |
+| `views.*[kind=list].presentation[kind=compare].primary` | string | Stable | A local column or a one-hop reference label path. Used in `examples/apps/lintel/views.ts`. |
+| `views.*[kind=list].presentation[kind=compare].subtitle` | string | Stable | A local column or a one-hop reference label path. |
+
 ## `views.*[kind=list].presentation[kind=custom]`
 
 | Key | Type | Status | What it does |
@@ -1083,6 +1141,20 @@ narrows), `windows`, `icon`, `title` and `width` (`full`, `two-thirds`,
 | `views.*[kind=list].presentation[kind=custom].kind` |  | Stable |  One of `custom`. Used in `examples/apps/lintel/pages/maintenance_request.ts`. |
 | `views.*[kind=list].presentation[kind=custom].props` | object | Stable | The component's props, checked against its declaration. |
 | `views.*[kind=list].presentation[kind=custom].show` | array | Stable | The columns the component reads, label paths welcome. |
+
+## `views.*[kind=list].presentation[kind=deck]`
+
+| Key | Type | Status | What it does |
+| --- | --- | --- | --- |
+| `views.*[kind=list].presentation[kind=deck].body` | string | Stable |  |
+| `views.*[kind=list].presentation[kind=deck].kind` |  | Stable |  One of `deck`. Used in `examples/apps/lintel/pages/maintenance_request.ts`. |
+| `views.*[kind=list].presentation[kind=deck].layout` | string | Stable |  Used in `examples/apps/tick/app.ts`. |
+| `views.*[kind=list].presentation[kind=deck].metrics` | array | Stable |  |
+| `views.*[kind=list].presentation[kind=deck].notes` | string | Stable |  Used in `examples/apps/lintel/dashboards.ts`. |
+| `views.*[kind=list].presentation[kind=deck].order` | string | Stable |  Used in `examples/apps/tick/app.ts`. |
+| `views.*[kind=list].presentation[kind=deck].present` | boolean | Stable |  |
+| `views.*[kind=list].presentation[kind=deck].subtitle` | string | Stable | A local column or a one-hop reference label path. |
+| `views.*[kind=list].presentation[kind=deck].title` | string | Stable | A local column or a one-hop reference label path. |
 
 ## `views.*[kind=list].presentation[kind=gantt]`
 
