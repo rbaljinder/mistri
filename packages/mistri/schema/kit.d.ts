@@ -1601,10 +1601,11 @@ export interface AiBadgeProps extends Omit<ComponentProps<'span'>, 'onChange' | 
     ariaLabel?: string;
     quiet?: boolean;
     pill?: boolean;
+    size?: 'xs' | 'sm';
     label?: ReactNode;
 }
 /** Sparkle badge marking AI-generated or AI-assisted content. */
-export declare function AiBadge({ quiet, label, pill, ariaLabel, className, children, ref, ...props }: AiBadgeProps): import("react").JSX.Element;
+export declare function AiBadge({ quiet, label, pill, size, ariaLabel, className, children, ref, ...props }: AiBadgeProps): import("react").JSX.Element;
 /** Visual size scale for `Avatar`. */
 export type AvatarSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl';
 /** Presence indicator status for `Avatar`. */
@@ -1801,20 +1802,34 @@ export interface DescriptionListItem {
     id?: string;
     label: ReactNode;
     value: ReactNode;
+    /** Optional leading icon rendered beside the label. */
+    icon?: ReactNode;
+    /** Mark this fact as AI-synthesized with an inline `[AI]` micro-badge (or custom badge label). */
+    ai?: boolean | string;
+    /** Optional link URL wrapping the rendered value (validated via `safeHref`). */
+    href?: string;
+    /** Optional secondary badge or status pill displayed beside the value. */
+    badge?: ReactNode;
+    /** Semantic tone for numeric or status emphasis. */
+    tone?: Tone;
+    /** Align numeric values with `tabular-nums`. */
+    tabular?: boolean;
+    /** Render a one-click copy icon button when the value is a string or number. */
+    copyable?: boolean;
 }
 /** Field descriptor for record-backed `DescriptionList` (`fields` mode). */
 export type DescriptionField = string | {
     field: string;
     label?: ReactNode;
-} | {
-    id?: string;
-    label: ReactNode;
-    value: ReactNode;
-};
+} | DescriptionListItem;
 /** Props for `DescriptionList` in explicit `items` mode. */
 export interface DescriptionListItemsProps extends CleanElementProps<'dl'> {
     items: ReadonlyArray<DescriptionListItem>;
     columns?: 1 | 2 | 3;
+    /** `'grid'` renders a bordered hairline fact-grid surface ideal for dense record inspectors. */
+    variant?: 'default' | 'grid';
+    /** Opt-in density override (`'workstation'` tightens cell rhythm for high-density views). */
+    density?: 'default' | 'workstation';
 }
 /** Props for `DescriptionList` in schema-aware `resource` + `row` + `fields` mode. */
 export interface DescriptionListRecordProps<Row extends Readonly<Record<string, unknown>> = Record<string, unknown>> extends CleanElementProps<'dl'> {
@@ -1822,6 +1837,8 @@ export interface DescriptionListRecordProps<Row extends Readonly<Record<string, 
     row: Row;
     fields: ReadonlyArray<DescriptionField>;
     columns?: 1 | 2 | 3;
+    variant?: 'default' | 'grid';
+    density?: 'default' | 'workstation';
 }
 /** Props for the unified `DescriptionList` term-and-value grid. */
 export type DescriptionListProps<Row extends Readonly<Record<string, unknown>> = Record<string, unknown>> = DescriptionListItemsProps | DescriptionListRecordProps<Row>;

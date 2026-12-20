@@ -265,6 +265,19 @@ const lessons: Record<string, Lesson | undefined> = {
     accent: 'Run that build.',
     text: 'Run the build before changing the target database. Apply the schema and store migrations, then start the server from the build directory. The server verifies the bundle before serving traffic.',
   },
+  'docs/workstation': {
+    props: [
+      ['workstation.rail', 'Optional 48px slim icon rail beside the watchlist sidebar.'],
+      ['metric / delta / sparkline', 'Dense 36px watchlist rows with tabular numerals, signed delta pills, and mini sparklines.'],
+      ['workstation.aiFields', 'Compact [AI] provenance micro-badges marking AI-synthesized fields in the inspector.'],
+      ['workstation.askAi', 'Inline Ask AI Assistant button in the 55px sticky inspector header scoped to the open record.'],
+      ['workstation.contextPane', 'Collapsible right tabbed pane with field, activity, and AI assistant tabs.'],
+    ],
+    lead: 'Add an opt-in workstation block to listView() for a slim icon rail, 36px watchlist rows with sparklines and deltas, a 1-of-N stepper, AI field badges, and a collapsible context pane.',
+    heading: 'Sixty lines of TypeScript,',
+    accent: 'a three-pane workstation.',
+    text: 'Always system/light-first and lazy-loaded on demand. The same TypeScript file pairs the 3-pane workstation with editable `Table | Sheet` views, dashboards, typed commands, RBAC, and `/$mcp` agent control.',
+  },
 };
 
 export function lessonFor(id: string) {

@@ -877,7 +877,8 @@ describe('the schemas repeat the parser, and the tests keep them honest', () => 
     // 1.12.0: verifiable tenant GDPR export (`exportForm()`: 5 entries, 0 new names) and self-serve assistant knowledge base (`knowledgeForm()`: 5 entries, 0 new names): 2117/656.
     // 1.15.0: opt-in row-policy API event feed (`api.eventScope`: 1 entry, 1 new name) and bounded single-hop stitched API reads (`api.resources.*.stitch`: 1 entry, 1 new name): 2119/658.
     // 1.15.1: offline mutation queue expiry (`ui.pwa.offline.queueMaxAgeMs`: 1 entry, 1 new name): 2120/659.
-    assert.deepEqual({ entries, names: names.size }, { entries: 2120, names: 659 });
+    // 1.21.0: opt-in 3-pane workstation (`workstation` + `rail`, `askAi`, `aiFields`, `metric`, `delta`, `sparkline`, `contextPane`, `defaultTab`, `tabs`, etc.: 22 entries, 8 new names): 2142/667.
+    assert.deepEqual({ entries, names: names.size }, { entries: 2142, names: 667 });
   });
 
   test('every enumeration in the app schema is the parser constant', () => {

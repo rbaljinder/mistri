@@ -1671,7 +1671,7 @@ export interface AppSplitListDetail<Path extends string = AppShowEntry> {
 /** One tab inside an opt-in 3-pane workstation's collapsible right context pane. */
 export interface AppWorkstationContextTab<Path extends string = AppShowEntry> {
   readonly id: string;
-  readonly label: string;
+  readonly label: string | AppMessageRef;
   readonly icon?: AppIconName;
   readonly kind?: 'activity' | 'fields' | 'assistant';
   readonly fields?: readonly Path[];
