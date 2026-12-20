@@ -7,6 +7,14 @@ Releases are tagged `v<version>`. The App framework is published to npm as
 `@mistriwork/search-typesense`, `@mistriwork/challenge-turnstile`,
 `@mistriwork/acp`, and `@mistriwork/agent-ui`.
 
+## 1.20.3 — 2026-12-20
+
+Ships Power-User DataGrid v2 bulk-edit primitives, collaborative live presence soft field locks & non-clobbering SSE remote record merge, server-side multi-agent DAG orchestration with live `<AgentDagView>` SSE streaming, `mistri policy verify` adversarial policy auditing, and verified online `mistri tenant import --dir` & `mistri shard move-tenant --from --to`.
+
+- **Power-User DataGrid v2 bulk edit & collaborative live presence (#298).** Added `gridBulkEdit.ts` (`normalizeGridRange`, `serializeGridRange` TSV/CSV, `parseGridClipboard`, `computeDragFill`, and `planGridBatchEdits` honoring per-column write grants, per-cell validation, and optimistic `If-Match` ETags); extended `LivePresenceRegistry` (`livePresence.ts`) with `activeField`, `surface`, and `fieldLocksFor(query)`; and added `mergeRemoteRecordUpdate` (`liveRecordMerge.ts`) to apply clean remote SSE record updates without clobbering dirty or focused inputs.
+- **Server-side multi-agent DAG runtime & live `<AgentDagView>` streaming (#298).** Added `multiAgentDag.ts` (`validateAndLayerDag`, `runMultiAgentDag`, `formatAgentDagSseEvent`) executing bounded parallel `readonly` researchers, strictly serialized checkpointed `writer` nodes, `AssistantCostGuard` token/USD roll-up with budget hard-stops, and live `AgentDagNode`-compatible SSE frames.
+- **Automated policy verification & verified online enterprise operations (#298).** Added `policyVerifyCommand.ts` (`synthesizePolicyProbes`, `verifyPolicyMatrix`, `mistri policy verify`) auditing cross-tenant isolation, hidden-column protection, privilege escalation refusals, and `authority.lock` integrity; added `tenantArchiveImport.ts` (`loadTenantArchiveFromPath`, `topologicalTableOrder`, `importTenantArchiveToSqlite`) with SHA-256/HMAC verification, FK topological transactional restore, and post-import checksum attestation wired into `mistri tenant import --dir <export-dir> --target <sqlite>`; and added `mistri shard move-tenant --tenant <id> --from <shardA> --to <shardB>` with `--from` placement validation.
+
 ## 1.20.2 — 2026-12-20
 
 Ships hybrid lexical + vector search (`pgvector` + SQLite Float32 cosine + Reciprocal Rank Fusion + Assistant Knowledge RAG), DB-leased cron-scheduled workflows, durable `w.runChild` sub-workflows, `mistri flows dlq` CLI, atomic App API `$batch` with dual-secret webhook key rotation, MySQL 8 / MariaDB 11 / SQL Server 2022 preferences & deploy readiness parity, and multi-turn AI evals with LLM-as-judge rubrics & CI baseline regression gates.
