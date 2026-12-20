@@ -89,18 +89,18 @@ export default defineApp({
   id: 'ops-console',
   name: 'Operations Console',
   sources: {
-    primary: { connection: 'primary' },
+    primary: { connection: 'primary', default: true },
     warehouse: { connection: 'warehouse' },
   },
   resources: {
-    account: { source: 'primary', access: 'write' },
-    daily_usage: { source: 'warehouse', access: 'read' },
+    account: { access: 'write' },
+    'warehouse.daily_usage': {},
   },
   views: {
     accounts: listView('Accounts', 'account', { show: ['name', 'plan', 'status'] }),
     overview: dashboard('Usage', [
       metric('Active accounts', 'account', { query: 'status = active' }),
-      metric('Events (30d)', 'daily_usage', { measure: 'sum events as total', over: 'day' }),
+      metric('Events (30d)', 'warehouse.daily_usage', { measure: 'sum events as total', over: 'day' }),
     ]),
   },
   nav: ['accounts', 'overview'],

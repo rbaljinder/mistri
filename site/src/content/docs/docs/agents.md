@@ -14,7 +14,7 @@ Mistri ships three composable packages for programmatic agent engineering—each
 
 > `@mistriwork/mistri/agents` is strictly server-only. Never import it into browser bundles or client components.
 
-## 1. Authority-aware tools, permission broker & guardrails
+## Authority-aware tools, permission broker & guardrails
 
 Every tool declares an explicit `authority` (`'read'`, `'write'`, or `'external'`) and typed input schema. Combine `createPermissionBroker` for human-in-the-loop approvals, `createZeroPiiRouter` to keep sensitive prompts on private endpoints, and `verifyFactsSubset` / `verifyVerbatimQuotes` to verify grounded responses before they leave the server:
 
@@ -105,7 +105,7 @@ export async function handleSupportPrompt(prompt: string, ticketId: string) {
 - **Durable PostgreSQL checkpoints:** Provision session tables once with `provisionPostgresAgentStore(db)`, then pass `createPostgresAgentSessionStore(db)` so long-running turns and paused approval prompts survive server restarts and resume cleanly with `resumeAgentTurn`.
 - **USD spend & token accounting:** Wrap model calls with `createAiUsageTracker` / `withAiUsageTracking` to record per-model input, output, and cached token spend in real time.
 
-## 2. Parallel multi-agent DAG orchestration
+## Multi-agent DAG orchestration
 
 `validateAndLayerDag` statically verifies your graph (catching duplicate IDs, unknown dependencies, and cycles) and computes topological execution waves. `runMultiAgentDag` executes each wave with deterministic concurrency guarantees:
 
@@ -175,7 +175,7 @@ export async function streamIncidentDag(runId: string, writeChunk: (sse: string)
 | `dag.budget_exceeded` | Before launching a node that would exceed budget | Cumulative tokens, USD spend, budget limit |
 | `dag.complete` | All waves finished or halted | Final node snapshots, total tokens, total USD cost |
 
-## 3. Live React DAG & Agent IDE workbench (`@mistriwork/agent-ui`)
+## Live React DAG & Agent IDE workbench (`@mistriwork/agent-ui`)
 
 Stream any server DAG endpoint directly into `<AgentDagView>` with `useAgentDagStream`, or assemble a full coding-agent workbench with `<AgentIde>`, `<AgentComposer>`, `<BudgetMeter>`, and `@pierre/diffs`:
 
@@ -203,7 +203,7 @@ export function RunPanel({ runId }: { runId: string }) {
 
 Every component in `@mistriwork/agent-ui` wraps its stylesheet in CSS `@scope`, so dropping `<AgentDagView>` or `<AgentIde>` into an existing Tailwind, CSS Modules, or Mistri App never leaks global styles. Optional `@pierre/diffs` and `@pierre/trees` integrations live under `@mistriwork/agent-ui/pierre`.
 
-## 4. ACP host & isolated coding-agent sessions
+## ACP host & isolated coding-agent sessions
 
 Run Mistri as an **Agent Client Protocol (ACP v1)** host over stdio or embed `createMistriAcpAgentSession` inside your own server. Sessions run inside isolated git worktrees with optional PostgreSQL persistence and scoped MCP tool bridges:
 
@@ -215,7 +215,7 @@ npx @mistriwork/mistri acp \
   --session-store-url "$DATABASE_URL"
 ```
 
-## 5. Automated agent evals & CI regression gates
+## Automated agent evals & CI regression gates
 
 Treat prompt and tool changes like code: author deterministic eval suites with `defineAgentEval`, run them against `scriptedModel` or live models in CI (`mistri test --evals`), and block regressions automatically with `compareEvalSummaries` and `checkPromptDiffGate`:
 

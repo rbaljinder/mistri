@@ -12,9 +12,18 @@ import { defineApp, listView } from '@mistriwork/mistri/app';
 export default defineApp({
   id: 'billing-cloud',
   name: 'Billing Cloud',
+  auth: {
+    rows: 'tenant',
+    tenancy: { label: 'Tenant', platform: { label: 'Platform' } },
+    roles: {
+      owner: { label: 'Owner', realm: 'tenant', read: ['plan', 'account', 'invoice'], write: ['account', 'invoice'] },
+      ops: { label: 'Ops', realm: 'platform', read: ['plan', 'account', 'invoice', 'system_audit'] },
+    },
+  },
   sources: {
     main: {
       connection: 'main',
+      default: true,
       sharding: {
         buckets: 256,
         groups: {
@@ -30,6 +39,7 @@ export default defineApp({
     },
     account: {
       owner: 'tenant',
+      access: 'write',
       placement: {
         kind: 'sharded',
         group: 'tenant_core',
@@ -40,6 +50,7 @@ export default defineApp({
     },
     invoice: {
       owner: 'tenant',
+      access: 'write',
       placement: {
         kind: 'sharded',
         group: 'tenant_core',
@@ -55,11 +66,16 @@ export default defineApp({
   },
   views: {
     invoices: listView('Invoices', 'invoice', {
+      realm: 'tenant',
       show: ['account_id', 'total', 'status', 'due_on'],
     }),
+    audit: listView('System audit', 'system_audit', {
+      realm: 'platform',
+      show: ['action', 'created_at'],
+    }),
   },
-  nav: ['invoices'],
-  home: 'invoices',
+  nav: ['invoices', 'audit'],
+  home: [{ roles: ['ops'], view: 'audit' }, { view: 'invoices' }],
 });
 ```
 

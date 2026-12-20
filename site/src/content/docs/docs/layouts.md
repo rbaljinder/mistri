@@ -25,7 +25,7 @@ Mistri's classic sidebar shell and table view remain the default for every App. 
 
 ## Complete collaborative suite (`app.ts`)
 
-```ts title="examples/suite/app.ts"
+```ts title="app.ts"
 import { assistant, compare, deck, defineApp, listView } from '@mistriwork/mistri/app';
 
 export default defineApp({

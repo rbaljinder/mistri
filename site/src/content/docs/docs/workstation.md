@@ -23,7 +23,7 @@ Turn a single typed `listView()` into an opt-in **3-pane workstation** with a `5
 
 ## Complete TypeScript declaration (`app.ts`)
 
-```ts title="examples/workstation/app.ts"
+```ts title="app.ts"
 import { assistant, compare, dashboard, defineApp, listView, metric } from '@mistriwork/mistri/app';
 
 export default defineApp({
