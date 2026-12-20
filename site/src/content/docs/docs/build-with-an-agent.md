@@ -66,7 +66,7 @@ command as an argument array in `nextSteps`. Run it from the App directory
 after review. Add `--app .` only for a trusted App. If inspection fails, the
 CLI exits 1 and reports `app-path-missing` or `app-load-failed` in JSON.
 
-Use `mistri plan` (Preview) for short descriptions of the task. The observer MCP tool `plan` accepts `{ "request": "staff login" }`. An ACP session accepts `/plan staff login`. Both consult the installed catalog without loading the App.
+Use `mistri plan` for short descriptions of the task. The observer MCP tool `plan` accepts `{ "request": "staff login" }`. An ACP session accepts `/plan staff login`. Both consult the installed catalog without loading the App.
 The same guide is available offline. In versions that include `builtins`, the CLI accepts `auth`, `authentication` and `login` as aliases for `sign-in`.
 
 | Where the agent works | Find a feature | Read the login guide |
@@ -75,7 +75,7 @@ The same guide is available offline. In versions that include `builtins`, the CL
 | `mistri acp` session | `/docs builtins` | `/docs auth` |
 | `mistri observe --mcp` resources | `mistri://docs/topic/builtins` | `mistri://docs/topic/sign-in` |
 
-For a login request, run `npx @mistriwork/mistri add auth --dry-run --json` (Preview) in the App directory. Ask the agent to explain which provider and grants it will preserve. [Review the proposed change](/docs/sign-in/#apply-a-reviewed-change) with the owner before using `--apply`. Run the generated account access test on disposable data.
+For a login request, run `npx @mistriwork/mistri add auth --dry-run --json` in the App directory. Ask the agent to explain which provider and grants it will preserve. [Review the proposed change](/docs/sign-in/#apply-a-reviewed-change) with the owner before using `--apply`. Run the generated account access test on disposable data.
 
 For a new App, replace the bracketed part below with who uses the App, the records they work with
 and one complete journey, for example "a clinic's front desk: book a visit,

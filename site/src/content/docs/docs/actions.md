@@ -106,7 +106,7 @@ Any other update is refused `403` with the code `forbidden`. The resource needs
 in a [tenant App](/docs/tenant-apps/#fixed-actions-without-write) only on the
 member's own tenant.
 
-### Preview an approval (Preview)
+### Preview an approval
 
 A manager should be able to approve a pending claim without editing its amount. In a signed-in App, start with an inline `claim` resource with `access: 'write'`, a `status` column and a `requester` column holding an account email. Choose an existing `manager` role with read access and no general writes.
 

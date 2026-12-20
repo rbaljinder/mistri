@@ -67,6 +67,13 @@ behind PgBouncer in transaction pooling mode). Each signed-in account may hold
 up to 8 open live streams per process by default; set
 `MISTRI_LIVE_MAX_STREAMS_PER_ACCOUNT` (1 to 2000) to raise or lower the cap.
 
+## Collaborative presence & soft field locks
+
+When multiple teammates open the same record, board card, or Sheet cell, Mistri's presence heartbeat (`/api/live/presence`) tracks each collaborator's `surface` (`record`, `board`, `sheet`, `draft`) and focused `activeField`:
+
+- **Live presence & field-lock indicators:** The record header shows who is viewing or editing the record, and active fields surface soft lock badges (`RecordFieldLock`, `useActiveEditorField`, `useFieldLocks`) showing which teammate currently has focus on a field.
+- **Non-clobbering remote merge:** When another collaborator saves while you are editing, `mergeRemoteRecordUpdate` silently refreshes untouched fields to the latest server values while preserving your dirty or currently focused field intact, surfacing a `RemoteMergeBanner` only for fields that genuinely collided.
+
 <!-- no picture: a live refresh draws what the page already draws; the difference is that nobody asked for it. -->
 
 ## Common mistakes

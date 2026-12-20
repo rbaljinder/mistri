@@ -139,7 +139,7 @@ try {
       assert.deepEqual(errors, [], `Uncaught page error: ${route}`);
       checks++;
     }
-    assert.equal(lessons.length, 16, 'Every primary topic offers a guide and full article');
+    assert.equal(lessons.length, 21, 'Every primary topic offers a guide and full article');
     // Expiry at the desk releases a listing in the shop. A new hold flows back to the desk.
     await page.goto(origin + '/');
     const home = page.locator('#mistri-home');

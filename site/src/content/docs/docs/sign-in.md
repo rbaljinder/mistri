@@ -32,7 +32,7 @@ See it in the sample (`examples/apps/lintel/app.ts:59`): the `admin` role is the
 
 ## Adding login to an existing App
 
-### Preview the change (Preview)
+### Preview the change
 
 Run this from the App directory before choosing a sign-in provider.
 

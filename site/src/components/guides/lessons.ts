@@ -27,7 +27,7 @@ const lessons: Record<string, Lesson | undefined> = {
   'docs/build-with-an-agent': {
     props: [
       ['agent init', 'Install the Mistri skill in the project.'],
-      ['plan', 'Find built-in features and the decisions left for the App (Preview).'],
+      ['plan', 'Find built-in features and the decisions left for the App.'],
       ['docs sign-in', 'Check built-in accounts, sessions and identity providers.'],
       ['check', 'Validate the app definition and identify the file and key that need attention.'],
       ['Playwright', 'Install Chromium to let the agent inspect the screens it builds.'],
@@ -163,6 +163,73 @@ const lessons: Record<string, Lesson | undefined> = {
     heading: 'A real app,',
     accent: 'a fresh database.',
     text: 'Lintel copies its app into a temporary workspace and starts it with its jobs and row policy. Sign in as a resident, read their lease and check that a different household’s lease stays private.',
+  },
+  'docs/lists': {
+    props: [
+      ['listView()', 'Declare a table, board, split, queue, calendar, tree or Gantt view over one resource.'],
+      ['editable', 'Enable inline cell editing and the virtualized Table | Sheet spreadsheet mode (SheetGrid).'],
+      ['tabs & filters', 'Slice work into counted tabs and facet filters backed by typed query strings.'],
+      ['board & split', 'Group cards into stage lanes or open the selected record beside the list.'],
+      ['totals & group', 'Sum columns across the active tab and fold rows under group headers.'],
+    ],
+    lead: 'Slice a table by tab, filter and presentation—or switch to Sheet mode for 10,000-row virtualized spreadsheet editing.',
+    heading: 'Filter, compare,',
+    accent: 'edit like a sheet.',
+    text: 'Every editable list offers a lazy-loaded `Table | Sheet` switcher with range selection, live Count / Sum / Avg totals, TSV/CSV copy-paste, drag-fill, undo/redo, field lock badges and optimistic `If-Match` saves.',
+    screen: true,
+  },
+  'docs/mistri-ui': {
+    props: [
+      ['@mistriwork/ui', 'Standalone accessible primitives (`Button`, `Field`, `Modal`, `Drawer`, `Tabs`, `Popover`).'],
+      ['@mistriwork/mistri/views/*', 'Granular per-view subpaths (`kanban`, `data-table`, `calendar`, …) cutting JS up to 90%.'],
+      ['styles/surfaces/*.css', '22 modular CSS surface layers so Shadow DOM and micro-frontends load only what they render.'],
+      ['CollaborativeRichText', 'Multi-editor shared rich-text drafts with live cursors and per-editor undo.'],
+    ],
+    lead: 'Use Mistri primitives, granular product views and modular CSS layers inside any App or standalone React host.',
+    heading: 'One design system,',
+    accent: 'imported by slice.',
+    text: 'Import `@mistriwork/mistri/views/kanban` or `/views/data-table` instead of the full `/views` barrel to avoid pulling unused views, and pick exact stylesheets from `@mistriwork/ui/styles/surfaces/*.css`.',
+  },
+  'docs/live-sync': {
+    props: [
+      ['live: true', 'Stream committed record changes to open lists, dashboards and record pages over SSE.'],
+      ['/api/live/presence', 'Track each collaborator’s `surface` and focused `activeField` across tabs and pods.'],
+      ['RecordFieldLock', 'Show soft field lock badges so teammates see who is actively editing a field.'],
+      ['mergeRemoteRecordUpdate', 'Apply non-conflicting remote saves silently without ever clobbering active typing.'],
+    ],
+    lead: 'Open views follow committed changes live, show active teammate field locks and merge remote updates without clobbering drafts.',
+    heading: 'Follow every change,',
+    accent: 'never clobber a draft.',
+    text: 'Turn on `live: true` and provision the change store. Untouched fields refresh quietly in place while dirty or focused fields stay intact behind a `RemoteMergeBanner`.',
+  },
+  'docs/assistant': {
+    props: [
+      ['assistant()', 'Add an authority-scoped AI panel, record helper and `/assistant` page with multi-provider routing.'],
+      ['roleInstructions', 'Merge per-role system guidance server-side without exposing prompts to the browser.'],
+      [
+        'runMultiAgentDag()',
+        'Orchestrate parallel `readonly` researchers and serialized `writer` checkpoints via `@mistriwork/mistri/agents`.',
+      ],
+      ['useAgentDagStream()', 'Consume live `dag.node_update`, `dag.checkpoint` and budget SSE frames in `<AgentDagView>`.'],
+      ['autoApproveCommands', 'Let low-risk commands run directly under the signed-in person’s grants while other writes stay proposals.'],
+    ],
+    lead: 'Embed an authority-scoped assistant in your App or orchestrate multi-agent DAG workflows with live SSE streaming and cost guards.',
+    heading: 'Ask the records.',
+    accent: 'Orchestrate agents.',
+    text: 'Every query and proposal runs strictly under the signed-in person’s grants and row policy. For programmatic pipelines, combine `runMultiAgentDag` on the server with `<AgentDagView>` and `useAgentDagStream` on the client.',
+    screen: true,
+  },
+  'docs/security': {
+    props: [
+      ['writable: true', 'Connections default to read-only until explicitly marked writable in `mistri.json`.'],
+      ['hidden', 'Strip sensitive columns from the catalog so queries, sorts and errors never leak them.'],
+      ['authority.lock', 'Pin every grant, ceiling and trigger in a diffable lockfile reviewed on every PR.'],
+      ['mistri policy verify', 'Introspect `--db` and fuzz roles, tenants, hidden fields and write grants automatically in CI.'],
+    ],
+    lead: 'Every read, write, hidden column and tenant boundary is enforced on the server and verifiable automatically before deploy.',
+    heading: 'Every grant enforced,',
+    accent: 'verified before deploy.',
+    text: 'Run `mistri policy verify --app . --db <path|url> --fail-on-warn` in CI to introspect your real schema, test cross-tenant isolation and hidden-column redaction, and validate `authority.lock`.',
   },
   'docs/build-and-deploy': {
     props: [

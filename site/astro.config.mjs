@@ -107,10 +107,12 @@ export default defineConfig({
         {
           label: 'Build your app',
           items: [
+            { label: 'Lists & sheets', slug: 'docs/lists' },
             { label: 'Pages', slug: 'docs/pages' },
             { label: 'Forms', slug: 'docs/forms' },
             { label: 'Dashboards', slug: 'docs/dashboards' },
             { label: 'Themes', slug: 'docs/looks' },
+            { label: 'UI & views', slug: 'docs/mistri-ui' },
           ],
         },
         {
@@ -121,6 +123,8 @@ export default defineConfig({
             { label: 'Email', slug: 'docs/email' },
             { label: 'Preview a batch', slug: 'docs/mail-preview' },
             { label: 'Jobs & events', slug: 'docs/events-and-jobs' },
+            { label: 'Live sync', slug: 'docs/live-sync' },
+            { label: 'Assistant & agents', slug: 'docs/assistant' },
             { label: 'Integrations', slug: 'docs/integrations' },
           ],
         },
@@ -129,6 +133,7 @@ export default defineConfig({
           items: [
             { label: 'Roles', slug: 'docs/roles' },
             { label: 'Row access', slug: 'docs/row-access' },
+            { label: 'Security & verify', slug: 'docs/security' },
             { label: 'App API', slug: 'docs/app-api' },
           ],
         },
@@ -179,9 +184,7 @@ export default defineConfig({
             { label: 'Operational guarantees', slug: 'docs/operational-guarantees' },
             { label: 'Data-integrity verification', slug: 'docs/data-integrity' },
             { label: 'Decisions', slug: 'docs/decisions' },
-            { label: 'Live sync', slug: 'docs/live-sync' },
             { label: 'Tenant mail', slug: 'docs/tenant-mail' },
-            { label: 'An assistant', slug: 'docs/assistant' },
             { label: 'An API-only App', slug: 'docs/build-an-api' },
           ],
         },
@@ -205,7 +208,6 @@ export default defineConfig({
             {
               label: 'Access',
               items: [
-                { label: 'Security model', slug: 'docs/security' },
                 { label: 'Sign-in', slug: 'docs/sign-in' },
                 { label: 'Secrets and hidden columns', slug: 'docs/secrets' },
                 { label: 'Tenant Apps', slug: 'docs/tenant-apps' },
@@ -223,7 +225,6 @@ export default defineConfig({
           label: 'Interface design',
           collapsed: true,
           items: [
-            { label: 'Lists', slug: 'docs/lists' },
             { label: 'Navigation and the shell', slug: 'docs/nav-and-shell' },
             { label: 'Workspaces', slug: 'docs/workspaces' },
             { label: 'Public pages', slug: 'docs/landing-pages' },
@@ -236,7 +237,6 @@ export default defineConfig({
             { label: 'Theme recipes', slug: 'docs/theme-recipes' },
             { label: 'Blocks gallery', slug: 'docs/blocks' },
             { label: 'Component tour', slug: 'docs/components' },
-            { label: '@mistriwork/ui on its own', slug: 'docs/mistri-ui' },
             { label: 'Component library', link: '/components/', attrs: { target: '_blank' } },
             /* How each kind of page is composed: rules pointing at one worked
            example each, and the pages `mistri docs compose-*` prints. */

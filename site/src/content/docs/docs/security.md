@@ -57,6 +57,11 @@ does: connect as one that can do no more than the App needs.
 - **Every grant is written down.** `authority.lock` lists each grant, ceiling
   and binding the App holds, one line each, so a change to who may do what
   shows in review ([the authority lock](/docs/dsl-features/#the-authority-lock)).
+- **Automated policy verification in CI.** `mistri policy verify --app . --db <path|url> --fail-on-warn`
+  introspects your live database catalog (or falls back to the App's declared
+  fields offline), synthesizes a deterministic adversarial probe matrix across
+  roles, tenants, hidden columns, and write/delete grants, and checks
+  `authority.lock` integrity before deploy.
 
 ## What it leaves to you
 
