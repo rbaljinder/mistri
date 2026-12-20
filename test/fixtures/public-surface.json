@@ -7215,6 +7215,7 @@
         "deploy-cdn-purge",
         "deploy-connection-limit",
         "deploy-default-auth-store",
+        "deploy-dialect-tls-disabled",
         "deploy-form-key",
         "deploy-insecure-public-url",
         "deploy-invalid-previous-key",
