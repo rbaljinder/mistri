@@ -6238,6 +6238,7 @@
         "./testing: TestCommandResult",
         "./testing: TestDecisionScript",
         "./testing: TestHarness",
+        "./testing: TestHarnessHandler",
         "./testing: TestHarnessOptions",
         "./testing: TestHarnessTenantSpec",
         "./testing: TestHarnessUserSpec",

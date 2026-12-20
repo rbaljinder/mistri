@@ -1665,6 +1665,23 @@
       "id": "cli-v112-wave-3-tenant-export",
       "surface": ["cli: flag --sign-key-env", "cli: flag --previous-sign-key-env"],
       "tests": [{ "file": "test/wave-3-v112-tenant-data-export.test.ts" }]
+    },
+    {
+      "id": "package-views-granular-subpaths",
+      "surface": [
+        "package: export ./views/activity-timeline",
+        "package: export ./views/ai-assistant",
+        "package: export ./views/calendar",
+        "package: export ./views/card-grid",
+        "package: export ./views/csv-import",
+        "package: export ./views/data-table",
+        "package: export ./views/gantt",
+        "package: export ./views/kanban",
+        "package: export ./views/review-queue",
+        "package: export ./views/split",
+        "package: export ./views/tree"
+      ],
+      "tests": [{ "file": "test/public-surface.test.ts" }]
     }
   ],
   "unmapped": []

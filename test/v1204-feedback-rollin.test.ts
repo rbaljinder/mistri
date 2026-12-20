@@ -40,7 +40,11 @@ import { buildApp } from '../packages/mistri/src/server/build/build.js';
 
 test('Wave A: @mistriwork/mistri declares sideEffects and @mistriwork/ui exports granular primitives', () => {
   const mistriPkg = JSON.parse(readFileSync('packages/mistri/package.json', 'utf8'));
-  assert.deepEqual(mistriPkg.sideEffects, ['**/*.css']);
+  assert.ok(Array.isArray(mistriPkg.sideEffects), 'expected sideEffects array');
+  assert.ok(mistriPkg.sideEffects.includes('**/*.css'));
+  assert.ok(mistriPkg.sideEffects.includes('./dist/server/**'));
+  assert.ok(!mistriPkg.sideEffects.includes('./dist/embed/**'));
+  assert.ok(!mistriPkg.sideEffects.includes('./dist/ui/views/**'));
 
   const uiPkg = JSON.parse(readFileSync('packages/ui/package.json', 'utf8'));
   for (const subpath of [

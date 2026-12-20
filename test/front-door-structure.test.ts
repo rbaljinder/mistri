@@ -25,6 +25,8 @@ const NOT_A_DOOR: Record<string, string> = {
     'an ephemeral loopback-only (127.0.0.1:0) MCP callback bridge with a per-turn bearer token so sandboxed child agents can call scoped Mistri tools; never serves user requests',
   'packages/mistri/src/server/cli/perfCommand.ts':
     'a local CLI synthetic benchmark harness (mistri perf) running loopback load tests against a local handler; never serves production user requests',
+  'packages/mistri/src/server/testing/harness.ts':
+    'an opt-in in-process loopback test harness (@mistriwork/mistri/testing) for automated test suites; never serves production user requests',
 };
 
 function sources(dir: string): string[] {

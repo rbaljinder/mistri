@@ -69,7 +69,6 @@ The first line of the help says it: *mistri — the App framework: a few lines o
 | `mistri mail-dns [<config.json>]` | the SPF, DKIM and DMARC records a tenant App's mail is sent under; makes the DKIM key if it is missing |
 | `mistri doctor [--config <file>]` | pre-flight runtime, security, pool sizing, and Valkey/PostgreSQL checks (see below) |
 | `mistri policy explain [--app <dir|file>]` | explain why a role can or cannot read/write a resource, column, or command (see below) |
-| `mistri policy verify [--app <dir|file>] [--db <sqlite-path|url>]` | run automated adversarial policy verification across roles, tenants, hidden fields, and write grants (see below) |
 | `mistri diff <previous-app> <current-app>` | compare two App manifests for breaking vs additive changes (see below) |
 
 ## Options
@@ -981,20 +980,6 @@ mistri policy explain [--app <dir|file>] [--config <file>] [--db <url>]
 Explains why a role can or cannot read/write a resource or column, or run a
 command, without starting a server. Exit 0: allowed or summary; 1: denied for
 the named target; 2: invalid arguments or load error.
-```
-
-## Verifying access policy automatically
-
-```text
-mistri policy verify [--app <dir|file>] [--db <sqlite-path|url>]
-                [--config <file>] [--fail-on-warn] [--json]
-
-Introspects the live database schema when --db or --config (or a mistri.json
-beside the App) is present, or synthesizes declared resource and role field
-grants offline, then runs a deterministic adversarial probe matrix verifying
-zero cross-tenant leakage, hidden-column projection/sort/search redaction,
-write/delete privilege refusal, and authority.lock integrity. Exit 0: all
-probes passed; 1: failure (or warning with --fail-on-warn); 2: invalid flags.
 ```
 
 ## Comparing two App manifests

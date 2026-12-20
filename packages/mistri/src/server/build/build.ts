@@ -546,6 +546,10 @@ async function stagedBuild({
     await rm(out, { recursive: true, force: true });
     await mkdir(dirname(out), { recursive: true });
     await rename(staging, out);
+    const flags = Object.entries(built)
+      .map(([kind, file]) => ` --${kind} ${shown(join(out, file!))}`)
+      .join('');
+    say(`built ${shown(out)} in ${((performance.now() - started) / 1000).toFixed(1)}s. Serve it: mistri --app ${shown(out)}${flags}`);
     if (chunkStats.length) {
       const fmtKb = (n: number) => `${(n / 1024).toFixed(1)} kB`;
       const totalRaw = chunkStats.reduce((sum, item) => sum + item.raw, 0);
@@ -563,10 +567,6 @@ async function stagedBuild({
         say(`  ... +${sorted.length - shownChunks.length} smaller file(s)`);
       }
     }
-    const flags = Object.entries(built)
-      .map(([kind, file]) => ` --${kind} ${shown(join(out, file!))}`)
-      .join('');
-    say(`built ${shown(out)} in ${((performance.now() - started) / 1000).toFixed(1)}s. Serve it: mistri --app ${shown(out)}${flags}`);
     return { out, manifest };
   } catch (error) {
     await rm(staging, { recursive: true, force: true });

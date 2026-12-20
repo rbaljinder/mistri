@@ -30,15 +30,7 @@ See it in the sample (`examples/apps/lintel/views.ts:150`) (some tabs left out);
 
 - A tab per slice of the work, each counted; the open tab is in the address (`/repairs?tab=urgent`), and so is every filter and sort (`?priority=urgent&sort=-reported_on`).
 - A bar of filters over the rows (`filterBar: 'rail'` turns it into a rail of counted facets, as the public listings do); `unit_id.property_id` filters by the building a repair's home is in.
-- The repair picked opens beside the list (`split`), its conversation drawn whole with its verbs in its head; on the Ledger each row carries its own verbs in a ⋯ instead (`rowActions`). A column named in `editable`, as on the Rent roll, edits in place (Enter or F2).
-
-## Spreadsheet mode (`Table | Sheet`)
-
-Any list table with editable columns offers a **Table | Sheet** switcher in its toolbar. Switching to **Sheet** lazy-loads the virtualized spreadsheet grid (`SheetGrid`) on demand with zero first-paint bundle cost:
-
-- **High-throughput virtualization:** Powered by `@tanstack/react-virtual` row and wide-column windowing with surgical row memoization so 10,000+ rows stay responsive.
-- **Spreadsheet ergonomics:** Click-and-drag rectangular range selection with a live **Count / Sum / Avg** status bar, Excel & Google Sheets TSV/CSV copy and paste, drag-fill progression, type-to-edit, `Delete` bulk clear, `Ctrl/Cmd+Z` undo/redo, and column resizing.
-- **Authority & safety built in:** Read-only columns and columns outside the reader's field write grants are skipped automatically, invalid cells highlight inline before save, active teammate field locks appear beside cells, and **Save** commits pending edits with `If-Match` version checks.
+- The repair picked opens beside the list (`split`), its conversation drawn whole with its verbs in its head; on the Ledger each row carries its own verbs in a ⋯ instead (`rowActions`). A column named in `editable`, as on the Rent roll, edits in place (Enter or F2), and any editable list table offers a **Table | Sheet** toolbar switch that lazy-loads the virtualized spreadsheet grid (`SheetGrid`) with range selection, **Count / Sum / Avg**, TSV/CSV copy-paste, drag-fill, undo/redo, active teammate field locks, and `If-Match` saves.
 
 ## When to use it, and when not
 

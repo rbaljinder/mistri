@@ -9,11 +9,42 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { copyFile, writeFile } from 'node:fs/promises';
-import { createServer, type Server } from 'node:http';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { once } from 'node:events';
 import { dirname, join, resolve } from 'node:path';
-import { createHandler, type Handler } from '../embed/handler.js';
 import { createTestWorkspace, type TestWorkspace } from './workspace.js';
+
+export interface TestHarnessHandler {
+  node(req: IncomingMessage, res: ServerResponse, next?: (error?: unknown) => void): void;
+  fetch(request: Request, context?: { clientAddress?: string }): Promise<Response>;
+  tokenFor(request: { headers: { get(name: string): string | null } }, input: { surface: string; ttl?: number }): Promise<string>;
+  runJob(
+    name: string,
+    options?: { tenantId?: string; timeoutMs?: number },
+  ): Promise<Readonly<{ state: string; code: string | null; ran?: number; error?: string }>>;
+  notifyChange(
+    change:
+      | {
+          readonly table: string;
+          readonly tenantId?: string;
+          readonly keys?: readonly (string | number | Readonly<Record<string, string | number>>)[] | 'many';
+          readonly kind?: 'insert' | 'update' | 'delete';
+          readonly columns?: readonly string[];
+          readonly source?: string;
+        }
+      | readonly {
+          readonly table: string;
+          readonly tenantId?: string;
+          readonly keys?: readonly (string | number | Readonly<Record<string, string | number>>)[] | 'many';
+          readonly kind?: 'insert' | 'update' | 'delete';
+          readonly columns?: readonly string[];
+          readonly source?: string;
+        }[],
+  ): Promise<void>;
+  resolveCustomDomain(host: string): Promise<Readonly<{ tenantId: string; host: string; verified: boolean }> | null>;
+  readonly ready: Promise<void>;
+  close(): Promise<void>;
+}
 
 export interface TestHarnessUserSpec {
   readonly email: string;
@@ -66,7 +97,7 @@ export interface TestHarness {
   /** Full mounted base URL (`${origin}${basePath}`). */
   readonly url: string;
   /** The underlying Mistri `Handler`. */
-  readonly handler: Handler;
+  readonly handler: TestHarnessHandler;
   /** The ephemeral Node HTTP server listening on `127.0.0.1:0`. */
   readonly server: Server;
   /** Isolated temp workspace containing the SQLite DB and generated `mistri.json`. */
@@ -139,7 +170,7 @@ export async function createTestHarness(options: TestHarnessOptions): Promise<Te
 
   const workspace = await createTestWorkspace();
   let server: Server | undefined;
-  let handler: Handler | undefined;
+  let handler: TestHarnessHandler | undefined;
 
   const isPg =
     typeof options.dialect === 'string' &&
@@ -296,7 +327,7 @@ export async function createTestHarness(options: TestHarnessOptions): Promise<Te
     }
 
     // Bind an ephemeral loopback port before constructing createHandler so Better Auth & Host checks match.
-    let activeHandler: Handler | undefined;
+    let activeHandler: TestHarnessHandler | undefined;
     server = createServer((req, res) => {
       if (!activeHandler) {
         res.statusCode = 503;
@@ -311,7 +342,8 @@ export async function createTestHarness(options: TestHarnessOptions): Promise<Te
     if (!addr || typeof addr === 'string') throw new Error('createTestHarness: failed to resolve bound loopback port.');
     const origin = `http://127.0.0.1:${addr.port}`;
 
-    handler = createHandler({
+    const { createHandler } = await import('../embed/handler.js');
+    const createdHandler: TestHarnessHandler = createHandler({
       config: configPath,
       app: appDir,
       basePath,
@@ -322,8 +354,9 @@ export async function createTestHarness(options: TestHarnessOptions): Promise<Te
       ...(options.jobs ? { jobs: resolve(options.jobs) } : {}),
       jobsMode: 'manual',
     });
-    activeHandler = handler;
-    await handler.ready;
+    handler = createdHandler;
+    activeHandler = createdHandler;
+    await createdHandler.ready;
 
     const normalizedBase = basePath === '/' ? '' : basePath.replace(/\/+$/, '');
     const boundFetch = (pathOrUrl: string, init?: RequestInit) => {
@@ -335,7 +368,7 @@ export async function createTestHarness(options: TestHarnessOptions): Promise<Te
       origin,
       basePath,
       url: `${origin}${normalizedBase}`,
-      handler,
+      handler: createdHandler,
       server,
       workspace,
       configPath,
@@ -344,7 +377,7 @@ export async function createTestHarness(options: TestHarnessOptions): Promise<Te
       fetch: boundFetch,
       async close() {
         await new Promise<void>((resolveClose) => server?.close(() => resolveClose()));
-        await handler?.close();
+        await createdHandler.close();
         await workspace.close();
       },
     });

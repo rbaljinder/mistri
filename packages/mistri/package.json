@@ -44,7 +44,16 @@
   ],
   "type": "module",
   "sideEffects": [
-    "**/*.css"
+    "**/*.css",
+    "./dist/server/**",
+    "./dist/adapters/**",
+    "./dist/shared/app.js",
+    "./dist/ui/index.js",
+    "./dist/ui/page.js",
+    "./src/server/**",
+    "./src/adapters/**",
+    "./src/shared/app.ts",
+    "./src/client/**"
   ],
   "exports": {
     "./app": {

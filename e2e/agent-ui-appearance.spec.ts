@@ -100,6 +100,8 @@ function BareAppearanceLab() {
 
 const AGENT_WORKBENCH_PAGE = `
 import { definePage, useState } from '@mistriwork/mistri/page';
+import '@mistriwork/agent-ui/agentIde.css';
+import '@mistriwork/agent-ui/workbench.css';
 import {
   AgentThread,
   BudgetMeter,

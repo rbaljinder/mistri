@@ -396,7 +396,7 @@ async function compileOne(
       // an App they must share the host's controls and UiKit context. Only
       // redirect the package's public import, never its files or other Apps' imports.
       if (
-        source === '@mistriwork/ui' &&
+        (source === '@mistriwork/ui' || (source.startsWith('@mistriwork/ui/') && !source.endsWith('.css'))) &&
         importer &&
         /\/node_modules\/@mistriwork\/agent-ui\/(?:src|dist)\/[^/]+$/.test(importer.replaceAll('\\', '/'))
       ) {

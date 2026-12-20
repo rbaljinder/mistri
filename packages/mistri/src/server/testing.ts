@@ -21,7 +21,7 @@ export { assertApplied, assertPermissions } from './testing/permissions.js';
 export type { PermissionCase } from './testing/permissions.js';
 export { startTestApp, startTestSuite } from './testing/host.js';
 export { createTestHarness } from './testing/harness.js';
-export type { TestHarness, TestHarnessOptions, TestHarnessTenantSpec, TestHarnessUserSpec } from './testing/harness.js';
+export type { TestHarness, TestHarnessHandler, TestHarnessOptions, TestHarnessTenantSpec, TestHarnessUserSpec } from './testing/harness.js';
 export type {
   TestHost,
   TestAppOptions,

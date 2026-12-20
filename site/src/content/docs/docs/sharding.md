@@ -6,7 +6,7 @@ keywords: [sharding, postgres, horizontal scaling, tenant import, move-tenant, p
 
 Scale tenant Apps horizontally across PostgreSQL shards, pin co-located resources, rebalance tenants online, and restore verified tenant archives.
 
-```ts title="app.ts"
+```ts
 sources: {
   main: {
     connection: 'main',

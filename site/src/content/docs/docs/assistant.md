@@ -5,7 +5,7 @@ description: Let people ask the App about their records, see answers as the App'
 
 Let people ask the App about their records, see answers as the App's own tables and charts, and confirm the changes it proposes.
 
-```ts title="app.ts"
+```ts
 assistant: assistant({
   instructions:
     'A property operations App. Staff ask about their leases, charges and repairs: find leases ending soon, ' +

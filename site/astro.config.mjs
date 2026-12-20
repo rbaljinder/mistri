@@ -303,8 +303,8 @@ export default defineConfig({
             { label: 'The theme contract', slug: 'docs/theme-contract' },
             { label: 'Glossary', slug: 'docs/glossary' },
             { label: 'Compatibility', slug: 'docs/compatibility' },
-            { label: 'Status & roadmap', slug: 'docs/status' },
             { label: 'Move from tablewalk 0.9', slug: 'docs/upgrade-from-0-9' },
+            { label: 'Status & roadmap', slug: 'docs/status' },
             /* Generated from CHANGELOG.md as the site builds (src/pages/docs/changelog.astro), so it is a link, not a slug. */
             { label: 'Changelog', link: '/docs/changelog/' },
           ],
