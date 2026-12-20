@@ -40,7 +40,7 @@ stable.
 | Record history (`history()`), notifications (`notify`) and the inbox | Stable |
 | Rollups (`rollup.count`, `sum`, `avg`, `min`, `max`, `latest`) | Stable |
 | Joined data (`include` on reads and queries, `.select()`/`getMany`/`by`, SQL CTEs via `ctx.cte`, `defineQuery`/`derived`), nested `defineMessages` | Stable |
-| Editing, autosave, lists edited in place (`editable`), virtualized **Sheet** spreadsheet mode (`Table \| Sheet` with range selection, TSV copy/paste, drag-fill, undo/redo, and optimistic saves), and **Set field…** | Stable |
+| Editing, autosave, lists edited in place (`editable`), virtualized **Sheet** spreadsheet mode (`Table \| Sheet` with range selection, TSV copy/paste, drag-fill, undo/redo, and version-checked saves), and **Set field…** | Stable |
 | Live sync, collaborative presence soft field locks (`/api/live/presence` `activeField` & `surface`), and non-clobbering SSE remote record merge | Stable |
 | Files and attachments (`file`), tags (`tags`), CSV import (`import`) | Stable |
 | A resource's `search` and `mistri --reindex`: pluggable search packs `@mistriwork/search-sqlite` (SQLite FTS5, no external engine), `@mistriwork/search-postgres` (Postgres tsvector + GIN in your deployment's own database), and `@mistriwork/search-typesense` (Typesense over core egress) via `@mistriwork/mistri/search` or `createHandler({ search })`, plus the built-in `memory` provider | Stable |
