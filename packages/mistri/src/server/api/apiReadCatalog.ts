@@ -142,16 +142,14 @@ export function scopedReadCatalog(
       /* A stitched reference is the one edge between two connections
          (appSourceCatalog.ts): following it reads a second database in the
          same request. Opt-in `stitch: true` permits bounded single-hop read
-         projections and an exact lookup by a single target primary key.
-         The scoped target read in runStitchedView resolves the key first. */
+         projections, non-PK foreign-key lookups and standing filters (capped by
+         fan-out), and bounded stitched sorting with deterministic cursors. */
       const crossing = resolved.hops.find((hop) => hop.stitched);
       if (crossing) {
-        const targetKey = primaryKey(resolved.table);
-        const exactKey = use === 'filter' && targetKey.length === 1 && targetKey[0] === resolved.column.name;
-        if (exposure.stitch !== true || resolved.hops.length !== 1 || (use !== 'field' && !exactKey)) {
+        if (exposure.stitch !== true || resolved.hops.length !== 1) {
           fail(
             at,
-            `"${field}" reaches "${crossing.to.table}", on another connection; only explicit single-hop projections and target primary key equality are supported [api-multi-source]`,
+            `"${field}" reaches "${crossing.to.table}", on another connection; opt in with stitch: true for bounded single-hop cross-source reads [api-multi-source]`,
           );
         }
       }
@@ -160,8 +158,14 @@ export function scopedReadCatalog(
         add(hop.from.table, hop.from.columns);
         add(hop.to.table, hop.to.columns);
       }
-      // A nullable column sorts with its nulls last (apiReadView); a path does not sort at all.
-      if (use === 'sort' && resolved.hops.length) fail(at, `sort "${field}" goes through a reference join; sort by a column of "${base}"`);
+      // A nullable column sorts with its nulls last (apiReadView); non-stitched join paths do not sort.
+      if (
+        use === 'sort' &&
+        resolved.hops.length &&
+        !(exposure.stitch === true && resolved.hops.length === 1 && resolved.hops[0].stitched)
+      ) {
+        fail(at, `sort "${field}" goes through a reference join; sort by a column of "${base}"`);
+      }
       return resolved;
     };
     /* The wire codec runs here too, so a column the API cannot say is refused when the App is checked, not when the spec is exported. */

@@ -92,7 +92,7 @@ test('an inbound endpoint is declared with a verifier, a principal, a command an
   assert.equal(endpoint.name, 'settled');
   assert.equal(endpoint.verify.secretEnv, 'INBOUND_TEST_SECRET');
   assert.equal(endpoint.verify.windowMs, 300_000);
-  assert.equal(endpoint.command.id, 'settle');
+  assert.equal(endpoint.command?.id, 'settle');
   assert.equal(captured.jobs.size, 0, 'a module of endpoints alone declares no jobs');
   const bad: Array<[() => unknown, RegExp]> = [
     [() => defineJobs({}, { principals: { sender: { roles: ['integration'] } } }), /at least one job or inbound endpoint/],
@@ -752,7 +752,7 @@ export default defineJobs({}, { principals: ${principals}, inbound: { settled: d
           const good = `runAs: 'sender', command: 'settle', key: b => b.id, input: b => ({ status: b.status }), target: b => ({ id: b.item })`;
           const prepared = await prepare(source(good));
           assert.equal(prepared.deployment, undefined, 'endpoints alone have no job store');
-          assert.equal(prepared.module.inbound.get('settled')!.command.version, 1);
+          assert.equal(prepared.module.inbound.get('settled')?.command?.version, 1);
           assert.match(
             prepared.lines[0],
             /^inbound: settled POST \/api\/inbound\/settled \(hmac sha256, ±300s, secret INBOUND_TEST_SECRET\) → settle@1 as sender$/,

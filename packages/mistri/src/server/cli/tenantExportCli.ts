@@ -7,8 +7,8 @@
  * Signing secrets are read strictly from environment variables (never CLI arguments)
  * so secrets never leak into shell history or process lists.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { verifyTenantArchive, type TenantArchive } from '../tenant/tenantArchive.js';
 import { collectTenantArchive, TenantArchiveCollectionError, type TenantArchiveSource } from '../tenant/tenantArchiveCollector.js';
 import type { ResourceOwnership } from '../tenant/tenantOwnership.js';
@@ -47,6 +47,7 @@ export async function runTenantExportCli(input: {
   readonly resources?: Readonly<Record<string, string>>;
   readonly source: TenantArchiveSource;
   readonly out?: string;
+  readonly format?: 'json' | 'dir';
   readonly tables?: readonly string[];
   readonly signKeyEnv?: string;
   readonly keyId?: string;
@@ -54,6 +55,15 @@ export async function runTenantExportCli(input: {
   readonly write: (line: string) => void;
   readonly fail: (why: string) => number;
 }): Promise<number> {
+  const format = input.format ?? 'json';
+  if (format === 'dir' && input.out === undefined) {
+    const reason = '--format dir requires --out <directory>.';
+    if (input.json) {
+      input.write(JSON.stringify({ ok: false, tenant: input.tenantId, reason }));
+      return 1;
+    }
+    return input.fail(reason);
+  }
   let signingKey: string | undefined;
   if (input.signKeyEnv !== undefined) {
     const read = readSecretFromEnv(input.signKeyEnv, '--sign-key-env');
@@ -92,8 +102,19 @@ export async function runTenantExportCli(input: {
   if (input.out !== undefined) {
     const outPath = resolve(input.out);
     try {
-      mkdirSync(dirname(outPath), { recursive: true });
-      writeFileSync(outPath, `${JSON.stringify(archive, null, 2)}\n`, 'utf8');
+      if (format === 'dir') {
+        const tablesDir = join(outPath, 'tables');
+        mkdirSync(tablesDir, { recursive: true });
+        for (const table of archive.manifest.tables) {
+          const safeName = table.name.replace(/[^A-Za-z0-9._-]/g, '_');
+          const content = archive.files[table.name] ?? '';
+          writeFileSync(join(tablesDir, `${safeName}.jsonl`), content, 'utf8');
+        }
+        writeFileSync(join(outPath, 'manifest.json'), `${JSON.stringify({ ...archive.manifest, format: 'dir' }, null, 2)}\n`, 'utf8');
+      } else {
+        mkdirSync(dirname(outPath), { recursive: true });
+        writeFileSync(outPath, `${JSON.stringify(archive, null, 2)}\n`, 'utf8');
+      }
     } catch (error) {
       const reason = `Could not write archive to ${outPath}: ${error instanceof Error ? error.message : String(error)}`;
       if (input.json) {
@@ -107,6 +128,7 @@ export async function runTenantExportCli(input: {
       input.write(
         JSON.stringify({
           ok: true,
+          format,
           app: archive.manifest.app,
           tenant: archive.manifest.tenant,
           out: outPath,
@@ -123,7 +145,7 @@ export async function runTenantExportCli(input: {
     }
 
     input.write(
-      `Exported tenant ${archive.manifest.tenant} (${archive.manifest.tableCount} table${archive.manifest.tableCount === 1 ? '' : 's'}, ${archive.manifest.totalRows} row${archive.manifest.totalRows === 1 ? '' : 's'}) to ${outPath}`,
+      `Exported tenant ${archive.manifest.tenant} (${archive.manifest.tableCount} table${archive.manifest.tableCount === 1 ? '' : 's'}, ${archive.manifest.totalRows} row${archive.manifest.totalRows === 1 ? '' : 's'}) to ${outPath}${format === 'dir' ? ' (JSONL directory)' : ''}`,
     );
     input.write(`rootSha256: ${archive.manifest.rootSha256}`);
     input.write(
@@ -142,7 +164,7 @@ export async function runTenantExportCli(input: {
   return 0;
 }
 
-/** Execute `mistri tenant verify-archive <file> [--sign-key-env <VAR>] [--previous-sign-key-env <VAR>] [--json]`. */
+/** Execute `mistri tenant verify-archive <file-or-dir> [--sign-key-env <VAR>] [--previous-sign-key-env <VAR>] [--json]`. */
 export function runTenantVerifyArchiveCli(input: {
   readonly against?: string;
   readonly expectedApp?: string;
@@ -179,7 +201,24 @@ export function runTenantVerifyArchiveCli(input: {
     if (!existsSync(path)) return 'Archive file not found.';
     let value: unknown;
     try {
-      value = JSON.parse(readFileSync(path, 'utf8'));
+      if (statSync(path).isDirectory()) {
+        const manifestRaw = JSON.parse(readFileSync(join(path, 'manifest.json'), 'utf8')) as Record<string, unknown>;
+        if (!manifestRaw || typeof manifestRaw !== 'object' || !Array.isArray(manifestRaw.tables)) {
+          return 'Invalid directory archive manifest.';
+        }
+        const files: Record<string, string> = {};
+        for (const table of manifestRaw.tables as Array<{ name?: unknown }>) {
+          if (typeof table.name !== 'string' || !table.name) return 'Invalid table entry in manifest.';
+          const safeName = table.name.replace(/[^A-Za-z0-9._-]/g, '_');
+          const tablePath = join(path, 'tables', `${safeName}.jsonl`);
+          if (!existsSync(tablePath)) return `Missing table JSONL file: tables/${safeName}.jsonl`;
+          files[table.name] = readFileSync(tablePath, 'utf8');
+        }
+        const { format: _ignoredFormat, ...cleanManifest } = manifestRaw;
+        value = { manifest: cleanManifest, files };
+      } else {
+        value = JSON.parse(readFileSync(path, 'utf8'));
+      }
     } catch {
       return 'Could not read a valid archive JSON file.';
     }

@@ -161,6 +161,57 @@ interface MssqlTransactionLifecycle {
   rollback(): Promise<void>;
 }
 
+export async function runMssqlInsertMany(
+  schema: DatabaseSchema,
+  requests: readonly InsertRequest[],
+  exec: MssqlWriteExec,
+): Promise<InsertResult[]> {
+  if (!requests.length) return [];
+  if (requests.length === 1) return [await runMssqlInsert(schema, requests[0]!, exec)];
+  const tableName = requests[0]!.table;
+  const firstCols = Object.keys(requests[0]!.values ?? {});
+  const homogeneous =
+    firstCols.length > 0 &&
+    requests.every((req) => {
+      if (req.table !== tableName) return false;
+      const keys = Object.keys(req.values ?? {});
+      return keys.length === firstCols.length && keys.every((k, idx) => k === firstCols[idx]);
+    });
+  if (!homogeneous) {
+    const out: InsertResult[] = [];
+    for (const req of requests) out.push(await runMssqlInsert(schema, req, exec));
+    return out;
+  }
+
+  const table = requireTable(schema, tableName);
+  const rel = qualifiedMssql({ schema: table.schema ?? 'dbo', name: table.name });
+  const quotedCols = firstCols.map((col) => assertColumn(table, col)).join(', ');
+  // SQL Server enforces max 2,100 parameters and max 1,000 rows per VALUES clause.
+  const chunkSize = Math.max(1, Math.min(1000, Math.floor(2000 / firstCols.length)));
+  const out: InsertResult[] = [];
+  for (let start = 0; start < requests.length; start += chunkSize) {
+    const slice = requests.slice(start, start + chunkSize);
+    const params: unknown[] = [];
+    const tuples: string[] = [];
+    let p = 1;
+    for (const req of slice) {
+      const phs: string[] = [];
+      for (const col of firstCols) {
+        params.push(req.values[col]);
+        phs.push(MSSQL_STYLE.placeholder(p++));
+      }
+      tuples.push(`(${phs.join(', ')})`);
+    }
+    const sql = `INSERT INTO ${rel} (${quotedCols}) OUTPUT INSERTED.* VALUES ${tuples.join(', ')}`;
+    const res = await exec(sql, params);
+    for (let i = 0; i < slice.length; i++) {
+      const row = res.rows[i] ? mssqlRowSafe(res.rows[i]!) : {};
+      out.push({ row, key: pickKey(table, row), applied: toApplied(slice[i]!.values ?? {}), sql: { text: sql, params } });
+    }
+  }
+  return out;
+}
+
 export async function executeMssqlTransaction<T>(
   schema: DatabaseSchema,
   exec: MssqlWriteExec,
@@ -172,11 +223,7 @@ export async function executeMssqlTransaction<T>(
   let finished = false;
   const tx: WriteTransaction = {
     insert: (req) => runMssqlInsert(schema, req, exec),
-    insertMany: async (requests) => {
-      const out: InsertResult[] = [];
-      for (const req of requests) out.push(await runMssqlInsert(schema, req, exec));
-      return out;
-    },
+    insertMany: (requests) => runMssqlInsertMany(schema, requests, exec),
     update: (req) => runMssqlUpdate(schema, req, exec),
     remove: (req) => runMssqlRemove(schema, req, exec),
     query: async (req) => {

@@ -18,6 +18,17 @@ import { suiteControlConfiguration, type SuiteExperimentConfiguration, type Suit
 import { suitePlacementConfiguration, type SuitePlacementConfiguration } from './suitePlacementConfig.js';
 import type { SuiteLandingRule } from '../auth/suiteLanding.js';
 import { expandEnvReferences } from '@mistriwork/engine/server/auth/credentials.js';
+import { parseTrustedProxies, type ProxyRange } from '@mistriwork/engine/server/http/trust.js';
+
+interface SuiteApiConfiguration {
+  /** Opt-in beyond-loopback serving for suite App APIs that also declare `api.network`. */
+  network?: {
+    readonly allowedHosts: readonly string[];
+    readonly trustedProxies: readonly ProxyRange[];
+  };
+  /** Serve `GET {basePath}/api/suite/discovery` listing mounted App APIs (defaults to true when any App exposes an API). */
+  discovery: boolean;
+}
 
 export interface SuiteConfiguration {
   port: number;
@@ -28,6 +39,8 @@ export interface SuiteConfiguration {
   tenantDomain?: TenantDomain;
   /** Domains a tenant brings itself (customDomains.ts); absent or `enabled: false`, none can be added. */
   customDomains?: CustomDomainsConfig;
+  /** Suite-level API gateway options (`api.network` beyond loopback and unified discovery). */
+  api?: SuiteApiConfiguration;
   identity?: {
     id: string;
     name: string;
@@ -60,7 +73,7 @@ export interface SuiteConfiguration {
     policy?: string;
     jobs?: string;
     environment: NodeJS.ProcessEnv;
-    /** Opt in to serving the App's declared local API (`api` block in the App). */
+    /** Opt in to serving the App's declared API (`api` block in the App). */
     api?: true;
   }>;
 }
@@ -129,6 +142,7 @@ export async function readSuiteConfiguration(file: string, environment: NodeJS.P
       'port',
       'basePath',
       'apps',
+      'api',
       'identity',
       'publicOrigin',
       'hosts',
@@ -143,6 +157,41 @@ export async function readSuiteConfiguration(file: string, environment: NodeJS.P
     ],
     'Suite',
   );
+  let apiConfig: SuiteApiConfiguration | undefined;
+  if (input.api !== undefined) {
+    const rawApi = record(input.api, ['network', 'discovery'], 'Suite api');
+    let network: SuiteApiConfiguration['network'];
+    if (rawApi.network !== undefined) {
+      if (rawApi.network === true) {
+        network = Object.freeze({ allowedHosts: Object.freeze([]), trustedProxies: Object.freeze([]) });
+      } else {
+        const net = record(rawApi.network, ['allowedHosts', 'trustedProxies'], 'Suite api.network');
+        const hostsRaw = net.allowedHosts ?? [];
+        if (!Array.isArray(hostsRaw) || hostsRaw.some((h) => typeof h !== 'string' || !h.trim() || /\s/.test(h))) {
+          throw new Error('Suite api.network.allowedHosts must be a list of hostnames.');
+        }
+        const proxiesRaw = net.trustedProxies ?? [];
+        if (!Array.isArray(proxiesRaw) || proxiesRaw.some((p) => typeof p !== 'string' || !p.trim())) {
+          throw new Error('Suite api.network.trustedProxies must be a list of IP/CIDR ranges.');
+        }
+        const parsedProxies = parseTrustedProxies(proxiesRaw as string[]);
+        if (parsedProxies.invalid.length) {
+          throw new Error(`Suite api.network.trustedProxies has invalid entries: ${parsedProxies.invalid.join(', ')}.`);
+        }
+        network = Object.freeze({
+          allowedHosts: Object.freeze([...(hostsRaw as string[])]),
+          trustedProxies: Object.freeze(parsedProxies.ranges),
+        });
+      }
+    }
+    if (rawApi.discovery !== undefined && typeof rawApi.discovery !== 'boolean') {
+      throw new Error('Suite api.discovery must be a boolean.');
+    }
+    apiConfig = Object.freeze({
+      ...(network ? { network } : {}),
+      discovery: (rawApi.discovery as boolean | undefined) ?? true,
+    });
+  }
   const publicOrigin = input.publicOrigin === undefined ? undefined : normalizeSuitePublicOrigin(input.publicOrigin);
   const port = input.port ?? 4111;
   if (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535)
@@ -315,6 +364,7 @@ export async function readSuiteConfiguration(file: string, environment: NodeJS.P
     port,
     basePath,
     apps,
+    ...(apiConfig ? { api: apiConfig } : {}),
     ...controls,
     ...(analytics ? { analytics } : {}),
     ...(publicPlacement ? { publicPlacement } : {}),

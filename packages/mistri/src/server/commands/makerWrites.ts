@@ -28,7 +28,7 @@ export function noteMakerModule(appId: string, module: CapturedJobModule): void 
     roles = new Set<string>();
   for (const job of module.jobs.values()) commands.add(job.command.id);
   for (const decision of module.decisions?.values() ?? []) commands.add(decision.answer.command.id);
-  for (const endpoint of module.inbound.values()) commands.add(endpoint.command.id);
+  for (const endpoint of module.inbound.values()) if (endpoint.command) commands.add(endpoint.command.id);
   const mail = module.mail;
   for (const reference of [mail?.receive?.command, mail?.send?.claim, mail?.send?.record, mail?.links?.command, mail?.links?.reply])
     if (reference) commands.add(reference.id);

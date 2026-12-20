@@ -98,6 +98,25 @@ export interface SuiteHost {
   close: () => Promise<void>;
 }
 
+interface SuiteApiDiscoveryEntry {
+  readonly id: string;
+  readonly name: string;
+  readonly mount: string;
+  readonly version: number;
+  readonly network: boolean;
+  readonly endpoints: Readonly<{
+    readonly base: string;
+    readonly openapi: string;
+    readonly openapiYaml: string;
+    readonly whoami: string;
+    readonly events?: string;
+    readonly eventsStream?: string;
+    readonly asyncapi?: string;
+    readonly explorer?: string;
+    readonly mcp?: string;
+  }>;
+}
+
 /** Validate addresses before any factory opens stores or starts background work. */
 export async function createSuite(
   apps: ReadonlyArray<{
@@ -137,6 +156,8 @@ export async function createSuite(
     domainSeams?: { resolver?: DnsResolver; certificates?: HostCertificates; now?: () => number; environment?: NodeJS.ProcessEnv };
     /** The proxies whose forwarded address and protocol are read, beyond loopback (trust.ts); the baseline's HSTS follows it. */
     trustedProxies?: readonly ProxyRange[];
+    /** Mounted App API descriptors exposed via `GET {base}/api/suite/discovery`. */
+    apiDiscovery?: readonly SuiteApiDiscoveryEntry[];
   } = {},
   identity?: {
     route(req: IncomingMessage, res: ServerResponse): Promise<void> | undefined;
@@ -313,6 +334,24 @@ export async function createSuite(
         const domain = new URLSearchParams((req.url ?? '').split('?')[1] ?? '').get('domain')?.toLowerCase() ?? '';
         const allowed = req.method === 'GET' && hostRouter.certificateWanted(domain);
         res.writeHead(allowed ? 200 : 404, { 'cache-control': 'no-store', 'content-length': '0' }).end();
+        return;
+      }
+      if (probed === '/api/suite/discovery' && !intent && addresses.apiDiscovery?.length) {
+        if (req.method !== 'GET' && req.method !== 'HEAD') {
+          res.writeHead(405, { allow: 'GET, HEAD', 'cache-control': 'no-store', 'content-length': '0' }).end();
+          return;
+        }
+        const body = JSON.stringify({
+          version: 1,
+          basePath: mount.base,
+          apps: addresses.apiDiscovery,
+        });
+        res.writeHead(200, {
+          'content-type': 'application/json; charset=utf-8',
+          'cache-control': 'no-store',
+          'content-length': Buffer.byteLength(body, 'utf8'),
+        });
+        res.end(req.method === 'HEAD' ? undefined : body);
         return;
       }
       /* A tenant whose primary is a domain of its own is found there: a page asked for on its platform subdomain moves,

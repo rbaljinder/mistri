@@ -16,7 +16,7 @@ import {
   type WorkflowState,
   type WorkflowStepInspection,
 } from '../../adapters/workflows/workflowStoreTypes.js';
-import { retryAdmits, wakeKey, WORKFLOW_JOB_VERSION, workflowJobId, workflowOfPartition } from './workflowKeys.js';
+import { retryAdmits, wakeKey, WORKFLOW_JOB_VERSION, workflowJobId, workflowOfPartition, workflowPartition } from './workflowKeys.js';
 
 export interface WorkflowOperator {
   list(
@@ -29,6 +29,28 @@ export interface WorkflowOperator {
   cancel(id: string, operator: string): Promise<Readonly<{ outcome: 'cancelled' | 'unchanged'; state: WorkflowState }>>;
   /** On a tenant App, `tenantId` names the instance's tenant: without it, or with another, a tenant's instance is not retryable. */
   retry(id: string, operator: string, tenantId?: string): Promise<WorkflowInspection>;
+  /** Start a durable workflow instance directly from a verified inbound delivery. */
+  start?(
+    request: Readonly<{
+      workflow: string;
+      version: number;
+      key: string;
+      eventId: string;
+      payload: unknown;
+      tenantId?: string;
+    }>,
+  ): Promise<Readonly<{ id: string }> | undefined>;
+  /** Deliver a durable signal directly to waiting workflow instances from a verified inbound delivery. */
+  signal?(
+    request: Readonly<{
+      workflow: string;
+      event: string;
+      version: number;
+      eventId: string;
+      payload: unknown;
+      tenantId?: string;
+    }>,
+  ): Promise<number>;
 }
 
 export function createWorkflowOperator(
@@ -93,6 +115,73 @@ export function createWorkflowOperator(
         createdAt: instance.createdAt,
         updatedAt: instance.updatedAt,
       });
+    },
+    async start(request) {
+      const at = now();
+      const partition = workflowPartition(request.workflow, request.tenantId);
+      const started = await workflows.start(
+        {
+          workflow: partition,
+          version: request.version,
+          key: request.key,
+          eventId: request.eventId,
+          startJson: JSON.stringify(request.payload ?? {}),
+        },
+        at,
+      );
+      if (!started) return undefined;
+      await jobs.enqueue(
+        {
+          job: workflowJobId(request.workflow),
+          version: WORKFLOW_JOB_VERSION,
+          idempotencyKey: wakeKey('start', started.id),
+          input: { instance: started.id },
+          provenance: {
+            appId,
+            actorId: 'service:inbound',
+            ...(request.tenantId === undefined ? {} : { tenantId: request.tenantId }),
+            correlationId: started.id,
+            causationId: request.eventId,
+          },
+        },
+        at,
+      );
+      options.wake?.();
+      return Object.freeze({ id: started.id });
+    },
+    async signal(request) {
+      const at = now();
+      const partition = workflowPartition(request.workflow, request.tenantId);
+      const woken = await workflows.signal(
+        {
+          workflow: partition,
+          eventId: request.eventId,
+          name: request.event,
+          version: request.version,
+          payloadJson: JSON.stringify(request.payload ?? {}),
+        },
+        at,
+      );
+      for (const instance of woken) {
+        await jobs.enqueue(
+          {
+            job: workflowJobId(request.workflow),
+            version: WORKFLOW_JOB_VERSION,
+            idempotencyKey: wakeKey('signal', instance, request.eventId),
+            input: { instance },
+            provenance: {
+              appId,
+              actorId: 'service:inbound',
+              ...(request.tenantId === undefined ? {} : { tenantId: request.tenantId }),
+              correlationId: instance,
+              causationId: request.eventId,
+            },
+          },
+          at,
+        );
+      }
+      if (woken.length) options.wake?.();
+      return woken.length;
     },
   };
   return Object.freeze(built);

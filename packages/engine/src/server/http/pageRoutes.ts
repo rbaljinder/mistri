@@ -181,43 +181,14 @@ export async function pageRoutes(post: PostContext, hooks: PageHooks): Promise<b
       });
       return true;
     }
-    if (rowPolicy && rules) await rules.requireRecord(adapter, schema, page.base, key);
-
-    /* Sections about a record the root points at need that record's key,
-       which only the root row knows. One read, of just the reference
-       columns, shared by every such section — and a reference that is null
-       resolves to `null`, which the section renders as its empty state
-       rather than as a filter that can never match. */
+    /* Sections about a record the root points at and matched (`same`/`near`) lists
+       both read columns of the root row through the same scoped adapter. Merge all
+       requested root columns into a single round trip — and when rowPolicy is active,
+       that same scoped read also proves the root row exists under the row policy,
+       avoiding up to two extra sequential DB waves on remote databases. */
     const ofs = pageAbouts(page);
-    const ofKeys: import('../../shared/page.js').OfKeys = {};
-    if (ofs.length) {
-      const resolvedOfs = ofs.map((of) => ({ of, ...resolveOf(schema!, page.base, of) })).filter((r) => r.fk);
-      const wanted = [...new Set(resolvedOfs.flatMap((r) => r.fk!.from.columns))];
-      if (wanted.length) {
-        const row = (
-          await httpRead(() =>
-            readRecords(adapter, schema, {
-              table: page.base,
-              filter: { groups: [primaryKey(base).map((c) => ({ column: c, op: '=' as const, value: key[c] }))] },
-              columns: wanted,
-              limit: 1,
-              offset: 0,
-            }),
-          )
-        ).result.rows[0] as Record<string, string | number | null> | undefined;
-        for (const r of resolvedOfs) {
-          const values = r.fk!.from.columns.map((c) => row?.[c]);
-          ofKeys[r.of] = values.every((v) => v !== null && v !== undefined)
-            ? Object.fromEntries(r.fk!.to.columns.map((c, i) => [c, values[i] as string | number]))
-            : null;
-        }
-      }
-    }
-
-    /* A matched list shares the record's own values, so they are read here,
-       on the server, from the record's row — never taken from the request.
-       Read through the same scoped adapter, so a value the reader may not
-       read is refused like any other read of it. */
+    const resolvedOfs = ofs.length ? ofs.map((of) => ({ of, ...resolveOf(schema!, page.base, of) })).filter((r) => r.fk) : [];
+    const wanted = [...new Set(resolvedOfs.flatMap((r) => r.fk!.from.columns))];
     const likeColumns = [
       ...new Set(
         page.sections.flatMap((s) =>
@@ -229,19 +200,31 @@ export async function pageRoutes(post: PostContext, hooks: PageHooks): Promise<b
         ),
       ),
     ];
+    const rootColumns = [...new Set([...wanted, ...likeColumns])];
+    const ofKeys: import('../../shared/page.js').OfKeys = {};
     let rootValues: Record<string, unknown> | undefined;
-    if (likeColumns.length) {
-      rootValues = ((
+    if (rootColumns.length) {
+      const rootRow = (
         await httpRead(() =>
           readRecords(adapter, schema, {
             table: page.base,
             filter: { groups: [primaryKey(base).map((c) => ({ column: c, op: '=' as const, value: key[c] }))] },
-            columns: likeColumns,
+            columns: rootColumns,
             limit: 1,
             offset: 0,
           }),
         )
-      ).result.rows[0] ?? {}) as Record<string, unknown>;
+      ).result.rows[0] as Record<string, string | number | null> | undefined;
+      if (!rootRow && rowPolicy && rules) await rules.requireRecord(adapter, schema, page.base, key);
+      for (const r of resolvedOfs) {
+        const values = r.fk!.from.columns.map((c) => rootRow?.[c]);
+        ofKeys[r.of] = values.every((v) => v !== null && v !== undefined)
+          ? Object.fromEntries(r.fk!.to.columns.map((c, i) => [c, values[i] as string | number]))
+          : null;
+      }
+      if (likeColumns.length) rootValues = (rootRow ?? {}) as Record<string, unknown>;
+    } else if (rowPolicy && rules) {
+      await rules.requireRecord(adapter, schema, page.base, key);
     }
 
     // Capture once after root lookup: every section uses the same App date.

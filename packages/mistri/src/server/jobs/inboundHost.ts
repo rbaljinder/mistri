@@ -103,7 +103,20 @@ export interface InboundPlan {
      */
     parts?: readonly DeliveredPart[];
   }>;
-  /** Without a command: 202 for a delivery nothing reads, 204 for one that was recorded. */
+  /** Start a declared durable workflow directly from a verified inbound delivery. */
+  readonly workflowStart?: Readonly<{
+    workflow: string;
+    key: string;
+    payload: unknown;
+  }>;
+  /** Deliver a durable signal directly to waiting instances of a declared workflow. */
+  readonly workflowSignal?: Readonly<{
+    workflow: string;
+    event: string;
+    version: number;
+    payload: unknown;
+  }>;
+  /** Without a command or workflow trigger: 202 for a delivery nothing reads, 204 for one that was recorded. */
   readonly status?: 202 | 204;
 }
 
@@ -330,15 +343,30 @@ export function inboundEndpoint(endpoint: CapturedInbound, environment: NodeJS.P
         ...(resolvedTenant === undefined ? {} : { tenant: resolvedTenant }),
         plan(): InboundPlan {
           const read = endpoint.input(body);
-          const target = endpoint.target ? (plainKey(endpoint.target(body)) ?? unreadable()) : undefined;
-          // Plain JSON, as a command takes it: what does not survive the trip is not input.
+          // Plain JSON, as a command or workflow takes it: what does not survive the trip is not input.
           const input = read === undefined ? {} : JSON.parse(JSON.stringify(read));
+          if (endpoint.workflow) {
+            return Object.freeze({
+              workflowStart: Object.freeze({ workflow: endpoint.workflow, key, payload: input }),
+            });
+          }
+          if (endpoint.signal) {
+            return Object.freeze({
+              workflowSignal: Object.freeze({
+                workflow: endpoint.signal.workflow,
+                event: endpoint.signal.event,
+                version: endpoint.signal.version,
+                payload: input,
+              }),
+            });
+          }
+          const target = endpoint.target ? (plainKey(endpoint.target(body)) ?? unreadable()) : undefined;
           const checked = files ? receivedFiles(files, parts, INBOUND_FILES_MOST) : undefined;
           if (checked && 'status' in checked) throw new FileRefused(checked.status === 413 ? 413 : 400);
           return Object.freeze({
             run: Object.freeze({
-              command: endpoint.command,
-              runAs: endpoint.runAs,
+              command: endpoint.command!,
+              runAs: endpoint.runAs!,
               input,
               ...(target ? { target } : {}),
               ...(checked ? { files: checked.files } : {}),
@@ -358,6 +386,28 @@ const status = (res: ServerResponse, code: number, headers: Record<string, strin
   res.end();
 };
 
+interface InboundWorkflowTrigger {
+  start(
+    request: Readonly<{
+      workflow: string;
+      key: string;
+      eventId: string;
+      payload: unknown;
+      tenantId?: string;
+    }>,
+  ): Promise<void>;
+  signal(
+    request: Readonly<{
+      workflow: string;
+      event: string;
+      version: number;
+      eventId: string;
+      payload: unknown;
+      tenantId?: string;
+    }>,
+  ): Promise<void>;
+}
+
 /**
  * The host over its endpoints. `tenants` says each address carries a tenant
  * after the endpoint's name; `bind` binds one delivery's command as its
@@ -371,6 +421,7 @@ export function createInboundHost(
     principals: ReadonlyMap<string, readonly string[]>;
     bind: (delivery: Readonly<{ endpoint: string; runAs: string; tenant: string }>) => Promise<JobCommandBinding>;
     deliveries: InboundDeliveries;
+    workflows?: InboundWorkflowTrigger;
     tenants?: boolean;
     /** Whether a tenant is one to act for, asked before its secrets are read. */
     active?: (tenant: string) => Promise<boolean>;
@@ -511,6 +562,43 @@ export function createInboundHost(
         await deliveries.forgetSeen(appId, seen).catch(() => {});
         outcome('unavailable');
         warn(`inbound endpoint "${endpoint.name}" could not record its delivery; the sender will retry.`);
+        return status(res, 503);
+      }
+    }
+    if (plan.workflowStart || plan.workflowSignal) {
+      if (!options.workflows) {
+        await deliveries.forgetSeen(appId, seen).catch(() => {});
+        outcome('unavailable');
+        warn(`inbound endpoint "${endpoint.name}" targets a workflow, but no workflow host is running.`);
+        return status(res, 503);
+      }
+      const eventId = inboundCommandKey(endpoint.receipts(effectiveTenant), reading.key);
+      const tenantId = effectiveTenant || undefined;
+      try {
+        if (plan.workflowStart) {
+          await options.workflows.start({
+            workflow: plan.workflowStart.workflow,
+            key: plan.workflowStart.key,
+            eventId,
+            payload: plan.workflowStart.payload,
+            ...(tenantId === undefined ? {} : { tenantId }),
+          });
+        } else if (plan.workflowSignal) {
+          await options.workflows.signal({
+            workflow: plan.workflowSignal.workflow,
+            event: plan.workflowSignal.event,
+            version: plan.workflowSignal.version,
+            eventId,
+            payload: plan.workflowSignal.payload,
+            ...(tenantId === undefined ? {} : { tenantId }),
+          });
+        }
+        outcome(fresh ? 'applied' : 'replayed');
+        return status(res, 204);
+      } catch {
+        await deliveries.forgetSeen(appId, seen).catch(() => {});
+        outcome('unavailable');
+        warn(`inbound endpoint "${endpoint.name}" could not trigger its workflow; the sender will retry.`);
         return status(res, 503);
       }
     }

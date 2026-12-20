@@ -148,6 +148,7 @@ const FLAGS = [
   '--from',
   '--store',
   '--out',
+  '--format',
   '--sign-key-env',
   '--previous-sign-key-env',
   '--against',
@@ -193,8 +194,8 @@ export async function runTenantCommand(
         : sub === 'primary' || sub === 'verify'
           ? 2
           : 1;
-  // grant's address may be given by --account (or --from) instead.
-  if (command === 'grant' && (argv[1] === undefined || argv[1].startsWith('-'))) wanted = 0;
+  // grant's address may be given by --account (or --from) instead; export's tenant may be given by --tenant.
+  if ((command === 'grant' || command === 'export') && (argv[1] === undefined || argv[1].startsWith('-'))) wanted = 0;
   if (command === 'init' || sub === 'list') {
     wanted = 0;
     while (offset + wanted < argv.length && !argv[offset + wanted].startsWith('-')) wanted++;
@@ -223,9 +224,11 @@ export async function runTenantCommand(
     if (tenants.length !== 1 || !tenants[0] || tenants[0].startsWith('-')) {
       return fail(`verify-archive names an archive JSON file.\n${TENANT_USAGE}`);
     }
+  } else if (command === 'export') {
+    if (tenants.some((id) => !TENANT.test(id))) return fail(`export names a tenant by id: a–z, 0–9, "_" and "-".\n${TENANT_USAGE}`);
   } else if (tenants.length !== wanted || tenants.some((id) => !TENANT.test(id)))
     return fail(
-      `${command} names ${command === 'clone' ? 'the source tenant and the new sandbox' : command === 'init' ? 'its tenants' : command === 'brand' || command === 'export' ? 'a tenant' : 'a sandbox'} by id: a–z, 0–9, "_" and "-".\n${TENANT_USAGE}`,
+      `${command} names ${command === 'clone' ? 'the source tenant and the new sandbox' : command === 'init' ? 'its tenants' : command === 'brand' ? 'a tenant' : 'a sandbox'} by id: a–z, 0–9, "_" and "-".\n${TENANT_USAGE}`,
     );
   const flags: Record<string, string> = {};
   const repeated: Record<string, string[]> = {};
@@ -262,6 +265,19 @@ export async function runTenantCommand(
       continue;
     }
     rest.push(arg);
+  }
+  if (command === 'export') {
+    const exportTenant = tenants[0] ?? flags['--tenant'];
+    if (!exportTenant || !TENANT.test(exportTenant)) {
+      return fail(`export names a tenant by id (positional or --tenant <id>): a–z, 0–9, "_" and "-".\n${TENANT_USAGE}`);
+    }
+    if (!tenants.length) tenants.push(exportTenant);
+  }
+  if (flags['--format'] !== undefined) {
+    if (command !== 'export') return fail(`--format is export's.\n${TENANT_USAGE}`);
+    if (flags['--format'] !== 'json' && flags['--format'] !== 'dir') {
+      return fail(`--format must be "json" or "dir", got "${flags['--format']}".`);
+    }
   }
   if (samples && command !== 'clone') return fail('--samples is for clone.');
   if (primary && !(command === 'host' && sub === 'add')) return fail('--primary is for host add.');
@@ -543,6 +559,7 @@ export async function runTenantCommand(
         resources: physicalBindings(loaded.app, source.id),
         source: archiveSource,
         ...(flags['--out'] !== undefined ? { out: flags['--out'] } : {}),
+        ...(flags['--format'] !== undefined ? { format: flags['--format'] as 'json' | 'dir' } : {}),
         ...(flags['--sign-key-env'] !== undefined ? { signKeyEnv: flags['--sign-key-env'] } : {}),
         json,
         write,

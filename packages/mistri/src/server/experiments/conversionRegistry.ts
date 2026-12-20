@@ -4,6 +4,7 @@ import type { CommandEventJson, CommandEventManifest } from '../../adapters/even
 import { captureEventDeliveryPolicy, type EventDeliveryPolicy, type EventDeliveryRoute } from '../../adapters/events/eventDeliveryTypes.js';
 import { getCommandEvents, type BusinessCommandRegistry } from '../commands/businessCommands.js';
 import { isBusinessEvent, type BusinessEvent } from '../commands/businessEvents.js';
+import { PLATFORM_TENANT_ID } from '../../shared/tenantContext.js';
 import { digest, ensure, identifier, integer, list, normalizeReference, record, type EpochReference } from './contracts.js';
 import { captureExperimentConversion, type CapturedExperimentConversion, type ExperimentConversion } from './declarations.js';
 
@@ -16,6 +17,7 @@ interface Emitter {
   readonly id: string;
   readonly version: number;
   readonly source: string;
+  readonly realm?: 'platform' | 'tenant';
   readonly manifest: CommandEventManifest;
 }
 interface CapturedRegistry {
@@ -58,7 +60,6 @@ export function createExperimentConversionRegistry(input: {
     const command = candidate as BusinessCommandRegistry[string],
       captured = getCommandEvents(command);
     if (!captured) continue;
-    ensure(command.realm !== 'platform', 'Platform commands have no supported conversion source.');
     for (const conversion of conversions.values())
       if (captured.expectation.some((event) => event.name === conversion.on.name && event.version === conversion.on.version)) {
         ensure(
@@ -75,7 +76,13 @@ export function createExperimentConversionRegistry(input: {
     );
     emitters.set(
       id,
-      Object.freeze({ id: identifier(id), version: integer(command.version, 1), source: identifier(command.source), manifest }),
+      Object.freeze({
+        id: identifier(id),
+        version: integer(command.version, 1),
+        source: identifier(command.source),
+        ...(command.realm ? { realm: command.realm } : {}),
+        manifest,
+      }),
     );
   }
   for (const conversion of conversions.values())
@@ -123,6 +130,19 @@ export function experimentDeliveryPolicy(
   const routes: EventDeliveryRoute[] = commands.map((id) => {
     const emitter = graph.emitters.get(id);
     ensure(emitter && emitter.source === input.source.sourceId, 'Foreign command event source.');
+    if (emitter.realm === 'platform') {
+      ensure(
+        input.evaluationTenantId === null || input.evaluationTenantId === PLATFORM_TENANT_ID,
+        'Platform commands can only convert in the platform realm.',
+      );
+      return {
+        scope: 'tenant',
+        tenantId: PLATFORM_TENANT_ID,
+        commandId: id,
+        commandVersion: emitter.version,
+        manifest: emitter.manifest,
+      };
+    }
     return input.evaluationTenantId === null
       ? { scope: 'app', commandId: id, commandVersion: emitter.version, manifest: emitter.manifest }
       : {

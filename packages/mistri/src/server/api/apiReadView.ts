@@ -3,7 +3,9 @@ import { isProxy } from 'node:util/types';
 import type { AppDef } from '../../shared/appModel.js';
 import { OPS, type Op } from '@mistriwork/engine/shared/filter.js';
 import { declaredOrder, type DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
+import { resolvePath } from '@mistriwork/engine/shared/view.js';
 import type { ViewCondition, ViewDef } from '@mistriwork/engine/shared/viewPaths.js';
+import { STITCHED_FILTER_FANOUT_MAX } from '../app/appStitchedReads.js';
 import { planApiItemReadRequest, planApiReadRequest, planApiViewReadRequest } from './apiReadRequest.js';
 import { apiDialectOf, apiValueCodec } from './apiValueCodec.js';
 import type { ApiChosen } from './apiChosen.js';
@@ -117,15 +119,19 @@ export function buildCheckedReadView(schema: DatabaseSchema, plan: ReadPlan, opt
     // (apiReadBoundary): the database's collation decides neither.
     const table = schema.tables.find((table) => table.id === plan.resource);
     if (!table) return refuse();
+    if ('stitched' in plan && plan.stitched) {
+      view.stitched = { allowFilters: true, allowSort: true, maxFanout: STITCHED_FILTER_FANOUT_MAX };
+    }
     view.orderBy = plan.order.map((order) => {
-      const column = table.columns.find((column) => column.name === order.column);
-      if (!column) return refuse();
+      const resolved = resolvePath(schema, table.id, order.column);
+      const column = resolved.column;
+      const stitchedHop = resolved.hops.some((hop) => hop.stitched);
       return {
         path: order.column,
         direction: order.direction,
-        ...(column.nullable !== false ? { nulls: 'last' as const } : {}),
+        ...(stitchedHop || column.nullable !== false ? { nulls: 'last' as const } : {}),
         // A vocabulary sorts as declared (compileView), and its boundary names values rather than comparing bytes.
-        ...(apiValueCodec(column, apiDialectOf(schema, table.id), options.integers).kind === 'text' && !declaredOrder(column)
+        ...(apiValueCodec(column, apiDialectOf(schema, resolved.table.id), options.integers).kind === 'text' && !declaredOrder(column)
           ? { collation: 'binary' as const }
           : {}),
       };

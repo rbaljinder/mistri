@@ -96,6 +96,9 @@ export async function runAuditCommand(
     write(HELP);
     return argv.length ? 0 : 1;
   }
+  if (argv[0] === 'report') {
+    return (await import('./auditReportCommand.js')).runAuditReportCommand(argv.slice(1), write, now);
+  }
   if (argv[0] !== 'reads') return fail(`"${argv[0]}" is not an audit command.\n${AUDIT_USAGE}`);
   const flags: Record<string, string> = {};
   const rest: string[] = [];

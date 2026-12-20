@@ -767,6 +767,7 @@ export async function answerTenantMetadataRoute({
         tab: input.tab,
         app: metadata.app,
         ask,
+        hasCountEach: Boolean(readAdapter(context).countEach),
         lastWave: bounded && !boundedBoot && topPath === '/api/pages/compose' ? context.lastWave : undefined,
       });
     });

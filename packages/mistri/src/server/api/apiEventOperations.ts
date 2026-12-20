@@ -9,7 +9,9 @@ import { checkApiReadCatalog } from './apiReadCatalog.js';
  * narrows each row by what the token's roles read. */
 export function apiEventOperations(app: AppDef): { id: string; eligibleRoles: readonly string[] }[] {
   const api = app.api;
-  if (!api || app.auth?.rows !== 'all') return [];
+  if (!api) return [];
+  const allowed = app.auth?.rows === 'all' || (app.auth?.rows === 'policy' && api.eventScope === 'policy');
+  if (!allowed) return [];
   return (api.events ?? []).map((name) => Object.freeze({ id: `event:${name}`, eligibleRoles: Object.freeze([...api.roles]) }));
 }
 

@@ -226,12 +226,9 @@ The database browser, `@mistriwork/engine`, and Mistri Apps support SQLite, Post
 
 ## Still refused
 
-- Cross-source filters other than bounded target primary key equality/IN lookups (up to 50 keys), sorts, standing query filters, multi-hop traversals, and generic writes across sources in the App API (`api-multi-source`): opt-in `api.resources.<name>.stitch: true` unlocks bounded single-hop stitched read projections and equality or batched `IN` lookups (up to 50 keys) on a target primary key explicitly listed in filters.
-- A row-policy App's default event feed and generic writes through the App API (`policy-events-feed`, `api-write-unsupported`): opt-in `api.eventScope: 'policy'` enables row-scope-filtered event feeds for `auth.rows: 'policy'` Apps; writes continue to go through the commands the App exposes.
-- A suite's App API beyond loopback: a suite serves its Apps' APIs on
-  loopback only.
-- Experiment conversions from a tenant App's platform realm; a tenant's own
-  commands and its public intake convert.
+- Multi-hop cross-source traversals and generic writes across sources in the App API (`api-multi-source`): opt-in `api.resources.<name>.stitch: true` unlocks bounded single-hop stitched read projections, non-PK foreign-key lookups and standing query filters (capped by fan-out), and bounded stitched sorting with deterministic cursor pagination.
+- A row-policy App's default event feed and generic writes through the App API (`policy-events-feed`, `api-write-unsupported`): opt-in `api.eventScope: 'policy'` enables row-scope-filtered event feeds (`$events` and SSE `events/stream`) for `auth.rows: 'policy'` Apps; writes continue to go through the commands the App exposes.
+- A suite's App API beyond loopback without explicit opt-in: set both suite `"api": { "network": ... }` and the App's `api.network` to serve suite App APIs beyond loopback (with unified discovery at `GET /api/suite/discovery`).
 - A second tenant App on a database that already holds one: a tenant store is
   one App's tenants and memberships. Give each its own database.
 - An App over the database browser's MCP server (`--mcp`), and a Workbench

@@ -44,7 +44,8 @@ export function planApiReadRequest(
   const operation = catalog.operations.find((operation) => operation.id === operationId);
   if (!operation || operation.kind !== 'list') throw new Error('API read request supports exposed resource lists only.');
   const parsed = parseApiListParams(rawQuery, operation);
-  const plan = { ...listPlan(operation, schema, parsed, options), stage: 'resource-read-request-plan' as const };
+  const stitched = app.api?.resources[operation.resource]?.stitch === true;
+  const plan = { ...listPlan(operation, schema, parsed, options, undefined, stitched), stage: 'resource-read-request-plan' as const };
   /* A segment narrows as a view's standing question does: ANDed with every refinement, never replaced by one. */
   const declared = parsed.segment === undefined ? undefined : withDeclaredSegments(app, schema);
   /* Never one about `me`, whatever catalog offered it: the API reads no person, and an unread `me` is a word. */
@@ -99,13 +100,14 @@ function listPlan(
   parsed: ReturnType<typeof parseApiListParams>,
   options: { integers: 'decimal-string' | 'number' },
   standingOrder?: readonly Order[],
+  stitched = false,
 ) {
   const filters = validateApiFilters(parsed.filters, operation, schema, options);
   const table = schema.tables.find((table) => table.id === operation.resource)!;
   // Order may need a column omitted by fields=. Retain it only in the fetch
   // projection; the response encoder must still omit it. This is an exposed
   // ordering dependency, never a reason to fetch an undeclared field.
-  const order = resolveApiListOrder(table, operation, parsed.order, standingOrder);
+  const order = resolveApiListOrder(table, operation, parsed.order, standingOrder, schema);
   const responseFields = Object.freeze([...parsed.fields]);
   const needed = new Set([...responseFields, ...order.order.map((item) => item.column)]);
   const fetchFields = Object.freeze(operation.fields.filter((field) => needed.has(field)));
@@ -156,6 +158,7 @@ function listPlan(
     response,
     envelope,
     boundary,
+    ...(stitched ? { stitched: true as const } : {}),
     ...(parsed.cursor === undefined ? {} : { unverifiedCursor: parsed.cursor }),
   });
 }
@@ -200,6 +203,7 @@ export function planApiViewReadRequest(
     parsed,
     options,
     selected.order.map((order) => ({ column: order.path, direction: order.direction })),
+    app.api?.resources[operation.resource]?.stitch === true,
   );
   return Object.freeze({
     ...plan,
