@@ -49,7 +49,7 @@ Loads the configured database schema when available, falling back to a synthetic
 Exit codes: 0 allowed or summary, 1 denied for specific target, 2 invalid arguments or load error.`;
 
 /** Build a lightweight DatabaseSchema from an AppDef's declared resources and role field rules for offline policy evaluation. */
-function syntheticSchemaForApp(app: AppDef, extraColumn?: { table: string; column: string }): DatabaseSchema {
+export function syntheticSchemaForApp(app: AppDef, extraColumn?: { table: string; column: string }): DatabaseSchema {
   const tables: TableMeta[] = [];
   const roleFieldMaps = [...Object.values(app.auth?.roles ?? {}).map((grant) => grant.fields), app.auth?.public?.fields].filter(
     (fields): fields is NonNullable<typeof fields> => fields !== undefined,
@@ -57,6 +57,7 @@ function syntheticSchemaForApp(app: AppDef, extraColumn?: { table: string; colum
 
   for (const [id, resource] of Object.entries(app.resources ?? {})) {
     const colNames = new Set<string>(['id']);
+    if (app.auth?.rows === 'tenant' && resource.owner !== 'global') colNames.add('tenant_id');
     for (const col of resource.fields?.read ?? []) colNames.add(col);
     for (const col of resource.fields?.write ?? []) colNames.add(col);
     for (const col of resource.hidden ?? []) colNames.add(col);
@@ -282,21 +283,30 @@ function formatText(answer: PolicyExplainAnswer): string {
   return `${lines.join('\n')}\n`;
 }
 
+function resolveDbTarget(raw: string, cwd?: string): string {
+  if (!cwd) return raw;
+  if (raw === ':memory:' || raw.includes('://') || raw.startsWith('sqlite:') || raw.startsWith('file:')) return raw;
+  return resolve(cwd, raw);
+}
+
 /**
  * Load the App's live database catalog when a connection is available via `--db`, `--config`, or a `mistri.json` /
  * `tablewalk.json` beside the App. When auto-detecting (neither `--db` nor `--config` passed), failure to open a
  * database falls back cleanly to `syntheticSchemaForApp`.
  */
-async function loadRealSchemaForApp(
+export async function loadRealSchemaForApp(
   loaded: Awaited<ReturnType<typeof loadApp>>,
   appDir: string,
-  options: { readonly configPath?: string; readonly dbUrl?: string },
+  options: { readonly configPath?: string; readonly dbUrl?: string; readonly cwd?: string },
 ): Promise<DatabaseSchema | undefined> {
   const explicit = Boolean(options.configPath || options.dbUrl);
+  const resolvedDbUrl = options.dbUrl ? resolveDbTarget(options.dbUrl, options.cwd) : undefined;
   const autoConfig =
     options.configPath ??
-    (['mistri.json', 'tablewalk.json'].map((name) => join(appDir, name)).find((path) => existsSync(path)) || undefined);
-  if (!options.dbUrl && !autoConfig) return undefined;
+    (!resolvedDbUrl
+      ? ['mistri.json', 'tablewalk.json'].map((name) => join(appDir, name)).find((path) => existsSync(path)) || undefined
+      : undefined);
+  if (!resolvedDbUrl && !autoConfig) return undefined;
 
   const [{ loadConfig, Registry, redact }, { CONFIG_SECTIONS }, { appEntrypoint }, { loadAppRuntimeResources }] = await Promise.all([
     import('@mistriwork/engine/server/connections.js'),
@@ -306,13 +316,13 @@ async function loadRealSchemaForApp(
   ]);
   const registry = new Registry();
   try {
+    if (resolvedDbUrl) {
+      const name = loaded.app.connection ?? Object.values(loaded.app.sources ?? {})[0]?.connection ?? redact(resolvedDbUrl);
+      registry.add({ id: name, name, url: resolvedDbUrl, source: 'argument' });
+    }
     if (autoConfig) {
       const config = await loadConfig(autoConfig, CONFIG_SECTIONS);
       for (const entry of config?.connections ?? []) registry.add({ ...entry, source: 'config' });
-    }
-    if (options.dbUrl) {
-      const name = loaded.app.connection ?? Object.values(loaded.app.sources ?? {})[0]?.connection ?? redact(options.dbUrl);
-      registry.add({ id: name, name, url: options.dbUrl, source: 'argument' });
     }
     const entry = appEntrypoint({ app: loaded, pages: [] }, registry);
     if (!entry) return undefined;
@@ -413,6 +423,7 @@ export async function runPolicyCommand(
     const schema = await loadRealSchemaForApp(loaded, appDir, {
       ...(configPath ? { configPath: resolve(cwd, configPath) } : {}),
       ...(dbUrl ? { dbUrl } : {}),
+      cwd,
     });
     const answer = explainAppPolicy(loaded.app, { role, table, column, command }, schema);
     if (json) stdout.write(`${JSON.stringify(answer, null, 2)}\n`);
