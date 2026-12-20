@@ -130,7 +130,7 @@ export const tours: Record<string, Tour | undefined> = {
     accent: 'edit like a sheet.',
     lead: 'Slice a table by tab, filter and presentation—or switch to Sheet mode for 10,000-row virtualized spreadsheet editing.',
     file: 'views.ts · listView + Sheet mode',
-    source: '#spreadsheet-mode-table--sheet',
+    source: '#what-youll-see',
     code: [
       "deals: listView('Pipeline', 'deal', {",
       "  show: ['account', 'amount', 'stage', 'owner'],",
