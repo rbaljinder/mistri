@@ -43,8 +43,14 @@ export function parseApiReadRoute(raw: unknown): Readonly<{
   }
   // The feed's own parameters (`after`, `limit`) are judged by the feed (apiEventFeed.ts).
   if (resource === '$events') {
+    if (parts.length === 7 && parts[6] === 'stream') {
+      return Object.freeze({ appId, version, operationId: '$events:stream', rawQuery });
+    }
     if (parts.length !== 6) return refuse();
     return Object.freeze({ appId, version, operationId: '$events', rawQuery });
+  }
+  if (resource === 'events' && parts.length === 7 && parts[6] === 'stream') {
+    return Object.freeze({ appId, version, operationId: '$events:stream', rawQuery });
   }
   // `$whoami` reports the bearer token's own identity, roles, operations, scope, and expiry.
   if (resource === '$whoami') {

@@ -77,7 +77,8 @@ export function validateApiFilters(
     const resolved = resolvePath(schema, operation.resource, filter.field);
     if (
       resolved.hops.some((hop) => hop.stitched) &&
-      (value.kind !== 'values' || !Array.isArray(value.values) || value.values.length < 1 || value.values.length > STITCHED_LOOKUP_MAX)
+      value.kind === 'values' &&
+      (!Array.isArray(value.values) || value.values.length < 1 || value.values.length > STITCHED_LOOKUP_MAX)
     )
       return fail();
     const codec = apiValueCodec(resolved.column, apiDialectOf(schema, resolved.table.id), integers);

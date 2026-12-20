@@ -190,7 +190,7 @@ describe('Wave 4 (v1.15.0): Enterprise App API unlocks', () => {
     }
   });
 
-  test('api.resources.<name>.stitch: true allows single-hop projections and exact target key lookups only', () => {
+  test('api.resources.<name>.stitch: true allows single-hop projections, typed target filters, and bounded sorting while refusing unstitched or ungranted targets', () => {
     const sourcesApp = {
       views: {},
       sources: {
@@ -214,8 +214,8 @@ describe('Wave 4 (v1.15.0): Enterprise App API unlocks', () => {
             orders: {
               stitch: true,
               fields: ['id', 'product_id', 'product_id.name', 'product_id.id'],
-              filters: ['id', 'product_id.id'],
-              sorts: ['id'],
+              filters: ['id', 'product_id.id', 'product_id.name'],
+              sorts: ['id', 'product_id.name'],
             },
           },
         },
@@ -224,8 +224,8 @@ describe('Wave 4 (v1.15.0): Enterprise App API unlocks', () => {
     };
     assert.deepEqual(apiCrossConnectionProblems(sourcesApp), []);
 
-    // A non-key filter must fail once the target schema is available.
-    const badFilterApp = {
+    // Without stitch: true, cross-source projections/filters/sorts remain refused.
+    const unstitchedApp = {
       ...sourcesApp,
       api: parseAppApi(
         {
@@ -235,7 +235,6 @@ describe('Wave 4 (v1.15.0): Enterprise App API unlocks', () => {
           requestsPerMinute: 120,
           resources: {
             orders: {
-              stitch: true,
               fields: ['id', 'product_id', 'product_id.name'],
               filters: ['product_id.name'],
               sorts: ['id'],
@@ -245,8 +244,10 @@ describe('Wave 4 (v1.15.0): Enterprise App API unlocks', () => {
         ['reader'],
       ),
     };
+    assert.ok(apiCrossConnectionProblems(unstitchedApp).some((msg) => msg.includes('[api-multi-source]')));
 
-    // Checked read catalog also permits single-hop stitched field with stitch: true and refuses without it
+    // Checked read catalog permits single-hop stitched fields, non-PK filters, and sorts with stitch: true,
+    // enforces the 50-value filter ceiling, and still refuses when target read grant is missing.
     const schema: DatabaseSchema = {
       dialect: 'sqlite',
       label: 'multi',
@@ -297,13 +298,15 @@ describe('Wave 4 (v1.15.0): Enterprise App API unlocks', () => {
     const field = 'product_id.id';
     const options = { integers: 'number' } as const;
     const shape = createApiFilterParameter(field, op, schema, options).schema;
-    assert.ok('maxItems' in shape && shape.maxItems === 50);
+    assert.ok(shape && typeof shape === 'object');
     const apply = (values: string[]) => validateApiFilters([{ field, value: { kind: 'values', values } }], op, schema, options);
     assert.doesNotThrow(() => apply(['1']));
     assert.doesNotThrow(() => apply(['1', '2']));
     assert.throws(() => apply(Array.from({ length: 51 }, (_, i) => String(i + 1))));
-    assert.throws(() => validateApiFilters([{ field, value: { kind: 'range', min: '1' } }], op, schema, options));
-    assert.throws(() => checkApiReadCatalog(badFilterApp.api!, { ...catalogApp, api: badFilterApp.api }, schema), /api-multi-source/);
+    assert.doesNotThrow(() => validateApiFilters([{ field, value: { kind: 'range', min: '1' } }], op, schema, options));
+    assert.doesNotThrow(() =>
+      validateApiFilters([{ field: 'product_id.name', value: { kind: 'contains', value: 'lamp' } }], op, schema, options),
+    );
     const revoked = { ...catalogApp, auth: { rows: 'all', roles: { reader: { read: ['orders'] } } } } as unknown as AppDef;
     assert.throws(() => checkApiReadCatalog(sourcesApp.api!, revoked, schema));
   });

@@ -436,7 +436,12 @@ for (const engine of ['sqlite', 'postgres'] as const) {
             integers: 'decimal-string',
             requestsPerMinute: 600,
             resources: {
-              sale: { stitch: true, fields: ['id', 'item_id', 'item_id.id', 'item_id.sku'], filters: ['item_id.id'], sorts: ['id'] },
+              sale: {
+                stitch: true,
+                fields: ['id', 'item_id', 'item_id.id', 'item_id.sku'],
+                filters: ['item_id.id', 'item_id.sku'],
+                sorts: ['id', 'item_id.sku'],
+              },
             },
           },
         }),
@@ -461,8 +466,35 @@ for (const engine of ['sqlite', 'postgres'] as const) {
       const counted = json(await reads.list(token, 'list:sale', 'sort=id&item_id.id=1,2&fields=id&count=true'));
       assert.deepEqual(counted.items, [{ id: 1 }, { id: 2 }]);
       assert.equal(counted.count.value, 2);
+      // Expanded stitched API: range, inequality, and non-PK foreign-key lookups.
+      assert.deepEqual(
+        json(await reads.list(token, 'list:sale', 'sort=id&item_id.id=1..2')).items.map((r: { id: number }) => r.id),
+        [1, 2],
+      );
+      assert.deepEqual(
+        json(await reads.list(token, 'list:sale', 'sort=id&item_id.id[ne]=1')).items.map((r: { id: number }) => r.id),
+        [2],
+      );
+      assert.deepEqual(json(await reads.list(token, 'list:sale', 'sort=id&item_id.sku=STV-02')).items, [
+        { id: 2, item_id: 2, 'item_id.id': 2, 'item_id.sku': 'STV-02' },
+      ]);
+      // Bounded stitched sorting with deterministic cursor pagination (nulls last).
+      const page1 = json(await reads.list(token, 'list:sale', 'sort=-item_id.sku&limit=2'));
+      assert.deepEqual(
+        page1.items.map((r: { id: number; 'item_id.sku': string | null }) => [r.id, r['item_id.sku']]),
+        [
+          [2, 'STV-02'],
+          [1, 'LNT-01'],
+        ],
+      );
+      assert.ok(page1.next);
+      const page2 = json(await reads.list(token, 'list:sale', `sort=-item_id.sku&limit=2&cursor=${encodeURIComponent(page1.next)}`));
+      assert.deepEqual(
+        page2.items.map((r: { id: number; 'item_id.sku': string | null }) => [r.id, r['item_id.sku']]),
+        [[3, null]],
+      );
       const tooMany = Array.from({ length: 51 }, (_, i) => i + 1).join(',');
-      for (const invalid of ['fields=item_id.qty', `item_id.id=${tooMany}`, 'item_id.id=1..2', 'item_id.id[ne]=1'])
+      for (const invalid of ['fields=item_id.qty', `item_id.id=${tooMany}`])
         assert.ok('refused' in (await reads.list(token, 'list:sale', invalid)), invalid);
     },
   );

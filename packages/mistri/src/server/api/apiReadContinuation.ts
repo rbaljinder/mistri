@@ -19,6 +19,7 @@ const scalar = (value: unknown) =>
   typeof value === 'string' || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value));
 const LONE_SURROGATE = /\p{Cs}/u;
 const FIELD_RE = /^[A-Za-z_][A-Za-z0-9_]*(?![\s\S])/;
+const STITCHED_FIELD_RE = /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?(?![\s\S])/;
 const verifiedFrozenViews = new WeakSet<object>();
 
 function isSafeFrozenPlain(value: unknown, depth: number, budget: { bytes: number }): boolean {
@@ -84,7 +85,7 @@ function groups(raw: unknown): unknown[][] {
   return raw;
 }
 
-function parseBranchTerm(raw: unknown): ViewCondition {
+function parseBranchTerm(raw: unknown, allowStitched = false): ViewCondition {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw) || isProxy(raw)) return refuse();
   const proto = Object.getPrototypeOf(raw);
   if (proto !== Object.prototype && proto !== null) return refuse();
@@ -110,7 +111,8 @@ function parseBranchTerm(raw: unknown): ViewCondition {
       hasCollation = true;
     } else return refuse();
   }
-  if (typeof field !== 'string' || !FIELD_RE.test(field)) return refuse();
+  const fieldPattern = allowStitched ? STITCHED_FIELD_RE : FIELD_RE;
+  if (typeof field !== 'string' || !fieldPattern.test(field)) return refuse();
   // A nullable sort's step: at its null, or past a value into its nulls (apiReadBoundary).
   if (operator === 'isNull' && !hasValue && !hasCollation && keys.length === 2) {
     return Object.freeze({ path: field, op: 'isNull' as const });
@@ -156,6 +158,9 @@ export function composeApiReadContinuation(view: ViewDef, branches: readonly (re
       Object.hasOwn(captured, 'text')
     )
       return refuse();
+    const allowStitched = Boolean(
+      captured.stitched && typeof captured.stitched === 'object' && (captured.stitched as { allowSort?: unknown }).allowSort === true,
+    );
     const baseline = captured.filter === undefined ? [] : groups(object(captured.filter).groups);
     for (const group of baseline)
       for (const raw of group) {
@@ -202,7 +207,7 @@ export function composeApiReadContinuation(view: ViewDef, branches: readonly (re
       for (let t = 0; t < group.length; t++) {
         const tDesc = Object.getOwnPropertyDescriptor(group, t);
         if (!tDesc?.enumerable || !Object.hasOwn(tDesc, 'value')) return refuse();
-        outGroup.push(parseBranchTerm(tDesc.value));
+        outGroup.push(parseBranchTerm(tDesc.value, allowStitched));
       }
       suffix.push(outGroup);
     }

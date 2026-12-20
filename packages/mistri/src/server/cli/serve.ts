@@ -1307,6 +1307,18 @@ export async function startServing(
           for (const line of effectLines) console.log(`mistri: ${line}`);
           effectHost.start();
         }
+        if (
+          loadedApps.some((loaded) =>
+            Boolean(
+              loaded.app.landing || loaded.app.auth?.public || Object.values(loaded.app.views ?? {}).some((v) => 'public' in v && v.public),
+            ),
+          )
+        ) {
+          void import('../publicRender.js').then(
+            (mod) => mod.warmPublicRenderer(),
+            () => {},
+          );
+        }
         return true;
       } catch {
         console.error('mistri: background workers could not start.');

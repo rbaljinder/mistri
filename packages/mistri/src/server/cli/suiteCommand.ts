@@ -129,10 +129,13 @@ async function openSuite(config: SuiteConfiguration, environment: NodeJS.Process
         throw new Error(
           `Suite App "${deployment.id}": API tokens belong to the App's own sign-in store, and shared identity replaces it; serve this App's API from its own server.`,
         );
-      if (config.publicOrigin || config.hosts?.length || config.tenantDomain || config.customDomains)
-        throw new Error(
-          `Suite App "${deployment.id}": the local API answers only on loopback, so it cannot be served beside a publicOrigin or host mapping.`,
-        );
+      if (config.publicOrigin || config.hosts?.length || config.tenantDomain || config.customDomains) {
+        if (!config.api?.network || !app.app.api.network) {
+          throw new Error(
+            `Suite App "${deployment.id}": the local API answers only on loopback unless both suite "api.network" and App "api.network" opt-ins are declared beside a publicOrigin or host mapping.`,
+          );
+        }
+      }
       if (isTenantApp(app.app))
         throw new Error(
           `Suite App "${deployment.id}": a tenant App's API is served by its own tenant host under its policy, which the suite's tenant runtime does not mount.`,
@@ -538,7 +541,12 @@ async function openSuite(config: SuiteConfiguration, environment: NodeJS.Process
                   servedPolicy = policy;
                 },
                 publicPlacement,
-                bound: { host: '127.0.0.1', port: config.port, allowedHosts },
+                bound: {
+                  host: config.api?.network ? '0.0.0.0' : '127.0.0.1',
+                  port: config.port,
+                  allowedHosts: [...new Set([...allowedHosts, ...(config.api?.network?.allowedHosts ?? [])])],
+                  ...(config.api?.network?.trustedProxies.length ? { trustedProxies: config.api.network.trustedProxies } : {}),
+                },
                 suiteAuth: identity?.forApp(app, basePath),
               });
               if (child.links) linkHosts.set(deployment.id, child.links);
@@ -550,7 +558,43 @@ async function openSuite(config: SuiteConfiguration, environment: NodeJS.Process
           },
         }),
       ),
-      addresses,
+      {
+        ...addresses,
+        ...(config.api?.network?.trustedProxies.length ? { trustedProxies: config.api.network.trustedProxies } : {}),
+        ...(config.api?.discovery !== false
+          ? {
+              apiDiscovery: apps
+                .filter((entry) => entry.deployment.api && entry.app.app.api)
+                .map((entry) => {
+                  const api = entry.app.app.api!;
+                  const appMount = appHome(mount, entry.deployment.id).replace(/\/$/, '');
+                  const apiRoot = `${appMount}/api/apps/${encodeURIComponent(entry.deployment.id)}/v${api.version}`;
+                  return Object.freeze({
+                    id: entry.deployment.id,
+                    name: entry.app.app.name,
+                    mount: appMount || '/',
+                    version: api.version,
+                    network: Boolean(config.api?.network && api.network),
+                    endpoints: Object.freeze({
+                      base: apiRoot,
+                      openapi: `${apiRoot}/$openapi`,
+                      openapiYaml: `${apiRoot}/$openapi.yaml`,
+                      whoami: `${apiRoot}/$whoami`,
+                      ...(api.events?.length
+                        ? {
+                            events: `${apiRoot}/$events`,
+                            eventsStream: `${apiRoot}/events/stream`,
+                            asyncapi: `${apiRoot}/$asyncapi`,
+                          }
+                        : {}),
+                      ...(api.explorer ? { explorer: `${apiRoot}/$docs` } : {}),
+                      mcp: `${appMount}/api/apps/${encodeURIComponent(entry.deployment.id)}/mcp`,
+                    }),
+                  });
+                }),
+            }
+          : {}),
+      },
       routing,
       config.flags
         ? {

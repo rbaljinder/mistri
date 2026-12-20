@@ -29,6 +29,7 @@ import type { BusinessCommandRegistry } from '../commands/businessCommands.js';
 import { renderOpenApiYaml, wantsOpenApiYaml } from './apiYaml.js';
 import { sendApiExplorer } from './apiExplorer.js';
 import { formatApiReadExport, parseApiReadExportFormat } from './apiReadExportFormat.js';
+import { streamApiEvents } from './apiEventStream.js';
 
 function own(value: object, key: string): unknown {
   if (!value || typeof value !== 'object' || isProxy(value)) throw new Error('API transport configuration is unavailable.');
@@ -107,6 +108,7 @@ export function createSqliteApiReadHttp(
       }),
     );
   };
+  const retiring = new AbortController();
   return Object.freeze({
     prepare: async (): Promise<void> => {
       currentHost();
@@ -271,6 +273,25 @@ export function createSqliteApiReadHttp(
             return true;
           }
           client = admitted.client;
+          if (route.operationId === '$events:stream') {
+            await streamApiEvents(req, res, {
+              rawQuery: route.rawQuery,
+              signal: AbortSignal.any([cancellation.signal, retiring.signal]),
+              readPage: async (feedQuery, sig) => {
+                const handle = await reader.readEvents(credential, feedQuery, sig);
+                try {
+                  currentHost();
+                  const consumed = reader.consumeResult(handle);
+                  return { status: consumed.status, body: consumed.body };
+                } catch (err) {
+                  reader.discardResult(handle);
+                  throw err;
+                }
+              },
+              onNonOk: (page) => sendSpec(page.status, page.body, false, false),
+            });
+            return true;
+          }
           const isSpec = route.operationId === '$openapi' || route.operationId === '$openapi.yaml';
           const wantYaml = isSpec && (route.operationId === '$openapi.yaml' || wantsOpenApiYaml(req.headers.accept));
           result = isSpec
@@ -337,6 +358,7 @@ export function createSqliteApiReadHttp(
     },
     retire: async () => {
       retired = true;
+      retiring.abort();
       await reader.retire();
       await Promise.allSettled([...pending]);
     },

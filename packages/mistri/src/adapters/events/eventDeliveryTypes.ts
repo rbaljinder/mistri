@@ -165,7 +165,7 @@ export function captureEventDeliveryPolicy(input: EventDeliveryPolicy): EventDel
       );
       if (route.scope === 'tenant') {
         deliveryText(route.tenantId, 128);
-        if (!/^[a-z0-9][a-z0-9_-]{0,127}$/.test(route.tenantId)) deliveryFail();
+        if (route.tenantId !== '@platform' && !/^[a-z0-9][a-z0-9_-]{0,127}$/.test(route.tenantId)) deliveryFail();
       }
       deliveryText(route.commandId, 128);
       deliveryInteger(route.commandVersion, 1, Number.MAX_SAFE_INTEGER);

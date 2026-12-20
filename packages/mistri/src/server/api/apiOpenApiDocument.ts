@@ -217,6 +217,49 @@ export function apiMetaPaths(): Readonly<Record<string, Json>> {
         },
       },
     },
+    '/events/stream': {
+      get: {
+        operationId: 'meta_events_stream',
+        summary: 'Stream real-time domain events (Server-Sent Events)',
+        description:
+          'Opens a live text/event-stream delivering committed domain events authorized for the bearer token, with Last-Event-ID resume, optional topic filtering, and keepalive heartbeats.',
+        parameters: [
+          {
+            name: 'after',
+            in: 'query',
+            required: false,
+            schema: { type: 'string' },
+            description: 'Opaque cursor to resume after (also accepted via Last-Event-ID header).',
+          },
+          {
+            name: 'topics',
+            in: 'query',
+            required: false,
+            schema: { type: 'string' },
+            description: 'Optional comma-separated subset of event names to stream.',
+          },
+          {
+            name: 'Last-Event-ID',
+            in: 'header',
+            required: false,
+            schema: { type: 'string' },
+            description: 'Standard SSE reconnect cursor header.',
+          },
+        ],
+        responses: {
+          '200': {
+            description: 'Server-Sent Events stream of authorized domain events',
+            content: {
+              'text/event-stream': {
+                schema: { type: 'string' },
+              },
+            },
+          },
+          '401': { description: 'Missing or invalid bearer token' },
+          '403': { description: 'Token lacks event stream scope' },
+        },
+      },
+    },
     '/$scope': {
       post: {
         operationId: 'meta_scope_mint',

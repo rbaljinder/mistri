@@ -410,7 +410,7 @@ test('B4: App API supports timestamp/decimal filters & sorts, bracket operators,
   assert.ok(Object.hasOwn(fullDoc.paths, '/$whoami'));
   assert.ok(Object.hasOwn(fullDoc.paths, '/$events'));
   assert.ok(Object.hasOwn(fullDoc.paths, '/$scope'));
-  assert.deepEqual(Object.keys(apiMetaPaths()).sort(), ['/$events', '/$scope', '/$whoami']);
+  assert.deepEqual(Object.keys(apiMetaPaths()).sort(), ['/$events', '/$scope', '/$whoami', '/events/stream']);
 
   // Valkey-backed distributed rate limiting with per-token override & fail-safe fallback
   const counts = new Map<string, number>();

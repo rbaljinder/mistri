@@ -480,7 +480,9 @@ export async function hostAppCommands(options: AppCommandHostOptions): Promise<A
       for (const job of prepared.module.jobs.values()) runs(job.runAs, job.command.id);
       for (const shape of workflows)
         for (const step of shape.steps) if (step.kind === 'run' && step.target) runs(shape.workflow.runAs, step.target);
-      for (const endpoint of prepared.module.inbound.values()) runs(endpoint.runAs, endpoint.command.id);
+      for (const endpoint of prepared.module.inbound.values()) {
+        if (endpoint.command && endpoint.runAs) runs(endpoint.runAs, endpoint.command.id);
+      }
       for (const mapping of prepared.module.integrations?.webhooks.values() ?? [])
         for (const command of mapping.events.values()) runs(mapping.runAs, command);
       for (const mapping of prepared.module.integrations?.webhooks.values() ?? [])
@@ -564,7 +566,9 @@ export async function hostAppCommands(options: AppCommandHostOptions): Promise<A
         const missing = inboundSecretProblems(prepared.module, environment);
         if (missing.length && !checkApp && !jobsDeclarationOnly) throw new JobDeclarationError(missing.join(' '));
         jobLines = [...jobLines, ...missing.map((problem) => `warning: ${problem}`)];
-        for (const command of prepared.module.inbound.values()) jobCommands = new Set([...jobCommands, command.command.id]);
+        for (const endpoint of prepared.module.inbound.values()) {
+          if (endpoint.command) jobCommands = new Set([...jobCommands, endpoint.command.id]);
+        }
       }
       /* Inbound endpoints alone remember their deliveries in the integrations store's `seen`, as an integration's
          webhooks do: the store is opened for that once their secrets are known set, and closed with the effects host. */
@@ -577,6 +581,7 @@ export async function hostAppCommands(options: AppCommandHostOptions): Promise<A
       const store = integrations?.runtime.store ?? deliveries;
       if (store) {
         const { integrationEndpoints } = await import('../integrations/integrationInbound.js');
+        const wfOperator = jobHost?.workflows;
         inbound = createInboundHost({
           endpoints: [
             ...[...prepared.module.inbound.values()].map((endpoint) =>
@@ -588,6 +593,20 @@ export async function hostAppCommands(options: AppCommandHostOptions): Promise<A
           principals: prepared.module.principals,
           bind: ({ runAs }) => bind!(undefined, runAs),
           deliveries: store,
+          ...(wfOperator?.start && wfOperator?.signal
+            ? {
+                workflows: {
+                  start: async (req) => {
+                    const wf = prepared.module.workflows.get(req.workflow);
+                    if (!wf) throw new Error(`Unknown workflow "${req.workflow}".`);
+                    await wfOperator.start!({ ...req, version: wf.version });
+                  },
+                  signal: async (req) => {
+                    await wfOperator.signal!(req);
+                  },
+                },
+              }
+            : {}),
         });
       }
     }

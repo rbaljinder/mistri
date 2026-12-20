@@ -102,6 +102,12 @@ async function rendererModule(base: string): Promise<RendererModule | undefined>
   return built;
 }
 
+/** Pre-warm the built SSR renderer in the background during server boot so the first public page does not pay cold React/SSR module parse time. */
+export function warmPublicRenderer(): void {
+  if (SOURCE_CLIENT || process.env.MISTRI_SSR === '0') return;
+  void rendererModule('').catch(() => {});
+}
+
 async function draw(input: RenderInput, base: string): Promise<DrawnPane | undefined> {
   if (process.env.MISTRI_SSR === '0') return undefined;
   try {

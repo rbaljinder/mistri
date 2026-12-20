@@ -297,20 +297,28 @@ export interface CapturedHmac {
 export interface InboundDeclaration {
   /** How a delivery proves it came from the sender: `hmac({ ... })`. */
   readonly verify: InboundVerifier;
-  /** The service principal the command runs as, declared in this module's `principals`. */
-  readonly runAs: string;
-  /** The one command a delivery runs, by name. */
-  readonly command: string;
-  /** The sender's own id for the delivery: it becomes the command receipt's idempotency key, so a retry replays it. Pure. */
+  /** The service principal the command runs as, declared in this module's `principals`. Required when `command` is set. */
+  readonly runAs?: string;
+  /** The one command a delivery runs, by name. Mutually exclusive with `workflow` and `signal`. */
+  readonly command?: string;
+  /** Start a declared durable workflow directly from a verified HMAC webhook. Mutually exclusive with `command` and `signal`. */
+  readonly workflow?: string;
+  /** Deliver a durable signal directly to waiting instances of a declared workflow. Mutually exclusive with `command` and `workflow`. */
+  readonly signal?: Readonly<{
+    readonly workflow: string;
+    readonly event: string;
+    readonly version?: number;
+  }>;
+  /** The sender's own id for the delivery: it becomes the command receipt's idempotency key (or workflow start key). Pure. */
   readonly key: (body: any) => string | number;
-  /** From the parsed body to the command's input. Pure. */
+  /** From the parsed body to the command's input (or workflow start/signal payload). Pure. */
   readonly input: (body: any) => unknown;
   /** From the parsed body to the key of the record the command names. Only for a command that targets a record. Pure. */
   readonly target?: (body: any) => Readonly<Record<string, string | number>>;
   /**
    * Optional tenant resolver for Tenant Apps: extracts the target `tenantId` from the verified JSON body and
    * lowercase request headers so a single shared webhook URL (`POST /api/inbound/{name}`) can dispatch into
-   * the resolved tenant's fenced command binding after HMAC verification. Pure.
+   * the resolved tenant's fenced command or workflow binding after HMAC verification. Pure.
    */
   readonly tenant?: (body: any, headers: Readonly<Record<string, string | undefined>>) => string | undefined;
   /**
@@ -325,8 +333,10 @@ export interface InboundDeclaration {
 declare const inboundType: unique symbol;
 /** A captured inbound declaration. */
 export interface Inbound {
-  readonly runAs: string;
-  readonly command: string;
+  readonly runAs?: string;
+  readonly command?: string;
+  readonly workflow?: string;
+  readonly signal?: Readonly<{ workflow: string; event: string; version: number }>;
   readonly [inboundType]: true;
 }
 
@@ -334,8 +344,10 @@ export interface Inbound {
 export interface CapturedInbound {
   readonly name: string;
   readonly verify: CapturedHmac;
-  readonly runAs: string;
-  readonly command: JobCommandReference;
+  readonly runAs?: string;
+  readonly command?: JobCommandReference;
+  readonly workflow?: string;
+  readonly signal?: Readonly<{ workflow: string; event: string; version: number }>;
   readonly key: (body: unknown) => unknown;
   readonly input: (body: unknown) => unknown;
   readonly target?: (body: unknown) => unknown;
@@ -478,7 +490,9 @@ export function pinJobs(module: CapturedJobModule, commands: Readonly<Record<str
   const inbound = new Map(
     [...module.inbound].map(([name, endpoint]) => [
       name,
-      Object.freeze({ ...endpoint, command: Object.freeze({ id: endpoint.command.id, version: version(endpoint.command) }) }),
+      endpoint.command
+        ? Object.freeze({ ...endpoint, command: Object.freeze({ id: endpoint.command.id, version: version(endpoint.command) }) })
+        : endpoint,
     ]),
   );
   const pin = (reference: JobCommandReference) => Object.freeze({ id: reference.id, version: version(reference) });
@@ -693,12 +707,52 @@ export function hmac(options: HmacOptions): InboundVerifier {
  */
 export function defineInbound(declaration: InboundDeclaration): Inbound {
   const value = plainRecord(declaration, 'Inbound');
-  exactly(value, ['verify', 'runAs', 'command', 'key', 'input'], 'Inbound', ['target', 'files', 'tenant']);
+  exactly(value, ['verify', 'key', 'input'], 'Inbound', ['runAs', 'command', 'workflow', 'signal', 'target', 'files', 'tenant']);
   const verify = typeof value.verify === 'object' && value.verify ? verifiers.get(value.verify) : undefined;
   if (!verify) fail('Inbound verify must be created with hmac(...).');
-  if (typeof value.runAs !== 'string' || !PRINCIPAL.test(value.runAs))
-    fail('Inbound runAs must name a principal: lowercase letters, digits and hyphens.');
-  const command = commandReference(value.command, 'Inbound command');
+  const targetKinds = Number(value.command !== undefined) + Number(value.workflow !== undefined) + Number(value.signal !== undefined);
+  if (targetKinds !== 1) {
+    fail('Inbound must declare exactly one of command, workflow, or signal.');
+  }
+  let runAs: string | undefined;
+  let command: JobCommandReference | undefined;
+  let workflow: string | undefined;
+  let signal: Readonly<{ workflow: string; event: string; version: number }> | undefined;
+  if (value.command !== undefined) {
+    const rawRunAs = value.runAs;
+    if (typeof rawRunAs !== 'string' || !PRINCIPAL.test(rawRunAs))
+      fail('Inbound runAs must name a principal: lowercase letters, digits and hyphens.');
+    runAs = rawRunAs as string;
+    command = commandReference(value.command, 'Inbound command');
+  } else if (value.workflow !== undefined) {
+    const rawWorkflow = value.workflow;
+    if (typeof rawWorkflow !== 'string' || !JOB_ID.test(rawWorkflow) || rawWorkflow.length > 64) {
+      fail('Inbound workflow must name a declared workflow.');
+    }
+    if (value.files !== undefined || value.target !== undefined) {
+      fail('Inbound workflow does not accept target or files.');
+    }
+    workflow = rawWorkflow as string;
+  } else if (value.signal !== undefined) {
+    const sig = plainRecord(value.signal, 'Inbound signal');
+    exactly(sig, ['workflow', 'event'], 'Inbound signal', ['version']);
+    const sigWorkflow = sig.workflow;
+    if (typeof sigWorkflow !== 'string' || !JOB_ID.test(sigWorkflow) || sigWorkflow.length > 64) {
+      fail('Inbound signal.workflow must name a declared workflow.');
+    }
+    const sigEvent = sig.event;
+    if (typeof sigEvent !== 'string' || !/^[A-Za-z][A-Za-z0-9._-]{0,127}$/.test(sigEvent)) {
+      fail('Inbound signal.event must name an event.');
+    }
+    const ver = sig.version === undefined ? 1 : sig.version;
+    if (typeof ver !== 'number' || !Number.isInteger(ver) || ver < 1) {
+      fail('Inbound signal.version must be a positive integer.');
+    }
+    if (value.files !== undefined || value.target !== undefined) {
+      fail('Inbound signal does not accept target or files.');
+    }
+    signal = Object.freeze({ workflow: sigWorkflow as string, event: sigEvent as string, version: ver as number });
+  }
   const functions = (['key', 'input', 'target'] as const).flatMap((name) => {
     if (!Object.hasOwn(value, name)) return [];
     const fn = value[name];
@@ -715,13 +769,20 @@ export function defineInbound(declaration: InboundDeclaration): Inbound {
   }
   if (value.files !== undefined && (typeof value.files !== 'string' || !RESOURCE.test(value.files)))
     fail('Inbound files names a file resource of the App.');
-  const endpoint = Object.freeze({ runAs: value.runAs as string, command: command.id }) as unknown as Inbound;
+  const endpoint = Object.freeze({
+    ...(runAs === undefined ? {} : { runAs }),
+    ...(command === undefined ? {} : { command: command.id }),
+    ...(workflow === undefined ? {} : { workflow }),
+    ...(signal === undefined ? {} : { signal }),
+  }) as unknown as Inbound;
   inbounds.set(
     endpoint,
     Object.freeze({
       verify: verify!,
-      runAs: value.runAs as string,
-      command,
+      ...(runAs === undefined ? {} : { runAs }),
+      ...(command === undefined ? {} : { command }),
+      ...(workflow === undefined ? {} : { workflow }),
+      ...(signal === undefined ? {} : { signal }),
       ...Object.fromEntries(functions),
       ...(tenantFn === undefined ? {} : { tenant: tenantFn }),
       ...(value.files === undefined ? {} : { files: value.files as string }),
@@ -855,7 +916,8 @@ export function defineJobs(declared: Readonly<Record<string, Job>>, options: Job
       fail('Inbound names start with a letter and contain only letters, digits, underscores or hyphens, at most 64.');
     const found = endpoint && typeof endpoint === 'object' ? inbounds.get(endpoint) : undefined;
     if (!found) return fail(`Inbound "${name}" must be created with defineInbound.`);
-    if (!principals.has(found.runAs)) fail(`Inbound "${name}" runs as "${found.runAs}", which the module's principals do not declare.`);
+    if (found.runAs !== undefined && !principals.has(found.runAs))
+      fail(`Inbound "${name}" runs as "${found.runAs}", which the module's principals do not declare.`);
     inbound.set(name, Object.freeze({ name, ...found }));
   }
   for (const runAs of mail ? mailPrincipals(mail) : []) {
@@ -871,6 +933,14 @@ export function defineJobs(declared: Readonly<Record<string, Job>>, options: Job
     if (!principals.has(workflow.runAs))
       fail(`Workflow "${workflow.name}" runs as "${workflow.runAs}", which the module's principals do not declare.`);
     workflows.set(workflow.name, workflow);
+  }
+  for (const endpoint of inbound.values()) {
+    if (endpoint.workflow !== undefined && !workflows.has(endpoint.workflow)) {
+      fail(`Inbound "${endpoint.name}" starts workflow "${endpoint.workflow}", which the module's workflows do not declare.`);
+    }
+    if (endpoint.signal !== undefined && !workflows.has(endpoint.signal.workflow)) {
+      fail(`Inbound "${endpoint.name}" signals workflow "${endpoint.signal.workflow}", which the module's workflows do not declare.`);
+    }
   }
   let store: JobStoreOptions = Object.freeze({});
   if (Object.hasOwn(settings, 'store')) {

@@ -19,8 +19,11 @@
  * is left out: the section asks it itself, and is refused in its own words.
  */
 import type { ServerResponse } from 'node:http';
-import { findTable, type TableMeta } from '../../shared/schema.js';
+import { findTable, primaryKey, type TableMeta } from '../../shared/schema.js';
+import { pageAbouts } from '../../shared/pageModel.js';
 import { validatePage, type PageDef } from '../../shared/page.js';
+import { planPageSections } from '../../shared/pagePlans.js';
+import { clockNow } from './clock.js';
 import {
   RECORD_COMPOSE_PATH,
   recordPageReads,
@@ -199,17 +202,38 @@ export async function composeRecordPage({
 
   const expected = expectedPage(ctx, source, body.page, hooks);
   const expectedBase = expected && (findTable(source.schema, expected.base) as TableMeta | undefined);
+  /* When the expected page has no `about` (`of`) hops and no `same`/`near` similarity sections,
+     every section plan depends only on the schema, the page, and the request's key — never on a
+     root-row lookup. Pre-planning synchronously lets all related lists, metrics, breakdowns, and
+     timelines execute in Wave 1 concurrently with `/api/pages/plan`, `/api/record-history`, and
+     the root row read (cutting a full sequential DB wave on remote databases). */
+  const hasDynamicPlan = (page: PageDef): boolean =>
+    pageAbouts(page).length > 0 ||
+    page.sections.some(
+      (s) =>
+        (s.kind === 'list' && Boolean(s.similar)) || (s.kind === 'custom' && Object.values(s.reads ?? {}).some((r) => Boolean(r.similar))),
+    );
+  const staticEarlyPlans: readonly ReadPlan[] =
+    expected && expectedBase && !hasDynamicPlan(expected as PageDef) && primaryKey(expectedBase).every((c) => record[c] !== undefined)
+      ? (planPageSections(
+          source.schema,
+          expected as PageDef,
+          record as Record<string, string | number>,
+          {},
+          clockNow(),
+        ) as unknown as ReadPlan[])
+      : [];
   /* The history is asked first: it is the longest chain (its store is
      attested, then read), and a reader pool is a queue. Then the plan, which
      the lists wait on; then the rest. */
   const history =
     expected && expectedBase
-      ? recordPageReads(names, expected, expectedBase, [], record, options)
+      ? recordPageReads(names, expected, expectedBase, staticEarlyPlans, record, options)
           .reads.filter((asked) => asked.path === '/api/record-history')
           .map((asked) => [asked, ask(asked.path, asked.body, asked.kind)] as [ReadAsk, Promise<Answer>])
       : [];
   const planning = ask('/api/pages/plan', { page: body.page, key });
-  const early = expected && expectedBase ? reading(expected, expectedBase, [], history) : undefined;
+  const early = expected && expectedBase ? reading(expected, expectedBase, staticEarlyPlans, history) : undefined;
   /* A part that refuses the page ends it where it is awaited; what was started beside it settles unobserved otherwise. */
   for (const [, started] of history) started.catch(() => {});
   early?.done.catch(() => {});
@@ -230,10 +254,16 @@ export async function composeRecordPage({
   if (kept) {
     /* Only what the plan adds: its lists, figures, timelines and custom reads. */
     const { reads } = recordPageReads(names, planned.page, base, planned.plans, record, options);
+    const actions = resources[base.id]?.actions ?? [];
+    for (const when of new Set(actions.flatMap((action) => (!action.command && action.when ? [action.when] : [])))) {
+      reads.push({ path: '/api/run', body: whenBody(base, record, when) });
+    }
+    const wantedKeys = new Set(reads.map((asked) => readKey(asked)));
     const later = reads.filter((asked) => !kept.reads.has(readKey(asked)));
     const more = await Promise.all(later.map(async (asked) => ({ asked, answer: await ask(asked.path, asked.body, asked.kind) })));
+    const earlyKept = (await kept.done).filter((item) => !kept.reads.has(readKey(item)) || wantedKeys.has(readKey(item)));
     answered = [
-      ...(await kept.done),
+      ...earlyKept,
       ...more.flatMap(({ asked, answer }) =>
         failed(answer) ? [] : [{ path: asked.path, body: asked.body, status: answer!.status, reply: answer!.body }],
       ),

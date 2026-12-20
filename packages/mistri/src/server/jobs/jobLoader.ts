@@ -443,11 +443,17 @@ function acyclic(module: CapturedJobModule): void {
 function runners(module: CapturedJobModule): Array<{ what: string; runAs: string; command: string }> {
   return [
     ...[...module.jobs.values()].map((job) => ({ what: `job "${job.id}"`, runAs: job.runAs, command: job.command.id })),
-    ...[...module.inbound.values()].map((endpoint) => ({
-      what: `inbound endpoint "${endpoint.name}"`,
-      runAs: endpoint.runAs,
-      command: endpoint.command.id,
-    })),
+    ...[...module.inbound.values()].flatMap((endpoint) =>
+      endpoint.command && endpoint.runAs
+        ? [
+            {
+              what: `inbound endpoint "${endpoint.name}"`,
+              runAs: endpoint.runAs,
+              command: endpoint.command.id,
+            },
+          ]
+        : [],
+    ),
     ...(module.mail?.receive ? [{ what: 'mail receive', runAs: module.mail.receive.runAs, command: module.mail.receive.command.id }] : []),
     ...(module.mail?.send
       ? [
@@ -481,6 +487,7 @@ export function jobGrantProblems(module: CapturedJobModule, app: AppDef): string
      (integrationRoleProblems says it for them, by its code); they also grant no generic writes or operations. */
   const roles = app.auth?.roles ?? {};
   for (const endpoint of module.inbound.values()) {
+    if (!endpoint.runAs) continue;
     const person = module.principals.get(endpoint.runAs)!.filter((role) => !Object.hasOwn(roles, role) || roles[role].service !== true);
     if (person.length)
       problems.push(
@@ -510,6 +517,7 @@ function assertJobGrants(module: CapturedJobModule, app: AppDef, binding: Busine
     }
   }
   for (const endpoint of module.inbound.values()) {
+    if (!endpoint.command || !endpoint.runAs) continue;
     try {
       binding.authorize(endpoint.command.id, serviceActor(app.id, endpoint.runAs, module.principals.get(endpoint.runAs)!));
     } catch {
@@ -551,6 +559,7 @@ export async function prepareJobs(
   const { app, commands } = options;
   const module = await servedJobModule(options.file, app, commands);
   for (const endpoint of module.inbound.values()) {
+    if (!endpoint.command) continue;
     const found = Object.hasOwn(commands, endpoint.command.id) ? commands[endpoint.command.id] : undefined;
     if (!found)
       refuse(`inbound endpoint "${endpoint.name}" runs command "${endpoint.command.id}", which the commands module does not register.`);
@@ -610,7 +619,7 @@ function integrationStoreTarget(
   module: CapturedJobModule,
   options: Readonly<{ resources: Pick<RuntimeResources, 'connectionFor'>; locate: (connection: string) => string | undefined }>,
 ): StoreTarget {
-  const inbound = new Set([...module.inbound.values()].map((endpoint) => endpoint.command.id));
+  const inbound = new Set([...module.inbound.values()].flatMap((endpoint) => (endpoint.command ? [endpoint.command.id] : [])));
   const using = Object.entries(commands)
     .filter(([id, command]) => command.integrations || getCommandEffects(command) || inbound.has(id))
     .map(([, command]) => command);
@@ -629,11 +638,17 @@ function integrationStoreTarget(
 
 /** The effective automation, one line a job, as `mistri check` prints it. */
 export function describeJobs(module: CapturedJobModule): string[] {
-  const inbound = [...module.inbound.values()].map(
-    (endpoint) =>
+  const inbound = [...module.inbound.values()].map((endpoint) => {
+    const target = endpoint.command
+      ? `${pinned(endpoint.command)} as ${endpoint.runAs}`
+      : endpoint.workflow
+        ? `workflow ${endpoint.workflow}`
+        : `signal ${endpoint.signal!.workflow}:${endpoint.signal!.event}@${endpoint.signal!.version}`;
+    return (
       `inbound: ${endpoint.name} POST /api/inbound/${endpoint.name} (hmac ${endpoint.verify.algorithm}` +
-      `${endpoint.verify.windowMs === undefined ? '' : `, ±${endpoint.verify.windowMs / 1000}s`}, secret ${endpoint.verify.secretEnv}) → ${pinned(endpoint.command)} as ${endpoint.runAs}`,
-  );
+      `${endpoint.verify.windowMs === undefined ? '' : `, ±${endpoint.verify.windowMs / 1000}s`}, secret ${endpoint.verify.secretEnv}) → ${target}`
+    );
+  });
   const workflows = [...module.workflows.values()].map(
     (workflow) =>
       `workflows: ${workflow.name}@${workflow.version} on ${workflow.flows ? `the changes of ${workflow.flows.resource} (its flows)` : `${workflow.start.name}@${workflow.start.version}`}` +

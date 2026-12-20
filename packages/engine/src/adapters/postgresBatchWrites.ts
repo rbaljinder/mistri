@@ -40,20 +40,87 @@ export function returningColumns(meta: readonly { readonly name: string }[]): st
   return meta.length ? meta.map((c) => POSTGRES_STYLE.quote(c.name)).join(', ') : '*';
 }
 
+function tryUnnestInsert(
+  found: Located,
+  columns: readonly string[],
+  types: Record<string, string>,
+  returning: string,
+  chunk: readonly InsertPlan[],
+): { text: string; params: unknown[] } | undefined {
+  if (chunk.length < 2 || !columns.length) return undefined;
+  for (const col of columns) {
+    if (!UNNEST_TYPE.test(types[col] ?? '')) return undefined;
+  }
+  const params: unknown[] = [];
+  const unnestArgs: string[] = [];
+  const aliases: string[] = [];
+  const selectCols: string[] = [];
+  for (let i = 0; i < columns.length; i++) {
+    const col = columns[i]!;
+    const type = types[col]!;
+    params.push(chunk.map((plan) => plan.applied[col] ?? null));
+    const alias = POSTGRES_STYLE.quote(`c${i}`);
+    unnestArgs.push(`pg_catalog.unnest($${params.length}::${type}[])`);
+    aliases.push(alias);
+    selectCols.push(`mistri_v.${alias}`);
+  }
+  const text =
+    `INSERT INTO ${qualified(found)} (${columns.map((c) => POSTGRES_STYLE.quote(c)).join(', ')})` +
+    ` SELECT ${selectCols.join(', ')} FROM ROWS FROM(${unnestArgs.join(', ')}) AS mistri_v(${aliases.join(', ')})` +
+    ` RETURNING ${returning}`;
+  return { text, params };
+}
+
 /**
- * Rows added inside a transaction, each as the adapter's single insert adds one: one multi-row
- * `INSERT … RETURNING` for each run of rows naming the same columns, its rows matched back to the
- * requests that wrote them (batchedRows).
+ * Rows added inside a transaction, each as the adapter's single insert adds one: uses a single
+ * `INSERT … SELECT FROM ROWS FROM(unnest(…)) RETURNING` when all columns are bindable PG scalar
+ * arrays (1 round-trip up to 5,000 rows, O(columns) parameters, constant SQL text), falling back
+ * to multi-row `INSERT … VALUES … RETURNING` for exotic types or mixed column subsets.
  */
 export async function insertPlanned(plans: readonly InsertPlan[], write: PgQuery, scoped = false): Promise<InsertResult[]> {
   sameTable(plans.map((plan) => `${plan.found.schema}.${plan.found.name}`));
   const found = plans[0]!.found;
   const meta = plans[0]!.meta;
   const pk = meta.filter((c) => c.is_pk).map((c) => c.name);
+  const types = Object.fromEntries(meta.map((column) => [column.name, column.type]));
   const returning = returningColumns(meta);
   const results: InsertResult[] = [];
+  const pushReturned = (chunk: readonly InsertPlan[], rows: Array<Record<string, unknown>>, sql: { text: string; params: unknown[] }) => {
+    batchedRows(
+      chunk.map((plan) => plan.applied),
+      rows,
+    ).forEach((stored, index) => {
+      /* A scope re-reads each stored row by its key, as the single insert's does (postgres.ts insertNow): a key that
+         comes back as no text or number (a bytea's label) proves nothing, and is refused before it stands in. */
+      if (
+        scoped &&
+        pk.some(
+          (column) => !(typeof stored[column] === 'string' || (typeof stored[column] === 'number' && Number.isFinite(stored[column]))),
+        )
+      )
+        throw new Refusal('The stored key cannot be checked in this row scope.');
+      const row = toJsonSafe(stored) as Record<string, unknown>;
+      const key: Record<string, string | number> = {};
+      for (const c of pk) key[c] = row[c] as string | number;
+      results.push({ key, row, applied: chunk[index]!.applied, sql });
+    });
+  };
   for (const run of runsOfColumns(plans)) {
     const columns = Object.keys(run[0]!.applied);
+    if (columns.length && run.length >= 2) {
+      let usedUnnest = true;
+      for (let start = 0; start < run.length; start += 5000) {
+        const slice = run.slice(start, start + 5000);
+        const unnest = tryUnnestInsert(found, columns, types, returning, slice);
+        if (!unnest) {
+          usedUnnest = false;
+          break;
+        }
+        const result = await write.query(unnest.text, unnest.params);
+        pushReturned(slice, result.rows as Array<Record<string, unknown>>, unnest);
+      }
+      if (usedUnnest) continue;
+    }
     /* DEFAULT VALUES is one row; rows that name no column are added one statement each. */
     for (const chunk of columns.length ? chunked(run, () => columns.length) : run.map((plan) => [plan])) {
       const params = chunk.flatMap((plan) => Object.values(plan.applied));
@@ -66,24 +133,7 @@ export async function insertPlanned(plans: readonly InsertPlan[], write: PgQuery
           : ' DEFAULT VALUES') +
         ` RETURNING ${returning}`;
       const result = await write.query(text, params);
-      batchedRows(
-        chunk.map((plan) => plan.applied),
-        result.rows as Array<Record<string, unknown>>,
-      ).forEach((stored, index) => {
-        /* A scope re-reads each stored row by its key, as the single insert's does (postgres.ts insertNow): a key that
-           comes back as no text or number (a bytea's label) proves nothing, and is refused before it stands in. */
-        if (
-          scoped &&
-          pk.some(
-            (column) => !(typeof stored[column] === 'string' || (typeof stored[column] === 'number' && Number.isFinite(stored[column]))),
-          )
-        )
-          throw new Refusal('The stored key cannot be checked in this row scope.');
-        const row = toJsonSafe(stored) as Record<string, unknown>;
-        const key: Record<string, string | number> = {};
-        for (const c of pk) key[c] = row[c] as string | number;
-        results.push({ key, row, applied: chunk[index]!.applied, sql: { text, params } });
-      });
+      pushReturned(chunk, result.rows as Array<Record<string, unknown>>, { text, params });
     }
   }
   return results;

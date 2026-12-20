@@ -670,7 +670,6 @@ export function apiCrossConnectionProblems(app: ApiSourcesView, where = 'api'): 
   for (const [resource, exposure] of Object.entries(app.api.resources)) {
     const from = connectionOf(resource);
     // Only the opened schema can establish whether a filter names the single primary key.
-    const sorts = new Set(exposure.sorts);
     for (const path of new Set([...exposure.fields, ...exposure.filters, ...exposure.sorts])) {
       const dot = path.indexOf('.');
       if (dot < 1) continue;
@@ -678,11 +677,11 @@ export function apiCrossConnectionProblems(app: ApiSourcesView, where = 'api'): 
       if (!reference) continue;
       const to = connectionOf(reference.to);
       if (from === undefined || to === undefined || to === from) continue;
-      const singleHopRead = exposure.stitch === true && !sorts.has(path) && path.indexOf('.', dot + 1) < 0;
+      const singleHopRead = exposure.stitch === true && path.indexOf('.', dot + 1) < 0;
       if (singleHopRead) continue;
       problems.push(
         `${where}.resources.${resource}: "${path}" reaches "${reference.to}", on another connection; one App API request reads one connection [api-multi-source]. ` +
-          `Expose "${reference.to}" as a resource of its own, opt into stitch: true for single-hop read projections, or drop the path.`,
+          `Expose "${reference.to}" as a resource of its own, opt into stitch: true for bounded single-hop cross-source reads, or drop the path.`,
       );
     }
   }

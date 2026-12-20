@@ -591,10 +591,10 @@ export function defineCommand<
   if (value.support === 'refuse' && value.realm === 'platform') {
     fail('A platform-realm command is already refused while its account is inside a dealer, so it takes no support option.');
   }
-  // The platform realm's commands run from its signed-in context only and
-  // emit no events: an event batch is a tenant's, read by that tenant's consumers.
-  if (value.realm === 'platform' && (value.public === true || Object.hasOwn(value, 'events'))) {
-    fail('A platform command is neither public nor event-emitting.');
+  // Platform-realm commands run from a signed-in platform context only (never public);
+  // they may emit domain events scoped to the platform realm (e.g. for experiment conversions).
+  if (value.realm === 'platform' && value.public === true) {
+    fail('A platform command cannot be public.');
   }
   if (Object.hasOwn(value, 'tenant') && value.realm !== 'platform')
     fail(

@@ -117,6 +117,7 @@ export function tenantJobDeployment(
   }
   const pinned = pinJobs(module, options.commands);
   for (const endpoint of pinned.inbound.values()) {
+    if (!endpoint.command) continue;
     const runs = Object.hasOwn(options.commands, endpoint.command.id) ? options.commands[endpoint.command.id] : undefined;
     if (!runs)
       refuse(`inbound endpoint "${endpoint.name}" runs command "${endpoint.command.id}", which the commands module does not register.`);
@@ -133,13 +134,14 @@ export function tenantJobDeployment(
   }
   if (!pinned.jobs.size && !pinned.workflows.size && !pinned.mail && !pinned.integrations && pinned.inbound.size) {
     const store = jobStorePolicy(pinned, owner.appId, options.maxWriters);
+    const anchorCmd = [...pinned.inbound.values()].find((ep) => ep.command)?.command?.id ?? Object.keys(options.commands)[0] ?? '';
     return Object.freeze({
       appId: owner.appId,
       sourceId: owner.source.id,
       events: Object.freeze({ appId: owner.appId, storeId: owner.storeId, sourceId: owner.source.id }),
       destinations: Object.freeze([]),
       workflowDestinations: Object.freeze([]),
-      anchor: [...pinned.inbound.values()][0]!.command.id,
+      anchor: anchorCmd,
       store,
       attemptTimeoutMs: defaultAttemptTimeoutMs(store.leaseMs),
     });
@@ -388,7 +390,10 @@ function tenantJobProblems(
   }
   // An inbound delivery acts for one tenant: its principal holds tenant service roles alone.
   for (const endpoint of module.inbound.values()) {
-    if (module.principals.get(endpoint.runAs)!.some((role) => !Object.hasOwn(roles, role) || roles[role].realm === 'platform')) {
+    if (
+      endpoint.runAs &&
+      module.principals.get(endpoint.runAs)!.some((role) => !Object.hasOwn(roles, role) || roles[role].realm === 'platform')
+    ) {
       problems.push(
         `principal "${endpoint.runAs}" runs inbound endpoint "${endpoint.name}", which acts for one tenant, so every role it holds must be a tenant-realm role.`,
       );
@@ -398,7 +403,7 @@ function tenantJobProblems(
         `inbound endpoint "${endpoint.name}" shares its name with an integration webhook; each endpoint under /api/inbound/ must have a distinct name.`,
       );
     }
-    if (endpoint.files !== undefined) {
+    if (endpoint.files !== undefined && endpoint.command) {
       const command = registry[endpoint.command.id];
       if (!app.resources?.[endpoint.files]?.file)
         problems.push(
@@ -463,6 +468,7 @@ export function assertTenantJobs(
     }
   }
   for (const endpoint of module.inbound.values()) {
+    if (!endpoint.command || !endpoint.runAs) continue;
     try {
       authorizer.authorize(endpoint.command.id, serviceActor(app.id, endpoint.runAs, module.principals.get(endpoint.runAs)!));
     } catch {
@@ -927,6 +933,7 @@ export function bindTenantJobs(options: TenantJobsOptions) {
   }
   /* Each defineInbound endpoint is a delivery part of its own: its service principal and its one tenant command. */
   for (const endpoint of module.inbound.values()) {
+    if (!endpoint.command || !endpoint.runAs) continue;
     const roles = module.principals.get(endpoint.runAs)!,
       access = resolveAppAccess(app, ownership.schema, [...roles]);
     mailParts.set(
@@ -1172,6 +1179,7 @@ async function buildTenantInbound(
     now?: () => number;
     warn?: (message: string) => void;
   }>,
+  workflowOperator?: import('../workflows/workflowOperator.js').WorkflowOperator,
 ): Promise<{ readonly host: InboundHost; readonly close: () => Promise<void> }> {
   const environment = options.environment ?? process.env;
   const missing = inboundSecretProblems(jobs.module, environment);
@@ -1192,6 +1200,20 @@ async function buildTenantInbound(
       deliveries: store,
       ...(options.now ? { now: options.now } : {}),
       ...(options.warn ? { warn: options.warn } : {}),
+      ...(workflowOperator?.start && workflowOperator?.signal
+        ? {
+            workflows: {
+              start: async (req) => {
+                const wf = jobs.module.workflows.get(req.workflow);
+                if (!wf) throw new Error(`Unknown workflow "${req.workflow}".`);
+                await workflowOperator.start!({ ...req, version: wf.version });
+              },
+              signal: async (req) => {
+                await workflowOperator.signal!(req);
+              },
+            },
+          }
+        : {}),
       bind: async ({ endpoint, tenant }) => {
         try {
           return await jobs.deliver(`inbound:${endpoint}`, tenant);
@@ -1320,9 +1342,6 @@ export async function openTenantJobHost(
       const { serveDecisions } = await import('../decide/decisionServing.js');
       serveDecisions(enrollment, jobs.app.id, jobs.module.decisions.values(), decide.store);
     }
-    if (jobs.module.inbound.size) {
-      inbound = await buildTenantInbound(jobs, options);
-    }
     const host = await openJobHost({
       ...(decide ? { decide } : {}),
       module: jobs.module,
@@ -1346,6 +1365,9 @@ export async function openTenantJobHost(
       ...(options.manual !== undefined ? { manual: options.manual } : {}),
       ...(options.wakeInProcess === false ? { wakeInProcess: false as const } : {}),
     });
+    if (jobs.module.inbound.size) {
+      inbound = await buildTenantInbound(jobs, options, host.workflows);
+    }
     let stopped: Promise<void> | undefined;
     return Object.freeze({
       ...host,

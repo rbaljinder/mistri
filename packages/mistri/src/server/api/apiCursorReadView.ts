@@ -5,6 +5,7 @@ import { isProxy, isUint8Array } from 'node:util/types';
 import { snapshot } from '@mistriwork/engine/adapters/commands/canonicalJson.js';
 import type { AppDef } from '../../shared/appModel.js';
 import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
+import { resolvePath } from '@mistriwork/engine/shared/view.js';
 import { captureTenantData } from '@mistriwork/engine/server/evidence.js';
 import { checkApiReadCatalog } from './apiReadCatalog.js';
 import { planApiReadRequest, planApiViewReadRequest } from './apiReadRequest.js';
@@ -315,13 +316,13 @@ export function createApiCursorReadView(
           ? planApiViewReadRequest(capturedApp, capturedSchema, raw.operationId, raw.query, policy, new Date(instant), catalog, chosen)
           : planApiReadRequest(capturedApp, capturedSchema, raw.operationId, raw.query, policy, catalog, new Date(instant), chosen);
       const table = capturedSchema.tables.find((table) => table.id === operation.resource)!;
-      const dialect = apiDialectOf(capturedSchema, table.id);
       for (const order of plan.order) {
-        const column = table.columns.find((column) => column.name === order.column)!;
+        const resolved = resolvePath(capturedSchema, table.id, order.column);
+        const colDialect = apiDialectOf(capturedSchema, resolved.table.id);
         // Text is ordered and compared by bytes on both sides (apiReadView,
         // apiReadBoundary). Dates stay refused: their wire form is not the
         // stored value on every engine, so the boundary could not be exact.
-        if (!['integer', 'number', 'boolean', 'text'].includes(apiValueCodec(column, dialect, integers).kind)) return refuse();
+        if (!['integer', 'number', 'boolean', 'text'].includes(apiValueCodec(resolved.column, colDialect, integers).kind)) return refuse();
       }
       const baselinePlan = plan.unverifiedCursor === undefined ? plan : Object.freeze({ ...plan, unverifiedCursor: undefined });
       baseline = buildCheckedReadView(capturedSchema, baselinePlan, policy);

@@ -610,10 +610,13 @@ export class MysqlAdapter implements Adapter {
         request,
         MYSQL_STYLE,
         (sql, params) =>
-          this.pools.withReader(async (client) => {
-            const res = await client.query(sql, params);
-            return { columns: res.fields.map((f) => f.name), rows: res.rows };
-          }),
+          this.pools.withReader(
+            async (client) => {
+              const res = await client.query(sql, params);
+              return { columns: res.fields.map((f) => f.name), rows: res.rows };
+            },
+            { allowReplica: true },
+          ),
         mysqlRowSafe,
       ),
     );
@@ -627,10 +630,13 @@ export class MysqlAdapter implements Adapter {
         request,
         MYSQL_STYLE,
         (sql, params) =>
-          this.pools.withReader(async (client) => {
-            const res = await client.query(sql, params);
-            return { columns: res.fields.map((f) => f.name), rows: res.rows };
-          }),
+          this.pools.withReader(
+            async (client) => {
+              const res = await client.query(sql, params);
+              return { columns: res.fields.map((f) => f.name), rows: res.rows };
+            },
+            { allowReplica: true },
+          ),
         mysqlRowSafe,
       ),
     );
@@ -644,10 +650,13 @@ export class MysqlAdapter implements Adapter {
       MYSQL_STYLE,
       (sql, params) =>
         this.watched(
-          this.pools.withReader(async (client) => {
-            const res = await client.query(sql, params);
-            return { columns: res.fields.map((f) => f.name), rows: res.rows };
-          }),
+          this.pools.withReader(
+            async (client) => {
+              const res = await client.query(sql, params);
+              return { columns: res.fields.map((f) => f.name), rows: res.rows };
+            },
+            { allowReplica: true },
+          ),
         ),
       mysqlRowSafe,
     );

@@ -276,9 +276,119 @@ export async function runMysqlInsertMany(
 ): Promise<InsertResult[]> {
   if (!requests.length) return [];
   sameTable(requests.map((r) => r.table));
+  if (requests.length >= 2) {
+    const batched = await tryMysqlBatchInsert(host, requests, write);
+    if (batched) return batched;
+  }
   const results: InsertResult[] = [];
   for (const request of requests) {
     results.push(await runMysqlInsert(host, request, write));
+  }
+  return results;
+}
+
+async function tryMysqlBatchInsert(
+  host: MysqlWriteHost,
+  requests: readonly InsertRequest[],
+  write: MysqlQuery,
+): Promise<InsertResult[] | undefined> {
+  const firstCols = Object.keys(requests[0]?.values ?? {});
+  if (!firstCols.length) return undefined;
+  for (let i = 1; i < requests.length; i++) {
+    const keys = Object.keys(requests[i]?.values ?? {});
+    if (keys.length !== firstCols.length) return undefined;
+    for (let j = 0; j < firstCols.length; j++) {
+      if (keys[j] !== firstCols[j]) return undefined;
+    }
+  }
+
+  const found = await host.assertTable(requests[0]!.table, write);
+  const id = `${found.schema}.${found.name}`;
+  if (found.isView) throw new Refusal(`${id} is a view and cannot accept inserts.`);
+  const meta = await host.columnsOf(found.schema, found.name, write);
+  const pk = meta.filter((c) => c.is_pk).map((c) => c.column_name);
+  const colMeta = firstCols.map((column) => {
+    const declared = meta.find((c) => c.column_name === column);
+    if (!declared) throw new Refusal(`${id} has no column called "${column}".`);
+    if (/\bgenerated\b/i.test(declared.extra)) throw new Refusal(`"${column}" is a generated column and cannot be inserted.`);
+    return declared;
+  });
+
+  // On MySQL 8 without RETURNING, only batch when all PK columns are explicitly provided
+  // (or the table has no PK) so row keys are deterministic regardless of auto_increment_increment.
+  const hasExplicitPk = pk.every((col) => firstCols.includes(col));
+  if (!host.supportsReturning && !hasExplicitPk) return undefined;
+
+  const prepared = requests.map((req) => {
+    const applied: Record<string, string | number | boolean | null> = {};
+    const values: unknown[] = [];
+    for (let j = 0; j < firstCols.length; j++) {
+      const col = firstCols[j]!;
+      const declared = colMeta[j]!;
+      const colType = declared.column_type || declared.data_type || '';
+      const coerced = coerceForColumn(colType, req.values[col]);
+      if (coerced === null && declared.is_nullable.toUpperCase() === 'NO') {
+        throw new Refusal(`"${col}" is NOT NULL and cannot be emptied.`);
+      }
+      applied[col] = coerced;
+      values.push(normalizeMysqlParam(colType, coerced));
+    }
+    return { applied, values };
+  });
+
+  const quotedCols = firstCols.map((c) => MYSQL_STYLE.quote(c)).join(', ');
+  const rowPlaceholder = `(${firstCols.map(() => '?').join(', ')})`;
+  const chunkSize = Math.max(1, Math.min(500, Math.floor(60_000 / firstCols.length)));
+  const returningClause = host.supportsReturning ? ' RETURNING *' : '';
+  const results: InsertResult[] = [];
+
+  for (let start = 0; start < prepared.length; start += chunkSize) {
+    const slice = prepared.slice(start, start + chunkSize);
+    const params: unknown[] = [];
+    const valueTuples: string[] = [];
+    for (const item of slice) {
+      valueTuples.push(rowPlaceholder);
+      params.push(...item.values);
+    }
+    const text = `INSERT INTO ${qualifiedMysql(found)} (${quotedCols}) VALUES ${valueTuples.join(', ')}${returningClause}`;
+    const res = await write.query(text, params);
+
+    if (host.supportsReturning && res.rows.length === slice.length) {
+      for (let i = 0; i < slice.length; i++) {
+        const row = mysqlRowSafe(res.rows[i]!);
+        results.push({ key: keyFromRow(pk, row), row, applied: slice[i]!.applied, sql: { text, params } });
+      }
+      continue;
+    }
+
+    // Read back inserted rows by explicit primary keys in a single batch query when single-column PK.
+    const rowByKey = new Map<string, Record<string, unknown>>();
+    if (pk.length === 1) {
+      const pkCol = pk[0]!;
+      const pkVals = slice.map((s) => s.applied[pkCol]).filter((v) => v !== null && v !== undefined);
+      if (pkVals.length === slice.length) {
+        const readRes = await write.query(
+          `SELECT * FROM ${qualifiedMysql(found)} WHERE ${MYSQL_STYLE.quote(pkCol)} IN (${pkVals.map(() => '?').join(', ')})`,
+          pkVals,
+        );
+        for (const r of readRes.rows) {
+          const safe = mysqlRowSafe(r);
+          rowByKey.set(String(safe[pkCol]), safe);
+        }
+      }
+    }
+
+    for (const item of slice) {
+      const key = keyFromRow(pk, item.applied);
+      const row =
+        pk.length === 1
+          ? rowByKey.get(String(item.applied[pk[0]!]))
+          : pk.length > 1
+            ? await readRowByKey(write, found, pk, key)
+            : undefined;
+      if (row) Object.assign(key, keyFromRow(pk, row));
+      results.push({ key, ...(row ? { row } : {}), applied: item.applied, sql: { text, params } });
+    }
   }
   return results;
 }

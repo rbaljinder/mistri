@@ -337,6 +337,11 @@ export function createTenantWebhookHandler(
           return true;
         }
         const endpointId = parsedUrl.searchParams.get('endpointId') || undefined;
+        const statusFilter = parsedUrl.searchParams.get('status') || undefined;
+        if (statusFilter !== undefined && statusFilter !== 'failed' && statusFilter !== 'delivered') {
+          sendJson(res, 400, { error: 'Query parameter "status" must be "failed" or "delivered".', code: 'invalid_request' });
+          return true;
+        }
         const limitRaw = parsedUrl.searchParams.get('limit');
         let limit: number | undefined;
         if (limitRaw !== null && limitRaw !== '') {
@@ -347,8 +352,51 @@ export function createTenantWebhookHandler(
           }
           limit = parsedLimit;
         }
-        const deliveries = await options.registry.listDeliveries(tenantId, endpointId, limit);
+        const rawDeliveries = await options.registry.listDeliveries(tenantId, endpointId, statusFilter ? 500 : limit);
+        const deliveries = statusFilter ? rawDeliveries.filter((d) => d.status === statusFilter).slice(0, limit ?? 50) : rawDeliveries;
         sendJson(res, 200, { deliveries });
+        return true;
+      }
+
+      if (subpath === '/deliveries/redrive') {
+        if (method !== 'POST') {
+          sendJson(res, 405, { error: 'Method not allowed.', code: 'method_not_allowed' }, { allow: 'POST' });
+          return true;
+        }
+        const body = await readJsonBody(req, maxBodyBytes, true);
+        const endpointId =
+          body.endpointId === undefined
+            ? undefined
+            : typeof body.endpointId === 'string' && body.endpointId.trim()
+              ? body.endpointId.trim()
+              : null;
+        if (endpointId === null) {
+          sendJson(res, 400, { error: 'Field "endpointId" must be a non-empty string.', code: 'invalid_request' });
+          return true;
+        }
+        const rawLimit = body.limit === undefined ? 25 : body.limit;
+        if (typeof rawLimit !== 'number' || !Number.isSafeInteger(rawLimit) || rawLimit < 1 || rawLimit > 100) {
+          sendJson(res, 400, { error: 'Field "limit" must be an integer between 1 and 100.', code: 'invalid_request' });
+          return true;
+        }
+        const failed = (await options.registry.listDeliveries(tenantId, endpointId, 500))
+          .filter((d) => d.status === 'failed')
+          .slice(0, rawLimit);
+        const replayed: TenantWebhookDelivery[] = [];
+        let succeeded = 0;
+        let stillFailed = 0;
+        for (const item of failed) {
+          const result = await options.registry.replayDelivery(tenantId, item.id);
+          replayed.push(result);
+          if (result.status === 'delivered') succeeded += 1;
+          else stillFailed += 1;
+        }
+        sendJson(res, 200, {
+          attempted: replayed.length,
+          succeeded,
+          failed: stillFailed,
+          deliveries: replayed,
+        });
         return true;
       }
 

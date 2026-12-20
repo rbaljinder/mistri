@@ -1,6 +1,7 @@
 /** Typed keyset boundary data; not cursor authentication or a SQL executor. */
 import { snapshot } from '@mistriwork/engine/adapters/commands/canonicalJson.js';
 import { declaredOrder, type DatabaseSchema, type Order } from '@mistriwork/engine/shared/schema.js';
+import { resolvePath } from '@mistriwork/engine/shared/view.js';
 import type { checkApiReadCatalog } from './apiReadCatalog.js';
 import { resolveApiListOrder } from './apiListOrder.js';
 import { createApiReadRowCodec } from './apiReadRowCodec.js';
@@ -28,7 +29,7 @@ export function createApiReadBoundaryCodec(
   const table = schema.tables.find((table) => table.id === operation.resource);
   if (!table || operation.kind === 'item') throw new TypeError('API boundary requires an exposed list table.');
   const captured = snapshot(givenOrder, 16384).value as unknown as Order[];
-  const { order } = resolveApiListOrder(table, operation, [], captured);
+  const { order } = resolveApiListOrder(table, operation, [], captured, schema);
   if (order.length !== captured.length) throw new TypeError('API boundary order must already include the complete primary key.');
   const fields = order.map((item) => item.column);
   const row = createApiReadRowCodec({ ...operation, fields }, schema, options);
@@ -39,22 +40,27 @@ export function createApiReadBoundaryCodec(
     encodedByThis.add(out);
     return out;
   };
+  const resolvedColumn = (field: string) => {
+    const resolved = resolvePath(schema, table.id, field);
+    return { column: resolved.column, tableId: resolved.table.id, stitched: resolved.hops.some((hop) => hop.stitched) };
+  };
   const text = new Set(
-    fields.filter(
-      (field) =>
-        apiValueCodec(
-          table.columns.find((column) => column.name === field)!,
-          apiDialectOf(schema, table.id),
-          options.integers,
-        ).kind === 'text',
-    ),
+    fields.filter((field) => {
+      const { column, tableId } = resolvedColumn(field);
+      return apiValueCodec(column, apiDialectOf(schema, tableId), options.integers).kind === 'text';
+    }),
   );
   // A vocabulary orders as declared (apiReadView): past a value are the values after it, named.
-  // A nullable sort runs its nulls last in either direction (apiReadView).
-  const nullable = new Set(fields.filter((field) => table.columns.find((column) => column.name === field)!.nullable !== false));
+  // A nullable sort runs its nulls last in either direction (apiReadView); a stitched join may also be null.
+  const nullable = new Set(
+    fields.filter((field) => {
+      const { column, stitched } = resolvedColumn(field);
+      return stitched || column.nullable !== false;
+    }),
+  );
   const declared = new Map(
     fields.flatMap((field) => {
-      const values = declaredOrder(table.columns.find((column) => column.name === field));
+      const values = declaredOrder(resolvedColumn(field).column);
       return values ? [[field, values] as const] : [];
     }),
   );

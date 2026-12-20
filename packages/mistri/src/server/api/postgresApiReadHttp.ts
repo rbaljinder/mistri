@@ -33,6 +33,7 @@ import {
 } from './apiHttpAdmission.js';
 import type { ApiPublicSpec } from './apiPublicSpec.js';
 import { formatApiReadExport, parseApiReadExportFormat } from './apiReadExportFormat.js';
+import { streamApiEvents } from './apiEventStream.js';
 
 /** Matches `apiScopeMint.ts` `API_SCOPE_BODY_BYTES` without pulling the minting runtime into hot read paths. */
 const API_SCOPE_BODY_BYTES = 4096;
@@ -487,16 +488,50 @@ export function createApiReadHandoffHttp<Owner extends HandoffReadOwner>(
             if (!written && !signal.aborted) respond(res, 503, 'temporarily_unavailable');
             return true;
           }
-          const metadata = route.operationId === '$events' || route.operationId === '$asyncapi' || route.operationId === '$whoami';
+          const metadata =
+            route.operationId === '$events' ||
+            route.operationId === '$events:stream' ||
+            route.operationId === '$asyncapi' ||
+            route.operationId === '$whoami';
           if (
             metadata &&
-            !(route.operationId === '$events'
+            !(route.operationId === '$events' || route.operationId === '$events:stream'
               ? active.readEvents
               : route.operationId === '$asyncapi'
                 ? active.readAsyncApi
                 : active.readWhoami)
           ) {
             respond(res, 404, 'not_found');
+            return true;
+          }
+          if (route.operationId === '$events:stream') {
+            await streamApiEvents(req, res, {
+              rawQuery: route.rawQuery,
+              signal,
+              readPage: async (feedQuery, sig) => {
+                let captured: { status: number; body: string } | undefined;
+                await active.readEvents!(
+                  credential,
+                  feedQuery,
+                  (response) => {
+                    captured = { status: response.status, body: response.body };
+                  },
+                  sig,
+                );
+                if (!captured) throw new ApiReadFailure('temporarily_unavailable');
+                return captured;
+              },
+              onNonOk: (page) => {
+                written = true;
+                if (res.destroyed || res.writableEnded) return;
+                res.writeHead(page.status, {
+                  'content-type': 'application/json; charset=utf-8',
+                  'content-length': Buffer.byteLength(page.body, 'utf8'),
+                });
+                res.end(page.body);
+              },
+            });
+            written = true;
             return true;
           }
           await (isSpec

@@ -599,7 +599,7 @@ async function appStoreSteps(
     });
   if (jobs && registryOf) {
     /* The jobs' stores sit beside the commands they run, as a start derives them (jobLoader.ts). */
-    const inbound = new Set([...jobs.inbound.values()].map((endpoint) => endpoint.command.id));
+    const inbound = new Set([...jobs.inbound.values()].flatMap((endpoint) => (endpoint.command ? [endpoint.command.id] : [])));
     const anchor =
       Object.entries(registryOf).find(([id, command]) => command.integrations || getCommandEffects(command) || inbound.has(id))?.[1] ??
       commands[0];

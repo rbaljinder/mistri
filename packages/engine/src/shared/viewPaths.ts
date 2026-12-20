@@ -188,6 +188,11 @@ export interface ViewDef {
    */
   covered?: Record<string, CoverPath>;
   /**
+   * Opt-in cross-source stitched API execution bounds (set only by checked API
+   * read views for resources declaring `stitch: true`, never by raw requests).
+   */
+  stitched?: { allowFilters?: boolean; allowSort?: boolean; maxFanout?: number };
+  /**
    * The App's declared references (soft keys) the view may walk, as edges of
    * the catalog it is compiled against (declaredReferences.ts). Attached by
    * the App's resource layer, where a catalog that is the database's own

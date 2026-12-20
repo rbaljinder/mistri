@@ -212,7 +212,11 @@ export function renderApiAsyncApi(
         name: message,
         title: name,
         contentType: 'application/json',
-        summary: `Runs "${endpoint.command.id}" as "${endpoint.runAs}" once its signature verifies.`,
+        summary: endpoint.command
+          ? `Runs "${endpoint.command.id}" as "${endpoint.runAs}" once its signature verifies.`
+          : endpoint.workflow
+            ? `Starts workflow "${endpoint.workflow}" once its signature verifies.`
+            : `Signals "${endpoint.signal?.event}" on workflow "${endpoint.signal?.workflow}" once its signature verifies.`,
         headers: {
           type: 'object',
           required: [endpoint.verify.signatureHeader, endpoint.verify.timestampHeader],

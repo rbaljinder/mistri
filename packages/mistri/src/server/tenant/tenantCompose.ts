@@ -28,11 +28,13 @@ import { mentionsMe } from '../../shared/appMe.js';
 
 /** Matches `COUNT_WINDOW` in engine/server/resourceReadOperations.ts: batches above this run in sequential waves when `countEach` is unavailable. */
 const SINGLE_WAVE_COUNT_MAX = 4;
+/** Matches `COUNTS_BATCH_MAX` when adapter provides single-statement `countEach` (`UNION ALL`). */
+const SINGLE_WAVE_COUNT_EACH_MAX = 24;
 /** Matches `ESTIMATE_ABOVE` in engine/server/resourceReadOperations.ts: unfiltered counts on tables at or above this run an estimate wave first. */
 const LARGE_TABLE_ESTIMATE_ABOVE = 100_000;
 
 /** Whether one read finishes in a single SQL wave and is therefore safe to precede with `lastWave()`. */
-function isSingleWaveRead(path: string, body?: Record<string, unknown>, schema?: DatabaseSchema): boolean {
+function isSingleWaveRead(path: string, body?: Record<string, unknown>, schema?: DatabaseSchema, hasCountEach = false): boolean {
   const saysMe = (texts: readonly unknown[]) =>
     schema ? textsMentionMe(texts, schema) : texts.some((value) => typeof value === 'string' && mentionsMe(value));
   if (path === '/api/run') return !saysMe([body?.q]);
@@ -43,7 +45,8 @@ function isSingleWaveRead(path: string, body?: Record<string, unknown>, schema?:
   if (path === '/api/counts') {
     if (body?.views) return false;
     const items = body?.items;
-    if (!Array.isArray(items) || items.length > SINGLE_WAVE_COUNT_MAX) return false;
+    const maxItems = hasCountEach ? SINGLE_WAVE_COUNT_EACH_MAX : SINGLE_WAVE_COUNT_MAX;
+    if (!Array.isArray(items) || items.length > maxItems) return false;
     if (saysMe(items)) return false;
     if (
       schema &&
@@ -114,6 +117,7 @@ export async function composeTenantRecordPage(options: {
   app: { resources?: unknown } | null | undefined;
   ask: (path: string, body: Record<string, unknown>) => Promise<{ status: number; body: unknown }>;
   lastWave?: () => void;
+  hasCountEach?: boolean;
 }): Promise<{
   planned: true;
   page: unknown;
@@ -151,7 +155,7 @@ export async function composeTenantRecordPage(options: {
     ...reads.filter((asked) => asked.path !== '/api/record-history'),
   ];
   const answered: ComposedRead[] = [];
-  if (ordered.every((asked) => isSingleWaveRead(asked.path, asked.body, schema))) {
+  if (ordered.every((asked) => isSingleWaveRead(asked.path, asked.body, schema, Boolean(options.hasCountEach)))) {
     options.lastWave?.();
   }
   await Promise.all(

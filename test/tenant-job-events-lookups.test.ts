@@ -525,9 +525,9 @@ describe("what a tenant job's command may declare, and what a platform job's may
     refusedWith(/cycle/, loop, commands);
   });
 
-  test('a platform job runs outside any tenant, so a command that looks up is refused in words', () => {
-    // A platform command that declares events never gets this far: defineCommand refuses it ("neither public nor event-emitting").
-    assert.throws(() => platformJobs({ events }), /neither public nor event-emitting/);
+  test('a platform job runs outside any tenant, so a command that emits events or looks up is refused in words', () => {
+    const withEvents = platformJobs({ events });
+    refusedWith(/platform jobs run outside any tenant; events and lookups need one/, withEvents.module, withEvents.registry);
     const withLookup = platformJobs({ sources: { business: ['rate'] }, lookup: async () => ({}) });
     refusedWith(/platform jobs run outside any tenant; events and lookups need one/, withLookup.module, withLookup.registry);
   });
