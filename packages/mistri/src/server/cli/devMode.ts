@@ -242,6 +242,9 @@ export function prepareDev(argv: string[], env: NodeJS.ProcessEnv = process.env)
     if (args[i] === '--init-env') {
       initEnv = true;
       args.splice(i, 1);
+    } else if (args[i] === '--studio') {
+      env.MISTRI_DEV_STUDIO = '1';
+      args.splice(i, 1);
     }
   }
   let dir = '.';

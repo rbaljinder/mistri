@@ -868,6 +868,30 @@ export async function startServing(
           (await mail.handle(req, res, url)) || (inner ? inner.handle(req, res, url) : false),
       });
     }
+    if (
+      opts.dev &&
+      process.env.MISTRI_DEV_STUDIO === '1' &&
+      process.env.NODE_ENV !== 'production' &&
+      (opts.host === '127.0.0.1' || opts.host === 'localhost' || opts.host === '::1')
+    ) {
+      const { createDevStudio } = await import('../http/devStudio.js');
+      const primaryHost = serving.apps[0];
+      const studio = createDevStudio({
+        app: primaryHost?.app.app,
+        embedded: true,
+        targetOrigin: `http://${opts.host === '::1' ? '[::1]' : opts.host}:${opts.port}`,
+      });
+      const prevInbound = serving.inbound;
+      serving.inbound = Object.freeze({
+        handle: async (req: IncomingMessage, res: ServerResponse, url: URL) => {
+          if (url.pathname === '/__studio' || url.pathname === '/__studio/' || url.pathname.startsWith('/__studio/api/')) {
+            return studio.handle(req, res);
+          }
+          studio.tapHttpRequest(req, res);
+          return prevInbound ? prevInbound.handle(req, res, url) : false;
+        },
+      });
+    }
     const activeServer = createApp(serving);
     server = activeServer;
     /* Behavior analytics, when the config file binds a store (src/server/analytics/). One App per file;

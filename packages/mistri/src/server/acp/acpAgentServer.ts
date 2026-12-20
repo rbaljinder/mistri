@@ -12,8 +12,9 @@
  */
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import type { Readable } from 'node:stream';
 import { createJsonRpcPeer, JSON_RPC_ERRORS, JsonRpcError } from '@mistriwork/engine/server/jsonrpc.js';
 import type { AssistantModel, ModelMessage } from '../assistant/assistantModel.js';
@@ -51,11 +52,14 @@ export interface AcpPersistedSession {
   readonly mode: PermissionMode;
   readonly history: readonly ModelMessage[];
   readonly configValues?: Readonly<Record<string, string>>;
+  readonly parentSessionId?: string;
+  readonly forkedFromTurnIndex?: number;
 }
 
 export interface AcpSessionStore {
   loadSession(sessionId: string): Promise<AcpPersistedSession | undefined>;
   saveSession(session: AcpPersistedSession): Promise<void>;
+  listSessions?(): Promise<readonly AcpPersistedSession[]>;
   close?(): Promise<void>;
 }
 
@@ -119,10 +123,96 @@ interface ActiveSession {
   readonly broker: PermissionBroker;
   readonly history: ModelMessage[];
   readonly mcpServers: readonly Record<string, unknown>[];
+  readonly parentSessionId?: string;
+  readonly forkedFromTurnIndex?: number;
   mcpClients?: McpClient[];
   mcpTools?: readonly ToolDefinition[];
   mcpInitialized?: boolean;
   activeTurn?: AbortController;
+}
+
+/** Durable SQLite-backed ACP session store supporting restart survival, listing, and turn forking. */
+export function createSqliteMistriAcpSessionStore(dbPath = ':memory:'): AcpSessionStore {
+  const db = new DatabaseSync(dbPath);
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS mistri_acp_sessions (
+      id TEXT PRIMARY KEY,
+      cwd TEXT NOT NULL,
+      mode TEXT NOT NULL,
+      history_json TEXT NOT NULL,
+      config_json TEXT,
+      parent_session_id TEXT,
+      forked_from_turn_index INTEGER,
+      updated_at TEXT NOT NULL
+    );
+  `);
+  const loadStmt = db.prepare(`SELECT * FROM mistri_acp_sessions WHERE id = ?`);
+  const listStmt = db.prepare(`SELECT * FROM mistri_acp_sessions ORDER BY updated_at DESC`);
+  const saveStmt = db.prepare(`
+    INSERT INTO mistri_acp_sessions (id, cwd, mode, history_json, config_json, parent_session_id, forked_from_turn_index, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT (id) DO UPDATE SET
+      cwd = excluded.cwd,
+      mode = excluded.mode,
+      history_json = excluded.history_json,
+      config_json = excluded.config_json,
+      parent_session_id = excluded.parent_session_id,
+      forked_from_turn_index = excluded.forked_from_turn_index,
+      updated_at = excluded.updated_at
+  `);
+  const hydrate = (row: Record<string, unknown>): AcpPersistedSession => {
+    const mode = row.mode === 'plan' || row.mode === 'ask' || row.mode === 'auto' ? row.mode : 'ask';
+    let history: ModelMessage[] = [];
+    try {
+      const parsed = JSON.parse(String(row.history_json ?? '[]'));
+      if (Array.isArray(parsed)) history = parsed as ModelMessage[];
+    } catch {
+      history = [];
+    }
+    let configValues: Record<string, string> | undefined;
+    if (typeof row.config_json === 'string' && row.config_json) {
+      try {
+        const parsed = JSON.parse(row.config_json);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) configValues = parsed as Record<string, string>;
+      } catch {
+        configValues = undefined;
+      }
+    }
+    return {
+      id: String(row.id),
+      cwd: String(row.cwd || process.cwd()),
+      mode,
+      history,
+      ...(configValues ? { configValues } : {}),
+      ...(typeof row.parent_session_id === 'string' && row.parent_session_id ? { parentSessionId: row.parent_session_id } : {}),
+      ...(typeof row.forked_from_turn_index === 'number' ? { forkedFromTurnIndex: row.forked_from_turn_index } : {}),
+    };
+  };
+  return {
+    async loadSession(sessionId) {
+      const row = loadStmt.get(sessionId) as Record<string, unknown> | undefined;
+      return row ? hydrate(row) : undefined;
+    },
+    async saveSession(session) {
+      saveStmt.run(
+        session.id,
+        session.cwd,
+        session.mode,
+        JSON.stringify(session.history),
+        session.configValues ? JSON.stringify(session.configValues) : null,
+        session.parentSessionId ?? null,
+        session.forkedFromTurnIndex ?? null,
+        new Date().toISOString(),
+      );
+    },
+    async listSessions() {
+      const rows = listStmt.all() as Record<string, unknown>[];
+      return rows.map(hydrate);
+    },
+    async close() {
+      db.close();
+    },
+  };
 }
 
 function safeSessionFilename(sessionId: string): string {
@@ -142,7 +232,15 @@ async function loadPersistedSession(
       const mode = found.mode === 'plan' || found.mode === 'ask' || found.mode === 'auto' ? found.mode : 'ask';
       const history = Array.isArray(found.history) ? found.history : [];
       const cwd = typeof found.cwd === 'string' && found.cwd.trim() ? found.cwd : process.cwd();
-      return { id: sessionId, cwd, mode, history, configValues: found.configValues };
+      return {
+        id: sessionId,
+        cwd,
+        mode,
+        history,
+        configValues: found.configValues,
+        ...(found.parentSessionId ? { parentSessionId: found.parentSessionId } : {}),
+        ...(found.forkedFromTurnIndex !== undefined ? { forkedFromTurnIndex: found.forkedFromTurnIndex } : {}),
+      };
     } catch {
       return undefined;
     }
@@ -158,10 +256,52 @@ async function loadPersistedSession(
     const cwd = typeof parsed.cwd === 'string' && parsed.cwd.trim() ? parsed.cwd : process.cwd();
     const configValues =
       parsed.configValues && typeof parsed.configValues === 'object' ? (parsed.configValues as Record<string, string>) : undefined;
-    return { id: sessionId, cwd, mode, history, configValues };
+    return {
+      id: sessionId,
+      cwd,
+      mode,
+      history,
+      configValues,
+      ...(typeof parsed.parentSessionId === 'string' ? { parentSessionId: parsed.parentSessionId } : {}),
+      ...(typeof parsed.forkedFromTurnIndex === 'number' ? { forkedFromTurnIndex: parsed.forkedFromTurnIndex } : {}),
+    };
   } catch {
     return undefined;
   }
+}
+
+async function listPersistedSessions(store: AcpSessionStore | undefined, storeDir: string | undefined): Promise<PersistedSessionRecord[]> {
+  if (store?.listSessions) {
+    try {
+      return [...(await store.listSessions())];
+    } catch {
+      return [];
+    }
+  }
+  if (!storeDir || !existsSync(storeDir)) return [];
+  const out: PersistedSessionRecord[] = [];
+  for (const name of readdirSync(storeDir)) {
+    if (!name.endsWith('.json')) continue;
+    try {
+      const parsed = JSON.parse(readFileSync(join(storeDir, name), 'utf8')) as Partial<PersistedSessionRecord>;
+      if (!parsed || typeof parsed !== 'object' || typeof parsed.id !== 'string') continue;
+      const mode = parsed.mode === 'plan' || parsed.mode === 'ask' || parsed.mode === 'auto' ? parsed.mode : 'ask';
+      out.push({
+        id: parsed.id,
+        cwd: typeof parsed.cwd === 'string' && parsed.cwd.trim() ? parsed.cwd : process.cwd(),
+        mode,
+        history: Array.isArray(parsed.history) ? (parsed.history as ModelMessage[]) : [],
+        ...(parsed.configValues && typeof parsed.configValues === 'object'
+          ? { configValues: parsed.configValues as Record<string, string> }
+          : {}),
+        ...(typeof parsed.parentSessionId === 'string' ? { parentSessionId: parsed.parentSessionId } : {}),
+        ...(typeof parsed.forkedFromTurnIndex === 'number' ? { forkedFromTurnIndex: parsed.forkedFromTurnIndex } : {}),
+      });
+    } catch {
+      // Ignore corrupt session file
+    }
+  }
+  return out;
 }
 
 async function savePersistedSession(
@@ -175,6 +315,8 @@ async function savePersistedSession(
     mode: session.mode,
     history: session.history.slice(-MAX_SESSION_HISTORY),
     configValues: { ...session.configValues },
+    ...(session.parentSessionId ? { parentSessionId: session.parentSessionId } : {}),
+    ...(session.forkedFromTurnIndex !== undefined ? { forkedFromTurnIndex: session.forkedFromTurnIndex } : {}),
   };
   if (store) {
     try {
@@ -375,6 +517,8 @@ export function createMistriAcpAgentSession(options: MistriAcpAgentSessionOption
       broker: createSessionBroker(id, () => session.activeTurn?.signal, mode),
       history: restored ? [...restored.history] : [],
       mcpServers,
+      ...(restored?.parentSessionId ? { parentSessionId: restored.parentSessionId } : {}),
+      ...(restored?.forkedFromTurnIndex !== undefined ? { forkedFromTurnIndex: restored.forkedFromTurnIndex } : {}),
     };
     return session;
   };
@@ -469,6 +613,9 @@ export function createMistriAcpAgentSession(options: MistriAcpAgentSessionOption
             agentInfo,
             agentCapabilities: {
               loadSession: true,
+              sessionList: true,
+              sessionResume: true,
+              sessionFork: true,
               promptCapabilities: { image: false, audio: false, embeddedContext: true },
               mcpCapabilities: { http: true, sse: false },
             },
@@ -478,6 +625,157 @@ export function createMistriAcpAgentSession(options: MistriAcpAgentSessionOption
 
         case 'authenticate':
           return {};
+
+        case 'session/list': {
+          const persisted = await listPersistedSessions(await resolveStore(), options.sessionStoreDir);
+          const merged = new Map<
+            string,
+            {
+              readonly sessionId: string;
+              readonly cwd: string;
+              readonly mode: PermissionMode;
+              readonly messageCount: number;
+              readonly parentSessionId?: string;
+              readonly forkedFromTurnIndex?: number;
+            }
+          >();
+          for (const rec of persisted) {
+            merged.set(rec.id, {
+              sessionId: rec.id,
+              cwd: rec.cwd,
+              mode: rec.mode,
+              messageCount: rec.history.length,
+              ...(rec.parentSessionId ? { parentSessionId: rec.parentSessionId } : {}),
+              ...(rec.forkedFromTurnIndex !== undefined ? { forkedFromTurnIndex: rec.forkedFromTurnIndex } : {}),
+            });
+          }
+          for (const active of sessions.values()) {
+            merged.set(active.id, {
+              sessionId: active.id,
+              cwd: active.cwd,
+              mode: active.mode,
+              messageCount: active.history.length,
+              ...(active.parentSessionId ? { parentSessionId: active.parentSessionId } : {}),
+              ...(active.forkedFromTurnIndex !== undefined ? { forkedFromTurnIndex: active.forkedFromTurnIndex } : {}),
+            });
+          }
+          return { sessions: [...merged.values()] };
+        }
+
+        case 'session/resume': {
+          const sid = typeof params.sessionId === 'string' ? params.sessionId.trim() : '';
+          if (!sid) throw new JsonRpcError(JSON_RPC_ERRORS.INVALID_PARAMS, 'session/resume requires sessionId.');
+          let session = sessions.get(sid);
+          let restoredFromStore = false;
+          if (!session) {
+            const persisted = await loadPersistedSession(await resolveStore(), options.sessionStoreDir, sid);
+            if (!persisted) throw new JsonRpcError(JSON_RPC_ERRORS.RESOURCE_NOT_FOUND, `Unknown session: ${sid}`);
+            const cwd = typeof params.cwd === 'string' && params.cwd.trim() ? params.cwd : persisted.cwd;
+            const mcpServers = Array.isArray(params.mcpServers)
+              ? params.mcpServers.filter((m): m is Record<string, unknown> => Boolean(m && typeof m === 'object'))
+              : [];
+            session = makeSession(sid, cwd, mcpServers, persisted);
+            sessions.set(sid, session);
+            restoredFromStore = true;
+          }
+          if (restoredFromStore && session.history.length > 0) {
+            for (const msg of session.history) {
+              if (typeof msg.content !== 'string' || !msg.content) continue;
+              peer.notify('session/update', {
+                sessionId: session.id,
+                update: {
+                  sessionUpdate: msg.role === 'user' ? 'user_message_chunk' : 'agent_message_chunk',
+                  content: { type: 'text', text: msg.content },
+                },
+              });
+            }
+          }
+          return {
+            sessionId: session.id,
+            messageCount: session.history.length,
+            ...(session.parentSessionId ? { parentSessionId: session.parentSessionId } : {}),
+            ...(session.forkedFromTurnIndex !== undefined ? { forkedFromTurnIndex: session.forkedFromTurnIndex } : {}),
+            modes: {
+              currentModeId: session.mode,
+              availableModes: [
+                { id: 'plan', name: 'Plan', description: 'Read-only planning and diagnostics.' },
+                { id: 'ask', name: 'Ask', description: 'Ask before running writes or commands.' },
+                { id: 'auto', name: 'Auto', description: 'Run non-destructive actions automatically.' },
+              ],
+            },
+            configOptions: buildConfigOptions(session),
+          };
+        }
+
+        case 'session/fork': {
+          const sourceId = typeof params.sessionId === 'string' ? params.sessionId.trim() : '';
+          if (!sourceId) throw new JsonRpcError(JSON_RPC_ERRORS.INVALID_PARAMS, 'session/fork requires sessionId.');
+          let source = sessions.get(sourceId);
+          if (!source) {
+            const persisted = await loadPersistedSession(await resolveStore(), options.sessionStoreDir, sourceId);
+            if (!persisted) throw new JsonRpcError(JSON_RPC_ERRORS.RESOURCE_NOT_FOUND, `Unknown session: ${sourceId}`);
+            source = makeSession(sourceId, persisted.cwd, [], persisted);
+            sessions.set(sourceId, source);
+          }
+          const rawTurn = params.upToTurnIndex;
+          const upToTurnIndex = typeof rawTurn === 'number' && Number.isInteger(rawTurn) && rawTurn >= 0 ? rawTurn : undefined;
+          let slicedHistory: ModelMessage[];
+          if (upToTurnIndex !== undefined) {
+            let userTurnsSeen = 0;
+            let endIdx = 0;
+            for (let i = 0; i < source.history.length; i += 1) {
+              if (source.history[i]?.role === 'user') {
+                if (userTurnsSeen > upToTurnIndex) break;
+                userTurnsSeen += 1;
+              }
+              endIdx = i + 1;
+            }
+            slicedHistory = source.history.slice(0, endIdx);
+          } else {
+            slicedHistory = [...source.history];
+          }
+          const forkedId =
+            typeof params.newSessionId === 'string' && params.newSessionId.trim()
+              ? params.newSessionId.trim()
+              : `mistri_acp_${randomUUID().slice(0, 12)}`;
+          const forkRecord: PersistedSessionRecord = {
+            id: forkedId,
+            cwd: source.cwd,
+            mode: source.mode,
+            history: slicedHistory,
+            configValues: { ...source.configValues },
+            parentSessionId: source.id,
+            ...(upToTurnIndex !== undefined ? { forkedFromTurnIndex: upToTurnIndex } : {}),
+          };
+          const forked = makeSession(forkedId, source.cwd, source.mcpServers, forkRecord);
+          sessions.set(forkedId, forked);
+          await savePersistedSession(await resolveStore(), options.sessionStoreDir, forked);
+          for (const msg of forked.history) {
+            if (typeof msg.content !== 'string' || !msg.content) continue;
+            peer.notify('session/update', {
+              sessionId: forked.id,
+              update: {
+                sessionUpdate: msg.role === 'user' ? 'user_message_chunk' : 'agent_message_chunk',
+                content: { type: 'text', text: msg.content },
+              },
+            });
+          }
+          return {
+            sessionId: forked.id,
+            parentSessionId: source.id,
+            ...(upToTurnIndex !== undefined ? { forkedFromTurnIndex: upToTurnIndex } : {}),
+            messageCount: forked.history.length,
+            modes: {
+              currentModeId: forked.mode,
+              availableModes: [
+                { id: 'plan', name: 'Plan', description: 'Read-only planning and diagnostics.' },
+                { id: 'ask', name: 'Ask', description: 'Ask before running writes or commands.' },
+                { id: 'auto', name: 'Auto', description: 'Run non-destructive actions automatically.' },
+              ],
+            },
+            configOptions: buildConfigOptions(forked),
+          };
+        }
 
         case 'session/new': {
           const cwd = typeof params.cwd === 'string' && params.cwd.trim() ? params.cwd : process.cwd();

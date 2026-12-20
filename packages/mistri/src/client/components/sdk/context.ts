@@ -12,7 +12,7 @@
  * frame behind the same SDK without a second contract.
  */
 import { createContext, useContext, type MouseEvent } from 'react';
-import { andQuery } from '@mistriwork/engine/shared/query.js';
+import { andQuery } from '@mistriwork/engine/shared/queryFragments.js';
 import type { ColumnMeta, DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
 import type { ViewIncludeSpec } from '@mistriwork/engine/shared/viewInclude.js';
 import type { DisplayRule } from '@mistriwork/kit/client/components/valueModel.js';

@@ -96,6 +96,7 @@ import {
   type TriggerEffect,
   type TriggerEvent,
 } from './scopeTriggers.js';
+import { isPostgresScanAggregate, parsePostgresAggregateScan, parsePostgresExistsScan } from './postgresTriggerScan.js';
 
 import {
   BTREE,
@@ -256,6 +257,8 @@ class Cursor {
   readonly values: Array<{ sql: string; relation: string; column: string }> = [];
   /** How many scalar subqueries the conditions and values hold: each a keyed read's or a keyed write's own. */
   sublinks = 0;
+  /** How many bounded aggregate read subqueries (`COUNT`/`SUM`/`MIN`/`MAX`/`AVG`) the conditions hold. */
+  aggregates = 0;
   /** Each equality of each key, alone, as a scalar subquery over its table: parsed apart, so its tree is its own. */
   readonly keys: string[] = [];
   /** For each of `keys`, the table and the key column it compares. */
@@ -337,6 +340,8 @@ function cut(cursor: Cursor, stop: (cursor: Cursor) => boolean, as: 'condition' 
       else if (token.text === ')' && --depth < 0) fail();
       else if (token.text === '.' || token.text === ';') fail();
       parts.push(text);
+    } else if (as === 'condition' && token.upper === 'EXISTS' && cursor.op() === '(') {
+      parts.push(parsePostgresExistsScan(cursor, effectTable, NOT_COLUMNS));
     } else if (token.upper === 'NEW' || token.upper === 'OLD') {
       cursor.expectOp('.');
       const column = cursor.take();
@@ -447,9 +452,10 @@ function keyEqualities(
   }
 }
 
-/** `SELECT <column> FROM <schema>.<table> WHERE <key> …)`, its opening parenthesis taken: noted, and the SQL that parses in its place. */
+/** `SELECT <column | agg> FROM <schema>.<table> WHERE <key|scan> …)`, its opening parenthesis taken: noted, and the SQL that parses in its place. */
 function keyedRead(cursor: Cursor): string {
   cursor.expectWord('SELECT');
+  if (isPostgresScanAggregate(cursor)) return parsePostgresAggregateScan(cursor, effectTable, NOT_COLUMNS);
   const start = cursor.tokens[cursor.at] ?? fail();
   const read = cursor.name();
   if (cursor.op() === '.' || cursor.op() === '(') fail();
@@ -631,6 +637,7 @@ interface PlpgsqlBody {
   effects: readonly TriggerEffect[];
   values: ReadonlyArray<{ sql: string; relation: string; column: string }>;
   sublinks: number;
+  aggregates: number;
   keys: readonly string[];
   keyColumns: ReadonlyArray<{ relation: string; column: string }>;
 }
@@ -649,6 +656,7 @@ function plpgsqlBody(source: string, returns: ReadonlySet<string>): PlpgsqlBody 
       effects: cursor.effects,
       values: cursor.values,
       sublinks: cursor.sublinks,
+      aggregates: cursor.aggregates,
       keys: cursor.keys,
       keyColumns: cursor.keyColumns,
     };
@@ -811,6 +819,9 @@ export function postgresTriggerAnalyzer(client: PgQuery): PostgresTriggerAnalyze
       const pure = `p.provolatile ${EQ} 'i' AND p.prokind ${EQ} 'f'
         AND (p.oid ${LT} ${FIRST_NORMAL_OID}::pg_catalog.oid OR EXISTS (SELECT 1 FROM pg_catalog.pg_language g
               WHERE g.oid ${EQ} p.prolang AND g.lanname ${EQ} ANY (ARRAY['c', 'internal']::pg_catalog.name[])))`;
+      // Built-in pg_catalog immutable aggregates accepted for bounded read-before-write invariants (`AGGREF` nodes are gated separately).
+      const pureFnOrAgg = `(${pure}) OR (p.oid ${LT} ${FIRST_NORMAL_OID}::pg_catalog.oid AND p.prokind ${EQ} 'a' AND p.provolatile ${EQ} 'i'
+        AND p.proname ${EQ} ANY (ARRAY['count', 'sum', 'min', 'max', 'avg']::pg_catalog.name[]))`;
       /* A key column's own equality: strategy 3 of the default B-tree class of its type, between two of that type. */
       const equality = `SELECT 1 FROM ${baseType('a.atttypid', 'a.atttypmod')} AS b(type, typmod)
            JOIN pg_catalog.pg_opclass oc ON oc.oid ${EQ} ${defaultBtreeClass('b.type')}
@@ -819,7 +830,7 @@ export function postgresTriggerAnalyzer(client: PgQuery): PostgresTriggerAnalyze
             AND m.amopopr ${EQ} w.operator`;
       const read = await client.query(
         `SELECT 'f' AS kind, w.oid::pg_catalog.text AS id FROM pg_catalog.unnest($1::pg_catalog.oid[]) AS w(oid)
-           LEFT JOIN pg_catalog.pg_proc p ON p.oid ${EQ} w.oid WHERE p.oid IS NULL OR NOT (${pure})
+           LEFT JOIN pg_catalog.pg_proc p ON p.oid ${EQ} w.oid WHERE p.oid IS NULL OR NOT (${pureFnOrAgg})
          UNION ALL
          SELECT 'o', w.oid::pg_catalog.text FROM pg_catalog.unnest($2::pg_catalog.oid[]) AS w(oid)
            LEFT JOIN pg_catalog.pg_operator o ON o.oid ${EQ} w.oid
@@ -939,6 +950,7 @@ async function readPostgresTriggers(
     const tree = said && readPostgresTree(said.tree);
     // The scalar subqueries the grammar wrote, one for each keyed read and each keyed write's key and values: no more.
     const sublinks = entry.keyed?.sublinks ?? 0;
+    const aggregates = entry.keyed?.aggregates ?? 0;
     trees.set(
       index,
       !analyzer
@@ -948,10 +960,13 @@ async function readPostgresTriggers(
           : !said.boolean
             ? 'a condition of it is not a boolean'
             : (tree.nodes.get('SUBLINK') ?? 0) !== sublinks ||
+                (tree.nodes.get('AGGREF') ?? 0) !== aggregates ||
                 tree.nodes.get('QUERY') !== 1 + sublinks ||
                 tree.nodes.get('RANGETBLENTRY') !== 2 + sublinks
               ? 'it reads another table'
-              : ![...tree.nodes.keys()].every((node) => VIEW_NODES.has(node) || (sublinks > 0 && node === 'SUBLINK'))
+              : ![...tree.nodes.keys()].every(
+                    (node) => VIEW_NODES.has(node) || (sublinks > 0 && node === 'SUBLINK') || (aggregates > 0 && node === 'AGGREF'),
+                  )
                 ? 'a condition of it does more than compare the row'
                 : tree,
     );

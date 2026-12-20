@@ -253,15 +253,54 @@ refreshTraces();
 }
 
 /** Create the HTTP handler and trace recorder for Mistri Dev Studio v2. */
-export function createDevStudio(options: DevStudioOptions = {}) {
+export function createDevStudio(options: DevStudioOptions & { readonly embedded?: boolean } = {}) {
   const maxTraces = options.maxTraces ?? 200;
   const traces: StudioRequestTrace[] = [];
+  const sseListeners = new Set<ServerResponse>();
   const fetcher = options.fetch ?? fetch;
   const env = options.env ?? process.env;
 
   const recordTrace = (trace: StudioRequestTrace) => {
-    traces.unshift(Object.freeze({ ...trace, statements: Object.freeze([...trace.statements]) }));
+    const frozen = Object.freeze({ ...trace, statements: Object.freeze([...trace.statements]) });
+    traces.unshift(frozen);
     if (traces.length > maxTraces) traces.length = maxTraces;
+    if (sseListeners.size > 0) {
+      const frame = `event: trace\ndata: ${JSON.stringify(frozen)}\n\n`;
+      for (const client of sseListeners) {
+        if (client.writableEnded || client.destroyed) {
+          sseListeners.delete(client);
+          continue;
+        }
+        try {
+          client.write(frame);
+        } catch {
+          sseListeners.delete(client);
+        }
+      }
+    }
+  };
+
+  /** Attach a zero-overhead-when-unused loopback timing tap to an HTTP request/response pair. */
+  const tapHttpRequest = (req: IncomingMessage, res: ServerResponse, getStatements?: () => readonly StudioSqlStatement[]): void => {
+    const reqUrl = req.url ?? '/';
+    if (reqUrl.startsWith('/__studio')) return;
+    const started = performance.now();
+    const method = (req.method ?? 'GET').toUpperCase();
+    res.once('finish', () => {
+      const totalMs = Number((performance.now() - started).toFixed(2));
+      const statements = getStatements ? [...getStatements()] : [];
+      const waves = statements.length ? new Set(statements.map((s) => s.wave)).size : 0;
+      recordTrace({
+        id: `tr_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        method,
+        path: reqUrl,
+        status: res.statusCode,
+        totalMs,
+        roundTrips: waves,
+        statements,
+        at: new Date().toISOString(),
+      });
+    });
   };
 
   const handle = async (req: IncomingMessage, res: ServerResponse): Promise<boolean> => {
@@ -269,7 +308,8 @@ export function createDevStudio(options: DevStudioOptions = {}) {
     const path = url.pathname;
     const method = (req.method ?? 'GET').toUpperCase();
 
-    if (path === '/' || path === '/__studio' || path === '/__studio/') {
+    const isRootCockpit = (!options.embedded && path === '/') || path === '/__studio' || path === '/__studio/';
+    if (isRootCockpit) {
       const html = renderStudioHtml(options.app?.name ?? options.app?.id ?? 'Local App');
       res.writeHead(200, {
         'content-type': 'text/html; charset=utf-8',
@@ -287,6 +327,7 @@ export function createDevStudio(options: DevStudioOptions = {}) {
       if (path === '/__studio/api/status' && method === 'GET') {
         sendJson(res, 200, {
           studioVersion: 2,
+          embedded: Boolean(options.embedded),
           app: options.app
             ? {
                 id: options.app.id,
@@ -303,12 +344,34 @@ export function createDevStudio(options: DevStudioOptions = {}) {
         return true;
       }
 
+      if (path === '/__studio/api/traces/stream' && method === 'GET') {
+        res.writeHead(200, {
+          'content-type': 'text/event-stream; charset=utf-8',
+          'cache-control': 'no-cache, no-store',
+          connection: 'keep-alive',
+          'x-content-type-options': 'nosniff',
+        });
+        res.write(': ok\n\n');
+        sseListeners.add(res);
+        req.once('close', () => {
+          sseListeners.delete(res);
+        });
+        return true;
+      }
+
       if (path === '/__studio/api/traces') {
         if (method === 'GET') {
           const limit = Math.min(maxTraces, Math.max(1, Number(url.searchParams.get('limit') ?? 50)));
-          const slice = traces.slice(0, limit);
+          const minMs = Number(url.searchParams.get('minMs') ?? 0);
+          const minWaves = Number(url.searchParams.get('minWaves') ?? 0);
+          const filtered = traces.filter(
+            (t) =>
+              (!Number.isFinite(minMs) || minMs <= 0 || t.totalMs >= minMs) &&
+              (!Number.isFinite(minWaves) || minWaves <= 0 || t.roundTrips >= minWaves),
+          );
+          const slice = filtered.slice(0, limit);
           const avgRoundTrips = slice.length ? Number((slice.reduce((acc, t) => acc + t.roundTrips, 0) / slice.length).toFixed(2)) : 0;
-          sendJson(res, 200, { count: slice.length, avgRoundTrips, traces: slice });
+          sendJson(res, 200, { count: slice.length, totalStored: traces.length, avgRoundTrips, traces: slice });
           return true;
         }
         if (method === 'POST') {
@@ -435,5 +498,16 @@ export function createDevStudio(options: DevStudioOptions = {}) {
     }
   };
 
-  return Object.freeze({ handle, recordTrace, getTraces: () => Object.freeze([...traces]) });
+  const close = () => {
+    for (const client of sseListeners) {
+      try {
+        if (!client.writableEnded) client.end();
+      } catch {
+        // Ignore already-closed client
+      }
+    }
+    sseListeners.clear();
+  };
+
+  return Object.freeze({ handle, recordTrace, tapHttpRequest, close, getTraces: () => Object.freeze([...traces]) });
 }

@@ -9,13 +9,19 @@ import { isPostgresUrl, openPostgresAgentSessionStore, type PostgresAgentSession
 import { resolveAssistantModel } from '../assistant/assistantModel.js';
 import { planCapabilities, renderPlan } from '../capabilities.js';
 import { docTopicNames, docUri, readDoc } from '../observe/docShelf.js';
-import { createMistriAcpAgentSession, type MistriAcpAgentSessionOptions, type MistriAcpSlashCommand } from '../acp/acpAgentServer.js';
+import {
+  createMistriAcpAgentSession,
+  createSqliteMistriAcpSessionStore,
+  type AcpSessionStore,
+  type MistriAcpAgentSessionOptions,
+  type MistriAcpSlashCommand,
+} from '../acp/acpAgentServer.js';
 
 const ACP_USAGE =
-  'mistri acp [--app <dir>] [--config <file>] [--sessions-dir <dir>] [--session-store-url <postgres://...>]\n' +
+  'mistri acp [--app <dir>] [--config <file>] [--sessions-dir <dir>] [--session-store <sqlite:path|postgres://...>] [--session-store-url <postgres://...>]\n' +
   'Run Mistri as an Agent Client Protocol (ACP v1) agent over stdio.\n' +
   'Advertises /check, /plan, /docs, /explain, /schema, /observe, /shot, and /grade commands; when a model API key is set, also answers free-form prompts.\n' +
-  'Set --session-store-url or MISTRI_ACP_SESSION_STORE_URL (postgres://...) for PostgreSQL-backed durable sessions.';
+  'Set --session-store (or MISTRI_ACP_SESSION_STORE) to sqlite:<path> or postgres://... for durable sessions with session/list, session/resume, and session/fork.';
 
 async function runSelfJson(argv: string[], cwd: string, signal: AbortSignal): Promise<string> {
   const { selfInvocation } = await import('../build/build.js');
@@ -216,12 +222,25 @@ export async function runAcpCommand(argv: string[], seams: AcpCommandSeams = {})
   let configFile: string | undefined;
   let sessionsDir: string | undefined;
   let sessionStoreUrl: string | undefined;
+  let sessionStoreSpec: string | undefined;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
     if (arg === '--app') appDir = argv[++i];
     else if (arg === '--config') configFile = argv[++i];
     else if (arg === '--sessions-dir') sessionsDir = argv[++i];
-    else if (arg === '--session-store-url') {
+    else if (arg === '--session-store') {
+      sessionStoreSpec = argv[++i];
+      if (!sessionStoreSpec || sessionStoreSpec.startsWith('-')) {
+        process.stderr.write(`mistri acp: --session-store requires sqlite:<path> or postgres://...\n${ACP_USAGE}\n`);
+        return 2;
+      }
+    } else if (arg.startsWith('--session-store=')) {
+      sessionStoreSpec = arg.slice('--session-store='.length);
+      if (!sessionStoreSpec) {
+        process.stderr.write(`mistri acp: --session-store requires sqlite:<path> or postgres://...\n${ACP_USAGE}\n`);
+        return 2;
+      }
+    } else if (arg === '--session-store-url') {
       sessionStoreUrl = argv[++i];
       if (!sessionStoreUrl || sessionStoreUrl.startsWith('-')) {
         process.stderr.write(`mistri acp: --session-store-url requires a postgres:// URL.\n${ACP_USAGE}\n`);
@@ -239,9 +258,22 @@ export async function runAcpCommand(argv: string[], seams: AcpCommandSeams = {})
     }
   }
 
+  const effectiveStoreSpec = sessionStoreSpec ?? env.MISTRI_ACP_SESSION_STORE?.trim() ?? undefined;
   const effectiveStoreUrl = sessionStoreUrl ?? env.MISTRI_ACP_SESSION_STORE_URL?.trim() ?? undefined;
-  let sessionStore: PostgresAgentSessionStore | undefined;
-  if (effectiveStoreUrl) {
+  let sessionStore: AcpSessionStore | undefined;
+  if (effectiveStoreSpec) {
+    const storeSpec: string = effectiveStoreSpec;
+    if (isPostgresUrl(storeSpec as string | undefined)) {
+      const openStore = seams.openSessionStore ?? ((url: string) => openPostgresAgentSessionStore(url, { provision: true }));
+      sessionStore = await openStore(storeSpec);
+    } else if (storeSpec === ':memory:' || storeSpec.startsWith('sqlite:') || /\.(?:db|sqlite|sqlite3)$/i.test(storeSpec)) {
+      const sqlitePath = storeSpec.startsWith('sqlite:') ? storeSpec.slice('sqlite:'.length) || ':memory:' : storeSpec;
+      sessionStore = createSqliteMistriAcpSessionStore(sqlitePath);
+    } else {
+      process.stderr.write(`mistri acp: --session-store must be sqlite:<path>, :memory:, or a postgres:// URL.\n`);
+      return 2;
+    }
+  } else if (effectiveStoreUrl) {
     if (!isPostgresUrl(effectiveStoreUrl)) {
       process.stderr.write(`mistri acp: --session-store-url / MISTRI_ACP_SESSION_STORE_URL must be a postgres:// or postgresql:// URL.\n`);
       return 2;
@@ -265,6 +297,6 @@ export async function runAcpCommand(argv: string[], seams: AcpCommandSeams = {})
     await session.closed;
     return 0;
   } finally {
-    await sessionStore?.close();
+    await sessionStore?.close?.();
   }
 }

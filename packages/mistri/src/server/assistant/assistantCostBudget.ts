@@ -8,6 +8,8 @@
  * further model calls.
  */
 
+import { DatabaseSync } from 'node:sqlite';
+
 interface AssistantCostLimit {
   readonly maxTokensPerDay?: number;
   readonly maxUsdPerDay?: number;
@@ -57,10 +59,22 @@ interface AssistantCostDecision {
   }>;
 }
 
+interface AssistantCostLedger {
+  /** Synchronously read persisted day usage if available (SQLite / memory cache). */
+  readDaySync?(scopeKey: string, dayKey: string): { readonly tokens: number; readonly usd: number } | undefined;
+  /** Persist an incremental usage delta for `(scopeKey, dayKey)`. */
+  addDay(scopeKey: string, dayKey: string, tokens: number, usd: number): void | Promise<void>;
+  /** Optional async warm-up hydration (for PostgreSQL-backed ledgers). */
+  hydrateDay?(scopeKey: string, dayKey: string): Promise<{ readonly tokens: number; readonly usd: number } | undefined>;
+  close?(): void | Promise<void>;
+}
+
 interface AssistantCostGuardOptions {
   readonly config: AssistantCostBudgetConfig;
   readonly now?: () => number;
   readonly onWarning?: (event: AssistantCostWarningEvent) => void;
+  /** Optional persistent rolling-day usage ledger (SQLite or PostgreSQL) so ceilings survive restarts. */
+  readonly ledger?: AssistantCostLedger;
 }
 
 interface UsageBucket {
@@ -135,7 +149,13 @@ export function createAssistantCostGuard(options: AssistantCostGuardOptions) {
   const getDayBucket = (scopeKey: string, dayKey: string): UsageBucket => {
     let bucket = dayBuckets.get(scopeKey);
     if (!bucket || bucket.dayKey !== dayKey) {
-      bucket = { dayKey, tokens: 0, usd: 0, warnedMetrics: new Set() };
+      const persisted = options.ledger?.readDaySync?.(scopeKey, dayKey);
+      bucket = {
+        dayKey,
+        tokens: persisted?.tokens ?? 0,
+        usd: persisted?.usd ?? 0,
+        warnedMetrics: new Set(),
+      };
       dayBuckets.set(scopeKey, bucket);
     }
     return bucket;
@@ -231,6 +251,18 @@ export function createAssistantCostGuard(options: AssistantCostGuardOptions) {
   };
 
   return Object.freeze({
+    /** Hydrate current-day usage from an async ledger (e.g. PostgreSQL) before pre-flight checks. */
+    async hydrate(scope: AssistantCostScope): Promise<void> {
+      if (!options.ledger?.hydrateDay) return;
+      const dayKey = utcDayKey(now());
+      const { scopeKey } = resolveAssistantCostLimit(options.config, scope);
+      const persisted = await options.ledger.hydrateDay(scopeKey, dayKey);
+      if (persisted) {
+        const day = getDayBucket(scopeKey, dayKey);
+        day.tokens = Math.max(day.tokens, persisted.tokens);
+        day.usd = Math.max(day.usd, persisted.usd);
+      }
+    },
     /** Pre-flight guard before calling the model for a turn or step. */
     check(scope: AssistantCostScope, estimatedTokens = 0, estimatedUsd = 0): AssistantCostDecision {
       return evaluate(scope, estimatedTokens, estimatedUsd);
@@ -241,12 +273,17 @@ export function createAssistantCostGuard(options: AssistantCostGuardOptions) {
       const dayKey = utcDayKey(ms);
       const { scopeKey } = resolveAssistantCostLimit(options.config, scope);
       const day = getDayBucket(scopeKey, dayKey);
-      day.tokens += Math.max(0, tokens);
-      day.usd += Math.max(0, usd);
+      const addTokens = Math.max(0, tokens);
+      const addUsd = Math.max(0, usd);
+      day.tokens += addTokens;
+      day.usd += addUsd;
+      if (addTokens > 0 || addUsd > 0) {
+        void Promise.resolve(options.ledger?.addDay(scopeKey, dayKey, addTokens, addUsd)).catch(() => {});
+      }
       if (scope.runId) {
         const run = getRunBucket(scope.runId);
-        run.tokens += Math.max(0, tokens);
-        run.usd += Math.max(0, usd);
+        run.tokens += addTokens;
+        run.usd += addUsd;
       }
       return evaluate(scope, 0, 0);
     },
@@ -255,4 +292,79 @@ export function createAssistantCostGuard(options: AssistantCostGuardOptions) {
       runBuckets.delete(runId);
     },
   });
+}
+
+/** Durable SQLite-backed rolling-day usage ledger so AI budgets survive server restarts. */
+export function createSqliteAssistantCostLedger(dbPath = ':memory:'): AssistantCostLedger {
+  const db = new DatabaseSync(dbPath);
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS mistri_assistant_cost_day (
+      scope_key TEXT NOT NULL,
+      day_key TEXT NOT NULL,
+      tokens INTEGER NOT NULL DEFAULT 0,
+      usd REAL NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (scope_key, day_key)
+    );
+  `);
+  const readStmt = db.prepare(`SELECT tokens, usd FROM mistri_assistant_cost_day WHERE scope_key = ? AND day_key = ?`);
+  const addStmt = db.prepare(`
+    INSERT INTO mistri_assistant_cost_day (scope_key, day_key, tokens, usd, updated_at)
+    VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT (scope_key, day_key) DO UPDATE SET
+      tokens = mistri_assistant_cost_day.tokens + excluded.tokens,
+      usd = mistri_assistant_cost_day.usd + excluded.usd,
+      updated_at = excluded.updated_at
+  `);
+  return {
+    readDaySync(scopeKey, dayKey) {
+      const row = readStmt.get(scopeKey, dayKey) as { tokens?: number; usd?: number } | undefined;
+      if (!row) return undefined;
+      return { tokens: Number(row.tokens ?? 0), usd: Number(row.usd ?? 0) };
+    },
+    addDay(scopeKey, dayKey, tokens, usd) {
+      addStmt.run(scopeKey, dayKey, Math.round(tokens), usd, new Date().toISOString());
+    },
+    close() {
+      db.close();
+    },
+  };
+}
+
+/** Durable PostgreSQL-backed rolling-day usage ledger for multi-replica AI budget enforcement. */
+export async function createPostgresAssistantCostLedger(pg: {
+  query(text: string, values?: readonly unknown[]): Promise<{ rows: ReadonlyArray<Record<string, unknown>> }>;
+}): Promise<AssistantCostLedger> {
+  await pg.query(`
+    CREATE TABLE IF NOT EXISTS mistri_assistant_cost_day (
+      scope_key TEXT NOT NULL,
+      day_key TEXT NOT NULL,
+      tokens BIGINT NOT NULL DEFAULT 0,
+      usd DOUBLE PRECISION NOT NULL DEFAULT 0,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (scope_key, day_key)
+    )
+  `);
+  return {
+    async hydrateDay(scopeKey, dayKey) {
+      const res = await pg.query(`SELECT tokens, usd FROM mistri_assistant_cost_day WHERE scope_key = $1 AND day_key = $2`, [
+        scopeKey,
+        dayKey,
+      ]);
+      const row = res.rows[0];
+      if (!row) return undefined;
+      return { tokens: Number(row.tokens ?? 0), usd: Number(row.usd ?? 0) };
+    },
+    async addDay(scopeKey, dayKey, tokens, usd) {
+      await pg.query(
+        `INSERT INTO mistri_assistant_cost_day (scope_key, day_key, tokens, usd, updated_at)
+         VALUES ($1, $2, $3, $4, NOW())
+         ON CONFLICT (scope_key, day_key) DO UPDATE SET
+           tokens = mistri_assistant_cost_day.tokens + EXCLUDED.tokens,
+           usd = mistri_assistant_cost_day.usd + EXCLUDED.usd,
+           updated_at = NOW()`,
+        [scopeKey, dayKey, Math.round(tokens), usd],
+      );
+    },
+  };
 }

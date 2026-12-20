@@ -25,11 +25,11 @@ import type {
   UiRow,
 } from '../client/components/sdk/context.js';
 import { rowsByPath } from '../client/components/sdk/rows.js';
-import { andQuery, quoteValue, splitClauseTail } from '@mistriwork/engine/shared/query.js';
+import { andQuery, quoteQueryValue, splitClauseTail } from '@mistriwork/engine/shared/queryFragments.js';
 import { tableNamed, type TableMeta } from '@mistriwork/engine/shared/schema.js';
 import type { IncludedChildPayload, ViewIncludeSpec } from '@mistriwork/engine/shared/viewInclude.js';
 import { PAGE_LOAD_PATH } from '@mistriwork/engine/shared/pageRoutes.js';
-import { SURFACE_HEADER } from '../shared/appSurfaces.js';
+import { SURFACE_HEADER } from '../shared/surfaceLookup.js';
 import type { EmbedSurface, EmbedSurfaceCommand, EmbedSurfaceRead } from '../shared/embedProtocol.js';
 import type { Navigator } from './navigator.js';
 import { crossOrigin } from './session.js';
@@ -167,7 +167,7 @@ export function embedHost({ surface, endpoint, authorization, navigator, basePat
   }
 
   const keyQuery = (key: Readonly<Record<string, unknown>>, columns: readonly string[]) =>
-    columns.map((column) => `${column} = ${quoteValue(String(key[column]))}`).join(' and ');
+    columns.map((column) => `${column} = ${quoteQueryValue(String(key[column]))}`).join(' and ');
 
   const addressOfRecord = (resourceName: string, key: Readonly<Record<string, unknown>>): string => {
     const { read: found } = resource(resourceName);
@@ -364,7 +364,7 @@ export function embedHost({ surface, endpoint, authorization, navigator, basePat
     action: (ref) => refusing(ref, 'A headless surface runs commands, not fixed actions.'),
     async choices(field, text, { offset, limit }) {
       const source = choiceSource(field);
-      const search = text ? `${source.label} contains ${quoteValue(text)}` : '';
+      const search = text ? `${source.label} contains ${quoteQueryValue(text)}` : '';
       const rows = await viewRows(source.resource, [source.by, source.label], {
         query: [andQuery(source.filter, search), `sort ${source.label}`].filter(Boolean).join(' '),
         where: source.where,
@@ -377,7 +377,7 @@ export function embedHost({ surface, endpoint, authorization, navigator, basePat
     async choiceName(field, key) {
       const source = choiceSource(field);
       const [row] = await viewRows(source.resource, [source.by, source.label], {
-        query: andQuery(source.filter, `${source.by} = ${quoteValue(String(key))}`),
+        query: andQuery(source.filter, `${source.by} = ${quoteQueryValue(String(key))}`),
         where: source.where,
         limit: 1,
       });

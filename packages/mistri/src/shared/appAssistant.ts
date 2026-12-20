@@ -86,6 +86,7 @@ const KEYS = [
   'blocks',
   'placement',
   'limits',
+  'budgets',
   'attachments',
   'agents',
   'defaultAgent',
@@ -302,6 +303,36 @@ export interface AppAssistant {
   blocks: AssistantBlockKind[];
   placement: Array<(typeof ASSISTANT_PLACEMENTS)[number]>;
   limits: AssistantLimits;
+  /** Optional per-tenant and per-role AI cost ceilings with soft-warning and hard-stop guards. */
+  budgets?: {
+    default?: {
+      maxTokensPerDay?: number;
+      maxUsdPerDay?: number;
+      maxTokensPerRun?: number;
+      maxUsdPerRun?: number;
+      softWarningRatio?: number;
+    };
+    tenants?: Record<
+      string,
+      {
+        maxTokensPerDay?: number;
+        maxUsdPerDay?: number;
+        maxTokensPerRun?: number;
+        maxUsdPerRun?: number;
+        softWarningRatio?: number;
+      }
+    >;
+    roles?: Record<
+      string,
+      {
+        maxTokensPerDay?: number;
+        maxUsdPerDay?: number;
+        maxTokensPerRun?: number;
+        maxUsdPerRun?: number;
+        softWarningRatio?: number;
+      }
+    >;
+  };
   /** Optional multimodal image & PDF attachment settings (`true` for defaults, or custom limits/allowlist). */
   attachments?: AppAssistantAttachments;
   /** Optional named agents for multi-agent Apps, each narrowing tools, blocks, starters, instructions, and roles. */
@@ -514,6 +545,75 @@ function parseLimits(raw: unknown, where: string, defaults: AssistantLimits = {}
     limits[key as keyof AssistantLimits] = value as number;
   }
   return limits;
+}
+
+const BUDGET_LIMIT_KEYS = ['maxTokensPerDay', 'maxUsdPerDay', 'maxTokensPerRun', 'maxUsdPerRun', 'softWarningRatio'] as const;
+const BUDGET_SECTION_KEYS = ['default', 'tenants', 'roles'] as const;
+
+function parseBudgetLimit(raw: unknown, where: string): NonNullable<NonNullable<AppAssistant['budgets']>['default']> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error(`${where} is an object.`);
+  const out: NonNullable<NonNullable<AppAssistant['budgets']>['default']> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (!(BUDGET_LIMIT_KEYS as readonly string[]).includes(key)) {
+      throw new Error(`${where} has an unknown key "${key}"; it takes ${BUDGET_LIMIT_KEYS.join(', ')}.`);
+    }
+    if (key === 'softWarningRatio') {
+      if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || value >= 1) {
+        throw new Error(`${where}.softWarningRatio is a number strictly between 0 and 1.`);
+      }
+      out.softWarningRatio = value;
+    } else if (key === 'maxUsdPerDay' || key === 'maxUsdPerRun') {
+      if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || value > MAX_USD_DAILY_LIMIT) {
+        throw new Error(`${where}.${key} is a positive number of US dollars (up to ${MAX_USD_DAILY_LIMIT}).`);
+      }
+      out[key] = value;
+    } else {
+      if (!Number.isSafeInteger(value) || (value as number) < 1) {
+        throw new Error(`${where}.${key} is a positive whole number of tokens.`);
+      }
+      out[key as 'maxTokensPerDay' | 'maxTokensPerRun'] = value as number;
+    }
+  }
+  return out;
+}
+
+function parseBudgets(raw: unknown, context: AssistantContext, where: string): AppAssistant['budgets'] {
+  if (raw === undefined) return undefined;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error(`${where} is an object.`);
+  for (const key of Object.keys(raw)) {
+    if (!(BUDGET_SECTION_KEYS as readonly string[]).includes(key)) {
+      throw new Error(`${where} has an unknown key "${key}"; it takes ${BUDGET_SECTION_KEYS.join(', ')}.`);
+    }
+  }
+  const obj = raw as Record<string, unknown>;
+  const out: NonNullable<AppAssistant['budgets']> = {};
+  if (obj.default !== undefined) out.default = parseBudgetLimit(obj.default, `${where}.default`);
+  if (obj.tenants !== undefined) {
+    if (!obj.tenants || typeof obj.tenants !== 'object' || Array.isArray(obj.tenants)) {
+      throw new Error(`${where}.tenants is a map of tenant id to budget limits.`);
+    }
+    const tenants: NonNullable<NonNullable<AppAssistant['budgets']>['tenants']> = {};
+    for (const [tenantId, limit] of Object.entries(obj.tenants)) {
+      if (!tenantId.trim()) throw new Error(`${where}.tenants keys must be non-empty tenant ids.`);
+      tenants[tenantId] = parseBudgetLimit(limit, `${where}.tenants.${tenantId}`);
+    }
+    out.tenants = tenants;
+  }
+  if (obj.roles !== undefined) {
+    if (!obj.roles || typeof obj.roles !== 'object' || Array.isArray(obj.roles)) {
+      throw new Error(`${where}.roles is a map of role name to budget limits.`);
+    }
+    if (!context.roles) throw new Error(`${where}.roles names roles, and the App declares no "auth" with roles.`);
+    const roles: NonNullable<NonNullable<AppAssistant['budgets']>['roles']> = {};
+    for (const [role, limit] of Object.entries(obj.roles)) {
+      if (!context.roles.includes(role)) {
+        throw new Error(`${where}.roles.${role} names a role "${role}" that is not declared in auth.roles.`);
+      }
+      roles[role] = parseBudgetLimit(limit, `${where}.roles.${role}`);
+    }
+    out.roles = roles;
+  }
+  return out;
 }
 
 function parseCustomBlocks(raw: unknown, where: string): Record<string, AppAssistantCustomBlock> | undefined {
@@ -792,6 +892,7 @@ export function parseAppAssistant(raw: unknown, context: AssistantContext, where
   const roleInstructions = parseRoleInstructions(a.roleInstructions, context, `${where}.roleInstructions`);
   const autoApproveCommands = parseAutoApproveCommands(a.autoApproveCommands, `${where}.autoApproveCommands`);
   const limits = parseLimits(a.limits, `${where}.limits`, { tokensPerPersonPerDay: DEFAULT_TOKENS_PER_PERSON_PER_DAY });
+  const budgets = parseBudgets(a.budgets, context, `${where}.budgets`);
   const attachments = parseAssistantAttachments(a.attachments, `${where}.attachments`);
   const customBlocks = parseCustomBlocks(a.customBlocks, `${where}.customBlocks`);
   const memory = parseMemory(a.memory, context, `${where}.memory`);
@@ -831,6 +932,7 @@ export function parseAppAssistant(raw: unknown, context: AssistantContext, where
     blocks,
     placement,
     limits,
+    ...(budgets ? { budgets } : {}),
     ...(attachments ? { attachments } : {}),
     ...(agents ? { agents } : {}),
     ...(defaultAgent ? { defaultAgent } : {}),

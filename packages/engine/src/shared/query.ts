@@ -32,6 +32,8 @@ import { distance, nearest } from './suggest.js';
 import { columnKind, findTable, type ColumnMeta, type DatabaseSchema, type MachineStates, type TableMeta } from './schema.js';
 import { bindDate, dateWindow } from './queryDates.js';
 import { maskQuoted } from './maskQuoted.js';
+import { FOLLOWED_BY_OPERATOR, andQuery, splitClauseTail } from './queryFragments.js';
+export { andQuery, splitClauseTail };
 import {
   ME_SET,
   TENANT_FIELD,
@@ -244,92 +246,6 @@ function unwrap(text: string): { text: string; shift: number } {
   }
   return { text: t.slice(1, -1).trim(), shift: lead + 1 };
 }
-
-/**
- * Whether the text carries an `or` at depth zero — the one case where
- * appending `and …` textually would regroup its meaning, since `or`
- * binds loosest. Mirrored in the client (core.js `andQuery`), kept
- * honest by test/mirrors.test.ts.
- */
-function hasTopLevelOr(text: string): boolean {
-  let depth = 0;
-  let quote: string | null = null;
-  const lower = text.toLowerCase();
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (quote) {
-      if (ch === '\\') {
-        i += 1;
-        continue;
-      }
-      if (ch === quote) quote = null;
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      quote = ch;
-      continue;
-    }
-    if (ch === '(') depth++;
-    else if (ch === ')') depth = Math.max(0, depth - 1);
-    else if (depth === 0 && lower.startsWith('or', i) && (i === 0 || /[\s)]/.test(text[i - 1])) && /[\s(]/.test(text[i + 2] ?? ' '))
-      return true;
-  }
-  return false;
-}
-
-/**
- * Join query fragments with `and`, parenthesizing any fragment whose
- * top-level `or` would otherwise regroup: `a or b` composed with `c`
- * must mean `(a or b) and c`, never `a or (b and c)`. Every place that
- * folds an authored query into a narrower one goes through this.
- */
-export function andQuery(...parts: Array<string | false | null | undefined>): string {
-  const heads: string[] = [];
-  const tails: string[] = [];
-  for (const raw of parts) {
-    const p = typeof raw === 'string' ? raw.trim() : '';
-    if (!p) continue;
-    /* Conditions and clauses part company here. A tab written `kind = a or
-       kind = b sort happened_on desc` is conditions *and* a sort; bracketing
-       the whole text put the sort inside the parentheses and the parser
-       could not read it. Only the conditions are composed; the clauses
-       follow, in the order their fragments came. */
-    const { head, tail } = splitClauseTail(p);
-    if (head) heads.push(hasTopLevelOr(head) ? `(${head})` : head);
-    if (tail) tails.push(tail);
-  }
-  return [heads.join(' and '), ...tails].filter(Boolean).join(' ');
-}
-
-/**
- * A fragment's conditions, and the clauses that follow them: `a = 1 sort b
- * limit 5` is head `a = 1`, tail `sort b limit 5`. A leading `filter`/`where`
- * is dropped from the head, since the composition supplies its own. Quoted
- * values are masked before scanning so `name = "sort of"` stays a value; a
- * clause word followed by an operator is a column (`limit > 5`), as the
- * parser itself decides. Mirrored in the client (core.js), kept honest by
- * test/mirrors.test.ts.
- */
-export function splitClauseTail(text: string): { head: string; tail: string } {
-  const masked = maskQuoted(text);
-  const re = /\b(filter|where|show|select|sort|order\s+by|limit)\b/gi;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(masked))) {
-    if (FOLLOWED_BY_OPERATOR.test(masked.slice(re.lastIndex))) continue;
-    /* `any opportunity where stage = won` is one condition: its `where` opens the child rows' conditions, not a clause. */
-    if (/^(filter|where)$/i.test(m[1]) && ANY_BEFORE.test(masked.slice(0, m.index))) continue;
-    if (m.index === 0 && /^(filter|where)$/i.test(m[1])) {
-      const rest = text.slice(re.lastIndex);
-      const inner = splitClauseTail(rest);
-      return { head: inner.head, tail: inner.tail };
-    }
-    return { head: text.slice(0, m.index).trim(), tail: text.slice(m.index).trim() };
-  }
-  return { head: text.trim(), tail: '' };
-}
-
-/* The start of a condition about the rows that point at a record (`any opportunity via account_id`), up to where its own `where` would stand. */
-const ANY_BEFORE = /(?:^|[\s(])(?:any|no)\s+[A-Za-z_$][\w$.]*(?:\s+via\s+[A-Za-z_$][\w$+]*)?\s*$/i;
 
 /**
  * A condition about the rows that point at the record: `any opportunity where
@@ -1055,14 +971,6 @@ function compileClause(raw: string, ctx: CompileContext): { conditions?: Conditi
 }
 
 /* ---------- the parser ---------- */
-
-/**
- * What makes a clause word a column name instead: an operator right after it.
- * A table with a column called `filter`, `sort` or `limit` is not unusual, and
- * eating the word as a clause turns `limit is empty` into a nonsense query.
- */
-const FOLLOWED_BY_OPERATOR =
-  /^\s*(?:=|!=|>=|<=|>|<|\bis\s+not\s+empty\b|\bis\s+empty\b|\bis\b|\bcontains\b|\bstartswith\b|\bendswith\b|\blike\b|\bnot\s+in\b|\bin\b|\bhas\b)/i;
 
 const CLAUSE_RE = /\b(filter|where|show|select|sort|order\s+by|limit)\b/gi;
 
