@@ -6,10 +6,6 @@ keywords: [ui, primitives, components, react, base ui, button, modal, field, sta
 
 Draw a page of your own with the buttons, fields, dialogs and menus an App is drawn with, without a server behind it.
 
-```sh
-npm install @mistriwork/ui react react-dom @ui-sdk/core @ui-sdk/react
-```
-
 ```tsx title="Invite.tsx"
 import '@mistriwork/ui/style.css';
 import { useState } from 'react';
@@ -32,6 +28,10 @@ export function Invite() {
     </>
   );
 }
+```
+
+```sh
+npm install @mistriwork/ui react react-dom @ui-sdk/core @ui-sdk/react
 ```
 
 <!-- no picture: the component library draws every primitive, in every look. -->
@@ -77,17 +77,18 @@ Every change callback (`onValueChange` and `onValueCommit`, `onCheckedChange`, `
 }} />
 ```
 
-`style.css` is the single stylesheet for `@mistriwork/ui`: the tokens, the primitives' rules and the composite surface styles in `mistri-ui` and `mistri-ui-surfaces` cascade layers, so any unlayered rule of your page's own wins. To place individual sheets in a layer of your own, import the files it joins: `@import '@mistriwork/ui/tokens.css' layer(base);` and `@mistriwork/ui/controls.css` the same way. A control's parts are known by their `data-slot` (`[data-slot='button']`, `[data-slot='dialog-content']`), not by a class, so that is what a rule of your own selects.
+`style.css` is the single stylesheet for `@mistriwork/ui`: the tokens, the primitives' rules and the composite surface styles in `mistri-ui` and `mistri-ui-surfaces` cascade layers, so any unlayered rule of your page's own wins. To place individual sheets in a layer of your own, import the files it joins: `@import '@mistriwork/ui/tokens.css' layer(base);` and `@mistriwork/ui/controls.css` the same way. Shadow DOM and micro-frontend hosts that want only specific surface CSS layers (omitting unused chart or view styles) can import any of the 22 modular stylesheets directly from `@mistriwork/ui/styles/surfaces/*.css` (such as `base.css`, `primitives.css`, `views.css`, `charts.css`, `views-tables.css`, and `views-schedule.css`). A control's parts are known by their `data-slot` (`[data-slot='button']`, `[data-slot='dialog-content']`), not by a class, so that is what a rule of your own selects.
 
 What a reader moves, walks or edits in place is not a control but a behavior to build one on: `@mistriwork/ui/behaviors/index.js` holds `Sortable`, `Transfer`, `Days`, `Spans`, `Scrub`, `Pick`, `Turns`, `Widths` and `Editable`, with `behaviors.css` beside it. See [Build a component on the behaviors](/docs/behaviors/).
 
 ## App surface modules
 
-Inside an App, composite views, SVG charts and operational controls are imported from `@mistriwork/mistri` (Preview) and share one lazy host module and stylesheet copy across the shell:
+Inside an App (or an embedded React host), composite views, SVG charts and operational controls are imported from `@mistriwork/mistri` and share one lazy host module and stylesheet copy across the shell:
 
 | Module | What it holds |
 | --- | --- |
-| `@mistriwork/mistri/views` | Product views: `AppShell`, `Sidebar`, `TopBar`, `PageHeader`, `DataTable`, `KanbanBoard`, `CalendarView`, `GanttView`, `WaterfallView`, `SplitView`, `FilterBar`, `ActivityTimeline`, `TreeView`, `CardGridView`, `CsvImportWizard`, `ReviewQueueView`, `AccountSettingsView`, `AiAssistantPanel`, `AiPromptComposer`, `AiProposalCard`, `DecisionChip`, `SignInCard`, `InviteAcceptCard`, `OAuthConsentCard`, `FileLightbox`, `AttachmentList`, `PhotoMosaic`, `MediaGallery`, `OnboardingChecklist` and `SpotlightTour` |
+| `@mistriwork/mistri/views` | Full composite views barrel: `AppShell`, `Sidebar`, `TopBar`, `PageHeader`, `DataTable`, `KanbanBoard`, `CalendarView`, `GanttView`, `WaterfallView`, `SplitView`, `FilterBar`, `ActivityTimeline`, `TreeView`, `CardGridView`, `CsvImportWizard`, `ReviewQueueView`, `AccountSettingsView`, `AiAssistantPanel`, `AiPromptComposer`, `AiProposalCard`, `DecisionChip`, `SignInCard`, `InviteAcceptCard`, `OAuthConsentCard`, `FileLightbox`, `AttachmentList`, `PhotoMosaic`, `MediaGallery`, `OnboardingChecklist` and `SpotlightTour` |
+| `@mistriwork/mistri/views/*` | Granular per-view subpaths (`kanban`, `data-table`, `calendar`, `gantt`, `tree`, `card-grid`, `split`, `review-queue`, `activity-timeline`, `ai-assistant`, `csv-import`) for minimal bundle weight — e.g., `@mistriwork/mistri/views/kanban` cuts raw JS closure by ~90% and `/views/data-table` by ~71% compared to the full `/views` barrel |
 | `@mistriwork/mistri/charts` | Responsive SVG charts: `Sparkline`, `AreaChart`, `LineChart`, `BarChart`, `StackedBarChart`, `MiniBars`, `DonutChart`, `BreakdownList`, `FunnelChart`, `FunnelSteps`, `HeatmapMatrix`, `RadarChart` and `RadialGauge` |
 | `@mistriwork/mistri/primitives` | Operational controls, pickers (`Combobox`, `EntityPicker`, `TreeSelect`, `DatePicker`, `DateTimePicker`, `ColorPicker`), `CalendarGrid` (inline month grid), `StepHeader` (step indicator; the multi-step command form block `Steps` is exported from `@mistriwork/mistri/page`), `CommandPalette`, layout and form primitives (`Grid`, `Stack`, `Row`, `Card`, `FormColumns`) and display primitives (`SegmentedControl`, `StatusDot`, `Badge`, `StatCard`, `EmptyState`, `DescriptionList`, `ItemList`, `ItemRow`, `FormattedValue`, `AiBadge`) |
 

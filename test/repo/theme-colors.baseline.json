@@ -1191,21 +1191,21 @@
   },
   {
     "file": "packages/ui/src/preferences.css",
-    "context": "@media (prefers-reduced-transparency: reduce) > :root",
+    "context": "@media (prefers-reduced-transparency: reduce) > :root, :host",
     "property": "--scrim",
     "value": "color-mix(in srgb, black 80%, var(--ground)) !important",
     "reason": "backdrop"
   },
   {
     "file": "packages/ui/src/preferences.css",
-    "context": "@media (prefers-reduced-transparency: reduce) > :root",
+    "context": "@media (prefers-reduced-transparency: reduce) > :root, :host",
     "property": "--scrim-light",
     "value": "color-mix(in srgb, black 45%, var(--ground)) !important",
     "reason": "backdrop"
   },
   {
     "file": "packages/ui/src/preferences.css",
-    "context": "@media (prefers-reduced-transparency: reduce) > :root",
+    "context": "@media (prefers-reduced-transparency: reduce) > :root, :host",
     "property": "--lightbox-ground",
     "value": "rgb(10 12 16) !important",
     "reason": "backdrop"
@@ -1233,7 +1233,7 @@
   },
   {
     "file": "packages/ui/src/styles/m-tokens.css",
-    "context": ":root, [data-theme]:not(:root)",
+    "context": ":root, :host, [data-theme]:not(:root)",
     "property": "--m-shadow-control",
     "value": "var(--shadow-control, 0 1px 1px light-dark(rgb(23 23 26 / 0.05), rgb(0 0 0 / 0.3)))",
     "reason": "shadow"

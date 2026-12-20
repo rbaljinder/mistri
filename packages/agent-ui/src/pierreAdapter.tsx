@@ -12,7 +12,7 @@
  * fall back gracefully to built-in zero-dep primitives if omitted.
  */
 import { Component, useCallback, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
-import { Badge } from '@mistriwork/ui';
+import { Badge } from '@mistriwork/ui/HeroBlocks.js';
 import { DefaultFileTree, resolveFileTreeRoots, type FileTreeProps } from './fileTree.js';
 import {
   DefaultCodeSurface,

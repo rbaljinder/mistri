@@ -16,6 +16,7 @@ export type {
   Job,
   JobCommandReference,
   JobDeclaration,
+  JobLeaderElectionMode,
   JobModule,
   JobPrincipal,
   JobSchedule,
@@ -26,6 +27,8 @@ export type {
   MailDeclaration,
   OutboundMessage,
 } from './jobs/jobModule.js';
+export { advisoryLockKeyForNamespace, createPostgresAdvisoryLeaderElector } from './jobs/leaderElection.js';
+export type { AdvisoryLockQueryable, PostgresAdvisoryLeaderElector } from './jobs/leaderElection.js';
 export { runWithinBudget } from './jobs/jobBudget.js';
 export type { BudgetRunOptions, BudgetRunResult } from './jobs/jobBudget.js';
 export { defineScheduledReport, exportReport, formatReport } from './jobs/reportExport.js';

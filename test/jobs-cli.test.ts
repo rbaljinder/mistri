@@ -216,6 +216,8 @@ describe('@mistriwork/mistri/jobs', () => {
     assert.deepEqual(Object.keys(jobsEntry).sort(), [
       'DecisionDeclarationError',
       'JobDeclarationError',
+      'advisoryLockKeyForNamespace',
+      'createPostgresAdvisoryLeaderElector',
       'defineDecision',
       'defineDecisions',
       'defineInbound',

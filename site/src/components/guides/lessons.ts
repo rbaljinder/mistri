@@ -27,7 +27,7 @@ const lessons: Record<string, Lesson | undefined> = {
   'docs/build-with-an-agent': {
     props: [
       ['agent init', 'Install the Mistri skill in the project.'],
-      ['plan', 'Find built-in features and the decisions left for the App (Preview).'],
+      ['plan', 'Find built-in features and the decisions left for the App.'],
       ['docs sign-in', 'Check built-in accounts, sessions and identity providers.'],
       ['check', 'Validate the app definition and identify the file and key that need attention.'],
       ['Playwright', 'Install Chromium to let the agent inspect the screens it builds.'],
@@ -163,6 +163,95 @@ const lessons: Record<string, Lesson | undefined> = {
     heading: 'A real app,',
     accent: 'a fresh database.',
     text: 'Lintel copies its app into a temporary workspace and starts it with its jobs and row policy. Sign in as a resident, read their lease and check that a different household’s lease stays private.',
+  },
+  'docs/mistri-ui': {
+    props: [
+      ['@mistriwork/ui', 'Standalone accessible primitives (`Button`, `Field`, `Modal`, `Drawer`, `Tabs`, `Popover`).'],
+      ['@mistriwork/mistri/views/*', 'Granular per-view subpaths (`kanban`, `data-table`, `calendar`, …) cutting JS up to 90%.'],
+      ['styles/surfaces/*.css', '22 modular CSS surface layers so Shadow DOM and micro-frontends load only what they render.'],
+      ['CollaborativeRichText', 'Multi-editor shared rich-text drafts with live cursors and per-editor undo.'],
+    ],
+    lead: 'Use Mistri primitives, granular product views and modular CSS layers inside any App or standalone React host.',
+    heading: 'One design system,',
+    accent: 'imported by slice.',
+    text: 'Import `@mistriwork/mistri/views/kanban` or `/views/data-table` instead of the full `/views` barrel to avoid pulling unused views, and pick exact stylesheets from `@mistriwork/ui/styles/surfaces/*.css`.',
+  },
+  'docs/assistant': {
+    props: [
+      ['assistant()', 'Add an authority-scoped AI panel, record helper and `/assistant` page with multi-provider routing.'],
+      ['roleInstructions', 'Merge per-role system guidance server-side without exposing prompts to the browser.'],
+      [
+        'runMultiAgentDag()',
+        'Orchestrate parallel `readonly` researchers and serialized `writer` checkpoints via `@mistriwork/mistri/agents`.',
+      ],
+      ['useAgentDagStream()', 'Consume live `dag.node_update`, `dag.checkpoint` and budget SSE frames in `<AgentDagView>`.'],
+      ['autoApproveCommands', 'Let low-risk commands run directly under the signed-in person’s grants while other writes stay proposals.'],
+    ],
+    lead: 'Embed an authority-scoped assistant in your App or orchestrate multi-agent DAG workflows with live SSE streaming and cost guards.',
+    heading: 'Ask the records.',
+    accent: 'Orchestrate agents.',
+    text: 'Every query and proposal runs strictly under the signed-in person’s grants and row policy. For programmatic pipelines, combine `runMultiAgentDag` on the server with `<AgentDagView>` and `useAgentDagStream` on the client.',
+    screen: true,
+  },
+  'docs/security': {
+    props: [
+      ['writable: true', 'Connections default to read-only until explicitly marked writable in `mistri.json`.'],
+      ['hidden', 'Strip sensitive columns from the catalog so queries, sorts and errors never leak them.'],
+      ['authority.lock', 'Pin every grant, ceiling and trigger in a diffable lockfile reviewed on every PR.'],
+      ['mistri policy verify', 'Introspect `--db` and fuzz roles, tenants, hidden fields and write grants automatically in CI.'],
+    ],
+    lead: 'Every read, write, hidden column and tenant boundary is enforced on the server and verifiable automatically before deploy.',
+    heading: 'Every grant enforced,',
+    accent: 'verified before deploy.',
+    text: 'Run `mistri policy verify --app . --db <path|url> --fail-on-warn` in CI to introspect your real schema, test cross-tenant isolation and hidden-column redaction, and validate `authority.lock`.',
+  },
+  'docs/databases': {
+    props: [
+      ['PostgreSQL & SQLite', 'Built-in transactional engines with read replicas, PgBouncer support and full-text search.'],
+      ['MySQL & MSSQL', 'Optional peer adapters (`mysql2`, `mssql`) with catalog introspection and parameterized SQL.'],
+      ['DuckDB & ClickHouse', 'Optional analytical adapters (`@duckdb/node-api`, `@clickhouse/client`) for OLAP dashboards.'],
+      ['mistri data copy', 'Copy rows from SQLite to PostgreSQL in foreign-key topological order without manual scripts.'],
+    ],
+    lead: 'Connect PostgreSQL, MySQL, SQLite, DuckDB, Microsoft SQL Server or ClickHouse through one parameterized adapter layer.',
+    heading: 'Six engines,',
+    accent: 'one contract.',
+    text: 'Connections stay read-only until `"writable": true` is declared. Mix transactional PostgreSQL with read-only analytical ClickHouse or DuckDB sources inside one App.',
+  },
+  'docs/sharding': {
+    props: [
+      ['sources.*.sharding', 'Declare a PostgreSQL shard directory, sharding key and co-location table groups.'],
+      ['resources.*.placement', 'Pin each table as `sharded` (inside a group) or `global` so joins stay local.'],
+      ['mistri shard move-tenant', 'Migrate a live tenant between shards with verification and atomic directory cutover.'],
+      ['mistri tenant import --dir', 'Restore a SHA-256 checksummed tenant archive in foreign-key topological order.'],
+    ],
+    lead: 'Scale multi-tenant PostgreSQL horizontally across shards while keeping per-tenant transactions atomic and portable.',
+    heading: 'Scale out tenants,',
+    accent: 'keep ACID local.',
+    text: 'Co-locate tables that transact together in one shard group, verify cross-shard boundaries statically with `mistri check`, and rebalance tenants online with `mistri shard move-tenant`.',
+  },
+  'docs/data-integrity': {
+    props: [
+      ['Jepsen & Elle', 'Independent strict-serializability and list-append verification under injected crashes and network cuts.'],
+      ['0 HTTP 500s', 'Verified across 32 to 256 concurrent clients under SIGKILL, SIGSTOP and PostgreSQL restarts.'],
+      ['PgBouncer + Valkey', 'Tested continuously with PostgreSQL 16 primary, streaming replica, PgBouncer and Valkey.'],
+      ['Idempotency & journal', 'Every command write records an idempotency key and transaction journal in the same commit.'],
+    ],
+    lead: 'Data-integrity guarantees proven under continuous Jepsen chaos testing—not just unit tests.',
+    heading: 'Crash the process.',
+    accent: 'Keep the invariants.',
+    text: 'Mistri runs a continuous Jepsen & Elle verification suite against PostgreSQL 16, PgBouncer and Valkey—injecting SIGKILLs, SIGSTOP pauses and connection drops with zero consistency anomalies.',
+  },
+  'docs/benchmarks': {
+    props: [
+      ['API vs Next.js 16', '820.4 RPS vs 452.6 RPS (1.81×) with full Bearer + RBAC + OpenAPI vs bare Next.js route.'],
+      ['30s ISR vs Next.js 16', '1,992.6 RPS vs 1,116.1 RPS (1.79×) at 0.98 ms steady p50 and less than half the CPU.'],
+      ['Dynamic SSR', '150.4 RPS vs Next.js 16 force-dynamic 128.4 RPS (+17.1%) at 38% lower p95 latency.'],
+      ['roundTrips() & budgets', 'Enforce DB flight budgets (≤ 3 reads), bundle budgets, and --compare <url> directly in CI.'],
+    ],
+    lead: 'Head-to-head PostgreSQL 16 API and SSR/ISR benchmarks against Next.js 16, TanStack Start, Fastify 5 and Laravel Rust.',
+    heading: '1.8× faster than Next.js,',
+    accent: 'with full RBAC on.',
+    text: 'Every number comes from Mistri’s reproducible Chirper (`k6` + PG16) and Web Platform harnesses with full authorization, row policies and parameterized SQL enabled—never bare unauthenticated routes.',
   },
   'docs/build-and-deploy': {
     props: [

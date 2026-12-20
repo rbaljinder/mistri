@@ -17,10 +17,13 @@ import {
   type PointerEvent,
   type ReactNode,
 } from 'react';
-import { Badge, Button, EmptyState, StatusDot, TextField, type Tone } from '@mistriwork/ui';
+import { Button } from '@mistriwork/ui/Button.js';
+import { Badge, type BadgeTone as Tone } from '@mistriwork/ui/HeroBlocks.js';
+import { TextField } from '@mistriwork/ui/TextField.js';
+import { StatusDot } from '@mistriwork/ui/primitives/display.js';
+import { EmptyState } from '@mistriwork/ui/primitives/feedbackStatic.js';
 import { BudgetMeter, type BudgetLimits, type BudgetMeterLabels, type BudgetUsage } from './budgetMeter.js';
 import { fitWorkbench } from './workbenchFit.js';
-import './workbench.css';
 
 /* ============================================================================
  * 1. <WorkbenchLayout>

@@ -58,7 +58,67 @@ function setupGuide(root: HTMLElement) {
     else explain('Select orders to simulate a bulk update. This demo sends no email.', 3, 4);
   }
 
-  const render = choices.length ? mail : root.querySelector('.reserve') ? reserve : workflow;
+  function sheet() {
+    action.textContent = ['Drag-fill 3 rows', 'Save batch (If-Match)', 'Run again'][step]!;
+    const amounts = step === 0 ? ['$12,000', '$18,000', '$24,000'] : ['$15,000', '$20,000', '$25,000'];
+    const stages = step === 0 ? ['Qualified', 'Qualified', 'Qualified'] : ['Proposal', 'Proposal', 'Proposal'];
+    root.querySelectorAll('.sheet-amt').forEach((el, i) => {
+      el.textContent = amounts[i]!;
+      el.classList.toggle('staged', step === 1);
+    });
+    root.querySelectorAll('.sheet-stage').forEach((el, i) => {
+      el.textContent = stages[i]!;
+      el.classList.toggle('staged', step === 1);
+    });
+    get('.sheet-summary').textContent =
+      step === 0
+        ? 'Count 3 · Sum $54,000 · Avg $18,000'
+        : step === 1
+          ? 'Count 3 · Sum $60,000 · Avg $20,000 · 6 cells staged'
+          : 'Count 3 · Sum $60,000 · Avg $20,000 · Saved';
+    if (step === 0) explain('Drag-fill editable columns across rows. Read-only owner cells are skipped.', 2, 3);
+    if (step === 1) explain('6 cells staged across 3 rows · owner skipped · ready for optimistic If-Match save.', 3, 5);
+    if (step === 2) explain('Committed 3 rows with If-Match version checks · 0 conflicts.', 1, 7, 'success');
+  }
+
+  function liveSync() {
+    action.textContent = ['Simulate Ana’s save', 'Simulate collision', 'Start again'][step]!;
+    get('.sync-status').textContent = step === 0 ? 'Open' : 'In review';
+    get('.sync-lock').textContent = step === 0 ? 'Ana · editing' : step === 1 ? 'Ana · saved' : 'Ana · editing notes';
+    get('.sync-notes').textContent = 'Checking invoice line 3…';
+    if (step === 0) explain('Ana has focus on status while you type in notes. Simulate Ana saving status.', 2, 3);
+    if (step === 1) explain('status refreshed quietly to “In review” · your active notes draft stayed untouched.', 4, 5, 'success');
+    if (step === 2)
+      explain('RemoteMergeBanner: Ana also edited notes · your typing is preserved (Review changes or Keep yours).', 4, 5, 'refused');
+  }
+
+  function agentDag() {
+    action.textContent = ['Run Wave 1 (parallel)', 'Run Wave 2 (writer)', 'Run again'][step]!;
+    const labels = [
+      ['Idle', 'Idle', 'Waiting on Wave 1'],
+      ['Done · 510 tok', 'Done · 490 tok', 'Queued (serialized)'],
+      ['Done · 510 tok', 'Done · 490 tok', 'Checkpoint · 850 tok'],
+    ];
+    root.querySelectorAll('.steps section').forEach((stage, index) => {
+      stage.className = step === 2 ? 'done' : step === 1 ? (index < 2 ? 'done' : 'running') : '';
+      stage.querySelector('span')!.textContent = labels[step]![index]!;
+    });
+    if (step === 0) explain('Wave 1 runs readonly researchers concurrently up to maxParallelReadOnly.', 3, 7);
+    if (step === 1) explain('dag.node_update: Wave 1 completed in parallel (1,000 tokens · $0.004). Run Wave 2 writer.', 6, 7);
+    if (step === 2) explain('dag.checkpoint → dag.complete: writer serialized & checkpointed · 1,850 tokens · $0.011.', 8, 10, 'success');
+  }
+
+  const render = choices.length
+    ? mail
+    : root.querySelector('.reserve')
+      ? reserve
+      : root.querySelector('.sheet')
+        ? sheet
+        : root.querySelector('.sync')
+          ? liveSync
+          : root.querySelector('.dag')
+            ? agentDag
+            : workflow;
   choices.forEach((input) => (input.onchange = render));
   action.onclick = () => {
     step = (step + 1) % (choices.length ? 2 : 3);

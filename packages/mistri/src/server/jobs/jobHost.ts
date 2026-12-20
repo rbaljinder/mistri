@@ -89,6 +89,7 @@ import type { HttpAppPolicy } from '../policy/appPolicyHttp.js';
 import { createFlowTail, type FlowChangeReader } from '../workflows/flowTail.js';
 import { flowRunsAccess, provideFlowRuns } from '../workflows/flowRuns.js';
 import { onSharedInvalidation } from '../cache/sharedCache.js';
+import { advisoryLockKeyForNamespace, createPostgresAdvisoryLeaderElector, type PostgresAdvisoryLeaderElector } from './leaderElection.js';
 
 interface JobHostOptions {
   readonly module: CapturedJobModule;
@@ -797,8 +798,18 @@ export async function openJobHost(options: JobHostOptions): Promise<JobHost> {
     else slotDue.set(job.id, soonest);
     return enqueued;
   }
+  const leaderElector: PostgresAdvisoryLeaderElector | undefined =
+    module.leaderElection === 'postgres-advisory' && pg
+      ? createPostgresAdvisoryLeaderElector({
+          url:
+            wakeListenUrl((target as { postgres: string }).postgres, pg.pooler, options.listen) ??
+            (target as { postgres: string }).postgres,
+          lockKey: advisoryLockKeyForNamespace(deployment.appId, deployment.store.namespace),
+        })
+      : undefined;
   let workflowsSwept = Number.NEGATIVE_INFINITY;
   async function enqueueSlots(): Promise<boolean> {
+    if (leaderElector && !(await leaderElector.ensureLeader())) return false;
     let enqueued = (await sweepTimers()).length > 0;
     if (enqueued) pending = true;
     // A sweep at once that found nothing new still has its second to come: the next cycle follows without a wait.
@@ -1065,6 +1076,7 @@ export async function openJobHost(options: JobHostOptions): Promise<JobHost> {
         await workflows?.close().catch(() => {});
         // The decision store is the host's once given: its runs are done when the runner halts.
         await options.decide?.store.close().catch(() => {});
+        await leaderElector?.close().catch(() => {});
         await pg?.close().catch(() => {});
       })());
     },

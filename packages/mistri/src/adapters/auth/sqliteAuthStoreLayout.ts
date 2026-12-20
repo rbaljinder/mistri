@@ -162,6 +162,19 @@ const scimIndexes = Object.freeze([
   ['sqlite_autoindex_scimUser_5', 'scimUser', null],
 ] as const);
 
+/* Better Auth's own output for the opt-in twoFactor plugin (`auth.twoFactor`). */
+const userWithTwoFactorSql =
+  'CREATE TABLE "user" ("id" text not null primary key, "name" text not null, "email" text not null unique, "emailVerified" integer not null, "image" text, "createdAt" date not null, "updatedAt" date not null, "role" text, "banned" integer, "banReason" text, "banExpires" date, "twoFactorEnabled" integer)';
+const twoFactorTables: Readonly<Record<string, string>> = Object.freeze({
+  twoFactor:
+    'CREATE TABLE "twoFactor" ("id" text not null primary key, "secret" text not null, "backupCodes" text not null, "userId" text not null references "user" ("id") on delete cascade, "verified" integer, "failedVerificationCount" integer, "lockedUntil" date)',
+});
+const twoFactorIndexes = Object.freeze([
+  ['sqlite_autoindex_twoFactor_1', 'twoFactor', null],
+  ['twoFactor_secret_idx', 'twoFactor', 'CREATE INDEX "twoFactor_secret_idx" on "twoFactor" ("secret")'],
+  ['twoFactor_userId_idx', 'twoFactor', 'CREATE INDEX "twoFactor_userId_idx" on "twoFactor" ("userId")'],
+] as const);
+
 type Entry = { type: string; name: string; tbl_name: string; sql: string | null };
 // The catalog's own order: type, then name, each by code unit (COLLATE BINARY).
 const byCatalog = (a: Entry, b: Entry) => (a.type < b.type ? -1 : a.type > b.type ? 1 : a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
@@ -172,6 +185,11 @@ const coreEntries: readonly Entry[] = [
   ...SQLITE_ACCOUNT_AUDIT_TRIGGERS.map(([name, sql]) => ({ type: 'trigger', name, tbl_name: 'accountAudit', sql })),
   ...SQLITE_STORE_META_CATALOG_ENTRIES,
 ];
+const coreTwoFactorEntries: readonly Entry[] = [
+  ...coreEntries.map((entry) => (entry.type === 'table' && entry.name === 'user' ? { ...entry, sql: userWithTwoFactorSql } : entry)),
+  ...twoFactorIndexes.map(([name, table, sql]) => ({ type: 'index', name, tbl_name: table, sql })),
+  ...Object.entries(twoFactorTables).map(([name, sql]) => ({ type: 'table', name, tbl_name: name, sql })),
+];
 const idpEntries: readonly Entry[] = [
   ...idpIndexes.map(([name, table, sql]) => ({ type: 'index', name, tbl_name: table, sql })),
   ...Object.entries(idpTables).map(([name, sql]) => ({ type: 'table', name, tbl_name: name, sql })),
@@ -181,12 +199,13 @@ const scimEntries: readonly Entry[] = [
   ...Object.entries(scimTables).map(([name, sql]) => ({ type: 'table', name, tbl_name: name, sql })),
 ];
 
-const CORE_VARIANTS: readonly (readonly Entry[])[] = [
-  [...coreEntries].sort(byCatalog),
-  [...coreEntries, ...idpEntries].sort(byCatalog),
-  [...coreEntries, ...scimEntries].sort(byCatalog),
-  [...coreEntries, ...idpEntries, ...scimEntries].sort(byCatalog),
-];
+const CORE_BASES: readonly (readonly Entry[])[] = [coreEntries, coreTwoFactorEntries];
+const CORE_VARIANTS: readonly (readonly Entry[])[] = CORE_BASES.flatMap((base) => [
+  [...base].sort(byCatalog),
+  [...base, ...idpEntries].sort(byCatalog),
+  [...base, ...scimEntries].sort(byCatalog),
+  [...base, ...idpEntries, ...scimEntries].sort(byCatalog),
+]);
 const TOKEN_VARIANTS: readonly (readonly Entry[])[] = CORE_VARIANTS.map((variant) =>
   [...variant, ...SQLITE_API_TOKEN_CATALOG].sort(byCatalog),
 );
@@ -196,7 +215,7 @@ const refuse = (): never => {
 };
 
 /** Requires an owner-held native transaction; performs no schema/data writes.
- * Accepts any of the four closed modular core layouts (with or without opt-in federation/SCIM tables). */
+ * Accepts any of the closed modular core layouts (with or without opt-in federation, SCIM, and twoFactor tables). */
 export function assertSqliteAuthCoreLayout(db: DatabaseSync): void {
   assertLayout(db, false);
 }

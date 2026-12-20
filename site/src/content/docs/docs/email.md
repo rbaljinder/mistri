@@ -23,7 +23,7 @@ That entry goes in `mistri.json`'s `connections`. An App never names a credentia
 ## When to use it, and when not
 
 - Use email when a person must hear of a change while away from the App: an assignment, a mention, a code.
-- Use the inbox alone (a `notify` rule without `email`) when people work in the App. [Preview an approval notice](/docs/actions/#preview-an-approval-preview) with `mistri add notifications`.
+- Use the inbox alone (a `notify` rule without `email`) when people work in the App. [Preview an approval notice](/docs/actions/#preview-an-approval) with `mistri add notifications`.
 - Use a command's [webhook effect](/docs/commands/#starting-values-other-sources-webhooks) to tell another system rather than a person.
 
 ## Options

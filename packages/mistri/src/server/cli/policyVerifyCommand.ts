@@ -8,14 +8,15 @@
  * - Zero hidden-column leakage across SELECT, sort, search/filter, count, and error surfaces
  * - Zero privilege escalations (read-only roles attempting writes/deletes or restricted commands)
  */
-import { existsSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { DatabaseSchema, TableMeta } from '@mistriwork/engine/shared/schema.js';
 import type { AppDef } from '../../shared/appModel.js';
 import { appDeletable, resolveAppAccess } from '../../shared/app.js';
+import { loadRealSchemaForApp, syntheticSchemaForApp } from './policyExplainCommand.js';
 
-const USAGE = `mistri policy verify [--app <dir>] [--db <sqlite-path>] [--fail-on-warn] [--json]`;
+const USAGE = `mistri policy verify [--app <dir|file>] [--db <sqlite-path|url>] [--config <file>] [--fail-on-warn] [--json]`;
 
 type ProbeCategory =
   | 'cross_tenant_read'
@@ -65,12 +66,15 @@ export function synthesizePolicyProbes(input: {
   const isTenant = input.app.auth?.rows === 'tenant';
   const tenants = isTenant ? (input.tenants?.length ? input.tenants : ['tenant_a', 'tenant_b']) : [''];
   const deletable = appDeletable(input.app as AppDef, input.schema);
+  const declaredResources = input.app.resources ? new Set(Object.keys(input.app.resources)) : null;
 
   for (const table of input.schema.tables) {
     if (table.isView) continue;
     const resName = table.id;
+    if (declaredResources && declaredResources.size > 0 && !declaredResources.has(resName)) continue;
     const resDef = input.app.resources?.[resName];
     const hiddenFields = new Set<string>(resDef?.hidden ?? []);
+    const isGlobalResource = resDef?.owner === 'global';
 
     for (const role of roles) {
       const access = resolveAppAccess(input.app as AppDef, input.schema, [role]);
@@ -78,7 +82,7 @@ export function synthesizePolicyProbes(input: {
       const canWrite = access.writable.has(resName);
       const canDelete = canWrite && deletable.has(resName);
 
-      if (isTenant && tenants.length >= 2) {
+      if (isTenant && !isGlobalResource && tenants.length >= 2) {
         probes.push({
           id: `xt-read:${role}:${resName}`,
           category: 'cross_tenant_read',
@@ -303,29 +307,76 @@ export async function verifyPolicyMatrix(input: {
   });
 }
 
-/** CLI entry point for `mistri policy verify [--app <dir>] [--fail-on-warn] [--json]`. */
+/** CLI entry point for `mistri policy verify [--app <dir|file>] [--db <sqlite-path|url>] [--config <file>] [--fail-on-warn] [--json]`. */
 export async function runPolicyVerifyCommand(
   argv: readonly string[],
-  io?: { readonly write?: (line: string) => void; readonly err?: (line: string) => void },
+  io?: { readonly write?: (line: string) => void; readonly err?: (line: string) => void; readonly cwd?: string },
 ): Promise<number> {
   const write = io?.write ?? ((line: string) => process.stdout.write(`${line}\n`));
   const err = io?.err ?? ((line: string) => process.stderr.write(`${line}\n`));
+  const cwd = io?.cwd ?? process.cwd();
 
   if (argv.includes('--help') || argv.includes('-h')) {
     write(USAGE);
     return 0;
   }
 
-  let appDir = process.cwd();
+  let appPath = '.';
+  let dbUrl: string | undefined;
+  let configPath: string | undefined;
   let failOnWarn = false;
   let json = false;
+
+  const takeValue = (flag: string, idx: number): string | undefined => {
+    const next = argv[idx + 1];
+    if (!next || next.startsWith('-')) {
+      err(`mistri policy verify: ${flag} requires a value.\n${USAGE}`);
+      return undefined;
+    }
+    return next;
+  };
+
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
-    if (arg === '--app' && argv[i + 1]) appDir = resolve(argv[++i]!);
-    else if (arg === '--fail-on-warn') failOnWarn = true;
+    if (arg === '--fail-on-warn') failOnWarn = true;
     else if (arg === '--json') json = true;
-    else if (arg === '--db' && argv[i + 1]) i += 1;
-    else {
+    else if (arg === '--app') {
+      const val = takeValue(arg, i);
+      if (!val) return 2;
+      appPath = val;
+      i++;
+    } else if (arg.startsWith('--app=')) {
+      const val = arg.slice('--app='.length);
+      if (!val) {
+        err(`mistri policy verify: --app requires a value.\n${USAGE}`);
+        return 2;
+      }
+      appPath = val;
+    } else if (arg === '--db') {
+      const val = takeValue(arg, i);
+      if (!val) return 2;
+      dbUrl = val;
+      i++;
+    } else if (arg.startsWith('--db=')) {
+      const val = arg.slice('--db='.length);
+      if (!val) {
+        err(`mistri policy verify: --db requires a value.\n${USAGE}`);
+        return 2;
+      }
+      dbUrl = val;
+    } else if (arg === '--config') {
+      const val = takeValue(arg, i);
+      if (!val) return 2;
+      configPath = val;
+      i++;
+    } else if (arg.startsWith('--config=')) {
+      const val = arg.slice('--config='.length);
+      if (!val) {
+        err(`mistri policy verify: --config requires a value.\n${USAGE}`);
+        return 2;
+      }
+      configPath = val;
+    } else {
       err(`mistri policy verify: unknown option "${arg}".\n${USAGE}`);
       return 2;
     }
@@ -333,29 +384,17 @@ export async function runPolicyVerifyCommand(
 
   try {
     const { loadApp } = await import('../app/apps.js');
-    const loaded = await loadApp(appDir);
+    const resolvedApp = resolve(cwd, appPath);
+    const appDir = existsSync(resolvedApp) && statSync(resolvedApp).isDirectory() ? resolvedApp : dirname(resolvedApp);
+    const loaded = await loadApp(resolvedApp);
     const lockPath = join(appDir, 'authority.lock');
     const authorityLockText = existsSync(lockPath) ? readFileSync(lockPath, 'utf8') : undefined;
-    const tables: TableMeta[] = Object.keys(loaded.app.resources ?? {}).map((name) => {
-      const def = loaded.app.resources![name]!;
-      const colNames = new Set<string>(['id']);
-      if (loaded.app.auth?.rows === 'tenant') colNames.add('tenant_id');
-      for (const h of def.hidden ?? []) colNames.add(h);
-      return {
-        id: name,
-        schema: 'main',
-        name,
-        isView: false,
-        columns: [...colNames].map((c) => ({ name: c, type: 'text', nullable: c !== 'id', primaryKey: c === 'id' })),
-      };
+    const realSchema = await loadRealSchemaForApp(loaded, appDir, {
+      ...(configPath ? { configPath: resolve(cwd, configPath) } : {}),
+      ...(dbUrl ? { dbUrl } : {}),
+      cwd,
     });
-    const schema: DatabaseSchema = {
-      label: loaded.app.id,
-      dialect: 'sqlite',
-      readAt: new Date().toISOString(),
-      tables,
-      foreignKeys: [],
-    };
+    const schema = realSchema ?? syntheticSchemaForApp(loaded.app);
     const report = await verifyPolicyMatrix({ app: loaded.app, schema, authorityLockText });
     if (json) {
       write(JSON.stringify(report, null, 2));

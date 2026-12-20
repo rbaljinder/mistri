@@ -45,8 +45,8 @@ export interface HandlerOptions {
   fetchClientAddress?: (request: Request) => string | undefined;
   /** Where the host serves the handler, like `/crm`: the server's `--base-path`. Every address it answers is under it. */
   basePath: string;
-  /** The origin people's browsers use, like `https://example.com`: the Host and Origin checks, sign-in callbacks and links in mail are minted for it. */
-  publicOrigin: string;
+  /** The origin people's browsers use, like `https://example.com` (or a callback returning it once an ephemeral `port: 0` server binds): the Host and Origin checks, sign-in callbacks and links in mail are minted for it. */
+  publicOrigin: string | (() => string);
   /** An App directory to serve, as `--app` names one; the config's `"apps"` otherwise. A tenant App is named here. */
   app?: string;
   /** The App's commands module, as `--commands`. */
@@ -459,7 +459,9 @@ export function createHandler(options: HandlerOptions): Handler {
     if (options.jobsMode !== undefined && options.jobsMode !== 'auto' && options.jobsMode !== 'manual' && options.jobsMode !== 'disabled') {
       throw new Error('createHandler: jobsMode must be "auto", "manual", or "disabled".');
     }
-    origin = parseOrigin(String(options.publicOrigin ?? ''));
+    const rawPublicOrigin =
+      typeof options.publicOrigin === 'function' ? options.publicOrigin() || 'http://127.0.0.1:0' : String(options.publicOrigin ?? '');
+    origin = parseOrigin(rawPublicOrigin);
     if (options.jobs !== undefined && (typeof options.jobs !== 'string' || !options.jobs)) {
       throw new Error(
         'createHandler: jobs is the path of a defineJobs module, as --jobs names one; leave it out to run the jobs in a mistri --jobs process of their own.',

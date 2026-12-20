@@ -303,7 +303,9 @@ function listSchema(fields: readonly Field[], within: string, undescribed: ApiIn
       if (field.type === 'group') {
         // A row's fields are named as their held files are (`attachments[].file`): one path for every row.
         const members = listSchema(field.fields, field.repeat ? `${path}[]` : path, undescribed);
-        const full = field.fields.some((member) => (member as { required?: true }).required === true);
+        const full = field.fields.some(
+          (member) => (member as { required?: true }).required === true && literalDefault(member as never) === undefined,
+        );
         const notes = field.help ? [field.help] : [];
         if (field.repeat) {
           const rows = Object.freeze({

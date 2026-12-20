@@ -36,6 +36,8 @@ interface PresenceRequestOptions {
   readonly key: string;
   readonly mode: RecordPresenceMode | 'leave';
   readonly tabId: string;
+  readonly activeField?: string | null;
+  readonly surface?: 'record' | 'board';
   readonly connection?: string | null;
   readonly keepalive?: boolean;
   readonly signal?: AbortSignal;
@@ -92,6 +94,8 @@ async function postRecordPresence(options: PresenceRequestOptions): Promise<Live
         key: options.key,
         mode: options.mode,
         tabId: options.tabId,
+        ...(options.activeField ? { activeField: options.activeField } : {}),
+        ...(options.surface ? { surface: options.surface } : {}),
       }),
       ...(options.keepalive ? { keepalive: true } : {}),
       ...(options.signal ? { signal: options.signal } : {}),
@@ -112,6 +116,8 @@ interface RecordPresenceSessionOptions {
   readonly table: string;
   readonly key: string;
   readonly initialMode: RecordPresenceMode;
+  readonly initialActiveField?: string | null;
+  readonly surface?: 'record' | 'board';
   readonly connection?: string | null;
   readonly heartbeatMs?: number;
   readonly onViewers: (viewers: LivePresenceViewer[]) => void;
@@ -119,6 +125,7 @@ interface RecordPresenceSessionOptions {
 
 interface RecordPresenceSession {
   setMode(next: RecordPresenceMode): void;
+  setActiveField(next: string | null | undefined): void;
   stop(): void;
 }
 
@@ -132,6 +139,7 @@ function createRecordPresenceSession(options: RecordPresenceSessionOptions): Rec
   const lease = captureTenantLease(captureSessionIdentity());
   const tabId = lease?.tabId ?? liveTabId();
   let mode: RecordPresenceMode = options.initialMode;
+  let activeField: string | null | undefined = options.initialActiveField;
   let stopped = false;
   let leftSent = false;
   const controller = new AbortController();
@@ -149,6 +157,8 @@ function createRecordPresenceSession(options: RecordPresenceSessionOptions): Rec
       key: options.key,
       mode: activeMode,
       tabId,
+      activeField: activeMode === 'editing' ? activeField : null,
+      surface: options.surface,
       connection: options.connection,
       signal: controller.signal,
     });
@@ -200,6 +210,13 @@ function createRecordPresenceSession(options: RecordPresenceSessionOptions): Rec
       leftSent = false;
       void beat(next);
     },
+    setActiveField(next: string | null | undefined) {
+      const normalized = next ?? null;
+      if (stopped || (activeField ?? null) === normalized) return;
+      activeField = normalized;
+      leftSent = false;
+      void beat();
+    },
     stop() {
       if (stopped) return;
       stopped = true;
@@ -218,6 +235,8 @@ interface UseRecordPresenceOptions {
   readonly table: string;
   readonly recordKey: Readonly<Record<string, unknown>>;
   readonly mode?: RecordPresenceMode;
+  readonly activeField?: string | null;
+  readonly surface?: 'record' | 'board';
   readonly enabled?: boolean;
   readonly connection?: string | null;
   readonly heartbeatMs?: number;
@@ -225,12 +244,14 @@ interface UseRecordPresenceOptions {
 
 /**
  * React hook subscribing to live teammates viewing or editing a record.
- * Automatically transitions `'viewing'` ↔ `'editing'` and leaves on unmount.
+ * Automatically transitions `'viewing'` ↔ `'editing'`, broadcasts `activeField` soft locks, and leaves on unmount.
  */
 export function useRecordPresence({
   table,
   recordKey,
   mode = 'viewing',
+  activeField,
+  surface,
   enabled = true,
   connection,
   heartbeatMs,
@@ -239,7 +260,9 @@ export function useRecordPresence({
   const [viewers, setViewers] = useState<LivePresenceViewer[]>([]);
   const sessionRef = useRef<RecordPresenceSession | null>(null);
   const modeRef = useRef<RecordPresenceMode>(mode);
+  const fieldRef = useRef<string | null | undefined>(activeField);
   modeRef.current = mode;
+  fieldRef.current = activeField;
 
   useEffect(() => {
     if (!enabled || !table || !keyText) {
@@ -250,6 +273,8 @@ export function useRecordPresence({
       table,
       key: keyText,
       initialMode: modeRef.current,
+      initialActiveField: fieldRef.current,
+      surface,
       connection,
       heartbeatMs,
       onViewers: setViewers,
@@ -260,11 +285,15 @@ export function useRecordPresence({
       if (sessionRef.current === session) sessionRef.current = null;
       setViewers([]);
     };
-  }, [enabled, table, keyText, connection, heartbeatMs]);
+  }, [enabled, table, keyText, surface, connection, heartbeatMs]);
 
   useEffect(() => {
     sessionRef.current?.setMode(mode);
   }, [mode]);
+
+  useEffect(() => {
+    sessionRef.current?.setActiveField(activeField);
+  }, [activeField]);
 
   return viewers;
 }

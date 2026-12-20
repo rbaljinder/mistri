@@ -110,7 +110,20 @@ export function createApiCommandRequestMapper(
         });
       }
       const target = targets.get(route.command);
-      if (!target || target.resource !== route.resource || (route.kind === 'many' && !target.many)) return absent();
+      if (!target || target.resource !== route.resource || (route.kind === 'many' && !target.many)) {
+        if (
+          target &&
+          target.resource === route.resource &&
+          route.kind === 'many' &&
+          !target.many &&
+          process.env.NODE_ENV !== 'production'
+        ) {
+          process.stderr.write(
+            `mistri: command "${route.command}" targets a single record on "${route.resource}" and was called on the collection route. Pass a record key in the URL, or add targets: 'none' (or targets: 'many') on the command.\n`,
+          );
+        }
+        return absent();
+      }
       if (route.kind === 'prepare') {
         if (body !== undefined || headers.expectedVersion !== undefined || headers.idempotencyKey !== undefined) return invalid();
         let key;

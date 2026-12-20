@@ -71,8 +71,11 @@ const IMMUTABLE = 'public, max-age=31536000, immutable';
    562.6 KB Forecourt's public landing (553.0 KB its list), 675.4 KB Tick's list; set about 3% above.
    Moved for 1.13.0 (`public` only): modern auth flows (passkey/magic-link/OTP/2FA) plus Sign-In and FormSurface
    editorial craft took Forecourt staff sign-in cold first-visit wire to 326.6 KB (app 573.0 KB and workshop 665.5 KB
-   both held); `public` set ~3% above at 336 KB. */
-const FIRST_PAINT_WIRE_KB = { public: 336, app: 579, workshop: 696 };
+   both held); `public` set ~3% above at 336 KB.
+   Moved for 1.20.4 (`@ui-sdk/core` & `@ui-sdk/react` 0.1.0-beta.23 -> 0.1.0-beta.26, Shadow DOM `:host`/focus fixes,
+   SheetGrid switch, collaborative field presence/merge): measured cold 335.8 KB staff sign-in, 585.8 KB Forecourt's
+   public landing (566.4 KB its list), 680.0 KB Tick's list; set ~1.7% above. */
+const FIRST_PAINT_WIRE_KB = { public: 342, app: 596, workshop: 696 };
 const NEVER = {
   public: ['/assets/shell', '/assets/chrome', '/assets/tenant'],
   app: ['/assets/tenant', '/assets/public'],

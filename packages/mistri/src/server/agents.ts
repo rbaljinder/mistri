@@ -197,3 +197,14 @@ export {
   type StoredAgentSession,
 } from './agents/postgresAgentStore.js';
 export type { AcpPersistedSession, AcpSessionStore } from './acp/acpAgentServer.js';
+export {
+  formatAgentDagSseEvent,
+  runMultiAgentDag,
+  validateAndLayerDag,
+  type MultiAgentDagNodeDefinition,
+  type MultiAgentDagNodeSnapshot,
+  type MultiAgentDagResult,
+  type MultiAgentDagStreamEvent,
+  type MultiAgentNodeResult,
+  type MultiAgentNodeStatus,
+} from './assistant/multiAgentDag.js';

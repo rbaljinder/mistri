@@ -139,24 +139,33 @@ export async function runCheck(
     !argv.includes('--deploy') &&
     !argv.includes('--history-table')
   ) {
-    const { lintMigrationsDirectory } = await import('../cli/migrationLint.js');
+    const { inferMigrationDialect, lintMigrationsDirectory } = await import('../cli/migrationLint.js');
     const idx = argv.indexOf('--migrations');
     const next = argv[idx + 1];
     const dir = next && !next.startsWith('-') ? resolve(next) : resolve('db/migrations');
     const dIdx = argv.indexOf('--dialect');
     const rawDialect = dIdx >= 0 ? argv[dIdx + 1] : undefined;
     const dialect =
-      rawDialect === 'sqlite' || rawDialect === 'postgres' || rawDialect === 'mysql' || rawDialect === 'mssql' ? rawDialect : 'postgres';
-    const report = lintMigrationsDirectory(dir, { dialect });
+      rawDialect === 'sqlite' || rawDialect === 'postgres' || rawDialect === 'mysql' || rawDialect === 'mssql'
+        ? rawDialect
+        : (inferMigrationDialect(dir) ?? inferMigrationDialect(process.cwd()) ?? 'postgres');
+    const ignoreIdx = argv.indexOf('--ignore-file');
+    const rawIgnore = ignoreIdx >= 0 ? argv[ignoreIdx + 1] : undefined;
+    const ignoreFile = rawIgnore && !rawIgnore.startsWith('-') ? resolve(rawIgnore) : undefined;
+    const report = lintMigrationsDirectory(dir, { dialect, ...(ignoreFile ? { ignoreFile } : {}) });
     if (argv.includes('--json')) {
       write(JSON.stringify(report, null, 2));
     } else if (report.findings.length === 0) {
-      write(`Migration lint passed (${report.filesChecked} file${report.filesChecked === 1 ? '' : 's'} checked, 0 findings).`);
+      write(
+        `Migration lint passed (${report.filesChecked} file${report.filesChecked === 1 ? '' : 's'} checked, ${report.dialect}, 0 findings).`,
+      );
     } else {
       for (const f of report.findings) {
         write(`${f.file}:${f.line} [${f.severity.toUpperCase()}] ${f.rule}: ${f.message}`);
       }
-      write(`Migration lint: ${report.errors} error(s), ${report.warnings} warning(s) across ${report.filesChecked} file(s).`);
+      write(
+        `Migration lint (${report.dialect}): ${report.errors} error(s), ${report.warnings} warning(s) across ${report.filesChecked} file(s).`,
+      );
     }
     return report.ok ? CHECK_EXIT.passed : CHECK_EXIT.validation;
   }

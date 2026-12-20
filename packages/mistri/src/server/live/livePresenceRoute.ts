@@ -210,6 +210,9 @@ async function handleScopedPresence(input: ScopedPresenceRequest): Promise<void>
   const table = parseToken(body.table, 'table');
   const recordKey = parseRecordKey(body.key);
   const mode = parseMode(body.mode);
+  const activeField =
+    typeof body.activeField === 'string' && body.activeField.trim() !== '' ? parseToken(body.activeField, 'activeField') : undefined;
+  const surface = body.surface === 'board' || body.surface === 'record' ? body.surface : undefined;
   const documentId = req.headers['x-mistri-document'];
   const document = documentId ? { documentId: parseToken(documentId, 'documentId') } : {};
   const tabId = parseToken(body.tabId, 'tabId');
@@ -236,6 +239,8 @@ async function handleScopedPresence(input: ScopedPresenceRequest): Promise<void>
       displayName,
       initials: presenceInitials(displayName),
       mode,
+      ...(activeField ? { activeField } : {}),
+      ...(surface ? { surface } : {}),
     });
   }
   const viewers = registry.viewersFor({

@@ -288,7 +288,7 @@ kept equal to it by `test/prose.test.ts`; change both together.
 | Public forms ([command forms](../site/src/content/docs/docs/command-forms.md)) | Yes | Only those `publicForms` enrolls, fixed or placed | Yes, placed with one tenant by its link |
 | Forms saved on every step (`resume`), public | Yes | No: `mistri check` refuses one | Yes, with `statusCheck` (without `link`) |
 | Forms saved on every step, signed in (`owner`) | Yes | Yes: every step runs under the person's grant and policy | Yes: the member's own draft, in its tenant |
-| Database triggers a command's write fires | Run as written | Validation-only ones run; any other refuses the write (`[command-trigger]`) unless [named](../site/src/content/docs/docs/row-access.md#triggers-the-app-names) (Preview) | Validation-only ones run; any other refuses the write; none can be named yet |
+| Database triggers a command's write fires | Run as written | Validation-only ones run; any other refuses the write (`[command-trigger]`) unless [named](../site/src/content/docs/docs/row-access.md#triggers-the-app-names) | Validation-only ones run; any other refuses the write; none can be named yet |
 | Commands over the [App API](../site/src/content/docs/docs/app-api.md) and its MCP | Yes | Yes, each token as its own account | Yes, each token bound to one membership |
 | The App API's generic writes | Yes, where every role reads all rows | No | No |
 | The App API's event feed | Yes, where every role reads all rows | No (`[policy-events-feed]`) | No: webhooks instead (`[api-event-unsupported]`) |

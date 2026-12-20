@@ -18,6 +18,7 @@
 import { Menu, MenuContent, MenuGroup, MenuGroupLabel, MenuItem, MenuSeparator, MenuTrigger } from '@ui-sdk/react/menu';
 import { useContext, useEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react';
 import type { ChangeDetails } from './changeDetails.js';
+import { activeElementIn } from './internal/activeElement.js';
 import { heard } from './internal/layers.js';
 import { popupContainer, useDialogContainer } from './internal/popups.js';
 import { ComponentStyleScope } from './internal/ComponentStyleScope.js';
@@ -111,7 +112,7 @@ function DefaultDropMenu({
       | undefined;
     if (answer === false) return;
     const to = answer === true || answer == null ? trigger.current : 'current' in answer ? answer.current : answer;
-    const at = document.activeElement;
+    const at = activeElementIn(popup.current ?? root.current);
     // Only while the focus is still the menu's to give: a reader who has moved on is not pulled back.
     if (to?.isConnected && (!at || at === document.body || !at.isConnected || popup.current?.contains(at)))
       to.focus({ preventScroll: true });
@@ -141,7 +142,7 @@ function DefaultDropMenu({
       }
       if (!openedEmpty.current) return;
       openedEmpty.current = false;
-      const at = document.activeElement;
+      const at = activeElementIn(menu);
       if (!at || at === document.body || !at.isConnected || at === trigger.current || at === menu) first.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);
@@ -163,7 +164,7 @@ function DefaultDropMenu({
           if (disabled && next) return;
           setOwn(next);
           if (!next && finalFocus !== undefined) {
-            const at = document.activeElement;
+            const at = activeElementIn(popup.current ?? root.current);
             closing.current = { held: !at || at === document.body || Boolean(popup.current?.contains(at)) };
             setCloses((count) => count + 1);
           }

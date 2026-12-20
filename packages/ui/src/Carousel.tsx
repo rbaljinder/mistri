@@ -18,6 +18,7 @@
  */
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type Ref, type SyntheticEvent } from 'react';
 import { changeDetails, type ChangeDetails } from './changeDetails.js';
+import { activeElementIn } from './internal/activeElement.js';
 import { slotted } from './internal/uiKitContext.js';
 
 /** Single slide definition for `Carousel`. */
@@ -83,8 +84,8 @@ function DefaultCarousel({ slides, index, defaultIndex = 0, onIndexChange, ariaL
   const at = slides.length ? Math.min(Math.max(index ?? own, 0), last) : 0;
   useEffect(() => {
     if (!slides.length) return;
-    const active = document.activeElement;
-    const lost = active === document.body;
+    const active = activeElementIn(region.current);
+    const lost = !active || active === document.body;
     const hand = (to: 'previous' | 'next') => {
       const other = to === 'previous' ? previous.current : next.current;
       if (other && !other.disabled) {

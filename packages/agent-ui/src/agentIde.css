@@ -632,7 +632,14 @@
       [part='composer-toolbar'], [part='composer-footer'], [part='composer-error'] { padding: var(--space-3); }
       [part='composer-footer'] { background: var(--agent-footer-bg, var(--raised)); border-end-start-radius: inherit; border-end-end-radius: inherit; }
     }
-    &[data-variant='borderless'] { border: 0; background: transparent; }
+    &[data-variant='borderless'] {
+      border: 0;
+      background: transparent;
+      [part='composer-footer'] {
+        background: var(--agent-footer-bg, transparent);
+        border-top: 1px solid var(--line);
+      }
+    }
   }
   .kit-agent-approval { min-width: 0; overflow-wrap: anywhere; }
 }

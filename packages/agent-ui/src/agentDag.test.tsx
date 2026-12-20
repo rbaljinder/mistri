@@ -224,4 +224,65 @@ describe('Epic 4.2: AgentDagView & PatchReviewBar', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Approve checkpoint' }));
     expect(onApproveItem).toHaveBeenCalledWith('apr_1');
   });
+
+  it('streams live dag.* SSE frames into AgentDagView state with checkpoints, patches, and budget hard-stop', async () => {
+    const { parseAgentDagSseFrames, createInitialAgentDagState, reduceAgentDagStreamState } = await import('./agentDag.js');
+    const ssePayload = [
+      `event: dag.node_update\ndata: ${JSON.stringify({
+        type: 'dag.node_update',
+        runId: 'run-42',
+        nodeId: 'r1',
+        timestamp: '2026-12-20T10:00:00.000Z',
+        nodes: [{ id: 'r1', title: 'Inspect schema', status: 'completed', tokensIn: 120, tokensOut: 40, costUsd: 0.002 }],
+        totalTokens: 160,
+        totalCostUsd: 0.002,
+      })}\n\n`,
+      `event: dag.checkpoint\ndata: ${JSON.stringify({
+        type: 'dag.checkpoint',
+        runId: 'run-42',
+        nodeId: 'w1',
+        timestamp: '2026-12-20T10:00:02.000Z',
+        nodes: [
+          { id: 'r1', title: 'Inspect schema', status: 'completed', tokensIn: 120, tokensOut: 40, costUsd: 0.002 },
+          {
+            id: 'w1',
+            title: 'Write migration',
+            dependsOn: ['r1'],
+            status: 'completed',
+            tokensIn: 200,
+            tokensOut: 100,
+            costUsd: 0.006,
+            patch: '--- a/schema.sql\n+++ b/schema.sql\n@@ -1 +1 @@\n+CREATE INDEX idx_deals ON deals(id);',
+          },
+        ],
+        totalTokens: 460,
+        totalCostUsd: 0.008,
+      })}\n\n`,
+      `event: dag.complete\ndata: ${JSON.stringify({
+        type: 'dag.complete',
+        runId: 'run-42',
+        timestamp: '2026-12-20T10:00:03.000Z',
+        nodes: [
+          { id: 'r1', title: 'Inspect schema', status: 'completed', tokensIn: 120, tokensOut: 40, costUsd: 0.002 },
+          { id: 'w1', title: 'Write migration', dependsOn: ['r1'], status: 'completed', tokensIn: 200, tokensOut: 100, costUsd: 0.006 },
+        ],
+        totalTokens: 460,
+        totalCostUsd: 0.008,
+      })}\n\n`,
+    ].join('');
+
+    const frames = parseAgentDagSseFrames(ssePayload);
+    expect(frames.length).toBe(3);
+
+    const finalState = frames.reduce(reduceAgentDagStreamState, createInitialAgentDagState());
+    expect(finalState.runId).toBe('run-42');
+    expect(finalState.completed).toBe(true);
+    expect(finalState.checkpoints).toEqual(['w1']);
+    expect(finalState.patches.w1).toContain('CREATE INDEX idx_deals');
+    expect(finalState.totalTokens).toBe(460);
+
+    render(<AgentDagView nodes={finalState.nodes} />);
+    expect(screen.getByText('Inspect schema')).toBeTruthy();
+    expect(screen.getByText('Write migration')).toBeTruthy();
+  });
 });

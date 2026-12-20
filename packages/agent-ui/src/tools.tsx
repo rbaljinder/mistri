@@ -6,9 +6,14 @@
  * - `<ModelPicker>`: compact model / ACP provider selector
  */
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Badge, Button, EmptyState, SegmentedControl, Select, StatusDot, TextField, type Tone } from '@mistriwork/ui';
+import { Button } from '@mistriwork/ui/Button.js';
+import { Badge, type BadgeTone as Tone } from '@mistriwork/ui/HeroBlocks.js';
+import { Select } from '@mistriwork/ui/Select.js';
+import { TextField } from '@mistriwork/ui/TextField.js';
+import { StatusDot } from '@mistriwork/ui/primitives/display.js';
+import { EmptyState } from '@mistriwork/ui/primitives/feedbackStatic.js';
+import { SegmentedControl } from '@mistriwork/ui/primitives/segmentedControl.js';
 import type { ToolCallRecord } from './streamBridge.js';
-import './workbench.css';
 
 /* ============================================================================
  * 1. <ToolCallInspector>
@@ -550,6 +555,8 @@ export function ModeSwitcher<T extends string = string>({
 export interface ModelOption<T extends string = string> {
   readonly id: T;
   readonly label: string;
+  /** Optional shortened label for narrow panes (e.g. `Sonnet 4.6` instead of `Claude Sonnet 4.6`). */
+  readonly compactLabel?: string;
   readonly provider?: string;
   readonly tier?: string;
   readonly disabled?: boolean;
@@ -561,6 +568,8 @@ export interface ModelPickerProps<T extends string = string> {
   readonly models: readonly ModelOption<T>[];
   readonly ariaLabel?: string;
   readonly placeholder?: string;
+  /** When true, prefer `model.compactLabel` (or bare `model.label` without provider suffix) for narrow panes. */
+  readonly compact?: boolean;
   readonly disabled?: boolean;
   readonly className?: string;
 }
@@ -571,6 +580,7 @@ export function ModelPicker<T extends string = string>({
   models,
   ariaLabel = 'Model',
   placeholder = 'Select model',
+  compact = false,
   disabled = false,
   className,
 }: ModelPickerProps<T>) {
@@ -583,10 +593,10 @@ export function ModelPicker<T extends string = string>({
       onValueChange={(next) => onValueChange(next)}
       placeholder={placeholder}
       disabled={disabled}
-      className={className}
+      className={className ? `aui-model-picker ${className}` : 'aui-model-picker'}
       options={models.map((m) => ({
         value: m.id,
-        label: m.provider ? `${m.label} · ${m.provider}` : m.label,
+        label: compact ? (m.compactLabel ?? m.label) : m.provider ? `${m.label} · ${m.provider}` : m.label,
         ...(m.disabled !== undefined ? { disabled: m.disabled } : {}),
       }))}
     />

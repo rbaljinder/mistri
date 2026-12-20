@@ -3,8 +3,9 @@
  * supporting both single-root and multi-root / multi-repo grouped trees.
  */
 import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Badge, EmptyState, TextField, type Tone } from '@mistriwork/ui';
-import './workbench.css';
+import { Badge, type BadgeTone as Tone } from '@mistriwork/ui/HeroBlocks.js';
+import { TextField } from '@mistriwork/ui/TextField.js';
+import { EmptyState } from '@mistriwork/ui/primitives/feedbackStatic.js';
 
 export type FileGitStatus = 'M' | 'A' | 'D' | 'R' | 'U';
 

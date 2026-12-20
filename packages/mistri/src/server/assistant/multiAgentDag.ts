@@ -10,9 +10,9 @@ import type { createAssistantCostGuard } from './assistantCostBudget.js';
 
 type AssistantCostGuard = ReturnType<typeof createAssistantCostGuard>;
 
-type MultiAgentNodeStatus = 'idle' | 'running' | 'waiting_approval' | 'paused' | 'completed' | 'failed';
+export type MultiAgentNodeStatus = 'idle' | 'running' | 'waiting_approval' | 'paused' | 'completed' | 'failed';
 
-interface MultiAgentNodeResult {
+export interface MultiAgentNodeResult {
   readonly summary?: string;
   readonly output?: unknown;
   readonly tokensIn?: number;
@@ -22,7 +22,7 @@ interface MultiAgentNodeResult {
   readonly patch?: string;
 }
 
-interface MultiAgentDagNodeDefinition {
+export interface MultiAgentDagNodeDefinition {
   readonly id: string;
   readonly title: string;
   readonly role?: string;
@@ -38,7 +38,7 @@ interface MultiAgentDagNodeDefinition {
   }) => Promise<MultiAgentNodeResult> | MultiAgentNodeResult;
 }
 
-interface MultiAgentDagNodeSnapshot {
+export interface MultiAgentDagNodeSnapshot {
   readonly id: string;
   readonly title: string;
   readonly role?: string;
@@ -56,7 +56,7 @@ interface MultiAgentDagNodeSnapshot {
   readonly error?: string;
 }
 
-interface MultiAgentDagStreamEvent {
+export interface MultiAgentDagStreamEvent {
   readonly type: 'dag.node_update' | 'dag.checkpoint' | 'dag.budget_exceeded' | 'dag.complete';
   readonly runId: string;
   readonly nodeId?: string;
@@ -66,7 +66,7 @@ interface MultiAgentDagStreamEvent {
   readonly totalCostUsd: number;
 }
 
-interface MultiAgentDagResult {
+export interface MultiAgentDagResult {
   readonly runId: string;
   readonly ok: boolean;
   readonly abortedByBudget: boolean;

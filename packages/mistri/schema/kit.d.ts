@@ -1033,7 +1033,7 @@ export type DrawerProps = DrawerBase & ({
     title?: undefined;
     ariaLabel: string;
 });
-declare function DefaultDrawer({ open, onOpenChange, side, beside, modal, docked, hideHeader, headerActions, dismissible, dataMode, dataPosition, dataBounded, ariaModal, initialFocus, id, role, style, onKeyDown, title, ariaLabel, children, className, closeDisabled, closeLabel, words, ref, }: DrawerProps): import("react").JSX.Element;
+declare function DefaultDrawer({ open, onOpenChange, side, beside, modal, docked, hideHeader, headerActions, dismissible, dataMode, dataPosition, dataBounded, ariaModal, initialFocus, id, role, style, onKeyDown, title, ariaLabel, children, className, closeDisabled, closeLabel, words, ref, }: DrawerProps): import("react").JSX.Element | null;
 /** Slide-in edge sheet dialog with focus trap, backdrop scrim, and Escape/swipe dismissal. */
 export declare const Drawer: typeof DefaultDrawer;
 /** Imperative handle for closing an open `Modal`. */

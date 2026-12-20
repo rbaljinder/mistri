@@ -43,6 +43,18 @@
     "LICENSE"
   ],
   "type": "module",
+  "sideEffects": [
+    "**/*.css",
+    "./dist/server/**",
+    "./dist/adapters/**",
+    "./dist/shared/app.js",
+    "./dist/ui/index.js",
+    "./dist/ui/page.js",
+    "./src/server/**",
+    "./src/adapters/**",
+    "./src/shared/app.ts",
+    "./src/client/**"
+  ],
   "exports": {
     "./app": {
       "types": "./schema/app.d.ts",
@@ -82,6 +94,61 @@
       "types": "./schema/views.d.ts",
       "mistri-built": "./dist/ui/views.js",
       "default": "./src/client/components/sdk/views.ts"
+    },
+    "./views/kanban": {
+      "types": "./schema/views/kanban.d.ts",
+      "mistri-built": "./dist/ui/views/kanban.js",
+      "default": "./src/client/components/sdk/views/kanban.ts"
+    },
+    "./views/data-table": {
+      "types": "./schema/views/data-table.d.ts",
+      "mistri-built": "./dist/ui/views/data-table.js",
+      "default": "./src/client/components/sdk/views/data-table.ts"
+    },
+    "./views/calendar": {
+      "types": "./schema/views/calendar.d.ts",
+      "mistri-built": "./dist/ui/views/calendar.js",
+      "default": "./src/client/components/sdk/views/calendar.ts"
+    },
+    "./views/gantt": {
+      "types": "./schema/views/gantt.d.ts",
+      "mistri-built": "./dist/ui/views/gantt.js",
+      "default": "./src/client/components/sdk/views/gantt.ts"
+    },
+    "./views/tree": {
+      "types": "./schema/views/tree.d.ts",
+      "mistri-built": "./dist/ui/views/tree.js",
+      "default": "./src/client/components/sdk/views/tree.ts"
+    },
+    "./views/card-grid": {
+      "types": "./schema/views/card-grid.d.ts",
+      "mistri-built": "./dist/ui/views/card-grid.js",
+      "default": "./src/client/components/sdk/views/card-grid.ts"
+    },
+    "./views/split": {
+      "types": "./schema/views/split.d.ts",
+      "mistri-built": "./dist/ui/views/split.js",
+      "default": "./src/client/components/sdk/views/split.ts"
+    },
+    "./views/review-queue": {
+      "types": "./schema/views/review-queue.d.ts",
+      "mistri-built": "./dist/ui/views/review-queue.js",
+      "default": "./src/client/components/sdk/views/review-queue.ts"
+    },
+    "./views/activity-timeline": {
+      "types": "./schema/views/activity-timeline.d.ts",
+      "mistri-built": "./dist/ui/views/activity-timeline.js",
+      "default": "./src/client/components/sdk/views/activity-timeline.ts"
+    },
+    "./views/ai-assistant": {
+      "types": "./schema/views/ai-assistant.d.ts",
+      "mistri-built": "./dist/ui/views/ai-assistant.js",
+      "default": "./src/client/components/sdk/views/ai-assistant.ts"
+    },
+    "./views/csv-import": {
+      "types": "./schema/views/csv-import.d.ts",
+      "mistri-built": "./dist/ui/views/csv-import.js",
+      "default": "./src/client/components/sdk/views/csv-import.ts"
     },
     "./commands": {
       "mistri-built": {

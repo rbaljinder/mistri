@@ -5,33 +5,35 @@
  * - `<PatchReviewBar>`: multi-file hunk-level accept/reject review bar paired with `ApprovalQueue`.
  */
 import { useMemo, useState, type ReactNode } from 'react';
-import { Badge, Button, EmptyState, Meter, SegmentedControl, StatusDot, type Tone } from '@mistriwork/ui';
-import { parsePatchLines, type DiffFile } from './diffParser.js';
+import { Button } from '@mistriwork/ui/Button.js';
+import { Badge, type BadgeTone as Tone } from '@mistriwork/ui/HeroBlocks.js';
+import { StatusDot } from '@mistriwork/ui/primitives/display.js';
+import { EmptyState } from '@mistriwork/ui/primitives/feedbackStatic.js';
+import { Meter } from '@mistriwork/ui/primitives/meter.js';
+import { SegmentedControl } from '@mistriwork/ui/primitives/segmentedControl.js';
+import type { DiffFile } from './diffParser.js';
 import type { AgentSessionStatus } from './orchestrator.js';
 import type { ApprovalQueueItem } from './streamBridge.js';
-import './workbench.css';
+import { computeAgentDagLayers, extractPatchHunks, type AgentDagNode, type PatchHunkDecision, type PatchReviewHunk } from './dagCore.js';
+
+export { computeAgentDagLayers, extractPatchHunks, type AgentDagNode, type PatchHunkDecision, type PatchReviewHunk };
+
+export {
+  createInitialAgentDagState,
+  parseAgentDagSseFrames,
+  reduceAgentDagStreamState,
+  useAgentDagStream,
+  type AgentDagStreamEvent,
+  type AgentDagStreamEventType,
+  type AgentDagStreamNodeSnapshot,
+  type AgentDagStreamState,
+  type UseAgentDagStreamOptions,
+  type UseAgentDagStreamResult,
+} from './agentDagStream.js';
 
 /* ============================================================================
  * 1. <AgentDagView>
  * ========================================================================== */
-
-export interface AgentDagNode {
-  readonly id: string;
-  readonly title: string;
-  readonly role?: string;
-  readonly model?: string;
-  readonly status: AgentSessionStatus;
-  /** Optional parent agent ID (convenience shorthand for a single dependency edge). */
-  readonly parentId?: string;
-  /** Explicit upstream dependency node IDs (supports fan-in / join DAG topologies). */
-  readonly dependsOn?: readonly string[];
-  readonly tokensIn?: number;
-  readonly tokensOut?: number;
-  readonly costUsd?: number;
-  readonly durationMs?: number;
-  readonly summary?: string;
-  readonly pendingApprovals?: number;
-}
 
 export interface AgentDagViewLabels {
   readonly title?: string;
@@ -85,49 +87,6 @@ function formatUsd(usd: number): string {
 function formatDuration(ms: number): string {
   if (ms < 1000) return `${Math.round(ms)}ms`;
   return `${(ms / 1000).toFixed(1)}s`;
-}
-
-/** Partition DAG nodes into deterministic topological layers (roots at layer 0, join nodes after all deps). */
-export function computeAgentDagLayers(nodes: readonly AgentDagNode[]): readonly (readonly AgentDagNode[])[] {
-  if (nodes.length === 0) return [];
-  const byId = new Map(nodes.map((n) => [n.id, n]));
-  const depthMemo = new Map<string, number>();
-  const visiting = new Set<string>();
-
-  const depsOf = (node: AgentDagNode): string[] => {
-    const out: string[] = [];
-    if (node.parentId && byId.has(node.parentId)) out.push(node.parentId);
-    for (const dep of node.dependsOn ?? []) {
-      if (byId.has(dep) && !out.includes(dep)) out.push(dep);
-    }
-    return out;
-  };
-
-  const depthOf = (id: string): number => {
-    const cached = depthMemo.get(id);
-    if (cached !== undefined) return cached;
-    if (visiting.has(id)) return 0; // cycle guard
-    visiting.add(id);
-    const node = byId.get(id);
-    let d = 0;
-    if (node) {
-      for (const dep of depsOf(node)) {
-        d = Math.max(d, depthOf(dep) + 1);
-      }
-    }
-    visiting.delete(id);
-    depthMemo.set(id, d);
-    return d;
-  };
-
-  const buckets = new Map<number, AgentDagNode[]>();
-  for (const node of nodes) {
-    const layer = depthOf(node.id);
-    const list = buckets.get(layer) ?? [];
-    list.push(node);
-    buckets.set(layer, list);
-  }
-  return [...buckets.entries()].sort(([a], [b]) => a - b).map(([, list]) => list);
 }
 
 export function AgentDagView({
@@ -297,17 +256,6 @@ export function AgentDagView({
  * 2. <PatchReviewBar>
  * ========================================================================== */
 
-export type PatchHunkDecision = 'pending' | 'accepted' | 'rejected';
-
-export interface PatchReviewHunk {
-  readonly id: string;
-  readonly filePath: string;
-  readonly hunkIndex: number;
-  readonly header: string;
-  readonly additions: number;
-  readonly deletions: number;
-}
-
 export interface PatchReviewBarLabels {
   readonly title?: string;
   readonly acceptHunk?: string;
@@ -332,49 +280,10 @@ export interface PatchReviewBarProps {
   readonly approvalItem?: ApprovalQueueItem;
   readonly onApproveItem?: (approvalId: string) => void;
   readonly onDenyItem?: (approvalId: string) => void;
+  /** Layout density: `'compact'` collapses single-hunk bars into a single-row bulk action bar for narrow panes. */
+  readonly density?: 'default' | 'compact';
   readonly labels?: PatchReviewBarLabels;
   readonly className?: string;
-}
-
-/** Extract deterministic hunk descriptors from `DiffFile[]` for hunk-level accept/reject workflows. */
-export function extractPatchHunks(files: readonly DiffFile[]): readonly PatchReviewHunk[] {
-  const hunks: PatchReviewHunk[] = [];
-  for (const file of files) {
-    const lines = file.lines ?? (file.patch ? parsePatchLines(file.patch).lines : []);
-    let hunkIndex = -1;
-    let currentHeader = '';
-    let additions = 0;
-    let deletions = 0;
-    const flush = () => {
-      if (hunkIndex < 0) return;
-      hunks.push({
-        id: `${file.path}#${hunkIndex}`,
-        filePath: file.path,
-        hunkIndex,
-        header: currentHeader || `Hunk ${hunkIndex + 1}`,
-        additions,
-        deletions,
-      });
-    };
-    for (const line of lines) {
-      if (line.kind === 'hunk') {
-        flush();
-        hunkIndex += 1;
-        currentHeader = line.content;
-        additions = 0;
-        deletions = 0;
-      } else {
-        if (hunkIndex < 0) {
-          hunkIndex = 0;
-          currentHeader = `@@ ${file.path} @@`;
-        }
-        if (line.kind === 'add') additions += 1;
-        else if (line.kind === 'del') deletions += 1;
-      }
-    }
-    flush();
-  }
-  return hunks;
 }
 
 export function PatchReviewBar({
@@ -386,6 +295,7 @@ export function PatchReviewBar({
   approvalItem,
   onApproveItem,
   onDenyItem,
+  density = 'default',
   labels,
   className,
 }: PatchReviewBarProps) {
@@ -416,9 +326,12 @@ export function PatchReviewBar({
     for (const h of hunks) onDecisionChange(h.id, decision);
   };
 
+  const compactSingleRow = density === 'compact' && hunks.length <= 1;
+
   return (
     <section
       part="patch-review-bar"
+      data-density={density}
       aria-label={labels?.title ?? 'Patch review'}
       className={className ? `aui-patch-review ${className}` : 'aui-patch-review'}
     >
@@ -454,7 +367,7 @@ export function PatchReviewBar({
           ) : null}
         </div>
       </header>
-      {hunks.length > 0 ? (
+      {!compactSingleRow && hunks.length > 0 ? (
         <Meter
           ariaLabel="Hunks reviewed"
           min={0}
@@ -483,39 +396,41 @@ export function PatchReviewBar({
           </div>
         </div>
       ) : null}
-      <div className="aui-patch-review-hunks" role="list">
-        {hunks.map((hunk) => {
-          const state = decisions[hunk.id] ?? 'pending';
-          return (
-            <div key={hunk.id} role="listitem" className="aui-patch-review-hunk" data-decision={state}>
-              <div className="aui-patch-review-hunk-info">
-                <code>{hunk.filePath}</code>
-                <span className="aui-palette-item-desc">{hunk.header}</span>
-                <Badge tone="good">{`+${hunk.additions}`}</Badge>
-                <Badge tone="critical">{`-${hunk.deletions}`}</Badge>
+      {!compactSingleRow ? (
+        <div className="aui-patch-review-hunks" role="list">
+          {hunks.map((hunk) => {
+            const state = decisions[hunk.id] ?? 'pending';
+            return (
+              <div key={hunk.id} role="listitem" className="aui-patch-review-hunk" data-decision={state}>
+                <div className="aui-patch-review-hunk-info">
+                  <code>{hunk.filePath}</code>
+                  <span className="aui-palette-item-desc">{hunk.header}</span>
+                  <Badge tone="good">{`+${hunk.additions}`}</Badge>
+                  <Badge tone="critical">{`-${hunk.deletions}`}</Badge>
+                </div>
+                <div className="aui-patch-review-actions">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={state === 'accepted' ? 'primary' : 'secondary'}
+                    onClick={() => onDecisionChange(hunk.id, state === 'accepted' ? 'pending' : 'accepted')}
+                  >
+                    {labels?.acceptHunk ?? 'Accept'}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={state === 'rejected' ? 'danger' : 'secondary'}
+                    onClick={() => onDecisionChange(hunk.id, state === 'rejected' ? 'pending' : 'rejected')}
+                  >
+                    {labels?.rejectHunk ?? 'Reject'}
+                  </Button>
+                </div>
               </div>
-              <div className="aui-patch-review-actions">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={state === 'accepted' ? 'primary' : 'secondary'}
-                  onClick={() => onDecisionChange(hunk.id, state === 'accepted' ? 'pending' : 'accepted')}
-                >
-                  {labels?.acceptHunk ?? 'Accept'}
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={state === 'rejected' ? 'danger' : 'secondary'}
-                  onClick={() => onDecisionChange(hunk.id, state === 'rejected' ? 'pending' : 'rejected')}
-                >
-                  {labels?.rejectHunk ?? 'Reject'}
-                </Button>
-              </div>
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
+      ) : null}
     </section>
   );
 }

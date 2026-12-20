@@ -347,7 +347,8 @@
         outline-offset: -2px;
       }
     }
-    :root[data-look-tabs='inverted'] .kit-segment[aria-checked='true'] {
+    :root[data-look-tabs='inverted'] .kit-segment[aria-checked='true'],
+    :host([data-look-tabs='inverted']) .kit-segment[aria-checked='true'] {
       --kit-segment-fill: var(--ink);
     }
     .kit-segmented-compact .kit-segment {

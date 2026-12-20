@@ -1,4 +1,4 @@
-/* UI SDK's stylesheet (@ui-sdk/core 0.1.0-beta.23, dist/web.css; Apache-2.0, https://github.com/vercel-labs/ui), for the
+/* UI SDK's stylesheet (@ui-sdk/core 0.1.0-beta.26, dist/web.css; Apache-2.0, https://github.com/vercel-labs/ui), for the
    first-paint slots the packages draw (autocomplete, avatar, button, calendar, checkbox, dialog, drawer, field, input, menu, pagination, popover, progress, radio, resizable, scroll-area, select, switch, tabs, textarea, tooltip), without its rules for bare
    elements, undrawn slots, unused icon tokens, or the defaults styles/m-tokens.css says. Written by
    scripts/ui-sdk-css.mjs, which says why: edit that, not this. */
@@ -55,8 +55,10 @@
 
   [data-slot="visually-hidden"] {
     position: absolute;
+    inset: 0;
     width: 1px;
     height: 1px;
+    margin: 0;
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
@@ -298,14 +300,12 @@
     color: var(--ui-primary-foreground);
     font: inherit;
     cursor: pointer;
+    /* A shown indicator would move the baseline and shift a label around it. */
+    contain: layout;
 
     &[data-disabled] {
       opacity: 0.5;
       cursor: not-allowed;
-    }
-
-    &[data-invalid] {
-      border-color: var(--ui-destructive);
     }
   }
 
@@ -356,6 +356,16 @@
       opacity: 0.5;
       cursor: not-allowed;
     }
+  }
+
+  /* After the checked colors, so an invalid control shows it either way. A field marks a radio group, not its radios. */
+  :is(
+    [data-slot="checkbox"],
+    [data-slot="radio"],
+    [data-slot="switch"]
+  )[data-invalid],
+  [data-slot="radio-group"][data-invalid] [data-slot="radio"] {
+    border-color: var(--ui-destructive);
   }
 
   [data-slot="switch-thumb"] {
@@ -554,6 +564,13 @@
 
     &[data-highlighted] {
       background: var(--ui-muted);
+    }
+
+    /* The fill alone is too faint, so keyboard use outlines the item. An open submenu's trigger keeps its fill while focus is inside. */
+    &:focus-visible:not([data-modality="pointer"] *),
+    [data-modality="keyboard"] &[data-highlighted]:not([data-open], :focus) {
+      outline: 2px solid var(--ui-ring);
+      outline-offset: -2px;
     }
 
     &[data-disabled] {
@@ -865,6 +882,25 @@
     }
   }
 
+  /* Copies of a sheet's background below it cover the gap a drag past its
+     largest snap point opens, close enough to meet a sheet one item tall. A
+     shadow, since the sheet's own scrolling would clip an ::after. */
+  :is(
+    [data-slot="menu-content"],
+    [data-slot="select-content"],
+    [data-slot="autocomplete-content"],
+    [data-slot="popover-content"],
+    [data-slot="dialog-content"]
+  )[data-presentation="sheet"]:not([data-nested]) {
+    border-bottom: 0;
+    box-shadow:
+      0 1.5rem 0 var(--ui-background),
+      0 3rem 0 var(--ui-background),
+      0 4.5rem 0 var(--ui-background),
+      0 6rem 0 var(--ui-background),
+      var(--ui-shadow);
+  }
+
   :is(
     [data-slot="drawer-title"]
   ) {
@@ -1060,6 +1096,15 @@
       grid-column: 1 / -1;
     }
 
+    /* A header that wraps the buttons and heading, like the default one, still lays them out in a row.
+       Web components keep each button in its own element. */
+    &
+      > :has(> :is([data-slot="calendar-previous"], ui-calendar-previous)):has(
+        > :is([data-slot="calendar-next"], ui-calendar-next)
+      ) {
+      display: contents;
+    }
+
     &[data-disabled] {
       opacity: 0.5;
     }
@@ -1156,6 +1201,9 @@
     &[data-range-middle] {
       border-radius: 0;
       background: var(--ui-muted);
+      box-shadow:
+        inset 0 2px var(--ui-ring),
+        inset 0 -2px var(--ui-ring);
     }
 
     &:is(
@@ -1399,19 +1447,18 @@
     }
   }
 
-  /* Shows only after 150ms and stays at least 300ms, so a quick action never flickers. */
-  :where(
-    button[data-slot],
-    [data-slot][role="menuitem"],
-    [data-slot][role="option"]
-  ) {
-    transition: filter 0s linear 0.3s;
+  @keyframes ui-toast-progress {
+    to {
+      width: 0;
+    }
   }
 
+  /* Shows only after 150ms, so a quick action never flickers. A delay on the
+     element itself would also hold back a hover transition of the author's. */
   [data-slot][data-pending] {
     filter: opacity(0.6);
     cursor: progress;
-    transition-delay: 0.15s;
+    transition: filter 0s linear 0.15s;
   }
 
   /* Touch: inputs at 16px stop iOS from zooming on focus, and small targets get a 44px hit area. */

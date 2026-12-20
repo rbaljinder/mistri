@@ -881,6 +881,14 @@
       "mistri-built": "./dist/vite.js",
       "default": "./src/vite.ts"
     },
+    "./shared/gridBulkEdit.js": {
+      "mistri-built": "./dist/shared/gridBulkEdit.js",
+      "default": "./src/shared/gridBulkEdit.ts"
+    },
+    "./shared/liveRecordMerge.js": {
+      "mistri-built": "./dist/shared/liveRecordMerge.js",
+      "default": "./src/shared/liveRecordMerge.ts"
+    },
     "./shared/uiTokens.js": {
       "mistri-built": "./dist/shared/uiTokens.js",
       "default": "./src/shared/uiTokens.ts"
@@ -914,7 +922,7 @@
     "@tiptap/starter-kit": "^3.35.1",
     "@tiptap/suggestion": "^3.35.1",
     "@tiptap/y-tiptap": "^3.3.2",
-    "@ui-sdk/react": "0.1.0-beta.23",
+    "@ui-sdk/react": "0.1.0-beta.26",
     "@vitejs/plugin-react": "^6.3.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",

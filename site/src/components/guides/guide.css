@@ -333,6 +333,73 @@
   margin: 0;
   accent-color: var(--violet);
 }
+.guide-tour .sheet,
+.guide-tour .sync {
+  display: block;
+}
+.guide-tour .sheet .between,
+.guide-tour .sync .between {
+  flex-wrap: wrap;
+}
+.guide-tour .sheet-rows,
+.guide-tour .sync-fields {
+  margin-top: 12px;
+}
+.guide-tour .sheet-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 8px 12px;
+  border-top: 1px solid var(--stroke);
+  padding: 8px 0;
+  font-size: 13px;
+  align-items: center;
+}
+.guide-tour .sheet-ro {
+  grid-column: 1 / -1;
+  color: var(--low);
+  font-size: 11px;
+}
+.guide-tour .sheet-amt,
+.guide-tour .sheet-stage {
+  font-variant-numeric: tabular-nums;
+}
+.guide-tour .staged {
+  color: var(--violet);
+  font-weight: 600;
+}
+.guide-tour .sheet-summary {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--stroke);
+  font-size: 12px;
+  color: var(--low);
+  font-variant-numeric: tabular-nums;
+}
+.guide-tour .sync-field {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  border-top: 1px solid var(--stroke);
+  padding: 9px 0;
+  font-size: 13px;
+}
+.guide-tour .sync-lock,
+.guide-tour .sync-you {
+  font-style: normal;
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  margin-left: 6px;
+}
+.guide-tour .sync-lock {
+  background: var(--wash);
+  color: var(--violet);
+}
+.guide-tour .sync-you {
+  background: color-mix(in srgb, var(--ok) 15%, transparent);
+  color: var(--ok);
+}
 .guide-tour .props {
   border-top: 1px solid var(--stroke);
   margin-top: 19px;

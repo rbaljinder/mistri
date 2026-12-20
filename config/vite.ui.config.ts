@@ -28,6 +28,7 @@ import { jsMayBeTs, ownSourcesOnly } from '../vite.config.js';
 /* The repository root, whatever directory this file sits in. */
 const HERE = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const SDK = resolve(HERE, 'packages/mistri/src/client/components/sdk');
+const SDK_VIEWS = resolve(SDK, 'views');
 
 export default defineConfig({
   root: HERE,
@@ -48,6 +49,17 @@ export default defineConfig({
         primitives: resolve(SDK, 'primitives.ts'),
         charts: resolve(SDK, 'charts.ts'),
         views: resolve(SDK, 'views.ts'),
+        'views/kanban': resolve(SDK_VIEWS, 'kanban.ts'),
+        'views/data-table': resolve(SDK_VIEWS, 'data-table.ts'),
+        'views/calendar': resolve(SDK_VIEWS, 'calendar.ts'),
+        'views/gantt': resolve(SDK_VIEWS, 'gantt.ts'),
+        'views/tree': resolve(SDK_VIEWS, 'tree.ts'),
+        'views/card-grid': resolve(SDK_VIEWS, 'card-grid.ts'),
+        'views/split': resolve(SDK_VIEWS, 'split.ts'),
+        'views/review-queue': resolve(SDK_VIEWS, 'review-queue.ts'),
+        'views/activity-timeline': resolve(SDK_VIEWS, 'activity-timeline.ts'),
+        'views/ai-assistant': resolve(SDK_VIEWS, 'ai-assistant.ts'),
+        'views/csv-import': resolve(SDK_VIEWS, 'csv-import.ts'),
       },
       formats: ['es'],
     },

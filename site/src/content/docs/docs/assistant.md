@@ -5,12 +5,6 @@ description: Let people ask the App about their records, see answers as the App'
 
 Let people ask the App about their records, see answers as the App's own tables and charts, and confirm the changes it proposes.
 
-```sh
-export ANTHROPIC_API_KEY=sk-ant-…
-```
-
-The App says what it is and what people ask it. No shipped example turns the assistant on, so this is illustrative:
-
 ```ts
 assistant: assistant({
   instructions:
@@ -24,6 +18,12 @@ assistant: assistant({
   exclude: ['lease.endLease'],
   limits: { tokensPerTurn: 80_000, tokensPerPersonPerDay: 1_000_000 },
 }),
+```
+
+Set a provider key in the server environment (Anthropic, OpenAI, Gemini, or any OpenAI-compatible endpoint):
+
+```sh
+export ANTHROPIC_API_KEY=sk-ant-…
 ```
 
 ![The assistant in the CRM test App, beside a lead: a table of stale deals, a folded step and a proposed change.](../../../assets/guide/assistant.webp)
@@ -121,6 +121,8 @@ useAssistantContext({
 - **Opt-in low-risk command auto-execution (`autoApproveCommands`):** By default every write pauses for the person's confirmation. Listing specific low-risk business commands in `autoApproveCommands` (for example, `['deal.logCall']`) lets `run` execute them directly through the person's own `/api/commands/execute` path—still enforcing role grants, row policies, tenant leases, input validation, and the command journal audit trail—while all other writes remain proposals.
 - **Multi-provider routing & usage rollups:** Set `provider` (`'anthropic'`, `'openai'`, `'gemini'`, or `'openai-compatible'`), `model`, and an ordered `fallbackModels` list at the assistant or specialist-agent level. The Run Monitor summarizes token usage, prompt-cache hit rate, and estimated USD cost per provider and model via `GET /api/assistant/usage`.
 - **Memory, grounded citations, skills, MCP, and durable runs:** Enable `memory` for scoped notes, `knowledge` for verifiable `[1]` record citations, `skills` for progressive `load_skill` instructions, `mcpServers` / `externalTools` / `webhooks` for external bridges, `backgroundRuns` for durable async workflows with cron schedules and record triggers, and `evals` for in-App quality scorecards.
+
+- **Multi-agent DAG orchestration & live streaming:** For programmatic multi-agent workflows, `@mistriwork/mistri/agents` exports `validateAndLayerDag`, `runMultiAgentDag`, and `formatAgentDagSseEvent`: acyclic DAG waves run `readonly` researcher subagents concurrently up to `maxParallelReadOnly`, strictly serialize `writer` subagents one at a time with checkpoint hooks, roll up per-node token and USD cost into `AssistantCostGuard`, and emit standard SSE frames (`dag.node_update`, `dag.checkpoint`, `dag.budget_exceeded`, `dag.complete`). On the client, `@mistriwork/agent-ui/agent-dag` pairs `<AgentDagView>` with `useAgentDagStream` / `parseAgentDagSseFrames` / `reduceAgentDagStreamState` to render live execution topology, checkpoints, and cost meters.
 
 ## What it knows of a record
 

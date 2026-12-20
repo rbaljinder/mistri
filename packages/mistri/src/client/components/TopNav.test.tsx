@@ -319,8 +319,8 @@ test('phone drill-in and Back retain names, destination behavior and parent focu
   await user.click(trigger);
   let menu = screen.getByRole('menu', { name: 'Menu' });
   await user.click(within(menu).getByRole('menuitem', { name: 'Directory' }));
-  // The menu is named from its trigger; the level also has a label.
-  menu = screen.getByRole('menu', { name: 'Menu' });
+  // The drilled-in level carries its explicit aria-label as the menu's accessible name.
+  menu = screen.getByRole('menu', { name: 'Directory' });
   expect(menu).toHaveAttribute('aria-label', 'Directory');
   const back = within(menu).getByRole('menuitem', { name: 'Back Directory' });
   expect(back.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
@@ -329,7 +329,7 @@ test('phone drill-in and Back retain names, destination behavior and parent focu
   menu = screen.getByRole('menu', { name: 'Menu' });
   await vi.waitFor(() => expect(within(menu).getByRole('menuitem', { name: 'Directory' })).toHaveFocus());
   await user.keyboard('{Enter}');
-  menu = screen.getByRole('menu', { name: 'Menu' });
+  menu = screen.getByRole('menu', { name: 'Directory' });
   await user.click(within(menu).getByRole('menuitem', { name: 'People' }));
   expect(go).toHaveBeenCalledWith({ kind: 'table', table: 'people', query: 'people', view: 'people' }, 'reset');
 });

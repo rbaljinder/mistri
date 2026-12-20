@@ -208,13 +208,15 @@
     }
   }
 
-  :root[data-look-filters='solid'] .nx-filter-add-btn {
+  :root[data-look-filters='solid'] .nx-filter-add-btn,
+  :host([data-look-filters='solid']) .nx-filter-add-btn {
     border-style: solid;
     border-color: var(--line-control, var(--line-strong));
     background: var(--surface);
   }
 
-  :root[data-look-filters='quiet'] .nx-filter-add-btn {
+  :root[data-look-filters='quiet'] .nx-filter-add-btn,
+  :host([data-look-filters='quiet']) .nx-filter-add-btn {
     border-color: transparent;
   }
 

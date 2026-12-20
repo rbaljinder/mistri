@@ -48,7 +48,7 @@ import { recordNotFound } from './RecordGone.js';
 import { drawnLayout } from '@mistriwork/engine/shared/pageLayouts.js';
 import { useCrumbSlots } from './crumbSlot.js';
 import { onDemand } from './onDemand.js';
-import { liveKeyText, useHasOpenEditor, useLiveActive, useLivePresence, useRecentChange } from '../liveState.js';
+import { liveKeyText, useActiveEditorField, useHasOpenEditor, useLiveActive, useLivePresence, useRecentChange } from '../liveState.js';
 
 /* "Updated by Ana just now", once another person's change to this record has been told (liveState.ts). */
 const LiveUpdatedLine = onDemand(() => import('./LiveNotices.js'), 'LiveUpdatedLine', { quiet: true });
@@ -90,6 +90,7 @@ export function PageHead({
      edit, so its arrival moves nothing (LiveNotices.css). */
   useSyncExternalStore(subscribeStaged, stagedVersion, stagedVersion);
   const openEditor = useHasOpenEditor(base.id, recordKeyText);
+  const activeEditorField = useActiveEditorField(base.id, recordKeyText);
   const isEditingRecord = Boolean(key) && ((sameRow(base.id, key) && pendingCount() > 0) || openEditor);
   const liveDraft = useLiveActive(base.id) && isEditingRecord;
   const presenceOn = useLivePresence(base.id) && shell().inApp() && !shell().publicVisitor();
@@ -331,6 +332,8 @@ export function PageHead({
               table={base.id}
               recordKey={key}
               mode={isEditingRecord ? 'editing' : 'viewing'}
+              activeField={activeEditorField ?? null}
+              surface="record"
               connection={host?.owner.connection ?? state.activeConnection ?? null}
             />
           )}

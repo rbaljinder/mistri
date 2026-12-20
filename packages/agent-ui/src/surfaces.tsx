@@ -6,10 +6,11 @@
  *   in the workbench.
  */
 import { createContext, useContext, useMemo, useState, type ComponentType, type ReactNode } from 'react';
-import { Badge, Button, TextArea } from '@mistriwork/ui';
+import { Button } from '@mistriwork/ui/Button.js';
+import { Badge } from '@mistriwork/ui/HeroBlocks.js';
+import { TextArea } from '@mistriwork/ui/TextArea.js';
 import { DiffView, type DiffFile, type DiffViewRoot } from './agentDiffView.js';
 import { DefaultFileTree, type FileTreeProps } from './fileTree.js';
-import './workbench.css';
 
 /* ============================================================================
  * 1. Shared Surface Contracts

@@ -259,7 +259,7 @@ test.describe('collaborative conflict resolution & soft-lock guard (v1.11.0)', (
     await expect(softLockBanner).toBeVisible({ timeout: 10_000 });
     await expect(softLockBanner).toHaveAttribute('role', 'status');
     await expect(softLockBanner).toContainText(
-      'Alice is currently editing this record. Saving may overwrite or conflict with their changes.',
+      'Alice is currently editing title on this record. Saving may overwrite or conflict with their changes.',
     );
 
     // 3. Alice edits Title and saves -> version advances from 1 to 2.

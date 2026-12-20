@@ -40,7 +40,8 @@ stable.
 | Record history (`history()`), notifications (`notify`) and the inbox | Stable |
 | Rollups (`rollup.count`, `sum`, `avg`, `min`, `max`, `latest`) | Stable |
 | Joined data (`include` on reads and queries, `.select()`/`getMany`/`by`, SQL CTEs via `ctx.cte`, `defineQuery`/`derived`), nested `defineMessages` | Stable |
-| Editing, autosave, lists edited in place (`editable`) and **Set field…** | Stable |
+| Editing, autosave, lists edited in place (`editable`), virtualized **Sheet** spreadsheet mode (`Table \| Sheet` with range selection, TSV copy/paste, drag-fill, undo/redo, and version-checked saves), and **Set field…** | Stable |
+| Live sync, collaborative presence soft field locks (`/api/live/presence` `activeField` & `surface`), and non-clobbering SSE remote record merge | Stable |
 | Files and attachments (`file`), tags (`tags`), CSV import (`import`) | Stable |
 | A resource's `search` and `mistri --reindex`: pluggable search packs `@mistriwork/search-sqlite` (SQLite FTS5, no external engine), `@mistriwork/search-postgres` (Postgres tsvector + GIN in your deployment's own database), and `@mistriwork/search-typesense` (Typesense over core egress) via `@mistriwork/mistri/search` or `createHandler({ search })`, plus the built-in `memory` provider | Stable |
 | An installable PWA (`ui.pwa`): the App's manifest, worker, painted icons, offline page, plus opt-in scoped offline read cache and idempotent queued mutation sync (`ui.pwa: { offline: { reads, queue } }`) | Stable |
@@ -101,7 +102,7 @@ stable.
 | [Sign-in from a host app](/docs/embed-sign-in/) (`"kind": "embed"`, `/api/auth/embed/exchange`) | Stable |
 | [Read replicas](/docs/performance/#read-replicas) (a connection's `"replicas"`), sealed L2 Valkey cache with Pub/Sub invalidation, and fair pool admission | Stable |
 | The App API and App MCP (`api`, `api.auto`, `api.explorer` at `/$docs`, `/$whoami`, `--app-mcp`, `mistri api-token`, `mistri api init`, `mistri new --api`, the OpenAPI JSON/YAML and AsyncAPI exports, `compare-openapi`, `mistri api client --hooks`), over loopback or, with `api.network`, beyond it | Stable |
-| `mistri build`, `mistri doctor`, `mistri policy explain`, `mistri diff`, `mistri acp`, `mistri mcp` | Stable |
+| `mistri build`, `mistri doctor`, `mistri policy explain`, `mistri policy verify`, `mistri diff`, `mistri acp`, `mistri mcp` | Stable |
 | [App testing](/docs/testing-apps/) (`@mistriwork/mistri/testing`, `@mistriwork/mistri/ui/testing`) and [service virtualization](/docs/service-virtualization/) (`mistri virtual`) | Stable |
 | [Feature flags](/docs/dsl-flags/#feature-flags), `useFlags`, command `enabledBy`, scoped flag capabilities, `@mistriwork/mistri/openfeature` | Stable |
 | [Suite Console](/docs/suites/#flags-and-console): targeting, rollouts, history and revision-checked changes; Welch continuous & sequential mSPRT experiment monitoring; its Operations and Analytics rooms (the `jobs`, `deliveries`, `stores`, `analytics` and `workflows` operations grants); its Governance room (an App's `admin` role) | Stable |
@@ -111,7 +112,7 @@ stable.
 | [Mounting an App in your server](/docs/mount-in-your-server/) (`@mistriwork/mistri/handler`) | Stable |
 | [Embedding in a React app](/docs/embed-in-a-react-app/) (`@mistriwork/mistri/react`) and headless React hooks (`@mistriwork/mistri/react/headless`) | Stable |
 | The embed router adapters (`@mistriwork/mistri/react/next`, `/react-router`, `/tanstack-router`) | Stable |
-| Programmable server agent harness (`@mistriwork/mistri/agents`), ACP host (`@mistriwork/acp`) and agent workbench UI (`@mistriwork/agent-ui`) | Stable |
+| Programmable server agent harness (`@mistriwork/mistri/agents`, including `runMultiAgentDag` / `validateAndLayerDag` / `formatAgentDagSseEvent`), ACP host (`@mistriwork/acp`) and agent workbench UI (`@mistriwork/agent-ui`, including `<AgentDagView>` & `useAgentDagStream`) | Stable |
 | [Integrations](/docs/integrations/) (`@mistriwork/mistri/integration`, a jobs module's `integrations`, a command's `integrations` and `send(...)`, `integrationsForm()`, a `notify` rule's `send`) and effects on a tenant App | Stable |
 
 ### The packages
@@ -135,7 +136,7 @@ stable.
 | `mistri plan` | Offline capability catalog, request matching, optional App inspection and JSON output | Stable |
 | `@mistriwork/cloudflare` and `mistri deploy` | Deploy orchestration (`init`, `plan`, deploy/rollback) for Cloudflare Containers, Google Cloud Run, and AWS ECS Fargate | Preview |
 | `@mistriwork/acp` | Opt-in ACP v1 host runtime, coding-agent presets, workspace/worktree sandboxes and stdio MCP client | Stable |
-| `@mistriwork/agent-ui` | Opt-in React workbench, orchestrator and AI IDE primitive kit (including `@mistriwork/agent-ui/pierre` and `@mistriwork/agent-ui/style.css`) | Stable |
+| `@mistriwork/agent-ui` | Opt-in React workbench, orchestrator, live DAG stream (`@mistriwork/agent-ui/agent-dag`), and AI IDE primitive kit (including `@mistriwork/agent-ui/pierre` and `@mistriwork/agent-ui/style.css`) | Stable |
 | `@mistriwork/engine`, `@mistriwork/kit` | The engine and the shared client both install; internal, with no promise to an App's author | Internal |
 
 ### Entry points
@@ -166,17 +167,17 @@ and `package.json` are files, not entry points.
 | `@mistriwork/mistri/react` | [Embed in a React app](/docs/embed-in-a-react-app/) | Stable |
 | `@mistriwork/mistri/react/headless` | Headless React hooks (`useRows`, `useRecord`, `useCommand`) for custom front ends over a mistri App | Stable |
 | `@mistriwork/mistri/react/next`, `/react/react-router`, `/react/tanstack-router` | The embed router adapters | Stable |
-| `@mistriwork/mistri/agents` | Programmable server agent harness | Stable |
+| `@mistriwork/mistri/agents` | Programmable server agent harness and multi-agent DAG orchestrator (`runMultiAgentDag`, `validateAndLayerDag`, `formatAgentDagSseEvent`) | Stable |
 | `@mistriwork/mistri/behaviors` | [The behaviors](/docs/behaviors/) a custom component is built on | Stable |
-| `@mistriwork/mistri/views`, `/charts`, `/primitives` | Bundled composite views, SVG charts and operational controls for custom pages | Stable |
+| `@mistriwork/mistri/views`, `/views/*`, `/charts`, `/primitives` | Bundled and granular per-view composite views (`kanban`, `data-table`, `calendar`, `gantt`, `tree`, `card-grid`, `split`, `review-queue`, `activity-timeline`, `ai-assistant`, `csv-import`), SVG charts and operational controls | Stable |
 | `@mistriwork/mistri/openfeature` | An OpenFeature provider over the App's flags | Stable |
-| `@mistriwork/ui` (the root and each component path, `style.css`) | The [primitives](/docs/mistri-ui/) | Stable |
+| `@mistriwork/ui` (the root, each component path, `style.css`, and `styles/surfaces/*.css`) | The [primitives](/docs/mistri-ui/) and modular surface stylesheets | Stable |
 | `@mistriwork/ui/workspace.js`, `@mistriwork/ui/workspace.css` | Opt-in collaborative workspace views (`RangeGrid`, `useDataViews`, `ViewSwitcher`, `Presence`, `Discussion`, `DraftWizard`, `PlanReview`, `WorkspaceSplit`, `createRangeGridCommitter`, `createPresenceTransport`, `createDiscussionTransport`) | Stable |
 | `@mistriwork/search-sqlite`, `@mistriwork/search-postgres`, `@mistriwork/search-typesense` | SQLite FTS5, PostgreSQL `tsvector`, and Typesense search provider packs | Stable |
 | `@mistriwork/challenge-turnstile` | Cloudflare Turnstile human-check pack and local test stub | Stable |
 | `@mistriwork/cloudflare` | The target `mistri deploy` rolls on Cloudflare Containers | Preview |
 | `@mistriwork/acp`, `@mistriwork/acp/client` | ACP v1 client/host runtime, standalone client subpath, agent presets, workspace/worktree sandboxes and stdio MCP client | Stable |
-| `@mistriwork/agent-ui`, `@mistriwork/agent-ui/pierre`, `@mistriwork/agent-ui/style.css` | Standalone agent workbench React primitives, `@scope`-isolated stylesheet, and optional `@pierre/diffs` / `@pierre/trees` adapter | Stable |
+| `@mistriwork/agent-ui`, `/agent-dag`, `/pierre`, `/style.css` | Standalone agent workbench React primitives, live DAG stream hooks, `@scope`-isolated stylesheet, and optional `@pierre/diffs` / `@pierre/trees` adapter | Stable |
 | `create-mistri` (a command, no import path) | The project scaffold | Stable |
 | `@mistriwork/engine/*`, `@mistriwork/kit/*` | What the Apps and the database browser share | Internal: no promise |
 

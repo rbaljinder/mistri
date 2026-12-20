@@ -1,0 +1,291 @@
+/* High-performance virtualized spreadsheet grid (loaded lazily via onDemand when Sheet mode is active). */
+@layer components {
+  .sheet-grid-root {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    outline: none;
+  }
+
+  .sheet-grid-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding: var(--space-1h) var(--space-2);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-panel, var(--radius));
+    background: var(--surface);
+    font: 500 var(--text-xs)/1.4 var(--sans);
+    color: var(--ink-muted);
+  }
+
+  .sheet-grid-toolbar-group {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .sheet-grid-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding: var(--space-0h) var(--space-2);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-pill, var(--radius));
+    background: var(--surface-raised, var(--surface));
+    color: var(--ink);
+    font: 500 var(--text-xs)/1.3 var(--sans);
+  }
+
+  .sheet-grid-badge.is-error {
+    border-color: color-mix(in srgb, var(--status-critical) 42%, var(--line));
+    background: color-mix(in srgb, var(--status-critical) 10%, var(--surface));
+    color: var(--status-critical);
+  }
+
+  .sheet-grid-badge.is-pending {
+    border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
+    background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+    color: var(--accent-ink, var(--accent));
+  }
+
+  .sheet-grid-viewport {
+    position: relative;
+    overflow: auto;
+    max-height: 560px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-panel, var(--radius));
+    background: var(--surface);
+    contain: layout style;
+  }
+
+  .sheet-grid-header {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    display: flex;
+    border-bottom: 1px solid var(--line);
+    background: var(--surface-raised, var(--surface));
+  }
+
+  .sheet-grid-th {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-1h);
+    flex: 0 0 auto;
+    height: 36px;
+    padding: 0 var(--space-2h);
+    border-inline-end: 1px solid var(--line);
+    color: var(--ink-muted);
+    font: 600 var(--text-xs)/1.2 var(--sans);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    user-select: none;
+  }
+
+  .sheet-grid-col-resizer {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: var(--space-1h);
+    height: 100%;
+    cursor: col-resize;
+    user-select: none;
+    touch-action: none;
+  }
+
+  .sheet-grid-th.is-frozen {
+    position: sticky;
+    left: 0;
+    z-index: 4;
+    background: var(--surface-raised, var(--surface));
+    border-inline-end: 1px solid var(--line-strong, var(--line));
+  }
+
+  .sheet-grid-th.is-readonly {
+    color: var(--ink-subtle, var(--ink-muted));
+  }
+
+  .sheet-grid-body {
+    position: relative;
+    width: max-content;
+    min-width: 100%;
+  }
+
+  .sheet-grid-row {
+    position: absolute;
+    top: 0;
+    left: 0;
+    display: flex;
+    width: 100%;
+    height: 40px;
+    border-bottom: 1px solid var(--line);
+    contain: layout style;
+  }
+
+  .sheet-grid-cell {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-1);
+    flex: 0 0 auto;
+    height: 40px;
+    padding: 0 var(--space-2h);
+    border-inline-end: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--ink);
+    font: 400 var(--text-sm)/1.3 var(--sans);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    user-select: none;
+    cursor: cell;
+  }
+
+  .sheet-grid-cell.is-frozen {
+    position: sticky;
+    left: 0;
+    z-index: 2;
+    border-inline-end: 1px solid var(--line-strong, var(--line));
+  }
+
+  .sheet-grid-cell.is-numeric {
+    justify-content: flex-end;
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .sheet-grid-cell.is-readonly {
+    color: var(--ink-muted);
+    background: color-mix(in srgb, var(--line) 14%, var(--surface));
+    cursor: default;
+  }
+
+  .sheet-grid-cell.is-selected {
+    background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  }
+
+  .sheet-grid-cell.is-active {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+    z-index: 2;
+  }
+
+  .sheet-grid-cell.is-fill-target {
+    background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+    outline: 1px dashed var(--accent);
+    outline-offset: -1px;
+  }
+
+  .sheet-grid-cell.is-pending::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 0;
+    height: 0;
+    border-style: solid;
+    border-width: 0 7px 7px 0;
+    border-color: transparent var(--accent) transparent transparent;
+    pointer-events: none;
+  }
+
+  .sheet-grid-cell.is-invalid {
+    outline: 2px solid var(--status-critical);
+    outline-offset: -2px;
+    background: color-mix(in srgb, var(--status-critical) 10%, var(--surface));
+    z-index: 2;
+  }
+
+  .sheet-grid-cell.is-locked {
+    outline: 1px solid var(--status-warning);
+    outline-offset: -1px;
+    background: color-mix(in srgb, var(--status-warning) 10%, var(--surface));
+  }
+
+  .sheet-grid-cell-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .sheet-grid-input {
+    width: 100%;
+    height: 100%;
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: var(--ink);
+    font: inherit;
+    outline: none;
+  }
+
+  .sheet-grid-fill-handle {
+    position: absolute;
+    right: -1px;
+    bottom: -1px;
+    width: var(--space-2);
+    height: var(--space-2);
+    border: 1px solid var(--surface);
+    background: var(--accent);
+    cursor: crosshair;
+    z-index: 3;
+  }
+
+  .sheet-grid-lock-pill {
+    flex: none;
+    padding: 0 var(--space-1h);
+    border-radius: var(--radius-pill, var(--radius));
+    background: color-mix(in srgb, var(--status-warning) 18%, var(--surface));
+    color: var(--status-warning);
+    font: 600 var(--text-2xs)/1.4 var(--sans);
+  }
+
+  .sheet-grid-error-bar {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid color-mix(in srgb, var(--status-critical) 40%, var(--line));
+    border-radius: var(--radius-panel, var(--radius));
+    background: color-mix(in srgb, var(--status-critical) 8%, var(--surface));
+    color: var(--ink);
+    font: 500 var(--text-xs)/1.4 var(--sans);
+  }
+
+  .sheet-grid-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding: var(--space-1h) var(--space-2h);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-panel, var(--radius));
+    background: var(--surface);
+    box-shadow: var(--shadow-control);
+    color: var(--ink-muted);
+    font: 500 var(--text-xs)/1.4 var(--sans);
+  }
+
+  .sheet-grid-stats {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2h);
+    font-variant-numeric: tabular-nums;
+  }
+
+  @media (hover: hover) {
+    .sheet-grid-cell:not(.is-readonly):hover {
+      background: color-mix(in srgb, var(--accent) 5%, var(--surface));
+    }
+  }
+}

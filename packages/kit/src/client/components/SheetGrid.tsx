@@ -1,0 +1,871 @@
+/**
+ * High-performance virtualized spreadsheet grid for Mistri tables (`TableView` Sheet mode).
+ *
+ * Built on `@tanstack/react-virtual` (row + horizontal column windowing), memoized rows,
+ * O(1) rectangular selection math, Excel/Google Sheets TSV/CSV copy & paste, drag-fill
+ * progression, per-column write-grant skipping, inline per-cell validation, teammate field
+ * lock badges, and single-transaction atomic `$batch` commits with optimistic `If-Match`.
+ */
+import { memo, useCallback, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent, type PointerEvent } from 'react';
+import { useVirtualizer } from '@tanstack/react-virtual';
+import { Button } from '@mistriwork/ui/Button.js';
+import { columnKind, primaryKey, type ColumnMeta, type TableMeta } from '@mistriwork/engine/shared/schema.js';
+import type { HttpValues } from '@mistriwork/engine/shared/resourceHttp.js';
+import {
+  computeDragFill,
+  normalizeGridRange,
+  parseGridClipboard,
+  planGridBatchEdits,
+  serializeGridRange,
+  summarizeGridSelection,
+  type GridBatchPlan,
+  type GridCellCoord,
+  type GridCellValidationError,
+  type GridColumnSpec,
+  type GridRowRecord,
+  type GridSelectionRange,
+} from '../../shared/gridBulkEdit.js';
+import { api, columnLabel, keyOf, render, toast } from '../core.js';
+import { recordKey as wireKey } from '../resourceRequests.js';
+import { formatNumber } from '../locale.js';
+import { liveKeyText, useRecordPresenceViewers, type LivePresenceViewer } from '../liveState.js';
+import { addHostListener, removeHostListener } from '../shellHost.js';
+import { say } from '../copy/lists/components/SheetGrid.js';
+import './SheetGrid.css';
+
+const ROW_HEIGHT = 40;
+const DEFAULT_COL_WIDTH = 168;
+const MIN_COL_WIDTH = 84;
+const MAX_COL_WIDTH = 520;
+const WIDE_COL_THRESHOLD = 16;
+
+interface SheetGridProps {
+  readonly table: TableMeta;
+  readonly rows: readonly Record<string, unknown>[];
+  readonly columns: readonly string[];
+  readonly editableColumns: ReadonlySet<string>;
+  readonly labels?: Readonly<Record<string, string>>;
+  /** Optional commit seam for tests or custom hosts; defaults to Mistri's batched update API. */
+  readonly onCommitBatch?: (plan: GridBatchPlan) => Promise<void> | void;
+  /** Optional explicit viewport height in px (defaults to 520). */
+  readonly height?: number;
+}
+
+function mapColumnSpec(colName: string, meta: ColumnMeta | undefined, editable: boolean): GridColumnSpec {
+  const kind = meta ? columnKind(meta.type) : 'text';
+  const type: GridColumnSpec['type'] =
+    kind === 'number'
+      ? /\bint/i.test(meta?.type ?? '')
+        ? 'integer'
+        : 'number'
+      : kind === 'boolean'
+        ? 'boolean'
+        : kind === 'date'
+          ? 'date'
+          : 'text';
+  const allowed = meta?.allowed?.length ? meta.allowed : undefined;
+  return {
+    name: colName,
+    writable: editable && meta?.writable !== false && meta?.changesBy !== 'actions' && !meta?.primaryKey,
+    type,
+    required: meta ? meta.nullable === false && !meta.primaryKey : false,
+    ...(allowed ? { allowed } : {}),
+  };
+}
+
+function cellKey(rowIndex: number, colIndex: number): string {
+  return `${rowIndex}:${colIndex}`;
+}
+
+function formatCellValue(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'boolean') return value ? 'true' : 'false';
+  return String(value);
+}
+
+interface SheetRowProps {
+  readonly rowIndex: number;
+  readonly row: GridRowRecord;
+  readonly tableId: string;
+  readonly recordKeyText: string;
+  readonly columns: readonly GridColumnSpec[];
+  readonly visibleColIndices: readonly number[];
+  readonly colWidths: readonly number[];
+  readonly topOffset: number;
+  readonly selection: { readonly top: number; readonly bottom: number; readonly left: number; readonly right: number } | null;
+  readonly fillBounds: { readonly top: number; readonly bottom: number; readonly left: number; readonly right: number } | null;
+  readonly active: GridCellCoord | null;
+  readonly editingCoord: GridCellCoord | null;
+  readonly editDraft: string;
+  readonly pendingRow: Readonly<Record<string, unknown>> | undefined;
+  readonly rowErrors: ReadonlyMap<string, string> | undefined;
+  readonly onEditDraftChange: (value: string) => void;
+  readonly onCommitEdit: (moveDir?: 'down' | 'right' | 'left') => void;
+  readonly onCancelEdit: () => void;
+  readonly onCellPointerDown: (row: number, col: number, shift: boolean) => void;
+  readonly onCellPointerEnter: (row: number, col: number) => void;
+  readonly onCellDoubleClick: (row: number, col: number) => void;
+  readonly onFillHandleDown: (e: PointerEvent<HTMLSpanElement>) => void;
+}
+
+function sameBounds(
+  a: { readonly top: number; readonly bottom: number; readonly left: number; readonly right: number } | null,
+  b: { readonly top: number; readonly bottom: number; readonly left: number; readonly right: number } | null,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.top === b.top && a.bottom === b.bottom && a.left === b.left && a.right === b.right;
+}
+
+function sameRowProps(prev: SheetRowProps, next: SheetRowProps): boolean {
+  return (
+    prev.rowIndex === next.rowIndex &&
+    prev.row === next.row &&
+    prev.topOffset === next.topOffset &&
+    prev.pendingRow === next.pendingRow &&
+    prev.rowErrors === next.rowErrors &&
+    prev.colWidths === next.colWidths &&
+    prev.visibleColIndices === next.visibleColIndices &&
+    prev.active?.col === next.active?.col &&
+    prev.active?.row === next.active?.row &&
+    prev.editingCoord?.col === next.editingCoord?.col &&
+    prev.editingCoord?.row === next.editingCoord?.row &&
+    prev.editDraft === next.editDraft &&
+    sameBounds(prev.selection, next.selection) &&
+    sameBounds(prev.fillBounds, next.fillBounds)
+  );
+}
+
+const SheetRow = memo(function SheetRow({
+  rowIndex,
+  row,
+  tableId,
+  recordKeyText,
+  columns,
+  visibleColIndices,
+  colWidths,
+  topOffset,
+  selection,
+  fillBounds,
+  active,
+  editingCoord,
+  editDraft,
+  pendingRow,
+  rowErrors,
+  onEditDraftChange,
+  onCommitEdit,
+  onCancelEdit,
+  onCellPointerDown,
+  onCellPointerEnter,
+  onCellDoubleClick,
+  onFillHandleDown,
+}: SheetRowProps) {
+  const viewers: readonly LivePresenceViewer[] = useRecordPresenceViewers(tableId, recordKeyText);
+  const locksByField = useMemo(() => {
+    if (!viewers.length) return null;
+    const map = new Map<string, LivePresenceViewer>();
+    for (const v of viewers) {
+      if (v.mode === 'editing' && v.activeField) map.set(v.activeField, v);
+    }
+    return map.size ? map : null;
+  }, [viewers]);
+
+  return (
+    <div className="sheet-grid-row" role="row" aria-rowindex={rowIndex + 2} style={{ transform: `translateY(${topOffset}px)` }}>
+      {visibleColIndices.map((colIndex) => {
+        const col = columns[colIndex]!;
+        const isFrozen = colIndex === 0;
+        const inSelection =
+          selection !== null &&
+          rowIndex >= selection.top &&
+          rowIndex <= selection.bottom &&
+          colIndex >= selection.left &&
+          colIndex <= selection.right;
+        const isActive = active !== null && active.row === rowIndex && active.col === colIndex;
+        const isFillTarget =
+          fillBounds !== null &&
+          rowIndex >= fillBounds.top &&
+          rowIndex <= fillBounds.bottom &&
+          colIndex >= fillBounds.left &&
+          colIndex <= fillBounds.right &&
+          !inSelection;
+        const isBottomRight = selection !== null && rowIndex === selection.bottom && colIndex === selection.right;
+        const isEditing = editingCoord !== null && editingCoord.row === rowIndex && editingCoord.col === colIndex;
+        const hasPending = Boolean(pendingRow && Object.hasOwn(pendingRow, col.name));
+        const errorMsg = rowErrors?.get(col.name);
+        const fieldLock = locksByField?.get(col.name);
+        const value = hasPending ? pendingRow![col.name] : row.values[col.name];
+        const isNumeric = col.type === 'integer' || col.type === 'number';
+        const cls = [
+          'sheet-grid-cell',
+          isFrozen ? 'is-frozen' : '',
+          isNumeric ? 'is-numeric' : '',
+          !col.writable ? 'is-readonly' : '',
+          inSelection ? 'is-selected' : '',
+          isActive ? 'is-active' : '',
+          isFillTarget ? 'is-fill-target' : '',
+          hasPending ? 'is-pending' : '',
+          errorMsg ? 'is-invalid' : '',
+          fieldLock ? 'is-locked' : '',
+        ]
+          .filter(Boolean)
+          .join(' ');
+
+        return (
+          <div
+            key={col.name}
+            role="gridcell"
+            aria-colindex={colIndex + 1}
+            aria-selected={inSelection || undefined}
+            aria-readonly={!col.writable || undefined}
+            aria-invalid={errorMsg ? true : undefined}
+            title={errorMsg ?? (!col.writable ? say('readOnlyColumn') : undefined)}
+            data-sheet-row={rowIndex}
+            data-sheet-col={colIndex}
+            data-field-lock={fieldLock ? 'active' : undefined}
+            className={cls}
+            style={{ width: `${colWidths[colIndex] ?? DEFAULT_COL_WIDTH}px` }}
+            onPointerDown={(e) => {
+              if (isEditing) return;
+              onCellPointerDown(rowIndex, colIndex, e.shiftKey);
+            }}
+            onPointerEnter={() => onCellPointerEnter(rowIndex, colIndex)}
+            onDoubleClick={() => onCellDoubleClick(rowIndex, colIndex)}
+          >
+            {isEditing ? (
+              <input
+                className="sheet-grid-input"
+                autoFocus
+                value={editDraft}
+                aria-label={col.name}
+                onChange={(e) => onEditDraftChange(e.target.value)}
+                onBlur={() => onCommitEdit()}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onCommitEdit('down');
+                  } else if (e.key === 'Tab') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onCommitEdit(e.shiftKey ? 'left' : 'right');
+                  } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onCancelEdit();
+                  }
+                }}
+              />
+            ) : (
+              <>
+                <span className="sheet-grid-cell-text">{formatCellValue(value)}</span>
+                {fieldLock && <span className="sheet-grid-lock-pill">{say('editingBy', { initials: fieldLock.initials })}</span>}
+              </>
+            )}
+            {isBottomRight && !isEditing && (
+              <span
+                className="sheet-grid-fill-handle"
+                role="presentation"
+                data-drag-fill-handle="true"
+                title={say('dragFillHandle')}
+                onPointerDown={onFillHandleDown}
+              />
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}, sameRowProps);
+
+export function SheetGrid({ table, rows, columns, editableColumns, labels, onCommitBatch, height = 520 }: SheetGridProps) {
+  const pkCols = useMemo(() => primaryKey(table), [table]);
+  const keyCol = pkCols[0] ?? 'id';
+
+  const colSpecs = useMemo<readonly GridColumnSpec[]>(() => {
+    const byName = new Map(table.columns.map((c) => [c.name, c]));
+    return columns.map((name) => mapColumnSpec(name, byName.get(name), editableColumns.has(name)));
+  }, [table.columns, columns, editableColumns]);
+
+  const [colWidthOverrides, setColWidthOverrides] = useState<Readonly<Record<string, number>>>(() => ({}));
+  const colWidths = useMemo(
+    () =>
+      colSpecs.map(
+        (c, idx) => colWidthOverrides[c.name] ?? (idx === 0 ? 200 : c.type === 'number' || c.type === 'integer' ? 132 : DEFAULT_COL_WIDTH),
+      ),
+    [colSpecs, colWidthOverrides],
+  );
+
+  const gridRows = useMemo<readonly GridRowRecord[]>(
+    () =>
+      rows.map((row, idx) => {
+        const key = keyOf(table, row) as Record<string, unknown> | null;
+        const id = key && key[keyCol] !== undefined ? String(key[keyCol]) : String(row[keyCol] ?? idx);
+        const etag = typeof row._etag === 'string' ? row._etag : typeof row.etag === 'string' ? row.etag : undefined;
+        return { id, ...(etag ? { etag } : {}), values: row };
+      }),
+    [rows, table, keyCol],
+  );
+
+  const [range, setRange] = useState<GridSelectionRange>({ anchor: { row: 0, col: 0 }, focus: { row: 0, col: 0 } });
+  const [dragging, setDragging] = useState<'select' | 'fill' | null>(null);
+  const [fillEnd, setFillEnd] = useState<GridCellCoord | null>(null);
+  const [editingCoord, setEditingCoord] = useState<GridCellCoord | null>(null);
+  const [editDraft, setEditDraft] = useState('');
+  const [pendingByRow, setPendingByRow] = useState<ReadonlyMap<number, Record<string, unknown>>>(() => new Map());
+  const [undoStack, setUndoStack] = useState<ReadonlyArray<ReadonlyMap<number, Record<string, unknown>>>>(() => []);
+  const [redoStack, setRedoStack] = useState<ReadonlyArray<ReadonlyMap<number, Record<string, unknown>>>>(() => []);
+  const [errors, setErrors] = useState<readonly GridCellValidationError[]>([]);
+  const [skippedReadOnly, setSkippedReadOnly] = useState(0);
+  const [saving, setSaving] = useState(false);
+
+  const rootRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  const rowVirtualizer = useVirtualizer({
+    count: gridRows.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => ROW_HEIGHT,
+    overscan: 8,
+    initialRect: { width: 960, height },
+  });
+
+  const colVirtualizer = useVirtualizer({
+    horizontal: true,
+    count: colSpecs.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: (index) => colWidths[index] ?? DEFAULT_COL_WIDTH,
+    overscan: 4,
+    initialRect: { width: 960, height },
+    enabled: colSpecs.length > WIDE_COL_THRESHOLD,
+  });
+
+  const visibleColIndices = useMemo<readonly number[]>(() => {
+    if (colSpecs.length <= WIDE_COL_THRESHOLD) return colSpecs.map((_, idx) => idx);
+    const virtual = colVirtualizer.getVirtualItems().map((v) => v.index);
+    if (!virtual.includes(0)) return [0, ...virtual];
+    return virtual;
+  }, [colSpecs, colVirtualizer]);
+
+  const effectiveRows = useMemo<readonly GridRowRecord[]>(() => {
+    if (!pendingByRow.size) return gridRows;
+    return gridRows.map((row, idx) => {
+      const patch = pendingByRow.get(idx);
+      return patch ? { ...row, values: { ...row.values, ...patch } } : row;
+    });
+  }, [gridRows, pendingByRow]);
+
+  const normRange = useMemo(
+    () => (gridRows.length && colSpecs.length ? normalizeGridRange(range, gridRows.length, colSpecs.length) : null),
+    [range, gridRows.length, colSpecs.length],
+  );
+
+  const fillBounds = useMemo(() => {
+    if (dragging !== 'fill' || !normRange || !fillEnd) return null;
+    return {
+      top: Math.min(normRange.top, fillEnd.row),
+      bottom: Math.max(normRange.bottom, fillEnd.row),
+      left: Math.min(normRange.left, fillEnd.col),
+      right: Math.max(normRange.right, fillEnd.col),
+    };
+  }, [dragging, normRange, fillEnd]);
+
+  const errorsByRow = useMemo(() => {
+    const map = new Map<number, Map<string, string>>();
+    for (const err of errors) {
+      let inner = map.get(err.rowIndex);
+      if (!inner) {
+        inner = new Map();
+        map.set(err.rowIndex, inner);
+      }
+      inner.set(err.column, err.message);
+    }
+    return map;
+  }, [errors]);
+
+  const stats = useMemo(
+    () => (normRange ? summarizeGridSelection(effectiveRows, colSpecs, range) : { cellCount: 0, numericCount: 0, sum: 0, avg: 0 }),
+    [effectiveRows, colSpecs, range, normRange],
+  );
+
+  const pendingCellCount = useMemo(() => {
+    let n = 0;
+    for (const patch of pendingByRow.values()) n += Object.keys(patch).length;
+    return n;
+  }, [pendingByRow]);
+
+  const applyMatrixAt = useCallback(
+    (anchor: GridCellCoord, matrix: readonly (readonly string[])[]) => {
+      if (!matrix.length) return;
+      const plan = planGridBatchEdits({
+        resource: table.id,
+        keyColumn: keyCol,
+        rows: effectiveRows,
+        columns: colSpecs,
+        anchor,
+        matrix,
+      });
+      setSkippedReadOnly(plan.skippedReadOnlyCells);
+      if (!plan.ok) {
+        setErrors(plan.errors);
+        return;
+      }
+      setErrors([]);
+      if (!plan.operations.length) return;
+      setUndoStack((hist) => [...hist.slice(-39), pendingByRow]);
+      setRedoStack([]);
+      setPendingByRow((prev) => {
+        const next = new Map(prev);
+        for (const op of plan.operations) {
+          const rowIdx = Number(op.id.split('-')[1]);
+          if (!Number.isInteger(rowIdx)) continue;
+          const existing = next.get(rowIdx) ?? {};
+          next.set(rowIdx, { ...existing, ...op.input });
+        }
+        return next;
+      });
+    },
+    [table.id, keyCol, effectiveRows, colSpecs, pendingByRow],
+  );
+
+  const undoPending = useCallback(() => {
+    if (!undoStack.length) return;
+    const prevSnapshot = undoStack[undoStack.length - 1]!;
+    setUndoStack((hist) => hist.slice(0, -1));
+    setRedoStack((hist) => [...hist.slice(-39), pendingByRow]);
+    setPendingByRow(prevSnapshot);
+    setErrors([]);
+  }, [undoStack, pendingByRow]);
+
+  const redoPending = useCallback(() => {
+    if (!redoStack.length) return;
+    const nextSnapshot = redoStack[redoStack.length - 1]!;
+    setRedoStack((hist) => hist.slice(0, -1));
+    setUndoStack((hist) => [...hist.slice(-39), pendingByRow]);
+    setPendingByRow(nextSnapshot);
+    setErrors([]);
+  }, [redoStack, pendingByRow]);
+
+  const beginEdit = useCallback(
+    (rowIdx: number, colIdx: number, initialValue?: string) => {
+      const col = colSpecs[colIdx];
+      const row = effectiveRows[rowIdx];
+      if (!col || !row || !col.writable) return;
+      setEditingCoord({ row: rowIdx, col: colIdx });
+      setEditDraft(initialValue !== undefined ? initialValue : formatCellValue(row.values[col.name]));
+    },
+    [colSpecs, effectiveRows],
+  );
+
+  const commitInlineEdit = useCallback(
+    (moveDir?: 'down' | 'right' | 'left') => {
+      if (!editingCoord) return;
+      const { row, col } = editingCoord;
+      applyMatrixAt({ row, col }, [[editDraft]]);
+      setEditingCoord(null);
+      if (moveDir === 'down') {
+        const nextRow = Math.min(gridRows.length - 1, row + 1);
+        setRange({ anchor: { row: nextRow, col }, focus: { row: nextRow, col } });
+      } else if (moveDir === 'right') {
+        const nextCol = Math.min(colSpecs.length - 1, col + 1);
+        setRange({ anchor: { row, col: nextCol }, focus: { row, col: nextCol } });
+      } else if (moveDir === 'left') {
+        const nextCol = Math.max(0, col - 1);
+        setRange({ anchor: { row, col: nextCol }, focus: { row, col: nextCol } });
+      }
+      rootRef.current?.focus();
+    },
+    [editingCoord, editDraft, applyMatrixAt, gridRows.length, colSpecs.length],
+  );
+
+  const startColumnResize = useCallback((colName: string, startWidth: number, e: PointerEvent<HTMLSpanElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const startX = e.clientX;
+    const onMove = (ev: Event) => {
+      const pe = ev as globalThis.PointerEvent;
+      const nextWidth = Math.max(MIN_COL_WIDTH, Math.min(MAX_COL_WIDTH, Math.round(startWidth + (pe.clientX - startX))));
+      setColWidthOverrides((prev) => (prev[colName] === nextWidth ? prev : { ...prev, [colName]: nextWidth }));
+    };
+    const onUp = () => {
+      removeHostListener(window, 'pointermove', onMove);
+      removeHostListener(window, 'pointerup', onUp);
+    };
+    addHostListener(window, 'pointermove', onMove);
+    addHostListener(window, 'pointerup', onUp);
+  }, []);
+
+  const onCellPointerDown = useCallback((row: number, col: number, shift: boolean) => {
+    setEditingCoord(null);
+    setDragging('select');
+    setRange((prev) => (shift ? { anchor: prev.anchor, focus: { row, col } } : { anchor: { row, col }, focus: { row, col } }));
+  }, []);
+
+  const onCellPointerEnter = useCallback(
+    (row: number, col: number) => {
+      if (dragging === 'select') {
+        setRange((prev) => ({ anchor: prev.anchor, focus: { row, col } }));
+      } else if (dragging === 'fill') {
+        setFillEnd({ row, col });
+      }
+    },
+    [dragging],
+  );
+
+  const onFillHandleDown = useCallback((e: PointerEvent<HTMLSpanElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setDragging('fill');
+    setFillEnd(null);
+  }, []);
+
+  const finishPointerDrag = useCallback(() => {
+    if (dragging === 'fill' && normRange && fillBounds) {
+      const srcValues: string[][] = [];
+      for (let r = normRange.top; r <= normRange.bottom; r++) {
+        const line: string[] = [];
+        for (let c = normRange.left; c <= normRange.right; c++) {
+          line.push(formatCellValue(effectiveRows[r]!.values[colSpecs[c]!.name]));
+        }
+        srcValues.push(line);
+      }
+      const targetRows = fillBounds.bottom - fillBounds.top + 1;
+      const targetCols = fillBounds.right - fillBounds.left + 1;
+      const filled = computeDragFill(srcValues, targetRows, targetCols);
+      applyMatrixAt({ row: fillBounds.top, col: fillBounds.left }, filled);
+      setRange({
+        anchor: { row: fillBounds.top, col: fillBounds.left },
+        focus: { row: fillBounds.bottom, col: fillBounds.right },
+      });
+    }
+    setDragging(null);
+    setFillEnd(null);
+  }, [dragging, normRange, fillBounds, effectiveRows, colSpecs, applyMatrixAt]);
+
+  const handleCopy = useCallback(
+    (e?: ClipboardEvent<HTMLDivElement>) => {
+      if (!normRange) return;
+      const tsv = serializeGridRange(effectiveRows, colSpecs, range, 'tsv');
+      if (e?.clipboardData) {
+        e.preventDefault();
+        e.clipboardData.setData('text/plain', tsv);
+      } else if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        void navigator.clipboard.writeText(tsv).catch(() => {});
+      }
+      toast(say('copiedCells', { count: stats.cellCount }));
+    },
+    [normRange, effectiveRows, colSpecs, range, stats.cellCount],
+  );
+
+  const handlePaste = useCallback(
+    (e: ClipboardEvent<HTMLDivElement>) => {
+      if (editingCoord) return;
+      const text = e.clipboardData?.getData('text/plain') ?? '';
+      if (!text || !normRange) return;
+      e.preventDefault();
+      const matrix = parseGridClipboard(text);
+      applyMatrixAt({ row: normRange.top, col: normRange.left }, matrix);
+    },
+    [editingCoord, normRange, applyMatrixAt],
+  );
+
+  const handleKeyDown = useCallback(
+    (e: KeyboardEvent<HTMLDivElement>) => {
+      if (editingCoord || !gridRows.length || !colSpecs.length) return;
+      const { focus } = range;
+      const move = (dRow: number, dCol: number) => {
+        e.preventDefault();
+        const nextRow = Math.max(0, Math.min(gridRows.length - 1, focus.row + dRow));
+        const nextCol = Math.max(0, Math.min(colSpecs.length - 1, focus.col + dCol));
+        setRange((prev) =>
+          e.shiftKey
+            ? { anchor: prev.anchor, focus: { row: nextRow, col: nextCol } }
+            : { anchor: { row: nextRow, col: nextCol }, focus: { row: nextRow, col: nextCol } },
+        );
+        rowVirtualizer.scrollToIndex(nextRow, { align: 'auto' });
+      };
+      if (e.key === 'ArrowDown') move(1, 0);
+      else if (e.key === 'ArrowUp') move(-1, 0);
+      else if (e.key === 'ArrowRight') move(0, 1);
+      else if (e.key === 'ArrowLeft') move(0, -1);
+      else if (e.key === 'Tab') move(0, e.shiftKey ? -1 : 1);
+      else if (e.key === 'Enter' || e.key === 'F2') {
+        e.preventDefault();
+        beginEdit(focus.row, focus.col);
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && normRange) {
+        e.preventDefault();
+        const emptyMatrix = Array.from({ length: normRange.bottom - normRange.top + 1 }, () =>
+          Array.from({ length: normRange.right - normRange.left + 1 }, () => ''),
+        );
+        applyMatrixAt({ row: normRange.top, col: normRange.left }, emptyMatrix);
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'c') {
+        e.preventDefault();
+        handleCopy();
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) redoPending();
+        else undoPending();
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        redoPending();
+      } else if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key.length === 1) {
+        const col = colSpecs[focus.col];
+        if (col?.writable) {
+          e.preventDefault();
+          beginEdit(focus.row, focus.col, e.key);
+        }
+      }
+    },
+    [
+      editingCoord,
+      gridRows.length,
+      colSpecs,
+      range,
+      normRange,
+      rowVirtualizer,
+      beginEdit,
+      applyMatrixAt,
+      handleCopy,
+      undoPending,
+      redoPending,
+    ],
+  );
+
+  const commitPending = useCallback(async () => {
+    if (!pendingByRow.size || errors.length > 0 || saving) return;
+    setSaving(true);
+    try {
+      const operations = [...pendingByRow.entries()]
+        .sort((a, b) => a[0] - b[0])
+        .map(([rowIndex, patch]) => {
+          const row = gridRows[rowIndex]!;
+          return Object.freeze({
+            id: `row-${rowIndex}-${row.id}`,
+            op: 'update' as const,
+            resource: table.id,
+            target: Object.freeze({ [keyCol]: row.id }),
+            input: Object.freeze({ ...patch }),
+            ...(row.etag ? { ifMatch: row.etag } : {}),
+          });
+        });
+      const plan: GridBatchPlan = Object.freeze({
+        ok: true,
+        operations: Object.freeze(operations),
+        errors: Object.freeze([]),
+        skippedReadOnlyCells: skippedReadOnly,
+        changedCellCount: pendingCellCount,
+      });
+
+      if (onCommitBatch) {
+        await onCommitBatch(plan);
+      } else {
+        for (const [rowIndex, patch] of [...pendingByRow.entries()].sort((a, b) => a[0] - b[0])) {
+          const rawRow = rows[rowIndex]!;
+          const key = keyOf(table, rawRow) as Record<string, unknown> | null;
+          if (!key) continue;
+          const expected: Record<string, unknown> = {};
+          for (const colName of Object.keys(patch)) expected[colName] = rawRow[colName];
+          const toHttpValues = (record: Record<string, unknown>): HttpValues => {
+            const out: HttpValues = {};
+            for (const [k, v] of Object.entries(record)) {
+              if (v === null || v === undefined) out[k] = null;
+              else if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') out[k] = v;
+              else out[k] = String(v);
+            }
+            return out;
+          };
+          await api('/api/update', {
+            table: table.id,
+            key: wireKey(key),
+            values: toHttpValues(patch),
+            expected: toHttpValues(expected),
+          });
+        }
+        render();
+      }
+      setPendingByRow(new Map());
+      setUndoStack([]);
+      setRedoStack([]);
+      setSkippedReadOnly(0);
+      toast(say('savedRows', { count: operations.length }));
+    } catch (error) {
+      toast(say('saveFailed', { reason: error instanceof Error ? error.message : String(error) }));
+    } finally {
+      setSaving(false);
+    }
+  }, [pendingByRow, errors.length, saving, gridRows, table, keyCol, skippedReadOnly, pendingCellCount, onCommitBatch, rows]);
+
+  const discardPending = useCallback(() => {
+    setPendingByRow(new Map());
+    setUndoStack([]);
+    setRedoStack([]);
+    setErrors([]);
+    setSkippedReadOnly(0);
+  }, []);
+
+  if (!gridRows.length) {
+    return <p className="checklist-empty">{say('emptySheet')}</p>;
+  }
+
+  const totalWidth = visibleColIndices.reduce((acc, idx) => acc + (colWidths[idx] ?? DEFAULT_COL_WIDTH), 0);
+
+  return (
+    <div
+      ref={rootRef}
+      className="sheet-grid-root"
+      tabIndex={0}
+      role="grid"
+      aria-label={say('sheetLabel', { table: table.name })}
+      aria-rowcount={gridRows.length + 1}
+      aria-colcount={colSpecs.length}
+      onKeyDown={handleKeyDown}
+      onCopy={handleCopy}
+      onPaste={handlePaste}
+      onPointerUp={finishPointerDrag}
+    >
+      <div className="sheet-grid-toolbar">
+        <div className="sheet-grid-toolbar-group">
+          {pendingCellCount > 0 && (
+            <span className="sheet-grid-badge is-pending">{say('pendingChanges', { count: pendingCellCount })}</span>
+          )}
+          {skippedReadOnly > 0 && <span className="sheet-grid-badge">{say('skippedReadOnly', { count: skippedReadOnly })}</span>}
+          {errors.length > 0 && (
+            <span className="sheet-grid-badge is-error" role="alert">
+              {say('validationErrors', { count: errors.length })}
+            </span>
+          )}
+        </div>
+        <div className="sheet-grid-toolbar-group">
+          {undoStack.length > 0 && (
+            <Button variant="ghost" size="sm" onClick={undoPending} disabled={saving}>
+              {say('undo')}
+            </Button>
+          )}
+          {redoStack.length > 0 && (
+            <Button variant="ghost" size="sm" onClick={redoPending} disabled={saving}>
+              {say('redo')}
+            </Button>
+          )}
+          <Button variant="ghost" size="sm" onClick={() => handleCopy()}>
+            {say('copyHint')}
+          </Button>
+          {(pendingByRow.size > 0 || errors.length > 0) && (
+            <Button variant="ghost" size="sm" onClick={discardPending} disabled={saving}>
+              {say('discard')}
+            </Button>
+          )}
+          {pendingByRow.size > 0 && (
+            <Button variant="primary" size="sm" onClick={() => void commitPending()} disabled={saving || errors.length > 0}>
+              {saving ? say('saving') : say('saveChanges', { count: pendingByRow.size })}
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {errors.length > 0 && (
+        <div className="sheet-grid-error-bar" role="alert">
+          {errors.slice(0, 5).map((err) => (
+            <div
+              key={cellKey(
+                err.rowIndex,
+                colSpecs.findIndex((c) => c.name === err.column),
+              )}
+            >
+              {err.column}: {err.message}
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div ref={scrollRef} className="sheet-grid-viewport" style={{ maxHeight: `${height}px` }}>
+        <div className="sheet-grid-header" role="row" aria-rowindex={1} style={{ width: `${totalWidth}px` }}>
+          {visibleColIndices.map((colIndex) => {
+            const col = colSpecs[colIndex]!;
+            const label = labels?.[col.name] ?? columnLabel(table, col.name) ?? col.name;
+            const width = colWidths[colIndex] ?? DEFAULT_COL_WIDTH;
+            return (
+              <div
+                key={col.name}
+                role="columnheader"
+                aria-colindex={colIndex + 1}
+                className={`sheet-grid-th${colIndex === 0 ? ' is-frozen' : ''}${!col.writable ? ' is-readonly' : ''}`}
+                style={{ width: `${width}px` }}
+                title={!col.writable ? say('readOnlyColumn') : undefined}
+              >
+                <span>{label}</span>
+                <span
+                  className="sheet-grid-col-resizer"
+                  role="presentation"
+                  title={say('resizeColumn', { column: label })}
+                  onPointerDown={(e) => startColumnResize(col.name, width, e)}
+                />
+              </div>
+            );
+          })}
+        </div>
+
+        <div
+          className="sheet-grid-body"
+          style={{ height: `${Math.max(rowVirtualizer.getTotalSize(), effectiveRows.length * ROW_HEIGHT)}px`, width: `${totalWidth}px` }}
+        >
+          {(rowVirtualizer.getVirtualItems().length > 0
+            ? rowVirtualizer.getVirtualItems().map((vRow) => ({ index: vRow.index, start: vRow.start }))
+            : Array.from({ length: Math.min(effectiveRows.length, Math.ceil(height / ROW_HEIGHT) + 8) }, (_, index) => ({
+                index,
+                start: index * ROW_HEIGHT,
+              }))
+          ).map((vRow) => {
+            const rowIndex = vRow.index;
+            const row = effectiveRows[rowIndex]!;
+            const rawKey = keyOf(table, rows[rowIndex]!) as Record<string, unknown> | null;
+            const recKeyText = rawKey ? liveKeyText(rawKey) : row.id;
+            const rowInSel = normRange && rowIndex >= normRange.top && rowIndex <= normRange.bottom ? normRange : null;
+            const rowInFill = fillBounds && rowIndex >= fillBounds.top && rowIndex <= fillBounds.bottom ? fillBounds : null;
+            const rowActive = range.focus.row === rowIndex ? range.focus : null;
+            const rowEditing = editingCoord?.row === rowIndex ? editingCoord : null;
+            return (
+              <SheetRow
+                key={row.id}
+                rowIndex={rowIndex}
+                row={row}
+                tableId={table.id}
+                recordKeyText={recKeyText}
+                columns={colSpecs}
+                visibleColIndices={visibleColIndices}
+                colWidths={colWidths}
+                topOffset={vRow.start}
+                selection={rowInSel}
+                fillBounds={rowInFill}
+                active={rowActive}
+                editingCoord={rowEditing}
+                editDraft={rowEditing ? editDraft : ''}
+                pendingRow={pendingByRow.get(rowIndex)}
+                rowErrors={errorsByRow.get(rowIndex)}
+                onEditDraftChange={setEditDraft}
+                onCommitEdit={commitInlineEdit}
+                onCancelEdit={() => setEditingCoord(null)}
+                onCellPointerDown={onCellPointerDown}
+                onCellPointerEnter={onCellPointerEnter}
+                onCellDoubleClick={beginEdit}
+                onFillHandleDown={onFillHandleDown}
+              />
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="sheet-grid-footer" role="status" aria-live="polite">
+        <span className="sheet-grid-stats">
+          <span>{say('cellsSelected', { count: stats.cellCount })}</span>
+          {stats.numericCount > 0 && (
+            <>
+              <span>{say('sumStat', { sum: formatNumber(Number(stats.sum.toFixed(2))) })}</span>
+              <span>{say('avgStat', { avg: formatNumber(Number(stats.avg.toFixed(2))) })}</span>
+            </>
+          )}
+        </span>
+        <span>{say('pasteHint')}</span>
+      </div>
+    </div>
+  );
+}

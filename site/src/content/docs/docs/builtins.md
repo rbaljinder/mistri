@@ -6,7 +6,7 @@ keywords: [builtins, built-in, capabilities, agent, authentication, login, permi
 
 Start with the request in the user's words. Check the App's existing configuration and open the matching guide from the installed package. In your plan, name what you'll reuse and what the App still needs to do.
 
-## Plan a feature (Preview)
+## Plan a feature
 
 Run the planner from the project to find guides in the installed version. Try one request or omit it to list the catalog.
 
@@ -25,7 +25,7 @@ In a **trusted project**, `npx @mistriwork/mistri plan "login and permissions" -
 
 ## Accounts and permissions
 
-Use `mistri add auth --dry-run --json` (Preview) to [inspect sign-in](/docs/sign-in/#preview-the-change-preview) without running App code. Keep existing providers. Review the grants and test in the diff before applying a change.
+Use `mistri add auth --dry-run --json` to [inspect sign-in](/docs/sign-in/#preview-the-change) without running App code. Keep existing providers. Review the grants and test in the diff before applying a change.
 
 Start with `auth` for sign-in, roles for allowed operations and row policies for individual records.
 
@@ -39,7 +39,7 @@ Start with `auth` for sign-in, roles for allowed operations and row policies for
 
 ## Business logic and delivery
 
-For a pending request, [preview an approval](/docs/actions/#preview-an-approval-preview) with `mistri add approvals --resource claim --role manager --to requester --dry-run`. Use `add notifications` alone when the approval already exists.
+For a pending request, [preview an approval](/docs/actions/#preview-an-approval) with `mistri add approvals --resource claim --role manager --to requester --dry-run`. Use `add notifications` alone when the approval already exists.
 
 Use commands for transactions, jobs for scheduled work, workflows for durable waits and `notify` for email after a change.
 

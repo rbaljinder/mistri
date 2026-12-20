@@ -62,6 +62,51 @@ const { code, file, source, lang } = tour
             </div>
           </div>
         )}
+        {tour.name === 'Sheet' && (
+          <div class="app sheet">
+            <div class="between">
+              <div><div class="upper">Pipeline · Table | Sheet</div><h3>Q3 Deals</h3></div>
+              <button class="button">Drag-fill 3 rows</button>
+            </div>
+            <div class="sheet-rows">
+              {[['Northwind', '$12,000', 'Qualified', 'A. Ng (read-only)'], ['Kestrel', '$18,000', 'Qualified', 'S. Patel (read-only)'], ['Beacon', '$24,000', 'Qualified', 'M. Cho (read-only)']].map(([acct, amt, stage, owner]) => (
+                <div class="sheet-row">
+                  <span>{acct}</span><span class="sheet-amt">{amt}</span><span class="sheet-stage">{stage}</span><span class="sheet-ro">{owner}</span>
+                </div>
+              ))}
+            </div>
+            <div class="sheet-summary">Count 3 · Sum $54,000 · Avg $18,000</div>
+          </div>
+        )}
+        {tour.name === 'LiveSync' && (
+          <div class="app sync">
+            <div class="between">
+              <div><div class="upper">Ticket #418 · Live presence</div><h3>Billing invoice</h3></div>
+              <button class="button">Simulate Ana’s save</button>
+            </div>
+            <div class="sync-fields">
+              <div class="sync-field">
+                <span>status <em class="sync-lock">Ana · editing</em></span>
+                <strong class="sync-status">Open</strong>
+              </div>
+              <div class="sync-field">
+                <span>notes <em class="sync-you">Your draft</em></span>
+                <strong class="sync-notes">Checking invoice line 3…</strong>
+              </div>
+            </div>
+          </div>
+        )}
+        {tour.name === 'AgentDag' && (
+          <div class="app process dag">
+            <div class="between">
+              <div><div class="upper">Multi-agent DAG · SSE</div><h3>Triage run #42</h3></div>
+              <button class="button">Run Wave 1 (parallel)</button>
+            </div>
+            <div class="steps">
+              {['Inspect schema (readonly)', 'Scan errors (readonly)', 'Propose fix (writer)'].map(label => <section>{label}<span></span></section>)}
+            </div>
+          </div>
+        )}
       </div>
       <div class="response inline" role="status"><Glyph name="Commands" /><span></span></div>
     </div>

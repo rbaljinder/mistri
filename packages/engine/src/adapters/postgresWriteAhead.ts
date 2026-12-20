@@ -98,6 +98,9 @@ export function reportWriteAhead(report: AheadReport | undefined, committed: boo
     );
   if (!committed || process.env.NODE_ENV === 'production') return;
   for (const statement of report.left.map(said)) {
+    /* Speculative FOR UPDATE locks pipelined ahead of targeted commands validly go unasked when a
+       command reads the target row and writes only to another table (or commits a no-op). */
+    if (/^SELECT 1 FROM .+ FOR UPDATE$/.test(statement)) continue;
     if (warnedAhead.has(statement)) continue;
     warnedAhead.add(statement);
     process.emitWarning(`A statement sent ahead was never asked by the transaction it was sent for: ${statement}`, 'MistriWriteAhead');

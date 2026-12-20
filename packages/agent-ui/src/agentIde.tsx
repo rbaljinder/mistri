@@ -7,13 +7,12 @@
  *   summary pills (`M`/`A`/`D`/`R` + `+add`/`-del`) and `onLineComment`.
  */
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Badge, Button } from '@mistriwork/ui';
+import { Button } from '@mistriwork/ui/Button.js';
+import { Badge } from '@mistriwork/ui/HeroBlocks.js';
 import { BudgetMeter, type BudgetLimits, type BudgetMeterLabels, type BudgetUsage } from './budgetMeter.js';
 import { parseFileReference, parseStreamingMarkdownSegments } from './streamingMarkdown.js';
 import { DiffView, type DiffFile, type DiffHunkRef, type DiffHunkStatus, type DiffViewLabels } from './agentDiffView.js';
 import { PermissionReview, type AgentSessionCapabilities, type PermissionDetails } from './sessionControls.js';
-import './agentIde.css';
-import './workbench.css';
 
 /* ============================================================================
  * 1. <AgentThread>

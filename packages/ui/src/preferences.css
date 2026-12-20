@@ -4,7 +4,8 @@
    beside the form controls (formControls.css) because the first stylesheet has no bytes to spare for it; a page that
    draws no control keeps its themed ink and scrims. Moving it to tokens.css costs about 0.5 KB raw there. */
 @media (prefers-contrast: more) {
-  :root {
+  :root,
+  :host {
     /* Quiet ink and the hairlines toward the ink, the control's edge and the focus ring in it. */
     --ink-muted: color-mix(in srgb, var(--ink) 85%, var(--surface)) !important;
     --ink-subtle: var(--ink-muted) !important;
@@ -19,7 +20,8 @@
 }
 @media (prefers-reduced-transparency: reduce) {
   /* The scrims behind a dialog and a drawer solid (the page is hidden, not dimmed), and the photo viewer's ground. */
-  :root {
+  :root,
+  :host {
     --scrim: color-mix(in srgb, black 80%, var(--ground)) !important;
     --scrim-light: color-mix(in srgb, black 45%, var(--ground)) !important;
     --lightbox-ground: rgb(10 12 16) !important;

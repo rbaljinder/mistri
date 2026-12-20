@@ -42,7 +42,7 @@ Give each step a stable name and run them in sequence. Between steps, use only r
 
 Use `createWorkflowDriver` from `@mistriwork/mistri/testing` to advance the clock in a test. Check both paths by paying before the deadline in one run and leaving the rent open in another.
 
-## Simulate a workflow (Preview)
+## Simulate a workflow
 
 From a trusted Lintel checkout, save this as `june.json` beside `late-fees.ts`.
 

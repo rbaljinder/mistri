@@ -117,6 +117,7 @@ function DefaultDrawer({
   const resolvedCloseLabel = closeLabel ?? words?.close ?? seam?.defaultWords?.().close ?? 'Close';
   const resolvedModal = modal ?? (beside ? false : true);
   const drag = useDrawerDrag(open);
+  if (!open) return null;
   return (
     <Sheet
       container={popupContainer()}

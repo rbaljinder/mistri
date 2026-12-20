@@ -6,10 +6,15 @@
  * - `<PlanView>`: structured agent execution plan with progress meter
  */
 import { memo, useCallback, useMemo, useState, useRef, useLayoutEffect, type KeyboardEvent, type ReactNode } from 'react';
-import { Badge, Button, EmptyState, Meter, SegmentedControl, StatusDot, TextField, type Tone } from '@mistriwork/ui';
+import { Button } from '@mistriwork/ui/Button.js';
+import { Badge, type BadgeTone as Tone } from '@mistriwork/ui/HeroBlocks.js';
+import { TextField } from '@mistriwork/ui/TextField.js';
+import { StatusDot } from '@mistriwork/ui/primitives/display.js';
+import { EmptyState } from '@mistriwork/ui/primitives/feedbackStatic.js';
+import { Meter } from '@mistriwork/ui/primitives/meter.js';
+import { SegmentedControl } from '@mistriwork/ui/primitives/segmentedControl.js';
 import { PermissionReview, type AgentSessionCapabilities } from './sessionControls.js';
 import type { ApprovalQueueItem } from './streamBridge.js';
-import './workbench.css';
 
 /* ============================================================================
  * 1. <SessionTree>

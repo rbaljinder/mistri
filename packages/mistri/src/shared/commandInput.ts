@@ -186,9 +186,13 @@ function readMinorMoney(
  * a caller that sends nothing for it is answered as if it had sent this. A default read from the record, the tenant
  * or the clock (`{ record }`, `{ tenant }`, `{ auto }`) is the form's to fill where it opens, and is none here.
  */
-export function literalDefault(field: AppCommandField): string | number | boolean | undefined {
+export function literalDefault(field: AppCommandField): string | number | boolean | readonly (string | number)[] | undefined {
   const start = field.type === 'group' ? undefined : (field as { default?: unknown }).default;
-  return typeof start === 'string' || typeof start === 'number' || typeof start === 'boolean' ? start : undefined;
+  if (typeof start === 'string' || typeof start === 'number' || typeof start === 'boolean') return start;
+  if (Array.isArray(start) && start.every((item) => typeof item === 'string' || typeof item === 'number')) {
+    return start as readonly (string | number)[];
+  }
+  return undefined;
 }
 
 function readValue(

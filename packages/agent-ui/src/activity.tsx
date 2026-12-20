@@ -1,6 +1,5 @@
 /* The session header and chronological activity feed, including scroll anchoring as events arrive. */
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
-import './workbench.css';
 
 export interface SessionHeaderProps {
   readonly title: ReactNode;

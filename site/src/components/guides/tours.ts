@@ -3,7 +3,7 @@ import { REPOSITORY_URL } from '../../repository.mjs';
 const repo = REPOSITORY_URL + '/blob/main/examples/apps/';
 
 export interface Tour {
-  name: 'Commands' | 'Workflows' | 'Email';
+  name: 'Commands' | 'Workflows' | 'Email' | 'Sheet' | 'LiveSync' | 'AgentDag';
   pattern: number;
   lead: string;
   heading: string;
@@ -121,6 +121,89 @@ export const tours: Record<string, Tour | undefined> = {
         'Check up to 32 due notices in one tenant without sending. Run mistri docs mail-preview for the decision codes.',
       ],
       ['log:', 'Development transport that writes messages to the log without sending them.'],
+    ],
+  },
+  'docs/lists': {
+    pattern: 0,
+    name: 'Sheet',
+    heading: 'Filter, compare,',
+    accent: 'edit like a sheet.',
+    lead: 'Slice a table by tab, filter and presentation—or switch to Sheet mode for 10,000-row virtualized spreadsheet editing.',
+    file: 'views.ts · listView + Sheet mode',
+    source: '#what-youll-see',
+    code: [
+      "deals: listView('Pipeline', 'deal', {",
+      "  show: ['account', 'amount', 'stage', 'owner'],",
+      "  editable: ['amount', 'stage'],",
+      "  filters: ['stage', 'owner'],",
+      "  totals: ['amount'],",
+      "  tabs: ['open', 'closing', { label: 'All' }],",
+      '})',
+    ],
+    text: 'Any list with `editable` columns adds a lazy-loaded `Table | Sheet` toggle (`SheetGrid`). Drag-fill progressions, TSV/CSV copy-paste and live Count / Sum / Avg totals skip read-only columns automatically and save with optimistic `If-Match` checks.',
+    intro: 'Declare listView() once in views.ts. Editable columns unlock Sheet mode automatically with zero first-paint bundle cost.',
+    props: [
+      ['listView()', 'Declare a table, board, split, queue, calendar, tree or Gantt view over one resource.'],
+      ['editable', 'Enable inline editing and the virtualized Table | Sheet spreadsheet mode (SheetGrid).'],
+      ['tabs & filters', 'Slice work into counted tabs and facet filters backed by typed query strings.'],
+      ['board & split', 'Group cards into stage lanes or open the selected record beside the list.'],
+      ['totals & group', 'Sum columns across the active tab and fold rows under group headers.'],
+    ],
+  },
+  'docs/live-sync': {
+    pattern: 1,
+    name: 'LiveSync',
+    heading: 'Follow every change,',
+    accent: 'never clobber a draft.',
+    lead: 'Open views follow committed changes live, show active teammate field locks and merge remote updates without clobbering drafts.',
+    file: 'app.ts · live sync + field locks',
+    source: '#collaborative-presence--soft-field-locks',
+    code: [
+      'export default defineApp({',
+      '  live: true,',
+      '  // /api/live/presence tracks { surface, activeField }',
+      '  // mergeRemoteRecordUpdate refreshes untouched fields',
+      '  // while keeping dirty or active inputs intact.',
+      '})',
+    ],
+    text: 'Turn on `live: true` and provision the change store. Teammate presence pills (`RecordFieldLock`) show who is editing which field, untouched fields refresh silently on remote save, and true collisions surface in `RemoteMergeBanner` without losing a keystroke.',
+    intro: 'Enable live: true on the App. The server streams grant-filtered change notices and presence heartbeats automatically.',
+    props: [
+      ['live: true', 'Stream committed record changes to open lists, dashboards and record pages over SSE.'],
+      ['/api/live/presence', 'Track each collaborator’s surface and focused activeField across tabs and pods.'],
+      ['RecordFieldLock', 'Show soft field lock badges so teammates see who is actively editing a field.'],
+      ['mergeRemoteRecordUpdate', 'Apply non-conflicting remote saves silently without ever clobbering active typing.'],
+    ],
+  },
+  'docs/agents': {
+    pattern: 2,
+    name: 'AgentDag',
+    heading: 'Parallel research,',
+    accent: 'serialized writes.',
+    lead: 'Run authority-aware server agents and acyclic multi-agent DAGs with bounded read-only concurrency, writer checkpoints, cost guards and live SSE streaming.',
+    file: 'agents/triage.ts',
+    source: '#multi-agent-dag-orchestration',
+    code: [
+      'await runMultiAgentDag({',
+      "  runId: 'triage-42',",
+      '  maxParallelReadOnly: 4,',
+      '  costGuard,',
+      '  nodes: [',
+      "    { id: 'schema', mode: 'readonly', run: inspectSchema },",
+      "    { id: 'logs', mode: 'readonly', run: scanErrors },",
+      "    { id: 'patch', mode: 'writer', dependsOn: ['schema', 'logs'], run: proposeFix },",
+      '  ],',
+      '  onEvent: (ev) => stream.write(formatAgentDagSseEvent(ev)),',
+      '})',
+    ],
+    text: 'Wave 1 runs `readonly` researchers concurrently up to `maxParallelReadOnly`. Wave 2 serializes `writer` nodes one at a time with `onCheckpoint` durability and live `useAgentDagStream` updates in `<AgentDagView>`.',
+    intro: 'Import server primitives from @mistriwork/mistri/agents and pair them with @mistriwork/agent-ui/agent-dag on the client.',
+    props: [
+      ['validateAndLayerDag()', 'Verify acyclic dependencies and partition nodes into topological execution waves.'],
+      ['runMultiAgentDag()', 'Execute readonly nodes in parallel, serialize writer nodes with checkpoints, and enforce budgets.'],
+      ['formatAgentDagSseEvent()', 'Serialize dag.node_update, dag.checkpoint, dag.budget_exceeded and dag.complete SSE frames.'],
+      ['useAgentDagStream()', 'React hook in @mistriwork/agent-ui/agent-dag feeding live SSE state into <AgentDagView>.'],
+      ['@mistriwork/acp', 'Host ACP v1 coding-agent sessions with worktree sandboxes and scoped stdio MCP bridges.'],
     ],
   },
 };

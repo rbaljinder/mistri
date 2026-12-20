@@ -4,7 +4,7 @@
  * and atomic session forking from any historical turn index.
  */
 import { randomUUID } from 'node:crypto';
-import { DatabaseSync } from 'node:sqlite';
+import type { DatabaseSync } from 'node:sqlite';
 import type { AcpDiffEntry, AcpStopReason, AcpToolCallRecord } from './types.js';
 
 export type PersistedAcpSessionStatus = 'active' | 'paused' | 'completed' | 'failed' | 'archived';
@@ -343,55 +343,66 @@ function hydrateTurnRow(row: Record<string, unknown>): PersistedAcpTurn {
   });
 }
 
-/** Create a durable SQLite-backed ACP session store using Node's built-in `node:sqlite`. */
+/** Create a durable SQLite-backed ACP session store using Node's built-in `node:sqlite` (lazily imported on first use). */
 export function createSqliteAcpSessionStore(path = ':memory:'): AcpSessionStore {
-  const db = new DatabaseSync(path);
-  if (path !== ':memory:') {
-    db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;');
-  }
-  db.exec(`
-    PRAGMA foreign_keys = ON;
-    CREATE TABLE IF NOT EXISTS _mistri_acp_sessions (
-      id TEXT PRIMARY KEY,
-      title TEXT NOT NULL,
-      agent_id TEXT NOT NULL,
-      model TEXT,
-      cwd TEXT,
-      branch TEXT,
-      status TEXT NOT NULL DEFAULT 'active',
-      tenant_id TEXT,
-      actor_id TEXT,
-      parent_session_id TEXT,
-      forked_from_turn_index INTEGER,
-      metadata_json TEXT,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS idx_mistri_acp_sessions_updated ON _mistri_acp_sessions (updated_at DESC);
-    CREATE INDEX IF NOT EXISTS idx_mistri_acp_sessions_tenant ON _mistri_acp_sessions (tenant_id, updated_at DESC);
-    CREATE TABLE IF NOT EXISTS _mistri_acp_turns (
-      id TEXT PRIMARY KEY,
-      session_id TEXT NOT NULL REFERENCES _mistri_acp_sessions(id) ON DELETE CASCADE,
-      turn_index INTEGER NOT NULL,
-      prompt TEXT NOT NULL,
-      assistant_text TEXT NOT NULL,
-      stop_reason TEXT,
-      tool_calls_json TEXT NOT NULL DEFAULT '[]',
-      diffs_json TEXT NOT NULL DEFAULT '[]',
-      usage_json TEXT,
-      created_at TEXT NOT NULL,
-      completed_at TEXT,
-      UNIQUE(session_id, turn_index)
-    );
-    CREATE INDEX IF NOT EXISTS idx_mistri_acp_turns_session ON _mistri_acp_turns (session_id, turn_index ASC);
-  `);
+  let dbPromise: Promise<DatabaseSync> | null = null;
 
-  const getSessionSync = (id: string): PersistedAcpSession | null => {
+  const getDb = (): Promise<DatabaseSync> => {
+    if (!dbPromise) {
+      dbPromise = (async () => {
+        const { DatabaseSync: DatabaseSyncCtor } = await import('node:sqlite');
+        const db = new DatabaseSyncCtor(path);
+        if (path !== ':memory:') {
+          db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;');
+        }
+        db.exec(`
+          PRAGMA foreign_keys = ON;
+          CREATE TABLE IF NOT EXISTS _mistri_acp_sessions (
+            id TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            agent_id TEXT NOT NULL,
+            model TEXT,
+            cwd TEXT,
+            branch TEXT,
+            status TEXT NOT NULL DEFAULT 'active',
+            tenant_id TEXT,
+            actor_id TEXT,
+            parent_session_id TEXT,
+            forked_from_turn_index INTEGER,
+            metadata_json TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+          );
+          CREATE INDEX IF NOT EXISTS idx_mistri_acp_sessions_updated ON _mistri_acp_sessions (updated_at DESC);
+          CREATE INDEX IF NOT EXISTS idx_mistri_acp_sessions_tenant ON _mistri_acp_sessions (tenant_id, updated_at DESC);
+          CREATE TABLE IF NOT EXISTS _mistri_acp_turns (
+            id TEXT PRIMARY KEY,
+            session_id TEXT NOT NULL REFERENCES _mistri_acp_sessions(id) ON DELETE CASCADE,
+            turn_index INTEGER NOT NULL,
+            prompt TEXT NOT NULL,
+            assistant_text TEXT NOT NULL,
+            stop_reason TEXT,
+            tool_calls_json TEXT NOT NULL DEFAULT '[]',
+            diffs_json TEXT NOT NULL DEFAULT '[]',
+            usage_json TEXT,
+            created_at TEXT NOT NULL,
+            completed_at TEXT,
+            UNIQUE(session_id, turn_index)
+          );
+          CREATE INDEX IF NOT EXISTS idx_mistri_acp_turns_session ON _mistri_acp_turns (session_id, turn_index ASC);
+        `);
+        return db;
+      })();
+    }
+    return dbPromise;
+  };
+
+  const getSessionSync = (db: DatabaseSync, id: string): PersistedAcpSession | null => {
     const row = db.prepare('SELECT * FROM _mistri_acp_sessions WHERE id = ?').get(id) as Record<string, unknown> | undefined;
     return row ? hydrateSessionRow(row) : null;
   };
 
-  const getTurnsSync = (sessionId: string, upToTurnIndex?: number): readonly PersistedAcpTurn[] => {
+  const getTurnsSync = (db: DatabaseSync, sessionId: string, upToTurnIndex?: number): readonly PersistedAcpTurn[] => {
     const rows =
       upToTurnIndex === undefined
         ? (db.prepare('SELECT * FROM _mistri_acp_turns WHERE session_id = ? ORDER BY turn_index ASC').all(sessionId) as Record<
@@ -406,9 +417,10 @@ export function createSqliteAcpSessionStore(path = ':memory:'): AcpSessionStore 
 
   return {
     async saveSession(input) {
+      const db = await getDb();
       const now = new Date().toISOString();
       const id = input.id?.trim() || `acp_${randomUUID()}`;
-      const existing = getSessionSync(id);
+      const existing = getSessionSync(db, id);
       db.prepare(
         `INSERT INTO _mistri_acp_sessions
           (id, title, agent_id, model, cwd, branch, status, tenant_id, actor_id, parent_session_id, forked_from_turn_index, metadata_json, created_at, updated_at)
@@ -440,18 +452,21 @@ export function createSqliteAcpSessionStore(path = ':memory:'): AcpSessionStore 
         existing?.createdAt ?? now,
         now,
       );
-      return getSessionSync(id)!;
+      return getSessionSync(db, id)!;
     },
     async updateSessionStatus(sessionId, status) {
+      const db = await getDb();
       const now = new Date().toISOString();
       const res = db.prepare('UPDATE _mistri_acp_sessions SET status = ?, updated_at = ? WHERE id = ?').run(status, now, sessionId);
       if (res.changes === 0) return null;
-      return getSessionSync(sessionId);
+      return getSessionSync(db, sessionId);
     },
     async getSession(sessionId) {
-      return getSessionSync(sessionId);
+      const db = await getDb();
+      return getSessionSync(db, sessionId);
     },
     async listSessions(options = {}) {
+      const db = await getDb();
       const clauses: string[] = [];
       const params: Array<string | number> = [];
       if (options.tenantId !== undefined) {
@@ -475,10 +490,12 @@ export function createSqliteAcpSessionStore(path = ':memory:'): AcpSessionStore 
       return Object.freeze(rows.map(hydrateSessionRow));
     },
     async deleteSession(sessionId) {
+      const db = await getDb();
       const res = db.prepare('DELETE FROM _mistri_acp_sessions WHERE id = ?').run(sessionId);
       return Number(res.changes) > 0;
     },
     async appendTurn(sessionId, input) {
+      const db = await getDb();
       const now = new Date().toISOString();
       db.exec('BEGIN IMMEDIATE');
       try {
@@ -516,15 +533,17 @@ export function createSqliteAcpSessionStore(path = ':memory:'): AcpSessionStore 
       }
     },
     async getTurns(sessionId, upToTurnIndex) {
-      return getTurnsSync(sessionId, upToTurnIndex);
+      const db = await getDb();
+      return getTurnsSync(db, sessionId, upToTurnIndex);
     },
     async forkSession(sourceSessionId, options = {}) {
+      const db = await getDb();
       const now = new Date().toISOString();
       db.exec('BEGIN IMMEDIATE');
       try {
-        const source = getSessionSync(sourceSessionId);
+        const source = getSessionSync(db, sourceSessionId);
         if (!source) throw new Error(`Cannot fork unknown ACP session "${sourceSessionId}".`);
-        const sourceTurns = getTurnsSync(sourceSessionId);
+        const sourceTurns = getTurnsSync(db, sourceSessionId);
         const maxIndex = sourceTurns.length - 1;
         const cutoff = options.upToTurnIndex === undefined ? maxIndex : options.upToTurnIndex;
         if (cutoff < -1 || cutoff > maxIndex) {
@@ -573,8 +592,8 @@ export function createSqliteAcpSessionStore(path = ':memory:'): AcpSessionStore 
           );
         }
         db.exec('COMMIT');
-        const forked = getSessionSync(newId)!;
-        const turns = getTurnsSync(newId);
+        const forked = getSessionSync(db, newId)!;
+        const turns = getTurnsSync(db, newId);
         return summarizeReplay(forked, turns);
       } catch (err) {
         db.exec('ROLLBACK');
@@ -582,11 +601,14 @@ export function createSqliteAcpSessionStore(path = ':memory:'): AcpSessionStore 
       }
     },
     async replaySession(sessionId, upToTurnIndex) {
-      const session = getSessionSync(sessionId);
+      const db = await getDb();
+      const session = getSessionSync(db, sessionId);
       if (!session) return null;
-      return summarizeReplay(session, getTurnsSync(sessionId, upToTurnIndex));
+      return summarizeReplay(session, getTurnsSync(db, sessionId, upToTurnIndex));
     },
-    close() {
+    async close() {
+      if (!dbPromise) return;
+      const db = await dbPromise;
       db.close();
     },
   };
@@ -814,4 +836,94 @@ export async function createPostgresAcpSessionStore(
     },
   };
   return store;
+}
+
+/** Token usage accepted across `@mistriwork/mistri/agents`, `@mistriwork/agent-ui`, and `@mistriwork/acp`. */
+export type AgentUsageLike =
+  | PersistedAcpUsage
+  | {
+      readonly input?: number;
+      readonly output?: number;
+      readonly inputTokens?: number;
+      readonly outputTokens?: number;
+      readonly cacheRead?: number;
+      readonly cacheWrite?: number;
+      readonly costUsd?: number;
+    };
+
+/** Session status values used across `@mistriwork/agent-ui` and `@mistriwork/acp`. */
+export type CrossPackageSessionStatus = PersistedAcpSessionStatus | 'idle' | 'running' | 'waiting_approval';
+
+/** Structural shape matching `AgentTurnResult`, `AcpPromptResult`, and `CliAgentRunResult`. */
+export interface AgentTurnResultLike {
+  readonly text?: string;
+  readonly assistantText?: string;
+  readonly stopReason?: AcpStopReason;
+  readonly status?: CrossPackageSessionStatus;
+  readonly toolCalls?: readonly AcpToolCallRecord[];
+  readonly diffs?: readonly AcpDiffEntry[];
+  readonly usage?: AgentUsageLike;
+  readonly createdAt?: string;
+  readonly completedAt?: string;
+}
+
+/** Normalize token usage from `{ input, output }`, `{ inputTokens, outputTokens }`, or `{ tokensIn, tokensOut }`. */
+export function normalizeAcpUsage(usage?: AgentUsageLike | null): PersistedAcpUsage | undefined {
+  if (!usage) return undefined;
+  const u = usage as Record<string, unknown>;
+  const tokensIn =
+    typeof u.tokensIn === 'number'
+      ? u.tokensIn
+      : typeof u.input === 'number'
+        ? u.input
+        : typeof u.inputTokens === 'number'
+          ? u.inputTokens
+          : 0;
+  const tokensOut =
+    typeof u.tokensOut === 'number'
+      ? u.tokensOut
+      : typeof u.output === 'number'
+        ? u.output
+        : typeof u.outputTokens === 'number'
+          ? u.outputTokens
+          : 0;
+  const costUsd = typeof u.costUsd === 'number' && Number.isFinite(u.costUsd) ? u.costUsd : undefined;
+  return Object.freeze({
+    tokensIn,
+    tokensOut,
+    ...(costUsd !== undefined ? { costUsd } : {}),
+  });
+}
+
+/** Map `@mistriwork/agent-ui` session statuses cleanly onto `@mistriwork/acp` persisted session statuses. */
+export function mapAgentStatusToAcpSessionStatus(status: CrossPackageSessionStatus): PersistedAcpSessionStatus {
+  if (status === 'idle' || status === 'running' || status === 'waiting_approval') return 'active';
+  return status;
+}
+
+/**
+ * Append a completed turn from any Mistri agent result (`AgentTurnResult`, `AcpPromptResult`,
+ * or `CliAgentRunResult`) directly into an `AcpSessionStore` with zero manual field mapping.
+ */
+export async function appendTurnFromAgentResult(
+  store: AcpSessionStore,
+  sessionId: string,
+  prompt: string,
+  result: AgentTurnResultLike,
+): Promise<PersistedAcpTurn> {
+  const usage = normalizeAcpUsage(result.usage);
+  const turn = await store.appendTurn(sessionId, {
+    prompt,
+    assistantText: result.assistantText ?? result.text ?? '',
+    ...(result.stopReason !== undefined ? { stopReason: result.stopReason } : {}),
+    ...(result.toolCalls ? { toolCalls: result.toolCalls } : {}),
+    ...(result.diffs ? { diffs: result.diffs } : {}),
+    ...(usage ? { usage } : {}),
+    ...(result.createdAt ? { createdAt: result.createdAt } : {}),
+    completedAt: result.completedAt ?? new Date().toISOString(),
+  });
+  if (result.status !== undefined) {
+    await store.updateSessionStatus(sessionId, mapAgentStatusToAcpSessionStatus(result.status));
+  }
+  return turn;
 }

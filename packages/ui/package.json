@@ -196,9 +196,33 @@
       "mistri-built": "./dist/charts/core.js",
       "default": "./src/charts/core.ts"
     },
+    "./NavigationGroup.js": {
+      "mistri-built": "./dist/NavigationGroup.js",
+      "default": "./src/NavigationGroup.tsx"
+    },
+    "./primitives/actions.js": {
+      "mistri-built": "./dist/primitives/actions.js",
+      "default": "./src/primitives/actions.tsx"
+    },
+    "./primitives/display.js": {
+      "mistri-built": "./dist/primitives/display.js",
+      "default": "./src/primitives/display.tsx"
+    },
     "./primitives/feedback.js": {
       "mistri-built": "./dist/primitives/feedback.js",
       "default": "./src/primitives/feedback.tsx"
+    },
+    "./primitives/feedbackStatic.js": {
+      "mistri-built": "./dist/primitives/feedbackStatic.js",
+      "default": "./src/primitives/feedbackStatic.tsx"
+    },
+    "./primitives/meter.js": {
+      "mistri-built": "./dist/primitives/meter.js",
+      "default": "./src/primitives/meter.tsx"
+    },
+    "./primitives/segmentedControl.js": {
+      "mistri-built": "./dist/primitives/segmentedControl.js",
+      "default": "./src/primitives/segmentedControl.tsx"
     },
     "./primitives.js": {
       "mistri-built": "./dist/primitives.js",
@@ -300,7 +324,79 @@
       "mistri-built": "./dist/styles/ui-sdk-surfaces.css",
       "default": "./src/styles/ui-sdk-surfaces.css"
     },
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./views/ActivityTimeline.js": {
+      "mistri-built": "./dist/views/ActivityTimeline.js",
+      "default": "./src/views/ActivityTimeline.tsx"
+    },
+    "./views/AiAssistantView.js": {
+      "mistri-built": "./dist/views/AiAssistantView.js",
+      "default": "./src/views/AiAssistantView.tsx"
+    },
+    "./views/AiProposalAndChip.js": {
+      "mistri-built": "./dist/views/AiProposalAndChip.js",
+      "default": "./src/views/AiProposalAndChip.tsx"
+    },
+    "./views/CalendarView.js": {
+      "mistri-built": "./dist/views/CalendarView.js",
+      "default": "./src/views/CalendarView.tsx"
+    },
+    "./views/CardGridView.js": {
+      "mistri-built": "./dist/views/CardGridView.js",
+      "default": "./src/views/CardGridView.tsx"
+    },
+    "./views/CsvImportWizard.js": {
+      "mistri-built": "./dist/views/CsvImportWizard.js",
+      "default": "./src/views/CsvImportWizard.tsx"
+    },
+    "./views/DataTable.js": {
+      "mistri-built": "./dist/views/DataTable.js",
+      "default": "./src/views/DataTable.tsx"
+    },
+    "./views/FilterBar.js": {
+      "mistri-built": "./dist/views/FilterBar.js",
+      "default": "./src/views/FilterBar.tsx"
+    },
+    "./views/GanttView.js": {
+      "mistri-built": "./dist/views/GanttView.js",
+      "default": "./src/views/GanttView.tsx"
+    },
+    "./views/KanbanBoard.js": {
+      "mistri-built": "./dist/views/KanbanBoard.js",
+      "default": "./src/views/KanbanBoard.tsx"
+    },
+    "./views/RecordQuickView.js": {
+      "mistri-built": "./dist/views/RecordQuickView.js",
+      "default": "./src/views/RecordQuickView.tsx"
+    },
+    "./views/ResourceScheduleBoard.js": {
+      "mistri-built": "./dist/views/ResourceScheduleBoard.js",
+      "default": "./src/views/ResourceScheduleBoard.tsx"
+    },
+    "./views/ReviewQueueView.js": {
+      "mistri-built": "./dist/views/ReviewQueueView.js",
+      "default": "./src/views/ReviewQueueView.tsx"
+    },
+    "./views/SplitView.js": {
+      "mistri-built": "./dist/views/SplitView.js",
+      "default": "./src/views/SplitView.tsx"
+    },
+    "./views/TreeView.js": {
+      "mistri-built": "./dist/views/TreeView.js",
+      "default": "./src/views/TreeView.tsx"
+    },
+    "./styles/surfaces/kit-standalone.css": {
+      "mistri-built": "./dist/styles/surfaces/kit-standalone.css",
+      "default": "./src/styles/surfaces/kit-standalone.css"
+    },
+    "./styles/surfaces/order.css": {
+      "mistri-built": "./dist/styles/surfaces/order.css",
+      "default": "./src/styles/surfaces/order.css"
+    },
+    "./styles/surfaces/primitives-in-views.css": {
+      "mistri-built": "./dist/styles/surfaces/primitives-in-views.css",
+      "default": "./src/styles/surfaces/primitives-in-views.css"
+    }
   },
   "scripts": {
     "build": "node ../../scripts/build-packages.mjs",
@@ -308,8 +404,8 @@
     "postpack": "node ../../scripts/pack-manifest.mjs restore"
   },
   "peerDependencies": {
-    "@ui-sdk/core": "0.1.0-beta.23",
-    "@ui-sdk/react": "0.1.0-beta.23",
+    "@ui-sdk/core": "0.1.0-beta.26",
+    "@ui-sdk/react": "0.1.0-beta.26",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
   },
