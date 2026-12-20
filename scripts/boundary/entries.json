@@ -5,21 +5,61 @@
     "The JSON schemas under `./schema/*.json` are files, not modules: mistri owns and publishes them."
   ],
   "packages": {
-    "@mistriwork/engine": { "dir": "packages/engine", "layer": "engine" },
-    "@mistriwork/ui": { "dir": "packages/ui", "layer": "ui" },
-    "@mistriwork/kit": { "dir": "packages/kit", "layer": "kit" },
-    "@mistriwork/mistri": { "dir": "packages/mistri", "layer": "mistri" },
-    "create-mistri": { "dir": "packages/create-mistri", "layer": "mistri" },
-    "@mistriwork/cloudflare": { "dir": "packages/cloudflare", "layer": "cloudflare" },
-    "@mistriwork/search-sqlite": { "dir": "packages/search-sqlite", "layer": "search" },
-    "@mistriwork/search-postgres": { "dir": "packages/search-postgres", "layer": "search" },
-    "@mistriwork/search-typesense": { "dir": "packages/search-typesense", "layer": "search" },
-    "@mistriwork/challenge-turnstile": { "dir": "packages/challenge-turnstile", "layer": "challenge" },
-    "@mistriwork/acp": { "dir": "packages/acp", "layer": "acp" },
-    "@mistriwork/agent-ui": { "dir": "packages/agent-ui", "layer": "agent-ui" }
+    "@mistriwork/engine": {
+      "dir": "packages/engine",
+      "layer": "engine"
+    },
+    "@mistriwork/ui": {
+      "dir": "packages/ui",
+      "layer": "ui"
+    },
+    "@mistriwork/kit": {
+      "dir": "packages/kit",
+      "layer": "kit"
+    },
+    "@mistriwork/mistri": {
+      "dir": "packages/mistri",
+      "layer": "mistri"
+    },
+    "create-mistri": {
+      "dir": "packages/create-mistri",
+      "layer": "mistri"
+    },
+    "@mistriwork/cloudflare": {
+      "dir": "packages/cloudflare",
+      "layer": "cloudflare"
+    },
+    "@mistriwork/search-sqlite": {
+      "dir": "packages/search-sqlite",
+      "layer": "search"
+    },
+    "@mistriwork/search-postgres": {
+      "dir": "packages/search-postgres",
+      "layer": "search"
+    },
+    "@mistriwork/search-typesense": {
+      "dir": "packages/search-typesense",
+      "layer": "search"
+    },
+    "@mistriwork/challenge-turnstile": {
+      "dir": "packages/challenge-turnstile",
+      "layer": "challenge"
+    },
+    "@mistriwork/acp": {
+      "dir": "packages/acp",
+      "layer": "acp"
+    },
+    "@mistriwork/agent-ui": {
+      "dir": "packages/agent-ui",
+      "layer": "agent-ui"
+    }
   },
   "entries": {
-    "@mistriwork/mistri": { "layer": "mistri", "source": "packages/mistri/src/server/index.ts", "types": null },
+    "@mistriwork/mistri": {
+      "layer": "mistri",
+      "source": "packages/mistri/src/server/index.ts",
+      "types": null
+    },
     "@mistriwork/mistri/app": {
       "layer": "mistri",
       "source": "packages/mistri/schema/app.mjs",
@@ -59,6 +99,61 @@
       "layer": "mistri",
       "source": "packages/mistri/src/client/components/sdk/views.ts",
       "types": "packages/mistri/schema/views.d.ts"
+    },
+    "@mistriwork/mistri/views/kanban": {
+      "layer": "mistri",
+      "source": "packages/mistri/src/client/components/sdk/views/kanban.ts",
+      "types": "packages/mistri/schema/views/kanban.d.ts"
+    },
+    "@mistriwork/mistri/views/data-table": {
+      "layer": "mistri",
+      "source": "packages/mistri/src/client/components/sdk/views/data-table.ts",
+      "types": "packages/mistri/schema/views/data-table.d.ts"
+    },
+    "@mistriwork/mistri/views/calendar": {
+      "layer": "mistri",
+      "source": "packages/mistri/src/client/components/sdk/views/calendar.ts",
+      "types": "packages/mistri/schema/views/calendar.d.ts"
+    },
+    "@mistriwork/mistri/views/gantt": {
+      "layer": "mistri",
+      "source": "packages/mistri/src/client/components/sdk/views/gantt.ts",
+      "types": "packages/mistri/schema/views/gantt.d.ts"
+    },
+    "@mistriwork/mistri/views/tree": {
+      "layer": "mistri",
+      "source": "packages/mistri/src/client/components/sdk/views/tree.ts",
+      "types": "packages/mistri/schema/views/tree.d.ts"
+    },
+    "@mistriwork/mistri/views/card-grid": {
+      "layer": "mistri",
+      "source": "packages/mistri/src/client/components/sdk/views/card-grid.ts",
+      "types": "packages/mistri/schema/views/card-grid.d.ts"
+    },
+    "@mistriwork/mistri/views/split": {
+      "layer": "mistri",
+      "source": "packages/mistri/src/client/components/sdk/views/split.ts",
+      "types": "packages/mistri/schema/views/split.d.ts"
+    },
+    "@mistriwork/mistri/views/review-queue": {
+      "layer": "mistri",
+      "source": "packages/mistri/src/client/components/sdk/views/review-queue.ts",
+      "types": "packages/mistri/schema/views/review-queue.d.ts"
+    },
+    "@mistriwork/mistri/views/activity-timeline": {
+      "layer": "mistri",
+      "source": "packages/mistri/src/client/components/sdk/views/activity-timeline.ts",
+      "types": "packages/mistri/schema/views/activity-timeline.d.ts"
+    },
+    "@mistriwork/mistri/views/ai-assistant": {
+      "layer": "mistri",
+      "source": "packages/mistri/src/client/components/sdk/views/ai-assistant.ts",
+      "types": "packages/mistri/schema/views/ai-assistant.d.ts"
+    },
+    "@mistriwork/mistri/views/csv-import": {
+      "layer": "mistri",
+      "source": "packages/mistri/src/client/components/sdk/views/csv-import.ts",
+      "types": "packages/mistri/schema/views/csv-import.d.ts"
     },
     "@mistriwork/mistri/commands": {
       "layer": "mistri",
@@ -155,7 +250,11 @@
       "source": "packages/engine/src/host.ts",
       "types": "packages/engine/src/host.ts"
     },
-    "@mistriwork/ui": { "layer": "ui", "source": "packages/ui/src/index.ts", "types": "packages/ui/src/index.ts" },
+    "@mistriwork/ui": {
+      "layer": "ui",
+      "source": "packages/ui/src/index.ts",
+      "types": "packages/ui/src/index.ts"
+    },
     "@mistriwork/cloudflare": {
       "layer": "cloudflare",
       "source": "packages/cloudflare/src/index.ts",
@@ -291,7 +390,11 @@
       "source": "packages/kit/src/client/kit.ts",
       "types": "packages/kit/src/client/kit.ts"
     },
-    "@mistriwork/kit/vite": { "layer": "kit", "source": "packages/kit/src/vite.ts", "types": "packages/kit/src/vite.ts" }
+    "@mistriwork/kit/vite": {
+      "layer": "kit",
+      "source": "packages/kit/src/vite.ts",
+      "types": "packages/kit/src/vite.ts"
+    }
   },
   "host": {
     "$comment": [
@@ -455,7 +558,11 @@
         "./clientFiles.js",
         "./vite"
       ],
-      "@mistriwork/ui": ["./Button.js", "./DropMenu.js", "./Modal.js"]
+      "@mistriwork/ui": [
+        "./Button.js",
+        "./DropMenu.js",
+        "./Modal.js"
+      ]
     }
   }
 }

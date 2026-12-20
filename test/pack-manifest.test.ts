@@ -111,10 +111,17 @@ test('ui exports no ./internal/* subpaths and strips workspace-only surface barr
   for (const internalOnly of ['./charts.js', './primitives.js', './views.js', './styles/surfaces.css', './styles/ui-sdk-surfaces.css'])
     assert.equal(shipped.includes(internalOnly), false, `${internalOnly} must not be published on @mistriwork/ui`);
   assert.deepEqual(
-    shipped.filter((subpath) => subpath.startsWith('./styles/surfaces/')),
+    shipped.filter((subpath) => subpath.startsWith('./views/')),
     [],
-    'the per-entry surface bundles are workspace-only',
+    'individual @mistriwork/ui view modules stay internal; hosts import @mistriwork/mistri/views/*',
   );
+  for (const cssLayer of [
+    './styles/surfaces/base.css',
+    './styles/surfaces/primitives.css',
+    './styles/surfaces/views.css',
+    './styles/surfaces/charts.css',
+  ])
+    assert.equal(shipped.includes(cssLayer), true, `${cssLayer} must be published on @mistriwork/ui for Shadow DOM hosts`);
 });
 
 test('the App framework carries the 1.0 line and a link to the rest, not the whole changelog', () => {

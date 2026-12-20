@@ -122,13 +122,28 @@ export { AgentActivity, SessionHeader } from './activity.js';
 export type { AgentActivityEvent, AgentActivityProps, SessionHeaderProps } from './activity.js';
 export { ContextPicker } from './contextPicker.js';
 export type { ContextItem, ContextPickerLabels, ContextPickerProps, ContextSourceOption } from './contextPicker.js';
-export { AgentDagView, PatchReviewBar, computeAgentDagLayers, extractPatchHunks } from './agentDag.js';
+export {
+  AgentDagView,
+  PatchReviewBar,
+  computeAgentDagLayers,
+  createInitialAgentDagState,
+  extractPatchHunks,
+  parseAgentDagSseFrames,
+  reduceAgentDagStreamState,
+  useAgentDagStream,
+} from './agentDag.js';
 export type {
   AgentDagNode,
+  AgentDagStreamEvent,
+  AgentDagStreamEventType,
+  AgentDagStreamNodeSnapshot,
+  AgentDagStreamState,
   AgentDagViewLabels,
   AgentDagViewProps,
   PatchHunkDecision,
   PatchReviewBarLabels,
   PatchReviewBarProps,
   PatchReviewHunk,
+  UseAgentDagStreamOptions,
+  UseAgentDagStreamResult,
 } from './agentDag.js';

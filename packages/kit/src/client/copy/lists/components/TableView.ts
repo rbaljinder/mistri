@@ -37,4 +37,7 @@ export const say = defineMessages({
   countShown: '{rows} shown',
   shownOfTotal: '{shown} shown of {total}',
   aboutTotalRows: '~{total} rows',
+  viewMode: 'Grid mode',
+  tableMode: 'Table',
+  sheetMode: 'Sheet',
 });

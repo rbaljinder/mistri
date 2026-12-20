@@ -10,6 +10,7 @@
  */
 import { PresentationSwitch } from './PresentationSwitch.js';
 import { createPortal } from 'react-dom';
+import { Button } from '@mistriwork/ui/Button.js';
 import { useCrumbSlots, verbsAt } from './crumbSlot.js';
 import {
   PAGE_SIZES,
@@ -68,6 +69,8 @@ import type { AppListPresentation } from '@mistriwork/engine/shared/listPresenta
    drawn. The list waits for it (TableRoom.tsx, Rows) as it waits for its rows,
    so a click on a cell never opens the row for want of the editor. */
 export const GridCellEdit = onDemand(() => import('./GridCellEditor.js'), 'GridCellEdit', { quiet: true });
+/* Spreadsheet grid mode: fetched lazily on demand only when a reader switches to Sheet mode. */
+const SheetGrid = onDemand(() => import('./SheetGrid.js'), 'SheetGrid');
 
 /** Whether the connection on screen is an API (adapters/http), whose tables get the API tab (ApiOperations.tsx). */
 export function isApiConnection(): boolean {
@@ -532,6 +535,7 @@ export function TableView({
   /* Records or table: how a narrow screen shows the rows, the reader's pick. The page's own list draws the switch at
      the end of its control strip (AppList), beside the tabs; anywhere else, over the rows. */
   const [layout, setLayout] = useState('records');
+  const [gridMode, setGridMode] = useState<'table' | 'sheet'>('table');
   /* The records are drawn only where they can be seen. Wider, the stylesheet hides them, and a desk drew every row
      twice for it — once as a summary nobody saw — in every sort, filter and tab (test/built-client-vitals.mjs). */
   const narrow = useMediaQuery(RECORDS_QUERY);
@@ -546,6 +550,7 @@ export function TableView({
      over the same columns, and edits no cell in place: a dashboard is not where a cell is typed into. */
   const editing = [...new Set((interactive && embedded && !presentation ? editableCells(table, editable, shownColumns) : cells).values())];
   const cellsKey = [...cells].join('\n');
+  const editableColumnSet = useMemo(() => new Set(cells.values()), [cellsKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const editorHere = useArrived(GridCellEdit, cells.size > 0);
   /* The shell's marks in empty cells (a suggestion waiting on one); the slot is the shell's for its whole life, so the hook's place is fixed. */
   const adornCell = shell().slots.useCellMarks?.(table, data?.rows ?? []);
@@ -728,6 +733,8 @@ export function TableView({
     ) : (
       selected
     );
+  const canSheet = Boolean(table && cells.size > 0 && primaryKey(table).length > 0 && !embedded && !presentation);
+  const activeGridMode = canSheet ? gridMode : 'table';
   return (
     <>
       <ResultHead
@@ -740,8 +747,28 @@ export function TableView({
         headRef={head}
         inCrumbs={inCrumbs}
       />
+      {canSheet && (
+        <div className="result-head" role="group" aria-label={say('viewMode')}>
+          <Button
+            variant={activeGridMode === 'table' ? 'secondary' : 'ghost'}
+            size="sm"
+            aria-pressed={activeGridMode === 'table'}
+            onClick={() => setGridMode('table')}
+          >
+            {say('tableMode')}
+          </Button>
+          <Button
+            variant={activeGridMode === 'sheet' ? 'secondary' : 'ghost'}
+            size="sm"
+            aria-pressed={activeGridMode === 'sheet'}
+            onClick={() => setGridMode('sheet')}
+          >
+            {say('sheetMode')}
+          </Button>
+        </div>
+      )}
       <div className={hasSummaries ? `responsive-results show-${embedded || !choice ? 'records' : layout}` : undefined}>
-        {hasSummaries && (
+        {hasSummaries && activeGridMode === 'table' && (
           <>
             {!embedded &&
               choice &&
@@ -771,9 +798,13 @@ export function TableView({
           </>
         )}
         <div className="result-table" aria-busy={busy || undefined}>
-          <AnswerGrid data={data} busy={busy}>
-            {tableGrid}
-          </AnswerGrid>
+          {activeGridMode === 'sheet' && table ? (
+            <SheetGrid table={table} rows={data.rows} columns={shownColumns} editableColumns={editableColumnSet} labels={labels} />
+          ) : (
+            <AnswerGrid data={data} busy={busy}>
+              {tableGrid}
+            </AnswerGrid>
+          )}
         </div>
       </div>
       <Pager entry={entry} data={data} at={at} range={inCrumbs} />

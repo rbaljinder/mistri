@@ -308,6 +308,8 @@ interface RecordSlots {
     table: string;
     recordKey: Readonly<Record<string, unknown>>;
     mode?: 'viewing' | 'editing';
+    activeField?: string | null;
+    surface?: 'record' | 'board';
     connection?: string | null;
   }>;
   /** Soft-lock warning banner rendered while editing a record that another teammate is also editing (RecordPresence.tsx). */

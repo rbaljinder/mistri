@@ -1,0 +1,2 @@
+/** `@mistriwork/mistri/views/calendar`: granular declaration entry re-exporting from `../views.js`. */
+export { type CalendarViewMode, type CalendarEvent, type CalendarViewWords, type CalendarViewProps, CalendarView, type ScheduleBoardResource, type ScheduleBoardEvent, type ScheduleBoardOpenSlot, type ScheduleBoardMove, type ResourceScheduleBoardWords, type ResourceScheduleBoardProps, ResourceScheduleBoard } from '../views.js';

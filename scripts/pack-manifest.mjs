@@ -101,9 +101,8 @@ export const BUNDLER_ONLY = {
     subpath === './charts.js' ||
     subpath === './primitives.js' ||
     subpath === './views.js' ||
+    subpath.startsWith('./views/') ||
     subpath === './styles/surfaces.css' ||
-    /* The bundles the App framework's entries load one by one: workspace-only, as the aggregate above is. */
-    subpath.startsWith('./styles/surfaces/') ||
     subpath === './styles/ui-sdk-surfaces.css',
 };
 

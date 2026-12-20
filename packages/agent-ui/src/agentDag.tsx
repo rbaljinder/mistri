@@ -11,6 +11,19 @@ import type { AgentSessionStatus } from './orchestrator.js';
 import type { ApprovalQueueItem } from './streamBridge.js';
 import './workbench.css';
 
+export {
+  createInitialAgentDagState,
+  parseAgentDagSseFrames,
+  reduceAgentDagStreamState,
+  useAgentDagStream,
+  type AgentDagStreamEvent,
+  type AgentDagStreamEventType,
+  type AgentDagStreamNodeSnapshot,
+  type AgentDagStreamState,
+  type UseAgentDagStreamOptions,
+  type UseAgentDagStreamResult,
+} from './agentDagStream.js';
+
 /* ============================================================================
  * 1. <AgentDagView>
  * ========================================================================== */

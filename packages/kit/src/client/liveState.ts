@@ -276,6 +276,8 @@ export interface LivePresenceViewer {
   readonly displayName: string;
   readonly initials: string;
   readonly mode: 'viewing' | 'editing';
+  readonly activeField?: string;
+  readonly surface?: 'record' | 'board';
   readonly updatedAt: number;
   readonly expiresAt: number;
 }
@@ -337,6 +339,27 @@ export function setRecordEditorOpen(table: string, key: string, column: string, 
 export function useHasOpenEditor(table: string, key: string): boolean {
   const read = () => Boolean(table && key && (openEditors.get().get(noticeId(table, key))?.size ?? 0) > 0);
   return useSyncExternalStore(openEditors.subscribe, read, read);
+}
+
+/** Name of the most recently opened inline field editor on this record, if any. */
+export function useActiveEditorField(table: string, key: string): string | undefined {
+  const read = () => {
+    if (!table || !key) return undefined;
+    const cols = openEditors.get().get(noticeId(table, key));
+    if (!cols || !cols.size) return undefined;
+    let last: string | undefined;
+    for (const col of cols) last = col;
+    return last;
+  };
+  return useSyncExternalStore(openEditors.subscribe, read, read);
+}
+
+/** Teammates currently holding a soft field lock on a specific column of a record. */
+export function useFieldLocks(table: string, key: string, field: string): readonly LivePresenceViewer[] {
+  const viewers = useRecordPresenceViewers(table, key);
+  if (!field || !viewers.length) return EMPTY_VIEWERS;
+  const locked = viewers.filter((v) => v.mode === 'editing' && v.activeField === field);
+  return locked.length ? locked : EMPTY_VIEWERS;
 }
 
 /** Deliver a `presence` SSE frame from `/api/live` to mounted record presence hooks. */

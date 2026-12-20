@@ -7,7 +7,7 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { announcePresence, liveKeyText, resetLiveState, setRecordPresenceViewers, type LivePresenceViewer } from '../liveState.js';
 import { establishSessionIdentity, lockSessionIdentity } from '../sessionIdentity.js';
-import { RecordPresence, RecordSoftLockBanner } from './RecordPresence.js';
+import { RecordFieldLock, RecordPresence, RecordSoftLockBanner, RemoteMergeBanner } from './RecordPresence.js';
 
 const viewer = (overrides: Partial<LivePresenceViewer> = {}): LivePresenceViewer => ({
   accountId: 'acc-alex',
@@ -167,5 +167,44 @@ describe('RecordSoftLockBanner', () => {
       setRecordPresenceViewers('ticket', liveKeyText(key), []);
     });
     expect(container.firstChild).toBeNull();
+  });
+
+  test('lists active fields in soft-lock banner, renders RecordFieldLock pill, and renders RemoteMergeBanner', () => {
+    const { rerender } = render(
+      <RecordSoftLockBanner
+        table="ticket"
+        recordKey={{ id: 12 }}
+        viewers={[viewer({ displayName: 'Alice', mode: 'editing', activeField: 'stage' })]}
+      />,
+    );
+    expect(screen.getByRole('status')).toHaveTextContent('Alice is currently editing stage on this record.');
+
+    rerender(
+      <RecordFieldLock
+        table="ticket"
+        recordKey={{ id: 12 }}
+        field="stage"
+        viewers={[viewer({ displayName: 'Alice', mode: 'editing', activeField: 'stage' })]}
+      />,
+    );
+    expect(screen.getByRole('status')).toHaveAttribute('data-field-lock', 'active');
+    expect(screen.getByRole('status')).toHaveTextContent('Alice is editing');
+
+    const keepMine = vi.fn();
+    const takeRemote = vi.fn();
+    rerender(
+      <RemoteMergeBanner
+        appliedFields={['owner']}
+        conflicts={[{ field: 'notes', baselineValue: 'old', localValue: 'mine', remoteValue: 'theirs' }]}
+        onKeepMine={keepMine}
+        onTakeRemote={takeRemote}
+      />,
+    );
+    expect(screen.getByRole('status')).toHaveAttribute('data-remote-merge', 'conflict');
+    expect(screen.getByRole('status')).toHaveTextContent('A teammate updated notes while you were editing. Your draft was kept.');
+    screen.getByRole('button', { name: 'Keep mine' }).click();
+    screen.getByRole('button', { name: 'Use theirs' }).click();
+    expect(keepMine).toHaveBeenCalledTimes(1);
+    expect(takeRemote).toHaveBeenCalledTimes(1);
   });
 });

@@ -881,6 +881,14 @@
       "mistri-built": "./dist/vite.js",
       "default": "./src/vite.ts"
     },
+    "./shared/gridBulkEdit.js": {
+      "mistri-built": "./dist/shared/gridBulkEdit.js",
+      "default": "./src/shared/gridBulkEdit.ts"
+    },
+    "./shared/liveRecordMerge.js": {
+      "mistri-built": "./dist/shared/liveRecordMerge.js",
+      "default": "./src/shared/liveRecordMerge.ts"
+    },
     "./shared/uiTokens.js": {
       "mistri-built": "./dist/shared/uiTokens.js",
       "default": "./src/shared/uiTokens.ts"

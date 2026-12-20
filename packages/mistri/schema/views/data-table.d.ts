@@ -1,0 +1,2 @@
+/** `@mistriwork/mistri/views/data-table`: granular declaration entry re-exporting from `../views.js`. */
+export { type SortDirection, type DataTableSort, type DataTableDensity, type DataTableColumn, type DataTableRowAction, type DataTableBulkAction, type DataTableProps, type DataTableWords, DataTable, type FilterFacetOption, type FilterFacet, type FilterValues, type FilterBarWords, type FilterBarProps, FilterBar } from '../views.js';

@@ -28,6 +28,17 @@ import * as mistriBehaviors from '@mistriwork/mistri/behaviors';
 import * as mistriCharts from '@mistriwork/mistri/charts';
 import * as mistriPrimitives from '@mistriwork/mistri/primitives';
 import * as mistriViews from '@mistriwork/mistri/views';
+import * as mistriViewsKanban from '@mistriwork/mistri/views/kanban';
+import * as mistriViewsDataTable from '@mistriwork/mistri/views/data-table';
+import * as mistriViewsCalendar from '@mistriwork/mistri/views/calendar';
+import * as mistriViewsGantt from '@mistriwork/mistri/views/gantt';
+import * as mistriViewsTree from '@mistriwork/mistri/views/tree';
+import * as mistriViewsCardGrid from '@mistriwork/mistri/views/card-grid';
+import * as mistriViewsSplit from '@mistriwork/mistri/views/split';
+import * as mistriViewsReviewQueue from '@mistriwork/mistri/views/review-queue';
+import * as mistriViewsActivityTimeline from '@mistriwork/mistri/views/activity-timeline';
+import * as mistriViewsAiAssistant from '@mistriwork/mistri/views/ai-assistant';
+import * as mistriViewsCsvImport from '@mistriwork/mistri/views/csv-import';
 import * as engine from '@mistriwork/engine';
 import * as engineHost from '@mistriwork/engine/host';
 import * as kit from '@mistriwork/kit';
@@ -89,6 +100,17 @@ export const entries = {
   '@mistriwork/mistri/charts': some<keyof typeof mistriCharts>(true),
   '@mistriwork/mistri/primitives': some<keyof typeof mistriPrimitives>(true),
   '@mistriwork/mistri/views': some<keyof typeof mistriViews>(true),
+  '@mistriwork/mistri/views/kanban': some<keyof typeof mistriViewsKanban>(true),
+  '@mistriwork/mistri/views/data-table': some<keyof typeof mistriViewsDataTable>(true),
+  '@mistriwork/mistri/views/calendar': some<keyof typeof mistriViewsCalendar>(true),
+  '@mistriwork/mistri/views/gantt': some<keyof typeof mistriViewsGantt>(true),
+  '@mistriwork/mistri/views/tree': some<keyof typeof mistriViewsTree>(true),
+  '@mistriwork/mistri/views/card-grid': some<keyof typeof mistriViewsCardGrid>(true),
+  '@mistriwork/mistri/views/split': some<keyof typeof mistriViewsSplit>(true),
+  '@mistriwork/mistri/views/review-queue': some<keyof typeof mistriViewsReviewQueue>(true),
+  '@mistriwork/mistri/views/activity-timeline': some<keyof typeof mistriViewsActivityTimeline>(true),
+  '@mistriwork/mistri/views/ai-assistant': some<keyof typeof mistriViewsAiAssistant>(true),
+  '@mistriwork/mistri/views/csv-import': some<keyof typeof mistriViewsCsvImport>(true),
   '@mistriwork/engine': some<keyof typeof engine>(true),
   '@mistriwork/engine/host': some<keyof typeof engineHost>(true),
   '@mistriwork/kit': some<keyof typeof kit>(true),
