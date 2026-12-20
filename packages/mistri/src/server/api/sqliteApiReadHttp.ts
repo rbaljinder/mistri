@@ -134,8 +134,7 @@ export function createSqliteApiReadHttp(
       const disconnect = () => cancellation.abort();
       req.once('aborted', disconnect);
       res.once('close', disconnect);
-      retiring.signal.addEventListener('abort', disconnect, { once: true });
-      if (req.aborted || res.destroyed || res.writableEnded || retiring.signal.aborted) disconnect();
+      if (req.aborted || res.destroyed || res.writableEnded) disconnect();
       const work = Promise.resolve().then(async () => {
         let result: object | undefined;
         let client: string | undefined;
@@ -277,7 +276,7 @@ export function createSqliteApiReadHttp(
           if (route.operationId === '$events:stream') {
             await streamApiEvents(req, res, {
               rawQuery: route.rawQuery,
-              signal: cancellation.signal,
+              signal: AbortSignal.any([cancellation.signal, retiring.signal]),
               readPage: async (feedQuery, sig) => {
                 const handle = await reader.readEvents(credential, feedQuery, sig);
                 try {
@@ -347,7 +346,6 @@ export function createSqliteApiReadHttp(
         } finally {
           req.removeListener('aborted', disconnect);
           res.removeListener('close', disconnect);
-          retiring.signal.removeEventListener('abort', disconnect);
           if (result) reader.discardResult(result);
         }
       });
