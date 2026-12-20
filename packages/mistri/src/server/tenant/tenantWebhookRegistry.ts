@@ -3,7 +3,7 @@
  * update, rotate signing secrets (with a dual-secret grace window), inspect
  * delivery logs, and replay failed webhook deliveries safely.
  */
-import { createHmac, randomBytes, randomUUID } from 'node:crypto';
+import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 
 export interface TenantWebhookEndpoint {
@@ -78,6 +78,42 @@ export function signTenantWebhookPayload(payload: string, secret: string, timest
     return `t=${timestampSec},v1=${v1},v1=${v1Prev}`;
   }
   return `t=${timestampSec},v1=${v1}`;
+}
+
+/** Verify a `t=<ts>,v1=<hex>[,v1=<hex>]` webhook signature header against one or more secrets in constant time. */
+export function verifyTenantWebhookSignature(
+  payload: string,
+  signatureHeader: string,
+  secrets: readonly string[],
+  options?: { readonly windowSeconds?: number; readonly nowSeconds?: number },
+): boolean {
+  if (!signatureHeader || !secrets.length) return false;
+  let ts: number | undefined;
+  const digests: Buffer[] = [];
+  for (const part of signatureHeader.split(',')) {
+    const trimmed = part.trim();
+    if (trimmed.startsWith('t=')) {
+      const parsed = Number(trimmed.slice(2));
+      if (Number.isSafeInteger(parsed) && parsed > 0) ts = parsed;
+    } else if (trimmed.startsWith('v1=')) {
+      const hex = trimmed.slice(3);
+      if (/^(?:[0-9a-fA-F]{2})+$/.test(hex)) digests.push(Buffer.from(hex, 'hex'));
+    }
+  }
+  if (ts === undefined || !digests.length) return false;
+  const nowSec = options?.nowSeconds ?? Math.floor(Date.now() / 1000);
+  const windowSec = options?.windowSeconds ?? 300;
+  if (Math.abs(nowSec - ts) > windowSec) return false;
+  const signed = `${ts}.${payload}`;
+  let matched = false;
+  for (const secret of secrets) {
+    if (!secret) continue;
+    const expected = createHmac('sha256', secret).update(signed, 'utf8').digest();
+    for (const given of digests) {
+      if (given.length === expected.length && timingSafeEqual(given, expected)) matched = true;
+    }
+  }
+  return matched;
 }
 
 /** Create a SQLite-backed self-serve tenant webhook registry with secret rotation and delivery replay. */

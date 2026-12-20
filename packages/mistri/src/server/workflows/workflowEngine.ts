@@ -56,6 +56,7 @@ import {
   type CallOptions,
   type CallRequest,
   type CapturedWorkflow,
+  type ChildWorkflowOptions,
   type RunArguments,
   type StepOptions,
   type WaitOptions,
@@ -89,6 +90,19 @@ export interface EngineEnvironment {
   readonly stepTimeoutMs?: number;
   /** Optional hook notified the first time a workflow suspends at `w.waitForApproval(...)`. */
   readonly onApprovalRequested?: (request: ApprovalRequest) => void | Promise<void>;
+  /** Optional durable sub-workflow runner invoked by `w.runChild(step, workflowName, input, options)`. */
+  runChild?(
+    request: Readonly<{
+      parentWorkflow: string;
+      parentInstance: string;
+      step: string;
+      workflow: string;
+      key: string;
+      input: unknown;
+      timeoutMs?: number;
+      signal: AbortSignal;
+    }>,
+  ): Promise<unknown>;
   /** Throws StepRefused for a refusal retrying cannot change; any other error is retried. Returns the command's output. */
   runCommand(
     request: Readonly<{
@@ -678,6 +692,72 @@ export async function advance(env: EngineEnvironment, id: string): Promise<Advan
         if ((await suspend(name, wakeAt, { name: WORKFLOW_APPROVAL_SIGNAL, version: 1 }, seen)) !== 'signal') break;
       }
       return failStep(name, 'wait_unsettled');
+    },
+
+    async runChild<Out = unknown>(raw: unknown, workflowName: string, input: unknown, options?: ChildWorkflowOptions): Promise<Out> {
+      if (typeof workflowName !== 'string' || !/^[A-Za-z][A-Za-z0-9_-]{0,59}$/.test(workflowName)) {
+        throw new WorkflowDeclarationError(`w.runChild requires a valid child workflow name (got "${String(workflowName)}").`);
+      }
+      const normalizedInput = input === undefined ? null : input;
+      const step = stepName(raw);
+      const childKey = options?.key?.trim() || `${instance.id}:${step}`;
+      const hash = hashOf('runChild', workflowName, childKey, normalizedInput);
+      const { name, recorded } = await enter(raw, 'run', hash);
+      if (recorded?.status === 'completed') return stored(recorded) as Out;
+      if (recorded?.status === 'refused') throw new StepRefused(name, recorded.errorCode ?? 'child_refused');
+      if (!env.runChild) {
+        throw new StepRefused(name, 'child_runner_unavailable');
+      }
+      const timeoutMs = options?.timeoutMs !== undefined ? Math.max(1, Math.floor(options.timeoutMs)) : undefined;
+      const controller = new AbortController();
+      const onParentAbort = () => controller.abort(env.signal?.reason ?? new Error('Parent workflow cancelled'));
+      if (env.signal?.aborted) onParentAbort();
+      else env.signal?.addEventListener('abort', onParentAbort, { once: true });
+      const timer =
+        timeoutMs !== undefined ? setTimeout(() => controller.abort(new Error('Child workflow timed out')), timeoutMs) : undefined;
+      try {
+        const output = await env.runChild({
+          parentWorkflow: workflow.name,
+          parentInstance: instance.id,
+          step: name,
+          workflow: workflowName,
+          key: childKey,
+          input: normalizedInput,
+          ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+          signal: controller.signal,
+        });
+        const resultJson = await keep(name, output);
+        await persist(name, {
+          kind: 'run',
+          hash,
+          status: 'completed',
+          attempts: 1,
+          wakeAt: null,
+          resultJson,
+          eventId: null,
+          errorCode: null,
+        });
+        return output as Out;
+      } catch (error) {
+        if (controller.signal.aborted && env.signal?.aborted) {
+          return stop({ status: 'aborted' }) as unknown as Out;
+        }
+        const code = controller.signal.aborted ? 'child_timeout' : error instanceof StepRefused ? error.code : codeOf(error);
+        await persist(name, {
+          kind: 'run',
+          hash,
+          status: 'refused',
+          attempts: 1,
+          wakeAt: null,
+          resultJson: null,
+          eventId: null,
+          errorCode: code,
+        });
+        throw new StepRefused(name, code);
+      } finally {
+        if (timer) clearTimeout(timer);
+        env.signal?.removeEventListener('abort', onParentAbort);
+      }
     },
 
     async all<T extends readonly unknown[]>(branches: { [K in keyof T]: () => Promise<T[K]> }): Promise<T> {

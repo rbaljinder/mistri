@@ -247,10 +247,14 @@ export interface CapturedMail {
 
 /* ---------- inbound endpoints ---------- */
 
-/** How an HMAC-signed delivery is verified. Nothing here is a secret: `secret` names an environment variable. */
+/** How an HMAC-signed delivery is verified. Nothing here is a secret: `secret` / `secrets` name environment variables. */
 export interface HmacOptions {
-  /** The environment variable that holds the shared secret, never the secret. */
-  readonly secret: string;
+  /** The primary environment variable that holds the shared secret, never the secret. Required unless `secrets` is set. */
+  readonly secret?: string;
+  /** Optional ordered list of environment variable names `[currentEnv, previousEnv, ...]` for zero-downtime key rotation. */
+  readonly secrets?: readonly string[];
+  /** Optional secondary grace-window environment variable checked after `secret` during zero-downtime key rotation. */
+  readonly previousSecret?: string;
   /** Default `sha256`. */
   readonly algorithm?: 'sha256' | 'sha1' | 'sha512';
   readonly signature: Readonly<{
@@ -281,6 +285,8 @@ export interface InboundVerifier {
 export interface CapturedHmac {
   readonly kind: 'hmac';
   readonly secretEnv: string;
+  /** Ordered environment variable names checked during verification (`[current, ...previous]`). */
+  readonly secretEnvs?: readonly string[];
   readonly algorithm: 'sha256' | 'sha1' | 'sha512';
   readonly signatureHeader: string;
   readonly encoding: 'hex' | 'base64';
@@ -650,9 +656,36 @@ export function hmac(options: HmacOptions): InboundVerifier {
         'Without a signed time a captured delivery can be replayed once its receipt is pruned.',
     );
   }
-  exactly(value, ['secret', 'signature', 'timestamp'], 'hmac', ['algorithm', 'signed']);
-  if (typeof value.secret !== 'string' || !ENV_NAME.test(value.secret))
-    fail("hmac secret names the environment variable that holds the secret, such as secret: 'CREDIT_CALLBACK_SECRET'.");
+  exactly(value, ['signature', 'timestamp'], 'hmac', ['secret', 'secrets', 'previousSecret', 'algorithm', 'signed']);
+  const secretEnvs: string[] = [];
+  if (Object.hasOwn(value, 'secrets') && value.secrets !== undefined) {
+    if (Object.hasOwn(value, 'secret') || Object.hasOwn(value, 'previousSecret')) {
+      fail('hmac takes either secret (with optional previousSecret) or secrets: [currentEnv, previousEnv], not both.');
+    }
+    const rawSecrets = value.secrets;
+    if (!Array.isArray(rawSecrets) || rawSecrets.length === 0 || rawSecrets.length > 4) {
+      return fail('hmac secrets must be a non-empty array of 1 to 4 environment variable names.');
+    }
+    for (const envName of rawSecrets) {
+      if (typeof envName !== 'string' || !ENV_NAME.test(envName)) {
+        return fail("hmac secrets must contain environment variable names, such as secrets: ['WEBHOOK_SECRET', 'WEBHOOK_SECRET_PREV'].");
+      }
+      if (!secretEnvs.includes(envName)) secretEnvs.push(envName);
+    }
+  } else {
+    const primarySecret = value.secret;
+    if (typeof primarySecret !== 'string' || !ENV_NAME.test(primarySecret)) {
+      return fail("hmac secret names the environment variable that holds the secret, such as secret: 'CREDIT_CALLBACK_SECRET'.");
+    }
+    secretEnvs.push(primarySecret);
+    if (Object.hasOwn(value, 'previousSecret') && value.previousSecret !== undefined) {
+      const prevSecret = value.previousSecret;
+      if (typeof prevSecret !== 'string' || !ENV_NAME.test(prevSecret)) {
+        return fail("hmac previousSecret names an environment variable, such as previousSecret: 'CREDIT_CALLBACK_SECRET_PREV'.");
+      }
+      if (!secretEnvs.includes(prevSecret)) secretEnvs.push(prevSecret);
+    }
+  }
   const algorithm = value.algorithm ?? 'sha256';
   if (algorithm !== 'sha256' && algorithm !== 'sha1' && algorithm !== 'sha512') fail('hmac algorithm is sha256, sha1 or sha512.');
   const signature = plainRecord(value.signature, 'hmac signature');
@@ -688,7 +721,8 @@ export function hmac(options: HmacOptions): InboundVerifier {
     verifier,
     Object.freeze({
       kind: 'hmac',
-      secretEnv: value.secret as string,
+      secretEnv: secretEnvs[0]!,
+      secretEnvs: Object.freeze(secretEnvs),
       algorithm: algorithm as 'sha256' | 'sha1' | 'sha512',
       signatureHeader: (signature.header as string).toLowerCase(),
       encoding: encoding as 'hex' | 'base64',

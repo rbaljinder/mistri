@@ -71,7 +71,10 @@ export interface DeployInput {
 
 const REFERENCE = /\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g;
 
-const networkDatabase = (url: string): boolean => /^postgres(ql)?:\/\//i.test(url);
+const networkDatabase = (url: string): boolean => /^(postgres(?:ql)?|mysql|mariadb|mssql|sqlserver):\/\//i.test(url);
+const isPostgresUrl = (url: string): boolean => /^postgres(?:ql)?:\/\//i.test(url);
+const isDialectTlsDisabled = (url: string): boolean =>
+  /(?:^|[?&])(?:ssl=false|sslmode=disable|encrypt=false|trustServerCertificate=true)(?:&|$)/i.test(url);
 
 /** The URL with its `${NAME}` references filled in, and the names the environment lacks. */
 function expanded(text: string, env: NodeJS.ProcessEnv): { value: string; missing: string[] } {
@@ -124,10 +127,18 @@ export function deployFindings(input: DeployInput): DeployFinding[] {
         code: 'deploy-sqlite-source',
         severity: 'error',
         message: `Connection "${connection.name}" is a SQLite file. A container's disk is lost when it is replaced, and each replica would have its own.`,
-        fix: 'Point the connection at a postgres:// URL, e.g. "${DATABASE_URL}", and move the data with your own tools.',
+        fix: 'Point the connection at a network database URL (postgres://, mysql://, mariadb://, or mssql://), e.g. "${DATABASE_URL}".',
       });
     } else {
-      homeBusinessUrls.push(value);
+      if (isDialectTlsDisabled(value)) {
+        found.push({
+          code: 'deploy-dialect-tls-disabled',
+          severity: 'warning',
+          message: `Connection "${connection.name}" explicitly disables TLS verification in its URL query parameters.`,
+          fix: 'Enable TLS (ssl=true / sslmode=verify-full / encrypt=true) before deploying to production.',
+        });
+      }
+      if (isPostgresUrl(value)) homeBusinessUrls.push(value);
     }
   }
 

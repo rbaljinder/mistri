@@ -11,6 +11,7 @@
 import type { Registry } from '@mistriwork/engine/server/connections.js';
 import { openPostgresPreferences } from '../../adapters/preferences/postgresPreferences.js';
 import { openSqlitePreferences } from '../../adapters/preferences/sqlitePreferences.js';
+import { openMssqlPreferences, openMysqlPreferences } from '../../adapters/preferences/dialectPreferences.js';
 import type { PreferencesStore } from '../../adapters/preferences/preferences.js';
 import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
 import type { AppDef } from '../../shared/appModel.js';
@@ -32,7 +33,12 @@ const opened = new WeakMap<object, { store: Promise<PreferencesStore | undefined
 async function open(where: Where | undefined): Promise<PreferencesStore | undefined> {
   if (!where) return undefined;
   try {
-    return 'url' in where ? await openPostgresPreferences(where.url) : openSqlitePreferences(where.path);
+    if ('url' in where) {
+      if (/^(mysql|mariadb):\/\//i.test(where.url)) return await openMysqlPreferences(where.url);
+      if (/^(mssql|sqlserver):\/\//i.test(where.url)) return await openMssqlPreferences(where.url);
+      return await openPostgresPreferences(where.url);
+    }
+    return openSqlitePreferences(where.path);
   } catch {
     /* No store of this layout here: the picks stay in the browser. */
     return undefined;
@@ -50,10 +56,9 @@ function once(key: object, where: () => Where | undefined, now: number): Promise
   return entry.store;
 }
 
-/* MySQL keeps no runtime stores (the assistant's is refused there too), so its picks stay in the browser. */
 const whereOf = (url: string | undefined): Where | undefined => {
-  if (!url || /^(mysql|mariadb):\/\//i.test(url)) return undefined;
-  return /^postgres(ql)?:\/\//i.test(url) ? { url } : { path: url.replace(/^sqlite:(\/\/)?/i, '') };
+  if (!url) return undefined;
+  return /^(postgres(?:ql)?|mysql|mariadb|mssql|sqlserver):\/\//i.test(url) ? { url } : { path: url.replace(/^sqlite:(\/\/)?/i, '') };
 };
 
 /** The App's store on the connection its entry point names, or undefined where the database holds none. */

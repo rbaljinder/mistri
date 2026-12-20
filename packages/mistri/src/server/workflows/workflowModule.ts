@@ -156,6 +156,22 @@ export interface ApprovalDecision {
   readonly decidedAt: string;
 }
 
+/** Declarative cron schedule for a workflow (`schedule: { cron, timezone? }`). */
+interface WorkflowScheduleDeclaration {
+  /** Five-field cron expression or `@hourly`, `@daily`, `@weekly`, `@monthly`. */
+  readonly cron: string;
+  /** Optional IANA timezone name (default `'UTC'`). */
+  readonly timezone?: string;
+}
+
+/** Options for invoking a durable child workflow via `w.runChild(...)`. */
+export interface ChildWorkflowOptions {
+  /** Optional explicit child instance key (defaults to `${parentInstance}:${step}`). */
+  readonly key?: string;
+  /** Optional wall-clock timeout in ms before aborting the child execution. */
+  readonly timeoutMs?: number;
+}
+
 /** What a workflow's function is given: the durable steps, and the version it started at. */
 export interface WorkflowApi {
   /** The workflow's `version` when this instance started. */
@@ -176,6 +192,8 @@ export interface WorkflowApi {
   ): Promise<Payload | null>;
   /** Suspend durably at a human-in-the-loop approval checkpoint until approved/rejected or timed out (`null`). */
   waitForApproval(name: StepName, options: ApprovalOptions): Promise<ApprovalDecision | null>;
+  /** Execute a named child workflow durably with parent-child linkage and cascading cancellation. */
+  runChild<Out = unknown>(name: StepName, workflowName: string, input: unknown, options?: ChildWorkflowOptions): Promise<Out>;
   /** The time, as a step: the same on every run of this instance. */
   now(name?: StepName): Promise<Date>;
   /** Run multiple durable branches concurrently; every step inside still serializes store writes safely. */
@@ -205,6 +223,8 @@ export interface WorkflowDeclaration<Payload extends BusinessEventPayload<Payloa
   readonly version?: number;
   /** The fact that starts an instance, and its key: one live instance per key. */
   readonly start: Readonly<{ event: BusinessEvent<Payload>; key: (event: Payload) => string | number }>;
+  /** Optional cron schedule for periodic DB-leased exactly-once firing. */
+  readonly schedule?: WorkflowScheduleDeclaration;
   /** A principal the module declares; its commands run as it. */
   readonly runAs: string;
   /** The other events its steps wait on, so the host delivers them. Every `waitFor` names one of these. */
@@ -234,6 +254,8 @@ export interface CapturedWorkflow {
   readonly runAs: string;
   /** The event that starts an instance, and every one it may wait on. */
   readonly start: Readonly<{ name: string; version: number }>;
+  /** Optional validated cron schedule for periodic exactly-once firing. */
+  readonly schedule?: Readonly<{ cron: string; timezone: string }>;
   readonly listens: readonly Readonly<{ name: string; version: number }>[];
   // The payload type is the declaration's business, erased here.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -245,6 +267,7 @@ export interface CapturedWorkflow {
 }
 
 import { validatePlainRecord } from '../plainRecord.js';
+import { parseEvery } from '../jobs/jobSchedule.js';
 
 function plainRecord(value: unknown, where: string): Record<string, unknown> {
   return validatePlainRecord(value, where, fail, { copy: true });
@@ -263,11 +286,22 @@ const collections = new WeakMap<object, readonly CapturedWorkflow[]>();
  */
 export function defineWorkflow<Payload extends BusinessEventPayload<Payload>>(declaration: WorkflowDeclaration<Payload>): Workflow {
   const value = plainRecord(declaration, 'Workflow');
-  exactly(value, ['start', 'runAs', 'run'], 'Workflow', ['version', 'listens']);
+  exactly(value, ['start', 'runAs', 'run'], 'Workflow', ['version', 'listens', 'schedule']);
   const version = Object.hasOwn(value, 'version') ? value.version : 1;
   if (!Number.isSafeInteger(version) || (version as number) < 1) fail('Workflow version must be a positive integer.');
   if (typeof value.runAs !== 'string' || !PRINCIPAL.test(value.runAs))
     fail('Workflow runAs must name a principal: lowercase letters, digits and hyphens.');
+  let schedule: Readonly<{ cron: string; timezone: string }> | undefined;
+  if (Object.hasOwn(value, 'schedule') && value.schedule !== undefined) {
+    const rawSchedule = plainRecord(value.schedule, 'Workflow schedule');
+    exactly(rawSchedule, ['cron'], 'Workflow schedule', ['timezone']);
+    try {
+      const parsed = parseEvery(rawSchedule.cron, rawSchedule.timezone ?? 'UTC');
+      schedule = Object.freeze({ cron: parsed.text, timezone: parsed.timezone });
+    } catch (error) {
+      fail(`Workflow schedule: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
   const start = plainRecord(value.start, 'Workflow start');
   exactly(start, ['event', 'key'], 'Workflow start');
   if (!isBusinessEvent(start.event)) fail('Workflow start.event must be an event created with defineEvent.');
@@ -301,6 +335,7 @@ export function defineWorkflow<Payload extends BusinessEventPayload<Payload>>(de
     version: version as number,
     runAs: value.runAs as string,
     start: Object.freeze({ name: begin.name, version: begin.version }),
+    ...(schedule ? { schedule } : {}),
     listens: Object.freeze(listens.map((item) => Object.freeze(item))),
     events,
     key: (payload: unknown) => Reflect.apply(key, undefined, [payload]),
