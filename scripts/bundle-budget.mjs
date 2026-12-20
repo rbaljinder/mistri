@@ -181,8 +181,11 @@ export const EMBED_BUDGET = {
      Raised at rc.89 (measured about 144,130 / 38,300): `useAssistant()` from rc.88 plus `useFormat().column` / `round`,
      `cover` photo hydration in `useRows`/`useRecord`, and `open: { page, param? }` target routing in the headless SDK.
      Raised for 1.6.0 (measured 149,100 / 39,750): full headless hook suite (`useInfiniteRows`, `useViewer`, `useFlags`,
-     `useFormat`, `useLoader`, `useAnalytics`) plus `queryClient`, `dehydratedState`, and `initialSurface` SSR hydration props. */
-  headless: { raw: 153_500, br: 41_000 },
+     `useFormat`, `useLoader`, `useAnalytics`) plus `queryClient`, `dehydratedState`, and `initialSurface` SSR hydration props.
+     Lowered for 1.20.1 (measured 114.5 KB raw / 30.4 KB br, -32.9 KB raw / -8.9 KB br): fixed `SURFACE_HEADER` import
+     in `embed/host.ts` to read from `surfaceLookup.js` and extracted lightweight `queryFragments.ts` out of `query.ts`
+     so the headless entry no longer carries server-side App DSL or full query parser modules; set ~3.5% above. */
+  headless: { raw: 122_000, br: 32_500 },
   adapter: { raw: 3_600, br: 1_400 },
   /* Moved with the first paint's, for the same reason (see BUDGET): the controls are drawn over UI SDK, and the
      shell carries their script and their sheets as scoped text. Measured 762,581 / 102,604, from 657,900 / 93,000.

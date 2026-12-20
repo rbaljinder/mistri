@@ -76,11 +76,24 @@ import {
   type Acted,
   type ReviewOutcomes,
 } from '../assistant/assistantTurn.js';
+import { createAssistantCostGuard } from '../assistant/assistantCostBudget.js';
 import { COMMAND_ROUTES } from '../../shared/commandRoutes.js';
 import type { RequestContext } from '@mistriwork/engine/server/http/context.js';
 import type { Loop } from '@mistriwork/engine/server/http/firstPaint.js';
 import { HttpError, readJson, send } from '@mistriwork/engine/server/http/reply.js';
 export { assistantWebhookRoute } from './assistantWebhookRoute.js';
+
+const assistantCostGuards = new WeakMap<AppAssistant, ReturnType<typeof createAssistantCostGuard>>();
+
+function getAssistantCostGuard(assistant: AppAssistant): ReturnType<typeof createAssistantCostGuard> | undefined {
+  if (!assistant.budgets) return undefined;
+  let guard = assistantCostGuards.get(assistant);
+  if (!guard) {
+    guard = createAssistantCostGuard({ config: assistant.budgets });
+    assistantCostGuards.set(assistant, guard);
+  }
+  return guard;
+}
 
 export const ASSISTANT_PATHS: ReadonlySet<string> = new Set([
   '/api/assistant',
@@ -1360,6 +1373,7 @@ export async function answerAssistant(
       ...(text !== undefined ? { person: after[after.length - 1].seq } : {}),
     });
     const hasUploadedKnowledge = await hasUploadedKnowledgeDocs(scope.knowledgeStore, owner);
+    const costGuard = getAssistantCostGuard(assistant);
     await continueTurn({
       store,
       owner,
@@ -1381,6 +1395,7 @@ export async function answerAssistant(
       ...(turnEffort ? { effort: turnEffort } : {}),
       ...(scope.tokensPerTenantPerDay === undefined ? {} : { tokensPerTenantPerDay: scope.tokensPerTenantPerDay }),
       ...(scope.usdPerTenantPerDay === undefined ? {} : { usdPerTenantPerDay: scope.usdPerTenantPerDay }),
+      ...(costGuard ? { costGuard } : {}),
       ...(scope.withdrawn ? { withdrawn: scope.withdrawn } : {}),
     });
     res.end();

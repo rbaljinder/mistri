@@ -378,6 +378,7 @@
         "./shared/pageEmptyActions.js",
         "./shared/pagePaths.js",
         "./shared/query.js",
+        "./shared/queryFragments.js",
         "./shared/recordview.js",
         "./shared/refusal.js",
         "./shared/schema.js",

@@ -2,7 +2,9 @@
 import { DiffView, type DiffFile } from './agentDiffView.js';
 
 /** Omit the map for legacy callbacks. With a map, omitted actions are unavailable. */
-export type AgentSessionCapabilities = Readonly<Partial<Record<'resume' | 'queue' | 'steer' | 'cancel' | 'reply' | 'review', boolean>>>;
+export type AgentSessionCapabilities = Readonly<
+  Partial<Record<'resume' | 'fork' | 'queue' | 'steer' | 'cancel' | 'reply' | 'review', boolean>>
+>;
 
 export interface PermissionDetails {
   /** Display-safe rows, optionally paired with the exact source supplied by the host. */

@@ -908,6 +908,10 @@
       "mistri-built": "./dist/shared/queryDates.js",
       "default": "./src/shared/queryDates.ts"
     },
+    "./shared/queryFragments.js": {
+      "mistri-built": "./dist/shared/queryFragments.js",
+      "default": "./src/shared/queryFragments.ts"
+    },
     "./shared/queryOperands.js": {
       "mistri-built": "./dist/shared/queryOperands.js",
       "default": "./src/shared/queryOperands.ts"

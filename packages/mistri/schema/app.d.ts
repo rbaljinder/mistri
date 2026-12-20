@@ -4061,6 +4061,40 @@ export interface AssistantDeclaration {
     readonly usdPerDay?: number;
     readonly steps?: number;
   };
+  /** Per-tenant and per-role AI token & USD cost governance ceilings with soft-warning events (`budget_warning`) and hard stops (`budget_exceeded`). */
+  readonly budgets?: {
+    readonly default?: {
+      readonly maxTokensPerDay?: number;
+      readonly maxUsdPerDay?: number;
+      readonly maxTokensPerRun?: number;
+      readonly maxUsdPerRun?: number;
+      readonly softWarningRatio?: number;
+    };
+    readonly tenants?: Readonly<
+      Record<
+        string,
+        {
+          readonly maxTokensPerDay?: number;
+          readonly maxUsdPerDay?: number;
+          readonly maxTokensPerRun?: number;
+          readonly maxUsdPerRun?: number;
+          readonly softWarningRatio?: number;
+        }
+      >
+    >;
+    readonly roles?: Readonly<
+      Record<
+        string,
+        {
+          readonly maxTokensPerDay?: number;
+          readonly maxUsdPerDay?: number;
+          readonly maxTokensPerRun?: number;
+          readonly maxUsdPerRun?: number;
+          readonly softWarningRatio?: number;
+        }
+      >
+    >;
+  };
   /** Multimodal image and PDF attachments (`true` enables defaults: max 4 files, 5 MiB each; or configure `{ maxFiles, maxBytesPerFile, accept }`). */
   readonly attachments?: boolean | AssistantAttachmentsDeclaration;
   /** Named, role-scoped agents for multi-agent Apps. Each agent narrows the assistant's tools, blocks, starters, instructions, and limits, and may delegate to sibling `subagents`. */
