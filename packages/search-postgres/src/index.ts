@@ -23,7 +23,13 @@
  * until the next write or reindex, and searches already hide rows the
  * database no longer has.
  */
-import type { SearchProvider } from '@mistriwork/mistri/search';
+import {
+  createEmbeddingProvider,
+  type EmbeddingProviderConfig,
+  type HybridSearchOptions,
+  type SearchEmbedder,
+  type SearchProvider,
+} from '@mistriwork/mistri/search';
 import { PostgresTsvectorIndex } from './postgresTsvector.js';
 
 export { PostgresTsvectorIndex } from './postgresTsvector.js';
@@ -46,9 +52,19 @@ export interface PostgresSearchConnectionConfig {
   collectionPrefix?: string;
   /** Optional Postgres schema to isolate index tables (e.g. `mistri_search`, which Tenant App ownership ignores). */
   schema?: string;
+  /** Optional retrieval mode (`lexical`, `vector`, or `hybrid` RRF). */
+  mode?: 'lexical' | 'vector' | 'hybrid';
+  /** Optional embedding provider config or direct embedder function for vector/hybrid search. */
+  embeddings?: EmbeddingProviderConfig | SearchEmbedder;
+  /** Optional lexical RRF weight (default `1`). */
+  lexicalWeight?: number;
+  /** Optional vector RRF weight (default `1`). */
+  vectorWeight?: number;
+  /** Optional RRF smoothing constant `k` (default `60`). */
+  rrfK?: number;
 }
 
-const KEYS = ['name', 'url', 'collectionPrefix', 'schema'];
+const KEYS = ['name', 'url', 'collectionPrefix', 'schema', 'mode', 'embeddings', 'lexicalWeight', 'vectorWeight', 'rrfK'];
 
 /** A connection entry, checked; `where` names it in a refusal. A config someone wrote is refused rather than half-read. */
 export function postgresSearchConnectionOf(entry: Record<string, unknown>, where: string): PostgresSearchConnectionConfig {
@@ -68,11 +84,19 @@ export function postgresSearchConnectionOf(entry: Record<string, unknown>, where
   if (entry.schema !== undefined && (typeof entry.schema !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]{0,62}$/.test(entry.schema))) {
     throw new Error(`${where} has a "schema" that is not a valid Postgres schema identifier.`);
   }
+  if (entry.mode !== undefined && entry.mode !== 'lexical' && entry.mode !== 'vector' && entry.mode !== 'hybrid') {
+    throw new Error(`${where} has an invalid "mode" (expected "lexical", "vector", or "hybrid").`);
+  }
   return {
     name: entry.name,
     url: entry.url,
     ...(typeof entry.collectionPrefix === 'string' ? { collectionPrefix: entry.collectionPrefix } : {}),
     ...(typeof entry.schema === 'string' ? { schema: entry.schema } : {}),
+    ...(entry.mode ? { mode: entry.mode } : {}),
+    ...(entry.embeddings !== undefined ? { embeddings: entry.embeddings as EmbeddingProviderConfig | SearchEmbedder } : {}),
+    ...(typeof entry.lexicalWeight === 'number' ? { lexicalWeight: entry.lexicalWeight } : {}),
+    ...(typeof entry.vectorWeight === 'number' ? { vectorWeight: entry.vectorWeight } : {}),
+    ...(typeof entry.rrfK === 'number' ? { rrfK: entry.rrfK } : {}),
   };
 }
 
@@ -85,11 +109,32 @@ export function postgresSearch(connections: readonly PostgresSearchConnectionCon
   const open = (connection: PostgresSearchConnectionConfig): PostgresTsvectorIndex => {
     const known = opened.get(connection.name);
     if (known) return known;
+    const embedder =
+      typeof connection.embeddings === 'function'
+        ? connection.embeddings
+        : connection.embeddings
+          ? createEmbeddingProvider(connection.embeddings)
+          : undefined;
+    const hybrid: HybridSearchOptions | undefined =
+      connection.mode ||
+      embedder ||
+      connection.lexicalWeight !== undefined ||
+      connection.vectorWeight !== undefined ||
+      connection.rrfK !== undefined
+        ? {
+            ...(connection.mode ? { mode: connection.mode } : {}),
+            ...(embedder ? { embedder } : {}),
+            ...(connection.lexicalWeight !== undefined ? { lexicalWeight: connection.lexicalWeight } : {}),
+            ...(connection.vectorWeight !== undefined ? { vectorWeight: connection.vectorWeight } : {}),
+            ...(connection.rrfK !== undefined ? { rrfK: connection.rrfK } : {}),
+          }
+        : undefined;
     const index = new PostgresTsvectorIndex(
       expandEnvReferences(connection.url),
       connection.collectionPrefix ?? 'mistri',
       undefined,
       connection.schema,
+      hybrid,
     );
     opened.set(connection.name, index);
     return index;

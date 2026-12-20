@@ -304,10 +304,27 @@ export function inboundEndpoint(endpoint: CapturedInbound, environment: NodeJS.P
         claimed.given.length === createHash(verify.algorithm).digest().length
       );
     },
-    // A secret nobody set verifies nothing (401); serve refuses to start on one.
-    secrets: async () => Object.freeze({ secret: environment[verify.secretEnv] ?? '' }),
+    // A secret nobody set verifies nothing (401); serve refuses to start if the primary secret is unset.
+    secrets: async () => {
+      const envNames = verify.secretEnvs?.length ? verify.secretEnvs : [verify.secretEnv];
+      const map: Record<string, string> = { secret: environment[verify.secretEnv] ?? '' };
+      for (let i = 0; i < envNames.length; i++) {
+        const val = environment[envNames[i]!];
+        if (val) map[`secret_${i}`] = val;
+      }
+      return Object.freeze(map);
+    },
     verify(delivery: Readonly<{ headers: IncomingMessage['headers']; body: Buffer }>, secrets: Readonly<Record<string, string>>) {
-      const at = signedAt(verify, delivery.headers, delivery.body, secrets.secret ?? '');
+      const candidates: string[] = [];
+      if (secrets.secret) candidates.push(secrets.secret);
+      for (const [k, v] of Object.entries(secrets)) {
+        if (k.startsWith('secret_') && v && !candidates.includes(v)) candidates.push(v);
+      }
+      let at: number | undefined;
+      for (const candidate of candidates) {
+        const matched = signedAt(verify, delivery.headers, delivery.body, candidate);
+        if (matched !== undefined && at === undefined) at = matched;
+      }
       return at === undefined ? undefined : Object.freeze({ at, payload: delivery.body });
     },
     read(payload: unknown, headers?: IncomingMessage['headers']): InboundReading {

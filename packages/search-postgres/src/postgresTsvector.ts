@@ -83,7 +83,18 @@
  * name that collides with another table or that nothing finds again.
  */
 import { createHash } from 'node:crypto';
-import { SearchUnavailable, type SearchDocument, type SearchIndex, type SearchScope } from '@mistriwork/mistri/search';
+import {
+  SearchUnavailable,
+  cosineSimilarity,
+  documentEmbeddingText,
+  fuseReciprocalRank,
+  type HybridSearchOptions,
+  type SearchDocument,
+  type SearchHit,
+  type SearchIndex,
+  type SearchResultPage,
+  type SearchScope,
+} from '@mistriwork/mistri/search';
 
 /** The document field that holds a tenant-owned record's tenant (appSearchRuntime.ts); kept in every table, unindexed. */
 const TENANT_FIELD = 'mistri_tenant';
@@ -258,12 +269,15 @@ export class PostgresTsvectorIndex implements SearchIndex {
   private poolOpening: Promise<PgPool> | undefined;
   /** The searchable fields each table held when last read; see `readFields` for when it is read again. */
   private readonly fields = new Map<string, string[]>();
+  private readonly ensuredVectors = new Map<string, { dims: number; pgvector: boolean }>();
+  private pgvectorAvailable: boolean | undefined;
 
   constructor(
     private readonly connectionString: string,
     collectionPrefix: string,
     textConfig: string = DEFAULT_TEXT_CONFIG,
     schema?: string,
+    private readonly hybrid?: HybridSearchOptions,
   ) {
     this.collectionPrefix = collectionPrefix;
     this.textConfig = textSearchConfigOf(textConfig);
@@ -271,6 +285,69 @@ export class PostgresTsvectorIndex implements SearchIndex {
       throw new Error(`A Postgres search schema "${schema}" is not a valid identifier of letters, digits and underscores.`);
     }
     this.schema = schema;
+  }
+
+  /** Probe once per pool whether the `pgvector` (`vector`) extension is installed in this Postgres database. */
+  private async hasPgvector(pool: PgPool): Promise<boolean> {
+    if (this.pgvectorAvailable !== undefined) return this.pgvectorAvailable;
+    try {
+      const { rows } = await pool.query(`SELECT 1 FROM pg_extension WHERE extname = 'vector' LIMIT 1`);
+      this.pgvectorAvailable = rows.length > 0;
+    } catch {
+      this.pgvectorAvailable = false;
+    }
+    return this.pgvectorAvailable;
+  }
+
+  private vectorTableName(table: string): string {
+    return bounded(`${table}__vec`);
+  }
+
+  private async ensureVectorTable(pool: PgPool, table: string, dims: number): Promise<{ table: string; pgvector: boolean }> {
+    const vecTable = this.vectorTableName(table);
+    const cached = this.ensuredVectors.get(table);
+    if (cached && cached.dims === dims) return { table: vecTable, pgvector: cached.pgvector };
+    const usePgvector = await this.hasPgvector(pool);
+    const safeDims = Math.max(1, Math.floor(dims));
+    if (usePgvector) {
+      await pool.query(
+        `CREATE TABLE IF NOT EXISTS "${vecTable}" ("tenant" text NOT NULL, "id" text NOT NULL, "dims" integer NOT NULL, "vec" vector(${safeDims}) NOT NULL, PRIMARY KEY ("tenant", "id"))`,
+      );
+      await pool
+        .query(`CREATE INDEX IF NOT EXISTS "${bounded(`${vecTable}_hnsw_idx`)}" ON "${vecTable}" USING hnsw ("vec" vector_cosine_ops)`)
+        .catch(() => {
+          /* HNSW may be unavailable on older pgvector builds; exact scan still works cleanly. */
+        });
+    } else {
+      await pool.query(
+        `CREATE TABLE IF NOT EXISTS "${vecTable}" ("tenant" text NOT NULL, "id" text NOT NULL, "dims" integer NOT NULL, "vec" double precision[] NOT NULL, PRIMARY KEY ("tenant", "id"))`,
+      );
+    }
+    await pool.query(`CREATE INDEX IF NOT EXISTS "${bounded(`${vecTable}_tenant_idx`)}" ON "${vecTable}" ("tenant")`);
+    this.ensuredVectors.set(table, { dims: safeDims, pgvector: usePgvector });
+    return { table: vecTable, pgvector: usePgvector };
+  }
+
+  /** Store or replace a dense float embedding vector for an indexed document (`pgvector` or `double precision[]` fallback). */
+  async upsertEmbedding(collection: string, id: string, vector: readonly number[], scope?: SearchScope): Promise<void> {
+    if (!vector.length) return;
+    const table = collectionTable(collection, this.collectionPrefix);
+    const tenant = scope?.field === TENANT_FIELD ? scope.value : '';
+    const pool = await this.db();
+    const { table: vecTable, pgvector } = await this.ensureVectorTable(pool, table, vector.length);
+    const clean = vector.map((v) => (Number.isFinite(v) ? v : 0));
+    if (pgvector) {
+      const literal = `[${clean.join(',')}]`;
+      await pool.query(
+        `INSERT INTO "${vecTable}" ("tenant", "id", "dims", "vec") VALUES ($1, $2, $3, $4::vector) ON CONFLICT ("tenant", "id") DO UPDATE SET "dims" = EXCLUDED."dims", "vec" = EXCLUDED."vec"`,
+        [tenant, id, clean.length, literal],
+      );
+    } else {
+      await pool.query(
+        `INSERT INTO "${vecTable}" ("tenant", "id", "dims", "vec") VALUES ($1, $2, $3, $4::double precision[]) ON CONFLICT ("tenant", "id") DO UPDATE SET "dims" = EXCLUDED."dims", "vec" = EXCLUDED."vec"`,
+        [tenant, id, clean.length, clean],
+      );
+    }
   }
 
   /** The pool, opened on first use with single-flight coalescing, never at plug-in, so a deployment that declares the connection but serves no searched App never connects. */
@@ -296,6 +373,8 @@ export class PostgresTsvectorIndex implements SearchIndex {
     const pool = this.pool ?? (opening ? await opening.catch(() => undefined) : undefined);
     this.pool = undefined;
     this.fields.clear();
+    this.ensuredVectors.clear();
+    this.pgvectorAvailable = undefined;
     if (pool) await pool.end();
   }
 
@@ -365,8 +444,10 @@ export class PostgresTsvectorIndex implements SearchIndex {
     const fields = Object.keys(document).filter((key) => key !== 'id' && key !== TENANT_FIELD);
     await this.ensureCollection(table, fields);
     const pool = await this.db();
+    let heldFields: readonly string[] = fields;
     await this.afresh(async (fresh) => {
       const held = (await this.readFields(table, fresh)) ?? [];
+      heldFields = held;
       const columns = ['id', ...held, TENANT_FIELD];
       const values = columns.map((column) => (column === 'id' ? document.id : (document[column] ?? null)));
       const placeholders = values.map((_, at) => `$${at + 1}`);
@@ -379,6 +460,21 @@ export class PostgresTsvectorIndex implements SearchIndex {
         values,
       );
     });
+    if (this.hybrid?.embedder) {
+      const text = documentEmbeddingText(document, heldFields);
+      if (text) {
+        const vectors = await this.hybrid.embedder([text]);
+        const vec = vectors[0];
+        if (vec?.length) {
+          await this.upsertEmbedding(
+            collection,
+            document.id,
+            vec,
+            document[TENANT_FIELD] ? { field: TENANT_FIELD, value: document[TENANT_FIELD] } : undefined,
+          );
+        }
+      }
+    }
   }
 
   /** Bulk upsert documents in chunks using multi-row INSERT ... ON CONFLICT DO UPDATE. */
@@ -396,8 +492,10 @@ export class PostgresTsvectorIndex implements SearchIndex {
     const deduped = new Map<string, SearchDocument>();
     for (const doc of documents) deduped.set(`${doc[TENANT_FIELD] ?? ''}\0${doc.id}`, doc);
     const uniqueDocs = [...deduped.values()];
+    let heldFields: readonly string[] = [...fieldSet];
     await this.afresh(async (fresh) => {
       const held = (await this.readFields(table, fresh)) ?? [];
+      heldFields = held;
       const columns = ['id', ...held, TENANT_FIELD];
       const sets = columns
         .filter((column) => column !== 'id')
@@ -423,6 +521,22 @@ export class PostgresTsvectorIndex implements SearchIndex {
         );
       }
     });
+    if (this.hybrid?.embedder) {
+      const texts = uniqueDocs.map((doc) => documentEmbeddingText(doc, heldFields));
+      const vectors = await this.hybrid.embedder(texts);
+      for (let i = 0; i < uniqueDocs.length; i++) {
+        const vec = vectors[i];
+        const doc = uniqueDocs[i]!;
+        if (vec?.length) {
+          await this.upsertEmbedding(
+            collection,
+            doc.id,
+            vec,
+            doc[TENANT_FIELD] ? { field: TENANT_FIELD, value: doc[TENANT_FIELD] } : undefined,
+          );
+        }
+      }
+    }
   }
 
   /**
@@ -437,11 +551,26 @@ export class PostgresTsvectorIndex implements SearchIndex {
     if (scope?.field === TENANT_FIELD)
       await pool.query(`DELETE FROM "${collection}" WHERE "id" = $1 AND "${TENANT_FIELD}" = $2`, [id, scope.value]);
     else await pool.query(`DELETE FROM "${collection}" WHERE "id" = $1`, [id]);
+    const vecTable = this.vectorTableName(collection);
+    await pool
+      .query(
+        scope?.field === TENANT_FIELD
+          ? `DELETE FROM "${vecTable}" WHERE "id" = $1 AND "tenant" = $2`
+          : `DELETE FROM "${vecTable}" WHERE "id" = $1`,
+        scope?.field === TENANT_FIELD ? [id, scope.value] : [id],
+      )
+      .catch(() => {
+        /* Companion vector table may not exist on lexical-only collections. */
+      });
   }
 
   /** The keys of the best matches for `phrase` across `fields`, best first, at most `limit`; a collection never indexed matches nothing, and neither does a name the index cannot hold. */
   async search(collection: string, phrase: string, fields: readonly string[], limit: number, scope?: SearchScope): Promise<string[]> {
     if (limit <= 0 || !isIdentifier(collection)) return [];
+    if (this.hybrid && (this.hybrid.mode === 'hybrid' || this.hybrid.mode === 'vector') && this.hybrid.embedder) {
+      const page = await this.searchHybrid(collection, phrase, fields, limit, scope, this.hybrid);
+      return page.hits.map((hit) => hit.id);
+    }
     try {
       const table = collectionTable(collection, this.collectionPrefix);
       return await this.afresh((fresh) => this.ask(table, phrase, fields, limit, scope, fresh));
@@ -557,6 +686,106 @@ export class PostgresTsvectorIndex implements SearchIndex {
     }
   }
 
+  /** Hybrid lexical (`tsvector`) + semantic (`pgvector` HNSW or `double precision[]` fallback) search fused with RRF. */
+  async searchHybrid(
+    collection: string,
+    phrase: string,
+    fields: readonly string[],
+    limit: number,
+    scope?: SearchScope,
+    options?: HybridSearchOptions,
+  ): Promise<SearchResultPage> {
+    if (limit <= 0 || !isIdentifier(collection)) return { hits: [], total: 0 };
+    const effective = { ...this.hybrid, ...options };
+    const mode = effective.mode ?? 'hybrid';
+    const candidateLimit = Math.max(Math.floor(limit) * 3, 20);
+    const lexicalPage =
+      mode === 'vector'
+        ? { hits: [] as readonly SearchHit[], total: 0 }
+        : await this.searchRanked(collection, phrase, fields, candidateLimit, scope);
+
+    if (mode === 'lexical') {
+      return { hits: lexicalPage.hits.slice(0, Math.floor(limit)), total: lexicalPage.total };
+    }
+
+    let queryVector = effective.queryVector;
+    if (!queryVector && effective.embedder && phrase.trim()) {
+      const embedded = await effective.embedder([phrase.trim()]);
+      queryVector = embedded[0];
+    }
+    const vectorHits = queryVector?.length
+      ? await this.searchVectors(collection, queryVector, candidateLimit, scope, effective.minSimilarity)
+      : [];
+
+    if (mode === 'vector') {
+      return { hits: vectorHits.slice(0, Math.floor(limit)), total: vectorHits.length };
+    }
+
+    const fused = fuseReciprocalRank(lexicalPage.hits, vectorHits, {
+      lexicalWeight: effective.lexicalWeight,
+      vectorWeight: effective.vectorWeight,
+      rrfK: effective.rrfK,
+      limit,
+    });
+    const uniqueTotal = new Set([...lexicalPage.hits.map((h) => h.id), ...vectorHits.map((h) => h.id)]).size;
+    return { hits: fused, total: Math.max(uniqueTotal, lexicalPage.total) };
+  }
+
+  private async searchVectors(
+    collection: string,
+    queryVector: readonly number[],
+    limit: number,
+    scope?: SearchScope,
+    minSimilarity = 0,
+  ): Promise<SearchHit[]> {
+    const table = collectionTable(collection, this.collectionPrefix);
+    const vecTable = this.vectorTableName(table);
+    const pool = await this.db();
+    const tenant = scope?.field === TENANT_FIELD ? scope.value : undefined;
+    const usePgvector = await this.hasPgvector(pool);
+    const clean = queryVector.map((v) => (Number.isFinite(v) ? v : 0));
+
+    try {
+      if (usePgvector) {
+        const literal = `[${clean.join(',')}]`;
+        const params: unknown[] = [literal, clean.length];
+        let where = `"dims" = $2`;
+        if (tenant !== undefined) {
+          params.push(tenant);
+          where += ` AND "tenant" = $${params.length}`;
+        }
+        params.push(Math.max(1, Math.floor(limit)));
+        const { rows } = await pool.query(
+          `SELECT "id", (1 - ("vec" <=> $1::vector)) AS score FROM "${vecTable}" WHERE ${where} ORDER BY "vec" <=> $1::vector ASC, "id" ASC LIMIT $${params.length}`,
+          params,
+        );
+        return rows
+          .map((row) => ({ id: String(row.id), score: Number(Number(row.score ?? 0).toFixed(8)) }))
+          .filter((hit) => hit.score > minSimilarity);
+      }
+
+      const params: unknown[] = [clean.length];
+      let where = `"dims" = $1`;
+      if (tenant !== undefined) {
+        params.push(tenant);
+        where += ` AND "tenant" = $2`;
+      }
+      const { rows } = await pool.query(`SELECT "id", "vec" FROM "${vecTable}" WHERE ${where}`, params);
+      const scored: SearchHit[] = [];
+      for (const row of rows) {
+        const vec = Array.isArray(row.vec) ? (row.vec as number[]) : undefined;
+        if (!vec || vec.length !== clean.length) continue;
+        const sim = cosineSimilarity(clean, vec);
+        if (sim > minSimilarity) scored.push({ id: String(row.id), score: Number(sim.toFixed(8)) });
+      }
+      scored.sort((a, b) => b.score - a.score || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      return scored.slice(0, Math.max(0, Math.floor(limit)));
+    } catch (error) {
+      if ((error as { code?: string }).code === '42P01') return [];
+      throw error;
+    }
+  }
+
   /** Prune indexed documents whose key (`id` or `${tenant}\0${id}`) is absent from `keepKeys`. */
   async pruneOrphans(collection: string, keepKeys: ReadonlySet<string>, scope?: SearchScope): Promise<number> {
     if (!isIdentifier(collection) || Buffer.byteLength(collection) > MAX_COLLECTION_BYTES) return 0;
@@ -584,6 +813,7 @@ export class PostgresTsvectorIndex implements SearchIndex {
     }
     if (!staleCount) return 0;
     const BATCH = 500;
+    const vecTable = this.vectorTableName(collection);
     for (const [tenant, ids] of staleByTenant) {
       for (let i = 0; i < ids.length; i += BATCH) {
         const chunk = ids.slice(i, i + BATCH);
@@ -591,6 +821,9 @@ export class PostgresTsvectorIndex implements SearchIndex {
           tenant,
           chunk,
         ]);
+        await pool.query(`DELETE FROM "${vecTable}" WHERE "tenant" = $1 AND "id" = ANY($2::text[])`, [tenant, chunk]).catch(() => {
+          /* Companion vector table may not exist on lexical-only collections. */
+        });
       }
     }
     return staleCount;

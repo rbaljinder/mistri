@@ -11,7 +11,8 @@ import { resolve } from 'node:path';
 
 const FLOWS_USAGE = `mistri flows start <resource> [--app <dir>] --jobs <file>
                      [--where <query>] [--flow <id>] [--tenant <id> --policy <file>] [--dry-run]
-                     [<db> | --db <target> | --config <path>]`;
+                     [<db> | --db <target> | --config <path>]
+mistri flows dlq <list|inspect|replay|purge> [id] --store <sqlite-path> [--workflow <name>] [--before <iso>] [--limit <n>] [--json]`;
 
 const HELP = `${FLOWS_USAGE}
 
@@ -29,11 +30,86 @@ const HELP = `${FLOWS_USAGE}
                    one tenant a run. --policy names the App's tenant policy,
                    whose ownership says which column holds the tenant.
   --dry-run        count the records; enqueue nothing
+  dlq              inspect, replay, or purge dead-lettered workflow instances
 Exit codes: 1 could not run.`;
 
 /* A tenant's id, as the tenant store spells one (flowChanges.ts): never the platform's. */
 const TENANT = /^[a-z0-9][a-z0-9_-]{0,127}$/;
 const FLOW = /^[A-Za-z0-9_-]{1,64}$/;
+
+async function runFlowsDlqCommand(argv: readonly string[], write: (line: string) => void): Promise<number> {
+  const fail = (why: string) => {
+    console.error(`mistri flows dlq: ${why}`);
+    return 1;
+  };
+  const action = argv[0];
+  if (!action || action === '--help' || action === '-h') {
+    write(FLOWS_USAGE);
+    return action ? 0 : 1;
+  }
+  if (!['list', 'inspect', 'replay', 'purge'].includes(action)) {
+    return fail(`unknown dlq action "${action}". Expected list, inspect, replay, or purge.`);
+  }
+  let targetId: string | undefined;
+  let storePath: string | undefined;
+  let workflow: string | undefined;
+  let beforeIso: string | undefined;
+  let limit = 50;
+  let json = false;
+  for (let i = 1; i < argv.length; i++) {
+    const arg = argv[i]!;
+    if (arg === '--json') json = true;
+    else if (arg === '--store' && argv[i + 1]) storePath = argv[++i];
+    else if (arg === '--workflow' && argv[i + 1]) workflow = argv[++i];
+    else if (arg === '--before' && argv[i + 1]) beforeIso = argv[++i];
+    else if (arg === '--limit' && argv[i + 1]) {
+      const parsed = Number(argv[++i]);
+      if (!Number.isFinite(parsed) || parsed < 1) return fail('--limit must be a positive integer.');
+      limit = Math.floor(parsed);
+    } else if (!arg.startsWith('-') && !targetId) {
+      targetId = arg;
+    } else {
+      return fail(`unknown or incomplete option "${arg}".`);
+    }
+  }
+  if (!storePath) return fail('--store <sqlite-path> is required for dlq operations.');
+  const { createSqliteWorkflowDlqStore } = await import('../workflows/workflowCronLease.js');
+  const dlq = createSqliteWorkflowDlqStore(storePath);
+  try {
+    if (action === 'list') {
+      const entries = dlq.list({ workflow, limit });
+      if (json) write(JSON.stringify({ entries }, null, 2));
+      else if (!entries.length) write('No dead-lettered workflow instances.');
+      else {
+        for (const e of entries) {
+          write(`${e.id}  ${e.workflow}  ${e.state}  step=${e.problemStep ?? '-'}  replays=${e.replayedCount}  ${e.problem}`);
+        }
+      }
+      return 0;
+    }
+    if (action === 'inspect') {
+      if (!targetId) return fail('inspect requires a dead-letter id or instance id.');
+      const entry = dlq.inspect(targetId);
+      if (!entry) return fail(`no dead-letter entry found for "${targetId}".`);
+      write(JSON.stringify(entry, null, 2));
+      return 0;
+    }
+    if (action === 'replay') {
+      if (!targetId) return fail('replay requires a dead-letter id or instance id.');
+      const replayed = dlq.markReplayed(targetId);
+      if (!replayed) return fail(`no dead-letter entry found for "${targetId}".`);
+      write(
+        json ? JSON.stringify({ replayed }, null, 2) : `Replayed ${replayed.id} (${replayed.workflow}, replay #${replayed.replayedCount}).`,
+      );
+      return 0;
+    }
+    const purged = dlq.purge({ workflow, beforeIso });
+    write(json ? JSON.stringify({ purged }, null, 2) : `Purged ${purged} dead-letter entry${purged === 1 ? '' : 's'}.`);
+    return 0;
+  } finally {
+    dlq.close();
+  }
+}
 
 export async function runFlowsCommand(
   argv: readonly string[],
@@ -47,6 +123,7 @@ export async function runFlowsCommand(
     write(HELP);
     return argv.length ? 0 : 1;
   }
+  if (argv[0] === 'dlq') return runFlowsDlqCommand(argv.slice(1), write);
   if (argv[0] !== 'start') return fail(`"${argv[0]}" is not a flows command.\n${FLOWS_USAGE}`);
   const resource = argv[1];
   if (resource === undefined || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(resource))

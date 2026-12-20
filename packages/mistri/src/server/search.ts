@@ -16,3 +16,14 @@ export {
   type SearchScope,
 } from './app/searchProvider.js';
 export { MEMORY_SEARCH_CONNECTION, memorySearchProvider } from './app/memorySearch.js';
+export {
+  cosineSimilarity,
+  createEmbeddingProvider,
+  decodeFloat32Vector,
+  documentEmbeddingText,
+  encodeFloat32Vector,
+  fuseReciprocalRank,
+  type EmbeddingProviderConfig,
+  type HybridSearchOptions,
+  type SearchEmbedder,
+} from './app/hybridSearch.js';

@@ -68,6 +68,17 @@ export interface SearchIndex {
   ): Promise<SearchResultPage>;
   /** Optional orphan pruning invoked at the end of a full reindex. Keys are `id` (or `${tenant}\0${id}` when tenanted). */
   pruneOrphans?(collection: string, keepKeys: ReadonlySet<string>, scope?: SearchScope): Promise<number>;
+  /** Optional explicit embedding storage for hybrid / semantic vector retrieval. */
+  upsertEmbedding?(collection: string, id: string, vector: readonly number[], scope?: SearchScope): Promise<void>;
+  /** Optional hybrid lexical + semantic vector search using Reciprocal Rank Fusion (RRF). */
+  searchHybrid?(
+    collection: string,
+    phrase: string,
+    fields: readonly string[],
+    limit: number,
+    scope?: SearchScope,
+    options?: import('./hybridSearch.js').HybridSearchOptions,
+  ): Promise<SearchResultPage>;
 }
 
 /** What a pack hands core: the index a `search.connection` names, or undefined when it has none of that name. */

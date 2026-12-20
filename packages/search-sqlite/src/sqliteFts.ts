@@ -54,7 +54,20 @@
  * refused by name, because FTS5 reserves them for its own columns.
  */
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
-import { SearchUnavailable, type SearchDocument, type SearchIndex, type SearchScope } from '@mistriwork/mistri/search';
+import {
+  SearchUnavailable,
+  cosineSimilarity,
+  decodeFloat32Vector,
+  documentEmbeddingText,
+  encodeFloat32Vector,
+  fuseReciprocalRank,
+  type HybridSearchOptions,
+  type SearchDocument,
+  type SearchHit,
+  type SearchIndex,
+  type SearchResultPage,
+  type SearchScope,
+} from '@mistriwork/mistri/search';
 
 /** The document field that holds a tenant-owned record's tenant (appSearchRuntime.ts); kept in every table, unindexed. */
 const TENANT_FIELD = 'mistri_tenant';
@@ -108,6 +121,7 @@ export class SqliteFtsIndex implements SearchIndex {
   /** The fields each collection holds, as `ensureCollection` last left them. */
   private readonly fields = new Map<string, string[]>();
   private readonly ensuredKeys = new Set<string>();
+  private readonly ensuredVectors = new Set<string>();
   private readonly searchStmts = new Map<string, ReturnType<DatabaseSync['prepare']>>();
   private readonly stmts = new Map<
     string,
@@ -126,6 +140,7 @@ export class SqliteFtsIndex implements SearchIndex {
   constructor(
     private readonly db: DatabaseSync,
     collectionPrefix: string,
+    private readonly hybrid?: HybridSearchOptions,
   ) {
     this.collectionPrefix = collectionPrefix;
   }
@@ -248,6 +263,43 @@ export class SqliteFtsIndex implements SearchIndex {
     stmts.insertKey.run(tenant, document.id, result.lastInsertRowid);
   }
 
+  private ensureVectors(table: string): void {
+    if (this.ensuredVectors.has(table)) return;
+    const vecTable = `${table}__vec`;
+    this.db.exec(
+      `CREATE TABLE IF NOT EXISTS "${vecTable}"(tenant TEXT NOT NULL, id TEXT NOT NULL, dims INTEGER NOT NULL, vec BLOB NOT NULL, PRIMARY KEY (tenant, id))`,
+    );
+    this.ensuredVectors.add(table);
+  }
+
+  private hasVectorTable(table: string): boolean {
+    if (this.ensuredVectors.has(table)) return true;
+    const row = this.db.prepare(`SELECT COUNT(*) AS count FROM sqlite_master WHERE type = 'table' AND name = ?`).get(`${table}__vec`) as
+      | { count: number }
+      | undefined;
+    if (row && row.count > 0) {
+      this.ensuredVectors.add(table);
+      return true;
+    }
+    return false;
+  }
+
+  private writeEmbedding(table: string, tenant: string, id: string, vector: readonly number[]): void {
+    if (!vector.length) return;
+    this.ensureVectors(table);
+    const bytes = encodeFloat32Vector(vector);
+    this.db
+      .prepare(`INSERT OR REPLACE INTO "${table}__vec"(tenant, id, dims, vec) VALUES (?, ?, ?, ?)`)
+      .run(tenant, id, vector.length, bytes);
+  }
+
+  /** Store or replace a dense float embedding vector for an indexed document. */
+  async upsertEmbedding(collection: string, id: string, vector: readonly number[], scope?: SearchScope): Promise<void> {
+    const table = identifier(collection, 'A search collection');
+    const tenant = scope?.field === TENANT_FIELD ? scope.value : '';
+    this.writeEmbedding(table, tenant, id, vector);
+  }
+
   /** The record's document, replacing the document its tenant and key already had; a document whose collection was never ensured is ensured from its own fields. */
   async upsert(collection: string, document: SearchDocument): Promise<void> {
     const table = identifier(collection, 'A search collection');
@@ -256,8 +308,17 @@ export class SqliteFtsIndex implements SearchIndex {
     const held = this.fields.get(table)!;
     const columns = ['id', ...held, TENANT_FIELD];
     const stmts = this.statementsFor(table, held);
+    let embedding: readonly number[] | undefined;
+    if (this.hybrid?.embedder) {
+      const text = documentEmbeddingText(document, held);
+      if (text) {
+        const vectors = await this.hybrid.embedder([text]);
+        embedding = vectors[0];
+      }
+    }
     this.transact(() => {
       this.writeOne(stmts, columns, document);
+      if (embedding?.length) this.writeEmbedding(table, document[TENANT_FIELD] ?? '', document.id, embedding);
     });
   }
 
@@ -275,8 +336,18 @@ export class SqliteFtsIndex implements SearchIndex {
     const held = this.fields.get(table)!;
     const columns = ['id', ...held, TENANT_FIELD];
     const stmts = this.statementsFor(table, held);
+    let embeddings: readonly (readonly number[])[] | undefined;
+    if (this.hybrid?.embedder) {
+      const texts = documents.map((document) => documentEmbeddingText(document, held));
+      embeddings = await this.hybrid.embedder(texts);
+    }
     this.transact(() => {
-      for (const document of documents) this.writeOne(stmts, columns, document);
+      for (let i = 0; i < documents.length; i++) {
+        const document = documents[i]!;
+        this.writeOne(stmts, columns, document);
+        const vec = embeddings?.[i];
+        if (vec?.length) this.writeEmbedding(table, document[TENANT_FIELD] ?? '', document.id, vec);
+      }
     });
   }
 
@@ -293,16 +364,35 @@ export class SqliteFtsIndex implements SearchIndex {
     this.ensureKeys(table);
     const stmts = this.statementsFor(table, held);
     const tenant = scope?.field === TENANT_FIELD ? scope.value : undefined;
+    const hasVec = this.hasVectorTable(table);
     this.transact(() => {
       const rows = (tenant === undefined ? stmts.keyLookupAll.all(id) : stmts.keyLookup.all(tenant, id)) as Array<{ rowid: number }>;
       for (const row of rows) stmts.deleteRowid.run(row.rowid);
       if (tenant === undefined) stmts.deleteKeyAll.run(id);
       else stmts.deleteKey.run(tenant, id);
+      if (hasVec) {
+        if (tenant === undefined) this.db.prepare(`DELETE FROM "${table}__vec" WHERE id = ?`).run(id);
+        else this.db.prepare(`DELETE FROM "${table}__vec" WHERE tenant = ? AND id = ?`).run(tenant, id);
+      }
     });
   }
 
   /** The keys of the best matches for `phrase` across `fields`, best first, at most `limit`; a collection never indexed matches nothing, and neither does a name the index cannot hold. */
   async search(collection: string, phrase: string, fields: readonly string[], limit: number, scope?: SearchScope): Promise<string[]> {
+    if (this.hybrid && (this.hybrid.mode === 'hybrid' || this.hybrid.mode === 'vector') && this.hybrid.embedder) {
+      const page = await this.searchHybrid(collection, phrase, fields, limit, scope, this.hybrid);
+      return page.hits.map((hit) => hit.id);
+    }
+    return this.searchLexical(collection, phrase, fields, limit, scope);
+  }
+
+  private async searchLexical(
+    collection: string,
+    phrase: string,
+    fields: readonly string[],
+    limit: number,
+    scope?: SearchScope,
+  ): Promise<string[]> {
     if (limit <= 0 || !isIdentifier(collection)) return [];
     const table = collection;
     const held = this.fields.get(table) ?? this.readFields(table);
@@ -423,6 +513,71 @@ export class SqliteFtsIndex implements SearchIndex {
     }
   }
 
+  /** Hybrid lexical + Float32 cosine vector search fused with Reciprocal Rank Fusion (RRF). */
+  async searchHybrid(
+    collection: string,
+    phrase: string,
+    fields: readonly string[],
+    limit: number,
+    scope?: SearchScope,
+    options?: HybridSearchOptions,
+  ): Promise<SearchResultPage> {
+    if (limit <= 0 || !isIdentifier(collection)) return { hits: [], total: 0 };
+    const effective = { ...this.hybrid, ...options };
+    const mode = effective.mode ?? 'hybrid';
+    const candidateLimit = Math.max(Math.floor(limit) * 3, 20);
+    const lexicalPage =
+      mode === 'vector'
+        ? { hits: [] as readonly SearchHit[], total: 0 }
+        : await this.searchRanked(collection, phrase, fields, candidateLimit, scope);
+
+    if (mode === 'lexical') {
+      return { hits: lexicalPage.hits.slice(0, Math.floor(limit)), total: lexicalPage.total };
+    }
+
+    let queryVector = effective.queryVector;
+    if (!queryVector && effective.embedder && phrase.trim()) {
+      const embedded = await effective.embedder([phrase.trim()]);
+      queryVector = embedded[0];
+    }
+    const vectorHits = queryVector?.length
+      ? this.searchVectors(collection, queryVector, candidateLimit, scope, effective.minSimilarity)
+      : [];
+
+    if (mode === 'vector') {
+      return { hits: vectorHits.slice(0, Math.floor(limit)), total: vectorHits.length };
+    }
+
+    const fused = fuseReciprocalRank(lexicalPage.hits, vectorHits, {
+      lexicalWeight: effective.lexicalWeight,
+      vectorWeight: effective.vectorWeight,
+      rrfK: effective.rrfK,
+      limit,
+    });
+    const uniqueTotal = new Set([...lexicalPage.hits.map((h) => h.id), ...vectorHits.map((h) => h.id)]).size;
+    return { hits: fused, total: Math.max(uniqueTotal, lexicalPage.total) };
+  }
+
+  private searchVectors(table: string, queryVector: readonly number[], limit: number, scope?: SearchScope, minSimilarity = 0): SearchHit[] {
+    if (!this.hasVectorTable(table)) return [];
+    const tenant = scope?.field === TENANT_FIELD ? scope.value : undefined;
+    const rows = (
+      tenant !== undefined
+        ? this.db.prepare(`SELECT id, dims, vec FROM "${table}__vec" WHERE tenant = ?`).all(tenant)
+        : this.db.prepare(`SELECT id, dims, vec FROM "${table}__vec"`).all()
+    ) as Array<{ id: string; dims: number; vec: Uint8Array }>;
+
+    const scored: SearchHit[] = [];
+    for (const row of rows) {
+      if (row.dims !== queryVector.length || !(row.vec instanceof Uint8Array)) continue;
+      const vec = decodeFloat32Vector(row.vec);
+      const sim = cosineSimilarity(queryVector, vec);
+      if (sim > minSimilarity) scored.push({ id: String(row.id), score: Number(sim.toFixed(8)) });
+    }
+    scored.sort((a, b) => b.score - a.score || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    return scored.slice(0, Math.max(0, Math.floor(limit)));
+  }
+
   /** Prune indexed documents whose key (`id` or `${tenant}\0${id}`) is absent from `keepKeys`. */
   async pruneOrphans(collection: string, keepKeys: ReadonlySet<string>, scope?: SearchScope): Promise<number> {
     if (!isIdentifier(collection)) return 0;
@@ -443,10 +598,13 @@ export class SqliteFtsIndex implements SearchIndex {
       return !keepKeys.has(composite) && !keepKeys.has(row.id);
     });
     if (!stale.length) return 0;
+    const hasVec = this.hasVectorTable(table);
+    const deleteVec = hasVec ? this.db.prepare(`DELETE FROM "${table}__vec" WHERE tenant = ? AND id = ?`) : undefined;
     this.transact(() => {
       for (const row of stale) {
         stmts.deleteRowid.run(row.rowid);
         stmts.deleteKey.run(row.tenant, row.id);
+        deleteVec?.run(row.tenant, row.id);
       }
     });
     return stale.length;
