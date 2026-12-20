@@ -41,7 +41,7 @@ const page = await manager.request('/api/records/lead');
 assert.ok(roundTrips(page) <= 3);
 ```
 
-`roundTrips` is Preview. Last, run `mistri check --deploy` to see how many connections the pools open against your database's limit, and keep the database in the same region as the container.
+See [Performance & benchmarks](/docs/benchmarks/) for live PostgreSQL 16, Jepsen chaos, SSR, and bundle measurements. Last, run `mistri check --deploy` to see how many connections the pools open against your database's limit, and keep the database in the same region as the container.
 
 ## What it measured
 

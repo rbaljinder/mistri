@@ -139,7 +139,7 @@ try {
       assert.deepEqual(errors, [], `Uncaught page error: ${route}`);
       checks++;
     }
-    assert.equal(lessons.length, 21, 'Every primary topic offers a guide and full article');
+    assert.equal(lessons.length, 26, 'Every primary topic offers a guide and full article');
     // Expiry at the desk releases a listing in the shop. A new hold flows back to the desk.
     await page.goto(origin + '/');
     const home = page.locator('#mistri-home');
@@ -208,6 +208,21 @@ try {
     await guide.locator('.mail input').nth(1).uncheck();
     await action.click();
     assert.match(await guide.locator('.response').innerText(), /2 eligible · 0 skipped/);
+    // New interactive tours: Sheet mode, Live sync field locks, and Multi-agent DAG.
+    await page.goto(origin + '/docs/lists/');
+    await action.click();
+    assert.match(await guide.locator('.sheet-summary').innerText(), /Sum \$60,000/);
+    await action.click();
+    assert.match(await guide.locator('.response').innerText(), /If-Match/);
+    await page.goto(origin + '/docs/live-sync/');
+    await action.click();
+    assert.equal(await guide.locator('.sync-status').innerText(), 'In review');
+    assert.match(await guide.locator('.response').innerText(), /untouched/);
+    await page.goto(origin + '/docs/agents/');
+    await action.click();
+    assert.match(await guide.locator('.response').innerText(), /Wave 1 completed/);
+    await action.click();
+    assert.match(await guide.locator('.response').innerText(), /dag\.checkpoint/);
     assert.deepEqual(errors, []);
     checks++;
 

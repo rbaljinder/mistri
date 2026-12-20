@@ -164,20 +164,6 @@ const lessons: Record<string, Lesson | undefined> = {
     accent: 'a fresh database.',
     text: 'Lintel copies its app into a temporary workspace and starts it with its jobs and row policy. Sign in as a resident, read their lease and check that a different household’s lease stays private.',
   },
-  'docs/lists': {
-    props: [
-      ['listView()', 'Declare a table, board, split, queue, calendar, tree or Gantt view over one resource.'],
-      ['editable', 'Enable inline cell editing and the virtualized Table | Sheet spreadsheet mode (SheetGrid).'],
-      ['tabs & filters', 'Slice work into counted tabs and facet filters backed by typed query strings.'],
-      ['board & split', 'Group cards into stage lanes or open the selected record beside the list.'],
-      ['totals & group', 'Sum columns across the active tab and fold rows under group headers.'],
-    ],
-    lead: 'Slice a table by tab, filter and presentation—or switch to Sheet mode for 10,000-row virtualized spreadsheet editing.',
-    heading: 'Filter, compare,',
-    accent: 'edit like a sheet.',
-    text: 'Every editable list offers a lazy-loaded `Table | Sheet` switcher with range selection, live Count / Sum / Avg totals, TSV/CSV copy-paste, drag-fill, undo/redo, field lock badges and optimistic `If-Match` saves.',
-    screen: true,
-  },
   'docs/mistri-ui': {
     props: [
       ['@mistriwork/ui', 'Standalone accessible primitives (`Button`, `Field`, `Modal`, `Drawer`, `Tabs`, `Popover`).'],
@@ -189,18 +175,6 @@ const lessons: Record<string, Lesson | undefined> = {
     heading: 'One design system,',
     accent: 'imported by slice.',
     text: 'Import `@mistriwork/mistri/views/kanban` or `/views/data-table` instead of the full `/views` barrel to avoid pulling unused views, and pick exact stylesheets from `@mistriwork/ui/styles/surfaces/*.css`.',
-  },
-  'docs/live-sync': {
-    props: [
-      ['live: true', 'Stream committed record changes to open lists, dashboards and record pages over SSE.'],
-      ['/api/live/presence', 'Track each collaborator’s `surface` and focused `activeField` across tabs and pods.'],
-      ['RecordFieldLock', 'Show soft field lock badges so teammates see who is actively editing a field.'],
-      ['mergeRemoteRecordUpdate', 'Apply non-conflicting remote saves silently without ever clobbering active typing.'],
-    ],
-    lead: 'Open views follow committed changes live, show active teammate field locks and merge remote updates without clobbering drafts.',
-    heading: 'Follow every change,',
-    accent: 'never clobber a draft.',
-    text: 'Turn on `live: true` and provision the change store. Untouched fields refresh quietly in place while dirty or focused fields stay intact behind a `RemoteMergeBanner`.',
   },
   'docs/assistant': {
     props: [
@@ -230,6 +204,54 @@ const lessons: Record<string, Lesson | undefined> = {
     heading: 'Every grant enforced,',
     accent: 'verified before deploy.',
     text: 'Run `mistri policy verify --app . --db <path|url> --fail-on-warn` in CI to introspect your real schema, test cross-tenant isolation and hidden-column redaction, and validate `authority.lock`.',
+  },
+  'docs/databases': {
+    props: [
+      ['PostgreSQL & SQLite', 'Built-in transactional engines with read replicas, PgBouncer support and full-text search.'],
+      ['MySQL & MSSQL', 'Optional peer adapters (`mysql2`, `mssql`) with catalog introspection and parameterized SQL.'],
+      ['DuckDB & ClickHouse', 'Optional analytical adapters (`@duckdb/node-api`, `@clickhouse/client`) for OLAP dashboards.'],
+      ['mistri data copy', 'Copy rows from SQLite to PostgreSQL in foreign-key topological order without manual scripts.'],
+    ],
+    lead: 'Connect PostgreSQL, MySQL, SQLite, DuckDB, Microsoft SQL Server or ClickHouse through one parameterized adapter layer.',
+    heading: 'Six engines,',
+    accent: 'one contract.',
+    text: 'Connections stay read-only until `"writable": true` is declared. Mix transactional PostgreSQL with read-only analytical ClickHouse or DuckDB sources inside one App.',
+  },
+  'docs/sharding': {
+    props: [
+      ['sources.*.sharding', 'Declare a PostgreSQL shard directory, sharding key and co-location table groups.'],
+      ['resources.*.placement', 'Pin each table as `sharded` (inside a group) or `global` so joins stay local.'],
+      ['mistri shard move-tenant', 'Migrate a live tenant between shards with verification and atomic directory cutover.'],
+      ['mistri tenant import --dir', 'Restore a SHA-256 checksummed tenant archive in foreign-key topological order.'],
+    ],
+    lead: 'Scale multi-tenant PostgreSQL horizontally across shards while keeping per-tenant transactions atomic and portable.',
+    heading: 'Scale out tenants,',
+    accent: 'keep ACID local.',
+    text: 'Co-locate tables that transact together in one shard group, verify cross-shard boundaries statically with `mistri check`, and rebalance tenants online with `mistri shard move-tenant`.',
+  },
+  'docs/data-integrity': {
+    props: [
+      ['Jepsen & Elle', 'Independent strict-serializability and list-append verification under injected crashes and network cuts.'],
+      ['0 HTTP 500s', 'Verified across 32 to 256 concurrent clients under SIGKILL, SIGSTOP and PostgreSQL restarts.'],
+      ['PgBouncer + Valkey', 'Tested continuously with PostgreSQL 16 primary, streaming replica, PgBouncer and Valkey.'],
+      ['Idempotency & journal', 'Every command write records an idempotency key and transaction journal in the same commit.'],
+    ],
+    lead: 'Data-integrity guarantees proven under continuous Jepsen chaos testing—not just unit tests.',
+    heading: 'Crash the process.',
+    accent: 'Keep the invariants.',
+    text: 'Mistri runs a continuous Jepsen & Elle verification suite against PostgreSQL 16, PgBouncer and Valkey—injecting SIGKILLs, SIGSTOP pauses and connection drops with zero consistency anomalies.',
+  },
+  'docs/benchmarks': {
+    props: [
+      ['API vs Next.js 16', '820.4 RPS vs 452.6 RPS (1.81×) with full Bearer + RBAC + OpenAPI vs bare Next.js route.'],
+      ['30s ISR vs Next.js 16', '1,992.6 RPS vs 1,116.1 RPS (1.79×) at 0.98 ms steady p50 and less than half the CPU.'],
+      ['Dynamic SSR', '150.4 RPS vs Next.js 16 force-dynamic 128.4 RPS (+17.1%) at 38% lower p95 latency.'],
+      ['roundTrips() & budgets', 'Enforce DB flight budgets (≤ 3 reads), bundle budgets, and --compare <url> directly in CI.'],
+    ],
+    lead: 'Head-to-head PostgreSQL 16 API and SSR/ISR benchmarks against Next.js 16, TanStack Start, Fastify 5 and Laravel Rust.',
+    heading: '1.8× faster than Next.js,',
+    accent: 'with full RBAC on.',
+    text: 'Every number comes from Mistri’s reproducible Chirper (`k6` + PG16) and Web Platform harnesses with full authorization, row policies and parameterized SQL enabled—never bare unauthenticated routes.',
   },
   'docs/build-and-deploy': {
     props: [

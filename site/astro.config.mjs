@@ -125,6 +125,7 @@ export default defineConfig({
             { label: 'Jobs & events', slug: 'docs/events-and-jobs' },
             { label: 'Live sync', slug: 'docs/live-sync' },
             { label: 'Assistant & agents', slug: 'docs/assistant' },
+            { label: 'Agents & ACP', slug: 'docs/agents' },
             { label: 'Integrations', slug: 'docs/integrations' },
           ],
         },
@@ -135,12 +136,16 @@ export default defineConfig({
             { label: 'Row access', slug: 'docs/row-access' },
             { label: 'Security & verify', slug: 'docs/security' },
             { label: 'App API', slug: 'docs/app-api' },
+            { label: 'Databases', slug: 'docs/databases' },
+            { label: 'Sharding', slug: 'docs/sharding' },
           ],
         },
         {
           label: 'Production',
           items: [
             { label: 'Testing', slug: 'docs/testing-apps' },
+            { label: 'Data integrity', slug: 'docs/data-integrity' },
+            { label: 'Benchmarks', slug: 'docs/benchmarks' },
             { label: 'Build & deploy', slug: 'docs/build-and-deploy' },
           ],
         },
@@ -182,7 +187,6 @@ export default defineConfig({
             { label: 'Actions', slug: 'docs/actions' },
             { label: 'Command forms and bulk', slug: 'docs/command-forms' },
             { label: 'Operational guarantees', slug: 'docs/operational-guarantees' },
-            { label: 'Data-integrity verification', slug: 'docs/data-integrity' },
             { label: 'Decisions', slug: 'docs/decisions' },
             { label: 'Tenant mail', slug: 'docs/tenant-mail' },
             { label: 'An API-only App', slug: 'docs/build-an-api' },
@@ -260,7 +264,6 @@ export default defineConfig({
           items: [
             { label: 'Self-host', slug: 'docs/self-host' },
             { label: 'Custom domains setup', slug: 'docs/custom-domains-setup' },
-            { label: 'Move from tablewalk 0.9', slug: 'docs/upgrade-from-0-9' },
             { label: 'Connections and services', slug: 'docs/services' },
             { label: 'Installable PWAs', slug: 'docs/pwa' },
             { label: 'Several Apps in one server', slug: 'docs/suites' },
@@ -301,6 +304,7 @@ export default defineConfig({
             { label: 'Glossary', slug: 'docs/glossary' },
             { label: 'Compatibility', slug: 'docs/compatibility' },
             { label: 'Status & roadmap', slug: 'docs/status' },
+            { label: 'Move from tablewalk 0.9', slug: 'docs/upgrade-from-0-9' },
             /* Generated from CHANGELOG.md as the site builds (src/pages/docs/changelog.astro), so it is a link, not a slug. */
             { label: 'Changelog', link: '/docs/changelog/' },
           ],
