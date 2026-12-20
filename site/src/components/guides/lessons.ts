@@ -8,6 +8,8 @@ interface Lesson {
   accent: string;
   text: string;
   screen?: boolean;
+  screens?: number;
+  video?: { src: string; poster?: string; caption?: string };
   props: [string, string][];
 }
 
@@ -219,15 +221,15 @@ const lessons: Record<string, Lesson | undefined> = {
   },
   'docs/sharding': {
     props: [
-      ['sources.*.sharding', 'Declare a PostgreSQL shard directory, sharding key and co-location table groups.'],
-      ['resources.*.placement', 'Pin each table as `sharded` (inside a group) or `global` so joins stay local.'],
-      ['mistri shard move-tenant', 'Migrate a live tenant between shards with verification and atomic directory cutover.'],
-      ['mistri tenant import --dir', 'Restore a SHA-256 checksummed tenant archive in foreign-key topological order.'],
+      ['sources.*.sharding', 'Declare virtual buckets and co-location groups (`strategy` and `keyType`) on a PostgreSQL source.'],
+      ['resources.*.placement', 'Pin each resource as `sharded`, `reference`, or `unsharded` with `scatter: "refuse"` protection.'],
+      ['mistri shard move', 'Migrate a live tenant between shards with row-count verification and atomic directory cutover.'],
+      ['mistri tenant import', 'Restore a SHA-256 checksummed tenant archive in foreign-key topological order.'],
     ],
     lead: 'Scale multi-tenant PostgreSQL horizontally across shards while keeping per-tenant transactions atomic and portable.',
     heading: 'Scale out tenants,',
     accent: 'keep ACID local.',
-    text: 'Co-locate tables that transact together in one shard group, verify cross-shard boundaries statically with `mistri check`, and rebalance tenants online with `mistri shard move-tenant`.',
+    text: 'Co-locate tables that transact together in one shard group, verify cross-shard boundaries statically with `mistri check`, and rebalance tenants online with `mistri shard move`.',
   },
   'docs/data-integrity': {
     props: [
@@ -276,7 +278,15 @@ const lessons: Record<string, Lesson | undefined> = {
     lead: 'Add ui.shell.layout and an opt-in workstation block to listView() for a 56px icon rail, 36px watchlist rows with sparklines and deltas, a 1-of-N stepper, AI field badges, and a collapsible context pane.',
     heading: 'Sixty lines of TypeScript,',
     accent: 'a three-pane workstation.',
-    text: 'Always system/light-first and lazy-loaded on demand. The same TypeScript file pairs the 3-pane workstation with editable `Table | Sheet` views, peer comparison matrices, dashboards, and `/$mcp` agent control.',
+    text: 'Always system/light-first and lazy-loaded on demand. The screenshots above show Meridian Research Desk rendered live in light mode, stepped dark mode, and companion `Table | Sheet` mode — all from one typed `app.ts` file.',
+    screen: true,
+    screens: 3,
+    video: {
+      src: '/assets/mistri-showcase.mp4',
+      poster: '/assets/mistri-showcase-poster.webp',
+      caption:
+        '60-second Code-to-App walkthrough: ~70 lines of TypeScript generating live Workstation, Compare Matrix, SheetGrid, Docs, Deck, and Inbox surfaces.',
+    },
   },
   'docs/layouts': {
     props: [
@@ -289,7 +299,15 @@ const lessons: Record<string, Lesson | undefined> = {
     lead: 'Combine a whole-app shell preset with lazy-loaded Docs, Inbox, Compare Matrix, and Live Deck views — with zero first-paint bloat for Apps that do not use them.',
     heading: 'One database,',
     accent: 'a complete workspace suite.',
-    text: 'Every shell and layout stays opt-in and system/light-first, sharing one responsive `PaneLayout` engine so teams can build collaborative docs, sheets, slides, and queues in a single typed file.',
+    text: 'Every shell and layout stays opt-in and system/light-first, sharing one responsive `PaneLayout` engine so teams can build collaborative docs, live sheets, executive decks, comparison matrices, and triage queues in a single typed file.',
+    screen: true,
+    screens: 4,
+    video: {
+      src: '/assets/mistri-showcase.mp4',
+      poster: '/assets/mistri-showcase-poster.webp',
+      caption:
+        '60-second Code-to-App walkthrough: watch one TypeScript schema power Workstation, Compare Matrix, SheetGrid, Docs, Live 16:9 Deck, and Keyboard-First Inbox.',
+    },
   },
 };
 

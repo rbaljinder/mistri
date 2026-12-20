@@ -300,6 +300,8 @@
       }
     },
     "ignoreBinaries": [
+      "ffmpeg",
+      "ffprobe",
       "mistri",
       "pg_dump"
     ],

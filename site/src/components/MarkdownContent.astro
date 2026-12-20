@@ -24,8 +24,11 @@ if (hasSidebar && !lesson) {
     .replace(/&amp;/g, '&').replace(/<\/?code>/g, '`').trim();
   if (intro && normalize(intro[1]!) === normalize(entry.data.description ?? '')) html = html.slice(intro[0].length);
 }
-const image = html.match(/<img\b[^>]*>/)?.[0];
+const images = [...html.matchAll(/<img\b[^>]*>/g)].map((match) => match[0]);
+const image = images[0];
 const screen = image && lesson && 'screen' in lesson && lesson.screen ? image : undefined;
+const maxScreens = lesson && 'screens' in lesson && typeof lesson.screens === 'number' ? lesson.screens : 1;
+const gallery = screen && maxScreens > 1 ? images.slice(1, maxScreens) : [];
 const heading = html.search(/<h[1-6]\b/);
 if (image && !lesson && (heading < 0 || html.indexOf(image) < heading)) {
   html = html.replace(image, image.replace(' loading="lazy"', ' loading="eager" fetchpriority="high"'));
@@ -49,7 +52,7 @@ if (image && !lesson && (heading < 0 || html.indexOf(image) < heading)) {
           <a class="original inline" href={source}>Source <Glyph name="External" /></a>
         )}
       </nav>
-      {lesson && <Guide screen={screen} />}
+      {lesson && <Guide screen={screen} gallery={gallery} />}
       <section class="reference">
         {lesson && <>
           <div class="articlehead"><h2 class="story">{tour?.name ?? 'Quick'} <em>reference</em></h2></div>

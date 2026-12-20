@@ -1,83 +1,195 @@
 ---
 title: Agents, ACP & Agent UI
-description: Build authority-aware server agents, orchestrate parallel multi-agent DAGs, host coding-agent sessions over ACP, and stream live runs into React.
-keywords: [agents, multi-agent, dag, acp, agent-ui, tools, evals, guardrails, cost guard, sse]
+description: Build authority-aware server agents, orchestrate parallel multi-agent DAGs with cost guards and SSE streaming, host coding-agent sessions over ACP, and embed live agent workbenches in React.
+keywords: [agents, multi-agent, dag, acp, agent-ui, tools, evals, guardrails, cost guard, sse, zero-pii, postgres]
 ---
 
-Build authority-aware server agents, orchestrate parallel multi-agent DAGs, host coding-agent sessions over ACP, and stream live runs into React.
+Mistri ships three composable packages for programmatic agent engineering—each usable standalone in any Node/React service or integrated directly into a Mistri App:
 
-```ts title="agents/triage.ts"
-import { runMultiAgentDag, formatAgentDagSseEvent } from '@mistriwork/mistri/agents';
+| Package / Entry | Role | Key primitives |
+| --- | --- | --- |
+| `@mistriwork/mistri/agents` | Server-only agent harness | `defineAgent`, `defineTool`, `defineSkill`, `defineBlock`, `runAgentTurn`, `resumeAgentTurn`, `createDurableAgentWorkflow`, `runMultiAgentDag`, `validateAndLayerDag`, `createPermissionBroker`, `verifyFactsSubset`, `verifyVerbatimQuotes`, `createZeroPiiRouter`, `defineAgentEval`, `runAgentEval`, `createPostgresAgentSessionStore` |
+| `@mistriwork/acp` | ACP v1 client & host runtime | `@mistriwork/acp/client`, `createMistriAcpAgentSession`, isolated git worktree sandboxes, slash commands, and stdio MCP tool bridges |
+| `@mistriwork/agent-ui` | Standalone React workbench UI | `<AgentIde>`, `<AgentComposer>`, `<AgentDagView>`, `useAgentDagStream`, `<BudgetMeter>`, `<ToolTimeline>`, `<FileTree>`, `<ContextPicker>`, and `@mistriwork/agent-ui/pierre` diff/tree adapters (`@scope`-isolated CSS) |
 
-const result = await runMultiAgentDag({
-  runId: 'triage-42',
-  maxParallelReadOnly: 4,
-  nodes: [
-    { id: 'schema', title: 'Inspect schema', mode: 'readonly', run: async () => ({ summary: '6 tables read', tokensIn: 420, tokensOut: 90 }) },
-    { id: 'logs', title: 'Scan recent errors', mode: 'readonly', run: async () => ({ summary: '2 spikes found', tokensIn: 380, tokensOut: 110 }) },
-    { id: 'patch', title: 'Propose fix', mode: 'writer', dependsOn: ['schema', 'logs'], run: async ({ upstream }) => ({ summary: 'Patch ready', output: upstream, tokensIn: 610, tokensOut: 240 }) },
-  ],
-  onEvent: (ev) => response.write(formatAgentDagSseEvent(ev)),
-});
-```
+> `@mistriwork/mistri/agents` is strictly server-only. Never import it into browser bundles or client components.
 
-Mistri ships three composable packages for programmatic agent engineering—each working standalone or inside a Mistri App:
+## 1. Authority-aware tools, permission broker & guardrails
 
-| Package / Entry | Purpose |
-| --- | --- |
-| `@mistriwork/mistri/agents` | Server-only agent harness: `defineAgent`, `defineTool`, `defineSkill`, `defineBlock`, `runAgentTurn`, `createDurableAgentWorkflow`, `runMultiAgentDag`, `validateAndLayerDag`, `createPermissionBroker`, `defineAgentEval`, `runAgentEval`, guardrails, and `createPostgresAgentSessionStore`. |
-| `@mistriwork/acp` | ACP v1 client and host runtime (`@mistriwork/acp/client`, coding-agent presets, isolated git worktree sandboxes, and stdio MCP bridges). |
-| `@mistriwork/agent-ui` | Standalone React workbench primitives (`<AgentIde>`, `<AgentComposer>`, `<AgentDagView>`, `useAgentDagStream`, `<BudgetMeter>`, `<ToolTimeline>`, and `@mistriwork/agent-ui/pierre` diff/tree viewers) with `@scope`-isolated styles. |
-
-## Programmable server harness
-
-Define typed tools with explicit authority levels, compose reusable skills and blocks, and run turns with durable checkpoints:
+Every tool declares an explicit `authority` (`'read'`, `'write'`, or `'external'`) and typed input schema. Combine `createPermissionBroker` for human-in-the-loop approvals, `createZeroPiiRouter` to keep sensitive prompts on private endpoints, and `verifyFactsSubset` / `verifyVerbatimQuotes` to verify grounded responses before they leave the server:
 
 ```ts title="agents/support.ts"
-import { defineAgent, defineTool, runAgentTurn, createPermissionBroker } from '@mistriwork/mistri/agents';
+import {
+  anthropicModel,
+  createPermissionBroker,
+  createZeroPiiRouter,
+  defineAgent,
+  defineTool,
+  openaiModel,
+  runAgentTurn,
+  verifyFactsSubset,
+  withModelFallback,
+} from '@mistriwork/mistri/agents';
 
 const lookupTicket = defineTool({
   name: 'lookup_ticket',
-  description: 'Read a ticket within the caller’s authority.',
+  description: 'Read a customer ticket within the caller’s authority.',
   authority: 'read',
   input: { id: { type: 'string', required: true } },
   async run({ input }) {
-    return { ok: true, output: { id: input.id, status: 'open' } };
+    return {
+      ok: true,
+      output: { id: input.id, status: 'open', plan: 'enterprise', renewalDate: '2027-03-01' },
+    };
+  },
+});
+
+const issueCredit = defineTool({
+  name: 'issue_credit',
+  description: 'Apply a billing credit (requires human approval).',
+  authority: 'write',
+  input: {
+    ticketId: { type: 'string', required: true },
+    amountUsd: { type: 'number', required: true },
+  },
+  async run({ input }) {
+    return { ok: true, output: { credited: input.amountUsd, ticketId: input.ticketId } };
   },
 });
 
 export const supportAgent = defineAgent({
   id: 'support-triage',
-  instructions: 'Diagnose customer tickets using verified records only.',
-  tools: [lookupTicket],
+  instructions: 'Diagnose tickets strictly from verified tool output. Never invent dates or dollar figures.',
+  tools: [lookupTicket, issueCredit],
   limits: { maxSteps: 8, maxTokens: 40_000 },
 });
+
+const broker = createPermissionBroker({
+  mode: 'ask',
+  allowReadOnly: true,
+});
+
+const model = withModelFallback([
+  { name: 'primary', model: anthropicModel({ model: 'claude-sonnet-4-6' }) },
+  { name: 'backup', model: openaiModel({ model: 'gpt-5' }) },
+]);
+
+export const zeroPii = createZeroPiiRouter({
+  routes: [
+    { name: 'private-vpc', piiAllowed: true, model: openaiModel({ baseUrl: process.env.PRIVATE_LLM_URL }) },
+    { name: 'cloud-default', piiAllowed: false, model },
+  ],
+});
+
+export async function handleSupportPrompt(prompt: string, ticketId: string) {
+  const turn = await runAgentTurn({
+    agent: supportAgent,
+    model: zeroPii.select({ containsPii: /\b\d{3}-\d{2}-\d{4}\b/.test(prompt) }).model,
+    prompt,
+    permissionBroker: broker,
+    principal: { id: 'usr_1', roles: ['support'] },
+  });
+
+  // Verify every factual claim is grounded in tool outputs before replying
+  const check = verifyFactsSubset({
+    claimText: turn.text,
+    evidence: { ticketId, plan: 'enterprise', renewalDate: '2027-03-01' },
+  });
+  return { turn, grounded: check.ok };
+}
 ```
 
-- **Permission broker & guardrails:** Gate mutating tools through `createPermissionBroker`, verify factual grounding with `verifyFactsSubset` and `verifyVerbatimQuotes`, and keep PII off third-party providers with `createZeroPiiRouter`.
-- **Multi-provider routing & usage tracking:** Register or fall back across `anthropicModel`, `openaiModel`, `googleModel`, `geminiModel`, and `openaiCompatibleModel` with `withModelFallback`, and track USD spend via `createAiUsageTracker`.
-- **Durable PostgreSQL session store:** Persist checkpoints and resume paused tool approvals across restarts with `createPostgresAgentSessionStore` and `provisionPostgresAgentStore`.
-- **Automated evals:** Author regression suites with `defineAgentEval`, execute them with `runAgentEval` (or `mistri test --evals`), and gate prompt changes with `checkPromptDiffGate`.
+### Provider routing, durable sessions & cost tracking
 
-## Multi-agent DAG orchestration
+- **Built-in provider adapters:** `anthropicModel`, `openaiModel`, `googleModel`, `geminiModel`, `openaiCompatibleModel`, `registerAssistantProvider`, and `scriptedModel` (for deterministic offline unit tests).
+- **Durable PostgreSQL checkpoints:** Provision session tables once with `provisionPostgresAgentStore(db)`, then pass `createPostgresAgentSessionStore(db)` so long-running turns and paused approval prompts survive server restarts and resume cleanly with `resumeAgentTurn`.
+- **USD spend & token accounting:** Wrap model calls with `createAiUsageTracker` / `withAiUsageTracking` to record per-model input, output, and cached token spend in real time.
 
-`validateAndLayerDag` checks for duplicate IDs, unknown dependencies, and cycles, then groups nodes into topological waves. `runMultiAgentDag` executes each wave with deterministic concurrency guarantees:
+## 2. Parallel multi-agent DAG orchestration
 
-- **`readonly` nodes** (researchers, analyzers, retrievers) run concurrently up to `maxParallelReadOnly` (1–16).
-- **`writer` nodes** serialize strictly one at a time, invoking `onCheckpoint(node, output)` after each completed writer so partial progress is durable.
-- **Cost guard attribution:** Pass an `AssistantCostGuard` to roll up every node's token and USD spend and hard-stop the DAG with a `dag.budget_exceeded` event before overspending.
-- **Standard SSE framing:** `formatAgentDagSseEvent` formats `dag.node_update`, `dag.checkpoint`, `dag.budget_exceeded`, and `dag.complete` events for `text/event-stream` responses.
+`validateAndLayerDag` statically verifies your graph (catching duplicate IDs, unknown dependencies, and cycles) and computes topological execution waves. `runMultiAgentDag` executes each wave with deterministic concurrency guarantees:
 
-## Streaming live DAGs in React
+- **`readonly` nodes** (researchers, schema inspectors, log scanners, retrievers) run in parallel up to `maxParallelReadOnly` (`1`–`16`).
+- **`writer` nodes** (patchers, command runners, publishers) execute strictly one at a time, invoking `onCheckpoint(node, output)` after each writer completes so partial progress is durable.
+- **Budget hard-stops:** Attach an `AssistantCostGuard` (or token/USD ceiling) to roll up every node's spend and abort cleanly with a `dag.budget_exceeded` event before overspending.
 
-Connect `<AgentDagView>` from `@mistriwork/agent-ui/agent-dag` directly to your server's SSE endpoint with `useAgentDagStream`:
+```ts title="agents/incident-dag.ts"
+import {
+  formatAgentDagSseEvent,
+  runMultiAgentDag,
+  validateAndLayerDag,
+  type MultiAgentDagNodeDefinition,
+} from '@mistriwork/mistri/agents';
+
+const nodes: MultiAgentDagNodeDefinition[] = [
+  {
+    id: 'schema',
+    title: 'Inspect live schema',
+    mode: 'readonly',
+    run: async () => ({ summary: '14 tables verified', output: { tables: 14 }, tokensIn: 420, tokensOut: 90 }),
+  },
+  {
+    id: 'logs',
+    title: 'Scan recent error spikes',
+    mode: 'readonly',
+    run: async () => ({ summary: '2 timeout spikes on /api/invoices', output: { spikes: 2 }, tokensIn: 380, tokensOut: 110 }),
+  },
+  {
+    id: 'patch',
+    title: 'Draft index migration & fix',
+    mode: 'writer',
+    dependsOn: ['schema', 'logs'],
+    run: async ({ upstream }) => ({
+      summary: 'Proposed composite index on invoice(tenant_id, due_on)',
+      output: { upstream, migration: 'V12__invoice_due_idx.sql' },
+      tokensIn: 610,
+      tokensOut: 240,
+    }),
+  },
+];
+
+// Validate topology at startup or before opening the SSE stream
+export const waves = validateAndLayerDag(nodes);
+
+export async function streamIncidentDag(runId: string, writeChunk: (sse: string) => void) {
+  return runMultiAgentDag({
+    runId,
+    maxParallelReadOnly: 4,
+    nodes,
+    onCheckpoint: async (node, result) => {
+      await saveCheckpoint(runId, node.id, result.output);
+    },
+    onEvent: (ev) => {
+      writeChunk(formatAgentDagSseEvent(ev));
+    },
+  });
+}
+```
+
+### Standard DAG SSE events
+
+| Event | When emitted | Payload highlights |
+| --- | --- | --- |
+| `dag.node_update` | Node transitions `pending → running → completed / failed` | `nodeId`, `status`, `mode`, `summary`, `tokensIn`, `tokensOut`, `costUsd` |
+| `dag.checkpoint` | After each `writer` node finishes | `nodeId`, durable checkpoint confirmation |
+| `dag.budget_exceeded` | Before launching a node that would exceed budget | Cumulative tokens, USD spend, budget limit |
+| `dag.complete` | All waves finished or halted | Final node snapshots, total tokens, total USD cost |
+
+## 3. Live React DAG & Agent IDE workbench (`@mistriwork/agent-ui`)
+
+Stream any server DAG endpoint directly into `<AgentDagView>` with `useAgentDagStream`, or assemble a full coding-agent workbench with `<AgentIde>`, `<AgentComposer>`, `<BudgetMeter>`, and `@pierre/diffs`:
 
 ```tsx title="RunPanel.tsx"
 import '@mistriwork/agent-ui/style.css';
 import { AgentDagView, useAgentDagStream } from '@mistriwork/agent-ui/agent-dag';
 
 export function RunPanel({ runId }: { runId: string }) {
-  const { state, connected } = useAgentDagStream({ url: `/api/runs/${runId}/stream` });
+  const { state, connected, error } = useAgentDagStream({
+    url: `/api/runs/${runId}/stream`,
+  });
+
+  if (error) return <p role="alert">Stream disconnected: {error}</p>;
+
   return (
     <AgentDagView
       nodes={state.nodes}
@@ -89,14 +201,61 @@ export function RunPanel({ runId }: { runId: string }) {
 }
 ```
 
-For full coding-agent workbenches, `@mistriwork/agent-ui` also ships `<AgentIde>`, `<AgentComposer>`, `<FileTree>`, `<ContextPicker>`, `<BudgetMeter>`, and optional `@pierre/diffs` / `@pierre/trees` adapters via `@mistriwork/agent-ui/pierre`.
+Every component in `@mistriwork/agent-ui` wraps its stylesheet in CSS `@scope`, so dropping `<AgentDagView>` or `<AgentIde>` into an existing Tailwind, CSS Modules, or Mistri App never leaks global styles. Optional `@pierre/diffs` and `@pierre/trees` integrations live under `@mistriwork/agent-ui/pierre`.
 
-## ACP host & coding-agent sessions
+## 4. ACP host & isolated coding-agent sessions
 
-Use `@mistriwork/acp` (or `mistri acp`) to host Agent Client Protocol v1 sessions with isolated worktree sandboxes, slash commands, and scoped MCP tool bridges (`createMistriAcpAgentSession`).
+Run Mistri as an **Agent Client Protocol (ACP v1)** host over stdio or embed `createMistriAcpAgentSession` inside your own server. Sessions run inside isolated git worktrees with optional PostgreSQL persistence and scoped MCP tool bridges:
+
+```sh title="Terminal"
+# Run Mistri as an ACP v1 stdio agent backed by a durable PostgreSQL session store
+npx @mistriwork/mistri acp \
+  --app . \
+  --config mistri.json \
+  --session-store-url "$DATABASE_URL"
+```
+
+## 5. Automated agent evals & CI regression gates
+
+Treat prompt and tool changes like code: author deterministic eval suites with `defineAgentEval`, run them against `scriptedModel` or live models in CI (`mistri test --evals`), and block regressions automatically with `compareEvalSummaries` and `checkPromptDiffGate`:
+
+```ts title="agents/support.eval.ts"
+import { defineAgentEval, runAgentEval, scriptedModel } from '@mistriwork/mistri/agents';
+import { supportAgent } from './support.js';
+
+export const supportSuite = defineAgentEval({
+  name: 'support-triage-core',
+  agent: supportAgent,
+  cases: [
+    {
+      id: 'reads-before-credit',
+      prompt: 'Check ticket t-404 and summarize its renewal date.',
+      expect: {
+        mustCallTools: ['lookup_ticket'],
+        forbidTools: ['issue_credit'],
+        includes: ['2027-03-01'],
+      },
+    },
+  ],
+});
+
+// Run programmatically or via `npx @mistriwork/mistri test --evals`
+export const report = await runAgentEval(supportSuite, {
+  model: scriptedModel([
+    { toolCalls: [{ name: 'lookup_ticket', input: { id: 't-404' } }] },
+    { text: 'Ticket t-404 is on the enterprise plan and renews on 2027-03-01.' },
+  ]),
+});
+```
+
+## Common mistakes
+
+- **Importing `@mistriwork/mistri/agents` in client code:** Keep agent definitions, provider keys, and DAG runners in server modules; send only SSE events (`formatAgentDagSseEvent`) to `@mistriwork/agent-ui`.
+- **Marking mutating DAG nodes as `readonly`:** `readonly` nodes run concurrently; any node that writes to PostgreSQL, git, or an external API must set `mode: 'writer'` so Mistri serializes writes and triggers `onCheckpoint`.
+- **Skipping `validateAndLayerDag` before streaming:** Always validate node topology up front so invalid dependency graphs return HTTP `400` immediately rather than failing mid-stream.
 
 ## Related
 
 - [Add an assistant](/docs/assistant/): drop-in App assistant panel, record helper, and `/assistant` page.
-- [Build with an agent](/docs/build-with-an-agent/): teach coding agents your App's schema and checks.
+- [Build with an agent](/docs/build-with-an-agent/): teach coding agents your App's schema, check codes, and MCP observer tools.
 - [Status & roadmap](/docs/status/): every stable entry point across `@mistriwork/mistri/agents`, `@mistriwork/acp`, and `@mistriwork/agent-ui`.
