@@ -216,7 +216,7 @@ function renderStudioHtml(appName: string): string {
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width,initial-scale=1" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
 <title>Mistri Studio — ${safeName}</title>
 <style>
   :root { color-scheme: dark light; --bg: #0f1115; --card: #171a21; --line: #282d38; --ink: #e8ecf4; --muted: #9aa3b2; --accent: #5b8cff; }
