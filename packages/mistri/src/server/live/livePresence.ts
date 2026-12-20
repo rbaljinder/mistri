@@ -15,16 +15,30 @@ import type { AppDef } from '../../shared/appModel.js';
 import { liveSyncOn } from './liveBinding.js';
 
 type PresenceMode = 'viewing' | 'editing';
+type PresenceSurface = 'record' | 'board';
 
-/** Stored presence entry for one tab viewing or editing a record. */
+/** Stored presence entry for one tab viewing or editing a record or board card. */
 interface PresenceEntry {
   readonly accountId: string;
   readonly tabId: string;
   readonly displayName: string;
   readonly initials: string;
   readonly mode: PresenceMode;
+  /** Optional column/field currently focused for editing (soft field lock indicator). */
+  readonly activeField?: string;
+  /** Optional UI surface (`record` form or `board` card). */
+  readonly surface?: PresenceSurface;
   readonly updatedAt: number;
   readonly expiresAt: number;
+}
+
+/** Active soft field lock reported to collaborators editing the same record. */
+interface PresenceFieldLock {
+  readonly field: string;
+  readonly accountId: string;
+  readonly displayName: string;
+  readonly initials: string;
+  readonly updatedAt: number;
 }
 
 /** Input passed to `heartbeat(...)`. */
@@ -39,6 +53,8 @@ interface PresenceHeartbeatInput {
   readonly displayName: string;
   readonly initials?: string;
   readonly mode: PresenceMode;
+  readonly activeField?: string | null;
+  readonly surface?: PresenceSurface;
 }
 
 /** Input passed to `leave(...)`. Omitting `table`/`recordKey` leaves all records in `(appId, scopeKey)` for that identity. */
@@ -86,6 +102,8 @@ export interface LivePresenceRegistry {
   heartbeat(entry: PresenceHeartbeatInput): PresenceEntry;
   leave(input: PresenceLeaveInput): number;
   viewersFor(query: PresenceQuery): PresenceEntry[];
+  /** Active per-field soft locks held by collaborators currently editing fields on this record. */
+  fieldLocksFor(query: PresenceQuery): readonly PresenceFieldLock[];
   subscribe(listener: PresenceListener): () => void;
   prune(): number;
   close(): void;
@@ -199,6 +217,8 @@ function dedupeAndSort(entries: Iterable<PresenceEntry>, now: number, excludeAcc
     const preferIncoming =
       (entry.mode === 'editing' && existing.mode !== 'editing') || (entry.mode === existing.mode && entry.updatedAt >= existing.updatedAt);
     const chosen = preferIncoming ? entry : existing;
+    const activeField = chosen.activeField ?? (preferIncoming ? existing.activeField : entry.activeField);
+    const surface = chosen.surface ?? (preferIncoming ? existing.surface : entry.surface);
     byAccount.set(
       entry.accountId,
       Object.freeze({
@@ -207,6 +227,8 @@ function dedupeAndSort(entries: Iterable<PresenceEntry>, now: number, excludeAcc
         displayName: chosen.displayName,
         initials: chosen.initials,
         mode,
+        ...(activeField ? { activeField } : {}),
+        ...(surface ? { surface } : {}),
         updatedAt: Math.max(existing.updatedAt, entry.updatedAt),
         expiresAt: Math.max(existing.expiresAt, entry.expiresAt),
       }),
@@ -300,6 +322,11 @@ export function createLivePresenceRegistry(options: LivePresenceRegistryOptions 
       const displayName = input.displayName.trim() || 'Member';
       const initials = input.initials?.trim() || presenceInitials(displayName);
       const mode: PresenceMode = input.mode === 'editing' ? 'editing' : 'viewing';
+      const activeField =
+        typeof input.activeField === 'string' && /^[A-Za-z_][A-Za-z0-9_.-]{0,127}$/.test(input.activeField.trim())
+          ? input.activeField.trim()
+          : undefined;
+      const surface: PresenceSurface | undefined = input.surface === 'board' || input.surface === 'record' ? input.surface : undefined;
       const updatedAt = now();
       const expiresAt = updatedAt + ttlMs;
       const stored: PresenceEntry = Object.freeze({
@@ -308,6 +335,8 @@ export function createLivePresenceRegistry(options: LivePresenceRegistryOptions 
         displayName,
         initials,
         mode,
+        ...(activeField ? { activeField } : {}),
+        ...(surface ? { surface } : {}),
         updatedAt,
         expiresAt,
       });
@@ -404,6 +433,28 @@ export function createLivePresenceRegistry(options: LivePresenceRegistryOptions 
       pruneBucket(id, bucket, currentTime);
       stopTimerIfEmpty();
       return dedupeAndSort(bucket.entries.values(), currentTime, query.excludeAccountId, query.excludeTabId);
+    },
+
+    fieldLocksFor(query: PresenceQuery): readonly PresenceFieldLock[] {
+      const viewers = registry.viewersFor(query);
+      const byField = new Map<string, PresenceFieldLock>();
+      for (const viewer of viewers) {
+        if (viewer.mode !== 'editing' || !viewer.activeField) continue;
+        const existing = byField.get(viewer.activeField);
+        if (!existing || viewer.updatedAt > existing.updatedAt) {
+          byField.set(
+            viewer.activeField,
+            Object.freeze({
+              field: viewer.activeField,
+              accountId: viewer.accountId,
+              displayName: viewer.displayName,
+              initials: viewer.initials,
+              updatedAt: viewer.updatedAt,
+            }),
+          );
+        }
+      }
+      return Object.freeze([...byField.values()].sort((a, b) => a.field.localeCompare(b.field)));
     },
 
     subscribe(listener: PresenceListener): () => void {

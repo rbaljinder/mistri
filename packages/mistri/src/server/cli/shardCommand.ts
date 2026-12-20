@@ -559,9 +559,10 @@ export async function runShardCommand(
     return argv.length ? 0 : 2;
   }
 
-  const subcommand = argv[0]!;
+  const rawSubcommand = argv[0]!;
+  const subcommand = rawSubcommand === 'move-tenant' ? 'move' : rawSubcommand;
   if (subcommand !== 'provision' && subcommand !== 'status' && subcommand !== 'rebalance-plan' && subcommand !== 'move') {
-    return fail(`"${subcommand}" is not a shard command.\n${SHARD_USAGE}`, 2);
+    return fail(`"${rawSubcommand}" is not a shard command.\n${SHARD_USAGE}`, 2);
   }
 
   const flags = new Map<string, string>();
@@ -573,7 +574,7 @@ export async function runShardCommand(
       : subcommand === 'rebalance-plan'
         ? ['--url', '--target-shard']
         : subcommand === 'move'
-          ? ['--url', '--tenant', '--to', '--batch-size', '--config', '--from-url', '--to-url', '--tenant-column']
+          ? ['--url', '--tenant', '--from', '--to', '--batch-size', '--config', '--from-url', '--to-url', '--tenant-column']
           : ['--url'],
   );
 
@@ -603,20 +604,27 @@ export async function runShardCommand(
       i++;
       continue;
     }
-    return fail(`unknown option "${arg}" for "mistri shard ${subcommand}".\n${SHARD_USAGE}`, 2);
+    return fail(`unknown option "${arg}" for "mistri shard ${rawSubcommand}".\n${SHARD_USAGE}`, 2);
   }
 
   if (subcommand === 'move') {
     const tenantId = flags.get('--tenant');
+    const fromShardId = flags.get('--from');
     const targetShardId = flags.get('--to');
     if (!tenantId) {
-      return fail(`--tenant <id> is required for "mistri shard move".\n${SHARD_USAGE}`, 2);
+      return fail(`--tenant <id> is required for "mistri shard ${rawSubcommand}".\n${SHARD_USAGE}`, 2);
+    }
+    if (fromShardId !== undefined && !isShardId(fromShardId)) {
+      return fail(`invalid --from shard id "${fromShardId}".`, 2);
     }
     if (!targetShardId) {
-      return fail(`--to <shard> is required for "mistri shard move".\n${SHARD_USAGE}`, 2);
+      return fail(`--to <shard> is required for "mistri shard ${rawSubcommand}".\n${SHARD_USAGE}`, 2);
     }
     if (!isShardId(targetShardId)) {
       return fail(`invalid --to shard id "${targetShardId}".`, 2);
+    }
+    if (fromShardId && fromShardId === targetShardId) {
+      return fail(`--from and --to must name different shards (both were "${fromShardId}").`, 2);
     }
 
     let batchSize = 500;
@@ -687,6 +695,9 @@ export async function runShardCommand(
     try {
       directory = await openDirectory(url ?? 'postgres://injected@localhost/directory');
       const placement = await directory.getTenant(tenantId);
+      if (fromShardId && (!placement || placement.shardId !== fromShardId)) {
+        return fail(`tenant "${tenantId}" is currently placed on "${placement?.shardId ?? 'none'}", not --from "${fromShardId}".`, 1);
+      }
       if (placement && fromUrl) shardUrls.set(placement.shardId, fromUrl);
       if (toUrl) shardUrls.set(targetShardId, toUrl);
 
