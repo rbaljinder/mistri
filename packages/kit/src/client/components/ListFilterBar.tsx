@@ -140,14 +140,19 @@ export function ListFilterBar(props: ListFilterBarProps) {
   useEffect(() => {
     const row = mark.current?.closest<HTMLElement>('.applist-controls');
     if (phone || !row || typeof ResizeObserver === 'undefined') return undefined;
+    const actions = row.querySelector<HTMLElement>('.applist-actions');
     width.current = row.clientWidth;
+    let actionsWidth = actions?.offsetWidth ?? 0;
     const observer = new ResizeObserver(() => {
-      if (row.clientWidth === width.current) return;
+      const nextActionsWidth = actions?.offsetWidth ?? 0;
+      if (row.clientWidth === width.current && nextActionsWidth === actionsWidth) return;
       width.current = row.clientWidth;
+      actionsWidth = nextActionsWidth;
       setFolded(0);
       remeasure((n) => n + 1);
     });
     observer.observe(row);
+    if (actions) observer.observe(actions);
     /* A look's face arriving after the first measure widens the words in a row whose own width never changed: the
        fold was judged on the fallback's metrics, and the row scrolled 10px on a desk wherever the face was late. */
     const fonts = typeof document === 'undefined' ? undefined : document.fonts;

@@ -660,6 +660,14 @@
     font: 500 var(--text-md) var(--sans);
     color: var(--ink-muted);
   }
+  /* Underline tabs are words to choose between, not column heads: keep them in sentence case even where a look's label
+     role sets tracked capitals (as Storefront does). */
+  :root[data-look-tabs='underline'][data-type-label~='upper'] :is(.tab, :where(body.app-mode) .page-tab) {
+    font-family: var(--sans);
+    font-size: var(--text-md);
+    text-transform: none;
+    letter-spacing: 0;
+  }
   @media (hover: hover) {
     :root[data-look-tabs='underline'] :is(.tab, :where(body.app-mode) .page-tab):hover {
       background: transparent;

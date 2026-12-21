@@ -462,6 +462,13 @@
     flex: 0 1 15rem;
     min-width: 8.5rem;
   }
+  /* On a portrait tablet whose idle filters have all folded into "+ Filter", let the remaining controls wrap rather
+     than overflow horizontally when an inline mode switch (Table | Sheet) joins the bar. */
+  @media (max-width: 900px) {
+    .applist-controls[data-filters-spent] .applist-fields {
+      flex-wrap: wrap;
+    }
+  }
   /* On a phone the tabs take a row of their own under the search and Filters: sharing the one row, the first tab's
    count was cut off and the next out of sight. The strip clips to its padding box (it folds, below),
    so a pixel of padding keeps an underlined look's mark (bottom: -1px, lumenLook.css) in it. */
@@ -749,10 +756,10 @@
     dl.page-properties.page-classic > .page-field-wide > dt {
       text-align: start;
       font-size: var(--text-xs);
-      font-weight: 500;
-      letter-spacing: 0;
-      text-transform: none;
-      color: var(--ink-muted);
+      font-weight: var(--part-field-label-weight, 500);
+      letter-spacing: var(--part-field-label-tracking, 0);
+      text-transform: var(--part-field-label-transform, none);
+      color: var(--part-field-label-ink, var(--ink-muted));
     }
     dl.page-properties.page-classic > .page-field > dd,
     dl.page-properties.page-classic > .page-field-wide > dd {

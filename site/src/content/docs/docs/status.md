@@ -79,7 +79,7 @@ stable.
 
 | Feature | Status |
 | --- | --- |
-| The ten built-in looks: Workshop (the default, set in Barlow), Lumen (set in Inter), Mono, Ledger (figures in IBM Plex Mono), Atelier (titles in the machine's book serif), Graphite, Gallery, Parlor (set in Onest and Gabarito), Signal (Geist Mono over Inter on a dot-matrix field) and Porcelain (light Porcelain / dark Obsidian); `defineTheme`, `ui.theme` and `customThemes`; the fourteen palettes every look offers; the theme validator in `mistri check` | Stable |
+| The eleven built-in looks: Workshop (the default, set in Barlow), Lumen (set in Inter), Mono, Ledger (figures in IBM Plex Mono), Atelier (titles in the machine's book serif), Graphite, Gallery, Parlor (set in Onest and Gabarito), Signal (Geist Mono over Inter on a dot-matrix field), Porcelain (light Porcelain / dark Obsidian) and Storefront (Newsreader editorial serif over crisp white and warm ivory); `defineTheme`, `ui.theme` and `customThemes`; the fourteen palettes every look offers; the theme validator in `mistri check` | Stable |
 | Tenant branding (`branding`, `brandingForm()`, the `branding` store) | Stable |
 
 ### Access, commands and data
@@ -197,7 +197,7 @@ entry points above:
   "version": "1.0.0",
   "type": "module",
   "exports": { ".": "./src/index.ts" },
-  "peerDependencies": { "@mistriwork/mistri": "^1.22.1" }
+  "peerDependencies": { "@mistriwork/mistri": "^1.22.2" }
 }
 ```
 

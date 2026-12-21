@@ -1873,7 +1873,7 @@ test('display rules take a meter, an avatar and a second line, and refuse their 
   refused({ subtitle: 'account.name' }, /"subtitle" that is not one of the resource's own columns/);
   refused(
     { sparkline: true },
-    /It takes: format, currency, minor, whole, round, unit, unitPosition, tone, bar, avatar, icons, values, subtitle/,
+    /It takes: format, currency, minor, whole, round, compact, unit, unitPosition, tone, bar, avatar, icons, values, subtitle/,
   );
 });
 
