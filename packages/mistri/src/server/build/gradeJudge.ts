@@ -120,6 +120,14 @@ export const GRADE_CODES = {
     severity: 'warning',
     fix: "a record's name keeps to two lines on a phone: a shorter recordLabel (the name, not every part of it), the rest as header facts",
   },
+  'duplicate-heading': {
+    severity: 'warning',
+    fix: 'show each page title once: remove the repeated heading or set headingHidden when the chrome already names the room',
+  },
+  'raw-large-figure': {
+    severity: 'warning',
+    fix: "format multi-million money figures compactly (display: { col: { format: 'money', compact: true } } or metric figure: 'compact') with exact values on hover",
+  },
 } as const satisfies Record<string, { severity: Severity; fix: string }>;
 export type GradeCode = keyof typeof GRADE_CODES;
 
@@ -405,6 +413,10 @@ export function judge(
   for (const group of probe.figures) {
     const why = mixedFormats(group.values, { column: group.column ?? true });
     if (why) found.push(judged('mixed-format', `${group.where} says its figures two ways: ${why}`));
+    if (window.width === 1280 && !window.dark) {
+      const rawLarge = group.values.find((v) => /^\s*[+-]?[$€£¥]\s*\d{2,3}(?:,\d{3}){2,}(?:\.\d+)?\s*$/.test(v));
+      if (rawLarge) found.push(judged('raw-large-figure', `${group.where} prints raw multi-million money "${rawLarge}"`));
+    }
   }
   for (const axis of probe.axes) {
     const why = roundTicks(axis.ticks);
@@ -412,6 +424,9 @@ export function judge(
   }
   if (probe.title && probe.title.lines > 2 && window.width === 390 && !window.dark)
     found.push(judged('header-wrap', `the record's name "${probe.title.text}" takes ${probe.title.lines} lines`));
+  if (probe.duplicateHeadings?.length && window.width === 1280 && !window.dark) {
+    found.push(judged('duplicate-heading', `the heading "${probe.duplicateHeadings[0]}" appears more than once on screen`));
+  }
   return found;
 }
 

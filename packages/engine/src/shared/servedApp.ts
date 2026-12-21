@@ -310,6 +310,8 @@ export interface AppDisplayRule {
   whole?: true;
   /** For "money": round to whole major units ("$679" for 679.17), for estimated figures like monthly payments. */
   round?: true;
+  /** For "money" or "number": format large values (100K+) in compact notation ("$48.2B", "1.4M") while keeping the exact figure in the tooltip. */
+  compact?: true;
   /** With "number", "money" or no format on a numeric column: the unit said after (or before with `unitPosition: 'prefix'`) the figure — "mi", "kg", "/mo", "+", "-". At most 12 characters. */
   unit?: string;
   /** Where `unit` is placed relative to the figure: `'suffix'` (default, e.g. `120 ms`) or `'prefix'` (e.g. `+148`, `-24`). */
@@ -529,7 +531,8 @@ export interface AppShell {
   new?: AppShellNew[];
   /** Whole-app shell layout preset: 'default' (classic sidebar/topbar), 'rail' (slim icon rail),
       'focus' (minimal top bar + full-bleed viewport), 'workstation' (rail + 3-pane dense desk),
-      'docs' (collapsible page tree + collaborative editor + right drawer), or 'inbox' (rail + triage stream). */
+      'docs' (collapsible page tree + collaborative editor + right drawer), 'inbox' (rail + triage stream),
+      or 'storefront' (top-bar editorial commerce shell for SRP catalog grids and PDP split detail pages). */
   layout?: AppShellLayout;
 }
 
@@ -554,7 +557,7 @@ export const PLACEMENTS = ['side', 'top'] as const;
 /** Where a side-placed App's bar stands (`ui.shell.header`). */
 export const SHELL_HEADERS = ['bar', 'sidebar'] as const;
 /** Whole-app shell layout presets (`ui.shell.layout`). Strictly opt-in; `'default'` preserves classic sidebar/topbar chrome. */
-export const SHELL_LAYOUTS = ['default', 'rail', 'focus', 'workstation', 'docs', 'inbox'] as const;
+export const SHELL_LAYOUTS = ['default', 'rail', 'focus', 'workstation', 'docs', 'inbox', 'storefront'] as const;
 export type AppShellLayout = (typeof SHELL_LAYOUTS)[number];
 
 /** An entry as served: the view it opens, the command that view runs when it is a form, or the page path, and its words. */

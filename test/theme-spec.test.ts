@@ -223,6 +223,32 @@ const WORN: Record<string, Record<string, string>> = {
     required: 'optional-word',
     formStep: 'ruled',
   },
+  storefront: {
+    nav: 'quiet',
+    bar: 'airy',
+    tabs: 'underline',
+    windows: 'tint',
+    stat: 'divided',
+    section: 'card',
+    fields: 'card',
+    table: 'hairline',
+    status: 'pill',
+    board: 'strip',
+    chart: 'line',
+    buttons: 'raised',
+    links: 'plain',
+    rules: 'hairline',
+    avatar: 'round',
+    workflow: 'markers',
+    banner: 'plain',
+    steps: 'strip',
+    lanes: 'plain',
+    header: 'plain',
+    pane: 'inset',
+    filters: 'quiet',
+    required: 'optional-word',
+    formStep: 'ruled',
+  },
 };
 const SHAPE: Record<string, { elevation: string; title?: string }> = {
   workshop: { elevation: 'flat', title: '28px' },
@@ -235,6 +261,7 @@ const SHAPE: Record<string, { elevation: string; title?: string }> = {
   parlor: { elevation: 'soft', title: '34px' },
   signal: { elevation: 'hairline', title: '34px' },
   porcelain: { elevation: 'hairline', title: '28px' },
+  storefront: { elevation: 'flat', title: '34px' },
 };
 
 const spec = (extra: Record<string, unknown> = {}) => ({
@@ -704,6 +731,7 @@ test('a theme stands things apart at a rhythm: tight, house or airy, worn as one
     ledger: 'tight',
     atelier: 'airy',
     gallery: 'airy',
+    storefront: 'airy',
   };
   for (const preset of THEME_PRESETS)
     assert.equal(recipeAttributes(preset).attributes['data-look-rhythm'], worn[preset.id] ?? 'house', preset.id);

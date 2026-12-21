@@ -27,7 +27,8 @@
           "gallery",
           "parlor",
           "signal",
-          "porcelain"
+          "porcelain",
+          "storefront"
         ]
       }
     },
@@ -49,7 +50,8 @@
             "gallery",
             "parlor",
             "signal",
-            "porcelain"
+            "porcelain",
+            "storefront"
           ],
           "description": "A built-in look."
         },

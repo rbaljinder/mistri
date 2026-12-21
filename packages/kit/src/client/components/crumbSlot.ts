@@ -18,9 +18,11 @@ interface CrumbSlots {
   controls: HTMLElement | null;
   /* Not the bar's either: the end of a list page's own heading row, drawn where no bar is (AppList). */
   head: HTMLElement | null;
+  /* Inline action slot inside AppList's filter/action toolbar row, so TableView's Table|Sheet switch shares one row. */
+  listActions: HTMLElement | null;
 }
 
-let slots: CrumbSlots = { note: null, tools: null, controls: null, head: null };
+let slots: CrumbSlots = { note: null, tools: null, controls: null, head: null, listActions: null };
 const listeners = new Set<() => void>();
 
 function set(kind: keyof CrumbSlots, element: HTMLElement | null) {
@@ -34,6 +36,7 @@ export const crumbNoteRef = (element: HTMLElement | null) => set('note', element
 export const crumbToolsRef = (element: HTMLElement | null) => set('tools', element);
 export const listControlsRef = (element: HTMLElement | null) => set('controls', element);
 export const listHeadRef = (element: HTMLElement | null) => set('head', element);
+export const listActionsRef = (element: HTMLElement | null) => set('listActions', element);
 
 /** Where the page's own list puts its verbs: the bar's end, or its heading row's when no bar is drawn. */
 export const verbsAt = (at: CrumbSlots): HTMLElement | null => at.tools ?? at.head;

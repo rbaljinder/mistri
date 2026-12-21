@@ -47,7 +47,16 @@ export function registerAskInPalette(): void {
   registered = true;
   addPaletteSource('places', () =>
     askers.size && (activeApp() as { assistant?: unknown } | null)?.assistant
-      ? [{ kind: 'action', label: say('ask'), search: `${say('ask')} ${say('askDetail')}`, detail: say('askDetail'), run: askAssistant }]
+      ? [
+          {
+            kind: 'action',
+            label: say('ask'),
+            search: `${say('ask')} ${say('askDetail')}`,
+            detail: say('askDetail'),
+            icon: 'sparkle',
+            run: askAssistant,
+          },
+        ]
       : [],
   );
 }

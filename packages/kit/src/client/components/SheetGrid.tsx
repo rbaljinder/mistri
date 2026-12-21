@@ -133,6 +133,16 @@ function columnHeaderIcon(col: GridColumnSpec, isFrozen: boolean): ComponentProp
   return 'list';
 }
 
+function colLetter(index: number): string {
+  let n = index;
+  let out = '';
+  do {
+    out = String.fromCharCode(65 + (n % 26)) + out;
+    n = Math.floor(n / 26) - 1;
+  } while (n >= 0);
+  return out;
+}
+
 interface SheetRowProps {
   readonly rowIndex: number;
   readonly row: GridRowRecord;
@@ -150,7 +160,7 @@ interface SheetRowProps {
   readonly pendingRow: Readonly<Record<string, unknown>> | undefined;
   readonly rowErrors: ReadonlyMap<string, string> | undefined;
   readonly onEditDraftChange: (value: string) => void;
-  readonly onCommitEdit: (moveDir?: 'down' | 'right' | 'left') => void;
+  readonly onCommitEdit: (moveDir?: 'down' | 'right' | 'left', explicitValue?: string) => void;
   readonly onCancelEdit: () => void;
   readonly onCellPointerDown: (row: number, col: number, shift: boolean) => void;
   readonly onCellPointerEnter: (row: number, col: number) => void;
@@ -283,29 +293,57 @@ const SheetRow = memo(function SheetRow({
             onDoubleClick={() => onCellDoubleClick(rowIndex, colIndex)}
           >
             {isEditing ? (
-              <input
-                className="sheet-grid-input"
-                autoFocus
-                value={editDraft}
-                aria-label={col.name}
-                onChange={(e) => onEditDraftChange(e.target.value)}
-                onBlur={() => onCommitEdit()}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    onCommitEdit('down');
-                  } else if (e.key === 'Tab') {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    onCommitEdit(e.shiftKey ? 'left' : 'right');
-                  } else if (e.key === 'Escape') {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    onCancelEdit();
-                  }
-                }}
-              />
+              col.allowed?.length ? (
+                <select
+                  className="sheet-grid-input sheet-grid-select"
+                  autoFocus
+                  value={editDraft}
+                  aria-label={col.name}
+                  onChange={(e) => {
+                    const nextVal = e.target.value;
+                    onEditDraftChange(nextVal);
+                    onCommitEdit(undefined, nextVal);
+                  }}
+                  onBlur={() => onCommitEdit()}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onCancelEdit();
+                    }
+                  }}
+                >
+                  {col.allowed.map((opt) => (
+                    <option key={String(opt)} value={String(opt)}>
+                      {String(opt).replace(/_/g, ' ')}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  className="sheet-grid-input"
+                  autoFocus
+                  value={editDraft}
+                  aria-label={col.name}
+                  onChange={(e) => onEditDraftChange(e.target.value)}
+                  onBlur={() => onCommitEdit()}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onCommitEdit('down');
+                    } else if (e.key === 'Tab') {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onCommitEdit(e.shiftKey ? 'left' : 'right');
+                    } else if (e.key === 'Escape') {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onCancelEdit();
+                    }
+                  }}
+                />
+              )
             ) : (
               <>
                 {(() => {
@@ -518,11 +556,13 @@ export function SheetGrid({ table, rows, columns, editableColumns, labels, onCom
     [colSpecs, effectiveRows],
   );
 
+  const [fxDraft, setFxDraft] = useState<string | null>(null);
+
   const commitInlineEdit = useCallback(
-    (moveDir?: 'down' | 'right' | 'left') => {
+    (moveDir?: 'down' | 'right' | 'left', explicitValue?: string) => {
       if (!editingCoord) return;
       const { row, col } = editingCoord;
-      applyMatrixAt({ row, col }, [[editDraft]]);
+      applyMatrixAt({ row, col }, [[explicitValue !== undefined ? explicitValue : editDraft]]);
       setEditingCoord(null);
       if (moveDir === 'down') {
         const nextRow = Math.min(gridRows.length - 1, row + 1);
@@ -837,6 +877,79 @@ export function SheetGrid({ table, rows, columns, editableColumns, labels, onCom
           ))}
         </div>
       )}
+
+      {(() => {
+        const activeCol = colSpecs[range.focus.col];
+        const activeRow = effectiveRows[range.focus.row];
+        if (!activeCol || !activeRow) return null;
+        const activeLabel = labels?.[activeCol.name] ?? columnLabel(table, activeCol.name) ?? activeCol.name;
+        const rawVal = activeRow.values[activeCol.name];
+        const activeRawText = rawVal === null || rawVal === undefined ? '' : String(rawVal);
+        const displayFx = fxDraft !== null ? fxDraft : activeRawText;
+        const cellAddress = `${colLetter(range.focus.col)}${range.focus.row + 1}`;
+        return (
+          <div className="sheet-grid-fx" role="group" aria-label={say('fxBarLabel')}>
+            <span className="sheet-grid-fx-ref">
+              <span>{cellAddress}</span>
+              <span className="sheet-grid-fx-col">· {activeLabel}</span>
+            </span>
+            <span className="sheet-grid-fx-glyph" aria-hidden="true">
+              {activeCol.writable ? say('fxSymbol') : <Icon name="lock" size={12} />}
+            </span>
+            {activeCol.writable && activeCol.allowed?.length ? (
+              <select
+                className="sheet-grid-fx-input sheet-grid-select"
+                aria-label={say('fxInputLabel', { column: activeLabel })}
+                value={activeRawText}
+                onChange={(e) => {
+                  applyMatrixAt(range.focus, [[e.target.value]]);
+                }}
+              >
+                {activeCol.allowed.map((opt) => (
+                  <option key={String(opt)} value={String(opt)}>
+                    {String(opt).replace(/_/g, ' ')}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                className="sheet-grid-fx-input"
+                aria-label={say('fxInputLabel', { column: activeLabel })}
+                title={!activeCol.writable ? say('fxReadOnly') : undefined}
+                readOnly={!activeCol.writable}
+                value={displayFx}
+                onFocus={() => {
+                  if (activeCol.writable) setFxDraft(activeRawText);
+                }}
+                onChange={(e) => {
+                  if (activeCol.writable) setFxDraft(e.target.value);
+                }}
+                onBlur={() => {
+                  if (fxDraft !== null && fxDraft !== activeRawText && activeCol.writable) {
+                    applyMatrixAt(range.focus, [[fxDraft]]);
+                  }
+                  setFxDraft(null);
+                }}
+                onKeyDown={(e) => {
+                  e.stopPropagation();
+                  if (e.key === 'Enter' && activeCol.writable) {
+                    e.preventDefault();
+                    if (fxDraft !== null && fxDraft !== activeRawText) {
+                      applyMatrixAt(range.focus, [[fxDraft]]);
+                    }
+                    setFxDraft(null);
+                    rootRef.current?.focus();
+                  } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    setFxDraft(null);
+                    rootRef.current?.focus();
+                  }
+                }}
+              />
+            )}
+          </div>
+        );
+      })()}
 
       <div ref={scrollRef} className="sheet-grid-viewport" style={{ maxHeight: `${height}px` }}>
         <div className="sheet-grid-header" role="row" aria-rowindex={1} style={{ width: `${totalWidth}px` }}>

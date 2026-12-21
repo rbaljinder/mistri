@@ -24,7 +24,7 @@ import { commandsForMode } from './menuScope.js';
    a word registered at boot is said in the language the reader has by then
    (a visitor's arrives with the App's payload, after the shell registers). */
 /** @typedef {string | (() => string)} Said */
-/** @type {Array<{label: Said, onSelect: () => void, checked?: () => boolean, available?: () => boolean, detail?: Said, group?: string, kind?: string, category?: Said, scope?: import('./menuScope.js').MenuScope}>} */
+/** @type {Array<{label: Said, onSelect: () => void, checked?: () => boolean, available?: () => boolean, detail?: Said, group?: string, kind?: string, icon?: string, category?: Said, scope?: import('./menuScope.js').MenuScope}>} */
 const items = [];
 /** @type {import('./menuScope.js').MenuMode} */
 let mode = 'workbench';

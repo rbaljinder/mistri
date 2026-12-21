@@ -171,6 +171,7 @@ type RangeKey = '1w' | '1m' | '3m' | '1y';
 function TrendAreaChart({ series, fieldName }: { series: readonly number[]; fieldName?: string }) {
   const gradId = useId();
   const [range, setRange] = useState<RangeKey>('1y');
+  const [hoverIndex, setHoverIndex] = useState<number | null>(null);
   if (series.length < 2) return null;
 
   const sliced =
@@ -203,12 +204,14 @@ function TrendAreaChart({ series, fieldName }: { series: readonly number[]; fiel
   const coords = sliced.map((val, idx) => {
     const x = padLeft + (idx / (sliced.length - 1)) * plotW;
     const y = padTop + plotH - ((val - min) / span) * plotH;
-    return { x, y };
+    return { x, y, val };
   });
 
   const linePath = smoothSplinePath(coords);
   const lastPt = coords[coords.length - 1]!;
   const firstPt = coords[0]!;
+  const activeIdx = hoverIndex !== null && hoverIndex < coords.length ? hoverIndex : null;
+  const activePt = activeIdx !== null ? coords[activeIdx]! : lastPt;
   const baseY = height - padBottom + 6;
   const areaPath = `${linePath} L${lastPt.x.toFixed(1)},${baseY.toFixed(1)} L${firstPt.x.toFixed(1)},${baseY.toFixed(1)} Z`;
 
@@ -219,6 +222,14 @@ function TrendAreaChart({ series, fieldName }: { series: readonly number[]; fiel
     { key: '1y', label: say('range1y') },
   ];
 
+  const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (!rect.width) return;
+    const svgX = ((e.clientX - rect.left) / rect.width) * width;
+    const ratio = Math.max(0, Math.min(1, (svgX - padLeft) / plotW));
+    setHoverIndex(Math.round(ratio * (coords.length - 1)));
+  };
+
   return (
     <section className="ws-chart-card" data-tone={tone}>
       <div className="ws-chart-head">
@@ -228,6 +239,11 @@ function TrendAreaChart({ series, fieldName }: { series: readonly number[]; fiel
             {netPct >= 0 ? '↗' : '↘'} {netPct >= 0 ? '+' : ''}
             {netPct.toFixed(1)}%
           </span>
+          {activeIdx !== null && (
+            <span className="ws-chart-scrub-pill" aria-live="polite">
+              {formatHeroMetric(activePt.val, fieldName, false)}
+            </span>
+          )}
         </div>
         <div className="ws-chart-ranges" role="group" aria-label={say('rangeGroup')}>
           {ranges.map((item) => (
@@ -237,14 +253,24 @@ function TrendAreaChart({ series, fieldName }: { series: readonly number[]; fiel
               variant="ghost"
               aria-pressed={range === item.key}
               className="ws-range-btn"
-              onClick={() => setRange(item.key)}
+              onClick={() => {
+                setRange(item.key);
+                setHoverIndex(null);
+              }}
             >
               {item.label}
             </Button>
           ))}
         </div>
       </div>
-      <svg className="ws-chart-svg" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={say('trendHeading')}>
+      <svg
+        className="ws-chart-svg"
+        viewBox={`0 0 ${width} ${height}`}
+        role="img"
+        aria-label={say('trendHeading')}
+        onPointerMove={handlePointerMove}
+        onPointerLeave={() => setHoverIndex(null)}
+      >
         <defs>
           <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor="currentColor" stopOpacity="0.20" />
@@ -266,8 +292,9 @@ function TrendAreaChart({ series, fieldName }: { series: readonly number[]; fiel
         </text>
         <path d={areaPath} fill={`url(#${gradId})`} />
         <path d={linePath} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-        <circle cx={lastPt.x} cy={lastPt.y} r="7" fill="currentColor" opacity="0.16" />
-        <circle cx={lastPt.x} cy={lastPt.y} r="3.5" fill="currentColor" />
+        {activeIdx !== null && <line x1={activePt.x} y1={padTop} x2={activePt.x} y2={height - padBottom} className="ws-chart-crosshair" />}
+        <circle cx={activePt.x} cy={activePt.y} r="7" fill="currentColor" opacity="0.18" />
+        <circle cx={activePt.x} cy={activePt.y} r="3.5" fill="currentColor" />
       </svg>
     </section>
   );

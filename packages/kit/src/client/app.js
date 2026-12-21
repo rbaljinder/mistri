@@ -352,6 +352,7 @@ function applyBrand() {
       label: () => say('preferences'),
       category: () => say('preferences.title'),
       detail: () => say('appearanceAndListSettings'),
+      icon: 'sliders',
       /* In an App the preferences are a section of its settings page (the App framework's SettingsRoom.tsx), which
          has an address and room for the profile beside them. Where there is no such room, the Workbench and the
          database browser, they stay the dialog; and for a signed-out visitor too, who has no settings to keep and
@@ -1050,6 +1051,7 @@ export async function boot(me, landingAt, installed) {
     category: () => say('preferences.title'),
     checked: () => effectiveTheme() === 'dark',
     detail: () => themeLabel(),
+    icon: 'sun',
     onSelect: () => {
       toggleTheme();
       render();

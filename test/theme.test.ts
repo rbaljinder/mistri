@@ -350,11 +350,11 @@ test('contrast warnings also check colors inherited from a new theme base', () =
 test('the four built-in looks read as a sans interface with AA accents, and every one is an inheritable base', () => {
   assert.deepEqual(
     THEME_PRESETS.map((preset) => preset.id),
-    ['workshop', 'lumen', 'mono', 'ledger', 'atelier', 'graphite', 'gallery', 'parlor', 'signal', 'porcelain'],
+    ['workshop', 'lumen', 'mono', 'ledger', 'atelier', 'graphite', 'gallery', 'parlor', 'signal', 'porcelain', 'storefront'],
   );
   assert.deepEqual(
     [...THEME_BASES],
-    ['workshop', 'lumen', 'mono', 'ledger', 'atelier', 'graphite', 'gallery', 'parlor', 'signal', 'porcelain'],
+    ['workshop', 'lumen', 'mono', 'ledger', 'atelier', 'graphite', 'gallery', 'parlor', 'signal', 'porcelain', 'storefront'],
   );
   assert.equal(parseAppConfig({ name: 'Unchanged default', ...HOME }, 'app').ui.theme, undefined);
   for (const preset of THEME_PRESETS) {
@@ -388,7 +388,7 @@ test('the four built-in looks read as a sans interface with AA accents, and ever
   assert.equal(inherited.light.accent, authored.light.accent);
   assert.throws(
     () => parseThemes([{ ...sample(), base: 'unknown-look' as never }], 'app'),
-    /base must be one of workshop, lumen, mono, ledger, atelier, graphite, gallery, parlor, signal, porcelain/,
+    /base must be one of workshop, lumen, mono, ledger, atelier, graphite, gallery, parlor, signal, porcelain, storefront/,
   );
 });
 

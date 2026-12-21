@@ -22,6 +22,7 @@ Write `ui.theme` with the look and a palette, an accent or a theme with `brand`:
 | Warm hospitality, memberships, booking or editorial workspace: warm stone ground, peach sidebar, navy ink, Gabarito headings and generous rounded cards | `preset: 'parlor'` | `mistri docs looks` |
 | Technical telemetry, observability or Swiss-precision console: dot-matrix field, Geist Mono headings and figures over Inter, inverted-ink primary buttons | `preset: 'signal'` | `mistri docs looks` |
 | Quiet neo-minimalist workspace (light Porcelain / dark Obsidian): alabaster sidebar, mineral-indigo cobalt accent, unboxed divided KPI strips, hairline tables | `preset: 'porcelain'` | `mistri docs looks` |
+| Architectural editorial commerce (SRP catalogs & PDP detail pages): white & warm alabaster surfaces, crisp 2px hairlines, Newsreader serif titles & prices over optical Inter, monochrome obsidian CTA | `preset: 'storefront'` | `mistri docs looks` |
 | A brand or a reading product with its own grounds and inks | a `defineTheme` in `theme.ts`, `extends` a built-in | `mistri docs themes` |
 | A tenant App whose tenants want their own logo and accent | `branding` plus a `brandingForm()` section | `mistri docs themes` |
 

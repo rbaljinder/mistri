@@ -660,6 +660,14 @@
     font: 500 var(--text-md) var(--sans);
     color: var(--ink-muted);
   }
+  /* Underline tabs are words to choose between, not column heads: keep them in sentence case even where a look's label
+     role sets tracked capitals (as Storefront does). */
+  :root[data-look-tabs='underline'][data-type-label~='upper'] :is(.tab, :where(body.app-mode) .page-tab) {
+    font-family: var(--sans);
+    font-size: var(--text-md);
+    text-transform: none;
+    letter-spacing: 0;
+  }
   @media (hover: hover) {
     :root[data-look-tabs='underline'] :is(.tab, :where(body.app-mode) .page-tab):hover {
       background: transparent;
@@ -1376,7 +1384,7 @@
   :root[data-look-fields='card'][data-type-label~='face'] :is(.page-field > dt, .page-card-fact > dt) {
     font-family: var(--type-label-font);
   }
-  :root[data-look-fields='card'][data-type-label~='upper'] :is(.page-field > dt, .page-card-fact > dt) {
+  :root[data-look-fields='card'][data-type-label~='upper'] :is(.page-field:not(.page-classic > .page-field) > dt, .page-card-fact > dt) {
     font-size: var(--type-label-size, var(--text-xs));
     font-weight: var(--type-label-weight, 500);
     text-transform: uppercase;
@@ -1672,28 +1680,28 @@
     border: 0;
   }
   :root[data-look-stat='divided'] .dash-strip .home-cards {
-    gap: 0;
+    gap: var(--space-4);
     margin-top: var(--space-3);
-    border: 1px solid var(--line);
-    border-radius: var(--radius-lg);
-    background: var(--surface);
+    border: 0;
+    border-radius: 0;
+    background: transparent;
   }
   :root[data-look-stat='divided'] .dash-strip .home-card,
   :root[data-look-stat='divided'] .dash-strip .home-card:nth-child(n) {
     gap: var(--space-2h);
     padding: var(--space-5) var(--field-gap) var(--space-5);
-    background: none;
-    border: 0;
-    border-inline-start: 1px solid var(--line);
-    border-radius: 0;
-    box-shadow: none;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-card, none);
   }
   :root[data-look-stat='divided'] .dash-strip .home-card:first-child {
-    border-inline-start: 0;
+    border-inline-start: 1px solid var(--line);
   }
   @media (hover: hover) {
     :root[data-look-stat='divided'] .dash-strip .home-card:hover {
-      background: none;
+      background: color-mix(in srgb, var(--nav-ground, var(--raised)) 55%, var(--surface));
+      border-color: var(--line-strong);
     }
     :root[data-look-stat='divided'] .dash-strip .home-card:hover .home-card-value {
       color: var(--link);
@@ -1811,28 +1819,13 @@
     stroke-width: 1.5px;
   }
   @media (max-width: 700px) {
-    /* Two figures a row on a phone (structure.css): the hairline divides the pair and rules each row. */
+    :root[data-look-stat='divided'] .dash-strip .home-cards {
+      gap: var(--space-3);
+    }
     :root[data-look-stat='divided'] .dash-strip .home-card,
     :root[data-look-stat='divided'] .dash-strip .home-card:nth-child(n) {
       padding: var(--space-4) var(--space-4h) var(--space-4h);
-    }
-    :root[data-look-stat='divided'] .dash-strip .home-card:nth-child(odd) {
-      border-inline-start: 0;
-    }
-    :root[data-look-stat='divided'] .dash-strip .home-card:nth-child(n + 3) {
-      border-top: 1px solid var(--line);
-    }
-    /* An odd count gives the first figure the whole first row (structure.css), so the pairs after it start on the
-       even cards: by odd and even alone, Compass's "Won" stood behind a hairline on its own left edge and "New
-       leads" beside it had none. */
-    :root[data-look-stat='divided'] .dash-strip .home-cards:has(> .home-card:first-child:nth-last-child(odd)) > .home-card:nth-child(n) {
-      border-inline-start: 1px solid var(--line);
-    }
-    :root[data-look-stat='divided'] .dash-strip .home-cards:has(> .home-card:first-child:nth-last-child(odd)) > .home-card:is(:first-child, :nth-child(even)) {
-      border-inline-start: 0;
-    }
-    :root[data-look-stat='divided'] .dash-strip .home-cards:has(> .home-card:first-child:nth-last-child(odd)) > .home-card:nth-child(n + 2) {
-      border-top: 1px solid var(--line);
+      border: 1px solid var(--line);
     }
     :root[data-look-stat='divided'] .home-card-value {
       font-size: calc(var(--text-xl) * 1.2);

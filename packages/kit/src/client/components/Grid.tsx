@@ -449,7 +449,9 @@ export function Grid({
           const cell = cells[index];
           if (!name || !cell) return;
           const box = getComputedStyle(cell);
-          pads[name] = Math.min(24, Math.ceil((parseFloat(box.paddingLeft) || 0) + (parseFloat(box.paddingRight) || 0)) + 1);
+          const isNum = cell.classList.contains('num') || cell.classList.contains('align-right');
+          const cap = isNum ? 44 : 24;
+          pads[name] = Math.min(cap, Math.ceil((parseFloat(box.paddingLeft) || 0) + (parseFloat(box.paddingRight) || 0)) + (isNum ? 4 : 1));
         });
         setCellPads((was) => (sameRecord(was, pads) ? was : pads));
         /* The widest chip of the sampled rows, not the first row's: a look may draw a neutral state as a bare word

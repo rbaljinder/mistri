@@ -908,6 +908,180 @@ const CORE_THEME_PRESETS: readonly ThemeDefinition[] = [
     "density": "compact",
     "rhythm": "airy",
     "base": "atelier"
+  },
+  {
+    "id": "graphite",
+    "label": "Graphite",
+    "light": p("#f1f3f5 #ffffff #eceef1 #e1e4e8 #9aa1ab #78808c #0f1216 #474e58 #5c646f #0b6f86 #e3f5f8 #0b6f86 #3c90a4 2 #16714a #8a5700 #bb2a2a #664ca0 #0f1216 #e6e9ee #a3abb7 #232830 #79d6e6 #1c222b #ffffff #0e8fb0 #9a6cf7 #0e9a6c #d97706 #e0428a #2557e0 #a3510b #94a3b8 #e1e4e8 #e1e4e8 1px 1 #0f1216 #ffffff"),
+    "dark": p("#0b0d10 #111418 #191d23 #232830 #4a525e #727b88 #eef1f5 #aab2be #8c95a2 #4cc6db #0f3540 #79d6e6 #2a8a9c 2 #5fcf98 #e2b04e #ff8a80 #8ab4ff #07090b #e6e9ee #a3abb7 #1c2128 #79d6e6 #171c23 #ffffff #0c8ab0 #9a78ec #12a678 #c88317 #e0559b #3559e6 #d26b3b #6b7694 #232830 #232830 1px 1 #eef1f5 #0b0d10"),
+    "palettes": [
+      {
+        "id": "crimson",
+        "label": "Crimson",
+        "light": p("9 #b42318 #fdecea #b42318 #d9534a 5 #2459b8 4 #ffaca5 2 #d63a32 #0e8fb0 #9a6cf7 #0e9a6c #d97706 #e0428a #2557e0"),
+        "dark": p("9 #ff8f85 #3d1715 #ffaca5 #e06158 10 #ffaca5 2 #e5534b #1597b9 1 #9a78ec #c88317 #e0559b #3559e6")
+      },
+      {
+        "id": "safety",
+        "label": "Safety orange",
+        "light": p("9 #b33d0b #fdeee4 #b33d0b #d4612a 5 #2459b8 4 #ffb88f 2 #e8691f #0e8fb0 #9a6cf7 #0e9a6c #2557e0 #e0428a"),
+        "dark": p("9 #ff9d66 #3b2112 #ffb88f #d8743a 10 #ffb88f 2 #f07a32 #1597b9 1 #9a78ec #c88317 #e0559b #3559e6")
+      },
+      {
+        "id": "amber",
+        "label": "Amber",
+        "light": p("9 #875a00 #fbf2dc #875a00 #b57a33 5 #2459b8 4 #fbcf86 2 #d97706 #0e8fb0 #9a6cf7 #0e9a6c #2557e0 #e0428a"),
+        "dark": p("9 #f4b24a #3a2a10 #fbcf86 #b07d2d 10 #fbcf86 2 #c88317 #1597b9 1 #9a78ec")
+      },
+      {
+        "id": "moss",
+        "label": "Moss",
+        "light": p("9 #436e10 #eef4e2 #436e10 #638f2a 5 #2459b8 4 #bfe28f 2 #6b9e1f #0e8fb0 #9a6cf7"),
+        "dark": p("9 #a6d468 #232f15 #bfe28f #7aa743 10 #bfe28f 2 #8cbf45 #1597b9 #c88317 #9a78ec")
+      },
+      {
+        "id": "fern",
+        "label": "Fern",
+        "light": p("9 #445941 #def2db #445941 #6e8a6a 5 #2459b8 4 #cadfc6 2 #5b7457 #0e8fb0 #9a6cf7"),
+        "dark": p("9 #aec5ab #1a2818 #cadfc6 #90aa8d 10 #cadfc6 2 #7fa17c #1597b9 #c88317 #9a78ec")
+      },
+      {
+        "id": "emerald",
+        "label": "Emerald",
+        "light": p("9 #08734f #e4f6ed #08734f #36966f 5 #2459b8 4 #7ee6bd 2 #0e9a6c #0e8fb0 #9a6cf7"),
+        "dark": p("9 #4ad6a0 #0f3529 #7ee6bd #279771 10 #7ee6bd 2 #12a678 #1597b9 #c88317 #9a78ec")
+      },
+      {
+        "id": "teal",
+        "label": "Teal",
+        "light": p(""),
+        "dark": p("")
+      },
+      {
+        "id": "sky",
+        "label": "Sky",
+        "light": p("9 #286492 #e8f4fe #286492 #3f84ba 10 #b5ddff 2 #4c93c9"),
+        "dark": p("9 #8ec4f1 #01263f #b5ddff #6ba8d9 5 #b9a5f7 4 #b5ddff 2 #6ba8d9")
+      },
+      {
+        "id": "cobalt",
+        "label": "Cobalt",
+        "light": p("9 #2d4fd6 #eef1fd #2d4fd6 #6880e0 5 #186a7a 4 #91a8ff 2 #2557e0 #0e8fb0 #9a6cf7 #0e9a6c #d97706 #e0428a"),
+        "dark": p("9 #8aa1ff #1d2547 #91a8ff #5a73d6 5 #44c7e3 4 #91a8ff 2 #4369f0 #1597b9 1 #9a78ec #c88317 #e0559b")
+      },
+      {
+        "id": "violet",
+        "label": "Violet",
+        "light": p("9 #6534d8 #f1ecff #6534d8 #8a6ee6 5 #006f8c 4 #bea8ff 2 #9a6cf7 #0e8fb0"),
+        "dark": p("9 #ad91ff #2a2154 #bea8ff #7c63cf 5 #44c7e3 4 #bea8ff 2 #9a78ec #12a678 #1597b9")
+      },
+      {
+        "id": "plum",
+        "label": "Plum",
+        "light": p("9 #8a1f8f #f8eaf8 #8a1f8f #b65bbb 5 #2459b8 4 #edaef2 2 #b847c0 #0e9a6c #0e8fb0"),
+        "dark": p("9 #e28cea #3a1840 #edaef2 #b366bb 10 #edaef2 2 #d062d8 #12a678 #1597b9 1 #9a78ec")
+      },
+      {
+        "id": "rose",
+        "label": "Rose",
+        "light": p("9 #b4185a #fdebf2 #b4185a #d0608f 5 #2459b8 4 #f9a6cf 2 #e0428a #0e8fb0 #9a6cf7 #0e9a6c #d97706"),
+        "dark": p("9 #f57ab9 #3e1631 #f9a6cf #bd5a8f 10 #f9a6cf 2 #e0559b #1597b9 1 #9a78ec #c88317")
+      },
+      {
+        "id": "slate",
+        "label": "Slate",
+        "light": p("9 #3f5670 #ebeff4 #3f5670 #6e8399 5 #007569 4 #c2d0e1 2 #5f7690"),
+        "dark": p("9 #a8bbd2 #1f2733 #c2d0e1 #6f86a3 5 #44ccbe 4 #c2d0e1 2 #8a9fba")
+      },
+      {
+        "id": "ink",
+        "label": "Ink",
+        "light": p("9 #1c1a17 #eeedeb #1c1a17 #726c64 5 #2459b8 4 #eeece8 2 #2b2620 #0e8fb0 #9a6cf7 #0e9a6c #d97706 #e0428a #2557e0"),
+        "dark": p("9 #eeece8 #2a2826 #eeece8 #9f9a92 10 #eeece8 2 #d9d0c0 #1597b9 1 #9a78ec")
+      }
+    ],
+    "defaultPalette": "teal",
+    "fonts": {
+      "ui": "ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+      "data": "ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+      "heading": "ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+      "code": "ui-monospace, \"SF Mono\", Menlo, Consolas, monospace",
+      "figures": "ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif"
+    },
+    "radius": {
+      "control": "6px",
+      "field": "6px",
+      "pill": "4px",
+      "panel": "8px"
+    },
+    "recipes": {
+      "nav": "slot",
+      "bar": "dark",
+      "tabs": "lifted",
+      "windows": "segmented",
+      "stat": "panel",
+      "section": "card",
+      "fields": "card",
+      "table": "card",
+      "status": "pill-dot",
+      "board": "strip",
+      "chart": "gradient",
+      "buttons": "accent",
+      "links": "plain",
+      "rules": "hairline",
+      "avatar": "plain",
+      "workflow": "pills",
+      "banner": "plain",
+      "steps": "strip",
+      "lanes": "tag",
+      "header": "plain",
+      "pane": "inset",
+      "filters": "solid",
+      "required": "star",
+      "formStep": "ruled",
+      "actionBar": "plain",
+      "choice": "tint"
+    },
+    "elevation": "hairline",
+    "type": {
+      "roles": {
+        "title": {
+          "weight": 600,
+          "tracking": "-0.015em"
+        },
+        "section": {
+          "face": "code",
+          "size": "12px",
+          "weight": 600,
+          "case": "upper",
+          "tracking": "0.06em"
+        },
+        "label": {
+          "face": "code",
+          "size": "11px",
+          "weight": 500,
+          "case": "upper",
+          "tracking": "0.06em"
+        },
+        "data": {
+          "features": [
+            "tnum"
+          ]
+        },
+        "figure": {
+          "face": "code",
+          "weight": 500,
+          "tracking": "-0.02em",
+          "features": [
+            "tnum",
+            "zero"
+          ]
+        }
+      }
+    },
+    "density": "compact",
+    "rhythm": "tight",
+    "base": "graphite"
   }
 ];
 

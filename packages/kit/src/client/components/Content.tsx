@@ -99,8 +99,9 @@ export function Content({ onHome }: { onHome: () => void }) {
   const frame = shell().inApp() ? shell().app()?.ui.shell : undefined;
   const body = <ContentBody onHome={onHome} />;
   const layoutPreset = frame?.layout && frame.layout !== 'default' ? frame.layout : undefined;
-  const effectiveWidth = frame?.width ?? (layoutPreset ? 'full' : undefined);
-  const effectiveGutter = frame?.gutter ?? (layoutPreset ? 'none' : undefined);
+  const fullBleedPreset = layoutPreset !== undefined && layoutPreset !== 'storefront';
+  const effectiveWidth = frame?.width ?? (fullBleedPreset ? 'full' : undefined);
+  const effectiveGutter = frame?.gutter ?? (fullBleedPreset ? 'none' : undefined);
   /* The frame draws the content's width, gutter and title. Placement, the
      menu, search and breadcrumbs are drawn elsewhere and need no frame. */
   const framed =
