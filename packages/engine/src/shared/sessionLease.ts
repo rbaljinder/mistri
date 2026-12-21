@@ -32,3 +32,16 @@ export interface TenantContextReply extends TenantContextOwner {
 /** The platform realm's reserved context id. It fails every tenant selector,
  * so only `?realm=platform` reaches it. */
 export const PLATFORM_TENANT_ID = '@platform';
+
+/** One spelling for request assertions and verified response ownership across
+ * kit and server code. These headers are preconditions, never authentication
+ * or membership credentials. */
+export const TENANT_HTTP_HEADERS = Object.freeze({
+  app: 'x-mistri-app',
+  account: 'x-mistri-account',
+  tenant: 'x-mistri-tenant',
+  tab: 'x-mistri-tab',
+  context: 'x-mistri-context',
+  revision: 'x-mistri-lease-revision',
+  realm: 'x-mistri-realm',
+});

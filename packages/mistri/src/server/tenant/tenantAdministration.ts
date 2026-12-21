@@ -6,7 +6,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { isPromise, isProxy } from 'node:util/types';
 import { Serial, TransactionOutcomeUnknown } from '@mistriwork/engine/adapters/adapter.js';
 import type { PgQuery } from '@mistriwork/engine/adapters/postgresPool.js';
-import { captureAppAuthRuntime, type AppAuthRuntime, type VerifiedSessionInstance } from '../auth/auth.js';
+import { captureAppAuthRuntime, captureNativeSignInAge, type AppAuthRuntime, type VerifiedSessionInstance } from '../auth/auth.js';
 import { captureTenantData, denyTenant, tenantIdentifier, tenantOptions, tenantRecord } from '@mistriwork/engine/server/evidence.js';
 import { parseTenantSelector } from './tenantMembership.js';
 import { WriterRetargeted, writerLifecycle } from './tenantWriterLifecycle.js';
@@ -288,6 +288,7 @@ async function openAdministration(
       if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(owner.source.id)) return denyTenant();
     }
     const auth = captureAppAuthRuntime(raw.auth as AppAuthRuntime);
+    const signInAge = captureNativeSignInAge(raw.auth as AppAuthRuntime);
     if (owner.appId !== auth.appId) return denyTenant();
     if (supportInput && engine !== 'sqlite') return denyTenant();
     const support = supportInput
@@ -934,6 +935,7 @@ async function openAdministration(
       owner,
       policy,
       auth,
+      signInAge,
       deployment,
       lifetime,
       invitationStorage,

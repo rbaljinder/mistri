@@ -83,9 +83,12 @@ interface DomNode {
 interface DomDocument extends DomNode {
   documentElement: DomNode | null;
 }
-/** The slice of @xmldom/xmldom 0.8 this reads. */
-interface XmlDom {
-  DOMParser: new (options: { errorHandler: Record<'warning' | 'error' | 'fatalError', (message: string) => void> }) => {
+/** The slice of @xmldom/xmldom (0.8 or 0.9+) this reads. */
+export interface XmlDom {
+  DOMParser: new (options?: {
+    onError?: (level: string, message: unknown) => void;
+    errorHandler?: Record<'warning' | 'error' | 'fatalError', (message: string) => void>;
+  }) => {
     parseFromString(xml: string, type: string): DomDocument;
   };
 }
@@ -97,8 +100,24 @@ const count = (doc: DomDocument, name: string) => doc.getElementsByTagNameNS?.('
 const algorithms = (doc: DomDocument, name: string) =>
   Array.from(doc.getElementsByTagNameNS?.(DSIG, name) ?? []).map((el) => el.getAttribute?.('Algorithm') ?? '');
 
+/** Create a strict DOMParser compatible with both @xmldom/xmldom 0.8 (`errorHandler`) and 0.9+ (`onError`). */
+function createStrictDomParser(dom: XmlDom) {
+  const fail = (message: unknown) => {
+    throw new Error(String(message));
+  };
+  try {
+    return new dom.DOMParser({ errorHandler: { warning: () => undefined, error: fail, fatalError: fail } });
+  } catch {
+    return new dom.DOMParser({
+      onError: (level, message) => {
+        if (level !== 'warning') fail(message);
+      },
+    });
+  }
+}
+
 /** The response, screened. A refusal says why for the server's log; the browser is told only that it was refused. */
-function screenSamlResponse(raw: unknown, dom: XmlDom): { facts: SamlFacts } | { refused: string } {
+export function screenSamlResponse(raw: unknown, dom: XmlDom): { facts: SamlFacts } | { refused: string } {
   if (typeof raw !== 'string' || !raw) return { refused: 'no SAMLResponse' };
   if (raw.length > MAX_SAML_RESPONSE) return { refused: `the response is larger than ${MAX_SAML_RESPONSE} bytes` };
   const encoded = raw.replace(/\s+/g, '');
@@ -111,10 +130,7 @@ function screenSamlResponse(raw: unknown, dom: XmlDom): { facts: SamlFacts } | {
   if (/<\?/.test(xml.replace(/^﻿?\s*<\?xml\s[^?]*\?>/, ''))) return { refused: 'the response has a processing instruction' };
   let doc: DomDocument;
   try {
-    const fail = (message: string) => {
-      throw new Error(message);
-    };
-    doc = new dom.DOMParser({ errorHandler: { warning: () => undefined, error: fail, fatalError: fail } }).parseFromString(xml, 'text/xml');
+    doc = createStrictDomParser(dom).parseFromString(xml, 'text/xml');
   } catch {
     return { refused: 'the response is not well-formed XML' };
   }
@@ -290,7 +306,30 @@ export async function samlSignInPlugin(options: {
       });
       if (!owned) {
         const user = await database.findOne({ model: 'user', where: [{ field: 'email', value: email }] });
-        if (user && typeof user.id === 'string') return { action: 'link', userId: user.id, profile: 'preserve' };
+        if (user && typeof user.id === 'string') {
+          if (user.banned === true || user.banned === 1) {
+            return reject(
+              'subject_mismatch',
+              'This email address is already bound to another identity.',
+              'email belongs to a suspended account',
+            );
+          }
+          const bound = await database.findOne({
+            model: 'account',
+            where: [
+              { field: 'userId', value: user.id },
+              { field: 'providerId', value: config.name },
+            ],
+          });
+          if (bound) {
+            return reject(
+              'subject_mismatch',
+              'This email address is already bound to another identity.',
+              'email is already bound to another subject at this provider',
+            );
+          }
+          return { action: 'link', userId: user.id, profile: 'preserve' };
+        }
       }
     }
     return { action: 'continue' };

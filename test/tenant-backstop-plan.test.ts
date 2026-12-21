@@ -13,6 +13,10 @@ import { runMigrate } from '../packages/engine/src/server/migrate/cli.js';
 import { MIGRATE_APPS } from '../packages/mistri/src/server/cli/appTargets.js';
 import { backstopPlan, backstopSql } from '../packages/mistri/src/server/tenant/tenantBackstop.js';
 import type { TenantOwnershipSnapshot } from '../packages/mistri/src/server/tenant/tenantOwnership.js';
+import {
+  pinPostgresTenantRelationsStatement,
+  postgresPinnedRelationIds,
+} from '../packages/mistri/src/server/tenant/tenantPostgresCatalog.js';
 
 const ownership = {
   resources: { lead: 'public.lead', note: 'crm.Note', kind: 'public.kind', ledger: 'public.ledger' },
@@ -78,6 +82,19 @@ test('the SQL is idempotent, quotes every name, and never widens, forces or leav
   assert.doesNotMatch(sql, /FORCE|GRANT OPTION|PUBLIC|CREATE ON|LOGIN PASSWORD '(?!<secret>)/);
   assert.doesNotMatch(sql, /ledger/, "a platform table is the owner role's alone");
   assert.match(sql, /ALTER ROLE "app_runtime" LOGIN PASSWORD '<secret>'/, 'the operator step is said, never made');
+});
+
+test('runtime RLS relation pinning locks tenant and global tables without locking platform-only tables', () => {
+  const runtimeIds = postgresPinnedRelationIds(ownership, 'tenant');
+  assert.deepEqual(runtimeIds.sort(), ['crm.Note', 'public.kind', 'public.lead']);
+  const runtimeLock = pinPostgresTenantRelationsStatement(runtimeIds);
+  assert.equal(runtimeLock, 'LOCK TABLE "crm"."Note", "public"."kind", "public"."lead" IN ACCESS SHARE MODE');
+  assert.doesNotMatch(runtimeLock!, /ledger/);
+
+  const ownerIds = postgresPinnedRelationIds(ownership, 'all');
+  assert.deepEqual(ownerIds.sort(), ['crm.Note', 'public.kind', 'public.lead', 'public.ledger']);
+  const ownerLock = pinPostgresTenantRelationsStatement(ownerIds);
+  assert.equal(ownerLock, 'LOCK TABLE "crm"."Note", "public"."kind", "public"."lead", "public"."ledger" IN ACCESS SHARE MODE');
 });
 
 test('a run that cannot plan a backstop says why in a sentence', async (t) => {

@@ -39,7 +39,7 @@ Startup prints the two things to register at the provider: this App's entity ID 
 | `attributes` | `{ "email": "<attribute>", "name": "<attribute>" }`; without `email`, the address is an `emailAddress` NameID | none |
 | `label`, `verifiedEmails`, `mfa`, `tenant`, `domains`, `insecure` | As for OpenID Connect; `mfa` lists `AuthnContextClassRef` values | |
 
-Only sign-in the App starts is taken: a response must answer this App's own request, once, within a minute of skew. Its assertion must be signed with SHA-256 or stronger. A response with a DOCTYPE, a comment, an encrypted assertion or more than one assertion is refused unread. A person is the provider's entity ID and a persistent or `emailAddress` NameID; a transient one is refused. Attributes are the claims a role's `claims` read, and `saml.tenants()` is a tenant's own provider. Single logout is not offered.
+Only sign-in the App starts is taken: a response must answer this App's own request, once, within a minute of skew. Its assertion must be signed with SHA-256 or stronger. A response with a DOCTYPE, a comment, an encrypted assertion or more than one assertion is refused unread (XML screening works with both `@xmldom/xmldom` 0.8 and 0.9+). A person is the provider's entity ID and a persistent or `emailAddress` NameID; a transient one is refused, and a different NameID inheriting an already-bound email address is refused (`subject_mismatch`). Attributes are the claims a role's `claims` read, and `saml.tenants()` is a tenant's own provider. Single logout is not offered.
 
 ## Common mistakes
 

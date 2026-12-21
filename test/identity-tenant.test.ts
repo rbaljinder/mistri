@@ -240,6 +240,181 @@ test("a support session opens on a provider's recent sign-in with more than one 
   assert.equal(entered.status, 200, entered.text);
 });
 
+test('delegated membership grant and revoke require recent auth_time and leave membership unchanged when denied', async (t) => {
+  const north = await startMockOidc({ clientId: 'north-client', path: '/north' });
+  t.after(async () => {
+    await north.close();
+    delete process.env.TEST_NORTH_SECRET;
+  });
+  process.env.TEST_NORTH_SECRET = north.clientSecret;
+  const f = await tenantSupportFixture(t, 'sqlite', {
+    manifest: (raw) => {
+      (raw.auth as Record<string, unknown>).providers = ['email', 'oidc:*'];
+    },
+    identity: [
+      oidcConnectionOf(
+        {
+          name: 'north-sso',
+          kind: 'oidc',
+          issuer: north.issuer,
+          clientId: north.clientId,
+          clientSecret: '${TEST_NORTH_SECRET}',
+          tenant: 'north',
+          domains: ['north.example'],
+          insecure: true,
+        },
+        'test',
+      ),
+    ],
+    tenantPolicy: {
+      administration: {
+        id: 'delegated-recent-auth',
+        version: 'v1',
+        maxMembershipLifetimeMs: 86_400_000,
+        operators: [],
+        delegates: [
+          {
+            role: 'dealer_admin',
+            operations: ['grantMembership', 'replaceMembership', 'revokeMembership'],
+            roles: ['dealer_staff'],
+          },
+        ],
+      },
+    },
+  });
+  // Create a delegated manager and target account under north.example, plus give manager dealer_admin in north.
+  const managerFresh = await signIn(f, north, 'north-sso', {
+    sub: 'n-mgr',
+    email: 'mgr@north.example',
+    email_verified: true,
+    name: 'North Manager',
+  });
+  assert.equal(managerFresh.error, null);
+  const managerId = managerFresh.accountId!;
+  const targetUser = await signIn(f, north, 'north-sso', {
+    sub: 'n-reader',
+    email: 'reader@north.example',
+    email_verified: true,
+    name: 'North Reader',
+  });
+  assert.equal(targetUser.error, null);
+  const targetId = targetUser.accountId!;
+  // Grant manager dealer_admin in north via store maintenance.
+  await f.maintenance(async (admin) => {
+    await admin.putMembership({
+      membershipId: 'm-north-mgr',
+      tenantId: 'north',
+      accountId: managerId,
+      status: 'active',
+      roles: ['dealer_admin'],
+      validUntil: Number.MAX_SAFE_INTEGER,
+      expectedVersion: null,
+    });
+  });
+
+  const openAdmin = async (cookie: string) => {
+    const res = await http(f, `/api/tenant/administration/open?app=${appId}`, {
+      method: 'POST',
+      cookie,
+      headers: { [headers.app]: appId, [headers.account]: managerId },
+      body: {},
+    });
+    assert.equal(res.status, 200, res.text);
+    return String((res.json.session as { context: string }).context);
+  };
+  const executeAdmin = async (cookie: string, context: string, key: string, intent: Record<string, unknown>) =>
+    http(f, `/api/tenant/administration/execute?app=${appId}`, {
+      method: 'POST',
+      cookie,
+      headers: { [headers.app]: appId, [headers.account]: managerId, 'x-mistri-administration-context': context },
+      body: { idempotencyKey: key, intent },
+    });
+  const targetMemberships = async () =>
+    f.rows(`SELECT id, status, roles_json FROM "__mistri_tenant_membership" WHERE tenant_id = 'north' AND account_id = ? ORDER BY rowid`, [
+      targetId,
+    ]);
+
+  // 1 & 2: Stale auth_time and missing auth_time both fail grantMembership without writing any membership.
+  const stale = await signIn(f, north, 'north-sso', {
+    sub: 'n-mgr',
+    email: 'mgr@north.example',
+    email_verified: true,
+    claims: { auth_time: Math.floor(Date.now() / 1000) - 900 },
+  });
+  assert.equal(stale.error, null);
+  const missing = await signIn(f, north, 'north-sso', {
+    sub: 'n-mgr',
+    email: 'mgr@north.example',
+    email_verified: true,
+    claims: { auth_time: undefined },
+  });
+  assert.equal(missing.error, null);
+
+  for (const [label, cookie] of [
+    ['stale', stale.cookie],
+    ['missing', missing.cookie],
+  ] as const) {
+    const ctx = await openAdmin(cookie);
+    const attempt = await executeAdmin(cookie, ctx, `grant-${label}`, {
+      operation: 'grantMembership',
+      tenantId: 'north',
+      expectedTenantVersion: '1',
+      accountId: targetId,
+      roles: ['dealer_staff'],
+      validUntil: Date.now() + 86_400_000,
+    });
+    assert.equal(attempt.status, 403, `${label} grant should be denied: ${attempt.text}`);
+    assert.deepEqual(await targetMemberships(), [], `${label} grant must leave membership unchanged`);
+  }
+
+  // Fresh auth_time succeeds for grantMembership.
+  const freshCtx = await openAdmin(managerFresh.cookie);
+  const granted = await executeAdmin(managerFresh.cookie, freshCtx, 'grant-fresh', {
+    operation: 'grantMembership',
+    tenantId: 'north',
+    expectedTenantVersion: '1',
+    accountId: targetId,
+    roles: ['dealer_staff'],
+    validUntil: Date.now() + 86_400_000,
+  });
+  assert.equal(granted.status, 200, granted.text);
+  const activeRows = await targetMemberships();
+  assert.equal(activeRows.length, 1);
+  assert.equal(activeRows[0].status, 'active');
+  const membershipId = String(activeRows[0].id);
+
+  // 3 & 4: Stale auth_time and missing auth_time both fail revokeMembership without revoking the membership.
+  for (const [label, cookie] of [
+    ['stale', stale.cookie],
+    ['missing', missing.cookie],
+  ] as const) {
+    const ctx = await openAdmin(cookie);
+    const attempt = await executeAdmin(cookie, ctx, `revoke-${label}`, {
+      operation: 'revokeMembership',
+      tenantId: 'north',
+      expectedTenantVersion: '1',
+      membershipId,
+      expectedMembershipVersion: '1',
+    });
+    assert.equal(attempt.status, 403, `${label} revoke should be denied: ${attempt.text}`);
+    const afterDenied = await targetMemberships();
+    assert.equal(afterDenied.length, 1);
+    assert.equal(afterDenied[0].status, 'active', `${label} revoke must leave membership active`);
+  }
+
+  // Fresh auth_time succeeds for revokeMembership.
+  const revoked = await executeAdmin(managerFresh.cookie, freshCtx, 'revoke-fresh', {
+    operation: 'revokeMembership',
+    tenantId: 'north',
+    expectedTenantVersion: '1',
+    membershipId,
+    expectedMembershipVersion: '1',
+  });
+  assert.equal(revoked.status, 200, revoked.text);
+  const afterRevoked = await targetMemberships();
+  assert.equal(afterRevoked[0].status, 'revoked');
+});
+
 for (const sharedIdentity of [false, true]) {
   test(`a tenant's SAML provider is found by the work email, fenced to its domains, and a tenant's OIDC provider may end its sessions${
     sharedIdentity ? ' (suite identity)' : ''

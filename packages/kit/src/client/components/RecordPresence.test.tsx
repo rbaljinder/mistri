@@ -207,4 +207,58 @@ describe('RecordSoftLockBanner', () => {
     expect(keepMine).toHaveBeenCalledTimes(1);
     expect(takeRemote).toHaveBeenCalledTimes(1);
   });
+
+  test('tenant presence sends canonical x-mistri-lease-revision across join, mode change, and leave', async () => {
+    const { establishTenantSelection, requireTenantSelection } = await import('../sessionIdentity.js');
+    const { TENANT_HTTP_HEADERS } = await import('@mistriwork/engine/shared/sessionLease.js');
+    establishSessionIdentity({ signedIn: true, accountId: 'acc-me', appId: 'desk' });
+    requireTenantSelection();
+    establishTenantSelection({
+      appId: 'desk',
+      accountId: 'acc-me',
+      tenantId: 'north',
+      tabId: 'tab-one',
+      context: 'ctx-abc',
+      revision: 7,
+      expiresAt: Date.now() + 60_000,
+    });
+    const requests: Array<{ url: string; headers: Record<string, string>; body: Record<string, unknown> }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const headers = Object.fromEntries(new Headers(init?.headers).entries());
+        const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+        requests.push({ url: String(url), headers, body });
+        return new Response(
+          JSON.stringify({
+            viewers: body.mode === 'leave' ? [] : [viewer({ displayName: 'Sam', initials: 'SM', mode: 'viewing' })],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }),
+    );
+
+    const { rerender, unmount } = render(<RecordPresence table="ticket" recordKey={{ id: 42 }} mode="viewing" />);
+    expect(await screen.findByText('Sam is viewing')).toBeInTheDocument();
+
+    rerender(<RecordPresence table="ticket" recordKey={{ id: 42 }} mode="editing" activeField="priority" />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    unmount();
+
+    expect(requests.length).toBeGreaterThanOrEqual(3);
+    for (const req of requests) {
+      expect(req.url).toBe('/api/live/presence?app=desk&tenant=north');
+      expect(req.headers[TENANT_HTTP_HEADERS.app]).toBe('desk');
+      expect(req.headers[TENANT_HTTP_HEADERS.account]).toBe('acc-me');
+      expect(req.headers[TENANT_HTTP_HEADERS.tab]).toBe('tab-one');
+      expect(req.headers[TENANT_HTTP_HEADERS.context]).toBe('ctx-abc');
+      expect(req.headers[TENANT_HTTP_HEADERS.revision]).toBe('7');
+      expect(req.headers['x-mistri-revision']).toBeUndefined();
+    }
+    expect(requests[0]?.body.mode).toBe('viewing');
+    expect(requests.some((r) => r.body.mode === 'editing' && r.body.activeField === 'priority')).toBe(true);
+    expect(requests.at(-1)?.body.mode).toBe('leave');
+  });
 });

@@ -53,6 +53,7 @@ import {
   attestPostgresTenantRelations,
   pinPostgresTenantRelations,
   pinPostgresTenantRelationsStatement,
+  postgresPinnedRelationIds,
 } from './tenantPostgresCatalog.js';
 import {
   TenantWriteFailure,
@@ -843,12 +844,12 @@ export async function openPostgresTenantWriteSource(
     // A snapshot, so every write's composition with it is kept (tenantReadScope.ts).
     const allTrue: RowScope = snapshotRowScope(owned.schema, Object.fromEntries([...physical.keys()].map((id) => [id, true])));
     let baseline: string | undefined;
-    /* Every owned relation, pinned in the message that begins each write
-       transaction, before the schema epoch (or the catalog digest) is read
-       there (PostgresAdapter.openWrite): the epoch then covers all of them.
-       The store takes no pin: it is attested when the adapter first uses it
-       (postgresStoreFence.ts). */
-    const pin = pinPostgresTenantRelationsStatement([...ids]) ?? '';
+    const tenantIds = new Set(postgresPinnedRelationIds(owned, 'tenant'));
+    /* Under the RLS backstop, the runtime writer has no privileges on platform-only tables and pins only
+       tenant-reachable (`tenant` and `global`) relations, while the owner writer (`platformAdapter`) pins every
+       relation. Catalog and policy attestation still covers all owned relations through pg_catalog. */
+    const ownerPin = pinPostgresTenantRelationsStatement([...ids]) ?? '';
+    const runtimePin = backstop ? (pinPostgresTenantRelationsStatement([...tenantIds]) ?? '') : ownerPin;
     /* The epoch the last full attestation passed under. The attestation reads
        only the catalog and the store's layout (its meta row is read again by
        every fence), so in a transaction whose epoch is the same it would read
@@ -858,12 +859,19 @@ export async function openPostgresTenantWriteSource(
        a fifth of a tenant database's statement time (a field report: the relation,
        index and role reads, thousands of runs each). */
     let standing: string | undefined;
-    const attest = async (client: PgQuery, catalog: PostgresScopeCatalog, describe: () => Promise<DatabaseSchema>, epoch?: string) => {
+    const attest = async (
+      client: PgQuery,
+      catalog: PostgresScopeCatalog,
+      describe: () => Promise<DatabaseSchema>,
+      epoch?: string,
+      ownerScope = false,
+    ) => {
       if (epoch !== undefined && epoch === standing) return;
       // Writable scope tables were pinned before the catalog was read. Pin the
       // rest against DDL, and describe again only then, so what is compared
       // was read after every pin.
-      const unpinned = [...ids].filter((id) => !catalog.writable.has(id));
+      const lockIds = backstop && !ownerScope ? tenantIds : ids;
+      const unpinned = [...lockIds].filter((id) => !catalog.writable.has(id));
       if (unpinned.length) await pinPostgresTenantRelations(client, unpinned);
       assertTenantOwnership(owned, { ...owned, physicalSchema: unpinned.length ? await describe() : catalog.schema });
       await assertPostgresTenantStore(client, owner);
@@ -879,7 +887,11 @@ export async function openPostgresTenantWriteSource(
     const verifier = (
       verify: (client: PgQuery, catalog: PostgresScopeCatalog, describe: () => Promise<DatabaseSchema>, epoch?: string) => Promise<void>,
       ahead?: PostgresTransactionVerifier['ahead'],
-    ): PostgresTransactionVerifier => Object.assign(verify, ahead ? { pin, ahead } : { pin });
+      ownerScope = false,
+    ): PostgresTransactionVerifier => {
+      const selectedPin = ownerScope ? ownerPin : runtimePin;
+      return Object.assign(verify, ahead ? { pin: selectedPin, ahead } : { pin: selectedPin });
+    };
     const empty = Object.fromEntries([...ids].map((id) => [id, false]));
     // As on SQLite: at opening, and again at each reopen after an uncertain write.
     /* `shared`: the owner's writer, which records live changes for the runtime writer's one hub (shareTenantLive). */
@@ -887,13 +899,17 @@ export async function openPostgresTenantWriteSource(
       let committed: boolean | undefined;
       await dbAdapter.scopeVerifiedTransaction(
         empty,
-        verifier(async (client, catalog, describe, epoch) => {
-          await attest(client, catalog, describe, epoch);
-          if (receipt !== undefined && committed === undefined)
-            committed =
-              (await client.query(`SELECT 1 FROM ${postgresJournalTable(COMMAND_JOURNAL_TABLES.receipt)} WHERE id = $1`, [receipt])).rows
-                .length > 0;
-        }),
+        verifier(
+          async (client, catalog, describe, epoch) => {
+            await attest(client, catalog, describe, epoch, shared);
+            if (receipt !== undefined && committed === undefined)
+              committed =
+                (await client.query(`SELECT 1 FROM ${postgresJournalTable(COMMAND_JOURNAL_TABLES.receipt)} WHERE id = $1`, [receipt])).rows
+                  .length > 0;
+          },
+          undefined,
+          shared,
+        ),
         async () => {},
         // Every tenant table is false here, and the journal and store carry no policy: no tenant to name.
         { tenant: null },
@@ -1038,6 +1054,7 @@ export async function openPostgresTenantWriteSource(
              (tenantSupportAuditPostgres.ts), so a column or CHECK added to it
              is a reseed, never a migration in place. */
           let sink: TenantWriteSink | undefined, sinkQueue: TransactionOperations | undefined;
+          const ownerScope = tenant === undefined && Boolean(ownerLife);
           const verify = verifier(
             async (client, catalog, describe, epoch) => {
               entered = true;
@@ -1045,7 +1062,7 @@ export async function openPostgresTenantWriteSource(
               // The pins taken here hold to COMMIT, so the pre-commit pass needs
               // only the lifetime and the fence.
               if (!attested) {
-                await attest(client, catalog, describe, epoch);
+                await attest(client, catalog, describe, epoch, ownerScope);
                 attested = true;
               }
               /* A fence whose rows this transaction already holds FOR SHARE, with no
@@ -1076,6 +1093,7 @@ export async function openPostgresTenantWriteSource(
                the one case its fence sends what the kind says it does. */
             },
             standing !== undefined && kind.postgresFenceAhead ? () => kind.postgresFenceAhead!(owner, input.evidence) : undefined,
+            ownerScope,
           );
           const work = async (records: WriteTransaction, journal?: CommandJournal) => {
             started = true;

@@ -53,6 +53,7 @@ const SIGN_IN_REFUSALS = {
   noRole: 'no_role',
   signUpClosed: 'sign_up_closed',
   outsideDomain: 'outside_domain',
+  subjectMismatch: 'subject_mismatch',
 } as const;
 
 type ApiErrorClass = new (status: string, body: { code: string; message: string }) => Error;
@@ -63,7 +64,7 @@ interface HookContext {
   context: {
     internalAdapter: {
       findUserById(id: string): Promise<Record<string, unknown> | null>;
-      findAccounts(userId: string): Promise<Array<{ id: string }>>;
+      findAccounts(userId: string): Promise<Array<{ id: string; providerId?: string; accountId?: string }>>;
       deleteAccount(id: string): Promise<unknown>;
       deleteUserSessions(userId: string): Promise<unknown>;
       deleteSession(token: string): Promise<unknown>;
@@ -264,11 +265,29 @@ export function identityHooks(options: {
           const user = await ctx.context.internalAdapter.findUserById(userId);
           if (!user) return;
           if (found) tenantFence(found, user.email);
+          const held = await ctx.context.internalAdapter.findAccounts(userId);
+          if (found) {
+            /* An account already bound to a different subject at this provider
+               (or another provider sharing the same issuer) belongs to that
+               earlier person: inheriting their email address must not inherit
+               their account or access. */
+            const conflict = held.some((method) => {
+              if (typeof method.providerId !== 'string' || typeof method.accountId !== 'string') return false;
+              if (method.accountId === found.subject) return false;
+              if (method.providerId === found.provider.name) return true;
+              const existing = providers.get(method.providerId);
+              if (!existing) return false;
+              const existingIssuer = existing.kind === 'saml' ? existing.entityId : existing.issuer;
+              return existingIssuer === found.issuer;
+            });
+            if (conflict || user.banned === true || user.banned === 1) {
+              refuse(SIGN_IN_REFUSALS.subjectMismatch, 'This email address is already bound to another identity.');
+            }
+          }
           /* Better Auth links only a verified address to an existing account.
          Where the account's own address was never proven, what it holds was
          never proven to be its owner's: it goes before the link is made. */
           if (user.emailVerified !== true && user.emailVerified !== 1) {
-            const held = await ctx.context.internalAdapter.findAccounts(userId);
             for (const method of held) await ctx.context.internalAdapter.deleteAccount(method.id);
             await ctx.context.internalAdapter.deleteUserSessions(userId);
             if (held.length)

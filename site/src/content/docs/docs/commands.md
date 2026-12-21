@@ -616,6 +616,33 @@ whole; the caller sees only the declared `output`, never the rows. An
 elevation never makes a command an [App API](/docs/app-api/) operation for a
 role that cannot read the table, and `mistri check --design` lists every one. A [page's loader](/docs/custom-components/#free-form-pages) takes the same `elevate`, for a read that needs one table above its reader and writes nothing. A table the command only adds to may be elevated too, to read that log's earlier lines (`write: ['visit_note'], elevate: { read: ['visit_note'] }`): the role still cannot change or remove what is there.
 
+`elevate: { read: [...] }` lifts **table-level** role grants (and with
+`bypassScope: true`, lifts API token key scope back to the member's tenant row
+policy), while always enforcing the caller's authored row policy. To count
+tenant-wide available stock and reserve one unit safely for a requester whose
+row policy otherwise shows only their own assigned items, allow unassigned
+in-stock pool rows in the row policy (for example
+`or: [{ assigned_to_id: me.id }, { is_loaner: true, status: 'in_stock', assigned_to_id: null }]`)
+and claim one unit inside one command transaction with a conditional update:
+
+```ts
+const candidate = await db.asset
+  .where({
+    is_loaner: true,
+    status: 'in_stock',
+    assigned_to_id: null,
+    stockroom_id: { in: { from: 'stockroom', where: { active: true } } },
+  })
+  .orderBy('id', 'asc')
+  .first();
+if (!candidate) return ctx.refuse('no_stock', 'No loaner is currently available.');
+const claimed = await db.asset.updateWhere(
+  { id: candidate.id, status: 'in_stock', assigned_to_id: null },
+  { status: 'reserved', assigned_to_id: ctx.actor.id },
+);
+if (claimed !== 1) return ctx.refuse('conflict', 'That unit was just claimed; retry.');
+```
+
 A table in `write` beside the target is not a read grant, and needs none: a
 role that cannot read it may still run the command, which may only add rows
 there (a log line, a hand-off for another team). A handler that reads, counts,

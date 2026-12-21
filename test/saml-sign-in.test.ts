@@ -22,6 +22,7 @@
  */
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -33,6 +34,7 @@ import { loadApp, type AppHost } from '../packages/mistri/src/server/app/apps.js
 import { createAppAuth } from '../packages/mistri/src/server/auth/auth.js';
 import { createNativeAccount } from '../packages/mistri/src/server/auth/authAccounts.js';
 import { samlConnectionOf, samlServiceProvider, type SamlProviderConfig } from '../packages/mistri/src/server/auth/identityConfig.js';
+import { screenSamlResponse, type XmlDom } from '../packages/mistri/src/server/auth/samlSignIn.js';
 import { makeDemoDatabase, seedDemoDatabase } from './make-demo-db.js';
 import { NAME_ID, assertionXml, authnRequestOf, samlKeys, samlResponse, type SamlAnswer } from './support/mockSaml.js';
 
@@ -422,6 +424,43 @@ describe('signing in through a SAML provider', () => {
     );
   });
 
+  test('a replacement NameID inheriting a reused email address at the same SAML provider stays denied', async () => {
+    const first = await signIn('north', {
+      nameId: 'n-reuse-1',
+      format: NAME_ID.persistent,
+      attributes: { mail: 'reuse@crew.example', groups: ['crew'] },
+    });
+    assert.equal(first.error, null, first.back.location ?? '');
+    assert.equal(first.who, 'reuse@crew.example');
+    assert.deepEqual(methodsOf('reuse@crew.example'), [{ providerId: 'north', accountId: 'n-reuse-1' }]);
+
+    const beforeReturn = await signIn('north', {
+      nameId: 'n-reuse-2',
+      format: NAME_ID.persistent,
+      attributes: { mail: 'reuse@crew.example', groups: ['crew'] },
+    });
+    assert.equal(beforeReturn.error, 'subject_mismatch');
+    assert.equal(beforeReturn.who, null);
+    assert.deepEqual(methodsOf('reuse@crew.example'), [{ providerId: 'north', accountId: 'n-reuse-1' }]);
+
+    const returned = await signIn('north', {
+      nameId: 'n-reuse-1',
+      format: NAME_ID.persistent,
+      attributes: { mail: 'reuse@crew.example', groups: ['crew'] },
+    });
+    assert.equal(returned.error, null, returned.back.location ?? '');
+    assert.equal(returned.who, 'reuse@crew.example');
+
+    const afterReturn = await signIn('north', {
+      nameId: 'n-reuse-2',
+      format: NAME_ID.persistent,
+      attributes: { mail: 'reuse@crew.example', groups: ['crew'] },
+    });
+    assert.equal(afterReturn.error, 'subject_mismatch');
+    assert.equal(afterReturn.who, null);
+    assert.deepEqual(methodsOf('reuse@crew.example'), [{ providerId: 'north', accountId: 'n-reuse-1' }]);
+  });
+
   test('west signs in with an emailAddress NameID under either certificate of a rollover, unverified', async () => {
     const first = await signIn('west', { nameId: 'carol@crew.example', format: NAME_ID.email, keys: A });
     // Carol's account exists and west is not trusted to say her address is hers.
@@ -475,5 +514,39 @@ describe('signing in through a SAML provider', () => {
     const tables = read<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'").map((row) => row.name);
     assert.equal(tables.includes('ssoProvider'), false);
     assert.equal(tables.includes('idpSession'), true);
+  });
+
+  test('screenSamlResponse parses valid responses and rejects malformed XML under both @xmldom/xmldom 0.8 and 0.9+', () => {
+    const req = createRequire(import.meta.url);
+    const xmldom09 = req('@xmldom/xmldom') as XmlDom;
+    const fromSso = createRequire(import.meta.resolve('@better-auth/sso'));
+    const xmldom08 = createRequire(fromSso.resolve('samlify'))('@xmldom/xmldom') as XmlDom;
+    const valid = samlResponse({
+      issuer: 'https://idp-north.example/saml',
+      audience: 'https://app.example/api/auth/sso/saml2/sp/metadata?providerId=north',
+      acs: 'https://app.example/api/auth/sso/saml2/sp/acs/north',
+      inResponseTo: '_req-xmldom-compat',
+      keys: A,
+      nameId: 'n-compat-user',
+      format: NAME_ID.persistent,
+      sessionIndex: '_sess-compat',
+      attributes: { mail: 'compat@crew.example' },
+    });
+    const malformed = Buffer.from('<samlp:Response attr="unclosed><Assertion/></samlp:Response>', 'utf8').toString('base64');
+
+    for (const [label, dom] of [
+      ['xmldom 0.8', xmldom08],
+      ['xmldom 0.9+', xmldom09],
+    ] as const) {
+      const ok = screenSamlResponse(valid, dom);
+      assert.ok('facts' in ok, `${label} should accept a valid SAML response, got: ${JSON.stringify(ok)}`);
+      assert.equal(ok.facts.issuer, 'https://idp-north.example/saml');
+      assert.equal(ok.facts.nameId, 'n-compat-user');
+      assert.equal(ok.facts.sessionIndex, '_sess-compat');
+
+      const bad = screenSamlResponse(malformed, dom);
+      assert.ok('refused' in bad, `${label} should reject malformed XML`);
+      assert.equal(bad.refused, 'the response is not well-formed XML');
+    }
   });
 });
