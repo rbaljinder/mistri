@@ -408,11 +408,14 @@ export class PostgresTsvectorIndex implements SearchIndex {
       if (!held) throw new Error(`A search collection "${table}" could not be created.`);
     }
     if (wanted.every((field) => held!.includes(field))) return;
-    /* Session-level advisory lock outside any transaction block so CREATE INDEX CONCURRENTLY
-       can run without blocking concurrent reads or writes while still serializing schema evolution. */
+    /* Serialize only the fast column DDL under a session advisory lock, then release
+       the lock BEFORE running CREATE INDEX CONCURRENTLY (holding an advisory lock while
+       another connection waits on it deadlocks with CREATE INDEX CONCURRENTLY's wait on
+       concurrent virtual transactions). */
     const client = await pool.connect();
     let failed = false;
     let locked = false;
+    let addedFields: string[] = [];
     try {
       await client.query('SELECT pg_advisory_lock(hashtext($1))', [table]);
       locked = true;
@@ -424,10 +427,8 @@ export class PostgresTsvectorIndex implements SearchIndex {
         await client.query(
           `ALTER TABLE "${table}" ADD COLUMN IF NOT EXISTS "${vectorColumn(field)}" tsvector GENERATED ALWAYS AS (to_tsvector('${this.textConfig}', coalesce("${field}", ''))) STORED`,
         );
-        await client.query(
-          `CREATE INDEX CONCURRENTLY IF NOT EXISTS "${indexName(table, field)}" ON "${table}" USING gin ("${vectorColumn(field)}")`,
-        );
       }
+      addedFields = missing;
       this.fields.set(table, next);
     } catch (error) {
       failed = true;
@@ -439,6 +440,16 @@ export class PostgresTsvectorIndex implements SearchIndex {
         });
       }
       client.release(failed);
+    }
+    for (const field of addedFields) {
+      try {
+        await pool.query(
+          `CREATE INDEX CONCURRENTLY IF NOT EXISTS "${indexName(table, field)}" ON "${table}" USING gin ("${vectorColumn(field)}")`,
+        );
+      } catch (error) {
+        const code = (error as { code?: string }).code;
+        if (code !== '42P07' && code !== '23505') throw error;
+      }
     }
   }
 

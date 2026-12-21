@@ -912,6 +912,8 @@ export async function customRouteDispatch(ctx: RequestContext): Promise<boolean>
         isOpen: () => open,
         helpers,
         userToken,
+        readOnlyTable,
+        resolveWebhookServiceRole,
       });
     } else {
       const db =

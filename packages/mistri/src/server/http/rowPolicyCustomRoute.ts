@@ -9,14 +9,14 @@
  */
 import { randomUUID } from 'node:crypto';
 import type { RequestContext } from '@mistriwork/engine/server/http/context.js';
+import type { AppDef } from '../../shared/appModel.js';
 import { AppAccessDenied } from '../app/appAccess.js';
 import type { AppHost } from '../app/apps.js';
-import type { AppRouteActor, LoadedAppRoute, RouteResponseHelpers, RouteReturn } from '../app/appRoutes.js';
+import type { AppRoute, AppRouteActor, LoadedAppRoute, RouteResponseHelpers, RouteReturn } from '../app/appRoutes.js';
 import type { BusinessCommandBinding } from '../commands/businessCommandAccess.js';
 import { executeBusinessCommand } from '../commands/businessCommandExecution.js';
 import { commandCatalog, createCommandDb, type ReadTable, type UntypedRow } from '../commands/commandDb.js';
 import { hearingWrites } from '../commands/commandWrites.js';
-import { readOnlyTable, resolveWebhookServiceRole } from './customRouteDispatch.js';
 import { invalidatePublicApp, invalidatePublicTables, publicPageCacheFor } from './publicPageCache.js';
 import type { AppPolicyContext } from '../policy/appPolicyContext.js';
 import { httpPolicyReads } from '../policy/appPolicyHttpHelpers.js';
@@ -38,8 +38,24 @@ export async function executeRowPolicyCustomRoute(input: {
   readonly isOpen: () => boolean;
   readonly helpers: RouteResponseHelpers;
   readonly userToken: (provider?: string) => Promise<string | undefined>;
+  readonly readOnlyTable: (table: ReadTable<UntypedRow>) => ReadTable<UntypedRow>;
+  readonly resolveWebhookServiceRole: (app: AppDef, route: AppRoute) => string | undefined;
 }): Promise<RouteReturn> {
-  const { ctx, host, appId, matched, actor, rawBodyBuf, getWebReq, ensureAbort, isOpen, helpers, userToken } = input;
+  const {
+    ctx,
+    host,
+    appId,
+    matched,
+    actor,
+    rawBodyBuf,
+    getWebReq,
+    ensureAbort,
+    isOpen,
+    helpers,
+    userToken,
+    readOnlyTable,
+    resolveWebhookServiceRole,
+  } = input;
   const policy = ctx.policy;
   if (ctx.policyUnavailable || !policy || !policy.matches(host.app.app)) {
     throw Object.assign(new Error('Application policy is unavailable.'), { status: 503 });
