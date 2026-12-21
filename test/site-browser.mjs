@@ -104,14 +104,15 @@ try {
       if (await page.locator('.reader.guided').count()) {
         lessons.push(route);
         assert.ok(await page.locator('.lesson .example pre').isVisible(), route);
-        assert.ok(await page.locator('.manual').isHidden(), route);
+        assert.ok(await page.locator('.manual').isVisible(), route);
         assert.equal(await page.locator('.guide-nav [aria-current="page"]').count(), 1, route);
         await page.locator('#guide-reference').click();
         assert.ok(await page.locator('.reference .outline a').first().isVisible(), route);
         assert.ok((await page.locator('.reference .prop').count()) >= 3, route);
-        await page.locator('#full-documentation').click();
+        assert.ok(await page.locator('.manual').isHidden(), route);
+        await page.locator('.bar a[href="#full-documentation"]').click();
         assert.ok(await page.locator('.manual').isVisible(), route);
-        assert.ok(await page.locator('.lesson').isHidden(), route);
+        assert.ok(await page.locator('.lesson').isVisible(), route);
         assert.ok(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth + 1), route);
         checks++;
       }
@@ -140,7 +141,7 @@ try {
       assert.deepEqual(errors, [], `Uncaught page error: ${route}`);
       checks++;
     }
-    assert.equal(lessons.length, 28, 'Every primary topic offers a guide and full article');
+    assert.equal(lessons.length, 29, 'Every primary topic offers a guide and full article');
     // Expiry at the desk releases a listing in the shop. A new hold flows back to the desk.
     await page.goto(origin + '/');
     const home = page.locator('#mistri-home');
@@ -333,7 +334,7 @@ try {
   assert.ok(await page.locator('.guide-tour pre').isVisible());
   await page.locator('#guide-reference').click();
   assert.ok(await page.locator('.reference').isVisible());
-  await page.locator('#full-documentation').click();
+  await page.locator('.bar a[href="#full-documentation"]').click();
   assert.ok(await page.locator('.manual').isVisible());
   await page.goto(origin + '/docs/events-and-jobs/#a-workflow');
   assert.ok(await page.locator('#a-workflow').isVisible());

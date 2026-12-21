@@ -353,7 +353,23 @@ export function CardsList({
                   )}
                   {(!hasMedia || avatar) && badge}
                   {spec.value && spec.value !== spec.primary && row[spec.value] != null && (
-                    <p className="cards-value">{saidWithSecond(row, spec.value)}</p>
+                    <p className="cards-value">
+                      {saidWithSecond(row, spec.value)}
+                      {spec.was &&
+                        spec.was !== spec.primary &&
+                        row[spec.was] != null &&
+                        Number.isFinite(Number(row[spec.was])) &&
+                        Number.isFinite(Number(row[spec.value])) &&
+                        Number(row[spec.was]) > Number(row[spec.value]) && (
+                          <>
+                            {' '}
+                            <s className="cards-was">
+                              <span className="visually-hidden">{caption(spec.was)}: </span>
+                              {said(row, spec.was)}
+                            </s>
+                          </>
+                        )}
+                    </p>
                   )}
                   {summary?.some((name) => present(row, name)) ? (
                     <p className="cards-summary">

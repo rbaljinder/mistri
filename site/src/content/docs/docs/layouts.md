@@ -171,6 +171,7 @@ Set `ui.shell.layout` once on your App to fold or hide outer navigation chrome a
 | `'workstation'` | `56px` icon rail | Full-bleed 3-pane desk | Suppresses inner view rail | High-density research, operations, and financial desks |
 | `'docs'` | Minimal top bar + page tree in active view | Full-bleed editorial canvas | Off | Collaborative wikis, specs, and team knowledge bases |
 | `'inbox'` | `56px` icon rail + triage stream | Full-bleed 3-pane triage | Suppresses inner view rail | Support queues, approvals, and customer messaging |
+| `'storefront'` | Editorial top navigation bar + sticky footer | Centered commerce & catalog canvas | Off | Public storefronts, faceted SRP catalogs, and PDP/VDP sites ([Storefront guide](/docs/storefront/)) |
 
 > Rail presets (`'rail'`, `'workstation'`, `'inbox'`) use the side rail and cannot be paired with `ui.shell.placement: 'top'`. Every preset stays strictly system/light-first and respects the reader's theme choice.
 

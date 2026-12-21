@@ -1,8 +1,22 @@
 /* A modal and a side panel are one sheet: a head, a body that scrolls, a foot that does not. */
 @layer m-components {
-  /* Subtle backdrop blur on modal and drawer scrims, honoring reduced-transparency preferences. */
+  /* Subtle backdrop blur on modal and drawer scrims, honoring reduced-transparency and reduced-motion preferences. */
   :is([data-slot='dialog-backdrop'], [data-slot='drawer-backdrop'], [data-slot='alert-dialog-backdrop']):not([data-kind='plain']) {
-    backdrop-filter: blur(2px);
+    backdrop-filter: blur(4px);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    :is([data-slot='dialog-backdrop'], [data-slot='drawer-backdrop'], [data-slot='alert-dialog-backdrop']):not([data-kind='plain']) {
+      transition: opacity var(--m-enter) var(--m-ease-out);
+
+      &[data-starting-style] {
+        opacity: 0;
+      }
+
+      @starting-style {
+        opacity: 0;
+      }
+    }
   }
 
   @media (prefers-reduced-transparency: reduce) {
@@ -169,6 +183,15 @@
         background: color-mix(in oklab, var(--m-critical) 88%, var(--m-ink));
       }
     }
+  }
+
+  [data-slot='menu-item'] {
+    width: 100%;
+    border: 0;
+    background: transparent;
+    color: var(--m-ink);
+    font: inherit;
+    text-align: start;
   }
 
   [data-slot='menu-item'][data-tone='critical'] {

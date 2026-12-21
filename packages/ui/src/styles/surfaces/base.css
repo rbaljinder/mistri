@@ -79,7 +79,8 @@
     }
 
     @media (hover: hover) {
-      &:hover:not([data-disabled]) {
+      &:hover:not([data-disabled], [data-checked], [aria-checked="true"], [data-active], [aria-selected="true"]) {
+        background: color-mix(in srgb, var(--ink) 4%, transparent);
         color: var(--ink);
       }
     }
@@ -310,14 +311,14 @@
   @media (prefers-reduced-motion: no-preference) {
     .nx-skeleton:not([data-nx-motion="reduced"], [data-nx-motion="reduced"] *) {
       background-image: linear-gradient(
-        90deg,
-        color-mix(in srgb, var(--ink) 7%, var(--surface)) 25%,
-        color-mix(in srgb, var(--ink) 13%, var(--surface)) 50%,
-        color-mix(in srgb, var(--ink) 7%, var(--surface)) 75%
+        105deg,
+        color-mix(in srgb, var(--ink) 7%, var(--surface)) 24%,
+        color-mix(in srgb, var(--ink) 14%, var(--surface)) 50%,
+        color-mix(in srgb, var(--ink) 7%, var(--surface)) 76%
       );
-      background-size: 200% 100%;
+      background-size: 240% 100%;
       /* motion-ok: continuous loading or status indicator loop */
-      animation: nx-shimmer 1.6s ease-in-out infinite;
+      animation: nx-shimmer 1.5s ease-in-out infinite;
     }
   }
 

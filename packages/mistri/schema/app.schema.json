@@ -4548,6 +4548,12 @@
               "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)?$",
               "description": "One prominent figure, the row's own or one a reference names (\"vehicle_id.price\"), read through that table's grants."
             },
+            "was": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)?$",
+              "description": "Earlier or compare-at figure struck through beside value when set and higher."
+            },
             "badge": {
               "type": "string",
               "minLength": 1,

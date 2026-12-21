@@ -578,7 +578,7 @@ export const EXTENDED_THEME_PRESETS: readonly ThemeDefinition[] = [
   {
     "id": "porcelain",
     "label": "Porcelain",
-    "light": p("#ffffff #ffffff #f4f4f2 #eaeae6 #a0a09a #82827c #141413 #52524e #666660 #3b4cca #eef0fd #3342b8 #6675e0 2 #137a46 #9e5006 #c42b38 #006f83 #f7f7f5 #141413 #52524e #e8e8e4 #3342b8 #ffffff #141413 #3b4cca #d946a8 #0d9468 #e06b0a #6534d8 #d9384a #0891b2 #666660 #eaeae6 #eaeae6 1px 1 #3b4cca 3 #ffffff"),
+    "light": p("#f8f8f6 #ffffff #efefec #e6e6e1 #a0a09a #82827c #141413 #52524e #666660 #3b4cca #eef0fd #3342b8 #6675e0 2 #137a46 #9e5006 #c42b38 #006f83 #f6f6f4 #141413 #52524e #e6e6e1 #3342b8 #ffffff #141413 #3b4cca #d946a8 #0d9468 #e06b0a #6534d8 #d9384a #0891b2 #666660 #e6e6e1 #e6e6e1 1px 1 #3b4cca 3 #ffffff"),
     "dark": p("#0c0f15 #131722 #1a2030 #202636 #4f5a72 #6c7892 #eef1f7 #aab4c7 #8e99ae #818cf8 #1c2142 #98a2ff #636ee0 2 #4ade80 #fbbf24 #f87171 #18c3e2 #090b10 #eef1f7 #94a0b8 #191f2d #98a2ff #171d2c #eef1f7 #818cf8 #4ade9c #f472d0 #fb923c #ad91ff #ff7b89 #38d3eb #8e99ae #202636 #202636 1px 1 #ffffff #0b0d11 2 #131722"),
     "palettes": [
       {
@@ -676,7 +676,7 @@ export const EXTENDED_THEME_PRESETS: readonly ThemeDefinition[] = [
     "radius": {
       "control": "6px",
       "field": "6px",
-      "pill": "6px",
+      "pill": "999px",
       "panel": "8px"
     },
     "recipes": {

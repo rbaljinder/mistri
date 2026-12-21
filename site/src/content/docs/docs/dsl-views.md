@@ -1105,6 +1105,7 @@ narrows), `windows`, `icon`, `title` and `width` (`full`, `two-thirds`,
 | `views.*[kind=list].presentation[kind=cards].primary` | string | Stable | The card's title: a text column, or one a reference names ("vehicle_id.title"). Omitted, the record's name (the resource's recordLabel). Used in `examples/apps/lintel/views.ts`. |
 | `views.*[kind=list].presentation[kind=cards].properties` | array | Stable | Up to four values under the title, each under its caption: a local column or a one-hop label path ("dealer_id.name"). Used in `examples/apps/lintel/views.ts`. |
 | `views.*[kind=list].presentation[kind=cards].value` | string | Stable | One prominent figure, the row's own or one a reference names ("vehicle_id.price"), read through that table's grants. Used in `examples/apps/lintel/views.ts`. |
+| `views.*[kind=list].presentation[kind=cards].was` | string | Stable | Earlier or compare-at figure struck through beside value when set and higher. |
 
 ## `views.*[kind=list].presentation[kind=checklist]`
 

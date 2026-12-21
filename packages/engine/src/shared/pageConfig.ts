@@ -1042,7 +1042,7 @@ function parseSection(entry: unknown, at: string, config: boolean): PageSection 
     const c = raw as Record<string, unknown>;
     allowKeys(
       c,
-      ['kind', 'primary', 'description', 'value', 'badge', 'icon', 'properties', 'facts', 'footer', 'image', 'media'],
+      ['kind', 'primary', 'description', 'value', 'was', 'badge', 'icon', 'properties', 'facts', 'footer', 'image', 'media'],
       `${at}, presentation (cards)`,
       { lines: 'is now "properties": the captioned values under the title ("facts" stays the dotted line)' },
     );

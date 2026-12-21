@@ -68,15 +68,15 @@ made, and the person asks the assistant for it instead, where it becomes a propo
 | `placement` | `'panel'`; `'record'` to read the open record as context; `'page'` for a page of its own | `'panel'`, `'record'` | Stable |
 | `presentations`, `defaultPresentation` | Panel layout modes offered in the mode switcher (`'sidebar'`, `'floating'`, `'fullscreen'`) and the initial mode | all three; `'sidebar'` | Stable |
 | `starters` | One-line questions offered on an empty conversation; `{ text, views, records, roles }` offers one only in those views, on a record of those tables, or to people holding one of those roles; at most six in one place for one person | none | Stable |
-| `limits` | Tokens per answer (`tokensPerTurn`), per person per day, per App per day; `steps`, the rounds of tool calls one answer may take before it is written (1 to 32; a refused call's round is not counted) | 200,000 per person per day; 8 steps | Stable |
+| `limits`, `budgets` | Per-turn/daily token caps and tool-step limits (`1`–`32`), plus durable SQLite/PostgreSQL USD & token cost ledgers (`assistant.budgets`) enforced across workers | 200,000 per person per day; 8 steps | Stable |
 | `provider`, `model`, `fallbackModels` | Model provider (`'anthropic'`, `'openai'`, `'gemini'`, `'openai-compatible'`), model id, and ordered fallback chain (bare model names or `'provider:model'`) | `claude-sonnet-5-5` | Stable |
 | `effort`, `effortPicker` | Default reasoning effort (`'low'`, `'medium'`, `'high'`) and optional per-turn effort selector in the composer | provider default | Stable |
 | `reasoning` | How model thinking traces surface in the conversation: `'collapsed'`, `'expanded'`, or `'hidden'` | `'collapsed'` | Stable |
 | `agents` | Named specialist subagents (with per-agent `instructions`, `tools`, `blocks`, `provider`, `model`, `fallbackModels`, `skills`, `roles`, and `subagents`) | none | Stable |
 | `memory` | Persistent scoped notes (`scopes: ['person', 'app']`, `sharedRoles`, `maxItems`) managed via `remember` / `forget` and the Memory drawer | off | Stable |
-| `knowledge` | Authority-scoped resource search sources (`resource`, `fields`, `where`, `roles`) returning inline numbered `[1]` citations | none | Stable |
+| `knowledge` | Authority-scoped resource search sources (`resource`, `fields`, `where`, `roles`) with optional hybrid lexical + vector RAG (`createHybridKnowledgeStore` via `pgvector` HNSW / SQLite cosine + RRF) returning inline numbered `[1]` citations | none | Stable |
 | `backgroundRuns` | Durable async runs (`maxConcurrent`, `maxSteps`, `presets`, cron `schedules`, record-change `triggers`) monitored in the Run Monitor with resumable SSE | off | Stable |
-| `evals` | Declarative eval cases graded live under the viewer's authority in the Run Monitor's Evals tab | none | Stable |
+| `evals` | Declarative eval cases graded live under the viewer's authority in the Run Monitor's Evals tab or CI via `mistri eval run --baseline --fail-on-regression` | none | Stable |
 | `externalTools`, `mcpServers`, `webhooks` | SSRF-protected outbound HTTP/MCP tools, live JSON-RPC 2.0 MCP `tools/list` discovery, and HMAC-SHA256 signed inbound webhooks | none | Stable |
 | `skills` | Progressive-disclosure instruction modules loaded on demand through `load_skill` | none | Stable |
 

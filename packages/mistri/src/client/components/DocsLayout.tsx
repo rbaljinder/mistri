@@ -123,8 +123,24 @@ export function DocsLayout({
           return outline.length > 0 ? (
             <ul className="docs-outline">
               {outline.map((item, idx) => (
-                <li key={`${item.text}-${idx}`} className="docs-outline-item" data-level={item.level}>
-                  {item.text}
+                <li
+                  key={`${item.text}-${idx}`}
+                  className="docs-outline-item"
+                  data-level={item.level}
+                  data-active={idx === 0 ? 'true' : undefined}
+                >
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="docs-outline-btn"
+                    onClick={() => {
+                      const headings = detailRef.current?.querySelectorAll('h1, h2, h3');
+                      const match = headings ? Array.from(headings).find((node) => node.textContent?.trim() === item.text) : undefined;
+                      match?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }}
+                  >
+                    {item.text}
+                  </Button>
                 </li>
               ))}
             </ul>

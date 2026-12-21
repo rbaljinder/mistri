@@ -206,11 +206,11 @@
   }
   /* A record's summary in an App is the same panels, a figure to each: loose on the ground under the workflow they
      were three small values, read as fields and not as what the record is worth. */
-  :root[data-look-stat='panel'] body.app-mode:not(.public-visitor) .page-field-grid.page-field-summary {
+  :root[data-look-stat='panel'] body.app-mode:not(.public-visitor) .page-field-grid.page-field-summary:not(.pane-shell *) {
     gap: var(--space-4);
     padding-block: 0;
   }
-  :root[data-look-stat='panel'] body.app-mode:not(.public-visitor) .page-field-summary > .page-field {
+  :root[data-look-stat='panel'] body.app-mode:not(.public-visitor) .page-field-summary:not(.pane-shell *) > .page-field {
     align-self: stretch;
     padding: var(--space-4h) var(--space-5) var(--space-5);
     background: var(--surface);
@@ -218,25 +218,25 @@
     border-radius: var(--radius-lg);
     box-shadow: var(--shadow-card);
   }
-  :root[data-look-stat='panel'] body.app-mode:not(.public-visitor) .page-field-summary > .page-field:not(.page-field-prose) > dd {
+  :root[data-look-stat='panel'] body.app-mode:not(.public-visitor) .page-field-summary:not(.pane-shell *) > .page-field:not(.page-field-prose) > dd {
     font-size: var(--text-xl);
     font-weight: 600;
     letter-spacing: -0.012em;
   }
   /* By day a figure's panel is lifted by its shadow alone: the hairline round it drew a second edge inside the
      shadow's. In the dark a shadow says nothing on a dark ground, so the hairline stays. */
-  :root[data-look-stat='panel'] :is(.dash-strip .home-card:nth-child(n), body.app-mode:not(.public-visitor) .page-field-summary > .page-field) {
+  :root[data-look-stat='panel'] :is(.dash-strip .home-card:nth-child(n), body.app-mode:not(.public-visitor) .page-field-summary:not(.pane-shell *) > .page-field) {
     border-color: transparent;
   }
-  :root[data-look-stat='panel'][data-theme='dark'] :is(.dash-strip .home-card:nth-child(n), body.app-mode:not(.public-visitor) .page-field-summary > .page-field) {
+  :root[data-look-stat='panel'][data-theme='dark'] :is(.dash-strip .home-card:nth-child(n), body.app-mode:not(.public-visitor) .page-field-summary:not(.pane-shell *) > .page-field) {
     border-color: var(--line);
   }
   @media (prefers-color-scheme: dark) {
-    :root[data-look-stat='panel']:not([data-theme='light']) :is(.dash-strip .home-card:nth-child(n), body.app-mode:not(.public-visitor) .page-field-summary > .page-field) {
+    :root[data-look-stat='panel']:not([data-theme='light']) :is(.dash-strip .home-card:nth-child(n), body.app-mode:not(.public-visitor) .page-field-summary:not(.pane-shell *) > .page-field) {
       border-color: var(--line);
     }
   }
-  :root[data-look-stat='panel'] body.app-mode:not(.public-visitor) .workflow-status + .page-field-grid.page-field-summary {
+  :root[data-look-stat='panel'] body.app-mode:not(.public-visitor) .workflow-status + .page-field-grid.page-field-summary:not(.pane-shell *) {
     margin-top: var(--space-3);
   }
   :root[data-look-chart='wash'] .chart-area {

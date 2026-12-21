@@ -1002,6 +1002,7 @@ function RelatedList({ section, plan, base, recordKey, onEdit, collapsed, counte
                   items={gallery}
                   label={section.title ?? say('photos')}
                   emptyText={section.title ? say('common.noYet', { things: section.title.toLocaleLowerCase() }) : say('noPhotosYet')}
+                  aspect={base.cover?.aspect}
                 />
               </>
             ) : file ? (

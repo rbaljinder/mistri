@@ -20,13 +20,70 @@ import pairPage from '../../assets/home/pair-page.webp';
 import pairDashboard from '../../assets/home/pair-dashboard.webp';
 import leaseLight from '../../assets/home/hero.webp';
 import leaseDark from '../../assets/home/hero-dark.webp';
+import storefrontSrp from '../../assets/guide/storefront-srp-light.webp';
+import workstationLight from '../../assets/guide/workstation-light.webp';
+import sheetLight from '../../assets/guide/sheet-light.webp';
+import docsLight from '../../assets/guide/docs-light.webp';
 import lumen from '../../assets/looks/lumen.webp';
-import mono from '../../assets/looks/mono.webp';
+import workshop from '../../assets/looks/workshop.webp';
 import parlor from '../../assets/looks/parlor.webp';
+import storefrontLook from '../../assets/looks/storefront.webp';
 import blueprintCompare from '../../assets/looks/blueprint-compare.webp';
 
-<details class="home-walkthrough">
-<summary>Walk through the code, screens and sample apps</summary>
+## Real Apps, live from one TypeScript file
+
+Storefronts, three-pane research workstations, live spreadsheets, collaborative docs, board decks, and full-stack operations portals — all generated from typed SQL + TypeScript with zero hand-wired APIs or boilerplate.
+
+<figure class="tw-video not-content">
+  <video controls playsinline preload="metadata" poster="/assets/mistri-showcase-poster.webp">
+    <source src="/assets/mistri-showcase.mp4" type="video/mp4" />
+  </video>
+  <figcaption>
+    <strong>60-second Code-to-App walkthrough:</strong> ~70 lines of TypeScript generating live Workstation, Compare Matrix, SheetGrid, Docs, Live 16:9 Deck, and Inbox surfaces.
+  </figcaption>
+</figure>
+
+<div class="tw-surfaces not-content">
+  <a class="tw-surface-card" href="/docs/storefront/">
+    <Image src={storefrontSrp} alt="Editorial Storefront catalog search results with left filter rail, sharp photography cards, and compare-at pricing." widths={[640, 1280]} sizes="(min-width: 48rem) 44vw, 94vw" loading="lazy" />
+    <strong>Editorial Storefront — SRP, PDP &amp; VDP</strong>
+    <span><code>ui.shell.layout: 'storefront'</code> + <code>preset: 'storefront'</code> — faceted filter rail, compare-at pricing (<code>was</code>), orientation-aware <code>Gallery</code>, buy-box modal prefill, and ISR public landing pages.</span>
+  </a>
+  <a class="tw-surface-card" href="/docs/workstation/">
+    <Image src={workstationLight} alt="Meridian Research Desk three-pane workstation with 56px icon rail, watchlist sparklines, interactive area chart, and AI context drawer." widths={[640, 1280]} sizes="(min-width: 48rem) 44vw, 94vw" loading="lazy" />
+    <strong>Three-Pane Workstation</strong>
+    <span>56 px icon rail, 36 px watchlist rows with sparklines and deltas, smooth Bezier trend charts, <code>[AI]</code> provenance badges, and a collapsible right context drawer.</span>
+  </a>
+  <a class="tw-surface-card" href="/docs/lists/">
+    <Image src={sheetLight} alt="Spreadsheet SheetGrid mode with formula bar, inline enum pickers, range selection, and bottom summary bar." widths={[640, 1280]} sizes="(min-width: 48rem) 44vw, 94vw" loading="lazy" />
+    <strong>Spreadsheet SheetGrid &amp; Compare Matrix</strong>
+    <span>Toggle any list between Table and virtualized 10k-row <code>Sheet</code> mode with an <code>fx</code> bar, inline pickers, drag-fill, TSV copy/paste, and soft field locks.</span>
+  </a>
+  <a class="tw-surface-card" href="/docs/layouts/">
+    <Image src={docsLight} alt="Collaborative Docs Workspace with nested page tree, editorial reading canvas, and live outline, comments, and AI drawer." widths={[640, 1280]} sizes="(min-width: 48rem) 44vw, 94vw" loading="lazy" />
+    <strong>Workspace Suite — Docs, Inbox &amp; Live Deck</strong>
+    <span>Nested wiki trees, keyboard-first triage inboxes, and live 16:9 board decks backed by real database metrics — lazy-loaded with zero first-paint tax.</span>
+  </a>
+</div>
+
+<div class="tw-proof not-content">
+  <a href="/docs/benchmarks/">
+    <strong>1.81× Next.js 16</strong>
+    <span>API RPS on PG16 with full Bearer auth, RBAC, and OpenAPI — plus 1.79× ISR at 0.98 ms p50.</span>
+  </a>
+  <a href="/docs/data-integrity/">
+    <strong>0 Jepsen anomalies</strong>
+    <span>Elle strict-serializability and 0 HTTP 500s across 256 concurrent clients under SIGKILL chaos.</span>
+  </a>
+  <a href="/docs/looks/">
+    <strong>11 looks × 14 palettes</strong>
+    <span>Light &amp; dark verified automatically against WCAG 4.5:1 text and WCAG 1.4.11 3:1 control contrast.</span>
+  </a>
+  <a href="/docs/storefront/">
+    <strong>0 KB opt-in tax</strong>
+    <span>Storefront, Workstation, Docs, Inbox, Compare, and Deck ship on demand without bloating base bundles.</span>
+  </a>
+</div>
 
 ## Start a new App
 
@@ -167,24 +224,25 @@ trend across the window, drawn unasked.
 
 ## The UX: drawn for you
 
-Every list, record page, form and dashboard is drawn for you, in a design
-system made for work people do all day.
+Every list, record page, storefront, form, and dashboard is drawn for you, in a
+design system verified automatically for contrast, focus states, and layout craft.
 
 <Showcase />
 
 <ul class="tw-ux not-content">
   <li><strong>Keys for everything.</strong> ⌘K finds any view, and <kbd>j</kbd> and <kbd>k</kbd> step through the records of the list you came from. <a href="/docs/nav-and-shell/">Navigation</a></li>
   <li><strong>An address for every state.</strong> A list's tab, search, filters and sort, a record, a dashboard's window: copy the address and share it. <a href="/docs/dsl-root/#addresses">Addresses</a></li>
-  <li><strong>Edit in place.</strong> Name the columns a list may change in its cells, and a record's side panel edits where it reads. <a href="/docs/lists/">Lists</a></li>
-  <li><strong>Forms from the schema.</strong> Required fields marked, references searched by name, a switch for a yes or no. <a href="/docs/forms/">Forms</a></li>
+  <li><strong>Edit in place.</strong> Name the columns a list may change in its cells, switch into <code>Sheet</code> mode, or edit inline in a record's side panel. <a href="/docs/lists/">Lists &amp; sheets</a></li>
+  <li><strong>Forms from the schema.</strong> Required fields marked, references searched by name, focus halos, distinct read-only fields, and unified file bars. <a href="/docs/forms/">Forms</a></li>
   <li><strong>Phone layouts.</strong> On a phone the menu folds into the bar, dialogs fill the screen and a record's side panel follows the page. <a href="/docs/nav-and-shell/">Navigation</a></li>
-  <li><strong>Light and dark, ten looks, fourteen palettes.</strong> Workshop, Lumen, Mono, Ledger, Atelier, Graphite, Gallery, Parlor, Signal and Porcelain, each in the same fourteen palettes; each reader picks a look, a palette and System, Light or Dark under Preferences. <a href="/docs/looks/">Looks</a></li>
+  <li><strong>Light and dark, eleven looks, fourteen palettes.</strong> Workshop, Lumen, Mono, Ledger, Atelier, Graphite, Gallery, Parlor, Signal, Porcelain, and Storefront — each in the same fourteen palettes and verified against WCAG 1.4.11 contrast. <a href="/docs/looks/">Looks</a></li>
 </ul>
 
-<div class="tw-trio not-content">
-  <a href="/docs/looks/"><Image src={lumen} alt="Lintel's leases in Lumen." widths={[480, 960]} sizes="(min-width: 64rem) 22rem, calc(100vw - 2rem)" loading="lazy" /><span>Lumen</span></a>
-  <a href="/docs/looks/"><Image src={mono} alt="The same leases in Mono." widths={[480, 960]} sizes="(min-width: 64rem) 22rem, calc(100vw - 2rem)" loading="lazy" /><span>Mono</span></a>
-  <a href="/docs/looks/"><Image src={parlor} alt="The same leases in Parlor." widths={[480, 960]} sizes="(min-width: 64rem) 22rem, calc(100vw - 2rem)" loading="lazy" /><span>Parlor</span></a>
+<div class="tw-trio tw-quad not-content">
+  <a href="/docs/looks/"><Image src={workshop} alt="Lintel's leases in Workshop." widths={[480, 960]} sizes="(min-width: 64rem) 18rem, calc(50vw - 2rem)" loading="lazy" /><span>Workshop</span></a>
+  <a href="/docs/looks/"><Image src={lumen} alt="Lintel's leases in Lumen." widths={[480, 960]} sizes="(min-width: 64rem) 18rem, calc(50vw - 2rem)" loading="lazy" /><span>Lumen</span></a>
+  <a href="/docs/looks/"><Image src={parlor} alt="The same leases in Parlor." widths={[480, 960]} sizes="(min-width: 64rem) 18rem, calc(50vw - 2rem)" loading="lazy" /><span>Parlor</span></a>
+  <a href="/docs/looks/"><Image src={storefrontLook} alt="The same leases in Storefront." widths={[480, 960]} sizes="(min-width: 64rem) 18rem, calc(50vw - 2rem)" loading="lazy" /><span>Storefront</span></a>
 </div>
 
 ## Same App. Your brand.
@@ -229,10 +287,10 @@ through its command, and draws the App's own blocks beside its React.
 <div class="tw-features not-content">
   <a href="/docs/themes/"><strong>Your own look</strong><span><code>defineTheme</code>: colors by purpose, faces and corners, light and dark.</span></a>
   <a href="/docs/commands/"><strong>Commands</strong><span>Server operations with declared inputs, a typed <code>db</code> and refusals of their own, in one transaction.</span></a>
-  <a href="/docs/pages/"><strong>Record pages</strong><span>Sections, child tabs and a side panel, your own components among them.</span></a>
-  <a href="/docs/dashboards/"><strong>Dashboards</strong><span>Metrics, charts, breakdowns and waiting work, over a window the reader picks.</span></a>
+  <a href="/docs/pages/"><strong>Record pages &amp; PDP/VDP</strong><span>Editorial read-first detail views, orientation-aware galleries, child tabs, and sticky buy-boxes.</span></a>
+  <a href="/docs/dashboards/"><strong>Dashboards</strong><span>Tonal KPI cards, 10 chart shapes, breakdowns and waiting work, over a window the reader picks.</span></a>
   <a href="/docs/custom-components/"><strong>Custom components</strong><span>A React component fed by checked reads, drawn with the looks' tokens.</span></a>
-  <a href="/docs/forms/"><strong>Forms</strong><span>Groups, defaults, help and conditions for the New form and record editing.</span></a>
+  <a href="/docs/forms/"><strong>Forms</strong><span>Multi-step wizards, conditional fields, live order lines, signatures, and schema-derived validation.</span></a>
 </div>
 
 ## The agent loop
@@ -248,7 +306,7 @@ same checks you would.
   <li><strong>The skill where your agent reads it.</strong> <code>{'mistri agent init'}</code> installs it for Claude Code, Codex, Cursor and GitHub Copilot. <a href="/docs/build-with-an-agent/">Build with a coding agent</a></li>
   <li><strong>The schema in its context.</strong> <code>{'mistri schema --brief'}</code> prints one line per table, with keys, references and allowed values.</li>
   <li><strong>Wrong fails before a page opens.</strong> <code>{'mistri check'}</code> typechecks the App against the generated schema types and validates it against the database: a stable code, the file, and the fix, as lines or JSON. <a href="/docs/check-codes/">Check codes</a></li>
-  <li><strong>It sees what it did.</strong> <code>{'--dev'}</code> records every request's SQL, each command's input and refusal cause, logs, N+1 and slow statements and page vitals, and <code>{'mistri observe --mcp'}</code> hands them to the agent as tools; <code>{'mistri shot'}</code> draws the App's pages as PNG files. <a href="/docs/observe/">Observe</a></li>
+  <li><strong>It sees what it did.</strong> <code>{'--dev'}</code> and <code>{'mistri dev --studio'}</code> record every request's SQL, command refusals, N+1 queries and page vitals, and <code>{'mistri observe --mcp'}</code> hands them to the agent as tools; <code>{'mistri shot'}</code> draws the App's pages as PNG files. <a href="/docs/observe/">Observe</a></li>
 </ul>
 
 <div>
@@ -274,25 +332,25 @@ your collector over OpenTelemetry.
 ## Also built in
 
 <div class="tw-features not-content">
-  <a href="/docs/layouts/"><strong>App shells &amp; layouts</strong><span>Opt-in <code>ui.shell.layout</code> presets plus lazy-loaded Workstation, Docs, Inbox, Compare Matrix, and Live 16:9 Deck.</span></a>
-  <a href="/docs/lists/"><strong>Spreadsheet Sheet mode</strong><span>Virtualized 10k-row grid with range selection, TSV copy/paste, drag-fill, undo/redo, and version-checked saves.</span></a>
-  <a href="/docs/live-sync/"><strong>Live sync &amp; presence</strong><span>Soft field locks, teammate presence badges, and non-clobbering SSE remote record merges.</span></a>
-  <a href="/docs/agents/"><strong>Agents, DAGs &amp; ACP</strong><span>Authority-scoped server agents, parallel multi-agent DAG execution, cost guards, and live SSE streaming.</span></a>
+  <a href="/docs/storefront/"><strong>Storefront &amp; commerce</strong><span>Editorial <code>storefront</code> shell &amp; theme with SRP filter rail, compare-at pricing (<code>was</code>), PDP/VDP gallery, and ISR landing pages.</span></a>
+  <a href="/docs/layouts/"><strong>7 App shells &amp; layouts</strong><span>Opt-in <code>ui.shell.layout</code> presets plus lazy-loaded Workstation, Docs, Inbox, Compare Matrix, and Live 16:9 Deck.</span></a>
+  <a href="/docs/lists/"><strong>Spreadsheet Sheet mode</strong><span>Virtualized 10k-row grid with formula bar, inline enum pickers, range Sum/Avg, TSV copy/paste, drag-fill, and soft locks.</span></a>
+  <a href="/docs/live-sync/"><strong>Live sync &amp; presence</strong><span>Soft field locks, teammate presence badges, CRDT shared rich text, and non-clobbering SSE remote merges.</span></a>
+  <a href="/docs/agents/"><strong>Agents, DAGs &amp; ACP</strong><span>Authority-scoped server agents, parallel multi-agent DAGs, durable cost budgets, and OS-sandboxed ACP sessions.</span></a>
+  <a href="/docs/workflows/"><strong>Durable workflows &amp; cron</strong><span>Declarative cron schedules, durable <code>w.runChild()</code> sub-workflows, webhook signals, and <code>mistri flows dlq</code> replay.</span></a>
+  <a href="/docs/search/"><strong>Hybrid lexical + vector search</strong><span>PostgreSQL <code>pgvector</code> HNSW + SQLite Float32 cosine with Reciprocal Rank Fusion and grounded assistant RAG.</span></a>
   <a href="/docs/databases/"><strong>Six database engines</strong><span>PostgreSQL, MySQL, SQLite, DuckDB, Microsoft SQL Server, and ClickHouse over one parameterized adapter.</span></a>
   <a href="/docs/sharding/"><strong>Sharding &amp; portability</strong><span>Horizontal PostgreSQL sharding, online <code>mistri shard move</code>, and SHA-256 verified tenant import.</span></a>
   <a href="/docs/benchmarks/"><strong>Benchmarks &amp; Jepsen</strong><span>1.81× Next.js 16 API, 1.79× ISR (0.98 ms p50), bundle budgets, and Jepsen strict-serializability verification.</span></a>
-  <a href="/docs/security/"><strong>Sign-in, access &amp; verify</strong><span>Roles, field/row policies, <code>authority.lock</code>, and automated <code>mistri policy verify --db</code> fuzzing.</span></a>
-  <a href="/docs/mistri-ui/"><strong>Modular UI &amp; views</strong><span>Granular <code>@mistriwork/mistri/views/*</code> subpaths (up to 90% smaller) and 22 CSS surface layers.</span></a>
-  <a href="/docs/build-and-deploy/"><strong>Build and deploy</strong><span><code>mistri build</code> checks and bundles once, for containers, Cloud Run, ECS, or Cloudflare.</span></a>
+  <a href="/docs/security/"><strong>Sign-in, access &amp; verify</strong><span>Passkeys, 2FA, SAML/SCIM, <code>authority.lock</code>, <code>mistri audit-report</code>, and <code>mistri policy verify --db</code> fuzzing.</span></a>
+  <a href="/docs/mistri-ui/"><strong>Modular UI kit &amp; views</strong><span>30+ accessible primitives, 13 SVG charts, granular <code>/views/*</code> subpaths (up to 90% smaller), and <code>workspace.js</code>.</span></a>
 </div>
 
 What is stable and what comes next:
 [Status and roadmap](/docs/status/).
 
 <div class="tw-lines not-content">
-  <p><strong>Seven sample Apps</strong> to run and read. Start with Tick, a to-do list in one file. Explore a marketplace in Foundry, a resident portal in Lintel or an embedded React App in Ladle. Try booking a workshop in Clay Studio, handling private tickets in Studio help or editing a shared draft in Studio news. <a href="/docs/examples/">Sample Apps</a></p>
+  <p><strong>Seven sample Apps</strong> to run and read under <code>examples/apps/</code> (Tick, Foundry, Lintel, Ladle, Clay Studio, Studio help, Studio news) — plus dedicated showcase workspaces for <strong>Storefront</strong> (<code>examples/storefront</code>), <strong>Research Workstation</strong> (<code>examples/workstation</code>), <strong>Workspace Suite</strong> (<code>examples/suite</code>), <strong>Collaborative Relay</strong> (<code>examples/relay</code>), <strong>Embedded Next.js</strong> (<code>examples/embed</code>), and <strong>MCP/ACP Workbench</strong> (<code>examples/mcp-acp-workbench</code>). <a href="/docs/examples/">All sample Apps</a></p>
   <p><strong>And tablewalk, a database browser.</strong> <code>npx tablewalk postgres://…</code> opens any PostgreSQL or SQLite database read-only, its foreign keys links to follow: a product of its own, in its own repository. <a href="https://tablewalk.dev">tablewalk.dev</a></p>
   <p class="tw-foot">MIT license (the <code>LICENSE</code> file in the npm package)</p>
 </div>
-
-</details>

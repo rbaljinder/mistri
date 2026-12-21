@@ -27,7 +27,8 @@
     transition:
       background-color var(--m-fast),
       border-color var(--m-fast),
-      color var(--m-fast);
+      color var(--m-fast),
+      box-shadow var(--m-fast);
 
     @media (prefers-reduced-motion: reduce) {
       transition: none;
@@ -49,10 +50,11 @@
     border-color: var(--m-primary);
     background: var(--m-primary);
     color: var(--m-on-primary);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, white 18%, transparent), var(--m-shadow-control);
 
     @media (hover: hover) {
       &:hover:not([data-disabled]) {
-        background: color-mix(in srgb, var(--m-primary) 88%, var(--m-surface));
+        background: color-mix(in srgb, var(--m-primary) 90%, var(--m-surface));
       }
     }
   }
@@ -64,6 +66,12 @@
   :is([data-slot='button'], [data-slot$='-trigger']:not([data-slot='select-trigger']), [data-slot='toggle']):not([data-variant]) {
     border-color: var(--m-line-strong);
     box-shadow: var(--m-shadow-control);
+
+    @media (hover: hover) {
+      &:hover:not([data-disabled], [data-pending], [data-busy], [aria-pressed='true'], [data-pressed]) {
+        border-color: color-mix(in srgb, var(--m-line-strong) 72%, var(--m-ink));
+      }
+    }
   }
 
   /* A trigger says its popup is open, in the words a pressed control uses: the raised ground under a button, the
@@ -78,6 +86,7 @@
 
   [data-slot='select-trigger'][aria-expanded='true'] {
     border-color: var(--ui-ring-border);
+    box-shadow: var(--m-focus-halo);
   }
 
   /* The quiet intent: words until hovered, in the colour a link is, so they read as something to press and not as
@@ -110,6 +119,13 @@
     height: var(--control-h);
     border-width: var(--control-border-w);
     background-color: var(--field-fill);
+    box-shadow: var(--m-shadow-control);
+
+    @media (hover: hover) {
+      &:hover:not(:disabled, [data-disabled], :read-only, :focus-visible, [aria-invalid='true'], [data-invalid]) {
+        border-color: color-mix(in srgb, var(--field-edge, var(--m-line-control)) 76%, var(--m-ink));
+      }
+    }
   }
 
   :is([data-slot='textarea'], [data-slot='check-cards-card'], [data-slot='file-field']) {
@@ -123,10 +139,31 @@
     max-width: 100%;
     min-height: var(--control-h);
     white-space: nowrap;
+
+    &:focus-visible {
+      outline: 2px solid transparent;
+      border-color: var(--focus, var(--m-accent));
+      box-shadow: var(--m-focus-halo);
+    }
   }
 
   [data-slot='textarea'] {
     background-color: var(--field-fill);
+    box-shadow: var(--m-shadow-control);
+
+    @media (hover: hover) {
+      &:hover:not(:disabled, [data-disabled], :read-only, :focus-visible, [aria-invalid='true'], [data-invalid]) {
+        border-color: color-mix(in srgb, var(--field-edge, var(--m-line-control)) 76%, var(--m-ink));
+      }
+    }
+  }
+
+  /* Read-only inputs wear a quiet raised ground so they read immediately as locked values rather than editable boxes. */
+  :is([data-slot='input'], [data-slot='textarea']):read-only:not(:disabled, [type='checkbox'], [type='radio']) {
+    background-color: var(--m-raised);
+    border-color: var(--m-line-strong);
+    color: var(--m-ink-muted);
+    box-shadow: none;
   }
 
   [data-slot]:is([data-variant='soft'], [data-variant='outline'], [data-variant='danger-soft']) {
@@ -176,9 +213,14 @@
   }
 
   :is([data-slot='input'], [data-slot='textarea'], [data-slot='autocomplete-input']):focus-visible {
-    outline: var(--focus-width, 2px) solid var(--focus, var(--m-accent));
-    outline-offset: -1px;
+    outline: 2px solid transparent;
     border-color: var(--focus, var(--m-accent));
+    box-shadow: var(--m-focus-halo);
+  }
+
+  :is([data-slot='input'], [data-slot='textarea'], [data-slot='autocomplete-input']):is([aria-invalid='true'], [data-invalid]):focus-visible {
+    border-color: var(--m-critical);
+    box-shadow: var(--m-focus-halo-critical);
   }
 
   /* A least height, as the default size's is: a caller that sets a compact button in a line of text says
@@ -287,7 +329,7 @@
     }
   }
 
-  /* Popups enter with ease-out and leave at once. */
+  /* Popups enter with ease-out and subtle directional settle, and leave at once. */
   @media (prefers-reduced-motion: no-preference) {
     :is(
       [data-slot='menu-content'],
@@ -295,18 +337,82 @@
       [data-slot='combobox-content'],
       [data-slot='popover-content'],
       [data-slot='tooltip-content'],
-      [data-slot='date-picker-content'],
-      [data-slot='dialog-content'],
-      [data-slot='alert-dialog-content']
+      [data-slot='date-picker-content']
     ) {
       transform-origin: var(--transform-origin, center);
       transition:
         opacity var(--m-enter) var(--m-ease-out),
-        scale var(--m-enter) var(--m-ease-out);
+        scale var(--m-enter) var(--m-ease-out),
+        translate var(--m-enter) var(--m-ease-out);
 
       &[data-starting-style] {
         opacity: 0;
         scale: 0.97;
+        translate: 0 -4px;
+      }
+
+      @starting-style {
+        opacity: 0;
+        scale: 0.97;
+        translate: 0 -4px;
+      }
+
+      &[data-ending-style] {
+        opacity: 0;
+        transition: none;
+      }
+    }
+
+    :is([data-slot='dialog-content'], [data-slot='alert-dialog-content']) {
+      transform-origin: var(--transform-origin, center);
+      transition:
+        opacity var(--m-enter) var(--m-ease-out),
+        scale var(--m-enter) var(--m-ease-out),
+        translate var(--m-enter) var(--m-ease-out);
+
+      &[data-starting-style] {
+        opacity: 0;
+        scale: 0.97;
+        translate: 0 6px;
+      }
+
+      @starting-style {
+        opacity: 0;
+        scale: 0.97;
+        translate: 0 6px;
+      }
+
+      &[data-ending-style] {
+        opacity: 0;
+        transition: none;
+      }
+    }
+
+    [data-slot='drawer-content']:not([data-docked]) {
+      transition:
+        opacity var(--t-panel, 200ms) var(--ease-drawer, var(--m-ease-out)),
+        translate var(--t-panel, 200ms) var(--ease-drawer, var(--m-ease-out));
+
+      &[data-side='right'] {
+        &[data-starting-style] {
+          opacity: 0;
+          translate: 20px 0;
+        }
+        @starting-style {
+          opacity: 0;
+          translate: 20px 0;
+        }
+      }
+
+      &[data-side='left'] {
+        &[data-starting-style] {
+          opacity: 0;
+          translate: -20px 0;
+        }
+        @starting-style {
+          opacity: 0;
+          translate: -20px 0;
+        }
       }
 
       &[data-ending-style] {
@@ -345,8 +451,9 @@
   }
 
   /* A button that is one of a few ways to see the same thing says which is on by its ground, and by its state. */
-  [data-slot='button'][aria-pressed='true']:not([data-variant]) {
-    border-color: color-mix(in srgb, var(--m-accent) 45%, var(--m-surface));
+  [data-slot='button'][aria-pressed='true']:not([data-variant]),
+  [data-slot='pagination-link']:is([aria-current='page'], [data-current]) {
+    border-color: color-mix(in srgb, var(--m-accent) 42%, var(--m-line));
     background: var(--m-accent-soft);
     color: var(--m-accent-ink);
   }

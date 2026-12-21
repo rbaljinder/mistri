@@ -193,4 +193,12 @@ body.landing-mode .brand { min-width: 0; max-width: 100%; pointer-events: none; 
   .front-hero-overlay .front-hero-text .front-action-primary { background: var(--primary, var(--accent)); color: var(--on-primary, var(--on-accent)); }
   @media (hover: hover) { .front-hero-overlay .front-hero-text .front-action-primary:hover { background: color-mix(in srgb, var(--primary, var(--accent)) 86%, var(--ink)); } }
 }
+
+[data-shell-layout='storefront'] .front { width: min(var(--storefront-max, 1320px), 100%); padding: var(--space-8) 0; }
+[data-shell-layout='storefront'] .front :is(h1, h2) { font-family: var(--type-title-font, var(--heading-font, var(--sans))); font-weight: 400; letter-spacing: -0.025em; }
+[data-shell-layout='storefront'] .front h2 { font-size: calc(var(--text-xl) * 1.35); }
+[data-shell-layout='storefront'] :is(.front-action, [data-slot='badge'][data-kind='hero']) { border-radius: var(--radius); font: 600 var(--text-xs)/1 var(--sans); letter-spacing: 0.08em; text-transform: uppercase; }
+[data-shell-layout='storefront'] .front-action { min-height: 46px; padding: 0 var(--space-6); box-shadow: none; }
+[data-shell-layout='storefront'] [data-slot='badge'][data-kind='hero'] { border: 1px solid var(--line); background: var(--raised); color: var(--ink); }
+[data-shell-layout='storefront'] :is(.front-items > li, .front-questions, .front-callToAction, .front-search-form, .front-hero-media) { border-radius: var(--radius); box-shadow: none; }
 }

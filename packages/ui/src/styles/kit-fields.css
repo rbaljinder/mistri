@@ -2,13 +2,35 @@
    check cards where each card is the checkbox (kit/choices.tsx). */
 @layer m-components {
   /* The browser's input is the control, so it stays in the page and in the tab order, clipped to nothing; the
-     button and the names beside it are what is seen. */
+     button and the names beside it sit inside one cohesive field bar matching text inputs. */
   [data-slot='file-field'] {
     position: relative;
     display: flex;
     align-items: center;
     gap: var(--m-space-3);
     min-width: 0;
+    min-height: var(--form-control-h, var(--control-h));
+    padding: var(--m-space-1) var(--m-space-3h) var(--m-space-1) var(--m-space-1h);
+    box-sizing: border-box;
+    border: var(--control-border-w, 1px) solid var(--field-edge, var(--m-line-control));
+    border-radius: var(--field-radius, var(--m-radius));
+    background: var(--field-fill, var(--m-surface));
+    box-shadow: var(--m-shadow-control);
+    transition:
+      border-color var(--m-fast),
+      box-shadow var(--m-fast);
+
+    @media (hover: hover) {
+      &:hover:not(:focus-within) {
+        border-color: color-mix(in srgb, var(--field-edge, var(--m-line-control)) 76%, var(--m-ink));
+      }
+    }
+
+    &:has(input[type='file']:focus-visible) {
+      border-color: var(--focus, var(--m-accent));
+      outline: 2px solid transparent;
+      box-shadow: var(--m-focus-halo);
+    }
 
     & input[type='file'] {
       position: absolute;
@@ -22,14 +44,16 @@
       clip-path: inset(50%);
     }
 
-    /* The keyboard is on the input, which is not seen: the ring is drawn on the button that stands for it. */
-    & input[type='file']:focus-visible ~ [data-slot='button'] {
-      outline: var(--focus-width, 2px) solid var(--focus, var(--ui-ring-border));
-      outline-offset: var(--focus-offset, 2px);
-    }
-
     & [data-slot='button'] {
       flex: none;
+      min-height: calc(var(--form-control-h, var(--control-h)) - 0.5rem);
+      padding-block: var(--m-space-1);
+      padding-inline: var(--m-space-3);
+      border-color: var(--m-line);
+      border-radius: max(0px, calc(var(--field-radius, var(--m-radius)) - 2px));
+      background: var(--m-raised);
+      box-shadow: none;
+      font-size: var(--m-size-xs);
     }
   }
 
@@ -39,9 +63,10 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    font-size: var(--m-size-sm);
 
     &[data-none] {
-      color: var(--m-ink-muted);
+      color: var(--m-ink-subtle);
     }
   }
 

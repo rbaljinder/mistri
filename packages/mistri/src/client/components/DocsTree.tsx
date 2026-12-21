@@ -83,6 +83,7 @@ export function DocsTree({ table, rows, rowSpec, docs, referenceLabels, label, l
             <Button
               size="sm"
               variant="ghost"
+              className="docs-tree-toggle"
               ariaLabel={say('toggleFolder', { title: node.title })}
               aria-expanded={isOpen}
               onClick={() =>
@@ -94,7 +95,7 @@ export function DocsTree({ table, rows, rowSpec, docs, referenceLabels, label, l
                 })
               }
             >
-              <Icon name={isOpen ? 'arrow-down' : 'arrow-right'} size={12} />
+              <Icon name={isOpen ? 'caret-down' : 'caret-right'} size={12} />
             </Button>
           )}
           <Button

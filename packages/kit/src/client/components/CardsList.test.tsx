@@ -430,3 +430,30 @@ test('a fact that is a bare number is said with its caption, and a value that sa
   expect(fuel.querySelector('.cards-summary-word')).toBeNull();
   expect(fuel.querySelector('.visually-hidden')).toHaveTextContent('Fuel type:');
 });
+
+test('cards.was draws a strikethrough compare-at figure only when strictly greater than value', () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const withCompare: TableMeta = {
+    ...vehicle,
+    columns: [...vehicle.columns, { name: 'compare_at', type: 'INTEGER', nullable: true, primaryKey: false }],
+  };
+  render(
+    <QueryClientProvider client={client}>
+      <CardsList
+        table={withCompare}
+        rows={[
+          { ...rows[0], price: 14995, compare_at: 18995 },
+          { ...rows[1], price: 9495, compare_at: 9495 },
+          { ...rows[1], id: 99, title: '2022 Mazda3', price: 12000, compare_at: null },
+        ]}
+        spec={{ kind: 'cards', primary: 'title', value: 'price', was: 'compare_at' }}
+        interactive={false}
+        label="Vehicles"
+      />
+    </QueryClientProvider>,
+  );
+  const items = within(screen.getByRole('list', { name: 'Vehicles' })).getAllByRole('listitem');
+  expect(items[0].querySelector('s.cards-was')).toHaveTextContent('18995');
+  expect(items[1].querySelector('s.cards-was')).toBeNull();
+  expect(items[2].querySelector('s.cards-was')).toBeNull();
+});

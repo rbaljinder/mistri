@@ -100,7 +100,7 @@ Say the App's color once, on a theme that extends a look:
 export const lintel = defineTheme({ id: 'lintel', label: 'Lintel', extends: 'lumen', brand: '#2d4fd6' });
 ```
 
-`brand` becomes the accent, links, the focus ring, the menu's mark and the first chart series, in light and dark. Over Lumen, Sage and Bloom the shell's neutrals take its hue too, so two Apps on one look differ in more than their button; Workshop, Mono, Graphite, Ledger, Atelier, Gallery, Parlor and Signal keep their own neutrals. Name a color under `colors` to overrule the one worked out. `mistri check` measures the result like any theme.
+`brand` becomes the accent, links, the focus ring, the menu's mark and the first chart series, in light and dark. Over Lumen the shell's neutrals take its hue too, so two Apps on one look differ in more than their button; Workshop, Mono, Graphite, Ledger, Atelier, Gallery, Parlor, Signal, Porcelain and Storefront keep their own neutrals. Name a color under `colors` to overrule the one worked out. `mistri check` measures every pair in light and dark against WCAG 4.5:1 text and 3:1 WCAG 1.4.11 control-edge contrast.
 
 ## A brand in one block
 
