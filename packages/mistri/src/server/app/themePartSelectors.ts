@@ -72,6 +72,11 @@ export const partSelector = (part: string): string => PART_SELECTORS[part as The
     corner and lift stay the mark's: the name stands on the bar, and `check` measures it there. */
 const TYPE_REACH: Partial<Record<ThemePart, string>> = { logo: app('.brand-mark', '.brand-name') };
 const TYPE_WORDS: ReadonlySet<string> = new Set(['face', 'weight', 'case']);
+/** Pending/busy buttons hide label text behind their spinner; part ink must not override that transparent color. */
+const INK_REACH: Partial<Record<ThemePart, string>> = {
+  'button.primary': app("[data-slot='button'][data-variant='solid']:not([data-pending]):not([data-busy])"),
+  'button.secondary': app("[data-slot='button']:not([data-variant]):not([data-pending]):not([data-busy])"),
+};
 
 /** What each property a part style says is drawn as: the CSS properties, each reading its `--part-*` token. */
 const DRAWN: Record<string, readonly (readonly [string, string])[]> = {
@@ -112,7 +117,7 @@ export function partsSheet(): string {
         const name = property === 'background' && UNDER_PATTERN.has(part) ? 'background-color' : property;
         return `${name}: var(--part-${slug}-${token});`;
       });
-      const reach = TYPE_WORDS.has(word) ? TYPE_REACH[part as ThemePart] : undefined;
+      const reach = TYPE_WORDS.has(word) ? TYPE_REACH[part as ThemePart] : word === 'ink' ? INK_REACH[part as ThemePart] : undefined;
       rules.push(`  ${on(word, reach ?? selectors)} {\n    ${declarations.join('\n    ')}\n  }`);
     }
     if (HOVERED.has(part)) {

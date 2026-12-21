@@ -39,6 +39,7 @@ export default defineApp({
       filterBar: 'rail',
       filters: ['category', 'availability', 'color', 'price'],
     }),
+    // …
   },
 });
 ```

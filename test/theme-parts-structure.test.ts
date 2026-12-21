@@ -211,7 +211,7 @@ test('component and look cascade invariants hold (switch fill, menu-item reset, 
   assert.match(overlays, /\[data-slot='menu-item'\]\s*\{[\s\S]*?border:\s*0;[\s\S]*?background:\s*transparent;/, 'menu-item button reset');
 
   const partsLook = read('packages/kit/src/client/partsLook.css');
-  assert.match(partsLook, /\[data-variant='solid'\]:not\(\[data-pending\], \[data-busy\]\)/, 'partsLook solid pending guard');
+  assert.match(partsLook, /\[data-variant='solid'\]:not\(\[data-pending\]\):not\(\[data-busy\]\)/, 'partsLook solid pending guard');
 
   const lumenLook = read('packages/kit/src/client/lumenLook.css');
   assert.match(lumenLook, /:not\(\[data-pending\], \[data-busy\]\)/, 'lumenLook pending button guard');

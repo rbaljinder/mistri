@@ -11,7 +11,7 @@ mistri is a full-stack TypeScript framework for **storefronts, research workstat
 ```bash
 npm create mistri my-app                     # a starter App with its own SQLite database
 cd my-app && npm install
-npx @mistriwork/mistri dev                   # serve it; a save reloads it (add --studio for /__studio)
+npx @mistriwork/mistri dev                   # serve it; a save reloads it (Dev Studio at /__studio)
 npx @mistriwork/mistri check --app .         # schema types, typecheck and validation, as CI runs them
 ```
 
@@ -71,7 +71,7 @@ Everything below is stable unless it says **Preview**. The
 
 - Authority-scoped in-App assistant (Anthropic, OpenAI, Gemini, OpenAI-compatible) with durable `assistant.budgets` cost ledgers, hybrid RAG citations, and `mistri eval run --baseline` CI scorecards.
 - Parallel multi-agent DAG orchestration (`@mistriwork/mistri/agents`), OS-sandboxed ACP coding sessions (`@mistriwork/acp`), and live React agent workbenches (`@mistriwork/agent-ui`).
-- Coding-agent loop (`mistri agent init`, `mistri check`, `mistri dev --studio`, `mistri observe --mcp`, `mistri shot`, `mistri grade`) plus App reads/commands exposed over OpenAPI HTTP (`/$docs`) and MCP.
+- Coding-agent loop (`mistri agent init`, `mistri check`, `mistri dev`, `mistri observe --mcp`, `mistri shot`, `mistri grade`) plus App reads/commands exposed over OpenAPI HTTP (`/$docs`) and MCP.
 
 **Performance, Integrity & Deploy** — [benchmarks](https://mistriwork.dev/docs/benchmarks/) ·
 [Jepsen data integrity](https://mistriwork.dev/docs/data-integrity/) · [SSR & ISR](https://mistriwork.dev/docs/web-platform/) ·

@@ -50,7 +50,7 @@
     border-color: var(--m-primary);
     background: var(--m-primary);
     color: var(--m-on-primary);
-    box-shadow: inset 0 1px 0 color-mix(in srgb, white 18%, transparent), var(--m-shadow-control);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--m-on-accent) 18%, transparent), var(--m-shadow-control);
 
     @media (hover: hover) {
       &:hover:not([data-disabled]) {

@@ -103,7 +103,7 @@
   }
 
   .docs-host .pane-body .page-field > dd li::marker {
-    color: var(--accent);
+    color: var(--accent-ink);
   }
 
   .docs-host .pane-body :is(.edit-field-pencil, .inline-edit-button) {
