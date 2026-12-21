@@ -65,6 +65,7 @@ import {
 import { cx, isEmptyStateSpec, type EmptyStateSpec } from '../internal/cx.js';
 import { ComponentStyleScope } from '../internal/ComponentStyleScope.js';
 import { popupContainer, useDialogContainer } from '../internal/popups.js';
+import { slotted } from '../internal/uiKitContext.js';
 
 function isRenderableElement(node: ReactNode): node is ReactElement<Record<string, unknown>> {
   return isValidElement(node) && node.type !== Fragment;
@@ -547,7 +548,7 @@ export interface CommandBoxProps {
 }
 
 /** Inline searchable command menu with grouped items, keyboard shortcuts, and empty state. */
-export function CommandBox(props: CommandBoxProps) {
+function DefaultCommandBox(props: CommandBoxProps) {
   const {
     placeholder = 'Type a command or search…',
     groups,
@@ -624,6 +625,9 @@ export function CommandBox(props: CommandBoxProps) {
   );
 }
 
+/** Inline searchable command menu with grouped items, keyboard shortcuts, and empty state. */
+export const CommandBox = slotted('CommandBox', DefaultCommandBox);
+
 /** Props for the modal `CommandPalette` overlay. */
 export interface CommandPaletteProps {
   open?: boolean;
@@ -648,7 +652,7 @@ export interface CommandPaletteProps {
 }
 
 /** Modal `Mod+K` command palette dialog with fuzzy search, grouped commands, and keyboard navigation hints. */
-export function CommandPalette(props: CommandPaletteProps) {
+function DefaultCommandPalette(props: CommandPaletteProps) {
   const {
     open: controlledOpen,
     defaultOpen = false,
@@ -761,6 +765,9 @@ export function CommandPalette(props: CommandPaletteProps) {
     </SdkDialog>
   );
 }
+
+/** Modal `Mod+K` command palette dialog with fuzzy search, grouped commands, and keyboard navigation hints. */
+export const CommandPalette = slotted('CommandPalette', DefaultCommandPalette);
 
 export {
   DropGroup,

@@ -1180,6 +1180,71 @@ export declare const DropGroup: typeof DefaultDropGroup;
 export declare const DropSeparator: typeof DefaultDropSeparator;
 /** Action button item inside a `DropMenu`. */
 export declare const DropItem: typeof DefaultDropItem;
+/** Single executable command entry inside `CommandBox` or `CommandPalette`. */
+export interface CommandEntry {
+    id: string;
+    label: string;
+    keywords?: string[];
+    icon?: ReactNode;
+    shortcut?: string;
+    badge?: string;
+    disabled?: boolean;
+    onSelect?: () => void;
+}
+/** Titled section of command items inside `CommandBox` or `CommandPalette`. */
+export interface CommandGroupEntry {
+    heading: string;
+    items: ReadonlyArray<CommandEntry>;
+}
+/** Props for the inline `CommandBox` filterable command list. */
+export interface CommandBoxProps {
+    placeholder?: string;
+    groups?: ReadonlyArray<CommandGroupEntry>;
+    empty?: EmptyStateSpec | ReactNode;
+    footer?: ReactNode;
+    hideSearchIcon?: boolean;
+    ariaLabel?: string;
+    inputAriaLabel?: string;
+    query?: string;
+    defaultQuery?: string;
+    onQueryChange?: (query: string) => void;
+    onAction?: (value: string) => unknown;
+    loopFocus?: boolean;
+    className?: string;
+    style?: CSSProperties;
+    ref?: Ref<HTMLDivElement>;
+    children?: ReactNode;
+}
+/** Inline searchable command menu with grouped items, keyboard shortcuts, and empty state. */
+declare function DefaultCommandBox(props: CommandBoxProps): import("react").JSX.Element;
+/** Inline searchable command menu with grouped items, keyboard shortcuts, and empty state. */
+export declare const CommandBox: typeof DefaultCommandBox;
+/** Props for the modal `CommandPalette` overlay. */
+export interface CommandPaletteProps {
+    open?: boolean;
+    defaultOpen?: boolean;
+    onOpenChange?: (open: boolean) => void;
+    enableGlobalShortcut?: boolean;
+    shortcutKey?: string;
+    closeOnSelect?: boolean;
+    placeholder?: string;
+    groups?: ReadonlyArray<CommandGroupEntry>;
+    empty?: EmptyStateSpec | ReactNode;
+    hideFooter?: boolean;
+    footer?: ReactNode;
+    query?: string;
+    defaultQuery?: string;
+    onQueryChange?: (query: string) => void;
+    onAction?: (value: string) => unknown;
+    ariaLabel?: string;
+    className?: string;
+    ref?: Ref<HTMLDivElement>;
+    children?: ReactNode;
+}
+/** Modal `Mod+K` command palette dialog with fuzzy search, grouped commands, and keyboard navigation hints. */
+declare function DefaultCommandPalette(props: CommandPaletteProps): import("react").JSX.Element;
+/** Modal `Mod+K` command palette dialog with fuzzy search, grouped commands, and keyboard navigation hints. */
+export declare const CommandPalette: typeof DefaultCommandPalette;
 /** Props for the `EmptyState` placeholder block. */
 export interface EmptyStateProps extends CleanElementProps<'div', 'title'> {
     icon?: ReactNode;
@@ -2082,13 +2147,14 @@ interface ProgressSummaryProps {
 declare function DefaultProgressSummary({ status, value, max, label, empty, actions, className }: ProgressSummaryProps): import("react").JSX.Element;
 declare const NavigationGroup: typeof DefaultNavigationGroup;
 declare const ProgressSummary: typeof DefaultProgressSummary;
+/** Standalone browser-safe CommandPalette and CommandBox entry point for host applications. */
 /**
  * The slots a control kit may fill and the rules a kit is held to before it draws (UiKit.tsx, Preview), in a module
  * with no React and no primitive in it: an App's load and `mistri check` judge a kit with these on the server, where
  * an App's own typecheck follows the import and has no JSX to read a primitive's module with.
  */
 /** Every slot a kit may fill, in the order the docs list them. */
-declare const SLOT_NAMES: readonly ['Button', 'ButtonLink', 'TextField', 'MaskedField', 'MoneyField', 'SensitiveField', 'Select', 'MultiSelect', 'Dropdown', 'MultiDropdown', 'Typeahead', 'DateField', 'Checkbox', 'YesNo', 'ChoiceCards', 'CheckCards', 'Consent', 'Switch', 'Slider', 'Modal', 'Drawer', 'Popover', 'Tooltip', 'DropMenu', 'DropGroup', 'DropItem', 'DropSeparator', 'Tabs', 'Pagination', 'Avatar', 'Field', 'TextArea', 'FileField', 'ValidMark', 'HelpTip', 'ProgressBar', 'StepHeader', 'ActionBar', 'Columns', 'ReviewList', 'Badge', 'PhotoTiles', 'IconRows', 'Carousel', 'Resizable', 'ScrollArea', 'CopyField', 'StatCard', 'KpiStrip', 'Stepper', 'FileDropzone', 'Chip', 'Meter', 'StatusDot', 'EmptyState', 'SegmentedControl', 'NavigationGroup', 'ProgressSummary'];
+declare const SLOT_NAMES: readonly ['Button', 'ButtonLink', 'TextField', 'MaskedField', 'MoneyField', 'SensitiveField', 'Select', 'MultiSelect', 'Dropdown', 'MultiDropdown', 'Typeahead', 'DateField', 'Checkbox', 'YesNo', 'ChoiceCards', 'CheckCards', 'Consent', 'Switch', 'Slider', 'Modal', 'Drawer', 'Popover', 'Tooltip', 'DropMenu', 'DropGroup', 'DropItem', 'DropSeparator', 'Tabs', 'Pagination', 'Avatar', 'Field', 'TextArea', 'FileField', 'ValidMark', 'HelpTip', 'ProgressBar', 'StepHeader', 'ActionBar', 'Columns', 'ReviewList', 'Badge', 'PhotoTiles', 'IconRows', 'Carousel', 'Resizable', 'ScrollArea', 'CopyField', 'StatCard', 'KpiStrip', 'Stepper', 'FileDropzone', 'Chip', 'Meter', 'StatusDot', 'EmptyState', 'SegmentedControl', 'NavigationGroup', 'ProgressSummary', 'CommandBox', 'CommandPalette'];
 export type SlotName = (typeof SLOT_NAMES)[number];
 /**
  * A control kit (Preview): another drawing of the primitives here, slot by slot. Every slotted primitive reads the
@@ -2177,6 +2243,8 @@ export interface UiKitSlots {
     StatusDot: Slot<typeof StatusDot>;
     EmptyState: Slot<typeof EmptyState>;
     SegmentedControl: Slot<typeof SegmentedControl>;
+    CommandBox: Slot<typeof CommandBox>;
+    CommandPalette: Slot<typeof CommandPalette>;
 }
 /** The props a slot is drawn with. */
 export type SlotProps<Name extends SlotName> = UiKitSlots[Name] extends (props: infer Props) => unknown ? Props : UiKitSlots[Name] extends ComponentType<infer Props> ? Props : never;

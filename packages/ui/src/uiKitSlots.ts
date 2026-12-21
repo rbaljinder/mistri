@@ -63,6 +63,8 @@ export const SLOT_NAMES = [
   'SegmentedControl',
   'NavigationGroup',
   'ProgressSummary',
+  'CommandBox',
+  'CommandPalette',
 ] as const;
 export type SlotName = (typeof SLOT_NAMES)[number];
 

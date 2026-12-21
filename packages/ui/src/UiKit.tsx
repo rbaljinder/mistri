@@ -48,6 +48,7 @@ import type { SegmentedControl } from './primitives/segmentedControl.js';
 import type { CopyField, KpiStrip, StatCard, StatusDot } from './primitives/display.js';
 import type { Stepper } from './primitives/navigation.js';
 import type { FileDropzone } from './primitives/numericAndTokenInputs.js';
+import type { CommandBox, CommandPalette } from './CommandPalette.js';
 import { ComponentStyleScope } from './internal/ComponentStyleScope.js';
 import { configuredPopupContainer, popupContainer, useDialogContainer } from './internal/popups.js';
 import { UiKitContext, defaultSlots, installUiKit } from './internal/uiKitContext.js';
@@ -131,6 +132,8 @@ export interface UiKitSlots {
   StatusDot: Slot<typeof StatusDot>;
   EmptyState: Slot<typeof EmptyState>;
   SegmentedControl: Slot<typeof SegmentedControl>;
+  CommandBox: Slot<typeof CommandBox>;
+  CommandPalette: Slot<typeof CommandPalette>;
 }
 
 /** The props a slot is drawn with. */
