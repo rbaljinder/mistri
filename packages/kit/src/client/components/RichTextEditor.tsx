@@ -65,6 +65,8 @@ export interface RichTextEditorProps {
   onProblem?: (message: string) => void;
   /** The @ list opening and closing: a host that cancels on Escape lets the list have it while it is open. */
   onPopupChange?: (open: boolean) => void;
+  /** Optional Tiptap extensions (such as Collaboration / cursor plugins) supplied by a host or collaborative wrapper. */
+  shared?: import('@tiptap/core').Extensions;
 }
 
 /* What Word, Outlook and Google Docs wrap a paste in, gone before the schema reads it: their

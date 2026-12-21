@@ -13,6 +13,31 @@ export interface Message {
   author: string;
   text: string;
   time: string;
+  /** Optional root or parent message ID when representing a threaded reply. */
+  parentId?: string;
+  /** Optional resolved flag for thread roots or standalone comments. */
+  resolved?: boolean;
+}
+
+export interface DiscussionProps {
+  messages?: readonly Message[];
+  names: readonly string[];
+  onSend?: (text: string, mentions: string[]) => Promise<void>;
+  avatar?: (name: string) => ReactNode;
+  /** Render only the composer form without the header, message list, or empty-state prompt. */
+  composerOnly?: boolean;
+  /** Optional action controls rendered beside each message (for example Resolve, Reopen, or Delete). */
+  renderActions?: (message: Message) => ReactNode;
+  /** Override or suppress (`false`) the default `"Discussion · N"` heading. */
+  header?: ReactNode | false;
+  /** Custom placeholder for the comment textarea. */
+  placeholder?: string;
+  /** Custom empty-state message shown when `messages` is empty and `composerOnly` is false. */
+  emptyText?: string;
+  /** Custom label for the submit button. */
+  submitLabel?: string;
+  /** Accessible label for the discussion section (defaults to `"Discussion"`). */
+  ariaLabel?: string;
 }
 
 /** Refresh an authenticated viewer's lease while the tab is visible. Stale leases expire without a close request. */
@@ -94,34 +119,49 @@ export function mentions(text: string, names: readonly string[]) {
 }
 
 export function Discussion({
-  messages,
+  messages = [],
   names,
   onSend,
   avatar,
-}: {
-  messages: readonly Message[];
-  names: readonly string[];
-  onSend?: (text: string, mentions: string[]) => Promise<void>;
-  avatar?: (name: string) => ReactNode;
-}) {
+  composerOnly = false,
+  renderActions,
+  header,
+  placeholder = 'Comment or @mention a teammate',
+  emptyText = 'No messages yet.',
+  submitLabel = 'Send comment',
+  ariaLabel = 'Discussion',
+}: DiscussionProps) {
   const [draft, set] = useState(''),
     [busy, wait] = useState(false),
     [error, fail] = useState('');
   const field = useRef<HTMLTextAreaElement>(null);
   const suffix = draft.match(/(?:^|\s)@([^@\n]*)$/)?.[1];
   return (
-    <section aria-label="Discussion" className="mw-discussion">
-      <h3>Discussion · {messages.length}</h3>
-      {messages.map((m) => (
-        <article key={m.id}>
-          {avatar?.(m.author)}
-          <div>
-            <strong>{m.author}</strong> <time>{m.time}</time>
-            <p>{mentions(m.text, names).map((s, i) => (s.name ? <b key={i}>{s.text}</b> : s.text))}</p>
-          </div>
-        </article>
-      ))}
-      {!messages.length && <p>No messages yet.</p>}
+    <section aria-label={ariaLabel} className="mw-discussion" data-composer-only={composerOnly ? 'true' : undefined}>
+      {!composerOnly && (
+        <>
+          {header === false ? null : (header ?? <h3>Discussion · {messages.length}</h3>)}
+          {messages.map((m) => (
+            <article
+              key={m.id}
+              data-resolved={m.resolved ? 'true' : undefined}
+              data-reply={m.parentId ? 'true' : undefined}
+              data-parent-id={m.parentId}
+            >
+              {avatar?.(m.author)}
+              <div className="mw-discussion-body">
+                <div className="mw-discussion-meta">
+                  <strong>{m.author}</strong> <time>{m.time}</time>
+                  {m.resolved && <span className="mw-discussion-resolved">Resolved</span>}
+                  {renderActions && <span className="mw-discussion-actions">{renderActions(m)}</span>}
+                </div>
+                <p>{mentions(m.text, names).map((s, i) => (s.name ? <b key={i}>{s.text}</b> : s.text))}</p>
+              </div>
+            </article>
+          ))}
+          {!messages.length && <p>{emptyText}</p>}
+        </>
+      )}
       {onSend && (
         <form
           onSubmit={async (e) => {
@@ -142,7 +182,7 @@ export function Discussion({
           <textarea
             aria-label="Add a comment"
             ref={field}
-            placeholder="Comment or @mention a teammate"
+            placeholder={placeholder}
             value={draft}
             readOnly={busy}
             maxLength={2000}
@@ -171,7 +211,7 @@ export function Discussion({
           <div className="mw-tools">
             <span role="alert">{error}</span>
             <button className="mw-primary" disabled={busy || !draft.trim()}>
-              {busy ? 'Sending…' : 'Send comment'}
+              {busy ? 'Sending…' : submitLabel}
             </button>
           </div>
         </form>

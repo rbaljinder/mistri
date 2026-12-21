@@ -4,8 +4,8 @@ import * as Y from 'yjs';
 import { addHostListener } from '../shellHost.js';
 import { Awareness } from 'y-protocols/awareness';
 
-type DraftStatus = 'connecting' | 'saving' | 'synced' | 'offline' | 'denied' | 'rejected';
-interface Participant {
+export type DraftStatus = 'connecting' | 'saving' | 'synced' | 'offline' | 'denied' | 'rejected';
+export interface DraftParticipant {
   client: number;
   name: string;
   cursor?: unknown;
@@ -13,19 +13,43 @@ interface Participant {
 export interface DraftState {
   status: DraftStatus;
   name?: string;
-  peers: Participant[];
+  peers: DraftParticipant[];
+  readOnly?: boolean;
 }
-type Exchange = (endpoint: string, body: string, signal: AbortSignal) => Promise<Response>;
+export type DraftExchange = (endpoint: string, body: string, signal: AbortSignal) => Promise<Response>;
+
+export interface DraftSession {
+  readonly doc: Y.Doc;
+  readonly awareness: Awareness;
+  readonly flush: () => Promise<void>;
+  readonly readOnly: () => boolean;
+  readonly close: () => void;
+}
+
+export interface DraftSessionHandle {
+  readonly doc: Y.Doc;
+  readonly awareness: Awareness;
+  readonly flush: () => Promise<void>;
+  readonly readOnly: boolean;
+  readonly state: DraftState;
+  readonly close: () => void;
+}
+
 export interface CollaborativeRichTextProps {
-  endpoint: string;
+  endpoint?: string;
+  /** Optional host-owned collaborative session from `useDraftSession`. When provided, this component shares its Y.Doc and never closes it on unmount. */
+  session?: DraftSessionHandle;
+  /** Optional Y.XmlFragment name bound to the Tiptap Collaboration extension (defaults to `'body'`). */
+  field?: string;
   label: string;
   id?: string;
   placeholder?: string;
   describedBy?: string;
   className?: string;
+  readOnly?: boolean;
   onValueChange?: (html: string) => void;
   onStatusChange?: (status: DraftStatus) => void;
-  exchange?: Exchange;
+  exchange?: DraftExchange;
 }
 
 function encode(update: Uint8Array) {
@@ -34,7 +58,7 @@ function encode(update: Uint8Array) {
   return btoa(value);
 }
 
-const send: Exchange = (endpoint, body, signal) =>
+const send: DraftExchange = (endpoint, body, signal) =>
   fetch(endpoint, {
     method: 'POST',
     mode: 'same-origin',
@@ -45,29 +69,37 @@ const send: Exchange = (endpoint, body, signal) =>
     signal,
   });
 
-export function openDraft(endpoint: string, exchange: Exchange = send, changed: (state: DraftState) => void) {
-  const doc = new Y.Doc();
-  doc.getXmlFragment('body');
-  const awareness = new Awareness(doc);
+export function openDraft(
+  endpoint: string,
+  exchange: DraftExchange = send,
+  changed: (state: DraftState) => void = () => {},
+  options: { field?: string; readOnly?: boolean; doc?: Y.Doc; awareness?: Awareness } = {},
+): DraftSession {
+  const ownsDoc = !options.doc;
+  const doc = options.doc ?? new Y.Doc();
+  doc.getXmlFragment(options.field ?? 'body');
+  const awareness = options.awareness ?? new Awareness(doc);
   const pending: Uint8Array[] = [];
   const controller = new AbortController();
   const remote = Symbol('remote');
   let status: DraftStatus = 'connecting';
   let version: string | undefined, scope: string | undefined, name: string | undefined;
-  let peers: Participant[] = [];
+  let peers: DraftParticipant[] = [];
+  let isReadOnly = options.readOnly === true;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let inFlight: Promise<void> | undefined;
   let busy = false,
     stopped = false;
 
   let last: DraftState | undefined;
   function publish(next: DraftStatus) {
-    if (last?.status === next && last.name === name && last.peers === peers) return;
+    if (last?.status === next && last.name === name && last.peers === peers && last.readOnly === isReadOnly) return;
     status = next;
-    last = { status, name, peers };
+    last = { status, name, peers, readOnly: isReadOnly };
     changed(last);
   }
-  function presence(next: Participant[]) {
-    const incoming = new Map(next.map((p) => [p.client, p]));
+  function presence(next: DraftParticipant[]) {
+    const incoming = new Map(next.map((p) => (p.client ? [p.client, p] : [0, p])));
     incoming.delete(doc.clientID);
     const added: number[] = [],
       updated: number[] = [];
@@ -87,35 +119,41 @@ export function openDraft(endpoint: string, exchange: Exchange = send, changed: 
   function schedule(delay: number) {
     if (stopped || busy) return;
     clearTimeout(timer);
-    timer = setTimeout(sync, delay);
+    timer = setTimeout(() => {
+      void runSync();
+    }, delay);
   }
-  doc.on('update', (update: Uint8Array, origin: unknown) => {
-    if (stopped || origin === remote) return;
+  const onDocUpdate = (update: Uint8Array, origin: unknown) => {
+    if (stopped || origin === remote || isReadOnly) return;
     pending.push(update);
     if (status !== 'saving' && status !== 'offline') {
       publish('saving');
       schedule(80);
     }
-  });
-  awareness.on('change', (_change: unknown, origin: unknown) => {
+  };
+  const onAwarenessChange = (_change: unknown, origin: unknown) => {
     if (origin !== remote && status === 'synced') schedule(100);
-  });
+  };
+  doc.on('update', onDocUpdate);
+  awareness.on('change', onAwarenessChange);
   function stop(next: 'denied' | 'rejected') {
     stopped = true;
+    isReadOnly = true;
     presence([]);
     publish(next);
   }
   async function sync() {
     if (stopped || busy) return;
     busy = true;
-    const count = pending.length;
+    clearTimeout(timer);
+    const count = isReadOnly ? 0 : pending.length;
     try {
       const payload = JSON.stringify({
         client: doc.clientID,
         scope,
         version,
         cursor: awareness.getLocalState()?.cursor,
-        delta: count ? encode(Y.mergeUpdates(pending)) : undefined,
+        delta: count ? encode(Y.mergeUpdates(pending.slice(0, count))) : undefined,
       });
       const response = await exchange(endpoint, payload, AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]));
       if (stopped) return;
@@ -126,13 +164,15 @@ export function openDraft(endpoint: string, exchange: Exchange = send, changed: 
       if (stopped) return;
       if (scope && result.scope !== scope) return stop('denied');
       if (!result.scope || !result.version || (!version && !result.state) || !Array.isArray(result.peers)) return stop('rejected');
+      if (result.readOnly === true || result.access === 'read') isReadOnly = true;
       if (result.state)
         Y.applyUpdate(
           doc,
           Uint8Array.from(atob(result.state), (c) => c.charCodeAt(0)),
           remote,
         );
-      pending.splice(0, count);
+      if (count) pending.splice(0, count);
+      if (isReadOnly) pending.length = 0;
       scope = result.scope;
       version = result.version;
       name = result.name;
@@ -147,6 +187,34 @@ export function openDraft(endpoint: string, exchange: Exchange = send, changed: 
       schedule(status === 'offline' ? 2000 : pending.length ? 80 : 850);
     }
   }
+  function runSync(): Promise<void> {
+    if (inFlight) return inFlight;
+    const promise = sync().finally(() => {
+      if (inFlight === promise) inFlight = undefined;
+    });
+    inFlight = promise;
+    return promise;
+  }
+  async function flush(): Promise<void> {
+    while (!stopped) {
+      if (inFlight) {
+        await inFlight;
+        continue;
+      }
+      if (!pending.length) {
+        if (status === 'connecting') {
+          await runSync();
+          continue;
+        }
+        return;
+      }
+      await runSync();
+      if (status === 'offline' || status === 'denied' || status === 'rejected') break;
+    }
+    if (pending.length || status === 'denied' || status === 'rejected' || status === 'offline') {
+      throw new Error(`draft_flush_${status}`);
+    }
+  }
   function online() {
     schedule(0);
   }
@@ -158,19 +226,24 @@ export function openDraft(endpoint: string, exchange: Exchange = send, changed: 
   }
   const removeOnline = addHostListener(window, 'online', online);
   const removeWarn = addHostListener(window, 'beforeunload', warn);
-  void sync();
+  void runSync();
   return {
     doc,
     awareness,
+    flush,
+    readOnly: () => isReadOnly || status === 'denied' || status === 'rejected',
     close() {
+      const wasStopped = stopped;
+      stopped = true;
       clearTimeout(timer);
       controller.abort();
       removeOnline();
       removeWarn();
-      if (!stopped && scope)
+      doc.off('update', onDocUpdate);
+      awareness.off('change', onAwarenessChange);
+      if (!wasStopped && scope)
         void exchange(endpoint, JSON.stringify({ client: doc.clientID, scope, leave: true }), AbortSignal.timeout(2000)).catch(() => {});
-      stopped = true;
-      doc.destroy();
+      if (ownsDoc) doc.destroy();
     },
   };
 }

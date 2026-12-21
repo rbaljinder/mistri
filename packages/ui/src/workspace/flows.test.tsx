@@ -8,6 +8,7 @@ import {
   PlanReview,
   validatedFields,
   useWorkspacePreferences,
+  type DiscussionProps,
   type DraftStep,
 } from '../workspace.js';
 
@@ -46,6 +47,57 @@ it('recognizes visible people by full name and keeps failed comments for retry',
   fireEvent.click(screen.getByText('Send comment'));
   await waitFor(() => expect(field.value).toBe(''));
   expect(send.mock.calls[1][1]).toEqual(['Sky Ray']);
+});
+it('supports composerOnly, message action slots, threaded parentId/resolved state, and preserves drafts when a thread resolves concurrently', async () => {
+  const onResolve = vi.fn();
+  const rejectResolved = vi.fn().mockRejectedValue(new Error('Thread already resolved'));
+
+  const composerProps: DiscussionProps = {
+    composerOnly: true,
+    names: ['Ada'],
+    placeholder: 'Start a new thread',
+    submitLabel: 'Start thread',
+    onSend: async () => {},
+  };
+
+  const view = render(
+    <>
+      <Discussion {...composerProps} />
+      <Discussion
+        header={false}
+        names={['Ada']}
+        messages={[
+          { id: 'root-1', author: 'Ada', text: 'Check totals in Q3', time: '2m ago', resolved: false },
+          { id: 'reply-1', parentId: 'root-1', author: 'Sam', text: 'Updated formula', time: '1m ago' },
+        ]}
+        renderActions={(m) =>
+          !m.parentId ? (
+            <button type="button" onClick={() => onResolve(m.id)}>
+              Resolve
+            </button>
+          ) : null
+        }
+        onSend={rejectResolved}
+      />
+    </>,
+  );
+
+  // Composer-only thread starter omits the built-in empty prompt and header.
+  expect(screen.queryByText('No messages yet.')).toBeNull();
+  expect(screen.getByPlaceholderText('Start a new thread')).toBeTruthy();
+
+  // Root action slot fires for root message and reply carries data-reply.
+  fireEvent.click(screen.getByRole('button', { name: 'Resolve' }));
+  expect(onResolve).toHaveBeenCalledWith('root-1');
+  const articles = view.container.querySelectorAll('article');
+  expect(articles[1]?.getAttribute('data-reply')).toBe('true');
+
+  // If someone resolves the thread concurrently while replying, rejection keeps the draft intact.
+  const replyBox = screen.getByPlaceholderText('Comment or @mention a teammate') as HTMLTextAreaElement;
+  fireEvent.change(replyBox, { target: { value: 'One more note before resolving' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send comment' }));
+  await screen.findByText(/Message not sent/);
+  expect(replyBox.value).toBe('One more note before resolving');
 });
 const steps: DraftStep[] = [
   { title: 'Basic', fields: [{ id: 'title', label: 'Title', required: true }] },

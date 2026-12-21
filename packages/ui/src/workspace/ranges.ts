@@ -13,6 +13,10 @@ export interface GridColumn<T> {
   label: string;
   width?: number;
   value: (row: T) => string | number | null;
+  /** Optional raw value opened in the inline editor and compared when committing edits (for example, a formula string). Defaults to `value`. */
+  editValue?: (row: T) => string | number | null;
+  /** Optional evaluated or formatted value rendered in cells, copied to the clipboard, and summarized. Defaults to `value`. */
+  displayValue?: (row: T) => string | number | null;
   /** Omit to keep cells read-only. Throw a descriptive error for invalid input. */
   parse?: (value: string, row: T) => string | number | null;
   editable?: (row: T) => boolean;
@@ -21,6 +25,14 @@ export interface GridEdit<T> {
   row: T;
   column: string;
   value: string | number | null;
+}
+
+export function cellDisplayValue<T>(column: GridColumn<T>, row: T): string | number | null {
+  return column.displayValue ? column.displayValue(row) : column.value(row);
+}
+
+export function cellEditValue<T>(column: GridColumn<T>, row: T): string | number | null {
+  return column.editValue ? column.editValue(row) : column.value(row);
 }
 
 function asText(value: string | number | null) {
@@ -37,7 +49,7 @@ export function copyRange<T>(rows: readonly T[], columns: readonly GridColumn<T>
     .map((row) =>
       columns
         .slice(left, right + 1)
-        .map((c) => asText(c.value(row)))
+        .map((c) => asText(cellDisplayValue(c, row)))
         .join('\t'),
     )
     .join('\n');
@@ -102,7 +114,7 @@ export function prepareEdits<T>(
         col = columns[left + x];
       if (!col.parse || col.editable?.(row) === false) throw Error(col.label + ' is read-only.');
       const value = col.parse(fill ? values[0][0] : values[y][x], row);
-      if (value !== col.value(row)) edits.push({ row, column: col.id, value });
+      if (value !== cellEditValue(col, row)) edits.push({ row, column: col.id, value });
     }
   return edits;
 }
@@ -113,7 +125,7 @@ export function summarize<T>(rows: readonly T[], columns: readonly GridColumn<T>
     count = 0;
   for (let i = top; i <= bottom; i++)
     for (let j = left; j <= right; j++) {
-      const n = columns[j].value(rows[i]);
+      const n = cellDisplayValue(columns[j], rows[i]);
       if (typeof n === 'number' && Number.isFinite(n)) {
         total += n;
         count++;

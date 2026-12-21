@@ -99,6 +99,12 @@ export interface CardGridViewProps<T = unknown> {
   defaultSelectedIds?: ReadonlyArray<string>;
   onSelectedIdsChange?: (ids: string[]) => void;
   bulkActions?: ReadonlyArray<CardGridBulkAction<T>>;
+  /**
+   * Controls the built-in selection bar.
+   * Pass `'none'` when rendering a single host-owned `BulkActionBar` across card and table views,
+   * or `'always'` to render the bar even without `bulkActions`. Defaults to `'when-actions'`.
+   */
+  selectionBar?: 'always' | 'when-actions' | 'none';
   /* Card interactions & Overflow Menu */
   onCardClick?: (item: CardGridItem<T>) => void;
   cardActions?: (item: CardGridItem<T>) => ReadonlyArray<CardGridAction<T>>;
@@ -147,6 +153,7 @@ export function CardGridView<T = unknown>(props: CardGridViewProps<T>) {
     defaultSelectedIds = [],
     onSelectedIdsChange,
     bulkActions = [],
+    selectionBar = 'when-actions',
     onCardClick,
     cardActions,
     renderCard,
@@ -202,6 +209,9 @@ export function CardGridView<T = unknown>(props: CardGridViewProps<T>) {
   };
 
   const selectedItems = useMemo(() => items.filter((item) => selectedSet.has(item.id)), [items, selectedSet]);
+  const visibleSelectedIds = useMemo(() => selectedItems.map((item) => item.id), [selectedItems]);
+  const showSelectionBar =
+    selectable && visibleSelectedIds.length > 0 && selectionBar !== 'none' && (selectionBar !== 'when-actions' || bulkActions.length > 0);
 
   const stopCardPropagation = (e: MouseEvent<HTMLElement>) => {
     e.stopPropagation();
@@ -243,7 +253,11 @@ export function CardGridView<T = unknown>(props: CardGridViewProps<T>) {
                 checked={allSelected}
                 indeterminate={someSelected}
                 onCheckedChange={(checked) => toggleSelectAll(Boolean(checked))}
-                label={selectedIds.length > 0 ? `${selectedIds.length} of ${items.length} selected` : `Select all (${items.length})`}
+                label={
+                  visibleSelectedIds.length > 0
+                    ? `${visibleSelectedIds.length} of ${items.length} selected`
+                    : `Select all (${items.length})`
+                }
               />
             </div>
           ) : (
@@ -253,15 +267,15 @@ export function CardGridView<T = unknown>(props: CardGridViewProps<T>) {
         </div>
       )}
 
-      {selectable && selectedIds.length > 0 && bulkActions.length > 0 && (
-        <BulkActionBar selectedCount={selectedIds.length} onClearSelection={() => updateSelection([])}>
+      {showSelectionBar && (
+        <BulkActionBar selectedCount={visibleSelectedIds.length} onClearSelection={() => updateSelection([])}>
           {bulkActions.map((action) => (
             <Button
               key={action.id}
               size="sm"
               variant={action.danger ? 'danger-soft' : 'secondary'}
               leadingIcon={action.icon}
-              onClick={() => action.onAction(selectedIds, selectedItems)}
+              onClick={() => action.onAction(visibleSelectedIds, selectedItems)}
             >
               {action.label}
             </Button>

@@ -223,6 +223,35 @@ For a list with a reading pane, use the item form of `SplitView`. Pass `height` 
 | `ChoiceCards` | `@mistriwork/ui`, `/ui`, `/primitives` | Two to six choices (`label` and optional `icon`) that should all stay visible as cards; radio group by default, or `multiple` with `exclusive` |
 | `CheckCards` | `@mistriwork/ui`, `/page`, `/primitives` | Several independent cards (`key`, `label`, `help`, `icon`, `on`) toggled on and off as one arrow-walked checkbox group |
 
+## Standalone host suites & workspace surfaces
+
+Host applications bundling `@mistriwork/ui` and `@mistriwork/kit` without the full Mistri App server can import browser-safe modules directly with zero workspace aliases:
+
+- **Command palette:** import `CommandPalette` (or `CommandBox`) from `@mistriwork/ui`, `@mistriwork/ui/CommandPalette.js`, or `@mistriwork/ui/primitives/menus.js`.
+- **Shared rich-text editor & collaborative sessions:** import `RichTextEditor`, `CollaborativeRichText`, `openDraft`, and `useDraftSession` from `@mistriwork/kit/editor.js` (with `@mistriwork/kit/editor.css`). Pass the handle returned by `useDraftSession({ endpoint, exchange })` into `<CollaborativeRichText session={session} />` to share one `Y.Doc`, `awareness`, `readOnly` state, and `flush()` acknowledgement across toolbars, editors, grids, and slides before switching files.
+- **Host-owned bulk action bars:** pass `selectionBar="none"` to both `DataTable` and `CardGridView` when rendering a single shared `BulkActionBar` above both views so only one `Clear selection` action appears. Client-side bulk actions automatically scope to currently visible rows when filters hide selected records.
+- **Formula grids, threaded discussions, and decks:** import `RangeGrid`, `Discussion`, and `DeckStage` from `@mistriwork/ui/workspace.js` with `@mistriwork/ui/workspace.css`. On `GridColumn`, separate stored formulas from evaluated results with `editValue` and `displayValue`, and sync external formula bars with controlled `range` and `onRangeChange(range, rowIds)`. On `Discussion`, use `composerOnly`, `renderActions`, and `Message` `parentId` / `resolved` fields for multi-thread sidebars. Use `DeckStage` for controlled filmstrip + projected slide authoring with isolated speaker notes and focus restoration after delete.
+
+`@mistriwork/ui/workspace.css` ships lowest-priority `@layer m-guest` defaults so standalone hosts render cleanly out of the box. Override these minimal CSS variables on `:root` to match your host palette:
+
+```css
+:root {
+  --sans: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --ink: #18181b;
+  --ink-muted: #52525b;
+  --surface: #ffffff;
+  --raised: #f4f4f5;
+  --line: #e4e4e7;
+  --accent: #2563eb;
+  --accent-ink: #1d4ed8;
+  --accent-soft: #eff6ff;
+  --on-accent: #ffffff;
+  --focus: #2563eb;
+  --radius: 0.5rem;
+  --radius-card: 0.75rem;
+}
+```
+
 ## Common mistakes
 
 - An icon draws nothing → register its glyph first with `registerIcons`; the package ships none.

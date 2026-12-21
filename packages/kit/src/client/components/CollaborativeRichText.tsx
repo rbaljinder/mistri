@@ -1,10 +1,12 @@
-/** A shared draft owns its document. Stored HTML is output only, never a replacement for peer edits. */
-import { useEffect, useRef, useState } from 'react';
+/** A shared draft owns its document, or attaches to a host-owned `useDraftSession` without closing it. */
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Extension } from '@tiptap/core';
 import { Collaboration } from '@tiptap/extension-collaboration';
 import { yCursorPlugin } from '@tiptap/y-tiptap';
+import type * as Y from 'yjs';
+import type { Awareness } from 'y-protocols/awareness';
 import { RichTextEditor } from './RichTextEditor.js';
-import { openDraft, type CollaborativeRichTextProps, type DraftState } from './richTextSession.js';
+import { openDraft, type CollaborativeRichTextProps, type DraftSessionHandle, type DraftState } from './richTextSession.js';
 import { say } from '../copy/forms/components/CollaborativeRichText.js';
 import './CollaborativeRichText.css';
 
@@ -12,15 +14,25 @@ function slot(client: number) {
   return String(1 + (client % 6));
 }
 
-function connect(props: CollaborativeRichTextProps, changed: (state: DraftState) => void) {
-  const session = openDraft(props.endpoint, props.exchange, changed);
-  const extensions = [
-    Collaboration.configure({ document: session.doc, field: 'body' }),
+const docIds = new WeakMap<Y.Doc, number>();
+let nextDocId = 1;
+function docKey(doc: Y.Doc): number {
+  let id = docIds.get(doc);
+  if (!id) {
+    id = nextDocId++;
+    docIds.set(doc, id);
+  }
+  return id;
+}
+
+function buildExtensions(doc: Y.Doc, awareness: Awareness, field: string) {
+  return [
+    Collaboration.configure({ document: doc, field }),
     Extension.create({
       name: 'draftCursors',
       addProseMirrorPlugins() {
         return [
-          yCursorPlugin(session.awareness, {
+          yCursorPlugin(awareness, {
             cursorBuilder(user, client) {
               const caret = document.createElement('span');
               caret.className = 'rich-peer-caret';
@@ -37,24 +49,32 @@ function connect(props: CollaborativeRichTextProps, changed: (state: DraftState)
       },
     }),
   ];
-  return { extensions, close: session.close };
 }
 
-function Draft(props: CollaborativeRichTextProps) {
-  const latest = useRef(props);
-  latest.current = props;
-  const [session, setSession] = useState<ReturnType<typeof connect>>();
-  const [state, setState] = useState<DraftState>({ status: 'connecting', peers: [] });
-  useEffect(() => {
-    // Keep the transport paired with its endpoint for the whole session, including leave.
-    const next = connect(props, setState);
-    setSession(next);
-    return next.close;
-  }, []);
-  useEffect(() => {
-    latest.current.onStatusChange?.(state.status);
-  }, [state.status]);
-  const { name, peers, status } = state;
+function connect(props: CollaborativeRichTextProps, changed: (state: DraftState) => void) {
+  const field = props.field ?? 'body';
+  const session = openDraft(props.endpoint ?? '', props.exchange, changed, {
+    field,
+    readOnly: props.readOnly,
+  });
+  return { extensions: buildExtensions(session.doc, session.awareness, field), close: session.close };
+}
+
+function DraftView(props: {
+  label: string;
+  id?: string;
+  placeholder?: string;
+  describedBy?: string;
+  className?: string;
+  readOnly?: boolean;
+  onValueChange?: (html: string) => void;
+  state: DraftState;
+  extensions?: ReturnType<typeof buildExtensions>;
+  ready: boolean;
+}) {
+  const latest = useRef(props.onValueChange);
+  latest.current = props.onValueChange;
+  const { name, peers, status } = props.state;
   if (status === 'denied') return <p role="alert">{say('draftDenied')}</p>;
   const message = {
     connecting: say('draftConnecting'),
@@ -63,6 +83,7 @@ function Draft(props: CollaborativeRichTextProps) {
     offline: say('draftOffline'),
     rejected: say('draftRejected'),
   }[status];
+  const disabled = status === 'rejected' || Boolean(props.readOnly || props.state.readOnly);
   return (
     <div className={`rich-field rich-shared ${props.className ?? ''}`}>
       <div className="rich-session">
@@ -81,22 +102,80 @@ function Draft(props: CollaborativeRichTextProps) {
           </div>
         )}
       </div>
-      {session && name && (
+      {props.extensions && props.ready && (
         <RichTextEditor
-          shared={session.extensions}
+          shared={props.extensions}
           label={props.label}
           id={props.id}
           describedBy={props.describedBy}
           placeholder={props.placeholder}
-          disabled={status === 'rejected'}
+          disabled={disabled}
           value=""
-          onChange={(html) => latest.current.onValueChange?.(html)}
+          onChange={(html) => latest.current?.(html)}
         />
       )}
     </div>
   );
 }
 
+function Draft(props: CollaborativeRichTextProps) {
+  const latest = useRef(props);
+  latest.current = props;
+  const [session, setSession] = useState<ReturnType<typeof connect>>();
+  const [state, setState] = useState<DraftState>({ status: 'connecting', peers: [], readOnly: props.readOnly });
+  useEffect(() => {
+    // Keep the transport paired with its endpoint for the whole session, including leave.
+    const next = connect(props, setState);
+    setSession(next);
+    return next.close;
+  }, []);
+  useEffect(() => {
+    latest.current.onStatusChange?.(state.status);
+  }, [state.status]);
+  return (
+    <DraftView
+      label={props.label}
+      id={props.id}
+      placeholder={props.placeholder}
+      describedBy={props.describedBy}
+      className={props.className}
+      readOnly={props.readOnly}
+      onValueChange={props.onValueChange}
+      state={state}
+      extensions={session?.extensions}
+      ready={Boolean(session && state.name)}
+    />
+  );
+}
+
+function SharedDraft(props: CollaborativeRichTextProps & { session: DraftSessionHandle }) {
+  const { session, field = 'body' } = props;
+  const latest = useRef(props.onStatusChange);
+  latest.current = props.onStatusChange;
+  const extensions = useMemo(() => buildExtensions(session.doc, session.awareness, field), [session.doc, session.awareness, field]);
+  useEffect(() => {
+    latest.current?.(session.state.status);
+  }, [session.state.status]);
+  const ready = Boolean(session.state.name || session.state.status === 'synced' || session.state.status === 'saving');
+  return (
+    <DraftView
+      label={props.label}
+      id={props.id}
+      placeholder={props.placeholder}
+      describedBy={props.describedBy}
+      className={props.className}
+      readOnly={Boolean(props.readOnly || session.readOnly)}
+      onValueChange={props.onValueChange}
+      state={session.state}
+      extensions={extensions}
+      ready={ready}
+    />
+  );
+}
+
 export function CollaborativeRichText(props: CollaborativeRichTextProps) {
+  if (props.session) {
+    return <SharedDraft key={`${docKey(props.session.doc)}:${props.field ?? 'body'}`} {...props} session={props.session} />;
+  }
   return <Draft key={props.endpoint} {...props} />;
 }

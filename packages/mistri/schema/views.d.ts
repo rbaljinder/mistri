@@ -900,6 +900,12 @@ export interface CardGridViewProps<T = unknown> {
     defaultSelectedIds?: ReadonlyArray<string>;
     onSelectedIdsChange?: (ids: string[]) => void;
     bulkActions?: ReadonlyArray<CardGridBulkAction<T>>;
+    /**
+     * Controls the built-in selection bar.
+     * Pass `'none'` when rendering a single host-owned `BulkActionBar` across card and table views,
+     * or `'always'` to render the bar even without `bulkActions`. Defaults to `'when-actions'`.
+     */
+    selectionBar?: 'always' | 'when-actions' | 'none';
     onCardClick?: (item: CardGridItem<T>) => void;
     cardActions?: (item: CardGridItem<T>) => ReadonlyArray<CardGridAction<T>>;
     renderCard?: (item: CardGridItem<T>, selected: boolean) => ReactNode;
@@ -1155,6 +1161,12 @@ export interface DataTableProps<T> {
     defaultSelectedIds?: string[];
     onSelectedIdsChange?: (ids: string[]) => void;
     bulkActions?: DataTableBulkAction<T>[];
+    /**
+     * Controls the built-in floating selection bar.
+     * Pass `'none'` when rendering a single host-owned `BulkActionBar` across table and card views,
+     * or `'when-actions'` to show the bar only when `bulkActions` is non-empty. Defaults to `'always'`.
+     */
+    selectionBar?: 'always' | 'when-actions' | 'none';
     renderExpandedRow?: (row: T) => ReactNode;
     expandedKeys?: ReadonlySet<string>;
     defaultExpandedKeys?: readonly string[];

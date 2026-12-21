@@ -550,6 +550,11 @@ const CLIENT_CROSSINGS = [
   'FreePage',
   // Lazy PWA offline status pill & conflict sheet, mounted on demand by appChrome.js only when ui.pwa.offline is active.
   'OfflineSyncIndicator',
+  // Public standalone editor entry (@mistriwork/kit/editor.js): re-exports the React editor and shared draft session hook.
+  'CollaborativeRichText',
+  'RichTextEditor',
+  'richTextSession',
+  'useDraftSession',
 ];
 
 test('outside components/, the client crosses into it only where it was meant to', () => {

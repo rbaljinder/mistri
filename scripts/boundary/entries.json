@@ -265,6 +265,11 @@
       "source": "packages/cloudflare/src/hostCertificates.ts",
       "types": "packages/cloudflare/src/hostCertificates.ts"
     },
+    "@mistriwork/cloudflare/worker-storage": {
+      "layer": "cloudflare",
+      "source": "packages/cloudflare/src/workerStorage.ts",
+      "types": "packages/cloudflare/src/workerStorage.ts"
+    },
     "@mistriwork/search-sqlite": {
       "layer": "search",
       "source": "packages/search-sqlite/src/index.ts",
@@ -395,6 +400,11 @@
       "source": "packages/kit/src/client/kit.ts",
       "types": "packages/kit/src/client/kit.ts"
     },
+    "@mistriwork/kit/editor.js": {
+      "layer": "kit",
+      "source": "packages/kit/src/client/editor.ts",
+      "types": "packages/kit/src/client/editor.ts"
+    },
     "@mistriwork/kit/vite": {
       "layer": "kit",
       "source": "packages/kit/src/vite.ts",
@@ -498,6 +508,16 @@
         "./shared/viewtext.js"
       ],
       "@mistriwork/kit": [
+        "./editor.js",
+        "./editor.css",
+        "./client/editor.js",
+        "./client/editor.css",
+        "./client/components/RichTextEditor.js",
+        "./client/components/RichTextEditor.css",
+        "./client/components/CollaborativeRichText.js",
+        "./client/components/CollaborativeRichText.css",
+        "./client/components/richTextSession.js",
+        "./client/components/useDraftSession.js",
         "./client/addressMount.js",
         "./client/app.js",
         "./client/components/Dropdown.js",
@@ -565,8 +585,10 @@
       ],
       "@mistriwork/ui": [
         "./Button.js",
+        "./CommandPalette.js",
         "./DropMenu.js",
-        "./Modal.js"
+        "./Modal.js",
+        "./primitives/menus.js"
       ]
     }
   }

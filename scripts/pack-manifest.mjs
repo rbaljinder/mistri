@@ -96,7 +96,8 @@ export function builtTarget(target) {
    (scripts/boundary/entries.json `host`) names, each reviewed. scripts/prove-exports.mjs proves their files and
    types rather than importing them in Node. */
 export const BUNDLER_ONLY = {
-  '@mistriwork/kit': (subpath) => subpath === '.' || subpath.startsWith('./client/'),
+  '@mistriwork/kit': (subpath) =>
+    subpath === '.' || subpath === './editor.js' || subpath === './editor.css' || subpath.startsWith('./client/'),
   '@mistriwork/ui': (subpath) =>
     subpath === './charts.js' ||
     subpath === './primitives.js' ||

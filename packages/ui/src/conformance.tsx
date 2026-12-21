@@ -51,6 +51,7 @@ import { SegmentedControl } from './primitives/segmentedControl.js';
 import { CopyField, KpiStrip, StatCard, StatusDot } from './primitives/display.js';
 import { Stepper } from './primitives/navigation.js';
 import { FileDropzone } from './primitives/numericAndTokenInputs.js';
+import { CommandBox, CommandPalette } from './CommandPalette.js';
 import { UiKitProvider, type UiKit } from './UiKit.js';
 import type { ChangeDetails } from './changeDetails.js';
 import { checkPatterns } from './conformancePatterns.js';
@@ -1036,5 +1037,21 @@ export function uiKitConformance(kit: UiKit, test: ConformanceTest): void {
     showsText('Workspace', 'Stepper');
     showsText('Choose file', 'FileDropzone');
     check(document.querySelector('input[type="file"]'), 'FileDropzone: no file input is drawn');
+  });
+
+  it('CommandBox and CommandPalette draw searchable groups and open in a named dialog', async (mount) => {
+    await mount(
+      <>
+        <CommandBox ariaLabel="Inline commands" groups={[{ heading: 'Files', items: [{ id: 'new-doc', label: 'New document' }] }]} />
+        <CommandPalette
+          open
+          ariaLabel="Quick palette"
+          groups={[{ heading: 'Actions', items: [{ id: 'open-sheet', label: 'Open sheet' }] }]}
+        />
+      </>,
+    );
+    showsText('New document', 'CommandBox');
+    await until(() => find('dialog', 'Quick palette'), 'CommandPalette: no dialog named by its ariaLabel is drawn');
+    showsText('Open sheet', 'CommandPalette');
   });
 }

@@ -1,6 +1,8 @@
 /** Windowed spreadsheet for controlled data. The host commits one fully validated request. */
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import {
+  cellDisplayValue,
+  cellEditValue,
   copyRange,
   readCells,
   prepareEdits,
@@ -12,7 +14,7 @@ import {
   type GridRange,
 } from './ranges.js';
 
-interface RangeGridProps<T> {
+export interface RangeGridProps<T> {
   label: string;
   rows: readonly T[];
   columns: readonly GridColumn<T>[];
@@ -26,6 +28,10 @@ interface RangeGridProps<T> {
   frozen?: number;
   height?: number;
   initialRange?: GridRange;
+  /** Controlled active cell or selection rectangle. */
+  range?: GridRange;
+  /** Fired whenever the active cell or range changes, along with the covered row IDs. */
+  onRangeChange?: (range: GridRange, rowIds: string[]) => void;
 }
 
 const rowHeight = 44;
@@ -44,6 +50,8 @@ export function RangeGrid<T>({
   frozen = 1,
   height = 440,
   initialRange,
+  range: controlledRange,
+  onRangeChange,
 }: RangeGridProps<T>) {
   const model = useMemo(() => {
     const groups = new Map<string, T[]>();
@@ -75,9 +83,12 @@ export function RangeGrid<T>({
   const [busy, setBusy] = useState(false);
   const [editing, edit] = useState<{ id: string; column: string; value: string; original: T } | null>(null);
   const normalize = (p: Coordinate) => ({ row: clamp(p.row, data.length - 1), col: clamp(p.col, columns.length - 1) });
-  const [range, setRange] = useState<GridRange>(() =>
+  const [internalRange, setInternalRange] = useState<GridRange>(() =>
     initialRange ? { anchor: normalize(initialRange.anchor), focus: normalize(initialRange.focus) } : single({ row: 0, col: 0 }),
   );
+  const range: GridRange = controlledRange
+    ? { anchor: normalize(controlledRange.anchor), focus: normalize(controlledRange.focus) }
+    : internalRange;
   const [order, setOrder] = useState({ ids, columns: columns.map((c) => c.id) });
   const box = useRef<HTMLDivElement>(null);
   const drag = useRef(false),
@@ -91,7 +102,7 @@ export function RangeGrid<T>({
     order.columns.some((id, i) => id !== columns[i].id)
   ) {
     setOrder({ ids, columns: columns.map((c) => c.id) });
-    setRange(single({ row: 0, col: 0 }));
+    if (controlledRange === undefined) setInternalRange(single({ row: 0, col: 0 }));
     edit(null);
   }
   const widths = columns.map((c) => Math.max(88, c.width ?? 152));
@@ -126,12 +137,20 @@ export function RangeGrid<T>({
     focus.current = false;
   }, [range, firstRow, editing]);
   if (!limits) return <div role="status">No rows to display.</div>;
+  const applyRange = (nextRange: GridRange) => {
+    const normalized: GridRange = { anchor: normalize(nextRange.anchor), focus: normalize(nextRange.focus) };
+    if (controlledRange === undefined) setInternalRange(normalized);
+    if (onRangeChange) {
+      const rect = rectangle(normalized);
+      onRangeChange(normalized, ids.slice(rect.top, rect.bottom + 1));
+    }
+  };
   const select = (point: Coordinate, extend = false) => {
     if (pending.current) return;
     const next = normalize(point);
     focus.current = true;
     edit(null);
-    setRange((old) => (extend ? { anchor: old.anchor, focus: next } : single(next)));
+    applyRange(extend ? { anchor: range.anchor, focus: next } : single(next));
     say('');
   };
   const commit = async (values: string[][], target = range, next?: Coordinate) => {
@@ -157,11 +176,16 @@ export function RangeGrid<T>({
   function begin(value?: string) {
     if (!editable || busy) return;
     say('');
-    edit({ id: ids[row], column: currentColumn.id, value: value ?? String(currentColumn.value(currentRow) ?? ''), original: currentRow });
+    edit({
+      id: ids[row],
+      column: currentColumn.id,
+      value: value ?? String(cellEditValue(currentColumn, currentRow) ?? ''),
+      original: currentRow,
+    });
   }
   function finish(next?: Coordinate) {
     if (!editing || busy) return;
-    if (!editable || currentColumn.value(editing.original) !== currentColumn.value(currentRow)) {
+    if (!editable || cellEditValue(currentColumn, editing.original) !== cellEditValue(currentColumn, currentRow)) {
       say('Changed by another editor. Cancel and review the new value.');
       return;
     }
@@ -199,7 +223,7 @@ export function RangeGrid<T>({
       select({ row, col });
     } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
       e.preventDefault();
-      setRange({ anchor: { row: data.length - 1, col: columns.length - 1 }, focus: { row: 0, col: 0 } });
+      applyRange({ anchor: { row: data.length - 1, col: columns.length - 1 }, focus: { row: 0, col: 0 } });
       focus.current = true;
     } else if (e.key === 'F2' || e.key === 'Enter' || (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1)) {
       e.preventDefault();
@@ -280,7 +304,8 @@ export function RangeGrid<T>({
                 {columns.map((c, i) => {
                   const current = line === row && i === col,
                     inRange = line >= bounds.top && line <= bounds.bottom && i >= bounds.left && i <= bounds.right;
-                  const val = String(c.value(r) ?? '—');
+                  const val = String(cellDisplayValue(c, r) ?? '—');
+                  const editRaw = String(cellEditValue(c, r) ?? '');
                   const writable = !!(onCommit && c.parse && c.editable?.(r) !== false);
                   return (
                     <div
@@ -323,7 +348,7 @@ export function RangeGrid<T>({
                           value={editing.value}
                           readOnly={busy}
                           onFocus={(e) => {
-                            if (editing.value === val) e.currentTarget.select();
+                            if (editing.value === editRaw) e.currentTarget.select();
                           }}
                           onChange={(e) => edit({ ...editing, value: e.target.value })}
                           onKeyDown={(e) => {

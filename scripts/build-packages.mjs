@@ -156,6 +156,8 @@ cpSync(join(ROOT, 'packages/kit/src/client'), join(ROOT, 'packages/kit/dist/clie
   recursive: true,
   filter: (source) => !/\.(?:[jt]sx?)$/.test(source) || source.endsWith('.d.ts'),
 });
+for (const name of readdirSync(join(ROOT, 'packages/kit/src')))
+  if (name.endsWith('.css')) cpSync(join(ROOT, 'packages/kit/src', name), join(ROOT, 'packages/kit/dist', name));
 /* @mistriwork/ui's stylesheets are its own files, which tsc does not carry: copied as they are, with the sheets its
    entry points import beside them (styles/). */
 for (const name of readdirSync(join(ROOT, 'packages/ui/src')))
