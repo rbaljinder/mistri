@@ -77,6 +77,10 @@ interface Source {
 
 /** What one request's reconciles leave for after its commit. */
 interface Pending {
+  /** Whether this request is a `POST /Users` enrollment (as opposed to an explicit `PATCH`/`PUT` update or group call). */
+  readonly isUserEnrollment: boolean;
+  /** Set when `resolveUser` runs for a fresh SCIM link rather than reprovisioning a suspended or deleted identity. */
+  freshEnrollment: boolean;
   /** Tenant member rows, by directory and account: the last word wins, as a retried transaction says it again. */
   readonly members: Map<string, { directory: string; accountId: string; roles: readonly string[] | null; displayName?: string }>;
   /** Accounts linked although their address was never verified: what they held goes, in the transaction. */
@@ -280,19 +284,45 @@ export async function scimProvisioning(
         input: { connectionId: string; resource: { primaryEmail: string } },
         context: { database: Database },
       ): Promise<{ action: 'create' } | { action: 'link'; userId: string; profile: 'manage' | 'preserve' }> => {
+        pendingNow().freshEnrollment = true;
         fence(input.connectionId, input.resource.primaryEmail);
         const existing = await context.database.findOne({
           model: 'user',
           where: [{ field: 'email', value: input.resource.primaryEmail.toLowerCase() }],
         });
         if (!existing) return { action: 'create' };
-        if (existing.emailVerified !== true && existing.emailVerified !== 1) pendingNow().unproven.add(String(existing.id));
+        const existingId = String(existing.id);
+        /* An account already bound to a different subject or tombstone in this
+           directory (a matching externalId bypasses resolveUser) or suspended
+           belongs to that earlier person: reusing their email must not inherit
+           their account. */
+        const priorSource = await context.database.findOne({
+          model: 'scimUser',
+          where: [
+            { field: 'userId', value: existingId },
+            { field: 'connectionId', value: input.connectionId },
+          ],
+        });
+        const priorTombstone = priorSource
+          ? null
+          : await context.database.findOne({
+              model: 'scimIdentityTombstone',
+              where: [
+                { field: 'userId', value: existingId },
+                { field: 'connectionId', value: input.connectionId },
+              ],
+            });
+        if (priorSource || priorTombstone || existing.banned === true || existing.banned === 1) {
+          refuse('CONFLICT', 'This email address is already bound to another identity in this directory.', 'uniqueness');
+        }
+        if (existing.emailVerified !== true && existing.emailVerified !== 1) pendingNow().unproven.add(existingId);
         // A tenant's directory links a global account without managing it: its name and address stay the account's own.
-        return { action: 'link', userId: String(existing.id), profile: platform.has(input.connectionId) ? 'manage' : 'preserve' };
+        return { action: 'link', userId: existingId, profile: platform.has(input.connectionId) ? 'manage' : 'preserve' };
       },
       reconcileUser: async (state: { userId: string; sources: readonly Source[] }, context: { database: Database }) => {
         const database = context.database;
-        const unproven = pendingNow().unproven;
+        const work = pendingNow();
+        const unproven = work.unproven;
         if (unproven.delete(state.userId)) {
           /* Linked although its address was never proven: what it held was never proven to be its owner's (identityRoles.ts). */
           await database.deleteMany!({ model: 'account', where: [{ field: 'userId', value: state.userId }] });
@@ -310,17 +340,20 @@ export async function scimProvisioning(
         const name = by && platform.has(by) ? by : own[0].connectionId;
         const banned = user.banned === true || user.banned === 1;
         const reason = typeof user.banReason === 'string' ? user.banReason : '';
-        if (!own.some((source) => source.active)) {
+        const repeatEnrollment = work.isUserEnrollment && !work.freshEnrollment;
+        if (!own.some((source) => source.active) || repeatEnrollment) {
           /* The ban refuses every session and token at once (nativeAccountObservation.ts); the revocation keeps it so after a reactivation. */
           await revoke(state.userId, `scim:${name}`);
           await database.deleteMany!({ model: 'session', where: [{ field: 'userId', value: state.userId }] });
           if (banned) return;
-          await database.update!({
-            model: 'user',
-            where: [{ field: 'id', value: state.userId }],
-            update: { banned: true, banReason: `${SCIM_BAN_PREFIX}${name}`, banExpires: null },
-          });
-          await audit(database, name, user, 'deactivate', { active: true }, { active: false });
+          if (!own.some((source) => source.active)) {
+            await database.update!({
+              model: 'user',
+              where: [{ field: 'id', value: state.userId }],
+              update: { banned: true, banReason: `${SCIM_BAN_PREFIX}${name}`, banExpires: null },
+            });
+            await audit(database, name, user, 'deactivate', { active: true }, { active: false });
+          }
           return;
         }
         if (!banned || !reason.startsWith(SCIM_BAN_PREFIX)) return;
@@ -355,7 +388,25 @@ export async function scimProvisioning(
         if (!user) return;
         // A managed profile's address may have just changed: it stays in the domains, or nothing commits.
         fence(name, user.email);
-        const granted = [...new Set(input.grants.map((grant) => grant.role))].sort();
+        const work = pendingNow();
+        const repeatEnrollment = work.isUserEnrollment && !work.freshEnrollment;
+        const banned = user.banned === true || user.banned === 1;
+        const banReason = typeof user.banReason === 'string' ? user.banReason : '';
+        if (repeatEnrollment) {
+          /* Repeat POST /Users for a previously deactivated or deleted person must preserve suspension
+             until an explicit PATCH/PUT reactivation arrives. */
+          await database.update!({
+            model: 'scimUser',
+            where: [
+              { field: 'userId', value: input.userId },
+              { field: 'connectionId', value: name },
+            ],
+            update: { active: false },
+          });
+        }
+        const staysSuspended =
+          repeatEnrollment || (banned && (entry.provider.tenant !== undefined || !banReason.startsWith(SCIM_BAN_PREFIX)));
+        const granted = staysSuspended ? [] : [...new Set(input.grants.map((grant) => grant.role))].sort();
         if (entry.provider.tenant !== undefined) {
           const scimUsers = await database.findMany({
             model: 'scimUser',
@@ -366,10 +417,10 @@ export async function scimProvisioning(
           });
           const preferred = scimUsers.find((row) => row.active === true || row.active === 1) ?? scimUsers[0];
           const scimDisplayName = preferred ? extractScimDisplayName(preferred) : undefined;
-          pendingNow().members.set(`${name}\n${input.userId}`, {
+          work.members.set(`${name}\n${input.userId}`, {
             directory: name,
             accountId: input.userId,
-            roles: input.active && granted.length ? granted : null,
+            roles: !staysSuspended && input.active && granted.length ? granted : null,
             ...(scimDisplayName !== undefined ? { displayName: scimDisplayName } : {}),
           });
           return;
@@ -433,7 +484,8 @@ export async function scimProvisioning(
         for (const one of Array.isArray(value) ? value : value === undefined ? [] : [value]) headers.append(name, one);
       }
       const request = new Request(url, { method, headers, ...(body ? { body: new Uint8Array(body) } : {}) });
-      const work: Pending = { members: new Map(), unproven: new Set() };
+      const isUserEnrollment = method === 'POST' && /\/Users\/?$/i.test(url.pathname);
+      const work: Pending = { isUserEnrollment, freshEnrollment: false, members: new Map(), unproven: new Set() };
       const response = await pending.run(work, () => handler()(request));
       if (response.ok && work.members.size) {
         try {

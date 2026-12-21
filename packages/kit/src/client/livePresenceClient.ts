@@ -12,7 +12,7 @@
  * / `removeHostListener`) so embedded hosts remain isolated.
  */
 import { useEffect, useRef, useState } from 'react';
-import { PLATFORM_TENANT_ID } from '@mistriwork/engine/shared/sessionLease.js';
+import { PLATFORM_TENANT_ID, TENANT_HTTP_HEADERS } from '@mistriwork/engine/shared/sessionLease.js';
 import {
   liveKeyText,
   liveDocumentId,
@@ -54,12 +54,12 @@ function buildPresenceRequest(options: PresenceRequestOptions): { url: string; h
       url: `${PRESENCE_PATH}?${query.toString()}`,
       headers: {
         'content-type': 'application/json',
-        'x-mistri-account': account.accountId,
-        'x-mistri-app': lease.appId,
+        [TENANT_HTTP_HEADERS.account]: account.accountId,
+        [TENANT_HTTP_HEADERS.app]: lease.appId,
         'x-mistri-document': liveDocumentId,
-        'x-mistri-tab': lease.tabId,
-        'x-mistri-context': lease.context,
-        'x-mistri-revision': String(lease.revision),
+        [TENANT_HTTP_HEADERS.tab]: lease.tabId,
+        [TENANT_HTTP_HEADERS.context]: lease.context,
+        [TENANT_HTTP_HEADERS.revision]: String(lease.revision),
       },
     };
   }
@@ -68,8 +68,8 @@ function buildPresenceRequest(options: PresenceRequestOptions): { url: string; h
     url,
     headers: {
       'content-type': 'application/json',
-      'x-mistri-account': account.accountId,
-      'x-mistri-tab': options.tabId,
+      [TENANT_HTTP_HEADERS.account]: account.accountId,
+      [TENANT_HTTP_HEADERS.tab]: options.tabId,
       'x-mistri-document': liveDocumentId,
     },
   };

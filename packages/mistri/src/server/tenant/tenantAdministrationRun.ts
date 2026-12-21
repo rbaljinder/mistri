@@ -8,6 +8,7 @@
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import { isDeepStrictEqual } from 'node:util';
+import { isPromise } from 'node:util/types';
 import { TransactionOutcomeUnknown } from '@mistriwork/engine/adapters/adapter.js';
 import { isPoolBusy } from '@mistriwork/engine/adapters/poolMetrics.js';
 import { captureTenantData, denyTenant, tenantIdentifier, tenantRecord } from '@mistriwork/engine/server/evidence.js';
@@ -20,7 +21,8 @@ import type {
   AdministrationTenantImage as TenantImage,
 } from '../../shared/tenantAdministration.js';
 import { PLATFORM_TENANT_ID } from '../../shared/tenantContext.js';
-import type { captureAppAuthRuntime, VerifiedSessionInstance } from '../auth/auth.js';
+import { SUPPORT_OPENING_AGE_MS } from '../../shared/tenantSupport.js';
+import type { captureAppAuthRuntime, captureNativeSignInAge, VerifiedSessionInstance } from '../auth/auth.js';
 import type { AdministrationRequest } from './tenantAdministration.js';
 import { count, exact, next, stateImage } from './tenantAdministrationImages.js';
 import type { StoredAdministrationReceipt } from './tenantAdministrationJournal.js';
@@ -226,6 +228,7 @@ interface AdministrationRunnerDeps {
   readonly owner: TenantStoreBinding;
   readonly policy: AdministrationPolicy | undefined;
   readonly auth: ReturnType<typeof captureAppAuthRuntime>;
+  readonly signInAge: ReturnType<typeof captureNativeSignInAge>;
   readonly deployment: string;
   readonly lifetime: number;
   readonly invitationStorage: boolean;
@@ -272,11 +275,14 @@ interface AdministrationRunnerDeps {
   readonly fail: (outcome: 'not_applied' | 'unknown') => Error;
 }
 
+const MEMBERSHIP_CHANGE_OPERATIONS = new Set<string>(['grantMembership', 'replaceMembership', 'revokeMembership']);
+
 export function createAdministrationRunner(deps: AdministrationRunnerDeps) {
   const {
     owner,
     policy,
     auth,
+    signInAge,
     deployment,
     lifetime,
     invitationStorage,
@@ -335,6 +341,7 @@ export function createAdministrationRunner(deps: AdministrationRunnerDeps) {
         lastTime = started;
       let proof: VerifiedSessionInstance | undefined;
       const intent = captured.intent;
+      const requireRecentSignIn = execute && MEMBERSHIP_CHANGE_OPERATIONS.has(intent.operation);
       let requiredAccount: string | undefined;
       let requiredValidity: number | undefined;
       // An operator's grant is the policy's; a delegate's is its own member
@@ -362,6 +369,10 @@ export function createAdministrationRunner(deps: AdministrationRunnerDeps) {
         const instant = clock();
         auth.assertSessionCurrent(session.proof);
         if (proof) auth.assertSessionCurrent(proof);
+        if (requireRecentSignIn) {
+          signInAge.assertAge(session.proof, instant, SUPPORT_OPENING_AGE_MS);
+          if (proof) signInAge.assertAge(proof, instant, SUPPORT_OPENING_AGE_MS);
+        }
         if (request.aborted || instant < lastTime || instant >= deadline) return denyTenant();
         if (
           (requiredValidity !== undefined && instant >= requiredValidity) ||
@@ -387,6 +398,11 @@ export function createAdministrationRunner(deps: AdministrationRunnerDeps) {
         deadline = Math.min(deadline, verified.expiresAt);
         proof ??= verified;
         live();
+        if (requireRecentSignIn) {
+          const observed = signInAge.observeRecent(verified, live(), SUPPORT_OPENING_AGE_MS);
+          if (isPromise(observed)) await observed;
+          live();
+        }
         // A PostgreSQL auth store cannot be read in `live`: observe the
         // admission proof and the target account here, at every await the
         // operation passes, the last of them just before COMMIT.

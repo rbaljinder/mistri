@@ -772,6 +772,19 @@ a tenant-keyed store row stays fenced by the App alone.
   the owner's view and allows the runtime role its `SELECT`, `INSERT`,
   `UPDATE`, `DELETE` and sequence `USAGE`, and nothing more
   (`postgresRuntimeSchemaProblems`).
+- **Role-scoped relation pins.** Runtime pools (`url` and read replicas) take
+  `ACCESS SHARE` locks only on tenant-reachable (`tenant` and `global`)
+  relations (`postgresPinnedRelationIds`), never on `platform`-only tables that
+  the restricted runtime role cannot access, while owner pools lock every
+  relation. Full catalog digest and RLS policy attestation still runs across
+  all owned relations through `pg_catalog`, so unexpected DDL stops startup
+  without granting the runtime role access to platform tables.
+
+  | Role / phase | Connection | Minimum privileges |
+  | --- | --- | --- |
+  | Migrations & `mistri migrate backstop` | `owner` | Schema/table owner (`CREATE`, `ALTER TABLE ... ENABLE ROW LEVEL SECURITY`, `CREATE POLICY`, `GRANT`) |
+  | Owner / platform pool & validation | `owner` | Read/write on `tenant`, `global`, `platform` and `mistri.*` store tables (bypassing tenant RLS for cross-tenant operations) |
+  | Restricted runtime pool | `url` & replicas | `NOBYPASSRLS`, non-owner; `USAGE` on schemas; `SELECT`/`INSERT`/`UPDATE`/`DELETE` on `tenant` + `mistri.*` tables; `SELECT` on `global` read-only tables; zero grants on `platform`-only tables |
 - **Connections.** The owner's pool is two readers, two writers and the
   background writer on the owner's URL, shared by everything that runs as the
   owner: five more than the [sizing table](#writers-one-for-the-database-browser-a-pool-for-an-app)

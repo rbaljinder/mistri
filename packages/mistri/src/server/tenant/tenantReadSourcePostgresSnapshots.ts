@@ -75,20 +75,25 @@ export async function createPostgresReadSnapshots(deps: {
   readonly owned: TenantOwnershipSnapshot;
   readonly owner: TenantStoreBinding;
   readonly pin: string;
+  readonly ownerPin?: string;
   readonly pinProfile: string;
   readonly replicas: readonly string[];
   readonly trustFor: number;
 }) {
   const { url, owned, owner, pin, pinProfile, replicas, trustFor } = deps;
+  const ownerPin = deps.ownerPin ?? pin;
   /* Its readers pipeline: a snapshot's BEGIN, its membership and its read
      leave in one flight (`on`, below), where each was a round trip. */
   const reader = tenantAdapter(url, 'Private tenant reader');
   try {
     // The runtime schema stays in: the tenant store attested in this snapshot is in it, and a change there must move the digest.
     const digest = postgresCatalogDigestStatement(SYSTEM_SCHEMAS);
+    const pinFor = (target: PostgresReadTarget) => (target.owner ? ownerPin : pin);
     const prologue = `${pin}; ${digest}`;
+    const ownerPrologue = `${ownerPin}; ${digest}`;
     const epochSql = schemaEpochStatement();
     const epochPrologue = `${pin}; ${epochSql}`;
+    const ownerEpochPrologue = `${ownerPin}; ${epochSql}`;
     let definitions: string | undefined;
 
     /* Lets every snapshot waiting on `target`'s attestation go: the one in flight has landed or ended. */
@@ -316,8 +321,9 @@ export async function createPostgresReadSnapshots(deps: {
       if (due !== undefined && due.pool === target.reader && trusted(target) === undefined) await due.done;
       const pool = target.reader;
       const standing = trusted(target);
+      const targetPin = pinFor(target);
       const usingEpoch = standing === undefined && target.epochStore === true;
-      const activePrologue = usingEpoch ? epochPrologue : prologue;
+      const activePrologue = usingEpoch ? (target.owner ? ownerEpochPrologue : epochPrologue) : target.owner ? ownerPrologue : prologue;
       /* Where the snapshot carries a fence (tenant, platform, support, or public), its check rides in the
          message that begins it, after the LOCK (and the digest, where the attestation is due again), and the
          snapshot is handed over with that message still in flight (`ahead`), so the read leaves behind it:
@@ -351,7 +357,7 @@ export async function createPostgresReadSnapshots(deps: {
            since has it asked again as below, where the catalog is attested in full first. */
         const question = membership !== undefined ? (alone ? membership : undefined) : lead;
         if (question !== undefined && standing !== undefined) {
-          const lockPrefix = wholeLock === 'none' ? undefined : wholeLock === 'profile' ? pinProfile : pin;
+          const lockPrefix = wholeLock === 'none' ? undefined : wholeLock === 'profile' ? pinProfile : targetPin;
           const leadStart = lockPrefix === undefined ? 0 : 1;
           const answered = await pool.readSnapshot(
             async (lease): Promise<T | typeof MOVED> => {
@@ -433,7 +439,7 @@ export async function createPostgresReadSnapshots(deps: {
               return result;
             },
             false,
-            `${standing === undefined ? activePrologue : pin}; ${membership}`,
+            `${standing === undefined ? activePrologue : targetPin}; ${membership}`,
             true,
             false,
             tenant,
@@ -469,7 +475,7 @@ export async function createPostgresReadSnapshots(deps: {
               return result;
             },
             false,
-            `${standing === undefined ? activePrologue : pin}; ${lead}`,
+            `${standing === undefined ? activePrologue : targetPin}; ${lead}`,
             false,
             false,
             tenant,
@@ -514,7 +520,7 @@ export async function createPostgresReadSnapshots(deps: {
               return result;
             },
             false,
-            pin,
+            targetPin,
             true,
             false,
             tenant,

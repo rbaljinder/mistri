@@ -488,3 +488,28 @@ test('a late leave or stream disconnect cannot evict the replacement document', 
   assert.equal(registry.viewersFor({ ...record, excludeTabId: 'first' }).length, 1);
   assert.equal(registry.leave({ ...tab, documentId: 'new' }), 1);
 });
+
+test('tenant leaseAssertion accepts canonical x-mistri-lease-revision and rejects legacy x-mistri-revision, missing, duplicate, or malformed headers with 400', async () => {
+  const { leaseAssertion } = await import('../packages/mistri/src/server/tenant/tenantLeaseRequest.js');
+  const { TENANT_HTTP_HEADERS } = await import('../packages/engine/src/shared/sessionLease.js');
+
+  const base = [TENANT_HTTP_HEADERS.tab, 'tab-one', TENANT_HTTP_HEADERS.context, 'ctx-abc', TENANT_HTTP_HEADERS.revision, '7'];
+  assert.deepEqual(leaseAssertion({ rawHeaders: base } as never), {
+    tabId: 'tab-one',
+    expectedContext: 'ctx-abc',
+    expectedRevision: 7,
+  });
+
+  // Legacy header name, missing revision, duplicate revision, and malformed revision must all fail with 400.
+  for (const rawHeaders of [
+    [TENANT_HTTP_HEADERS.tab, 'tab-one', TENANT_HTTP_HEADERS.context, 'ctx-abc', 'x-mistri-revision', '7'],
+    [TENANT_HTTP_HEADERS.tab, 'tab-one', TENANT_HTTP_HEADERS.context, 'ctx-abc'],
+    [...base, TENANT_HTTP_HEADERS.revision, '7'],
+    [TENANT_HTTP_HEADERS.tab, 'tab-one', TENANT_HTTP_HEADERS.context, 'ctx-abc', TENANT_HTTP_HEADERS.revision, 'abc'],
+  ]) {
+    assert.throws(
+      () => leaseAssertion({ rawHeaders } as never),
+      (err: unknown) => (err as { status?: number })?.status === 400,
+    );
+  }
+});

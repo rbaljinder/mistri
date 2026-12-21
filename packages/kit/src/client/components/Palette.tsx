@@ -10,6 +10,7 @@ import './Palette.css';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { humanName } from '@mistriwork/engine/shared/model.js';
 import { isAppIcon } from '@mistriwork/engine/shared/appIcons.js';
+import { TENANT_HTTP_HEADERS } from '@mistriwork/engine/shared/sessionLease.js';
 import { shell } from '../shellMode.js';
 import { findTable, openRecord, state } from '../core.js';
 import { captureTenantLease, sessionIdentity } from '../sessionIdentity.js';
@@ -311,10 +312,10 @@ export function Palette({
       if (chosen) headers['x-mistri-chosen'] = chosen;
       const lease = captureTenantLease();
       if (lease) {
-        headers['x-mistri-tenant'] = lease.tenantId;
-        headers['x-mistri-tab'] = lease.tabId;
-        headers['x-mistri-context'] = lease.context;
-        headers['x-mistri-revision'] = String(lease.revision);
+        headers[TENANT_HTTP_HEADERS.tenant] = lease.tenantId;
+        headers[TENANT_HTTP_HEADERS.tab] = lease.tabId;
+        headers[TENANT_HTTP_HEADERS.context] = lease.context;
+        headers[TENANT_HTTP_HEADERS.revision] = String(lease.revision);
       }
       return headers;
     };

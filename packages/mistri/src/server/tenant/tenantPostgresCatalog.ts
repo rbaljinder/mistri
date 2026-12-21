@@ -410,6 +410,16 @@ export async function pinPostgresTenantRelations(client: PgQuery, physical: read
   if (statement) await client.query(statement);
 }
 
+/** Physical relation IDs to pin with ACCESS SHARE locks: `'tenant'` omits `platform`-only tables so a restricted RLS runtime role never attempts LOCK TABLE on platform relations it cannot read. */
+export function postgresPinnedRelationIds(
+  owned: Pick<TenantOwnershipSnapshot, 'resources' | 'ownership'>,
+  scope: 'tenant' | 'all',
+): string[] {
+  return Object.entries(owned.resources)
+    .filter(([logical]) => scope === 'all' || owned.ownership[logical]?.kind !== 'platform')
+    .map(([, physical]) => physical);
+}
+
 /** The LOCK itself, without parameters, for a snapshot's prologue; undefined for no relations. */
 export function pinPostgresTenantRelationsStatement(physical: readonly string[]): string | undefined {
   const quoted = [...new Set(physical)].sort(byCodeUnit).map((id) => {

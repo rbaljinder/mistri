@@ -860,4 +860,51 @@ describe('signing in through an OpenID Connect provider', () => {
       false,
     );
   });
+
+  test('a replacement subject inheriting a reused email address stays denied before and after the original user signs in again', async () => {
+    const first = await signIn({
+      sub: 'u-reuse-1',
+      email: 'reuse@crew.example',
+      email_verified: true,
+      claims: { groups: ['dispatch'] },
+    });
+    assert.equal(first.error, null, first.back.location ?? '');
+    assert.equal(first.who, 'reuse@crew.example');
+    const originalId = account('reuse@crew.example').user!.id;
+
+    // A different workforce subject inherits the same email address before the original user signs in again.
+    const beforeReturn = await signIn({
+      sub: 'u-reuse-2',
+      email: 'reuse@crew.example',
+      email_verified: true,
+      claims: { groups: ['dispatch'] },
+    });
+    assert.equal(beforeReturn.error, 'subject_mismatch');
+    assert.equal(beforeReturn.who, null);
+    assert.equal(account('reuse@crew.example').user!.id, originalId);
+    assert.deepEqual(
+      account('reuse@crew.example').methods.map((m) => m.providerId),
+      ['workforce'],
+    );
+
+    // Original user signs in again under their stable subject.
+    const returned = await signIn({
+      sub: 'u-reuse-1',
+      email: 'reuse@crew.example',
+      email_verified: true,
+      claims: { groups: ['dispatch'] },
+    });
+    assert.equal(returned.error, null, returned.back.location ?? '');
+    assert.equal(returned.who, 'reuse@crew.example');
+
+    // Replacement subject remains denied after the original user signs in again.
+    const afterReturn = await signIn({
+      sub: 'u-reuse-2',
+      email: 'reuse@crew.example',
+      email_verified: true,
+      claims: { groups: ['dispatch'] },
+    });
+    assert.equal(afterReturn.error, 'subject_mismatch');
+    assert.equal(afterReturn.who, null);
+  });
 });

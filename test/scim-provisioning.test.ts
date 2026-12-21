@@ -559,22 +559,83 @@ describe('SCIM provisioning', () => {
     assert.equal(user('kim@crew.example')!.banReason, 'Deactivated by admin@crew.example');
   });
 
-  test('a DELETE bans and leaves a tombstone; a later create with the same externalId relinks the account', async () => {
+  test('a DELETE bans and leaves a tombstone; a repeated POST preserves suspension until explicit PATCH reactivation, and a different externalId cannot reuse the email', async () => {
     const rae = user('rae@crew.example')!;
+    const held = credentials(String(rae.id));
     const id = (
       (await scim(`/Users?filter=${encodeURIComponent('userName eq "rae@crew.example"')}`)).json.Resources as Array<{ id: string }>
     )[0].id;
     assert.equal((await scim(`/Users/${id}`, { method: 'DELETE' })).status, 204);
     assert.equal(user('rae@crew.example')!.banned, 1);
     assert.equal(user('rae@crew.example')!.banReason, 'mistri:scim:entra');
+    const revoked = held.token();
+    assert.ok(revoked.revoked_at !== null);
     assert.equal(
       (db.prepare('SELECT count(*) AS n FROM scimIdentityTombstone WHERE userId = ?').get(String(rae.id)) as { n: number }).n,
       1,
     );
+
+    // A replacement workforce identity (different externalId) inheriting Rae's email is refused with 409.
+    const hijack = await scim('/Users', { body: entraUser('rae@crew.example', 'e-rae-replacement') });
+    assert.equal(hijack.status, 409, hijack.text);
+    assert.equal(user('rae@crew.example')!.id, rae.id);
+    assert.equal(user('rae@crew.example')!.banned, 1);
+
+    // Repeat enrollment with the same externalId relinks the record but preserves suspension and retired tokens.
     const again = await scim('/Users', { body: entraUser('rae@crew.example', 'e-rae') });
     assert.equal(again.status, 201, again.text);
     assert.equal(user('rae@crew.example')!.id, rae.id);
+    assert.equal(user('rae@crew.example')!.banned, 1);
+    assert.equal((await scim(`/Users/${again.json.id}`)).json.active, false);
+    assert.ok(held.token().revoked_at !== null);
+
+    // Explicit PATCH reactivation restores access while previously retired tokens remain retired.
+    const reactivated = await scim(`/Users/${again.json.id}`, {
+      method: 'PATCH',
+      body: { schemas: [PATCH], Operations: [{ op: 'replace', value: { active: true } }] },
+    });
+    assert.equal(reactivated.status, 200, reactivated.text);
     assert.equal(user('rae@crew.example')!.banned, 0);
+    assert.equal((await scim(`/Users/${again.json.id}`)).json.active, true);
+    assert.ok(held.token().revoked_at !== null);
+  });
+
+  test('repeat POST /Users after PATCH deactivation preserves suspension until explicit PATCH reactivation', async () => {
+    const created = await scim('/Users', { body: entraUser('sal@crew.example', 'e-sal') });
+    assert.equal(created.status, 201, created.text);
+    const sal = user('sal@crew.example')!;
+    const held = credentials(String(sal.id));
+    assert.equal(
+      (
+        await scim(`/Users/${created.json.id}`, {
+          method: 'PATCH',
+          body: { schemas: [PATCH], Operations: [{ op: 'replace', value: { active: false } }] },
+        })
+      ).status,
+      200,
+    );
+    assert.equal(user('sal@crew.example')!.banned, 1);
+    assert.ok(held.token().revoked_at !== null);
+
+    // Repeat enrollment with active: true must preserve suspension.
+    const retry = await scim('/Users', { body: entraUser('sal@crew.example', 'e-sal', true) });
+    assert.equal(retry.status, 201, retry.text);
+    assert.equal(user('sal@crew.example')!.banned, 1);
+    assert.equal((await scim(`/Users/${retry.json.id}`)).json.active, false);
+    assert.ok(held.token().revoked_at !== null);
+
+    // Explicit PATCH reactivation lifts the SCIM ban while keeping retired tokens revoked.
+    assert.equal(
+      (
+        await scim(`/Users/${retry.json.id}`, {
+          method: 'PATCH',
+          body: { schemas: [PATCH], Operations: [{ op: 'replace', value: { active: true } }] },
+        })
+      ).status,
+      200,
+    );
+    assert.equal(user('sal@crew.example')!.banned, 0);
+    assert.ok(held.token().revoked_at !== null);
   });
 
   test('each connection has its own rate: one spent leaves the other answering', async () => {
@@ -714,6 +775,10 @@ test("a tenant's own directory makes and ends that tenant's members, and never t
   assert.deepEqual(await members(id), ['revoked:["dealer_staff"]']);
   // The global account is the platform's: never banned by a tenant's directory.
   assert.equal(account().banned, 0);
+  // Repeat POST /Users for a suspended tenant member must preserve revocation until explicit PATCH reactivation.
+  const repeat = await call('/Users', { body: person('kim@north.example', 'n-kim') });
+  assert.equal(repeat.status, 201, repeat.text);
+  assert.deepEqual(await members(id), ['revoked:["dealer_staff"]']);
   assert.equal((await active(true)).status, 200);
   assert.deepEqual(await members(id), ['revoked:["dealer_staff"]', 'active:["dealer_staff"]']);
   assert.equal((await call(`/Users/${kim.json.id}`, { method: 'DELETE' })).status, 204);

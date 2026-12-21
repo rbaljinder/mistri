@@ -196,6 +196,7 @@ const REFUSED: Record<string, (app: string) => string> = {
   signup_disabled: (app) => say('refusedSignUpClosed', { app }),
   outside_domain: () => say('refusedOutsideDomain'),
   account_not_linked: () => say('refusedNotLinked'),
+  subject_mismatch: () => say('refusedNotLinked'),
 };
 
 /** A refusal a provider's sign-in came back to this page with, said once and taken out of the address. */

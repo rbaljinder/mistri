@@ -7,6 +7,17 @@ Releases are tagged `v<version>`. The App framework is published to npm as
 `@mistriwork/search-typesense`, `@mistriwork/challenge-turnstile`,
 `@mistriwork/acp`, and `@mistriwork/agent-ui`.
 
+## 1.23.0 — 2026-12-21
+
+Ships tenant live presence header alignment, workforce identity and delegated membership hardening across OIDC, SAML, and SCIM, `@xmldom/xmldom` 0.9+ SAML XML screening compatibility, role-scoped PostgreSQL RLS startup locks, and expanded tenant loader, elevated command, and RLS backstop documentation.
+
+- **Tenant live presence & palette revision header alignment.** Consolidated `TENANT_HTTP_HEADERS` in `@mistriwork/engine` (`x-mistri-lease-revision`) and updated `@mistriwork/kit`'s `livePresenceClient` and `Palette` to send the canonical `x-mistri-lease-revision` header instead of `x-mistri-revision`, fixing HTTP 400 rejections on `POST /api/live/presence` in tenant Apps while keeping strict server lease validation intact.
+- **Workforce email-reuse isolation across OIDC, SAML, and SCIM.** Blocked federated OIDC/SAML account linking (`subject_mismatch`) and SCIM `POST /Users` linking (`409 Conflict`) when a replacement identity inherits an email address already bound to a different subject at the same provider or issuer (or to a suspended account), ensuring replacement identities stay denied before and after the original user signs in again.
+- **SCIM repeat-enrollment suspension preservation.** Preserved suspension (`banned` state, `active: false`, revoked tenant memberships, and retired sessions/tokens) across repeat `POST /Users` enrollments after `PATCH { active: false }` or `DELETE`, requiring an explicit `PATCH` or `PUT` reactivation while keeping previously retired credentials revoked.
+- **Recent sign-in (`auth_time`) enforcement for tenant membership changes.** Enforced recent authentication (`SUPPORT_OPENING_AGE_MS`, five minutes) via `captureNativeSignInAge` on `grantMembership`, `replaceMembership`, and `revokeMembership` executions, rejecting stale or missing `auth_time` attempts without mutating membership rows.
+- **SAML XML parsing compatibility for `@xmldom/xmldom` 0.8 and 0.9+.** Updated `screenSamlResponse` to support both `@xmldom/xmldom` 0.8 (`errorHandler`) and 0.9+ (`onError`) so standards-compliant SAML responses succeed across dependency hoisting layouts while malformed XML remains rejected.
+- **Role-scoped PostgreSQL RLS startup locks & documentation.** Scoped runtime pool `ACCESS SHARE` relation pins (`postgresPinnedRelationIds`) in `tenantReadSource` and `tenantWriteSource` to tenant-reachable (`tenant` and `global`) relations when the optional RLS backstop is enabled — keeping `platform`-only tables exclusively on owner pools and full `pg_catalog` schema/policy attestation intact so restricted runtime logins start cleanly without SQLSTATE `42501`; documented server loader ownership guarantees, workforce identity safeguards, `elevate` vs. row-policy reservation patterns, and restricted PostgreSQL RLS minimum privileges.
+
 ## 1.22.3 — 2026-12-21
 
 Ships the architectural Storefront commerce experience (Landing, faceted SRP, orientation-aware PDP/VDP `Gallery`, `cards({ was })`, and `examples/storefront`), a deep UI/UX craft and motion pass across `@mistriwork/ui`, `@mistriwork/kit`, and all 11 built-in themes, and a comprehensive `mistriwork.dev` docs, homepage, and README overhaul.

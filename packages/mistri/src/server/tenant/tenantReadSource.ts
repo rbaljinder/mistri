@@ -44,7 +44,8 @@ import {
   readPostgresIntakeAnchors,
   readPostgresMembershipDisplayName,
 } from './tenantStorePostgres.js';
-import { pinPostgresTenantRelationsStatement, tenantCatalogTrust } from './tenantPostgresCatalog.js';
+import { tenantBackstop } from './tenantConnections.js';
+import { pinPostgresTenantRelationsStatement, postgresPinnedRelationIds, tenantCatalogTrust } from './tenantPostgresCatalog.js';
 import {
   captureAddressesLookup,
   captureIntakeEvidence,
@@ -200,17 +201,18 @@ export async function openPostgresTenantReadSource(
     // A snapshot, so every read's composition with it is kept (tenantReadScope.ts).
     const allTrue: RowScope = snapshotRowScope(owned.schema, Object.fromEntries([...logicalIds.keys()].map((id) => [id, true])));
     // The App's relations only: the store takes no pin, and is attested in the snapshot that attests the catalog.
-    const pinned = [...physicalIds.keys()];
-    /* What every snapshot begins with, in the message that begins it: the
-       LOCK, then the digest as its first query, where PostgreSQL takes the
-       snapshot. One round trip where BEGIN, LOCK and digest were three. */
-    const pin = pinPostgresTenantRelationsStatement(pinned) ?? denyTenant();
+    // Under the RLS backstop the restricted runtime role holds no privilege on platform-only tables, so its pool pins
+    // only tenant-reachable (`tenant` and `global`) relations while the owner pool pins every relation.
+    const ownerPin = pinPostgresTenantRelationsStatement([...physicalIds.keys()]) ?? denyTenant();
+    const tenantPin = pinPostgresTenantRelationsStatement(postgresPinnedRelationIds(owned, 'tenant')) ?? 'SELECT 1';
+    const pin = tenantBackstop(url) ? tenantPin : ownerPin;
     const pinProfile = owned.profile ? (pinPostgresTenantRelationsStatement([toPhysical(owned.profile)]) ?? pin) : pin;
     snapshots = await createPostgresReadSnapshots({
       url,
       owned,
       owner,
       pin,
+      ownerPin,
       pinProfile,
       replicas,
       trustFor,

@@ -625,6 +625,43 @@ Sandbox chip beside its name, and
 time; a live tenant has no such clock. Provision the store once with
 `provisionStores(<the database>, { app: { definition } })` from `@mistriwork/mistri/maintenance`, which makes every store the App declares (`only: ['tenant-sandboxes']` names it alone, and is refused for an App that marks no `clone`).
 
+### Server loader ownership guarantees
+
+Every read through a tenant-scoped loader's `db` handle — `select`, `iterate`,
+`count`, `aggregate`, references and CTEs — runs inside a single
+`REPEATABLE READ` snapshot bound to the caller's active tenant lease. The
+runtime intersects every tenant-owned query with the active tenant's ownership
+predicate (and under the [PostgreSQL row-security backstop](/docs/databases/),
+the database enforces `mistri_tenant` on `mistri.tenant` in parallel).
+
+- **Managed owner columns stay private.** Selecting a server-managed tenant
+  owner column explicitly fails with `invalid_result` by design; loaders rely
+  on the scoped handle rather than projecting raw owner identifiers.
+- **Global and platform resources.** `global` (`read-only`) tables are shared
+  across tenants. `platform` tables are excluded from tenant scope and yield no
+  rows to tenant readers.
+- **Empty results vs. unavailable scope.** A legitimate empty data set returns
+  `[]` or `0` with HTTP 200. An expired, missing or mismatched tenant lease
+  fails closed with HTTP 403 (`tenant_context_unavailable` or `loader_refused`)
+  so callers never mistake an authorization failure for zero records.
+
+### Workforce identity and membership safeguards
+
+- **Subject isolation on email reuse.** OIDC, SAML and SCIM link accounts by
+  verified issuer and stable subject (`sub`, `NameID` or `externalId`). When a
+  replacement identity inherits a previous person's email address at the same
+  provider or issuer, linking is refused (`subject_mismatch` or SCIM `409`)
+  both before and after the original user signs in again.
+- **Suspension preserved on repeat enrollment.** A repeated SCIM `POST /Users`
+  for a deactivated or deleted account keeps suspension active and leaves
+  previously retired sessions and tokens revoked until an explicit `PATCH` or
+  `PUT` reactivation arrives.
+- **Recent sign-in for membership changes.** Granting, replacing or revoking a
+  tenant membership (`grantMembership`, `replaceMembership`, `revokeMembership`)
+  requires recent authentication (`auth_time` within five minutes). Stale or
+  missing authentication timestamps are refused without changing membership
+  rows.
+
 ## Common mistakes
 
 - The App does not start: the policy's `ownership` and a resource's `owner` disagree → make them say the same column and kind.
