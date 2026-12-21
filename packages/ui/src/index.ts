@@ -181,3 +181,11 @@ export { Meter, type MeterProps } from './primitives/meter.js';
 export { StatusDot, type StatusDotProps } from './primitives/display.js';
 export { SegmentedControl, type SegmentedControlProps } from './primitives/segmentedControl.js';
 export { NavigationGroup, ProgressSummary, type NavigationGroupProps, type ProgressSummaryProps } from './NavigationGroup.js';
+export {
+  CommandBox,
+  CommandPalette,
+  type CommandBoxProps,
+  type CommandEntry,
+  type CommandGroupEntry,
+  type CommandPaletteProps,
+} from './CommandPalette.js';

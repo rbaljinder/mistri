@@ -38,5 +38,37 @@ whichever way the parser hands them (an `ArrayBuffer`, a typed array, or base64 
 a reason; anything else (401, 403, 429, 5xx) throws, so a signing or configuration fault is retried and logged rather
 than finishing as if the mail were forwarded.
 
-`@cloudflare/containers` is a peer dependency. mistri itself depends on nothing here.
+## Plain Worker storage (D1 + R2, no Containers)
+
+Workers deployed with only D1 and R2 bindings can import `@mistriwork/cloudflare/worker-storage` without installing `@cloudflare/containers`:
+
+```ts
+import {
+  createD1RevisionStore,
+  createR2AttachmentStore,
+  RevisionConflictError,
+} from '@mistriwork/cloudflare/worker-storage';
+
+export default {
+  async fetch(request: Request, env: { DB: D1Database; FILES: R2Bucket }) {
+    const revisions = createD1RevisionStore(env.DB);
+    const attachments = createR2AttachmentStore(env.FILES, env.DB, {
+      authorize: async ({ actorId, scope, recordId, action }) => checkAccess(actorId, scope, recordId, action),
+    });
+    // Conditional compare-and-swap save (`expectedRevision: 0` creates a new record)
+    const saved = await revisions.save({
+      scope: 'workspace-1',
+      recordId: 'doc-1',
+      expectedRevision: 0,
+      payload: await request.text(),
+      updatedBy: 'user-1',
+    });
+    return Response.json(saved);
+  },
+};
+```
+
+`createD1RevisionStore` enforces optimistic compare-and-swap revisions on `save()` and `saveBatch()` (using D1 `batch()`) and throws `RevisionConflictError` with `currentRevision` on conflict. `createR2AttachmentStore` requires a host `authorize()` predicate before every `upload`, `get`, `list`, or `remove`, automatically deletes orphaned R2 objects if the companion D1 metadata batch fails, and exposes `reconcileOrphans()` for scheduled cleanup.
+
+`@cloudflare/containers` is an optional peer dependency (required only for the root Containers entry). mistri itself depends on nothing here.
 [Source](https://github.com/rbaljinder/mistri/tree/main/packages/cloudflare).

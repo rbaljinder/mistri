@@ -1,6 +1,6 @@
 {
   "name": "@mistriwork/cloudflare",
-  "version": "1.23.0",
+  "version": "1.23.1",
   "description": "A mistri App on Cloudflare Containers: the Container class and Worker handlers `mistri deploy init cloudflare` writes against, so a fix to the glue is a package upgrade.",
   "keywords": [
     "cloudflare",
@@ -41,6 +41,13 @@
         "default": "./dist/hostCertificates.js"
       },
       "default": "./src/hostCertificates.ts"
+    },
+    "./worker-storage": {
+      "mistri-built": {
+        "types": "./dist/workerStorage.d.ts",
+        "default": "./dist/workerStorage.js"
+      },
+      "default": "./src/workerStorage.ts"
     }
   },
   "scripts": {
@@ -53,6 +60,11 @@
   },
   "peerDependencies": {
     "@cloudflare/containers": "^0.3.7"
+  },
+  "peerDependenciesMeta": {
+    "@cloudflare/containers": {
+      "optional": true
+    }
   },
   "engines": {
     "node": ">=24"

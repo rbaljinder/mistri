@@ -1,6 +1,6 @@
 {
   "name": "@mistriwork/kit",
-  "version": "1.23.0",
+  "version": "1.23.1",
   "description": "The shared React client both shells are drawn with: the walk and the address, Grid, Value, the record page, lists, filters and charts.",
   "homepage": "https://mistriwork.dev",
   "bugs": {
@@ -24,6 +24,46 @@
     ".": {
       "mistri-built": "./dist/client/kit.js",
       "default": "./src/client/kit.ts"
+    },
+    "./editor.js": {
+      "mistri-built": "./dist/client/editor.js",
+      "default": "./src/client/editor.ts"
+    },
+    "./editor.css": {
+      "mistri-built": "./dist/editor.css",
+      "default": "./src/editor.css"
+    },
+    "./client/editor.js": {
+      "mistri-built": "./dist/client/editor.js",
+      "default": "./src/client/editor.ts"
+    },
+    "./client/editor.css": {
+      "mistri-built": "./dist/client/editor.css",
+      "default": "./src/client/editor.css"
+    },
+    "./client/components/RichTextEditor.js": {
+      "mistri-built": "./dist/client/components/RichTextEditor.js",
+      "default": "./src/client/components/RichTextEditor.tsx"
+    },
+    "./client/components/RichTextEditor.css": {
+      "mistri-built": "./dist/client/components/RichTextEditor.css",
+      "default": "./src/client/components/RichTextEditor.css"
+    },
+    "./client/components/CollaborativeRichText.js": {
+      "mistri-built": "./dist/client/components/CollaborativeRichText.js",
+      "default": "./src/client/components/CollaborativeRichText.tsx"
+    },
+    "./client/components/CollaborativeRichText.css": {
+      "mistri-built": "./dist/client/components/CollaborativeRichText.css",
+      "default": "./src/client/components/CollaborativeRichText.css"
+    },
+    "./client/components/richTextSession.js": {
+      "mistri-built": "./dist/client/components/richTextSession.js",
+      "default": "./src/client/components/richTextSession.ts"
+    },
+    "./client/components/useDraftSession.js": {
+      "mistri-built": "./dist/client/components/useDraftSession.js",
+      "default": "./src/client/components/useDraftSession.ts"
     },
     "./client/actionGrants.js": {
       "mistri-built": "./dist/client/actionGrants.js",
@@ -901,8 +941,8 @@
     "postpack": "node ../../scripts/pack-manifest.mjs restore"
   },
   "dependencies": {
-    "@mistriwork/engine": "1.23.0",
-    "@mistriwork/ui": "1.23.0",
+    "@mistriwork/engine": "1.23.1",
+    "@mistriwork/ui": "1.23.1",
     "intl-messageformat": "12.2.1",
     "qrcode-generator": "^2.0.4"
   },

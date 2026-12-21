@@ -2,7 +2,7 @@
 import { it, expect, vi, afterEach } from 'vitest';
 import { cleanup, render, renderHook, fireEvent, screen } from '@testing-library/react';
 import { act } from 'react';
-import { useDataViews, RangeGrid, copyRange, readCells, prepareEdits, summarize } from '../workspace.js';
+import { useDataViews, RangeGrid, copyRange, readCells, prepareEdits, summarize, type RangeGridProps } from '../workspace.js';
 afterEach(cleanup);
 const rows = [
   { id: 'a', n: 0 },
@@ -102,4 +102,111 @@ it('supports touch editing and protects an inline draft against a remote change'
     fireEvent.click(screen.getByText('Save cell'));
   });
   expect(commit).toHaveBeenCalledWith([{ column: 'n', row: { id: 'a', n: 8 }, value: 9 }]);
+});
+
+it('separates stored formula expressions from evaluated results, copies as values, supports undo, and exposes controlled range with rowIds', async () => {
+  type SheetRow = { id: string; a: number; b: number; expr: string };
+  const evaluate = (expr: string, row: SheetRow): number => {
+    const body = expr.startsWith('=') ? expr.slice(1).replaceAll('A1', String(row.a)).replaceAll('B1', String(row.b)) : expr;
+    const [lhs, rhs] = body.split('+').map(Number);
+    return rhs !== undefined ? lhs + rhs : Number(body);
+  };
+
+  const history: string[] = [];
+  let state: SheetRow[] = [
+    { id: 'r1', a: 2, b: 3, expr: '=2+3' },
+    { id: 'r2', a: 10, b: 20, expr: '=A1+B1' },
+  ];
+
+  const formulaColumns = [
+    { id: 'a', label: 'A', value: (r: SheetRow) => r.a },
+    { id: 'b', label: 'B', value: (r: SheetRow) => r.b },
+    {
+      id: 'c',
+      label: 'C',
+      value: (r: SheetRow) => evaluate(r.expr, r),
+      displayValue: (r: SheetRow) => evaluate(r.expr, r),
+      editValue: (r: SheetRow) => r.expr,
+      parse: (raw: string) => raw.trim(),
+    },
+  ];
+
+  const onRangeChange = vi.fn();
+  const committed: Array<{ column: string; value: string | number | null }> = [];
+  let activeRange = { anchor: { row: 0, col: 2 }, focus: { row: 0, col: 2 } };
+
+  const renderSheet = () => {
+    const gridProps: RangeGridProps<SheetRow> = {
+      label: 'Budget',
+      rows: state,
+      columns: formulaColumns,
+      getId: (r) => r.id,
+      range: activeRange,
+      onRangeChange: (next, rowIds) => {
+        activeRange = next;
+        onRangeChange(next, rowIds);
+      },
+    };
+    return (
+      <RangeGrid
+        {...gridProps}
+        onCommit={(changes) => {
+          for (const change of changes) {
+            committed.push({ column: change.column, value: change.value });
+            if (change.column === 'c' && typeof change.value === 'string') {
+              history.push(change.row.expr);
+              state = state.map((r) => (r.id === change.row.id ? { ...r, expr: change.value as string } : r));
+            }
+          }
+        }}
+      />
+    );
+  };
+
+  const view = render(renderSheet());
+
+  // Cell C1 displays evaluated 5 while editor opens with raw expression "=2+3".
+  const cells = screen.getAllByRole('gridcell');
+  expect(cells[2].textContent).toBe('5');
+
+  fireEvent.click(screen.getByText('Edit cell'));
+  const input = screen.getByRole('textbox') as HTMLInputElement;
+  expect(input.value).toBe('=2+3');
+
+  // Replace =2+3 with =4+1 (both evaluate to 5): commit must NOT be dropped as unchanged.
+  fireEvent.change(input, { target: { value: '=4+1' } });
+  await act(async () => {
+    fireEvent.click(screen.getByText('Save cell'));
+  });
+  expect(committed).toEqual([{ column: 'c', value: '=4+1' }]);
+
+  view.rerender(renderSheet());
+  expect(screen.getAllByRole('gridcell')[2].textContent).toBe('5');
+
+  // Reopen editor: expression "=4+1" is preserved.
+  fireEvent.click(screen.getByText('Edit cell'));
+  expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('=4+1');
+  fireEvent.click(screen.getByText('Cancel'));
+
+  // Copy copies evaluated display values ("5"), not the formula string.
+  let copied = '';
+  fireEvent.copy(screen.getByRole('grid'), {
+    clipboardData: {
+      setData: (_type: string, data: string) => {
+        copied = data;
+      },
+    },
+  });
+  expect(copied).toBe('5');
+
+  // Undo restores "=2+3" and controlled range navigation reports rowIds.
+  const prev = history.pop()!;
+  state = state.map((r) => (r.id === 'r1' ? { ...r, expr: prev } : r));
+  view.rerender(renderSheet());
+  fireEvent.click(screen.getByText('Edit cell'));
+  expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('=2+3');
+  fireEvent.click(screen.getByText('Cancel'));
+
+  fireEvent.keyDown(screen.getByRole('grid'), { key: 'ArrowDown', shiftKey: true });
+  expect(onRangeChange).toHaveBeenLastCalledWith({ anchor: { row: 0, col: 2 }, focus: { row: 1, col: 2 } }, ['r1', 'r2']);
 });

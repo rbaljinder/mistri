@@ -120,6 +120,12 @@ export interface DataTableProps<T> {
   defaultSelectedIds?: string[];
   onSelectedIdsChange?: (ids: string[]) => void;
   bulkActions?: DataTableBulkAction<T>[];
+  /**
+   * Controls the built-in floating selection bar.
+   * Pass `'none'` when rendering a single host-owned `BulkActionBar` across table and card views,
+   * or `'when-actions'` to show the bar only when `bulkActions` is non-empty. Defaults to `'always'`.
+   */
+  selectionBar?: 'always' | 'when-actions' | 'none';
   /* Expandable Sub-rows */
   renderExpandedRow?: (row: T) => ReactNode;
   expandedKeys?: ReadonlySet<string>;
@@ -277,6 +283,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
     defaultSelectedIds = [],
     onSelectedIdsChange,
     bulkActions = [],
+    selectionBar = 'always',
     renderExpandedRow,
     expandedKeys: controlledExpanded,
     defaultExpandedKeys,
@@ -546,16 +553,24 @@ export function DataTable<T>(props: DataTableProps<T>) {
      off `data` alone gave an action forty ids and the fifteen rows of whichever page happened to be open. A selected
      row is remembered when its page is left; positional ids are not, since they name a different row on every page. */
   const shownRows = useRef(new Map<string, T>());
-  const selectedRowObjects = useMemo(() => {
+  const isServerPaged = totalCount !== undefined;
+  const { visibleSelectedIds, selectedRowObjects } = useMemo(() => {
     const current = new Map(sortedRows.map((r) => [r.id, r.row]));
     const kept = new Map<string, T>();
+    const activeIds: string[] = [];
     for (const id of selectedIds) {
-      const row = current.get(id) ?? (idsArePositional ? undefined : shownRows.current.get(id));
-      if (row !== undefined) kept.set(id, row);
+      const row = current.get(id) ?? (isServerPaged && !idsArePositional ? shownRows.current.get(id) : undefined);
+      if (isServerPaged) {
+        activeIds.push(id);
+        if (row !== undefined) kept.set(id, row);
+      } else if (row !== undefined) {
+        activeIds.push(id);
+        kept.set(id, row);
+      }
     }
     shownRows.current = kept;
-    return [...kept.values()];
-  }, [sortedRows, selectedIds, idsArePositional]);
+    return { visibleSelectedIds: activeIds, selectedRowObjects: [...kept.values()] };
+  }, [sortedRows, selectedIds, idsArePositional, isServerPaged]);
 
   /* --- Inline Editing --- */
   const hasEditableColumns = useMemo(() => columns.some((c) => c.editable), [columns]);
@@ -1278,44 +1293,47 @@ export function DataTable<T>(props: DataTableProps<T>) {
         )}
 
         {/* Floating Bulk Selection Bar */}
-        {selectable && selectedIds.length > 0 && (
-          <div className="nx-table-bulk-bar" role="region" aria-label={words?.bulkActionsRegion ?? 'Bulk selection actions'}>
-            <span className="nx-table-bulk-count">
-              <span className="nx-badge" data-tone="accent" data-pill="">
-                {selectedIds.length}
+        {selectable &&
+          visibleSelectedIds.length > 0 &&
+          selectionBar !== 'none' &&
+          (selectionBar !== 'when-actions' || bulkActions.length > 0) && (
+            <div className="nx-table-bulk-bar" role="region" aria-label={words?.bulkActionsRegion ?? 'Bulk selection actions'}>
+              <span className="nx-table-bulk-count">
+                <span className="nx-badge" data-tone="accent" data-pill="">
+                  {visibleSelectedIds.length}
+                </span>
+                <span>{words?.selectedSuffix ?? 'selected'}</span>
               </span>
-              <span>{words?.selectedSuffix ?? 'selected'}</span>
-            </span>
 
-            {bulkActions.length > 0 && (
-              <div className="nx-table-bulk-actions">
-                {bulkActions.map((act) => (
-                  <Button
-                    key={act.id}
-                    data-size="xs"
-                    data-variant={act.destructive ? 'danger-soft' : 'outline'}
-                    onClick={() => act.onAction(selectedIds, selectedRowObjects)}
-                  >
-                    {act.icon}
-                    <span>{act.label}</span>
-                  </Button>
-                ))}
-              </div>
-            )}
+              {bulkActions.length > 0 && (
+                <div className="nx-table-bulk-actions">
+                  {bulkActions.map((act) => (
+                    <Button
+                      key={act.id}
+                      data-size="xs"
+                      data-variant={act.destructive ? 'danger-soft' : 'outline'}
+                      onClick={() => act.onAction(visibleSelectedIds, selectedRowObjects)}
+                    >
+                      {act.icon}
+                      <span>{act.label}</span>
+                    </Button>
+                  ))}
+                </div>
+              )}
 
-            <button
-              type="button"
-              className="nx-table-bulk-clear"
-              onClick={() => {
-                anchor.current = null;
-                setSelectedIds([]);
-              }}
-              aria-label={words?.clearSelection ?? 'Clear selection'}
-            >
-              <Icon name="x" size={12} weight="bold" />
-            </button>
-          </div>
-        )}
+              <button
+                type="button"
+                className="nx-table-bulk-clear"
+                onClick={() => {
+                  anchor.current = null;
+                  setSelectedIds([]);
+                }}
+                aria-label={words?.clearSelection ?? 'Clear selection'}
+              >
+                <Icon name="x" size={12} weight="bold" />
+              </button>
+            </div>
+          )}
 
         {/* Pagination Footer */}
         {paginated && (

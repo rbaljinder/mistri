@@ -7111,7 +7111,8 @@
     "package @mistriwork/cloudflare": {
       "preview": [
         "entry @mistriwork/cloudflare",
-        "entry @mistriwork/cloudflare/host-certificates"
+        "entry @mistriwork/cloudflare/host-certificates",
+        "entry @mistriwork/cloudflare/worker-storage"
       ]
     },
     "package @mistriwork/search-sqlite": {
@@ -7166,6 +7167,7 @@
     "package @mistriwork/kit": {
       "preview": [
         "entry @mistriwork/kit",
+        "entry @mistriwork/kit/editor.js",
         "entry @mistriwork/kit/vite"
       ]
     },
