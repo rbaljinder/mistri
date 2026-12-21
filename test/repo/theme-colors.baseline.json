@@ -1881,5 +1881,96 @@
     "property": "--scrim-light",
     "value": "rgb(0 0 0 / 0.16)",
     "reason": "palette"
+  },
+  {
+    "file": "packages/ui/src/workspace.css",
+    "context": ":root",
+    "property": "--ink",
+    "value": "#18181b",
+    "reason": "palette"
+  },
+  {
+    "file": "packages/ui/src/workspace.css",
+    "context": ":root",
+    "property": "--ink-muted",
+    "value": "#52525b",
+    "reason": "palette"
+  },
+  {
+    "file": "packages/ui/src/workspace.css",
+    "context": ":root",
+    "property": "--surface",
+    "value": "#ffffff",
+    "reason": "palette"
+  },
+  {
+    "file": "packages/ui/src/workspace.css",
+    "context": ":root",
+    "property": "--raised",
+    "value": "#f4f4f5",
+    "reason": "palette"
+  },
+  {
+    "file": "packages/ui/src/workspace.css",
+    "context": ":root",
+    "property": "--line",
+    "value": "#e4e4e7",
+    "reason": "palette"
+  },
+  {
+    "file": "packages/ui/src/workspace.css",
+    "context": ":root",
+    "property": "--accent",
+    "value": "#2563eb",
+    "reason": "palette"
+  },
+  {
+    "file": "packages/ui/src/workspace.css",
+    "context": ":root",
+    "property": "--accent-ink",
+    "value": "#1d4ed8",
+    "reason": "palette"
+  },
+  {
+    "file": "packages/ui/src/workspace.css",
+    "context": ":root",
+    "property": "--accent-soft",
+    "value": "#eff6ff",
+    "reason": "palette"
+  },
+  {
+    "file": "packages/ui/src/workspace.css",
+    "context": ":root",
+    "property": "--on-accent",
+    "value": "#ffffff",
+    "reason": "palette"
+  },
+  {
+    "file": "packages/ui/src/workspace.css",
+    "context": ":root",
+    "property": "--focus",
+    "value": "#2563eb",
+    "reason": "palette"
+  },
+  {
+    "file": "packages/ui/src/workspace.css",
+    "context": ":root",
+    "property": "--status-good",
+    "value": "#15803d",
+    "reason": "palette"
+  },
+  {
+    "file": "packages/ui/src/workspace.css",
+    "context": ":root",
+    "property": "--status-warning",
+    "value": "#b45309",
+    "reason": "palette"
+  },
+  {
+    "file": "packages/ui/src/workspace.css",
+    "context": ":root",
+    "property": "--status-critical",
+    "value": "#b91c1c",
+    "reason": "palette"
   }
 ]
