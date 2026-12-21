@@ -252,16 +252,35 @@
     border: var(--control-border-w, 1px) solid var(--field-edge, var(--m-line-control));
     border-radius: var(--field-radius, var(--m-radius));
     background: var(--field-fill, var(--m-surface));
+    box-shadow: var(--m-shadow-control);
+    transition:
+      border-color var(--m-fast),
+      box-shadow var(--m-fast);
+
+    @media (hover: hover) {
+      &:hover:not(:focus-within, [data-invalid], :has([aria-invalid='true']), :has(input:read-only)) {
+        border-color: color-mix(in srgb, var(--field-edge, var(--m-line-control)) 76%, var(--m-ink));
+      }
+    }
+
+    &:has(input:read-only:not(:disabled)) {
+      background: var(--m-raised);
+      border-color: var(--m-line-strong);
+      box-shadow: none;
+    }
 
     &:focus-within {
       border-color: var(--focus, var(--m-accent));
-      outline: var(--focus-width, 2px) solid var(--focus, var(--m-accent));
-      outline-offset: -1px;
-      box-shadow: none;
+      outline: 2px solid transparent;
+      box-shadow: var(--m-focus-halo);
     }
 
     &:is([data-invalid], :has([aria-invalid='true'])) {
       border-color: var(--m-critical);
+
+      &:focus-within {
+        box-shadow: var(--m-focus-halo-critical);
+      }
     }
 
     & [data-slot='input'] {
@@ -379,15 +398,20 @@
 
   /* Switch: crisp track/thumb contrast and hover, active, and focus-visible states across themes. */
   [data-slot='switch'] {
-    background: color-mix(in srgb, var(--m-ink) 14%, var(--m-raised));
+    background: color-mix(in srgb, var(--m-ink) 16%, var(--m-raised));
+    border-color: transparent;
     transition:
       background-color var(--m-fast) var(--m-ease-out),
       border-color var(--m-fast) var(--m-ease-out);
 
+    &[data-checked] {
+      border-color: var(--m-accent);
+      background: var(--m-accent);
+    }
+
     @media (hover: hover) {
       &:hover:not([data-disabled], [data-busy]) {
-        border-color: var(--m-ink-muted);
-        background: color-mix(in srgb, var(--m-ink) 20%, var(--m-raised));
+        background: color-mix(in srgb, var(--m-ink) 24%, var(--m-raised));
       }
 
       &[data-checked]:hover:not([data-disabled], [data-busy]) {
@@ -408,13 +432,40 @@
 
   [data-slot='switch-thumb'] {
     background: light-dark(var(--m-surface), var(--m-ink));
-    box-shadow: var(--m-shadow-control);
+    box-shadow: 0 1px 2px color-mix(in srgb, var(--m-ink) 22%, transparent);
     transition:
-      transform var(--m-fast) var(--m-ease-out),
+      transform var(--m-enter) cubic-bezier(0.22, 1, 0.36, 1),
       background-color var(--m-fast) var(--m-ease-out);
 
     &[data-checked] {
       background: var(--m-on-accent);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      transition: none;
+    }
+  }
+
+  [data-slot='checkbox'] {
+    transition:
+      background-color var(--m-fast) var(--m-ease-out),
+      border-color var(--m-fast) var(--m-ease-out),
+      transform var(--m-fast) var(--m-ease-out);
+
+    @media (hover: hover) {
+      &:hover:not([data-disabled], [data-checked]) {
+        border-color: color-mix(in srgb, var(--m-accent) 60%, var(--m-line-control));
+      }
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      &:active:not([data-disabled]) {
+        transform: scale(0.93);
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      transition: none;
     }
   }
 }

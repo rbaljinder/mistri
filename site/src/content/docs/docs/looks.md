@@ -33,6 +33,8 @@ Lintel's leases in each look. Every component in every look is in the [component
 <div class="tw-looks">
 <figure>
 
+![Lintel's leases in Workshop: warm grained stone frame with Barlow condensed headings, square 2px corners, safety-orange primary button and active rule, and hairline table rows on pure white.](../../../assets/looks/workshop.webp)
+
 <figcaption><strong>Workshop</strong> — the default. A shop floor's paper and ink, the paper on the frame: a grained paper bar and menu and a paper band behind each page's head, the work on white, Barlow with titles in its condensed bold in sentence case and the App's name in condensed capitals, square 2px corners, hairlines, and one restrained accent — the filled primary key, links, the current tab's rule, the menu's marker beside a soft tint, the focus ring and the first chart series; Safety orange unless a palette is named.</figcaption>
 </figure>
 <figure>
@@ -67,6 +69,8 @@ Lintel's leases in each look. Every component in every look is in the [component
 </figure>
 <figure>
 
+![Lintel's leases in Gallery: warm linen ground, editorial serif display title, quiet navigation, lifted white surfaces, and pill status marks.](../../../assets/looks/gallery.webp)
+
 <figcaption><strong>Gallery</strong> — editorial catalog and storefront: warm linen ground with lifted white tiles, book-serif display headlines, rounded controls and accent primary buttons, open tables and quiet nav, designed for public custom sites and visual catalogs (demonstrated in Foundry Market). Opt in with <code>preset: 'gallery'</code>.</figcaption>
 </figure>
 <figure>
@@ -89,7 +93,9 @@ Lintel's leases in each look. Every component in every look is in the [component
 </figure>
 <figure>
 
-<figcaption><strong>Storefront</strong> — architectural editorial commerce: pure white cards and warm alabaster/sand surface alternation, crisp 2px architectural corners (4px panels) with flat hairline borders, Newsreader editorial serif headings and prices over optical Inter UI with tracked uppercase micro-labels, monochrome obsidian primary CTA, airy rhythm, and muted botanical Fern default palette. Pairs cleanly with <code>ui.shell.layout: 'storefront'</code>. Opt in with <code>preset: 'storefront'</code>.</figcaption>
+![Lintel's leases in Storefront: warm alabaster frame, crisp 2px architectural corners, Newsreader serif title over optical Inter hairline rows, obsidian primary CTA, and botanical Fern accents.](../../../assets/looks/storefront.webp)
+
+<figcaption><strong>Storefront</strong> — architectural editorial commerce: pure white cards and warm alabaster/sand surface alternation, crisp 2px architectural corners (4px panels) with flat hairline borders, Newsreader editorial serif headings and prices over optical Inter UI with tracked uppercase micro-labels, monochrome obsidian primary CTA, airy rhythm, and muted botanical Fern default palette. Pairs cleanly with <code>ui.shell.layout: 'storefront'</code> (<a href="/docs/storefront/">Storefront guide</a>). Opt in with <code>preset: 'storefront'</code>.</figcaption>
 </figure>
 </div>
 

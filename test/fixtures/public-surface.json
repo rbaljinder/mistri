@@ -3168,6 +3168,7 @@
         "app: views.*[kind=list].presentation[kind=cards].primary",
         "app: views.*[kind=list].presentation[kind=cards].properties",
         "app: views.*[kind=list].presentation[kind=cards].value",
+        "app: views.*[kind=list].presentation[kind=cards].was",
         "app: views.*[kind=list].presentation[kind=checklist].checked",
         "app: views.*[kind=list].presentation[kind=checklist].kind",
         "app: views.*[kind=list].presentation[kind=checklist].kind = \"checklist\"",

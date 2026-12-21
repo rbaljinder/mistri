@@ -6,14 +6,14 @@
   [data-slot='tooltip-trigger'][data-kind='help-tip'] {
     display: inline-grid;
     place-items: center;
-    width: 1.5rem;
-    height: 1.5rem;
-    min-width: 1.5rem;
-    min-height: 1.5rem;
+    width: 1.25rem;
+    height: 1.25rem;
+    min-width: 1.25rem;
+    min-height: 1.25rem;
     padding: 0;
-    border: 1px solid var(--m-line-control);
+    border: 1px solid var(--m-line-strong);
     border-radius: 999px;
-    background: var(--m-raised);
+    background: var(--m-surface);
     box-shadow: none;
     color: var(--m-ink-muted);
     font-size: var(--text-xs);

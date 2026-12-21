@@ -1,4 +1,4 @@
-import { assistant, compare, dashboard, defineApp, listView, metric } from '@mistriwork/mistri/app';
+import { assistant, breakdown, compare, dashboard, defineApp, fields, listView, metric, page, rows } from '@mistriwork/mistri/app';
 
 export default defineApp({
   id: 'meridian-desk',
@@ -14,6 +14,7 @@ export default defineApp({
       },
       display: {
         market_cap: { format: 'money', compact: true },
+        change_pct: { format: 'number', unit: '%' },
         rating: {
           tone: { outperform: 'good', hold: 'neutral', review: 'warn', underperform: 'bad' },
         },
@@ -78,12 +79,34 @@ export default defineApp({
     overview: dashboard(
       'Overview',
       [
-        metric('Covered companies', 'company'),
-        metric('Focus list', 'company', { query: 'conviction = high' }),
-        metric('Combined market cap', 'company', { measure: 'sum market_cap', figure: 'compact' }),
+        metric('Covered companies', 'company', { to: 'coverage', icon: 'briefcase' }),
+        metric('Focus list', 'company', { query: 'conviction = high', to: 'coverage', icon: 'star' }),
+        metric('Combined market cap', 'company', { measure: 'sum market_cap', figure: 'compact', icon: 'chart-bar' }),
+        breakdown('Coverage by rating', 'company', 'rating', { to: 'coverage' }),
+        breakdown('Market cap by sector', 'company', 'sector', { measure: 'sum market_cap', to: 'coverage' }),
+        rows('High-conviction focus list', 'company', {
+          query: 'conviction = high',
+          show: ['ticker', 'name', 'sector', 'rating', 'price', 'target_price', 'market_cap'],
+          sort: 'market_cap desc',
+          limit: 6,
+        }),
       ],
       { icon: 'chart-bar' },
     ),
+  },
+  pages: {
+    company: page('company', [
+      fields(['ticker', 'sector', 'rating', 'conviction', 'price', 'target_price', 'market_cap', 'change_pct'], {
+        title: 'Valuation & Coverage',
+        presentation: 'table',
+        columns: 2,
+      }),
+      fields(['ai_thesis', 'risk_summary', 'analyst_notes'], {
+        title: 'Research Synthesis',
+        presentation: 'table',
+        columns: 1,
+      }),
+    ]),
   },
   assistant: assistant({
     instructions: 'Equity research desk assistant. Summarize coverage theses, compare valuation targets, and flag companies for review.',

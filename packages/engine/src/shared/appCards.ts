@@ -46,6 +46,8 @@ export interface AppCardsList {
   /** One prominent figure — a price, a total — dressed by the column's display rule. A one-hop path
       ("vehicle_id.price") reads it from the record a reference names. */
   value?: string;
+  /** Earlier/compare-at figure struck through beside `value` when set and higher (e.g. a sale's original price). */
+  was?: string;
   /** A short word in the corner, dressed by the column's tones. */
   badge?: string;
   /** A column whose display rule maps its values to icons: the card wears its value's icon beside the
@@ -147,6 +149,7 @@ export function cardsColumns(list: AppCardsList): string[] {
       list.primary,
       ...(list.description ? [list.description] : []),
       ...(list.value ? [list.value] : []),
+      ...(list.was ? [list.was] : []),
       ...(list.badge ? [list.badge] : []),
       ...(list.icon ? [list.icon] : []),
       ...(list.lines ?? []),
@@ -192,6 +195,7 @@ function saidProblem(name: string, key: string, table: TableMeta, schema?: Datab
 function throughReference(list: AppCardsList): Array<[string, string]> {
   return [
     ...(list.value?.includes('.') ? [['value', list.value] as [string, string]] : []),
+    ...(list.was?.includes('.') ? [['was', list.was] as [string, string]] : []),
     ...(typeof list.image === 'string' && list.image.includes('.') ? [['image', list.image] as [string, string]] : []),
     ...(list.lines ?? []).flatMap((line, i): Array<[string, string]> => (line.includes('.') ? [[`properties[${i}]`, line]] : [])),
     ...(list.facts ?? []).flatMap((fact, i): Array<[string, string]> => (fact.includes('.') ? [[`facts[${i}]`, fact]] : [])),
@@ -215,7 +219,7 @@ export function cardsReadable(list: AppCardsList, table: TableMeta, schema: Data
   const image = list.image;
   const fileGone = typeof image === 'object' && image.about !== undefined && Boolean(imageProblem(image, table, schema, files));
   if (!unread.size && !fileGone) return list;
-  const { value, image: _image, lines, facts, footer, factLabels, ...rest } = list;
+  const { value, was, image: _image, lines, facts, footer, factLabels, ...rest } = list;
   const keptFacts = facts?.filter((fact) => !unread.has(fact));
   const keptFooter = footer?.filter((fact) => !unread.has(fact));
   const keptLines = lines?.filter((line) => !unread.has(line));
@@ -223,6 +227,7 @@ export function cardsReadable(list: AppCardsList, table: TableMeta, schema: Data
   return {
     ...rest,
     ...(value !== undefined && !unread.has(value) ? { value } : {}),
+    ...(was !== undefined && !unread.has(was) && value !== undefined && !unread.has(value) ? { was } : {}),
     ...(image !== undefined && !fileGone && !(typeof image === 'string' && unread.has(image)) ? { image } : {}),
     ...(keptLines?.length ? { lines: keptLines } : {}),
     ...(keptFacts?.length ? { facts: keptFacts } : {}),
@@ -288,6 +293,7 @@ export function cardsProblem(
     ...(list.facts ?? []).map((name, i): [string, string] => [`facts[${i}]`, name]),
     ...(list.footer ?? []).map((name, i): [string, string] => [`footer[${i}]`, name]),
     ...(list.value?.includes('.') ? [['value', list.value] as [string, string]] : []),
+    ...(list.was?.includes('.') ? [['was', list.was] as [string, string]] : []),
   ];
   for (const [key, name] of said) {
     const problem = saidProblem(name, key, table, schema);
@@ -306,6 +312,7 @@ export function cardsProblem(
   const named: Array<[string, string]> = [
     ...(titled ? [] : [['primary', list.primary] as [string, string]]),
     ...(list.value && !list.value.includes('.') ? [['value', list.value] as [string, string]] : []),
+    ...(list.was && !list.was.includes('.') ? [['was', list.was] as [string, string]] : []),
     ...(list.badge ? [['badge', list.badge] as [string, string]] : []),
     ...(list.description ? [['description', list.description] as [string, string]] : []),
     ...(typeof list.image === 'string' && !list.image.includes('.') ? [['image', list.image] as [string, string]] : []),
@@ -313,7 +320,7 @@ export function cardsProblem(
   for (const [key, name] of named) {
     const column = table.columns.find((candidate) => candidate.name === name);
     // The figure and the badge may be a rollup: a SKU's stock, a board's threads.
-    if (!column && (key === 'value' || key === 'badge') && ownRollup(table, name)) continue;
+    if (!column && (key === 'value' || key === 'was' || key === 'badge') && ownRollup(table, name)) continue;
     if (!column) return `Cards ${key}: "${name}" must be a local readable column.`;
     if ((key === 'primary' || key === 'image' || key === 'description') && columnKind(column.type) !== 'text')
       return `Cards ${key} must be a text column.`;

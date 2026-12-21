@@ -738,7 +738,7 @@
   :root[data-parts~="button.primary:ground"] .app-mode [data-slot='button'][data-variant='solid'] {
     background: var(--part-button-primary-ground);
   }
-  :root[data-parts~="button.primary:ink"] .app-mode [data-slot='button'][data-variant='solid'] {
+  :root[data-parts~="button.primary:ink"] .app-mode [data-slot='button'][data-variant='solid']:not([data-pending]):not([data-busy]) {
     color: var(--part-button-primary-ink);
   }
   :root[data-parts~="button.primary:edge"] .app-mode [data-slot='button'][data-variant='solid'] {
@@ -769,7 +769,7 @@
   :root[data-parts~="button.secondary:ground"] .app-mode [data-slot='button']:not([data-variant]) {
     background: var(--part-button-secondary-ground);
   }
-  :root[data-parts~="button.secondary:ink"] .app-mode [data-slot='button']:not([data-variant]) {
+  :root[data-parts~="button.secondary:ink"] .app-mode [data-slot='button']:not([data-variant]):not([data-pending]):not([data-busy]) {
     color: var(--part-button-secondary-ink);
   }
   :root[data-parts~="button.secondary:edge"] .app-mode [data-slot='button']:not([data-variant]) {

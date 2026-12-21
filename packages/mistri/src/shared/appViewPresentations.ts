@@ -33,7 +33,7 @@ export const PRESENTATION_KEYS = {
   calendar: ['kind', 'date', 'end', 'span', 'primary', 'lines', 'badge', 'backdrop'],
   tree: ['kind', 'parent', 'primary', 'lines'],
   gantt: ['kind', 'start', 'end', 'primary', 'by', 'progress'],
-  cards: ['kind', 'primary', 'description', 'value', 'badge', 'icon', 'properties', 'facts', 'footer', 'image', 'media'],
+  cards: ['kind', 'primary', 'description', 'value', 'was', 'badge', 'icon', 'properties', 'facts', 'footer', 'image', 'media'],
   split: ['kind', 'detail', 'limit', 'row'],
   workstation: ['kind', 'detail', 'limit', 'row', 'rail', 'aiFields', 'askAi', 'metric', 'delta', 'sparkline', 'contextPane'],
   inbox: ['kind', 'detail', 'limit', 'row', 'sender', 'preview', 'unread', 'sla', 'priority', 'askAi', 'contextFields'],

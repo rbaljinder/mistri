@@ -108,6 +108,10 @@ export function parseFacts(
 /** The cards presentation as written: the shape only, judged against a catalog by cardsProblem. */
 export function parseCards(raw: Record<string, unknown>, at: string, primary: string, lines: string[]): AppCardsList {
   const value = raw.value === undefined ? undefined : said(raw.value, 'value', at);
+  const was = raw.was === undefined ? undefined : said(raw.was, 'was', at);
+  if (was !== undefined && value === undefined) {
+    throw new Error(`${at}: "was" needs "value" beside it; name the current figure column too.`);
+  }
   const description = raw.description === undefined ? undefined : local(raw.description, 'description', at);
   const badge = raw.badge === undefined ? undefined : local(raw.badge, 'badge', at);
   const icon = raw.icon === undefined ? undefined : local(raw.icon, 'icon', at);
@@ -132,6 +136,7 @@ export function parseCards(raw: Record<string, unknown>, at: string, primary: st
     primary,
     ...(description ? { description } : {}),
     ...(value ? { value } : {}),
+    ...(was ? { was } : {}),
     ...(badge ? { badge } : {}),
     ...(icon ? { icon } : {}),
     ...(lines.length ? { lines } : {}),

@@ -87,12 +87,15 @@ export function Gallery({
     thumbs.current[to]?.focus();
   };
   const ratio = aspectStyle(aspect);
+  const numericRatio = ratio ? Number(ratio['--gallery-ratio']) : undefined;
+  const orientation = numericRatio !== undefined && numericRatio < 1 ? 'portrait' : 'landscape';
   return (
     <div
       className={className ? `gallery ${className}` : 'gallery'}
       role="group"
       aria-label={label}
       data-aspect={ratio ? aspect!.trim() : undefined}
+      data-orientation={orientation}
       style={ratio}
     >
       <div className="gallery-stage">

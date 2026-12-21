@@ -200,3 +200,33 @@ test("a declared page ground is read by the sidebar shell's pane and its bar, in
     }
   }
 });
+
+test('component and look cascade invariants hold (switch fill, menu-item reset, pending button ink, pane-shell cards, accordion width, stepper current, readOnly & focus halo)', () => {
+  const read = (rel: string) => readFileSync(join(ROOT, rel), 'utf8');
+
+  const forms = read('packages/ui/src/styles/forms.css');
+  assert.match(forms, /\[data-slot='switch'\][\s\S]*?&\[data-checked\]\s*\{[\s\S]*?background:\s*var\(--m-accent\)/, 'switch checked fill');
+
+  const overlays = read('packages/ui/src/styles/overlays.css');
+  assert.match(overlays, /\[data-slot='menu-item'\]\s*\{[\s\S]*?border:\s*0;[\s\S]*?background:\s*transparent;/, 'menu-item button reset');
+
+  const partsLook = read('packages/kit/src/client/partsLook.css');
+  assert.match(partsLook, /\[data-variant='solid'\]:not\(\[data-pending\]\):not\(\[data-busy\]\)/, 'partsLook solid pending guard');
+
+  const lumenLook = read('packages/kit/src/client/lumenLook.css');
+  assert.match(lumenLook, /:not\(\[data-pending\], \[data-busy\]\)/, 'lumenLook pending button guard');
+  assert.match(lumenLook, /:not\(\.pane-shell \*\)/, 'lumenLook card fields excluded from pane-shell');
+
+  const sageLook = read('packages/kit/src/client/sageLook.css');
+  assert.match(sageLook, /\.page-field-summary:not\(\.pane-shell \*\)/, 'sageLook stat panel fields excluded from pane-shell');
+
+  const overlaysMenus = read('packages/ui/src/styles/surfaces/overlays-menus.css');
+  assert.match(overlaysMenus, /\.nx-accordion\s*\{[\s\S]*?max-width:\s*none;/, 'accordion full width');
+
+  const formsPickers = read('packages/ui/src/styles/surfaces/forms-pickers.css');
+  assert.match(formsPickers, /\[data-status="current"\]/, 'stepper current badge styled');
+
+  const parts = read('packages/ui/src/styles/parts.css');
+  assert.match(parts, /:read-only:not\(:disabled[\s\S]*?background-color:\s*var\(--m-raised\)/, 'readOnly input surface');
+  assert.match(parts, /box-shadow:\s*var\(--m-focus-halo\)/, 'focus halo wired on inputs');
+});

@@ -467,11 +467,100 @@ site-search button[data-open-modal] { border-radius: 8px; border-color: var(--sl
 }
 
 
-/* The original end-to-end examples remain addressable and work without JS. */
-.sl-markdown-content details.home-walkthrough {
-  background: var(--tw-surface);
+/* Homepage real-surfaces showcase, 60s video, and proof strip. */
+.tw-proof {
+  display: grid;
+  gap: 1px;
+  margin-top: 2rem !important;
+  overflow: hidden;
   border: 1px solid var(--tw-line);
-  border-radius: .65rem;
-  padding: 1rem;
+  border-radius: 12px;
+  background: var(--tw-line);
 }
-.home-walkthrough summary { color: var(--sl-color-text-accent); font-weight: 600; }
+.tw-proof a {
+  display: grid;
+  gap: 0.25rem;
+  padding: 1.125rem 1.25rem;
+  background: var(--tw-surface);
+  color: var(--sl-color-gray-2);
+  text-decoration: none;
+  font-size: var(--sl-text-sm);
+  line-height: 1.45;
+}
+.tw-proof a:hover { background: var(--sl-color-gray-7); }
+.tw-proof strong {
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  color: var(--sl-color-white);
+  font-variant-numeric: tabular-nums;
+}
+@media (min-width: 40rem) { .tw-proof { grid-template-columns: 1fr 1fr; } }
+@media (min-width: 64rem) { .tw-proof { grid-template-columns: repeat(4, 1fr); } }
+
+.tw-surfaces {
+  display: grid;
+  gap: 1.25rem;
+  margin-top: 2rem !important;
+}
+.tw-surface-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 1rem;
+  border: 1px solid var(--tw-line);
+  border-radius: 12px;
+  background: var(--tw-surface);
+  text-decoration: none;
+  color: var(--sl-color-gray-2);
+  transition: border-color 140ms ease-out;
+}
+.tw-surface-card:hover { border-color: var(--sl-color-accent); }
+.tw-surface-card img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  object-position: top;
+  border: 1px solid var(--tw-line);
+  border-radius: 8px;
+}
+.tw-surface-card strong {
+  display: block;
+  font-size: var(--sl-text-base);
+  font-weight: 640;
+  letter-spacing: -0.012em;
+  color: var(--sl-color-white);
+}
+.tw-surface-card span {
+  display: block;
+  font-size: var(--sl-text-sm);
+  line-height: 1.5;
+}
+@media (min-width: 48rem) { .tw-surfaces { grid-template-columns: 1fr 1fr; } }
+
+.tw-video {
+  margin: 2rem 0 0;
+}
+.tw-video video {
+  display: block;
+  width: 100%;
+  border-radius: 12px;
+  border: 1px solid var(--tw-line);
+  background: #0b0d11;
+  box-shadow: var(--tw-shadow);
+}
+.tw-video figcaption {
+  margin-top: 0.75rem;
+  text-align: center;
+  font-size: var(--sl-text-sm);
+  color: var(--sl-color-gray-2);
+}
+
+.tw-trio.tw-quad {
+  grid-template-columns: 1fr;
+}
+@media (min-width: 40rem) { .tw-trio.tw-quad { grid-template-columns: 1fr 1fr; } }
+@media (min-width: 64rem) { .tw-trio.tw-quad { grid-template-columns: repeat(4, 1fr); } }
+

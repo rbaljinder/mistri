@@ -739,9 +739,12 @@
   :root[data-look-buttons='raised'] [data-slot='button'][data-variant='solid'] {
     background: var(--primary, var(--accent));
     border-color: var(--primary, var(--accent));
-    color: var(--on-primary, var(--on-accent));
     font-weight: 600;
     box-shadow: var(--shadow-control);
+  }
+  :root[data-look-buttons='raised'] .app-mode button.ghost.applist-new,
+  :root[data-look-buttons='raised'] [data-slot='button'][data-variant='solid']:not([data-pending], [data-busy]) {
+    color: var(--on-primary, var(--on-accent));
   }
   :root[data-look-buttons='raised']
     :is(
@@ -1392,7 +1395,7 @@
   }
   /* A record's figures are a card too, ruled into cells as a dashboard's strip is: bare on the ground between a
      card above and a card below, they were the one block of the page not held. */
-  :root[data-look-fields='card'] body:not(.public-visitor) .page-field-grid.page-field-summary {
+  :root[data-look-fields='card'] body:not(.public-visitor) .page-field-grid.page-field-summary:not(.pane-shell *) {
     padding: var(--space-4) var(--space-5);
     background: var(--surface);
     border: var(--panel-border-width, 1px) solid var(--line);
@@ -1402,12 +1405,12 @@
   /* At a desk, where the cells stand in their own columns; a phone's two to a row keep the gap between them
      (structure.css), and a rule drawn across a gap is a broken one. */
   @media (min-width: 761px) {
-    :root[data-look-fields='card'] body:not(.public-visitor) .page-field-grid.page-field-summary {
+    :root[data-look-fields='card'] body:not(.public-visitor) .page-field-grid.page-field-summary:not(.pane-shell *) {
       gap: 0;
       padding: 0;
       overflow: hidden;
     }
-    :root[data-look-fields='card'] body:not(.public-visitor) .page-field-summary > .page-field {
+    :root[data-look-fields='card'] body:not(.public-visitor) .page-field-summary:not(.pane-shell *) > .page-field {
       padding: var(--space-4) var(--space-5);
       box-shadow:
         -1px 0 0 var(--line),

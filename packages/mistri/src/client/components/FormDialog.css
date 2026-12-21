@@ -7,12 +7,21 @@
    does not push the dialog past the window. */
 .form-dialog[data-slot='dialog-content'][data-kind='modal'] {
   width: min(34rem, calc(100% - 24px));
-  max-height: min(44rem, calc(100% - 48px));
+  max-height: calc(100vh - 48px);
   overflow-y: auto;
-  padding: var(--field-gap) var(--space-6) var(--space-6);
+  padding: var(--space-6);
   border: 1px solid var(--line-strong); border-radius: var(--radius-dialog, var(--radius));
   background: var(--surface); color: var(--ink);
   box-shadow: var(--shadow-modal);
+}
+.form-dialog .form-page,
+.form-dialog .form-card {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
 }
 .form-dialog-waiting, .form-dialog-failed { margin: 0; padding: var(--space-6) var(--space-2); color: var(--ink-muted); }
 .form-dialog-failed { color: var(--status-critical); }

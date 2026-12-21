@@ -154,6 +154,8 @@
 
     --m-shadow-control: var(--shadow-control, 0 1px 1px light-dark(rgb(23 23 26 / 0.05), rgb(0 0 0 / 0.3)));
     --m-shadow-pop: var(--shadow-pop);
+    --m-focus-halo: 0 0 0 1px var(--focus, var(--m-accent)), 0 0 0 4px color-mix(in srgb, var(--focus, var(--m-accent)) 18%, transparent);
+    --m-focus-halo-critical: 0 0 0 1px var(--m-critical), 0 0 0 4px color-mix(in srgb, var(--m-critical) 18%, transparent);
     --ui-shadow: var(--m-shadow-pop);
   }
 

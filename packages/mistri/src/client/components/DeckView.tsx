@@ -208,6 +208,13 @@ export function DeckView({ table, rows, spec, referenceLabels, label, list }: De
                   ))}
                 </div>
               )}
+
+              <footer className="deck-slide-footer">
+                <span>{label || table.id}</span>
+                <span className="deck-slide-page">
+                  {String(safeIndex + 1).padStart(2, '0')} / {String(orderedRows.length).padStart(2, '0')}
+                </span>
+              </footer>
             </article>
           </div>
 

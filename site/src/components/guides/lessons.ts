@@ -24,7 +24,13 @@ const lessons: Record<string, Lesson | undefined> = {
     lead: 'Start with Node.js 24 or newer. Your first app comes with a local SQLite database.',
     heading: 'From an empty folder',
     accent: 'to a running app.',
-    text: 'Open the local URL printed by the dev server. Add a task and refresh the page. Your task is saved in billing.db. Open the full documentation to change the schema and build for production.',
+    text: 'Open the local URL printed by the dev server. Add a task and refresh the page. Your task is saved in billing.db. Follow the full walkthrough below to evolve the schema, pick a shell or look, and deploy for production.',
+    video: {
+      src: '/assets/mistri-showcase.mp4',
+      poster: '/assets/mistri-showcase-poster.webp',
+      caption:
+        '60-second Code-to-App walkthrough: ~70 lines of TypeScript generating live Workstation, Compare Matrix, SheetGrid, Docs, Deck, and Inbox surfaces.',
+    },
   },
   'docs/build-with-an-agent': {
     props: [
@@ -82,16 +88,15 @@ const lessons: Record<string, Lesson | undefined> = {
   },
   'docs/looks': {
     props: [
-      ['ui.theme.preset', 'Choose a built-in look or a registered theme by name.'],
-      ['ui.customThemes', 'Register the custom themes the app can use.'],
+      ['ui.theme.preset', 'Choose one of the eleven built-in looks or a registered custom theme by name.'],
+      ['ui.customThemes', 'Register custom themes the app can use.'],
       ['ui.shell.placement', 'Choose where navigation appears.'],
       ['ui.logo', 'Pick the icon shown beside the app name.'],
     ],
-    lead: 'Pick a built-in look or register custom themes to give the same app a different visual identity.',
+    lead: 'Pick from eleven built-in looks × fourteen palettes, or author a custom theme verified automatically for WCAG 1.4.11 contrast.',
     heading: 'Keep the leases.',
     accent: 'Change the look.',
-    text: 'The screenshot shows Lumen. The Lintel sample also registers four custom looks and selects one by its preset name. Compare all ten built-in looks in the full documentation.',
-    screen: true,
+    text: 'Compare all eleven built-in looks below — including Workshop, Gallery, Parlor, Porcelain, and Storefront — each paired with fourteen palettes in light and dark mode.',
   },
   'docs/events-and-jobs': {
     props: [
@@ -290,24 +295,35 @@ const lessons: Record<string, Lesson | undefined> = {
   },
   'docs/layouts': {
     props: [
-      ['ui.shell.layout', "Whole-app shell presets: 'default', 'rail', 'focus', 'workstation', 'docs', and 'inbox'."],
+      ['ui.shell.layout', "Whole-app shell presets: 'default', 'rail', 'focus', 'workstation', 'docs', 'inbox', and 'storefront'."],
       ['docs: { ... }', 'Collapsible nested page tree, editorial reading canvas, and live Outline / Comments / AI drawer.'],
       ['inbox: { ... }', 'Keyboard-first triage stream with unread indicators, SLA/priority chips, and right properties rail.'],
       ['compare()', 'Side-by-side comparison matrix pinning 2–8 records with best-in-row badges and CSV export.'],
       ['deck()', 'Live 16:9 slide deck with numbered filmstrip, KPI cards, speaker notes, and fullscreen Present mode.'],
     ],
-    lead: 'Combine a whole-app shell preset with lazy-loaded Docs, Inbox, Compare Matrix, and Live Deck views — with zero first-paint bloat for Apps that do not use them.',
+    lead: 'Combine a whole-app shell preset with lazy-loaded Docs, Inbox, Compare Matrix, Live Deck, and Storefront views — with zero first-paint bloat for Apps that do not use them.',
     heading: 'One database,',
-    accent: 'a complete workspace suite.',
-    text: 'Every shell and layout stays opt-in and system/light-first, sharing one responsive `PaneLayout` engine so teams can build collaborative docs, live sheets, executive decks, comparison matrices, and triage queues in a single typed file.',
-    screen: true,
-    screens: 4,
+    accent: 'seven shells and suites.',
+    text: 'Every shell and layout stays opt-in and system/light-first, sharing one responsive `PaneLayout` engine so teams can build storefronts, collaborative docs, live sheets, executive decks, comparison matrices, and triage queues in a single typed file.',
     video: {
       src: '/assets/mistri-showcase.mp4',
       poster: '/assets/mistri-showcase-poster.webp',
       caption:
         '60-second Code-to-App walkthrough: watch one TypeScript schema power Workstation, Compare Matrix, SheetGrid, Docs, Live 16:9 Deck, and Keyboard-First Inbox.',
     },
+  },
+  'docs/storefront': {
+    props: [
+      ['ui.shell.layout', "Set 'storefront' for an editorial top bar, centered catalog container, and sticky footer with no admin chrome."],
+      ['ui.theme.preset', "Set 'storefront' for Newsreader serif headings & prices, 2px architectural corners, and Fern default accents."],
+      ['cards(..., { was })', 'Show compare-at pricing automatically alongside sharp badges, facet facts, and photography.'],
+      ['filterBar: "rail"', 'Sticky left facet filter rail on desktop that collapses into a mobile filter drawer.'],
+      ['photos.aspect', "Automatically adapts PDP/VDP galleries: '3/4' vertical thumbnail rail vs '4/3' or '16/9' landscape strip."],
+    ],
+    lead: 'Ship an architectural storefront with an editorial landing page, faceted SRP catalog, and orientation-aware PDP/VDP detail views from one typed app.ts.',
+    heading: 'Editorial commerce,',
+    accent: 'zero custom CSS.',
+    text: 'Pair `ui.shell.layout: "storefront"` with `preset: "storefront"` and `cards(..., { was })` to serve apparel catalogs, studio objects, or automotive/property VDPs with built-in ISR caching and prefilled reservation modals.',
   },
 };
 

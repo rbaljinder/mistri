@@ -102,7 +102,7 @@
     gap: var(--space-1);
     padding: 0 var(--space-2);
     border: 1px solid color-mix(in srgb, var(--status-warning) 36%, var(--line));
-    border-radius: var(--radius-pill, var(--radius));
+    border-radius: var(--pill-radius, 999px);
     background: color-mix(in srgb, var(--status-warning) 10%, var(--surface));
     color: var(--status-warning);
     font: 600 var(--text-2xs)/1.5 var(--sans);

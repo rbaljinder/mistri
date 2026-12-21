@@ -85,7 +85,27 @@ export const today = dashboard(
 | `commandButton(command, opts)` | A button that runs one of the App's commands that names no record and asks nothing, under a `title` and a `description`, in the button's `label`: a switch an owner throws once, `commandButton('enableTexting', { title: 'Texting', description: 'Send reminders by text.', label: 'Turn on texting' })`. Drawn only for a reader granted the command, whose grant the server judges again where it runs; a command with a required input is refused (`[dashboard-command]`), since the button sends none | Stable |
 | `windows`, `window`, `over` | The picker's choices, in the query grammar (`this quarter`, `last 30 days`); the one the dashboard opens on (`window: 'last 30 days'`, else All time; `?period=` still wins, and `?period=all-time` or `?period=all` reads as All time); the date column a section follows, a computed date among them; `windowControl: 'button'` shows the picker as one date-range button instead of a segmented row | Stable |
 
-Every section takes `query` (conditions, typed against its table), `measure` (`count`, `count distinct patient_id` (how many different people the rows name), `sum amount as won`, `avg`, `min`, `max`, `median`, or aggregates joined by `+ - * /`: `sum won / sum amount as rate`) and `width` (`third`, `half`, `two-thirds`). A metric with `over` compares with the period before the window unasked, as `compare: 'previous period'` says: a picked `last 30 days` against the 30 days before it (a calendar window, `this month`, shows no change). `compare: 'previous period'` without `over` shifts the query's one `last N days` phrase back; with neither, it is refused, since there is no date to window. A metric over a window also draws its trend across it; `spark: true` draws the last twelve months while no window stands. A chart groups by `day`, `week`, `month`, `quarter` or `year`, or lets the window choose: `chart('Signups', 'account', 'auto created_at', { over: 'created_at' })` is days over a month, weeks over a quarter, months over a year, and steps up again where the data is sparse; the chart says the unit it chose ("by week"), and a `median` follows the window alone. A week is said by its first day ("Oct 5"): Monday, or the first day of the App's `ui.locale` (Sunday in `en-US`). A stacked chart (`shape: 'stacked'`, such as `chart('Rent due', 'charge', 'auto due_on, status', { shape: 'stacked', over: 'due_on', measure: 'sum amount' })`) draws its legend, each bar's total and its goal in one format: they compact together (`$200K`, `$14.2K`) only when a figure reaches 100,000 in major units, and stay exact (`$14,234.74`) otherwise. A section that follows the window and finds nothing in it says so and offers Show all time, which unpicks the window and writes `?period=all-time`; a section with its own `windows` keeps its own period and offers nothing. A dashboard follows changes as they happen ([live sync](/docs/live-sync/)), and re-reads what depends on the time each minute. Every key: [views reference](/docs/dsl-views/#viewskinddashboardsections).
+### Measures, auto-bucketing & chart gallery
+
+<div class="tw-looks">
+<figure>
+
+![Conversion funnel chart with stage drop-off percentages.](../../../assets/gallery/funnel.webp)
+
+<figcaption><strong>Funnel</strong> — stage-by-stage drop-off counted in one query.</figcaption>
+</figure>
+<figure>
+
+![Weekday-by-hour activity heatmap matrix.](../../../assets/gallery/heatmap.webp)
+
+<figcaption><strong>Heatmap</strong> — two-key density grid (e.g. <code>weekday, hour</code>).</figcaption>
+</figure>
+</div>
+
+- **Measures & formulas:** Every section accepts `query` (typed against its table), `measure` (`count`, `count distinct patient_id`, `sum amount as won`, `avg`, `min`, `max`, `median`, or arithmetic expressions like `sum won / sum amount as rate`), and `width` (`third`, `half`, `two-thirds`).
+- **Automatic period comparison & trends:** A metric with `over` compares against the prior period automatically (`compare: 'previous period'`) and draws its trend sparkline across the picked window (`spark: true` draws 12 months when no window stands).
+- **Auto-bucketing & stacked charts:** Use `'auto created_at'` to pick day/week/month buckets automatically from the active window; `shape: 'stacked'` formats totals and goals consistently (`$200K` when figures reach 100,000 in major units, exact otherwise).
+- **Live updates & compact currency:** Dashboards follow live changes ([live sync](/docs/live-sync/)), and money columns with `compact: true` display rules (or `figure: 'compact'` on a metric) render clean `$48.2B` / `$414.1K` readouts while keeping exact figures in tooltips and screen readers. Every key: [views reference](/docs/dsl-views/#viewskinddashboardsections).
 
 A metric's data `target` that counts the same measure over the same table, with no condition the metric does not also hold, is the whole the figure is a share of: `metric('Approved', 'application', { query: 'status = approved', target: { measure: 'count' } })` says "118 of 159 (74%)" instead of "74% of 159 target", and the whole follows the metric's window and picks so both count one cohort. A target that cannot be shown to be a subset stays a goal.
 

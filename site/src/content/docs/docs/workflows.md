@@ -36,6 +36,28 @@ The `grace` step stores the deadline. After the timer expires, the `assess` step
 
 For a delay relative to the current step, use `w.sleep()`. To resume on a matching event, use `w.waitFor()` with a timeout and handle a `null` result.
 
+## Cron schedules, sub-workflows, webhooks & DLQ
+
+- **Scheduled cron workflows (`start: { schedule }`):** Start a durable workflow on a declarative cron expression and IANA timezone without wiring an external scheduler:
+  ```ts
+  export const nightlyReconcile = defineWorkflow({
+    start: { schedule: { cron: '0 2 * * *', timezone: 'America/Los_Angeles' } },
+    runAs: 'billing-bot',
+    async run(w, tick) {
+      await w.run('reconcile', 'reconcileLedger', { input: { day: tick.scheduledFor } });
+    },
+  });
+  ```
+- **Durable child workflows (`w.runChild()`):** Decompose complex orchestrations into reusable child workflows with deterministic replay, separate retry policies, and parent-child lineage tracking: `const receipt = await w.runChild('fulfill', fulfillOrder, { orderId });`.
+- **Webhook-to-workflow triggers (`defineInbound`):** Route verified HMAC inbound webhooks directly to start a workflow (`workflow: 'onboardOrder'`) or resume a waiting workflow via `signal`, avoiding glue code.
+- **Dead-letter queue CLI (`mistri flows dlq`):** Inspect, replay, or purge failed workflow runs safely from the command line:
+  ```sh
+  npx @mistriwork/mistri flows dlq list --app .
+  npx @mistriwork/mistri flows dlq inspect <run-id> --app .
+  npx @mistriwork/mistri flows dlq replay <run-id> --app .
+  npx @mistriwork/mistri flows dlq purge --before 30d --app .
+  ```
+
 ## Replay and retries
 
 Give each step a stable name and run them in sequence. Between steps, use only recorded results. Read time with `w.now()` so replay returns the same value. Changing the kind or target of an already recorded step stops the run as `diverged`.

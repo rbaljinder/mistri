@@ -106,9 +106,10 @@
     min-width: 0;
     min-height: var(--form-control-h, var(--control-h));
     padding: var(--m-space-1) var(--m-space-1) var(--m-space-1) var(--m-space-3h);
-    border: var(--control-border-w, 1px) solid var(--m-line-strong);
+    border: var(--control-border-w, 1px) solid var(--m-line);
     border-radius: var(--m-radius-field, var(--m-radius));
-    background: var(--m-raised);
+    background: var(--m-surface);
+    box-shadow: var(--m-shadow-control);
     overflow: hidden;
     transition: border-color var(--m-fast) var(--m-ease-out);
 
@@ -137,6 +138,9 @@
     flex: none;
     min-height: calc(var(--control-h-sm) - 2px);
     padding-inline: var(--m-space-3);
+    border-color: var(--m-line);
+    background: var(--m-raised);
+    box-shadow: none;
 
     &[data-copied='true'] {
       color: var(--m-good);

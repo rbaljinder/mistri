@@ -45,7 +45,8 @@ import { say } from '../copy/lists/components/SheetGrid.js';
 import './SheetGrid.css';
 
 const ROW_HEIGHT = 40;
-const DEFAULT_COL_WIDTH = 168;
+const ROW_GUTTER_WIDTH = 44;
+const DEFAULT_COL_WIDTH = 142;
 const MIN_COL_WIDTH = 84;
 const MAX_COL_WIDTH = 520;
 const WIDE_COL_THRESHOLD = 16;
@@ -232,6 +233,9 @@ const SheetRow = memo(function SheetRow({
 
   return (
     <div className="sheet-grid-row" role="row" aria-rowindex={rowIndex + 2} style={{ transform: `translateY(${topOffset}px)` }}>
+      <div className={`sheet-grid-gutter${active !== null ? ' is-active-row' : ''}`} aria-hidden="true">
+        {rowIndex + 1}
+      </div>
       {visibleColIndices.map((colIndex) => {
         const col = columns[colIndex]!;
         const isFrozen = colIndex === 0;
@@ -390,7 +394,7 @@ export function SheetGrid({ table, rows, columns, editableColumns, labels, onCom
   const colWidths = useMemo(
     () =>
       colSpecs.map(
-        (c, idx) => colWidthOverrides[c.name] ?? (idx === 0 ? 200 : c.type === 'number' || c.type === 'integer' ? 132 : DEFAULT_COL_WIDTH),
+        (c, idx) => colWidthOverrides[c.name] ?? (idx === 0 ? 144 : c.type === 'number' || c.type === 'integer' ? 116 : DEFAULT_COL_WIDTH),
       ),
     [colSpecs, colWidthOverrides],
   );
@@ -808,7 +812,7 @@ export function SheetGrid({ table, rows, columns, editableColumns, labels, onCom
     return <p className="checklist-empty">{say('emptySheet')}</p>;
   }
 
-  const totalWidth = visibleColIndices.reduce((acc, idx) => acc + (colWidths[idx] ?? DEFAULT_COL_WIDTH), 0);
+  const totalWidth = ROW_GUTTER_WIDTH + visibleColIndices.reduce((acc, idx) => acc + (colWidths[idx] ?? DEFAULT_COL_WIDTH), 0);
   const showToolbar = pendingCellCount > 0 || skippedReadOnly > 0 || errors.length > 0 || undoStack.length > 0 || redoStack.length > 0;
 
   return (
@@ -878,190 +882,197 @@ export function SheetGrid({ table, rows, columns, editableColumns, labels, onCom
         </div>
       )}
 
-      {(() => {
-        const activeCol = colSpecs[range.focus.col];
-        const activeRow = effectiveRows[range.focus.row];
-        if (!activeCol || !activeRow) return null;
-        const activeLabel = labels?.[activeCol.name] ?? columnLabel(table, activeCol.name) ?? activeCol.name;
-        const rawVal = activeRow.values[activeCol.name];
-        const activeRawText = rawVal === null || rawVal === undefined ? '' : String(rawVal);
-        const displayFx = fxDraft !== null ? fxDraft : activeRawText;
-        const cellAddress = `${colLetter(range.focus.col)}${range.focus.row + 1}`;
-        return (
-          <div className="sheet-grid-fx" role="group" aria-label={say('fxBarLabel')}>
-            <span className="sheet-grid-fx-ref">
-              <span>{cellAddress}</span>
-              <span className="sheet-grid-fx-col">· {activeLabel}</span>
-            </span>
-            <span className="sheet-grid-fx-glyph" aria-hidden="true">
-              {activeCol.writable ? say('fxSymbol') : <Icon name="lock" size={12} />}
-            </span>
-            {activeCol.writable && activeCol.allowed?.length ? (
-              <select
-                className="sheet-grid-fx-input sheet-grid-select"
-                aria-label={say('fxInputLabel', { column: activeLabel })}
-                value={activeRawText}
-                onChange={(e) => {
-                  applyMatrixAt(range.focus, [[e.target.value]]);
-                }}
-              >
-                {activeCol.allowed.map((opt) => (
-                  <option key={String(opt)} value={String(opt)}>
-                    {String(opt).replace(/_/g, ' ')}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <input
-                className="sheet-grid-fx-input"
-                aria-label={say('fxInputLabel', { column: activeLabel })}
-                title={!activeCol.writable ? say('fxReadOnly') : undefined}
-                readOnly={!activeCol.writable}
-                value={displayFx}
-                onFocus={() => {
-                  if (activeCol.writable) setFxDraft(activeRawText);
-                }}
-                onChange={(e) => {
-                  if (activeCol.writable) setFxDraft(e.target.value);
-                }}
-                onBlur={() => {
-                  if (fxDraft !== null && fxDraft !== activeRawText && activeCol.writable) {
-                    applyMatrixAt(range.focus, [[fxDraft]]);
-                  }
-                  setFxDraft(null);
-                }}
-                onKeyDown={(e) => {
-                  e.stopPropagation();
-                  if (e.key === 'Enter' && activeCol.writable) {
-                    e.preventDefault();
-                    if (fxDraft !== null && fxDraft !== activeRawText) {
+      <div className="sheet-grid-frame">
+        {(() => {
+          const activeCol = colSpecs[range.focus.col];
+          const activeRow = effectiveRows[range.focus.row];
+          if (!activeCol || !activeRow) return null;
+          const activeLabel = labels?.[activeCol.name] ?? columnLabel(table, activeCol.name) ?? activeCol.name;
+          const rawVal = activeRow.values[activeCol.name];
+          const activeRawText = rawVal === null || rawVal === undefined ? '' : String(rawVal);
+          const displayFx = fxDraft !== null ? fxDraft : activeRawText;
+          const cellAddress = `${colLetter(range.focus.col)}${range.focus.row + 1}`;
+          return (
+            <div className="sheet-grid-fx" role="group" aria-label={say('fxBarLabel')}>
+              <span className="sheet-grid-fx-ref">
+                <span>{cellAddress}</span>
+                <span className="sheet-grid-fx-col">· {activeLabel}</span>
+              </span>
+              <span className="sheet-grid-fx-glyph" aria-hidden="true">
+                {activeCol.writable ? say('fxSymbol') : <Icon name="lock" size={12} />}
+              </span>
+              {activeCol.writable && activeCol.allowed?.length ? (
+                <select
+                  className="sheet-grid-fx-input sheet-grid-select"
+                  aria-label={say('fxInputLabel', { column: activeLabel })}
+                  value={activeRawText}
+                  onChange={(e) => {
+                    applyMatrixAt(range.focus, [[e.target.value]]);
+                  }}
+                >
+                  {activeCol.allowed.map((opt) => (
+                    <option key={String(opt)} value={String(opt)}>
+                      {String(opt).replace(/_/g, ' ')}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  className="sheet-grid-fx-input"
+                  aria-label={say('fxInputLabel', { column: activeLabel })}
+                  title={!activeCol.writable ? say('fxReadOnly') : undefined}
+                  readOnly={!activeCol.writable}
+                  value={displayFx}
+                  onFocus={() => {
+                    if (activeCol.writable) setFxDraft(activeRawText);
+                  }}
+                  onChange={(e) => {
+                    if (activeCol.writable) setFxDraft(e.target.value);
+                  }}
+                  onBlur={() => {
+                    if (fxDraft !== null && fxDraft !== activeRawText && activeCol.writable) {
                       applyMatrixAt(range.focus, [[fxDraft]]);
                     }
                     setFxDraft(null);
-                    rootRef.current?.focus();
-                  } else if (e.key === 'Escape') {
-                    e.preventDefault();
-                    setFxDraft(null);
-                    rootRef.current?.focus();
-                  }
-                }}
-              />
-            )}
-          </div>
-        );
-      })()}
-
-      <div ref={scrollRef} className="sheet-grid-viewport" style={{ maxHeight: `${height}px` }}>
-        <div className="sheet-grid-header" role="row" aria-rowindex={1} style={{ width: `${totalWidth}px` }}>
-          {visibleColIndices.map((colIndex) => {
-            const col = colSpecs[colIndex]!;
-            const label = labels?.[col.name] ?? columnLabel(table, col.name) ?? col.name;
-            const width = colWidths[colIndex] ?? DEFAULT_COL_WIDTH;
-            const isNumeric = col.type === 'number' || col.type === 'integer';
-            return (
-              <div
-                key={col.name}
-                role="columnheader"
-                aria-colindex={colIndex + 1}
-                className={`sheet-grid-th${colIndex === 0 ? ' is-frozen' : ''}${isNumeric ? ' is-numeric' : ''}${!col.writable ? ' is-readonly' : ''}`}
-                style={{ width: `${width}px` }}
-                title={!col.writable ? say('readOnlyColumn') : undefined}
-              >
-                <span className="sheet-grid-th-label">
-                  <Icon name={columnHeaderIcon(col, colIndex === 0)} size={13} />
-                  <span>{label}</span>
-                </span>
-                {!col.writable && (
-                  <span className="sheet-grid-th-lock" aria-hidden="true">
-                    <Icon name="lock" size={12} />
-                  </span>
-                )}
-                <span
-                  className="sheet-grid-col-resizer"
-                  role="presentation"
-                  title={say('resizeColumn', { column: label })}
-                  onPointerDown={(e) => startColumnResize(col.name, width, e)}
+                  }}
+                  onKeyDown={(e) => {
+                    e.stopPropagation();
+                    if (e.key === 'Enter' && activeCol.writable) {
+                      e.preventDefault();
+                      if (fxDraft !== null && fxDraft !== activeRawText) {
+                        applyMatrixAt(range.focus, [[fxDraft]]);
+                      }
+                      setFxDraft(null);
+                      rootRef.current?.focus();
+                    } else if (e.key === 'Escape') {
+                      e.preventDefault();
+                      setFxDraft(null);
+                      rootRef.current?.focus();
+                    }
+                  }}
                 />
-              </div>
-            );
-          })}
+              )}
+            </div>
+          );
+        })()}
+
+        <div ref={scrollRef} className="sheet-grid-viewport" style={{ maxHeight: `${height}px` }}>
+          <div className="sheet-grid-header" role="row" aria-rowindex={1} style={{ width: `${totalWidth}px` }}>
+            <div className="sheet-grid-gutter sheet-grid-gutter-head" aria-hidden="true" />
+            {visibleColIndices.map((colIndex) => {
+              const col = colSpecs[colIndex]!;
+              const label = labels?.[col.name] ?? columnLabel(table, col.name) ?? col.name;
+              const width = colWidths[colIndex] ?? DEFAULT_COL_WIDTH;
+              const isNumeric = col.type === 'number' || col.type === 'integer';
+              const isActiveCol = range.focus.col === colIndex;
+              return (
+                <div
+                  key={col.name}
+                  role="columnheader"
+                  aria-colindex={colIndex + 1}
+                  className={`sheet-grid-th${colIndex === 0 ? ' is-frozen' : ''}${isNumeric ? ' is-numeric' : ''}${!col.writable ? ' is-readonly' : ''}${isActiveCol ? ' is-active-col' : ''}`}
+                  style={{ width: `${width}px` }}
+                  title={!col.writable ? say('readOnlyColumn') : undefined}
+                >
+                  <span className="sheet-grid-th-label">
+                    <span className="sheet-grid-th-letter" aria-hidden="true">
+                      {colLetter(colIndex)}
+                    </span>
+                    <Icon name={columnHeaderIcon(col, colIndex === 0)} size={13} />
+                    <span>{label}</span>
+                  </span>
+                  {!col.writable && (
+                    <span className="sheet-grid-th-lock" aria-hidden="true">
+                      <Icon name="lock" size={11} />
+                    </span>
+                  )}
+                  <span
+                    className="sheet-grid-col-resizer"
+                    role="presentation"
+                    title={say('resizeColumn', { column: label })}
+                    onPointerDown={(e) => startColumnResize(col.name, width, e)}
+                  />
+                </div>
+              );
+            })}
+          </div>
+
+          <div
+            className="sheet-grid-body"
+            style={{ height: `${Math.max(rowVirtualizer.getTotalSize(), effectiveRows.length * ROW_HEIGHT)}px`, width: `${totalWidth}px` }}
+          >
+            {(rowVirtualizer.getVirtualItems().length > 0
+              ? rowVirtualizer.getVirtualItems().map((vRow) => ({ index: vRow.index, start: vRow.start }))
+              : Array.from({ length: Math.min(effectiveRows.length, Math.ceil(height / ROW_HEIGHT) + 8) }, (_, index) => ({
+                  index,
+                  start: index * ROW_HEIGHT,
+                }))
+            ).map((vRow) => {
+              const rowIndex = vRow.index;
+              const row = effectiveRows[rowIndex]!;
+              const rawKey = keyOf(table, rows[rowIndex]!) as Record<string, unknown> | null;
+              const recKeyText = rawKey ? liveKeyText(rawKey) : row.id;
+              const rowInSel = normRange && rowIndex >= normRange.top && rowIndex <= normRange.bottom ? normRange : null;
+              const rowInFill = fillBounds && rowIndex >= fillBounds.top && rowIndex <= fillBounds.bottom ? fillBounds : null;
+              const rowActive = range.focus.row === rowIndex ? range.focus : null;
+              const rowEditing = editingCoord?.row === rowIndex ? editingCoord : null;
+              return (
+                <SheetRow
+                  key={row.id}
+                  rowIndex={rowIndex}
+                  row={row}
+                  tableId={table.id}
+                  recordKeyText={recKeyText}
+                  columns={colSpecs}
+                  visibleColIndices={visibleColIndices}
+                  colWidths={colWidths}
+                  topOffset={vRow.start}
+                  selection={rowInSel}
+                  fillBounds={rowInFill}
+                  active={rowActive}
+                  editingCoord={rowEditing}
+                  editDraft={rowEditing ? editDraft : ''}
+                  pendingRow={pendingByRow.get(rowIndex)}
+                  rowErrors={errorsByRow.get(rowIndex)}
+                  onEditDraftChange={setEditDraft}
+                  onCommitEdit={commitInlineEdit}
+                  onCancelEdit={() => setEditingCoord(null)}
+                  onCellPointerDown={onCellPointerDown}
+                  onCellPointerEnter={onCellPointerEnter}
+                  onCellDoubleClick={beginEdit}
+                  onFillHandleDown={onFillHandleDown}
+                />
+              );
+            })}
+          </div>
         </div>
 
-        <div
-          className="sheet-grid-body"
-          style={{ height: `${Math.max(rowVirtualizer.getTotalSize(), effectiveRows.length * ROW_HEIGHT)}px`, width: `${totalWidth}px` }}
-        >
-          {(rowVirtualizer.getVirtualItems().length > 0
-            ? rowVirtualizer.getVirtualItems().map((vRow) => ({ index: vRow.index, start: vRow.start }))
-            : Array.from({ length: Math.min(effectiveRows.length, Math.ceil(height / ROW_HEIGHT) + 8) }, (_, index) => ({
-                index,
-                start: index * ROW_HEIGHT,
-              }))
-          ).map((vRow) => {
-            const rowIndex = vRow.index;
-            const row = effectiveRows[rowIndex]!;
-            const rawKey = keyOf(table, rows[rowIndex]!) as Record<string, unknown> | null;
-            const recKeyText = rawKey ? liveKeyText(rawKey) : row.id;
-            const rowInSel = normRange && rowIndex >= normRange.top && rowIndex <= normRange.bottom ? normRange : null;
-            const rowInFill = fillBounds && rowIndex >= fillBounds.top && rowIndex <= fillBounds.bottom ? fillBounds : null;
-            const rowActive = range.focus.row === rowIndex ? range.focus : null;
-            const rowEditing = editingCoord?.row === rowIndex ? editingCoord : null;
-            return (
-              <SheetRow
-                key={row.id}
-                rowIndex={rowIndex}
-                row={row}
-                tableId={table.id}
-                recordKeyText={recKeyText}
-                columns={colSpecs}
-                visibleColIndices={visibleColIndices}
-                colWidths={colWidths}
-                topOffset={vRow.start}
-                selection={rowInSel}
-                fillBounds={rowInFill}
-                active={rowActive}
-                editingCoord={rowEditing}
-                editDraft={rowEditing ? editDraft : ''}
-                pendingRow={pendingByRow.get(rowIndex)}
-                rowErrors={errorsByRow.get(rowIndex)}
-                onEditDraftChange={setEditDraft}
-                onCommitEdit={commitInlineEdit}
-                onCancelEdit={() => setEditingCoord(null)}
-                onCellPointerDown={onCellPointerDown}
-                onCellPointerEnter={onCellPointerEnter}
-                onCellDoubleClick={beginEdit}
-                onFillHandleDown={onFillHandleDown}
-              />
-            );
-          })}
-        </div>
-      </div>
-
-      <div className="sheet-grid-footer" role="status" aria-live="polite">
-        <span className="sheet-grid-stats">
-          <span>{say('cellsSelected', { count: stats.cellCount })}</span>
-          {stats.numericCount > 0 && (
-            <>
-              <span className="sheet-grid-sep" aria-hidden="true">
-                ·
-              </span>
-              <span>{say('sumStat', { sum: formatNumber(Number(stats.sum.toFixed(2))) })}</span>
-              <span className="sheet-grid-sep" aria-hidden="true">
-                ·
-              </span>
-              <span>{say('avgStat', { avg: formatNumber(Number(stats.avg.toFixed(2))) })}</span>
-            </>
-          )}
-        </span>
-        <span className="sheet-grid-footer-actions">
-          <Button variant="ghost" size="sm" className="sheet-grid-footer-btn" onClick={() => handleCopy()}>
-            {say('copyHint')}
-          </Button>
-          <span className="sheet-grid-sep" aria-hidden="true">
-            ·
+        <div className="sheet-grid-footer" role="status" aria-live="polite">
+          <span className="sheet-grid-stats">
+            <span>{say('cellsSelected', { count: stats.cellCount })}</span>
+            {stats.numericCount > 0 && (
+              <>
+                <span className="sheet-grid-sep" aria-hidden="true">
+                  ·
+                </span>
+                <span>{say('sumStat', { sum: formatNumber(Number(stats.sum.toFixed(2))) })}</span>
+                <span className="sheet-grid-sep" aria-hidden="true">
+                  ·
+                </span>
+                <span>{say('avgStat', { avg: formatNumber(Number(stats.avg.toFixed(2))) })}</span>
+              </>
+            )}
           </span>
-          <span>{say('pasteHint')}</span>
-        </span>
+          <span className="sheet-grid-footer-actions">
+            <Button variant="ghost" size="sm" className="sheet-grid-footer-btn" onClick={() => handleCopy()}>
+              {say('copyHint')}
+            </Button>
+            <span className="sheet-grid-sep" aria-hidden="true">
+              ·
+            </span>
+            <span>{say('pasteHint')}</span>
+          </span>
+        </div>
       </div>
     </div>
   );

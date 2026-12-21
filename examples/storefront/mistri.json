@@ -1,0 +1,12 @@
+{
+  "app": {
+    "policy": "policy.ts"
+  },
+  "connections": [
+    {
+      "name": "main",
+      "url": "atelier.db",
+      "writable": true
+    }
+  ]
+}

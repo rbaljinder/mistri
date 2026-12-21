@@ -1,6 +1,6 @@
 {
   "name": "@mistriwork/mistri",
-  "version": "1.22.2",
+  "version": "1.22.3",
   "description": "The App framework: a few lines of TypeScript, a complete App, served from your own database.",
   "homepage": "https://mistriwork.dev",
   "bugs": {
@@ -269,9 +269,9 @@
   },
   "dependencies": {
     "@babel/parser": "^7.29.11",
-    "@mistriwork/engine": "1.22.2",
-    "@mistriwork/kit": "1.22.2",
-    "@mistriwork/ui": "1.22.2",
+    "@mistriwork/engine": "1.22.3",
+    "@mistriwork/kit": "1.22.3",
+    "@mistriwork/ui": "1.22.3",
     "intl-messageformat": "12.2.1",
     "marked": "^18.4.0",
     "sanitize-html": "^2.18.2",

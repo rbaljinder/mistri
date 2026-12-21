@@ -22,6 +22,20 @@ and staff curator desk in one App using `preset: 'gallery'` and Mistri
 primitives with zero custom CSS. All run on SQLite with synthetic data, Lintel on
 PostgreSQL too, and each README holds the full recipe.
 
+## Showcase workspaces (v1.21+)
+
+In addition to the seven core sample Apps under `examples/apps/`, these standalone showcase directories demonstrate Mistri's whole-app shells, spreadsheet grid, editorial storefront, collaborative workspace primitives, and multi-agent ACP workbench (runnable from a source checkout):
+
+| Showcase | What it demonstrates | Run locally |
+| --- | --- | --- |
+| **Atelier Store** (`examples/storefront`) | `ui.shell.layout: 'storefront'` + `preset: 'storefront'`, editorial Landing page, faceted SRP rail with `cards(..., { was })` compare-at pricing, portrait `3/4` PDP gallery & sticky buy-box modal | `node examples/storefront/seed.mjs && npx @mistriwork/mistri --config examples/storefront/mistri.json --app examples/storefront` |
+| **Meridian Research Desk** (`examples/workstation`) | 3-pane `workstation` shell with 56px icon rail, dense 36px watchlist with sparklines & deltas, interactive Bezier trend chart, `[AI]` field provenance badges, `SheetGrid`, and `compare()` matrix | `node examples/workstation/seed.mjs && npx @mistriwork/mistri --config examples/workstation/mistri.json --app examples/workstation` |
+| **Northstar Workspace Suite** (`examples/suite`) | Whole-app `'rail'` shell combining nested **Docs** workspace, virtualized **Budget Sheet**, **Live 16:9 Board Deck**, and keyboard-first **Triage Inbox** in one typed file | `node examples/suite/seed.mjs && npx @mistriwork/mistri --config examples/suite/mistri.json --app examples/suite` |
+| **Relay** (`examples/relay`) | Standalone `@mistriwork/ui/workspace.js` showcase featuring `RangeGrid`, live `Presence` avatars, and threaded `Discussion` | See `examples/relay/README.md` |
+| **MCP / ACP Workbench** (`examples/mcp-acp-workbench`) | Multi-agent DAG orchestration, `@mistriwork/acp` worktree & OS-sandboxed agent sessions, and `@mistriwork/agent-ui` `<AgentIde>` / `<AgentDagView>` | See `examples/mcp-acp-workbench/README.md` |
+| **Embedded Next.js** (`examples/embed`) | Headless `@mistriwork/mistri/react` provider & hooks embedded directly inside a Next.js application | See `examples/embed/README.md` |
+| **Loaner Desk** (`examples/loaner-desk`) | Equipment checkout, role-based refusals, and idempotent kiosk return replay | See `examples/loaner-desk/README.md` |
+
 ## Studio samples
 
 Each of these Apps runs independently. From a source checkout with Node 24 and `npm ci`, run the examples over disposable SQLite databases with `node --import tsx --test examples/apps/{booking,support,publishing}/tests/*.test.ts` in Bash. Each directory has its own launch instructions.
@@ -36,6 +50,9 @@ Each of these Apps runs independently. From a source checkout with Node 24 and `
 
 | To see | Read |
 | --- | --- |
+| Editorial storefront shell (`storefront`), SRP filter rail, compare-at pricing (`was`), orientation-aware PDP/VDP gallery, and public landing | [Storefront & commerce](/docs/storefront/) (`examples/storefront/app.ts`) |
+| 3-pane research workstation, watchlist sparklines, `[AI]` badges, `SheetGrid` (`Table \| Sheet`), and `compare()` matrix | [Workstation layout](/docs/workstation/) (`examples/workstation/app.ts`) |
+| Collaborative Docs tree, keyboard-first Inbox triage, and Live 16:9 Board Deck (`deck()`) | [App shells & layouts](/docs/layouts/) (`examples/suite/app.ts`) |
 | A whole App in one file, with inline types, quick add and autosave | [Tick](#tick) |
 | Fixed actions that set a field | [Tick](#tick) |
 | Roles that extend roles, field grants, and a resident who sees only their household under a row policy | [Lintel](#lintel): `app.ts`, `policy.ts` |

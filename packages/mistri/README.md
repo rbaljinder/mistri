@@ -29,7 +29,7 @@ App build to run on the supported Node 24 runtime; TypeScript examples also
 have an explicit typecheck (TypeScript 7 or later, the native compiler), and `mistri build` is the optional production
 step that runs it, validates the App and bundles it — see
 [Build and deploy an App](https://mistriwork.dev/docs/build-and-deploy/).
-These App features ship in mistri 1.22.2; the
+These App features ship in mistri 1.22.3; the
 [status page](https://mistriwork.dev/docs/status/) says what is stable
 and what comes next. Start with the sample catalog (`examples/apps/README.md`),
 written for people and coding agents, then the [App DSL reference](https://mistriwork.dev/docs/app-dsl/) (the same pages read offline with `npx @mistriwork/mistri docs`).
@@ -42,30 +42,28 @@ no Workbench (`access-model`), keeping columns and secrets out of the browser (`
 hover docs, and `mistri observe --mcp` offers the same pages to a coding agent as
 `mistri://docs/topic/<topic>` resources.
 
-An App can serve a public site, a staff workspace or an API. It serves only
-the resources it declares; the standalone browser
-(`npx tablewalk <db>`, no App) is the tool for the tables it does not curate.
-Think admin consoles, operations desks, review queues, CRM-style workspaces, where
-the schema is the product model and shipping matters more than bespoke UI.
-Where a product needs its own design or its own code — a branded public site,
-a screen no view draws, a route that is not a command — the App sits inside
-it: a free-form page of the App's own, the handler mounted in your server, the
-App embedded in your React app ([the general path](https://mistriwork.dev/docs/general-path/)).
+An App can serve an editorial storefront, a 3-pane research workstation, a
+collaborative workspace suite (Docs, Sheets, Slides, Inbox), a staff desk, a
+public SSR/ISR site, or an HTTP/MCP API — all from one typed TypeScript DSL.
+It serves only the resources it declares; the standalone browser
+(`npx tablewalk <db>`, no App) is the tool for tables it does not curate.
+Where a product needs its own custom screen or server route, the App sits right
+beside it: free-form React pages, mounted handlers in your Node server, or
+embedded React hooks ([the general path](https://mistriwork.dev/docs/general-path/)).
 
-What it builds, each shown once on the site:
+What it builds, each shown on [mistriwork.dev](https://mistriwork.dev):
 
-|                                  |                                                                                                                                                                                                                                                                                                                                                   |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **The DSL**                      | Resources, views, actions, commands and a look, typed against your own schema: [the DSL in one App](https://mistriwork.dev/docs/dsl-tour/), then [the reference](https://mistriwork.dev/docs/app-dsl/)                                                                                                                                            |
-| **Eleven looks, fourteen palettes** | Workshop (the default, in Safety orange), Lumen, Mono, Ledger, Atelier, Graphite, Gallery, Parlor, Signal, Porcelain and Storefront, each offering the same fourteen palettes, one structure and type scale, or a look of the App's own: [looks](https://mistriwork.dev/docs/looks/)                                                                          |
-| **Building blocks**              | Cards, galleries, facts and sheets, a property rail, a record's sections as tabs, similar lists, a filter bar or a filter rail, boards and calendars you drag in, lists kept in your order: [choose a building block](https://mistriwork.dev/docs/choose/) and the [component tour](https://mistriwork.dev/docs/components/)                      |
-| **Your own components**          | Where no built-in fits, a React module of the App's own as a section, a value renderer, a form's input, a list's rows or a whole room, fed by declared, authorized reads, changing data only through the App's commands and drawn with `@mistriwork/mistri/ui` in every look: [custom components](https://mistriwork.dev/docs/custom-components/) |
-| **An assistant**                 | People ask the App about their records, see answers drawn as its own tables and records, and confirm the changes it proposes, under their own grants; Claude via `ANTHROPIC_API_KEY`: [add an assistant](https://mistriwork.dev/docs/assistant/)                                                                                                  |
-| **The App API**                  | An App's reads and commands to scoped tokens over HTTP — loopback by default, the network when the App declares `api.network` — and to a coding agent as MCP tools (`--app-mcp`, or `…/$mcp`), rate-limited per token, on SQLite and PostgreSQL, tenant and row-policy Apps included: [the App API](https://mistriwork.dev/docs/app-api/)         |
-| **Commands**                     | Declared inputs, a typed `db`, a checked record, `refuse` and output shapes, `lookup` and `effects`: [actions & commands](https://mistriwork.dev/docs/commands/)                                                                                                                                                                                  |
-| **Sources and services**         | An API as a connection, a shared cache and webhooks; tenant Apps with invitations, events and public intake: [services](https://mistriwork.dev/docs/services/)                                                                                                                                                                                    |
-| **Jobs and workflows**           | Jobs on events and at times, signed callbacks and durable workflows; flows whose steps are rows that people edit while the App runs: [events & jobs](https://mistriwork.dev/docs/events-and-jobs/)                                                                                                                                                |
-| **Shipping**                     | `mistri build`, `mistri deploy` to Cloudflare Containers, Cloud Run and AWS ECS, an App's first page in 314 KB of script with brotli, PostgreSQL pools sized per connection: [build and deploy](https://mistriwork.dev/docs/build-and-deploy/), [performance](https://mistriwork.dev/docs/performance/)                                           |
+|                                        |                                                                                                                                                                                                                                                                                                                                                   |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **The DSL**                            | Resources, views, actions, commands and themes, typed against your own schema: [the DSL in one App](https://mistriwork.dev/docs/dsl-tour/), then [the reference](https://mistriwork.dev/docs/app-dsl/)                                                                                                                                            |
+| **7 App shells & 14+ data surfaces**   | `ui.shell.layout` (`default`, `rail`, `focus`, `workstation`, `docs`, `inbox`, `storefront`), virtualized **Table \| Sheet** (`SheetGrid`), `compare()` matrices, live 16:9 `deck()` slides, SRP/PDP/VDP commerce, boards, calendars, and dashboards: [app shells](https://mistriwork.dev/docs/layouts/), [storefront](https://mistriwork.dev/docs/storefront/) |
+| **Eleven looks, fourteen palettes**    | Workshop (default), Lumen, Mono, Ledger, Atelier, Graphite, Gallery, Parlor, Signal, Porcelain and Storefront — light & dark, WCAG 1.4.11 verified, or author your own with `defineTheme`: [looks](https://mistriwork.dev/docs/looks/)                                                                                                             |
+| **Modular UI kit & custom components** | `@mistriwork/ui` (30+ primitives, 16 pickers, 13 SVG charts, `workspace.js`) and granular `@mistriwork/mistri/views/*` subpaths (up to 90% smaller), plus authorized React pages and components: [UI kit](https://mistriwork.dev/docs/mistri-ui/), [custom components](https://mistriwork.dev/docs/custom-components/)                               |
+| **AI Assistant, Multi-Agent DAGs & ACP** | Authority-scoped in-App assistant (Anthropic, OpenAI, Gemini, OpenAI-compatible) with durable cost budgets & hybrid vector RAG, plus parallel multi-agent DAGs (`@mistriwork/mistri/agents`) and OS-sandboxed ACP sessions (`@mistriwork/acp`): [assistant](https://mistriwork.dev/docs/assistant/), [agents](https://mistriwork.dev/docs/agents/) |
+| **The App API & MCP**                  | Scoped HTTP endpoints (`/$docs` explorer) and MCP tools (`--app-mcp`, `/$mcp`), rate-limited per token, across SQLite, PostgreSQL, tenant and row-policy Apps: [the App API](https://mistriwork.dev/docs/app-api/)                                                                                                                                  |
+| **Commands, Workflows & Cron**         | Declared inputs, typed `db`, `refuse()`, transactional receipts, durable cron schedules, `w.runChild()` sub-workflows, signed webhooks, and `mistri flows dlq` replay: [commands](https://mistriwork.dev/docs/commands/), [workflows](https://mistriwork.dev/docs/workflows/)                                                                        |
+| **6 Databases, Sharding & Live Sync**  | PostgreSQL, SQLite, MySQL, MSSQL, DuckDB, ClickHouse; horizontal sharding (`mistri shard move`); hybrid vector search; real-time presence, soft field locks, and CRDT shared drafts: [databases](https://mistriwork.dev/docs/databases/), [sharding](https://mistriwork.dev/docs/sharding/), [live sync](https://mistriwork.dev/docs/live-sync/)    |
+| **Benchmarks, Jepsen & Shipping**      | 1.81× Next.js 16 API RPS, 1.79× ISR (0.98 ms p50), Jepsen & Elle strict-serializability verified, `authority.lock`, `mistri policy verify --db`, `mistri build`, and `mistri deploy`: [benchmarks](https://mistriwork.dev/docs/benchmarks/), [data integrity](https://mistriwork.dev/docs/data-integrity/)                                          |
 
 Building with a coding agent? Use the [agent build guide](https://mistriwork.dev/docs/build-with-an-agent/)
 for a copyable prompt that works from the npm package, the loop and a concrete verification checklist,

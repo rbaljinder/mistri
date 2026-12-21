@@ -1,10 +1,10 @@
 ---
-title: "@mistriwork/ui on its own"
-description: Draw a page of your own with the buttons, fields, dialogs and menus an App is drawn with, without a server behind it.
-keywords: [ui, primitives, components, react, base ui, button, modal, field, standalone]
+title: UI Kit, Views & Components
+description: Build with Mistri's accessible primitives, 16 pickers, 13 SVG charts, granular /views/* subpaths, and collaborative workspace components — inside an App or standalone.
+keywords: [ui, primitives, components, react, base ui, button, modal, field, standalone, charts, kanban, workspace]
 ---
 
-Draw a page of your own with the buttons, fields, dialogs and menus an App is drawn with, without a server behind it.
+Build with Mistri's accessible primitives, 16 pickers, 13 SVG charts, granular `/views/*` subpaths, and collaborative workspace components — inside an App or standalone. Browse every component live in all 11 looks in the interactive [Component library](/components/).
 
 ```tsx title="Invite.tsx"
 import '@mistriwork/ui/style.css';
@@ -34,15 +34,19 @@ export function Invite() {
 npm install @mistriwork/ui react react-dom @ui-sdk/core @ui-sdk/react
 ```
 
-<!-- no picture: the component library draws every primitive, in every look. -->
-
 A primitive reads no data, no address and no message catalog: its words, its icons and its answers are props. A name no one sees is `ariaLabel` on every primitive, and `label` is only text drawn on the page; the primitives that carry a few built-in words (Carousel, Resizable, Pagination, DateField) take a `words` object over English defaults. React, React DOM and UI SDK (`@ui-sdk/core`, `@ui-sdk/react`), which the controls are drawn over, are peers, so your project installs them. An App does not need this package: mistri brings it.
 
 ## What you'll see
 
-- The App's own button, field and dialog, in the platform's tokens, light or dark by the reader's setting.
-- A field that wires its label, hint and problem into the control (`id`, `aria-describedby`, `aria-invalid`), so no form joins them by hand.
-- A dialog that holds focus, closes on Escape and a click on its scrim, and draws a menu or a listbox opened inside it within itself.
+- Tactile buttons, toggles, badges, avatars, and segmented controls dressed by the active look's semantic tokens — light or dark, with WCAG 1.4.11 verified control boundaries.
+- Accessible fields with silky 3px accent focus halos, distinct muted `readOnly` surfaces, unified `FileField` input bars, and automatic `id` / `aria-describedby` / `aria-invalid` wiring.
+- Composite product views (`DataTable`, `KanbanBoard`, `CalendarView`, `GanttView`, `SplitView`) and 13 responsive SVG charts that adopt all 11 themes automatically.
+
+![Mistri UI actions, buttons, segmented controls, toggles, badges, chips, status dots, and avatars in Porcelain Light.](../../../assets/guide/ui-actions-light.webp)
+
+![Mistri UI form controls showing live accent focus halo, validation states, readOnly surface distinction, OTP input, token chips, unified FileField bar, switches, radio cards, and sliders.](../../../assets/guide/ui-forms-light.webp)
+
+![Mistri UI composite views and charts: AreaChart, BarChart, RadialGauge, sortable DataTable, KanbanBoard, CalendarView, and GanttView.](../../../assets/guide/ui-views-light.webp)
 
 ## What it holds
 
@@ -83,14 +87,16 @@ What a reader moves, walks or edits in place is not a control but a behavior to 
 
 ## App surface modules
 
-Inside an App (or an embedded React host), composite views, SVG charts and operational controls are imported from `@mistriwork/mistri` and share one lazy host module and stylesheet copy across the shell:
+Inside an App (or an embedded React host), composite views, SVG charts, collaborative workspace blocks, and agent surfaces share one lazy host module and stylesheet copy across the shell:
 
 | Module | What it holds |
 | --- | --- |
 | `@mistriwork/mistri/views` | Full composite views barrel: `AppShell`, `Sidebar`, `TopBar`, `PageHeader`, `DataTable`, `KanbanBoard`, `CalendarView`, `GanttView`, `WaterfallView`, `SplitView`, `FilterBar`, `ActivityTimeline`, `TreeView`, `CardGridView`, `CsvImportWizard`, `ReviewQueueView`, `AccountSettingsView`, `AiAssistantPanel`, `AiPromptComposer`, `AiProposalCard`, `DecisionChip`, `SignInCard`, `InviteAcceptCard`, `OAuthConsentCard`, `FileLightbox`, `AttachmentList`, `PhotoMosaic`, `MediaGallery`, `OnboardingChecklist` and `SpotlightTour` |
 | `@mistriwork/mistri/views/*` | Granular per-view subpaths (`kanban`, `data-table`, `calendar`, `gantt`, `tree`, `card-grid`, `split`, `review-queue`, `activity-timeline`, `ai-assistant`, `csv-import`) for minimal bundle weight — e.g., `@mistriwork/mistri/views/kanban` cuts raw JS closure by ~90% and `/views/data-table` by ~71% compared to the full `/views` barrel |
 | `@mistriwork/mistri/charts` | Responsive SVG charts: `Sparkline`, `AreaChart`, `LineChart`, `BarChart`, `StackedBarChart`, `MiniBars`, `DonutChart`, `BreakdownList`, `FunnelChart`, `FunnelSteps`, `HeatmapMatrix`, `RadarChart` and `RadialGauge` |
-| `@mistriwork/mistri/primitives` | Operational controls, pickers (`Combobox`, `EntityPicker`, `TreeSelect`, `DatePicker`, `DateTimePicker`, `ColorPicker`), `CalendarGrid` (inline month grid), `StepHeader` (step indicator; the multi-step command form block `Steps` is exported from `@mistriwork/mistri/page`), `CommandPalette`, layout and form primitives (`Grid`, `Stack`, `Row`, `Card`, `FormColumns`) and display primitives (`SegmentedControl`, `StatusDot`, `Badge`, `StatCard`, `EmptyState`, `DescriptionList`, `ItemList`, `ItemRow`, `FormattedValue`, `AiBadge`) |
+| `@mistriwork/mistri/primitives` | Operational controls, 16 pickers (`Combobox`, `EntityPicker`, `TreeSelect`, `DatePicker`, `DateTimePicker`, `ColorPicker`, …), `CalendarGrid`, `StepHeader`, `CommandPalette`, layout and form primitives (`Grid`, `Stack`, `Row`, `Card`, `FormColumns`) and display primitives (`SegmentedControl`, `StatusDot`, `Badge`, `StatCard`, `EmptyState`, `DescriptionList`, `ItemList`, `ItemRow`, `FormattedValue`, `AiBadge`) |
+| `@mistriwork/ui/workspace.js` | Collaborative workspace primitives: `RangeGrid` (spreadsheet selection, drag-fill, formulas), `Presence` (live participant avatars), and `Discussion` (threaded comments) — demonstrated in `examples/relay` |
+| `@mistriwork/agent-ui` | Agent surfaces: `<AgentIde>`, `<AgentDagView>`, `<PatchReviewBar>`, `<ContextPicker>`, and `useAgentDagStream` for live multi-agent DAG & ACP workbenches ([Agents & ACP](/docs/agents/)) |
 
 ## Edit a shared draft
 
@@ -108,36 +114,15 @@ Use the mounted URL of the app route. Changing `endpoint` opens a different sess
 
 ### Authorize each request and store the draft
 
-This single-team example uses `routes/draft.route.ts`. Set `DRAFT_DB` to a writable SQLite file outside the public directory. Replace the example account IDs and public names with your app's membership lookup. An editor needs both the role and membership for this document.
+Use Mistri's built-in `createSqliteRichTextDraftStore` or `createPostgresRichTextDraftStore` factories beside `createRichTextSync` in `routes/draft.route.ts` — no hand-written SQLite/Postgres table boilerplate required:
 
 ```ts
-import { DatabaseSync } from 'node:sqlite';
-import { createRichTextSync, defineRoute } from '@mistriwork/mistri/commands';
+import { createRichTextSync, createSqliteRichTextDraftStore, defineRoute } from '@mistriwork/mistri/commands';
 
-const path = process.env.DRAFT_DB;
-if (!path) throw new Error('Set DRAFT_DB to a private SQLite file');
-const db = new DatabaseSync(path);
-db.exec('CREATE TABLE IF NOT EXISTS drafts (room TEXT PRIMARY KEY, version TEXT NOT NULL, state BLOB NOT NULL)');
-const read = db.prepare('SELECT version, state FROM drafts WHERE room = ?');
-const insert = db.prepare('INSERT INTO drafts VALUES (?, ?, ?) ON CONFLICT(room) DO NOTHING');
-const update = db.prepare('UPDATE drafts SET version = ?, state = ? WHERE room = ? AND version = ?');
-
-const sync = createRichTextSync({
-  async read(room) {
-    const row = read.get(room);
-    if (!row) return undefined;
-    if (typeof row.version !== 'string' || !(row.state instanceof Uint8Array)) throw new Error('Invalid draft');
-    return { version: row.version, state: row.state };
-  },
-  async compareAndSet(room, expected, next) {
-    const result = expected === null
-      ? insert.run(room, next.version, next.state)
-      : update.run(next.version, next.state, room, expected);
-    return result.changes === 1;
-  },
-});
-
+const store = createSqliteRichTextDraftStore(process.env.DRAFT_DB!);
+const sync = createRichTextSync(store);
 const members = new Map([['account-1', 'Ada'], ['account-2', 'Sam']]);
+
 export default defineRoute({
   methods: ['POST'],
   auth: 'signedIn',
@@ -148,7 +133,7 @@ export default defineRoute({
 });
 ```
 
-Create the sync handler once. Resolve access, room and public name on the server for every request, including retries. Include the tenant, document ID and generation in the room key. Change the generation when replacing or recreating a document so old tabs cannot replay edits into it. Return a null grant to deny access. All participants in the room can edit the whole draft.
+Create the sync handler once. Resolve access, room and public name on the server for every request, including retries. Include the tenant, document ID and generation in the room key. Change the generation when replacing or recreating a document so old tabs cannot replay edits into it. Return a null grant to deny access. All participants in the room can edit the whole draft. For multi-worker deployments, swap in `createPostgresRichTextDraftStore(pool)`.
 
 Keep the binary Yjs state and opaque version together. The store must atomically insert if absent or update only the expected version. Return `false` on a conflict so the handler can reload and merge. Use a shared store across workers. Treat drafts as private data and apply your app's retention policy.
 

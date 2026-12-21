@@ -1843,6 +1843,8 @@ export interface AppCardsList<Column extends string = string, OneHop extends str
   /** One prominent figure, dressed by the column's display rule — a price, a total — the row's own or one a
       reference names ("vehicle_id.price"), read through that table's grants. */
   value?: OneHop;
+  /** Earlier/compare-at figure struck through beside `value` when set and strictly greater than `value`. */
+  was?: OneHop;
   /** A short word in the picture's corner, drawn when the row has one. */
   badge?: Column;
   /** A column whose display rule maps its values to icons (`display.<column>.icons`): the card wears its value's

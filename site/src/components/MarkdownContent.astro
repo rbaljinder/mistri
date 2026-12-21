@@ -47,12 +47,12 @@ if (image && !lesson && (heading < 0 || html.indexOf(image) < heading)) {
           )}
         </div>
         {lesson ? (
-          <a id="full-documentation" class="original inline" href="#full-documentation">Full documentation <Glyph name="External" /></a>
+          <a class="original inline" href="#full-documentation">Full guide ↓</a>
         ) : (
           <a class="original inline" href={source}>Source <Glyph name="External" /></a>
         )}
       </nav>
-      {lesson && <Guide screen={screen} gallery={gallery} />}
+      {lesson && <Guide />}
       <section class="reference">
         {lesson && <>
           <div class="articlehead"><h2 class="story">{tour?.name ?? 'Quick'} <em>reference</em></h2></div>
@@ -69,7 +69,7 @@ if (image && !lesson && (heading < 0 || html.indexOf(image) < heading)) {
         </div>
       </section>
     </div>
-    <div class="manual">
+    <div id={lesson ? 'full-documentation' : undefined} class="manual">
       <Default><Fragment set:html={labelTables(html)} /></Default>
     </div>
   </div>
@@ -82,8 +82,7 @@ if (image && !lesson && (heading < 0 || html.indexOf(image) < heading)) {
   const reader = document.querySelector('.reader');
   if (reader) {
     const update = () => {
-      const mode = reader.querySelector('.manual :target') && reader.classList.contains('guided')
-        ? 'full-documentation' : reader.querySelector('.bar :target')?.id ?? 'guide-lesson';
+      const mode = reader.querySelector('.bar :target')?.id ?? 'guide-lesson';
       reader.querySelectorAll('.bar a[id]').forEach(link => {
         if (link.id === mode) link.setAttribute('aria-current', 'page');
         else link.removeAttribute('aria-current');

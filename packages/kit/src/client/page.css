@@ -1891,6 +1891,18 @@
   .cards-value .num-value {
     font: inherit;
   }
+  .cards-was {
+    margin-left: var(--space-2);
+    color: var(--ink-subtle);
+    font: 400 var(--text-sm) var(--sans);
+    letter-spacing: 0;
+    text-decoration: line-through;
+    text-decoration-thickness: 1px;
+  }
+  .cards-was .num-value {
+    font: inherit;
+    color: inherit;
+  }
   .cards-facts {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));

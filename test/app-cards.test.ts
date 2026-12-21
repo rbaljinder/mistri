@@ -136,7 +136,7 @@ test("a card with no title says its record's name, read where the catalog reads 
 test('cards are refused by name: keys, paths, lines and the shape of a picture', () => {
   assert.throws(
     () => cards({ ...full, by: 'status' }),
-    /presentation \(a cards\) has no "by"\. It takes: kind, primary, description, value, badge, icon, properties, facts, footer, image, media/,
+    /presentation \(a cards\) has no "by"\. It takes: kind, primary, description, value, was, badge, icon, properties, facts, footer, image, media/,
   );
   // A title, a figure and a picture read one reference away at most.
   assert.throws(() => cards({ kind: 'cards', primary: 'dealer_id.name.first' }), /"primary" must be a local column or a one-hop path/);

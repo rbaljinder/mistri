@@ -26,11 +26,11 @@
   }
 
   .docs-host .pane-body {
-    padding: var(--space-6) var(--space-7);
+    padding: var(--space-7) var(--space-8);
   }
 
   .docs-host .pane-body .split-detail-body {
-    max-width: 48rem;
+    max-width: 46rem;
     margin-inline: auto;
   }
 
@@ -41,17 +41,19 @@
   .docs-canvas {
     display: flex;
     flex-direction: column;
-    gap: var(--space-4);
-    max-width: 48rem;
+    gap: var(--space-5);
+    max-width: 46rem;
     margin-inline: auto;
   }
 
   .docs-page-title {
     margin: 0;
-    font-size: var(--text-xl);
+    padding-bottom: var(--space-4);
+    border-bottom: 1px solid var(--line);
+    font-size: calc(var(--text-xl) * 1.75);
     font-weight: 700;
-    letter-spacing: -0.025em;
-    line-height: 1.2;
+    letter-spacing: -0.03em;
+    line-height: 1.15;
     color: var(--ink);
   }
 
@@ -87,10 +89,32 @@
     font-family: var(--sans);
     font-size: var(--text-base);
     font-weight: 400;
-    line-height: 1.7;
+    line-height: 1.75;
     letter-spacing: 0;
     word-break: normal;
     overflow-wrap: break-word;
+    color: var(--ink);
+  }
+
+  .docs-host .pane-body .page-field > dd :is(h2, h3) {
+    margin-top: var(--space-6);
+    margin-bottom: var(--space-2);
+    letter-spacing: -0.02em;
+  }
+
+  .docs-host .pane-body .page-field > dd li::marker {
+    color: var(--accent-ink);
+  }
+
+  .docs-host .pane-body :is(.edit-field-pencil, .inline-edit-button) {
+    opacity: 0;
+  }
+
+  @media (hover: hover) {
+    .docs-host .pane-body .edit-field-surface:hover :is(.edit-field-pencil, .inline-edit-button),
+    .docs-host .pane-body .edit-field-surface:focus-within :is(.edit-field-pencil, .inline-edit-button) {
+      opacity: 1;
+    }
   }
 
   .docs-tree {
@@ -111,8 +135,18 @@
   .docs-tree-row {
     display: flex;
     align-items: center;
-    gap: var(--space-1);
+    gap: var(--space-0h);
     min-width: 0;
+  }
+
+  .docs-tree-toggle {
+    flex: none;
+    width: 22px;
+    height: 22px;
+    min-height: 0;
+    padding: 0;
+    border-radius: var(--radius);
+    color: var(--ink-muted);
   }
 
   .docs-tree-btn {
@@ -142,6 +176,8 @@
     list-style: none;
     margin: 0;
     padding: 0 0 0 var(--space-4);
+    border-left: 1px solid var(--line);
+    margin-left: var(--space-3);
     display: flex;
     flex-direction: column;
     gap: var(--space-1);
@@ -150,21 +186,58 @@
   .docs-outline {
     list-style: none;
     margin: 0;
-    padding: 0;
+    padding: var(--space-1) 0 var(--space-1) var(--space-3);
+    border-left: 1px solid var(--line);
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
   }
 
   .docs-outline-item {
-    font-size: var(--text-sm);
+    position: relative;
+    font-size: var(--text-xs);
+    font-weight: 500;
     color: var(--ink-muted);
     line-height: 1.4;
   }
 
+  .docs-outline-item[data-active="true"] {
+    color: var(--ink);
+    font-weight: 600;
+  }
+
+  .docs-outline-item[data-active="true"]::before {
+    content: '';
+    position: absolute;
+    left: calc(-1 * var(--space-3) - 1px);
+    top: 2px;
+    bottom: 2px;
+    width: 2px;
+    background: var(--accent);
+    border-radius: var(--pill-radius, 999px);
+  }
+
+  .docs-outline-btn {
+    min-height: 0;
+    height: auto;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    justify-content: flex-start;
+    text-align: left;
+  }
+
+  @media (hover: hover) {
+    .docs-outline-btn:hover {
+      color: var(--ink);
+    }
+  }
+
   .docs-outline-item[data-level="3"] {
     padding-left: var(--space-3);
-    font-size: var(--text-xs);
+    font-weight: 400;
   }
 
   .docs-note {

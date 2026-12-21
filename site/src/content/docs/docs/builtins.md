@@ -56,7 +56,11 @@ Reuse declared reads and commands across views, forms and the App API.
 
 | Request | Start here |
 | --- | --- |
-| "Build a board, calendar or dashboard" | [Choose a building block](/docs/choose/) by the task. For a custom layout, compose a [page](/docs/pages/). |
+| "Build an editorial storefront, catalog SRP, or PDP/VDP" | Use `ui.shell.layout: 'storefront'` + `preset: 'storefront'` with `cards(..., { was })`, faceted rail filters, and orientation-aware galleries in [Storefront & commerce](/docs/storefront/). |
+| "Build a 3-pane workstation, collaborative docs, live deck, inbox, or comparison matrix" | Pick a whole-app shell in [App shells & layouts](/docs/layouts/) or [Workstation layout](/docs/workstation/) (`workstation`, `docs`, `inbox`, `compare()`, `deck()`). |
+| "Build a spreadsheet, board, calendar, or dashboard" | Add `editable` to any [list](/docs/lists/) for **Table \| Sheet** (`SheetGrid`), or [choose a building block](/docs/choose/) by task. |
+| "Edit together in real time with presence or shared rich text" | Enable [Live sync](/docs/live-sync/) (soft field locks & remote merges) or `CollaborativeRichText` in [UI Kit, Views & Components](/docs/mistri-ui/#edit-a-shared-draft). |
+| "Add AI assistants, multi-agent DAGs, or hybrid vector search" | Configure [Assistant](/docs/assistant/), [Agents & ACP](/docs/agents/), or [Hybrid lexical + vector search](/docs/search/). |
 | "Collect an application or approve a selection" | Use [forms](/docs/forms/) for record edits and [command forms and bulk actions](/docs/command-forms/) for a business operation. |
 | "Expose these operations to another app or agent" | The [App API](/docs/app-api/) exposes declared reads and commands through HTTP and MCP with scoped tokens. |
 | "Store attachments in a bucket" | Configure [file storage](/docs/file-storage/) for an S3-compatible bucket with access checks. |

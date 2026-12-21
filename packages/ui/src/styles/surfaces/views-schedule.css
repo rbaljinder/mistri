@@ -181,11 +181,21 @@
     &[data-read-only] { cursor: default; }
     &[role="button"] { cursor: pointer; }
     &:focus-visible, .nx-kanban-card-grip:focus-visible { outline: 2px solid var(--focus); }
-    transition: border-color var(--t-hover) var(--ease-out);
+    transition:
+      border-color var(--t-hover) var(--ease-out),
+      box-shadow var(--t-hover) var(--ease-out),
+      transform var(--t-hover) var(--ease-out);
 
     @media (hover: hover) {
-      &:hover {
-        border-color: var(--accent-ink);
+      &:hover:not([data-read-only], [data-carried]) {
+        border-color: color-mix(in srgb, var(--accent) 45%, var(--line-strong));
+        box-shadow: var(--shadow-pop);
+      }
+    }
+
+    @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+      &:hover:not([data-read-only], [data-carried]) {
+        transform: translateY(-1px);
       }
     }
 
@@ -459,7 +469,7 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
-    min-height: 6.75rem;
+    min-height: 5.5rem;
     padding: var(--space-2h);
     border-right: 1px solid var(--nx-view-line-soft);
     background: var(--surface);
@@ -569,6 +579,15 @@
     text-align: left;
     cursor: pointer;
     overflow: hidden;
+    transition:
+      background-color var(--t-hover) var(--ease-out),
+      border-color var(--t-hover) var(--ease-out);
+
+    @media (hover: hover) {
+      &:hover {
+        border-color: color-mix(in srgb, currentColor 28%, transparent);
+      }
+    }
 
     &:is([data-tone='good'], [data-tone='success'], [data-tone='warning'], [data-tone='critical'], [data-tone='danger'], [data-tone='info']) {
       background: color-mix(in srgb, var(--nx-tone) 12%, var(--surface));

@@ -625,7 +625,10 @@
     overflow-wrap: anywhere;
 
     &[data-compact] {
-      padding: var(--space-4) 0;
+      padding: var(--space-4) var(--space-4h);
+      border: 1px dashed var(--line-strong);
+      border-radius: var(--radius-card);
+      background: color-mix(in srgb, var(--raised) 45%, var(--surface));
       align-items: flex-start;
       text-align: start;
       gap: var(--space-3);
@@ -987,6 +990,7 @@
   /* Accordion & Collapsible */
   .nx-accordion {
     width: 100%;
+    max-width: none;
 
     &[data-variant="bordered"] {
       border: 1px solid var(--line);
@@ -1045,6 +1049,19 @@
     font-weight: 500;
     text-align: left;
     cursor: pointer;
+    transition:
+      background-color var(--t-hover) var(--ease-out),
+      color var(--t-hover) var(--ease-out);
+
+    @media (hover: hover) {
+      &:hover:not(:disabled, [data-disabled]) {
+        color: var(--accent-ink);
+      }
+
+      .nx-accordion[data-variant="bordered"] &:hover:not(:disabled, [data-disabled]) {
+        background: color-mix(in srgb, var(--raised) 65%, transparent);
+      }
+    }
 
     &:is(:disabled, [data-disabled]) {
       opacity: 0.5;

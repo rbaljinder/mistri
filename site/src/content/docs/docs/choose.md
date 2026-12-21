@@ -34,7 +34,12 @@ A [list](/docs/lists/) is a grid unless its `presentation` says otherwise; tabs,
 | Records that happen on a day | `calendar(date, title)`, beside the grid as the resource's own view | records need an address of their own under the calendar | `examples/apps/lintel/views.ts:100` |
 | The work divides by state or date | `tabs` in the order it is worked, All last | one tab per stored value nobody works by | `examples/apps/lintel/views.ts:158` |
 | Narrowed on three or more facets | `filterBar: 'rail'`; fewer, the bar's chips from `filters` | a list read top to bottom | `examples/apps/lintel/views.ts:28` |
-| Triage in place: owner, priority, due date | `editable` columns | a column a rule or a command must decide | `examples/apps/lintel/views.ts:51` |
+| Triage in place: owner, priority, due date (plus **Table \| Sheet** spreadsheet editing) | `editable` columns (automatically unlocks `SheetGrid` with formula bar, drag-fill, and TSV paste) | a column a rule or a command must decide | `examples/apps/lintel/views.ts:51` |
+| Compare 2–8 records side by side with best-in-row badges & CSV | `presentation: compare(groups, options)` ([App shells & layouts](/docs/layouts/)) | scanning hundreds of rows | — |
+| Live 16:9 board deck or quarterly review backed by database metrics | `presentation: deck(titleField, options)` ([App shells & layouts](/docs/layouts/)) | editing tabular rows | — |
+| High-density 3-pane research/ops desk with watchlist sparklines & AI context pane | `workstation: { ... }` + `ui.shell.layout: 'workstation'` ([Workstation](/docs/workstation/)) | simple CRUD list | — |
+| Nested wiki/docs tree beside a reading canvas & outline drawer | `docs: { ... }` + `ui.shell.layout: 'docs'` ([App shells & layouts](/docs/layouts/)) | flat tables | — |
+| Keyboard-first triage stream with unread dots, SLA chips & reply shortcut | `inbox: { ... }` + `ui.shell.layout: 'inbox'` ([App shells & layouts](/docs/layouts/)) | browsing a catalog | — |
 | The record's verbs are the work | `rowActions: true`; the same verb on many rows: `bulk: true` on the action | one atomic change to many rows (a command with `targets: 'many'`) | `examples/apps/lintel/views.ts:111` |
 | A figure that adds up | `totals` (over the whole tab); a count or sum of children: a `rollups` entry shown as a column | a figure across tables (a dashboard) | `examples/apps/lintel/views.ts:53`, `examples/apps/lintel/resources.ts:86` |
 | A glance without losing the list | `open: 'drawer'` | a record people work on for minutes | — |
@@ -59,7 +64,7 @@ One skeleton ([Design a record page](/docs/compose-record-page/)): head, figures
 | A child list that is usually empty | `empty: 'hide'`: left out rather than drawn empty, or `'collapse'`: one line for the empty lists together | — | `examples/apps/lintel/pages/unit.ts:33` |
 | A person or a company read as a profile | an [overview page](/docs/compose-overview/): `avatar` and `subtitle`, a summary of five, a `chart` of activity, no aside | an operational record | — |
 | A dashboard chart for one record | the same `chart` narrowed with `whose` | — | — |
-| A thing a visitor decides on: a listing, a product | a `gallery`, one line of `facts`, a `headline()` offer in the aside, `related(…, { same })` last | — | `examples/apps/lintel/pages/unit.ts:17` |
+| A thing a visitor decides on: a listing, a product, or a vehicle (PDP/VDP) | a `gallery` (portrait `3/4` rail or landscape `4/3` strip), one line of `facts`, a `headline(..., { was })` offer in the aside, `related(…, { same, near })` last ([Storefront](/docs/storefront/)) | — | `examples/apps/lintel/pages/unit.ts:17` |
 
 ## Change a record
 
@@ -93,6 +98,7 @@ Figures first, then how they move and divide, then what waits ([Design a dashboa
 
 | When | Use | Not when | In a sample |
 | --- | --- | --- | --- |
+| The whole App is a dedicated workspace or storefront | `ui.shell.layout`: `'rail'`, `'focus'`, `'workstation'`, `'docs'`, `'inbox'`, or `'storefront'` ([App shells & layouts](/docs/layouts/), [Storefront](/docs/storefront/)) | standard sidebar/top CRUD App (`'default'`) | — |
 | The menu has more than six entries | `navGroup` in the order the day runs, each with an icon | — | `examples/apps/lintel/navigation.ts:15` |
 | Roles start in different places | `home` as a list of rules | — | `examples/apps/lintel/app.ts:168` |
 | A front page for signed-out visitors | a [`landing(...)`](/docs/landing-pages/) with a `hero`, embedded lists and a call to action | an App without sign-in | `examples/apps/lintel/landing.ts:6` |

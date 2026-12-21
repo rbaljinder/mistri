@@ -110,6 +110,7 @@ export default defineConfig({
             { label: 'Lists & sheets', slug: 'docs/lists' },
             { label: 'Workstation layout', slug: 'docs/workstation' },
             { label: 'App shells & layouts', slug: 'docs/layouts' },
+            { label: 'Storefront & commerce', slug: 'docs/storefront' },
             { label: 'Pages', slug: 'docs/pages' },
             { label: 'Forms', slug: 'docs/forms' },
             { label: 'Dashboards', slug: 'docs/dashboards' },

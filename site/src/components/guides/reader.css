@@ -398,20 +398,22 @@
   font-size: clamp(1.4rem, 3vw, 1.875rem);
 }
 
-/* Fragment navigation keeps the complete text searchable and old section links usable. */
+/* Fragment navigation keeps the complete text visible by default and lets Reference focus on quick lookups. */
 .reader .reference,
-.reader.guided .manual,
-.reader:has(#guide-reference:target) :is(.manual, .lesson),
-.reader:has(#full-documentation:target, .manual :target) .lesson {
+.reader:has(#guide-reference:target) :is(.manual, .lesson) {
   display: none;
 }
-.reader:has(#guide-reference:target) .reference,
-.reader.guided:has(#full-documentation:target, .manual :target) .manual {
+.reader:has(#guide-reference:target) .reference {
   display: block;
 }
-.reader:not(:has(#guide-reference:target)):not(.guided:has(#full-documentation:target, .manual :target)) #guide-lesson,
-.reader #guide-reference:target,
-.reader:has(#full-documentation:target, .manual :target) #full-documentation {
+.reader.guided .manual {
+  margin-top: 2.75rem;
+  padding-top: 2.25rem;
+  border-top: 1px solid var(--tw-line);
+  scroll-margin-top: 4.5rem;
+}
+.reader:not(:has(#guide-reference:target)) #guide-lesson,
+.reader #guide-reference:target {
   color: var(--sl-color-text-accent);
   font-weight: 600;
   border-bottom-color: currentColor;
