@@ -205,12 +205,15 @@ const lessons: Record<string, Lesson | undefined> = {
       ['writable: true', 'Connections default to read-only until explicitly marked writable in `mistri.json`.'],
       ['hidden', 'Strip sensitive columns from the catalog so queries, sorts and errors never leak them.'],
       ['authority.lock', 'Pin every grant, ceiling and trigger in a diffable lockfile reviewed on every PR.'],
-      ['mistri policy verify', 'Introspect `--db` and fuzz roles, tenants, hidden fields and write grants automatically in CI.'],
+      [
+        'mistri policy verify',
+        'Run the App’s own policy as each role over `--db`, and fail when the rows it gives are not what `policy.lock` holds.',
+      ],
     ],
     lead: 'Every read, write, hidden column and tenant boundary is enforced on the server and verifiable automatically before deploy.',
     heading: 'Every grant enforced,',
     accent: 'verified before deploy.',
-    text: 'Run `mistri policy verify --app . --db <path|url> --fail-on-warn` in CI to introspect your real schema, test cross-tenant isolation and hidden-column redaction, and validate `authority.lock`.',
+    text: 'Run `mistri policy verify --app . --db <path|url> --fail-on-warn` in CI to read a seeded database as each role under your real policy, check that no member reads another tenant’s rows and no role a hidden column, and compare what each was given with `policy.lock`.',
   },
   'docs/databases': {
     props: [

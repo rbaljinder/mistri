@@ -7,6 +7,13 @@ Releases are tagged `v<version>`. The App framework is published to npm as
 `@mistriwork/search-typesense`, `@mistriwork/challenge-turnstile`,
 `@mistriwork/acp`, and `@mistriwork/agent-ui`.
 
+## Unreleased
+
+- **`mistri policy verify` runs the App's own policy.** It never loaded one: it built tables of its own, tested a query it wrote itself, and passed an App whose policy gave every customer every row, or whose policy file had been deleted. **If you relied on it in CI, run it again.** It now loads the policy as a start does and reads the database as each role under it (a new account, accounts that own rows, services, visitors, and members of two tenants), and fails on a row the policy does not give, another tenant's row, an ungranted table or a hidden column.
+- **`policy.lock`.** `mistri policy verify --write-lock` writes the rows each role was given, one fact per line. Once it is committed, a policy that gives anything else fails until the difference is accepted. Without a lock there is a warning, and a policy that gives every role every row fails.
+- **`mistri policy verify` needs a policy and a database.** An App with `auth.rows: 'policy'` or `'tenant'` and no policy beside it, or a run with no `--db` or `--config`, exits 1 where it used to pass. New flags: `--policy`, `--commands`, `--jobs`, `--as <role>:<email or id>` and `--write-lock`. In `--json`, a finding's `category` names the new checks, and `reach` and `notes` are added.
+- **A row policy that throws says why, to the operator.** The refusal keeps the policy's own error as its recorded cause; the reader is still only denied.
+
 ## 1.23.1 — 2026-12-21
 
 Ships stable browser-safe host entry points for `CommandPalette` and `RichTextEditor`, a shared `useDraftSession` collaborative Yjs hook, host-owned selection bars across `DataTable` and `CardGridView`, expression-vs-display separation and controlled range selection in `RangeGrid`, stronger standalone `Discussion` threads with self-contained workspace CSS token fallbacks, the controlled `DeckStage` deck-authoring surface, and a plain Cloudflare Worker D1 + R2 storage target.

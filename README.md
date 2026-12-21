@@ -63,7 +63,7 @@ Everything below is stable unless it says **Preview**. The
 [sign-in](https://mistriwork.dev/docs/sign-in/) · [tenant Apps](https://mistriwork.dev/docs/tenant-apps/)
 
 - Server-enforced roles, field grants, row policies, passkeys, 2FA, OIDC, SAML 2.0, SCIM provisioning, and multi-tenant isolation with custom domains.
-- Diffable `authority.lock`, automated `mistri policy verify --db` fuzzing in CI, and compliance `mistri audit-report` packs.
+- Diffable `authority.lock`, `mistri policy verify`, which runs the App's own policy as each role and holds what it gives to a committed `policy.lock`, and compliance `mistri audit-report` packs.
 
 **AI Assistants, Multi-Agent DAGs & ACP** — [assistant](https://mistriwork.dev/docs/assistant/) ·
 [agents & ACP](https://mistriwork.dev/docs/agents/) · [build with an agent](https://mistriwork.dev/docs/build-with-an-agent/) ·

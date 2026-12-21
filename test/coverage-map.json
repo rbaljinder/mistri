@@ -983,6 +983,11 @@
     },
     { "id": "cli-command-jobs", "surface": ["cli: command jobs"], "tests": [{ "file": "test/jobs-run.test.ts" }] },
     {
+      "id": "cli-command-policy-verify",
+      "surface": ["cli: flag --write-lock", "cli: flag --fail-on-warn"],
+      "tests": [{ "file": "test/policy-verify.test.ts" }]
+    },
+    {
       "id": "cli-command-policy",
       "surface": ["cli: command policy", "cli: flag --column", "cli: flag --command", "cli: flag --role", "cli: flag --table"],
       "tests": [{ "file": "test/distributed-and-dx-wave.test.ts" }]

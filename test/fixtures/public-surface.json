@@ -7288,6 +7288,7 @@
         "flag --export",
         "flag --fail-on-breaking",
         "flag --fail-on-design-warning",
+        "flag --fail-on-warn",
         "flag --file",
         "flag --filter",
         "flag --fix",
@@ -7416,6 +7417,7 @@
         "flag --workers",
         "flag --workflow",
         "flag --write-authority",
+        "flag --write-lock",
         "flag --write-pool",
         "flag --yes"
       ],

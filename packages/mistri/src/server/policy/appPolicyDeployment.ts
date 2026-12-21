@@ -391,6 +391,8 @@ export async function createAppPolicyDeployment<Request>(
       resolveRows: (principal) => {
         // Keep synchronous transfer synchronous: deferring it permits mutation
         // in a queued microtask before the issuer snapshots the returned policy.
+        // What went wrong in the policy is the operator's to read; the reader is only denied.
+        const denied = (error: unknown) => recordRefusalCause(new AppAccessDenied(), error);
         try {
           // A span of its own, so the observer shows the statements a policy
           // ran as the policy's, apart from the request's reads. Ended on a
@@ -411,17 +413,17 @@ export async function createAppPolicyDeployment<Request>(
           const capture = (value: RowScope) => {
             try {
               return captureRowScope(value);
-            } catch {
-              throw new AppAccessDenied();
+            } catch (error) {
+              throw denied(error);
             }
           };
           return isPromise(rows)
-            ? rows.then(capture, () => {
-                throw new AppAccessDenied();
+            ? rows.then(capture, (error) => {
+                throw denied(error);
               })
             : capture(rows);
-        } catch {
-          throw new AppAccessDenied();
+        } catch (error) {
+          throw error instanceof AppAccessDenied ? error : denied(error);
         }
       },
     });

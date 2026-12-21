@@ -11,6 +11,7 @@
 import { existsSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import type { WriteStream } from 'node:tty';
+import type { Registry } from '@mistriwork/engine/server/connections.js';
 import type { DatabaseSchema, TableMeta } from '@mistriwork/engine/shared/schema.js';
 import type { AppDef } from '../../shared/app.js';
 import { resolveAppAccess } from '../../shared/appAccess.js';
@@ -289,17 +290,25 @@ function resolveDbTarget(raw: string, cwd?: string): string {
   return resolve(cwd, raw);
 }
 
+interface DatabaseOptions {
+  readonly configPath?: string;
+  readonly dbUrl?: string;
+  readonly cwd?: string;
+  /** Opens `--db` as a server that runs the App's commands would: they bind only to a source that takes writes. */
+  readonly writable?: true;
+  /** Reads a connection under the row-security backstop as its owner. */
+  readonly asOwner?: true;
+}
+
 /**
- * Load the App's live database catalog when a connection is available via `--db`, `--config`, or a `mistri.json` /
- * `tablewalk.json` beside the App. When auto-detecting (neither `--db` nor `--config` passed), failure to open a
- * database falls back cleanly to `syntheticSchemaForApp`.
+ * The App's connections from `--db`, `--config`, or a `mistri.json` / `tablewalk.json` beside the App, and the one that
+ * holds the App. Undefined where nothing names a database for it. The caller closes the registry.
  */
-export async function loadRealSchemaForApp(
+export async function appRegistry(
   loaded: Awaited<ReturnType<typeof loadApp>>,
   appDir: string,
-  options: { readonly configPath?: string; readonly dbUrl?: string; readonly cwd?: string },
-): Promise<DatabaseSchema | undefined> {
-  const explicit = Boolean(options.configPath || options.dbUrl);
+  options: DatabaseOptions,
+): Promise<{ readonly registry: Registry; readonly entry: string } | undefined> {
   const resolvedDbUrl = options.dbUrl ? resolveDbTarget(options.dbUrl, options.cwd) : undefined;
   const autoConfig =
     options.configPath ??
@@ -308,31 +317,57 @@ export async function loadRealSchemaForApp(
       : undefined);
   if (!resolvedDbUrl && !autoConfig) return undefined;
 
-  const [{ loadConfig, Registry, redact }, { CONFIG_SECTIONS }, { appEntrypoint }, { loadAppRuntimeResources }] = await Promise.all([
+  const [{ loadConfig, Registry, redact }, { CONFIG_SECTIONS }, { appEntrypoint }] = await Promise.all([
     import('@mistriwork/engine/server/connections.js'),
     import('../serviceConnections.js'),
     import('../app/appEntrypoint.js'),
-    import('../app/appRuntimeResources.js'),
   ]);
   const registry = new Registry();
   try {
     if (resolvedDbUrl) {
       const name = loaded.app.connection ?? Object.values(loaded.app.sources ?? {})[0]?.connection ?? redact(resolvedDbUrl);
-      registry.add({ id: name, name, url: resolvedDbUrl, source: 'argument' });
+      registry.add({ id: name, name, url: resolvedDbUrl, source: 'argument', ...(options.writable ? { writable: true } : {}) });
     }
     if (autoConfig) {
       const config = await loadConfig(autoConfig, CONFIG_SECTIONS);
-      for (const entry of config?.connections ?? []) registry.add({ ...entry, source: 'config' });
+      for (const entry of config?.connections ?? []) {
+        /* Under the row-security backstop `url` is the runtime role's, which reads no tenant row until the runtime names
+           a tenant, and would hide the rows a policy wrongly gave: its owner's reads are the policy's doing alone. */
+        const { backstop, owner, replicas, listen, ...rest } = entry;
+        const owned = options.asOwner && backstop !== undefined && owner !== undefined;
+        registry.add({ ...(owned ? { ...rest, url: owner } : entry), source: 'config' });
+      }
     }
     const entry = appEntrypoint({ app: loaded, pages: [] }, registry);
-    if (!entry) return undefined;
-    const resources = await loadAppRuntimeResources(registry, loaded.app, entry, undefined, { deferApiCheck: true });
-    return resources.schema;
+    if (entry) return { registry, entry };
   } catch (error) {
-    if (explicit) throw error;
+    await registry.closeAll().catch(() => {});
+    throw error;
+  }
+  await registry.closeAll().catch(() => {});
+  return undefined;
+}
+
+/**
+ * Load the App's live database catalog when a connection is available (`appRegistry`). When auto-detecting (neither
+ * `--db` nor `--config` passed), failure to open a database falls back cleanly to `syntheticSchemaForApp`.
+ */
+export async function loadRealSchemaForApp(
+  loaded: Awaited<ReturnType<typeof loadApp>>,
+  appDir: string,
+  options: DatabaseOptions,
+): Promise<DatabaseSchema | undefined> {
+  let opened: Awaited<ReturnType<typeof appRegistry>>;
+  try {
+    opened = await appRegistry(loaded, appDir, options);
+    if (!opened) return undefined;
+    const { loadAppRuntimeResources } = await import('../app/appRuntimeResources.js');
+    return (await loadAppRuntimeResources(opened.registry, loaded.app, opened.entry, undefined, { deferApiCheck: true })).schema;
+  } catch (error) {
+    if (options.configPath || options.dbUrl) throw error;
     return undefined;
   } finally {
-    await registry.closeAll().catch(() => {});
+    await opened?.registry.closeAll().catch(() => {});
   }
 }
 

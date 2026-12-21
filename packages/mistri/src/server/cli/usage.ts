@@ -96,6 +96,8 @@ over your own database.
                                   pre-flight runtime, security, pool sizing, and Valkey/PostgreSQL checks (see below)
   mistri policy explain [--app <dir|file>]
                                   explain why a role can or cannot read/write a resource, column, or command (see below)
+  mistri policy verify [--app <dir|file>] [--db <path|url>]
+                                  run the App's own policy over a database and hold what it gives to policy.lock (see below)
   mistri diff <previous-app> <current-app>
                                   compare two App manifests for breaking vs additive changes (see below)
 
@@ -1111,6 +1113,29 @@ Explaining access policy offline:
   Explains why a role can or cannot read/write a resource or column, or run a
   command, without starting a server. Exit 0: allowed or summary; 1: denied for
   the named target; 2: invalid arguments or load error.
+
+Running the App's policy before a deploy:
+
+  mistri policy verify [--app <dir|file>] [--db <sqlite-path|url>] [--config <file>]
+                       [--policy <file>] [--commands <file>] [--jobs <file>]
+                       [--as <role>:<email or id>]... [--write-lock]
+                       [--fail-on-warn] [--json]
+
+  Loads the App's policy module (--policy, or policy.ts beside the App) as a
+  start loads it and reads the database under it: as a new account in every
+  role, as accounts found in the rows it compares with the reader, as each
+  service it names and as a visitor; for a tenant App, as members of two
+  tenants. It checks that each reads only rows the policy gives, that no member
+  reads another tenant's, and that ungranted tables and hidden columns are
+  refused, and says which rows each was given. It writes no row and tries no
+  write, command or public form. A row-policy App with commands needs its
+  stores first (mistri migrate stores up), as a start does.
+
+  policy.lock, beside the App, holds the rows each role was given; --write-lock
+  writes it. Commit it: a policy that gives anything else fails until somebody
+  accepts the difference. --as adds a reader the policy finds in the data by
+  its email or id. Exit 0: verified; 1: a check failed, the policy is missing,
+  there is no database, or a warning with --fail-on-warn; 2: invalid arguments.
 
 Comparing two App manifests:
 
