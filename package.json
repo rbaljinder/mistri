@@ -36,6 +36,8 @@
     "test:static": "node scripts/architecture-doc.mjs && node --max-old-space-size=4096 node_modules/typescript/bin/tsc --noEmit && oxlint && node --max-old-space-size=4096 test/check-client-types.mjs && node test/check-client-geometry.mjs && node test/check-client-motion.mjs && node test/check-client-host.mjs && node test/check-client-shape.mjs && node test/check-client-type.mjs && node test/check-client-space.mjs && node test/check-client-copy.mjs && node test/check-client-controls.mjs && node scripts/audit-exports.mjs && node scripts/check-boundary.mjs --entries && knip --no-progress && npm run format:check",
     "test:node": "node scripts/test-node.mjs",
     "typecheck": "tsc --noEmit",
+    "typecheck:bun": "bun check --no-script",
+    "test:bun-smoke": "bun scripts/bun-smoke.mjs",
     "test:exports": "node scripts/prove-exports.mjs",
     "build": "node scripts/build-packages.mjs && node scripts/bundle-budget.mjs && node --conditions=mistri-built scripts/type-budget.mjs",
     "build:site": "astro build --root ./site && npm --prefix storybook run build",
@@ -240,7 +242,7 @@
       },
       "packages/mistri": {
         "entry": [
-          "src/server/{commands,policy,openfeature,maintenance,jobs,workflows,agents,mcp,handler,integration,search}.ts",
+          "src/server/{commands,policy,openfeature,maintenance,jobs,workflows,agents,mcp,handler,integration,search,serveIndex}.ts",
           "src/server/cli/simulationWorker.ts",
           "src/client/observe/main.tsx",
           "src/client/observe/index.html",

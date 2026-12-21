@@ -83,9 +83,33 @@ function locateTypeScript(appDir: string): { bin: string; version: string } | un
   }
 }
 
-function run(bin: string, args: string[], cwd: string): Promise<{ code: number; output: string }> {
+function locateBun(): Promise<{ bin: string; version: string } | undefined> {
+  const isBun = typeof (process.versions as Record<string, string | undefined>).bun === 'string';
+  const bin = process.env.BUN_BIN?.trim() || (isBun ? process.execPath : 'bun');
+  return new Promise((done) => {
+    const child = spawn(bin, ['--version'], { stdio: ['ignore', 'pipe', 'ignore'] });
+    let out = '';
+    child.stdout.on('data', (chunk) => {
+      out += String(chunk);
+    });
+    child.once('error', () => done(undefined));
+    child.once('close', (code) => {
+      const version = out.trim();
+      done(code === 0 && /^\d+\.\d+\.\d+/.test(version) ? { bin, version } : undefined);
+    });
+  });
+}
+
+function bunMeetsCheckMinimum(version: string): boolean {
+  const [major = 0, minor = 0, patch = 0] = version.split('.').map((part) => Number.parseInt(part, 10) || 0);
+  if (major !== 1) return major > 1;
+  if (minor !== 4) return minor > 4;
+  return patch >= 3;
+}
+
+function runCommand(command: string, args: string[], cwd: string): Promise<{ code: number; output: string }> {
   return new Promise((done, reject) => {
-    const child = spawn(process.execPath, [bin, ...args], { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(command, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
     let output = '';
     child.stdout.on('data', (chunk) => {
       output += String(chunk);
@@ -103,6 +127,10 @@ function run(bin: string, args: string[], cwd: string): Promise<{ code: number; 
   });
 }
 
+function run(bin: string, args: string[], cwd: string): Promise<{ code: number; output: string }> {
+  return runCommand(process.execPath, [bin, ...args], cwd);
+}
+
 /** Typecheck the App directory; `files` are its manifest and server entries. */
 export async function typecheckApp(appDir: string, files: string[]): Promise<TypecheckResult> {
   const tsconfig = join(appDir, 'tsconfig.json');
@@ -111,47 +139,74 @@ export async function typecheckApp(appDir: string, files: string[]): Promise<Typ
   /* A free-form page (pages/<path>.page.tsx) is drawn in a browser: with one, the check reads JSX and the DOM too. */
   const browser = typescript.some((file) => file.endsWith('.tsx'));
   if (!hasConfig && !typescript.length) return { status: 'none', detail: 'no TypeScript to check' };
-  const ts = locateTypeScript(appDir);
-  if (!ts) {
-    return {
-      status: 'skipped',
-      detail: `TypeScript is not installed in the App's project; ${TYPESCRIPT_FIX} to check types`,
-    };
+
+  const mode = process.env.MISTRI_TYPECHECK?.trim().toLowerCase() || 'tsc';
+  if (mode !== 'tsc' && mode !== 'bun') {
+    return { status: 'failed', detail: `MISTRI_TYPECHECK="${process.env.MISTRI_TYPECHECK}" is not supported; use "tsc" or "bun".` };
   }
-  if (!meetsMinimum(ts.version)) {
-    return { status: 'failed', detail: `TypeScript ${ts.version} is older than 7, which mistri check needs; ${TYPESCRIPT_FIX}` };
+
+  let runner: (args: string[], cwd: string) => Promise<{ code: number; output: string }>;
+  let label: string;
+  let withoutFlags: readonly string[] = WITHOUT_TSCONFIG;
+  if (mode === 'bun') {
+    const bun = await locateBun();
+    if (!bun || !bunMeetsCheckMinimum(bun.version)) {
+      return {
+        status: 'failed',
+        detail: bun
+          ? `MISTRI_TYPECHECK=bun needs Bun 1.4.3 or newer (found ${bun.version}); upgrade Bun or unset MISTRI_TYPECHECK to use tsc.`
+          : 'MISTRI_TYPECHECK=bun could not find Bun on PATH; install Bun 1.5+ or unset MISTRI_TYPECHECK to use tsc.',
+      };
+    }
+    runner = (checkArgs, cwd) => runCommand(bun.bin, ['check', '--no-script', ...checkArgs], cwd);
+    label = `bun check ${bun.version}`;
+    // `bun check` ignores tsconfig automatically when file paths are given and does not accept `--ignoreConfig`.
+    withoutFlags = WITHOUT_TSCONFIG.filter((flag) => flag !== '--ignoreConfig');
+  } else {
+    const ts = locateTypeScript(appDir);
+    if (!ts) {
+      return {
+        status: 'skipped',
+        detail: `TypeScript is not installed in the App's project; ${TYPESCRIPT_FIX} to check types`,
+      };
+    }
+    if (!meetsMinimum(ts.version)) {
+      return { status: 'failed', detail: `TypeScript ${ts.version} is older than 7, which mistri check needs; ${TYPESCRIPT_FIX}` };
+    }
+    runner = (checkArgs, cwd) => run(ts.bin, checkArgs, cwd);
+    label = `tsc ${ts.version}`;
   }
+
+  const prettyFlags = mode === 'bun' ? ['--no-pretty'] : ['--pretty', 'false'];
   const args = hasConfig
-    ? ['-p', tsconfig, '--noEmit', '--pretty', 'false']
+    ? ['-p', tsconfig, '--noEmit', ...prettyFlags]
     : /* Named from the App directory, where tsc runs, so its report says app.ts(4,6) and not a climb of ../ */
       [
         '--noEmit',
-        '--pretty',
-        'false',
+        ...prettyFlags,
         ...(browser
-          ? [...WITHOUT_TSCONFIG.map((flag, i) => (WITHOUT_TSCONFIG[i - 1] === '--lib' ? 'ES2023,DOM' : flag)), '--jsx', 'react-jsx']
-          : WITHOUT_TSCONFIG),
+          ? [...withoutFlags.map((flag, i) => (withoutFlags[i - 1] === '--lib' ? 'ES2023,DOM' : flag)), '--jsx', 'react-jsx']
+          : withoutFlags),
         ...typescript.map((file) => (relative(appDir, file).startsWith('..') ? file : relative(appDir, file))),
       ];
   /* With a tsconfig the compiler checks what its `include` names, and a free-form page it leaves out (an include of .ts files alone
      names no .tsx) was never read: a page's type error passed the check. So the run lists what it read, and each page
      the list lacks is checked beside it, with the flags an App without a tsconfig gets. */
-  const first = await run(ts.bin, hasConfig && browser ? [...args, '--listFiles'] : args, appDir);
+  const first = await runner(hasConfig && browser ? [...args, '--listFiles'] : args, appDir);
   const read = new Set<string>();
   const said: string[] = [];
   for (const line of first.output.split(/\r?\n/)) {
+    if (hasConfig && browser && line.startsWith('bundled:///')) continue;
     if (hasConfig && browser && isAbsolute(line) && !/\(\d+,\d+\): error TS\d+/.test(line)) read.add(resolve(line));
     else said.push(line);
   }
   const leftOut = hasConfig && browser ? typescript.filter((file) => file.endsWith('.tsx') && !read.has(resolve(file))) : [];
   const second = leftOut.length
-    ? await run(
-        ts.bin,
+    ? await runner(
         [
           '--noEmit',
-          '--pretty',
-          'false',
-          ...WITHOUT_TSCONFIG.map((flag, i) => (WITHOUT_TSCONFIG[i - 1] === '--lib' ? 'ES2023,DOM' : flag)),
+          ...prettyFlags,
+          ...withoutFlags.map((flag, i) => (withoutFlags[i - 1] === '--lib' ? 'ES2023,DOM' : flag)),
           '--jsx',
           'react-jsx',
           /* The generated types too: a page's reads and commands are typed from what they register. */
@@ -172,8 +227,8 @@ export async function typecheckApp(appDir: string, files: string[]): Promise<Typ
       : config
     : `${typescript.length} file${typescript.length === 1 ? '' : 's'}, no tsconfig.json`;
   return code === 0
-    ? { status: 'passed', detail: `tsc ${ts.version}, ${what}` }
-    : { status: 'failed', detail: `tsc ${ts.version}, ${what}`, output: output.trim() };
+    ? { status: 'passed', detail: `${label}, ${what}` }
+    : { status: 'failed', detail: `${label}, ${what}`, output: output.trim() };
 }
 
 /* ---------- tsc, said so a person (or an agent) can act on it ----------

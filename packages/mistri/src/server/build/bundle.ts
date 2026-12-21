@@ -31,9 +31,24 @@
  */
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
-import { isBuiltin, stripTypeScriptTypes } from 'node:module';
+import * as nodeModule from 'node:module';
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+const { isBuiltin } = nodeModule;
+
+interface BunTranspilerGlobal {
+  Transpiler?: new (options: { loader: 'ts' }) => { transformSync(code: string): string };
+}
+
+function stripTypes(source: string): string {
+  if (typeof nodeModule.stripTypeScriptTypes === 'function') {
+    return nodeModule.stripTypeScriptTypes(source, { mode: 'strip' });
+  }
+  const Transpiler = (globalThis as { Bun?: BunTranspilerGlobal }).Bun?.Transpiler;
+  if (Transpiler) return new Transpiler({ loader: 'ts' }).transformSync(source);
+  throw new Error('This runtime does not provide node:module stripTypeScriptTypes.');
+}
 
 /** A bundle that could not be made: the build's exit code 4. */
 export class BundleError extends Error {}
@@ -179,7 +194,7 @@ async function stripGraph(entries: Record<string, string>, dir: string): Promise
     let code = source;
     if (/\.m?ts$/.test(file)) {
       try {
-        code = stripTypeScriptTypes(source, { mode: 'strip' });
+        code = stripTypes(source);
       } catch (error) {
         throw new BundleError(`${file}: ${(error as Error).message}`);
       }

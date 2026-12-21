@@ -494,9 +494,24 @@ export async function loadBuiltApp(
   const path = join(dir, manifest.outputs.manifest);
   const binaryName = manifest.outputs.binary;
   const binaryBytes = binaryName ? verified.get(binaryName) : undefined;
-  const decoded = binaryBytes
-    ? decodeCompiledAppBinary(binaryBytes, join(dir, binaryName!))
-    : decodeCompiledApp(verified.get(manifest.outputs.manifest)?.toString('utf8') ?? (await readFile(path, 'utf8')), path);
+  const readJsonFallback = async () =>
+    decodeCompiledApp(verified.get(manifest.outputs.manifest)?.toString('utf8') ?? (await readFile(path, 'utf8')), path);
+  let decoded: ReturnType<typeof decodeCompiledApp>;
+  if (binaryBytes) {
+    try {
+      decoded = decodeCompiledAppBinary(binaryBytes, join(dir, binaryName!));
+    } catch (error) {
+      // Cross-engine builds (e.g. Node v8.serialize read by Bun/JSC or vice versa) carry a different structured-clone
+      // wire format; both app.bin and app.json already passed SHA-256 verification above, so fall back to app.json.
+      if (binaryBytes.length >= BINARY_MAGIC.length && binaryBytes.subarray(0, BINARY_MAGIC.length).equals(BINARY_MAGIC)) {
+        decoded = await readJsonFallback();
+      } else {
+        throw error;
+      }
+    }
+  } else {
+    decoded = await readJsonFallback();
+  }
   const { pages, origins, authority: report, messages } = decoded;
   /* The deployment's presentation of the App (appPresentation.ts), over what the build compiled: its name, theme and
      locale (a build's logo is its own). A reader's language is parsed again from the build's definition, so that gets

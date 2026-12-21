@@ -65,3 +65,50 @@ describe('a free-form page under a tsconfig', () => {
     assert.equal((result.output ?? '').match(/error TS2322/g)?.length, 1, result.output);
   });
 });
+
+describe('MISTRI_TYPECHECK=bun opt-in', () => {
+  test('refuses unknown MISTRI_TYPECHECK values', async () => {
+    const prev = process.env.MISTRI_TYPECHECK;
+    process.env.MISTRI_TYPECHECK = 'bogus';
+    try {
+      const { dir, files } = project({ compilerOptions: OPTIONS, include: ['**/*.ts'] }, RIGHT);
+      const result = await typecheckApp(dir, files);
+      assert.equal(result.status, 'failed');
+      assert.match(result.detail, /not supported; use "tsc" or "bun"/);
+    } finally {
+      if (prev === undefined) delete process.env.MISTRI_TYPECHECK;
+      else process.env.MISTRI_TYPECHECK = prev;
+    }
+  });
+
+  test('checks passing and failing Apps via bun check when Bun 1.4.3+ is available', async (t) => {
+    const { spawnSync } = await import('node:child_process');
+    const bunBin = process.env.BUN_BIN?.trim() || 'bun';
+    const probe = spawnSync(bunBin, ['--version'], { encoding: 'utf8' });
+    const ver = (probe.stdout ?? '').trim();
+    const [maj = 0, min = 0, pat = 0] = ver.split('.').map((p) => Number.parseInt(p, 10) || 0);
+    const hasBunCheck = probe.status === 0 && (maj > 1 || (maj === 1 && (min > 4 || (min === 4 && pat >= 3))));
+    if (!hasBunCheck) {
+      t.skip(`Bun 1.4.3+ not available on PATH (found "${ver || 'none'}")`);
+      return;
+    }
+    const prev = process.env.MISTRI_TYPECHECK;
+    process.env.MISTRI_TYPECHECK = 'bun';
+    try {
+      const tsconfig = { compilerOptions: { ...OPTIONS, lib: ['ES2023', 'DOM'], jsx: 'react-jsx' }, include: ['**/*.ts', '**/*.tsx'] };
+      const good = project(tsconfig, RIGHT);
+      const passRes = await typecheckApp(good.dir, good.files);
+      assert.equal(passRes.status, 'passed', passRes.output);
+      assert.match(passRes.detail, /^bun check \d+\.\d+\.\d+, /);
+
+      const bad = project(tsconfig, WRONG);
+      const failRes = await typecheckApp(bad.dir, bad.files);
+      assert.equal(failRes.status, 'failed', failRes.output);
+      assert.match(failRes.detail, /^bun check \d+\.\d+\.\d+, /);
+      assert.match(failRes.output ?? '', /pages[\\/]run-sheet\.page\.tsx\(1,\d+\): error TS2322/);
+    } finally {
+      if (prev === undefined) delete process.env.MISTRI_TYPECHECK;
+      else process.env.MISTRI_TYPECHECK = prev;
+    }
+  });
+});

@@ -16,7 +16,7 @@ npx @mistriwork/mistri --config ./mistri.json --app ./build/my-app  # served wit
 
 ## What you'll see
 
-- One line per step (typecheck, validation, bundle, database), and an exit code that names the first that failed. The typecheck runs the TypeScript installed in the App's project, which must be 7 or later (the native compiler; `npm i -D typescript`); an older one fails the step. mistri itself needs Node 24 or newer (the generated Dockerfile pins a Node 24 Alpine image).
+- One line per step (typecheck, validation, bundle, database), and an exit code that names the first that failed. The typecheck runs the TypeScript installed in the App's project, which must be 7 or later (the native compiler; `npm i -D typescript`); an older one fails the step. Set `MISTRI_TYPECHECK=bun` to run Bun 1.5's `bun check` instead. mistri itself needs Node 24 or newer (the generated Dockerfile pins a Node 24 Alpine image, or Bun 1.5 with `--runtime bun|bun-aot`).
 - A `build/my-app/` directory that starts without TypeScript, a watcher or a compile, and is byte for byte the same on every run of the same source.
 - A server that re-hashes the build before serving it, and refuses a changed file or a different mistri version. It serves the commands, jobs and policy the build bundled, and says so on its startup line (`commands, jobs from: build`); a `--commands`, `--jobs` or `--policy` you give must name the build's own `server/<kind>.mjs`.
 
@@ -113,7 +113,7 @@ CMD ["--host", "0.0.0.0", "--config", "/config/mistri.json", \
      "--app", "build/my-app", "--commands", "build/my-app/server/commands.mjs"]
 ```
 
-`mistri build --app my-app --commands my-app/commands.ts --dockerfile Dockerfile` writes that file for you from the same options: the build stage runs the build you named, and the runtime stage is tini, uid 1000, `--host 0.0.0.0`, `PORT` (the platform's, else 4111) and a health check on `/healthz`. Nothing is built by the command itself; run `docker build .` from the project root, where `package.json` and `package-lock.json` are. A `--config` is copied to `/config/mistri.json` and read at start, so keep every secret in it a `${NAME}`.
+`mistri build --app my-app --commands my-app/commands.ts --dockerfile Dockerfile` writes that file for you from the same options: the build stage runs the build you named, and the runtime stage is tini, uid 1000, `--host 0.0.0.0`, `PORT` (the platform's, else 4111) and a health check on `/healthz`. Pass `--runtime bun` for a Bun 1.5 Alpine image or `--runtime bun-aot` to compile Mistri's slim server ahead of time to an AOT program on Bun 1.5 slim (`--runtime node` is the default). Nothing is built by the command itself; run `docker build .` from the project root, where `package.json` and `package-lock.json` are. A `--config` is copied to `/config/mistri.json` and read at start, so keep every secret in it a `${NAME}`.
 
 A build can sit anywhere — beside the App, or copied away from the project that made it: its `mistri/…` imports are answered by the mistri that serves it, the one version it is pinned to. Only a package the App installed itself needs a `node_modules` above the build.
 

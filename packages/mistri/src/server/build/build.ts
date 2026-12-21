@@ -46,7 +46,7 @@ import { readStartupConfig } from '@mistriwork/engine/server/cli/config.js';
 import { appTypes } from '../cli/oneShot.js';
 import { sameTypes, typesFileText } from '../typegen.js';
 import { BundleError, bundleDefinition, bundleServer, loadRolldown, type BuildSourcemapMode, type Bundler } from './bundle.js';
-import { appDockerfile } from './dockerfile.js';
+import { appDockerfile, DOCKERFILE_RUNTIMES, type DockerfileRuntime } from './dockerfile.js';
 import { typecheckApp } from './typecheck.js';
 import type { AppEnvName } from '../../shared/appAuthority.js';
 import { CONFIG_SECTIONS } from '../serviceConnections.js';
@@ -581,9 +581,13 @@ function parseSourcemapFlag(raw: string): BuildSourcemapMode | undefined {
   return undefined;
 }
 
+function parseRuntimeFlag(raw: string): DockerfileRuntime | undefined {
+  return (DOCKERFILE_RUNTIMES as readonly string[]).includes(raw) ? (raw as DockerfileRuntime) : undefined;
+}
+
 /** `mistri build …`, as the command line runs it. Returns the exit code. */
 export async function runBuild(argv: string[], usage: string): Promise<number> {
-  const request: Partial<BuildRequest & { dockerfile: string }> = {};
+  const request: Partial<BuildRequest & { dockerfile: string; runtime: DockerfileRuntime }> = {};
   const flags: Record<string, Exclude<keyof BuildRequest, 'sourcemap'> | 'dockerfile'> = {
     '--app': 'app',
     '--app-entry': 'appEntry',
@@ -595,7 +599,7 @@ export async function runBuild(argv: string[], usage: string): Promise<number> {
     '--dockerfile': 'dockerfile',
   };
   const usageLine =
-    'mistri build [--app <dir>] [--app-entry <file>] [--out <dir>] [--config <path>] [--commands <file>] [--jobs <file>] [--policy <file>] [--no-sourcemap | --sourcemap=none|true|inline|hidden] [--dockerfile <file>]';
+    'mistri build [--app <dir>] [--app-entry <file>] [--out <dir>] [--config <path>] [--commands <file>] [--jobs <file>] [--policy <file>] [--no-sourcemap | --sourcemap=none|true|inline|hidden] [--dockerfile <file>] [--runtime <node|bun|bun-aot>]';
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--help' || arg === '-h') {
@@ -624,6 +628,20 @@ export async function runBuild(argv: string[], usage: string): Promise<number> {
       request.sourcemap = parsed;
       continue;
     }
+    if (arg === '--runtime' || arg.startsWith('--runtime=')) {
+      if (request.runtime !== undefined) {
+        console.error(`mistri build: --runtime may be supplied only once. ${usageLine}`);
+        return BUILD_EXIT.couldNotBuild;
+      }
+      const raw = arg.startsWith('--runtime=') ? arg.slice('--runtime='.length) : argv[++i];
+      const parsed = raw !== undefined ? parseRuntimeFlag(raw) : undefined;
+      if (parsed === undefined) {
+        console.error(`mistri build: --runtime expects node, bun, or bun-aot. ${usageLine}`);
+        return BUILD_EXIT.couldNotBuild;
+      }
+      request.runtime = parsed;
+      continue;
+    }
     const key = flags[arg];
     const value = argv[i + 1];
     const refusal = !key
@@ -644,13 +662,17 @@ export async function runBuild(argv: string[], usage: string): Promise<number> {
     console.error("mistri build: --app <dir> names the App to build, or run it in the App's directory.");
     return BUILD_EXIT.couldNotBuild;
   }
+  if (request.runtime !== undefined && request.dockerfile === undefined) {
+    console.error(`mistri build: --runtime goes with --dockerfile. ${usageLine}`);
+    return BUILD_EXIT.couldNotBuild;
+  }
   /* The Dockerfile that runs this same build in its own stage: nothing is built here, so none of the build's
      exit codes apply, and a path outside the context is the only refusal. */
   if (request.dockerfile !== undefined) {
     try {
       const { dockerfile, ...rest } = request;
       await mkdir(dirname(resolve(dockerfile)), { recursive: true });
-      await writeFile(resolve(dockerfile), appDockerfile(rest as BuildRequest));
+      await writeFile(resolve(dockerfile), appDockerfile(rest as BuildRequest & { runtime?: DockerfileRuntime }));
       console.log(`wrote ${shown(resolve(dockerfile))}; docker build -f ${shellArg(shown(resolve(dockerfile)))} . from here`);
       return BUILD_EXIT.built;
     } catch (error) {

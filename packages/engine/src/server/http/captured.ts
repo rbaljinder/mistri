@@ -9,7 +9,7 @@
 import { EventEmitter } from 'node:events';
 import type { OutgoingHttpHeaders, ServerResponse } from 'node:http';
 
-export class CapturedReply extends EventEmitter {
+export class CapturedReply {
   statusCode = 200;
   headersSent = false;
   writableEnded = false;
@@ -21,6 +21,34 @@ export class CapturedReply extends EventEmitter {
   private capturedText?: string;
   private hasCapturedBody = false;
   private capturedBody: unknown;
+  private emitter: EventEmitter | null = null;
+
+  private events(): EventEmitter {
+    return (this.emitter ??= new EventEmitter());
+  }
+  on(event: string | symbol, listener: (...args: unknown[]) => void): this {
+    this.events().on(event, listener);
+    return this;
+  }
+  addListener(event: string | symbol, listener: (...args: unknown[]) => void): this {
+    this.events().addListener(event, listener);
+    return this;
+  }
+  once(event: string | symbol, listener: (...args: unknown[]) => void): this {
+    this.events().once(event, listener);
+    return this;
+  }
+  off(event: string | symbol, listener: (...args: unknown[]) => void): this {
+    this.emitter?.off(event, listener);
+    return this;
+  }
+  removeListener(event: string | symbol, listener: (...args: unknown[]) => void): this {
+    this.emitter?.removeListener(event, listener);
+    return this;
+  }
+  emit(event: string | symbol, ...args: unknown[]): boolean {
+    return this.emitter ? this.emitter.emit(event, ...args) : false;
+  }
 
   setHeader(name: string, value: number | string | readonly string[]): this {
     this.headers.set(name.toLowerCase(), value);
@@ -42,7 +70,8 @@ export class CapturedReply extends EventEmitter {
     return this;
   }
   write(chunk: Buffer | string): boolean {
-    this.chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    const buf = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
+    this.chunks.push(buf);
     return true;
   }
   end(chunk?: Buffer | string): this {

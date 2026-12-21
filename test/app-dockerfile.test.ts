@@ -68,4 +68,51 @@ describe('mistri build --dockerfile', () => {
     }
     assert.match(readFileSync(join(root, 'Dockerfile'), 'utf8'), /build --app tick --out build\/tick\n/);
   });
+
+  test('--runtime bun writes a hardened Bun 1.5 Alpine image serving via serveIndex', () => {
+    const text = appDockerfile({ app: 'my-app', commands: 'my-app/commands.ts', config: 'mistri.json', runtime: 'bun' });
+    assert.match(text, /^ARG BUN_IMAGE=oven\/bun:1\.5\.\d+-alpine$/m);
+    assert.match(text, /RUN bun node_modules\/\.bin\/mistri build --app my-app --out build\/my-app --commands my-app\/commands\.ts\n/);
+    assert.match(text, /ENTRYPOINT \["\/sbin\/tini", "--", "bun", "node_modules\/@mistriwork\/mistri\/dist\/server\/serveIndex\.js"\]/);
+    assert.match(text, /^USER bun$/m);
+    assert.match(text, /HEALTHCHECK[^]*bun -e[^]*\/healthz/);
+    assert.match(text, /RUN rm -rf node_modules && bun install --production/);
+    assert.match(text, /-name '\*\.map' -delete/);
+    assert.match(text, /-name '\*\.d\.ts' -delete/);
+    assert.match(text, /node_modules\/rolldown node_modules\/@rolldown/);
+    assert.match(text, /dist\/embed/);
+  });
+
+  test('--runtime bun-aot compiles mistri serveIndex ahead of time on Bun 1.5 slim', () => {
+    const text = appDockerfile({ app: 'my-app', config: 'mistri.json', runtime: 'bun-aot' });
+    assert.match(text, /^ARG BUN_IMAGE=oven\/bun:1\.5\.\d+-slim$/m);
+    assert.match(
+      text,
+      /RUN bun compile --compile-in-place --aot-allow-code-from-disk --no-compile-runtime .*node_modules\/@mistriwork\/mistri\/dist\/server\/serveIndex\.js --outfile \/srv\/mistri-serve\.aot/s,
+    );
+    assert.match(text, /COPY --from=build \/srv\/mistri-serve\.aot \.\/mistri-serve\.aot/);
+    assert.match(text, /ENTRYPOINT \["\/usr\/bin\/tini", "--", "bun", "--aot-program-file", "\/srv\/mistri-serve\.aot"\]/);
+    assert.match(text, /^USER bun$/m);
+    assert.match(text, /HEALTHCHECK[^]*\/healthz/);
+  });
+
+  test('--runtime validates values and requires --dockerfile', async () => {
+    mkdirSync(join(root, 'bun-app'), { recursive: true });
+    const log = console.log;
+    const err = console.error;
+    const errors: string[] = [];
+    console.log = () => {};
+    console.error = (msg?: unknown) => errors.push(String(msg ?? ''));
+    try {
+      assert.equal(await runBuild(['--app', 'bun-app', '--runtime', 'bun'], ''), 1);
+      assert.match(errors.at(-1) ?? '', /--runtime goes with --dockerfile/);
+      assert.equal(await runBuild(['--app', 'bun-app', '--dockerfile', 'Dockerfile.bad', '--runtime', 'deno'], ''), 1);
+      assert.match(errors.at(-1) ?? '', /expects node, bun, or bun-aot/);
+      assert.equal(await runBuild(['--app', 'bun-app', '--dockerfile', 'Dockerfile.bun', '--runtime=bun-aot'], ''), 0);
+    } finally {
+      console.log = log;
+      console.error = err;
+    }
+    assert.match(readFileSync(join(root, 'Dockerfile.bun'), 'utf8'), /\/srv\/mistri-serve\.aot/);
+  });
 });

@@ -87,6 +87,7 @@ const need = {
     ...common,
     ...client('mistri'),
     'dist/server/index.js',
+    'dist/server/serveIndex.js',
     'dist/server/app/apps.js',
     'schema/app.d.ts',
     'schema/app.mjs',

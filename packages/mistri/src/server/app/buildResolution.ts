@@ -22,9 +22,21 @@
  * from its project, as it always has.
  */
 import { readFileSync, realpathSync } from 'node:fs';
-import { registerHooks } from 'node:module';
+import * as nodeModule from 'node:module';
 import { join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+
+interface BunPluginBuild {
+  onResolve(
+    options: { filter: RegExp; namespace?: string },
+    callback: (args: { path: string; importer: string }) => { path: string } | undefined | void,
+  ): void;
+}
+interface BunRuntime {
+  plugin?: (plugin: { name: string; setup: (build: BunPluginBuild) => void }) => void;
+  resolveSync?: (specifier: string, parent: string) => string;
+}
+const bunRuntime = (): BunRuntime | undefined => (globalThis as { Bun?: BunRuntime }).Bun;
 
 /* This file is src/server/app/ (from source, under tsx) or dist/server/app/ (installed): the App framework's package
    root is three up. */
@@ -58,11 +70,15 @@ export function mistriEntry(specifier: string): string | undefined {
   return join(ROOT, target);
 }
 
-const insideBuild = (parentURL: string | undefined) => {
-  if (!parentURL?.startsWith('file:')) return false;
-  const file = fileURLToPath(parentURL);
+const insideBuildPath = (file: string | undefined) => {
+  if (!file) return false;
   for (const dir of builds) if (file.startsWith(dir + sep)) return true;
   return false;
+};
+
+const insideBuild = (parentURL: string | undefined) => {
+  if (!parentURL?.startsWith('file:')) return false;
+  return insideBuildPath(fileURLToPath(parentURL));
 };
 
 /** Answer `mistri/…` imports made from inside `dir`, a build, from this package. Idempotent. */
@@ -76,18 +92,43 @@ export function resolveMistriFromBuild(dir: string): void {
   }
   if (registered) return;
   registered = true;
-  registerHooks({
-    resolve(specifier, context, nextResolve) {
-      if (insideBuild(context.parentURL)) {
-        const file = mistriEntry(specifier);
-        if (file) return { url: pathToFileURL(file).href, shortCircuit: true };
-        /* What the inlined `@mistriwork/mistri/app` imports of the framework's own packages (`@mistriwork/engine/…`) is this
-           server's too: resolved as this package resolves it, under the conditions the server runs with. */
-        if (FRAMEWORK.test(specifier)) return nextResolve(specifier, { ...context, parentURL: OWN_MANIFEST });
-      }
-      return nextResolve(specifier, context);
-    },
-  });
+  if (typeof nodeModule.registerHooks === 'function') {
+    nodeModule.registerHooks({
+      resolve(specifier, context, nextResolve) {
+        if (insideBuild(context.parentURL)) {
+          const file = mistriEntry(specifier);
+          if (file) return { url: pathToFileURL(file).href, shortCircuit: true };
+          /* What the inlined `@mistriwork/mistri/app` imports of the framework's own packages (`@mistriwork/engine/…`) is this
+             server's too: resolved as this package resolves it, under the conditions the server runs with. */
+          if (FRAMEWORK.test(specifier)) return nextResolve(specifier, { ...context, parentURL: OWN_MANIFEST });
+        }
+        return nextResolve(specifier, context);
+      },
+    });
+    return;
+  }
+  const bun = bunRuntime();
+  if (typeof bun?.plugin === 'function') {
+    bun.plugin({
+      name: 'mistri-build-resolution',
+      setup(build) {
+        build.onResolve({ filter: FRAMEWORK }, (args) => {
+          const importerPath = args.importer?.startsWith('file:') ? fileURLToPath(args.importer) : args.importer;
+          if (!insideBuildPath(importerPath)) return undefined;
+          const file = mistriEntry(args.path);
+          if (file) return { path: file };
+          if (typeof bun.resolveSync === 'function') {
+            try {
+              return { path: bun.resolveSync(args.path, ROOT) };
+            } catch {
+              return undefined;
+            }
+          }
+          return undefined;
+        });
+      },
+    });
+  }
 }
 
 let checkoutAnswers = false;
@@ -102,17 +143,40 @@ let checkoutAnswers = false;
 export function resolveMistriFromCheckout(): void {
   if (!FROM_SOURCE || checkoutAnswers) return;
   checkoutAnswers = true;
-  registerHooks({
-    resolve(specifier, context, nextResolve) {
-      if (!FRAMEWORK.test(specifier)) return nextResolve(specifier, context);
-      try {
-        return nextResolve(specifier, context);
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ERR_MODULE_NOT_FOUND') throw error;
-        return nextResolve(specifier, { ...context, parentURL: OWN_MANIFEST });
-      }
-    },
-  });
+  if (typeof nodeModule.registerHooks === 'function') {
+    nodeModule.registerHooks({
+      resolve(specifier, context, nextResolve) {
+        if (!FRAMEWORK.test(specifier)) return nextResolve(specifier, context);
+        try {
+          return nextResolve(specifier, context);
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ERR_MODULE_NOT_FOUND') throw error;
+          return nextResolve(specifier, { ...context, parentURL: OWN_MANIFEST });
+        }
+      },
+    });
+    return;
+  }
+  const bun = bunRuntime();
+  if (typeof bun?.plugin === 'function' && typeof bun.resolveSync === 'function') {
+    const resolveSync = bun.resolveSync;
+    bun.plugin({
+      name: 'mistri-checkout-resolution',
+      setup(build) {
+        build.onResolve({ filter: FRAMEWORK }, (args) => {
+          try {
+            return { path: resolveSync(args.path, args.importer || ROOT) };
+          } catch {
+            try {
+              return { path: resolveSync(args.path, ROOT) };
+            } catch {
+              return undefined;
+            }
+          }
+        });
+      },
+    });
+  }
 }
 
 /** The checkout's manifest as a parent to resolve `@mistriwork/…` from, for a loader in another thread; undefined when installed. */

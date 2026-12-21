@@ -389,3 +389,28 @@ jobs:
       - name: Stop live test services
         if: always() && hashFiles('scripts/ci-services.sh') != ''
         run: bash scripts/ci-services.sh multi-db down
+
+  # Bun 1.5 runtime & AOT smoke gate: verifies CLI, mistri build, cross-engine app.bin fallback,
+  # SQLite + React SSR/ISR serving via serveIndex.js, core bun test suites, and bun compile AOT.
+  bun-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install Bun 1.5.0
+        run: |
+          mkdir -p "$HOME/.bun/bin" /tmp/bun-install
+          curl -fsSL https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-x64.zip -o /tmp/bun-install/bun.zip
+          unzip -qo /tmp/bun-install/bun.zip -d /tmp/bun-install
+          mv /tmp/bun-install/bun-linux-x64/bun "$HOME/.bun/bin/bun"
+          chmod +x "$HOME/.bun/bin/bun"
+          rm -rf /tmp/bun-install
+          echo "$HOME/.bun/bin" >> "$GITHUB_PATH"
+      - run: npm ci
+      - run: npm run build
+      - name: Run Bun 1.5 runtime & AOT smoke suite
+        run: bun scripts/bun-smoke.mjs --aot

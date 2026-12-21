@@ -961,6 +961,7 @@ Building an App for production — optional; an App also runs from its source:
   mistri build [--app <dir>] [--app-entry <file>] [--out <dir>]
                   [--config <path>] [--commands <file>] [--jobs <file>]
                   [--policy <file>] [--dockerfile <file>]
+                  [--runtime <node|bun|bun-aot>]
 
   Typechecks the App (its tsconfig.json, with the App's or mistri's
   TypeScript), validates it as a start does, bundles its definition and
@@ -979,6 +980,10 @@ Building an App for production — optional; an App also runs from its source:
                       (tini, uid 1000, PORT, a /healthz health check). Run
                       docker build from the project root; --config is copied
                       in, not built with.
+      --runtime <node|bun|bun-aot>  Runtime stage for --dockerfile (default
+                      node): node uses Node 24 Alpine, bun uses Bun 1.5
+                      Alpine, and bun-aot compiles mistri's slim server entry
+                      ahead of time to a native binary on Bun 1.5 slim.
   A --config may list this App (and no other): its apps[].env is what the
   definition is built with. With --config reaching the App's database, it
   also writes the generated types and runs mistri check's validation on the build. Serve

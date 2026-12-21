@@ -35,6 +35,7 @@ function invokedAs(entry: string): boolean {
   try {
     return pathToFileURL(realpathSync(arg)).href === entry;
   } catch {
+    if (entry.startsWith('file:///$bunfs/')) return pathToFileURL(arg).href === entry;
     return false;
   }
 }
