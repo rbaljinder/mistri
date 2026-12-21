@@ -40,7 +40,7 @@ import { api, columnLabel, keyOf, render, toast } from '../core.js';
 import { recordKey as wireKey } from '../resourceRequests.js';
 import { formatNumber } from '../locale.js';
 import { liveKeyText, useRecordPresenceViewers, type LivePresenceViewer } from '../liveState.js';
-import { addHostListener, removeHostListener } from '../shellHost.js';
+import { addHostListener, removeHostListener, shellRoot } from '../shellHost.js';
 import { say } from '../copy/lists/components/SheetGrid.js';
 import './SheetGrid.css';
 
@@ -89,22 +89,44 @@ function cellKey(rowIndex: number, colIndex: number): string {
   return `${rowIndex}:${colIndex}`;
 }
 
-function formatCellValue(value: unknown, colName?: string): string {
+function activeLocale(): string | undefined {
+  const rootLang = shellRoot()?.getAttribute('lang');
+  if (rootLang) return rootLang;
+  if (typeof navigator !== 'undefined' && navigator.language) return navigator.language;
+  return undefined;
+}
+
+function formatCellValue(value: unknown, colName?: string, meta?: ColumnMeta, row?: Record<string, unknown>): string {
   if (value === null || value === undefined) return '';
   if (typeof value === 'boolean') return value ? 'true' : 'false';
   if (typeof value === 'number' && Number.isFinite(value) && colName) {
-    const looksMoney = /price|cap|arr|mrr|budget|actual|forecast|amount|revenue|cost|salary|balance/i.test(colName);
-    if (looksMoney) {
+    const display = (meta as { display?: { format?: string; currency?: string | { column?: string }; whole?: boolean } } | undefined)
+      ?.display;
+    const locale = activeLocale();
+    if (display?.format === 'percent') {
+      return new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 }).format(
+        value > 1 || value < -1 ? value / 100 : value,
+      );
+    }
+    const explicitCurrency =
+      typeof display?.currency === 'string'
+        ? display.currency
+        : display?.currency?.column && row && typeof row[display.currency.column] === 'string'
+          ? String(row[display.currency.column])
+          : undefined;
+    const isMoney =
+      display?.format === 'money' ||
+      (!display?.format && /price|cap|arr|mrr|budget|actual|forecast|amount|revenue|cost|salary|balance/i.test(colName));
+    if (isMoney) {
+      const currency = explicitCurrency && /^[A-Z]{3}$/i.test(explicitCurrency) ? explicitCurrency.toUpperCase() : 'USD';
       if (Math.abs(value) >= 1_000_000) {
-        return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 1 }).format(
-          value,
-        );
+        return new Intl.NumberFormat(locale, { style: 'currency', currency, notation: 'compact', maximumFractionDigits: 1 }).format(value);
       }
-      return new Intl.NumberFormat('en-US', {
+      return new Intl.NumberFormat(locale, {
         style: 'currency',
-        currency: 'USD',
-        minimumFractionDigits: Math.abs(value) >= 1000 ? 0 : 2,
-        maximumFractionDigits: 2,
+        currency,
+        minimumFractionDigits: display?.whole || Math.abs(value) >= 1000 ? 0 : 2,
+        maximumFractionDigits: display?.whole ? 0 : 2,
       }).format(value);
     }
   }
@@ -764,27 +786,44 @@ export function SheetGrid({ table, rows, columns, editableColumns, labels, onCom
       if (onCommitBatch) {
         await onCommitBatch(plan);
       } else {
-        for (const [rowIndex, patch] of [...pendingByRow.entries()].sort((a, b) => a[0] - b[0])) {
-          const rawRow = rows[rowIndex]!;
-          const key = keyOf(table, rawRow) as Record<string, unknown> | null;
-          if (!key) continue;
-          const expected: Record<string, unknown> = {};
-          for (const colName of Object.keys(patch)) expected[colName] = rawRow[colName];
-          const toHttpValues = (record: Record<string, unknown>): HttpValues => {
-            const out: HttpValues = {};
-            for (const [k, v] of Object.entries(record)) {
-              if (v === null || v === undefined) out[k] = null;
-              else if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') out[k] = v;
-              else out[k] = String(v);
-            }
-            return out;
-          };
-          await api('/api/update', {
-            table: table.id,
-            key: wireKey(key),
-            values: toHttpValues(patch),
-            expected: toHttpValues(expected),
-          });
+        const committedRows: number[] = [];
+        try {
+          for (const [rowIndex, patch] of [...pendingByRow.entries()].sort((a, b) => a[0] - b[0])) {
+            const rawRow = rows[rowIndex]!;
+            const key = keyOf(table, rawRow) as Record<string, unknown> | null;
+            if (!key) continue;
+            const expected: Record<string, unknown> = {};
+            for (const colName of Object.keys(patch)) expected[colName] = rawRow[colName];
+            const toHttpValues = (record: Record<string, unknown>): HttpValues => {
+              const out: HttpValues = {};
+              for (const [k, v] of Object.entries(record)) {
+                if (v === null || v === undefined) out[k] = null;
+                else if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') out[k] = v;
+                else out[k] = String(v);
+              }
+              return out;
+            };
+            await api('/api/update', {
+              table: table.id,
+              key: wireKey(key),
+              values: toHttpValues(patch),
+              expected: toHttpValues(expected),
+            });
+            committedRows.push(rowIndex);
+          }
+        } catch (batchErr) {
+          if (committedRows.length > 0) {
+            const committedSet = new Set(committedRows);
+            setPendingByRow((prev) => {
+              const remaining = new Map<number, Record<string, unknown>>();
+              for (const [idx, patch] of prev.entries()) {
+                if (!committedSet.has(idx)) remaining.set(idx, patch);
+              }
+              return remaining;
+            });
+            render();
+          }
+          throw batchErr;
         }
         render();
       }

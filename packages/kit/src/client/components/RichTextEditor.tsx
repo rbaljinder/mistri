@@ -210,7 +210,7 @@ export function RichTextEditor({
       TableRow,
       TableHeader,
       TableCell,
-      ...(shared ? [] : [Image.configure({ inline: false, allowBase64: false })]),
+      Image.configure({ inline: false, allowBase64: false }),
       ...(placeholder ? [Placeholder.configure({ placeholder })] : []),
       ...(mentions
         ? [

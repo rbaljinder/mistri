@@ -1972,5 +1972,187 @@
     "property": "--status-critical",
     "value": "#b91c1c",
     "reason": "palette"
+  },
+  {
+    "file": "packages/ui/src/workspace.css",
+    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme='light'])",
+    "property": "--ink",
+    "value": "#f4f4f5",
+    "reason": "palette"
+  },
+  {
+    "file": "packages/ui/src/workspace.css",
+    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme='light'])",
+    "property": "--ink-muted",
+    "value": "#a1a1aa",
+    "reason": "palette"
+  },
+  {
+    "file": "packages/ui/src/workspace.css",
+    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme='light'])",
+    "property": "--surface",
+    "value": "#18181b",
+    "reason": "palette"
+  },
+  {
+    "file": "packages/ui/src/workspace.css",
+    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme='light'])",
+    "property": "--raised",
+    "value": "#27272a",
+    "reason": "palette"
+  },
+  {
+    "file": "packages/ui/src/workspace.css",
+    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme='light'])",
+    "property": "--line",
+    "value": "#3f3f46",
+    "reason": "palette"
+  },
+  {
+    "file": "packages/ui/src/workspace.css",
+    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme='light'])",
+    "property": "--accent",
+    "value": "#60a5fa",
+    "reason": "palette"
+  },
+  {
+    "file": "packages/ui/src/workspace.css",
+    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme='light'])",
+    "property": "--accent-ink",
+    "value": "#93c5fd",
+    "reason": "palette"
+  },
+  {
+    "file": "packages/ui/src/workspace.css",
+    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme='light'])",
+    "property": "--accent-soft",
+    "value": "#1e293b",
+    "reason": "palette"
+  },
+  {
+    "file": "packages/ui/src/workspace.css",
+    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme='light'])",
+    "property": "--on-accent",
+    "value": "#09090b",
+    "reason": "palette"
+  },
+  {
+    "file": "packages/ui/src/workspace.css",
+    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme='light'])",
+    "property": "--focus",
+    "value": "#60a5fa",
+    "reason": "palette"
+  },
+  {
+    "file": "packages/ui/src/workspace.css",
+    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme='light'])",
+    "property": "--status-good",
+    "value": "#4ade80",
+    "reason": "palette"
+  },
+  {
+    "file": "packages/ui/src/workspace.css",
+    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme='light'])",
+    "property": "--status-warning",
+    "value": "#fbbf24",
+    "reason": "palette"
+  },
+  {
+    "file": "packages/ui/src/workspace.css",
+    "context": "@media (prefers-color-scheme: dark) > :root:not([data-theme='light'])",
+    "property": "--status-critical",
+    "value": "#f87171",
+    "reason": "palette"
+  },
+  {
+    "file": "packages/ui/src/workspace.css",
+    "context": ":root[data-theme='dark']",
+    "property": "--ink",
+    "value": "#f4f4f5",
+    "reason": "palette"
+  },
+  {
+    "file": "packages/ui/src/workspace.css",
+    "context": ":root[data-theme='dark']",
+    "property": "--ink-muted",
+    "value": "#a1a1aa",
+    "reason": "palette"
+  },
+  {
+    "file": "packages/ui/src/workspace.css",
+    "context": ":root[data-theme='dark']",
+    "property": "--surface",
+    "value": "#18181b",
+    "reason": "palette"
+  },
+  {
+    "file": "packages/ui/src/workspace.css",
+    "context": ":root[data-theme='dark']",
+    "property": "--raised",
+    "value": "#27272a",
+    "reason": "palette"
+  },
+  {
+    "file": "packages/ui/src/workspace.css",
+    "context": ":root[data-theme='dark']",
+    "property": "--line",
+    "value": "#3f3f46",
+    "reason": "palette"
+  },
+  {
+    "file": "packages/ui/src/workspace.css",
+    "context": ":root[data-theme='dark']",
+    "property": "--accent",
+    "value": "#60a5fa",
+    "reason": "palette"
+  },
+  {
+    "file": "packages/ui/src/workspace.css",
+    "context": ":root[data-theme='dark']",
+    "property": "--accent-ink",
+    "value": "#93c5fd",
+    "reason": "palette"
+  },
+  {
+    "file": "packages/ui/src/workspace.css",
+    "context": ":root[data-theme='dark']",
+    "property": "--accent-soft",
+    "value": "#1e293b",
+    "reason": "palette"
+  },
+  {
+    "file": "packages/ui/src/workspace.css",
+    "context": ":root[data-theme='dark']",
+    "property": "--on-accent",
+    "value": "#09090b",
+    "reason": "palette"
+  },
+  {
+    "file": "packages/ui/src/workspace.css",
+    "context": ":root[data-theme='dark']",
+    "property": "--focus",
+    "value": "#60a5fa",
+    "reason": "palette"
+  },
+  {
+    "file": "packages/ui/src/workspace.css",
+    "context": ":root[data-theme='dark']",
+    "property": "--status-good",
+    "value": "#4ade80",
+    "reason": "palette"
+  },
+  {
+    "file": "packages/ui/src/workspace.css",
+    "context": ":root[data-theme='dark']",
+    "property": "--status-warning",
+    "value": "#fbbf24",
+    "reason": "palette"
+  },
+  {
+    "file": "packages/ui/src/workspace.css",
+    "context": ":root[data-theme='dark']",
+    "property": "--status-critical",
+    "value": "#f87171",
+    "reason": "palette"
   }
 ]

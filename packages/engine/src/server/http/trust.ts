@@ -216,10 +216,9 @@ export function httpsAddress(url: string | undefined): boolean {
 export function arrivedOverHttps(req: Pick<IncomingMessage, 'headers' | 'socket'>, trusted: readonly ProxyRange[] = []): boolean {
   if ((req.socket as { encrypted?: boolean } | undefined)?.encrypted) return true;
   if (serverSettings().httpsFront) return true;
-  const forwarded = String(req.headers['x-forwarded-proto'] ?? '')
-    .split(',')[0]
-    .trim()
-    .toLowerCase();
+  const raw = req.headers['x-forwarded-proto'];
+  if (!raw) return false;
+  const forwarded = String(raw).split(',')[0].trim().toLowerCase();
   return forwarded === 'https' && trustedProxyPeer(req.socket?.remoteAddress, trusted);
 }
 

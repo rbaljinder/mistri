@@ -25,6 +25,12 @@ interface InboxLayoutProps {
   record?: Record<string, unknown>;
   recordRef?: { readonly table: string; readonly id: string | number; readonly label?: string | null };
   inbox: AppInboxOptions;
+  /** Called when the user submits a reply from the docked composer. When omitted alongside `replyColumn`, the composer stays hidden. */
+  onReply?: (text: string) => void | Promise<void>;
+  /** Writable column name for default `/api/update` reply persistence inside SplitRecordRoom. */
+  replyColumn?: string;
+  /** Optional callback to update the settled record after a default reply save. */
+  onRecordUpdated?: (updater: (prev: Record<string, unknown> | undefined) => Record<string, unknown> | undefined) => void;
   selected?: boolean;
   detailTitle?: string;
   onCloseDetail?: () => void;
@@ -51,6 +57,9 @@ export function InboxLayout({
   record,
   recordRef,
   inbox,
+  onReply,
+  replyColumn,
+  onRecordUpdated,
   selected = false,
   detailTitle = say('details'),
   onCloseDetail,
@@ -60,9 +69,12 @@ export function InboxLayout({
 }: InboxLayoutProps) {
   const assistantAvailable = useSyncExternalStore(subscribeAssistantDoor, assistantDoorOpen, () => false);
   const [replyDraft, setReplyDraft] = useState('');
+  const [sending, setSending] = useState(false);
+  const [replyError, setReplyError] = useState<string | null>(null);
 
   useEffect(() => {
     setReplyDraft('');
+    setReplyError(null);
   }, [recordRef?.id]);
 
   const handleAskAi = useCallback(() => {
@@ -70,7 +82,54 @@ export function InboxLayout({
     openAssistantDoor({ about: { table: recordRef.table, id: recordRef.id }, mode: 'sidebar' });
   }, [recordRef]);
 
-  // Keyboard triage shortcut: R focuses the quick-reply composer.
+  const defaultReplyCol = replyColumn;
+  const canReply = Boolean(onReply || (defaultReplyCol && record && recordRef));
+
+  const handleSendReply = useCallback(async () => {
+    const trimmed = replyDraft.trim();
+    if (!trimmed || !canReply || sending) return;
+    setSending(true);
+    setReplyError(null);
+    try {
+      if (onReply) {
+        await onReply(trimmed);
+      } else if (defaultReplyCol && record && recordRef) {
+        const [{ api, findTable, keyOf, render }, { recordKey }] = await Promise.all([
+          import('@mistriwork/kit/client/core.js'),
+          import('@mistriwork/kit/client/resourceRequests.js'),
+        ]);
+        const table = findTable(recordRef.table);
+        const colMeta = table?.columns.find((c) => c.name === defaultReplyCol);
+        const key = table ? (keyOf(table, record) as Record<string, unknown> | null) : null;
+        if (!table || !colMeta || colMeta.writable === false || !key) return;
+        const previous = record[defaultReplyCol];
+        const prevStr = typeof previous === 'string' ? previous : previous == null ? '' : String(previous);
+        const nextValue = prevStr ? `${prevStr}\n\n${trimmed}` : trimmed;
+        await api('/api/update', {
+          table: table.id,
+          key: recordKey(key),
+          values: { [defaultReplyCol]: nextValue },
+          expected: {
+            [defaultReplyCol]:
+              previous == null
+                ? null
+                : typeof previous === 'string' || typeof previous === 'number' || typeof previous === 'boolean'
+                  ? previous
+                  : String(previous),
+          },
+        });
+        onRecordUpdated?.((prev) => (prev ? { ...prev, [defaultReplyCol]: nextValue } : prev));
+        render();
+      }
+      setReplyDraft('');
+    } catch (error) {
+      setReplyError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setSending(false);
+    }
+  }, [replyDraft, canReply, onReply, defaultReplyCol, record, recordRef, onRecordUpdated, sending]);
+
+  // Keyboard triage shortcuts: R focuses quick-reply; J/K steps to next/previous inbox thread.
   useEffect(() => {
     if (!selected) return;
     return addHostListener(window, 'keydown', (event: KeyboardEvent) => {
@@ -83,6 +142,19 @@ export function InboxLayout({
         if (box instanceof HTMLElement) {
           event.preventDefault();
           box.focus();
+        }
+      } else if (key === 'j' || key === 'k') {
+        const host = shellQuery('.inbox-host');
+        if (!host) return;
+        const items = Array.from(host.querySelectorAll<HTMLElement>('.inbox-row, [data-inbox-row]'));
+        if (!items.length) return;
+        const activeIdx = items.findIndex((el) => el.getAttribute('aria-current') === 'true' || el.dataset.selected === 'true');
+        const nextIdx = key === 'j' ? Math.min(items.length - 1, activeIdx + 1) : Math.max(0, activeIdx <= 0 ? 0 : activeIdx - 1);
+        const targetRow = items[nextIdx];
+        if (targetRow && nextIdx !== activeIdx) {
+          event.preventDefault();
+          targetRow.click();
+          targetRow.focus();
         }
       }
     });
@@ -124,28 +196,45 @@ export function InboxLayout({
 
       <div className="inbox-thread-body">{detail}</div>
 
-      <section className="inbox-reply-card" aria-label={say('replyLabel')}>
-        <textarea
-          className="inbox-reply-input"
-          rows={3}
-          value={replyDraft}
-          onChange={(event) => setReplyDraft(event.target.value)}
-          placeholder={say('replyPlaceholder')}
-          aria-label={say('replyLabel')}
-        />
-        <div className="inbox-reply-foot">
-          {inbox.askAi && assistantAvailable && recordRef && (
-            <Button size="sm" variant="secondary" className="inbox-ask-ai" onClick={handleAskAi}>
-              <Icon name="sparkle" size={13} />
-              <span>{say('draftWithAi')}</span>
-            </Button>
+      {canReply && (
+        <section className="inbox-reply-card" aria-label={say('replyLabel')}>
+          <textarea
+            className="inbox-reply-input"
+            rows={3}
+            value={replyDraft}
+            disabled={sending}
+            onChange={(event) => {
+              setReplyDraft(event.target.value);
+              if (replyError) setReplyError(null);
+            }}
+            onKeyDown={(event) => {
+              if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+                event.preventDefault();
+                void handleSendReply();
+              }
+            }}
+            placeholder={say('replyPlaceholder')}
+            aria-label={say('replyLabel')}
+          />
+          {replyError && (
+            <p className="inbox-reply-error" role="alert">
+              {replyError}
+            </p>
           )}
-          <Button size="sm" variant="primary" disabled={!replyDraft.trim()} onClick={() => setReplyDraft('')}>
-            <Icon name="arrow-up" size={13} />
-            <span>{say('sendReply')}</span>
-          </Button>
-        </div>
-      </section>
+          <div className="inbox-reply-foot">
+            {inbox.askAi && assistantAvailable && recordRef && (
+              <Button size="sm" variant="secondary" className="inbox-ask-ai" onClick={handleAskAi}>
+                <Icon name="sparkle" size={13} />
+                <span>{say('draftWithAi')}</span>
+              </Button>
+            )}
+            <Button size="sm" variant="primary" disabled={sending || !replyDraft.trim()} onClick={() => void handleSendReply()}>
+              <Icon name="arrow-up" size={13} />
+              <span>{say('sendReply')}</span>
+            </Button>
+          </div>
+        </section>
+      )}
     </div>
   ) : (
     detail

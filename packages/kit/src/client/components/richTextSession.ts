@@ -1,8 +1,10 @@
 /** A single editor lifetime. The provider exchanges Yjs updates and relative selections.
  * An acknowledgement covers only changes sent at the start of that exchange. */
+import type { ComponentProps } from 'react';
 import * as Y from 'yjs';
 import { addHostListener } from '../shellHost.js';
 import { Awareness } from 'y-protocols/awareness';
+import type { RichTextEditor } from './RichTextEditor.js';
 
 export type DraftStatus = 'connecting' | 'saving' | 'synced' | 'offline' | 'denied' | 'rejected';
 export interface DraftParticipant {
@@ -35,7 +37,12 @@ export interface DraftSessionHandle {
   readonly close: () => void;
 }
 
-export interface CollaborativeRichTextProps {
+type EditorPassthroughProps = Pick<
+  ComponentProps<typeof RichTextEditor>,
+  'mentions' | 'pictures' | 'onProblem' | 'onKey' | 'onPopupChange'
+>;
+
+export interface CollaborativeRichTextProps extends EditorPassthroughProps {
   endpoint?: string;
   /** Optional host-owned collaborative session from `useDraftSession`. When provided, this component shares its Y.Doc and never closes it on unmount. */
   session?: DraftSessionHandle;
