@@ -136,8 +136,8 @@ const SURFACES: Record<string, { rules: string[]; why: string }> = {
     why: 'Better Auth’s routes, answered inside an App’s session part: as a tenant’s native auth holds them (the rule auth.ts `authHoldsOwnProof` names for both).',
   },
   'packages/mistri/src/server/http/server.ts': {
-    rules: ["{ writing: writes(req), origin: 'none', json: false }"],
-    why: 'An inbound endpoint (a defineInbound, or an integration’s webhooks lowered onto one) and an unsubscribe link prove themselves (a signature, a signed token) before the gate: the Host only, as the tenant server holds them.',
+    rules: ['{ writing: false }', "{ writing: writes(req), origin: 'none', json: false }"],
+    why: 'Anonymous GET/HEAD static public custom routes and warm L1 ISR HTML cache hits hold the Host before the gate; inbound endpoints and unsubscribe links prove themselves (a signature, a signed token) before the gate: the Host only, as the tenant server holds them.',
   },
   'packages/mistri/src/server/tenant/tenantHttp.ts': { rules: ['{ writing: changesSomething(req) }'], why: 'A tenant App’s data server.' },
   'packages/mistri/src/server/tenant/tenantAuthenticatedHttp.ts': {

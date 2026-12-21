@@ -139,7 +139,7 @@ export interface AppWebhookContext<Src = string, R extends string = string> {
   text(body: string, init?: ResponseInit | number): Response;
 }
 
-export type RouteReturn = Response | Record<string, unknown> | readonly unknown[] | void;
+export type RouteReturn = Response | string | Uint8Array | Record<string, unknown> | readonly unknown[] | void;
 
 export interface AppRoute {
   readonly kind: 'route' | 'webhook';

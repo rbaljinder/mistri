@@ -42,7 +42,7 @@ import { getTenantHostIntent } from './tenantHosts.js';
 import { matchAppRoute, type AppRouteMethod } from '../app/appRoutes.js';
 
 function isPublicWebhookRoute(appHosts: readonly AppHost[] | undefined, path: string, method: string | undefined): boolean {
-  if (!appHosts?.length || !method || path.startsWith('/api/')) return false;
+  if (!appHosts?.length || method !== 'POST' || path.startsWith('/api/')) return false;
   const [, rawId, ...rawRest] = path.split('/');
   if (!rawId || !rawRest.length) return false;
   let appId: string;
@@ -169,6 +169,8 @@ export async function gate(ctx: GateInput): Promise<GateResult | undefined> {
   const publicHost = Boolean(getTenantHostIntent(req));
   const hostingError = appHostingError(appHosts ?? []);
   const signedIn = appHosts?.find((h) => h.auth);
+  let webhookRoute: boolean | undefined;
+  const isWebhook = () => (webhookRoute ??= isPublicWebhookRoute(appHosts, path, req.method));
   const opened = await door(
     {
       req,
@@ -190,8 +192,8 @@ export async function gate(ctx: GateInput): Promise<GateResult | undefined> {
       arrive: () => {
         /* Its preflight is answered before anything else, and only for its origins. */
         if (embed && req.method === 'OPTIONS' && answerPreflight(req, res, path, embed.origins)) return { answered: true };
-        const webhookRoute = isPublicWebhookRoute(appHosts, path, req.method);
-        if ((publicHost || webhookRoute) && req.headers.cookie) {
+        const webhook = isWebhook();
+        if ((publicHost || webhook) && req.headers.cookie) {
           // Row-policy owners independently recheck native sessions from the same
           // request. Remove only native auth cookies before those checks; saved
           // form draft/resume cookies and other public state remain available.
@@ -200,13 +202,13 @@ export async function gate(ctx: GateInput): Promise<GateResult | undefined> {
             .filter((part) => !/^(?:__Secure-|__Host-)?mistri-[^=;]+\./.test(part.trim()))
             .join(';');
         }
-        if (webhookRoute) return { anonymous: true, skipOriginCheck: true };
+        if (webhook) return { anonymous: true, skipOriginCheck: true };
         return { anonymous: publicHost };
       },
       admit: (identity) =>
         appSession(ctx, identity, {
           embed,
-          publicHost: publicHost || isPublicWebhookRoute(appHosts, path, req.method),
+          publicHost: publicHost || isWebhook(),
           hostingError,
           signedIn,
         }),
