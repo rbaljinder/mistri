@@ -42,10 +42,12 @@ import * as mistriViewsCsvImport from '@mistriwork/mistri/views/csv-import';
 import * as engine from '@mistriwork/engine';
 import * as engineHost from '@mistriwork/engine/host';
 import * as kit from '@mistriwork/kit';
+import * as kitEditor from '@mistriwork/kit/editor.js';
 import * as kitVite from '@mistriwork/kit/vite';
 import * as ui from '@mistriwork/ui';
 import * as cloudflare from '@mistriwork/cloudflare';
 import * as cloudflareHostCertificates from '@mistriwork/cloudflare/host-certificates';
+import * as cloudflareWorkerStorage from '@mistriwork/cloudflare/worker-storage';
 import * as searchSqlite from '@mistriwork/search-sqlite';
 import * as searchPostgres from '@mistriwork/search-postgres';
 import * as searchTypesense from '@mistriwork/search-typesense';
@@ -115,10 +117,12 @@ export const entries = {
   '@mistriwork/engine': some<keyof typeof engine>(true),
   '@mistriwork/engine/host': some<keyof typeof engineHost>(true),
   '@mistriwork/kit': some<keyof typeof kit>(true),
+  '@mistriwork/kit/editor.js': some<keyof typeof kitEditor>(true),
   '@mistriwork/kit/vite': some<keyof typeof kitVite>(true),
   '@mistriwork/ui': some<keyof typeof ui>(true),
   '@mistriwork/cloudflare': some<keyof typeof cloudflare>(true),
   '@mistriwork/cloudflare/host-certificates': some<keyof typeof cloudflareHostCertificates>(true),
+  '@mistriwork/cloudflare/worker-storage': some<keyof typeof cloudflareWorkerStorage>(true),
   '@mistriwork/search-sqlite': some<keyof typeof searchSqlite>(true),
   '@mistriwork/search-postgres': some<keyof typeof searchPostgres>(true),
   '@mistriwork/search-typesense': some<keyof typeof searchTypesense>(true),
