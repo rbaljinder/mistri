@@ -134,8 +134,32 @@ function rowToComment(row: CommentStoreRow): RecordComment {
   };
 }
 
+export function encodeCommentCursor(createdAt: string, id: string): string {
+  return Buffer.from(JSON.stringify([createdAt, id]), 'utf8').toString('base64url');
+}
+
+function decodeCommentCursor(cursor: string | undefined): { readonly createdAt: string; readonly id: string } | undefined {
+  if (!cursor) return undefined;
+  try {
+    const parsed = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as unknown;
+    if (Array.isArray(parsed) && parsed.length === 2 && typeof parsed[0] === 'string' && typeof parsed[1] === 'string') {
+      return { createdAt: parsed[0], id: parsed[1] };
+    }
+  } catch {
+    /* invalid cursor */
+  }
+  return undefined;
+}
+
 export interface RecordCommentsStore {
-  list(params: { appId: string; tenantId?: string; resource: string; recordKey: string; limit?: number }): Promise<RecordComment[]>;
+  list(params: {
+    appId: string;
+    tenantId?: string;
+    resource: string;
+    recordKey: string;
+    limit?: number;
+    cursor?: string;
+  }): Promise<RecordComment[]>;
   get(params: { appId: string; tenantId?: string; id: string }): Promise<RecordComment | null>;
   create(params: {
     appId: string;
@@ -155,6 +179,8 @@ export interface RecordCommentsStore {
     resolved?: boolean;
   }): Promise<RecordComment>;
   remove(params: { appId: string; tenantId?: string; id: string; actor: RecordCommentActor }): Promise<RecordComment>;
+  /** Permanently hard-erase matching comments (for GDPR / compliance erasure). */
+  erase?(params: { appId: string; tenantId?: string; resource?: string; recordKey?: string; authorId?: string }): Promise<number>;
 }
 
 export interface RecordCommentsHooks {
@@ -183,7 +209,7 @@ export function ensureSqliteRecordCommentsSchema(db: DatabaseSync): void {
       deleted_at TEXT
     );
     CREATE INDEX IF NOT EXISTS "idx_${RECORD_COMMENTS_TABLE}_lookup"
-      ON "${RECORD_COMMENTS_TABLE}" (app_id, tenant_id, resource, record_key, created_at);
+      ON "${RECORD_COMMENTS_TABLE}" (app_id, tenant_id, resource, record_key, created_at, id);
   `);
 }
 
@@ -209,7 +235,7 @@ export async function ensurePostgresRecordCommentsSchema(pg: PgQuery): Promise<v
     )
   `);
   await pg.query(
-    `CREATE INDEX IF NOT EXISTS "idx_${RECORD_COMMENTS_TABLE}_lookup" ON ${table} (app_id, tenant_id, resource, record_key, created_at)`,
+    `CREATE INDEX IF NOT EXISTS "idx_${RECORD_COMMENTS_TABLE}_lookup" ON ${table} (app_id, tenant_id, resource, record_key, created_at, id)`,
   );
 }
 
@@ -231,16 +257,27 @@ export function createSqliteRecordCommentsStore(db: DatabaseSync, hooks: RecordC
   };
 
   return {
-    async list({ appId, tenantId = '', resource, recordKey, limit = 100 }) {
+    async list({ appId, tenantId = '', resource, recordKey, limit = 100, cursor }) {
       const cap = Math.max(1, Math.min(MAX_PAGE_LIMIT, Math.floor(limit)));
-      const rows = db
-        .prepare(
-          `SELECT * FROM ${table}
-            WHERE app_id = ? AND tenant_id = ? AND resource = ? AND record_key = ?
-            ORDER BY created_at ASC, id ASC
-            LIMIT ?`,
-        )
-        .all(appId, tenantId, resource, recordKey, cap) as unknown as CommentStoreRow[];
+      const after = decodeCommentCursor(cursor);
+      const rows = after
+        ? (db
+            .prepare(
+              `SELECT * FROM ${table}
+                WHERE app_id = ? AND tenant_id = ? AND resource = ? AND record_key = ?
+                  AND (created_at > ? OR (created_at = ? AND id > ?))
+                ORDER BY created_at ASC, id ASC
+                LIMIT ?`,
+            )
+            .all(appId, tenantId, resource, recordKey, after.createdAt, after.createdAt, after.id, cap) as unknown as CommentStoreRow[])
+        : (db
+            .prepare(
+              `SELECT * FROM ${table}
+                WHERE app_id = ? AND tenant_id = ? AND resource = ? AND record_key = ?
+                ORDER BY created_at ASC, id ASC
+                LIMIT ?`,
+            )
+            .all(appId, tenantId, resource, recordKey, cap) as unknown as CommentStoreRow[]);
       return rows.map(rowToComment);
     },
 
@@ -301,8 +338,9 @@ export function createSqliteRecordCommentsStore(db: DatabaseSync, hooks: RecordC
         throw new Refusal('Only top-level comment threads can be resolved or reopened.');
       }
       const ts = nowIso();
+      const prevMentions = new Set(rowToComment(existing).mentions);
       const nextBody = body !== undefined ? validateBody(body) : existing.body;
-      const nextMentions = body !== undefined ? extractMentions(nextBody) : rowToComment(existing).mentions;
+      const nextMentions = body !== undefined ? extractMentions(nextBody) : [...prevMentions];
       const nextResolved = resolved === undefined ? existing.resolved_at : resolved ? ts : null;
       db.prepare(
         `UPDATE ${table} SET body = ?, mentions_json = ?, resolved_at = ?, updated_at = ? WHERE id = ? AND app_id = ? AND tenant_id = ?`,
@@ -315,6 +353,11 @@ export function createSqliteRecordCommentsStore(db: DatabaseSync, hooks: RecordC
         updated_at: ts,
       });
       await emit(resolved !== undefined && body === undefined ? 'comment.resolved' : 'comment.updated', updated);
+      if (body !== undefined) {
+        for (const mention of nextMentions) {
+          if (!prevMentions.has(mention)) await hooks.onMention?.({ mention, comment: updated });
+        }
+      }
       return updated;
     },
 
@@ -340,6 +383,215 @@ export function createSqliteRecordCommentsStore(db: DatabaseSync, hooks: RecordC
       await emit('comment.deleted', removed);
       return removed;
     },
+
+    async erase({ appId, tenantId, resource, recordKey, authorId }) {
+      const where: string[] = ['app_id = ?'];
+      const params: unknown[] = [appId];
+      if (tenantId !== undefined) {
+        where.push('tenant_id = ?');
+        params.push(tenantId);
+      }
+      if (resource !== undefined) {
+        where.push('resource = ?');
+        params.push(resource);
+      }
+      if (recordKey !== undefined) {
+        where.push('record_key = ?');
+        params.push(recordKey);
+      }
+      if (authorId !== undefined) {
+        where.push('author_id = ?');
+        params.push(authorId);
+      }
+      const res = db.prepare(`DELETE FROM ${table} WHERE ${where.join(' AND ')}`).run(...(params as (string | number | null)[]));
+      return Number(res.changes ?? 0);
+    },
+  };
+}
+
+/** Create a PostgreSQL-backed real-time record comments store with lazy schema setup, cursor pagination, and `@mention` hooks. */
+export function createPostgresRecordCommentsStore(pg: PgQuery, hooks: RecordCommentsHooks = {}): RecordCommentsStore {
+  const table = runtimeTable('postgres', RECORD_COMMENTS_TABLE);
+  const nowIso = () => hooks.now?.() ?? new Date().toISOString();
+  let ready: Promise<void> | undefined;
+
+  const ensureReady = (): Promise<void> => {
+    if (!ready) {
+      ready = ensurePostgresRecordCommentsSchema(pg).catch((err) => {
+        ready = undefined;
+        throw err;
+      });
+    }
+    return ready;
+  };
+
+  const emit = async (kind: RecordCommentEventKind, comment: RecordComment) => {
+    await hooks.onEvent?.({
+      kind,
+      appId: comment.appId,
+      tenantId: comment.tenantId,
+      resource: comment.resource,
+      recordKey: comment.recordKey,
+      comment,
+    });
+  };
+
+  return {
+    async list({ appId, tenantId = '', resource, recordKey, limit = 100, cursor }) {
+      await ensureReady();
+      const cap = Math.max(1, Math.min(MAX_PAGE_LIMIT, Math.floor(limit)));
+      const after = decodeCommentCursor(cursor);
+      const res = after
+        ? await pg.query(
+            `SELECT * FROM ${table}
+              WHERE app_id = $1 AND tenant_id = $2 AND resource = $3 AND record_key = $4
+                AND (created_at > $5 OR (created_at = $5 AND id > $6))
+              ORDER BY created_at ASC, id ASC
+              LIMIT $7`,
+            [appId, tenantId, resource, recordKey, after.createdAt, after.id, cap],
+          )
+        : await pg.query(
+            `SELECT * FROM ${table}
+              WHERE app_id = $1 AND tenant_id = $2 AND resource = $3 AND record_key = $4
+              ORDER BY created_at ASC, id ASC
+              LIMIT $5`,
+            [appId, tenantId, resource, recordKey, cap],
+          );
+      return (res.rows as unknown as CommentStoreRow[]).map(rowToComment);
+    },
+
+    async get({ appId, tenantId = '', id }) {
+      await ensureReady();
+      const res = await pg.query(`SELECT * FROM ${table} WHERE id = $1 AND app_id = $2 AND tenant_id = $3`, [id, appId, tenantId]);
+      const row = res.rows[0] as unknown as CommentStoreRow | undefined;
+      return row ? rowToComment(row) : null;
+    },
+
+    async create({ appId, tenantId = '', resource, recordKey, parentId = null, author, body }) {
+      await ensureReady();
+      const cleanBody = validateBody(body);
+      if (parentId !== null) {
+        const parentRes = await pg.query(
+          `SELECT * FROM ${table} WHERE id = $1 AND app_id = $2 AND tenant_id = $3 AND resource = $4 AND record_key = $5`,
+          [parentId, appId, tenantId, resource, recordKey],
+        );
+        const parent = parentRes.rows[0] as unknown as CommentStoreRow | undefined;
+        if (!parent) throw new Refusal('Parent comment was not found on this record.');
+        if (parent.parent_id !== null) throw new Refusal('Replies can only target a top-level comment thread.');
+      }
+      const id = randomUUID();
+      const ts = nowIso();
+      const mentions = extractMentions(cleanBody);
+      await pg.query(
+        `INSERT INTO ${table}
+          (id, app_id, tenant_id, resource, record_key, parent_id, author_id, author_name, body, mentions_json, resolved_at, created_at, updated_at, deleted_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NULL, $11, $12, NULL)`,
+        [id, appId, tenantId, resource, recordKey, parentId, author.id, author.name, cleanBody, JSON.stringify(mentions), ts, ts],
+      );
+      const comment: RecordComment = {
+        id,
+        appId,
+        tenantId,
+        resource,
+        recordKey,
+        parentId,
+        authorId: author.id,
+        authorName: author.name,
+        body: cleanBody,
+        mentions,
+        resolvedAt: null,
+        createdAt: ts,
+        updatedAt: ts,
+        deletedAt: null,
+      };
+      await emit('comment.created', comment);
+      for (const mention of mentions) await hooks.onMention?.({ mention, comment });
+      return comment;
+    },
+
+    async update({ appId, tenantId = '', id, actor, body, resolved }) {
+      await ensureReady();
+      const existingRes = await pg.query(`SELECT * FROM ${table} WHERE id = $1 AND app_id = $2 AND tenant_id = $3`, [id, appId, tenantId]);
+      const existing = existingRes.rows[0] as unknown as CommentStoreRow | undefined;
+      if (!existing || existing.deleted_at) throw new Refusal('Comment was not found.');
+      if (body !== undefined && existing.author_id !== actor.id && !actor.isAdmin) {
+        throw new Refusal('Only the comment author or an administrator may edit this comment.');
+      }
+      if (resolved !== undefined && existing.parent_id !== null) {
+        throw new Refusal('Only top-level comment threads can be resolved or reopened.');
+      }
+      const ts = nowIso();
+      const prevMentions = new Set(rowToComment(existing).mentions);
+      const nextBody = body !== undefined ? validateBody(body) : existing.body;
+      const nextMentions = body !== undefined ? extractMentions(nextBody) : [...prevMentions];
+      const nextResolved = resolved === undefined ? existing.resolved_at : resolved ? ts : null;
+      await pg.query(
+        `UPDATE ${table} SET body = $1, mentions_json = $2, resolved_at = $3, updated_at = $4 WHERE id = $5 AND app_id = $6 AND tenant_id = $7`,
+        [nextBody, JSON.stringify(nextMentions), nextResolved, ts, id, appId, tenantId],
+      );
+      const updated = rowToComment({
+        ...existing,
+        body: nextBody,
+        mentions_json: JSON.stringify(nextMentions),
+        resolved_at: nextResolved,
+        updated_at: ts,
+      });
+      await emit(resolved !== undefined && body === undefined ? 'comment.resolved' : 'comment.updated', updated);
+      if (body !== undefined) {
+        for (const mention of nextMentions) {
+          if (!prevMentions.has(mention)) await hooks.onMention?.({ mention, comment: updated });
+        }
+      }
+      return updated;
+    },
+
+    async remove({ appId, tenantId = '', id, actor }) {
+      await ensureReady();
+      const existingRes = await pg.query(`SELECT * FROM ${table} WHERE id = $1 AND app_id = $2 AND tenant_id = $3`, [id, appId, tenantId]);
+      const existing = existingRes.rows[0] as unknown as CommentStoreRow | undefined;
+      if (!existing || existing.deleted_at) throw new Refusal('Comment was not found.');
+      if (existing.author_id !== actor.id && !actor.isAdmin) {
+        throw new Refusal('Only the comment author or an administrator may delete this comment.');
+      }
+      const ts = nowIso();
+      await pg.query(
+        `UPDATE ${table} SET body = '', mentions_json = '[]', deleted_at = $1, updated_at = $2 WHERE id = $3 AND app_id = $4 AND tenant_id = $5`,
+        [ts, ts, id, appId, tenantId],
+      );
+      const removed = rowToComment({
+        ...existing,
+        body: '',
+        mentions_json: '[]',
+        deleted_at: ts,
+        updated_at: ts,
+      });
+      await emit('comment.deleted', removed);
+      return removed;
+    },
+
+    async erase({ appId, tenantId, resource, recordKey, authorId }) {
+      await ensureReady();
+      const where: string[] = ['app_id = $1'];
+      const params: unknown[] = [appId];
+      if (tenantId !== undefined) {
+        params.push(tenantId);
+        where.push(`tenant_id = $${params.length}`);
+      }
+      if (resource !== undefined) {
+        params.push(resource);
+        where.push(`resource = $${params.length}`);
+      }
+      if (recordKey !== undefined) {
+        params.push(recordKey);
+        where.push(`record_key = $${params.length}`);
+      }
+      if (authorId !== undefined) {
+        params.push(authorId);
+        where.push(`author_id = $${params.length}`);
+      }
+      const res = await pg.query(`DELETE FROM ${table} WHERE ${where.join(' AND ')}`, params);
+      return Number(res.rowCount ?? 0);
+    },
   };
 }
 
@@ -354,6 +606,8 @@ export async function dispatchRecordCommentsHttp(request: {
   readonly tenantId?: string;
   readonly resource?: string;
   readonly recordKey?: string;
+  readonly cursor?: string;
+  readonly limit?: number;
   readonly body?: Record<string, unknown>;
   readonly actor: RecordCommentActor;
   readonly store: RecordCommentsStore;
@@ -369,8 +623,20 @@ export async function dispatchRecordCommentsHttp(request: {
       if (!(await canReadRecord(request.resource, request.recordKey))) {
         return { status: 403, body: { error: 'You cannot read comments for this record.' } };
       }
-      const comments = await store.list({ appId, tenantId, resource: request.resource, recordKey: request.recordKey });
-      return { status: 200, body: { comments } };
+      const pageSize = Math.max(1, Math.min(MAX_PAGE_LIMIT - 1, Math.floor(request.limit ?? 100)));
+      const rows = await store.list({
+        appId,
+        tenantId,
+        resource: request.resource,
+        recordKey: request.recordKey,
+        limit: pageSize + 1,
+        ...(request.cursor ? { cursor: request.cursor } : {}),
+      });
+      const hasMore = rows.length > pageSize;
+      const comments = hasMore ? rows.slice(0, pageSize) : rows;
+      const last = comments[comments.length - 1];
+      const nextCursor = hasMore && last ? encodeCommentCursor(last.createdAt, last.id) : undefined;
+      return { status: 200, body: { comments, ...(nextCursor ? { nextCursor } : {}) } };
     }
 
     if (method === 'POST') {

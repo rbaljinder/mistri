@@ -106,10 +106,14 @@ const atom = (token: string): string => `"${token.replace(/"/g, '""')}"`;
  * whole phrase beside each word, so a phrase hit and a word hit are both
  * asked and bm25 orders them. Empty when the phrase holds no token.
  */
-const matchOf = (phrase: string, fields: readonly string[]): string | undefined => {
+const matchOf = (phrase: string, fields: readonly string[], prefix = false): string | undefined => {
   const tokens = tokensOf(phrase);
   if (!tokens.length) return undefined;
-  const atoms = [...(tokens.length > 1 ? [tokens.map(atom).join(' ')] : []), ...tokens.map(atom)];
+  const atoms = [
+    ...(tokens.length > 1 ? [tokens.map(atom).join(' ')] : []),
+    ...tokens.map(atom),
+    ...(prefix ? tokens.filter((t) => t.length >= 2).map((t) => `${atom(t)}*`) : []),
+  ];
   const parts: string[] = [];
   for (const field of fields) for (const phraseAtom of atoms) parts.push(`{${field}} : ${phraseAtom}`);
   return parts.join(' OR ');
@@ -378,12 +382,19 @@ export class SqliteFtsIndex implements SearchIndex {
   }
 
   /** The keys of the best matches for `phrase` across `fields`, best first, at most `limit`; a collection never indexed matches nothing, and neither does a name the index cannot hold. */
-  async search(collection: string, phrase: string, fields: readonly string[], limit: number, scope?: SearchScope): Promise<string[]> {
+  async search(
+    collection: string,
+    phrase: string,
+    fields: readonly string[],
+    limit: number,
+    scope?: SearchScope,
+    options?: { readonly offset?: number; readonly prefix?: boolean },
+  ): Promise<string[]> {
     if (this.hybrid && (this.hybrid.mode === 'hybrid' || this.hybrid.mode === 'vector') && this.hybrid.embedder) {
-      const page = await this.searchHybrid(collection, phrase, fields, limit, scope, this.hybrid);
+      const page = await this.searchHybrid(collection, phrase, fields, limit, scope, { ...this.hybrid, ...options });
       return page.hits.map((hit) => hit.id);
     }
-    return this.searchLexical(collection, phrase, fields, limit, scope);
+    return this.searchLexical(collection, phrase, fields, limit, scope, options);
   }
 
   private async searchLexical(
@@ -392,6 +403,7 @@ export class SqliteFtsIndex implements SearchIndex {
     fields: readonly string[],
     limit: number,
     scope?: SearchScope,
+    options?: { readonly offset?: number; readonly prefix?: boolean },
   ): Promise<string[]> {
     if (limit <= 0 || !isIdentifier(collection)) return [];
     const table = collection;
@@ -399,7 +411,7 @@ export class SqliteFtsIndex implements SearchIndex {
     if (!held) return [];
     const asked = fields.filter((field) => isIdentifier(field) && held.includes(field));
     if (!asked.length) return [];
-    const match = matchOf(phrase, asked);
+    const match = matchOf(phrase, asked, options?.prefix === true);
     if (!match) return [];
     const params: SQLInputValue[] = [match];
     let scopeField = '';
@@ -409,7 +421,8 @@ export class SqliteFtsIndex implements SearchIndex {
       scopeField = scope.field;
       params.push(scope.value);
     }
-    params.push(Math.floor(limit));
+    const offset = Math.max(0, Math.floor(options?.offset ?? 0));
+    params.push(Math.floor(limit), offset);
     const cacheKey = `${table}\0${asked.join(',')}\0${scopeField}`;
     let stmt = this.searchStmts.get(cacheKey);
     if (!stmt) {
@@ -426,7 +439,9 @@ export class SqliteFtsIndex implements SearchIndex {
         '0.0',
       ];
       const where = scopeField ? `"${table}" MATCH ? AND "${scopeField}" = ?` : `"${table}" MATCH ?`;
-      stmt = this.db.prepare(`SELECT id FROM "${table}" WHERE ${where} ORDER BY bm25("${table}", ${weights.join(', ')}), id LIMIT ?`);
+      stmt = this.db.prepare(
+        `SELECT id FROM "${table}" WHERE ${where} ORDER BY bm25("${table}", ${weights.join(', ')}), id LIMIT ? OFFSET ?`,
+      );
       if (this.searchStmts.size >= 128) this.searchStmts.delete(this.searchStmts.keys().next().value!);
       this.searchStmts.set(cacheKey, stmt);
     }
@@ -444,6 +459,7 @@ export class SqliteFtsIndex implements SearchIndex {
     fields: readonly string[],
     limit: number,
     scope?: SearchScope,
+    options?: { readonly offset?: number; readonly prefix?: boolean },
   ): Promise<{
     readonly hits: readonly { readonly id: string; readonly score: number; readonly snippet?: string }[];
     readonly total: number;
@@ -454,7 +470,7 @@ export class SqliteFtsIndex implements SearchIndex {
     if (!held) return { hits: [], total: 0 };
     const asked = fields.filter((field) => isIdentifier(field) && held.includes(field));
     if (!asked.length) return { hits: [], total: 0 };
-    const match = matchOf(phrase, asked);
+    const match = matchOf(phrase, asked, options?.prefix === true);
     if (!match) return { hits: [], total: 0 };
     const baseParams: SQLInputValue[] = [match];
     let scopeField = '';
@@ -476,6 +492,7 @@ export class SqliteFtsIndex implements SearchIndex {
     const snippetSelects = asked
       .map((field, idx) => `snippet("${table}", ${held.indexOf(field) + 1}, '<mark>', '</mark>', '…', 12) AS "snippet_${idx}"`)
       .join(', ');
+    const offset = Math.max(0, Math.floor(options?.offset ?? 0));
     try {
       const countRow = this.db.prepare(`SELECT COUNT(*) AS total FROM "${table}" WHERE ${where}`).get(...baseParams) as
         | { total: number }
@@ -483,9 +500,9 @@ export class SqliteFtsIndex implements SearchIndex {
       const rows = this.db
         .prepare(
           `SELECT id, -bm25("${table}", ${weights.join(', ')}) AS score, ${snippetSelects} ` +
-            `FROM "${table}" WHERE ${where} ORDER BY bm25("${table}", ${weights.join(', ')}), id LIMIT ?`,
+            `FROM "${table}" WHERE ${where} ORDER BY bm25("${table}", ${weights.join(', ')}), id LIMIT ? OFFSET ?`,
         )
-        .all(...baseParams, Math.floor(limit)) as Array<Record<string, unknown>>;
+        .all(...baseParams, Math.floor(limit), offset) as Array<Record<string, unknown>>;
       return {
         total: Number(countRow?.total ?? 0),
         hits: rows.map((row) => {
@@ -520,19 +537,21 @@ export class SqliteFtsIndex implements SearchIndex {
     fields: readonly string[],
     limit: number,
     scope?: SearchScope,
-    options?: HybridSearchOptions,
+    options?: HybridSearchOptions & { readonly offset?: number; readonly prefix?: boolean },
   ): Promise<SearchResultPage> {
     if (limit <= 0 || !isIdentifier(collection)) return { hits: [], total: 0 };
     const effective = { ...this.hybrid, ...options };
     const mode = effective.mode ?? 'hybrid';
-    const candidateLimit = Math.max(Math.floor(limit) * 3, 20);
+    const offset = Math.max(0, Math.floor(options?.offset ?? 0));
+    const windowSize = Math.floor(limit) + offset;
+    const candidateLimit = Math.max(windowSize * 3, 20);
     const lexicalPage =
       mode === 'vector'
         ? { hits: [] as readonly SearchHit[], total: 0 }
-        : await this.searchRanked(collection, phrase, fields, candidateLimit, scope);
+        : await this.searchRanked(collection, phrase, fields, candidateLimit, scope, { prefix: options?.prefix });
 
     if (mode === 'lexical') {
-      return { hits: lexicalPage.hits.slice(0, Math.floor(limit)), total: lexicalPage.total };
+      return { hits: lexicalPage.hits.slice(offset, windowSize), total: lexicalPage.total };
     }
 
     let queryVector = effective.queryVector;
@@ -545,37 +564,55 @@ export class SqliteFtsIndex implements SearchIndex {
       : [];
 
     if (mode === 'vector') {
-      return { hits: vectorHits.slice(0, Math.floor(limit)), total: vectorHits.length };
+      return { hits: vectorHits.slice(offset, windowSize), total: vectorHits.length };
     }
 
     const fused = fuseReciprocalRank(lexicalPage.hits, vectorHits, {
       lexicalWeight: effective.lexicalWeight,
       vectorWeight: effective.vectorWeight,
       rrfK: effective.rrfK,
-      limit,
+      limit: windowSize,
     });
     const uniqueTotal = new Set([...lexicalPage.hits.map((h) => h.id), ...vectorHits.map((h) => h.id)]).size;
-    return { hits: fused, total: Math.max(uniqueTotal, lexicalPage.total) };
+    return { hits: fused.slice(offset, windowSize), total: Math.max(uniqueTotal, lexicalPage.total) };
   }
 
   private searchVectors(table: string, queryVector: readonly number[], limit: number, scope?: SearchScope, minSimilarity = 0): SearchHit[] {
-    if (!this.hasVectorTable(table)) return [];
+    const k = Math.max(0, Math.floor(limit));
+    if (k === 0 || !this.hasVectorTable(table)) return [];
     const tenant = scope?.field === TENANT_FIELD ? scope.value : undefined;
-    const rows = (
+    const stmt =
       tenant !== undefined
-        ? this.db.prepare(`SELECT id, dims, vec FROM "${table}__vec" WHERE tenant = ?`).all(tenant)
-        : this.db.prepare(`SELECT id, dims, vec FROM "${table}__vec"`).all()
-    ) as Array<{ id: string; dims: number; vec: Uint8Array }>;
+        ? this.db.prepare(`SELECT id, vec FROM "${table}__vec" WHERE tenant = ? AND dims = ?`)
+        : this.db.prepare(`SELECT id, vec FROM "${table}__vec" WHERE dims = ?`);
+    const iter = (tenant !== undefined ? stmt.iterate(tenant, queryVector.length) : stmt.iterate(queryVector.length)) as Iterable<{
+      id: string;
+      vec: Uint8Array;
+    }>;
 
-    const scored: SearchHit[] = [];
-    for (const row of rows) {
-      if (row.dims !== queryVector.length || !(row.vec instanceof Uint8Array)) continue;
+    // Stream rows one at a time and keep only a bounded top-K list in O(k) memory.
+    const top: SearchHit[] = [];
+    const compare = (a: SearchHit, b: SearchHit) => b.score - a.score || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+    for (const row of iter) {
+      if (!(row.vec instanceof Uint8Array)) continue;
       const vec = decodeFloat32Vector(row.vec);
       const sim = cosineSimilarity(queryVector, vec);
-      if (sim > minSimilarity) scored.push({ id: String(row.id), score: Number(sim.toFixed(8)) });
+      if (sim <= minSimilarity) continue;
+      const hit: SearchHit = { id: String(row.id), score: Number(sim.toFixed(8)) };
+      if (top.length < k) {
+        top.push(hit);
+        if (top.length === k) top.sort(compare);
+      } else if (compare(hit, top[k - 1]!) < 0) {
+        top[k - 1] = hit;
+        for (let i = k - 1; i > 0 && compare(top[i]!, top[i - 1]!) < 0; i -= 1) {
+          const tmp = top[i - 1]!;
+          top[i - 1] = top[i]!;
+          top[i] = tmp;
+        }
+      }
     }
-    scored.sort((a, b) => b.score - a.score || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    return scored.slice(0, Math.max(0, Math.floor(limit)));
+    if (top.length < k) top.sort(compare);
+    return top;
   }
 
   /** Prune indexed documents whose key (`id` or `${tenant}\0${id}`) is absent from `keepKeys`. */

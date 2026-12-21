@@ -156,7 +156,7 @@ function isWebhookPath(routes: readonly LoadedAppRoute[] | undefined, inAppPath:
   return matched?.route.route.kind === 'webhook';
 }
 
-function resolveWebhookServiceRole(app: AppDef, route: AppRoute): string | undefined {
+export function resolveWebhookServiceRole(app: AppDef, route: AppRoute): string | undefined {
   const roles = app.auth?.roles ?? {};
   if (route.role !== undefined) {
     const grant = Object.hasOwn(roles, route.role) ? roles[route.role] : undefined;
@@ -195,7 +195,7 @@ export function readOnlyTable(handle: ReadTable<UntypedRow>): ReadTable<UntypedR
   });
 }
 
-function flatHeaders(req: IncomingMessage): Record<string, string> {
+export function flatHeaders(req: IncomingMessage): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(req.headers)) {
     if (v === undefined) continue;
@@ -204,7 +204,7 @@ function flatHeaders(req: IncomingMessage): Record<string, string> {
   return out;
 }
 
-function applySafeHeaders(res: ServerResponse, headers: Readonly<Record<string, string>> | undefined): void {
+export function applySafeHeaders(res: ServerResponse, headers: Readonly<Record<string, string>> | undefined): void {
   if (!headers) return;
   for (const [key, value] of Object.entries(headers)) {
     if (!isValidHttpHeader(key, value)) continue;
@@ -218,7 +218,7 @@ function applySafeHeaders(res: ServerResponse, headers: Readonly<Record<string, 
   }
 }
 
-function readRawBody(req: IncomingMessage, signal: AbortSignal): Promise<Buffer | undefined> {
+export function readRawBody(req: IncomingMessage, signal: AbortSignal): Promise<Buffer | undefined> {
   if (SAFE_METHOD.has((req.method ?? 'GET').toUpperCase())) return Promise.resolve(undefined);
   const declared = Number(req.headers['content-length']);
   if (Number.isFinite(declared) && declared > MAX_ROUTE_BODY_BYTES) {
@@ -641,7 +641,7 @@ async function openRouteDb(
   return Object.freeze(Object.fromEntries(Object.entries(handles).map(([name, handle]) => [name, readOnlyTable(handle)])));
 }
 
-async function verifyWebhookRequest(
+export async function verifyWebhookRequest(
   verify: WebhookVerify,
   req: Request,
   rawBytes: Uint8Array,
@@ -670,7 +670,7 @@ async function verifyWebhookRequest(
 }
 
 /** Run a sequence of `AppMiddleware` handlers, returning short-circuit status or collected safe headers. */
-async function runMiddlewareChain(
+export async function runMiddlewareChain(
   ctx: RequestContext,
   rawId: string,
   inAppPath: string,
@@ -794,7 +794,7 @@ export async function customRouteDispatch(ctx: RequestContext): Promise<boolean>
   if (!rawId || !rawRest.length) return false;
   const appId = decodeSegment(rawId);
   const host = (ctx.appHosts ?? []).find((h) => h.app.app.id === appId);
-  if (!host?.app.routes?.length || isTenantApp(host.app.app) || isRowPolicyApp(host.app.app)) return false;
+  if (!host?.app.routes?.length || isTenantApp(host.app.app)) return false;
   const segments = rawRest.filter(Boolean).map(decodeSegment);
   const matched = matchAppRoute(host.app.routes, segments);
   if (!matched) return false;
@@ -890,171 +890,189 @@ export async function customRouteDispatch(ctx: RequestContext): Promise<boolean>
       }
     }
 
-    const db =
-      route.reads.length === 0
-        ? EMPTY_DB
-        : await openRouteDb(ctx, host, appId, route, () => open && !ensureAbort().signal.aborted, dbReleases);
     const helpers = createResponseHelpers(ctx.mount, rawId);
-
     const authRuntime = host.auth ?? ctx.signedIn?.auth;
     const userToken = async (provider?: string): Promise<string | undefined> => {
       if (ctx.identity.id === undefined || !authRuntime?.userAccessToken) return undefined;
       return authRuntime.userAccessToken(String(ctx.identity.id), provider !== undefined ? { provider } : undefined);
     };
 
-    const run = async (
-      commandName: string,
-      input?: Record<string, unknown>,
-      options?: {
-        readonly key?: Readonly<Record<string, string | number>>;
-        readonly expectedVersion?: number;
-        readonly idempotencyKey?: string;
-      },
-    ) => {
-      const ctrl = ensureAbort();
-      if (!open || ctrl.signal.aborted) {
-        throw Object.assign(new Error('Custom route timed out.'), { status: 504 });
-      }
-      if (!route.commands.includes(commandName)) {
-        throw Object.assign(new Error(`Command "${commandName}" is not declared in this route's commands list.`), { status: 403 });
-      }
-      const registry = host.app.commands?.registry ?? (ctx.commands?.appId === appId ? ctx.commands.registry : undefined);
-      if (!registry) {
-        throw Object.assign(new Error('App has no command registry loaded.'), { status: 500 });
-      }
-      const commandDef = Object.hasOwn(registry, commandName) ? registry[commandName] : undefined;
-      if (!commandDef) {
-        throw Object.assign(new Error(`Unknown command "${commandName}".`), { status: 404 });
-      }
-      let cmdActor: BusinessCommandActor;
-      if (route.kind === 'webhook') {
-        const serviceRole = resolveWebhookServiceRole(host.app.app, route);
-        if (serviceRole) {
-          const slug =
-            matched.route.pattern
-              .replace(/[^a-z0-9_-]+/gi, '-')
-              .replace(/^-+|-+$/g, '')
-              .toLowerCase()
-              .slice(0, 54) || 'route';
-          cmdActor = { id: `service:webhook-${slug}`, appId, roles: [serviceRole], kind: 'service' };
-        } else if (commandDef.public) {
-          cmdActor = { id: `webhook:${matched.route.pattern}`, appId, roles: [], kind: 'public' };
-        } else {
-          throw Object.assign(new Error(`Webhook command "${commandName}" requires a service role (service: true) or a public command.`), {
-            status: 403,
-          });
+    let result: RouteReturn;
+    if (isRowPolicyApp(host.app.app)) {
+      const { executeRowPolicyCustomRoute } = await import('./rowPolicyCustomRoute.js');
+      result = await executeRowPolicyCustomRoute({
+        ctx,
+        host,
+        appId,
+        matched,
+        actor,
+        rawBodyBuf,
+        getWebReq,
+        ensureAbort,
+        isOpen: () => open,
+        helpers,
+        userToken,
+      });
+    } else {
+      const db =
+        route.reads.length === 0
+          ? EMPTY_DB
+          : await openRouteDb(ctx, host, appId, route, () => open && !ensureAbort().signal.aborted, dbReleases);
+
+      const run = async (
+        commandName: string,
+        input?: Record<string, unknown>,
+        options?: {
+          readonly key?: Readonly<Record<string, string | number>>;
+          readonly expectedVersion?: number;
+          readonly idempotencyKey?: string;
+        },
+      ) => {
+        const ctrl = ensureAbort();
+        if (!open || ctrl.signal.aborted) {
+          throw Object.assign(new Error('Custom route timed out.'), { status: 504 });
         }
-      } else if (ctx.identity.id !== undefined) {
-        cmdActor = sessionCommandActor(ctx.identity, String(ctx.identity.id), appId);
-      } else if (commandDef.public) {
-        cmdActor = { id: publicActorId(matched.route.pattern), appId, roles: [], kind: 'public' };
-      } else {
-        throw Object.assign(new Error('Sign in required to run this command.'), { status: 401 });
-      }
-      const connection = appEntrypoint(host, ctx.registry);
-      if (!connection) {
-        throw Object.assign(new Error('App has no database connection available.'), { status: 500 });
-      }
-      const releases: Array<() => void> = [];
-      try {
-        const resources = await loadAppRuntimeResources(ctx.registry, host.app.app, connection, (owner) =>
-          releases.push(ctx.registry.lease(owner)),
-        );
-        const { binding } = bindHttpBusinessCommands(
-          host.app.app,
-          registry,
-          resources,
-          (owner) => ctx.registry.configOf(owner)?.writable === true,
-          ctx.commands?.appId === appId ? ctx.commands.events : undefined,
-        );
-        const envelope = {
-          command: commandName,
-          commandVersion: commandDef.version,
-          key: options?.key ?? {},
-          expectedVersion: options?.expectedVersion ?? 0,
-          input: input ?? {},
-          idempotencyKey: options?.idempotencyKey ?? randomUUID(),
-        };
-        const out = await hearingWrites(async (heard) => {
-          const answer = await executeBusinessCommand(binding, cmdActor, envelope, {
-            signal: ctrl.signal,
-            ...(route.kind === 'route' && ctx.identity.id !== undefined ? { userToken } : {}),
+        if (!route.commands.includes(commandName)) {
+          throw Object.assign(new Error(`Command "${commandName}" is not declared in this route's commands list.`), { status: 403 });
+        }
+        const registry = host.app.commands?.registry ?? (ctx.commands?.appId === appId ? ctx.commands.registry : undefined);
+        if (!registry) {
+          throw Object.assign(new Error('App has no command registry loaded.'), { status: 500 });
+        }
+        const commandDef = Object.hasOwn(registry, commandName) ? registry[commandName] : undefined;
+        if (!commandDef) {
+          throw Object.assign(new Error(`Unknown command "${commandName}".`), { status: 404 });
+        }
+        let cmdActor: BusinessCommandActor;
+        if (route.kind === 'webhook') {
+          const serviceRole = resolveWebhookServiceRole(host.app.app, route);
+          if (serviceRole) {
+            const slug =
+              matched.route.pattern
+                .replace(/[^a-z0-9_-]+/gi, '-')
+                .replace(/^-+|-+$/g, '')
+                .toLowerCase()
+                .slice(0, 54) || 'route';
+            cmdActor = { id: `service:webhook-${slug}`, appId, roles: [serviceRole], kind: 'service' };
+          } else if (commandDef.public) {
+            cmdActor = { id: `webhook:${matched.route.pattern}`, appId, roles: [], kind: 'public' };
+          } else {
+            throw Object.assign(
+              new Error(`Webhook command "${commandName}" requires a service role (service: true) or a public command.`),
+              { status: 403 },
+            );
+          }
+        } else if (ctx.identity.id !== undefined) {
+          cmdActor = sessionCommandActor(ctx.identity, String(ctx.identity.id), appId);
+        } else if (commandDef.public) {
+          cmdActor = { id: publicActorId(matched.route.pattern), appId, roles: [], kind: 'public' };
+        } else {
+          throw Object.assign(new Error('Sign in required to run this command.'), { status: 401 });
+        }
+        const connection = appEntrypoint(host, ctx.registry);
+        if (!connection) {
+          throw Object.assign(new Error('App has no database connection available.'), { status: 500 });
+        }
+        const releases: Array<() => void> = [];
+        try {
+          const resources = await loadAppRuntimeResources(ctx.registry, host.app.app, connection, (owner) =>
+            releases.push(ctx.registry.lease(owner)),
+          );
+          const { binding } = bindHttpBusinessCommands(
+            host.app.app,
+            registry,
+            resources,
+            (owner) => ctx.registry.configOf(owner)?.writable === true,
+            ctx.commands?.appId === appId ? ctx.commands.events : undefined,
+          );
+          const envelope = {
+            command: commandName,
+            commandVersion: commandDef.version,
+            key: options?.key ?? {},
+            expectedVersion: options?.expectedVersion ?? 0,
+            input: input ?? {},
+            idempotencyKey: options?.idempotencyKey ?? randomUUID(),
+          };
+          const out = await hearingWrites(async (heard) => {
+            const answer = await executeBusinessCommand(binding, cmdActor, envelope, {
+              signal: ctrl.signal,
+              ...(route.kind === 'route' && ctx.identity.id !== undefined ? { userToken } : {}),
+            });
+            const tables = [...new Set([...heard.values()].flat())];
+            if (tables.length) invalidatePublicTables(ctx.registry, appId, tables);
+            else if (answer.status === 'applied') invalidatePublicApp(ctx.registry, appId);
+            return answer;
           });
-          const tables = [...new Set([...heard.values()].flat())];
-          if (tables.length) invalidatePublicTables(ctx.registry, appId, tables);
-          else if (answer.status === 'applied') invalidatePublicApp(ctx.registry, appId);
-          return answer;
-        });
-        return out.result;
-      } finally {
-        for (const release of releases.reverse()) release();
-      }
-    };
+          return out.result;
+        } finally {
+          for (const release of releases.reverse()) release();
+        }
+      };
 
-    const invalidateTags = async (tags: readonly string[]) => {
-      if (!tags.length) return;
-      publicPageCacheFor(ctx.registry).invalidateTags(appId, tags);
-    };
+      const invalidateTags = async (tags: readonly string[]) => {
+        if (!tags.length) return;
+        publicPageCacheFor(ctx.registry).invalidateTags(appId, tags);
+      };
 
-    const paramsObj = Object.keys(matched.params).length === 0 ? EMPTY_PARAMS : Object.freeze({ ...matched.params });
-    const handlerCtx =
-      route.kind === 'webhook'
-        ? (() => {
-            const rawBytes = rawBodyBuf ? new Uint8Array(rawBodyBuf) : new Uint8Array(0);
-            const rawBody = rawBodyBuf ? rawBodyBuf.toString('utf8') : '';
-            return {
-              req: getWebReq(),
-              rawBody,
-              rawBytes,
-              bodyJson: <T = unknown>() => JSON.parse(rawBody) as T,
+      const paramsObj = Object.keys(matched.params).length === 0 ? EMPTY_PARAMS : Object.freeze({ ...matched.params });
+      const handlerCtx =
+        route.kind === 'webhook'
+          ? (() => {
+              const rawBytes = rawBodyBuf ? new Uint8Array(rawBodyBuf) : new Uint8Array(0);
+              const rawBody = rawBodyBuf ? rawBodyBuf.toString('utf8') : '';
+              return {
+                req: getWebReq(),
+                rawBody,
+                rawBytes,
+                bodyJson: <T = unknown>() => JSON.parse(rawBody) as T,
+                params: paramsObj,
+                query: ctx.url.searchParams,
+                db,
+                run,
+                invalidateTags,
+                signal: ensureAbort().signal,
+                json: helpers.json,
+                text: helpers.text,
+              };
+            })()
+          : {
+              ...helpers,
+              get req() {
+                return getWebReq();
+              },
               params: paramsObj,
               query: ctx.url.searchParams,
               db,
+              actor,
               run,
               invalidateTags,
-              signal: ensureAbort().signal,
-              json: helpers.json,
-              text: helpers.text,
+              userToken,
+              get signal() {
+                return ensureAbort().signal;
+              },
             };
-          })()
-        : {
-            ...helpers,
-            get req() {
-              return getWebReq();
-            },
-            params: paramsObj,
-            query: ctx.url.searchParams,
-            db,
-            actor,
-            run,
-            invalidateTags,
-            userToken,
-            get signal() {
-              return ensureAbort().signal;
-            },
-          };
 
-    if (controller?.signal.aborted) {
-      throw Object.assign(new Error('Custom route timed out.'), { status: 504 });
-    }
-    const rawResult = route.handle(handlerCtx as never);
-    let result: RouteReturn;
-    if (
-      rawResult !== null &&
-      (typeof rawResult === 'object' || typeof rawResult === 'function') &&
-      typeof (rawResult as PromiseLike<RouteReturn>).then === 'function'
-    ) {
-      const sig = ensureAbort().signal;
-      result = await Promise.race([
-        rawResult as PromiseLike<RouteReturn>,
-        new Promise<never>((_, reject) => {
-          sig.addEventListener('abort', () => reject(Object.assign(new Error('Custom route timed out.'), { status: 504 })), {
-            once: true,
-          });
-        }),
-      ]);
-    } else {
-      result = rawResult as RouteReturn;
+      if (controller?.signal.aborted) {
+        throw Object.assign(new Error('Custom route timed out.'), { status: 504 });
+      }
+      const rawResult = route.handle(handlerCtx as never);
+      if (
+        rawResult !== null &&
+        (typeof rawResult === 'object' || typeof rawResult === 'function') &&
+        typeof (rawResult as PromiseLike<RouteReturn>).then === 'function'
+      ) {
+        const sig = ensureAbort().signal;
+        result = await Promise.race([
+          rawResult as PromiseLike<RouteReturn>,
+          new Promise<never>((_, reject) => {
+            sig.addEventListener('abort', () => reject(Object.assign(new Error('Custom route timed out.'), { status: 504 })), {
+              once: true,
+            });
+          }),
+        ]);
+      } else {
+        result = rawResult as RouteReturn;
+      }
     }
 
     const cacheableMethod = method === 'GET' || method === 'HEAD';
@@ -1455,12 +1473,7 @@ export async function runAppMiddleware(
   const appId = decodeSegment(rawId);
   const resolvedHost = host ?? (ctx.appHosts ?? []).find((h) => h.app.app.id === appId);
   const middleware = resolvedHost?.app.middleware?.middleware;
-  if (
-    !middleware ||
-    resolvedHost?.unavailable ||
-    ctx.hostingError ||
-    (resolvedHost?.app.app && (isTenantApp(resolvedHost.app.app) || isRowPolicyApp(resolvedHost.app.app)))
-  ) {
+  if (!middleware || resolvedHost?.unavailable || ctx.hostingError || (resolvedHost?.app.app && isTenantApp(resolvedHost.app.app))) {
     return { kind: 'continue' };
   }
 

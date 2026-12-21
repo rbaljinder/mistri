@@ -36,6 +36,7 @@ import { commandFlagsOnce } from '../commands/commandFlagCapture.js';
 import { commandCatalog, type CommandCatalog } from '../commands/commandDb.js';
 import { CommandInputError } from '../commands/commandPayload.js';
 import { parseSubmission, publicMessage, publicPrincipal } from '../commands/formHttp.js';
+import { readVisitorToken } from '../commands/stagedFiles.js';
 import { logicalResource } from '../../shared/app.js';
 import {
   DRAFT_GONE,
@@ -393,6 +394,7 @@ export async function dispatchSavedFormHttp(options: {
       if (controller.signal.aborted) throw new BusinessCommandExecutionError('cancelled');
       const authorized = binding.authorize(plan.command.id, principal);
       const flags = await commandFlagsOnce(() => captureFlags?.(authorized.actor))();
+      const visitor = readVisitorToken(req, key);
       const result = await executeBusinessCommand(
         binding,
         principal,
@@ -408,6 +410,7 @@ export async function dispatchSavedFormHttp(options: {
           signal: controller.signal,
           flags,
           draft: draftRun(form, plan, roots),
+          ...(visitor ? { visitor } : {}),
           // A public form's visitor: the language their request names, else their pick, else their browser's (readerLocale.ts).
           locale: requestLocale(app, { visitor: !account, req, asked: account ? null : askedLocale(req) }),
           ...(typeof res.getHeader('x-request-id') === 'string' ? { requestId: String(res.getHeader('x-request-id')) } : {}),
@@ -445,6 +448,7 @@ export interface SavedFormIntake {
       address: unknown;
       input: unknown;
       submission: string;
+      visitor?: string;
       draft: { phase: SavedDraftRun['phase']; step: string; token: string; claim?: { hash: string; until: string } };
     },
     execution: { signal: AbortSignal },
@@ -569,12 +573,14 @@ export async function dispatchIntakeSavedFormHttp(options: {
     try {
       const { input, submission } = parseSubmission(body);
       if (signal.aborted) throw new BusinessCommandExecutionError('cancelled');
+      const visitor = readVisitorToken(req, key);
       const result = await intake.submit(
         {
           form: key,
           address,
           input,
           submission,
+          ...(visitor ? { visitor } : {}),
           draft: {
             phase: plan.phase,
             step: plan.step,

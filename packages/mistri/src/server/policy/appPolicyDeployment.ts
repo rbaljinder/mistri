@@ -288,6 +288,11 @@ export async function createAppPolicyDeployment<Request>(
         );
       services.set(name, Object.freeze([...roles]));
     }
+    for (const name of policy.services ?? []) {
+      if (services.has(name)) continue;
+      const grant = Object.hasOwn(app.auth?.roles ?? {}, name) ? app.auth!.roles![name] : undefined;
+      if (grant?.service === true) services.set(name, Object.freeze([name]));
+    }
 
     const acquired = await acquire(app);
     // Capture cleanup before validating the rest, including malformed catalogs.

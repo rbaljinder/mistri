@@ -547,7 +547,7 @@ export function createTenantPublicHttp(options: TenantPublicHttpOptions) {
     /* A file held for the form's command (commands/stagedFiles.ts), for this visitor by their cookie. A form saved on
        every step, or one this host cannot take, holds none: closed for good, as its submission is. */
     if (files) {
-      if (!hold || !submit || isSavedForm(form)) {
+      if (!hold || !submit) {
         send(res, 403, { code: 'forbidden', error: 'This form is not accepting submissions.' });
         return;
       }

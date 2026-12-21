@@ -12,15 +12,16 @@ import {
   lookSchemeFor,
   lookSheetsFor,
 } from '@mistriwork/engine/server/clientSurface.js';
-import { serveClient, shellEgress, type SocialHead } from '@mistriwork/engine/server/clientHttp.js';
+import { renderHtmlPage, sendHtmlPage, serveClient, shellEgress, type SocialHead } from '@mistriwork/engine/server/clientHttp.js';
 import { requestOrigin } from '@mistriwork/engine/server/http/requestOrigin.js';
 import type { Bound } from '@mistriwork/engine/server/http/trust.js';
 import { appHome, mountJson, outward, type AddressMount } from '@mistriwork/engine/shared/mount.js';
 import type { AppDef } from '../../shared/app.js';
 import { publicComponentIds } from '../../shared/appComponentPlaces.js';
+import { cacheWindowSeconds } from '../../shared/appPublicCache.js';
 import type { LoadedApp } from '../app/apps.js';
 import { componentHrefs, uiKitHref } from '../app/appComponents.js';
-import { askedLocale, requestLocale } from '../app/readerLocale.js';
+import { askedLocale, catalogLocales, requestLocale } from '../app/readerLocale.js';
 import type { VerifiedSessionInstance } from '../auth/auth.js';
 import { CLIENT_FILES } from '../clientFiles.js';
 import type { namedChallenge } from '../commands/challenges.js';
@@ -28,9 +29,10 @@ import { brandRoute } from '../http/brandRoutes.js';
 import { tenantComponentRoute } from '../http/componentRoutes.js';
 import { fontRoute } from '../http/fontRoutes.js';
 import { formHead, landingHead } from '../http/publicHead.js';
+import { resolvePublicCachePlan, tenantCacheScopeId, type PublicPageCache } from '../http/publicPageCache.js';
 import { baseRecordBranding, type BrandingPresentation } from '../http/recordBranding.js';
 import { cardRequest, sendShareCard, shareCard, shareCardImage } from '../http/shareCard.js';
-import { getTenantHostIntent } from '../http/tenantHosts.js';
+import { getTenantHostIntent, type TenantHostIntent } from '../http/tenantHosts.js';
 import { observerHome, observerMounted } from '../observe/mount.js';
 import { brandingLogoHeaders, BRANDING_LOGO_PATH, type createTenantBrandingService } from './tenantBranding.js';
 import { wearing, type TenantLook } from './tenantLook.js';
@@ -69,6 +71,8 @@ export function createTenantAuthShell(deps: {
   readonly verify: (req: IncomingMessage) => Promise<VerifiedSessionInstance | null>;
   readonly active: () => void;
   readonly now: () => number;
+  readonly publicCache?: PublicPageCache;
+  readonly mappedHost?: (req: IncomingMessage) => TenantHostIntent | undefined;
 }) {
   const {
     loaded,
@@ -84,6 +88,8 @@ export function createTenantAuthShell(deps: {
     verify,
     active,
     now,
+    publicCache,
+    mappedHost,
   } = deps;
 
   // Dressed once per look, not per page: wearing copies the App.
@@ -275,6 +281,45 @@ export function createTenantAuthShell(deps: {
     });
     const page = hosted ? await head(hosted).catch(() => head(undefined)) : await head(undefined);
     const framing = consenting ? { unframed: true } : {};
+    const tenantId = mappedHost?.(req)?.tenant;
+    if (publicCache && tenantId && !consenting) {
+      const multiLocale = catalogLocales(loaded.app).length > 1;
+      const cachePlan = resolvePublicCachePlan({
+        req,
+        served: loaded.app,
+        identityId: undefined,
+        privateBranding: false,
+        placedFormPage: Boolean(via),
+        framed: false,
+        consenting,
+        multiLocale,
+        tenantId,
+      });
+      if (cachePlan) {
+        const scopeId = tenantCacheScopeId(loaded.app.id, tenantId);
+        const origin = requestOrigin(req, publicBound) ?? '';
+        const brandingRev = hosted?.value.content.name ?? '';
+        const localeKey = cachePlan.varyLanguage ? (page.locale ?? '') : '';
+        const cacheKey = `${scopeId}|${origin}|${mount.base}|${inside}${url.search}|${brandingRev}|${localeKey}`;
+        const result = await publicCache
+          .getOrRender({
+            key: cacheKey,
+            appId: scopeId,
+            plan: cachePlan,
+            render: () => renderHtmlPage(CLIENT_FILES, req, { ...page, ...framing }),
+          })
+          .catch(() => undefined);
+        if (result) {
+          await sendHtmlPage(req, res, result.page, {
+            ...cacheWindowSeconds(cachePlan.policy),
+            tags: cachePlan.tags,
+            varyLanguage: cachePlan.varyLanguage,
+            status: result.status,
+          });
+          return;
+        }
+      }
+    }
     /* The look is written into the page as it is sent (clientHttp.ts brandingHead), after the catch above: a
        look the head cannot write still leaves the App's own page, never the 403 a throw here would answer. */
     try {

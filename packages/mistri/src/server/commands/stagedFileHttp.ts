@@ -11,7 +11,9 @@ import type { RequestContext } from '@mistriwork/engine/server/http/context.js';
 import { FILE_UPLOAD_BODY, HttpError, readJson, send } from '@mistriwork/engine/server/http/reply.js';
 import { cookieUnder } from '@mistriwork/engine/shared/mount.js';
 import { publicFileByteLimiter } from '@mistriwork/engine/server/http/rateLimit.js';
-import type { AppDef } from '../../shared/app.js';
+import type { AppDef, AppFormView } from '../../shared/app.js';
+import { formCommands, isSavedForm } from '../../shared/appSavedForms.js';
+import { heldFileFields } from '../../shared/commandInput.js';
 import type { Registry } from '@mistriwork/engine/server/connections.js';
 import { loadAppRuntimeResources } from '../app/appRuntimeResources.js';
 import type { CommandJournalAppScope } from '../../adapters/commands/commandJournalTypes.js';
@@ -30,6 +32,42 @@ import {
 
 /** A public file's body: base64 of the largest file a public form holds, and room for the rest. */
 const PUBLIC_FILE_BODY = Math.ceil(PUBLIC_STAGED_FILE_MOST / 3) * 4 + 64 * 1024;
+
+/**
+ * Resolve which command of a public form owns a staged file upload (`POST /api/forms/<key>/files`).
+ * For a stock form this is always `form.command.id`. For a saved multi-step form, it is strictly
+ * constrained to `formCommands(form)` — selecting by explicit `step`, explicit allowed `command`,
+ * or matching file/signature field declaration in the command registry — never an arbitrary command.
+ */
+export function resolveSavedFormFileCommand(
+  form: Pick<AppFormView, 'command' | 'steps' | 'save'>,
+  body: Record<string, unknown>,
+  registry?: BusinessCommandRegistry,
+): string {
+  if (!isSavedForm(form as AppFormView)) return form.command.id;
+  const refs = formCommands(form as AppFormView);
+  const allowed = new Set(refs.map((r) => r.id));
+  if (typeof body.step === 'string' && Array.isArray(form.steps)) {
+    const matchedStep = form.steps.find((s) => s.id === body.step);
+    const stepCmd = matchedStep?.command?.id;
+    if (stepCmd && allowed.has(stepCmd)) return stepCmd;
+  }
+  if (typeof body.command === 'string' && allowed.has(body.command)) {
+    return body.command;
+  }
+  if (typeof body.field === 'string' && registry) {
+    const fieldName = body.field;
+    const owners: string[] = [];
+    for (const ref of refs) {
+      const cmd = Object.hasOwn(registry, ref.id) ? registry[ref.id] : undefined;
+      if (cmd?.fields && heldFileFields(cmd.fields).some((each) => each.path === fieldName || each.field.name === fieldName)) {
+        owners.push(ref.id);
+      }
+    }
+    if (owners.length === 1) return owners[0]!;
+  }
+  return form.command.id;
+}
 
 /**
  * Charges a public file's bytes to its client's day (rateLimit.ts `publicFileByteLimiter`), answering the refusal here:
@@ -64,8 +102,8 @@ interface StageDoor {
   actor: BusinessCommandActor;
   limit: number;
   visitor?: string;
-  /** A public form's command: the visitor names only the field, never which command the file is for. */
-  command?: string;
+  /** A public form's command (or strict resolver): the visitor can never target a command outside the form. */
+  command?: string | ((body: Record<string, unknown>) => string);
   /** A public form's client, whose day of bytes the file is charged to. */
   address?: string;
 }
@@ -82,7 +120,10 @@ async function stage(door: StageDoor): Promise<void> {
   let body: Record<string, unknown>;
   try {
     body = await readJson(req, door.limit);
-    if (door.command !== undefined) body = { ...body, command: door.command };
+    if (door.command !== undefined) {
+      const command = typeof door.command === 'function' ? door.command(body) : door.command;
+      body = { ...body, command };
+    }
   } catch (error) {
     if (!(error instanceof HttpError)) throw error;
     if (error.status === 413) res.setHeader('connection', 'close');
@@ -180,7 +221,7 @@ export async function stagePublicFileHttp(
     connection: string;
     actor: BusinessCommandActor;
     key: string;
-    command: string;
+    command: string | ((body: Record<string, unknown>) => string);
     secure: boolean;
     address: string;
   },

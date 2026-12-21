@@ -21,6 +21,7 @@ import type { TenantQuotaPolicy } from './tenantQuotas.js';
 import type { TenantSearch } from './tenantSearch.js';
 import type { TenantSupport } from './tenantSupportOperations.js';
 import type { TenantTokenService } from './tenantTokenService.js';
+import type { RecordCommentsStore } from '../comments/recordComments.js';
 
 export interface TenantHttpOptions {
   readonly app: AppDef;
@@ -36,7 +37,7 @@ export interface TenantHttpOptions {
   /** A member's own App API tokens (tenantTokenService.ts), when the App declares an `api`. */
   readonly tokens?: TenantTokenService;
   /** The App's search (tenantSearch.ts): a context's reader made searchable within its tenant. */
-  readonly search?: Pick<TenantSearch, 'reader'>;
+  readonly search?: Pick<TenantSearch, 'reader' | 'provider'>;
   /** Each tenant's branding (tenantBranding.ts), when the App declares `branding`. */
   readonly branding?: TenantBrandingService;
   /** The tenant's custom domains (http/customDomains.ts), when the suite configures `customDomains`. */
@@ -89,6 +90,8 @@ export interface TenantHttpOptions {
   ) => EnforceTenantRequestQuotaInput['meter'] | undefined | Promise<EnforceTenantRequestQuotaInput['meter'] | undefined>;
   /** Optional override returning the current stored bytes attributed to a tenant before upload quota checks. */
   readonly usedStorageBytes?: (tenantId: string) => number | Promise<number>;
+  /** Optional tenant-scoped record comments store for `/api/record-comments[/:id]`. */
+  readonly recordComments?: RecordCommentsStore;
 }
 
 export const TENANT_HTTP_OPTION_KEYS = [
@@ -118,6 +121,7 @@ export const TENANT_HTTP_OPTION_KEYS = [
   'quotaCache',
   'quotaMeter',
   'usedStorageBytes',
+  'recordComments',
 ] as const;
 
 /** A name that is not one plain line of text is no name (appGreeting.ts). */

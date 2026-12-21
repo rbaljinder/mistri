@@ -24,7 +24,7 @@ import {
   publicFormParts,
   publicPrincipal,
 } from '../commands/formHttp.js';
-import { holdPolicyFileHttp, stagePublicFileHttp } from '../commands/stagedFileHttp.js';
+import { holdPolicyFileHttp, resolveSavedFormFileCommand, stagePublicFileHttp } from '../commands/stagedFileHttp.js';
 import { readVisitorToken } from '../commands/stagedFiles.js';
 import { clientAddress, publicFormLimiter, type RatePart } from '@mistriwork/engine/server/http/rateLimit.js';
 import { send, sendRevalidated } from '@mistriwork/engine/server/http/reply.js';
@@ -480,14 +480,14 @@ async function publicFileHold(ctx: RequestContext, named: [string, AppFormView] 
   // A row-policy App's fixed intake holds them in its own captured destination (policyPublicIntake.ts `hold`); an
   // ordinary App through its entry connection. A saved or placed form, and a tenant App's, are closed for now.
   const held = policy?.holdPublicFile;
-  if (isSavedForm(form) || isTenantApp(app)) return closed(res);
+  if (isTenantApp(app)) return closed(res);
   // Read from its header, before the body: a refused hold costs no upload and spends no budget every visitor shares.
   if (!(await challengeAnswered(signedIn, req, address))) {
     send(res, 403, { code: 'challenge_failed', error: CHALLENGE_REFUSAL });
     return true;
   }
   if (policy || isRowPolicyApp(app)) {
-    if (!held || !isRowPolicyApp(app) || policy?.publicPlacement?.isPlacedForm(key)) return closed(res);
+    if (!held || !isRowPolicyApp(app) || isSavedForm(form) || policy?.publicPlacement?.isPlacedForm(key)) return closed(res);
     if (await rateLimited(res, ['file'], address, 'all')) return true;
     await holdPolicyFileHttp(ctx, key, held, secureRequest(req, bound.trustedProxies), address);
     return true;
@@ -503,7 +503,7 @@ async function publicFileHold(ctx: RequestContext, named: [string, AppFormView] 
     connection,
     actor: publicPrincipal(app.id, key),
     key,
-    command: form.command.id,
+    command: (body) => resolveSavedFormFileCommand(form, body, commands.registry),
     secure: secureRequest(req, bound.trustedProxies),
     address,
   });

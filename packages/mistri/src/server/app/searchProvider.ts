@@ -45,6 +45,14 @@ export interface SearchResultPage {
   readonly total: number;
 }
 
+/** Optional query pagination and typeahead prefix matching controls for `SearchIndex.search` and `searchRanked`. */
+export interface SearchQueryOptions {
+  /** Number of ranked hits to skip before returning `limit` hits (used for iterative ACL backfill). */
+  readonly offset?: number;
+  /** Enable typeahead prefix matching (`:*` in Postgres, `*` in SQLite FTS5, `prefix: true` in Typesense). */
+  readonly prefix?: boolean;
+}
+
 /** One search connection's index. */
 export interface SearchIndex {
   /** Collections are `<prefix>_<app>_<resource>` (appSearch.ts), so deployments can share one engine. */
@@ -57,7 +65,14 @@ export interface SearchIndex {
   /** Gone from the index; a document that was never there is gone already. With `scope`, only the document of that tenant: tenants may share a key, and another's must stay. */
   remove(collection: string, id: string, scope?: SearchScope): Promise<void>;
   /** The keys of the best matches for `phrase` across `fields`, best first, at most `limit`; a collection never indexed matches nothing. */
-  search(collection: string, phrase: string, fields: readonly string[], limit: number, scope?: SearchScope): Promise<string[]>;
+  search(
+    collection: string,
+    phrase: string,
+    fields: readonly string[],
+    limit: number,
+    scope?: SearchScope,
+    options?: SearchQueryOptions,
+  ): Promise<string[]>;
   /** Optional ranked search returning scores, snippets, and total matching document count. */
   searchRanked?(
     collection: string,
@@ -65,6 +80,7 @@ export interface SearchIndex {
     fields: readonly string[],
     limit: number,
     scope?: SearchScope,
+    options?: SearchQueryOptions,
   ): Promise<SearchResultPage>;
   /** Optional orphan pruning invoked at the end of a full reindex. Keys are `id` (or `${tenant}\0${id}` when tenanted). */
   pruneOrphans?(collection: string, keepKeys: ReadonlySet<string>, scope?: SearchScope): Promise<number>;
@@ -77,7 +93,7 @@ export interface SearchIndex {
     fields: readonly string[],
     limit: number,
     scope?: SearchScope,
-    options?: import('./hybridSearch.js').HybridSearchOptions,
+    options?: import('./hybridSearch.js').HybridSearchOptions & SearchQueryOptions,
   ): Promise<SearchResultPage>;
 }
 

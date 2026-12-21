@@ -387,4 +387,106 @@ export class Bucket {
     const expiresAt = new Date(place.now.getTime() + Math.floor(seconds) * 1000).toISOString();
     return { url, method: 'PUT', headers: Object.freeze(headers), expiresAt };
   }
+
+  /** Initiate an S3/R2 multipart upload for direct client-to-bucket uploads exceeding single-PUT limits. */
+  async createMultipartUpload(key: string, contentType = 'application/octet-stream'): Promise<{ readonly uploadId: string }> {
+    const cleanType = contentType.trim();
+    if (!cleanType || /[\r\n]/.test(cleanType)) {
+      throw new RangeError('Multipart upload contentType must be a single-line non-empty MIME type.');
+    }
+    const initUrl = this.url(key);
+    initUrl.searchParams.set('uploads', '');
+    const initRes = await this.send('POST', initUrl, { 'content-type': cleanType });
+    if (!initRes.ok) await this.refused(initRes, `start multipart upload for ${key}`);
+    const initXml = await initRes.text();
+    const uploadId = tag(initXml, 'UploadId');
+    if (!uploadId) throw new BucketError(`The bucket "${this.location.name}" returned no UploadId for ${key}.`, 502);
+    return { uploadId };
+  }
+
+  /** Sign a direct-to-bucket `PUT` URL for one part (`1..10000`) of an active multipart upload. */
+  async presignPart(
+    key: string,
+    uploadId: string,
+    partNumber: number,
+    seconds: number,
+    upload: { readonly contentLength?: number; readonly checksumSha256?: string } = {},
+  ): Promise<{
+    readonly partNumber: number;
+    readonly url: string;
+    readonly method: 'PUT';
+    readonly headers: Readonly<Record<string, string>>;
+    readonly expiresAt: string;
+  }> {
+    if (!uploadId || /[\r\n]/.test(uploadId)) {
+      throw new RangeError('Multipart uploadId must be a non-empty single-line string.');
+    }
+    if (!Number.isSafeInteger(partNumber) || partNumber < 1 || partNumber > 10_000) {
+      throw new RangeError('Multipart partNumber must be an integer between 1 and 10000.');
+    }
+    if (!Number.isFinite(seconds) || seconds <= 0 || seconds > 604_800) {
+      throw new RangeError('Presigned part expiry must be between 1 and 604800 seconds.');
+    }
+    const headers: Record<string, string> = {};
+    if (upload.contentLength !== undefined) {
+      if (!Number.isSafeInteger(upload.contentLength) || upload.contentLength < 0) {
+        throw new RangeError('Presigned part contentLength must be a non-negative safe integer.');
+      }
+      headers['content-length'] = String(upload.contentLength);
+    }
+    if (upload.checksumSha256 !== undefined) {
+      const checksum = upload.checksumSha256.trim();
+      if (!checksum || /[\r\n]/.test(checksum)) {
+        throw new RangeError('Presigned part checksumSha256 must be a single-line non-empty value.');
+      }
+      headers['x-amz-checksum-sha256'] = checksum;
+    }
+    const url = this.url(key);
+    url.searchParams.set('partNumber', String(partNumber));
+    url.searchParams.set('uploadId', uploadId);
+    const place = await this.place();
+    const signedUrl = presignUrl({ method: 'PUT', url, expiresSeconds: Math.floor(seconds), headers }, place).href;
+    const expiresAt = new Date(place.now.getTime() + Math.floor(seconds) * 1000).toISOString();
+    return { partNumber, url: signedUrl, method: 'PUT', headers: Object.freeze(headers), expiresAt };
+  }
+
+  /** Complete a multipart upload from its uploaded part numbers and ETags. */
+  async completeMultipartUpload(
+    key: string,
+    uploadId: string,
+    parts: readonly { readonly partNumber: number; readonly etag: string }[],
+  ): Promise<void> {
+    if (!uploadId || /[\r\n]/.test(uploadId)) {
+      throw new RangeError('Multipart uploadId must be a non-empty single-line string.');
+    }
+    if (!parts.length) throw new RangeError('Multipart completion requires at least one uploaded part.');
+    const ordered = [...parts].sort((a, b) => a.partNumber - b.partNumber);
+    const escapeXml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const completeXml =
+      '<CompleteMultipartUpload>' +
+      ordered
+        .map((p) => {
+          if (!Number.isSafeInteger(p.partNumber) || p.partNumber < 1 || p.partNumber > 10_000) {
+            throw new RangeError(`Invalid multipart partNumber ${p.partNumber}.`);
+          }
+          return `<Part><PartNumber>${p.partNumber}</PartNumber><ETag>${escapeXml(p.etag)}</ETag></Part>`;
+        })
+        .join('') +
+      '</CompleteMultipartUpload>';
+    const completeUrl = this.url(key);
+    completeUrl.searchParams.set('uploadId', uploadId);
+    const completeRes = await this.send('POST', completeUrl, { 'content-type': 'application/xml' }, Buffer.from(completeXml, 'utf8'));
+    if (!completeRes.ok) await this.refused(completeRes, `complete multipart upload for ${key}`);
+    await completeRes.body?.cancel();
+  }
+
+  /** Abort an in-progress multipart upload, releasing any uploaded part storage. */
+  async abortMultipartUpload(key: string, uploadId: string): Promise<void> {
+    if (!uploadId || /[\r\n]/.test(uploadId)) return;
+    const abortUrl = this.url(key);
+    abortUrl.searchParams.set('uploadId', uploadId);
+    await this.send('DELETE', abortUrl, {})
+      .then((r) => r.body?.cancel())
+      .catch(() => {});
+  }
 }

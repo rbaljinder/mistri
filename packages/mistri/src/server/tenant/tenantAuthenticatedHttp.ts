@@ -107,6 +107,7 @@ import {
   SELF_SERVICE_API_TOKENS_PATH,
 } from '../auth/selfServiceApiTokensStore.js';
 import { createTenantAuthPublicHandlers } from './tenantAuthHttpPublic.js';
+import { createTenantCustomRouteDispatch } from './tenantCustomRouteDispatch.js';
 import { createTenantReadAuditService, openTenantAuthOutbound, openTenantAuthPrimaryMail } from './tenantAuthHttpServices.js';
 import { createTenantAuthShell, resolveVisitorComponents } from './tenantAuthHttpShell.js';
 import { createTenantAuthWebhooksAndBilling } from './tenantAuthHttpWebhooks.js';
@@ -155,6 +156,7 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
   let closeAutoCustomDomains: (() => Promise<void> | void) | undefined;
   let closeAutoSso: (() => Promise<void> | void) | undefined;
   let closeAutoKnowledge: (() => Promise<void> | void) | undefined;
+  let closePublicCache: (() => void) | undefined;
   let resolveKnowledgeStore: (() => Promise<KnowledgeDocStore | undefined>) | undefined;
   /* The look a save changed in place (tenantLook.ts, G175): worn by the shell, the App payload, its faces and its public pages. */
   let look: TenantLook | undefined;
@@ -186,6 +188,7 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
           closeAutoCustomDomains,
           closeAutoSso,
           closeAutoKnowledge,
+          closePublicCache,
         ]),
     ];
   }
@@ -207,7 +210,9 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
       browser,
       sourceClient,
       pageLoaders,
+      appRoutes,
       publicRoutes,
+      appMiddleware,
       loaded,
       challenge,
       auth,
@@ -753,7 +758,24 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
       readerName,
       mappedHost,
     });
-    const { hostBranding, placedBranding, dispatchPublic, dispatchPublicReads } = publicHandlers;
+    const { hostBranding, placedBranding, dispatchPublic, dispatchPublicReads, publicCache } = publicHandlers;
+    closePublicCache = publicHandlers.closePublicCache;
+    const customRoutes = createTenantCustomRouteDispatch({
+      app: loaded.app,
+      routes: appRoutes,
+      middleware: appMiddleware,
+      commands: captured.registry,
+      enrollment,
+      mount,
+      bound: binding,
+      verify,
+      memberOf,
+      mappedHost,
+      renderLinks: renderAnswerLinks,
+      publicCache,
+      now,
+      assertActive: active,
+    });
     const webhooksAndBilling = createTenantAuthWebhooksAndBilling({
       billingConfig: raw.billing as TenantBillingWebhookConfig | undefined,
       effectiveQuotaPolicy,
@@ -920,6 +942,8 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
       verify,
       active,
       now,
+      publicCache,
+      mappedHost,
     });
     /* Its pool checkouts wait in line as its client's (a forwarded address only from --trust-proxy) until its
        session names the account (verify, above; poolAdmission.ts). The data server runs inside this frame: it is
@@ -991,6 +1015,7 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
             !(browser && path === SHARE_CARD_PATH) &&
             !(browser && path.startsWith('/') && path !== '/api' && !path.startsWith('/api/')) &&
             !publicHandlers.matchesPublicCustomRoute(path) &&
+            !customRoutes.matchesWebhook(path) &&
             !pinned
           )
             return refuse(403);
@@ -1040,6 +1065,8 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
           await billingHandler(req, res);
           return;
         }
+        // A signed custom webhook (`routes/*.route.ts` via `defineWebhook`) proves itself by signature before session/CSRF.
+        if (await customRoutes.handleWebhook(req, res, asked.pathname, asked)) return;
         // A bearer request claims the App API namespace before anything else,
         // with its own admission; it never reaches a browser or data route.
         if (api) {
@@ -1068,13 +1095,18 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
         if (tenantHttpHeader(req, INVITATION_HTTP_HEADER) !== undefined) return refuse();
         const target = req.url ?? '';
         if (!target.startsWith('/') || target.startsWith('//') || target.includes('#')) return refuse();
-        const url = new URL(target, 'http://localhost'),
-          path = url.pathname;
+        const url = new URL(target, 'http://localhost');
+        let path = url.pathname;
         if (path !== target.split('?')[0]) return refuse();
         const bound = binding();
         /* The Host, for everything below. A write's Origin and body are each dispatcher's own door further in: the
            data server's (tenantHttp.ts), a public form's, a visitor's read, the assistant's and native auth's below. */
         if (doorRefusal(req, bound, { writing: false })) return refuse(403);
+        if (path !== '/api' && !path.startsWith('/api/')) {
+          const mw = await customRoutes.runMiddleware(req, res, path, url);
+          if (mw.kind === 'handled') return;
+          if (mw.kind === 'rewrite') path = mw.path;
+        }
         /* A capability link (links/linkDoor.ts): its own principal, before any session is read. The door misses
            alike for an id that is not a link, a link of another tenant asked on this tenant's host, and a deployment
            that serves no links; on the shared host the link's own row names its tenant. */
@@ -1102,6 +1134,7 @@ export async function createTenantAuthenticatedHttpServer(options: TenantAuthent
         if (visitorRead(req, path, url)) return publicHandlers.handleVisitorRead(req, res, url);
         if (await publicHandlers.handlePublicSlugRead(req, res, path, url)) return;
         if (await publicHandlers.handlePublicCustomRoute(req, res, path, url)) return;
+        if (await customRoutes.handleAuthenticatedRoute(req, res, path, url)) return;
         /* A tenant's logo: public, as its sign-in page and its email need it, and named by the hash of its bytes,
            which only its tenant's pages say. Served as an image that runs nothing, whatever it holds. */
         if (branding && path.startsWith(BRANDING_LOGO_PATH)) return authShell.handleBrandingLogo(req, res, path, url);

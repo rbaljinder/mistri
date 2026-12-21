@@ -18,6 +18,7 @@ import { publicPageCommands } from '../commands/commandContracts.js';
 import type { PageLoader } from '../commands/pageLoaders.js';
 import { experimentPublicSelection } from '../experiments/publicSelection.js';
 import { flagHttpRequest } from '../flags/httpRuntime.js';
+import { PublicPageCache, publicPageCacheFor } from '../http/publicPageCache.js';
 import { getTenantHostIntent, type TenantHostIntent } from '../http/tenantHosts.js';
 import { sayPublicLinks, type tenantPublicLinks } from '../links/publicLink.js';
 import { emailOf } from '../serviceConnections.js';
@@ -36,6 +37,7 @@ import { createTenantPublicReadHttp, resolvePublicPathPlacement } from './tenant
 import { TenantPublicNotFound } from './tenantPublicReadRuntime.js';
 import { createTenantPublicRouteDispatch } from './tenantPublicRouteDispatch.js';
 import type { TenantSearch } from './tenantSearch.js';
+import { observeTenantCommits } from './tenantWriteSource.js';
 import { createSavedFormLinkAccountResolver, refuse } from './tenantAuthHttpHelpers.js';
 
 type TenantEnrollmentRuntime = Awaited<ReturnType<typeof createTenantEnrollment<IncomingMessage>>>;
@@ -334,6 +336,28 @@ export function createTenantAuthPublicHandlers(deps: {
     await handler(req, res);
   };
 
+  const ownedLocalCache = !registry;
+  const publicCache = registry ? publicPageCacheFor(registry) : new PublicPageCache();
+  const stopPublicCacheCommits = observeTenantCommits(captured.ownership, (writes) => {
+    const byTenant = new Map<string, Set<string>>();
+    for (const write of writes) {
+      if (!write.tenant) continue;
+      let tables = byTenant.get(write.tenant);
+      if (!tables) {
+        tables = new Set();
+        byTenant.set(write.tenant, tables);
+      }
+      tables.add(write.table);
+    }
+    for (const [tenantId, tables] of byTenant) {
+      publicCache.invalidateTenantTables(loaded.app.id, tenantId, [...tables]);
+    }
+  });
+  const closePublicCache = () => {
+    stopPublicCacheCommits();
+    if (ownedLocalCache) publicCache.close();
+  };
+
   const publicRouteDispatch =
     deployment.publicReads && publicRoutes?.length
       ? createTenantPublicRouteDispatch({
@@ -346,6 +370,9 @@ export function createTenantAuthPublicHandlers(deps: {
           bound: publicBound,
           now,
           assertActive: active,
+          publicCache,
+          ...(deployment.intake && deployment.submitIntake ? { submitIntake: deployment.submitIntake } : {}),
+          ...(hostAddress ? { hostAddress } : {}),
         })
       : undefined;
 
@@ -354,6 +381,8 @@ export function createTenantAuthPublicHandlers(deps: {
     placedBranding,
     dispatchPublic,
     dispatchPublicReads,
+    publicCache,
+    closePublicCache,
     handleVisitorRead,
     handlePublicSlugRead,
     handlePublicFlagValues,
