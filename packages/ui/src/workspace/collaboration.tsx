@@ -120,7 +120,7 @@ export function mentions(text: string, names: readonly string[]) {
 
 export function Discussion({
   messages = [],
-  names,
+  names = [],
   onSend,
   avatar,
   composerOnly = false,

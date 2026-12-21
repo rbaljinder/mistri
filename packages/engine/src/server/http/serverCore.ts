@@ -140,10 +140,10 @@ export interface Answering {
   outside?(req: IncomingMessage, res: ServerResponse, url: URL): boolean;
   /** Which App the request is for, as far as its address says, for its span. */
   served?(url: URL): string | undefined;
-  /** Zero-URL fast path for clean origin-form paths (no query/base) after probes. True when answered. */
-  aheadFast?(req: IncomingMessage, res: ServerResponse, pathname: string, mount: AddressMount): boolean;
-  /** After the probes and before any door: what no product's door holds. True when answered. */
-  ahead?(req: IncomingMessage, res: ServerResponse, url: URL, mount: AddressMount): boolean;
+  /** Zero-URL fast path for clean origin-form paths (no query/base) after probes. True or Promise when answered. */
+  aheadFast?(req: IncomingMessage, res: ServerResponse, pathname: string, mount: AddressMount): boolean | Promise<void>;
+  /** After the probes and before any door: what no product's door holds. True or Promise when answered. */
+  ahead?(req: IncomingMessage, res: ServerResponse, url: URL, mount: AddressMount): boolean | Promise<void>;
   /** The request itself. */
   answer(req: IncomingMessage, res: ServerResponse, url: URL, mount: AddressMount): Promise<void>;
   /** A failure the product answers in a shape of its own (a command's outcome). True when answered; asked first. */
@@ -181,6 +181,10 @@ function statusOf(err: Error, answering: Answering): number {
 /** The server, wired but not listening. */
 export function listen(options: Listening, answering: Answering): Server {
   const pending = new Set<Promise<void>>();
+  const track = (op: Promise<void>) => {
+    pending.add(op);
+    void op.finally(() => pending.delete(op));
+  };
   /* The span of each request (traceRequest.ts) names its route from the
      address after routeAddress has read it inward, never as the browser
      spelled it: under a base path or a root mount it is the same route. */
@@ -202,7 +206,11 @@ export function listen(options: Listening, answering: Answering): Server {
         const inside = inward(mount, rawUrl);
         if (inside !== undefined) {
           if (inside !== rawUrl && probe(req, res, inside, options.ready)) return;
-          if (answering.aheadFast?.(req, res, inside, mount)) return;
+          const fast = answering.aheadFast?.(req, res, inside, mount);
+          if (fast) {
+            if (fast !== true) track(fast);
+            return;
+          }
         }
       }
 
@@ -228,7 +236,12 @@ export function listen(options: Listening, answering: Answering): Server {
         if (answering.served) servedApp(req, answering.served(url));
       }
       // The orchestrator's probes, before any door: they are no product's.
-      if (probe(req, res, url.pathname, options.ready) || answering.ahead?.(req, res, url, mount)) return;
+      if (probe(req, res, url.pathname, options.ready)) return;
+      const ahead = answering.ahead?.(req, res, url, mount);
+      if (ahead) {
+        if (ahead !== true) track(ahead);
+        return;
+      }
       const operation = answering.answer(req, res, url, mount).catch((err: Error) => {
         if (answering.failed?.(err, req, res, url)) return;
         /* The client left: its request was cut off mid-body, or it closed the

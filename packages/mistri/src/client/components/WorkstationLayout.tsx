@@ -10,6 +10,7 @@
  */
 import { useCallback, useId, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { AppWorkstationContextTab, AppWorkstationOptions } from '@mistriwork/engine/shared/listPresentations.js';
+import { shellRoot } from '@mistriwork/kit/client/shellHost.js';
 import { AiBadge } from '@mistriwork/ui/AiBadge.js';
 import { Button } from '@mistriwork/ui/Button.js';
 import { Icon } from '@mistriwork/ui/Icon.js';
@@ -104,27 +105,29 @@ function monogramOf(title: string, fallback?: string): string {
   return `${words[0]![0] ?? ''}${words[1]![0] ?? ''}`.toUpperCase();
 }
 
-function formatHeroMetric(raw: unknown, fieldName?: string, compact = false): string {
+function formatHeroMetric(raw: unknown, fieldName?: string, compact = false, currency = 'USD'): string {
   if (raw === null || raw === undefined || raw === '') return '';
   if (typeof raw === 'number' && Number.isFinite(raw)) {
+    const locale = shellRoot()?.getAttribute('lang') || (typeof navigator !== 'undefined' && navigator.language) || undefined;
     const looksMoney = fieldName ? /price|amount|value|cost|revenue|arr|cap|balance/i.test(fieldName) : false;
+    const code = /^[A-Z]{3}$/i.test(currency) ? currency.toUpperCase() : 'USD';
     if (compact && Math.abs(raw) >= 1_000_000) {
-      return new Intl.NumberFormat('en-US', {
+      return new Intl.NumberFormat(locale, {
         style: looksMoney ? 'currency' : 'decimal',
-        currency: 'USD',
+        ...(looksMoney ? { currency: code } : {}),
         notation: 'compact',
         maximumFractionDigits: 1,
       }).format(raw);
     }
     if (looksMoney) {
-      return new Intl.NumberFormat('en-US', {
+      return new Intl.NumberFormat(locale, {
         style: 'currency',
-        currency: 'USD',
+        currency: code,
         minimumFractionDigits: Math.abs(raw) >= 1000 ? 0 : 2,
         maximumFractionDigits: 2,
       }).format(raw);
     }
-    return new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(raw);
+    return new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(raw);
   }
   return String(raw);
 }

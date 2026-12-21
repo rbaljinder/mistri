@@ -157,8 +157,12 @@ describe('v1.22.0 Shell-First Layouts & Presentations', () => {
     }
   });
 
-  test('InboxLayout renders keyboard-first triage workspace and opens Ask AI for active record', () => {
+  test('InboxLayout submits replies via onReply, preserves draft on failure, and omits stub composer without onReply', async () => {
     const onOpenAssistant = vi.fn();
+    const onReply = vi
+      .fn<(text: string) => Promise<void>>()
+      .mockRejectedValueOnce(new Error('Network offline'))
+      .mockResolvedValueOnce(undefined);
     const release = holdAssistantDoor(onOpenAssistant);
     try {
       render(
@@ -166,10 +170,12 @@ describe('v1.22.0 Shell-First Layouts & Presentations', () => {
           list={<div>Thread List</div>}
           detail={<div>Thread Body</div>}
           contextBody={<div>Customer Metadata</div>}
+          record={{ id: 7, sender: 'Ada Lovelace', priority: 'High' }}
+          onReply={onReply}
           selected
           detailTitle="Billing invoice mismatch"
           recordRef={{ table: 'thread', id: 7, label: 'Billing invoice mismatch' }}
-          inbox={{ askAi: true, contextFields: ['owner'] }}
+          inbox={{ sender: 'sender', priority: 'priority', askAi: true, contextFields: ['owner'] }}
         />,
       );
 
@@ -179,21 +185,35 @@ describe('v1.22.0 Shell-First Layouts & Presentations', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'Ask AI' }));
       expect(onOpenAssistant).toHaveBeenCalledWith({ about: { table: 'thread', id: 7 }, mode: 'sidebar' });
+
+      const input = screen.getByRole('textbox') as HTMLTextAreaElement;
+      fireEvent.change(input, { target: { value: 'Checking invoice #7 now.' } });
+      fireEvent.click(screen.getByRole('button', { name: /send reply/i }));
+      await screen.findByRole('alert');
+      expect(input.value).toBe('Checking invoice #7 now.');
+
+      fireEvent.keyDown(input, { key: 'Enter', metaKey: true });
+      await vi.waitFor(() => expect(input.value).toBe(''));
+      expect(onReply).toHaveBeenCalledTimes(2);
+      expect(onReply).toHaveBeenLastCalledWith('Checking invoice #7 now.');
     } finally {
       release();
     }
   });
 
-  test('DocsLayout extracts HTML & Markdown headings and DocsTree renders nested hierarchy', () => {
-    expect(extractDocOutline('<h1>Overview</h1><h2>Rollout Plan</h2>')).toEqual([
+  test('DocsLayout extracts h1-h4 HTML & Markdown headings and renders interactive Comments tab', async () => {
+    expect(extractDocOutline('<h1>Overview</h1><h2>Rollout Plan</h2><h4>Details</h4>')).toEqual([
       { level: 1, text: 'Overview' },
       { level: 2, text: 'Rollout Plan' },
+      { level: 4, text: 'Details' },
     ]);
-    expect(extractDocOutline('# Architecture\n### Phase 2')).toEqual([
+    expect(extractDocOutline('# Architecture\n### Phase 2\n#### Substep')).toEqual([
       { level: 1, text: 'Architecture' },
       { level: 3, text: 'Phase 2' },
+      { level: 4, text: 'Substep' },
     ]);
 
+    const onAddComment = vi.fn().mockResolvedValue(undefined);
     render(
       <DocsLayout
         list={
@@ -209,7 +229,9 @@ describe('v1.22.0 Shell-First Layouts & Presentations', () => {
         detail={<div>Editorial Document Canvas</div>}
         selected
         detailTitle="Engineering Handbook"
-        bodySource={'# Architecture\n## Storage Engine'}
+        bodySource={'# Architecture\n## Storage Engine\n#### WAL Checkpoints'}
+        comments={[{ id: 'c1', author: 'Ada', text: 'Looks sharp!', time: 'Just now' }]}
+        onAddComment={onAddComment}
         docs={{ body: 'body', drawer: ['outline', 'comments', 'assistant'] }}
       />,
     );
@@ -218,6 +240,10 @@ describe('v1.22.0 Shell-First Layouts & Presentations', () => {
     expect(screen.getByText('Onboarding Guide')).toBeTruthy();
     expect(screen.getByText('Architecture')).toBeTruthy();
     expect(screen.getByText('Storage Engine')).toBeTruthy();
+    expect(screen.getByText('WAL Checkpoints')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('tab', { name: /comments/i }));
+    expect(screen.getByText('Looks sharp!')).toBeTruthy();
   });
 
   test('DeckView orders slides, steps with keyboard arrows, displays KPI cards, and toggles Present mode', () => {

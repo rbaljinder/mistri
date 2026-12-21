@@ -160,3 +160,102 @@ it('keeps preferences scoped, recent IDs bounded and detaches the shortcut', () 
   expect(open).toHaveBeenCalledTimes(1);
   expect(renderHook(() => useWorkspacePreferences('user-B', open)).result.current.recent).toEqual([]);
 });
+
+it('remembers typed density across grid/list switches, reloads, legacy objects, account switches, and blocked storage', () => {
+  localStorage.clear();
+  const open = vi.fn();
+
+  // Older saved object missing density (or with unknown density) keeps width, recent, shortcut, view valid.
+  localStorage.setItem(
+    'acct-legacy',
+    JSON.stringify({ width: 440, recent: ['doc-1', 'doc-2'], shortcut: 'p', view: 'grid', density: 'unknown-density' }),
+  );
+  const legacyOpts: import('./shell.js').WorkspacePreferencesOptions = { defaultDensity: 'spacious' };
+  const legacy = renderHook(() => useWorkspacePreferences('acct-legacy', open, legacyOpts));
+  const legacyPrefs: import('./shell.js').WorkspacePreferences = legacy.result.current;
+  expect(legacyPrefs.width).toBe(440);
+  expect(legacyPrefs.recent).toEqual(['doc-1', 'doc-2']);
+  expect(legacyPrefs.shortcut).toBe('p');
+  expect(legacyPrefs.view).toBe('grid');
+  expect(legacyPrefs.density).toBe('spacious');
+  expect(legacyPrefs.storageAvailable).toBe(true);
+  legacy.unmount();
+
+  // Change density while in grid view, return to list, refresh, then switch accounts in place.
+  const first = renderHook(({ key }: { key: string }) => useWorkspacePreferences(key, open, { defaultDensity: 'comfortable' }), {
+    initialProps: { key: 'acct-1' },
+  });
+  act(() => {
+    first.result.current.remember('file-9');
+    first.result.current.update({ width: 480, view: 'grid' });
+  });
+  const compact: import('./shell.js').WorkspaceDensity = 'compact';
+  act(() => {
+    first.result.current.update({ density: compact });
+  });
+  act(() => {
+    first.result.current.update({ view: 'list' });
+  });
+  expect(first.result.current.density).toBe('compact');
+  expect(first.result.current.view).toBe('list');
+  first.unmount();
+
+  // Simulated browser refresh on acct-1 restores density + view + recent + inspector width.
+  const refreshed = renderHook(({ key }: { key: string }) => useWorkspacePreferences(key, open, { defaultDensity: 'comfortable' }), {
+    initialProps: { key: 'acct-1' },
+  });
+  expect(refreshed.result.current.density).toBe('compact');
+  expect(refreshed.result.current.view).toBe('list');
+  expect(refreshed.result.current.recent).toEqual(['file-9']);
+  expect(refreshed.result.current.width).toBe(480);
+
+  // Switch accounts in place without unmounting: acct-2 starts with defaults and does NOT inherit or overwrite acct-1.
+  refreshed.rerender({ key: 'acct-2' });
+  expect(refreshed.result.current.density).toBe('comfortable');
+  expect(refreshed.result.current.view).toBe('list');
+  expect(refreshed.result.current.recent).toEqual([]);
+  expect(refreshed.result.current.width).toBe(370);
+  expect(JSON.parse(localStorage.getItem('acct-1') ?? '{}')).toMatchObject({
+    density: 'compact',
+    view: 'list',
+    recent: ['file-9'],
+    width: 480,
+  });
+  refreshed.unmount();
+
+  // Blocked storage: signals onPersistenceError & storageAvailable=false while keeping in-memory updates usable.
+  const onPersistenceError = vi.fn();
+  vi.stubGlobal('localStorage', {
+    getItem() {
+      throw new Error('storage blocked');
+    },
+    setItem() {
+      throw new Error('storage blocked');
+    },
+    removeItem() {
+      throw new Error('storage blocked');
+    },
+    clear() {
+      throw new Error('storage blocked');
+    },
+    key() {
+      return null;
+    },
+    length: 0,
+  });
+  try {
+    const blocked = renderHook(() => useWorkspacePreferences('acct-blocked', open, { onPersistenceError }));
+    expect(blocked.result.current.storageAvailable).toBe(false);
+    expect(onPersistenceError).toHaveBeenCalledWith(expect.any(Error), 'read');
+    act(() => {
+      blocked.result.current.update({ density: 'compact', view: 'grid' });
+    });
+    expect(blocked.result.current.density).toBe('compact');
+    expect(blocked.result.current.view).toBe('grid');
+    expect(blocked.result.current.storageAvailable).toBe(false);
+    expect(onPersistenceError).toHaveBeenCalledWith(expect.any(Error), 'write');
+    blocked.unmount();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

@@ -11,7 +11,9 @@ framework and the database browser (`tablewalk`) serve the same client. Install
 `tablewalk` or `mistri`; this package comes with either.
 [Source](https://github.com/rbaljinder/mistri/tree/main/packages/kit).
 
-This package is internal plumbing for `mistri` and `tablewalk`, with no semver
-promise to an App's author: its `exports` name each module those two import,
-and any of them may change or go in any release. An App imports `mistri`'s
-names (or `tablewalk`'s), never these.
+Most subpaths of this package are internal plumbing for `mistri` and `tablewalk`,
+with no semver promise to an App's author. For standalone React hosts, the
+browser-safe rich-text and collaborative Yjs editor entry points
+`@mistriwork/kit/editor.js` and `@mistriwork/kit/editor.css` are supported public
+exports (`RichTextEditor`, `CollaborativeRichText`, `openDraft`, `useDraftSession`);
+use `@mistriwork/mistri` or `@mistriwork/ui` for everything else.

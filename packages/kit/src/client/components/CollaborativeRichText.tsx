@@ -67,6 +67,11 @@ function DraftView(props: {
   describedBy?: string;
   className?: string;
   readOnly?: boolean;
+  mentions?: CollaborativeRichTextProps['mentions'];
+  pictures?: CollaborativeRichTextProps['pictures'];
+  onProblem?: CollaborativeRichTextProps['onProblem'];
+  onKey?: CollaborativeRichTextProps['onKey'];
+  onPopupChange?: CollaborativeRichTextProps['onPopupChange'];
   onValueChange?: (html: string) => void;
   state: DraftState;
   extensions?: ReturnType<typeof buildExtensions>;
@@ -110,6 +115,11 @@ function DraftView(props: {
           describedBy={props.describedBy}
           placeholder={props.placeholder}
           disabled={disabled}
+          mentions={props.mentions}
+          pictures={props.pictures}
+          onProblem={props.onProblem}
+          onKey={props.onKey}
+          onPopupChange={props.onPopupChange}
           value=""
           onChange={(html) => latest.current?.(html)}
         />
@@ -140,6 +150,11 @@ function Draft(props: CollaborativeRichTextProps) {
       describedBy={props.describedBy}
       className={props.className}
       readOnly={props.readOnly}
+      mentions={props.mentions}
+      pictures={props.pictures}
+      onProblem={props.onProblem}
+      onKey={props.onKey}
+      onPopupChange={props.onPopupChange}
       onValueChange={props.onValueChange}
       state={state}
       extensions={session?.extensions}
@@ -165,6 +180,11 @@ function SharedDraft(props: CollaborativeRichTextProps & { session: DraftSession
       describedBy={props.describedBy}
       className={props.className}
       readOnly={Boolean(props.readOnly || session.readOnly)}
+      mentions={props.mentions}
+      pictures={props.pictures}
+      onProblem={props.onProblem}
+      onKey={props.onKey}
+      onPopupChange={props.onPopupChange}
       onValueChange={props.onValueChange}
       state={session.state}
       extensions={extensions}

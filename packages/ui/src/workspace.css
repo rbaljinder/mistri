@@ -1,4 +1,5 @@
 /* Optional workspace surfaces. Use the host's active look and reader scale. */
+@layer m-guest, mistri-ui-surfaces;
 @layer m-guest {
   :root {
     --sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
@@ -28,7 +29,40 @@
     --radius: 0.5rem;
     --radius-card: 0.75rem;
   }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme='light']) {
+      --ink: #f4f4f5;
+      --ink-muted: #a1a1aa;
+      --surface: #18181b;
+      --raised: #27272a;
+      --line: #3f3f46;
+      --accent: #60a5fa;
+      --accent-ink: #93c5fd;
+      --accent-soft: #1e293b;
+      --on-accent: #09090b;
+      --focus: #60a5fa;
+      --status-good: #4ade80;
+      --status-warning: #fbbf24;
+      --status-critical: #f87171;
+    }
+  }
+  :root[data-theme='dark'] {
+    --ink: #f4f4f5;
+    --ink-muted: #a1a1aa;
+    --surface: #18181b;
+    --raised: #27272a;
+    --line: #3f3f46;
+    --accent: #60a5fa;
+    --accent-ink: #93c5fd;
+    --accent-soft: #1e293b;
+    --on-accent: #09090b;
+    --focus: #60a5fa;
+    --status-good: #4ade80;
+    --status-warning: #fbbf24;
+    --status-critical: #f87171;
+  }
 }
+@layer mistri-ui-surfaces {
 .mw-views,
 .mw-grid-wrap,
 .mw-deck {
@@ -625,4 +659,5 @@
       background-color 120ms ease,
       border-color 120ms ease;
   }
+}
 }

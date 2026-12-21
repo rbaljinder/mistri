@@ -530,7 +530,7 @@ export function createApp(options: {
     pathname: string,
     mount: AddressMount,
     url?: URL,
-  ): boolean => {
+  ): boolean | Promise<void> => {
     if (
       consoleDispatchOwners.has(server) ||
       (req.method !== 'GET' && req.method !== 'HEAD') ||
@@ -569,16 +569,11 @@ export function createApp(options: {
     const hasRoutes = Boolean(host.app.routes?.length);
     if (hasRoutes && !settledCustomRoute) return false;
 
-    const refused = doorRefusal(req, options.bound, { writing: false });
-    if (refused) {
-      res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' });
-      res.end(`${refused.error}\n`);
-      return true;
-    }
+    // On door refusal, fall through to the standard handler so reportRefusal and JSON error formatting stay identical.
+    if (doorRefusal(req, options.bound, { writing: false })) return false;
 
-    if (
-      hasRoutes &&
-      settledCustomRoute!.tryFastStaticPublicRoute({
+    if (hasRoutes) {
+      const handled = settledCustomRoute!.tryFastStaticPublicRoute({
         req,
         res,
         pathname,
@@ -588,9 +583,8 @@ export function createApp(options: {
         registry: options.registry,
         appId: app.id,
         routes: host.app.routes!,
-      })
-    ) {
-      return true;
+      });
+      if (handled) return handled;
     }
 
     if (
@@ -611,7 +605,7 @@ export function createApp(options: {
         if (hit && hit.status === 'HIT') {
           const pending = sendHtmlPage(req, res, hit.page, routeMeta.hitOptions);
           if (pending) {
-            void pending.catch(() => {
+            return pending.catch(() => {
               if (!res.writableEnded) res.destroy();
             });
           }

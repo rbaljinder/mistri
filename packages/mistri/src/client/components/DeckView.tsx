@@ -9,7 +9,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { AppDeckList } from '@mistriwork/engine/shared/listPresentations.js';
 import type { TableMeta } from '@mistriwork/engine/shared/schema.js';
 import { keyOf, openRecord } from '@mistriwork/kit/client/core.js';
-import { addHostListener } from '@mistriwork/kit/client/shellHost.js';
+import { addHostListener, shellRoot } from '@mistriwork/kit/client/shellHost.js';
 import type { TrailList } from '@mistriwork/kit/client/recordTrail.js';
 import { listColumn, namedCell } from '@mistriwork/kit/client/components/listColumn.js';
 import { Value } from '@mistriwork/kit/client/components/Value.js';
@@ -178,11 +178,24 @@ export function DeckView({ table, rows, spec, referenceLabels, label, list }: De
                     const col = listColumn(table, colName);
                     const val = namedCell(table, colName, current, referenceLabels).value;
                     if (val == null || val === '') return null;
+                    const display = (col as { display?: { format?: string; currency?: string | { column?: string } } } | undefined)
+                      ?.display;
+                    const locale =
+                      shellRoot()?.getAttribute('lang') || (typeof navigator !== 'undefined' && navigator.language) || undefined;
+                    const rawCurrency =
+                      typeof display?.currency === 'string'
+                        ? display.currency
+                        : display?.currency?.column && typeof current[display.currency.column] === 'string'
+                          ? String(current[display.currency.column])
+                          : 'USD';
+                    const isMoney =
+                      display?.format === 'money' ||
+                      (!display?.format && /arr|mrr|rev|price|cost|budget|cap|amount|value|sales/i.test(colName));
                     const compactMoney =
                       typeof val === 'number' && Number.isFinite(val) && Math.abs(val) >= 1_000_000
-                        ? new Intl.NumberFormat('en-US', {
-                            style: /arr|mrr|rev|price|cost|budget|cap|amount|value|sales/i.test(colName) ? 'currency' : 'decimal',
-                            currency: 'USD',
+                        ? new Intl.NumberFormat(locale, {
+                            style: isMoney ? 'currency' : 'decimal',
+                            ...(isMoney ? { currency: /^[A-Z]{3}$/i.test(rawCurrency) ? rawCurrency.toUpperCase() : 'USD' } : {}),
                             notation: 'compact',
                             maximumFractionDigits: 1,
                           }).format(val)

@@ -1170,7 +1170,20 @@ const REFUSE_UNDECLARED_COMMAND = async (commandName: string) => {
   throw Object.assign(new Error(`Command "${commandName}" is not declared in this route's commands list.`), { status: 403 });
 };
 const NO_USER_TOKEN = async () => undefined;
-const EMPTY_SEARCH_PARAMS = new URLSearchParams();
+
+function applyStaticCacheHeaders(webRes: Response, appId: string, route: AppRoute): void {
+  if (!route.cache || webRes.status !== 200 || webRes.headers.has('cache-control')) return;
+  const hasSetCookie =
+    webRes.headers.has('set-cookie') ||
+    (typeof (webRes.headers as unknown as { getSetCookie?: () => string[] }).getSetCookie === 'function' &&
+      (webRes.headers as unknown as { getSetCookie: () => string[] }).getSetCookie().length > 0);
+  if (hasSetCookie) return;
+  const cacheHeaders = precomputedRouteCacheHeaders(appId, route);
+  if (!cacheHeaders) return;
+  webRes.headers.set('cache-control', cacheHeaders.cacheControl);
+  if (cacheHeaders.cacheTag) webRes.headers.set('cache-tag', cacheHeaders.cacheTag);
+  if (cacheHeaders.surrogateKey) webRes.headers.set('surrogate-key', cacheHeaders.surrogateKey);
+}
 
 function writeCustomRouteError(res: ServerResponse, error: unknown): void {
   if (res.destroyed || res.writableEnded) return;
@@ -1217,34 +1230,23 @@ function writeDirectStaticReturn(
   if (res.destroyed || res.writableEnded) return;
   const { buf, contentType } = encodeDirectReturn(result);
   const cacheHeaders = precomputedRouteCacheHeaders(appId, route);
-  if (!cacheHeaders) {
-    res.writeHead(200, {
-      'content-type': contentType,
-      'content-length': buf.byteLength,
-      'x-content-type-options': 'nosniff',
-      'cache-control': 'private, no-store',
-    });
-    res.end(head ? undefined : buf);
-    return;
-  }
   const headers: Record<string, string | number> = {
     'content-type': contentType,
     'content-length': buf.byteLength,
     'x-content-type-options': 'nosniff',
-    'cache-control': cacheHeaders.cacheControl,
+    'cache-control': cacheHeaders ? cacheHeaders.cacheControl : 'private, no-store',
   };
-  if (cacheHeaders.cacheTag) headers['cache-tag'] = cacheHeaders.cacheTag;
-  if (cacheHeaders.surrogateKey) headers['surrogate-key'] = cacheHeaders.surrogateKey;
+  if (cacheHeaders?.cacheTag) headers['cache-tag'] = cacheHeaders.cacheTag;
+  if (cacheHeaders?.surrogateKey) headers['surrogate-key'] = cacheHeaders.surrogateKey;
   res.writeHead(200, headers);
   res.end(head ? undefined : buf);
 }
 
 /**
- * O(1) synchronous fast path for anonymous `GET`/`HEAD` static-path public `defineRoute`s
+ * O(1) fast path for anonymous `GET`/`HEAD` static-path public `defineRoute`s
  * with zero declared `reads`, zero `commands`, and zero middleware.
- * Caller MUST have already verified `Host` through the door (`{ writing: false }`),
- * absence of cookies/authorization/identity headers/origin, and absence of App middleware/redirects/rewrites.
- * Returns `true` if handled, `false` to fall through to the full dispatcher.
+ * Returns `true` when synchronously answered, a `Promise<void>` for drain tracking
+ * when async/streaming, or `false` to fall through to the full dispatcher.
  */
 export function tryFastStaticPublicRoute(input: {
   readonly req: IncomingMessage;
@@ -1256,7 +1258,7 @@ export function tryFastStaticPublicRoute(input: {
   readonly registry: RequestContext['registry'];
   readonly appId: string;
   readonly routes: readonly LoadedAppRoute[];
-}): boolean {
+}): boolean | Promise<void> {
   const { req, res, pathname, mount, bound, registry, appId, routes } = input;
   const method = req.method;
   if (method !== 'GET' && method !== 'HEAD') return false;
@@ -1269,8 +1271,6 @@ export function tryFastStaticPublicRoute(input: {
   const { route } = entry;
   const head = method === 'HEAD';
 
-  // Zero-argument handler fast path (e.g. `() => 'Hello, World!'`, `() => HELLO_BUF`, `() => ({ ok: true })`):
-  // skips allocating handlerCtx, URL, AbortController, and closures completely on synchronous direct returns.
   if (route.handle.length === 0) {
     try {
       const rawResult = (route.handle as () => RouteReturn | Promise<RouteReturn>)();
@@ -1287,36 +1287,21 @@ export function tryFastStaticPublicRoute(input: {
         return true;
       }
       if (rawResult instanceof Response) {
-        if (route.cache && rawResult.status === 200 && !rawResult.headers.has('cache-control')) {
-          const hasSetCookie =
-            rawResult.headers.has('set-cookie') ||
-            (typeof (rawResult.headers as unknown as { getSetCookie?: () => string[] }).getSetCookie === 'function' &&
-              (rawResult.headers as unknown as { getSetCookie: () => string[] }).getSetCookie().length > 0);
-          if (!hasSetCookie) {
-            const cacheHeaders = precomputedRouteCacheHeaders(appId, route);
-            if (cacheHeaders) {
-              rawResult.headers.set('cache-control', cacheHeaders.cacheControl);
-              if (cacheHeaders.cacheTag) rawResult.headers.set('cache-tag', cacheHeaders.cacheTag);
-              if (cacheHeaders.surrogateKey) rawResult.headers.set('surrogate-key', cacheHeaders.surrogateKey);
-            }
-          }
-        }
+        applyStaticCacheHeaders(rawResult, appId, route);
         const pending = writeWebResponse(res, rawResult, head);
-        if (pending) void pending.catch((error) => writeCustomRouteError(res, error));
-        return true;
+        return pending ? pending.catch((error) => writeCustomRouteError(res, error)) : true;
       }
       if (rawResult === undefined) {
         res.writeHead(204, { 'x-content-type-options': 'nosniff', 'cache-control': 'private, no-store' }).end();
         return true;
       }
-      // Async zero-arg handler: fall through to timeout-guarded promise handling below.
       const ctrl = new AbortController();
       const onClose = () => ctrl.abort();
       res.once('close', onClose);
       const timer = setTimeout(() => ctrl.abort(), route.timeout);
       timer.unref();
       const helpers = cachedResponseHelpers(mount, appId);
-      void Promise.race([
+      return Promise.race([
         rawResult as PromiseLike<RouteReturn>,
         new Promise<never>((_, reject) => {
           ctrl.signal.addEventListener('abort', () => reject(Object.assign(new Error('Custom route timed out.'), { status: 504 })), {
@@ -1330,6 +1315,7 @@ export function tryFastStaticPublicRoute(input: {
             return;
           }
           const webRes = coerceRouteResponse(resolved, helpers);
+          applyStaticCacheHeaders(webRes, appId, route);
           return writeWebResponse(res, webRes, head);
         })
         .catch((error) => writeCustomRouteError(res, error))
@@ -1337,7 +1323,6 @@ export function tryFastStaticPublicRoute(input: {
           clearTimeout(timer);
           res.off('close', onClose);
         });
-      return true;
     } catch (error) {
       writeCustomRouteError(res, error);
       return true;
@@ -1371,6 +1356,7 @@ export function tryFastStaticPublicRoute(input: {
   };
 
   let cachedWebReq: Request | undefined;
+  let emptyQuery: URLSearchParams | undefined;
   const handlerCtx = {
     json: helpers.json,
     text: helpers.text,
@@ -1389,7 +1375,7 @@ export function tryFastStaticPublicRoute(input: {
     },
     params: EMPTY_PARAMS,
     get query() {
-      return resolvedUrl ? resolvedUrl.searchParams : EMPTY_SEARCH_PARAMS;
+      return resolvedUrl ? resolvedUrl.searchParams : (emptyQuery ??= new URLSearchParams());
     },
     db: EMPTY_DB,
     actor: ANONYMOUS_ACTOR,
@@ -1411,20 +1397,7 @@ export function tryFastStaticPublicRoute(input: {
       return;
     }
     const webRes = coerceRouteResponse(result, helpers);
-    if (route.cache && webRes.status === 200 && !webRes.headers.has('cache-control')) {
-      const hasSetCookie =
-        webRes.headers.has('set-cookie') ||
-        (typeof (webRes.headers as unknown as { getSetCookie?: () => string[] }).getSetCookie === 'function' &&
-          (webRes.headers as unknown as { getSetCookie: () => string[] }).getSetCookie().length > 0);
-      if (!hasSetCookie) {
-        const cacheHeaders = precomputedRouteCacheHeaders(appId, route);
-        if (cacheHeaders) {
-          webRes.headers.set('cache-control', cacheHeaders.cacheControl);
-          if (cacheHeaders.cacheTag) webRes.headers.set('cache-tag', cacheHeaders.cacheTag);
-          if (cacheHeaders.surrogateKey) webRes.headers.set('surrogate-key', cacheHeaders.surrogateKey);
-        }
-      }
-    }
+    applyStaticCacheHeaders(webRes, appId, route);
     return writeWebResponse(res, webRes, head);
   };
 
@@ -1436,7 +1409,7 @@ export function tryFastStaticPublicRoute(input: {
       typeof (rawResult as PromiseLike<RouteReturn>).then === 'function'
     ) {
       const sig = ensureAbort().signal;
-      void Promise.race([
+      return Promise.race([
         rawResult as PromiseLike<RouteReturn>,
         new Promise<never>((_, reject) => {
           sig.addEventListener('abort', () => reject(Object.assign(new Error('Custom route timed out.'), { status: 504 })), {
@@ -1447,14 +1420,12 @@ export function tryFastStaticPublicRoute(input: {
         .then((resolved) => finishResult(resolved))
         .catch((error) => writeCustomRouteError(res, error))
         .finally(cleanup);
-      return true;
     }
     const pending = finishResult(rawResult as RouteReturn);
     if (pending) {
-      void pending.catch((error) => writeCustomRouteError(res, error)).finally(cleanup);
-    } else {
-      cleanup();
+      return pending.catch((error) => writeCustomRouteError(res, error)).finally(cleanup);
     }
+    cleanup();
     return true;
   } catch (error) {
     writeCustomRouteError(res, error);
