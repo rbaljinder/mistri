@@ -211,19 +211,16 @@ function encodeCachedPageFast(page: RenderedHtmlPage, encoding: 'br' | 'gzip' | 
   return pending;
 }
 
-function writeEncodedHtmlPage(
-  req: IncomingMessage,
-  res: ServerResponse,
+const CACHED_HTML_HEADERS = new WeakMap<EncodedPage, WeakMap<PublicCacheSendOptions, Readonly<Record<string, string>>>>();
+
+function buildPublicHtmlHeaders(
   page: RenderedHtmlPage,
   options: PublicCacheSendOptions,
   encoding: 'br' | 'gzip' | undefined,
   encoded: EncodedPage,
-): void {
-  if (res.destroyed || res.writableEnded) return;
-  const head = req.method === 'HEAD';
+  bypass: boolean,
+): Record<string, string> {
   const { body, etag } = encoded;
-  const hasSetCookie = typeof res.hasHeader === 'function' ? res.hasHeader('set-cookie') : false;
-  const bypass = options.status === 'BYPASS' || hasSetCookie;
   const swr =
     options.staleWhileRevalidate && options.staleWhileRevalidate > 0 ? `, stale-while-revalidate=${options.staleWhileRevalidate}` : '';
   const headers: Record<string, string> = {
@@ -258,13 +255,52 @@ function writeEncodedHtmlPage(
   for (const key in page.permissions) {
     if (Object.hasOwn(page.permissions, key)) headers[key] = page.permissions[key]!;
   }
-  if (!bypass && unchanged(req.headers['if-none-match'], etag)) {
-    res.writeHead(304, headers).end();
-    return;
-  }
   headers['content-type'] = HTML_CONTENT_TYPE;
   headers['content-length'] = String(body.length);
   if (encoding) headers['content-encoding'] = encoding;
+  return headers;
+}
+
+function writeEncodedHtmlPage(
+  req: IncomingMessage,
+  res: ServerResponse,
+  page: RenderedHtmlPage,
+  options: PublicCacheSendOptions,
+  encoding: 'br' | 'gzip' | undefined,
+  encoded: EncodedPage,
+): void {
+  if (res.destroyed || res.writableEnded) return;
+  const head = req.method === 'HEAD';
+  const { body, etag } = encoded;
+  const hasSetCookie = typeof res.hasHeader === 'function' ? res.hasHeader('set-cookie') : false;
+  const bypass = options.status === 'BYPASS' || hasSetCookie;
+
+  if (!bypass) {
+    const ifNoneMatch = req.headers['if-none-match'];
+    if (ifNoneMatch && unchanged(ifNoneMatch, etag)) {
+      const headers = buildPublicHtmlHeaders(page, options, encoding, encoded, false);
+      delete headers['content-type'];
+      delete headers['content-length'];
+      delete headers['content-encoding'];
+      res.writeHead(304, headers).end();
+      return;
+    }
+    let byOptions = CACHED_HTML_HEADERS.get(encoded);
+    let headers = byOptions?.get(options);
+    if (!headers) {
+      headers = buildPublicHtmlHeaders(page, options, encoding, encoded, false);
+      if (!byOptions) {
+        byOptions = new WeakMap();
+        CACHED_HTML_HEADERS.set(encoded, byOptions);
+      }
+      byOptions.set(options, headers);
+    }
+    res.writeHead(200, headers);
+    res.end(head ? undefined : body);
+    return;
+  }
+
+  const headers = buildPublicHtmlHeaders(page, options, encoding, encoded, true);
   res.writeHead(200, headers);
   res.end(head ? undefined : body);
 }

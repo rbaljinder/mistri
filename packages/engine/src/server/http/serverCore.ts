@@ -29,9 +29,52 @@ import { probe, type ReadyAnswer } from './probes.js';
 import { reportRefusal } from './refusalReport.js';
 import { HttpError, send, sendBusy } from './reply.js';
 import { routedPath, servedApp, traceRequest } from './traceRequest.js';
+import { tracing } from '../../adapters/telemetry/trace.js';
 import { frontDoor } from './frontDoor.js';
 import type { Bound } from './trust.js';
 import { timeRequests } from '../../adapters/telemetry/serverTiming.js';
+
+/** True for clean normalized origin-form paths (no query, hash, percent-encoding, dot-segments, or non-ASCII)
+ *  where WHATWG `new URL(raw, 'http://localhost').pathname` is guaranteed to equal `raw` unchanged. */
+function isSimpleOriginPath(raw: string): boolean {
+  const len = raw.length;
+  if (len === 0 || raw.charCodeAt(0) !== 47 /* '/' */) return false;
+  let prevSlash = true;
+  for (let i = 1; i < len; i++) {
+    const c = raw.charCodeAt(i);
+    if (c === 47 /* '/' */) {
+      if (prevSlash) return false; // '//'
+      prevSlash = true;
+      continue;
+    }
+    if (c === 46 /* '.' */ && prevSlash) {
+      const next = i + 1 < len ? raw.charCodeAt(i + 1) : 47;
+      if (next === 47) return false; // '/./' or trailing '/.'
+      if (next === 46 && (i + 2 >= len || raw.charCodeAt(i + 2) === 47)) return false; // '/../' or trailing '/..'
+    }
+    prevSlash = false;
+    // Reject control chars, spaces, '?', '#', '%', '\', '"', '<', '>', '`', '{', '|', '}', '^', non-ASCII
+    if (
+      c <= 0x20 ||
+      c >= 0x7f ||
+      c === 63 /* '?' */ ||
+      c === 35 /* '#' */ ||
+      c === 37 /* '%' */ ||
+      c === 92 /* '\\' */ ||
+      c === 34 /* '"' */ ||
+      c === 60 /* '<' */ ||
+      c === 62 /* '>' */ ||
+      c === 94 /* '^' */ ||
+      c === 96 /* '`' */ ||
+      c === 123 /* '{' */ ||
+      c === 124 /* '|' */ ||
+      c === 125 /* '}' */
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
 
 /* From source, Vite's modules are addressed from the root whatever the base
    (devclient.ts): its own paths and the client's files, never a page, the
@@ -97,6 +140,8 @@ export interface Answering {
   outside?(req: IncomingMessage, res: ServerResponse, url: URL): boolean;
   /** Which App the request is for, as far as its address says, for its span. */
   served?(url: URL): string | undefined;
+  /** Zero-URL fast path for clean origin-form paths (no query/base) after probes. True when answered. */
+  aheadFast?(req: IncomingMessage, res: ServerResponse, pathname: string, mount: AddressMount): boolean;
   /** After the probes and before any door: what no product's door holds. True when answered. */
   ahead?(req: IncomingMessage, res: ServerResponse, url: URL, mount: AddressMount): boolean;
   /** The request itself. */
@@ -148,20 +193,40 @@ export function listen(options: Listening, answering: Answering): Server {
       around: (req, res, run) => traceRequest(req, res, run),
     },
     (req, res) => {
+      const rawUrl = req.url ?? '/';
+      const mount = answering.mount();
+      // Zero-URL fast path for clean origin-form paths (no base path, no query, no tracing, not /.well-known/)
+      // answering probes and synchronous aheadFast handlers without allocating a WHATWG URL object.
+      if (!mount.base && !tracing() && isSimpleOriginPath(rawUrl) && !rawUrl.startsWith('/.well-known/')) {
+        if (probe(req, res, rawUrl, options.ready)) return;
+        const inside = inward(mount, rawUrl);
+        if (inside !== undefined) {
+          if (inside !== rawUrl && probe(req, res, inside, options.ready)) return;
+          if (answering.aheadFast?.(req, res, inside, mount)) return;
+        }
+      }
+
       // Node accepts request targets that URL cannot parse. Refuse them before
       // dispatch, and reuse this parse in error mapping and drain tracking too.
       let url: URL;
       try {
-        url = new URL(req.url ?? '/', 'http://localhost');
+        url = new URL(rawUrl, 'http://localhost');
       } catch {
         return void send(res, 400, { error: 'Invalid request target.' });
       }
-      const mount = answering.mount();
-      if (answering.outside?.(req, res, url)) return routedPath(req, url.pathname);
+      if (answering.outside?.(req, res, url)) {
+        if (tracing()) routedPath(req, url.pathname);
+        return;
+      }
       // An address outside the base, or an App's id where it is not mounted, names no route: its span says so.
-      if (!routeAddress(req, res, url, mount)) return routedPath(req, undefined);
-      routedPath(req, url.pathname);
-      if (answering.served) servedApp(req, answering.served(url));
+      if (!routeAddress(req, res, url, mount)) {
+        if (tracing()) routedPath(req, undefined);
+        return;
+      }
+      if (tracing()) {
+        routedPath(req, url.pathname);
+        if (answering.served) servedApp(req, answering.served(url));
+      }
       // The orchestrator's probes, before any door: they are no product's.
       if (probe(req, res, url.pathname, options.ready) || answering.ahead?.(req, res, url, mount)) return;
       const operation = answering.answer(req, res, url, mount).catch((err: Error) => {

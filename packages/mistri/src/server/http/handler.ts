@@ -46,7 +46,12 @@ import { cacheWindowSeconds } from '../../shared/appPublicCache.js';
 import { personAddress } from './personAddress.js';
 import { matchedRedirect, rewrittenTo } from '../../shared/appRedirects.js';
 let customRouteDispatchMod: Promise<typeof import('./customRouteDispatch.js')> | undefined;
-const loadCustomRouteDispatch = () => (customRouteDispatchMod ??= import('./customRouteDispatch.js'));
+let settledCustomRouteDispatch: typeof import('./customRouteDispatch.js') | undefined;
+const loadCustomRouteDispatch = () =>
+  (customRouteDispatchMod ??= import('./customRouteDispatch.js').then((mod) => {
+    settledCustomRouteDispatch = mod;
+    return mod;
+  }));
 const SHARE_CARD_PATH = '/api/og';
 import { publicPane, publicPaneStream } from '../publicRender.js';
 import { requestOrigin } from '@mistriwork/engine/server/http/requestOrigin.js';
@@ -669,7 +674,7 @@ const ROUTES: readonly Route<RequestContext>[] = [
     const [, rawId] = activeCtx.path.split('/');
     const host = rawId ? (activeCtx.appHosts ?? []).find((h) => h.app.app.id === decodeSegment(rawId)) : undefined;
     if (host?.app.middleware) {
-      const { runAppMiddleware } = await loadCustomRouteDispatch();
+      const { runAppMiddleware } = settledCustomRouteDispatch ?? (await loadCustomRouteDispatch());
       const outcome = await runAppMiddleware(activeCtx, host);
       if (outcome.kind === 'handled') return true;
       if (outcome.kind === 'rewrite') activeCtx = { ...activeCtx, path: outcome.path };
@@ -682,7 +687,7 @@ const ROUTES: readonly Route<RequestContext>[] = [
     const rewritten = rewrittenAddress(activeCtx);
     if (rewritten) activeCtx = { ...activeCtx, path: rewritten };
     if (activeCtx.appHosts?.some((h) => h.app.routes?.length)) {
-      const { customRouteDispatch } = await loadCustomRouteDispatch();
+      const { customRouteDispatch } = settledCustomRouteDispatch ?? (await loadCustomRouteDispatch());
       if (await customRouteDispatch(activeCtx)) return true;
     }
     if (headlessScreen(activeCtx)) {

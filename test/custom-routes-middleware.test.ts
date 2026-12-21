@@ -653,3 +653,162 @@ it('loads a single handler or a frozen chain and identifies invalid entries befo
   sparse.length = 1;
   await assert.rejects(load(sparse), /index 0/);
 });
+
+it('serves static public defineRoute on the buffered fast path while enforcing Host and baseline headers', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'mistri-p4-fastpath-'));
+  const dbPath = join(dir, 'app.db');
+  const sqlite = new DatabaseSync(dbPath);
+  sqlite.exec(`CREATE TABLE item (id INTEGER PRIMARY KEY, title TEXT NOT NULL);`);
+  sqlite.close();
+
+  const owner = 'p4fast';
+  const registry = new Registry();
+  registry.add({ id: owner, name: 'Fast', url: dbPath, source: 'config', writable: false });
+
+  await mkdir(join(dir, 'routes'), { recursive: true });
+  await writeFile(join(dir, 'package.json'), '{"type":"module"}\n');
+  await writeFile(
+    join(dir, 'app.ts'),
+    `export default {
+  id: 'fast',
+  name: 'Fast App',
+  connection: '${owner}',
+  resources: { item: {} },
+  views: { items: { kind: 'list', from: 'item', label: 'Items' } },
+  home: 'items',
+  nav: ['items'],
+  auth: {
+    roles: { viewer: { read: ['item'] } },
+    public: { read: ['item'] },
+  },
+};
+`,
+  );
+  await writeFile(
+    join(dir, 'routes', 'plaintext.route.ts'),
+    `import { defineRoute } from ${JSON.stringify(COMMANDS_IMPORT)};
+export default defineRoute({
+  methods: ['GET'],
+  auth: 'public',
+  handle: ({ text }) => text('Hello, World!'),
+});
+`,
+  );
+  await writeFile(
+    join(dir, 'routes', 'json.route.ts'),
+    `import { defineRoute } from ${JSON.stringify(COMMANDS_IMPORT)};
+export default defineRoute({
+  methods: ['GET'],
+  auth: 'public',
+  cache: { fresh: '30 seconds', stale: '2 minutes', tags: ['hello'] },
+  handle: () => ({ message: 'Hello, World!' }),
+});
+`,
+  );
+  await writeFile(
+    join(dir, 'routes', 'plain-string.route.ts'),
+    `import { defineRoute } from ${JSON.stringify(COMMANDS_IMPORT)};
+export default defineRoute({
+  methods: ['GET'],
+  auth: 'public',
+  handle: () => 'Hello, World!',
+});
+`,
+  );
+  await writeFile(
+    join(dir, 'routes', 'plain-bytes.route.ts'),
+    `import { defineRoute } from ${JSON.stringify(COMMANDS_IMPORT)};
+const HELLO = Buffer.from('Hello, World!');
+export default defineRoute({
+  methods: ['GET'],
+  auth: 'public',
+  handle: () => HELLO,
+});
+`,
+  );
+
+  const loaded = await loadApp(dir);
+  const host: AppHost = {
+    app: loaded,
+    pages: loaded.pages,
+    auth: {
+      spec: loaded.app.auth!,
+      store: 'not-used',
+      handler: async () => {},
+      session: async () => null,
+      close: async () => {},
+    },
+  };
+  const bound = { host: '127.0.0.1', port: 0 };
+  const server = createApp({ registry, bound, apps: [host], pages: loaded.pages });
+  server.listen(0, bound.host);
+  await once(server, 'listening');
+  const { port } = server.address() as { port: number };
+  bound.port = port;
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    // Allow lazy customRouteDispatch preload to settle
+    await new Promise((r) => setTimeout(r, 50));
+
+    // 1. Plaintext helper: buffered Content-Length + baseline security headers
+    const plain = await fetch(`${baseUrl}/plaintext`);
+    assert.equal(plain.status, 200);
+    assert.equal(plain.headers.get('content-type'), 'text/plain; charset=utf-8');
+    assert.equal(plain.headers.get('content-length'), '13');
+    assert.equal(plain.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(plain.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
+    assert.ok(plain.headers.get('permissions-policy'));
+    assert.equal(await plain.text(), 'Hello, World!');
+
+    // 2. HEAD on GET route: empty body + Content-Length preserved
+    const headRes = await fetch(`${baseUrl}/plaintext`, { method: 'HEAD' });
+    assert.equal(headRes.status, 200);
+    assert.equal(headRes.headers.get('content-length'), '13');
+    assert.equal(await headRes.text(), '');
+
+    // 3. Plain-object JSON return with declarative cache headers + Content-Length
+    const jsonRes = await fetch(`${baseUrl}/json`);
+    assert.equal(jsonRes.status, 200);
+    assert.equal(jsonRes.headers.get('content-type'), 'application/json; charset=utf-8');
+    assert.equal(jsonRes.headers.get('content-length'), '27');
+    assert.match(jsonRes.headers.get('cache-control') ?? '', /s-maxage=30/);
+    assert.equal(jsonRes.headers.get('cache-tag'), 'mistri:fast,mistri:fast:tag:hello');
+    assert.deepEqual(await jsonRes.json(), { message: 'Hello, World!' });
+
+    // 4. Direct zero-arg string return (text/plain; charset=utf-8 + Content-Length)
+    const strRes = await fetch(`${baseUrl}/plain-string`);
+    assert.equal(strRes.status, 200);
+    assert.equal(strRes.headers.get('content-type'), 'text/plain; charset=utf-8');
+    assert.equal(strRes.headers.get('content-length'), '13');
+    assert.equal(strRes.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(await strRes.text(), 'Hello, World!');
+
+    // 5. Direct zero-arg Buffer/Uint8Array return (application/octet-stream + Content-Length)
+    const bytesRes = await fetch(`${baseUrl}/plain-bytes`);
+    assert.equal(bytesRes.status, 200);
+    assert.equal(bytesRes.headers.get('content-type'), 'application/octet-stream');
+    assert.equal(bytesRes.headers.get('content-length'), '13');
+    assert.equal(await bytesRes.text(), 'Hello, World!');
+    const bytesHead = await fetch(`${baseUrl}/plain-bytes`, { method: 'HEAD' });
+    assert.equal(bytesHead.status, 200);
+    assert.equal(bytesHead.headers.get('content-length'), '13');
+    assert.equal(await bytesHead.text(), '');
+
+    // 6. Foreign Host header MUST still be refused with 403 + baseline headers
+    const { request } = await import('node:http');
+    const foreignStatus = await new Promise<{ status: number; referrer: string | undefined }>((resolveReq, rejectReq) => {
+      const req = request({ hostname: '127.0.0.1', port, path: '/plaintext', headers: { host: 'evil.example' } }, (res) => {
+        res.resume();
+        res.on('end', () => resolveReq({ status: res.statusCode ?? 0, referrer: res.headers['referrer-policy'] as string | undefined }));
+      });
+      req.on('error', rejectReq);
+      req.end();
+    });
+    assert.equal(foreignStatus.status, 403);
+    assert.equal(foreignStatus.referrer, 'strict-origin-when-cross-origin');
+  } finally {
+    server.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});

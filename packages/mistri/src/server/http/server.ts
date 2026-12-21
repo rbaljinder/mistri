@@ -24,13 +24,27 @@ import { reportRefusal } from '@mistriwork/engine/server/http/refusalReport.js';
 import { businessCommandHttpError, isBusinessCommandPath } from '../commands/businessCommandHttpErrors.js';
 import type { CommandHosting } from './handler.js';
 let handlerMod: Promise<typeof import('./handler.js')> | undefined;
-const loadHandler = () => (handlerMod ??= import('./handler.js'));
+let settledHandler: typeof import('./handler.js') | undefined;
+const loadHandler = () =>
+  (handlerMod ??= import('./handler.js').then((mod) => {
+    settledHandler = mod;
+    return mod;
+  }));
+let customRouteMod: Promise<typeof import('./customRouteDispatch.js')> | undefined;
+let settledCustomRoute: typeof import('./customRouteDispatch.js') | undefined;
+const loadCustomRoute = () =>
+  (customRouteMod ??= import('./customRouteDispatch.js').then((mod) => {
+    settledCustomRoute = mod;
+    return mod;
+  }));
 // Under unbuilt tsx test runs, start transpiling handler.ts before individual HTTP request timeouts tick;
 // built dist/server bundles keep handler lazy so API-only cold starts skip browser/HTML route code.
 if (import.meta.url.endsWith('.ts')) void loadHandler().catch(() => {});
 import type { JobsReadiness } from './appContext.js';
 import { HttpError, send } from '@mistriwork/engine/server/http/reply.js';
 import { doorRefusal, writes, type Bound } from '@mistriwork/engine/server/http/trust.js';
+import { tracing } from '@mistriwork/engine/adapters/telemetry/trace.js';
+import { appHostingError } from '../app/appEntrypoint.js';
 import { apiAdmission, apiTransportBound, claimsApiNamespace } from '../api/apiHttpAdmission.js';
 import type { ApiPublicSpec } from '../api/apiPublicSpec.js';
 import { ReadAuditFailed, readAuditRefusal } from '../readAudit.js';
@@ -51,9 +65,15 @@ import { SurfaceRefused } from './surfaceRefused.js';
 import { commandOperations, listen } from '@mistriwork/engine/server/http/serverCore.js';
 import type { InboundHost } from '../jobs/inboundHost.js';
 import type { TestControl } from './testControl.js';
-import { observerRoute } from '../observe/mount.js';
+import { observerMounted, observerRoute } from '../observe/mount.js';
 import { themeBenchRoute } from '../themeBench/mount.js';
 import { answerOAuthWellKnown, bearerChallenge } from '../auth/oauthResource.js';
+import { sendHtmlPage } from '@mistriwork/engine/server/clientHttp.js';
+import { requestOrigin } from '@mistriwork/engine/server/http/requestOrigin.js';
+import { appGeneration, canonicalCacheSearch } from './handlerLoopback.js';
+import { publicPageCacheFor } from './publicPageCache.js';
+import { recordBrandingSpec } from './recordBranding.js';
+import { catalogLocales } from '../app/readerLocale.js';
 
 interface ApiTransportHandle {
   prepare(): Promise<void>;
@@ -503,6 +523,104 @@ export function createApp(options: {
     }
     return claimsApiNamespace(pathname) ? pathname : undefined;
   };
+  if (options.apps?.some((host) => host.app.routes?.length)) void loadCustomRoute().catch(() => {});
+  const tryFastPublicRequest = (
+    req: import('node:http').IncomingMessage,
+    res: ServerResponse,
+    pathname: string,
+    mount: AddressMount,
+    url?: URL,
+  ): boolean => {
+    if (
+      consoleDispatchOwners.has(server) ||
+      (req.method !== 'GET' && req.method !== 'HEAD') ||
+      tracing() ||
+      observerMounted() ||
+      options.policy ||
+      options.policyUnavailable ||
+      options.testControl ||
+      req.headers.cookie ||
+      req.headers.authorization ||
+      req.headers.origin ||
+      (options.bound.identityHeader && req.headers[options.bound.identityHeader.toLowerCase()]) ||
+      pathname.startsWith('/api/') ||
+      options.apps?.length !== 1
+    ) {
+      return false;
+    }
+    if (configuredApiBase !== undefined && configuredApiBase !== mount.base) {
+      if (stripSeparateApi(req.url ?? '/', configuredApiBase) !== undefined) return false;
+    }
+    const host = options.apps[0]!;
+    const app = host.app.app;
+    if (
+      (pathname !== `/${app.id}` && !pathname.startsWith(`/${app.id}/`)) ||
+      host.unavailable ||
+      host.app.middleware ||
+      isTenantApp(app) ||
+      isRowPolicyApp(app) ||
+      app.ui?.redirects ||
+      app.ui?.rewrites ||
+      app.ui?.headless ||
+      appHostingError(options.apps)
+    ) {
+      return false;
+    }
+    const hasRoutes = Boolean(host.app.routes?.length);
+    if (hasRoutes && !settledCustomRoute) return false;
+
+    const refused = doorRefusal(req, options.bound, { writing: false });
+    if (refused) {
+      res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end(`${refused.error}\n`);
+      return true;
+    }
+
+    if (
+      hasRoutes &&
+      settledCustomRoute!.tryFastStaticPublicRoute({
+        req,
+        res,
+        pathname,
+        url,
+        mount,
+        bound: options.bound,
+        registry: options.registry,
+        appId: app.id,
+        routes: host.app.routes!,
+      })
+    ) {
+      return true;
+    }
+
+    if (
+      app.auth?.public &&
+      !recordBrandingSpec(app) &&
+      catalogLocales(app).length <= 1 &&
+      !url?.searchParams.has('authorize') &&
+      url?.searchParams.get('embed') !== 'frame'
+    ) {
+      const cache = publicPageCacheFor(options.registry);
+      const gen = appGeneration(app);
+      const routeMeta = cache.getRouteMeta(`${app.id}#${gen}|${pathname}`);
+      if (routeMeta) {
+        const origin = requestOrigin(req, options.bound) ?? '';
+        const canonicalSearch = url ? canonicalCacheSearch(app, routeMeta.viewKey, url.searchParams) : '';
+        const earlyKey = `${app.id}#${gen}|${origin}|${mount.base}|${pathname}${canonicalSearch}|`;
+        const hit = cache.peekL1(earlyKey, app.id);
+        if (hit && hit.status === 'HIT') {
+          const pending = sendHtmlPage(req, res, hit.page, routeMeta.hitOptions);
+          if (pending) {
+            void pending.catch(() => {
+              if (!res.writableEnded) res.destroy();
+            });
+          }
+          return true;
+        }
+      }
+    }
+    return false;
+  };
   const server: Server = listen(options, {
     mount: mountOf,
     /* The OAuth documents a client discovers the API's authorization server by
@@ -540,9 +658,14 @@ export function createApp(options: {
       return true;
     },
     served: (url) => requestApp(options.apps ?? [], url),
-    // The dev observer and theme bench, before any gate: none is an App's.
-    ahead: (req, res, url, mount) =>
-      !consoleDispatchOwners.has(server) && (observerRoute(req, res, url, mount) || themeBenchRoute(req, res, url, mount)),
+    // Zero-URL fast path for anonymous static public custom routes and warm L1 ISR HTML cache hits.
+    aheadFast: (req, res, pathname, mount) => tryFastPublicRequest(req, res, pathname, mount),
+    // The dev observer, theme bench, and O(1) anonymous static public custom routes / L1 ISR cache hits (Host-checked here).
+    ahead: (req, res, url, mount) => {
+      if (consoleDispatchOwners.has(server)) return false;
+      if (observerRoute(req, res, url, mount) || themeBenchRoute(req, res, url, mount)) return true;
+      return tryFastPublicRequest(req, res, url.pathname, mount, url);
+    },
     answer: async (req, res, url, mount) => {
       if (url.pathname === '/api/embed/boot') {
         const [{ embedBoot }, { embedDoorFor }] = await Promise.all([import('../embed/boot.js'), import('../embed/crossOrigin.js')]);
@@ -572,7 +695,7 @@ export function createApp(options: {
         if (apiCommands && (await apiCommands.handle(req, res, targetApiBase))) return;
         if (apiReads && (await apiReads.handle(req, res, targetApiBase))) return;
       }
-      const { handle } = await loadHandler();
+      const { handle } = settledHandler ?? (await loadHandler());
       const dispatch = (reply: ServerResponse) =>
         handle(req, reply, url, {
           registry: options.registry,
