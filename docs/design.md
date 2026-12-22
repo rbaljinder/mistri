@@ -199,6 +199,10 @@ ink darker than its hairlines and still quieter than its text.
   field and a soft bar beside a side menu are the page's; and the rules,
   `--rules-section`, `--rules-head`, `--rules-weight`; and the series,
   `--chart-1` to `--chart-8`.
+  The menu's ground is the menu's alone, worn with the menu's ink. A pane, a head
+  or a tray in the page stands on `--raised` or a mix of it: a look may have a
+  dark menu beside a white page, and the page's ink on that ground is unreadable
+  (`e2e/work-layouts.spec.ts`).
 - **One name per color.** A color token is its `defineTheme` path,
   hyphenated (`ink` is `--ink`, `nav.ground` is `--nav-ground`,
   `status.critical` is `--status-critical`), and the compiled theme, `check`'s

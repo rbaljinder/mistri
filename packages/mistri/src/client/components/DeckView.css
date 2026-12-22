@@ -42,7 +42,6 @@
 
   body.app-sidebar-shell:has(.deck-host) .layout > .pane-bar {
     height: var(--workstation-head-h, 42px);
-    background: var(--nav-ground, var(--ground));
   }
 
   .deck-toolbar {
@@ -84,7 +83,7 @@
     font-size: var(--text-2xs);
     font-weight: 600;
     color: var(--status-good);
-    background: color-mix(in srgb, var(--status-good) 12%, var(--surface));
+    background: color-mix(in srgb, var(--status-good) 10%, var(--surface));
   }
 
   .deck-live-dot {
@@ -120,7 +119,7 @@
     flex-direction: column;
     gap: var(--space-2h);
     border-right: 1px solid var(--line);
-    background: var(--nav-ground, color-mix(in srgb, var(--ground) 65%, var(--raised)));
+    background: color-mix(in srgb, var(--raised) 55%, var(--surface));
     overflow-y: auto;
   }
 
@@ -189,7 +188,7 @@
     align-items: center;
     justify-content: center;
     padding: var(--space-6);
-    background-color: var(--nav-ground, var(--ground));
+    background-color: var(--raised);
     background-image: radial-gradient(color-mix(in srgb, var(--ink) 10%, transparent) 1px, transparent 1px);
     background-size: var(--space-5) var(--space-5);
     overflow: auto;
@@ -255,7 +254,7 @@
     border: 1px solid var(--line);
     border-left: 2px solid color-mix(in srgb, var(--accent) 45%, var(--line));
     border-radius: var(--radius-card);
-    background: color-mix(in srgb, var(--nav-ground, var(--ground)) 65%, var(--surface));
+    background: color-mix(in srgb, var(--raised) 65%, var(--surface));
     display: flex;
     flex-direction: column;
     gap: var(--space-2);

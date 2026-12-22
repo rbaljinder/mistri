@@ -496,7 +496,7 @@ div.form-problems button {
 .applist-actions-slot { display: contents; }
 .table-mode-switch {
   display: inline-flex; align-items: center; width: fit-content; gap: var(--space-1); padding: var(--space-1); margin-bottom: var(--space-3);
-  border: 1px solid var(--line); border-radius: var(--control-radius, var(--radius)); background: var(--nav-ground, var(--raised));
+  border: 1px solid var(--line); border-radius: var(--control-radius, var(--radius)); background: var(--raised);
 }
 .table-mode-switch.is-inline { margin-bottom: 0; margin-inline-end: var(--space-1h); }
 .table-mode-switch > button {

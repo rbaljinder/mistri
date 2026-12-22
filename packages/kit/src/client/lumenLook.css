@@ -1693,7 +1693,7 @@
   }
   @media (hover: hover) {
     :root[data-look-stat='divided'] .dash-strip .home-card:hover {
-      background: color-mix(in srgb, var(--nav-ground, var(--raised)) 55%, var(--surface));
+      background: color-mix(in srgb, var(--raised) 55%, var(--surface));
       border-color: var(--line-strong);
     }
     :root[data-look-stat='divided'] .dash-strip .home-card:hover .home-card-value {

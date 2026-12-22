@@ -52,7 +52,6 @@
   /* Slim the outer rail-shell bar when hosting a multi-pane workspace so content starts higher */
   body.app-sidebar-shell:has(.pane-shell) .layout > .pane-bar {
     height: var(--workstation-head-h, 42px);
-    background: var(--nav-ground, var(--ground));
   }
 
   .pane-rail {
@@ -61,7 +60,7 @@
     align-items: center;
     gap: var(--space-2);
     padding: var(--space-3) var(--space-2);
-    background: var(--nav-ground, color-mix(in srgb, var(--ground) 65%, var(--raised)));
+    background: color-mix(in srgb, var(--raised) 55%, var(--surface));
     border-right: 1px solid var(--line);
     min-width: 0;
   }
@@ -70,7 +69,7 @@
     display: flex;
     flex-direction: column;
     min-width: 0;
-    background: var(--nav-ground, color-mix(in srgb, var(--ground) 65%, var(--raised)));
+    background: color-mix(in srgb, var(--raised) 55%, var(--surface));
     border-right: 1px solid var(--line);
     overflow: auto;
   }
@@ -169,7 +168,7 @@
     align-items: center;
     gap: var(--space-1);
     padding: var(--space-1h) var(--space-3) 0;
-    background: var(--nav-ground, var(--ground));
+    background: color-mix(in srgb, var(--raised) 55%, var(--surface));
     border-bottom: 1px solid var(--line);
     overflow-x: auto;
   }
@@ -290,7 +289,7 @@
     display: flex;
     flex-direction: column;
     min-width: 0;
-    background: var(--nav-ground, color-mix(in srgb, var(--ground) 65%, var(--raised)));
+    background: color-mix(in srgb, var(--raised) 55%, var(--surface));
     border-left: 1px solid var(--line);
   }
 

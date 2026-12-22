@@ -118,17 +118,17 @@
   }
 
   .ws-hero-status[data-tone="positive"] {
-    background: color-mix(in srgb, var(--status-good) 12%, var(--surface));
+    background: color-mix(in srgb, var(--status-good) 10%, var(--surface));
     color: var(--status-good);
   }
 
   .ws-hero-status[data-tone="negative"] {
-    background: color-mix(in srgb, var(--status-critical) 12%, var(--surface));
+    background: color-mix(in srgb, var(--status-critical) 10%, var(--surface));
     color: var(--status-critical);
   }
 
   .ws-hero-status[data-tone="warn"] {
-    background: color-mix(in srgb, var(--status-warning) 14%, var(--surface));
+    background: color-mix(in srgb, var(--status-warning) 10%, var(--surface));
     color: var(--status-warning);
   }
 
@@ -184,12 +184,12 @@
   }
 
   .ws-delta-pill[data-tone="positive"] {
-    background: color-mix(in srgb, var(--status-good) 13%, var(--surface));
+    background: color-mix(in srgb, var(--status-good) 10%, var(--surface));
     color: var(--status-good);
   }
 
   .ws-delta-pill[data-tone="negative"] {
-    background: color-mix(in srgb, var(--status-critical) 13%, var(--surface));
+    background: color-mix(in srgb, var(--status-critical) 10%, var(--surface));
     color: var(--status-critical);
   }
 
@@ -324,7 +324,7 @@
     padding: var(--space-3) var(--space-3);
     border: 1px solid var(--line);
     border-radius: var(--radius-card);
-    background: var(--nav-ground, var(--ground));
+    background: color-mix(in srgb, var(--raised) 55%, var(--surface));
     min-width: 0;
   }
 
