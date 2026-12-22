@@ -2456,13 +2456,16 @@
      rows and no edge ran through them. */
   .page-card-facts {
     display: grid;
-    gap: var(--space-3);
+    /* The captions' column is as wide as the longest of them, up to its share: at a fixed third, "Email" kept a
+       hundred pixels to itself and the address beside it broke before its last word. */
+    grid-template-columns: fit-content(45%) minmax(0, 1fr);
+    gap: var(--space-3) var(--space-4);
     margin: 0;
   }
   .page-card-fact {
     display: grid;
-    grid-template-columns: minmax(5.5rem, 34%) minmax(0, 1fr);
-    column-gap: var(--space-4);
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
     align-items: baseline;
     min-width: 0;
   }
@@ -2511,19 +2514,17 @@
     }
   }
   /* "View home →" is the way on from the card, and the one link in it that is not a value: it is set in the link
-     colour so it is found, its arrow always, and underlined under the pointer. */
+     colour so it is found, its arrow always, and underlined under the pointer. A link at the card's foot and not a
+     filled bar the card's width: two of those were the loudest things in a side column, over the facts they follow,
+     and the card's name goes to the same place. */
   button.ref-jump.page-card-more {
-    display: flex;
+    display: inline-flex;
     align-items: center;
-    justify-content: space-between;
-    gap: var(--space-2);
-    width: 100%;
-    min-height: 36px;
-    padding-inline: var(--space-3);
-    background: var(--raised);
+    gap: var(--space-2h);
+    min-height: 32px;
     border-radius: var(--radius);
     color: var(--link);
-    font: 500 var(--text-base) var(--sans);
+    font: 500 var(--text-sm) var(--sans);
   }
   button.page-card-more::after { content: '→' / ''; }
   button.page-card-more:dir(rtl)::after { content: '←' / ''; }

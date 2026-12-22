@@ -450,7 +450,9 @@
     }
     .workflow-steps li {
       flex: 1 0 auto;
-      min-width: 88px;
+      /* A short word's step is a mark and a little line: at 88px four of them ran past a phone, and the last,
+         "Ended", was half under the fade with room to spare in "Draft". */
+      min-width: 64px;
       max-width: 9.5em;
     }
   }

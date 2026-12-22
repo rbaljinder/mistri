@@ -149,6 +149,7 @@
     /* The track ends with its last key: the room a list's Add takes on the strip's line is kept beside the track, not
        inside it, where it drew an empty tray up to the button. */
     --tabstrip-end: var(--space-1h);
+    --tabstrip-head: var(--space-1h);
   }
   @media (min-width: 960px) {
     :root[data-look-tabs='lifted'] :where(body.app-mode) .page-tabstrip {

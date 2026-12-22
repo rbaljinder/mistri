@@ -1504,6 +1504,19 @@ every look, so the picture it keeps reads on whatever page shows it.
   `completed`-like flag that is no) is in the warning ink. Required is
   said once — by the star on a record, and in a form by the optional word on
   the others — and the word stays in the control's name, hidden.
+- A side column is read after the record, and nothing in it is louder than its
+  facts, in every look. A card's captions share one column as wide as the
+  longest of them, so its values start on one edge and an address keeps its
+  line; the way on ("View home") is a link at the card's foot, never a filled
+  bar the card's width; and an empty list there is a line under its heading,
+  without the mark.
+- A board's lane is named in one weight whatever its value's tone, and its mark
+  is always seen: on a solid tag (`lanes: 'tag'`) it is in the tag's own ink.
+- On a phone a list's search leads its bar, then Filters, then the list's own
+  controls (Columns), with what is applied on a row under them; its records
+  stand on the page's own edge, under the title. A tab's Add stands on the
+  tabs' line wherever it fits beside every tab, and takes the row under them
+  where it does not.
 - A reference in a record's fields is a link in the link ink, not a pill. The
   pill is the Workbench's, where a bare key needs its table said beside it.
   Where the link ink is the text's (Mono), a reference — in a record's
@@ -1804,12 +1817,13 @@ every look, so the picture it keeps reads on whatever page shows it.
   an amount with no cents is "$24,495", one with cents is still "$24,495.50".
   It drops zeros and never money, so it holds on every screen, a document and
   the server-drawn page, and a CSV stays exact.
-- A dashboard's `areas` places sections in the named areas of a grid of equal columns (`structure.css`; a look dresses the sections in an area and never moves an area). Areas in one template row stand as tall as the tallest, the sections in an area stack, and the last of them takes the height that is left, so a boxed look's panels end on one line. The DOM is in the order the template reads, which is the one a narrow screen stacks in: below 13rem a column, asked of the grid's own room, not the window's. Metrics and pairs are made per area (nothing pairs in one). An area whose every section leaves out (`empty: 'hide'`) hands its cells to its left neighbour, and that is settled once for each pick the reader makes, when every tile has answered, never on a refresh.
+- A dashboard's `areas` places sections in the named areas of a grid of equal columns (`structure.css`; a look dresses the sections in an area and never moves an area). Areas in one template row stand as tall as the tallest, the sections in an area stack, and the last of them takes the height that is left, so a boxed look's panels end on one line. A section with nothing to list is the exception, there and in a row of halves: it is as tall as saying so, since half a dashboard as an empty box said less. The DOM is in the order the template reads, which is the one a narrow screen stacks in: below 13rem a column, asked of the grid's own room, not the window's. Metrics and pairs are made per area (nothing pairs in one). An area whose every section leaves out (`empty: 'hide'`) hands its cells to its left neighbour, and that is settled once for each pick the reader makes, when every tile has answered, never on a refresh.
 - A stat card is as tall as what it says: its label over its figure, and a
   trend beside the figure, never under it, so a card with a trend is no
   taller than one without and the figures of a row stand on one line (at
   most 112px of trend; on a phone, where half a row has no room beside a
-  figure, it is under it at the card's width). One treatment places a
+  figure, it is under it at the card's width, a step below the figure and a
+  step above its change). One treatment places a
   card's parts itself: `icon`. A dashboard's sections stand
   24px apart and its boxed figures 16, and a section's title starts it,
   with no margin of its own over it. A trend is drawn
@@ -1827,7 +1841,7 @@ every look, so the picture it keeps reads on whatever page shows it.
   neither arrives by pushing the card taller; a window under four periods
   ("today") asks no trend and holds none. Once the reader has picked a window, a
   card it does not move says "Fixed window" (under All time nothing is
-  narrowed, and the note was noise on a card never about time). On a phone the figures sit two to a row, a compact 24px figure that never breaks, an odd run's first taking the row as its lead, the rest in pairs (a lone last one read as an afterthought); one per row made eight figures a column three screens tall. At a desk, `stat: 'icon'` cards stand in equal columns, four to a row, and fold into pairs by the same rule where four do not fit: wrapped as they came, four stood three over one at 1280-1440px. A card's mark sits at its right, level with the label, in every look: standing over the label it set that card's figure 25-50px below its neighbour's, and on a phone each label keeps two lines so a wrapped one moves no figure. In a look on one sheet (Lumen) the label takes only the lines it has: with no icon circle to line up with, the kept line read as a hole. A record's figures under its name sit two to a row on a phone too, and in Lumen a tablet gives each figure at least 160px, so a strip that asks for three beside a side column stands two to a row there: three broke a name in the middle of a word. A row's own head in a table's body (a matrix's
+  narrowed, and the note was noise on a card never about time). On a phone the figures sit two to a row, a compact 24px figure that never breaks, an odd run's first taking the row as its lead, the rest in pairs (a lone last one read as an afterthought); one per row made eight figures a column three screens tall. At a desk, `stat: 'icon'` cards stand in equal columns, four to a row, and fold into pairs by the same rule where four do not fit: wrapped as they came, four stood three over one at 1280-1440px. A card's mark sits at its right, level with the label, in every look: standing over the label it set that card's figure 25-50px below its neighbour's, and on a phone each label keeps two lines so a wrapped one moves no figure. In a look on one sheet (Lumen) the label takes only the lines it has: with no icon circle to line up with, the kept line read as a hole. A record's figures under its name sit two to a row on a phone too, an odd run's first taking the row as its lead there as well, and in Lumen a tablet gives each figure at least 160px, so a strip that asks for three beside a side column stands two to a row there: three broke a name in the middle of a word. A row's own head in a table's body (a matrix's
   "Closed won") is a value: it takes the row's hairline and the body's face,
   never the header's rule or a look's label dress.
 - A card's summary is one line, ending in an ellipsis where it runs out, so

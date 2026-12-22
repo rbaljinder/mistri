@@ -81,6 +81,25 @@ function centerBar(strip: HTMLElement, bar: HTMLElement): void {
 }
 
 /**
+ * Says whether a list's verbs fit on the strip's own line beside every tab, for a phone or a tablet (`data-bar-fits`,
+ * structure.css): "Add charge" stood alone on a row under two short tabs. A desk always draws them there and folds tabs
+ * for them; narrower, a tab is worth more than the row, so the verbs share the line only where nothing folds for it.
+ * The verbs' own width is read, not the bar's, which is the strip's while it has a row of its own.
+ */
+function seatBar(strip: HTMLElement, bar: HTMLElement | null): void {
+  /* The row the strip stands in: a look may draw the strip itself as a track no wider than its tabs. */
+  const style = getComputedStyle(strip);
+  let room = (strip.parentElement ?? strip).clientWidth - parseFloat(style.paddingLeft || '0') - parseFloat(style.paddingRight || '0');
+  const gap = parseFloat(style.columnGap || '0') || 0;
+  for (const tab of strip.querySelectorAll<HTMLElement>('[data-fold]')) room -= viewportBox(tab).width + gap;
+  const verbs = bar ? [...bar.children].reduce((sum, part) => sum + viewportBox(part as HTMLElement).width, 0) : 0;
+  strip.toggleAttribute('data-bar-fits', verbs > 0 && verbs + BAR_GAP <= room);
+}
+
+/* The least between the last tab and the verbs, so the two read as two things. */
+const BAR_GAP = 12;
+
+/**
  * The fold of one strip. Its tabs wear `data-fold="<index>"` (a wrapper, where a tab has a button beside it), in a row
  * whose gap is the strip's, and its More wears `data-fold-more`; `active` is the chosen tab's index, `count` how many.
  * Returns the ref for the strip and the indices folded under More.
@@ -123,6 +142,7 @@ export function useTabFold(
         if (barReserve) box.style.setProperty('--tab-bar-reserve', barReserve);
         else box.style.removeProperty('--tab-bar-reserve');
       }
+      if (box.classList.contains('page-tabstrip')) seatBar(box, bar);
       if (bar) centerBar(box, bar);
       const style = getComputedStyle(box);
       /* Layout pixels throughout (the ruler's boxes, clientWidth, the computed gap), so the density zoom cancels out.
@@ -190,6 +210,9 @@ export function useTabFold(
       if (now === bar) return;
       if (bar) watch.unobserve(bar);
       bar = now;
+      /* Before this frame paints: a row the verbs will not need is never drawn and taken away. */
+      seatBar(box, now);
+      if (now) centerBar(box, now);
       if (now) watch.observe(now);
       else measure('observer');
     });

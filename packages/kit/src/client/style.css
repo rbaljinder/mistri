@@ -1373,7 +1373,8 @@ button.danger { background: var(--status-critical); color: var(--surface); borde
   .presentation-seg:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 1px; }
   .responsive-results.show-records .result-table { display: none; }
   .responsive-results.show-records .record-summaries { display: block; }
-  .record-summaries { margin: 0; padding: 0 var(--space-5); list-style: none; }
+  /* On the page's own edge, under its title and its search. */
+  .record-summaries { margin: 0; padding: 0 var(--space-4h); list-style: none; }
   /* A summary is two lines: the record's name, then its facts on one
      wrapping line, each caption beside its value as a queue's are. Stacked
      two across under their captions, a summary took 230px and three filled

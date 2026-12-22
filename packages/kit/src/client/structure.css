@@ -1277,7 +1277,7 @@
     }
   }
   /* A record's figures (`presentation: 'summary'`) follow the same rule on a phone, and in a room as narrow as one (a
-   peek, a split's detail): two to a row, a lone last one taking the row. Every look stacks a record's fields one to a
+   peek, a split's detail): two to a row, an odd run's first taking the row as its lead. Every look stacks a record's fields one to a
    row there (visualThemes.css), right for a form's fields and wrong for four short figures — Amount, Probability,
    Weighted, Closes stood a column a screen tall over the record. */
   @media (max-width: 760px) {
@@ -1285,7 +1285,7 @@
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: var(--space-4) var(--field-gap);
     }
-    body.app-mode .page-field-summary > .page-field:last-child:nth-child(odd) {
+    body.app-mode .page-field-summary > .page-field:first-child:nth-last-child(odd) {
       grid-column: 1 / -1;
     }
   }
@@ -1294,7 +1294,7 @@
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: var(--space-4) var(--space-5);
     }
-    .page-field-summary > .page-field:last-child:nth-child(odd) {
+    .page-field-summary > .page-field:first-child:nth-last-child(odd) {
       grid-column: 1 / -1;
     }
   }
@@ -1370,6 +1370,11 @@
   }
   .dash-area > .page-section:not(:has(~ .page-section:not([hidden]))) {
     flex: 1 1 auto;
+  }
+  /* A section with nothing to list is as tall as saying so. It took the height of the full one beside it, and half a
+     dashboard was an empty box. */
+  .dash-area > .page-section:has(.empty-note:not(.is-room, .is-refused)) {
+    flex-grow: 0;
   }
   /* A strip of figures that shares a row with a taller one (a figure with its trend drawn under it) is as tall as the
      row, and its tiles with it. The strip took the row's height and its tiles did not, so two blocks of figures side
@@ -1564,6 +1569,23 @@
   }
   .page-tabs:has(> .page-tabpanels > .page-tabpanel:not([hidden]) > .page-section > .page-section-bar) > .page-tabstrip {
     padding-inline-end: var(--tabstrip-end, max(11rem, var(--tab-bar-reserve, 0px)));
+  }
+}
+
+/* Narrower, they stand on that line where they fit beside every tab (useTabFold.ts `seatBar`), and otherwise keep the
+   row under it. The bar takes no height and its button is brought up to the tabs' words by the same nudge. */
+@media (max-width: 959.98px) {
+  /* Room over the tabs for a button taller than they are: it stood on the strip's own rule. */
+  .page-tabstrip[data-bar-fits] {
+    padding-block-start: var(--tabstrip-head, var(--space-4h));
+  }
+  .page-tabstrip[data-bar-fits] ~ .page-tabpanels > .page-tabpanel > .page-section > .page-section-bar {
+    height: 0;
+    width: fit-content;
+    margin-inline-start: auto;
+    position: relative;
+    z-index: 1;
+    translate: 0 var(--tab-bar-nudge, 0);
   }
 }
 

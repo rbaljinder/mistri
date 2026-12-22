@@ -221,6 +221,11 @@
   html:root[data-look-lanes='tag'] :is(.triage-lane-head, .board-lane-head, .triage-lane-unfold) .tone-neutral[class] {
     background: var(--ink-muted);
   }
+  /* Its mark is in the tag's own ink. A neutral value's is the muted ink everywhere else (visualThemes.css), which is
+     what its tag is filled with: "Triaged" kept a mark's room with nothing to see in it. */
+  html:root[data-look-lanes='tag'] :is(.triage-lane-head, .board-lane-head, .triage-lane-unfold) .tone[class] > svg {
+    color: inherit;
+  }
   /* A lane's value as its name in the page's ink, no tint or mark: the lanes are told apart by their place. */
   html:root[data-look-lanes='plain'] :is(.triage-lane-head, .board-lane-head, .triage-lane-unfold) .tone[class] {
     padding: 0;

@@ -602,7 +602,7 @@
   /* On a phone the summaries reach the pane's edges (style.css); a card stands in from them by the page's gutter. */
   @media (max-width: 760px) {
     :root[data-look-table='card'] .app-mode .applist-room .record-summaries {
-      margin-inline: var(--space-4);
+      margin-inline: var(--space-4h);
     }
   }
   :root[data-look-table='card'] .app-mode .applist-room .queue-list > .queue-row:last-child {
@@ -1763,47 +1763,9 @@
     color: var(--ink-subtle);
     font-size: var(--text-sm);
   }
-  /* The figures stand on one line across the row: each card is a grid whose second row is the figure, with the
-     trend beside it rather than under it. Under it, the trend made one card a line taller than the rest and the
-     row was as tall as that card, a well of white under each figure that had none. */
-  /* The figure takes the width it needs and the trend what is left, at most 112px: a fixed trend beside a wide
-     figure ("$239.2K") broke the figure across two lines. */
-  :root[data-look-stat='divided'] .dash-strip .home-card {
-    display: grid;
-    grid-template-columns: max-content minmax(0, 1fr);
-    align-content: start;
-    column-gap: var(--space-5);
-  }
-  :root[data-look-stat='divided'] .dash-strip .home-card > * {
-    grid-column: 1 / -1;
-  }
-  :root[data-look-stat='divided'] .dash-strip .home-card > .home-card-label {
-    grid-row: 1;
-  }
-  :root[data-look-stat='divided'] .dash-strip .home-card > .home-card-value {
-    grid-row: 2;
-    grid-column: 1;
-    white-space: nowrap;
-  }
+  /* Where a figure and its trend stand is said for every look but `icon` (themeFamilies.css). */
   :root[data-look-stat='divided'] .dash-strip .home-card > .dash-delta:empty {
     display: none;
-  }
-  :root[data-look-stat='divided'] .dash-strip .home-card > .spark-host {
-    grid-row: 2;
-    grid-column: 2;
-    align-self: center;
-    justify-self: end;
-    width: 100%;
-    max-width: 112px;
-    height: 28px;
-    margin: 0;
-    padding: 0;
-  }
-  :root[data-look-stat='divided'] .dash-strip .home-card > .spark-host > .spark {
-    display: block;
-  }
-  :root[data-look-stat='divided'] .dash-strip .spark {
-    height: 28px;
   }
   :root[data-look-stat='divided'] .dash-strip .spark-stroke {
     stroke-width: 1.5px;
@@ -1819,19 +1781,6 @@
     }
     :root[data-look-stat='divided'] .home-card-value {
       font-size: calc(var(--text-xl) * 1.2);
-    }
-    /* Half a phone's row is too narrow for a figure and a trend side by side: beside it, the trend broke the
-       figure across two lines. Under it, at the card's width; the pair shares a row, so both stand as tall. */
-    :root[data-look-stat='divided'] .dash-strip .home-card > .spark-host {
-      grid-row: 3;
-      grid-column: 1 / -1;
-      width: auto;
-      max-width: none;
-      justify-self: stretch;
-      height: 20px;
-    }
-    :root[data-look-stat='divided'] .dash-strip .spark {
-      height: 20px;
     }
   }
 
@@ -1940,27 +1889,10 @@
     border-radius: 0;
     background: none;
   }
-  /* "View home" is a link at a card's foot, not a control the card's width: two of them were the loudest things in
-     the side column, and the way there is already the card's name. */
-  :root[data-look-fields='rail'][data-look-table='quiet'] .page-aside button.ref-jump.page-card-more {
-    width: auto;
-    justify-content: flex-start;
-    gap: var(--space-2h);
-    padding-inline: 0;
-    border-color: transparent;
-    background: none;
-    font-size: var(--text-sm);
-  }
   /* Tabs carry their own rule under them. */
   :root[data-look-fields='rail'][data-look-table='quiet'] .app-mode .page-tabstrip {
     border-top: 0;
     padding-top: 0;
-  }
-  /* A fact in the side column gives its value the room its caption leaves: at a third of the column kept for
-     "Email", an address broke before its last letter. */
-  :root[data-look-fields='rail'][data-look-table='quiet'] .page-aside .page-card-fact {
-    grid-template-columns: auto minmax(0, 1fr);
-    column-gap: var(--space-4);
   }
   /* On a tablet the figures beside a side column keep a cell a word fits in: three tracks of it broke "Workspace"
      in two, beside a third track with nothing in it. Never more to a row than the section asks for. */
@@ -1985,14 +1917,6 @@
      past the record beside them. */
   :root[data-look-fields='rail'][data-look-table='quiet'] .app-mode .page-aside {
     row-gap: var(--field-gap);
-  }
-  :root[data-look-fields='rail'][data-look-table='quiet'] .page-aside .empty-note:not(.is-room, .is-refused) {
-    margin-inline: 0;
-    padding: 0;
-    text-align: start;
-    font-size: var(--text-sm);
-    color: var(--ink-subtle);
-    > .empty-note-mark { display: none; }
   }
   /* The record's state beside its name: a dot and its word in a hairline, which a control's edge outweighed. */
   html:root[data-look-table='quiet'][data-look-status='quiet'] .page-head-status > .tone:not(.record-tag) {
@@ -2073,17 +1997,6 @@
   /* On a phone a list is a list: rows from edge to edge of the page under hairlines, not a stack of cards, so two
      more records stand on the first screen. */
   @media (max-width: 760px) {
-    /* The search leads its row, then what refines it, then the list's own controls. */
-    :root[data-look-table='quiet'] .applist-fields > .applist-actions {
-      order: 1;
-      margin: 0;
-    }
-    /* What is applied has the row under them, however narrow a chip is: beside the search, one pushed the list's own
-       controls onto a line of their own. */
-    :root[data-look-table='quiet'] .app-mode .applist-fields > .applist-bar-chips {
-      order: 2;
-      flex: 0 0 100%;
-    }
     :root[data-look-table='quiet'] .app-mode .applist-room .record-summaries > .record-summary.is-navigable {
       margin: 0;
       padding: var(--space-3h) 0 var(--space-4);

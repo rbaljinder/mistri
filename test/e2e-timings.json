@@ -105,6 +105,7 @@
  "e2e/live-presence-v110.spec.ts": 23.9,
  "e2e/live-sync.spec.ts": 31.2,
  "e2e/loaner-desk.spec.ts": 14.5,
+  "e2e/look-shared-parts.spec.ts": 30,
  "e2e/menu-contrast.spec.ts": 26,
  "e2e/multisource-app.spec.ts": 9.6,
  "e2e/nav-counts.spec.ts": 21.2,

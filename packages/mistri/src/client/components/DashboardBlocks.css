@@ -95,6 +95,9 @@
   background: var(--surface);
   padding: var(--space-4h) var(--space-5);
 }
+/* A section with nothing to list is as tall as saying so. Beside a full one it took that one's height, and half a
+   dashboard was an empty box. A laid-out grid's areas keep their one line (structure.css). */
+.dash-body:not(.dash-laid) > .page-section:not(.dash-strip, .dash-custom):has(.empty-note:not(.is-room, .is-refused)) { align-self: start; }
 .dash-strip .home-cards {
   gap: var(--space-4);
   border: 0;

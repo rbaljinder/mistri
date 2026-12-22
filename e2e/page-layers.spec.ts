@@ -144,6 +144,52 @@ test.describe('A free-form page and what it draws around itself', () => {
         await expect.poll(async () => (await read()).off, 'level with the tab').toBeLessThanOrEqual(1.5);
         expect((await read()).clear, 'the strip ends before the button').toBeGreaterThanOrEqual(0);
       });
+
+    /* Narrower than a desk the Add takes the tabs' line only where it fits beside every tab, and else keeps the row
+       under them: it stood alone on a row under two short tabs, on a phone with room for all three. */
+    for (const look of ['lumen', 'mono', 'graphite', 'parlor'])
+      test(`${look}: under a desk's width a list's Add shares the tabs' line only where it touches nothing`, async ({ page }) => {
+        await page.addInitScript((worn) => localStorage.setItem('mistri.visual-theme', worn), look);
+        await page.setViewportSize({ width: 900, height: 844 });
+        await page.goto(`${own.origin}/things/1`);
+        await settled(page);
+        await expect(page.locator('html')).toHaveAttribute('data-visual-theme', look);
+        const verb = page.locator('.page-tabpanel:not([hidden]) .page-section-bar button').first();
+        await expect(verb).toBeVisible();
+        const read = () =>
+          page.evaluate(() => {
+            const strip = document.querySelector<HTMLElement>('.page-tabstrip')!;
+            const box = strip.getBoundingClientRect();
+            const verb = document.querySelector('.page-tabpanel:not([hidden]) .page-section-bar button')!.getBoundingClientRect();
+            const last = Math.max(
+              ...[...strip.querySelectorAll('[data-fold]:not([data-folded])')].map((tab) => tab.getBoundingClientRect().right),
+            );
+            const words = document.createRange();
+            words.selectNodeContents(strip.querySelector('[aria-selected="true"]')!);
+            const said = words.getBoundingClientRect();
+            const shares = strip.hasAttribute('data-bar-fits');
+            const off = Math.abs((said.top + said.bottom) / 2 - (verb.top + verb.bottom) / 2);
+            const wrong = [
+              verb.right > document.documentElement.clientWidth && 'off the page',
+              shares && off > 1.5 && `${off}px off the words`,
+              shares && verb.left < last && `${last - verb.left}px over a tab`,
+              // A track (`tabs: 'lifted'`) has no rule over it, and stands lower than a button.
+              shares &&
+                document.documentElement.dataset.lookTabs !== 'lifted' &&
+                verb.top <= box.top &&
+                `${box.top - verb.top}px over the strip's rule`,
+              shares && strip.querySelector('[data-fold][data-folded]') && 'a tab folded for it',
+              !shares && verb.top < box.bottom - 1 && 'over the strip',
+            ].filter(Boolean);
+            return { shares, wrong };
+          });
+        await expect.poll(read, '900px').toEqual({ shares: true, wrong: [] });
+        // Too narrow for the tabs alone, whatever the look's type.
+        await page.setViewportSize({ width: 320, height: 844 });
+        await expect.poll(async () => (await read()).wrong, '320px').toEqual([]);
+        await page.setViewportSize({ width: 390, height: 844 });
+        await expect.poll(async () => (await read()).wrong, '390px').toEqual([]);
+      });
   });
 
   /* The same report's other two readings: a read-only list has no Add bar to pull up into the strip, and a phone pulls

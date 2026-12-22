@@ -1103,6 +1103,13 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
     font-variant-numeric: tabular-nums;
   }
 
+  /* Over a board's lane the value is the lane's name, so every lane's is one weight. A toned value took the status's
+     and a neutral one the head's, which set "Triaged" bolder than the lanes either side of it. A solid tag says its
+     own (brandLook.css). */
+  html:root[data-visual-theme]:not([data-look-lanes='tag']) :is(.triage-lane-head, .board-lane-head, .triage-lane-unfold) .tone:not(.record-tag) {
+    font-weight: 600;
+  }
+
   /* ---------- Meaning (recipes.status = dot) ---------- */
   /* A status in a cell or a field is a dot and its word, the word in the ink at the cell's weight: only the dot
      carries the tone, so "Collected" and "Waiting on parts" weigh the same down a column until one needs a hand.
@@ -1476,6 +1483,15 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
     :root:is([data-look-header='band'], [data-look-header='hero']) .app-mode .content > :is(.applist-host, .landing-host) > .applist-head:not(.in-crumbs) {
       border-image: linear-gradient(to top, var(--head-band-edge) 1px, var(--head-band) 1px) fill 0 / 0 / 0 100vmax;
     }
+    /* The band keeps room under its last line, as a record's does: a dashboard's sentence stood on the band's own
+       hairline. A room that states no title has no band to pad. */
+    :root:is([data-look-header='band'], [data-look-header='hero'])
+      .app-mode
+      .content:not(.app-content-no-title, .app-content-no-title *)
+      > :is(.applist-host, .landing-host)
+      > .applist-head:not(.in-crumbs) {
+      padding-bottom: var(--space-4h);
+    }
     /* `hero` is the band with the record's avatar large beside its name, the head's words a column to its right; on a
      phone it stands over the eyebrow. The room is kept from the first paint wherever the resource says its records
      have an avatar (`has-avatar`, PageHead.tsx), before the name it is drawn from has arrived. A record without one
@@ -1707,24 +1723,13 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
     :root[data-theme-style]:not([data-look-stat='icon']) .dash-strip .home-card > .spark-host {
       grid-row: 3;
       grid-column: 1 / -1;
-      min-width: 0;
       max-width: none;
       justify-self: stretch;
-      height: 20px;
-      margin-top: var(--space-1);
+      height: 24px;
+      margin-top: var(--space-3);
     }
-    :root[data-theme-style]:not([data-look-stat='icon']) .dash-strip .home-card > .spark-host .spark {
-      height: 20px;
-    }
-  }
-  @media (max-width: 760px) {
-    :root[data-theme-style]:not([data-look-stat='icon']) .dash-strip .home-card > .spark-host {
-      grid-row: 3;
-      grid-column: 1 / -1;
-      min-width: 0;
-      max-width: none;
-      justify-self: stretch;
-      height: 20px;
+    :root[data-theme-style]:not([data-look-stat='icon']) .dash-strip .home-card:has(> .spark-host:not(:empty)) > .dash-delta:not(:empty) {
+      margin-top: var(--space-2h);
     }
     :root[data-theme-style]:not([data-look-stat='icon']) .dash-strip .home-card > .spark-host .spark {
       height: 20px;

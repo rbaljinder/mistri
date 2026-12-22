@@ -1150,13 +1150,15 @@ body.session-locked > :not(#session-lock) { display: none !important; }
 .list-layout-seg:last-child { border-radius: 0 var(--radius-item) var(--radius-item) 0; margin-inline-start: -1px; }
 .list-layout-seg[aria-pressed="true"] { background: var(--raised); color: var(--accent-ink); border-color: var(--accent); position: relative; }
 .list-layout-seg:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 1px; }
-/* On a phone the search and Filters lead and the tabs take the row under them (structure.css): Filters is the only
-   way to the facets there, and it stands first in its row, before the search. */
+/* On a phone the bar leads and the tabs take the row under it (structure.css). In the bar the search is first, then
+   Filters, which is the only way to the facets there, then the list's own controls: "Columns" is the least used of
+   them and stood where a hand looks for the search. */
 @media (max-width: 760px) {
-  /* `.applist-actions` sits inside the filter bar's field row, so the order
-     is set on both: the bar ahead of the tabs, the verbs ahead of the fields. */
   .applist-controls > .applist-filterbar { order: -1; }
-  .applist-fields > .applist-actions { order: -1; margin-left: 0; margin-right: var(--space-3); }
+  .applist-fields > .applist-actions { order: 1; margin-left: 0; }
+  /* What is applied has the row under them, however narrow a chip is: beside the search, one pushed the list's own
+     controls onto a line of their own. */
+  .applist-controls .applist-fields > .applist-bar-chips { order: 2; flex: 0 0 100%; }
 }
 .applist-controls .applist-advanced:not([hidden]) { flex-basis: 100%; }
 /* A phone's Records/Table switch's place (structure.css); at a desk the switch is not drawn and the place takes no gap. */
