@@ -16,7 +16,7 @@ import type { StartupConfig } from '@mistriwork/engine/server/cli/config.js';
 import { STORES, storeStatuses, upgradeStores, type StoreStatus } from '../storeLayouts.js';
 import { dialectOf, openMigrationDb, type MigrationDb } from '@mistriwork/engine/server/migrate/database.js';
 import { RUNTIME_SCHEMA } from '@mistriwork/engine/shared/runtimeTables.js';
-import { homeSourceOf, isTenantApp } from '../../shared/appModel.js';
+import { appUsesRecordComments, homeSourceOf, isTenantApp } from '../../shared/appModel.js';
 import { getCommandEffects, getCommandEvents } from '../commands/businessCommands.js';
 import { resolveTarget } from '@mistriwork/engine/server/migrate/target.js';
 import { projectContext } from '@mistriwork/engine/server/config/profile.js';
@@ -381,6 +381,7 @@ const STORE_WORDS: Readonly<Record<string, string>> = {
   preferences: 'preferences store',
   'live-change': 'live sync',
   'insert-receipts': 'insert receipts',
+  'record-comments': 'record comments',
   'tenant-sandboxes': 'sandbox store',
   'validation-record': 'validation record',
 };
@@ -536,6 +537,8 @@ async function appStoreSteps(
     add(home, ['live-change'], unbound('live-change', 'live sync store'));
     /* What a disconnected member's browser sends again is saved once, by its receipt. */
     if (queuesOffline(app)) add(home, ['insert-receipts'], unbound('insert-receipts', 'insert receipts'));
+    /* Record comments store, provisioned explicitly when the App enables comments. */
+    if (appUsesRecordComments(app)) add(home, ['record-comments'], unbound('record-comments', 'record comments store'));
     /* What a production build's start last validated (tenantValidationRecord.ts): PostgreSQL's only, and never
        required — a database without it is checked in full at every start, so a SQLite one is passed over unsaid,
        and a plan never waits on it. */
@@ -584,6 +587,8 @@ async function appStoreSteps(
   if (app.assistant) add(connectionOf(undefined), ['assistant'], unbound('assistant', 'assistant store'));
   /* The picks `choose` keeps per person, on the connection the App's entry point names; a start without it keeps them in the browser. */
   if (app.choose) add(connectionOf(undefined), ['preferences'], unbound('preferences', 'preferences store'));
+  /* Record comments store, on the connection the App's entry point names when enabled. */
+  if (appUsesRecordComments(app)) add(connectionOf(undefined), ['record-comments'], unbound('record-comments', 'record comments store'));
   /* Live sync's change store, on every database a resource is read from: a page showing any of them is told of its writes. */
   for (const connection of new Set(Object.keys(app.resources ?? {}).map((id) => connectionOf(sourceOfResource(id)))))
     add(connection, ['live-change'], unbound('live-change', 'live sync store'));

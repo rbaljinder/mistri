@@ -7,12 +7,24 @@
  * fan-out and Mistri Inbox notifications.
  */
 import { randomUUID } from 'node:crypto';
-import type { DatabaseSync } from 'node:sqlite';
+import { statSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import type { PgQuery } from '@mistriwork/engine/adapters/postgresPool.js';
 import { Refusal } from '@mistriwork/engine/adapters/adapter.js';
-import { runtimeTable } from '@mistriwork/engine/shared/runtimeTables.js';
+import { withPostgresMaintenanceTransaction } from '@mistriwork/engine/adapters/postgresMaintenance.js';
+import {
+  ensurePostgresStoreMeta,
+  ensureSqliteStoreMeta,
+  postgresStoreMetaReady,
+  postgresStoreMetaRow,
+  sqliteStoreMetaReady,
+  sqliteStoreMetaRow,
+} from '@mistriwork/engine/adapters/storeMeta.js';
+import { runtimeRelation, runtimeTable } from '@mistriwork/engine/shared/runtimeTables.js';
 
 export const RECORD_COMMENTS_TABLE = '__mistri_record_comments';
+const RECORD_COMMENTS_STORE_ID = 'record-comments';
+const RECORD_COMMENTS_VERSION = 1 as const;
 const MAX_COMMENT_BYTES = 8 * 1024;
 const MAX_MENTIONS = 20;
 const MAX_PAGE_LIMIT = 200;
@@ -187,6 +199,53 @@ export interface RecordCommentsHooks {
   readonly onEvent?: (event: RecordCommentLiveEvent) => void | Promise<void>;
   readonly onMention?: (payload: { readonly mention: string; readonly comment: RecordComment }) => void | Promise<void>;
   readonly now?: () => string;
+  /** When false, never run `CREATE TABLE` / `CREATE INDEX` during store construction or queries. Defaults to true for programmatic callers. */
+  readonly ensureSchema?: boolean;
+}
+
+/** Check whether SQLite already holds `__mistri_record_comments` without mutating `schema_version`. */
+export function sqliteRecordCommentsReady(db: DatabaseSync): boolean {
+  try {
+    if (
+      db
+        .prepare(`SELECT 1 FROM temp.sqlite_schema WHERE name = ? OR tbl_name = ? LIMIT 1`)
+        .get(RECORD_COMMENTS_TABLE, RECORD_COMMENTS_TABLE)
+    ) {
+      return false;
+    }
+    if (!db.prepare(`SELECT 1 FROM main.sqlite_schema WHERE type = 'table' AND name = ? LIMIT 1`).get(RECORD_COMMENTS_TABLE)) {
+      return false;
+    }
+    const meta = sqliteStoreMetaRow(db, RECORD_COMMENTS_STORE_ID);
+    if (meta !== null) {
+      const verified = sqliteStoreMetaReady(db, RECORD_COMMENTS_STORE_ID, RECORD_COMMENTS_VERSION);
+      return verified !== null && verified.bindingJson === null && !verified.immutable;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Check whether PostgreSQL already holds the record comments table without running DDL. */
+export async function postgresRecordCommentsReady(pg: PgQuery): Promise<boolean> {
+  try {
+    const rel = runtimeRelation('postgres', RECORD_COMMENTS_TABLE);
+    const res = await pg.query(
+      `SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = $1 AND c.relname = $2 AND c.relkind IN ('r', 'p') LIMIT 1`,
+      [rel.schema, rel.relname],
+    );
+    if (res.rows.length === 0) return false;
+    const meta = await postgresStoreMetaRow(pg, RECORD_COMMENTS_STORE_ID);
+    if (meta !== null) {
+      const verified = await postgresStoreMetaReady(pg, RECORD_COMMENTS_STORE_ID, RECORD_COMMENTS_VERSION);
+      return verified !== null && verified.bindingJson === null && !verified.immutable;
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Ensure the SQLite `__mistri_record_comments` table and indexes exist. */
@@ -239,9 +298,46 @@ export async function ensurePostgresRecordCommentsSchema(pg: PgQuery): Promise<v
   );
 }
 
+/** Explicit maintenance provisioning for SQLite record comments (never run inside an HTTP request). */
+export function provisionSqliteRecordComments(existingPath: string): { version: typeof RECORD_COMMENTS_VERSION; provisioned: boolean } {
+  if (!statSync(existingPath).isFile()) throw new Refusal('Record comments provisioning requires an existing SQLite file.');
+  const db = new DatabaseSync(existingPath);
+  try {
+    db.exec('PRAGMA busy_timeout = 5000');
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const existed = sqliteRecordCommentsReady(db);
+      if (!existed) ensureSqliteRecordCommentsSchema(db);
+      ensureSqliteStoreMeta(db, RECORD_COMMENTS_STORE_ID, RECORD_COMMENTS_VERSION);
+      db.exec('COMMIT');
+      return { version: RECORD_COMMENTS_VERSION, provisioned: !existed };
+    } catch (error) {
+      if (db.isTransaction) db.exec('ROLLBACK');
+      throw error;
+    }
+  } finally {
+    db.close();
+  }
+}
+
+/** Explicit maintenance provisioning for PostgreSQL record comments under the shared migration lock. */
+export async function provisionPostgresRecordComments(
+  url: string,
+): Promise<{ version: typeof RECORD_COMMENTS_VERSION; provisioned: boolean }> {
+  if (typeof url !== 'string' || !/^postgres(ql)?:\/\//i.test(url)) {
+    throw new Refusal('Record comments provisioning requires a postgres:// URL.');
+  }
+  return withPostgresMaintenanceTransaction(url, async (client) => {
+    const existed = await postgresRecordCommentsReady(client);
+    if (!existed) await ensurePostgresRecordCommentsSchema(client);
+    await ensurePostgresStoreMeta(client, RECORD_COMMENTS_STORE_ID, RECORD_COMMENTS_VERSION);
+    return { version: RECORD_COMMENTS_VERSION, provisioned: !existed };
+  });
+}
+
 /** Create a SQLite-backed real-time record comments store with live and `@mention` hooks. */
 export function createSqliteRecordCommentsStore(db: DatabaseSync, hooks: RecordCommentsHooks = {}): RecordCommentsStore {
-  ensureSqliteRecordCommentsSchema(db);
+  if (hooks.ensureSchema !== false) ensureSqliteRecordCommentsSchema(db);
   const nowIso = () => hooks.now?.() ?? new Date().toISOString();
   const table = `"${RECORD_COMMENTS_TABLE}"`;
 
@@ -409,13 +505,14 @@ export function createSqliteRecordCommentsStore(db: DatabaseSync, hooks: RecordC
   };
 }
 
-/** Create a PostgreSQL-backed real-time record comments store with lazy schema setup, cursor pagination, and `@mention` hooks. */
+/** Create a PostgreSQL-backed real-time record comments store with cursor pagination and `@mention` hooks. */
 export function createPostgresRecordCommentsStore(pg: PgQuery, hooks: RecordCommentsHooks = {}): RecordCommentsStore {
   const table = runtimeTable('postgres', RECORD_COMMENTS_TABLE);
   const nowIso = () => hooks.now?.() ?? new Date().toISOString();
   let ready: Promise<void> | undefined;
 
   const ensureReady = (): Promise<void> => {
+    if (hooks.ensureSchema === false) return Promise.resolve();
     if (!ready) {
       ready = ensurePostgresRecordCommentsSchema(pg).catch((err) => {
         ready = undefined;
@@ -597,7 +694,7 @@ export function createPostgresRecordCommentsStore(pg: PgQuery, hooks: RecordComm
 
 /**
  * Authorization-checked HTTP dispatcher for `/api/record-comments` and `/api/record-comments/:id`.
- * Enforces record read/comment visibility callbacks before touching the comment store.
+ * Validates parameters and enforces record read/comment visibility callbacks before opening or touching the comment store.
  */
 export async function dispatchRecordCommentsHttp(request: {
   readonly method: 'GET' | 'POST' | 'PATCH' | 'DELETE';
@@ -610,11 +707,17 @@ export async function dispatchRecordCommentsHttp(request: {
   readonly limit?: number;
   readonly body?: Record<string, unknown>;
   readonly actor: RecordCommentActor;
-  readonly store: RecordCommentsStore;
+  readonly store: RecordCommentsStore | (() => RecordCommentsStore | undefined | Promise<RecordCommentsStore | undefined>);
   readonly canReadRecord: (resource: string, recordKey: string) => Promise<boolean>;
   readonly canCommentRecord?: (resource: string, recordKey: string) => Promise<boolean>;
 }): Promise<{ readonly status: number; readonly body: unknown }> {
-  const { method, commentId, appId, tenantId = '', actor, store, canReadRecord, canCommentRecord } = request;
+  const { method, commentId, appId, tenantId = '', actor, canReadRecord, canCommentRecord } = request;
+  const openStore = async (): Promise<RecordCommentsStore | undefined> =>
+    typeof request.store === 'function' ? await request.store() : request.store;
+  const unprovisioned = {
+    status: 503,
+    body: { error: 'Record comments store is not provisioned. Run `mistri migrate stores up` before serving.' },
+  } as const;
   try {
     if (method === 'GET') {
       if (!request.resource || !request.recordKey) {
@@ -623,6 +726,8 @@ export async function dispatchRecordCommentsHttp(request: {
       if (!(await canReadRecord(request.resource, request.recordKey))) {
         return { status: 403, body: { error: 'You cannot read comments for this record.' } };
       }
+      const store = await openStore();
+      if (!store) return unprovisioned;
       const pageSize = Math.max(1, Math.min(MAX_PAGE_LIMIT - 1, Math.floor(request.limit ?? 100)));
       const rows = await store.list({
         appId,
@@ -651,10 +756,13 @@ export async function dispatchRecordCommentsHttp(request: {
       if (!resource || !recordKey) {
         return { status: 400, body: { error: 'Comment requires resource and recordKey.' } };
       }
+      const cleanBody = validateBody(request.body?.body ?? '');
       const allowed = canCommentRecord ? await canCommentRecord(resource, recordKey) : await canReadRecord(resource, recordKey);
       if (!allowed) {
         return { status: 403, body: { error: 'You cannot comment on this record.' } };
       }
+      const store = await openStore();
+      if (!store) return unprovisioned;
       const parentId = typeof request.body?.parentId === 'string' && request.body.parentId ? request.body.parentId : null;
       const comment = await store.create({
         appId,
@@ -663,13 +771,15 @@ export async function dispatchRecordCommentsHttp(request: {
         recordKey,
         parentId,
         author: actor,
-        body: String(request.body?.body ?? ''),
+        body: cleanBody,
       });
       return { status: 201, body: { comment } };
     }
 
     if (method === 'PATCH') {
       if (!commentId) return { status: 400, body: { error: 'Missing comment id.' } };
+      const store = await openStore();
+      if (!store) return unprovisioned;
       const existing = await store.get({ appId, tenantId, id: commentId });
       if (!existing) return { status: 404, body: { error: 'Comment not found.' } };
       if (!(await canReadRecord(existing.resource, existing.recordKey))) {
@@ -688,6 +798,8 @@ export async function dispatchRecordCommentsHttp(request: {
 
     if (method === 'DELETE') {
       if (!commentId) return { status: 400, body: { error: 'Missing comment id.' } };
+      const store = await openStore();
+      if (!store) return unprovisioned;
       const existing = await store.get({ appId, tenantId, id: commentId });
       if (!existing) return { status: 404, body: { error: 'Comment not found.' } };
       if (!(await canReadRecord(existing.resource, existing.recordKey))) {

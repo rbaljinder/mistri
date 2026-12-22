@@ -20,6 +20,7 @@ import { readJson, send } from '@mistriwork/engine/server/http/reply.js';
 import { doorRefusal, type Bound } from '@mistriwork/engine/server/http/trust.js';
 import { findTable, primaryKey } from '@mistriwork/engine/shared/schema.js';
 import { isRowPolicyApp, resolveAppAccess, type AppDef } from '../../shared/app.js';
+import { appUsesRecordComments } from '../../shared/appModel.js';
 import { sessionRoles } from '../../shared/appViewRoles.js';
 import type { AppHost } from '../app/apps.js';
 import { authorizeResources } from '../app/appAccess.js';
@@ -32,6 +33,8 @@ import {
   createPostgresRecordCommentsStore,
   createSqliteRecordCommentsStore,
   dispatchRecordCommentsHttp,
+  postgresRecordCommentsReady,
+  sqliteRecordCommentsReady,
   type RecordCommentActor,
   type RecordCommentsHooks,
   type RecordCommentsStore,
@@ -95,18 +98,24 @@ interface ManagedStore {
 
 const storesByRegistry = new WeakMap<Registry, Map<string, ManagedStore>>();
 
-function openCommentsStoreForUrl(url: string, hooks?: RecordCommentsHooks): ManagedStore {
+/**
+ * Open a provisioned `RecordCommentsStore` without ever executing DDL inside a request.
+ * Returns `undefined` if the database does not already hold `__mistri_record_comments`.
+ */
+async function openCommentsStoreForUrl(url: string, hooks?: RecordCommentsHooks): Promise<ManagedStore | undefined> {
   if (/^postgres(ql)?:\/\//i.test(url)) {
     const pg: PgConnectionManager = sharedPgConnections(url, RUNTIME_STORE_POOL);
-    const store = createPostgresRecordCommentsStore(
-      {
-        query: ((sql: string | { text: string; values?: unknown[] }, params?: unknown[]) =>
-          pg.withWriteClient((c) =>
-            typeof sql === 'string' ? c.query(sql, params) : c.query(sql.text, sql.values),
-          )) as unknown as Parameters<typeof createPostgresRecordCommentsStore>[0]['query'],
-      },
-      hooks,
-    );
+    const queryable = {
+      query: ((sql: string | { text: string; values?: unknown[] }, params?: unknown[]) =>
+        pg.withWriteClient((c) =>
+          typeof sql === 'string' ? c.query(sql, params) : c.query(sql.text, sql.values),
+        )) as unknown as Parameters<typeof createPostgresRecordCommentsStore>[0]['query'],
+    };
+    if (!(await postgresRecordCommentsReady(queryable))) {
+      await pg.close().catch(() => {});
+      return undefined;
+    }
+    const store = createPostgresRecordCommentsStore(queryable, { ...hooks, ensureSchema: false });
     return {
       store,
       close: () => pg.close().catch(() => {}),
@@ -114,7 +123,15 @@ function openCommentsStoreForUrl(url: string, hooks?: RecordCommentsHooks): Mana
   }
   const dbPath = url === ':memory:' ? ':memory:' : url.replace(/^file:/, '');
   const db = new DatabaseSync(dbPath);
-  const store = createSqliteRecordCommentsStore(db, hooks);
+  if (!sqliteRecordCommentsReady(db)) {
+    try {
+      db.close();
+    } catch {
+      /* ignore */
+    }
+    return undefined;
+  }
+  const store = createSqliteRecordCommentsStore(db, { ...hooks, ensureSchema: false });
   return {
     store,
     close: async () => {
@@ -127,8 +144,12 @@ function openCommentsStoreForUrl(url: string, hooks?: RecordCommentsHooks): Mana
   };
 }
 
-/** Open or reuse a `RecordCommentsStore` bound to an App's database inside a `Registry`. */
-function recordCommentsStoreFor(registry: Registry, host: AppHost, hooks?: RecordCommentsHooks): RecordCommentsStore | undefined {
+/** Open or reuse an already-provisioned `RecordCommentsStore` bound to an App's database inside a `Registry`. */
+async function recordCommentsStoreFor(
+  registry: Registry,
+  host: AppHost,
+  hooks?: RecordCommentsHooks,
+): Promise<RecordCommentsStore | undefined> {
   const entrypoint = appEntrypoint(host, registry);
   if (!entrypoint) return undefined;
   const openable = registry.openableUrlOf(entrypoint);
@@ -140,7 +161,8 @@ function recordCommentsStoreFor(registry: Registry, host: AppHost, hooks?: Recor
   }
   const existing = map.get(openable);
   if (existing) return existing.store;
-  const managed = openCommentsStoreForUrl(openable, hooks);
+  const managed = await openCommentsStoreForUrl(openable, hooks);
+  if (!managed) return undefined;
   map.set(openable, managed);
   return managed.store;
 }
@@ -171,13 +193,12 @@ export async function recordCommentsRoute(ctx: RequestContext, storeOverride?: R
     return true;
   }
   const app = host.app.app;
-  if (app.auth && !ctx.identity.id) {
-    writeCommentJson(ctx.res, 401, { error: 'Sign in to continue.' });
+  if (!storeOverride && !appUsesRecordComments(app)) {
+    writeCommentJson(ctx.res, 404, { error: 'Record comments are not enabled for this App.' });
     return true;
   }
-  const store = storeOverride ?? recordCommentsStoreFor(ctx.registry, host);
-  if (!store) {
-    writeCommentJson(ctx.res, 503, { error: 'Record comments store is unavailable.' });
+  if (app.auth && !ctx.identity.id) {
+    writeCommentJson(ctx.res, 401, { error: 'Sign in to continue.' });
     return true;
   }
   const roles = sessionRoles(ctx.identity.role);
@@ -230,7 +251,7 @@ export async function recordCommentsRoute(ctx: RequestContext, storeOverride?: R
     ...(parsedLimit !== undefined ? { limit: parsedLimit } : {}),
     ...(body ? { body } : {}),
     actor,
-    store,
+    store: () => storeOverride ?? recordCommentsStoreFor(ctx.registry, host),
     canReadRecord,
   });
   writeCommentJson(ctx.res, reply.status, reply.body);
@@ -246,7 +267,7 @@ interface TenantRecordCommentsOptions {
   readonly app: AppDef;
   readonly tenantId: string;
   readonly actor: RecordCommentActor;
-  readonly store: RecordCommentsStore;
+  readonly store: RecordCommentsStore | (() => RecordCommentsStore | undefined | Promise<RecordCommentsStore | undefined>);
   readonly canReadRecord: (resource: string, recordKey: string) => Promise<boolean>;
   readonly headers?: Readonly<Record<string, string>>;
 }
@@ -289,11 +310,11 @@ export async function handleTenantRecordComments(options: TenantRecordCommentsOp
   return true;
 }
 
-/** Helper to open a SQLite or PostgreSQL `RecordCommentsStore` from a tenant server's storage source. */
+/** Open an already-provisioned SQLite or PostgreSQL `RecordCommentsStore` from a tenant server's storage source (never runs DDL). */
 export function openTenantRecordCommentsStore(
   source: { readonly path: string } | { readonly url: string },
   hooks?: RecordCommentsHooks,
-): ManagedStore {
+): Promise<ManagedStore | undefined> {
   return openCommentsStoreForUrl('url' in source ? source.url : source.path, hooks);
 }
 

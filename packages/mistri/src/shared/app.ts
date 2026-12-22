@@ -163,6 +163,7 @@ export const ROOT_KEYS = [
   'api',
   'track',
   'live',
+  'comments',
   'flags',
   'audiences',
   'experiments',
@@ -499,6 +500,10 @@ function parseRoot(raw: unknown, where: string, problems: string[], composed?: A
       );
     }
   }
+  // Record comments are off unless the App turns them on (`comments: true` or a view drawer including `'comments'`).
+  if (a.comments !== undefined && typeof a.comments !== 'boolean') {
+    throw new Error(`${where}: comments is true (record comments at /api/record-comments) or false (the default).`);
+  }
   const retention = Object.hasOwn(a, 'retention') ? parseAppRetention(a.retention, `${where}: retention`) : undefined;
   /* A path the App's loader compiles (apps.ts); here only its shape, so a typo is named before a compiler is asked. */
   if (a.uiKit !== undefined && (typeof a.uiKit !== 'string' || !/^\.{1,2}\/.+\.(tsx?|jsx?)$/.test(a.uiKit)))
@@ -533,6 +538,7 @@ function parseRoot(raw: unknown, where: string, problems: string[], composed?: A
     ...(content.surfaces ? { surfaces: content.surfaces } : {}),
     ...(a.track === undefined ? {} : { track: a.track as NonNullable<AppDef['track']> }),
     ...(live !== undefined ? { live } : {}),
+    ...(a.comments === true ? { comments: true } : {}),
     ...(typeof a.uiKit === 'string' ? { uiKit: a.uiKit } : {}),
     ...(a.branding === undefined
       ? {}

@@ -18,6 +18,7 @@ import { AsyncResource } from 'node:async_hooks';
 import { isDeepStrictEqual } from 'node:util';
 import { isProxy } from 'node:util/types';
 import { isTenantApp, tenantAppShape, zonedNow, type AppDef } from '../../shared/app.js';
+import { appUsesRecordComments } from '../../shared/appModel.js';
 import { appZone } from '../../shared/appUi.js';
 import { localeWeekStart } from '@mistriwork/engine/shared/weekStart.js';
 import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
@@ -192,13 +193,14 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
     source: tenantSource,
   } = captureTenantEnrollment(raw.enrollment as TenantEnrollment<IncomingMessage>);
   const explicitComments = raw.recordComments as TenantHttpOptions['recordComments'];
-  let managedComments: ReturnType<typeof openTenantRecordCommentsStore> | undefined;
-  const resolveCommentsStore = () => {
+  let managedComments: Awaited<ReturnType<typeof openTenantRecordCommentsStore>>;
+  const resolveCommentsStore = async () => {
     if (explicitComments) return explicitComments;
-    managedComments ??= openTenantRecordCommentsStore(tenantSource);
-    return managedComments.store;
+    if (!managedComments) managedComments = await openTenantRecordCommentsStore(tenantSource);
+    return managedComments?.store;
   };
   const app = captureTenantData(raw.app as AppDef);
+  const commentsEnabled = Boolean(explicitComments || appUsesRecordComments(app));
   // App logic's clock (http/clock.ts): a schema's, loader's or command's `now`; sessions, contexts and leases keep `now`.
   const appNow = (): Date => appTime(now());
   /* The history store as readRecordHistoryFor asks for one: reads by the store key, which the route derives. */
@@ -612,7 +614,7 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
         return;
       }
       if (recordComments) {
-        if (platform || onSupport) return invalid(404);
+        if (platform || onSupport || !commentsEnabled) return invalid(404);
         const session = await verified(req);
         if (!session) return denyTenant();
         await withRequestInstant(appNow(), () =>
@@ -630,7 +632,7 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
                   name: session.identity.who || context.principal.accountId,
                   isAdmin: context.principal.roles.includes('admin'),
                 },
-                store: resolveCommentsStore(),
+                store: resolveCommentsStore,
                 canReadRecord: recordProbeChecker(context.schema, (q) => context.data.query(q)),
                 headers: ownerHeaders(lease),
               });
