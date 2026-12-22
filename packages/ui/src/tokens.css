@@ -168,6 +168,21 @@
   --type-display: calc(clamp(32px, 1.25vw + 26px, 44px) * var(--type-k));
   --heading-weight: 700;
 
+  /* What stands over what, for the few things placed in the page itself: a menu, a listbox and a dialog are in the
+     browser's top layer and need none of this. In order: a bar that sticks while rows scroll under it, what floats over
+     the room, what docks to an edge of it, a panel over it, a drawer over that, the command dialog, a word from the
+     system, and what covers everything (the lightbox, a dragged row). Two parts of one thing are a level and a step
+     past it (`calc(var(--layer-panel) + 1)`). Below 20 a number is a part's own order inside its box, and stays a
+     number (test/stylesheet-scales.test.ts). */
+  --layer-sticky: 20;
+  --layer-float: 40;
+  --layer-dock: 50;
+  --layer-panel: 60;
+  --layer-drawer: 80;
+  --layer-dialog: 100;
+  --layer-toast: 260;
+  --layer-top: 400;
+
   /* Motion.
 
      The built-in CSS easings are too weak to read as intentional, so the

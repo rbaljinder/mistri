@@ -464,13 +464,13 @@
   [data-slot='dialog-backdrop'][data-for='lightbox'] {
     position: fixed;
     inset: 0;
-    z-index: 400;
+    z-index: var(--layer-top);
     background: var(--lightbox-ground);
   }
   .lightbox {
     position: fixed;
     inset: 0;
-    z-index: 401;
+    z-index: calc(var(--layer-top) + 1);
     display: flex;
     flex-direction: column;
     color: var(--lightbox-ink);

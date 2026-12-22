@@ -1829,7 +1829,7 @@
   :root[data-look-stat='divided'] .dash-strip .spark-stroke {
     stroke-width: 1.5px;
   }
-  @media (max-width: 700px) {
+  @media (max-width: 760px) {
     :root[data-look-stat='divided'] .dash-strip .home-cards {
       gap: var(--space-3);
     }
@@ -2027,7 +2027,7 @@
     background: color-mix(in srgb, var(--ink) 3%, var(--surface));
   }
 
-  @media (max-width: 700px) {
+  @media (max-width: 760px) {
     :root[data-look-stat='icon'] .dash-strip .home-card-value {
       font-size: calc(var(--text-xl) * 1.2);
     }

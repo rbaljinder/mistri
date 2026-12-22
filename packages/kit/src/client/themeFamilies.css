@@ -294,7 +294,7 @@
 :root[data-theme-style] #table-list .rows.is-overdue { color: var(--status-critical); }
 :root[data-theme-style] :is(td, th, .home-card-value, .dash-delta, .chart-tick, .chart-legend, .chart-tip-card, .pbd-count, .page-field > dd, .page-fact, .matrix-cell) { font-variant-numeric: tabular-nums; }
 
-@media (max-width: 700px) {
+@media (max-width: 760px) {
   :root[data-theme-style] :is(.root-current, .dash-head .applist-title) { font-size: calc(var(--text-xl) * 1.1); }
 }
 
@@ -1717,7 +1717,7 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
       height: 20px;
     }
   }
-  @media (max-width: 700px) {
+  @media (max-width: 760px) {
     :root[data-theme-style]:not([data-look-stat='icon']) .dash-strip .home-card > .spark-host {
       grid-row: 3;
       grid-column: 1 / -1;

@@ -5,7 +5,7 @@
    rule in the danger ink says what kind of thing this is; the rest is the
    surface and its text, so it reads in every look, light and dark. */
 .app-reload-problem {
-  position: fixed; top: 12px; left: 16px; right: 16px; z-index: 270;
+  position: fixed; top: 12px; left: 16px; right: 16px; z-index: calc(var(--layer-toast) + 1);
   max-width: 760px; margin: 0 auto; box-sizing: border-box;
   display: grid; gap: var(--space-3);
   padding: var(--space-4h) var(--space-5) var(--space-4);

@@ -17,13 +17,13 @@
   .tour-scrim {
     position: fixed;
     inset: 0;
-    z-index: 60;
+    z-index: var(--layer-panel);
   }
   /* The stop with no anchor has no hole to punch, so the scrim paints it. */
   .tour-scrim.dim { background: var(--tour-veil); }
   .tour-ring {
     position: fixed;
-    z-index: 61;
+    z-index: calc(var(--layer-panel) + 1);
     border: 2px solid var(--accent);
     border-radius: var(--radius);
     /* Everything outside the ring, dimmed, in one shadow — which is what makes
@@ -36,7 +36,7 @@
   }
   .tour-card {
     position: fixed;
-    z-index: 62;
+    z-index: calc(var(--layer-panel) + 2);
     width: min(23rem, calc(100vw - 2rem));
     padding: var(--space-5) var(--space-5) var(--space-4h);
     background: var(--surface);

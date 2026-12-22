@@ -6,7 +6,7 @@
 /* ---------- command palette ---------- */
 
 .palette-backdrop {
-  position: fixed; inset: 0; z-index: 100;
+  position: fixed; inset: 0; z-index: var(--layer-dialog);
   background: var(--scrim);
   display: grid; place-content: start center;
   grid-template-columns: min(620px, 92%);
@@ -157,7 +157,7 @@
 
 body.app-mode .page-head.has-record + .page-body { padding-bottom: calc(132px + env(safe-area-inset-bottom, 0px)); }
 .pending-dock {
-  position: fixed; z-index: 50;
+  position: fixed; z-index: var(--layer-dock);
   inset-inline: 12px; bottom: calc(12px + env(safe-area-inset-bottom, 0px));
   width: auto; max-width: 760px; margin-inline: auto;
   box-sizing: border-box; padding: var(--space-4) var(--space-5);
@@ -223,7 +223,7 @@ body.app-mode .page-head.has-record + .page-body { padding-bottom: calc(132px + 
 .insert-problem { margin: var(--space-3h) 0 0; color: var(--status-critical); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .insert-status { margin: var(--space-3h) 0 0; color: var(--ink-muted); font-size: var(--text-sm); }
 .insert-form button:disabled, .newpanel .peekpanel-close:disabled { opacity: 0.45; cursor: not-allowed; }
-@media (max-width: 700px) {
+@media (max-width: 760px) {
   .insert-field { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
 }
 
@@ -308,7 +308,7 @@ body.app-mode th .pk { display: none; }
 /* ---------- pointer drag & manual list ordering ---------- */
 
 .drag-ghost {
-  position: fixed; left: 0; top: 0; z-index: 1000;
+  position: fixed; left: 0; top: 0; z-index: calc(var(--layer-top) + 1);
   cursor: grabbing;
   box-shadow: var(--shadow-pop);
   border-radius: var(--radius);
@@ -444,7 +444,7 @@ body.app-mode .insert-field .req { color: var(--status-critical); font-size: var
 .insert-missing[hidden] { display: none; }
 .command-field :is(:is([data-slot='input'], [data-slot='textarea']),[data-slot='select-trigger'],:is([data-slot='date-field'] > [data-slot='input']))[aria-invalid="true"],
 .command-field .picker:has([aria-invalid="true"]) { border-color: var(--status-critical); }
-@media (max-width: 700px) { .insert-missing { grid-column: 1; } }
+@media (max-width: 760px) { .insert-missing { grid-column: 1; } }
 .insert-field.missing .insert-input, .insert-field.missing .picker, .insert-field.missing [data-slot='select-trigger'] { border-color: var(--status-critical); }
 :is(.insert-form-app .insert-group-fields, .command-fields) { grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); column-gap: var(--space-5); align-items: start; }
 :is(.insert-form-app .insert-group-fields, .command-fields) > * { grid-column: 1 / -1; min-width: 0; }

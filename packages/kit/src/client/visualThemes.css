@@ -359,7 +359,7 @@
 }
 :root[data-visual-theme] .sidebar .nav-group { font-family: var(--sans); }
 
-@media (max-width: 700px) {
+@media (max-width: 760px) {
   /* One phone gutter for every App, whichever menu it wears: beside the
      room's own inset, a side-menu App's 22px left Thread 40px short of each
      edge where Compass lost 20. A bare page keeps none: it owns the window (features.css). */

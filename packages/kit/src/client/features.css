@@ -834,7 +834,7 @@ body.app-mode .sidebar[data-density="comfortable"] #table-list .nav-dot { width:
 .tn-group-button[aria-expanded="true"] { color: var(--ink); background: var(--raised); }
 .tn-pop {
   /* Placed by the positioner (Base UI): under the group's button, flush with its left edge. */
-  position: relative; z-index: 40;
+  position: relative; z-index: var(--layer-float);
   transform-origin: top left;
   min-width: 13rem; padding: var(--space-2);
   max-width: min(var(--available-width), calc(100vw - 16px));
@@ -1286,7 +1286,7 @@ button.account { display: inline-flex; align-items: center; gap: var(--space-3);
   [data-shell-layout='storefront'] {
     --storefront-max: 1320px;
 
-    .topbar { position: sticky; top: 0; z-index: 20; min-height: 60px; padding-inline: max(var(--space-6), calc((100% - var(--storefront-max)) / 2)); background: var(--nav-ground, var(--surface)); border-bottom: 1px solid var(--line); box-shadow: none; }
+    .topbar { position: sticky; top: 0; z-index: var(--layer-sticky); min-height: 60px; padding-inline: max(var(--space-6), calc((100% - var(--storefront-max)) / 2)); background: var(--nav-ground, var(--surface)); border-bottom: 1px solid var(--line); box-shadow: none; }
     .topbar .brand-name { font: 500 var(--text-xl)/1.2 var(--type-title-font, var(--heading-font, var(--sans))); letter-spacing: -0.02em; }
     .topbar :is(.tn-item, .tn-group-button) { font: 500 var(--text-xs)/1.2 var(--sans); text-transform: uppercase; letter-spacing: 0.08em; }
     #content { padding-inline: var(--space-6); }

@@ -37,7 +37,7 @@
 .theme-lab-colors { display: flex; flex-wrap: wrap; gap: var(--space-4); list-style: none; padding: 0; }
 .theme-lab-colors li { display: flex; align-items: center; gap: var(--space-2h); font: var(--text-sm) var(--sans); }
 .theme-lab-swatch { display: inline-block; width: 18px; height: 18px; border: 1px solid var(--line-strong); }
-@media (max-width: 700px) {
+@media (max-width: 760px) {
   .theme-lab-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .theme-lab-controls > label { flex: 1 1 100%; min-width: 0; }
 }

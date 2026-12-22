@@ -403,7 +403,7 @@
 
   /* Nothing matches: the message stands where the list would have, a status and not a list. */
   [data-slot='autocomplete-content'][data-kind='empty'] {
-    z-index: 60;
+    z-index: var(--layer-panel);
     box-sizing: border-box;
     padding: var(--space-3) var(--space-4);
     border-radius: var(--m-radius);

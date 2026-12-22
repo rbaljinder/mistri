@@ -133,7 +133,7 @@
       inset-block-end: 1.25rem;
       inset-inline-start: 50%;
       transform: translateX(-50%);
-      z-index: 40;
+      z-index: var(--layer-float);
       max-width: calc(100vw - 2rem);
       border-radius: var(--radius-card);
       border-color: var(--line-strong);

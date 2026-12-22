@@ -25,7 +25,7 @@
     position: absolute;
     bottom: calc(100% + 4px);
     transform: translateX(-50%);
-    z-index: 20;
+    z-index: var(--layer-sticky);
     padding: var(--space-1) var(--space-2h);
     border-radius: max(0px, calc(var(--radius) - 3px));
     background: var(--surface);

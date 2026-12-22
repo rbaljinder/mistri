@@ -35,7 +35,7 @@
 .export-menu, .page-actions-popup {
   /* Placed by the positioner (Base UI): under the button, flush with its right edge. */
   position: relative;
-  z-index: 20;
+  z-index: var(--layer-sticky);
   min-width: 15rem;
   /* The popup family's inset and corner (style.css): a menu, a listbox and a picker's list are one box. */
   padding: var(--space-2);
@@ -167,7 +167,7 @@ button.ghost.fav-star[aria-pressed="true"] { color: var(--status-warning); borde
    instead, which is the honest answer to "the thing you were pointing at has
    moved". */
 .peek {
-  position: fixed; z-index: 90;
+  position: fixed; z-index: calc(var(--layer-drawer) + 1);
   min-width: 15rem; max-width: 26rem;
   padding: var(--space-3) var(--space-3h) var(--space-2h);
   background: var(--surface);
@@ -212,7 +212,7 @@ button.ghost.fav-star[aria-pressed="true"] { color: var(--status-warning); borde
 
 /* ---------- the peek drawer ---------- */
 
-.peekpanel-root { position: fixed; inset: 0; z-index: 80; }
+.peekpanel-root { position: fixed; inset: 0; z-index: var(--layer-drawer); }
 :is(.peekpanel-backdrop, [data-slot='dialog-backdrop'][data-for='peekpanel']),[data-slot='dialog-backdrop'][data-for='peekpanel-glance'] { position: absolute; inset: 0; background: var(--scrim-light); }
 .peekpanel {
   position: absolute; top: 0; right: 0; bottom: 0;
@@ -224,7 +224,7 @@ button.ghost.fav-star[aria-pressed="true"] { color: var(--status-warning); borde
 /* The glance is a Modal (PeekPanel.tsx): its panel and scrim are drawn in the
    dialog portal, not in a root of their own, so they stand where the root
    stood, over the page. */
-.peekpanel-glance,[data-slot='dialog-backdrop'][data-for='peekpanel-glance'] { position: fixed; z-index: 80; }
+.peekpanel-glance,[data-slot='dialog-backdrop'][data-for='peekpanel-glance'] { position: fixed; z-index: var(--layer-drawer); }
 /* Its title holds the focus only so that J, K and Tab start inside; the
    glance's own box says where the focus is, as a dialog's does. */
 .peekpanel-glance .peekpanel-title:focus { outline: none; }

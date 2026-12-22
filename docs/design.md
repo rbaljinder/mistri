@@ -533,7 +533,18 @@ a desk and at 390px).
   phone's drawer, a record keeps its side column at 280px, a list folds its
   columns by the hide order rather than scrolling sideways, and a dashboard's
   sections stand two to a row. The other widths a stylesheet still names
-  (600, 640, 720, 900px) are a component's own fits, not bands.
+  (600, 640, 720, 900px) are a component's own fits, not bands. 700px is
+  neither: page-wide rules that said it left a small tablet at 744px with a
+  phone's drawer under a desk's gutter, heading and figures
+  (`test/stylesheet-scales.test.ts` refuses a width beside a band).
+
+- **What stands over what** is a named level (`packages/ui/src/tokens.css`),
+  in order: `--layer-sticky` (a bar rows scroll under), `--layer-float`,
+  `--layer-dock` (the unsaved-changes bar), `--layer-panel` (the assistant, the
+  tour), `--layer-drawer`, `--layer-dialog` (the command dialog),
+  `--layer-toast` and `--layer-top` (the lightbox, a dragged row). A menu, a
+  listbox and a dialog are in the browser's top layer and need none. Under 20 a
+  number is a part's own order inside its box and stays a number.
 
 - **Safe areas.** Anything fixed to an edge (a bottom bar, a sheet, a toast)
   pads by `env(safe-area-inset-*)` on that edge, and the page declares

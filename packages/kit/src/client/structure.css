@@ -122,7 +122,7 @@
    menu, the brand, search, New, the bell and the account it was a letter wide ("E ▾"), and at 320px it was pushed past
    the edge. The header's New is its plus and the account its avatar, each a bare square the bell's size, as the
    search is its magnifier: a bordered "+ New" was the one box among marks. */
-  @media (max-width: 700px) {
+  @media (max-width: 760px) {
     body.app-mode .topbar .tenant-control-host {
       display: none;
     }

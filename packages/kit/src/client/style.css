@@ -429,7 +429,7 @@ html[data-starting] .content.nav-holding.nav-holding-focusable > :not(.nav-held)
 }
 .picker-input:focus { outline: none; border-color: var(--focus); }
 .picker-list {
-  z-index: 40; max-height: 17rem; overflow-y: auto;
+  z-index: var(--layer-float); max-height: 17rem; overflow-y: auto;
   padding: var(--space-2);
   background: var(--surface);
   border: 1px solid var(--line-strong); border-radius: var(--radius-pop);
@@ -472,7 +472,7 @@ html[data-starting] .content.nav-holding.nav-holding-focusable > :not(.nav-held)
 :where([data-slot='select-item'], [data-slot='menu-item'], [data-slot='autocomplete-item']) { border-radius: var(--radius-item); font-size: var(--text-base); }
 
 .more-list {
-  z-index: 70; min-width: 15rem; padding: var(--space-2);
+  z-index: var(--layer-float); min-width: 15rem; padding: var(--space-2);
   max-width: var(--available-width, calc(100vw - 16px));
   max-height: var(--available-height, 80dvh); overflow-y: auto; overscroll-behavior: contain;
   background: var(--surface);
@@ -499,7 +499,7 @@ html[data-starting] .content.nav-holding.nav-holding-focusable > :not(.nav-held)
 .more-item.no-tick { grid-template-columns: 1fr auto; }
 .more-tick { color: var(--accent-ink); font-size: var(--text-xs); }
 .more-detail { font-size: var(--text-xs); color: var(--ink-subtle); min-width: 0; margin-inline-start: var(--space-3); text-align: end; overflow-wrap: anywhere; }
-@media (max-width: 700px) {
+@media (max-width: 760px) {
   .more-item { grid-template-columns: 1.1rem minmax(0, 1fr); }
   .more-item.no-tick { grid-template-columns: minmax(0, 1fr); }
   .more-label { overflow-wrap: anywhere; }
@@ -906,7 +906,7 @@ th.align-right:not(:last-child) .th-resizer { width: var(--space-3h); }
 
 .th-menu {
   /* Placed by the positioner (Base UI) under the header that opened it. */
-  position: relative; z-index: 40;
+  position: relative; z-index: var(--layer-float);
   min-width: 15rem; max-width: 24rem; max-height: 20rem; overflow-y: auto;
   background: var(--surface);
   border: 1px solid var(--line-strong); border-radius: var(--radius-pop);
@@ -1456,7 +1456,7 @@ button.danger { background: var(--status-critical); color: var(--surface); borde
   /* An overlay, not a row: in-flow it pushed the whole page 40px down and
      yanked it back on dismiss — mid-read, the line you were on moved. */
   position: fixed; top: 8px; left: 50%; transform: translateX(-50%);
-  z-index: 260; max-width: min(40rem, 90vw);
+  z-index: var(--layer-toast); max-width: min(40rem, 90vw);
   padding: var(--space-3) var(--space-4h);
   font-size: var(--text-base);
   border: 1px solid var(--line);
@@ -1879,7 +1879,7 @@ body.tenant-suspended > :not(.tenant-renewal-overlay) * { visibility: hidden !im
 /* Off screen until it holds the focus, then over the top bar's corner: the
    first Tab says it, the second leaves it. */
 .skip-link {
-  position: fixed; left: 8px; top: 8px; z-index: 400;
+  position: fixed; left: 8px; top: 8px; z-index: var(--layer-top);
   padding: var(--space-3) var(--space-4); border: 1px solid var(--line-control); border-radius: var(--radius);
   background: var(--surface); font: 600 var(--text-base)/20px var(--sans);
   transform: translateY(calc(-100% - 16px));

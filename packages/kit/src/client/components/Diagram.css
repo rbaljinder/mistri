@@ -88,7 +88,7 @@
   .node-focus > rect { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.5; }
   .edge { fill: none; stroke: var(--line-strong); stroke-width: 1.25; }
   .diagram-full {
-    position: fixed; inset: 0; z-index: 300;
+    position: fixed; inset: 0; z-index: calc(var(--layer-toast) + 2);
     background: var(--surface);
     display: flex; flex-direction: column;
     padding: var(--space-3h) var(--space-5) var(--space-5);

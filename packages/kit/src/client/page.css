@@ -999,7 +999,7 @@
     body.app-mode .page-head.has-record.is-room:has(> .page-head-actions) + .page-layout { padding-bottom: var(--record-bar-h); }
     body.app-mode .page-head.has-record.is-room > .page-head-actions {
       position: fixed;
-      z-index: 40;
+      z-index: var(--layer-float);
       inset-inline: 0;
       bottom: 0;
       margin: 0;

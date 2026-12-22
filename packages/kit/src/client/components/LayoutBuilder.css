@@ -20,7 +20,7 @@
 }
 
 @layer base {
-  @media (max-width: 700px) {
+  @media (max-width: 760px) {
     .tpl-title { display: grid; grid-template-columns: minmax(0, 1fr); }
     .tpl-name { width: 100%; margin: 0; }
     .tpl-section-head { flex-wrap: wrap; }
