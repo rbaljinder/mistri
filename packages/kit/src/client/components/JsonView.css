@@ -74,6 +74,13 @@
 }
 .json-caret { color: var(--ink-subtle); font-size: var(--text-xs); text-align: center; user-select: none; }
 .json-row .json-caret { grid-column: 1; }
+/* Drawn here and not with an Icon: the Console's rooms carry this viewer, and the icon set came with it. */
+:is(.is-fold, .json-fold-row) > .json-caret::before {
+  content: ""; display: inline-block; width: 12px; height: 12px; vertical-align: -2px;
+  background: currentColor; mask: var(--ui-icon-chevron) center / contain no-repeat;
+}
+[aria-expanded="false"] > :is(.is-fold, .json-fold-row) > .json-caret::before { transform: rotate(-90deg); }
+[aria-expanded="false"] > :is(.is-fold, .json-fold-row) > .json-caret:dir(rtl)::before { transform: rotate(90deg); }
 .json-key {
   grid-column: 2; padding-right: var(--space-5);
   color: var(--json-key); font: var(--text-sm)/1.65 var(--code); overflow-wrap: anywhere;

@@ -27,6 +27,7 @@ Releases are tagged `v<version>`. The App framework is published to npm as
 - **A record's tables and tabs.** Where a look puts the table on a surface or stripes its rows, the words stand in from its edge instead of touching it. A list's Add is level with the tab's words, and the strip keeps room for it: that had stopped working, so a record with many tabs could run them under the button.
 - **Carets and sort arrows are drawn icons.** Filters, the export and workspace menus, the bar's choosers, expanders and JSON folds had a typed ▾ or ▸, and a sorted head a typed ↑. The bell, For review and assistant buttons have no box until pointed at, like the settings key beside them.
 - **A small tablet held upright is a phone throughout.** The drawer, the one-row bar and a record's bottom bar begin at 760px; the page's gutter, the bar's marks and a dashboard's figures began at 700px, so between the two a page was half of each. All begin at 760px.
+- **After a command that uses its own button up**, the focus goes to the record's name. It went to the page's first control, and where that was a link its card opened over the record.
 - **`--layer-*` tokens.** What stands over the page (a sticky bar, a dock, a drawer, a toast, the lightbox) is a named level in `@mistriwork/ui`'s tokens, in place of numbers up to 1000 written sheet by sheet.
 
 ## 1.23.1 — 2026-12-21

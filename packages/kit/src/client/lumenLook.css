@@ -1962,6 +1962,16 @@
     grid-template-columns: auto minmax(0, 1fr);
     column-gap: var(--space-4);
   }
+  /* On a tablet the figures beside a side column keep a cell a word fits in: three tracks of it broke "Workspace"
+     in two, beside a third track with nothing in it. Never more to a row than the section asks for. */
+  @media (min-width: 761px) and (max-width: 1100px) {
+    :root[data-look-stat='divided'][data-look-table='quiet'] .app-mode .page-field-grid.page-field-summary[data-columns='3'] {
+      grid-template-columns: repeat(auto-fit, minmax(max(10rem, 33% - 1px), 1fr));
+    }
+    :root[data-look-stat='divided'][data-look-table='quiet'] .app-mode .page-field-grid.page-field-summary[data-columns='4'] {
+      grid-template-columns: repeat(auto-fit, minmax(max(10rem, 25% - 1px), 1fr));
+    }
+  }
   /* A page's form stands on the page: it is the only thing there. */
   :root[data-look-fields='rail'][data-look-table='quiet'] .newrecord-page:not([data-presentation='dialog']) > form {
     padding: var(--space-3) 0 0;
@@ -2068,6 +2078,12 @@
       order: 1;
       margin: 0;
     }
+    /* What is applied has the row under them, however narrow a chip is: beside the search, one pushed the list's own
+       controls onto a line of their own. */
+    :root[data-look-table='quiet'] .app-mode .applist-fields > .applist-bar-chips {
+      order: 2;
+      flex: 0 0 100%;
+    }
     :root[data-look-table='quiet'] .app-mode .applist-room .record-summaries > .record-summary.is-navigable {
       margin: 0;
       padding: var(--space-3h) 0 var(--space-4);
@@ -2110,13 +2126,13 @@
   /* By night a card is the lighter thing: its lane sinks under the page, and its button's edge has to be seen on it. */
   @media (prefers-color-scheme: dark) {
     :root[data-look-board='plain']:not([data-theme='light']) {
-      --lane-ground: color-mix(in srgb, black 30%, var(--surface));
+      --lane-ground: var(--ground);
       --lane-card: var(--raised);
       --lane-verb-line: var(--line-strong);
     }
   }
   :root[data-look-board='plain'][data-theme='dark'] {
-    --lane-ground: color-mix(in srgb, black 30%, var(--surface));
+    --lane-ground: var(--ground);
     --lane-card: var(--raised);
     --lane-verb-line: var(--line-strong);
   }

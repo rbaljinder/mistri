@@ -356,6 +356,9 @@ const TENANT_IMPORTERS = [
   // `--reindex` is an operator's entry point: a tenant App's index keeps each
   // row's tenant, which only the tenant policy's ownership names.
   'packages/mistri/src/server/cli/reindex.ts',
+  // `mistri policy verify` is an operator's entry point: it reads the database as two tenants' members, under the policy a
+  // start loads, to show neither is given the other's rows.
+  'packages/mistri/src/server/cli/policyVerifyRun.ts',
   'packages/mistri/src/server/cli/serve.ts',
   'packages/mistri/src/server/cli/tenant.ts',
   // `mistri tenant clone|import|clock|export|verify-archive` is an operator's entry point: it validates the deployment as a start

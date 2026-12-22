@@ -438,6 +438,14 @@ body.app-mode .confirm:is(.insert-dialog, .command-form, .set-field-dialog) > h2
       outline-offset: -2px;
     }
   }
+  /* A step's own box is its target: it is cut to its ellipsis, which would cut a hit area drawn round it too. */
+  @media (pointer: coarse) {
+    .pane-crumbs > button {
+      min-inline-size: 44px;
+      min-block-size: 44px;
+      text-align: start;
+    }
+  }
   @media (hover: hover) {
     .pane-crumbs > button:hover {
       text-decoration: underline;

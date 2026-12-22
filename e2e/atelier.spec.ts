@@ -143,9 +143,9 @@ test.describe('Atelier back office', () => {
           await page.setViewportSize({ width, height: 900 });
           await page.goto(`${sample.origin}/`);
           const strip = page.locator('.dash-strip').first();
-          /* Lumen (`stat: 'icon'`), Mono, and Sage all draw the card's section mark,
-             so removing every other mark mixes marked and unmarked cards on one row. */
-          const marked = true;
+          /* Mono and Sage draw the card's section mark, so removing every other mark mixes marked and unmarked cards on
+             one row. Lumen's strip is figures between hairlines (`stat: 'divided'`) and draws none. */
+          const marked = look !== 'lumen';
           const mark = strip.locator('.home-card .dash-section-icon').first();
           await expect(mark).toBeAttached();
           if (marked) await expect(mark).toBeVisible();
