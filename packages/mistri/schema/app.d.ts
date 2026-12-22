@@ -2472,9 +2472,9 @@ export interface AppBranding {
   allow: readonly BrandingKey[];
   /** The tenant roles (auth.roles with `realm: 'tenant'`) whose members may save it: a tenant's admins. */
   editors: readonly string[];
-  /** The themes a tenant starts from, `defineTheme(...)` results or built-in names, one to twenty; the first is the default.
+  /** The themes a tenant starts from, `defineTheme(...)` results, built-in names, or ids from `ui.customThemes`, one to twenty; the first is the default.
       Absent: the App's own look. */
-  themes?: readonly (import('@mistriwork/engine/schema/theme.js').Theme | import('@mistriwork/engine/schema/theme.js').ThemeBase)[];
+  themes?: readonly (import('@mistriwork/engine/schema/theme.js').Theme | import('@mistriwork/engine/schema/theme.js').ThemeBase | (string & {}))[];
 }
 
 /** A tenant's own Branding form, for its admins: the name, logo, accent and the rest the App's `branding.allow` lets
@@ -4978,12 +4978,22 @@ type ThemeForRefs<C> = {
 type ShellRefs<C> = C extends { ui: { shell: { placement: { top: infer L extends readonly unknown[] } } } }
   ? { shell: { placement: { top: Same<L, readonly Ref<L[number], RoleOf<C>>[]> } } } : unknown;
 
+/* A tenant's offered themes may name built-in looks or any id registered in `ui.customThemes`, as `ui.theme.preset` does. */
+type BrandingRefs<C> = {
+  themes?: readonly (
+    | import('@mistriwork/engine/schema/theme.js').Theme
+    | import('@mistriwork/engine/schema/theme.js').ThemeBase
+    | CustomThemeIds<C>
+  )[];
+};
+
 export type AppRefs<C> = {
   flags?: FlagRefs<C>;
   audiences?: AudienceRefs<C, C>;
   experiments?: ExperimentRefs<C, C>;
   api?: ApiRefs<C, C>;
   ui?: ThemeRefs<C> & ShellRefs<C>;
+  branding?: BrandingRefs<C>;
   nav?: C extends { nav: infer L extends readonly unknown[] }
     ? (Wide<NavLeaf<L[number]>> extends true ? unknown : Same<L, readonly NavRef<C>[]>)
     : unknown;

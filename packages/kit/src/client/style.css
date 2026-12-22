@@ -778,56 +778,31 @@ th.sorted { color: var(--accent-ink); border-bottom-color: var(--accent); }
   transform: translateY(-1.5px) rotate(45deg);
 }
 @media (hover: hover) { .th-filter:hover { color: var(--accent-ink); background: var(--accent-soft); } }
-/* Where a pointer can hover, a head's menu caret waits for its head: it stands just past the label's end, on the head's
-   own ground, while the head is hovered or holds focus or its menu is open, and is gone otherwise. Over the label
-   it took half of a short one ("Name"): a click there opened the menu instead of sorting. A label too long for
-   its head gives up the caret's width. A caret on every
-   head was a column of marks down the table's top, and the room each reserved (gridSizing.ts) went to heads while
-   the names in the rows were cut. The caret reserves no room of its own: it lies over the padding past the label, so a
-   head the column fits is never cut for it ("Co…" in an 80px column whose values fit). On touch it stays, beside the
-   label, which gives way as before. */
-@media (hover: hover) {
-  .th-controls { background: inherit; }
-  /* The controls stand inside their own head, never past it: placed against the head (sticky, so its containing
-     block), at its trailing edge inside the resizer's 16px, and at its leading edge for a figure's head, set to the
-     right, whose label leaves that side bare. A caret standing past its label's end, or before it in the last head,
-     lay over the NEIGHBOUR's label and answered its pointer ("TOTAL" read "AL" under the last head's moves). */
-  .th-controls > .th-filter {
-    position: absolute; right: var(--space-4); top: 50%; transform: translateY(-50%);
-    background: inherit; opacity: 0;
-  }
-  th:is(:hover, :focus-within) .th-controls > .th-filter, .th-controls > .th-filter[aria-expanded="true"] { opacity: 1; }
-  .align-right > .th-controls > .th-filter { right: auto; left: 0; }
-  /* A head whose label fills it (a sorted figure, a head wrapped to the least its column allows) has no bare side:
-     the controls then lie over the label's end, and only while the head is hovered or focused, which is raised above
-     its neighbours so they, not the neighbour, answer there. */
-  th:where(:not([data-slot], .nx-table *, .nx-csv-table *)):has(> .th-controls):is(:hover, :focus-within) { z-index: 3; }
-  /* Stacked: the caret over the label's sort, the sort over the move buttons. Where a head's label fills it the moves
-     are under the sort (reached by the keyboard) and the click meant for the sort sorts; the caret is the one control
-     with no other way in, so it stays on top. The controls are their own stacking context, drawn on their head's
-     ground, and the moves sit in it beneath the flow (below): the caret, positioned, already paints over the sort.
-     The sort is not given a stacking context of its own to rise over them: a transparent layer of label text was
-     composited one way on the list and another in the navigation's held picture of it (navigationHold.ts), and on
-     Linux, where Chromium draws text with subpixel color on one and gray on the other, the heads' labels changed
-     under the reader as a record was opened. */
-  .th-controls { isolation: isolate; }
+/* Column header controls stay out of the head's inline flow by default so labels never truncate under
+   always-visible < > v buttons (including in headless Chromium and hybrid laptops where (hover: hover)
+   does not match). Hovering or focusing a head (or opening its menu) reveals them cleanly over the
+   head's own trailing edge without shifting widths. On true coarse touch screens without hover, the
+   menu caret stays reachable while move arrows wait for focus-within. */
+.th-controls { background: inherit; isolation: isolate; }
+.th-controls > .th-filter {
+  position: absolute; right: var(--space-4); top: 50%; transform: translateY(-50%);
+  background: inherit; opacity: 0;
 }
+th:focus-within .th-controls > .th-filter,
+.th-controls > .th-filter[aria-expanded="true"] { opacity: 1; }
+.align-right > .th-controls > .th-filter { right: auto; left: 0; }
+th:where(:not([data-slot], .nx-table *, .nx-csv-table *)):has(> .th-controls):focus-within { z-index: 3; }
 
 .align-right .th-sort { padding-left: var(--space-2); padding-right: 0; }
 /* A head's own arrangement, beside its sort: the column's move buttons
    and the resizer on its trailing edge (Grid.tsx). The moves wait with
-   the filter caret — quiet until the head is hovered or holds focus, and
-   always there on touch — and draw at the caret's 24px, with a finger's
-   44px hit area on a coarse pointer, as the chrome's small controls do
-   (structure.css). The resizer's line shows the same way, its handle
-   inset to its own head's trailing edge: a handle straddling the edge
-   reaches into the neighbour's head and overlaps the neighbour's sort
-   control (grade's overlap check caught exactly that on a list's first
-   two columns), and a click near the edge would then answer the wrong
-   control. No
-   transition anywhere here: a width or an order lands where it is put,
-   so reduced motion needs nothing special. */
-.th-moves { display: contents; }
+   the filter caret — quiet and out of flow until the head is hovered or
+   holds focus — and draw at the caret's 24px, with a finger's 44px hit
+   area on a coarse pointer, as the chrome's small controls do (structure.css). */
+.th-moves {
+  display: flex; position: absolute; right: var(--space-4); top: 50%; transform: translateY(-50%);
+  z-index: -1; pointer-events: none;
+}
 .th-move {
   display: inline-flex; align-items: center; justify-content: center; flex: none;
   width: 24px; min-height: 24px;
@@ -841,6 +816,10 @@ th.sorted { color: var(--accent-ink); border-bottom-color: var(--accent); }
 .th-move:disabled { cursor: default; }
 .th-move:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: var(--focus-offset); }
 th:focus-within .th-move { opacity: 1; }
+th:focus-within .th-moves { pointer-events: auto; background: inherit; }
+.th-controls:has(> .th-filter) > .th-moves { right: calc(var(--space-4) + 24px); }
+.align-right > .th-controls > .th-moves { right: auto; left: 0; }
+.align-right > .th-controls:has(> .th-filter) > .th-moves { left: 24px; }
 .th-resizer {
   position: absolute; top: 0; bottom: 0; right: 0; width: var(--space-4);
   cursor: col-resize; touch-action: none;
@@ -850,25 +829,22 @@ th:focus-within .th-move { opacity: 1; }
   background: var(--line-strong); opacity: 0;
 }
 .th-resizer:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: var(--focus-offset); }
+th:focus-within .th-resizer::before { opacity: 1; }
 @media (hover: hover) {
-  th:is(:hover, :focus-within) .th-move { opacity: 1; }
-  /* Out of the head's flow, as the filter caret is, and inside the head as it is: beside the caret where the head has
-     one, toward the label, so a fitted head loses no room to them (gridSizing.ts reserves none). A figure's stand
-     at the leading edge, mirrored. While hidden they answer no pointer (they stay focusable, and focus-within shows
-     them), and no ground is painted until the head is hovered or holds focus. */
-  .th-moves {
-    display: flex; position: absolute; right: var(--space-4); top: 50%; transform: translateY(-50%);
-    z-index: -1; pointer-events: none;
-  }
-  th:is(:hover, :focus-within) .th-moves { pointer-events: auto; background: inherit; }
-  .th-controls:has(> .th-filter) > .th-moves { right: calc(var(--space-4) + 24px); }
-  .align-right > .th-controls > .th-moves { right: auto; left: 0; }
-  .align-right > .th-controls:has(> .th-filter) > .th-moves { left: 24px; }
+  th:hover .th-controls > .th-filter { opacity: 1; }
+  th:where(:not([data-slot], .nx-table *, .nx-csv-table *)):has(> .th-controls):hover { z-index: 3; }
+  th:hover .th-move { opacity: 1; }
+  th:hover .th-moves { pointer-events: auto; background: inherit; }
   .th-move:not(:disabled):hover { color: var(--accent-ink); background: var(--accent-soft); }
-  th:is(:hover, :focus-within) .th-resizer::before, .th-resizer:hover::before { opacity: 1; }
+  th:hover .th-resizer::before, .th-resizer:hover::before { opacity: 1; }
 }
-@media (hover: none) {
-  .th-move { opacity: 1; }
+@media (hover: none) and (pointer: coarse) {
+  .th-controls > .th-filter {
+    position: static; transform: none; opacity: 1;
+  }
+  .th-moves { display: none; }
+  th:focus-within .th-moves { display: flex; pointer-events: auto; background: inherit; }
+  th:focus-within .th-move { opacity: 1; }
   .th-resizer::before { opacity: 1; }
 }
 @media (pointer: coarse) {

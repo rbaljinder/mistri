@@ -58,6 +58,51 @@ describe('v1.25.0 charts extensions & interactivity', () => {
     expect(onPointClick).toHaveBeenCalledWith(data[0], 0, 'revenue');
   });
 
+  it('supports dual Y-axes on ComposedChart and LineChart without flattening low-magnitude series', () => {
+    const data = [
+      { service: 'api', spans: 2, p95: 420 },
+      { service: 'auth', spans: 3, p95: 1840 },
+      { service: 'worker', spans: 1, p95: 85 },
+    ];
+    const { container } = render(
+      <ComposedChart
+        data={data}
+        xKey="service"
+        rightUnit="ms"
+        series={[
+          { key: 'spans', label: 'Spans', type: 'bar', axis: 'left' },
+          { key: 'p95', label: 'p95', type: 'line', axis: 'right' },
+        ]}
+      />,
+    );
+    const leftTicks = [...container.querySelectorAll('text[data-axis="left"]')].map((n) => n.textContent);
+    const rightTicks = [...container.querySelectorAll('text[data-axis="right"]')].map((n) => n.textContent);
+    expect(leftTicks.length).toBeGreaterThan(0);
+    expect(rightTicks.length).toBeGreaterThan(0);
+    expect(rightTicks.some((t) => t?.includes('ms'))).toBe(true);
+    // Max bar (`spans = 3`) spans a substantial fraction of plot height (> 100px out of ~198px), not flattened near 0.
+    const rectHeights = [...container.querySelectorAll('svg rect')].map((r) => Number(r.getAttribute('height') ?? '0'));
+    expect(Math.max(...rectHeights)).toBeGreaterThan(100);
+
+    const { container: lineContainer } = render(
+      <LineChart
+        data={data}
+        xKey="service"
+        rightUnit="ms"
+        showDots
+        series={[
+          { key: 'spans', label: 'Spans', axis: 'left' },
+          { key: 'p95', label: 'p95', axis: 'right' },
+        ]}
+      />,
+    );
+    const lineRightTicks = [...lineContainer.querySelectorAll('text[data-axis="right"]')].map((n) => n.textContent);
+    expect(lineRightTicks.some((t) => t?.includes('ms'))).toBe(true);
+    // Both left (`spans = 3`) and right (`p95 = 1840`) peaks reach near the top of the plot (y < 80).
+    const dotYs = [...lineContainer.querySelectorAll('circle.nx-chart-dot')].map((c) => Number(c.getAttribute('cy') ?? '999'));
+    expect(dotYs.filter((y) => y < 80).length).toBeGreaterThanOrEqual(2);
+  });
+
   it('supports referenceLines, onPointClick, and drag brush onRangeSelect on AreaChart & LineChart', () => {
     const onPointClick = vi.fn();
     const onRangeSelect = vi.fn();

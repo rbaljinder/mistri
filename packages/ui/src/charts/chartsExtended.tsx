@@ -180,6 +180,10 @@ export interface ComposedChartProps {
   readonly ariaLabel?: string;
   readonly seriesLabel?: string;
   readonly formatValue?: (v: number) => string;
+  /** Optional formatter for the secondary right-hand Y-axis (used when at least one series sets `axis: 'right'`). */
+  readonly formatRightValue?: (v: number) => string;
+  /** Optional unit suffix for default right-hand Y-axis labels (e.g. `'ms'`, `'%'`) when `formatRightValue` is omitted. */
+  readonly rightUnit?: string;
   readonly formatX?: (v: string | number) => string;
   readonly referenceLines?: ReadonlyArray<ChartReferenceLine>;
   readonly onPointClick?: (datum: Record<string, string | number>, index: number, seriesKey?: string) => void;
@@ -187,7 +191,7 @@ export interface ComposedChartProps {
   readonly ref?: Ref<HTMLDivElement>;
 }
 
-/** Composed cartesian SVG chart combining bar and line series on a shared axis with reference lines and click drill-down. */
+/** Composed cartesian SVG chart combining bar and line series with optional dual Y-axes, reference lines, and click drill-down. */
 export function ComposedChart({
   data = [],
   xKey,
@@ -199,6 +203,8 @@ export function ComposedChart({
   ariaLabel = 'Composed chart',
   seriesLabel = 'Chart series',
   formatValue: explicitFormatValue,
+  formatRightValue: explicitFormatRightValue,
+  rightUnit,
   formatX = String,
   referenceLines,
   onPointClick,
@@ -206,6 +212,17 @@ export function ComposedChart({
   ref: externalRef,
 }: ComposedChartProps) {
   const formatValue = useMemo(() => explicitFormatValue ?? ((v: number) => formatChartNumber(v, locale)), [explicitFormatValue, locale]);
+  const formatRightValue = useMemo(
+    () =>
+      explicitFormatRightValue ??
+      (rightUnit
+        ? (v: number) => {
+            const num = formatChartNumber(v, locale);
+            return rightUnit === '%' ? `${num}%` : `${num} ${rightUnit}`;
+          }
+        : formatValue),
+    [explicitFormatRightValue, rightUnit, locale, formatValue],
+  );
   const { ref, width } = useContainerWidth(560);
   const setHostRef = useCallback(
     (node: HTMLDivElement | null) => {
@@ -222,13 +239,17 @@ export function ComposedChart({
       series.map((s, idx) => ({ ...s, type: s.type ?? 'bar', color: chartColorAt(idx, s.color) })).filter((s) => !hiddenKeys.has(s.key)),
     [series, hiddenKeys],
   );
+  const leftSeries = useMemo(() => visibleSeries.filter((s) => (s.axis ?? 'left') === 'left'), [visibleSeries]);
+  const rightSeries = useMemo(() => visibleSeries.filter((s) => s.axis === 'right'), [visibleSeries]);
+  const hasRightAxis = rightSeries.length > 0;
   const barSeries = useMemo(() => visibleSeries.filter((s) => s.type === 'bar'), [visibleSeries]);
   const lineSeries = useMemo(() => visibleSeries.filter((s) => s.type === 'line'), [visibleSeries]);
 
   const scale = useMemo(() => {
     const vals: number[] = [];
+    const target = leftSeries.length > 0 ? leftSeries : visibleSeries;
     for (const row of data) {
-      for (const s of visibleSeries) {
+      for (const s of target) {
         const v = readChartValue(row[s.key]).value;
         if (v !== null) vals.push(v);
       }
@@ -239,18 +260,38 @@ export function ComposedChart({
       }
     }
     return valueScale(extentOf(vals, 0, 0), { intervals: 4 });
-  }, [data, visibleSeries, referenceLines]);
+  }, [data, leftSeries, visibleSeries, referenceLines]);
+
+  const rightScale = useMemo(() => {
+    if (!hasRightAxis) return null;
+    const vals: number[] = [];
+    for (const row of data) {
+      for (const s of rightSeries) {
+        const v = readChartValue(row[s.key]).value;
+        if (v !== null) vals.push(v);
+      }
+    }
+    return valueScale(extentOf(vals, 0, 0), { intervals: 4 });
+  }, [data, hasRightAxis, rightSeries]);
 
   const gutter = useMemo(() => pageValueGutter(scale.levels, formatValue, width, locale), [scale.levels, formatValue, width, locale]);
+  const rightGutter = useMemo(
+    () => (rightScale ? pageValueGutter(rightScale.levels, formatRightValue, width, locale) : null),
+    [rightScale, formatRightValue, width, locale],
+  );
   const padLeft = gutter.pad;
-  const padRight = 18;
+  const padRight = rightGutter ? rightGutter.pad : 18;
   const padTop = 14;
   const padBottom = 28;
   const plotW = Math.max(40, width - padLeft - padRight);
   const plotH = Math.max(40, height - padTop - padBottom);
   const bands = bandsAlong(data.length, padLeft, plotW, { share: 0.64 });
   const yAt = (v: number) => padTop + plotH - ((v - scale.min) / scale.span) * plotH;
+  const yRightAt = (v: number) => (rightScale ? padTop + plotH - ((v - rightScale.min) / rightScale.span) * plotH : yAt(v));
+  const yFor = (s: { axis?: 'left' | 'right' }, v: number) => (s.axis === 'right' && rightScale ? yRightAt(v) : yAt(v));
   const zeroY = yAt(0);
+  const rightZeroY = rightScale ? yRightAt(0) : zeroY;
+  const zeroFor = (s: { axis?: 'left' | 'right' }) => (s.axis === 'right' && rightScale ? rightZeroY : zeroY);
   const labels = useMemo(() => data.map((row) => formatX(row[xKey] ?? '')), [data, formatX, xKey]);
   const xPicks = useMemo(() => pickAxisLabels(labels, bands.mid, 0, width), [labels, bands.mid, width]);
 
@@ -278,12 +319,31 @@ export function ComposedChart({
             return (
               <g key={tick}>
                 {showGrid && <line x1={padLeft} y1={y} x2={padLeft + plotW} y2={y} className="nx-chart-gridline" strokeDasharray="3 3" />}
-                <text x={padLeft - 8} y={y + 3.5} textAnchor="end" className="nx-chart-axis-text">
-                  {gutter.say(tick)}
-                </text>
+                {leftSeries.length > 0 || !hasRightAxis ? (
+                  <text x={padLeft - 8} y={y + 3.5} textAnchor="end" className="nx-chart-axis-text" data-axis="left">
+                    {gutter.say(tick)}
+                  </text>
+                ) : null}
               </g>
             );
           })}
+          {rightScale && rightGutter
+            ? rightScale.levels.map((tick) => {
+                const y = yRightAt(tick);
+                return (
+                  <text
+                    key={`r-${tick}`}
+                    x={padLeft + plotW + 8}
+                    y={y + 3.5}
+                    textAnchor="start"
+                    className="nx-chart-axis-text"
+                    data-axis="right"
+                  >
+                    {rightGutter.say(tick)}
+                  </text>
+                );
+              })
+            : null}
           {referenceLines?.map((line, i) => {
             if ((line.axis ?? 'y') !== 'y') return null;
             const y = yAt(line.value);
@@ -319,7 +379,7 @@ export function ComposedChart({
               <g key={rowIdx}>
                 {barSeries.map((s, bIdx) => {
                   const val = readChartValue(row[s.key]).value ?? 0;
-                  const { start, length } = barSpan(yAt(val), zeroY);
+                  const { start, length } = barSpan(yFor(s, val), zeroFor(s));
                   return (
                     <rect
                       key={s.key}
@@ -341,7 +401,7 @@ export function ComposedChart({
             const pts: Array<readonly [number, number]> = [];
             data.forEach((row, idx) => {
               const val = readChartValue(row[s.key]).value;
-              if (val !== null) pts.push([bands.mid(idx), yAt(val)]);
+              if (val !== null) pts.push([bands.mid(idx), yFor(s, val)]);
             });
             const d = pts.length > 1 ? pathThrough(pts, true, 2) : '';
             return (
@@ -354,7 +414,7 @@ export function ComposedChart({
                     <circle
                       key={idx}
                       cx={bands.mid(idx)}
-                      cy={yAt(val)}
+                      cy={yFor(s, val)}
                       r={3.25}
                       fill="var(--surface)"
                       stroke={s.color}

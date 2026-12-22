@@ -389,7 +389,7 @@ function radiiOf(raw: unknown, where: string): Record<string, string> {
     const max = RADIUS_MAX[key as keyof typeof RADIUS_MAX];
     const round = ROUND_CORNERS.has(key);
     if (!(cornerFits(length, max) || (round && length === 'round')))
-      throw new Error(`${where}.${key} must be a length from 0px to ${max}px${round ? ", or 'round'" : ''}.`);
+      throw new Error(`${where}.${key} must be a length from 0px to ${max}px${round ? ", or 'round' for a full pill" : ''}.`);
   }
   return value as Record<string, string>;
 }

@@ -1166,6 +1166,40 @@
   .dash-strip .home-cards {
     align-items: stretch;
   }
+  /* A 5-card KPI strip sits 5-up on wide desks (>= 1360px) and drops to a balanced 3 + 2 grid on
+     standard desks (761–1359px) instead of wrapping 4 cards on row 1 and stretching the 5th card to
+     100% width; a 7-card strip balances 4 + 3. Uses @media rather than inline-size containment so
+     flex-based 2/3/4-card strips keep their exact intrinsic width. */
+  @media (min-width: 1360px) {
+    .dash-strip .home-cards:has(> .home-card:nth-child(5):last-child) {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+    }
+  }
+  @media (min-width: 761px) and (max-width: 1359px) {
+    .dash-strip .home-cards:has(> .home-card:nth-child(5):last-child) {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+    .dash-strip .home-cards:has(> .home-card:nth-child(5):last-child) > .home-card:nth-child(-n + 3) {
+      grid-column: span 2;
+    }
+    .dash-strip .home-cards:has(> .home-card:nth-child(5):last-child) > .home-card:nth-child(n + 4) {
+      grid-column: span 3;
+    }
+  }
+  @media (min-width: 761px) {
+    .dash-strip .home-cards:has(> .home-card:nth-child(7):last-child) {
+      display: grid;
+      grid-template-columns: repeat(12, minmax(0, 1fr));
+    }
+    .dash-strip .home-cards:has(> .home-card:nth-child(7):last-child) > .home-card:nth-child(-n + 4) {
+      grid-column: span 3;
+    }
+    .dash-strip .home-cards:has(> .home-card:nth-child(7):last-child) > .home-card:nth-child(n + 5) {
+      grid-column: span 4;
+    }
+  }
   /* The old 6-7px margin becomes padding, so the tallest card keeps its gap. */
   .dash-strip .home-card > :is(.dash-target, .spark-host) {
     margin-top: auto;

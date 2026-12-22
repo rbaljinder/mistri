@@ -734,4 +734,11 @@ describe('out-of-scope 403 refusals', () => {
     assert.deepEqual(events.denied, ['POST /api/pages/compose answered 403']);
     assert.deepEqual(events.failed, ['POST /api/view/run answered 500']);
   });
+
+  test('judges truncated-label and orphan-kpi at desktop widths and stays clean on mobile/clean probes', () => {
+    assert.deepEqual(codes({ truncatedHeaders: ['span.th-label "CURRENT STATUS"'] }, desk), ['truncated-label']);
+    assert.deepEqual(codes({ truncatedHeaders: ['span.th-label "CURRENT STATUS"'] }, phone), []);
+    assert.deepEqual(codes({ orphanCards: [{ where: 'a KPI strip', count: 5, width: 960, siblingWidth: 230 }] }, desk), ['orphan-kpi']);
+    assert.deepEqual(codes({ orphanCards: [{ where: 'a KPI strip', count: 5, width: 350, siblingWidth: 170 }] }, phone), []);
+  });
 });
