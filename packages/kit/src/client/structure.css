@@ -1163,31 +1163,20 @@
    under it: one per row made eight figures a column three screens tall, and a lone last one, stretched under the pairs, read as an
    afterthought — a strip of three always left one so (a field report on 0.9.0). A label may take two lines there;
    the cards of a row stretch to the taller, so their figures still align. */
-  .dash-strip {
-    container: dash-strip / inline-size;
-  }
   .dash-strip .home-cards {
     align-items: stretch;
   }
-  /* A 5-card KPI strip fits 5 equal columns at wide desk widths and drops to a balanced 3 + 2 grid at
-     medium widths instead of wrapping 4 cards on row 1 and stretching the 5th card to 100% width. */
-  @container dash-strip (min-width: 780px) {
+  /* A 5-card KPI strip sits 5-up on wide desks (>= 1360px) and drops to a balanced 3 + 2 grid on
+     standard desks (761–1359px) instead of wrapping 4 cards on row 1 and stretching the 5th card to
+     100% width; a 7-card strip balances 4 + 3. Uses @media rather than inline-size containment so
+     flex-based 2/3/4-card strips keep their exact intrinsic width. */
+  @media (min-width: 1360px) {
     .dash-strip .home-cards:has(> .home-card:nth-child(5):last-child) {
       display: grid;
       grid-template-columns: repeat(5, minmax(0, 1fr));
     }
-    .dash-strip .home-cards:has(> .home-card:nth-child(7):last-child) {
-      display: grid;
-      grid-template-columns: repeat(12, minmax(0, 1fr));
-    }
-    .dash-strip .home-cards:has(> .home-card:nth-child(7):last-child) > .home-card:nth-child(-n + 4) {
-      grid-column: span 3;
-    }
-    .dash-strip .home-cards:has(> .home-card:nth-child(7):last-child) > .home-card:nth-child(n + 5) {
-      grid-column: span 4;
-    }
   }
-  @container dash-strip (min-width: 520px) and (max-width: 779px) {
+  @media (min-width: 761px) and (max-width: 1359px) {
     .dash-strip .home-cards:has(> .home-card:nth-child(5):last-child) {
       display: grid;
       grid-template-columns: repeat(6, minmax(0, 1fr));
@@ -1197,6 +1186,18 @@
     }
     .dash-strip .home-cards:has(> .home-card:nth-child(5):last-child) > .home-card:nth-child(n + 4) {
       grid-column: span 3;
+    }
+  }
+  @media (min-width: 761px) {
+    .dash-strip .home-cards:has(> .home-card:nth-child(7):last-child) {
+      display: grid;
+      grid-template-columns: repeat(12, minmax(0, 1fr));
+    }
+    .dash-strip .home-cards:has(> .home-card:nth-child(7):last-child) > .home-card:nth-child(-n + 4) {
+      grid-column: span 3;
+    }
+    .dash-strip .home-cards:has(> .home-card:nth-child(7):last-child) > .home-card:nth-child(n + 5) {
+      grid-column: span 4;
     }
   }
   /* The old 6-7px margin becomes padding, so the tallest card keeps its gap. */

@@ -786,10 +786,10 @@ th.sorted { color: var(--accent-ink); border-bottom-color: var(--accent); }
 .th-controls { background: inherit; isolation: isolate; }
 .th-controls > .th-filter {
   position: absolute; right: var(--space-4); top: 50%; transform: translateY(-50%);
-  background: inherit; opacity: 0; pointer-events: none;
+  background: inherit; opacity: 0;
 }
 th:focus-within .th-controls > .th-filter,
-.th-controls > .th-filter[aria-expanded="true"] { opacity: 1; pointer-events: auto; }
+.th-controls > .th-filter[aria-expanded="true"] { opacity: 1; }
 .align-right > .th-controls > .th-filter { right: auto; left: 0; }
 th:where(:not([data-slot], .nx-table *, .nx-csv-table *)):has(> .th-controls):focus-within { z-index: 3; }
 
@@ -831,7 +831,7 @@ th:focus-within .th-moves { pointer-events: auto; background: inherit; }
 .th-resizer:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: var(--focus-offset); }
 th:focus-within .th-resizer::before { opacity: 1; }
 @media (hover: hover) {
-  th:hover .th-controls > .th-filter { opacity: 1; pointer-events: auto; }
+  th:hover .th-controls > .th-filter { opacity: 1; }
   th:where(:not([data-slot], .nx-table *, .nx-csv-table *)):has(> .th-controls):hover { z-index: 3; }
   th:hover .th-move { opacity: 1; }
   th:hover .th-moves { pointer-events: auto; background: inherit; }
@@ -840,7 +840,7 @@ th:focus-within .th-resizer::before { opacity: 1; }
 }
 @media (hover: none) and (pointer: coarse) {
   .th-controls > .th-filter {
-    position: static; transform: none; opacity: 1; pointer-events: auto;
+    position: static; transform: none; opacity: 1;
   }
   .th-moves { display: none; }
   th:focus-within .th-moves { display: flex; pointer-events: auto; background: inherit; }
