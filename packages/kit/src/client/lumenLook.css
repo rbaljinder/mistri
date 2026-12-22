@@ -1495,7 +1495,7 @@
     column-gap: var(--space-2h);
   }
   :root[data-look-workflow='pills'] .workflow-steps li:not([data-passed], [aria-current='step']) {
-    padding: var(--space-1) var(--space-3);
+    padding: var(--space-1) var(--step-air, var(--space-3));
   }
 
   /* ---------- Popups ---------- */

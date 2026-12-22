@@ -449,6 +449,8 @@
       display: none;
     }
     .workflow-steps li {
+      /* A step still to come draws no pill (`workflow: 'pills'`), so its side padding is only a wider gap. */
+      --step-air: var(--space-1);
       flex: 1 0 auto;
       /* A short word's step is a mark and a little line: at 88px four of them ran past a phone, and the last,
          "Ended", was half under the fade with room to spare in "Draft". */
