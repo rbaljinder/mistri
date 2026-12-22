@@ -136,5 +136,8 @@ test(
 test('new --template names its supported choices', async () => {
   const refused = await runCli(['new', '--template', 'dashboard']);
   assert.equal(refused.code, 1);
-  assert.match(refused.err, /Usage: mistri new --template intake \[<name>\] \[<dir>\]/);
+  assert.match(
+    refused.err,
+    /Usage: mistri new --template <intake\|approvals\|suite\|storefront\|workstation\|agent\|embed> \[<name>\] \[<dir>\]/,
+  );
 });
