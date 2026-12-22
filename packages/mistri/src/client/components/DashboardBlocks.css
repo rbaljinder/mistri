@@ -293,15 +293,19 @@ a.dash-step-card { text-decoration: none; }
   /* "View all" is a way on, not a thing to read: muted ink with its arrow, and the underline and the ink only under the
      pointer. A bold underlined link in link ink was the loudest word on a section whose rows were the point. */
   button.ghost.dash-open { margin-left: auto; padding: var(--space-2) 0; border: 0; background: none; box-shadow: none; color: var(--ink-muted); font-size: var(--text-base); font-weight: 500; text-decoration: none; text-underline-offset: 3px; white-space: nowrap; }
+  /* Its box is taller than the title it stands beside, and grew the head by three pixels: a section with a way on
+     and the one next to it without stood their titles on two lines. The press area hangs outside the line instead. */
+  .dash-list-head > button.ghost.dash-open { --open-h: calc(1lh + 2 * var(--space-2)); margin-block: calc((1lh - max(var(--open-h), var(--open-min, 0px))) / 2); }
   /* The arrow is drawn, not said: the button's name stays "View all" (alt text after the slash). */
   button.ghost.dash-open::after { content: ' →' / ''; }
   @media (hover: hover) { button.ghost.dash-open:hover { color: var(--ink); background: none; text-decoration: underline; } }
   .dash-count { font-size: var(--text-sm); color: var(--ink-muted); font-family: var(--mono); font-variant-numeric: tabular-nums; }
-  .dash-target-meter { flex: 0 0 64px; height: 4px; border-radius: min(2px, var(--radius)); background: var(--raised); overflow: hidden; }
+  .dash-target-meter { flex: 0 0 64px; height: 4px; border-radius: min(2px, var(--radius)); background: color-mix(in srgb, var(--ink) 14%, transparent); overflow: hidden; }
   .dash-target-meter > span { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
   @media (pointer: coarse) {
     .dash-window-button,
     button.ghost.dash-open {
+      --open-min: calc(44px / var(--density-zoom, 1));
       min-height: calc(44px / var(--density-zoom, 1));
     }
   }

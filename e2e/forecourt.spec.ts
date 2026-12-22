@@ -101,7 +101,7 @@ test.describe('Forecourt, browsed signed out', () => {
       await expect(page.getByRole('list', { name: 'Key facts' })).toContainText(' mi');
       await expect(page.locator('details.page-fold')).toHaveCount(0);
       await expect(page.locator('.page-head .page-title')).toHaveCount(0);
-      await expect(page.getByRole('navigation', { name: 'Trail' }).getByRole('button', { name: 'Back', exact: true })).toHaveCount(0);
+      await expect(page.getByRole('navigation', { name: 'Trail' }).getByRole('button', { name: /^Back to / })).toHaveCount(0);
       await expect(page.getByRole('navigation', { name: 'Trail' })).not.toContainText(title);
       // Who sells it is a card: the dealer's name, where and how to reach them, and a way to them.
       const seller = page.locator('.page-card');

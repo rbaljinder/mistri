@@ -10,10 +10,12 @@
  * not to whatever was looked at last, because a trail arrived at by
  * pasted link has crumbs and no browser history behind it.
  */
-import { crumbNoteRef, crumbToolsRef } from './crumbSlot.js';
-import { Fragment } from 'react';
+import { crumbNoteRef, crumbToolsRef, usePaneSteps } from './crumbSlot.js';
+import { Fragment, useLayoutEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { backTo, findTable } from '../core.js';
 import { shell } from '../shellMode.js';
+import { shellById } from '../shellHost.js';
 import { humanName } from '@mistriwork/engine/shared/model.js';
 import { headingOf, recordNoun } from '@mistriwork/engine/shared/appNoun.js';
 import { appCrumbLabel, appListFor, splitOf } from './appListModel.js';
@@ -51,6 +53,20 @@ function nameOf(entry: WalkEntry): string {
     '…'
   );
 }
+
+/** What a step calls its table: the App's word for it, or the table's own name in the browser. */
+function tableWordOf({ table, view }: WalkEntry): string {
+  if (!table || !shell().inApp()) return table ?? '';
+  return (
+    appCrumbLabel({ table, query: '', view }) ||
+    declaredNoun(table) ||
+    humanName((findTable(table) as { name?: string } | undefined)?.name ?? table) ||
+    table
+  );
+}
+
+/** Whether a step names a record, and so its table before it when the trail starts there. */
+const namesRecord = (entry: WalkEntry): boolean => (entry.kind === 'row' || entry.kind === 'page') && entry.label != null && !!entry.table;
 
 /* A split's selected record is its list's selection: the list and the row
    beside it are one room, and one crumb. Drawn as two, the trail read "Inbox
@@ -123,7 +139,20 @@ export function crumbBarShown(walked: WalkEntry[]): boolean {
   return stack.length > 1 || top?.kind === 'row' || (top?.kind === 'page' && top.key != null);
 }
 
+/**
+ * Where the pane's bar holds the trail, or null where the trail is a bar of the room's own. A sidebar shell's pane has
+ * a bar that already says "Leasing / Leases" (mistri's sidebarShell.js): a second one straight under it, saying
+ * "Leases" again a few pixels in, cost every record a row for a word it had just read. The steps stand in the first,
+ * where that word was, and the room heads itself, its verbs on its title's line. An App that asked for the whole trail
+ * (`shell.breadcrumbs`) keeps the room's own bar.
+ */
+export function useTrailPane(): HTMLElement | null {
+  const pane = usePaneSteps();
+  return shell().inApp() && !shell().app()?.ui?.shell?.breadcrumbs ? pane : null;
+}
+
 export function Crumbs({ onHome }: { onHome: () => void }) {
+  const pane = useTrailPane();
   const walked = useWalk();
   /* Said again when a visitor's language arrives with the App. */
   useMessageLanguage();
@@ -141,8 +170,23 @@ export function Crumbs({ onHome }: { onHome: () => void }) {
       : stack;
   // Each crumb keeps its index in the walk, which is where it goes back to.
   const shown = trail.map((entry, index) => ({ entry, index })).filter(({ entry, index }) => !sameRoom(entry, trail[index + 1]));
-  return (
-    <nav className="crumbs" aria-label={say('trail')}>
+  /* The first step takes the room's place in the pane's trail, which keeps the menu's group before it. */
+  const opening = shown[0]?.entry;
+  const start = pane && (opening ? (namesRecord(opening) ? tableWordOf(opening) : nameOf(opening)) : '');
+  useLayoutEffect(() => {
+    const bar = start === null ? null : shellById('pane-bar');
+    if (!bar) return;
+    const say = (step?: string) => {
+      if (step === undefined) delete bar.dataset.step;
+      else bar.dataset.step = step;
+      document.dispatchEvent(new Event('mistri:pane-step'));
+    };
+    say(start!);
+    return () => say();
+  }, [start]);
+  const separator = pane ? '/' : '›';
+  const nav = (
+    <nav className={pane ? 'pane-crumbs' : 'crumbs'} aria-label={say('trail')}>
       {home && (
         <button type="button" className="crumb-home" {...homeWords()} onClick={onHome}>
           <svg
@@ -172,20 +216,12 @@ export function Crumbs({ onHome }: { onHome: () => void }) {
            which is exactly what following a foreign key does. A page crumb
            is a record crumb drawn as a page, on the same rule. */
         const previousTable = i > 0 ? stack[i - 1].table : null;
-        const named = entry.kind === 'row' || entry.kind === 'page';
         /* A dashboard's or a form's page crumb has no table, and `undefined` is not the first crumb's `null`: without
            the table itself the trail drew an empty step before the title. */
-        const showsTable = named && entry.label != null && !!entry.table && entry.table !== previousTable;
+        const showsTable = namesRecord(entry) && entry.table !== previousTable;
         /* In an App the table is its own step of the trail, said in the resource's label ("Properties"), with the
            separator every step has; the Workbench keeps the table's own name as a qualifier of the record. */
-        const tableWord = entry.table
-          ? shell().inApp()
-            ? appCrumbLabel({ table: entry.table, query: '', view: entry.view }) ||
-              declaredNoun(entry.table) ||
-              humanName((findTable(entry.table) as { name?: string } | undefined)?.name ?? entry.table) ||
-              entry.table
-            : entry.table
-          : '';
+        const tableWord = tableWordOf(entry);
         const ownStep = showsTable && shell().inApp();
         const content = (
           <>
@@ -201,13 +237,13 @@ export function Crumbs({ onHome }: { onHome: () => void }) {
           <Fragment key={i}>
             {ownStep && (
               <>
-                {!first && <span className="sep">›</span>}
+                {!first && <span className="sep">{separator}</span>}
                 <span className="crumb-table-step" data-crumb={place}>
                   {tableWord}
                 </span>
               </>
             )}
-            {(!first || ownStep) && <span className="sep">›</span>}
+            {(!first || ownStep) && <span className="sep">{separator}</span>}
             {last ? (
               <span className="current" data-crumb={place}>
                 {content}
@@ -221,23 +257,25 @@ export function Crumbs({ onHome }: { onHome: () => void }) {
         );
       })}
       {/* A list's title, count and star land here; its verbs, at the end. */}
-      <span className="crumb-note" ref={crumbNoteRef} />
+      {!pane && <span className="crumb-note" ref={crumbNoteRef} />}
       {/* The walk's Back repeats the trail's own last step; a public reader has
           the trail and the browser's Back, and one more button is chrome. At a
           desk an App draws none either (style.css): the trail is its one way
           back. A phone, whose bar is condensed, keeps it. */}
-      {previous && !shell().publicVisitor() && (
+      {previous && !pane && !shell().publicVisitor() && (
         <button
           type="button"
           className="crumb-back"
           title={say('back', { previous: nameOf(previous) })}
+          aria-label={say('back', { previous: nameOf(previous) })}
           onClick={() => backTo(stack.length - 2)}
         >
           <Icon name="caret-left" size={16} />
-          <span>{say('common.back')}</span>
+          <span>{shell().inApp() && nameOf(previous) !== nameOf(top) ? nameOf(previous) : say('common.back')}</span>
         </button>
       )}
-      <div className="crumb-tools" ref={crumbToolsRef} />
+      {!pane && <div className="crumb-tools" ref={crumbToolsRef} />}
     </nav>
   );
+  return pane ? createPortal(nav, pane) : <div className="crumbs-host">{nav}</div>;
 }

@@ -69,6 +69,17 @@ export function openNewRecord(table, form, { reopen = false } = {}) {
     drawerNow.redraw();
     return;
   }
+  /* An address that says `/leases/new` where the reader is offered no New (a table only a command adds to, a grant
+     that left `create` out) opened a form with no fields and a button that did nothing. It is the list's address. */
+  if (reopen && !canInsert(table, true)) {
+    const list = currentEntry();
+    if (list?.tab === 'new') {
+      list.tab = 'rows';
+      state.navMode = 'replace';
+      syncHash();
+    }
+    return;
+  }
   if (!allowMutationExit()) return;
   if (!prefersPages()) {
     openInsert(table, form);

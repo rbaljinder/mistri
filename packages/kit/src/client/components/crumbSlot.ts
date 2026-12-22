@@ -9,6 +9,7 @@
  * and Export stand beside its title there as they would in the bar.
  */
 import { useLayoutEffect, useReducer, useSyncExternalStore } from 'react';
+import { addHostListener, shellQuery } from '../shellHost.js';
 
 interface CrumbSlots {
   note: HTMLElement | null;
@@ -63,3 +64,11 @@ export function useCrumbSlots(): CrumbSlots {
   });
   return seen;
 }
+
+/** The place for the trail's steps in the pane's bar (mistri's sidebarShell.js), while the shell stands one. */
+export const usePaneSteps = (): HTMLElement | null =>
+  useSyncExternalStore(
+    (listener) => addHostListener(document, 'mistri:pane-bar', listener),
+    () => shellQuery('#pane-bar > .pane-steps'),
+    () => null,
+  );

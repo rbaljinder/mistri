@@ -142,6 +142,20 @@ test('the list room drawing `…!new` again keeps the form already open for its 
   expect(document.querySelector('.newpanel-host')).not.toBe(first);
 });
 
+test('an address that says `…!new` where no New is offered is the list, not a form with nothing in it', () => {
+  entry.tab = 'new';
+  Object.assign(table, { insertable: false });
+  try {
+    host.openNewRecord(table, undefined, { reopen: true });
+  } finally {
+    delete (table as { insertable?: boolean }).insertable;
+  }
+  expect(mounted).toHaveLength(0);
+  expect(document.querySelector('.newpanel-host')).toBeNull();
+  expect(entry.tab).toBe('rows');
+  expect(state.navMode).toBe('replace');
+});
+
 test('a form replaced during a write cannot close or navigate the replacement', () => {
   host.openNewRecord(table);
   const first = mounted[0];

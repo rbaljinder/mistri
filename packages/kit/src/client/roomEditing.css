@@ -448,7 +448,7 @@ body.app-mode .insert-field .req { color: var(--status-critical); font-size: var
 .insert-field.missing .insert-input, .insert-field.missing .picker, .insert-field.missing [data-slot='select-trigger'] { border-color: var(--status-critical); }
 :is(.insert-form-app .insert-group-fields, .command-fields) { grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); column-gap: var(--space-5); align-items: start; }
 :is(.insert-form-app .insert-group-fields, .command-fields) > * { grid-column: 1 / -1; min-width: 0; }
-:is(.insert-form-app .insert-group-fields, .command-fields) > [data-answer] { grid-column: auto; }
+:is(.insert-form-app .insert-group-fields, .command-fields) > [data-answer]:not([data-answer='datetime']) { grid-column: auto; }
 @media (min-width: 761px) {
   .peekpanel {
     top: var(--space-3); right: var(--space-3); bottom: var(--space-3);

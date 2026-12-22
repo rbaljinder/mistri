@@ -41,9 +41,15 @@ function paneBar(content) {
     trail.className = 'pane-trail';
     /* Said to the eye only: the menu's current row and the room's own heading say it to assistive technology. */
     trail.setAttribute('aria-hidden', 'true');
-    bar.append(trail);
+    /* Where the kit draws the trail's steps (Crumbs.tsx) once the walk is deeper than the menu. */
+    const steps = document.createElement('span');
+    steps.className = 'pane-steps';
+    bar.append(trail, steps);
   }
-  if (bar.nextElementSibling !== content) content.before(bar);
+  if (bar.nextElementSibling !== content) {
+    content.before(bar);
+    document.dispatchEvent(new Event('mistri:pane-bar'));
+  }
   return bar;
 }
 
@@ -73,21 +79,28 @@ function sayTrail(sidebar) {
   }
   /* A group named as its room is ("Orders / Orders") says one place twice: the room alone. */
   if (group.localeCompare(room, undefined, { sensitivity: 'accent' }) === 0) group = '';
-  const said = `${group}\u0000${room}`;
+  /* The trail's steps stand after this (Crumbs.tsx) and the first of them is the room, so the menu's group alone is
+     said before it; a walk that started in another room is in no group of this one's. */
+  const step = trail.parentElement?.dataset.step;
+  if (step !== undefined && step !== room) group = '';
+  const said = `${group}\u0000${step === undefined ? room : '\u0000'}`;
   if (trail.dataset.said === said) return;
   trail.dataset.said = said;
   trail.replaceChildren();
-  if (!room) return;
   if (group) {
     trail.append(Object.assign(document.createElement('span'), { textContent: group }));
     trail.append(Object.assign(document.createElement('i'), { textContent: '/' }));
   }
-  trail.append(Object.assign(document.createElement('b'), { textContent: room }));
+  if (step === undefined && room) trail.append(Object.assign(document.createElement('b'), { textContent: room }));
 }
 
 if (typeof document !== 'undefined') {
   addHostListener(document, 'mistri:room-title', (event) => {
     unlisted = event instanceof CustomEvent && typeof event.detail === 'string' ? event.detail : '';
+    const menu = shellQuery('.layout > .sidebar');
+    if (menu) sayTrail(menu);
+  });
+  addHostListener(document, 'mistri:pane-step', () => {
     const menu = shellQuery('.layout > .sidebar');
     if (menu) sayTrail(menu);
   });
@@ -147,9 +160,9 @@ export function dockBar(on) {
   if (newHost && newHost.parentElement !== actions) (shellById('assistant-host') ?? shellById('more-host'))?.before(newHost);
   /* The toggle goes back to the menu's foot before the bar goes (palette.js draws it there again). */
   const toggle = shellQuery('#pane-bar > .sidebar-collapse');
-  if (toggle) {
-    shellQuery('.sidebar-footer')?.append(toggle);
-    document.dispatchEvent(new Event('mistri:pane-bar'));
-  }
-  shellById('pane-bar')?.remove();
+  if (toggle) shellQuery('.sidebar-footer')?.append(toggle);
+  const bar = shellById('pane-bar');
+  bar?.remove();
+  /* Told once the bar is gone, so what stood in it (the toggle, the trail's steps) finds its other place. */
+  if (toggle || bar) document.dispatchEvent(new Event('mistri:pane-bar'));
 }

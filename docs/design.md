@@ -1149,13 +1149,21 @@ every look, so the picture it keeps reads on whatever page shows it.
   the first room's name, with no house: the logo and the menu are the way
   home. Whether it is drawn is read from the walk in the render that draws the
   room, never after the paint. An App that wants the whole trail says `true`.
+- Under a sidebar shell the steps stand in the pane's own bar, where the
+  room's name stood ("Leasing / Leases"), each a way back; the room draws no
+  second bar. A row under it that said "Leases" again, a few pixels in, was
+  the first thing on every record. The record's verbs then stand on its
+  title's line, level with the name they act on, and once that line has
+  scrolled away the name and the verbs come back on one bar at the top of the
+  pane, which takes no height of its own. An App that asks for the whole
+  trail, and the top placement, keep the bar over the room.
 - A record has one way back. Under a trail the trail is it: at a desk the bar
   draws no Back (its first room is a step away, and so is the browser's), and
   the head's kind label is not drawn over the name, since the trail already
   says what the room is and "Booking" over "Avery Brooks" under "Bookings ›
   Avery Brooks" said it three times; the label stays for a screen reader. On
-  a phone, where the bar is condensed to a mark too small to aim at, Back
-  stays. Both are decided in the render (a class, a media query), so nothing
+  a phone the bar is one button, first in the row, a thumb tall, named for the
+  room it goes to ("‹ Leases"): the steps beside a Back said that room twice. Both are decided in the render (a class, a media query), so nothing
   moves when the bar fills.
 - An App list names itself in one row: title, match count and star, then its
   verbs at the row's end, one family in one order: Views (the saved views,

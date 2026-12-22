@@ -80,7 +80,7 @@
   :is(.form-page, .command-form, .insert-form-app) .command-choices:not(.form-lines *) {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
-    gap: var(--space-2);
+    gap: var(--space-3);
   }
   :is(.form-page, .command-form, .insert-form-app) .command-choices > .command-choice:not(.form-lines *) {
     box-sizing: border-box;
@@ -100,6 +100,8 @@
       outline-offset: 2px;
     }
     &:has(input:disabled) { cursor: default; }
+    /* The mark is the size of its circle: given a field's height, it made the card 54px and sat below its word. */
+    & > input { inline-size: 1rem; block-size: 1rem; min-height: 0; }
   }
   /* An accept box the browser draws (CommandFields' yes-or-no, IntakeControls' consent) wears the kit's Checkbox's
      measure: its square, the App's accent, level with its words' first line. Undressed it took a field's width and

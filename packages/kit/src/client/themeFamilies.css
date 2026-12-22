@@ -119,7 +119,7 @@
 
 /* Some looks already frame the whole page. Keep the inputs aligned with its title
    and leave the outer frame in charge of the available width. */
-:root:is([data-look-fields='card'], [data-look-fields='panel']) .form-page[data-presentation='page'] > form {
+:root:is([data-look-fields='card'], [data-look-fields='panel']) :is(.form-page[data-presentation='page'], .newrecord-page) > form {
   padding: 0;
   border: 0;
   box-shadow: none;

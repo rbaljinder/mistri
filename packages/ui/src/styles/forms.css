@@ -15,7 +15,8 @@
     margin-inline-start: var(--m-space-2h);
     color: var(--m-ink-subtle);
     font-size: var(--m-size-xs);
-    line-height: var(--m-lead-xs);
+    /* Never the taller of the two: a field whose label carried the word stood a pixel lower than its neighbor. */
+    line-height: 1;
     font-weight: var(--m-weight-regular);
   }
 

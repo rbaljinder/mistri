@@ -61,7 +61,7 @@ test("a split's selected record is one crumb with its list, and Back goes past t
   ];
   render(<Crumbs onHome={() => {}} />);
   expect(screen.queryByText('Repair keyboard focus')).toBeNull();
-  expect(screen.getByRole('button', { name: 'Back' })).toHaveAttribute('title', 'Back to workspace');
+  expect(screen.getByRole('button', { name: /^Back to/ })).toHaveAttribute('title', 'Back to workspace');
 });
 
 test('a row read beside a plain list is still a crumb of its own', () => {
@@ -73,7 +73,7 @@ test('a row read beside a plain list is still a crumb of its own', () => {
   render(<Crumbs onHome={() => {}} />);
   // The record's name is its page's title, beside the trail: the trail ends at the list it came from.
   expect(screen.queryByText('Repair keyboard focus')).toBeNull();
-  expect(screen.getByRole('button', { name: 'Back' })).toHaveAttribute('title', 'Back to Leads · issue show name');
+  expect(screen.getByRole('button', { name: /^Back to/ })).toHaveAttribute('title', 'Back to Leads · issue show name');
 });
 
 test("a room's pushed place is one crumb, and Back returns to the place before it", async () => {
@@ -95,6 +95,32 @@ test("a room's pushed place is one crumb, and Back returns to the place before i
   expect(backTo).toHaveBeenLastCalledWith(1);
 });
 
+test("under a sidebar shell the steps stand in the pane's bar, and the room draws no bar of its own", () => {
+  appMode = true;
+  walk.stack = [
+    { kind: 'table', table: 'issue', query: 'issue show name', view: 'issues' },
+    { kind: 'row', table: 'issue', key: { id: 2 }, label: 'Repair keyboard focus', view: 'issues' },
+  ];
+  const bar = document.createElement('div');
+  bar.id = 'pane-bar';
+  bar.innerHTML = '<span class="pane-steps"></span>';
+  document.body.append(bar);
+  const { container, unmount } = render(<Crumbs onHome={() => {}} />);
+  const trail = screen.getByRole('navigation');
+  expect(bar).toContainElement(trail);
+  expect(container).toBeEmptyDOMElement();
+  // The step the trail opens with, for the shell to say its group before it; one way back, so no Back beside it.
+  expect(bar.dataset.step).toBe('Leads · issue show name');
+  expect(screen.queryByRole('button', { name: /^Back to/ })).toBeNull();
+  // The bar goes (the shell crossed to a phone): the trail is the room's own again.
+  act(() => {
+    bar.remove();
+    document.dispatchEvent(new Event('mistri:pane-bar'));
+  });
+  expect(container.querySelector('.crumbs-host > .crumbs')).not.toBeNull();
+  unmount();
+});
+
 describe('the trail', () => {
   test('names an unmounted dashboard ancestor from its authored definition', async () => {
     appMode = true;
@@ -110,7 +136,7 @@ describe('the trail', () => {
     render(<Crumbs onHome={() => {}} />);
     await userEvent.setup().click(screen.getByRole('button', { name: 'Service catalog' }));
     expect(backTo).toHaveBeenCalledWith(0);
-    expect(screen.getByRole('button', { name: 'Back' })).toHaveAttribute('title', 'Back to Service catalog');
+    expect(screen.getByRole('button', { name: /^Back to/ })).toHaveAttribute('title', 'Back to Service catalog');
   });
 
   test('retains the fallback for an unknown page and the label of a record page', () => {
