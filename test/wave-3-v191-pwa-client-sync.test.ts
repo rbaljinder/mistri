@@ -337,6 +337,25 @@ describe('Wave 3: automatic offline write queue capture & transport guards', () 
     assert.equal(headers.has('idempotency-key'), false);
   });
 
+  test('a new record is named on its first attempt, and queued under the same name', async () => {
+    const queue = createFakeBrowserQueue('field', { current: async () => ({ status: 200 }) });
+    queue.setScope('account:acct-1');
+    (globalThis as HostGlobals).__mistriOfflineQueue = queue;
+    const attempts: Array<string | null> = [];
+    globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+      attempts.push(new Headers(init?.headers).get('idempotency-key'));
+      throw new TypeError('Failed to fetch');
+    }) as typeof fetch;
+    const send = () =>
+      fetchServer('/api/insert?app=field', { method: 'POST', body: JSON.stringify({ table: 'ticket', values: { name: 'Same words' } }) });
+    await send();
+    await send();
+    const keys = (await queue.list()).map((item) => item.requestKey);
+    assert.ok(attempts[0]);
+    assert.deepEqual(attempts, keys);
+    assert.notEqual(keys[0], keys[1], 'two records alike are two records');
+  });
+
   test('fetchServer enqueues offline /api/update and /api/commands/execute on network error and echoes ownership headers, while refusing auth', async () => {
     const host = globalThis as HostGlobals;
     const fetcherRef = { current: async () => ({ status: 200 }) };

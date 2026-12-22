@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { provisionSqliteInsertReceipts } from '../packages/mistri/src/adapters/receipts/sqliteInsertReceipt.js';
 import { test } from 'node:test';
 import type { Adapter } from '../packages/engine/src/adapters/adapter.js';
 import type { AppHost } from '../packages/mistri/src/server/app/apps.js';
@@ -618,5 +619,29 @@ test('a pending request retains its verified policy snapshot when hot reload wid
       release();
       await result.catch(() => {});
     }
+  });
+});
+
+test('an insert sent again, its answer lost, is answered with the record it made, and another person is another insert', async () => {
+  await fixture({}, async ({ base, db }) => {
+    provisionSqliteInsertReceipts(db.location()!);
+    const send = (key: string, role: string, name = 'Router down') =>
+      request(base, '/api/insert', { table: 'incident', values: { name } }, role, { 'idempotency-key': key });
+    const first = await send('attempt-1', 'agent');
+    assert.equal(first.status, 200, JSON.stringify(first.body));
+    assert.ok(first.body.key.id);
+    const again = await send('attempt-1', 'agent');
+    assert.equal(again.status, 200, JSON.stringify(again.body));
+    assert.deepEqual(again.body, { key: first.body.key, applied: {} });
+    assert.equal((await send('attempt-1', 'viewer')).status, 403);
+    const names = () =>
+      db
+        .prepare('SELECT name FROM incident WHERE id > 1 ORDER BY id')
+        .all()
+        .map((row) => row.name);
+    assert.deepEqual(names(), ['Router down']);
+    await send('attempt-2', 'agent');
+    assert.equal((await send('attempt-1', 'other-agent')).status, 200);
+    assert.deepEqual(names(), ['Router down', 'Router down', 'Router down']);
   });
 });

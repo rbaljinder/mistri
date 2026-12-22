@@ -161,6 +161,8 @@ export interface PostContext {
   readonly res: ServerResponse;
   readonly path: string;
   readonly body: Record<string, unknown>;
+  /** What the sender calls this request however often it sends it (`Idempotency-Key`). */
+  readonly requestKey?: string;
   readonly adapter: Adapter;
   readonly schema: DatabaseSchema;
   readonly registry: Registry;

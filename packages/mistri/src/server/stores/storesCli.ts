@@ -23,6 +23,7 @@ import { projectContext } from '@mistriwork/engine/server/config/profile.js';
 import { appBinding } from '../cli/appBinding.js';
 import { runsJobs, type JobModule } from '../jobs/jobModule.js';
 import type { ProvisionStoresOptions } from '../maintenance.js';
+import { queuesOffline } from '../../shared/pwaOffline.js';
 import type { AppTenantPolicy } from '../policy/appTenantPolicy.js';
 import type { EventDeliveryPolicy } from '../../adapters/events/eventDeliveryTypes.js';
 
@@ -379,9 +380,12 @@ const STORE_WORDS: Readonly<Record<string, string>> = {
   assistant: 'assistant store',
   preferences: 'preferences store',
   'live-change': 'live sync',
+  'insert-receipts': 'insert receipts',
   'tenant-sandboxes': 'sandbox store',
   'validation-record': 'validation record',
 };
+/* Kept only beside rows this server writes itself: an HTTP source has none. */
+const WRITTEN_BESIDE: ReadonlySet<string> = new Set(['live-change', 'insert-receipts']);
 export const storeWords = (id: string): string => STORE_WORDS[id] ?? id;
 /** A store a plan names, with what is wrong with it: behind its layout, refused, or holding a destination that changed. */
 export const plannedStoreWords = (store: Pick<PlannedStore, 'id' | 'state' | 'refused' | 'changed'>): string =>
@@ -530,6 +534,8 @@ async function appStoreSteps(
     if (app.choose) add(home, ['preferences'], unbound('preferences', 'preferences store'));
     /* Live sync's change store, where every tenant's writes are told to the pages that show them. */
     add(home, ['live-change'], unbound('live-change', 'live sync store'));
+    /* What a disconnected member's browser sends again is saved once, by its receipt. */
+    if (queuesOffline(app)) add(home, ['insert-receipts'], unbound('insert-receipts', 'insert receipts'));
     /* What a production build's start last validated (tenantValidationRecord.ts): PostgreSQL's only, and never
        required — a database without it is checked in full at every start, so a SQLite one is passed over unsaid,
        and a plan never waits on it. */
@@ -581,6 +587,10 @@ async function appStoreSteps(
   /* Live sync's change store, on every database a resource is read from: a page showing any of them is told of its writes. */
   for (const connection of new Set(Object.keys(app.resources ?? {}).map((id) => connectionOf(sourceOfResource(id)))))
     add(connection, ['live-change'], unbound('live-change', 'live sync store'));
+  /* A receipt commits with its record, so it is kept on each database a record may be added to. */
+  if (queuesOffline(app))
+    for (const connection of new Set(Object.keys(app.resources ?? {}).map((id) => connectionOf(sourceOfResource(id)))))
+      add(connection, ['insert-receipts'], unbound('insert-receipts', 'insert receipts'));
   for (const connection of new Set(commands.map((command) => connectionOf(command.source)))) add(connection, ['command-journal'], journal);
   const emitting = commands.find((command) => getCommandEvents(command));
   if (emitting)
@@ -671,8 +681,8 @@ async function provisionAppStores(
       code = EXIT.couldNot;
       continue;
     }
-    /* An HTTP source keeps no change store: live sync watches only the databases it writes (liveStore.ts liveStoreOf). */
-    const owed = steps.filter((each) => each.connection === name && !(config.http && each.ids.every((id) => id === 'live-change')));
+    /* An HTTP source keeps no change store and no insert receipts: both join a write's own transaction (liveStore.ts liveStoreOf). */
+    const owed = steps.filter((each) => each.connection === name && !(config.http && each.ids.every((id) => WRITTEN_BESIDE.has(id))));
     if (!owed.length) continue;
     for (const entry of targetEntriesOf(config)) {
       try {
@@ -748,7 +758,7 @@ export async function appStoresPlan(input: { registry: Registry; loaded: LoadedA
       problems.push(`connection "${name}" is not in the config`);
       continue;
     }
-    const owed = found.steps.filter((each) => each.connection === name && !(config.http && each.ids.every((id) => id === 'live-change')));
+    const owed = found.steps.filter((each) => each.connection === name && !(config.http && each.ids.every((id) => WRITTEN_BESIDE.has(id))));
     if (!owed.length) continue;
     const ids = [...new Set(owed.flatMap((step) => step.ids))];
     const targets = config.shards?.nodes?.length

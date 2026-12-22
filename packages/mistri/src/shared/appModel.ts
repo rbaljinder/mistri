@@ -848,7 +848,7 @@ export interface AppLogoImage {
 export interface PwaOfflineConfig {
   /** Cache eligible GET read responses per signed-in scope for offline viewing. */
   reads?: boolean;
-  /** Queue offline writes (/api/update, /api/run) with idempotency keys and replay on reconnect. */
+  /** Queue offline writes (records changed, added and deleted, and commands) with idempotency keys and replay on reconnect. */
   queue?: boolean;
   /** Maximum cached read responses per scope (default 200). */
   maxEntries?: number;

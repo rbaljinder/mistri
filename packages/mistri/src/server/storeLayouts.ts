@@ -338,6 +338,22 @@ export const STORES: readonly StoreDef[] = Object.freeze<StoreDef[]>([
     },
   },
   {
+    id: 'insert-receipts',
+    title: 'receipts of new records, so that one a browser sends twice is saved once',
+    tables: { prefix: '__mistri_app_setting' },
+    current: both(1),
+    read: metaRow('insert-receipts'),
+    upgrades: {},
+    provision: {
+      sqlite: async (path) => (await import('../adapters/receipts/sqliteInsertReceipt.js')).provisionSqliteInsertReceipts(path),
+      postgres: async (url) => (await import('../adapters/receipts/postgresInsertReceipt.js')).provisionPostgresInsertReceipts(url),
+    },
+    attest: {
+      sqlite: async (db) => (await import('../adapters/receipts/sqliteInsertReceipt.js')).sqliteInsertReceiptsReady(db),
+      postgres: async (client) => (await import('../adapters/receipts/postgresInsertReceipt.js')).postgresInsertReceiptsReady(client),
+    },
+  },
+  {
     id: 'decisions',
     title: 'decisions made, their outcomes and usage',
     tables: { prefix: '__mistri_decision_' },

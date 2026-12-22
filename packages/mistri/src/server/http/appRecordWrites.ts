@@ -15,6 +15,7 @@ import { findTable } from '@mistriwork/engine/shared/schema.js';
 import { appError, appWriteError } from '../app/appErrors.js';
 import { appDataResponse } from '../app/appResponses.js';
 import { indexerFor } from '../app/appSearchRuntime.js';
+import { insertOnce, visibleKey } from '../../adapters/receipts/insertReceipt.js';
 import { AppValidationDenied } from '../app/appValidationDenied.js';
 import { appForConnection, appWriteWording } from '../app/apps.js';
 import { fileStoreTrouble, placeFile } from '../files/fileStorage.js';
@@ -156,6 +157,16 @@ const RULES: RecordRules = {
     if (!(error instanceof AppValidationDenied)) return false;
     sendResource(res, path, 422, { errors: [appError(error, 'write')], outcome: 'rejected' });
     return true;
+  },
+  /* What a disconnected browser sends again is saved once (receipts/insertReceipt.ts). */
+  once: async (post, insert) => {
+    const { app: _app, ...request } = post.body;
+    const once = await insertOnce(
+      { key: post.requestKey, app: hostOf(post)?.app.app.id ?? '', person: post.principal ?? post.who, request },
+      insert,
+    );
+    if ('saved' in once) return once;
+    return { repeated: visibleKey(once.repeated, findTable(post.schema, String(post.body.table ?? ''))?.columns) };
   },
   failure: (post, error, completed) => appWriteError(error, completed, captionsOf(post)),
   impact: (error) => appError(error, 'read').message,

@@ -10,6 +10,7 @@
  */
 import type { PageDef } from '@mistriwork/engine/shared/page.js';
 import type { AppDef } from '../../shared/app.js';
+import { queuesOffline } from '../../shared/pwaOffline.js';
 import { capturedJobModule, type JobModule } from '../jobs/jobModule.js';
 
 /** The stores whose need an App's declaration decides. A store not listed (the command journal, the tenant stores) is bound by other means. */
@@ -24,6 +25,7 @@ export const DECLARABLE_STORES: readonly string[] = [
   'tenant-sandboxes',
   'live-change',
   'preferences',
+  'insert-receipts',
 ];
 
 /**
@@ -52,5 +54,7 @@ export async function declaredStores(app: AppDef, pages: readonly PageDef[] = []
   if (resources.length) declared.add('live-change');
   /* A person's App-wide picks follow them across devices where the store is; without it they stay in the browser. */
   if (app.choose) declared.add('preferences');
+  /* A new record a disconnected browser sends again is saved once where its receipt is kept. */
+  if (queuesOffline(app) && resources.length) declared.add('insert-receipts');
   return DECLARABLE_STORES.filter((id) => declared.has(id));
 }

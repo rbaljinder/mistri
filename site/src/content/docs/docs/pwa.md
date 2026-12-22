@@ -93,6 +93,14 @@ When the browser comes back online, the queue retries pending writes in
 order with their idempotency keys and expected record revisions.
 Conflicts (such as `stale_record`) are set aside for review so you can
 retry or discard after checking the current record.
+A new record is named with a key each time it is saved, and the server keeps a
+receipt of that key in the record's own transaction. A record that was saved,
+but whose answer was lost, is sent again and answered from the receipt: there
+is one record. The receipts need their store, `insert-receipts`, on each
+database the App adds records to: `mistri migrate stores up --app <dir>` makes
+it. Without it nothing is refused, and such a record is saved twice. A receipt
+is kept for thirty days. A new record with a file attached is not queued.
+
 Queued writes have no age limit by default. Set `queueMaxAgeMs` to prevent
 old changes from replaying after a long interruption.
 

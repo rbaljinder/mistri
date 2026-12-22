@@ -22,6 +22,7 @@ import { appFileRules } from '../../shared/appResourceRules.js';
 import type { RequestContext } from '@mistriwork/engine/server/http/context.js';
 import { judgeLines } from './formLinesWrite.js';
 import type { LineCollection } from '@mistriwork/engine/server/recordWriteOperations.js';
+import { insertOnce, visibleKey } from '../../adapters/receipts/insertReceipt.js';
 import { invalidatePublicTables } from './publicPageCache.js';
 
 let assistantAutomationsMod: Promise<typeof import('../assistant/assistantAutomations.js')> | undefined;
@@ -135,7 +136,20 @@ export async function scopedWriteRoutes(ctx: RequestContext): Promise<boolean> {
       }
       if (path === '/api/insert') {
         const host = ctx.appHosts?.find((candidate) => candidate.app.app.id === policy!.appId);
-        const inserted = await policy!.updates.insert(policyContext, body, controller.signal, lines, moment);
+        // Before the policy takes its fields out of it.
+        const request = [body.table, body.values, lines?.map((line) => [line.table, line.rows])];
+        const once = await insertOnce(
+          { key: req.headers['idempotency-key'], app: policy!.appId, ...(account ? { person: account } : {}), request },
+          () => policy!.updates.insert(policyContext, body, controller.signal, lines, moment),
+        );
+        if ('repeated' in once) {
+          sendResource(res, path, 200, {
+            key: visibleKey(once.repeated, findTable(policyContext.schema, body.table as string)?.columns),
+            applied: {},
+          });
+          return true;
+        }
+        const inserted = once.saved;
         indexed(body.table as string, inserted.key, lines);
         if (host?.app.app.assistant) {
           void loadAssistantAutomations().then(({ onScopedRecordWritten }) =>

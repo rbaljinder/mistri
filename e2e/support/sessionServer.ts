@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
 import { provisionSqliteLiveChange } from '../../packages/mistri/src/adapters/live/sqliteLiveChange';
+import { provisionSqliteInsertReceipts } from '../../packages/mistri/src/adapters/receipts/sqliteInsertReceipt';
 import { provisionSqliteRecordHistory } from '../../packages/mistri/src/adapters/history/sqliteRecordHistory';
 import { migrateSqliteCommandJournal } from '../../packages/mistri/src/adapters/commands/commandJournal';
 
@@ -114,6 +115,7 @@ export async function startSessionApp(
       }
       if (options.live) provisionSqliteLiveChange(database);
       if (options.history) provisionSqliteRecordHistory(database);
+      if (typeof options.pwa === 'object' && options.pwa.offline?.queue) provisionSqliteInsertReceipts(database);
       if (options.notes) migrateSqliteCommandJournal(database);
     }
     const config = join(directory, 'connections.json');

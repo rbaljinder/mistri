@@ -65,6 +65,11 @@ export interface RecordRules {
   alongside(post: PostContext, tableId: string | undefined): Answered | Alongside;
   /** The App's own rules refusing the record (its validation, a line's `consumes`): answered in the App's shape. True when answered. */
   refused(res: ServerResponse, path: '/api/insert' | '/api/update', error: unknown): boolean;
+  /**
+   * Runs an insert once for its request: `repeated` is the key of the record an earlier attempt of the same request
+   * saved, and nothing was written by this one. Absent, every insert runs.
+   */
+  once?<T>(post: PostContext, insert: () => Promise<T>): Promise<{ saved: T } | { repeated: Record<string, string | number> }>;
   /** A write that failed, said by code and never in a driver's words (appErrors.ts). */
   failure(post: PostContext, error: unknown, completed: boolean): WriteFailure;
   /** A delete's impact report, when a count fails. */
@@ -283,8 +288,14 @@ export async function recordWriteRoutes(post: PostContext, hooks: RecordHooks): 
     let completed = false;
     try {
       const table = String(body.table ?? '');
-      const { result, undoId } = await recordedInsert(writeOptions(table), { table, values }, alongside.alongside, alongside.lines);
+      const insert = () => recordedInsert(writeOptions(table), { table, values }, alongside.alongside, alongside.lines);
+      const once = path === '/api/insert' && rules?.once ? await rules.once(post, insert) : { saved: await insert() };
       completed = true;
+      if ('repeated' in once) {
+        sendData({ key: once.repeated, applied: {} });
+        return true;
+      }
+      const { result, undoId } = once.saved;
       indexed(table, result.key);
       linesIndexed(alongside.lines);
       sendData({ ...result, ...(undoId === undefined ? {} : { undoId }) });

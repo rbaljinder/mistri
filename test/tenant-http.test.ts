@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { provisionSqliteInsertReceipts } from '../packages/mistri/src/adapters/receipts/sqliteInsertReceipt.js';
 import { tenantHistoryStoreKey } from '../packages/mistri/src/server/tenant/tenantRecordHistoryStore.js';
 import { AppAccessDenied } from '../packages/mistri/src/server/app/appAccess.js';
 import type { TenantOwnershipSnapshot } from '../packages/mistri/src/server/tenant/tenantOwnership.js';
@@ -5302,4 +5303,32 @@ test("every read door a visitor may knock on is asked another tenant's key, as a
     assert.ok(lease?.probe ?? lease?.also, `${path} is a member door with no cross-tenant case`);
     assert.ok(asked.includes(`['${path}',`), `${path} is a public door the public suite never asks another tenant's key of`);
   }
+});
+
+test('a tenant insert sent again, its answer lost, is answered with the record it made, in that tenant alone', async (t) => {
+  const f = await fixture(t);
+  provisionSqliteInsertReceipts(f.db.location()!);
+  const north = await f.open();
+  const send = (at: Context, id?: string) =>
+    f.call(
+      f.select('/api/insert', at.tenantId),
+      { table: 'item', values: { ...(id ? { id } : {}), business_id: 'sent-twice', name: 'Sent twice' } },
+      { ...f.headers(at), 'idempotency-key': 'attempt-1' },
+    );
+  const first = await send(north);
+  owned(first, north);
+  const again = await send(north);
+  owned(again, north);
+  assert.deepEqual(again.body, { key: first.body.key, applied: {} });
+  const saved = () => f.db.prepare("SELECT tenant_id FROM db_item WHERE business_id = 'sent-twice' ORDER BY tenant_id").all();
+  assert.deepEqual(
+    saved().map((row) => row.tenant_id),
+    ['north'],
+  );
+  const south = await f.open('south');
+  owned(await send(south), south);
+  assert.deepEqual(
+    saved().map((row) => row.tenant_id),
+    ['north', 'south'],
+  );
 });
