@@ -1682,6 +1682,24 @@
         "package: export ./views/tree"
       ],
       "tests": [{ "file": "test/public-surface.test.ts" }]
+    },
+    {
+      "id": "cli-v126-migrations-and-sharding",
+      "surface": ["cli: flag --from-db", "cli: flag --retire-source", "cli: flag --verify-checksums"],
+      "tests": [{ "file": "test/v1260-migrations-sharding.test.ts" }]
+    },
+    {
+      "id": "cli-v126-ops-compliance-and-dx",
+      "surface": [
+        "cli: command studio",
+        "cli: command verify-upgrade",
+        "cli: flag --confirm",
+        "cli: flag --format",
+        "cli: flag --no-cache",
+        "cli: flag --previous",
+        "cli: flag --profile"
+      ],
+      "tests": [{ "file": "test/v1260-ops-compliance-dx.test.ts" }]
     }
   ],
   "unmapped": []
