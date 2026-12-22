@@ -1240,6 +1240,7 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
                 ask('GET', '/api/app'),
                 ask('GET', '/api/pages'),
                 ask('GET', '/api/schema'),
+                ask('GET', '/api/filters'),
               ]);
               const staticBoot =
                 earlyPlanned &&
