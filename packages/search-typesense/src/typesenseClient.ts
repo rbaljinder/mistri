@@ -15,10 +15,13 @@
  */
 import { request, HttpSourceError, type EgressPolicy, type EgressReply } from '@mistriwork/engine/adapters/http/egress.js';
 import {
+  fuseReciprocalRank,
   SearchUnavailable,
+  type HybridSearchOptions,
   type SearchDocument,
   type SearchHit,
   type SearchIndex,
+  type SearchQueryOptions,
   type SearchResultPage,
   type SearchScope,
 } from '@mistriwork/mistri/search';
@@ -31,9 +34,11 @@ interface TypesenseConnection {
   policy: EgressPolicy;
   /** Default `mistri`. */
   collectionPrefix?: string;
+  /** Optional hybrid lexical + vector search configuration. */
+  hybrid?: HybridSearchOptions;
 }
 
-interface TypesenseSearchOptions {
+interface TypesenseSearchOptions extends SearchQueryOptions {
   /** 1-based page number to fetch directly; when omitted and `limit > perPage`, pages are fetched automatically. */
   readonly page?: number;
   /** Results per Typesense page (clamped to 1..250). */
@@ -44,6 +49,7 @@ interface TypesenseRawHit {
   document?: Record<string, unknown>;
   text_match?: unknown;
   text_match_info?: { score?: unknown };
+  vector_distance?: unknown;
   score?: unknown;
   highlight?: Record<string, { snippet?: unknown; value?: unknown }>;
   highlights?: Array<{ field?: unknown; snippet?: unknown; value?: unknown }>;
@@ -51,10 +57,13 @@ interface TypesenseRawHit {
 
 const MAX_PER_PAGE = 250;
 const PRUNE_BATCH_SIZE = 100;
+const VECTOR_FIELD = 'mistri_vec';
 
 type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE';
 
 export class TypesenseClient implements SearchIndex {
+  private readonly ensuredVectorDims = new Map<string, number>();
+
   constructor(private readonly connection: TypesenseConnection) {}
 
   get label(): string {
@@ -250,6 +259,117 @@ export class TypesenseClient implements SearchIndex {
     return deleted;
   }
 
+  /** Store a dense float embedding vector on a Typesense document (auto-ensuring optional `mistri_vec` float[] field). */
+  async upsertEmbedding(collection: string, id: string, vector: readonly number[], scope?: SearchScope): Promise<void> {
+    if (!vector.length) return;
+    const clean = vector.map((v) => (Number.isFinite(v) ? v : 0));
+    const dims = clean.length;
+    if (this.ensuredVectorDims.get(collection) !== dims) {
+      const patch = await this.call('PATCH', `collections/${encodeURIComponent(collection)}`, undefined, {
+        fields: [{ name: VECTOR_FIELD, type: 'float[]', num_dim: dims, optional: true }],
+      });
+      if (patch.status !== 200 && patch.status !== 409 && patch.status !== 400) {
+        this.expect(patch, `add vector field to "${collection}"`);
+      }
+      this.ensuredVectorDims.set(collection, dims);
+    }
+    const tenant = scope?.field === TENANT_FIELD ? scope.value : undefined;
+    const rawId = tenant ? encodeScopedId(tenant, id) : id;
+    const reply = await this.call(
+      'POST',
+      `collections/${encodeURIComponent(collection)}/documents`,
+      new URLSearchParams({ action: 'emplace' }),
+      { id: rawId, ...(tenant ? { [TENANT_FIELD]: tenant } : {}), [VECTOR_FIELD]: clean },
+    );
+    this.expect(reply, `upsert embedding "${id}" in "${collection}"`);
+  }
+
+  /** Hybrid lexical + vector search on Typesense fused with Reciprocal Rank Fusion (RRF). */
+  async searchHybrid(
+    collection: string,
+    phrase: string,
+    fields: readonly string[],
+    limit: number,
+    scope?: SearchScope,
+    options?: HybridSearchOptions & TypesenseSearchOptions,
+  ): Promise<SearchResultPage> {
+    if (limit <= 0) return { hits: [], total: 0 };
+    const effective = { ...this.connection.hybrid, ...options };
+    const mode = effective.mode ?? 'hybrid';
+    const offset = Math.max(0, Math.floor(options?.offset ?? 0));
+    const windowSize = Math.floor(limit) + offset;
+    const candidateLimit = Math.max(windowSize * 3, 20);
+    const lexicalPage =
+      mode === 'vector'
+        ? { hits: [] as readonly SearchHit[], total: 0 }
+        : await this.searchRanked(collection, phrase, fields, candidateLimit, scope, { prefix: options?.prefix });
+
+    if (mode === 'lexical') {
+      return { hits: lexicalPage.hits.slice(offset, windowSize), total: lexicalPage.total };
+    }
+
+    let queryVector = effective.queryVector;
+    if (!queryVector && effective.embedder && phrase.trim()) {
+      const embedded = await effective.embedder([phrase.trim()]);
+      queryVector = embedded[0];
+    }
+    const vectorHits = queryVector?.length
+      ? await this.searchVectors(collection, queryVector, candidateLimit, scope, effective.minSimilarity)
+      : [];
+
+    if (mode === 'vector') {
+      return { hits: vectorHits.slice(offset, windowSize), total: vectorHits.length };
+    }
+
+    const fused = fuseReciprocalRank(lexicalPage.hits, vectorHits, {
+      lexicalWeight: effective.lexicalWeight,
+      vectorWeight: effective.vectorWeight,
+      rrfK: effective.rrfK,
+      limit: windowSize,
+    });
+    const uniqueTotal = new Set([...lexicalPage.hits.map((h) => h.id), ...vectorHits.map((h) => h.id)]).size;
+    return { hits: fused.slice(offset, windowSize), total: Math.max(uniqueTotal, lexicalPage.total) };
+  }
+
+  private async searchVectors(
+    collection: string,
+    queryVector: readonly number[],
+    limit: number,
+    scope?: SearchScope,
+    minSimilarity = 0,
+  ): Promise<SearchHit[]> {
+    const k = Math.max(1, Math.min(MAX_PER_PAGE, Math.floor(limit)));
+    const clean = queryVector.map((v) => (Number.isFinite(v) ? v : 0));
+    const filter = scope ? filterBy(scope) : undefined;
+    const reply = await this.call('POST', 'multi_search', undefined, {
+      searches: [
+        {
+          collection,
+          q: '*',
+          vector_query: `${VECTOR_FIELD}:([${clean.join(',')}], k:${k})`,
+          per_page: k,
+          include_fields: 'id',
+          ...(filter ? { filter_by: filter } : {}),
+        },
+      ],
+    });
+    if (reply.status === 404) return [];
+    this.expect(reply, `vector search "${collection}"`);
+    const results = (reply.json as { results?: Array<{ hits?: TypesenseRawHit[] }> } | undefined)?.results;
+    const rawHits = results?.[0]?.hits;
+    if (!Array.isArray(rawHits)) return [];
+    const out: SearchHit[] = [];
+    for (let i = 0; i < rawHits.length; i += 1) {
+      const hit = rawHits[i]!;
+      const rawId = hit.document?.id;
+      if (typeof rawId !== 'string') continue;
+      const dist = typeof hit.vector_distance === 'number' && Number.isFinite(hit.vector_distance) ? hit.vector_distance : undefined;
+      const score = dist !== undefined ? Number((1 - dist).toFixed(8)) : extractScore(hit, i);
+      if (score > minSimilarity) out.push({ id: decodeScopedId(rawId), score });
+    }
+    return out;
+  }
+
   /** Whether the service answers at all. */
   async health(): Promise<boolean> {
     try {
@@ -272,22 +392,27 @@ export class TypesenseClient implements SearchIndex {
     if (target <= 0 || !fields.length) return { hits: [], total: 0 };
     const filter = scope ? filterBy(scope) : undefined;
     const explicitPage = options?.page !== undefined ? Math.max(1, Math.floor(options.page)) : undefined;
+    const startOffset = explicitPage !== undefined ? 0 : Math.max(0, Math.floor(options?.offset ?? 0));
     // Keep `per_page` fixed across auto-paginated requests so Typesense's `(page - 1) * per_page` offset never skips or duplicates rows.
+    const needed = target + startOffset;
     const pageSize = Math.max(
       1,
-      Math.min(MAX_PER_PAGE, Math.floor(options?.perPage ?? (explicitPage !== undefined ? target : Math.min(target, MAX_PER_PAGE)))),
+      Math.min(MAX_PER_PAGE, Math.floor(options?.perPage ?? (explicitPage !== undefined ? target : Math.min(needed, MAX_PER_PAGE)))),
     );
-    const maxPages = explicitPage !== undefined ? 1 : Math.ceil(target / pageSize);
+    const startPage = explicitPage ?? Math.floor(startOffset / pageSize) + 1;
+    let skipInFirstPage = explicitPage !== undefined ? 0 : startOffset % pageSize;
+    const maxPages = explicitPage !== undefined ? 1 : Math.ceil((target + skipInFirstPage) / pageSize);
     const collected: SearchHit[] = [];
     let total = 0;
 
-    for (let offset = 0; offset < maxPages; offset++) {
-      const pageNum = (explicitPage ?? 1) + offset;
+    for (let pageOffset = 0; pageOffset < maxPages; pageOffset++) {
+      const pageNum = startPage + pageOffset;
       const query = new URLSearchParams({
         q: phrase,
         query_by: fields.join(','),
         per_page: String(pageSize),
         include_fields: 'id',
+        ...(options?.prefix !== undefined ? { prefix: options.prefix ? 'true' : 'false' } : {}),
         ...(ranked
           ? {
               highlight_fields: fields.join(','),
@@ -300,23 +425,27 @@ export class TypesenseClient implements SearchIndex {
       });
       const reply = await this.call('GET', `collections/${encodeURIComponent(collection)}/documents/search`, query);
       // A collection nobody has indexed yet matches nothing; the reindex command fills it.
-      if (reply.status === 404) return offset === 0 ? { hits: [], total: 0 } : { hits: collected.slice(0, target), total };
+      if (reply.status === 404) return pageOffset === 0 ? { hits: [], total: 0 } : { hits: collected.slice(0, target), total };
       this.expect(reply, `search "${collection}"`);
       const body = reply.json as { hits?: TypesenseRawHit[]; found?: unknown } | undefined;
       const rawHits = body?.hits;
       if (!Array.isArray(rawHits))
         throw new SearchUnavailable(`search "${this.connection.label}" answered a search in an unexpected shape.`);
-      if (offset === 0) {
+      if (pageOffset === 0) {
         total = typeof body?.found === 'number' && Number.isFinite(body.found) ? body.found : rawHits.length;
       }
       for (const hit of rawHits) {
+        if (skipInFirstPage > 0) {
+          skipInFirstPage -= 1;
+          continue;
+        }
         const rawId = hit.document?.id;
         if (typeof rawId !== 'string') continue;
         const id = decodeScopedId(rawId);
         if (!ranked) {
           collected.push({ id, score: 0 });
         } else {
-          const score = extractScore(hit, collected.length);
+          const score = extractScore(hit, startOffset + collected.length);
           const snippet = extractSnippet(hit, fields);
           collected.push({ id, score, ...(snippet ? { snippet } : {}) });
         }
@@ -340,15 +469,18 @@ export class TypesenseClient implements SearchIndex {
     exportUrl.search = exportQuery.toString();
     const headers: Record<string, string> = { accept: 'text/plain' };
     if (this.connection.apiKey) headers['x-typesense-api-key'] = this.connection.apiKey;
-    let exportReply: EgressReply;
+    let exportReply: EgressReply | undefined;
     try {
       exportReply = await request(exportUrl, { method: 'GET', headers, expectText: true, kind: 'search' }, this.connection.policy);
     } catch (error) {
-      throw new SearchUnavailable(
-        `search "${this.connection.label}": ${error instanceof HttpSourceError ? error.message : 'the request failed.'}`,
-      );
+      // If a huge collection trips egress byte limits on `documents/export`, fall back to paginated listing.
+      if (!(error instanceof HttpSourceError) || !/large|bytes|limit/i.test(error.message)) {
+        throw new SearchUnavailable(
+          `search "${this.connection.label}": ${error instanceof HttpSourceError ? error.message : 'the request failed.'}`,
+        );
+      }
     }
-    if (exportReply.status >= 200 && exportReply.status <= 299) {
+    if (exportReply && exportReply.status >= 200 && exportReply.status <= 299) {
       const out: Array<{ rawId: string; tenant: string }> = [];
       for (const line of (exportReply.text ?? '').split(/\r?\n/)) {
         const trimmed = line.trim();
@@ -370,11 +502,11 @@ export class TypesenseClient implements SearchIndex {
       }
       return out;
     }
-    if (exportReply.status !== 404) {
+    if (exportReply && exportReply.status !== 404 && exportReply.status !== 413) {
       this.expect(exportReply, `export documents from "${collection}"`);
     }
 
-    // Fallback: paginated wildcard search when `documents/export` is unavailable or collection is absent.
+    // Fallback: paginated wildcard search when `documents/export` is unavailable, too large, or collection is absent.
     const out: Array<{ rawId: string; tenant: string }> = [];
     for (let pageNum = 1; ; pageNum++) {
       const query = new URLSearchParams({

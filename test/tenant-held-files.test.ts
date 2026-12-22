@@ -454,10 +454,10 @@ test("a tenant App's human check is asked of a file hold as of the submission: n
   assert.equal(f.held(), 1);
 });
 
-test('a tenant form saved on every step takes no public files, and a key that names no form holds none', async (t) => {
+test('a tenant form saved on every step without declared file fields holds no public files, and a key that names no form holds none', async (t) => {
   const f = await publicFixture(t);
   const saved = await f.post(`/api/forms/draft/files${via(NORTH)}`, { field: 'docs', file: file() });
-  assert.equal(saved.status, 403);
+  assert.equal(saved.status, 404);
   assert.equal(f.held(), 0);
   const none = await f.post(`/api/forms/nowhere/files${via(NORTH)}`, { field: 'docs', file: file() });
   assert.equal(none.status, 404);

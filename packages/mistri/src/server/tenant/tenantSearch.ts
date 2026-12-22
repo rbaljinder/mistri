@@ -35,6 +35,7 @@ import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
 import type { Registry } from '@mistriwork/engine/server/connections.js';
 import type { AppTenantPolicy } from '../policy/appTenantPolicy.js';
 import { hasSearchFor, indexerFor, tenantSearchAdapter } from '../app/appSearchRuntime.js';
+import { searchProviderOf, type SearchProvider } from '../app/searchProvider.js';
 import type { TenantOwnershipSnapshot } from './tenantOwnership.js';
 import { observeTenantCommits } from './tenantWriteSource.js';
 import { tenantAdapter, tenantBackstop } from './tenantConnections.js';
@@ -43,6 +44,8 @@ import { tenantAdapter, tenantBackstop } from './tenantConnections.js';
 export interface TenantSearch {
   /** `adapter` (a context's own reader) with text filters on searched fields asked of the engine, within `tenantId`. */
   reader(adapter: Adapter, schema: DatabaseSchema, tenantId: string): Adapter;
+  /** The plugged search provider backing this tenant host (for `GET /api/search`). */
+  readonly provider?: SearchProvider;
   /** Stop following the writer. */
   close(): void;
 }
@@ -74,6 +77,7 @@ export function openTenantSearch(
   const named = ownership.source.connection;
   const connection = registry.list().find((each) => each.id === named || each.name === named)?.id ?? named;
   const indexer = indexerFor(registry);
+  const provider = searchProviderOf(registry);
   /* The registry's adapter is the runtime role, which reads no tenant row under the backstop, so the indexer would
      remove every document it re-reads. It reads as the owner, across tenants by design (each document keeps its row's
      tenant). One holder of the owner's shared pool, taken at the first read and let go once at close. */
@@ -100,6 +104,7 @@ export function openTenantSearch(
   return Object.freeze({
     reader: (adapter: Adapter, schema: DatabaseSchema, tenantId: string) =>
       tenantSearchAdapter(adapter, { registry, app, connection, schema, tenantId, tenantColumns }),
+    ...(provider ? { provider } : {}),
     close: () => {
       stop();
       if (closed) return;

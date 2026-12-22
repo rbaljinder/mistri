@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import type * as Y from 'yjs';
 import type { AppRouteContext } from './appRoutes.js';
 import { richTextHref } from '@mistriwork/engine/shared/richText.js';
+import { activeSharedCache, type SharedCacheHandle } from '../cache/sharedCache.js';
 
 /** A binary document and its opaque version. Store both together. */
 export interface RichTextDraft {
@@ -112,18 +113,65 @@ function reply(status: number, data: unknown = null) {
   return Response.json(data, { status, headers: { 'Cache-Control': 'private, no-store' } });
 }
 
+export interface RichTextSyncOptions {
+  /** Optional shared cache handle for cross-pod room wake notifications (defaults to `activeSharedCache()`). */
+  readonly sharedCache?: SharedCacheHandle | null;
+  /** Optional callback invoked whenever a room's persisted draft version advances. */
+  readonly onRoomUpdate?: (room: string, version: string) => void;
+}
+
+export type RichTextSyncHandler = ((ctx: Context, grant: RichTextGrant | null) => Promise<Response>) & {
+  /** Subscribe to in-process and cross-pod version updates for a specific room (for SSE push transports). */
+  subscribeRoom(room: string, listener: (event: { readonly room: string; readonly version: string }) => void): () => void;
+  /** Release any cross-pod subscription resources. */
+  close(): void;
+};
+
+const MAX_STATE_VECTOR_BYTES = 64 * 1024;
+const RICH_TEXT_WAKE_TOPIC = 'rich-text.wake';
+
+function isEmptyYjsDiff(diff: Uint8Array): boolean {
+  return diff.byteLength === 0 || (diff.byteLength === 2 && diff[0] === 0 && diff[1] === 0);
+}
+
 /**
  * Create once per route. Call with the current signed-in route context and a
  * fresh grant on every exchange, including presence-only polls and retries.
  */
-export function createRichTextSync(store: RichTextDraftStore) {
+export function createRichTextSync(store: RichTextDraftStore, options: RichTextSyncOptions = {}): RichTextSyncHandler {
   const rooms = new Map<string, Map<number, Peer>>();
+  const roomSubscribers = new Map<string, Set<(event: { readonly room: string; readonly version: string }) => void>>();
   let nextSweep = 0;
+
+  const notifyLocalRoom = (room: string, version: string) => {
+    const subs = roomSubscribers.get(room);
+    if (!subs?.size) return;
+    for (const listener of [...subs]) {
+      try {
+        listener({ room, version });
+      } catch {
+        /* isolate listener failures */
+      }
+    }
+  };
+
+  const sharedCache = options.sharedCache === null ? undefined : (options.sharedCache ?? activeSharedCache());
+  const unsubscribeCache = sharedCache?.subscribe(RICH_TEXT_WAKE_TOPIC, (payload) => {
+    try {
+      const parsed = (typeof payload === 'string' ? JSON.parse(payload) : payload) as { room?: unknown; version?: unknown } | null;
+      if (parsed && typeof parsed.room === 'string' && typeof parsed.version === 'string') {
+        notifyLocalRoom(parsed.room, parsed.version);
+      }
+    } catch {
+      /* ignore malformed cross-pod wake payload */
+    }
+  });
+
   function prune(room: string, peers: Map<number, Peer>, now: number) {
     for (const [id, peer] of peers) if (now - peer.at > 12000) peers.delete(id);
     if (!peers.size) rooms.delete(room);
   }
-  return async function sync(ctx: Context, grant: RichTextGrant | null): Promise<Response> {
+  const sync = async function sync(ctx: Context, grant: RichTextGrant | null): Promise<Response> {
     const { actor, req } = ctx;
     if (!actor.signedIn || !actor.account) return reply(401);
     if (!grant?.room || !grant.name.trim()) return reply(403);
@@ -134,6 +182,7 @@ export function createRichTextSync(store: RichTextDraftStore) {
     let client: number,
       known: string | undefined,
       delta: Uint8Array | undefined,
+      sv: Uint8Array | undefined,
       cursor: unknown = null;
     try {
       const raw = await req.text();
@@ -153,6 +202,11 @@ export function createRichTextSync(store: RichTextDraftStore) {
         if (body.scope !== scope || typeof body.delta !== 'string' || !known) return reply(400);
         delta = Buffer.from(body.delta, 'base64');
         if (delta.length > limit) return reply(413);
+      }
+      if (body.sv !== undefined) {
+        if (typeof body.sv !== 'string') return reply(400);
+        sv = Buffer.from(body.sv, 'base64');
+        if (sv.length > MAX_STATE_VECTOR_BYTES) return reply(413);
       }
       if (body.cursor != null) cursor = { anchor: position(body.cursor.anchor), head: position(body.cursor.head) };
     } catch {
@@ -174,8 +228,10 @@ export function createRichTextSync(store: RichTextDraftStore) {
       ctx.signal.throwIfAborted();
       let draft = await store.read(room);
       if (!draft && (known || delta)) return reply(409);
+      let yModule: typeof import('yjs') | undefined;
       if (!draft || delta) {
-        const y = await import('yjs');
+        yModule = await import('yjs');
+        const y = yModule;
         const doc = new y.Doc();
         let state: Uint8Array;
         try {
@@ -195,6 +251,9 @@ export function createRichTextSync(store: RichTextDraftStore) {
         if (next.version !== draft?.version) {
           ctx.signal.throwIfAborted();
           if (!(await store.compareAndSet(room, draft?.version ?? null, next))) continue;
+          options.onRoomUpdate?.(room, next.version);
+          notifyLocalRoom(room, next.version);
+          sharedCache?.publish(RICH_TEXT_WAKE_TOPIC, JSON.stringify({ room, version: next.version })).catch(() => {});
         }
         draft = next;
       }
@@ -204,14 +263,52 @@ export function createRichTextSync(store: RichTextDraftStore) {
       const name = grant.name.trim().slice(0, 64);
       peers.set(client, { client, name, scope, cursor, at: Date.now() });
       rooms.set(room, peers);
+      let stateOut: string | undefined;
+      let diffOut: string | undefined;
+      if (known !== draft.version) {
+        if (sv && known) {
+          const y = yModule ?? (await import('yjs'));
+          let computed: Uint8Array;
+          try {
+            computed = y.diffUpdate(draft.state, sv);
+          } catch {
+            return reply(400);
+          }
+          if (!isEmptyYjsDiff(computed)) {
+            diffOut = Buffer.from(computed).toString('base64');
+          }
+        } else {
+          stateOut = Buffer.from(draft.state).toString('base64');
+        }
+      }
       return reply(200, {
         scope,
         version: draft.version,
         name,
-        state: known === draft.version ? undefined : Buffer.from(draft.state).toString('base64'),
+        ...(stateOut !== undefined ? { state: stateOut } : {}),
+        ...(diffOut !== undefined ? { diff: diffOut } : {}),
         peers: [...peers.values()].filter((p) => p.client !== client).map((p) => ({ client: p.client, name: p.name, cursor: p.cursor })),
       });
     }
     return reply(503);
   };
+
+  return Object.assign(sync, {
+    subscribeRoom(room: string, listener: (event: { readonly room: string; readonly version: string }) => void): () => void {
+      let set = roomSubscribers.get(room);
+      if (!set) {
+        set = new Set();
+        roomSubscribers.set(room, set);
+      }
+      set.add(listener);
+      return () => {
+        set?.delete(listener);
+        if (set && !set.size) roomSubscribers.delete(room);
+      };
+    },
+    close(): void {
+      unsubscribeCache?.();
+      roomSubscribers.clear();
+    },
+  });
 }

@@ -150,7 +150,7 @@ export default defineWebhook({
   assert.match(body.error, /service role/i);
 });
 
-test('tenant Apps refuse custom routes and middleware at load time', async (t) => {
+test('tenant Apps load custom routes, webhooks, and middleware while validating roles', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'mistri-wave2-tenant-routes-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   await linkMistriPackage(dir);
@@ -183,9 +183,17 @@ export default defineRoute({ methods: ['GET'], auth: 'public', handle: () => ({ 
   await writeFile(
     join(dir, 'routes', 'mutate.route.ts'),
     `import { defineRoute } from ${JSON.stringify(COMMANDS_IMPORT)};
-export default defineRoute({ methods: ['POST'], auth: 'public', handle: () => ({ ok: true }) });`,
+export default defineRoute({ methods: ['POST'], auth: { roles: ['member'] }, handle: () => ({ ok: true }) });`,
   );
-  await assert.rejects(() => loadApp(dir, { lock: 'report' }), /\[route-file\].*tenant App/i);
+  const loadedMutate = await loadApp(dir, { lock: 'report' });
+  assert.equal(loadedMutate.routes?.length, 2);
+
+  await writeFile(
+    join(dir, 'routes', 'bad-role.route.ts'),
+    `import { defineRoute } from ${JSON.stringify(COMMANDS_IMPORT)};
+export default defineRoute({ methods: ['POST'], auth: { roles: ['nonexistent'] }, handle: () => ({ ok: true }) });`,
+  );
+  await assert.rejects(() => loadApp(dir, { lock: 'report' }), /\[route-auth\].*unknown role/i);
 
   await rm(join(dir, 'routes'), { recursive: true, force: true });
   await writeFile(
@@ -193,7 +201,8 @@ export default defineRoute({ methods: ['POST'], auth: 'public', handle: () => ({
     `import { defineMiddleware } from ${JSON.stringify(COMMANDS_IMPORT)};
 export default defineMiddleware({ handle: () => undefined });`,
   );
-  await assert.rejects(() => loadApp(dir, { lock: 'report' }), /\[middleware-file\].*not supported on tenant Apps/);
+  const loadedWithMw = await loadApp(dir, { lock: 'report' });
+  assert.ok(loadedWithMw.middleware);
 });
 
 test('typesForSchema emits literal unions in Rows for CHECK (...) vocabulary columns', async (t) => {

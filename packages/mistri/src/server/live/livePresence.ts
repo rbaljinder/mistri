@@ -12,6 +12,7 @@
  */
 import { canonicalText } from '@mistriwork/engine/shared/recordReadKeys.js';
 import type { AppDef } from '../../shared/appModel.js';
+import { activeSharedCache, type SharedCacheHandle } from '../cache/sharedCache.js';
 import { liveSyncOn } from './liveBinding.js';
 
 type PresenceMode = 'viewing' | 'editing';
@@ -89,6 +90,13 @@ export interface PresenceEvent {
 
 type PresenceListener = (event: PresenceEvent) => void;
 
+interface PresenceSubscribeFilter {
+  readonly appId?: string;
+  readonly scopeKey?: string;
+  readonly table?: string;
+  readonly recordKey?: string;
+}
+
 interface LivePresenceRegistryOptions {
   /** Entry time-to-live in milliseconds (default 30_000). */
   readonly ttlMs?: number;
@@ -96,6 +104,10 @@ interface LivePresenceRegistryOptions {
   readonly now?: () => number;
   /** Periodic prune interval in milliseconds; defaults to `clamp(ttlMs / 3, 1_000, 10_000)`. */
   readonly pruneIntervalMs?: number;
+  /** Maximum simultaneous record buckets one `(app, scope, account, tab)` session may occupy (default 64). */
+  readonly maxBucketsPerSession?: number;
+  /** Optional shared cache handle (Valkey/Redis Pub/Sub) for cross-pod presence fanout. Pass `null` to disable auto-binding. */
+  readonly sharedCache?: SharedCacheHandle | null;
 }
 
 export interface LivePresenceRegistry {
@@ -104,12 +116,14 @@ export interface LivePresenceRegistry {
   viewersFor(query: PresenceQuery): PresenceEntry[];
   /** Active per-field soft locks held by collaborators currently editing fields on this record. */
   fieldLocksFor(query: PresenceQuery): readonly PresenceFieldLock[];
-  subscribe(listener: PresenceListener): () => void;
+  subscribe(listener: PresenceListener, filter?: PresenceSubscribeFilter): () => void;
   prune(): number;
   close(): void;
 }
 
 const DEFAULT_TTL_MS = 30_000;
+const DEFAULT_MAX_BUCKETS_PER_SESSION = 64;
+const PRESENCE_PUBSUB_TOPIC = 'live.presence';
 
 /** Scope key isolating a standalone (non-tenant) App. */
 export function appScopeKey(appId: string): string {
@@ -247,19 +261,39 @@ export function createLivePresenceRegistry(options: LivePresenceRegistryOptions 
   const ttlMs = Math.max(1, options.ttlMs ?? DEFAULT_TTL_MS);
   const now = options.now ?? Date.now;
   const pruneIntervalMs = options.pruneIntervalMs ?? Math.max(1_000, Math.min(10_000, Math.floor(ttlMs / 3)));
+  const maxBucketsPerSession = Math.max(1, options.maxBucketsPerSession ?? DEFAULT_MAX_BUCKETS_PER_SESSION);
 
   // Private lifecycle metadata never leaves the registry in viewer lists.
   const documents = new WeakMap<PresenceEntry, string>();
-  function removeTab(bucket: Bucket, account: string, tab: string, documentId?: string) {
+  const buckets = new Map<string, Bucket>();
+  const bucketsBySession = new Map<string, Set<string>>();
+
+  const globalListeners = new Set<PresenceListener>();
+  const scopeListeners = new Map<string, Set<PresenceListener>>();
+  const bucketListeners = new Map<string, Set<PresenceListener>>();
+  let pruneTimer: ReturnType<typeof setInterval> | undefined;
+  let closed = false;
+
+  const scopeIndexKey = (appId: string, scopeKey: string) => `${appId}\0${scopeKey}`;
+  const sessionKeyOf = (appId: string, scopeKey: string, accountId: string, tabId: string) =>
+    `${appId}\0${scopeKey}\0${accountId}\0${tabId}`;
+
+  const untrackSessionBucket = (appId: string, scopeKey: string, accountId: string, tabId: string, id: string) => {
+    const sk = sessionKeyOf(appId, scopeKey, accountId, tabId);
+    const set = bucketsBySession.get(sk);
+    if (!set) return;
+    set.delete(id);
+    if (!set.size) bucketsBySession.delete(sk);
+  };
+
+  function removeTab(id: string, bucket: Bucket, account: string, tab: string, documentId?: string) {
     const key = entryKey(account, tab);
     const current = bucket.entries.get(key);
     if (!current || (documentId && documents.get(current) !== documentId)) return false;
-    return bucket.entries.delete(key);
+    bucket.entries.delete(key);
+    untrackSessionBucket(bucket.appId, bucket.scopeKey, account, tab, id);
+    return true;
   }
-  const buckets = new Map<string, Bucket>();
-  const listeners = new Set<PresenceListener>();
-  let pruneTimer: ReturnType<typeof setInterval> | undefined;
-  let closed = false;
 
   const ensureTimer = () => {
     if (closed || pruneTimer || !buckets.size) return;
@@ -281,7 +315,11 @@ export function createLivePresenceRegistry(options: LivePresenceRegistryOptions 
   };
 
   const emit = (bucket: Bucket, currentTime: number) => {
-    if (closed || !listeners.size) return;
+    if (closed) return;
+    const bId = bucketId(bucket.appId, bucket.scopeKey, bucket.table, bucket.recordKey);
+    const byBucket = bucketListeners.get(bId);
+    const byScope = scopeListeners.get(scopeIndexKey(bucket.appId, bucket.scopeKey));
+    if (!globalListeners.size && !byScope?.size && !byBucket?.size) return;
     const event: PresenceEvent = Object.freeze({
       appId: bucket.appId,
       scopeKey: bucket.scopeKey,
@@ -289,7 +327,11 @@ export function createLivePresenceRegistry(options: LivePresenceRegistryOptions 
       recordKey: bucket.recordKey,
       viewers: Object.freeze(dedupeAndSort(bucket.entries.values(), currentTime)),
     });
-    for (const listener of [...listeners]) {
+    const targets: PresenceListener[] = [];
+    for (const l of globalListeners) targets.push(l);
+    if (byScope) for (const l of byScope) targets.push(l);
+    if (byBucket) for (const l of byBucket) targets.push(l);
+    for (const listener of targets) {
       try {
         listener(event);
       } catch {
@@ -303,6 +345,7 @@ export function createLivePresenceRegistry(options: LivePresenceRegistryOptions 
     for (const [key, entry] of bucket.entries) {
       if (entry.expiresAt <= currentTime) {
         bucket.entries.delete(key);
+        untrackSessionBucket(bucket.appId, bucket.scopeKey, entry.accountId, entry.tabId, id);
         removed += 1;
       }
     }
@@ -310,113 +353,221 @@ export function createLivePresenceRegistry(options: LivePresenceRegistryOptions 
     return removed;
   };
 
+  const applyHeartbeat = (input: PresenceHeartbeatInput, broadcast: boolean): PresenceEntry => {
+    if (closed) throw new Error('Presence registry is closed.');
+    const appId = requireToken(input.appId, 'appId');
+    const scopeKey = requireToken(input.scopeKey, 'scopeKey');
+    const table = requireToken(input.table, 'table');
+    const recordKey = requireToken(input.recordKey, 'recordKey');
+    const accountId = requireToken(input.accountId, 'accountId');
+    const tabId = requireToken(input.tabId, 'tabId');
+    const displayName = input.displayName.trim() || 'Member';
+    const initials = input.initials?.trim() || presenceInitials(displayName);
+    const mode: PresenceMode = input.mode === 'editing' ? 'editing' : 'viewing';
+    const activeField =
+      typeof input.activeField === 'string' && /^[A-Za-z_][A-Za-z0-9_.-]{0,127}$/.test(input.activeField.trim())
+        ? input.activeField.trim()
+        : undefined;
+    const surface: PresenceSurface | undefined = input.surface === 'board' || input.surface === 'record' ? input.surface : undefined;
+    const updatedAt = now();
+    const expiresAt = updatedAt + ttlMs;
+    const stored: PresenceEntry = Object.freeze({
+      accountId,
+      tabId,
+      displayName,
+      initials,
+      mode,
+      ...(activeField ? { activeField } : {}),
+      ...(surface ? { surface } : {}),
+      updatedAt,
+      expiresAt,
+    });
+
+    const id = bucketId(appId, scopeKey, table, recordKey);
+    const sk = sessionKeyOf(appId, scopeKey, accountId, tabId);
+    let sessionBuckets = bucketsBySession.get(sk);
+    if (!sessionBuckets) {
+      sessionBuckets = new Set();
+      bucketsBySession.set(sk, sessionBuckets);
+    }
+    if (!sessionBuckets.has(id) && sessionBuckets.size >= maxBucketsPerSession) {
+      const oldestId = sessionBuckets.values().next().value;
+      if (oldestId !== undefined) {
+        sessionBuckets.delete(oldestId);
+        const oldBucket = buckets.get(oldestId);
+        if (oldBucket) {
+          oldBucket.entries.delete(entryKey(accountId, tabId));
+          pruneBucket(oldestId, oldBucket, updatedAt);
+          emit(oldBucket, updatedAt);
+        }
+      }
+    }
+    sessionBuckets.add(id);
+
+    let bucket = buckets.get(id);
+    if (!bucket) {
+      bucket = { appId, scopeKey, table, recordKey, entries: new Map() };
+      buckets.set(id, bucket);
+    }
+    if (input.documentId) documents.set(stored, input.documentId);
+    bucket.entries.set(entryKey(accountId, tabId), stored);
+    pruneBucket(id, bucket, updatedAt);
+    ensureTimer();
+    emit(bucket, updatedAt);
+    if (broadcast && sharedCache) {
+      sharedCache
+        .publish(
+          PRESENCE_PUBSUB_TOPIC,
+          JSON.stringify({
+            op: 'heartbeat',
+            appId,
+            scopeKey,
+            table,
+            recordKey,
+            accountId,
+            tabId,
+            displayName,
+            initials,
+            mode,
+            ...(activeField ? { activeField } : {}),
+            ...(surface ? { surface } : {}),
+          }),
+        )
+        .catch(() => {});
+    }
+    return stored;
+  };
+
+  const applyLeave = (input: PresenceLeaveInput, broadcast: boolean): number => {
+    if (closed) return 0;
+    const appId = input.appId.trim();
+    const scopeKey = input.scopeKey.trim();
+    const accountId = input.accountId.trim();
+    const tabId = input.tabId?.trim();
+    if (!appId || !scopeKey || !accountId) return 0;
+
+    const currentTime = now();
+    let removed = 0;
+    const changed: Bucket[] = [];
+
+    if (input.table !== undefined && input.recordKey !== undefined) {
+      const id = bucketId(appId, scopeKey, input.table.trim(), input.recordKey.trim());
+      const bucket = buckets.get(id);
+      if (bucket) {
+        let hit = false;
+        if (tabId !== undefined) {
+          if (removeTab(id, bucket, accountId, tabId, input.documentId)) {
+            removed += 1;
+            hit = true;
+          }
+        } else {
+          for (const [key, entry] of bucket.entries) {
+            if (entry.accountId === accountId) {
+              bucket.entries.delete(key);
+              untrackSessionBucket(bucket.appId, bucket.scopeKey, entry.accountId, entry.tabId, id);
+              removed += 1;
+              hit = true;
+            }
+          }
+        }
+        if (pruneBucket(id, bucket, currentTime) > 0) hit = true;
+        if (hit) changed.push(bucket);
+      }
+    } else {
+      const wantedTable = input.table?.trim();
+      for (const [id, bucket] of [...buckets]) {
+        if (bucket.appId !== appId || bucket.scopeKey !== scopeKey) continue;
+        if (wantedTable !== undefined && bucket.table !== wantedTable) continue;
+        let hit = false;
+        if (tabId !== undefined) {
+          if (removeTab(id, bucket, accountId, tabId, input.documentId)) {
+            removed += 1;
+            hit = true;
+          }
+        } else {
+          for (const [key, entry] of bucket.entries) {
+            if (entry.accountId === accountId) {
+              bucket.entries.delete(key);
+              untrackSessionBucket(bucket.appId, bucket.scopeKey, entry.accountId, entry.tabId, id);
+              removed += 1;
+              hit = true;
+            }
+          }
+        }
+        if (pruneBucket(id, bucket, currentTime) > 0) hit = true;
+        if (hit) changed.push(bucket);
+      }
+    }
+
+    stopTimerIfEmpty();
+    for (const bucket of changed) emit(bucket, currentTime);
+    if (broadcast && removed > 0 && sharedCache) {
+      sharedCache
+        .publish(
+          PRESENCE_PUBSUB_TOPIC,
+          JSON.stringify({
+            op: 'leave',
+            appId,
+            scopeKey,
+            accountId,
+            ...(tabId !== undefined ? { tabId } : {}),
+            ...(input.table !== undefined ? { table: input.table.trim() } : {}),
+            ...(input.recordKey !== undefined ? { recordKey: input.recordKey.trim() } : {}),
+          }),
+        )
+        .catch(() => {});
+    }
+    return removed;
+  };
+
+  const sharedCache = options.sharedCache === null ? undefined : (options.sharedCache ?? activeSharedCache());
+  const unsubscribeCache = sharedCache?.subscribe(PRESENCE_PUBSUB_TOPIC, (payload) => {
+    if (closed) return;
+    try {
+      const msg = (typeof payload === 'string' ? JSON.parse(payload) : payload) as Record<string, unknown> | null;
+      if (!msg || typeof msg !== 'object') return;
+      if (msg.op === 'heartbeat') {
+        applyHeartbeat(
+          {
+            appId: String(msg.appId ?? ''),
+            scopeKey: String(msg.scopeKey ?? ''),
+            table: String(msg.table ?? ''),
+            recordKey: String(msg.recordKey ?? ''),
+            accountId: String(msg.accountId ?? ''),
+            tabId: String(msg.tabId ?? ''),
+            displayName: String(msg.displayName ?? ''),
+            ...(typeof msg.initials === 'string' ? { initials: msg.initials } : {}),
+            mode: msg.mode === 'editing' ? 'editing' : 'viewing',
+            ...(typeof msg.activeField === 'string' ? { activeField: msg.activeField } : {}),
+            ...(msg.surface === 'board' || msg.surface === 'record' ? { surface: msg.surface } : {}),
+          },
+          false,
+        );
+      } else if (msg.op === 'leave') {
+        applyLeave(
+          {
+            appId: String(msg.appId ?? ''),
+            scopeKey: String(msg.scopeKey ?? ''),
+            accountId: String(msg.accountId ?? ''),
+            ...(typeof msg.tabId === 'string' ? { tabId: msg.tabId } : {}),
+            ...(typeof msg.table === 'string' ? { table: msg.table } : {}),
+            ...(typeof msg.recordKey === 'string' ? { recordKey: msg.recordKey } : {}),
+          },
+          false,
+        );
+      }
+    } catch {
+      /* ignore malformed cross-pod presence payloads */
+    }
+  });
+
   const registry: LivePresenceRegistry = {
     heartbeat(input: PresenceHeartbeatInput): PresenceEntry {
-      if (closed) throw new Error('Presence registry is closed.');
-      const appId = requireToken(input.appId, 'appId');
-      const scopeKey = requireToken(input.scopeKey, 'scopeKey');
-      const table = requireToken(input.table, 'table');
-      const recordKey = requireToken(input.recordKey, 'recordKey');
-      const accountId = requireToken(input.accountId, 'accountId');
-      const tabId = requireToken(input.tabId, 'tabId');
-      const displayName = input.displayName.trim() || 'Member';
-      const initials = input.initials?.trim() || presenceInitials(displayName);
-      const mode: PresenceMode = input.mode === 'editing' ? 'editing' : 'viewing';
-      const activeField =
-        typeof input.activeField === 'string' && /^[A-Za-z_][A-Za-z0-9_.-]{0,127}$/.test(input.activeField.trim())
-          ? input.activeField.trim()
-          : undefined;
-      const surface: PresenceSurface | undefined = input.surface === 'board' || input.surface === 'record' ? input.surface : undefined;
-      const updatedAt = now();
-      const expiresAt = updatedAt + ttlMs;
-      const stored: PresenceEntry = Object.freeze({
-        accountId,
-        tabId,
-        displayName,
-        initials,
-        mode,
-        ...(activeField ? { activeField } : {}),
-        ...(surface ? { surface } : {}),
-        updatedAt,
-        expiresAt,
-      });
-
-      const id = bucketId(appId, scopeKey, table, recordKey);
-      let bucket = buckets.get(id);
-      if (!bucket) {
-        bucket = { appId, scopeKey, table, recordKey, entries: new Map() };
-        buckets.set(id, bucket);
-      }
-      if (input.documentId) documents.set(stored, input.documentId);
-      bucket.entries.set(entryKey(accountId, tabId), stored);
-      pruneBucket(id, bucket, updatedAt);
-      ensureTimer();
-      emit(bucket, updatedAt);
-      return stored;
+      return applyHeartbeat(input, true);
     },
 
     leave(input: PresenceLeaveInput): number {
-      if (closed) return 0;
-      const appId = input.appId.trim();
-      const scopeKey = input.scopeKey.trim();
-      const accountId = input.accountId.trim();
-      const tabId = input.tabId?.trim();
-      if (!appId || !scopeKey || !accountId) return 0;
-
-      const currentTime = now();
-      let removed = 0;
-      const changed: Bucket[] = [];
-
-      if (input.table !== undefined && input.recordKey !== undefined) {
-        const id = bucketId(appId, scopeKey, input.table.trim(), input.recordKey.trim());
-        const bucket = buckets.get(id);
-        if (bucket) {
-          let hit = false;
-          if (tabId !== undefined) {
-            if (removeTab(bucket, accountId, tabId, input.documentId)) {
-              removed += 1;
-              hit = true;
-            }
-          } else {
-            for (const [key, entry] of bucket.entries) {
-              if (entry.accountId === accountId) {
-                bucket.entries.delete(key);
-                removed += 1;
-                hit = true;
-              }
-            }
-          }
-          if (pruneBucket(id, bucket, currentTime) > 0) hit = true;
-          if (hit) changed.push(bucket);
-        }
-      } else {
-        const wantedTable = input.table?.trim();
-        for (const [id, bucket] of [...buckets]) {
-          if (bucket.appId !== appId || bucket.scopeKey !== scopeKey) continue;
-          if (wantedTable !== undefined && bucket.table !== wantedTable) continue;
-          let hit = false;
-          if (tabId !== undefined) {
-            if (removeTab(bucket, accountId, tabId, input.documentId)) {
-              removed += 1;
-              hit = true;
-            }
-          } else {
-            for (const [key, entry] of bucket.entries) {
-              if (entry.accountId === accountId) {
-                bucket.entries.delete(key);
-                removed += 1;
-                hit = true;
-              }
-            }
-          }
-          if (pruneBucket(id, bucket, currentTime) > 0) hit = true;
-          if (hit) changed.push(bucket);
-        }
-      }
-
-      stopTimerIfEmpty();
-      for (const bucket of changed) emit(bucket, currentTime);
-      return removed;
+      return applyLeave(input, true);
     },
 
     viewersFor(query: PresenceQuery): PresenceEntry[] {
@@ -457,11 +608,37 @@ export function createLivePresenceRegistry(options: LivePresenceRegistryOptions 
       return Object.freeze([...byField.values()].sort((a, b) => a.field.localeCompare(b.field)));
     },
 
-    subscribe(listener: PresenceListener): () => void {
+    subscribe(listener: PresenceListener, filter?: PresenceSubscribeFilter): () => void {
       if (closed) return () => {};
-      listeners.add(listener);
+      if (filter?.appId && filter.scopeKey && filter.table && filter.recordKey) {
+        const key = bucketId(filter.appId, filter.scopeKey, filter.table, filter.recordKey);
+        let set = bucketListeners.get(key);
+        if (!set) {
+          set = new Set();
+          bucketListeners.set(key, set);
+        }
+        set.add(listener);
+        return () => {
+          set?.delete(listener);
+          if (set && !set.size) bucketListeners.delete(key);
+        };
+      }
+      if (filter?.appId && filter.scopeKey) {
+        const key = scopeIndexKey(filter.appId, filter.scopeKey);
+        let set = scopeListeners.get(key);
+        if (!set) {
+          set = new Set();
+          scopeListeners.set(key, set);
+        }
+        set.add(listener);
+        return () => {
+          set?.delete(listener);
+          if (set && !set.size) scopeListeners.delete(key);
+        };
+      }
+      globalListeners.add(listener);
       return () => {
-        listeners.delete(listener);
+        globalListeners.delete(listener);
       };
     },
 
@@ -485,12 +662,16 @@ export function createLivePresenceRegistry(options: LivePresenceRegistryOptions 
     close(): void {
       if (closed) return;
       closed = true;
+      unsubscribeCache?.();
       if (pruneTimer) {
         clearInterval(pruneTimer);
         pruneTimer = undefined;
       }
       buckets.clear();
-      listeners.clear();
+      bucketsBySession.clear();
+      globalListeners.clear();
+      scopeListeners.clear();
+      bucketListeners.clear();
     },
   };
 

@@ -74,6 +74,7 @@ import type { CommandResultReference } from '../commands/scopedBusinessCommandAc
 import { captureTenantCommandExecution, tenantCommandDomain, type TenantCommandExecutionOptions } from './tenantCommands.js';
 import { STAGED_FILE_ID } from '../../shared/command.js';
 import { StageRefusal, stageCommandFile } from '../commands/stagedFiles.js';
+import { resolveSavedFormFileCommand } from '../commands/stagedFileHttp.js';
 import { runTenantCommandTransaction } from './tenantCommandTransaction.js';
 import { carryErrorOwnership, PUBLIC_REMOVAL } from '../commands/commandErrors.js';
 import { HeldReadDone } from '../commands/stagedFiles.js';
@@ -597,12 +598,14 @@ export function bindTenantIntake(options: TenantIntakeOptions) {
     );
   };
 
-  /** One resolution and one fenced attempt to hold a file for a stock public form's command, in the place its
+  /** One resolution and one fenced attempt to hold a file for a public form's command (stock or saved), in the place its
    * address resolves to now: the same admission a submission has, so the file is held where the submission will land. */
   const holdOnce = async (request: TenantIntakeHold, state: { moved: boolean }) => {
-    const form = forms.get(request.form)!,
-      id = form.command.id,
-      extractor = extractors.get(id)!;
+    const form = forms.get(request.form)!;
+    const said = request.body && typeof request.body === 'object' && !Array.isArray(request.body) ? request.body : {};
+    const id = resolveSavedFormFileCommand(form, said as Record<string, unknown>, registry);
+    const extractor = extractors.get(id);
+    if (!extractor) throw new StageRefusal(403, 'forbidden', 'This file cannot be held.');
     const admitted = await admit(request.form, request.address, false);
     const principal = publicPrincipal(app.id, request.form);
     authorizer.authorize(id, principal);
@@ -625,7 +628,6 @@ export function bindTenantIntake(options: TenantIntakeOptions) {
         });
       },
     });
-    const said = request.body && typeof request.body === 'object' && !Array.isArray(request.body) ? request.body : {};
     return stageCommandFile(binding, principal, { ...said, command: id }, { visitor: request.visitor });
   };
   const hold = async (input: TenantIntakeHold) => {
@@ -642,8 +644,8 @@ export function bindTenantIntake(options: TenantIntakeOptions) {
       } catch {
         throw new StageRefusal(400, 'invalid_input', 'A file is held as { command, field, file: { name, type, data } }.');
       }
-      // A form saved on every step holds no public files, and a key that names no form holds nothing.
-      if (typeof request.form !== 'string' || !forms.has(request.form) || drafts.has(request.form))
+      // A key that names no declared public form holds nothing.
+      if (typeof request.form !== 'string' || !forms.has(request.form))
         throw new StageRefusal(403, 'forbidden', 'This file cannot be held.');
       const first = { moved: false };
       try {

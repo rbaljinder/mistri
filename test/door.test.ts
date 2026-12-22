@@ -166,8 +166,16 @@ const SURFACES: Record<string, { rules: string[]; why: string }> = {
   },
   'packages/mistri/src/server/tenant/tenantPublicReadHttp.ts': { rules: ['{ writing: !get }'], why: 'A visitor’s reads.' },
   'packages/mistri/src/server/tenant/tenantPublicRouteDispatch.ts': {
-    rules: ['{ writing: false }'],
-    why: 'A tenant App’s read-only public custom route (GET/HEAD only, never writes).',
+    rules: ["{ writing, origin: writing ? 'writes' : 'none', json: false }"],
+    why: 'A tenant App’s public custom route: GET/HEAD checks Host, and mutating methods also enforce same-origin Origin without requiring JSON bodies.',
+  },
+  'packages/mistri/src/server/tenant/tenantCustomRouteDispatch.ts': {
+    rules: ["{ writing, origin: 'none', json: false }", "{ writing: true, origin: 'writes', sameSite: true, json: false }"],
+    why: 'A tenant App’s signed webhooks prove themselves via HMAC/custom signature (Host only), while authenticated custom routes enforce Host, Origin, and Sec-Fetch-Site on writes without forcing JSON bodies.',
+  },
+  'packages/mistri/src/server/comments/recordCommentsRoute.ts': {
+    rules: ["{ writing: method !== 'GET' }", "{ writing: method !== 'GET' }"],
+    why: 'Real-time record comments (/api/record-comments): GET reads check Host; POST/PATCH/DELETE mutations check Host, same-origin Origin, and JSON body on both core and tenant servers.',
   },
   'packages/mistri/src/server/tenant/tenantAssistant.ts': {
     rules: ["{ writing: req.method !== 'GET' }"],

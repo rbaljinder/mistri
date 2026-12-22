@@ -275,7 +275,7 @@ export function tenantSearchAdapter(
   );
 }
 
-/* The keys matching `text` in `column`, or undefined when the engine did not answer; asked once per request. */
+/* The keys matching `text` in `column`, or undefined when the engine did not answer; asked once per (table, fields, text, offset). */
 function engineAsker(
   registry: Registry,
   app: AppDef,
@@ -284,8 +284,8 @@ function engineAsker(
   warm?: Readonly<{ connection: string; tenantColumns?: Readonly<Record<string, string>> }>,
 ): Asker {
   const asked = new Map<string, Promise<string[] | undefined>>();
-  return (found, fields, text) => {
-    const id = JSON.stringify([found.table.id, fields, text]);
+  return (found, fields, text, offset = 0) => {
+    const id = JSON.stringify([found.table.id, fields, text, offset]);
     let answer = asked.get(id);
     if (!answer) {
       answer = (async () => {
@@ -293,7 +293,14 @@ function engineAsker(
           const index = indexOf(registry, found);
           if (!index) return undefined;
           if (warm) await warmMemorySearch(registry, app, warm.connection, found.name, warm.tenantColumns);
-          return await index.search(collectionOf(index, app, found), text, [...fields], MAX_HITS, scopeOf(found));
+          return await index.search(
+            collectionOf(index, app, found),
+            text,
+            [...fields],
+            MAX_HITS,
+            scopeOf(found),
+            offset > 0 ? { offset } : undefined,
+          );
         } catch (error) {
           if (!(error instanceof SearchUnavailable)) throw error;
           warnUnavailable(registry, found.search.connection, error.message);
@@ -307,20 +314,22 @@ function engineAsker(
   };
 }
 
-type Asker = (found: SearchedResource, fields: readonly string[], text: string) => Promise<string[] | undefined>;
+type Asker = (found: SearchedResource, fields: readonly string[], text: string, offset?: number) => Promise<string[] | undefined>;
+
+const MAX_BACKFILL_PAGES = 4;
 
 /* `adapter` with each text filter on a searched field turned into the keys `engineKeys` answers. */
 function searchFiltered(adapter: Adapter, app: AppDef, schema: DatabaseSchema, engineKeys: Asker): Adapter {
   /* One condition, as the engine would ask it: `key in (…)`, or a condition
      no row meets when nothing matched; left alone when it is not a text
      filter on a searched field, or when the engine did not answer. */
-  const asSearched = async (found: SearchedResource, column: string, op: string, value: unknown) => {
+  const asSearched = async (found: SearchedResource, column: string, op: string, value: unknown, offset = 0) => {
     if (op !== 'contains' || typeof value !== 'string' || !value.trim() || !found.search.fields.includes(column)) return undefined;
     /* A record's own text field is asked with its paths beside it: the box that
        searches a ticket's subject finds it by its requester's name too. A path
        asked by name is asked alone. */
     const fields = column.includes('.') ? [searchDocField(column)] : [column, ...found.paths.map((path) => path.doc)];
-    const ids = await engineKeys(found, fields, value.trim());
+    const ids = await engineKeys(found, fields, value.trim(), offset);
     if (!ids) return undefined;
     return ids.length ? { op: 'in' as const, value: ids.map((id) => keyValue(found, id)) } : { op: 'isNull' as const, value: undefined };
   };
@@ -333,6 +342,7 @@ function searchFiltered(adapter: Adapter, app: AppDef, schema: DatabaseSchema, e
     groups: readonly (readonly C[])[],
     fieldOf: (c: C) => string | undefined,
     extraOk: (c: C) => boolean,
+    offset = 0,
   ): Promise<{ readonly phrase: string; readonly fields: string[]; readonly shared: readonly C[]; readonly ids: string[] } | undefined> => {
     if (groups.length < 2) return undefined;
     const first = groups[0]!;
@@ -364,7 +374,7 @@ function searchFiltered(adapter: Adapter, app: AppDef, schema: DatabaseSchema, e
       if (!fields.includes(docField)) fields.push(docField);
     }
     if (!phrase || fields.length < 2) return undefined;
-    const ids = await engineKeys(found, fields, phrase);
+    const ids = await engineKeys(found, fields, phrase, offset);
     if (!ids) return undefined;
     const shared = first.filter((_, idx) => idx !== searchIdx);
     return { phrase, fields, shared, ids };
@@ -373,6 +383,7 @@ function searchFiltered(adapter: Adapter, app: AppDef, schema: DatabaseSchema, e
   const filterFor = async (
     table: string,
     filter: Filter | undefined,
+    offset = 0,
   ): Promise<{ readonly filter: Filter | undefined; readonly rankKey?: string; readonly rankedIds?: readonly string[] }> => {
     const found = filter && searchedResource(app, schema, table);
     if (!found) return { filter };
@@ -381,6 +392,7 @@ function searchFiltered(adapter: Adapter, app: AppDef, schema: DatabaseSchema, e
       filter.groups,
       (c) => c.column,
       () => true,
+      offset,
     );
     if (collapsed) {
       const hitCondition: Condition = collapsed.ids.length
@@ -396,7 +408,7 @@ function searchFiltered(adapter: Adapter, app: AppDef, schema: DatabaseSchema, e
       filter.groups.map((group) =>
         Promise.all(
           group.map(async (condition): Promise<Condition> => {
-            const searched = await asSearched(found, condition.column, condition.op, condition.value);
+            const searched = await asSearched(found, condition.column, condition.op, condition.value, offset);
             if (!searched) return condition;
             if (searched.op === 'in' && !rankedIds) rankedIds = searched.value.map(String);
             return searched.op === 'in' ? { column: found.key, op: 'in', value: searched.value } : { column: found.key, op: 'isNull' };
@@ -411,6 +423,7 @@ function searchFiltered(adapter: Adapter, app: AppDef, schema: DatabaseSchema, e
   const viewFilterFor = async (
     table: string,
     filter: ViewFilter | undefined,
+    offset = 0,
   ): Promise<{ readonly filter: ViewFilter | undefined; readonly rankKey?: string; readonly rankedIds?: readonly string[] }> => {
     const found = filter && searchedResource(app, schema, table);
     if (!found) return { filter };
@@ -419,6 +432,7 @@ function searchFiltered(adapter: Adapter, app: AppDef, schema: DatabaseSchema, e
       filter.groups,
       (c) => c.path,
       (c) => (!c.path.includes('.') || found.paths.some((p) => p.field === c.path)) && c.other === undefined,
+      offset,
     );
     if (collapsed) {
       const hitCondition: ViewCondition = collapsed.ids.length
@@ -436,7 +450,7 @@ function searchFiltered(adapter: Adapter, app: AppDef, schema: DatabaseSchema, e
           group.map(async (condition): Promise<ViewCondition> => {
             if ((condition.path.includes('.') && !found.paths.some((p) => p.field === condition.path)) || condition.other !== undefined)
               return condition;
-            const searched = await asSearched(found, condition.path, condition.op, condition.value);
+            const searched = await asSearched(found, condition.path, condition.op, condition.value, offset);
             if (!searched) return condition;
             if (searched.op === 'in' && !rankedIds) rankedIds = searched.value.map(String);
             return searched.op === 'in'
@@ -466,8 +480,43 @@ function searchFiltered(adapter: Adapter, app: AppDef, schema: DatabaseSchema, e
   const wrap = (property: string | symbol, value: (...args: unknown[]) => unknown) => {
     if (property === 'query') {
       return async (request: QueryRequest) => {
-        const prepared = await filterFor(request.table, request.filter);
+        const prepared = await filterFor(request.table, request.filter, 0);
         const result = await target.query({ ...request, filter: prepared.filter });
+        const needed = request.limit;
+        if (
+          prepared.rankKey &&
+          prepared.rankedIds &&
+          prepared.rankedIds.length >= MAX_HITS &&
+          result.rows.length < needed &&
+          (request.offset ?? 0) === 0
+        ) {
+          const seen = new Set(result.rows.map((r) => String(r[prepared.rankKey!])));
+          const allRows = [...result.rows];
+          const allRankedIds = [...prepared.rankedIds];
+          for (let page = 1; page < MAX_BACKFILL_PAGES && allRows.length < needed; page += 1) {
+            const nextPrepared = await filterFor(request.table, request.filter, page * MAX_HITS);
+            if (!nextPrepared.rankedIds?.length) break;
+            allRankedIds.push(...nextPrepared.rankedIds);
+            const nextResult = await target.query({
+              ...request,
+              filter: nextPrepared.filter,
+              limit: needed - allRows.length,
+              offset: 0,
+            });
+            for (const row of nextResult.rows) {
+              const rk = String(row[prepared.rankKey]);
+              if (!seen.has(rk)) {
+                seen.add(rk);
+                allRows.push(row);
+              }
+            }
+            if (nextPrepared.rankedIds.length < MAX_HITS) break;
+          }
+          return {
+            ...result,
+            rows: !request.orderBy?.length ? sortByRelevance(allRows, prepared.rankKey, allRankedIds) : allRows,
+          };
+        }
         if (!request.orderBy?.length && prepared.rankedIds) {
           return { ...result, rows: sortByRelevance(result.rows, prepared.rankKey, prepared.rankedIds) };
         }
@@ -490,18 +539,47 @@ function searchFiltered(adapter: Adapter, app: AppDef, schema: DatabaseSchema, e
     }
     if (property === 'runView' || property === 'countView') {
       return async (view: Parameters<NonNullable<Adapter['runView']>>[0], ...rest: unknown[]) => {
-        const prepared = await viewFilterFor(view.base, view.filter);
+        const prepared = await viewFilterFor(view.base, view.filter, 0);
         const result = await value.call(target, { ...view, filter: prepared.filter }, ...rest);
-        if (
-          property === 'runView' &&
-          !view.orderBy?.length &&
-          prepared.rankedIds &&
-          result &&
-          typeof result === 'object' &&
-          'rows' in result
-        ) {
+        if (property === 'runView' && result && typeof result === 'object' && 'rows' in result) {
           const typed = result as { rows: Record<string, unknown>[] };
-          return { ...typed, rows: sortByRelevance(typed.rows, prepared.rankKey, prepared.rankedIds) };
+          const needed = view.limit ?? 50;
+          if (
+            prepared.rankKey &&
+            prepared.rankedIds &&
+            prepared.rankedIds.length >= MAX_HITS &&
+            typed.rows.length < needed &&
+            ((view as { offset?: number }).offset ?? 0) === 0
+          ) {
+            const seen = new Set(typed.rows.map((r) => String(r[prepared.rankKey!])));
+            const allRows = [...typed.rows];
+            const allRankedIds = [...prepared.rankedIds];
+            for (let page = 1; page < MAX_BACKFILL_PAGES && allRows.length < needed; page += 1) {
+              const nextPrepared = await viewFilterFor(view.base, view.filter, page * MAX_HITS);
+              if (!nextPrepared.rankedIds?.length) break;
+              allRankedIds.push(...nextPrepared.rankedIds);
+              const nextRes = (await value.call(
+                target,
+                { ...view, filter: nextPrepared.filter, limit: needed - allRows.length, offset: 0 },
+                ...rest,
+              )) as { rows: Record<string, unknown>[] };
+              for (const row of nextRes.rows) {
+                const rk = String(row[prepared.rankKey]);
+                if (!seen.has(rk)) {
+                  seen.add(rk);
+                  allRows.push(row);
+                }
+              }
+              if (nextPrepared.rankedIds.length < MAX_HITS) break;
+            }
+            return {
+              ...typed,
+              rows: !view.orderBy?.length ? sortByRelevance(allRows, prepared.rankKey, allRankedIds) : allRows,
+            };
+          }
+          if (!view.orderBy?.length && prepared.rankedIds) {
+            return { ...typed, rows: sortByRelevance(typed.rows, prepared.rankKey, prepared.rankedIds) };
+          }
         }
         return result;
       };

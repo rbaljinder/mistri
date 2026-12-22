@@ -159,6 +159,7 @@ export function openDraft(
         client: doc.clientID,
         scope,
         version,
+        sv: version ? encode(Y.encodeStateVector(doc)) : undefined,
         cursor: awareness.getLocalState()?.cursor,
         delta: count ? encode(Y.mergeUpdates(pending.slice(0, count))) : undefined,
       });
@@ -172,10 +173,11 @@ export function openDraft(
       if (scope && result.scope !== scope) return stop('denied');
       if (!result.scope || !result.version || (!version && !result.state) || !Array.isArray(result.peers)) return stop('rejected');
       if (result.readOnly === true || result.access === 'read') isReadOnly = true;
-      if (result.state)
+      const incoming = typeof result.diff === 'string' ? result.diff : result.state;
+      if (incoming)
         Y.applyUpdate(
           doc,
-          Uint8Array.from(atob(result.state), (c) => c.charCodeAt(0)),
+          Uint8Array.from(atob(incoming), (c) => c.charCodeAt(0)),
           remote,
         );
       if (count) pending.splice(0, count);

@@ -700,3 +700,79 @@ export function createR2AttachmentStore(bucket: R2BucketLike, db: D1DatabaseLike
 
   return { ensureSchema, upload, get, list, remove, reconcileOrphans };
 }
+
+/** Compatible with `@mistriwork/mistri`'s `RichTextDraftStore` (`read` / `compareAndSet`) backed by Cloudflare D1. */
+export interface D1RichTextDraft {
+  version: string;
+  state: Uint8Array;
+}
+
+export interface D1RichTextDraftStore {
+  read(room: string): Promise<D1RichTextDraft | undefined>;
+  compareAndSet(room: string, expected: string | null, next: D1RichTextDraft): Promise<boolean>;
+}
+
+/**
+ * Create a Cloudflare D1-backed `RichTextDraftStore` (`read` + atomic CAS `compareAndSet`)
+ * powered by `createD1RevisionStore`, enabling collaborative rich-text sync directly inside
+ * a plain Cloudflare Worker with zero container dependencies.
+ */
+export function createD1RichTextDraftStore(
+  db: D1DatabaseLike,
+  options: Readonly<{ table?: string; scope?: string; now?: () => string }> = {},
+): D1RichTextDraftStore {
+  const revisions = createD1RevisionStore(db, {
+    ...(options.table ? { table: options.table } : {}),
+    ...(options.now ? { now: options.now } : {}),
+  });
+  const scope = options.scope ?? 'rich-text';
+
+  return {
+    async read(room: string): Promise<D1RichTextDraft | undefined> {
+      const record = await revisions.get(scope, room);
+      if (!record) return undefined;
+      try {
+        const parsed = JSON.parse(record.payload) as { version?: unknown; stateB64?: unknown };
+        if (typeof parsed.version !== 'string' || typeof parsed.stateB64 !== 'string') return undefined;
+        const binary = atob(parsed.stateB64);
+        const state = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i += 1) state[i] = binary.charCodeAt(i);
+        return { version: parsed.version, state };
+      } catch {
+        return undefined;
+      }
+    },
+
+    async compareAndSet(room: string, expected: string | null, next: D1RichTextDraft): Promise<boolean> {
+      const current = await revisions.get(scope, room);
+      if (expected === null) {
+        if (current) return false;
+      } else {
+        if (!current) return false;
+        let currentVersion: string | undefined;
+        try {
+          currentVersion = (JSON.parse(current.payload) as { version?: string }).version;
+        } catch {
+          return false;
+        }
+        if (currentVersion !== expected) return false;
+      }
+      let bin = '';
+      for (let i = 0; i < next.state.byteLength; i += 1) bin += String.fromCharCode(next.state[i]!);
+      const stateB64 = btoa(bin);
+      try {
+        await revisions.save({
+          scope,
+          recordId: room,
+          expectedRevision: current ? current.revision : 0,
+          payload: JSON.stringify({ version: next.version, stateB64 }),
+          updatedBy: 'rich-text',
+        });
+        return true;
+      } catch (error) {
+        if (error instanceof RevisionConflictError) return false;
+        throw error;
+      }
+    },
+  };
+}

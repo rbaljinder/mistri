@@ -51,13 +51,48 @@ export function searchPaths(search: AppSearchDef, table: TableMeta, tables: read
 /** Why this resource's search cannot run on this catalog, or undefined when it can. */
 export function appSearchProblem(search: AppSearchDef, table: TableMeta, tables: readonly TableMeta[] = []): string | undefined {
   const keys = primaryKey(table);
-  if (keys.length !== 1) {
-    return `search needs a single-column primary key, and "${table.name}" has ${keys.length ? `a key of ${keys.length} columns` : 'none'}.`;
+  if (keys.length === 0) {
+    return `search needs a primary key, and "${table.name}" has none.`;
   }
   const missing = search.fields.filter((field) => !field.includes('.') && !table.columns.some((column) => column.name === field));
   if (missing.length) return `search: "${table.name}" has no column ${missing.map((field) => `"${field}"`).join(', ')}.`;
   const paths = searchPaths(search, table, tables);
   return typeof paths === 'string' ? paths : undefined;
+}
+
+/**
+ * Deterministic search document ID for a single-column or composite primary key.
+ * Single-column PKs encode as plain `String(row[col])` (100% backwards-compatible);
+ * composite PKs encode as URL-encoded `k=v` pairs joined by `&` (never containing backticks).
+ */
+export function encodeSearchKey(keys: readonly string[], row: Readonly<Record<string, unknown>>): string | undefined {
+  if (keys.length === 0) return undefined;
+  if (keys.length === 1) {
+    const val = row[keys[0]!];
+    if (val === undefined || val === null) return undefined;
+    return String(val);
+  }
+  const parts: string[] = [];
+  for (const col of keys) {
+    const val = row[col];
+    if (val === undefined || val === null) return undefined;
+    parts.push(`${encodeURIComponent(col)}=${encodeURIComponent(String(val))}`);
+  }
+  return parts.join('&');
+}
+
+/** Decode a document ID produced by `encodeSearchKey` back into `{ [pkCol]: string }`. */
+export function decodeSearchKey(keys: readonly string[], id: string): Record<string, string> | undefined {
+  if (keys.length === 0) return undefined;
+  if (keys.length === 1) return { [keys[0]!]: id };
+  const params = new URLSearchParams(id);
+  const out: Record<string, string> = {};
+  for (const col of keys) {
+    const val = params.get(col);
+    if (val === null) return undefined;
+    out[col] = val;
+  }
+  return out;
 }
 
 /**

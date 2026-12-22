@@ -115,6 +115,9 @@ export function httpRowPolicyAllows(method: string | undefined, path: string, co
   if (path === '/api/assistant/knowledge' || path.startsWith('/api/assistant/knowledge/')) {
     return method === 'GET' || method === 'POST' || method === 'DELETE';
   }
+  if (path === '/api/record-comments' || path.startsWith('/api/record-comments/')) {
+    return method === 'GET' || method === 'POST' || method === 'PATCH' || method === 'DELETE';
+  }
   return method === 'POST'
     ? readPosts.has(path) ||
         ['/api/update', '/api/insert', '/api/file/upload', '/api/delete', '/api/revert', '/api/import'].includes(path) ||
