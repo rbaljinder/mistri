@@ -4,7 +4,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const dbPath = join(here, 'atelier.db');
+// Beside this file, where mistri.json looks for it, or at the path given.
+const dbPath = process.argv[2] ?? join(here, 'atelier.db');
 const photosDir = join(here, 'photos');
 rmSync(dbPath, { force: true });
 

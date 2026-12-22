@@ -104,7 +104,7 @@ export const lintel = defineTheme({ id: 'lintel', label: 'Lintel', extends: 'lum
 
 ## A brand in one block
 
-![Lintel's lease page twice. On the left in Mono: a white page, square black boxes, Give notice and the chosen menu item filled in black. On the right in Tidelight: a warm off-white page, softened corners, Give notice and the stage bar in a deep teal, and green-black ink.](../../../assets/looks/tidelight-compare.webp)
+![Lintel's lease page twice. On the left in Mono: a white page, 2px black rules over the stages and the figures, Give notice and the chosen menu item filled in black. On the right in Tidelight: a warm off-white page, softened corners, Give notice and the stage bar in a deep teal, and green-black ink.](../../../assets/looks/tidelight-compare.webp)
 
 Tidelight (`examples/apps/lintel/tidelight.ts`) is a brand over Mono: one teal for the action, warm neutrals, softer corners. Mono's type and spacing stay. Trimmed:
 

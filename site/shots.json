@@ -1303,6 +1303,87 @@
       "file": "components/custom-bin-map.webp",
       "story": "fixture-apps-depot-bin-map--desk",
       "look": "mono"
+    },
+    {
+      "file": "guide/storefront-landing-light.webp",
+      "app": "storefront",
+      "served": true,
+      "route": "/",
+      "viewport": "desk",
+      "width": 1440,
+      "height": 920,
+      "scale": 1
+    },
+    {
+      "file": "guide/storefront-srp-light.webp",
+      "app": "storefront",
+      "served": true,
+      "route": "/products",
+      "viewport": "desk",
+      "width": 1440,
+      "height": 900,
+      "scale": 1
+    },
+    {
+      "file": "guide/storefront-pdp-light.webp",
+      "app": "storefront",
+      "served": true,
+      "route": "/products/1",
+      "viewport": "desk",
+      "width": 1440,
+      "height": 1000,
+      "scale": 1
+    },
+    {
+      "file": "guide/storefront-vdp-light.webp",
+      "app": "forecourt-market",
+      "served": true,
+      "route": "/vehicles/1",
+      "viewport": "desk",
+      "width": 1440,
+      "height": 900,
+      "scale": 1,
+      "look": "storefront"
+    },
+    {
+      "file": "guide/ui-actions-light.webp",
+      "story": "primitives--buttons",
+      "look": "porcelain",
+      "width": 1000
+    },
+    {
+      "file": "guide/ui-forms-light.webp",
+      "app": "page-kit",
+      "served": true,
+      "route": "/gallery-inputs",
+      "viewport": "desk",
+      "width": 1440,
+      "height": 1500,
+      "scale": 1,
+      "look": "porcelain",
+      "clip": {
+        "x": 250,
+        "y": 136,
+        "width": 1165,
+        "height": 1300
+      }
+    },
+    {
+      "file": "guide/ui-views-light.webp",
+      "app": "page-kit",
+      "served": true,
+      "route": "/gallery-views",
+      "viewport": "desk",
+      "width": 1440,
+      "height": 2600,
+      "scale": 1,
+      "look": "porcelain",
+      "clip": {
+        "x": 250,
+        "y": 210,
+        "width": 1165,
+        "height": 1525
+      }
     }
   ]
 }

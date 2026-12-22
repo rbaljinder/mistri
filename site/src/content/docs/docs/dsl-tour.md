@@ -231,7 +231,7 @@ Lintel wears a look of its own, Lumen in its own blue; an App that names none we
   ui: { theme: { preset: 'atelier' } },
 ```
 
-[Looks](/docs/looks/) shows all ten, and the fourteen palettes each offers.
+[Looks](/docs/looks/) shows all eleven, and the fourteen palettes each offers.
 
 ## Common first refusals
 

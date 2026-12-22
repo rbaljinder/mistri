@@ -102,6 +102,27 @@ test.describe('UI gallery runtime contract', () => {
     expect(infiniteDataAttr).toEqual([]);
   });
 
+  test('A3: a busy button in every variant shows its ring and not its words', async ({ page }) => {
+    await bootGalleryPage(page, app.origin, 'gallery-kit', 'workshop', 'light');
+    const drawn = await page.evaluate(() =>
+      ['solid', 'outline', 'ghost', 'destructive', 'danger-soft', 'danger-solid'].map((variant) => {
+        const button = document.createElement('button');
+        button.dataset.slot = 'button';
+        button.dataset.variant = variant;
+        button.dataset.busy = '';
+        button.textContent = 'Saving…';
+        document.querySelector('.free-page-body')!.append(button);
+        const ring = getComputedStyle(button, '::after');
+        return `${variant} words ${getComputedStyle(button).color}, ring ${ring.content === 'none' ? 'missing' : ring.borderRightColor}`;
+      }),
+    );
+    for (const said of drawn) expect(said).toMatch(/words rgba\(0, 0, 0, 0\), ring (?!missing)/);
+    /* The pale danger's ring is an ink on its tint; the filled button's near-white was drawn there, and could not be seen. */
+    const ring = (variant: string) => drawn.find((said) => said.startsWith(`${variant} `))!.split('ring ')[1];
+    expect(ring('destructive')).toBe(ring('outline'));
+    expect(ring('destructive')).not.toBe(ring('danger-solid'));
+  });
+
   test('A4: every adorned input and picker has one bordered field box containing its icons and controls across all 8 themes at 390 and 1440', async ({
     page,
   }) => {

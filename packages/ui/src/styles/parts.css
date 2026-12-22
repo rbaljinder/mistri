@@ -623,12 +623,13 @@
   }
 
   /* A button whose press is still running keeps its width and says so with a turning ring in place of a dimming:
-     the reader pressed it, and it is working. */
+     the reader pressed it, and it is working. Important, because a variant's own color is said later (controls.css's
+     pale danger) and would leave its words under the ring. */
   [data-slot='button']:is([data-pending], [data-busy]) {
     position: relative;
     cursor: progress;
     filter: none;
-    color: transparent;
+    color: transparent !important;
 
     & > * {
       visibility: hidden;
@@ -646,14 +647,14 @@
       content: '';
     }
 
-    &:is([data-variant='solid'], [data-variant='destructive'], [data-variant='danger-solid'])::after {
+    &:is([data-variant='solid'], [data-variant='danger-solid'])::after {
       border-color: color-mix(in srgb, var(--m-on-primary) 85%, transparent);
       border-block-start-color: transparent;
     }
 
     /* Forced colors restore the text color. Show the loading label without a ring over it. */
     @media (forced-colors: active) {
-      color: ButtonText;
+      color: ButtonText !important;
 
       & > * {
         visibility: visible;

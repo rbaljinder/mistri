@@ -34,7 +34,7 @@ See it in the sample (`examples/apps/lintel/pages/lease.ts:9`) (abridged: the fu
 - Related lists below the figures: one tab strip, as this page asks with `listTabs: true`, each tab saying how many rows it holds, the open tab in the address (`/leases/1/charges`), and a closed tab never fetched; without it they stack, each saying its count beside its heading. The lease's own Add charge stands in the charges' head (`actions: ['addCharge']`), where a charge is read.
 - The aside & showcase PDP/VDP mode: the parent as a card, `current()` for the one child that matters now, and an inline-editable `properties` rail — or, with `layout: 'showcase'` / `ui.shell.layout: 'storefront'`, an orientation-aware `Gallery` (portrait `3/4` left rail vs landscape `4/3` strip) beside a sticky buy-box with compare-at pricing ([Storefront & commerce](/docs/storefront/)).
 
-![Storefront PDP detail view with orientation-aware 3/4 vertical thumbnail rail, sticky buy-box with compare-at price and Reserve CTA, and two-column hairline specification table.](../../../assets/guide/storefront-pdp-light.webp)
+![Storefront PDP detail view with orientation-aware 3/4 vertical thumbnail rail, and a buy box beside it with the compare-at price and two buttons.](../../../assets/guide/storefront-pdp-light.webp)
 
 ## When to use it, and when not
 

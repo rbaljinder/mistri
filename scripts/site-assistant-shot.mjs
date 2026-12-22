@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 /**
- * The home page's assistant picture (site/src/assets/home/tab-assistant.webp).
+ * The assistant's two pictures: a conversation on its own page (site/src/assets/home/tab-assistant.webp, in Compass's
+ * own look) and the panel beside the lead it is asked about (guide/assistant.webp, in Lumen as the guide's are).
  *
  * scripts/docs-shots.mjs takes every other picture with `mistri shot`, which
- * opens a page and nothing more; this one needs a conversation first. So it
+ * opens a page and nothing more; these need a conversation first. So it
  * seeds Compass into a throwaway database, gives it the assistant's store,
  * serves it on a free port with a scripted model (MISTRI_ASSISTANT_SCRIPT,
  * site-assistant-shot.json beside this file: no API key, no network), asks
@@ -26,7 +27,7 @@ import { ASSETS, TODAY } from './docs-shots.mjs';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CLOCK = `${TODAY}T16:00:00.000Z`;
 const at = process.argv.indexOf('--out');
-const target = join(at < 0 ? ASSETS : resolve(process.argv[at + 1]), 'home/tab-assistant.webp');
+const target = (file) => join(at < 0 ? ASSETS : resolve(process.argv[at + 1]), file);
 
 const work = mkdtempSync(join(tmpdir(), 'mistri-assistant-shot-'));
 const db = join(work, 'crm.db');
@@ -83,8 +84,15 @@ try {
   }
   browser = await (await import('playwright')).chromium.launch();
   const errors = [];
-  const open = async () => {
-    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, reducedMotion: 'reduce' });
+  const open = async (look, viewport = { width: 1440, height: 900 }) => {
+    const localStorage = [{ name: 'mistri.tour.v1', value: 'done' }];
+    if (look) localStorage.push({ name: 'mistri.visual-theme', value: look });
+    const context = await browser.newContext({
+      viewport,
+      deviceScaleFactor: 2,
+      reducedMotion: 'reduce',
+      storageState: { cookies: [], origins: [{ origin, localStorage }] },
+    });
     const page = await context.newPage();
     page.on('pageerror', (error) => errors.push(error.message.split('\n')[0]));
     await page.clock.setFixedTime(new Date(CLOCK));
@@ -95,8 +103,7 @@ try {
     await page.evaluate(() => globalThis.document.fonts.ready);
     await page.waitForTimeout(500);
   };
-  const ask = async (page, words) => {
-    const room = page.locator('#assistant-room');
+  const ask = async (page, words, room = page.locator('#assistant-room')) => {
     const sent = await room.locator('.assistant-person').count();
     const box = room.getByRole('textbox', { name: 'Message the assistant' });
     await box.fill(words);
@@ -145,10 +152,28 @@ try {
   });
   await page.waitForTimeout(300);
   const png = await page.screenshot({ animations: 'disabled', caret: 'hide' });
+  await page.context().close();
+
+  /* The panel beside a record: what is asked is about the lead on the page. */
+  const beside = await open('lumen', { width: 1400, height: 972 });
+  await beside.goto(`${origin}/leads/4`);
+  await settle(beside);
+  await beside.locator('.assistant-trigger').click();
+  const panel = beside.getByRole('complementary', { name: 'Assistant' });
+  await panel.getByRole('button', { name: 'New conversation' }).click();
+  await ask(beside, 'Show stale deals', panel);
+  await ask(beside, 'Start working this lead', panel);
+  const besideLead = await beside.screenshot({ animations: 'disabled', caret: 'hide' });
+
   if (errors.length) throw new Error(`the page threw: ${errors.join('; ')}`);
-  mkdirSync(dirname(target), { recursive: true });
-  await sharp(png).webp({ quality: 80, effort: 4 }).toFile(target);
-  console.log(target);
+  for (const [file, picture] of [
+    ['home/tab-assistant.webp', png],
+    ['guide/assistant.webp', besideLead],
+  ]) {
+    mkdirSync(dirname(target(file)), { recursive: true });
+    await sharp(picture).webp({ quality: 80, effort: 4 }).toFile(target(file));
+    console.log(target(file));
+  }
 } finally {
   await browser?.close();
   server.kill();
