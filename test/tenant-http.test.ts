@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import { provisionSqliteInsertReceipts } from '../packages/mistri/src/adapters/receipts/sqliteInsertReceipt.js';
+import { collectTenantArchive } from '../packages/mistri/src/server/tenant/tenantArchiveCollector.js';
+import { importTenantArchiveToSqlite } from '../packages/mistri/src/server/tenant/tenantArchiveImport.js';
+import { scratch } from './support/scratch.js';
 import { tenantHistoryStoreKey } from '../packages/mistri/src/server/tenant/tenantRecordHistoryStore.js';
 import { AppAccessDenied } from '../packages/mistri/src/server/app/appAccess.js';
 import type { TenantOwnershipSnapshot } from '../packages/mistri/src/server/tenant/tenantOwnership.js';
@@ -9,7 +12,7 @@ import { MemoryCacheStore } from '../packages/engine/src/adapters/cache/cacheSto
 import type { AppDef } from '../packages/mistri/src/shared/app.js';
 import { once } from 'node:events';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { request as httpRequest, type IncomingMessage } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -5331,4 +5334,16 @@ test('a tenant insert sent again, its answer lost, is answered with the record i
     saved().map((row) => row.tenant_id),
     ['north', 'south'],
   );
+
+  // Its archive takes the receipt with it, under the App and the account this server keeps it by: restored, it still answers.
+  const path = f.db.location()!;
+  const ownership = { db_item: { kind: 'tenant', column: 'tenant_id' } } as const;
+  const archive = await collectTenantArchive({ app: appId, tenantId: 'north', ownership, source: { path } });
+  f.db.exec("DELETE FROM db_item WHERE tenant_id = 'north'; DELETE FROM __mistri_app_setting WHERE tenant = 'north'");
+  const file = join(scratch(t, 'mistri-restored-').directory, 'north.json');
+  writeFileSync(file, JSON.stringify(archive));
+  const restored = importTenantArchiveToSqlite({ archivePath: file, targetDbPath: path });
+  assert.deepEqual([restored.error, restored.insertReceipts], [undefined, 1]);
+  assert.deepEqual((await send(north)).body, { key: first.body.key, applied: {} });
+  assert.equal(saved().length, 2);
 });

@@ -6,103 +6,78 @@
  * its rows are counted against the target's: an insert that slipped in between is a row the count finds missing.
  */
 import type { Adapter } from '@mistriwork/engine/adapters/adapter.js';
-import { POSTGRES_APP_SETTING_TABLE } from '@mistriwork/engine/adapters/appSetting.js';
 import { storeHostOf } from '@mistriwork/engine/adapters/storeHost.js';
-import { INSERT_RECEIPT_NAMESPACE, INSERT_RECEIPT_TABLE } from './insertReceipt.js';
+import { INSERT_RECEIPT_NAMESPACE } from './insertReceipt.js';
 import { postgresInsertReceiptsReady } from './postgresInsertReceipt.js';
 import { sqliteInsertReceiptsReady } from './sqliteInsertReceipt.js';
-
-/** One receipt as it is stored: whose, which, and the record it made. */
-interface StoredReceipt {
-  readonly app: string;
-  readonly owner: string;
-  readonly key: string;
-  readonly value_json: string;
-  readonly updated_at: string;
-}
+import {
+  POSTGRES_LISTED,
+  POSTGRES_RECEIPTS,
+  SQLITE_LISTED,
+  SQLITE_RECEIPTS,
+  STORED_COLUMNS,
+  postgresReceiptsHere,
+  sqliteReceiptsHere,
+  writePostgresReceipts,
+  writeSqliteReceipts,
+  type StoredReceipt,
+} from './storedInsertReceipts.js';
 
 interface TenantReceipts {
   ready(): Promise<boolean>;
-  /** None where the database has no such table. One that cannot be read throws: its receipts would be left behind unsaid. */
+  /** None where the database has no such table. */
   read(tenant: string): Promise<StoredReceipt[]>;
   write(tenant: string, receipts: readonly StoredReceipt[]): Promise<void>;
   remove(tenant: string, receipts: readonly StoredReceipt[]): Promise<void>;
 }
 
-/* What each statement takes the receipts as: one JSON list, so a tenant's go in one statement and stand or fall together. */
-const COLUMNS = 'app, owner, key, value_json, updated_at';
-const REPLACED =
-  'ON CONFLICT (namespace, app, tenant, owner, key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at';
-
 function tenantReceiptsOf(adapter: Adapter): TenantReceipts | undefined {
   const host = storeHostOf(adapter);
-  if (host?.dialect === 'sqlite') {
-    const table = `main."${INSERT_RECEIPT_TABLE}"`;
-    const listed = `SELECT value ->> 'app' AS app, value ->> 'owner' AS owner, value ->> 'key' AS key,
-      value ->> 'value_json' AS value_json, value ->> 'updated_at' AS updated_at FROM json_each(?)`;
+  if (host?.dialect === 'sqlite')
     return {
       ready: async () => sqliteInsertReceiptsReady(host.reader()),
       read: async (tenant) => {
         const db = host.reader();
-        if (!db.prepare(`SELECT 1 FROM main.sqlite_schema WHERE type = 'table' AND name = ?`).get(INSERT_RECEIPT_TABLE)) return [];
+        if (!sqliteReceiptsHere(db)) return [];
         return db
-          .prepare(`SELECT ${COLUMNS} FROM ${table} WHERE namespace = ? AND tenant = ?`)
+          .prepare(`SELECT ${STORED_COLUMNS} FROM ${SQLITE_RECEIPTS} WHERE namespace = ? AND tenant = ?`)
           .all(INSERT_RECEIPT_NAMESPACE, tenant) as unknown as StoredReceipt[];
       },
       write: async (tenant, receipts) => {
-        await host.queueWrite((db) => {
-          // `WHERE true`: without it SQLite reads the upsert's ON as a join's.
-          db.prepare(
-            `INSERT INTO ${table} (namespace, tenant, ${COLUMNS}) SELECT ?, ?, ${COLUMNS} FROM (${listed}) WHERE true ${REPLACED}`,
-          ).run(INSERT_RECEIPT_NAMESPACE, tenant, JSON.stringify(receipts));
-        });
+        await host.queueWrite((db) => writeSqliteReceipts(db, tenant, receipts, 'replaced'));
       },
       remove: async (tenant, receipts) => {
         await host.queueWrite((db) => {
           db.prepare(
-            `DELETE FROM ${table} WHERE namespace = ? AND tenant = ? AND (app, owner, key) IN (SELECT app, owner, key FROM (${listed}))`,
+            `DELETE FROM ${SQLITE_RECEIPTS} WHERE namespace = ? AND tenant = ?
+              AND (app, owner, key) IN (SELECT app, owner, key FROM (${SQLITE_LISTED}))`,
           ).run(INSERT_RECEIPT_NAMESPACE, tenant, JSON.stringify(receipts));
         });
       },
     };
-  }
-  if (host?.dialect === 'postgres') {
-    const table = POSTGRES_APP_SETTING_TABLE;
-    const listed = 'json_to_recordset($3::json) AS moved(app text, owner text, key text, value_json text, updated_at text)';
+  if (host?.dialect === 'postgres')
     return {
       ready: () => host.withReadClient((client) => postgresInsertReceiptsReady(client)),
       read: (tenant) =>
         host.withReadClient(async (client) => {
-          const there = await client.query(
-            `SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE format('%I.%I', n.nspname, c.relname) = $1`,
-            [table.replaceAll('"', '')],
-          );
-          if (!there.rows.length) return [];
-          const { rows } = await client.query(`SELECT ${COLUMNS} FROM ${table} WHERE namespace = $1 AND tenant = $2`, [
+          if (!(await postgresReceiptsHere(client))) return [];
+          const { rows } = await client.query(`SELECT ${STORED_COLUMNS} FROM ${POSTGRES_RECEIPTS} WHERE namespace = $1 AND tenant = $2`, [
             INSERT_RECEIPT_NAMESPACE,
             tenant,
           ]);
           return rows as unknown as StoredReceipt[];
         }),
-      write: async (tenant, receipts) => {
-        await host.withWriteClient((client) =>
-          client.query(`INSERT INTO ${table} (namespace, tenant, ${COLUMNS}) SELECT $1, $2, ${COLUMNS} FROM ${listed} ${REPLACED}`, [
-            INSERT_RECEIPT_NAMESPACE,
-            tenant,
-            JSON.stringify(receipts),
-          ]),
-        );
-      },
+      write: (tenant, receipts) => host.withWriteClient((client) => writePostgresReceipts(client, tenant, receipts, 'replaced')),
       remove: async (tenant, receipts) => {
         await host.withWriteClient((client) =>
           client.query(
-            `DELETE FROM ${table} WHERE namespace = $1 AND tenant = $2 AND (app, owner, key) IN (SELECT app, owner, key FROM ${listed})`,
+            `DELETE FROM ${POSTGRES_RECEIPTS} WHERE namespace = $1 AND tenant = $2
+              AND (app, owner, key) IN (SELECT app, owner, key FROM ${POSTGRES_LISTED})`,
             [INSERT_RECEIPT_NAMESPACE, tenant, JSON.stringify(receipts)],
           ),
         );
       },
     };
-  }
   return undefined;
 }
 
