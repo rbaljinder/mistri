@@ -55,11 +55,8 @@ test("the built-in looks say none of it: no icon weight, no band but Ledger's, n
     assert.equal(attributes['data-icons'], undefined, `${look.id} data-icons`);
     assert.equal(attributes['data-surface-ground'], dotted ? 'dots 2' : undefined, `${look.id} data-surface-ground`);
     assert.equal(attributes['data-surface-nav'], grained ? 'grain 1' : undefined, `${look.id} data-surface-nav`);
-    assert.equal(
-      sheets.includes('parts'),
-      grained || parlor || dotted || porcelain || pane || look.id === 'gallery',
-      `${look.id} parts sheet`,
-    );
+    // The page's ground and the menu's headings are in the first stylesheet; Gallery alone says parts past them.
+    assert.equal(sheets.includes('parts'), look.id === 'gallery', `${look.id} parts sheet`);
     assert.equal(sheets.includes('surfaces'), grained || dotted, `${look.id} surfaces sheet`);
     assert.equal(look.light.band !== undefined, banded, `${look.id} band`);
   }
@@ -198,12 +195,28 @@ test('a compiled theme keeps its parts, surface and icons through the branding r
   );
 });
 
-test('partsLook.css is what the selectors generate', () => {
-  assert.equal(
-    readFileSync(new URL('../packages/kit/src/client/partsLook.css', import.meta.url), 'utf8'),
-    partsSheet(),
-    'run node --import tsx scripts/theme-parts-css.mjs',
-  );
+test('partsLook.css and partsFirst.css are what the selectors generate', () => {
+  for (const [file, first] of [
+    ['partsLook.css', false],
+    ['partsFirst.css', true],
+  ] as const)
+    assert.equal(
+      readFileSync(new URL(`../packages/kit/src/client/${file}`, import.meta.url), 'utf8'),
+      partsSheet(first),
+      'run node --import tsx scripts/theme-parts-css.mjs',
+    );
+});
+
+test('a theme that says only the parts in the first stylesheet fetches no sheet of parts', () => {
+  const ground = recipeAttributes(theme({ parts: { ground: { ground: 'raised' }, 'nav.group': { weight: 600 } } }));
+  assert.equal(ground.attributes['data-parts'], 'ground:ground nav.group:weight');
+  assert.ok(!ground.sheets.includes('parts'));
+  const both = recipeAttributes(theme({ parts: { ground: { ground: 'raised' }, stat: { edge: 'line' } } }));
+  assert.ok(both.sheets.includes('parts'));
+  const [lookSheet, firstSheet] = [partsSheet(), partsSheet(true)];
+  assert.match(firstSheet, /data-parts~="ground:ground"\]/);
+  assert.doesNotMatch(lookSheet, /data-parts~="(?:ground|nav\.group):/);
+  assert.match(lookSheet, /data-parts~="nav\.item:ground"\]/);
 });
 
 test('banded tables: an opaque status or tag ground is said, a translucent one and the default are not (theme-band, C13)', () => {

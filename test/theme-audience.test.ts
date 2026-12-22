@@ -58,7 +58,7 @@ test('a signed-out visitor is told the public theme, worn whatever a reader pick
 test("a page's first paint is guessed for its audience: a visitor's public theme, a member's role's", () => {
   const ui = app({ preset: 'lumen', for: FOR }).ui;
   assert.deepEqual(lookSheetsFor(ui), ['lumen', 'inter']);
-  assert.deepEqual(lookSheetsFor(ui, { public: true }), ['sage', 'brand', 'lumen', 'newsreader', 'parts']);
+  assert.deepEqual(lookSheetsFor(ui, { public: true }), ['sage', 'brand', 'lumen', 'newsreader']);
   assert.equal(lookDensityFor(ui, { public: true }), 'spacious');
   assert.deepEqual(lookSheetsFor(ui, { roles: ['mechanic'] }), ['brand', 'lumen']);
   assert.deepEqual(lookSheetsFor(ui, { roles: ['manager'] }), ['lumen', 'inter']);

@@ -1,0 +1,65 @@
+/* Generated from packages/mistri/src/server/app/themePartSelectors.ts by scripts/theme-parts-css.mjs: do not edit. A theme's part
+   styles (parts in a theme, docs/theming.md), each rule on only while the worn theme's data-parts names it. These are
+   in the first stylesheet, as nearly every built-in look says them (themeRecipes.ts FIRST_PARTS). */
+@layer theme {
+  :root[data-parts~="ground:ground"] .app-mode .content {
+    background-color: var(--part-ground-ground);
+  }
+  :root[data-parts~="ground:ink"] .app-mode .content {
+    color: var(--part-ground-ink);
+  }
+  :root[data-parts~="ground:edge"] .app-mode .content {
+    border-color: var(--part-ground-edge);
+  }
+  :root[data-parts~="ground:radius"] .app-mode .content {
+    border-radius: var(--part-ground-radius);
+  }
+  :root[data-parts~="ground:lift"] .app-mode .content {
+    box-shadow: var(--part-ground-lift);
+  }
+  :root[data-parts~="ground:face"] .app-mode .content {
+    font-family: var(--part-ground-face);
+  }
+  :root[data-parts~="ground:weight"] .app-mode .content {
+    font-weight: var(--part-ground-weight);
+  }
+  :root[data-parts~="ground:case"] .app-mode .content {
+    text-transform: var(--part-ground-transform);
+    font-variant-caps: var(--part-ground-caps);
+    letter-spacing: var(--part-ground-tracking);
+  }
+  :root[data-parts~="nav.group:ground"] .app-mode .sidebar .nav-group,
+    :root[data-parts~="nav.group:ground"] .app-mode .tn-group {
+    background: var(--part-nav-group-ground);
+  }
+  :root[data-parts~="nav.group:ink"] .app-mode .sidebar .nav-group,
+    :root[data-parts~="nav.group:ink"] .app-mode .tn-group {
+    color: var(--part-nav-group-ink);
+  }
+  :root[data-parts~="nav.group:edge"] .app-mode .sidebar .nav-group,
+    :root[data-parts~="nav.group:edge"] .app-mode .tn-group {
+    border-color: var(--part-nav-group-edge);
+  }
+  :root[data-parts~="nav.group:radius"] .app-mode .sidebar .nav-group,
+    :root[data-parts~="nav.group:radius"] .app-mode .tn-group {
+    border-radius: var(--part-nav-group-radius);
+  }
+  :root[data-parts~="nav.group:lift"] .app-mode .sidebar .nav-group,
+    :root[data-parts~="nav.group:lift"] .app-mode .tn-group {
+    box-shadow: var(--part-nav-group-lift);
+  }
+  :root[data-parts~="nav.group:face"] .app-mode .sidebar .nav-group,
+    :root[data-parts~="nav.group:face"] .app-mode .tn-group {
+    font-family: var(--part-nav-group-face);
+  }
+  :root[data-parts~="nav.group:weight"] .app-mode .sidebar .nav-group,
+    :root[data-parts~="nav.group:weight"] .app-mode .tn-group {
+    font-weight: var(--part-nav-group-weight);
+  }
+  :root[data-parts~="nav.group:case"] .app-mode .sidebar .nav-group,
+    :root[data-parts~="nav.group:case"] .app-mode .tn-group {
+    text-transform: var(--part-nav-group-transform);
+    font-variant-caps: var(--part-nav-group-caps);
+    letter-spacing: var(--part-nav-group-tracking);
+  }
+}

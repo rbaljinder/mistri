@@ -384,7 +384,8 @@ computed-style snapshot of every look holds this).
   part style that says one is refused naming that. Each property is worn as
   `--part-<part>-<property>` on body, under the App's own accent, and one
   word in the root's `data-parts` (`stat:edge`) turns on its one rule in
-  `partsLook.css`, generated from the selector map
+  `partsLook.css` (`ground` and `nav.group` in `partsFirst.css`, which every
+  page has), generated from the selector map
   (`packages/mistri/src/server/app/themePartSelectors.ts`). The names are contract 1: a 1.x
   release may publish another part and withdraws none; which elements a part
   names is the platform's, so it follows its markup. `logo` is the App's mark,

@@ -167,6 +167,7 @@
  "e2e/session-isolation.spec.ts": 21.9,
  "e2e/settings-layout-integrity.spec.ts": 22.0,
  "e2e/sheet-moving-rows.spec.ts": 7.8,
+ "e2e/shop-fronts.spec.ts": 14.2,
  "e2e/shot-live.spec.ts": 7.6,
  "e2e/shot-settle.spec.ts": 9.1,
  "e2e/shot-text.spec.ts": 47.1,
@@ -238,6 +239,7 @@
  "e2e/update-reliability.spec.ts": 7.7,
  "e2e/view-roles.spec.ts": 9.2,
  "e2e/visual.spec.ts": 10.5,
+ "e2e/work-layouts.spec.ts": 53.2,
  "e2e/workflow-labels.spec.ts": 7.5,
  "e2e/write-storm.spec.ts": 5
 }

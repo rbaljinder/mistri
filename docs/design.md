@@ -74,7 +74,8 @@ controls wear, `packages/ui/src/tokens.css` and `controls.css`, the second in la
 its own nested in `base` so every rule here stands over a control's own dress), `components` (a sheet a component brings with it),
 `kit` (the dress under every look, and custom themes' token machinery), `look`
 (each look), `app` (the stylesheets an App's own components and control kit bring, after the kit's control recipes and the looks so a `<button>` card the App draws keeps the corner it gives it), `theme` (what an App's own theme says past the recipe menu: its
-parts' styles in `partsLook.css`, its patterns in `surfacesLook.css` and its
+parts' styles in `partsLook.css` (the page's ground and the menu's headings, which
+nearly every look says, in the first stylesheet: `partsFirst.css`), its patterns in `surfacesLook.css` and its
 own stylesheet as the server reads and scopes it, each fetched only when a worn
 theme says one), `structure` (`structure.css`, and `roomOverlays.css` for a signed-in shell's pane: layout no look may move, such as
 the list head in the crumb bar, a thumb's 44px menu rows and a dashboard layout's grid) and `print`. (A page

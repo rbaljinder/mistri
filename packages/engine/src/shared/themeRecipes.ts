@@ -176,7 +176,7 @@ export function recipeAttributes(theme: ThemeDefinition): { attributes: Record<s
   const parts = partAttribute(theme.parts);
   if (parts) {
     attributes['data-parts'] = parts;
-    sheets.add('parts');
+    if (THEME_PARTS.some((part) => theme.parts?.[part] && !FIRST_PARTS.has(part))) sheets.add('parts');
   }
   for (const place of ['ground', 'nav'] as const) {
     const pattern = theme.surface?.[place];
@@ -296,6 +296,12 @@ export const THEME_PARTS = [
   'chart',
   'kicker',
 ] as const satisfies readonly ThemePart[];
+
+/**
+ * The parts whose rules are in the first stylesheet (partsFirst.css): the two the built-in looks say on every page. A
+ * look that says only these fetches no sheet of parts, which was 4.9 KB of a sign-in screen for the page's ground.
+ */
+export const FIRST_PARTS: ReadonlySet<ThemePart> = new Set<ThemePart>(['ground', 'nav.group']);
 
 /** What a part style may say, in the order its words are written. */
 export const PART_PROPERTIES = ['ground', 'ink', 'edge', 'radius', 'lift', 'face', 'weight', 'case'] as const;

@@ -90,7 +90,7 @@ function cssFilesUnder(dir) {
 }
 /* The Workbench's sheets dress the database browser, which wears no theme; the parts' sheet is generated from the theme's words. */
 const files = cssFilesUnder(join(ROOT, 'packages'))
-  .filter((file) => file.includes('/src/') && !/\/(?:partsLook|workbenchBase|workbenchLook)\.css$/.test(file))
+  .filter((file) => file.includes('/src/') && !/\/(?:partsLook|partsFirst|workbenchBase|workbenchLook)\.css$/.test(file))
   .sort();
 
 /** Every rule as its selector, its own declarations and the line it opens on. */

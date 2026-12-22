@@ -8,6 +8,7 @@
  * Each selector is under `.app-mode`: parts dress an App, never the database browser's chrome.
  */
 import type { ThemePart } from '@mistriwork/engine/schema/theme.js';
+import { FIRST_PARTS } from '@mistriwork/engine/shared/themeRecipes.js';
 
 const app = (...selectors: string[]) => selectors.map((selector) => `.app-mode ${selector}`).join(', ');
 
@@ -102,11 +103,13 @@ const HOVERED: ReadonlySet<string> = new Set(['nav.item', 'button.primary', 'but
 /**
  * partsLook.css, generated: one rule per part and property, on only while a worn theme's `data-parts` says that
  * word, in the `theme` layer. test/theme-parts.test.ts holds the committed file to this
- * (`node --import tsx scripts/theme-parts-css.mjs` writes it).
+ * (`node --import tsx scripts/theme-parts-css.mjs` writes it). `first` is partsFirst.css: the few parts in the first
+ * stylesheet, which the other leaves out.
  */
-export function partsSheet(): string {
+export function partsSheet(first = false): string {
   const rules: string[] = [];
   for (const [part, selectors] of Object.entries(PART_SELECTORS)) {
+    if (FIRST_PARTS.has(part as ThemePart) !== first) continue;
     const slug = part.replace(/\./g, '-');
     const on = (word: string, list = selectors) =>
       list
@@ -132,8 +135,13 @@ export function partsSheet(): string {
     }
   }
   return `/* Generated from packages/mistri/src/server/app/themePartSelectors.ts by scripts/theme-parts-css.mjs: do not edit. A theme's part
-   styles (parts in a theme, docs/theming.md), each rule on only while the worn theme's data-parts names it, so
-   a theme without parts fetches nothing and draws as its look does. */
+   styles (parts in a theme, docs/theming.md), each rule on only while the worn theme's data-parts names it${
+     first
+       ? `. These are
+   in the first stylesheet, as nearly every built-in look says them (themeRecipes.ts FIRST_PARTS). */`
+       : `, so
+   a theme without parts fetches nothing and draws as its look does. */`
+   }
 @layer theme {
 ${rules.join('\n')}
 }
