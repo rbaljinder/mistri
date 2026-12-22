@@ -17,38 +17,11 @@ import { canDelete } from '../delete.js';
 import { captureSessionIdentity, sessionIdentity } from '../sessionIdentity.js';
 import type { TableMeta } from '@mistriwork/engine/shared/schema.js';
 import type { HttpRecordKey } from '@mistriwork/engine/shared/resourceHttp.js';
+import { hostCurrent, type DeleteButtonHost, type Report } from './deleteHost.js';
 import { onDemand } from './onDemand.js';
 import { say } from '../copy/record/components/DeleteButton.js';
 
-interface Impact {
-  table: string;
-  count: number;
-  onDelete?: string;
-}
-export interface Report {
-  impact?: Impact[];
-  deleted?: boolean | null;
-  outcome?: string;
-  errors?: Array<{ message: string }>;
-  undoId?: unknown;
-}
-export type DeleteState = 'pending' | 'uncertain' | 'applied' | 'rejected';
-export interface DeleteButtonHost {
-  /** Supplemental generation/authority predicate. Never replaces URL/session fences. */
-  isCurrent: () => boolean;
-  onDeleted: () => void;
-  /** Store synchronously before confirmation closes. Pending/uncertain must
-   * block voluntary host exit/replacement; unmount is NOT settlement. No idle
-   * notification is emitted on cleanup. Retirement belongs to the host. */
-  onStateChange: (state: DeleteState) => void;
-}
-export const hostCurrent = (host?: DeleteButtonHost) => {
-  try {
-    return host === undefined || host.isCurrent() === true;
-  } catch {
-    return false;
-  }
-};
+export type { DeleteButtonHost, DeleteState } from './deleteHost.js';
 
 /* What the deletion would do, and the word to go ahead: a chunk of its own, fetched while the server counts what points
    at the row, so it is here by the time there is something to ask. */

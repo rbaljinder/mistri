@@ -12,7 +12,7 @@ import { captureSessionIdentity, sessionIdentity } from '../sessionIdentity.js';
 import type { TableMeta } from '@mistriwork/engine/shared/schema.js';
 import type { HttpRecordKey } from '@mistriwork/engine/shared/resourceHttp.js';
 import { shell } from '../shellMode.js';
-import { hostCurrent, type DeleteButtonHost, type DeleteState, type Report } from './DeleteButton.js';
+import { hostCurrent, type DeleteButtonHost, type DeleteState, type Report } from './deleteHost.js';
 import { say } from '../copy/record/components/DeleteConfirm.js';
 
 const UNKNOWN = say('deletionWasNotConfirmed');
