@@ -65,6 +65,7 @@ test('LiveHub only invokes authority() on subscribers of tenants whose rows chan
     head: async () => ({ id: String(changes.length) }),
     read: async (after, limit) => changes.filter((row) => Number(row.position.id) > Number(after.id)).slice(0, limit) as never,
     locate: async () => undefined,
+    since: async () => undefined,
     prune: async () => 0,
   };
   const hub = new LiveHub({ dialect: 'sqlite' } as Adapter, store, { pollMs: 60_000 });

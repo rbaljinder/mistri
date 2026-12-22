@@ -240,6 +240,7 @@ test('LiveHub runs joiningBatch concurrently with bounded concurrency', async ()
     dialect: 'sqlite',
     ready: async () => true,
     head: async () => ({ id: '10' }),
+    since: async () => undefined,
     locate: async (cursor) => {
       active += 1;
       maxActive = Math.max(maxActive, active);

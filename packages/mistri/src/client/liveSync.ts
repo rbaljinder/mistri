@@ -11,7 +11,9 @@
  * It lives while the tab is shown. A tab hidden for 30 s lets the stream go
  * and keeps its cursor; coming back it reconnects from the cursor, and the
  * server answers with one summary of what was missed (or a `reset`), so each
- * affected query asks once. A server that answers 204 has live sync off
+ * affected query asks once. The first connection has no cursor: it says how long
+ * ago the page began to read (shared/liveAge.ts), and is answered with what
+ * changed since the same way. A server that answers 204 has live sync off
  * (`--no-live`, or no change store) and the page works as it did.
  */
 import { readEvents } from './components/assistantStream.js';
@@ -21,7 +23,7 @@ import {
   subscribeSessionIdentity,
   subscribeTenantLease,
 } from '@mistriwork/kit/client/sessionIdentity.js';
-import { connectionGeneration } from '@mistriwork/kit/client/connectionTransition.js';
+import { connectionGeneration, pageReadsAge } from '@mistriwork/kit/client/connectionTransition.js';
 import { scopeApiRequest } from '@mistriwork/kit/client/requestIdentity.js';
 import { fetchServer } from '@mistriwork/kit/client/transport.js';
 import { addChange, asksWaiting, emptyBatch, forgetLive, invalidateLive, type LiveBatch } from './liveInvalidate.js';
@@ -39,6 +41,7 @@ import {
 import { equalJitter, retryAfterWithJitter } from '@mistriwork/engine/shared/retry.js';
 import { addHostListener, removeHostListener } from '@mistriwork/kit/client/shellHost.js';
 import { forgetOwnWrites, ownWritesAnswered, ownWritesOut } from '@mistriwork/kit/client/ownWrites.js';
+import { LIVE_AGE } from '../shared/liveAge.js';
 import { PLATFORM_TENANT_ID } from '../shared/tenantContext.js';
 
 const MERGE_MS = 150;
@@ -62,8 +65,6 @@ interface Session {
   readonly connection: string | null | undefined;
   readonly tenant: string | undefined;
   cursor: string | undefined;
-  /** Shown again after being put away with no cursor: its first hello is where it can be read whole from. */
-  unheard?: boolean;
   stopped: boolean;
   controller?: AbortController;
   /** Wake a loop that is waiting for a lease, backoff, or stop. */
@@ -147,8 +148,7 @@ export function startLiveSync(next: LiveOptions): void {
     before.of.tenant === current.tenant
   ) {
     current.cursor = before.cursor;
-    if (before.cursor === undefined) current.unheard = true;
-    else if (before.behind) queue(true, {});
+    if (before.behind) queue(true, {});
   }
   stopWatching = watchEngagement();
   addHostListener(document, 'visibilitychange', onVisibility);
@@ -298,9 +298,9 @@ function untilVisible(current: Session): Promise<void> {
 
 function open(current: Session, signal: AbortSignal): Promise<Response> {
   if (current.tenant !== undefined)
-    return import('./tenantLive.js').then(({ tenantLiveRequest }) => tenantLiveRequest(current.cursor, signal));
+    return import('./tenantLive.js').then(({ tenantLiveRequest }) => tenantLiveRequest(current.cursor, pageReadsAge(), signal));
   const { url } = scopeApiRequest(
-    `/api/live${current.cursor ? `?after=${encodeURIComponent(current.cursor)}` : ''}`,
+    `/api/live?${current.cursor ? `after=${encodeURIComponent(current.cursor)}` : `${LIVE_AGE.param}=${pageReadsAge()}`}`,
     undefined,
     current.connection,
   );
@@ -335,6 +335,7 @@ async function follow(current: Session): Promise<void> {
     try {
       alive();
       let response: Response;
+      const asked = current.cursor === undefined ? pageReadsAge() : undefined;
       try {
         response = await open(current, controller.signal);
       } catch (error) {
@@ -387,9 +388,8 @@ async function follow(current: Session): Promise<void> {
         if (event === 'hello') {
           failures = 0;
           current.cursor ??= typeof data.cursor === 'string' ? data.cursor : undefined;
-          // Read once the stream is open, not before it: what changes between the two would be in neither.
-          if (current.unheard) queue(true, {});
-          current.unheard = false;
+          // Too long on its way for the server to have looked far enough back: read once the stream is open.
+          if (asked !== undefined && pageReadsAge() - asked > LIVE_AGE.arriveMs) queue(true, {});
           setLiveOff(Array.isArray(data.off) ? data.off.filter((table: unknown): table is string => typeof table === 'string') : []);
           setLivePresence(data.presence === true);
           setLiveActive(true);

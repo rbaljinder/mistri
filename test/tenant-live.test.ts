@@ -68,9 +68,12 @@ async function login(f: TenantProofFixture, role: 'member' | 'manager') {
   return { cookie, headers, open, execute };
 }
 
-async function follow(t: TestContext, f: TenantProofFixture, headers: Record<string, string>, tenant: string) {
+async function follow(t: TestContext, f: TenantProofFixture, headers: Record<string, string>, tenant: string, age?: number) {
   const controller = new AbortController();
-  const response = await fetch(`${f.origin}/api/live?app=${f.appId}&tenant=${tenant}`, { headers, signal: controller.signal });
+  const response = await fetch(`${f.origin}/api/live?app=${f.appId}&tenant=${tenant}${age === undefined ? '' : `&age=${age}`}`, {
+    headers,
+    signal: controller.signal,
+  });
   let text = '';
   const done = (async () => {
     if (response.status !== 200 || !response.body) return;
@@ -143,6 +146,13 @@ test('a tenant member is told of changes in their own tenant and scope, and of n
   assert.deepEqual(Object.keys(southern.changes()[0].data.tables).sort(), [f.model.event, f.model.target].sort());
   await delay(SETTLE);
   assert.equal(northern.changes().length, 1);
+
+  // A page of the member's that began to read before these, opening its stream now: its tenant's and its scope's alone.
+  const opening = await follow(t, f, member.headers(north), 'northstar', 60_000);
+  await opening.until(() => opening.changes().length === 1);
+  assert.equal(opening.events()[0].data.cursor, undefined);
+  assert.deepEqual(opening.changes()[0].data.tables, told.data.tables);
+  assert.doesNotMatch(opening.text(), /northstar-other|follow_up_id|tenant_id|location_id/);
 
   /* A read on the lease says the tables it answered from, as an App's own reads do, so a change asks again only the
      reads it touched. Without it the page asked every list and count on it again for every change. */

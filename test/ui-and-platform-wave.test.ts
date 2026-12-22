@@ -135,6 +135,7 @@ test('Wave B1: LiveHub wakes immediately on peer Valkey Pub/Sub live.wake and on
     head: async () => ({ id: String(changes.length) }),
     read: async (after, limit) => changes.filter((row) => Number(row.position.id) > Number(after.id)).slice(0, limit) as never,
     locate: async () => undefined,
+    since: async () => undefined,
     prune: async () => 0,
   };
   const hub = new LiveHub({ dialect: 'postgres' } as Adapter, liveStore, { pollMs: 60_000 });

@@ -3,6 +3,7 @@
  * Its own server on a `listen(0)` port over a `mkdtemp` database (support/sessionServer.ts), so it runs beside others.
  *
  *   - a list refreshes in place, quietly;
+ *   - a change made after the page read and before its stream opened is drawn too;
  *   - a list its reader is working in holds still behind "N updates · Show";
  *   - a record being viewed says it was updated, and by whom (its history names them);
  *   - a record being edited is not changed underneath: a notice that names who, and the typed value stays;
@@ -59,6 +60,37 @@ test.describe('live sync', () => {
     expect(await sameDocument(bob.page)).toBe(true);
     await alice.context.close();
     await bob.context.close();
+  });
+
+  test('a change made after a page read and before its stream opened is drawn, with nothing changed after it', async ({ browser }) => {
+    const alice = await person(browser, 0, '/tickets');
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const { email, password } = app.accounts[1];
+    const signed = await context.request.post(`${app.origin}/api/auth/sign-in/email`, {
+      headers: { origin: app.origin },
+      data: { email, password },
+    });
+    expect(signed.ok()).toBe(true);
+    const page = await context.newPage();
+    let open!: () => void;
+    const held = new Promise<void>((resolve) => (open = resolve));
+    let asked!: () => void;
+    const asking = new Promise<void>((resolve) => (asked = resolve));
+    await page.route(/\/api\/live\?/, async (route) => {
+      asked();
+      await held;
+      await route.continue();
+    });
+    await page.goto(`${app.origin}/tickets`);
+    await expect(shown(page, 'Session-owned ticket')).toBeVisible();
+    await asking;
+    await rename(alice, 1, 'Renamed in between');
+    // Told to a stream that was open: one that opens now starts past it.
+    await expect(shown(alice.page, 'Renamed in between')).toBeVisible({ timeout: 10_000 });
+    open();
+    await expect(shown(page, 'Renamed in between')).toBeVisible({ timeout: 10_000 });
+    await alice.context.close();
+    await context.close();
   });
 
   test('a list its reader is working in holds still behind a pill, and Show refreshes it', async ({ browser }) => {

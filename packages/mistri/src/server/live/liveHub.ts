@@ -41,6 +41,8 @@ export interface LiveTap {
   readonly tenant?: string;
   /** The cursor it asked to resume from on this database; undefined to start at the head. */
   readonly cursor?: string;
+  /** With no cursor: the time (ms) its page began to read at, from which it is told what changed (shared/liveAge.ts). */
+  readonly since?: number;
   /** Its authority, re-resolved when stale; a throw ends the subscriber. */
   authority(): Promise<LiveAuthority>;
   /** What it is told: a delivery as of `position`. A replay's delivery may ask for a reset (`unkeyed`). */
@@ -514,12 +516,21 @@ export class LiveHub {
 
   /* A subscriber placed at the head, or replayed from its cursor up to the hub's position. */
   private async join(entry: Attached, position: LivePosition): Promise<void> {
-    const cursor = entry.tap.cursor;
-    if (cursor === undefined) {
+    const { cursor, since } = entry.tap;
+    if (cursor === undefined && since === undefined) {
       entry.at = position;
       return;
     }
-    const located = await this.store.locate(cursor);
+    let located: LivePosition | undefined;
+    if (cursor !== undefined) located = await this.store.locate(cursor);
+    else if (since! >= this.now() - LIVE_CHANGE_LIMITS.retentionMs) {
+      located = await this.store.since(since!);
+      // Nothing changed since: it starts at the head.
+      if (!located) {
+        entry.at = position;
+        return;
+      }
+    }
     if (!located) {
       entry.at = position;
       entry.tap.reset(position);

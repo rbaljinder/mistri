@@ -158,6 +158,12 @@ export function sqliteLiveHead(db: DatabaseSync): string {
   return String(row?.id ?? 0);
 }
 
+/** The place just before the first row filed at `at` (ms) or later, or undefined where there is none. */
+export function sqliteLiveSince(db: DatabaseSync, at: number): string | undefined {
+  const row = db.prepare(`SELECT min(id) AS id FROM main."${change}" WHERE at >= ?`).get(at) as { id: number | bigint | null } | undefined;
+  return row?.id == null ? undefined : String(BigInt(row.id) - 1n);
+}
+
 /** Rows after `id`, oldest first, at most `limit`. */
 export function readSqliteLiveChanges(db: DatabaseSync, after: string, limit: number): StoredLiveChange[] {
   return (

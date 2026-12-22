@@ -98,6 +98,47 @@ test('hello then change: the change is merged for 150 ms and handed on once', as
   expect(invalidated.mock.calls[0][0].events).toBe(2);
 });
 
+test('its first stream says how long the page has been reading, and with no cursor yet it says so again', async () => {
+  answerWithStream();
+  const again = answerWithStream();
+  answerWithStream();
+  await vi.advanceTimersByTimeAsync(2_000);
+  start();
+  await settle();
+  const age = (at: Open) => Number(new URL(at.url, 'http://x').searchParams.get('age'));
+  expect(age(opened[0])).toBeGreaterThanOrEqual(2_000);
+  expect(opened[0].url).not.toContain('after=');
+  // A hello with a change still to come holds no cursor; the stream drops before the change.
+  opened[0].send(event('hello', {}));
+  opened[0].close();
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(opened).toHaveLength(2);
+  expect(age(opened[1])).toBeGreaterThan(age(opened[0]));
+  expect(invalidated).not.toHaveBeenCalled();
+  again.send(event('hello', {}));
+  again.send(event('change', { cursor: '8', tables: { job: { keys: [{ id: 1 }], kinds: ['update'] } } }));
+  again.close();
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(invalidated).toHaveBeenCalledTimes(1);
+  // From here it has a place of its own.
+  expect(opened[2].url).toContain('after=8');
+  expect(opened[2].url).not.toContain('age=');
+});
+
+test('a first stream that took too long to open reads everything once', async () => {
+  let answer!: (response: Response) => void;
+  vi.mocked(fetch).mockImplementationOnce(() => new Promise((done) => (answer = done)));
+  start();
+  await vi.advanceTimersByTimeAsync(4_000);
+  const { response, at } = stream();
+  answer(response);
+  await settle();
+  at.send(event('hello', { cursor: '4' }));
+  await vi.advanceTimersByTimeAsync(2_000);
+  expect(invalidated).toHaveBeenCalledTimes(1);
+  expect(invalidated.mock.calls[0][0].reset).toBe(true);
+});
+
 test('a table hello names as off is never followed, while the rest are', async () => {
   const at = answerWithStream();
   start();
@@ -421,7 +462,7 @@ describe.each(Object.entries(awayAndBack))('a page back from %s', (_name, [away,
     expect(invalidated.mock.calls[0][0].reset).toBe(true);
   });
 
-  test('that had not been given a cursor reads everything once', async () => {
+  test('that had not been given a cursor asks for everything since it began to read', async () => {
     answerWithStream();
     start();
     await settle();
@@ -429,10 +470,11 @@ describe.each(Object.entries(awayAndBack))('a page back from %s', (_name, [away,
     await vi.advanceTimersByTimeAsync(60_000);
     const again = answerWithStream();
     back();
-    await vi.advanceTimersByTimeAsync(2_000);
-    // Not until the stream says where it starts: a change before then would be in neither.
-    expect(invalidated).not.toHaveBeenCalled();
-    again.send(event('hello', { cursor: '4' }));
+    await settle();
+    // The minute it was away is part of how long ago that was; the server says what changed in it, or to read it all.
+    expect(Number(new URL(opened[1].url, 'http://x').searchParams.get('age'))).toBeGreaterThanOrEqual(60_000);
+    again.send(event('hello', {}));
+    again.send(event('reset', { cursor: '4' }));
     await vi.advanceTimersByTimeAsync(2_000);
     expect(invalidated).toHaveBeenCalledTimes(1);
     expect(invalidated.mock.calls[0][0].reset).toBe(true);

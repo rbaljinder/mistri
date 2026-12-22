@@ -64,6 +64,8 @@ page over it refreshes as before.
   and shows them on click or two seconds after the person stops.
 - **A hidden tab** lets its stream go after 30 seconds and reads once when it
   is shown again.
+- **A page just opened** is told of what changed while it was opening, so a
+  save made between its first read and its stream is drawn too.
 - **A page under a stream of changes** lets the read already out finish and
   reads once more after it, never more, so a busy table cannot keep a page
   from drawing.
