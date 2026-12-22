@@ -50,7 +50,7 @@ Loads the configured database schema when available, falling back to a synthetic
 Exit codes: 0 allowed or summary, 1 denied for specific target, 2 invalid arguments or load error.`;
 
 /** Build a lightweight DatabaseSchema from an AppDef's declared resources and role field rules for offline policy evaluation. */
-export function syntheticSchemaForApp(app: AppDef, extraColumn?: { table: string; column: string }): DatabaseSchema {
+function syntheticSchemaForApp(app: AppDef, extraColumn?: { table: string; column: string }): DatabaseSchema {
   const tables: TableMeta[] = [];
   const roleFieldMaps = [...Object.values(app.auth?.roles ?? {}).map((grant) => grant.fields), app.auth?.public?.fields].filter(
     (fields): fields is NonNullable<typeof fields> => fields !== undefined,
@@ -352,7 +352,7 @@ export async function appRegistry(
  * Load the App's live database catalog when a connection is available (`appRegistry`). When auto-detecting (neither
  * `--db` nor `--config` passed), failure to open a database falls back cleanly to `syntheticSchemaForApp`.
  */
-export async function loadRealSchemaForApp(
+async function loadRealSchemaForApp(
   loaded: Awaited<ReturnType<typeof loadApp>>,
   appDir: string,
   options: DatabaseOptions,

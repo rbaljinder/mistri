@@ -76,7 +76,7 @@ export interface PolicyRun {
   readonly notes: string[];
 }
 
-export interface PolicyRunInput {
+interface PolicyRunInput {
   readonly loaded: LoadedApp;
   readonly registry: Registry;
   /** The connection that holds the App. */

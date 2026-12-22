@@ -163,7 +163,7 @@ const factLine = (fact: ReachFact) => `${fact.subject}: ${fact.reach}`;
 
 export const policyLockText = (facts: readonly ReachFact[]): string => `${[...HEAD, '', ...facts.map(factLine).sort()].join('\n')}\n`;
 
-export interface PolicyLockDiff {
+interface PolicyLockDiff {
   /** What the lock does not say, or says otherwise: `was` is what it said, absent for a fact it never held. */
   readonly changed: ReadonlyArray<{
     readonly subject: string;
