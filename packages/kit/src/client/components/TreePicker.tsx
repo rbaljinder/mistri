@@ -130,6 +130,7 @@ export function TreePicker({
   const [active, setActive] = useState<string>();
   const known$ = useRef(nodes);
   known$.current = nodes;
+  /* The levels asked for, one set a question: an answer whose set is no longer this one is another question's. */
   const requested = useRef(new Set<string>());
 
   /* The answers belong to their reader and their question: a new one starts the tree again. */
@@ -153,8 +154,8 @@ export function TreePicker({
     const up = row![parent];
     return { key: String(key), value: key, label: String(row![labelColumn] ?? key), parent: blank(up) ? null : String(up) };
   };
-  const learn = (found: readonly TreeNode[]) => {
-    if (!found.length) return;
+  const learn = (found: readonly TreeNode[], of: Set<string>) => {
+    if (!found.length || requested.current !== of) return;
     const next = new Map(known$.current);
     for (const node of found) next.set(node.key, node);
     known$.current = next;
@@ -184,18 +185,20 @@ export function TreePicker({
     });
 
   const level = async (key: string) => {
-    if (requested.current.has(key)) return;
-    requested.current.add(key);
+    const mine = requested.current;
+    if (mine.has(key)) return;
+    mine.add(key);
     setKids((was) => new Map(was).set(key, 'loading'));
     const above = known$.current.get(key);
     const condition = key === '' ? `${parent} is empty` : `${parent} = ${quoteValue(above ? above.value : key)}`;
     try {
       const rows = await rowsOf(`${from} ${andQuery(where, condition)} ${shown} sort ${labelColumn}`, LEVEL + 1);
+      if (requested.current !== mine) return;
       const found = rows
         .slice(0, LEVEL)
         .map(nodeOf)
         .filter((node): node is TreeNode => node !== null);
-      learn(found);
+      learn(found, mine);
       setKids((was) =>
         new Map(was).set(
           key,
@@ -207,14 +210,15 @@ export function TreePicker({
       if (!found.length) return;
       /* Unknown where the breakdown cannot be read: such a record draws its caret and is settled when opened. */
       const has = await parentsAmong(found.map((node) => node.value)).catch(() => undefined);
-      if (has)
+      if (has && requested.current === mine)
         setBranches((was) => {
           const next = new Map(was);
           for (const node of found) if (!next.has(node.key) || next.get(node.key) !== false) next.set(node.key, has.has(node.key));
           return next;
         });
     } catch {
-      requested.current.delete(key);
+      if (requested.current !== mine) return;
+      mine.delete(key);
       setKids((was) => new Map(was).set(key, 'error'));
     }
   };
@@ -230,15 +234,15 @@ export function TreePicker({
     return out;
   };
   /* The parents above these records that are not read yet, a level per request, bounded. */
-  const climb = async (start: readonly TreeNode[]) => {
+  const climb = async (start: readonly TreeNode[], of: Set<string>) => {
     const missing = (list: readonly TreeNode[]) => [
       ...new Set(list.flatMap((node) => (node.parent === null || known$.current.has(node.parent) ? [] : [node.parent]))),
     ];
     let wanted = missing(start);
-    for (let step = 0; step < DEPTH && wanted.length; step++) {
+    for (let step = 0; step < DEPTH && wanted.length && requested.current === of; step++) {
       const rows = await rowsOf(`${from} ${by} in (${wanted.map(quoteValue).join(', ')}) ${shown}`, wanted.length);
       const found = rows.map(nodeOf).filter((node): node is TreeNode => node !== null);
-      learn(found);
+      learn(found, of);
       wanted = missing(found);
     }
   };
@@ -248,15 +252,16 @@ export function TreePicker({
   useEffect(() => {
     if (value === undefined || value === '') return;
     let live = true;
+    const mine = requested.current;
     const have = known$.current.get(String(value));
     const read = have
       ? Promise.resolve(have)
       : rowsOf(`${from} ${andQuery(where, `${by} = ${quoteValue(value)}`)} ${shown}`, 1).then((rows) => {
           const node = nodeOf(rows[0]);
-          if (node && live) learn([node]);
+          if (node && live) learn([node], mine);
           return node;
         });
-    void read.then((node) => (node && live ? climb([node]) : undefined)).catch(() => {});
+    void read.then((node) => (node && live ? climb([node], mine) : undefined)).catch(() => {});
     return () => {
       live = false;
     };
@@ -270,13 +275,14 @@ export function TreePicker({
   useEffect(() => {
     if (!open || !searching || !asked) return;
     let live = true;
+    const mine = requested.current;
     const condition = `${labelColumn} contains ${JSON.stringify(asked)}`;
     rowsOf(`${from} ${andQuery(where, condition)} ${shown} sort ${labelColumn}`, MATCHES)
       .then(async (rows) => {
         const found = rows.map(nodeOf).filter((node): node is TreeNode => node !== null);
-        learn(found);
+        learn(found, mine);
         /* A path that cannot be read leaves the match said alone, not the search failed. */
-        await climb(found).catch(() => {});
+        await climb(found, mine).catch(() => {});
         if (live) setMatches({ for: asked, keys: found.map((node) => node.key) });
       })
       .catch(() => live && setMatches({ for: asked, error: true }));

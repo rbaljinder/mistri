@@ -118,12 +118,12 @@ function Results({ data, request, id, revision }: { data: ConsoleExperiment; req
     [blocked, setBlocked] = useState(false),
     [message, setMessage] = useState('');
   const live = useRef(true);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    live.current = true;
+    return () => {
       live.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
   const permitted = canDecide && stats.status === 'final-evidence' && stats.complete && stats.finalized && !stats.blockers.length;
   const submit = async () => {
     if (!permitted || busy || blocked) return;

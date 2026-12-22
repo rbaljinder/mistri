@@ -149,6 +149,8 @@ function createMockPostgresQuery(): { readonly client: PgQuery; readonly queries
           .slice(0, limit);
         return { rows, fields: [], rowCount: rows.length };
       }
+      // No table of insert receipts here.
+      if (sql.includes('FROM pg_class')) return { rows: [], fields: [], rowCount: 0 };
       throw new Error(`Unexpected SQL in mock PgQuery: ${sql}`);
     }) as PgQuery['query'],
   };

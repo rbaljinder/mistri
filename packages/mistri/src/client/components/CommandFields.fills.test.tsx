@@ -115,3 +115,22 @@ test('a line’s pick fills that line only', async () => {
   await waitFor(() => expect((screen.getAllByLabelText(/Minutes/) as HTMLInputElement[])[1].value).toBe('60'));
   expect((screen.getAllByLabelText(/Minutes/) as HTMLInputElement[])[0].value).toBe('');
 });
+
+test('two choices the form opens with fill at once, and neither fill writes the other’s back to empty', async () => {
+  const place = treatment({
+    name: 'place',
+    label: 'Place',
+    options: [{ value: 7, label: 'Room 7', row: { floor: 'Second floor' } }],
+  } as Partial<AppCommandField>);
+  const floor = { name: 'floor', label: 'Floor', type: 'text', default: { answer: 'place.floor' } } as AppCommandField;
+  render(
+    <FormSurface
+      form={form([treatment(), minutes, place, floor])}
+      appName="Dental"
+      submit={vi.fn()}
+      initial={{ treatment: 1, place: 7 }}
+    />,
+  );
+  await waitFor(() => expect(field(/Floor/).value).toBe('Second floor'));
+  expect(field(/Minutes/).value).toBe('30');
+});

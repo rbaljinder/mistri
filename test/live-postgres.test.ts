@@ -188,3 +188,68 @@ test(
     hub.detach(tap);
   },
 );
+
+test(
+  'a page that began to read before a change is told of it from its first stream, a lower id that settles later included',
+  { skip: PG ? false : 'TABLEWALK_TEST_PG is not set', timeout: 60_000 },
+  async (t) => {
+    const owned = await uuidPostgresDatabase('tw_live_since');
+    const cleanup: Array<() => Promise<void>> = [];
+    t.after(async () => {
+      for (const step of cleanup.reverse()) await step().catch(() => {});
+      await owned.drop();
+    });
+    await provisionPostgresLiveChange(owned.url);
+    const adapter = new PostgresAdapter(owned.url, 'live-since');
+    bindLiveChanges(adapter, {});
+    const first = await pgClient(owned.url);
+    const second = await pgClient(owned.url);
+    cleanup.push(async () => {
+      await dropLiveHub(adapter);
+      bindLiveChanges(adapter, undefined);
+      await adapter.close();
+      for (const client of [first, second]) await client.end().catch(() => {});
+    });
+    const hub = (await liveHubOf(adapter, { listen: owned.url }))!;
+    const attach = async (since: number) => {
+      const ids: number[] = [];
+      const tap: LiveTap = {
+        since,
+        authority: async () => ({
+          actor: '',
+          tables: new Map([['ticket', { id: 'ticket', key: ['id'], columns: 'all' as const, scope: true as const, fingerprint: '' }]]),
+          probe: async () => new Set<string>(),
+        }),
+        receive: (delivery) => {
+          for (const key of (delivery.tables.get('ticket')!.keys as Map<string, { id: number }>).values()) ids.push(key.id);
+        },
+        placed: () => {},
+        reset: () => assert.fail('reset'),
+        fail: () => assert.fail('failed'),
+      };
+      await hub.attach(tap);
+      return { ids, tap };
+    };
+    const began = Date.now();
+    const old = { ...row(1), at: began - 60_000 };
+    await second.query('BEGIN');
+    await appendPostgresLiveChange(second, old);
+    await second.query('COMMIT');
+    assert.deepEqual((await attach(began)).ids, [], 'nothing since');
+
+    // Filed first and still open while a later one commits: neither can be read in order yet, and both are told once they can.
+    await first.query('BEGIN');
+    await appendPostgresLiveChange(first, row(2));
+    await second.query('BEGIN');
+    await appendPostgresLiveChange(second, row(3));
+    await second.query('COMMIT');
+    const early = await attach(began);
+    assert.deepEqual(early.ids, []);
+    await first.query('COMMIT');
+    const deadline = Date.now() + 5000;
+    while (early.ids.length < 2 && Date.now() < deadline) await delay(20);
+    assert.deepEqual(early.ids.sort(), [2, 3]);
+    // Attached once both have settled: told at once, and not of the one before it began.
+    assert.deepEqual((await attach(began)).ids.sort(), [2, 3]);
+  },
+);

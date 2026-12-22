@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test, type TestContext } from 'node:test';
 import { Refusal, TransactionOutcomeUnknown } from '../packages/engine/src/adapters/adapter.js';
+import { provisionSqliteInsertReceipts } from '../packages/mistri/src/adapters/receipts/sqliteInsertReceipt.js';
 import { migrateSqliteCommandJournal } from '../packages/mistri/src/adapters/commands/commandJournal.js';
 import { loadHttpAppPolicy, type HttpAppPolicy } from '../packages/mistri/src/server/policy/appPolicyHttp.js';
 import type { AppHost } from '../packages/mistri/src/server/app/apps.js';
@@ -612,3 +613,18 @@ for (const outcome of ['rollback', 'commit'] as const) {
     assert.deepEqual(history(owner), []);
   });
 }
+
+test('the same INSERT sent again, its answer lost, is answered with the record it made', async (t) => {
+  const f = await fixture(t);
+  provisionSqliteInsertReceipts(f.db.location()!);
+  const send = (key: string, name: string) => f.request('/api/insert', insert({ values: { name } }), { 'idempotency-key': key });
+  const first = inserted(await send('attempt-1', 'Printer jam'));
+  const again = await send('attempt-1', 'Printer jam');
+  assert.equal(again.status, 200, JSON.stringify(again.body));
+  assert.deepEqual(again.body, { key: first.key, applied: {} });
+  inserted(await send('attempt-2', 'Another'));
+  assert.deepEqual(
+    f.rows().map((row) => row.name),
+    ['Printer jam', 'Another'],
+  );
+});

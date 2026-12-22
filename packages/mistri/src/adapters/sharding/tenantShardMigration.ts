@@ -12,16 +12,20 @@
  *   4. In live mode:
  *      (a) marks tenant `migrating` in `ShardDirectory` and acquires the optional write fence,
  *      (b) copies all tenant rows into the target shard inside a single transaction in
- *          FK-topological batches,
+ *          FK-topological batches, and the receipts of its new records with them
+ *          (../receipts/movedInsertReceipts.ts),
  *      (c) verifies exact per-table row counts match between source and target,
  *      (d) atomically flips the shard directory placement to the target shard, and
  *      (e) rolls back cleanly (removing any copied target rows in reverse FK order and
- *          restoring the source directory mapping/status) if any step fails.
+ *          restoring the source directory mapping/status) if any step up to (d) fails.
+ *      Once (d) is done the move stands: the tenant is written to on the target, and the
+ *      source may be retired, so a failure after it is said and nothing is taken back.
  */
 import { createHash } from 'node:crypto';
 import { Refusal, type Adapter, type Filter } from '@mistriwork/engine/adapters/adapter.js';
 import { primaryKey, tableNamed, type DatabaseSchema, type ForeignKey, type TableMeta } from '@mistriwork/engine/shared/schema.js';
 import { isShardId } from '@mistriwork/engine/shared/sharding.js';
+import { moveInsertReceipts } from '../receipts/movedInsertReceipts.js';
 import type { AppDef } from '../../shared/appModel.js';
 import { TenantMovedError, type DirectoryTenantPlacement, type ShardDirectory } from './shardDirectory.js';
 
@@ -60,6 +64,8 @@ export interface TenantShardMigrationResult {
   readonly cutover: boolean;
   readonly verified: boolean;
   readonly checksumsVerified?: boolean;
+  /** Receipts of new records sent offline, taken with the tenant; absent where it had none. */
+  readonly insertReceipts?: number;
   readonly placement?: DirectoryTenantPlacement;
 }
 
@@ -461,13 +467,16 @@ export async function moveTenantShard(options: MoveTenantShardOptions): Promise<
       throw new Error(`Target shard "${targetShardId}" does not support transactions.`);
     }
 
+    const receipts = moveInsertReceipts(sourceAdapter, targetAdapter, tenantId, targetShardId);
+    await receipts.check();
+
     const originalStatus = currentPlacement.status;
     let statusMarkedMigrating = false;
     let migratingVersion: number | undefined;
     let fenceAcquired = false;
     let dualWriteEnabled = false;
     let targetCommitted = false;
-    let directoryFlipped = false;
+    let moved: TenantShardMigrationResult;
     const targetSchema = await targetAdapter.introspect();
     const targetTableIdByName = new Map<string, string>();
     for (const table of targetSchema.tables) {
@@ -589,6 +598,9 @@ export async function moveTenantShard(options: MoveTenantShardOptions): Promise<
         }
       }
 
+      // Before the rows are counted, so that a record saved since they were read stops the move rather than losing its receipt.
+      const insertReceipts = await receipts.copy();
+
       // (c) Verify exact per-table row counts (and optional deterministic SHA-256 checksums) match between source and target.
       const verifiedTables: TenantShardTablePlan[] = [];
       let verifiedTotal = 0;
@@ -636,24 +648,8 @@ export async function moveTenantShard(options: MoveTenantShardOptions): Promise<
       // (d) Atomically update the shard directory mapping to the target shard (CAS fenced on migratingVersion).
       const nextStatus = originalStatus === 'suspended' ? 'suspended' : 'active';
       const placement = await directory.moveTenantPlacement(tenantId, targetShardId, nextStatus, migratingVersion);
-      directoryFlipped = true;
 
-      if (dualWriteEnabled) {
-        await options.dualWrite!.disable(tenantId);
-        dualWriteEnabled = false;
-      }
-
-      // Optional source retirement once cutover is committed.
-      if (options.retireSource && sourceAdapter.transaction) {
-        await deleteCopiedRows(sourceAdapter, copiedEntries);
-      }
-
-      if (fenceAcquired) {
-        await options.writeFence!.release(tenantId, sourceShardId);
-        fenceAcquired = false;
-      }
-
-      return Object.freeze({
+      moved = Object.freeze({
         dryRun: false,
         mode,
         tenantId,
@@ -665,6 +661,7 @@ export async function moveTenantShard(options: MoveTenantShardOptions): Promise<
         cutover: true,
         verified: true,
         ...(verifyChecksums ? { checksumsVerified: true } : {}),
+        ...(insertReceipts ? { insertReceipts } : {}),
         placement,
       });
     } catch (error) {
@@ -681,9 +678,8 @@ export async function moveTenantShard(options: MoveTenantShardOptions): Promise<
           })),
         ).catch(() => {});
       }
-      if (directoryFlipped) {
-        await directory.moveTenantPlacement(tenantId, sourceShardId, originalStatus).catch(() => {});
-      } else if (statusMarkedMigrating) {
+      await receipts.undo().catch(() => {});
+      if (statusMarkedMigrating) {
         await directory.setTenantStatus(tenantId, originalStatus).catch(() => {});
       }
       if (fenceAcquired) {
@@ -691,6 +687,24 @@ export async function moveTenantShard(options: MoveTenantShardOptions): Promise<
       }
       throw error;
     }
+
+    // The tenant is on the target from here. Each of these is tried whatever became of the one before it.
+    const unfinished: unknown[] = [];
+    const attempt = (step: Promise<void>) => step.catch((error: unknown) => void unfinished.push(error));
+    if (dualWriteEnabled) await attempt(options.dualWrite!.disable(tenantId));
+    if (options.retireSource && sourceAdapter.transaction) {
+      await attempt(deleteCopiedRows(sourceAdapter, copiedEntries).then(() => receipts.retire()));
+    }
+    if (fenceAcquired) await attempt(options.writeFence!.release(tenantId, sourceShardId));
+    if (unfinished.length) {
+      throw new Error(
+        `Tenant "${tenantId}" moved to "${targetShardId}" and is served there, but what follows the move did not finish: ${unfinished
+          .map((error) => (error instanceof Error ? error.message : String(error)))
+          .join('; ')}`,
+        { cause: unfinished[0] },
+      );
+    }
+    return moved;
   } finally {
     if (options.closeShard) {
       if (sourceAdapter) await options.closeShard(sourceShardId, sourceAdapter).catch(() => {});

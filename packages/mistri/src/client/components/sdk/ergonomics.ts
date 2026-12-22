@@ -45,6 +45,9 @@ export function useBlocker(when: boolean | (() => boolean), options: BlockerOpti
   optionsRef.current = options;
   const resumeRef = useRef<(() => void) | null>(null);
   const bypassRef = useRef(false);
+  /* A Back the reader has agreed to, until the browser says it went: `history.back()` returns first, and its `popstate`
+     comes in a later task, after the bypass a link's click needs has ended. */
+  const leavingRef = useRef(false);
   const lastHrefRef = useRef(typeof window !== 'undefined' ? window.location.href : '');
 
   const isBlocked = useCallback((): boolean => {
@@ -133,7 +136,8 @@ export function useBlocker(when: boolean | (() => boolean), options: BlockerOpti
 
     const onPopState = () => {
       const targetHref = window.location.href;
-      if (!isBlocked()) {
+      if (leavingRef.current || !isBlocked()) {
+        leavingRef.current = false;
         lastHrefRef.current = targetHref;
         return;
       }
@@ -144,7 +148,7 @@ export function useBlocker(when: boolean | (() => boolean), options: BlockerOpti
       }
       const confirmFn = optionsRef.current.confirm;
       const follow = () => {
-        lastHrefRef.current = targetHref;
+        leavingRef.current = true;
         /* host-global: step back in browser history after user confirms leaving dirty page */
         window.history.back();
       };
@@ -640,7 +644,10 @@ export function useBulkCommand<R extends Readonly<Record<string, unknown>> = Rea
   const commandRef = useRef(command);
   commandRef.current = command;
 
-  const cancelledRef = useRef(false);
+  /* Each run has its own word for "cancelled", so starting another does not take back what was said to the last one;
+     only the newest is drawn. */
+  const runsRef = useRef<Set<{ cancelled: boolean }>>(new Set());
+  const shownRef = useRef<{ cancelled: boolean } | null>(null);
   const [state, setState] = useState<{
     running: boolean;
     total: number;
@@ -662,11 +669,11 @@ export function useBulkCommand<R extends Readonly<Record<string, unknown>> = Rea
   });
 
   const cancel = useCallback(() => {
-    cancelledRef.current = true;
+    for (const each of runsRef.current) each.cancelled = true;
   }, []);
 
   const reset = useCallback(() => {
-    cancelledRef.current = false;
+    shownRef.current = null;
     setState({ running: false, total: 0, completed: 0, succeeded: 0, queued: 0, failed: 0, cancelled: 0, summary: null });
   }, []);
 
@@ -676,7 +683,11 @@ export function useBulkCommand<R extends Readonly<Record<string, unknown>> = Rea
       buildInput?: (row: R, index: number) => Readonly<Record<string, unknown>> | undefined,
       options: BulkCommandOptions = {},
     ): Promise<BulkCommandSummary<R>> => {
-      cancelledRef.current = false;
+      const mine = { cancelled: false };
+      runsRef.current.add(mine);
+      shownRef.current = mine;
+      // The command it was started with, to the last row: the page may name another meanwhile.
+      const { run: send } = commandRef.current;
       const total = rows.length;
       const concurrency = Math.max(1, Math.min(8, Math.floor(options.concurrency ?? 1)));
       const stopOnError = options.stopOnError === true;
@@ -692,11 +703,11 @@ export function useBulkCommand<R extends Readonly<Record<string, unknown>> = Rea
 
       const worker = async () => {
         while (nextIndex < total) {
-          if (cancelledRef.current || stopped) return;
+          if (mine.cancelled || stopped) return;
           const idx = nextIndex++;
           const row = rows[idx]!;
           const input = buildInput ? buildInput(row, idx) : undefined;
-          const outcome = await commandRef.current.run(row, input);
+          const outcome = await send(row, input);
           outcomes[idx] = { row, outcome };
           completed++;
           if (outcome.status === 'applied') succeeded++;
@@ -705,12 +716,16 @@ export function useBulkCommand<R extends Readonly<Record<string, unknown>> = Rea
             failed++;
             if (stopOnError) stopped = true;
           }
-          setState((prev) => ({ ...prev, completed, succeeded, queued, failed }));
+          if (shownRef.current === mine) setState((prev) => ({ ...prev, completed, succeeded, queued, failed }));
         }
       };
 
       const workers = Array.from({ length: Math.min(concurrency, Math.max(1, total)) }, () => worker());
-      await Promise.all(workers);
+      try {
+        await Promise.all(workers);
+      } finally {
+        runsRef.current.delete(mine);
+      }
 
       const denseOutcomes = outcomes.filter((_, i) => i in outcomes);
       const cancelled = Math.max(0, total - completed);
@@ -723,7 +738,7 @@ export function useBulkCommand<R extends Readonly<Record<string, unknown>> = Rea
         cancelled,
         outcomes: Object.freeze(denseOutcomes),
       });
-      setState({ running: false, total, completed, succeeded, queued, failed, cancelled, summary });
+      if (shownRef.current === mine) setState({ running: false, total, completed, succeeded, queued, failed, cancelled, summary });
       return summary;
     },
     [],

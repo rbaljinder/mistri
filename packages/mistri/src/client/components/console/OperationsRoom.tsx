@@ -526,12 +526,12 @@ function useRedrive(request: ConsoleRequest, after: () => void) {
   const [busy, setBusy] = useState<string>();
   const [said, setSaid] = useState<{ ok: boolean; text: string }>();
   const live = useRef(true);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    live.current = true;
+    return () => {
       live.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
   const redrive = async (rows: ReadonlyArray<Work['redrive']>, mark: string) => {
     setBusy(mark);
     setSaid(undefined);

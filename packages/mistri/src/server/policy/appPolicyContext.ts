@@ -1,4 +1,5 @@
 import { isPromise, isProxy } from 'node:util/types';
+import { insertWasRepeated } from '../../adapters/receipts/insertReceipt.js';
 import type { Chosen } from '../app/appChoices.js';
 import {
   TransactionOutcomeUnknown,
@@ -1017,12 +1018,22 @@ export function createAppPolicyContext<Request>(options: AppPolicyContextOptions
         });
       },
       transaction: <R>(source: string, callback: (tx: WriteTransaction) => Promise<R>): Promise<R> =>
-        track(() => {
+        track(async (): Promise<{ value: R } | { repeated: unknown }> => {
           const owner = bindings.get(source);
           if (owner === undefined || server) throw new AppAccessDenied();
           const transaction = guarded.forConnection(owner).transaction;
           if (!transaction) throw new AppAccessDenied();
-          return transaction(callback);
+          try {
+            return { value: await transaction(callback) };
+          } catch (error) {
+            /* An insert found to be one already saved (receipts/insertReceipt.ts) is rolled back having written nothing,
+               and answered with that record: as a trial's below, its refusal is handed back rather than kept. */
+            if (insertWasRepeated() && !unknownOutcome(error)) return { repeated: error };
+            throw error;
+          }
+        }).then((outcome) => {
+          if ('repeated' in outcome) throw outcome.repeated;
+          return outcome.value;
         }),
       /* The failure accounting above exists so a caught refusal cannot pass
            off a half-done run of separate commits as success. A trial commits

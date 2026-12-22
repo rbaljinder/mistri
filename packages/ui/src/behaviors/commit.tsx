@@ -12,9 +12,12 @@
    - `false` or a rejection: the part goes back to the last place that was committed and says so to a screen reader
      (the live announcer the behavior's own steps use).
    Moves made while one is being asked about are allowed, and wait their turn, each asked about as the page left
-   things after the one before. Without `onCommit` nothing here runs: the part is exactly what it was. */
+   things after the one before. A part its page hides (`<Activity>`) keeps its moves: an answer that lands meanwhile is
+   taken, and a batch still gathered is asked about, when it is shown again. Without `onCommit` nothing here runs: the
+   part is exactly what it was. */
 import { announce } from '@ui-sdk/core';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { useShown } from '../shown.js';
 import type { Change } from './heard.js';
 
 /** What `onCommit` is asked: where the move leaves things, where they were, and what moved. */
@@ -123,13 +126,7 @@ export function useCommit<Value, Details extends Change>({
   // While nothing is being asked about, what the page gives is what is committed.
   if (run.current.busy === 0 && !run.current.batch && !drawn) run.current.confirmed = committed;
 
-  useEffect(
-    () => () => {
-      clearTimeout(run.current.timer);
-      run.current.generation += 1;
-    },
-    [],
-  );
+  const shownAgain = useShown();
   // The value a controlled page was given has caught up with a move that stood: what is drawn is now the page's.
   useEffect(() => {
     if (drawn?.settled && (value !== drawn.base || same(value, drawn.value))) setDrawn(null);
@@ -162,6 +159,7 @@ export function useCommit<Value, Details extends Change>({
     const generation = r.generation;
     r.busy += 1;
     r.flight = r.flight.then(async () => {
+      await shownAgain();
       if (r.generation !== generation) return;
       const from = r.confirmed as Value;
       const movedNow = live.current.moved(from, batch.value);
@@ -176,6 +174,7 @@ export function useCommit<Value, Details extends Change>({
           why = error instanceof Error ? error.message : undefined;
         }
       }
+      await shownAgain();
       if (r.generation !== generation) return;
       r.busy -= 1;
       if (!kept) return revert(why);
@@ -200,6 +199,12 @@ export function useCommit<Value, Details extends Change>({
     if (details.source === 'keyboard') r.timer = setTimeout(flush, live.current.commitDelay);
     else flush();
   };
+
+  // The keyboard's delay stops with the part, and a batch it was gathering goes when the part is there again.
+  useEffect(() => {
+    if (run.current.batch) flush();
+    return () => clearTimeout(run.current.timer);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!onCommit) return { value, defaultValue, onValueChange, pending: undefined };
   const shown = drawn && !(drawn.settled && same(committed, drawn.value)) ? drawn.value : committed;

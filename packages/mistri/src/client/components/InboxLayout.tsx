@@ -6,8 +6,10 @@
  * SLA and priority chips), and inline `Ask AI` / `Draft with AI` hooks.
  * Lazy-loaded via `onDemand()`.
  */
-import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { AppInboxOptions } from '@mistriwork/engine/shared/listPresentations.js';
+import { toast } from '@mistriwork/kit/client/core.js';
+import { sessionIdentity } from '@mistriwork/kit/client/sessionIdentity.js';
 import { addHostListener, shellQuery } from '@mistriwork/kit/client/shellHost.js';
 import { Button } from '@mistriwork/ui/Button.js';
 import { Icon } from '@mistriwork/ui/Icon.js';
@@ -49,6 +51,10 @@ function senderInitials(sender: string): string {
   return `${words[0]![0] ?? ''}${words[1]![0] ?? ''}`.toUpperCase();
 }
 
+/* Replies refused once nobody was on their thread, by the reader and the thread: opening a thread starts its room over,
+   so nothing of the room that sent one is left to hold its words. Kept until they are changed or sent. */
+const unsent = new Map<string, string>();
+
 export function InboxLayout({
   list,
   detail,
@@ -68,14 +74,26 @@ export function InboxLayout({
   detailLabel = say('details'),
 }: InboxLayoutProps) {
   const assistantAvailable = useSyncExternalStore(subscribeAssistantDoor, assistantDoorOpen, () => false);
-  const [replyDraft, setReplyDraft] = useState('');
-  const [sending, setSending] = useState(false);
+  const thread = JSON.stringify([sessionIdentity().epoch, recordRef?.table, recordRef?.id]);
+  const [replyDraft, setReplyDraft] = useState(() => unsent.get(thread) ?? '');
+  /* The thread a reply is on its way for: another one's box stays its reader's to write in. */
+  const [sendingTo, setSendingTo] = useState<string | null>(null);
+  const sending = sendingTo === thread;
   const [replyError, setReplyError] = useState<string | null>(null);
-
-  useEffect(() => {
-    setReplyDraft('');
+  const [draftOf, setDraftOf] = useState(thread);
+  if (draftOf !== thread) {
+    setDraftOf(thread);
+    setReplyDraft(unsent.get(thread) ?? '');
     setReplyError(null);
-  }, [recordRef?.id]);
+  }
+  /* The thread on show, null once the room has gone. */
+  const onShow = useRef<string | null>(thread);
+  useEffect(() => {
+    onShow.current = thread;
+    return () => {
+      onShow.current = null;
+    };
+  }, [thread]);
 
   const handleAskAi = useCallback(() => {
     if (!recordRef) return;
@@ -88,15 +106,18 @@ export function InboxLayout({
   const handleSendReply = useCallback(async () => {
     const trimmed = replyDraft.trim();
     if (!trimmed || !canReply || sending) return;
-    setSending(true);
+    const here = () => onShow.current === thread;
+    setSendingTo(thread);
     setReplyError(null);
     try {
       if (onReply) {
         await onReply(trimmed);
       } else if (defaultReplyCol && record && recordRef) {
-        const [{ api, findTable, keyOf, render }, { recordKey }] = await Promise.all([
+        const [{ api, findTable, keyOf }, { recordKey }, { queryClient }, { refreshAfterWrites }] = await Promise.all([
           import('@mistriwork/kit/client/core.js'),
           import('@mistriwork/kit/client/resourceRequests.js'),
+          import('@mistriwork/kit/client/components/mount.js'),
+          import('../commandRefresh.js'),
         ]);
         const table = findTable(recordRef.table);
         const colMeta = table?.columns.find((c) => c.name === defaultReplyCol);
@@ -118,16 +139,27 @@ export function InboxLayout({
                   : String(previous),
           },
         });
-        onRecordUpdated?.((prev) => (prev ? { ...prev, [defaultReplyCol]: nextValue } : prev));
-        render();
+        if (here()) onRecordUpdated?.((prev) => (prev ? { ...prev, [defaultReplyCol]: nextValue } : prev));
+        /* Read again in place. Painting the page starts the room over, and with it whatever is being written on the
+           thread opened since. */
+        void refreshAfterWrites(queryClient, [table.id]);
       }
-      setReplyDraft('');
+      unsent.delete(thread);
+      if (here()) setReplyDraft('');
     } catch (error) {
-      setReplyError(error instanceof Error ? error.message : String(error));
+      const why = error instanceof Error ? error.message : String(error);
+      if (here()) {
+        setReplyError(why);
+        // Gone to another thread and back meanwhile, its reader finds the box blank: the words are put back in it.
+        setReplyDraft((now) => now || trimmed);
+      } else {
+        unsent.set(thread, trimmed);
+        toast(say('replyNotSent', { title: detailTitle, reason: why }), 'error');
+      }
     } finally {
-      setSending(false);
+      setSendingTo((to) => (to === thread ? null : to));
     }
-  }, [replyDraft, canReply, onReply, defaultReplyCol, record, recordRef, onRecordUpdated, sending]);
+  }, [thread, detailTitle, replyDraft, canReply, onReply, defaultReplyCol, record, recordRef, onRecordUpdated, sending]);
 
   // Keyboard triage shortcuts: R focuses quick-reply; J/K steps to next/previous inbox thread.
   useEffect(() => {
@@ -205,6 +237,7 @@ export function InboxLayout({
             disabled={sending}
             onChange={(event) => {
               setReplyDraft(event.target.value);
+              unsent.delete(thread);
               if (replyError) setReplyError(null);
             }}
             onKeyDown={(event) => {

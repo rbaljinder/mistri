@@ -19,6 +19,11 @@ export function draw(node: ReactNode): HTMLElement {
   return host;
 }
 
+/** The same root drawn again, keeping its state. */
+export function redraw(node: ReactNode): void {
+  act(() => root?.render(node));
+}
+
 export function clear(): void {
   act(() => root?.unmount());
   host?.remove();

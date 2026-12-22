@@ -330,10 +330,14 @@ export default defineCommands({ summarize });
     assert.match(sseText, /Preparing summary\.\.\./);
     assert.match(sseText, /Wire local auth: zero-login works/);
 
-    // Multiplexed GET /api/agent-stream?sessions=...&since=s1:1,s2:0 replays per-session cursors over one SSE stream.
+    // The count starts from the clock, so a cursor is read off an event and never assumed.
+    const first = Number(/^id: (\d+)$/m.exec(sseText)?.[1]);
+    assert.ok(Number.isSafeInteger(first) && first > 0, sseText);
+
+    // Multiplexed GET /api/agent-stream?sessions=...&since=s1:<seq>,s2:0 replays per-session cursors over one SSE stream.
     const multiAbort = new AbortController();
     const multiRes = await fetch(
-      `http://127.0.0.1:${port}/api/agent-stream?sessions=local-stream-1,local-stream-2&since=local-stream-1:1,local-stream-2:0`,
+      `http://127.0.0.1:${port}/api/agent-stream?sessions=local-stream-1,local-stream-2&since=local-stream-1:${first},local-stream-2:0`,
       { signal: multiAbort.signal },
     );
     assert.equal(multiRes.status, 200);
@@ -346,8 +350,8 @@ export default defineCommands({ summarize });
     }
     multiAbort.abort();
     assert.match(multiText, /"sessionIds":\["local-stream-1","local-stream-2"\]/);
-    assert.doesNotMatch(multiText, /id: local-stream-1:1\n/);
-    assert.match(multiText, /id: local-stream-1:2\n/);
+    assert.ok(!multiText.includes(`id: local-stream-1:${first}\n`), multiText);
+    assert.ok(multiText.includes(`id: local-stream-1:${first + 1}\n`), multiText);
     assert.match(multiText, /Wire local auth: zero-login works/);
 
     // Verify SQLite row was committed via prepare() -> handle().

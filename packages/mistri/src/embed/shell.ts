@@ -14,6 +14,7 @@
  * park and a re-attach, and costs nothing.
  */
 /* First of all, so the shell's every rule comes after it (embedReset.css says why). */
+import { beginPageReads } from '@mistriwork/kit/client/connectionTransition.js';
 import './embedReset.css';
 import { skeleton } from 'virtual:mistri-skeleton';
 /* After the shell's own sheets (the skeleton module imports them), so its rules come last in `mistri`. */
@@ -229,6 +230,8 @@ export function attachShell(next: Attachment): () => void {
       authorization: next.authorization,
       title: next.title,
     });
+    // Answers the host's server gave were read with the host's page; without them, nothing is read before now.
+    if (!next.firstPaint) beginPageReads();
     carry(body, next.firstPaint);
     shell = { app: next.app, frame, root, body, started: Promise.resolve(), attached: null };
     shell.started = (disposed ?? Promise.resolve())

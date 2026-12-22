@@ -1,5 +1,6 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
+import { Activity, StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FormStep } from '../../../../mistri/src/shared/formRules.js';
 import { holdAppWords } from '../messages.js';
@@ -32,6 +33,29 @@ describe('MultiStepForm', () => {
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Details' })).toBeTruthy());
     expect(validate).toHaveBeenCalledWith(steps[0], 'next');
     expect(changed).toHaveBeenCalledWith(1, steps[1]);
+  });
+
+  it('advances under StrictMode, and takes a check that ends while it is hidden', async () => {
+    let checked!: (ok: boolean) => void;
+    const form = (mode: 'visible' | 'hidden') => (
+      <StrictMode>
+        <Activity mode={mode}>
+          <MultiStepForm steps={steps} validateStep={() => new Promise<boolean>((done) => (checked = done))}>
+            {(step) => <div>{step.fields.join(', ')}</div>}
+          </MultiStepForm>
+        </Activity>
+      </StrictMode>
+    );
+    const { rerender } = render(form('visible'));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await act(async () => checked(false));
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    rerender(form('hidden'));
+    await act(async () => checked(true));
+    rerender(form('visible'));
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Details' })).toBeTruthy());
+    expect(screen.getByRole('button', { name: 'Back' })).toBeEnabled();
   });
 
   it("says the App's own words for its step count and Back, where the App's catalog has them", async () => {

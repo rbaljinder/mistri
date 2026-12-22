@@ -16,4 +16,5 @@ export const say = defineMessages({
   replyPlaceholder: 'Write a reply or press R to focus…',
   draftWithAi: 'Draft with AI',
   sendReply: 'Send reply',
+  replyNotSent: 'Your reply to “{title}” was not sent: {reason} It is kept there.',
 });

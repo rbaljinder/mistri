@@ -1,8 +1,9 @@
 /* The agent message composer, draft controls, attachments and slash command selection. */
-import { useState, useEffect, useMemo, useRef, type ReactNode, type KeyboardEvent } from 'react';
+import { useState, useMemo, useRef, type ReactNode, type KeyboardEvent } from 'react';
 import { Button } from '@mistriwork/ui/Button.js';
 import { TextArea } from '@mistriwork/ui/TextArea.js';
 import { Chip } from '@mistriwork/ui/primitives/actions.js';
+import { useShown } from '@mistriwork/ui/shown.js';
 import type { AgentSessionCapabilities } from './sessionControls.js';
 import type { ContextItem } from './contextPicker.js';
 import type { CommandPaletteItem } from './shell.js';
@@ -154,13 +155,7 @@ export function AgentComposer({
   const pending = useRef(false);
   const [submitting, setSubmitting] = useState(false);
   const revision = useRef(0);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+  const shownAgain = useShown();
   const attachmentSignatureOf = (items: readonly ComposerAttachment[] | undefined) =>
     items?.length ? JSON.stringify(items.map((item) => [item.id, item.label, item.path ?? '', item.range ?? '', item.text ?? ''])) : '';
   const attachmentSignature = attachmentSignatureOf(attachments);
@@ -345,7 +340,8 @@ export function AgentComposer({
           attachments: Object.freeze((attachments ?? []).map((item) => Object.freeze({ ...item }))),
         }),
       );
-      if (accepted && mounted.current && draft === revision.current) onValueChange('');
+      await shownAgain();
+      if (accepted && draft === revision.current) onValueChange('');
     } catch {
       // Hosts own error presentation. A rejected dispatch preserves the draft.
     } finally {

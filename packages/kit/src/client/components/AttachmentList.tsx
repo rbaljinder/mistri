@@ -88,7 +88,10 @@ export function AttachmentList({ items, emptyText, empty, upload }: AttachmentLi
   const [said, setSaid] = useState<{ text: string; error: boolean }>();
   const input = useRef<HTMLInputElement>(null);
   const [previewing, setPreviewing] = useState<PreviewFile>();
-  const [renaming, setRenaming] = useState<string>();
+  /* One opening of the box: a rename still being saved when its box was put away settles for that opening alone. */
+  const [renaming, setRenaming] = useState<{ id: string }>();
+  const openNow = useRef(renaming);
+  openNow.current = renaming;
   const [removing, setRemoving] = useState<AttachmentItem>();
   /* Where focus goes back to once a preview closes: the name that opened it. */
   const back = useRef<HTMLElement | null>(null);
@@ -194,8 +197,16 @@ export function AttachmentList({ items, emptyText, empty, upload }: AttachmentLi
                 <span className="attachments-badge" aria-hidden="true">
                   {badge(item.name)}
                 </span>
-                {renaming === item.id && item.rename ? (
-                  <RenameRow item={item} onDone={() => setRenaming(undefined)} />
+                {renaming?.id === item.id && item.rename ? (
+                  <RenameRow
+                    item={item}
+                    onDone={() => setRenaming((now) => (now === renaming ? undefined : now))}
+                    onAnswer={(why) => {
+                      if (openNow.current === renaming) return true;
+                      if (why) toast(why, 'error');
+                      return false;
+                    }}
+                  />
                 ) : (
                   <>
                     <span className="attachments-text">
@@ -247,7 +258,7 @@ export function AttachmentList({ items, emptyText, empty, upload }: AttachmentLi
                             </DropItem>
                           )}
                           {item.rename && (
-                            <DropItem className="page-actions-item" onClick={() => setRenaming(item.id)}>
+                            <DropItem className="page-actions-item" onClick={() => setRenaming({ id: item.id })}>
                               {say('common.rename')}
                             </DropItem>
                           )}
@@ -276,7 +287,16 @@ export function AttachmentList({ items, emptyText, empty, upload }: AttachmentLi
 }
 
 /** The name, edited where it stood: Enter saves, Escape puts it back. */
-function RenameRow({ item, onDone }: { item: AttachmentItem; onDone: () => void }) {
+function RenameRow({
+  item,
+  onDone,
+  onAnswer,
+}: {
+  item: AttachmentItem;
+  onDone: () => void;
+  /** The server's answer: false where this box is no longer the one open, and a refusal was said by the page. */
+  onAnswer: (why: string | null | undefined) => boolean;
+}) {
   const [name, setName] = useState(item.name);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
@@ -293,6 +313,7 @@ function RenameRow({ item, onDone }: { item: AttachmentItem; onDone: () => void 
     setBusy(true);
     const why = await item.rename!(next);
     setBusy(false);
+    if (!onAnswer(why)) return;
     if (why) setProblem(why);
     else onDone();
   };

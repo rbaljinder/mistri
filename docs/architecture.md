@@ -131,7 +131,8 @@ reads, then `http/dataWriteRoutes.ts` (update, insert, SQL, revert, delete).
   leaves with `live: false`), every write records the tables and keys it changed in a reserved store, and `GET /api/live` streams them, filtered by the reader's grants and never with a
   value. The page reads the stream with `fetch` (a tenant's lease and an embed's bearer are headers), merges events for
   150 ms and asks again the queries a change touches (`liveInvalidate.ts`), narrowed by the `mistri-reads` header
-  each read answered with (`liveReads.ts`). It never reloads and never patches a row. A list its reader works in is
+  each read answered with (`liveReads.ts`). Its first stream says how long ago the page began to read, and is told what
+  changed since (`shared/liveAge.ts`); every later one resumes from its cursor. It never reloads and never patches a row. A list its reader works in is
   held behind a pill (`liveEngagement.ts`), and a record with a draft is never read over it.
 - **App builds** (`src/server/build/`, read back by `packages/mistri/src/server/app/appBuild.ts`):
   `mistri build` typechecks an App, validates it through the same loader,

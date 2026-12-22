@@ -221,6 +221,14 @@ export const PROVISION: Readonly<Record<string, Provisioners>> = {
       await (await import('../../packages/mistri/src/adapters/preferences/postgresPreferences.js')).provisionPostgresPreferences(url);
     },
   },
+  'insert-receipts': {
+    sqlite: async (path) => {
+      (await import('../../packages/mistri/src/adapters/receipts/sqliteInsertReceipt.js')).provisionSqliteInsertReceipts(path);
+    },
+    postgres: async (url) => {
+      await (await import('../../packages/mistri/src/adapters/receipts/postgresInsertReceipt.js')).provisionPostgresInsertReceipts(url);
+    },
+  },
   decisions: {
     sqlite: async (path) => {
       (await import('../../packages/mistri/src/adapters/decide/sqliteDecisions.js')).provisionSqliteDecisions(path);

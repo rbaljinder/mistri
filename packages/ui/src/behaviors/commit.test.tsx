@@ -1,10 +1,9 @@
-import { useState } from 'react';
-import { act } from 'react';
+import { Activity, StrictMode, act, useState } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { Sortable, SortableItem } from './SortableParts.js';
 import { type Span, Spans, SpansSpan, SpansTrack } from './SpansParts.js';
 import { Transfer, TransferHandle, TransferItem, TransferList } from './TransferParts.js';
-import { clear, draw, focus, key, one } from './testing.js';
+import { clear, draw, focus, key, one, redraw } from './testing.js';
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => {
@@ -201,4 +200,67 @@ test('commit: a transfer keeps the move the server accepted', async () => {
   await settle(700);
   expect(ask).toHaveBeenCalledTimes(1);
   expect(document.querySelector('[data-list="done"] [data-slot="transfer-item"]')).not.toBeNull();
+});
+
+/* A hidden `<Activity>` takes the part's effects down and keeps its state: the server's answer, or the keyboard's
+   delay, can end meanwhile. */
+const hideable = (mode: 'visible' | 'hidden', onCommit: () => Promise<boolean>) => (
+  <StrictMode>
+    <Activity mode={mode}>
+      <Plan onCommit={onCommit} />
+    </Activity>
+  </StrictMode>
+);
+
+test.each([true, false])('commit: an answer (%s) that lands while the part is hidden is taken when it is shown again', async (kept) => {
+  let answer!: (kept: boolean) => void;
+  const ask = vi.fn(() => new Promise<boolean>((done) => (answer = done)));
+  draw(hideable('visible', ask));
+  focus(bar());
+  key(bar(), 'ArrowRight', alt);
+  await settle(700);
+  expect(ask).toHaveBeenCalledTimes(1);
+  redraw(hideable('hidden', ask));
+  answer(kept);
+  await settle();
+  redraw(hideable('visible', ask));
+  await settle();
+  expect(bar().hasAttribute('data-pending')).toBe(false);
+  expect(start()).toBe(kept ? '3 to 6' : '2 to 5');
+});
+
+test('commit: keyboard steps still being gathered when the part is hidden are asked about when it is shown again', async () => {
+  const ask = vi.fn(async () => true);
+  draw(hideable('visible', ask));
+  focus(bar());
+  key(bar(), 'ArrowRight', alt);
+  redraw(hideable('hidden', ask));
+  await settle(700);
+  expect(ask).not.toHaveBeenCalled();
+  redraw(hideable('visible', ask));
+  await settle(700);
+  expect(ask).toHaveBeenCalledTimes(1);
+  expect(bar().hasAttribute('data-pending')).toBe(false);
+  expect(start()).toBe('3 to 6');
+});
+
+test('commit: a part that is gone tells its page nothing more', async () => {
+  const heard = vi.fn();
+  let answer!: (kept: boolean) => void;
+  const ask = vi.fn(() => new Promise<boolean>((done) => (answer = done)));
+  const lone = (
+    <Spans value={bars} onValueChange={heard} onCommit={ask} min={0} max={20} stay>
+      <SpansTrack value="paint">{() => <SpansSpan value="paint">paint</SpansSpan>}</SpansTrack>
+    </Spans>
+  );
+  draw(lone);
+  focus(bar());
+  key(bar(), 'ArrowRight', alt);
+  await settle(700);
+  key(bar(), 'ArrowRight', alt);
+  clear();
+  answer(true);
+  await settle(700);
+  expect(ask).toHaveBeenCalledTimes(1);
+  expect(heard).not.toHaveBeenCalled();
 });

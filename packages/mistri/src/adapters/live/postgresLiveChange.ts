@@ -223,6 +223,21 @@ export async function postgresLiveHead(client: PgQuery): Promise<PostgresLivePos
   return row ? Object.freeze({ xact: row.xact, id: row.id }) : POSTGRES_LIVE_START;
 }
 
+/**
+ * The place just before the first settled row filed at `at` (ms) or later, or undefined where there is none. One filed
+ * but not settled is past every position there is, so it is told as it settles.
+ */
+export async function postgresLiveSince(client: PgQuery, at: number): Promise<PostgresLivePosition | undefined> {
+  const row = (
+    await client.query(
+      `WITH recent AS MATERIALIZED (SELECT xact, id FROM ${q(change)} WHERE at >= $1 AND xact < ${POSTGRES_DATABASE_HORIZON})
+      SELECT xact::text AS xact, (id - 1)::text AS id FROM recent ORDER BY recent.xact, recent.id LIMIT 1`,
+      [at],
+    )
+  ).rows[0] as { xact: string; id: string } | undefined;
+  return row && Object.freeze({ xact: row.xact, id: row.id });
+}
+
 /** Settled rows past `from`, oldest first, at most `limit`, each with its position. */
 export async function readPostgresLiveChanges(
   client: PgQuery,

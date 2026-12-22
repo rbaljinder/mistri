@@ -96,7 +96,7 @@ describe('saving the places', () => {
         write,
         () => current,
       ),
-    ).toEqual({ applied: 0, stale: true });
+    ).toEqual({ applied: 1, stale: true });
     expect(write).toHaveBeenCalledOnce();
   });
 });

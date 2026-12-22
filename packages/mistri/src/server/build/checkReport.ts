@@ -180,6 +180,9 @@ export async function backstopStep(registry: Registry, loaded: LoadedApp, opts: 
   };
 }
 
+/* An App without one of these is served as it was before the store existed. */
+const UNREQUIRED: ReadonlySet<string> = new Set(['live-change', 'preferences', 'insert-receipts']);
+
 /** The stores step: reports stores the App uses that its database lacks yet. */
 export async function storesPendingStep(registry: Registry, loaded: LoadedApp, opts: Options, appDir: string): Promise<Step | undefined> {
   if (loaded.build) return undefined;
@@ -190,7 +193,7 @@ export async function storesPendingStep(registry: Registry, loaded: LoadedApp, o
     ...(opts.jobs !== undefined ? { jobs: opts.jobs } : {}),
     ...(opts.policy !== undefined ? { policy: opts.policy } : {}),
   });
-  const missing = plan.stores.filter((store) => store.state !== 'present' && store.id !== 'live-change' && store.id !== 'preferences');
+  const missing = plan.stores.filter((store) => store.state !== 'present' && !UNREQUIRED.has(store.id));
   if (!missing.length) return undefined;
   const byConnection = new Map<string, string[]>();
   for (const store of missing)

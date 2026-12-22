@@ -804,13 +804,17 @@ export collects every tenant-owned table for <tenant> in deterministic primary-k
 order, encoding each table as canonical NDJSON with per-table SHA-256 digests, a
 root manifest SHA-256, and an optional HMAC-SHA256 signature read from --sign-key-env
 (--format dir streams large tenants directly to a directory with identical digests).
-Platform-owned and global tables are never exported. verify-archive validates an
+Platform-owned and global tables are never exported. The receipts of new records sent
+offline go with the archive, so a record sent again after a restore is saved once;
+tenant import refuses a target with no insert-receipts store to keep them in (mistri
+migrate stores up). verify-archive validates an
 exported archive JSON file offline against every table digest, byte length, row
 count, root hash, and optional HMAC signature (supporting dual-secret rotation via
 --previous-sign-key-env). Use --against to verify both archives and compare
 their App, tenant, tables, row counts and digests, ignoring export time. erase
 deletes a suspended or archived tenant's rows in reverse FK order (requiring
---confirm <tenant>, or --force for active tenants) and emits a signed SHA-256 receipt.
+--confirm <tenant>, or --force for active tenants), with the receipts of its new records
+sent offline, and emits a signed SHA-256 receipt.
 Exit codes: 0 verified, exported or erased, 1 failed, tampered or different.
 ```
 

@@ -28,12 +28,15 @@ interface Event {
 }
 
 /** A stream, read in the background: its raw bytes and the events parsed from them. */
-async function follow(t: TestContext, server: Server, cookie: string, appId: string, after?: string) {
+async function follow(t: TestContext, server: Server, cookie: string, appId: string, after?: string, age?: number) {
   const controller = new AbortController();
-  const response = await fetch(`${server.origin}/api/live?app=${appId}${after ? `&after=${after}` : ''}`, {
-    headers: { origin: server.origin, cookie },
-    signal: controller.signal,
-  });
+  const response = await fetch(
+    `${server.origin}/api/live?app=${appId}${after ? `&after=${after}` : ''}${age === undefined ? '' : `&age=${age}`}`,
+    {
+      headers: { origin: server.origin, cookie },
+      signal: controller.signal,
+    },
+  );
   let text = '';
   const done = (async () => {
     if (response.status !== 200 || !response.body) return;
@@ -148,6 +151,21 @@ test(
     assert.equal(replayed.data.cursor, riding.changes()[1].data.cursor);
     await again.close();
 
+    // A page's first stream says how long ago it began to read: what was committed since is told after hello, which holds
+    // no cursor until then, so a page that drops in between asks the same again.
+    const opening = await follow(t, server, rider, 'spoke', undefined, 60_000);
+    await opening.until(() => opening.changes().length === 1);
+    assert.equal(opening.events()[0].event, 'hello');
+    assert.equal(opening.events()[0].data.cursor, undefined);
+    assert.deepEqual(opening.changes()[0].data.tables, { job: { keys: [{ id: 1 }], kinds: ['update'] } });
+    assert.equal(opening.changes()[0].data.cursor, riding.changes()[1].data.cursor);
+    assert.doesNotMatch(opening.text(), /ledger|note|secret/);
+    await opening.close();
+    // One that began before anything still kept reads everything once.
+    const stale = await follow(t, server, rider, 'spoke', undefined, 24 * 60 * 60_000);
+    await stale.until(() => stale.events().some((event) => event.event === 'reset'));
+    await stale.close();
+
     // Eight streams an account; the ninth waits.
     const more = [];
     for (let n = 0; n < 7; n++) more.push(await follow(t, server, rider, 'spoke'));
@@ -229,6 +247,13 @@ async function rowPolicyCase(t: TestContext, postgres: boolean) {
   await delay(SETTLE);
   assert.equal(riding.changes().length, 2, riding.text());
   assert.doesNotMatch(riding.text(), /Gone/);
+
+  // A page that began to read before all of it, opening its stream now: told of the same rows, and of no other.
+  const opening = await follow(t, server, rider, 'spoke', undefined, 60_000);
+  await opening.until(() => opening.changes().length === 1);
+  const { keys } = opening.changes()[0].data.tables.job;
+  assert.deepEqual(keys.map((key: { id: number }) => key.id).sort(), [2, 3]);
+  assert.equal(opening.events()[0].data.cursor, undefined);
   return server;
 }
 

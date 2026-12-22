@@ -108,7 +108,9 @@ const HELP = `${TENANT_USAGE}
           integrity-checked JSON archive (canonical NDJSON per table,
           per-table SHA-256 digests, root manifest SHA-256, and optional
           HMAC-SHA256 signature via --sign-key-env <VAR>). Never exports
-          platform or global tables.
+          platform or global tables. The receipts of new records sent
+          offline go with it, so one sent again after a restore is saved
+          once.
   verify-archive
           Verifies an exported tenant archive JSON file offline: every table
           digest, byte length, row count, file parity, root manifest SHA-256,
@@ -229,6 +231,10 @@ export async function runTenantCommand(
         write(
           `${receipt.dryRun ? '[DRY RUN] ' : ''}Tenant ${receipt.tenant} erasure (${receipt.tables.length} tables, ${receipt.totalRowsDeleted} rows deleted, receiptSha256=${receipt.receiptSha256})`,
         );
+        if (receipt.insertReceiptsDeleted)
+          write(
+            `${receipt.insertReceiptsDeleted} receipt${receipt.insertReceiptsDeleted === 1 ? '' : 's'} of a new record sent offline: ${receipt.dryRun ? 'would be erased' : 'erased'}`,
+          );
       }
       return 0;
     } catch (error) {
@@ -289,6 +295,8 @@ export async function runTenantCommand(
       write(
         `Imported tenant ${result.tenant} (${result.tables.length} tables, ${result.totalImportedRows} rows) into ${targetDb}\nattestationSha256: ${result.attestationSha256}`,
       );
+      if (result.insertReceipts)
+        write(`${result.insertReceipts} receipt${result.insertReceipts === 1 ? '' : 's'} of a new record sent offline: restored`);
     } else {
       return fail(result.error ?? 'Tenant archive import failed.');
     }

@@ -124,12 +124,12 @@ export function FlagRecord({ request, id, onChanged }: { request: ConsoleRequest
   const identity = useRef({ request, id });
   identity.current = { request, id };
   const live = useRef(true);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    live.current = true;
+    return () => {
       live.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
   const current = () => live.current && identity.current.request === request && identity.current.id === id;
   /** Read the flag again. After an applied change the staged edit is done with; after a refusal it is kept for review. */
   const refresh = async (done: boolean) => {

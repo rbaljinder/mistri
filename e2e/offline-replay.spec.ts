@@ -124,3 +124,29 @@ test('an interrupted command sync keeps its key and retries the same receipt onl
   expect(receipts).toEqual([receipts[0], receipts[0]]);
   expect(scalar(app.database, "SELECT count(*) FROM ticket_note WHERE body='One offline note'")).toBe(1);
 });
+
+test('a new record whose answer was lost is sent again and saved once', async ({ page, context }) => {
+  await enter(page);
+  const keys: string[] = [];
+  await page.route('**/api/insert*', async (route) => {
+    keys.push(route.request().headers()['idempotency-key']!);
+    const response = await route.fetch({ maxRetries: 0 });
+    expect(response.status()).toBe(200);
+    if (keys.length === 1) await route.abort('failed');
+    else await route.fulfill({ response });
+  });
+  await page.goto(app.origin + '/tickets/new');
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Saved but not answered');
+  await page.getByRole('textbox', { name: 'Status', exact: true }).fill('open');
+  await page
+    .getByRole('button', { name: /^(Create|Save|Add)/ })
+    .last()
+    .click();
+  await expect.poll(async () => (await queueState(page))?.keys.length).toBe(1);
+  expect((await queueState(page))?.keys).toEqual(keys);
+  await context.setOffline(true);
+  await context.setOffline(false);
+  await expect.poll(() => queueState(page)).toMatchObject({ keys: [], conflicts: [] });
+  expect(keys).toEqual([keys[0], keys[0]]);
+  expect(scalar(app.database, "SELECT count(*) FROM ticket WHERE name='Saved but not answered'")).toBe(1);
+});

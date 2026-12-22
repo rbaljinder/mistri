@@ -160,8 +160,8 @@ export function InlineCommandForm({
         identityEpoch={identityEpoch}
         isCurrent={() => mountedRef.current}
         connection={state.activeConnection ?? undefined}
-        onChange={(nextValues, path) => {
-          setDraft(nextValues);
+        onChange={(_, path, lay) => {
+          setDraft(lay);
           if (problems[path]) {
             setProblems((prev) => {
               const next = { ...prev };

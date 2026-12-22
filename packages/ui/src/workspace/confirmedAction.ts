@@ -1,5 +1,5 @@
 /** Server-confirmed async action helper with synchronous duplicate-submit suppression and structured error classification. */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 
 export type ConfirmedActionErrorKind = 'validation' | 'permission' | 'conflict' | 'network' | 'unknown';
 
@@ -143,43 +143,42 @@ export function useConfirmedAction<TInput = void, TResult = void>(
   const optionsRef = useRef(options);
   optionsRef.current = options;
 
-  const inFlightRef = useRef(false);
-  const mountedRef = useRef(true);
+  /* The run that is out, by an identity of its own. */
+  const outRef = useRef<object | null>(null);
   const [status, setStatus] = useState<ConfirmedActionStatus>('idle');
   const [error, setError] = useState<ConfirmedActionError | null>(null);
   const [announcement, setAnnouncement] = useState('');
 
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
-
   const reset = useCallback(() => {
-    if (!mountedRef.current) return;
+    // The run that is out is let go of: its answer is no longer this page's to draw, and holds no later run back.
+    outRef.current = null;
     setStatus('idle');
     setError(null);
     setAnnouncement('');
   }, []);
 
   const run = useCallback(async (input: TInput): Promise<ConfirmedActionOutcome<TResult>> => {
-    if (inFlightRef.current) return { ok: false, skipped: true };
-    inFlightRef.current = true;
+    if (outRef.current) return { ok: false, skipped: true };
+    const mine = {};
+    outRef.current = mine;
+    /* Whether the page is still about this run, never whether it is there: one kept hidden (`<Activity>`) is asked
+       again once it is shown, and a run whose end was dropped meanwhile stood as pending for good. */
+    const ended = () => {
+      if (outRef.current !== mine) return false;
+      outRef.current = null;
+      return true;
+    };
 
     const current = optionsRef.current;
     const messages = { ...DEFAULT_MESSAGES, ...current.messages };
-    if (mountedRef.current) {
-      setStatus('pending');
-      setError(null);
-      setAnnouncement(messages.pending);
-    }
+    setStatus('pending');
+    setError(null);
+    setAnnouncement(messages.pending);
 
     try {
       const value = await current.run(input);
       await current.onConfirmed?.(value, input);
-      inFlightRef.current = false;
-      if (mountedRef.current) {
+      if (ended()) {
         setStatus('confirmed');
         setError(null);
         setAnnouncement(messages.confirmed);
@@ -187,8 +186,7 @@ export function useConfirmedAction<TInput = void, TResult = void>(
       return { ok: true, value };
     } catch (caught) {
       const classified = current.classifyError?.(caught) ?? classifyActionError(caught, messages);
-      inFlightRef.current = false;
-      if (mountedRef.current) {
+      if (ended()) {
         setStatus('error');
         setError(classified);
         setAnnouncement(classified.message);

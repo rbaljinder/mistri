@@ -157,6 +157,7 @@ export function openTenantLiveStream(options: {
   hub: LiveHub;
   account: string;
   cursor?: string;
+  since?: number;
   authority: LiveAuthority;
   resolve: () => Promise<LiveAuthority>;
   headers: Readonly<Record<string, string>>;
@@ -169,6 +170,7 @@ export function openTenantLiveStream(options: {
     account: options.account,
     hubs: [options.hub],
     ...(options.cursor === undefined ? {} : { cursor: options.cursor }),
+    ...(options.since === undefined ? {} : { since: options.since }),
     authority: [options.authority],
     resolve: async () => [await options.resolve()],
     headers: options.headers,

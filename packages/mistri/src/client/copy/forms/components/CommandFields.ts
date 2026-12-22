@@ -3,6 +3,7 @@ import { defineMessages } from '@mistriwork/kit/client/messages.js';
 
 export const say = defineMessages({
   addRow: 'Add row',
+  filesGoing: 'A file is still being sent. Submit again once it is here.',
   anEmailAddress: 'an email address',
   aWebAddressStarting: 'a web address, starting https://',
   aPhoneNumber: 'a phone number',

@@ -39,7 +39,8 @@ vi.mock('../../../../kit/src/client/sessionIdentity.js', () => ({
 vi.mock('../../../../kit/src/client/components/Value.js', () => ({
   Value: ({ value }: { value: unknown }) => <span>{String(value)}</span>,
 }));
-const { Checklist, canShowChecklist } = await import('./Checklist.js');
+const { Checklist } = await import('./Checklist.js');
+const { canShowChecklist } = await import('./checklistFit.js');
 const { updateAttempts } = await import('../../../../kit/src/client/updateAttempts.js');
 const spec = { kind: 'checklist' as const, primary: 'name', checked: 'completed' };
 const row = { id: '9007199254740993', name: 'Buy bread', completed: false };
@@ -186,4 +187,23 @@ test('a checklist requires all configured fields and complete primary keys', () 
   expect(
     canShowChecklist({ ...table, columns: table.columns.map((c) => ({ ...c, primaryKey: false })) }, ['id', 'name', 'completed'], spec),
   ).toBe(false);
+});
+
+test('a row scrolled out of the page while its tick is saved still has the list read again', async () => {
+  let answer!: (value: unknown) => void;
+  mocks.api.mockReturnValue(new Promise((done) => (answer = done)));
+  const client = new QueryClient();
+  const invalidate = vi.spyOn(client, 'invalidateQueries');
+  const page = (rows: Array<typeof row>) => (
+    <QueryClientProvider client={client}>
+      <Checklist table={table} rows={rows} spec={spec} />
+    </QueryClientProvider>
+  );
+  const view = render(page([row, { ...row, id: '2', name: 'Post letter' }]));
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Complete Buy bread' }));
+  // As a windowed page does with a row it no longer draws.
+  view.rerender(page([{ ...row, id: '2', name: 'Post letter' }]));
+  await act(async () => answer({ affected: 1, applied: { completed: true } }));
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: ['run', 'tick'] });
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: ['count', 'tick'] });
 });

@@ -29,6 +29,7 @@ import {
   locatePostgresLiveCursor,
   postgresLiveChangeReady,
   postgresLiveHead,
+  postgresLiveSince,
   postgresLiveUnsettled,
   prunePostgresLiveChanges,
   readPostgresLiveChanges,
@@ -40,6 +41,7 @@ import {
   sqliteLiveChangeReady,
   sqliteLiveHead,
   sqliteLiveKept,
+  sqliteLiveSince,
 } from '../../adapters/live/sqliteLiveChange.js';
 
 export interface LiveChangeNotification {
@@ -178,6 +180,8 @@ export interface LiveStore {
   read(from: LivePosition, limit: number): Promise<LiveRead[]>;
   /** A cursor's position, or undefined when its row is pruned, lost or never was: the subscriber is reset. */
   locate(cursor: string): Promise<LivePosition | undefined>;
+  /** The place just before the first settled row filed at `at` (ms) or later, or undefined where none was. */
+  since(at: number): Promise<LivePosition | undefined>;
   /** Rows older than `before` (ms), the newest always kept. */
   prune(before: number): Promise<number>;
   /** Append an out-of-band change row and wake local (and PostgreSQL LISTEN) subscribers. */
@@ -209,6 +213,10 @@ export function liveStoreOf(adapter: Adapter): LiveStore | undefined {
           readSqliteLiveChanges(host.reader(), from.id, limit).map((change) => ({ change, position: Object.freeze({ id: change.id }) })),
         locate: async (cursor) =>
           nonNegative(cursor) && sqliteLiveKept(host.reader(), cursor) ? Object.freeze({ id: cursor }) : undefined,
+        since: async (at) => {
+          const id = sqliteLiveSince(host.reader(), at);
+          return id === undefined ? undefined : Object.freeze({ id });
+        },
         prune: (before) => host.queueWrite((write) => pruneSqliteLiveChanges(write, before)),
         append: async (row) => {
           await host.queueWrite((write) => {
@@ -239,6 +247,7 @@ export function liveStoreOf(adapter: Adapter): LiveStore | undefined {
           ),
         locate: (cursor) =>
           nonNegative(cursor) ? host.withReadClient((client) => locatePostgresLiveCursor(client, cursor)) : Promise.resolve(undefined),
+        since: (at) => host.withReadClient((client) => postgresLiveSince(client, at)),
         prune: (before) => host.withWriteClient((client) => prunePostgresLiveChanges(client, before)),
         append: async (row) => {
           await host.withWriteClient(async (client) => {

@@ -381,21 +381,25 @@ export function RangeGrid<T>({
     say('');
   };
 
-  const applyChanges = async (changes: GridEdit<T>[], recordHistory: boolean, nextCoord?: Coordinate, notice?: string) => {
+  /* `taken` is what the host having taken the changes does to the history: a step it refused stays where it was, to be
+     tried again. */
+  const applyChanges = async (changes: GridEdit<T>[], taken: 'record' | (() => void), nextCoord?: Coordinate, notice?: string) => {
     if (pending.current || !onCommit) return;
     try {
       const colById = new Map(columns.map((c) => [c.id, c]));
-      const undoEdits: GridEdit<T>[] = recordHistory
-        ? changes.map((ch) => {
-            const c = colById.get(ch.column);
-            return { row: ch.row, column: ch.column, value: c ? cellEditValue(c, ch.row) : null };
-          })
-        : [];
+      const undoEdits: GridEdit<T>[] =
+        taken === 'record'
+          ? changes.map((ch) => {
+              const c = colById.get(ch.column);
+              return { row: ch.row, column: ch.column, value: c ? cellEditValue(c, ch.row) : null };
+            })
+          : [];
       pending.current = true;
       setBusy(true);
       if (changes.length) await onCommit(changes);
       pending.current = false;
-      if (recordHistory && changes.length) {
+      if (taken !== 'record') taken();
+      else if (changes.length) {
         setUndoStack((prev) => [...prev.slice(-(MAX_HISTORY - 1)), { undo: undoEdits, redo: changes }]);
         setRedoStack([]);
       }
@@ -418,7 +422,7 @@ export function RangeGrid<T>({
     if (pending.current || !onCommit) return;
     try {
       const changes = prepareEdits(data, columns, target, values);
-      await applyChanges(changes, true, next ?? target.focus);
+      await applyChanges(changes, 'record', next ?? target.focus);
     } catch (error) {
       say(error instanceof Error ? error.message : w.editRefused);
     }
@@ -427,17 +431,21 @@ export function RangeGrid<T>({
   const performUndo = async () => {
     if (!undoStack.length || busy || !onCommit) return;
     const step = undoStack[undoStack.length - 1];
-    setUndoStack((prev) => prev.slice(0, -1));
-    setRedoStack((prev) => [...prev.slice(-(MAX_HISTORY - 1)), step]);
-    await applyChanges(step.undo, false, undefined, w.undid(step.undo.length));
+    const taken = () => {
+      setUndoStack((prev) => prev.slice(0, -1));
+      setRedoStack((prev) => [...prev.slice(-(MAX_HISTORY - 1)), step]);
+    };
+    await applyChanges(step.undo, taken, undefined, w.undid(step.undo.length));
   };
 
   const performRedo = async () => {
     if (!redoStack.length || busy || !onCommit) return;
     const step = redoStack[redoStack.length - 1];
-    setRedoStack((prev) => prev.slice(0, -1));
-    setUndoStack((prev) => [...prev.slice(-(MAX_HISTORY - 1)), step]);
-    await applyChanges(step.redo, false, undefined, w.redid(step.redo.length));
+    const taken = () => {
+      setRedoStack((prev) => prev.slice(0, -1));
+      setUndoStack((prev) => [...prev.slice(-(MAX_HISTORY - 1)), step]);
+    };
+    await applyChanges(step.redo, taken, undefined, w.redid(step.redo.length));
   };
 
   const commitDragFill = (target: Coordinate) => {

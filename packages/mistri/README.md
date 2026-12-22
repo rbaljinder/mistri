@@ -840,7 +840,9 @@ mistri tenant verify-archive <file> [--against <restored.json>] [--expect-app <i
 mistri tenant erase <tenant> --app <dir> --policy <file> --confirm <tenant> [--dry-run] [--force] [--sign-key-env <VAR>] [--json]
 Verifiable GDPR and data-portability export for a single tenant. export collects
 every tenant-owned table into canonical NDJSON with per-table and root SHA-256
-digests (and optional HMAC-SHA256 signing from --sign-key-env). verify-archive
+digests (and optional HMAC-SHA256 signing from --sign-key-env). The receipts of
+new records sent offline go with it, so a record sent again after tenant import
+is saved once; a target without the insert-receipts store is refused. verify-archive
 checks every table digest, the manifest root hash, and the HMAC signature
 offline (supporting dual-secret rotation via --previous-sign-key-env).
 Use --against to verify both archives and compare table counts and digests

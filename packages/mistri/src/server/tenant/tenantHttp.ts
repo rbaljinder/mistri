@@ -1,4 +1,5 @@
 import { appTime } from '@mistriwork/engine/server/http/clock.js';
+import { LIVE_AGE, liveSince } from '../../shared/liveAge.js';
 import { hasReplicas, lagTolerantReads } from '@mistriwork/engine/adapters/replicas.js';
 import { toleratesLag } from '@mistriwork/engine/server/http/readRouting.js';
 import type { TenantBrandingService } from './tenantBranding.js';
@@ -408,7 +409,7 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
               'app',
               ...(selected ? (platform ? ['realm'] : onSupport ? ['realm', 'tenant'] : ['tenant']) : []),
               ...(suggested ? ['table'] : []),
-              ...(live ? ['after'] : []),
+              ...(live ? ['after', LIVE_AGE.param] : []),
               ...(livePresenceGet ? ['table', 'key', 'tabId'] : []),
               ...(recordCommentsGet ? ['resource', 'recordKey', 'cursor', 'limit'] : []),
               ...(globalSearch ? ['q', 'limit'] : []),
@@ -424,7 +425,7 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
         // its realm on a context control path.
         (onSupport && (!support || control)) ||
         (suggested && url.searchParams.getAll('table').length !== 1) ||
-        (live && url.searchParams.getAll('after').length > 1)
+        (live && ['after', LIVE_AGE.param].some((key) => url.searchParams.getAll(key).length > 1))
       )
         return invalid();
       // Not offered on a support lease, where each card is its own ledgered
@@ -698,6 +699,7 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
               }),
             ).then((answer) => answer.value),
           );
+        const since = liveSince(url.searchParams, Date.now());
         const first = await resolve();
         assertActive();
         if (req.aborted || res.destroyed) return denyTenant();
@@ -711,6 +713,7 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
           hub,
           account: first.grants.accountId,
           ...(cursor === undefined ? {} : { cursor }),
+          ...(since === undefined ? {} : { since }),
           authority: tenantLiveAuthority(app.id, first.grants, actor, probe),
           resolve: async () => {
             const again = await resolve();

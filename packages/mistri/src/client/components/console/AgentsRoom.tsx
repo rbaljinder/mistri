@@ -234,12 +234,12 @@ export function AgentsPanel({
   const [busyRun, setBusyRun] = useState<{ id: string; action: 'cancel' | 'retry' }>();
   const [notice, setNotice] = useState<{ ok: boolean; text: string }>();
   const mounted = useRef(true);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
       mounted.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
 
   const actOnRun = async (runId: string, action: 'cancel' | 'retry') => {
     if (!app) return;

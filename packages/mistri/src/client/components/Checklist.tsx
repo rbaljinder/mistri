@@ -1,12 +1,12 @@
 import { ownedBy } from '@mistriwork/kit/client/requestIdentity.js';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api, findTable, keyOf, openRecord, state, writeAllowed } from '@mistriwork/kit/client/core.js';
 import type { TrailList } from '@mistriwork/kit/client/recordTrail.js';
 import { recordKey } from '@mistriwork/kit/client/resourceRequests.js';
 import { sessionIdentity, subscribeSessionIdentity } from '@mistriwork/kit/client/sessionIdentity.js';
 import { updateAttempts, type UpdateOwner } from '@mistriwork/kit/client/updateAttempts.js';
-import { columnKind, expectedValues, primaryKey, type TableMeta } from '@mistriwork/engine/shared/schema.js';
+import { columnKind, expectedValues, type TableMeta } from '@mistriwork/engine/shared/schema.js';
 import type { AppChecklist } from '@mistriwork/engine/shared/listPresentations.js';
 import { Value } from '@mistriwork/kit/client/components/Value.js';
 import { namedCell } from '@mistriwork/kit/client/components/listColumn.js';
@@ -104,13 +104,6 @@ function ChecklistRow({
   const [problem, setProblem] = useState('');
   const identity = useSyncExternalStore(subscribeSessionIdentity, sessionIdentity, sessionIdentity);
   useSyncExternalStore(updateAttempts.subscribe, updateAttempts.version, updateAttempts.version);
-  const alive = useRef(true);
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-    };
-  }, []);
   const key = keyOf(table, row) as Record<string, unknown> | null;
   const owner: UpdateOwner = { connection: state.activeConnection ?? null, table: table.id, key: key ?? {} };
   const attempt = updateAttempts.get(owner);
@@ -146,7 +139,8 @@ function ChecklistRow({
     const outcome = await updateAttempts.run(owner, values, () =>
       api('/api/update', { ...ownedBy(owner.connection), table: table.id, key: recordKey(key), values, ...(expected ? { expected } : {}) }),
     );
-    if (!alive.current || epoch !== sessionIdentity().epoch || owner.connection !== state.activeConnection) return;
+    // Asked of the session, never of the row: one scrolled out of a windowed page is still on the list.
+    if (epoch !== sessionIdentity().epoch || owner.connection !== state.activeConnection) return;
     if (outcome.kind === 'applied') {
       // Refetch the current question: a completion may leave an Open/Today list.
       void client.invalidateQueries({ queryKey: ['run', owner.connection] });
@@ -207,15 +201,5 @@ function ChecklistRow({
       </div>
       {id && ordering.menu(id)}
     </li>
-  );
-}
-
-/** Advanced queries can return aggregates, or omit required fields. Keep their grid. */
-export function canShowChecklist(table: TableMeta | undefined, columns: string[] | undefined, spec: ChecklistSpec): table is TableMeta {
-  return Boolean(
-    table &&
-    primaryKey(table).length &&
-    [spec.primary, spec.checked, ...(spec.lines ?? []), ...primaryKey(table)].every((name) => columns?.includes(name)) &&
-    columnKind(table.columns.find((c) => c.name === spec.checked)?.type ?? '') === 'boolean',
   );
 }

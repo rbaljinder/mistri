@@ -76,11 +76,12 @@ interface Heard {
   at?: LivePosition;
 }
 
-function tap(make: () => LiveAuthority, cursor?: string): LiveTap & { heard: Heard } {
+function tap(make: () => LiveAuthority, cursor?: string, since?: number): LiveTap & { heard: Heard } {
   const heard: Heard = { deliveries: [], resets: 0 };
   return {
     heard,
     ...(cursor === undefined ? {} : { cursor }),
+    ...(since === undefined ? {} : { since }),
     authority: async () => make(),
     receive: (delivery, position, replay) => {
       heard.deliveries.push({ delivery, replay });
@@ -160,6 +161,36 @@ test('a cursor replays what it missed, and a pruned one resets', async () => {
     assert.equal(late.heard.resets, 1);
     assert.equal(late.heard.deliveries.length, 0);
     hub.detach(late);
+  });
+});
+
+test('a page that says when it began to read is told what changed since, of nothing before it, and reset past what is kept', async () => {
+  await fixture(async (adapter, db, hub) => {
+    const probes = { count: 0 };
+    const from = async (since: number) => {
+      const one = tap(() => authority(db, true, probes), undefined, since);
+      await hub.attach(one);
+      hub.detach(one);
+      return one.heard;
+    };
+    const nothing = await from(Date.now() - 60_000);
+    assert.deepEqual([nothing.deliveries.length, nothing.resets], [0, 0], 'an empty store has nothing to tell');
+
+    await adapter.update({ table: 'ticket', key: { id: 1 }, values: { title: 'Before' } });
+    db.exec(`UPDATE "${LIVE_CHANGE_TABLES.change}" SET at = at - 60000`);
+    await adapter.update({ table: 'ticket', key: { id: 2 }, values: { title: 'While it opened' } });
+    const told = await from(Date.now() - 5_000);
+    assert.equal(told.deliveries.length, 1, 'told before the attach resolves');
+    assert.equal(told.deliveries[0].replay, true);
+    assert.deepEqual(keysOf(told.deliveries[0].delivery), [{ id: 2 }]);
+    assert.equal(told.resets, 0);
+
+    const quiet = await from(Date.now() + 60_000);
+    assert.deepEqual([quiet.deliveries.length, quiet.resets], [0, 0], 'nothing since: it starts at the head');
+    assert.equal(quiet.at?.id, told.at?.id);
+
+    const old = await from(Date.now() - 24 * 60 * 60_000);
+    assert.deepEqual([old.deliveries.length, old.resets], [0, 1], 'older than any row kept');
   });
 });
 
@@ -344,6 +375,7 @@ test('a change waits for every healthy replica to replay it, and past the wait i
     head: async () => ({ id: '0' }),
     read: async (from) => (rows > Number(from.id) ? [{ change: { ...change, id: String(rows) }, position: { id: String(rows) } }] : []),
     locate: async (cursor) => ({ id: cursor }),
+    since: async () => undefined,
     prune: async () => 0,
   };
   const hub = new LiveHub(adapter, store, { pollMs: 20, replicaWaitMs: 300 });
@@ -399,6 +431,7 @@ test('with no replica named, a change is told without asking the primary for its
     head: async () => ({ id: '0' }),
     read: async (from) => (rows > Number(from.id) ? [{ change: { ...change, id: String(rows) }, position: { id: String(rows) } }] : []),
     locate: async (cursor) => ({ id: cursor }),
+    since: async () => undefined,
     prune: async () => 0,
   };
   const hub = new LiveHub(adapter, store, { pollMs: 20 });
@@ -483,6 +516,7 @@ test('a store that throws on every read, poll and prune ends its subscribers and
     head: async () => ({ id: '0' }),
     read: broken,
     locate: broken,
+    since: async () => undefined,
     prune: broken,
     moved: broken,
   };
@@ -521,6 +555,7 @@ test('the last subscriber leaving mid-pass while another joins ends neither the 
       void (from as { xact?: string }).xact;
       return [];
     },
+    since: async () => undefined,
     locate: async (cursor) => {
       await gate;
       return { id: cursor };
@@ -576,6 +611,7 @@ test('a subscriber that leaves before its pass, as the last one, is not kept unt
     head: async () => ({ id: '0' }),
     read: async () => [],
     locate: async (cursor) => ({ id: cursor }),
+    since: async () => undefined,
     prune: async () => 0,
   };
   const hub = new LiveHub({} as Adapter, store, { pollMs: 10_000 });
@@ -599,6 +635,7 @@ test('a subscriber that leaves before its pass settles its attach, whether it wa
     head: async () => ({ id: '0' }),
     read: async () => [],
     locate: async (cursor) => ({ id: cursor }),
+    since: async () => undefined,
     prune: async () => 0,
   };
   const hub = new LiveHub({} as Adapter, store, { pollMs: 10_000 });
@@ -642,6 +679,7 @@ test("a pass a request woke is the process's work, not that request's", async ()
     head: async () => ({ id: '0' }),
     read: () => timedSum('hub-read', async () => ((read += 1), [])),
     locate: async (cursor) => ({ id: cursor }),
+    since: async () => undefined,
     prune: async () => 0,
   };
   const hub = new LiveHub({} as Adapter, store, { pollMs: 10_000 });

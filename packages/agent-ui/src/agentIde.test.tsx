@@ -2,6 +2,7 @@
  * Component tests for `@mistriwork/agent-ui`: `<AgentThread>`, `<AgentComposer>`, and `<DiffView>`.
  */
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { Activity, useState } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { AgentComposer, AgentThread, DiffView, parseUnifiedDiff } from './index.js';
 
@@ -355,4 +356,23 @@ test('a saved thread anchor restores the message and reports the visible offset'
   } finally {
     bounds.mockRestore();
   }
+});
+
+test('a message accepted while the composer is hidden is gone from the box when it is shown again', async () => {
+  let accept!: (accepted: boolean) => void;
+  const Chat = () => {
+    const [text, setText] = useState('Ship it');
+    return <AgentComposer value={text} onValueChange={setText} onIntent={() => new Promise<boolean>((done) => (accept = done))} />;
+  };
+  const at = (mode: 'visible' | 'hidden') => (
+    <Activity mode={mode}>
+      <Chat />
+    </Activity>
+  );
+  const view = render(at('visible'));
+  fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+  view.rerender(at('hidden'));
+  await act(async () => accept(true));
+  await act(async () => view.rerender(at('visible')));
+  expect(screen.getByRole('textbox').textContent).not.toContain('Ship it');
 });

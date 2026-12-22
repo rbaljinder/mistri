@@ -200,6 +200,10 @@
       "mistri-built": "./dist/charts/core.js",
       "default": "./src/charts/core.ts"
     },
+    "./shown.js": {
+      "mistri-built": "./dist/shown.js",
+      "default": "./src/shown.ts"
+    },
     "./NavigationGroup.js": {
       "mistri-built": "./dist/NavigationGroup.js",
       "default": "./src/NavigationGroup.tsx"

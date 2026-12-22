@@ -210,6 +210,8 @@ export function useBulkSelection({
      this points at it only when the close produces one; a Cancel with nothing
      sent leaves it empty, and focus goes back to the toolbar button. */
   const returnFocus = useRef<HTMLElement | null>(null);
+  /* Whether the list is there to run for: left or hidden, a run stops at the record it was on. What the run came to
+     is still kept, since a hidden list is shown again with its toolbar, and it must say what was written. */
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -307,7 +309,8 @@ export function useBulkSelection({
     const targets = keyed.filter((record) => selection.includes(record.id));
     if (!targets.length) return;
     const epoch = sessionIdentity().epoch;
-    const current = () => alive.current && sessionIdentity().epoch === epoch && (state.activeConnection ?? null) === connection;
+    const owned = () => sessionIdentity().epoch === epoch && (state.activeConnection ?? null) === connection;
+    const current = () => alive.current && owned();
     setReported(null);
     setRunning({ label: action.label, done: 0, total: targets.length });
     const matching = await matchingKeys(
@@ -317,7 +320,7 @@ export function useBulkSelection({
       connection,
     );
     if (!current()) {
-      if (alive.current) setRunning(null);
+      setRunning(null);
       return;
     }
     const applicable = targets.filter((record) => matching.has(record.id));
@@ -332,9 +335,9 @@ export function useBulkSelection({
     // Nothing to write needs no permission; the report says why.
     if (action.confirm && applicable.length) {
       const yes = await new Promise<boolean>((answer) => setAsking({ action, count: applicable.length, skipped: skipped.size, answer }));
-      if (alive.current) setAsking(null);
+      setAsking(null);
       if (!yes || !current()) {
-        if (alive.current) setRunning(null);
+        setRunning(null);
         return;
       }
     }
@@ -347,10 +350,9 @@ export function useBulkSelection({
       }),
       current,
       (done, total) => {
-        if (alive.current) setRunning({ label: action.label, done, total });
+        setRunning({ label: action.label, done, total });
       },
     );
-    if (!alive.current) return;
     setRunning(null);
     const written = new Map(applied.outcomes.map((outcome) => [bulkKey(table, outcome.key), outcome]));
     const result = tally(
@@ -358,7 +360,8 @@ export function useBulkSelection({
       applied.stopped,
     );
     setReported({ label: action.label, result });
-    if (result.counts.applied && current()) {
+    // Written, whether or not the list is still there: what it read is old.
+    if (result.counts.applied && owned()) {
       void shell().undo.refresh();
       void client.invalidateQueries({ queryKey: ['run', connection] });
       void client.invalidateQueries({ queryKey: ['count', connection] });
@@ -389,11 +392,12 @@ export function useBulkSelection({
     const targets = chosen ?? keyed.filter((record) => selection.includes(record.id));
     if (!targets.length) return;
     const epoch = sessionIdentity().epoch;
-    const current = () => alive.current && sessionIdentity().epoch === epoch && (state.activeConnection ?? null) === connection;
+    const owned = () => sessionIdentity().epoch === epoch && (state.activeConnection ?? null) === connection;
+    const current = () => alive.current && owned();
     setReported(null);
     if (action.confirm && input === undefined) {
       const yes = await new Promise<boolean>((answer) => setAsking({ action, count: targets.length, skipped: 0, answer }));
-      if (alive.current) setAsking(null);
+      setAsking(null);
       if (!yes || !current()) return;
     }
     setRunning({ label: action.label, done: 0, total: targets.length });
@@ -409,13 +413,13 @@ export function useBulkSelection({
       }
       const answer = await runOne(action, record.key, input);
       outcomes.push({ key: record.key, label: record.label, kind: answer.kind, message: answer.message });
-      if (alive.current) setRunning({ label: action.label, done: at + 1, total: targets.length });
+      setRunning({ label: action.label, done: at + 1, total: targets.length });
     }
-    if (!alive.current) return;
     setRunning(null);
     const result = tally(outcomes, stopped);
     setReported({ label: action.label, result });
-    if (result.counts.applied && current()) {
+    // Written, whether or not the list is still there: what it read is old.
+    if (result.counts.applied && owned()) {
       void client.invalidateQueries({ queryKey: ['run', connection] });
       void client.invalidateQueries({ queryKey: ['count', connection] });
       void client.invalidateQueries({ queryKey: ['when', table.id] });

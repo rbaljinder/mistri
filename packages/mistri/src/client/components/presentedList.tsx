@@ -14,7 +14,7 @@ import type { ReactNode } from 'react';
 import { primaryKey } from '@mistriwork/engine/shared/schema.js';
 import type { AppSplitListDetail } from '@mistriwork/engine/shared/listPresentations.js';
 import { explicitLimit } from '@mistriwork/kit/client/clauses.js';
-import { Checklist, canShowChecklist } from './Checklist.js';
+import { canShowChecklist } from './checklistFit.js';
 import { QueueList, canShowQueue } from './QueueList.js';
 import { canShowBoard, canShowCalendar, canShowGantt, canShowTree } from '@mistriwork/kit/client/components/presentationFit.js';
 import { onDemand } from '@mistriwork/kit/client/components/onDemand.js';
@@ -22,9 +22,10 @@ import { canShowCards } from '@mistriwork/kit/client/components/cardsModel.js';
 import { useBulkSelection } from '@mistriwork/kit/client/components/useBulkSelection.js';
 import type { PresentArgs, PresentedList } from '@mistriwork/kit/client/components/TableView.js';
 
-/* A board (its drag and its lanes) and a calendar are chunks of their own,
+/* A board (its drag and its lanes), a calendar and a checklist are chunks of their own,
    loaded when a list is first drawn as one. */
 const BoardList = onDemand(() => import('./BoardList.js'), 'BoardList');
+const Checklist = onDemand(() => import('./Checklist.js'), 'Checklist');
 const CardsList = onDemand(() => import('@mistriwork/kit/client/components/CardsList.js'), 'CardsList');
 const CalendarList = onDemand(() => import('./CalendarList.js'), 'CalendarList');
 const TreeList = onDemand(() => import('./TreeList.js'), 'TreeList');

@@ -175,7 +175,9 @@ npx @mistriwork/mistri shard move \
 1. **Pre-flight & CAS fence:** Verifies source and target shards differ and target is `active`. Directory placement transitions check the expected placement `version` (compare-and-swap) so concurrent moves never race.
 2. **Fenced or online backfill (`--mode fenced|online`):** Copies tenant rows in FK-topological order in batches (`--batch-size`, default `500`, max `5000`). In `--mode online`, initial backfill runs while the tenant remains writable, followed by a brief cutover fence and delta catch-up.
 3. **Deterministic checksum verification (`--verify-checksums`):** Compares exact per-table row counts and canonical SHA-256 digests between source and target before flipping traffic.
-4. **Atomic cutover, rollback & retirement (`--retire-source`):** Flips routing and directory lookups atomically to the target shard; if any check fails, Mistri cleans up target rows in reverse FK order and restores the source placement cleanly.
+4. **Atomic cutover, rollback & retirement (`--retire-source`):** Flips routing and directory lookups atomically to the target shard; if any check fails before the flip, Mistri cleans up target rows in reverse FK order and restores the source placement cleanly. After the flip the move stands: if retiring the source or releasing the fence then fails, the command says so and exits 1, and the tenant stays on the target.
+
+For an App that [queues writes offline](/docs/pwa/), the move also takes the tenant's receipts of new records, so a record saved before the move and sent again after it is still saved once. The target shard needs the `insert-receipts` store: a tenant that has receipts is refused before anything is copied until `mistri migrate stores up --db <shard-url>` has been run there.
 
 ## Verified tenant export, restore & guarded erasure
 
@@ -217,7 +219,8 @@ npx @mistriwork/mistri tenant erase acme \
 ```
 
 - **Zero cross-tenant leakage:** `tenant export` exports only tenant-owned tables scoped to `<tenant>`; platform-owned and global tables are never included.
-- **Guarded erasure:** `tenant erase` refuses to run unless `--confirm <tenant>` matches and the tenant is already suspended/archived (unless `--force` is passed), deletes rows in reverse FK order, and emits a deterministic SHA-256 erasure receipt (optionally HMAC-signed via `--sign-key-env`).
+- **Nothing saved twice after a restore:** for an App that [queues writes offline](/docs/pwa/), the archive also carries the tenant's receipts of new records (as `__mistri_insert_receipts`: the account that sent each, a hash of the request, and the record's key), so a record saved before the export and sent again after `tenant import` is still saved once. The target needs the `insert-receipts` store: an archive with receipts from the last thirty days is refused, with nothing written, until `mistri migrate stores up` has been run there. An export of only some tables carries none.
+- **Guarded erasure:** `tenant erase` refuses to run unless `--confirm <tenant>` matches and the tenant is already suspended/archived (unless `--force` is passed), deletes rows in reverse FK order and the receipts of its new records with them (every App's in that database), and emits a deterministic SHA-256 erasure receipt (optionally HMAC-signed via `--sign-key-env`).
 - **Key rotation support:** Pass `--previous-sign-key-env` to `tenant verify-archive` when verifying historical archives signed before a key rotation, or `--against <restored.json>` to compare pre- and post-restore archives ignoring timestamps.
 - **Safe sandboxes:** Clone a tenant into an isolated sandbox with `mistri tenant clone <source> <sandbox> --app . --policy policy.ts`, test schema or time-dependent flows with `mistri tenant clock`, and preview promotion diffs via `mistri tenant import <sandbox>`.
 

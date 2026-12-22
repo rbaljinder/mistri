@@ -6,7 +6,13 @@ import { yCursorPlugin } from '@tiptap/y-tiptap';
 import type * as Y from 'yjs';
 import type { Awareness } from 'y-protocols/awareness';
 import { RichTextEditor } from './RichTextEditor.js';
-import { openDraft, type CollaborativeRichTextProps, type DraftSessionHandle, type DraftState } from './richTextSession.js';
+import {
+  openDraft,
+  type CollaborativeRichTextProps,
+  type DraftSessionHandle,
+  type DraftState,
+  type DraftUnsent,
+} from './richTextSession.js';
 import { say } from '../copy/forms/components/CollaborativeRichText.js';
 import './CollaborativeRichText.css';
 
@@ -51,13 +57,15 @@ function buildExtensions(doc: Y.Doc, awareness: Awareness, field: string) {
   ];
 }
 
-function connect(props: CollaborativeRichTextProps, changed: (state: DraftState) => void) {
+function connect(
+  props: CollaborativeRichTextProps,
+  changed: (state: DraftState) => void,
+  readOnly: () => boolean,
+  resume: DraftUnsent | undefined,
+) {
   const field = props.field ?? 'body';
-  const session = openDraft(props.endpoint ?? '', props.exchange, changed, {
-    field,
-    readOnly: props.readOnly,
-  });
-  return { extensions: buildExtensions(session.doc, session.awareness, field), close: session.close };
+  const session = openDraft(props.endpoint ?? '', props.exchange, changed, { field, readOnly, resume });
+  return { extensions: buildExtensions(session.doc, session.awareness, field), unsent: session.unsent, close: session.close };
 }
 
 function DraftView(props: {
@@ -148,12 +156,17 @@ function Draft(props: CollaborativeRichTextProps) {
   const latest = useRef(props);
   latest.current = props;
   const [session, setSession] = useState<ReturnType<typeof connect>>();
-  const [state, setState] = useState<DraftState>({ status: 'connecting', peers: [], readOnly: props.readOnly });
+  const [state, setState] = useState<DraftState>({ status: 'connecting', peers: [] });
+  const unsent = useRef<DraftUnsent | undefined>(undefined);
   useEffect(() => {
     // Keep the transport paired with its endpoint for the whole session, including leave.
-    const next = connect(props, setState);
+    const next = connect(props, setState, () => latest.current.readOnly === true, unsent.current);
     setSession(next);
-    return next.close;
+    return () => {
+      // A page its `<Activity>` hides comes back to a new session, which sends what this one had not.
+      unsent.current = next.unsent();
+      next.close();
+    };
   }, []);
   useEffect(() => {
     latest.current.onStatusChange?.(state.status);

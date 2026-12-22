@@ -72,6 +72,10 @@ export function normalizePwaConfig(pwa: boolean | PwaConfig | undefined): Normal
   };
 }
 
+/** Whether the App's pages keep writes on the device while it is offline, and send them again. */
+export const queuesOffline = (app: { readonly ui?: { readonly pwa?: boolean | PwaConfig } }): boolean =>
+  normalizePwaConfig(app.ui?.pwa).offline.queue;
+
 export interface OfflineMutationInput {
   readonly url: string;
   readonly method?: string;
@@ -133,6 +137,8 @@ export interface OfflineQueueStorage {
   read(storageKey: string): Promise<OfflineQueueSnapshot | undefined> | OfflineQueueSnapshot | undefined;
   write(storageKey: string, snapshot: OfflineQueueSnapshot): Promise<void> | void;
   remove(storageKey: string): Promise<void> | void;
+  /** Read and written in one step, null to remove. Without it another tab's change may fall between the two. */
+  update?(storageKey: string, change: (snapshot: OfflineQueueSnapshot | undefined) => OfflineQueueSnapshot | null): Promise<void> | void;
 }
 
 export interface OfflineMutationQueueOptions {
@@ -232,6 +238,21 @@ function createIndexedDbOfflineStorage(dbName = 'mistri-pwa-offline'): OfflineQu
       await new Promise<void>((resolve, reject) => {
         const tx = db.transaction(storeName, 'readwrite');
         tx.objectStore(storeName).put(cloneSnapshot(snapshot), storageKey);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    },
+    async update(storageKey, change) {
+      const db = await openDb();
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(storeName, 'readwrite');
+        const store = tx.objectStore(storeName);
+        const req = store.get(storageKey);
+        req.onsuccess = () => {
+          const next = change(req.result as OfflineQueueSnapshot | undefined);
+          if (next) store.put(cloneSnapshot(next), storageKey);
+          else store.delete(storageKey);
+        };
         tx.oncomplete = () => resolve();
         tx.onerror = () => reject(tx.error);
       });
@@ -344,12 +365,29 @@ export function createOfflineMutationQueue(options: OfflineMutationQueueOptions)
     };
   };
 
-  const save = async (snapshot: OfflineQueueSnapshot, key = ownKey): Promise<void> => {
-    if (snapshot.pending.length === 0 && snapshot.conflicts.length === 0) {
-      await storage.remove(key);
-      return;
+  /* Made to the queue as it is stored now, never to a copy read earlier: another tab keeps the same one (appPwa.ts). */
+  const change = async <T>(fn: (snapshot: OfflineQueueSnapshot) => T): Promise<T> => {
+    let answer!: T;
+    const apply = (raw: OfflineQueueSnapshot | null | undefined): OfflineQueueSnapshot | null => {
+      const snapshot = { pending: [...(raw?.pending ?? [])], conflicts: [...(raw?.conflicts ?? [])] };
+      answer = fn(snapshot);
+      return snapshot.pending.length === 0 && snapshot.conflicts.length === 0 ? null : snapshot;
+    };
+    if (storage.update) await storage.update(ownKey, apply);
+    else {
+      const next = apply(await storage.read(ownKey));
+      await (next ? storage.write(ownKey, next) : storage.remove(ownKey));
     }
-    await storage.write(key, snapshot);
+    return answer;
+  };
+  const take = <T extends { readonly id: string }>(list: T[], id: string): T | undefined => {
+    const index = list.findIndex((entry) => entry.id === id);
+    return index < 0 ? undefined : list.splice(index, 1)[0];
+  };
+  /* One tab sends at a time; the one that waited finds what the other left. */
+  const alone = <T>(fn: () => Promise<T>): Promise<T> => {
+    const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
+    return locks ? (locks.request(`${ownKey}:flush`, fn) as Promise<T>) : fn();
   };
 
   return {
@@ -376,42 +414,47 @@ export function createOfflineMutationQueue(options: OfflineMutationQueueOptions)
           createdAt: now(),
           attempts: 0,
         };
-        const snapshot = await load();
-        snapshot.pending.push(item);
-        await save(snapshot);
+        await change((snapshot) => snapshot.pending.push(item));
         return item;
       });
     },
 
     flush(fetcher: OfflineMutationFetcher): Promise<OfflineFlushResult> {
-      return serialize(async () => {
-        const snapshot = await load();
-        const succeeded: OfflineMutationItem[] = [];
-        const quarantined: OfflineMutationConflict[] = [];
-        let paused = false;
+      return serialize(() =>
+        alone(async () => {
+          const succeeded: OfflineMutationItem[] = [];
+          const quarantined: OfflineMutationConflict[] = [];
+          const ended = async (paused: boolean): Promise<OfflineFlushResult> => ({
+            succeeded,
+            conflicts: quarantined,
+            remaining: (await load()).pending,
+            paused,
+          });
+          const pause = async (attempted: OfflineMutationItem): Promise<OfflineFlushResult> => {
+            await change((snapshot) => {
+              const at = snapshot.pending.findIndex((item) => item.id === attempted.id);
+              if (at >= 0) snapshot.pending[at] = attempted;
+            });
+            return ended(true);
+          };
 
-        while (snapshot.pending.length > 0) {
-          const current = snapshot.pending[0]!;
-          const attempted: OfflineMutationItem = { ...current, attempts: current.attempts + 1 };
-          let response: OfflineMutationResponse;
-          try {
-            response = await fetcher(attempted.url, buildRequestInit(attempted));
-          } catch {
-            snapshot.pending[0] = attempted;
-            await save(snapshot);
-            paused = true;
-            break;
-          }
+          for (;;) {
+            const current = (await load()).pending[0];
+            if (!current) return ended(false);
+            const attempted: OfflineMutationItem = { ...current, attempts: current.attempts + 1 };
+            let response: OfflineMutationResponse;
+            try {
+              response = await fetcher(attempted.url, buildRequestInit(attempted));
+            } catch {
+              return pause(attempted);
+            }
 
-          if (response.status >= 200 && response.status < 300) {
-            snapshot.pending.shift();
-            succeeded.push(attempted);
-            await save(snapshot);
-            continue;
-          }
-
-          if (isQuarantineStatus(response.status)) {
-            snapshot.pending.shift();
+            if (response.status >= 200 && response.status < 300) {
+              succeeded.push(attempted);
+              await change((snapshot) => take(snapshot.pending, attempted.id));
+              continue;
+            }
+            if (!isQuarantineStatus(response.status)) return pause(attempted);
             const detail = await extractConflictDetail(response);
             const conflict: OfflineMutationConflict = {
               id: attempted.id,
@@ -420,26 +463,15 @@ export function createOfflineMutationQueue(options: OfflineMutationQueueOptions)
               ...(detail ? { detail } : {}),
               quarantinedAt: now(),
             };
-            snapshot.conflicts.push(conflict);
             quarantined.push(conflict);
-            await save(snapshot);
+            // One whose queue was purged while it was out is not brought back.
+            await change((snapshot) => {
+              if (take(snapshot.pending, attempted.id)) snapshot.conflicts.push(conflict);
+            });
             await options.onConflict?.(attempted, response);
-            continue;
           }
-
-          snapshot.pending[0] = attempted;
-          await save(snapshot);
-          paused = true;
-          break;
-        }
-
-        return {
-          succeeded,
-          conflicts: quarantined,
-          remaining: [...snapshot.pending],
-          paused,
-        };
-      });
+        }),
+      );
     },
 
     purge(targetScopeKey?: string): Promise<void> {
@@ -459,15 +491,11 @@ export function createOfflineMutationQueue(options: OfflineMutationQueueOptions)
 
     resolveConflict(id: string, action: 'discard' | 'retry'): Promise<boolean> {
       return serialize(async () => {
-        const snapshot = await load();
-        const index = snapshot.conflicts.findIndex((entry) => entry.id === id);
-        if (index === -1) return false;
-        const [conflict] = snapshot.conflicts.splice(index, 1);
-        if (action === 'retry' && conflict) {
-          snapshot.pending.push(conflict.item);
-        }
-        await save(snapshot);
-        return true;
+        return change((snapshot) => {
+          const conflict = take(snapshot.conflicts, id);
+          if (action === 'retry' && conflict) snapshot.pending.push(conflict.item);
+          return conflict !== undefined;
+        });
       });
     },
   };

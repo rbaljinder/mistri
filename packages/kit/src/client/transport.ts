@@ -86,7 +86,12 @@ function notifyOfflineQueueChanged(): void {
   }
 }
 
-function commandRequestKey(pathname: string, parsedBody: unknown): string | undefined {
+/* The name a request goes by however often it is sent. A new record's is made here, once per save: its body says nothing
+   that tells one sent again from another like it. */
+function requestKeyOf(pathname: string, parsedBody: unknown): string | undefined {
+  // randomUUID is for secure origins only; an App may be opened on a plain http address.
+  if (pathname === '/api/insert')
+    return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
   const command = parsedBody as { idempotencyKey?: unknown; request?: { idempotencyKey?: unknown }; id?: unknown } | null;
   const key =
     pathname === '/api/commands/execute'
@@ -156,7 +161,7 @@ export async function fetchServer(path: string, init?: RequestInit): Promise<Res
   if (!hasScope || !isQueueableOfflineWrite(pathname, method, parsedBody)) {
     return fetch(target, init);
   }
-  const key = commandRequestKey(pathname, parsedBody);
+  const key = requestKeyOf(pathname, parsedBody);
   if (isBrowserOffline()) {
     try {
       return await enqueueOfflineWrite(queue, method, target, pathname, parsedBody, init?.body, init?.headers, key);
@@ -164,8 +169,8 @@ export async function fetchServer(path: string, init?: RequestInit): Promise<Res
       /* Fall through to fetch so the caller receives the ordinary network error. */
     }
   }
-  // The UI command endpoint only guarantees a receipt when asked on the
-  // first attempt. A lost reply can enqueue an already committed command.
+  // A receipt is only kept when asked for on the first attempt. A lost
+  // reply can enqueue a command or a new record that has been committed.
   if (key) headers.set('idempotency-key', key);
   try {
     return await fetch(target, key ? { ...init, headers } : init);

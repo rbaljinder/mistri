@@ -170,6 +170,34 @@ describe('a signature input', () => {
     await waitFor(() => expect(getByRole('img', { name: 'Signature: the kept signature' })).toHaveAttribute('src', 'blob:signature.png'));
     expect(getByRole('button', { name: 'Sign again' })).toBeEnabled();
   });
+
+  test('takes nothing more while the drawing is being kept, so nothing written then is lost with it', async () => {
+    HTMLCanvasElement.prototype.toBlob = function (done: BlobCallback) {
+      done(new Blob([new Uint8Array([137, 80, 78, 71])], { type: 'image/png' }));
+    };
+    const { getByRole, getByPlaceholderText } = render(
+      <HeldSignatureInput
+        id="signed"
+        invalid={false}
+        disabled={false}
+        label="Signature"
+        name="signature"
+        target={{ form: 'repair' }}
+        value={undefined}
+        onChange={() => {}}
+      />,
+    );
+    fireEvent.click(getByRole('button', { name: 'Type instead' }));
+    fireEvent.change(getByPlaceholderText('Type your full name'), { target: { value: 'Ana Ruiz' } });
+    fireEvent.click(getByRole('button', { name: 'Use this signature' }));
+    const xhr = await sent(1);
+    expect(getByPlaceholderText('Type your full name')).toBeDisabled();
+    expect(getByRole('button', { name: 'Draw instead' })).toBeDisabled();
+    // Refused, it is the person's to change again.
+    xhr.answer(500, { error: 'No.' });
+    await waitFor(() => expect(getByPlaceholderText('Type your full name')).toBeEnabled());
+    expect(getByPlaceholderText('Type your full name')).toHaveValue('Ana Ruiz');
+  });
 });
 
 describe('direct-to-bucket presigned PUT upload', () => {

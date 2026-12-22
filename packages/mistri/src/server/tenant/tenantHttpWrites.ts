@@ -12,7 +12,8 @@ import { serverRequest } from '@mistriwork/engine/server/serverRequests.js';
 import { findTable, isFlagColumn } from '@mistriwork/engine/shared/schema.js';
 import type { AppDef } from '../../shared/app.js';
 import { appSurfaceForRealm } from '../../shared/appTenancy.js';
-import type { TenantContextAssertion, TenantContextReply } from '../../shared/tenantContext.js';
+import { PLATFORM_TENANT_ID, type TenantContextAssertion, type TenantContextReply } from '../../shared/tenantContext.js';
+import { insertOnce, visibleKey } from '../../adapters/receipts/insertReceipt.js';
 import { CHOICE_HEADER } from '../app/appChoices.js';
 import type { compileAppStamps } from '../app/appStamps.js';
 import { pickedLocale, signedInLocales } from '../app/readerLocale.js';
@@ -331,8 +332,27 @@ export async function handleTenantWriteRoute({
   if (path === '/api/insert' || path === FILE_UPLOAD_PATH) {
     const insert = (): Promise<{ value: { result: InsertResult; undoId?: string }; context: TenantContextReply }> =>
       attributed(() => (platform ? contexts.insertPlatform(req, expected, inserted) : contexts.insert(req, selectors, expected, inserted)));
-    const result = placed ? await writePlaced(placed, insert) : await insert();
+    const once = placed
+      ? { saved: await writePlaced(placed, insert) }
+      : await insertOnce(
+          {
+            key: req.headers['idempotency-key'],
+            app: app.id,
+            tenant: platform ? PLATFORM_TENANT_ID : (selectors[0] ?? ''),
+            person: session?.identity.id ?? session?.identity.who ?? '',
+            request: [input.table, input.values, input.lines],
+          },
+          insert,
+        );
     onCompletedWrite();
+    if ('repeated' in once) {
+      // Said under the lease in hand, by its own catalog: the receipt names the stored key, its tenant's column too.
+      const told = await writeContext((context) =>
+        visibleKey(once.repeated, findTable(tenantServedSchema(context, app, appNow()), String(input.table))?.columns),
+      );
+      return sendResource(req, res, '/api/insert', { key: told.value, applied: {} }, told.context);
+    }
+    const result = once.saved;
     return sendResource(
       req,
       res,

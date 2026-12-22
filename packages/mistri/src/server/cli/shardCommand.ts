@@ -540,6 +540,9 @@ function formatMoveResult(result: TenantShardMigrationResult): string {
       lines.push(`  ${t.table} (${t.tenantColumn}): ${detail}`);
     }
   }
+  if (result.insertReceipts) {
+    lines.push(`  ${result.insertReceipts} receipt${result.insertReceipts === 1 ? '' : 's'} of a new record sent offline: copied`);
+  }
   if (!result.dryRun && result.cutover) {
     lines.push(`  directory cutover: ${result.tenantId} -> ${result.targetShard} (verified=${result.verified})`);
   }
