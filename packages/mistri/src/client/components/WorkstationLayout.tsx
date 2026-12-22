@@ -13,6 +13,8 @@ import type { AppWorkstationContextTab, AppWorkstationOptions } from '@mistriwor
 import { shellRoot } from '@mistriwork/kit/client/shellHost.js';
 import { AiBadge } from '@mistriwork/ui/AiBadge.js';
 import { Button } from '@mistriwork/ui/Button.js';
+/* What dresses this chart and the watchlist's sparkline. Without it the axis is black on a dark page. */
+import './sdk/sheetCharts.js';
 import { AreaChart } from '@mistriwork/ui/charts.js';
 import { Icon } from '@mistriwork/ui/Icon.js';
 import { assistantDoorOpen, openAssistantDoor, subscribeAssistantDoor } from './assistantDoor.js';

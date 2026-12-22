@@ -408,6 +408,16 @@
     background: var(--surface);
   }
 
+  /* Said by its ink alone: the charts' sheet dresses a badge, and this one stands in a card already marked as the
+     assistant's. */
+  .ws-ai-card .nx-ai-badge {
+    height: auto;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ai);
+  }
+
   .ws-host .pane-context .page-field > dt {
     font-size: var(--label-size);
     font-weight: 600;
