@@ -277,12 +277,17 @@ export async function buildApp(
       const existing = JSON.parse(await readFile(join(out, BUILD_MANIFEST), 'utf8')) as BuildManifest;
       const inputId = await buildInputId(request);
       if (existing.id === inputId && existing.mistri === runtimeVersion()) {
-        let intact = true;
-        for (const [relFile, expectedHash] of Object.entries(existing.sha256 ?? {})) {
-          const full = join(out, relFile);
-          if (!existsSync(full) || sha256(await readFile(full)) !== expectedHash) {
-            intact = false;
-            break;
+        const expectedEntries = new Set<string>([BUILD_MANIFEST, ...Object.keys(existing.sha256 ?? {})]);
+        const expectedTopLevel = new Set<string>([...expectedEntries].map((rel) => rel.split('/')[0]!));
+        const actualTopLevel = await readdir(out);
+        let intact = actualTopLevel.every((name) => expectedTopLevel.has(name));
+        if (intact) {
+          for (const [relFile, expectedHash] of Object.entries(existing.sha256 ?? {})) {
+            const full = join(out, relFile);
+            if (!existsSync(full) || sha256(await readFile(full)) !== expectedHash) {
+              intact = false;
+              break;
+            }
           }
         }
         if (intact) {

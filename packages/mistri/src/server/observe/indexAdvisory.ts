@@ -89,7 +89,7 @@ const SOFT_DELETE_NULL_RE =
 /** Analyze a slow `SELECT` query and return a structured dialect-aware index advisory, or `undefined` when not applicable. */
 export function analyzeSlowSqlForIndex(
   sql: string,
-  options: Readonly<{ dialect?: AdvisoryDialect }> = {},
+  options: Readonly<{ dialect?: AdvisoryDialect; includeSortDirection?: boolean }> = {},
 ): SlowSqlIndexAdvisory | undefined {
   const dialect: AdvisoryDialect = options.dialect ?? 'postgres';
   const trimmed = sql.trim();
@@ -180,10 +180,11 @@ export function analyzeSlowSqlForIndex(
   }
 
   if (orderIdx >= 0) {
+    const includeSortDirection = options?.includeSortDirection ?? options?.dialect !== undefined;
     const orderEnd = limitIdx > orderIdx ? limitIdx : trimmed.length;
     const orderClause = trimmed.slice(orderIdx + 8, orderEnd);
     for (const part of orderClause.split(',')) {
-      const isDesc = /\bDESC\b/i.test(part);
+      const isDesc = includeSortDirection && /\bDESC\b/i.test(part);
       const cleaned = part.trim().replace(/\s+(?:ASC|DESC)(?:\s+NULLS\s+(?:FIRST|LAST))?$/i, '');
       const segments = cleaned.split('.');
       if (segments.length === 2 && segments[0]!.replace(/"/g, '').trim().toLowerCase() !== alias) continue;
@@ -234,6 +235,9 @@ export function analyzeSlowSqlForIndex(
 }
 
 /** Suggest a dialect-aware `CREATE INDEX` DDL hint for a slow `SELECT` statement, or `undefined` if not applicable. */
-export function suggestIndexForSlowSql(sql: string, options?: Readonly<{ dialect?: AdvisoryDialect }>): string | undefined {
+export function suggestIndexForSlowSql(
+  sql: string,
+  options?: Readonly<{ dialect?: AdvisoryDialect; includeSortDirection?: boolean }>,
+): string | undefined {
   return analyzeSlowSqlForIndex(sql, options)?.ddl;
 }

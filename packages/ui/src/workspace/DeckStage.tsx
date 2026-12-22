@@ -9,7 +9,9 @@ export interface DeckStageWords {
   readonly slideActions: string;
   readonly slideOf: (index: number, total: number) => string;
   readonly moveUp: string;
+  readonly moveUpLabel: string;
   readonly moveDown: string;
+  readonly moveDownLabel: string;
   readonly duplicate: string;
   readonly deleteSlide: string;
   readonly previous: string;
@@ -38,7 +40,9 @@ const defaultDeckStageWords: DeckStageWords = {
   slideActions: 'Slide actions',
   slideOf: (index, total) => `Slide ${index} of ${total}`,
   moveUp: 'Move up',
+  moveUpLabel: 'Move slide up',
   moveDown: 'Move down',
+  moveDownLabel: 'Move slide down',
   duplicate: 'Duplicate',
   deleteSlide: 'Delete slide',
   previous: 'Previous',
@@ -379,14 +383,19 @@ export function DeckStage<T>({
             {toolbar}
             {!presenting && !presenterMode && !readOnly && onMove && (
               <>
-                <button type="button" disabled={activeIndex <= 0} onClick={() => onMove(resolvedActiveId!, 'up')} aria-label={w.moveUp}>
+                <button
+                  type="button"
+                  disabled={activeIndex <= 0}
+                  onClick={() => onMove(resolvedActiveId!, 'up')}
+                  aria-label={w.moveUpLabel}
+                >
                   {w.moveUp}
                 </button>
                 <button
                   type="button"
                   disabled={activeIndex >= slides.length - 1}
                   onClick={() => onMove(resolvedActiveId!, 'down')}
-                  aria-label={w.moveDown}
+                  aria-label={w.moveDownLabel}
                 >
                   {w.moveDown}
                 </button>
