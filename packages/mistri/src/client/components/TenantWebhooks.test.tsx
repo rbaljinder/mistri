@@ -6,7 +6,7 @@
  * admin-only notice on 403.
  */
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 
 const { fetchServer } = vi.hoisted(() => ({ fetchServer: vi.fn() }));
@@ -252,4 +252,64 @@ test('shows admin-only notice when server returns 403', async () => {
   render(<TenantWebhooks />);
 
   expect(await screen.findByText("Only this organization's admins can manage webhooks.")).toBeInTheDocument();
+});
+
+const endpoint = (id: string): WebhookEndpointItem => ({
+  id,
+  tenantId: 'north',
+  url: `https://hooks.north.example/${id}`,
+  events: ['*'],
+  active: true,
+  secretPrefix: 'whsec_a',
+  hasPreviousSecret: false,
+  createdAt: '2026-12-11T09:00:00.000Z',
+  updatedAt: '2026-12-11T09:00:00.000Z',
+});
+const delivery = (endpointId: string): WebhookDeliveryItem => ({
+  id: `del-${endpointId}`,
+  endpointId,
+  tenantId: 'north',
+  event: `event.${endpointId}`,
+  status: 'delivered',
+  httpStatus: 200,
+  error: null,
+  attempt: 1,
+  createdAt: '2026-12-11T10:05:00.000Z',
+});
+
+test('deliveries answered late are never shown under the endpoint chosen after', async () => {
+  let late!: (response: Response) => void;
+  fetchServer.mockImplementation(async (path: string) => {
+    if (path.endsWith('/endpoints')) return jsonResponse({ endpoints: [endpoint('one'), endpoint('two')] });
+    if (path.endsWith('endpointId=one')) return new Promise<Response>((done) => (late = done));
+    return jsonResponse({ deliveries: path.endsWith('endpointId=two') ? [delivery('two')] : [delivery('one'), delivery('two')] });
+  });
+  render(<TenantWebhooks />);
+  const [one, two] = await screen.findAllByRole('button', { name: 'Deliveries' });
+  fireEvent.click(one!);
+  fireEvent.click(two!);
+  await waitFor(() => expect(screen.queryByText('event.one')).toBeNull());
+  await act(async () => late(jsonResponse({ deliveries: [delivery('one')] })));
+  expect(screen.getByText('event.two')).toBeInTheDocument();
+  expect(screen.queryByText('event.one')).toBeNull();
+});
+
+test('an endpoint removed while its deliveries are shown is not asked about again', async () => {
+  let left = [endpoint('one'), endpoint('two')];
+  fetchServer.mockImplementation(async (path: string, init?: RequestInit) => {
+    if (init?.method === 'DELETE') left = [endpoint('two')];
+    if (init?.method === 'DELETE') return jsonResponse({ removed: true });
+    if (path.endsWith('/endpoints')) return jsonResponse({ endpoints: left });
+    if (path.endsWith('endpointId=one') && left.length === 1) await new Promise((done) => setTimeout(done, 20));
+    if (path.endsWith('endpointId=one'))
+      return left.length === 2 ? jsonResponse({ deliveries: [delivery('one')] }) : jsonResponse({ error: 'No such endpoint.' }, 404);
+    return jsonResponse({ deliveries: [delivery('two')] });
+  });
+  render(<TenantWebhooks />);
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Deliveries' }))[0]!);
+  await screen.findByText('event.one');
+  fireEvent.click(screen.getAllByRole('button', { name: /remove|delete/i })[0]!);
+  expect(await screen.findByText('event.two')).toBeInTheDocument();
+  await act(async () => new Promise((done) => setTimeout(done, 40)));
+  expect(screen.queryByText('No such endpoint.')).toBeNull();
 });

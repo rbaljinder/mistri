@@ -1,3 +1,4 @@
+import { Activity } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
@@ -271,4 +272,46 @@ test('AccountProfile exposes and lazy-loads Personal API keys when personalApiTo
   await user.click(screen.getByRole('button', { name: 'Personal API keys' }));
   expect(await screen.findByRole('heading', { name: 'Personal API keys' })).toBeInTheDocument();
   expect(await screen.findByText('No personal API keys yet.')).toBeInTheDocument();
+});
+
+const hideable = (mode: 'visible' | 'hidden') => (
+  <Activity mode={mode}>
+    <AccountProfile onClose={() => {}} embedded />
+  </Activity>
+);
+
+test('a name being typed is kept when the page is hidden and shown again', async () => {
+  const { rerender } = render(hideable('visible'));
+  await vi.waitFor(() => expect(screen.getByLabelText('Name')).toHaveValue('Ada'));
+  change('Ada Love');
+  await act(async () => rerender(hideable('hidden')));
+  await act(async () => rerender(hideable('visible')));
+  expect(screen.getByLabelText('Name')).toHaveValue('Ada Love');
+});
+
+test('a save and an email change answered while the page is hidden are said when it is shown', async () => {
+  const withEmail = (name: string, saved = false) =>
+    new Response(JSON.stringify({ profile: { ...initial, name, emailChange: true }, ...(saved ? { outcome: 'applied' } : {}) }), {
+      headers: { 'x-mistri-account': 'ada', 'content-type': 'application/json' },
+    });
+  const answers: Array<(response: Response) => void> = [];
+  fetcher.mockImplementation(async (_url, init) =>
+    init?.method === 'POST' ? new Promise((done) => answers.push(done)) : withEmail('Ada'),
+  );
+  const { rerender } = render(hideable('visible'));
+  await vi.waitFor(() => expect(screen.getByLabelText('Name')).toHaveValue('Ada'));
+  change('Ada Lovelace');
+  fireEvent.click(screen.getByRole('button', { name: 'Save name' }));
+  fireEvent.change(screen.getByPlaceholderText(/new/i), { target: { value: 'ada@new.test' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send link' }));
+  await vi.waitFor(() => expect(answers).toHaveLength(2));
+  await act(async () => rerender(hideable('hidden')));
+  await act(async () => {
+    answers[0]!(withEmail('Ada Lovelace', true));
+    answers[1]!(new Response('{"status":true}', { headers: { 'x-mistri-account': 'ada', 'content-type': 'application/json' } }));
+  });
+  await act(async () => rerender(hideable('visible')));
+  expect(await screen.findByText('Name saved.')).toBeInTheDocument();
+  expect(await screen.findByText(/ada@new\.test/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Send link' })).toBeInTheDocument();
 });

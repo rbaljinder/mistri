@@ -4,8 +4,9 @@
  * connection tests, rotating SCIM tokens with one-time display banner,
  * revoking SCIM tokens, and handling 403 / error states.
  */
+import { Activity } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 
 const { fetchServer } = vi.hoisted(() => ({ fetchServer: vi.fn() }));
@@ -319,4 +320,27 @@ test('shows admin-only notice when server returns 403 and error alert with retry
   expect(await screen.findByRole('alert')).toHaveTextContent('SSO backend unavailable.');
   await user.click(screen.getByRole('button', { name: 'Retry' }));
   expect(await screen.findByText(SP.acsUrl)).toBeInTheDocument();
+});
+
+test('a provider being typed is kept when the page is hidden and shown again', async () => {
+  fetchServer.mockImplementation(async () =>
+    jsonResponse({
+      tenantId: 'north',
+      sp: SP,
+      provider: null,
+      scim: { enabled: false, endpointUrl: SCIM_ENDPOINT, hasToken: false, tokenPrefix: null, rotatedAt: null, domains: [] },
+    }),
+  );
+  const page = (mode: 'visible' | 'hidden') => (
+    <Activity mode={mode}>
+      <TenantSso />
+    </Activity>
+  );
+  const { rerender } = render(page('visible'));
+  await screen.findByText(SP.acsUrl);
+  const box = screen.getAllByRole('textbox')[0]!;
+  await userEvent.type(box, 'Northwind Okta');
+  await act(async () => rerender(page('hidden')));
+  await act(async () => rerender(page('visible')));
+  expect(screen.getAllByRole('textbox')[0]).toHaveValue('Northwind Okta');
 });

@@ -23,6 +23,7 @@ import { greetReader } from '../../shared/appGreeting.js';
 import { appSurfaceForRealm } from '../../shared/appTenancy.js';
 import { appZone } from '../../shared/appUi.js';
 import { BrandingRefused } from '../../shared/tenantBranding.js';
+import { BrandingChanged } from '../../adapters/branding/branding.js';
 import { AppAccessDenied } from '../app/appAccessDenied.js';
 import { CHOICE_HEADER } from '../app/appChoices.js';
 import { CHOOSE_PATH } from '../app/appChoosing.js';
@@ -515,7 +516,7 @@ export async function answerTenantMetadataRoute({
     try {
       const saved = await tenantBranding.save(
         tenantId,
-        { value: input.branding, logo: input.logo, darkLogo: input.darkLogo, favicon: input.favicon },
+        { value: input.branding, revision: input.revision, logo: input.logo, darkLogo: input.darkLogo, favicon: input.favicon },
         session.identity.id,
       );
       return reply(said(saved));
@@ -525,6 +526,9 @@ export async function answerTenantMetadataRoute({
           status: 422,
           body: { error: error.message, errors: error.refusals, code: 'branding_refused', outcome: 'not_applied' },
         };
+      // Somebody else saved first: the form reads theirs and lays this person's changes over it (BrandingForm.tsx).
+      if (error instanceof BrandingChanged)
+        return { status: 409, body: { error: error.message, code: 'branding_changed', outcome: 'not_applied' } };
       if (error instanceof LogoRefused)
         return {
           status: 422,

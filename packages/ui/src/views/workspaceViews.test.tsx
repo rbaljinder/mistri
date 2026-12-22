@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { CommentComposer } from './ActivityTimeline.js';
 import { CardGridView } from './CardGridView.js';
@@ -19,6 +19,17 @@ it('keeps the caret in a drawer composer until the mouse click submits', async (
   fireEvent.click(submit);
   expect(send).toHaveBeenCalledWith('Review Tuesday');
   await vi.waitFor(() => expect(box).toHaveValue(''));
+});
+
+it('keeps a comment begun while the last one is being sent', async () => {
+  let answer!: () => void;
+  const view = render(<CommentComposer onSubmit={() => new Promise<void>((done) => (answer = done))} />);
+  const box = view.getByLabelText('Write a comment');
+  fireEvent.change(box, { target: { value: 'Review Tuesday' } });
+  fireEvent.click(view.getByRole('button', { name: 'Comment' }));
+  fireEvent.change(box, { target: { value: 'And Wednesday' } });
+  await act(async () => answer());
+  expect(box).toHaveValue('And Wednesday');
 });
 
 it('lets card controls act independently of pointer and keyboard activation on the grid card', () => {

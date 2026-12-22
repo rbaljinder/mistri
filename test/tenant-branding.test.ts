@@ -10,7 +10,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { MemoryCacheStore } from '../packages/engine/src/adapters/cache/cacheStore.js';
-import type { BrandingWrite, StoredBranding, StoredBrandingLogo } from '../packages/mistri/src/adapters/branding/branding.js';
+import {
+  BrandingChanged,
+  type BrandingWrite,
+  type StoredBranding,
+  type StoredBrandingLogo,
+} from '../packages/mistri/src/adapters/branding/branding.js';
 import { parseTestApp } from './support/commandCatalog.js';
 import { resolveViews } from '../packages/mistri/src/shared/app.js';
 import type { DatabaseSchema } from '../packages/engine/src/shared/schema.js';
@@ -203,6 +208,7 @@ function memoryStore() {
       return logos.get(query.hash) ?? null;
     },
     async write(write: BrandingWrite) {
+      if (write.expected !== undefined && write.expected !== (values.get(write.tenant)?.revision ?? 0)) throw new BrandingChanged();
       writes.push(write);
       if (write.logo) logos.set(write.logo.hash, { type: write.logo.type, bytes: write.logo.bytes });
       if (write.darkLogo) logos.set(write.darkLogo.hash, { type: write.darkLogo.type, bytes: write.darkLogo.bytes });
@@ -277,6 +283,60 @@ test('every instance reads a save on its next page: the copy they share is dropp
   await assert.rejects(one.save('north', { value: {}, logo: 42 }, 'alice'), LogoRefused);
   await assert.rejects(one.save('north', { value: { accent: 'red;}' } }, 'alice'), BrandingRefused);
   assert.equal(await two.presentation('south'), undefined);
+});
+
+test('two admins who opened the same branding: the second save is refused, whatever a shared copy says, and nothing is lost', async () => {
+  const app = brandedApp();
+  const store = memoryStore();
+  const cache = new MemoryCacheStore();
+  const service = createTenantBrandingService({ app, store, cache });
+  const png = (fill: number) =>
+    Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(16, fill)]).toString('base64');
+  const opened = await service.state('north');
+  await service.save('north', { value: { name: 'Ann' }, revision: opened.revision }, 'ann');
+  await assert.rejects(service.save('north', { value: { name: 'Bob' }, revision: opened.revision }, 'bob'), BrandingChanged);
+  assert.equal((await service.state('north')).value.name, 'Ann');
+  await assert.rejects(service.save('north', { value: {}, revision: 'one' }, 'bob'), BrandingRefused);
+
+  // Another instance saved a logo and its word to drop the shared copy was lost.
+  const elsewhere = createTenantBrandingService({ app, store, cache: new MemoryCacheStore() });
+  await elsewhere.save('north', { value: { name: 'Ann' }, logo: png(5) }, 'ann');
+  const logo = store.writes.at(-1)!.logoHash;
+  assert.ok(logo);
+  const stale = await service.state('north');
+  assert.equal(stale.revision, 1);
+  await assert.rejects(service.save('north', { value: { name: 'Bob' }, revision: stale.revision }, 'bob'), BrandingChanged);
+  assert.equal((await service.state('north')).revision, 2, 'the refusal drops the old copy, so the next read is what is stored');
+
+  // A save that names no revision replaces the value, and keeps the logo that is stored rather than the copy's.
+  await elsewhere.save('north', { value: { name: 'Ann' }, logo: png(6) }, 'ann');
+  const second = store.writes.at(-1)!.logoHash;
+  await service.save('north', { value: { name: 'Bob' } }, 'bob');
+  assert.equal(store.writes.at(-1)!.logoHash, second);
+});
+
+test('a read under way when a save lands is not kept as the copy the next ones share', async () => {
+  const app = brandedApp();
+  const store = memoryStore();
+  const service = createTenantBrandingService({ app, store, cache: new MemoryCacheStore() });
+  const read = store.read.bind(store);
+  let release!: () => void;
+  const held = new Promise<void>((done) => (release = done));
+  let reached!: () => void;
+  const reading = new Promise<void>((done) => (reached = done));
+  store.read = async (query) => {
+    const row = await read(query);
+    store.read = read;
+    reached();
+    await held;
+    return row;
+  };
+  const early = service.state('north');
+  await reading;
+  await service.save('north', { value: { name: 'Ann' } }, 'ann');
+  release();
+  await early;
+  assert.equal((await service.state('north')).value.name, 'Ann');
 });
 
 test('concurrent state and presentation reads share one store lookup and memoize compiled presentations until save', async () => {

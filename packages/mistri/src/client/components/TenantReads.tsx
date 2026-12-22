@@ -5,7 +5,7 @@
  * so this only draws what it is given. A record's id is matched where it was opened and in every list that showed it,
  * because a list is how most records are seen (a field report).
  */
-import { useCallback, useEffect, useState, type FormEvent, type MouseEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import { api } from '@mistriwork/kit/client/core.js';
 import { formatDateTime } from '@mistriwork/kit/client/locale.js';
 import { navFollow } from '@mistriwork/kit/client/shellHost.js';
@@ -114,17 +114,21 @@ export function TenantReads() {
   const [page, setPage] = useState<Page | null>(null);
   const [error, setError] = useState<string | undefined>();
   const [busy, setBusy] = useState<'load' | 'older' | null>('load');
+  /* A filter can be changed while an answer is out: only the last thing asked for is drawn. */
+  const asks = useRef(0);
   const load = useCallback(async (asked: Filters) => {
+    const mine = ++asks.current;
     setBusy('load');
     try {
       const got = (await api('/api/reads', body(asked))) as Reply;
+      if (mine !== asks.current) return;
       if (got.error) return setError(got.error);
       setPage(got as unknown as Page);
       setError(undefined);
     } catch {
-      setError(say('failed'));
+      if (mine === asks.current) setError(say('failed'));
     } finally {
-      setBusy(null);
+      if (mine === asks.current) setBusy(null);
     }
   }, []);
   useEffect(() => {
@@ -132,17 +136,19 @@ export function TenantReads() {
   }, [load, filters]);
   const older = async () => {
     if (!page?.next || busy) return;
+    const mine = ++asks.current;
     setBusy('older');
     try {
       const got = (await api('/api/reads', body(filters, page.next))) as Reply;
+      if (mine !== asks.current) return;
       if (got.error) return setError(got.error);
       const more = got as unknown as Page;
       setPage({ ...more, reads: [...page.reads, ...more.reads] });
       setError(undefined);
     } catch {
-      setError(say('failed'));
+      if (mine === asks.current) setError(say('failed'));
     } finally {
-      setBusy(null);
+      if (mine === asks.current) setBusy(null);
     }
   };
   const apply = (event: FormEvent) => {

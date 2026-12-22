@@ -610,7 +610,10 @@ export function CsvImportWizard({
     setMapping(parsed.headers.length > 0 ? autoMatchColumns(parsed.headers, schemaFields) : {});
   }
 
+  /* A file is read in its own time, and another file, the sample or typing may come first: the last given stands. */
+  const sources = useRef(0);
   const applyCsvSource = useCallback((nextText: string, fileName: string | null = null) => {
+    sources.current++;
     setCsvText(nextText);
     setUploadedFileName(fileName);
     setCommittedResult(null);
@@ -631,6 +634,8 @@ export function CsvImportWizard({
   };
 
   const readImportFile = async (file: File) => {
+    const mine = ++sources.current;
+    const passed = () => mine !== sources.current;
     setXlsxError(null);
     const isXlsxType = /\.xlsx$/i.test(file.name) || file.type === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
     let isXlsx = isXlsxType;
@@ -641,6 +646,7 @@ export function CsvImportWizard({
       } catch {
         isXlsx = false;
       }
+      if (passed()) return;
     }
 
     if (isXlsx) {
@@ -651,6 +657,7 @@ export function CsvImportWizard({
         ]);
         try {
           const workbook = await parseXlsxWorkbook(bytes);
+          if (passed()) return;
           const sheets = workbook.sheets.map((sheet) => ({
             name: sheet.name,
             rowCount: sheet.rows.length,
@@ -664,11 +671,13 @@ export function CsvImportWizard({
           setSelectedSheetIndex(initialIdx);
           applyCsvSource(sheets[initialIdx]?.csv ?? '', file.name);
         } catch (err) {
+          if (passed()) return;
           setWorkbookSheets([]);
           setSelectedSheetIndex(0);
           setXlsxError(err instanceof XlsxImportError ? err.message : `Unable to read "${file.name}" as an Excel workbook.`);
         }
       } catch {
+        if (passed()) return;
         setWorkbookSheets([]);
         setSelectedSheetIndex(0);
         setXlsxError(`Unable to read "${file.name}" as an Excel workbook.`);
@@ -680,6 +689,7 @@ export function CsvImportWizard({
     setSelectedSheetIndex(0);
     const reader = new FileReader();
     reader.onload = () => {
+      if (passed()) return;
       const content = typeof reader.result === 'string' ? reader.result : '';
       applyCsvSource(content, file.name);
     };
@@ -877,6 +887,7 @@ export function CsvImportWizard({
   };
 
   const resetWizard = () => {
+    sources.current++;
     setCsvText('');
     setUploadedFileName(null);
     setWorkbookSheets([]);

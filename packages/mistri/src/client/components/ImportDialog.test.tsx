@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { bridgeShell } from '../../../../../test/shellBridge.js';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { TableMeta } from '../../../../engine/src/shared/schema.js';
@@ -363,4 +363,26 @@ test('a corrupt .xlsx file shows an error alert and never calls /api/import', as
   fireEvent.change(input, { target: { files: [corrupt] } });
   expect((await screen.findByRole('alert')).textContent).toMatch(/Invalid XLSX/i);
   expect(api).not.toHaveBeenCalled();
+});
+
+test('the file chosen last is the one imported, however long an earlier one takes to read', async () => {
+  draw(<ImportDialog table={table} def={{}} noun={noun} onClose={() => {}} />);
+  const input = document.querySelector('input[type=file]') as HTMLInputElement;
+  const slow = file('SKU,Vendor\nSLOW-1,Summit\nSLOW-2,Summit\n', 'slow.csv');
+  let read: ((text: string) => void) | undefined;
+  slow.text = () => new Promise((done) => (read = done));
+  fireEvent.change(input, { target: { files: [slow] } });
+  await vi.waitFor(() => expect(read).toBeDefined());
+  fireEvent.change(input, { target: { files: [file('SKU,Vendor\nQUICK-1,Summit\n', 'quick.csv')] } });
+  await screen.findByRole('button', { name: 'Check 1 row' });
+  api.mockResolvedValueOnce({ outcome: 'checked', rows: 1, ready: 1, refused: [] });
+  fireEvent.click(screen.getByRole('button', { name: 'Check 1 row' }));
+  await screen.findByRole('button', { name: /^Import/ });
+  // Read only now, after the other was checked: what is imported is what was checked.
+  await act(async () => read!('SKU,Vendor\nSLOW-1,Summit\nSLOW-2,Summit\n'));
+  api.mockResolvedValueOnce({ outcome: 'applied', rows: 1, ready: 1, applied: 1, refused: [] });
+  fireEvent.click(screen.getByRole('button', { name: /^Import/ }));
+  await vi.waitFor(() =>
+    expect(api).toHaveBeenLastCalledWith('/api/import', expect.objectContaining({ mode: 'commit', name: 'quick.csv' })),
+  );
 });

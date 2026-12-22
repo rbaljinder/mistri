@@ -135,7 +135,7 @@ export const TENANT_ROUTE_FIELDS: Readonly<Record<string, readonly string[]>> = 
   '/api/tokens/issue': ['label', 'roles', 'operations', 'days', 'service'],
   '/api/tokens/revoke': ['id'],
   '/api/branding': [],
-  '/api/branding/save': ['branding', 'logo', 'darkLogo', 'favicon'],
+  '/api/branding/save': ['branding', 'revision', 'logo', 'darkLogo', 'favicon'],
   '/api/integrations': [],
   '/api/integrations/save': ['integration', 'secrets'],
   '/api/integrations/check': ['integration'],

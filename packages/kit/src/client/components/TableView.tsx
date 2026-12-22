@@ -807,6 +807,7 @@ export function TableView({
         <div className="result-table" aria-busy={busy || undefined}>
           {activeGridMode === 'sheet' && table ? (
             <SheetGrid
+              key={table.id}
               table={table}
               rows={data.rows}
               columns={shownColumns}

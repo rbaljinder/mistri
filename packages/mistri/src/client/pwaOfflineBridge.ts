@@ -117,6 +117,7 @@ let lastMode: SessionIdentitySnapshot['mode'] = 'unknown';
 let lastAccountId: string | null = null;
 let lastScope: string | null = null;
 let flushingPromise: Promise<OfflineFlushResult | null> | undefined;
+let flushingScope: string | null = null;
 let refreshToken = 0;
 
 function publish(patch: Partial<OfflineSyncSnapshot>): OfflineSyncSnapshot {
@@ -202,6 +203,12 @@ export async function purgePwaOfflineData(scope?: string): Promise<void> {
     } catch {
       /* Best-effort storage purge. */
     }
+    /* A purge waits its turn behind a send still out, and someone may sign in meanwhile: the scope is theirs now, and
+       so is what there is to say. */
+    if (scope === undefined && lastScope !== null) {
+      await refreshOfflineSyncState();
+      return;
+    }
     if (scope === undefined && typeof queue.setScope === 'function') {
       try {
         queue.setScope(null);
@@ -265,7 +272,13 @@ export async function flushOfflineQueue(): Promise<OfflineFlushResult | null> {
     await refreshOfflineSyncState();
     return null;
   }
-  if (flushingPromise) return flushingPromise;
+  const scope = pwaScopeFor(sessionIdentity());
+  if (flushingPromise) {
+    if (flushingScope === scope) return flushingPromise;
+    // The send still out is another person's (or organization's): this one's writes go after it.
+    await flushingPromise;
+    return flushOfflineQueue();
+  }
   const run = (async (): Promise<OfflineFlushResult | null> => {
     publish({ enabled: true, online: hostOnline(), syncing: true });
     try {
@@ -300,6 +313,7 @@ export async function flushOfflineQueue(): Promise<OfflineFlushResult | null> {
     }
   })();
   flushingPromise = run;
+  flushingScope = scope;
   return run;
 }
 

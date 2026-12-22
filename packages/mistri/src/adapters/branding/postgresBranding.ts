@@ -20,6 +20,7 @@ import {
   BRANDING_NAMESPACE,
   BRANDING_STORE_ID,
   BRANDING_VERSION,
+  BrandingChanged,
   BrandingUnavailable,
   assertBrandingLogoQuery,
   assertBrandingQuery,
@@ -163,6 +164,9 @@ export async function writePostgresBranding(client: PgQuery, write: BrandingWrit
      RETURNING revision`,
     [BRANDING_NAMESPACE, write.app, write.tenant, KEY, payload, write.at],
   );
+  /* The next revision after the one expected, or somebody saved in between (or the row is gone): thrown inside the
+     caller's transaction, which takes the write back. Judged here, under the row's lock, so two saves cannot both pass. */
+  if (write.expected !== undefined && Number(saved.rows[0].revision) !== write.expected + 1) throw new BrandingChanged();
 
   await client.query(
     `DELETE FROM ${BLOB}

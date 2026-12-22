@@ -180,7 +180,8 @@ export function CommentComposer({
     setSubmitting(true);
     try {
       const result = await onSubmit?.(trimmed);
-      if (result !== false) setBody('');
+      // What was typed while this one was being sent is the next comment.
+      if (result !== false) setBody((now) => (now === body ? '' : now));
     } finally {
       setSubmitting(false);
     }

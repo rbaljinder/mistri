@@ -44,35 +44,35 @@ type Said = { text: string; tone: 'status' | 'alert' } | null;
 export function AccountAdministration({ onClose }: { onClose: () => void }) {
   const owner = useRef(sessionIdentity()).current;
   const identity = useSyncExternalStore(subscribeSessionIdentity, sessionIdentity);
-  const alive = useRef(true);
   const [page, setPage] = useState<AccountsPage | null>(null);
   const [search, setSearch] = useState('');
   const [offset, setOffset] = useState(0);
   const [place, setPlace] = useState<Place>({ kind: 'list' });
   const [said, setSaid] = useState<Said>(null);
   const [loading, setLoading] = useState(true);
-  const current = () => alive.current && sessionIdentity() === owner && owner.mode === 'authenticated';
+  /* The session's, not whether the dialog is on show: an answer that comes while it is hidden is still its answer. */
+  const current = () => sessionIdentity() === owner && owner.mode === 'authenticated';
+  /* Another search may be asked for while one is out: the last asked for is the one drawn. */
+  const loads = useRef(0);
   const heading = useRef<HTMLHeadingElement>(null);
 
   const load = async (text = search, from = offset) => {
+    const mine = ++loads.current;
     setLoading(true);
     try {
       const answer = await listAccounts(owner, text, from);
-      if (!current()) return;
+      if (!current() || mine !== loads.current) return;
       setPage(answer);
     } catch (error) {
-      if (!current()) return;
+      if (!current() || mine !== loads.current) return;
       setSaid({ text: error instanceof Error ? error.message : say('theAccountsCouldNotBeLoaded'), tone: 'alert' });
     } finally {
-      if (current()) setLoading(false);
+      if (current() && mine === loads.current) setLoading(false);
     }
   };
   useEffect(() => {
-    alive.current = true;
-    void load();
-    return () => {
-      alive.current = false;
-    };
+    // Shown again, the dialog keeps the page, and the account, it was left on.
+    if (!page) void load();
   }, []);
   /* A change moves between places: the new place's heading takes the focus, so a reader is where the words are. */
   useEffect(() => {
