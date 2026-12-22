@@ -36,6 +36,83 @@ export interface RangeGridSort {
   readonly direction: 'asc' | 'desc';
 }
 
+export interface RangeGridWords {
+  readonly empty: string;
+  readonly formulaBar: string;
+  readonly activeCell: string;
+  readonly filterPlaceholder: string;
+  readonly worksheets: string;
+  readonly addSheet: string;
+  readonly saving: string;
+  readonly editHint: string;
+  readonly selectHint: string;
+  readonly cancel: string;
+  readonly saveCell: string;
+  readonly undo: string;
+  readonly redo: string;
+  readonly selectRow: string;
+  readonly selectRows: string;
+  readonly deselectRow: string;
+  readonly deselectRows: string;
+  readonly openRecord: string;
+  readonly editCell: string;
+  readonly cell: string;
+  readonly cells: string;
+  readonly sum: string;
+  readonly average: string;
+  readonly noChanges: string;
+  readonly editRefused: string;
+  readonly conflict: string;
+  readonly finishEditPrompt: string;
+  readonly copied: (count: number) => string;
+  readonly updated: (count: number) => string;
+  readonly undid: (count: number) => string;
+  readonly redid: (count: number) => string;
+}
+
+const defaultRangeGridWords: RangeGridWords = {
+  empty: 'No rows to display.',
+  formulaBar: 'Formula bar',
+  activeCell: 'Active cell',
+  filterPlaceholder: 'Filter…',
+  worksheets: 'Worksheets',
+  addSheet: 'Add sheet',
+  saving: 'Saving…',
+  editHint: 'Enter to save · Escape to cancel',
+  selectHint: 'Shift + arrows to select',
+  cancel: 'Cancel',
+  saveCell: 'Save cell',
+  undo: 'Undo',
+  redo: 'Redo',
+  selectRow: 'Select row',
+  selectRows: 'Select rows',
+  deselectRow: 'Deselect row',
+  deselectRows: 'Deselect rows',
+  openRecord: 'Open record',
+  editCell: 'Edit cell',
+  cell: 'cell',
+  cells: 'cells',
+  sum: 'Sum',
+  average: 'Average',
+  noChanges: 'No changes',
+  editRefused: 'Edit refused.',
+  conflict: 'Changed by another editor. Cancel and review the new value.',
+  finishEditPrompt: 'Finish editing with Enter or cancel with Escape.',
+  copied: (n) => `Copied ${n} cells`,
+  updated: (n) => `${n} ${n === 1 ? 'cell updated' : 'cells updated'}`,
+  undid: (n) => `Undid ${n} ${n === 1 ? 'change' : 'changes'}`,
+  redid: (n) => `Redid ${n} ${n === 1 ? 'change' : 'changes'}`,
+};
+
+function isElementRtl(el: Element | null): boolean {
+  if (!el) return false;
+  const dirHost = el.closest('[dir]');
+  const dirAttr = dirHost?.getAttribute('dir')?.toLowerCase();
+  if (dirAttr === 'rtl') return true;
+  if (dirAttr === 'ltr') return false;
+  return typeof getComputedStyle === 'function' && getComputedStyle(el).direction === 'rtl';
+}
+
 export interface RangeGridProps<T> {
   label: string;
   rows: readonly T[];
@@ -79,6 +156,8 @@ export interface RangeGridProps<T> {
   onFilterChange?: (next: Record<string, string>) => void;
   /** Optional custom cell renderer when not actively editing. */
   renderCell?: (value: string | number | null, row: T, column: GridColumn<T>) => ReactNode;
+  /** Localized UI labels and status copy. */
+  words?: Partial<RangeGridWords>;
 }
 
 interface HistoryStep<T> {
@@ -123,7 +202,9 @@ export function RangeGrid<T>({
   filters,
   onFilterChange,
   renderCell,
+  words: wordOverrides,
 }: RangeGridProps<T>) {
+  const w: RangeGridWords = { ...defaultRangeGridWords, ...wordOverrides };
   const model = useMemo(() => {
     const groups = new Map<string, T[]>();
     for (const row of rows) {
@@ -228,15 +309,23 @@ export function RangeGrid<T>({
     }
     const inset = starts[frozen] ?? 0;
     if (col >= frozen) {
-      if (starts[col] < root.scrollLeft + inset) root.scrollLeft = starts[col] - inset;
-      else if (starts[col] + widths[col] > root.scrollLeft + root.clientWidth)
-        root.scrollLeft = starts[col] + widths[col] - root.clientWidth;
+      const rtl = isElementRtl(root);
+      if (rtl) {
+        const offsetFromStart = Math.abs(root.scrollLeft);
+        if (starts[col] < offsetFromStart + inset) root.scrollLeft = -(starts[col] - inset);
+        else if (starts[col] + widths[col] > offsetFromStart + root.clientWidth)
+          root.scrollLeft = -(starts[col] + widths[col] - root.clientWidth);
+      } else {
+        if (starts[col] < root.scrollLeft + inset) root.scrollLeft = starts[col] - inset;
+        else if (starts[col] + widths[col] > root.scrollLeft + root.clientWidth)
+          root.scrollLeft = starts[col] + widths[col] - root.clientWidth;
+      }
     }
     cell.focus({ preventScroll: true });
     focus.current = false;
   }, [range, firstRow, editing]);
 
-  if (!limits) return <div role="status">No rows to display.</div>;
+  if (!limits) return <div role="status">{w.empty}</div>;
 
   const setColumnWidth = (colId: string, nextWidth: number) => {
     const clamped = Math.max(MIN_COL_WIDTH, Math.min(MAX_COL_WIDTH, Math.round(nextWidth)));
@@ -259,7 +348,7 @@ export function RangeGrid<T>({
     const target = e.currentTarget;
     target.setPointerCapture?.(e.pointerId);
     const startX = e.clientX;
-    const rtl = typeof getComputedStyle === 'function' && getComputedStyle(target).direction === 'rtl';
+    const rtl = isElementRtl(target);
     const onMove = (ev: PointerEvent) => {
       const delta = rtl ? startX - ev.clientX : ev.clientX - startX;
       setColumnWidth(colId, currentWidth + delta);
@@ -316,9 +405,9 @@ export function RangeGrid<T>({
         edit(null);
         setFxDraft(null);
       }
-      say(notice ?? (changes.length ? changes.length + (changes.length === 1 ? ' cell updated' : ' cells updated') : 'No changes'));
+      say(notice ?? (changes.length ? w.updated(changes.length) : w.noChanges));
     } catch (error) {
-      say(error instanceof Error ? error.message : 'Edit refused.');
+      say(error instanceof Error ? error.message : w.editRefused);
     } finally {
       pending.current = false;
       setBusy(false);
@@ -331,7 +420,7 @@ export function RangeGrid<T>({
       const changes = prepareEdits(data, columns, target, values);
       await applyChanges(changes, true, next ?? target.focus);
     } catch (error) {
-      say(error instanceof Error ? error.message : 'Edit refused.');
+      say(error instanceof Error ? error.message : w.editRefused);
     }
   };
 
@@ -340,7 +429,7 @@ export function RangeGrid<T>({
     const step = undoStack[undoStack.length - 1];
     setUndoStack((prev) => prev.slice(0, -1));
     setRedoStack((prev) => [...prev.slice(-(MAX_HISTORY - 1)), step]);
-    await applyChanges(step.undo, false, undefined, 'Undid ' + step.undo.length + (step.undo.length === 1 ? ' change' : ' changes'));
+    await applyChanges(step.undo, false, undefined, w.undid(step.undo.length));
   };
 
   const performRedo = async () => {
@@ -348,7 +437,7 @@ export function RangeGrid<T>({
     const step = redoStack[redoStack.length - 1];
     setRedoStack((prev) => prev.slice(0, -1));
     setUndoStack((prev) => [...prev.slice(-(MAX_HISTORY - 1)), step]);
-    await applyChanges(step.redo, false, undefined, 'Redid ' + step.redo.length + (step.redo.length === 1 ? ' change' : ' changes'));
+    await applyChanges(step.redo, false, undefined, w.redid(step.redo.length));
   };
 
   const commitDragFill = (target: Coordinate) => {
@@ -387,7 +476,7 @@ export function RangeGrid<T>({
   function finish(next?: Coordinate) {
     if (!editing || busy) return;
     if (!editable || cellEditValue(currentColumn, editing.original) !== cellEditValue(currentColumn, currentRow)) {
-      say('Changed by another editor. Cancel and review the new value.');
+      say(w.conflict);
       return;
     }
     void commit([[editing.value]], single({ row, col }), next);
@@ -429,9 +518,10 @@ export function RangeGrid<T>({
       }
       return;
     }
+    const dir = isElementRtl(e.currentTarget) ? -1 : 1;
     const steps: Record<string, [number, number]> = {
-      ArrowRight: [0, 1],
-      ArrowLeft: [0, -1],
+      ArrowRight: [0, dir],
+      ArrowLeft: [0, -dir],
       ArrowUp: [-1, 0],
       ArrowDown: [1, 0],
       Home: [0, -col],
@@ -469,8 +559,8 @@ export function RangeGrid<T>({
   return (
     <div className="mw-grid-wrap">
       {formulaBarVisible && (
-        <div className="mw-grid-fx" role="region" aria-label="Formula bar">
-          <span className="mw-grid-fx-ref" aria-label="Active cell">
+        <div className="mw-grid-fx" role="region" aria-label={w.formulaBar}>
+          <span className="mw-grid-fx-ref" aria-label={w.activeCell}>
             {activeCoordLabel}
             {currentColumn ? ` · ${currentColumn.label}` : ''}
           </span>
@@ -479,7 +569,7 @@ export function RangeGrid<T>({
           </span>
           <input
             className="mw-grid-fx-input"
-            aria-label={currentColumn ? `Formula for ${activeCoordLabel} (${currentColumn.label})` : 'Formula input'}
+            aria-label={currentColumn ? `Formula for ${activeCoordLabel} (${currentColumn.label})` : w.formulaBar}
             value={fxDraft ?? (editing ? editing.value : currentEditText)}
             readOnly={!editable || busy}
             onFocus={() => setFxDraft(editing ? editing.value : currentEditText)}
@@ -520,7 +610,7 @@ export function RangeGrid<T>({
           if (!editing) {
             e.preventDefault();
             e.clipboardData.setData('text/plain', copyRange(data, columns, range));
-            say('Copied ' + limits.cells + ' cells');
+            say(w.copied(limits.cells));
           }
         }}
         onCut={(e) => {
@@ -585,12 +675,13 @@ export function RangeGrid<T>({
                     onKeyDown={(e) => {
                       e.stopPropagation();
                       const step = e.shiftKey ? 64 : 16;
+                      const dir = isElementRtl(e.currentTarget) ? -1 : 1;
                       if (e.key === 'ArrowRight') {
                         e.preventDefault();
-                        setColumnWidth(c.id, widths[i] + step);
+                        setColumnWidth(c.id, widths[i] + step * dir);
                       } else if (e.key === 'ArrowLeft') {
                         e.preventDefault();
-                        setColumnWidth(c.id, widths[i] - step);
+                        setColumnWidth(c.id, widths[i] - step * dir);
                       } else if (e.key === 'Backspace' || e.key === 'Delete' || e.key === 'Home') {
                         e.preventDefault();
                         resetColumnWidth(c.id);
@@ -610,7 +701,7 @@ export function RangeGrid<T>({
                   <input
                     type="search"
                     aria-label={`Filter ${c.label}`}
-                    placeholder="Filter…"
+                    placeholder={w.filterPlaceholder}
                     value={filters?.[c.id] ?? ''}
                     onKeyDown={(e) => e.stopPropagation()}
                     onChange={(e) => onFilterChange?.({ ...(filters ?? {}), [c.id]: e.target.value })}
@@ -687,7 +778,7 @@ export function RangeGrid<T>({
                       }}
                       onClick={(e) => {
                         if (editing && !current) {
-                          say('Finish editing with Enter or cancel with Escape.');
+                          say(w.finishEditPrompt);
                           box.current?.querySelector('input')?.focus();
                           return;
                         }
@@ -758,7 +849,7 @@ export function RangeGrid<T>({
         )}
       </div>
       {sheets && sheets.length > 0 && (
-        <div className="mw-grid-tabs" role="tablist" aria-label="Worksheets">
+        <div className="mw-grid-tabs" role="tablist" aria-label={w.worksheets}>
           {sheets.map((sheet) => {
             const active = sheet.id === activeSheetId;
             return (
@@ -775,23 +866,21 @@ export function RangeGrid<T>({
             );
           })}
           {onAddSheet && (
-            <button type="button" className="mw-grid-tab-add" aria-label="Add sheet" onClick={onAddSheet}>
+            <button type="button" className="mw-grid-tab-add" aria-label={w.addSheet} onClick={onAddSheet}>
               +
             </button>
           )}
         </div>
       )}
       <div className="mw-stats">
-        <span role="status">
-          {busy ? 'Saving…' : message || (editing ? 'Enter to save · Escape to cancel' : 'Shift + arrows to select')}
-        </span>
+        <span role="status">{busy ? w.saving : message || (editing ? w.editHint : w.selectHint)}</span>
         {editing ? (
           <>
             <button type="button" disabled={busy} onClick={() => select({ row, col })}>
-              Cancel
+              {w.cancel}
             </button>
             <button type="button" disabled={busy} onClick={() => finish()}>
-              Save cell
+              {w.saveCell}
             </button>
           </>
         ) : (
@@ -799,40 +888,46 @@ export function RangeGrid<T>({
             {onCommit && (undoStack.length > 0 || redoStack.length > 0) && (
               <>
                 <button type="button" disabled={busy || !undoStack.length} onClick={() => void performUndo()}>
-                  Undo
+                  {w.undo}
                 </button>
                 <button type="button" disabled={busy || !redoStack.length} onClick={() => void performRedo()}>
-                  Redo
+                  {w.redo}
                 </button>
               </>
             )}
             {onSelectedIdsChange && (
               <button type="button" disabled={busy} onClick={toggleRows}>
-                {allSelected ? 'Deselect' : 'Select'} {bounds.top === bounds.bottom ? 'row' : 'rows'}
+                {allSelected
+                  ? bounds.top === bounds.bottom
+                    ? w.deselectRow
+                    : w.deselectRows
+                  : bounds.top === bounds.bottom
+                    ? w.selectRow
+                    : w.selectRows}
               </button>
             )}
             {onOpen && (
               <button type="button" disabled={busy} onClick={() => onOpen(currentRow)}>
-                Open record
+                {w.openRecord}
               </button>
             )}
             {editable && (
               <button type="button" disabled={busy} onClick={() => begin()}>
-                Edit cell
+                {w.editCell}
               </button>
             )}
           </>
         )}
         <b>
-          {limits.cells} {limits.cells === 1 ? 'cell' : 'cells'}
+          {limits.cells} {limits.cells === 1 ? w.cell : w.cells}
         </b>
         {limits.count > 0 && (
           <>
             <span>
-              Sum <b>{limits.total}</b>
+              {w.sum} <b>{limits.total}</b>
             </span>
             <span>
-              Average <b>{Number(limits.average?.toFixed(2))}</b>
+              {w.average} <b>{Number(limits.average?.toFixed(2))}</b>
             </span>
           </>
         )}

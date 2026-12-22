@@ -14,11 +14,24 @@
  * - Enforces bounded per-table and total row ceilings (`413`) to prevent memory
  *   exhaustion on large tenants.
  */
-import { existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import {
+  closeSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+  writeSync,
+} from 'node:fs';
+import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { sharedPgConnections, type PgQuery } from '@mistriwork/engine/adapters/postgresPool.js';
 import type { ResourceOwnership } from './tenantOwnership.js';
-import { buildTenantArchive, type TenantArchive } from './tenantArchive.js';
+import { buildSignedTenantArchiveManifest, buildTenantArchive, canonicalJson, type TenantArchive } from './tenantArchive.js';
 
 const SAFE_SQL_IDENT = /^[A-Za-z_][A-Za-z0-9_]{0,62}$/;
 const PRIVATE_TABLE_PREFIX = '__mistri_';
@@ -514,4 +527,225 @@ export async function collectTenantArchive(options: CollectTenantArchiveOptions)
     ...(signingSecret !== undefined && signingSecret.length > 0 ? { signingSecret } : {}),
     ...(options.keyId ? { keyId: options.keyId } : {}),
   });
+}
+
+interface StreamTenantArchiveOptions extends Omit<CollectTenantArchiveOptions, 'maxRows' | 'maxRowsPerTable'> {
+  readonly outDir: string;
+  readonly batchSize?: number;
+  readonly includeComments?: boolean;
+  readonly includeAttachments?: boolean;
+  readonly attachmentsDir?: string;
+}
+
+interface StreamTenantArchiveResult {
+  readonly manifest: TenantArchive['manifest'];
+  readonly outDir: string;
+  readonly commentsExported: number;
+  readonly attachmentsExported: number;
+}
+
+/**
+ * Stream a tenant's data directly to a `--format dir` JSONL archive directory in
+ * paginated batches with incremental SHA-256 hashing so arbitrarily large tenants
+ * export with bounded memory. Preserves v1 `rootSha256` parity with `buildTenantArchive`.
+ */
+export async function streamTenantArchiveToDir(options: StreamTenantArchiveOptions): Promise<StreamTenantArchiveResult> {
+  const app = assertNonEmptyText(options.app, 'app');
+  const tenantId = assertNonEmptyText(options.tenantId, 'tenantId');
+  const targets = resolveExportTargets(options.ownership, options.resources, options.tables);
+  const batchSize = Math.max(1, Math.min(10_000, Math.floor(options.batchSize ?? 1_000)));
+  const signingSecret = options.signingKey ?? options.secret ?? options.signingSecret;
+  const exportedAt =
+    options.exportedAt instanceof Date
+      ? options.exportedAt.toISOString()
+      : typeof options.exportedAt === 'string'
+        ? options.exportedAt
+        : new Date().toISOString();
+
+  const outPath = resolve(options.outDir);
+  const tablesDir = join(outPath, 'tables');
+  mkdirSync(tablesDir, { recursive: true });
+
+  const opened = openSource(options.source);
+  const manifestTables: Array<{ readonly name: string; readonly rowCount: number; readonly bytes: number; readonly sha256: string }> = [];
+  let commentsExported = 0;
+  let attachmentsExported = 0;
+
+  const normalizeRow = (row: Record<string, unknown>) => {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(row)) {
+      out[k] = typeof v === 'bigint' && Number.isSafeInteger(Number(v)) ? Number(v) : v;
+    }
+    return out;
+  };
+
+  if (opened.dialect === 'sqlite') {
+    const ownSnapshot = !opened.db.isTransaction;
+    try {
+      if (ownSnapshot) opened.db.exec('BEGIN');
+      for (const target of targets) {
+        const physical = resolveSqliteTarget(target.physicalName);
+        const orderBy = sqliteOrderByClause(opened.db, physical);
+        const safeName = target.logicalName.replace(/[^A-Za-z0-9._-]/g, '_');
+        const filePath = join(tablesDir, `${safeName}.jsonl`);
+        const fd = openSync(filePath, 'w');
+        const hash = createHash('sha256');
+        let bytes = 0;
+        let rowCount = 0;
+        try {
+          const stmt = opened.db.prepare(
+            `SELECT * FROM ${quoteIdent(physical)} WHERE ${quoteIdent(target.tenantColumn)} = ? ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
+          );
+          stmt.setReadBigInts(true);
+          let offset = 0;
+          for (;;) {
+            const chunk = stmt.all(tenantId, batchSize, offset) as Array<Record<string, unknown>>;
+            if (!chunk.length) break;
+            let buf = '';
+            for (const rawRow of chunk) {
+              buf += `${canonicalJson(normalizeRow(rawRow))}\n`;
+              rowCount += 1;
+            }
+            const encoded = Buffer.from(buf, 'utf8');
+            writeSync(fd, encoded);
+            hash.update(encoded);
+            bytes += encoded.byteLength;
+            if (chunk.length < batchSize) break;
+            offset += chunk.length;
+          }
+        } finally {
+          closeSync(fd);
+        }
+        manifestTables.push({ name: target.logicalName, rowCount, bytes, sha256: hash.digest('hex') });
+      }
+
+      if (options.includeComments) {
+        const hasComments = opened.db
+          .prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '__mistri_record_comments'`)
+          .get();
+        if (hasComments) {
+          const commentsPath = join(outPath, 'comments.jsonl');
+          const fd = openSync(commentsPath, 'w');
+          try {
+            const stmt = opened.db.prepare(
+              `SELECT * FROM "__mistri_record_comments" WHERE tenant_id = ? ORDER BY rowid ASC LIMIT ? OFFSET ?`,
+            );
+            let offset = 0;
+            for (;;) {
+              const chunk = stmt.all(tenantId, batchSize, offset) as Array<Record<string, unknown>>;
+              if (!chunk.length) break;
+              let buf = '';
+              for (const row of chunk) {
+                buf += `${canonicalJson(normalizeRow(row))}\n`;
+                commentsExported += 1;
+              }
+              writeSync(fd, Buffer.from(buf, 'utf8'));
+              if (chunk.length < batchSize) break;
+              offset += chunk.length;
+            }
+          } finally {
+            closeSync(fd);
+          }
+        }
+      }
+    } finally {
+      try {
+        if (ownSnapshot && opened.db.isTransaction) opened.db.exec('ROLLBACK');
+      } finally {
+        opened.close();
+      }
+    }
+  } else {
+    await opened.run(async (client) => {
+      for (const target of targets) {
+        const { schema, table } = resolvePostgresTarget(target.physicalName, opened.schema);
+        const qualified = `${quoteIdent(schema)}.${quoteIdent(table)}`;
+        const orderBy = await postgresOrderByClause(client, schema, table);
+        const safeName = target.logicalName.replace(/[^A-Za-z0-9._-]/g, '_');
+        const filePath = join(tablesDir, `${safeName}.jsonl`);
+        const fd = openSync(filePath, 'w');
+        const hash = createHash('sha256');
+        let bytes = 0;
+        let rowCount = 0;
+        try {
+          let offset = 0;
+          for (;;) {
+            const res = await client.query(
+              `SELECT * FROM ${qualified} WHERE ${quoteIdent(target.tenantColumn)} = $1 ORDER BY ${orderBy} LIMIT $2 OFFSET $3`,
+              [tenantId, batchSize, offset],
+            );
+            if (!res.rows.length) break;
+            let buf = '';
+            for (const row of res.rows) {
+              buf += `${canonicalJson(row as Record<string, unknown>)}\n`;
+              rowCount += 1;
+            }
+            const encoded = Buffer.from(buf, 'utf8');
+            writeSync(fd, encoded);
+            hash.update(encoded);
+            bytes += encoded.byteLength;
+            if (res.rows.length < batchSize) break;
+            offset += res.rows.length;
+          }
+        } finally {
+          closeSync(fd);
+        }
+        manifestTables.push({ name: target.logicalName, rowCount, bytes, sha256: hash.digest('hex') });
+      }
+
+      if (options.includeComments) {
+        const res = await client
+          .query(`SELECT * FROM mistri.record_comments WHERE tenant_id = $1 ORDER BY created_at ASC`, [tenantId])
+          .catch(() => ({ rows: [] as Record<string, unknown>[] }));
+        if (res.rows.length) {
+          const commentsPath = join(outPath, 'comments.jsonl');
+          const content = `${res.rows.map((r) => canonicalJson(r)).join('\n')}\n`;
+          writeFileSync(commentsPath, content, 'utf8');
+          commentsExported = res.rows.length;
+        }
+      }
+    });
+  }
+
+  if (options.includeAttachments && options.attachmentsDir) {
+    const srcDir = join(resolve(options.attachmentsDir), tenantId);
+    if (existsSync(srcDir) && statSync(srcDir).isDirectory()) {
+      const destRoot = join(outPath, 'attachments');
+      mkdirSync(destRoot, { recursive: true });
+      const attachmentIndex: Array<{ readonly path: string; readonly bytes: number; readonly sha256: string }> = [];
+      const walk = (dir: string, relPrefix: string) => {
+        for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => byText(a.name, b.name))) {
+          const full = join(dir, entry.name);
+          const rel = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
+          if (entry.isDirectory()) {
+            mkdirSync(join(destRoot, rel), { recursive: true });
+            walk(full, rel);
+          } else {
+            const dest = join(destRoot, rel);
+            copyFileSync(full, dest);
+            const buf = readFileSync(full);
+            attachmentIndex.push({
+              path: rel,
+              bytes: buf.byteLength,
+              sha256: createHash('sha256').update(buf).digest('hex'),
+            });
+            attachmentsExported += 1;
+          }
+        }
+      };
+      walk(srcDir, '');
+      writeFileSync(join(outPath, 'attachments.json'), `${JSON.stringify(attachmentIndex, null, 2)}\n`, 'utf8');
+    }
+  }
+
+  const manifest = buildSignedTenantArchiveManifest({
+    app,
+    tenant: tenantId,
+    exportedAt,
+    tables: manifestTables,
+    ...(signingSecret ? { signingSecret } : {}),
+    ...(options.keyId ? { keyId: options.keyId } : {}),
+  });
+  writeFileSync(join(outPath, 'manifest.json'), `${JSON.stringify({ ...manifest, format: 'dir' }, null, 2)}\n`, 'utf8');
+  return Object.freeze({ manifest, outDir: outPath, commentsExported, attachmentsExported });
 }

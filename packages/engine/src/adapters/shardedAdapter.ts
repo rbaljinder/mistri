@@ -28,7 +28,7 @@ import {
   type WriteTransaction,
 } from './adapter.js';
 import { findTable, type DatabaseSchema, type TableMeta } from '../shared/schema.js';
-import type { ShardRouter } from '../shared/sharding.js';
+import { vbucketOf, type ShardRouter } from '../shared/sharding.js';
 import {
   planInsertShard,
   planRecordShard,
@@ -59,7 +59,13 @@ interface ShardLookupResolver {
     lookupKeys: readonly string[],
   ): Promise<ReadonlyMap<string, Readonly<{ readonly shardId: string; readonly vbucket: number }>>>;
   putLookup?(
-    entry: Readonly<{ readonly resource: string; readonly lookupKey: string; readonly shardId: string; readonly vbucket: number }>,
+    entry: Readonly<{
+      readonly resource: string;
+      readonly lookupKey: string;
+      readonly shardId: string;
+      readonly vbucket: number;
+      readonly tenantId?: string;
+    }>,
   ): Promise<void>;
   removeLookup?(resource: string, lookupKey: string): Promise<boolean>;
 }
@@ -76,6 +82,8 @@ interface ShardedAdapterOptions {
   readonly placements: Readonly<Record<string, TableShardPlacement>>;
   /** Optional opt-in lookup directory for `id: 'directory'` sharded tables. */
   readonly lookup?: ShardLookupResolver;
+  /** Optional hook invoked on `tenant_moved` errors to refresh the `ShardRouter` and invalidate stale lookup entries before a single retry. */
+  readonly refreshRoute?: (tenantId?: string) => Promise<ShardRouter | void>;
   /** Default scatter-gather policy when a sharded table omits `scatter`. Defaults to `'refuse'`. */
   readonly defaultScatter?: ScatterPolicy;
   /** Maximum shard count allowed for `scatter: 'bounded'` queries. Defaults to 32. */
@@ -98,6 +106,10 @@ export interface ShardedAdapter extends Adapter {
   ): Promise<T>;
   /** Every shard ID whose adapter has been lazily opened in this process. */
   openedShards(): readonly string[];
+}
+
+function isTenantMovedError(error: unknown): error is Error & { readonly code: 'tenant_moved'; readonly tenantId?: string } {
+  return Boolean(error && typeof error === 'object' && (error as { code?: unknown }).code === 'tenant_moved');
 }
 
 export function createShardedAdapter(options: ShardedAdapterOptions): ShardedAdapter {
@@ -279,23 +291,47 @@ export function createShardedAdapter(options: ShardedAdapterOptions): ShardedAda
     },
 
     async query(request: QueryRequest) {
-      const table = await tableOf(request.table);
-      const plan = planShardRoute(table, placementOf(table), request.filter, router, defaultScatter);
-      const targets = await resolveTargets(table, plan);
-      if (!targets.length) {
-        return { columns: request.columns ?? table.columns.map((c) => c.name), rows: [], ms: 0, sql: { text: '', params: [] } };
+      const attempt = async () => {
+        const table = await tableOf(request.table);
+        const plan = planShardRoute(table, placementOf(table), request.filter, router, defaultScatter);
+        const targets = await resolveTargets(table, plan);
+        if (!targets.length) {
+          return { columns: request.columns ?? table.columns.map((c) => c.name), rows: [], ms: 0, sql: { text: '', params: [] } };
+        }
+        if (targets.length === 1) return targets[0]!.adapter.query(request);
+        return scatterQuery(targets, request);
+      };
+      try {
+        return await attempt();
+      } catch (error) {
+        if (isTenantMovedError(error) && options.refreshRoute) {
+          const next = await options.refreshRoute(error.tenantId);
+          if (next) this.setRouter(next);
+          return attempt();
+        }
+        throw error;
       }
-      if (targets.length === 1) return targets[0]!.adapter.query(request);
-      return scatterQuery(targets, request);
     },
 
     async count(tableId: string, filter?: QueryRequest['filter'], limit?: number) {
-      const table = await tableOf(tableId);
-      const plan = planShardRoute(table, placementOf(table), filter, router, defaultScatter);
-      const targets = await resolveTargets(table, plan);
-      if (!targets.length) return 0;
-      if (targets.length === 1) return targets[0]!.adapter.count(tableId, filter, limit);
-      return scatterCount(targets, tableId, filter, limit);
+      const attempt = async () => {
+        const table = await tableOf(tableId);
+        const plan = planShardRoute(table, placementOf(table), filter, router, defaultScatter);
+        const targets = await resolveTargets(table, plan);
+        if (!targets.length) return 0;
+        if (targets.length === 1) return targets[0]!.adapter.count(tableId, filter, limit);
+        return scatterCount(targets, tableId, filter, limit);
+      };
+      try {
+        return await attempt();
+      } catch (error) {
+        if (isTenantMovedError(error) && options.refreshRoute) {
+          const next = await options.refreshRoute(error.tenantId);
+          if (next) this.setRouter(next);
+          return attempt();
+        }
+        throw error;
+      }
     },
 
     async countEach(items: readonly CountItem[], limit?: number) {
@@ -467,68 +503,119 @@ export function createShardedAdapter(options: ShardedAdapterOptions): ShardedAda
     },
 
     async insert(request: InsertRequest) {
-      const table = await tableOf(request.table);
-      const placement = placementOf(table);
-      const plan = planInsertShard(table, placement, request.values, router);
-      if (plan.kind === 'reference') {
-        throw new Refusal(
-          `Reference table "${table.name}" is read-only at runtime. Update it through migrations or declare it "unsharded".`,
-        );
-      }
-      if (plan.kind === 'unroutable') throw new Refusal(plan.reason);
-      if (plan.kind === 'control') {
-        const control = await controlAdapter();
-        if (!control.insert) throw new Refusal('Control shard is read-only.');
-        return control.insert(request);
-      }
-      assertWritableShard(plan.shardId);
-      const shard = await forShard(plan.shardId);
-      if (!shard.insert) throw new Refusal(`Shard "${plan.shardId}" is read-only.`);
-      const inserted = await shard.insert({ ...request, values: { ...plan.values } as InsertRequest['values'] });
-      if (placement?.kind === 'sharded' && placement.id === 'directory' && lookup?.putLookup) {
-        const keyValues = Object.values(inserted.key);
-        if (keyValues.length === 1) {
-          await lookup.putLookup({
-            resource: table.id,
-            lookupKey: String(keyValues[0]),
-            shardId: plan.shardId,
-            vbucket: plan.vbucket,
-          });
+      const attempt = async () => {
+        const table = await tableOf(request.table);
+        const placement = placementOf(table);
+        const plan = planInsertShard(table, placement, request.values, router);
+        if (plan.kind === 'reference') {
+          throw new Refusal(
+            `Reference table "${table.name}" is read-only at runtime. Update it through migrations or declare it "unsharded".`,
+          );
         }
+        if (plan.kind === 'unroutable') throw new Refusal(plan.reason);
+        if (plan.kind === 'control') {
+          const control = await controlAdapter();
+          if (!control.insert) throw new Refusal('Control shard is read-only.');
+          return control.insert(request);
+        }
+        assertWritableShard(plan.shardId);
+        const shard = await forShard(plan.shardId);
+        if (!shard.insert) throw new Refusal(`Shard "${plan.shardId}" is read-only.`);
+        const inserted = await shard.insert({ ...request, values: { ...plan.values } as InsertRequest['values'] });
+        if (placement?.kind === 'sharded' && placement.id === 'directory' && lookup?.putLookup) {
+          const keyValues = Object.values(inserted.key);
+          if (keyValues.length === 1) {
+            const tenantVal = plan.values[placement.key];
+            try {
+              await lookup.putLookup({
+                resource: table.id,
+                lookupKey: String(keyValues[0]),
+                shardId: plan.shardId,
+                vbucket: plan.vbucket,
+                ...(typeof tenantVal === 'string' ? { tenantId: tenantVal } : {}),
+              });
+            } catch (lookupError) {
+              // Compensate shard insert so directory lookup and shard rows stay consistent.
+              if (shard.remove) {
+                await shard.remove({ table: request.table, key: inserted.key }).catch(() => {});
+              }
+              throw lookupError;
+            }
+          }
+        }
+        return inserted;
+      };
+      try {
+        return await attempt();
+      } catch (error) {
+        if (isTenantMovedError(error) && options.refreshRoute) {
+          const next = await options.refreshRoute(error.tenantId);
+          if (next) this.setRouter(next);
+          return attempt();
+        }
+        throw error;
       }
-      return inserted;
     },
 
     async update(request: UpdateRequest) {
-      const table = await tableOf(request.table);
-      const { shardId, adapter } = await resolveWriteTarget(table, request.key);
-      if (!adapter.update) throw new Refusal(`Shard "${shardId}" is read-only.`);
-      const placement = placementOf(table);
-      if (placement?.kind === 'sharded' && Object.hasOwn(request.values, placement.key)) {
-        const currentKey = request.key[placement.key];
-        const proposed = request.values[placement.key];
-        if (currentKey === undefined || proposed !== currentKey) {
-          throw new Refusal(
-            `Cannot change shard key "${placement.key}" on "${table.name}" in place: cross-shard row moves require an explicit workflow.`,
-          );
+      const attempt = async () => {
+        const table = await tableOf(request.table);
+        const { shardId, adapter } = await resolveWriteTarget(table, request.key);
+        if (!adapter.update) throw new Refusal(`Shard "${shardId}" is read-only.`);
+        const placement = placementOf(table);
+        if (placement?.kind === 'sharded' && Object.hasOwn(request.values, placement.key)) {
+          const currentKey = request.key[placement.key];
+          const proposed = request.values[placement.key];
+          if (currentKey === undefined || proposed !== currentKey) {
+            throw new Refusal(
+              `Cannot change shard key "${placement.key}" on "${table.name}" in place: cross-shard row moves require an explicit workflow.`,
+            );
+          }
         }
+        return adapter.update(request);
+      };
+      try {
+        return await attempt();
+      } catch (error) {
+        if (isTenantMovedError(error) && options.refreshRoute) {
+          const next = await options.refreshRoute(error.tenantId);
+          if (next) this.setRouter(next);
+          return attempt();
+        }
+        throw error;
       }
-      return adapter.update(request);
     },
 
     async remove(request: DeleteRequest) {
-      const table = await tableOf(request.table);
-      const placement = placementOf(table);
-      const { shardId, adapter } = await resolveWriteTarget(table, request.key);
-      if (!adapter.remove) throw new Refusal(`Shard "${shardId}" is read-only.`);
-      const deleted = await adapter.remove(request);
-      if (placement?.kind === 'sharded' && placement.id === 'directory' && lookup?.removeLookup) {
-        const keyValues = Object.values(request.key);
-        if (keyValues.length === 1) {
-          await lookup.removeLookup(table.id, String(keyValues[0]));
+      const attempt = async () => {
+        const table = await tableOf(request.table);
+        const placement = placementOf(table);
+        const { shardId, adapter } = await resolveWriteTarget(table, request.key);
+        if (!adapter.remove) throw new Refusal(`Shard "${shardId}" is read-only.`);
+        const deleted = await adapter.remove(request);
+        if (placement?.kind === 'sharded' && placement.id === 'directory' && lookup?.removeLookup) {
+          const keyValues = Object.values(request.key);
+          if (keyValues.length === 1) {
+            const lookupKey = String(keyValues[0]);
+            try {
+              await lookup.removeLookup(table.id, lookupKey);
+            } catch {
+              await lookup.removeLookup(table.id, lookupKey).catch(() => {});
+            }
+          }
         }
+        return deleted;
+      };
+      try {
+        return await attempt();
+      } catch (error) {
+        if (isTenantMovedError(error) && options.refreshRoute) {
+          const next = await options.refreshRoute(error.tenantId);
+          if (next) this.setRouter(next);
+          return attempt();
+        }
+        throw error;
       }
-      return deleted;
     },
 
     async transaction() {
@@ -709,4 +796,80 @@ export function createShardedAdapter(options: ShardedAdapterOptions): ShardedAda
       );
     },
   };
+}
+
+export interface ReconcileShardLookupsResult {
+  readonly scanned: number;
+  readonly repaired: number;
+  readonly shards: number;
+}
+
+/**
+ * Scan every shard in `adapter.router` for `table` and repair missing or stale
+ * directory lookup entries in `lookup`.
+ */
+export async function reconcileShardLookups(
+  adapter: ShardedAdapter,
+  options: {
+    readonly table: string;
+    readonly pkColumn: string;
+    readonly shardKeyColumn: string;
+    readonly lookup: ShardLookupResolver;
+    readonly batchSize?: number;
+  },
+): Promise<ReconcileShardLookupsResult> {
+  if (!options.lookup.putLookup) {
+    throw new Refusal('Lookup resolver does not support putLookup() for reconciliation.');
+  }
+  const batchSize = Math.max(1, Math.min(5_000, Math.floor(options.batchSize ?? 500)));
+  const shardIds = adapter.router.allShards();
+  let scanned = 0;
+  let repaired = 0;
+  for (const shardId of shardIds) {
+    const shard = await adapter.forShard(shardId);
+    let offset = 0;
+    for (;;) {
+      const page = await shard.query({
+        table: options.table,
+        columns: [options.pkColumn, options.shardKeyColumn],
+        orderBy: [{ column: options.pkColumn, direction: 'asc' }],
+        limit: batchSize,
+        offset,
+      });
+      if (!page.rows.length) break;
+      const keys = page.rows
+        .map((r) => r[options.pkColumn])
+        .filter((v): v is string | number => v !== null && v !== undefined)
+        .map((v) => String(v));
+      const existing = options.lookup.getLookups
+        ? await options.lookup.getLookups(options.table, keys)
+        : new Map(
+            (await Promise.all(keys.map(async (k) => [k, await options.lookup.getLookup(options.table, k)] as const))).filter(
+              (pair): pair is readonly [string, { readonly shardId: string; readonly vbucket: number }] => Boolean(pair[1]),
+            ),
+          );
+      for (const row of page.rows) {
+        const pk = row[options.pkColumn];
+        if (pk === null || pk === undefined) continue;
+        scanned += 1;
+        const lookupKey = String(pk);
+        const shardKey = row[options.shardKeyColumn];
+        const current = existing.get(lookupKey);
+        if (!current || current.shardId !== shardId) {
+          const vbucket = shardKey !== null && shardKey !== undefined ? vbucketOf(String(shardKey), adapter.router.buckets) : 0;
+          await options.lookup.putLookup({
+            resource: options.table,
+            lookupKey,
+            shardId,
+            vbucket,
+            ...(typeof shardKey === 'string' ? { tenantId: shardKey } : {}),
+          });
+          repaired += 1;
+        }
+      }
+      if (page.rows.length < batchSize) break;
+      offset += page.rows.length;
+    }
+  }
+  return Object.freeze({ scanned, repaired, shards: shardIds.length });
 }

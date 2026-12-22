@@ -20,9 +20,12 @@ export interface MistriContainerOptions {
   alwaysOn?: boolean;
   /** Optional milliseconds to wait for active in-flight HTTP requests to finish before destroying an outdated container during upgrade(). Default 0. */
   upgradeDrainMs?: number;
+  /** Optional cap on concurrent in-flight HTTP requests admitted before returning 503 Retry-After. Unset means unbounded. */
+  maxActiveRequests?: number;
 }
 
 export const RESTART_HEADER = 'x-mistri-restart';
+export const DRAINING_HEADER = 'x-mistri-draining';
 export const PROBE_PATH = '/__mistri/status';
 /** `<version id> <upload time>` of the Worker, stamped by mistriWorker on the probe and the tick; a client's copy is dropped. */
 export const WORKER_VERSION_HEADER = 'x-mistri-worker-version';

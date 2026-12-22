@@ -413,18 +413,35 @@ export async function openPostgresShardDirectory(
       return placed;
     },
 
-    async setTenantStatus(tenantId, status) {
+    async setTenantStatus(tenantId, status, expectedVersion) {
       const updatedAt = now();
       const updated = await manager.withWriteClient(async (client) => {
         await client.query('BEGIN');
         try {
           const { rows } = await client.query(
-            `UPDATE ${ROUTE}
-             SET status = $2, version = version + 1, updated_at = $3
-             WHERE kind = 'tenant' AND route_key = $1 AND sub_key = ''
-             RETURNING route_key, shard_id, status, meta_json, version, updated_at`,
-            [tenantId, status, updatedAt],
+            expectedVersion !== undefined
+              ? `UPDATE ${ROUTE}
+                 SET status = $2, version = version + 1, updated_at = $3
+                 WHERE kind = 'tenant' AND route_key = $1 AND sub_key = '' AND version = $4
+                 RETURNING route_key, shard_id, status, meta_json, version, updated_at`
+              : `UPDATE ${ROUTE}
+                 SET status = $2, version = version + 1, updated_at = $3
+                 WHERE kind = 'tenant' AND route_key = $1 AND sub_key = ''
+                 RETURNING route_key, shard_id, status, meta_json, version, updated_at`,
+            expectedVersion !== undefined ? [tenantId, status, updatedAt, expectedVersion] : [tenantId, status, updatedAt],
           );
+          if (!rows.length && expectedVersion !== undefined) {
+            const exists = await client.query(`SELECT version FROM ${ROUTE} WHERE kind = 'tenant' AND route_key = $1 AND sub_key = ''`, [
+              tenantId,
+            ]);
+            if (exists.rows.length) {
+              const err = new Error(
+                `Shard placement version conflict for tenant "${tenantId}": expected v${expectedVersion}, found v${Number((exists.rows[0] as { version: number }).version)}.`,
+              ) as Error & { code: string };
+              err.code = 'version_conflict';
+              throw err;
+            }
+          }
           if (rows.length) await notifyInTx(client);
           await client.query('COMMIT');
           return rows.length ? parseTenantRow(rows[0] as Record<string, unknown>) : undefined;
@@ -437,20 +454,41 @@ export async function openPostgresShardDirectory(
       return updated;
     },
 
-    async moveTenantPlacement(tenantId, targetShardId, status = 'active') {
+    async moveTenantPlacement(tenantId, targetShardId, status = 'active', expectedVersion) {
       const updatedAt = now();
       const moved = await manager.withWriteClient(async (client) => {
         await client.query('BEGIN');
         try {
           const { rows } = await client.query(
-            `UPDATE ${ROUTE}
-             SET shard_id = $2, status = $3, version = version + 1, updated_at = $4
-             WHERE kind = 'tenant' AND route_key = $1 AND sub_key = ''
-             RETURNING route_key, shard_id, status, meta_json, version, updated_at`,
-            [tenantId, targetShardId, status, updatedAt],
+            expectedVersion !== undefined
+              ? `UPDATE ${ROUTE}
+                 SET shard_id = $2, status = $3, version = version + 1, updated_at = $4
+                 WHERE kind = 'tenant' AND route_key = $1 AND sub_key = '' AND version = $5
+                 RETURNING route_key, shard_id, status, meta_json, version, updated_at`
+              : `UPDATE ${ROUTE}
+                 SET shard_id = $2, status = $3, version = version + 1, updated_at = $4
+                 WHERE kind = 'tenant' AND route_key = $1 AND sub_key = ''
+                 RETURNING route_key, shard_id, status, meta_json, version, updated_at`,
+            expectedVersion !== undefined
+              ? [tenantId, targetShardId, status, updatedAt, expectedVersion]
+              : [tenantId, targetShardId, status, updatedAt],
           );
-          if (!rows.length) throw new Error(`Unknown tenant "${tenantId}".`);
-          await client.query(`UPDATE ${ROUTE} SET shard_id = $2 WHERE tenant_id = $1 AND kind IN ('account_tenant', 'host')`, [
+          if (!rows.length) {
+            if (expectedVersion !== undefined) {
+              const exists = await client.query(`SELECT version FROM ${ROUTE} WHERE kind = 'tenant' AND route_key = $1 AND sub_key = ''`, [
+                tenantId,
+              ]);
+              if (exists.rows.length) {
+                const err = new Error(
+                  `Shard placement version conflict for tenant "${tenantId}": expected v${expectedVersion}, found v${Number((exists.rows[0] as { version: number }).version)}.`,
+                ) as Error & { code: string };
+                err.code = 'version_conflict';
+                throw err;
+              }
+            }
+            throw new Error(`Unknown tenant "${tenantId}".`);
+          }
+          await client.query(`UPDATE ${ROUTE} SET shard_id = $2 WHERE tenant_id = $1 AND kind IN ('account_tenant', 'host', 'lookup')`, [
             tenantId,
             targetShardId,
           ]);
@@ -574,10 +612,11 @@ export async function openPostgresShardDirectory(
       const updated = await manager.withWriteClient(async (client) => {
         const { rows } = await client.query(
           `INSERT INTO ${ROUTE} (kind, route_key, sub_key, shard_id, tenant_id, status, meta_json)
-           VALUES ('lookup', $1, $2, $3, NULL, 'active', $4)
-           ON CONFLICT (kind, route_key, sub_key) DO UPDATE SET shard_id = EXCLUDED.shard_id, meta_json = EXCLUDED.meta_json
+           VALUES ('lookup', $1, $2, $3, $4, 'active', $5)
+           ON CONFLICT (kind, route_key, sub_key) DO UPDATE
+             SET shard_id = EXCLUDED.shard_id, tenant_id = COALESCE(EXCLUDED.tenant_id, ${ROUTE}.tenant_id), meta_json = EXCLUDED.meta_json
            RETURNING (xmax <> 0) AS updated`,
-          [entry.resource, entry.lookupKey, entry.shardId, metaJson],
+          [entry.resource, entry.lookupKey, entry.shardId, entry.tenantId ?? null, metaJson],
         );
         const wasUpdate = Boolean((rows[0] as { updated?: boolean } | undefined)?.updated);
         if (wasUpdate) await notifyInTx(client, `lookup:${entry.resource}\0${entry.lookupKey}`);
@@ -590,7 +629,7 @@ export async function openPostgresShardDirectory(
       const { rows } = await (
         await manager.read()
       ).query(
-        `SELECT route_key, sub_key, shard_id, meta_json FROM ${ROUTE}
+        `SELECT route_key, sub_key, shard_id, tenant_id, meta_json FROM ${ROUTE}
          WHERE kind = 'lookup' AND route_key = $1 AND sub_key = $2`,
         [resource, lookupKey],
       );
@@ -602,6 +641,7 @@ export async function openPostgresShardDirectory(
         lookupKey: r.sub_key as string,
         shardId: r.shard_id as string,
         vbucket: Number(meta.vbucket),
+        ...(typeof r.tenant_id === 'string' ? { tenantId: r.tenant_id } : {}),
       });
     },
 
@@ -612,7 +652,7 @@ export async function openPostgresShardDirectory(
       const { rows } = await (
         await manager.read()
       ).query(
-        `SELECT route_key, sub_key, shard_id, meta_json FROM ${ROUTE}
+        `SELECT route_key, sub_key, shard_id, tenant_id, meta_json FROM ${ROUTE}
          WHERE kind = 'lookup' AND route_key = $1 AND sub_key = ANY($2::text[])`,
         [resource, unique],
       );
@@ -624,6 +664,7 @@ export async function openPostgresShardDirectory(
           lookupKey: r.sub_key as string,
           shardId: r.shard_id as string,
           vbucket: Number(meta.vbucket),
+          ...(typeof r.tenant_id === 'string' ? { tenantId: r.tenant_id } : {}),
         });
         out.set(entry.lookupKey, entry);
       }

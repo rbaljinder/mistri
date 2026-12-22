@@ -10,7 +10,12 @@
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { verifyTenantArchive, type TenantArchive } from '../tenant/tenantArchive.js';
-import { collectTenantArchive, TenantArchiveCollectionError, type TenantArchiveSource } from '../tenant/tenantArchiveCollector.js';
+import {
+  collectTenantArchive,
+  streamTenantArchiveToDir,
+  TenantArchiveCollectionError,
+  type TenantArchiveSource,
+} from '../tenant/tenantArchiveCollector.js';
 import type { ResourceOwnership } from '../tenant/tenantOwnership.js';
 
 const ENV_VAR_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -48,6 +53,9 @@ export async function runTenantExportCli(input: {
   readonly source: TenantArchiveSource;
   readonly out?: string;
   readonly format?: 'json' | 'dir';
+  readonly includeComments?: boolean;
+  readonly includeAttachments?: boolean;
+  readonly attachmentsDir?: string;
   readonly tables?: readonly string[];
   readonly signKeyEnv?: string;
   readonly keyId?: string;
@@ -77,6 +85,69 @@ export async function runTenantExportCli(input: {
     signingKey = read.value;
   }
 
+  if (format === 'dir' && input.out !== undefined) {
+    const outPath = resolve(input.out);
+    try {
+      const streamed = await streamTenantArchiveToDir({
+        app: input.app,
+        tenantId: input.tenantId,
+        ownership: input.ownership,
+        ...(input.resources ? { resources: input.resources } : {}),
+        source: input.source,
+        outDir: outPath,
+        ...(input.tables !== undefined ? { tables: input.tables } : {}),
+        ...(input.includeComments ? { includeComments: true } : {}),
+        ...(input.includeAttachments ? { includeAttachments: true } : {}),
+        ...(input.attachmentsDir ? { attachmentsDir: input.attachmentsDir } : {}),
+        ...(signingKey ? { signingKey } : {}),
+        ...(input.keyId ? { keyId: input.keyId } : {}),
+      });
+      const manifest = streamed.manifest;
+      if (input.json) {
+        input.write(
+          JSON.stringify({
+            ok: true,
+            format,
+            app: manifest.app,
+            tenant: manifest.tenant,
+            out: outPath,
+            exportedAt: manifest.exportedAt,
+            tableCount: manifest.tableCount,
+            totalRows: manifest.totalRows,
+            commentsExported: streamed.commentsExported,
+            attachmentsExported: streamed.attachmentsExported,
+            rootSha256: manifest.rootSha256,
+            signed: Boolean(manifest.signature),
+            ...(manifest.signature?.keyId ? { keyId: manifest.signature.keyId } : {}),
+            tables: manifest.tables,
+          }),
+        );
+        return 0;
+      }
+      input.write(
+        `Exported tenant ${manifest.tenant} (${manifest.tableCount} table${manifest.tableCount === 1 ? '' : 's'}, ${manifest.totalRows} row${manifest.totalRows === 1 ? '' : 's'}) to ${outPath} (JSONL directory)`,
+      );
+      input.write(`rootSha256: ${manifest.rootSha256}`);
+      input.write(
+        manifest.signature
+          ? `signature: ${manifest.signature.algorithm}${manifest.signature.keyId ? ` (keyId: ${manifest.signature.keyId})` : ''}`
+          : 'signature: unsigned',
+      );
+      for (const table of manifest.tables) {
+        input.write(`  ${table.name}: ${table.rowCount} row${table.rowCount === 1 ? '' : 's'}  ${table.sha256}`);
+      }
+      return 0;
+    } catch (error) {
+      const reason =
+        error instanceof TenantArchiveCollectionError || error instanceof Error ? error.message : 'Tenant archive streaming export failed.';
+      if (input.json) {
+        input.write(JSON.stringify({ ok: false, tenant: input.tenantId, out: outPath, reason }));
+        return 1;
+      }
+      return input.fail(reason);
+    }
+  }
+
   let archive: TenantArchive;
   try {
     archive = await collectTenantArchive({
@@ -102,19 +173,8 @@ export async function runTenantExportCli(input: {
   if (input.out !== undefined) {
     const outPath = resolve(input.out);
     try {
-      if (format === 'dir') {
-        const tablesDir = join(outPath, 'tables');
-        mkdirSync(tablesDir, { recursive: true });
-        for (const table of archive.manifest.tables) {
-          const safeName = table.name.replace(/[^A-Za-z0-9._-]/g, '_');
-          const content = archive.files[table.name] ?? '';
-          writeFileSync(join(tablesDir, `${safeName}.jsonl`), content, 'utf8');
-        }
-        writeFileSync(join(outPath, 'manifest.json'), `${JSON.stringify({ ...archive.manifest, format: 'dir' }, null, 2)}\n`, 'utf8');
-      } else {
-        mkdirSync(dirname(outPath), { recursive: true });
-        writeFileSync(outPath, `${JSON.stringify(archive, null, 2)}\n`, 'utf8');
-      }
+      mkdirSync(dirname(outPath), { recursive: true });
+      writeFileSync(outPath, `${JSON.stringify(archive, null, 2)}\n`, 'utf8');
     } catch (error) {
       const reason = `Could not write archive to ${outPath}: ${error instanceof Error ? error.message : String(error)}`;
       if (input.json) {

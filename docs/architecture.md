@@ -39,7 +39,7 @@ The private root manages 12 packages. See [import boundaries](boundary.md) for t
 
 ### Command maturity
 
-- **Stable** `acp`, `add`, `agent`, `analytics`, `api`, `api-token`, `audit`, `build`, `check`, `compare-openapi`, `completion`, `data`, `decide`, `dev`, `diff`, `docs`, `doctor`, `experiments`, `explain`, `flags`, `flows`, `grade`, `jobs`, `mail`, `mail-dns`, `mcp`, `messages`, `migrate`, `new`, `observe`, `perf`, `plan`, `policy`, `schema`, `secrets`, `seed`, `shard`, `shot`, `simulate`, `suite`, `tenant`, `test`, `theme`, `upgrade`, `virtual`
+- **Stable** `acp`, `add`, `agent`, `analytics`, `api`, `api-token`, `audit`, `build`, `check`, `compare-openapi`, `completion`, `data`, `decide`, `dev`, `diff`, `docs`, `doctor`, `experiments`, `explain`, `flags`, `flows`, `grade`, `jobs`, `mail`, `mail-dns`, `mcp`, `messages`, `migrate`, `new`, `observe`, `perf`, `plan`, `policy`, `schema`, `secrets`, `seed`, `shard`, `shot`, `simulate`, `studio`, `suite`, `tenant`, `test`, `theme`, `upgrade`, `verify-upgrade`, `virtual`
 - **Preview** `deploy`
 
 Individual flags can have a different status. See the [public inventory](../test/fixtures/public-surface.json).

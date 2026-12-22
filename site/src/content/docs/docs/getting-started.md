@@ -21,6 +21,23 @@ database you have](/docs/quickstart-app/).
 
 Working with an agent? [Install the project instructions](/docs/build-with-an-agent/) after `npm install` and check [what Mistri includes](/docs/builtins/) before adding packages or tables.
 
+<figure class="tw-diagram">
+  <svg viewBox="0 0 680 110" role="img" aria-label="How Mistri turns a SQL schema and app.ts into a live UI, HTTP API, MCP tools, and jobs">
+    <rect x="8" y="20" width="160" height="70" rx="8" fill="none" stroke="var(--tw-line)" stroke-width="1.5" />
+    <text x="88" y="49" text-anchor="middle" fill="var(--sl-color-white)" font-size="13" font-weight="600">SQL + app.ts</text>
+    <text x="88" y="69" text-anchor="middle" fill="var(--sl-color-gray-3)" font-size="11">Schema · Grants · Views</text>
+    <line x1="168" y1="55" x2="212" y2="55" stroke="var(--sl-color-accent)" stroke-width="1.5" />
+    <rect x="212" y="16" width="216" height="78" rx="8" fill="none" stroke="var(--sl-color-accent)" stroke-width="1.5" />
+    <text x="320" y="47" text-anchor="middle" fill="var(--sl-color-white)" font-size="13" font-weight="600">Mistri Runtime</text>
+    <text x="320" y="67" text-anchor="middle" fill="var(--sl-color-gray-2)" font-size="11">Check · Auth · Policy · Live Sync</text>
+    <line x1="428" y1="55" x2="472" y2="55" stroke="var(--sl-color-accent)" stroke-width="1.5" />
+    <rect x="472" y="20" width="200" height="70" rx="8" fill="none" stroke="var(--tw-line)" stroke-width="1.5" />
+    <text x="572" y="49" text-anchor="middle" fill="var(--sl-color-white)" font-size="13" font-weight="600">Surfaces &amp; APIs</text>
+    <text x="572" y="69" text-anchor="middle" fill="var(--sl-color-gray-3)" font-size="11">SSR UI · REST/OpenAPI · MCP</text>
+  </svg>
+  <figcaption>One declared App drives the SSR web workspace, OpenAPI HTTP routes, MCP tools, and background jobs under one policy boundary.</figcaption>
+</figure>
+
 ## 1. Make the App
 
 ```sh

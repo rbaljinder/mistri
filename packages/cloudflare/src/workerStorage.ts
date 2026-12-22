@@ -776,3 +776,20 @@ export function createD1RichTextDraftStore(
     },
   };
 }
+
+export {
+  createQueueJobBridge,
+  createDurableLeaseCoordinator,
+  createD1SessionStore,
+  D1_SESSION_STORAGE_SQL,
+  type QueueProducerLike,
+  type QueueMessageLike,
+  type QueueMessageBatchLike,
+  type QueuedJobEnvelope,
+  type QueueJobBridgeOptions,
+  type QueueBatchOutcome,
+  type DurableObjectStorageLike,
+  type DurableLeaseRecord,
+  type DurablePresenceRecord,
+  type D1SessionRecord,
+} from './workerPrimitives.js';

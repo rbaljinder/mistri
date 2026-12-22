@@ -1,5 +1,5 @@
 /** Presence is advisory. Write authorization and version checks belong to the command. */
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 export interface Participant {
   id: string;
@@ -17,6 +17,24 @@ export interface Message {
   parentId?: string;
   /** Optional resolved flag for thread roots or standalone comments. */
   resolved?: boolean;
+}
+
+export interface PresenceWords {
+  readonly unavailable?: string;
+  readonly editing?: string;
+  readonly viewing?: string;
+}
+
+export interface DiscussionWords {
+  readonly heading?: string;
+  readonly placeholder?: string;
+  readonly empty?: string;
+  readonly submit?: string;
+  readonly sending?: string;
+  readonly inputLabel?: string;
+  readonly resolved?: string;
+  readonly sendError?: string;
+  readonly mentionsLabel?: string;
 }
 
 export interface DiscussionProps {
@@ -38,6 +56,8 @@ export interface DiscussionProps {
   submitLabel?: string;
   /** Accessible label for the discussion section (defaults to `"Discussion"`). */
   ariaLabel?: string;
+  /** Localized UI strings overriding default English copy. */
+  words?: DiscussionWords;
 }
 
 /** Refresh an authenticated viewer's lease while the tab is visible. Stale leases expire without a close request. */
@@ -87,14 +107,17 @@ export function activePeers(peers: readonly Participant[], record: string, viewe
   }
   return [...latest.values()].filter((p) => p.record === record);
 }
-export function Presence({ peers, offline }: { peers: readonly Participant[]; offline?: boolean }) {
+export function Presence({ peers, offline, words }: { peers: readonly Participant[]; offline?: boolean; words?: PresenceWords }) {
+  const unavailable = words?.unavailable ?? 'Presence unavailable';
+  const editingWord = words?.editing ?? 'editing';
+  const viewingWord = words?.viewing ?? 'viewing';
   return (
     <div className="mw-presence" role="status">
       {offline
-        ? 'Presence unavailable'
+        ? unavailable
         : peers.map((p) => (
             <span key={p.id} data-editing={p.editing}>
-              {p.name} {p.editing ? 'editing' : 'viewing'}
+              {p.name} {p.editing ? editingWord : viewingWord}
             </span>
           ))}
     </div>
@@ -118,6 +141,43 @@ export function mentions(text: string, names: readonly string[]) {
   return segments;
 }
 
+/** Group threaded replies immediately after their parent root while preserving flat order for standalone/orphan messages. */
+function orderMessages(messages: readonly Message[]): readonly Message[] {
+  const byId = new Set(messages.map((m) => m.id));
+  const repliesByParent = new Map<string, Message[]>();
+  const roots: Message[] = [];
+  for (const m of messages) {
+    if (m.parentId && byId.has(m.parentId)) {
+      const list = repliesByParent.get(m.parentId) ?? [];
+      list.push(m);
+      repliesByParent.set(m.parentId, list);
+    } else {
+      roots.push(m);
+    }
+  }
+  const ordered: Message[] = [];
+  for (const root of roots) {
+    ordered.push(root);
+    const children = repliesByParent.get(root.id);
+    if (children) ordered.push(...children);
+  }
+  return ordered;
+}
+
+/** Find active `@query` token immediately preceding the textarea caret position. */
+function activeMentionAtCaret(
+  text: string,
+  caret: number,
+): { readonly start: number; readonly end: number; readonly query: string } | null {
+  const pos = Math.max(0, Math.min(caret, text.length));
+  const before = text.slice(0, pos);
+  const match = /(?:^|\s)@([^@\n]*)$/.exec(before);
+  if (!match) return null;
+  const query = match[1]!;
+  const start = pos - query.length - 1;
+  return { start, end: pos, query };
+}
+
 export function Discussion({
   messages = [],
   names = [],
@@ -126,22 +186,120 @@ export function Discussion({
   composerOnly = false,
   renderActions,
   header,
-  placeholder = 'Comment or @mention a teammate',
-  emptyText = 'No messages yet.',
-  submitLabel = 'Send comment',
-  ariaLabel = 'Discussion',
+  placeholder,
+  emptyText,
+  submitLabel,
+  ariaLabel,
+  words,
 }: DiscussionProps) {
   const [draft, set] = useState(''),
+    [caret, setCaret] = useState(0),
+    [activeMentionIdx, setActiveMentionIdx] = useState(0),
+    [mentionsDismissed, setMentionsDismissed] = useState(false),
     [busy, wait] = useState(false),
     [error, fail] = useState('');
   const field = useRef<HTMLTextAreaElement>(null);
-  const suffix = draft.match(/(?:^|\s)@([^@\n]*)$/)?.[1];
+  const listboxId = useId();
+
+  const headingLabel = words?.heading ?? 'Discussion';
+  const resolvedAriaLabel = ariaLabel ?? headingLabel;
+  const resolvedPlaceholder = placeholder ?? words?.placeholder ?? 'Comment or @mention a teammate';
+  const resolvedEmpty = emptyText ?? words?.empty ?? 'No messages yet.';
+  const resolvedSubmit = submitLabel ?? words?.submit ?? 'Send comment';
+  const resolvedSending = words?.sending ?? 'Sending…';
+  const resolvedInputLabel = words?.inputLabel ?? 'Add a comment';
+  const resolvedBadge = words?.resolved ?? 'Resolved';
+  const resolvedSendError = words?.sendError ?? 'Message not sent. Your draft is still here.';
+  const resolvedMentionsLabel = words?.mentionsLabel ?? 'Mention suggestions';
+
+  const mentionSpan = mentionsDismissed ? null : activeMentionAtCaret(draft, caret);
+  const suggestions = mentionSpan ? names.filter((n) => n.toLowerCase().startsWith(mentionSpan.query.toLowerCase())).slice(0, 6) : [];
+  const boundedIdx = suggestions.length ? Math.min(activeMentionIdx, suggestions.length - 1) : 0;
+
+  const insertMention = (name: string) => {
+    if (!mentionSpan) return;
+    const before = draft.slice(0, mentionSpan.start);
+    const after = draft.slice(mentionSpan.end);
+    const insertion = `@${name} `;
+    const nextDraft = `${before}${insertion}${after}`;
+    const nextCaret = before.length + insertion.length;
+    set(nextDraft);
+    setCaret(nextCaret);
+    setActiveMentionIdx(0);
+    setMentionsDismissed(false);
+    const el = field.current;
+    if (el) {
+      el.focus();
+      requestAnimationFrame(() => {
+        try {
+          el.setSelectionRange(nextCaret, nextCaret);
+        } catch {
+          /* ignore unfocused selection error */
+        }
+      });
+    }
+  };
+
+  const submitDraft = async () => {
+    if (!onSend || busy || !draft.trim()) return;
+    wait(true);
+    fail('');
+    try {
+      await onSend(draft.trim(), [...new Set(mentions(draft, names).flatMap((s) => (s.name ? [s.name] : [])))]);
+      set('');
+      setCaret(0);
+    } catch {
+      fail(resolvedSendError);
+    } finally {
+      wait(false);
+    }
+  };
+
+  const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (suggestions.length > 0) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setActiveMentionIdx((i) => (i + 1) % suggestions.length);
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setActiveMentionIdx((i) => (i - 1 + suggestions.length) % suggestions.length);
+        return;
+      }
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        if (!e.metaKey && !e.ctrlKey) {
+          e.preventDefault();
+          insertMention(suggestions[boundedIdx]!);
+          return;
+        }
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setMentionsDismissed(true);
+        return;
+      }
+    }
+    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+      e.preventDefault();
+      void submitDraft();
+    }
+  };
+
+  const orderedMessages = orderMessages(messages);
+
   return (
-    <section aria-label={ariaLabel} className="mw-discussion" data-composer-only={composerOnly ? 'true' : undefined}>
+    <section aria-label={resolvedAriaLabel} className="mw-discussion" data-composer-only={composerOnly ? 'true' : undefined}>
       {!composerOnly && (
         <>
-          {header === false ? null : (header ?? <h3>Discussion · {messages.length}</h3>)}
-          {messages.map((m) => (
+          {header === false
+            ? null
+            : (header ?? (
+                <h3>
+                  {headingLabel} · {messages.length}
+                </h3>
+              ))}
+          {orderedMessages.map((m) => (
             <article
               key={m.id}
               data-resolved={m.resolved ? 'true' : undefined}
@@ -152,66 +310,66 @@ export function Discussion({
               <div className="mw-discussion-body">
                 <div className="mw-discussion-meta">
                   <strong>{m.author}</strong> <time>{m.time}</time>
-                  {m.resolved && <span className="mw-discussion-resolved">Resolved</span>}
+                  {m.resolved && <span className="mw-discussion-resolved">{resolvedBadge}</span>}
                   {renderActions && <span className="mw-discussion-actions">{renderActions(m)}</span>}
                 </div>
                 <p>{mentions(m.text, names).map((s, i) => (s.name ? <b key={i}>{s.text}</b> : s.text))}</p>
               </div>
             </article>
           ))}
-          {!messages.length && <p>{emptyText}</p>}
+          {!messages.length && <p>{resolvedEmpty}</p>}
         </>
       )}
       {onSend && (
         <form
           onSubmit={async (e) => {
             e.preventDefault();
-            if (busy || !draft.trim()) return;
-            wait(true);
-            fail('');
-            try {
-              await onSend(draft.trim(), [...new Set(mentions(draft, names).flatMap((s) => (s.name ? [s.name] : [])))]);
-              set('');
-            } catch {
-              fail('Message not sent. Your draft is still here.');
-            } finally {
-              wait(false);
-            }
+            await submitDraft();
           }}
         >
           <textarea
-            aria-label="Add a comment"
+            aria-label={resolvedInputLabel}
+            aria-autocomplete={suggestions.length ? 'list' : undefined}
+            aria-controls={suggestions.length ? listboxId : undefined}
+            aria-activedescendant={suggestions.length ? `${listboxId}-opt-${boundedIdx}` : undefined}
             ref={field}
-            placeholder={placeholder}
+            placeholder={resolvedPlaceholder}
             value={draft}
             readOnly={busy}
             maxLength={2000}
-            onChange={(e) => set(e.target.value)}
+            onKeyDown={handleKeyDown}
+            onClick={(e) => setCaret(e.currentTarget.selectionStart ?? e.currentTarget.value.length)}
+            onKeyUp={(e) => setCaret(e.currentTarget.selectionStart ?? e.currentTarget.value.length)}
+            onChange={(e) => {
+              set(e.target.value);
+              setCaret(e.target.selectionStart ?? e.target.value.length);
+              setActiveMentionIdx(0);
+              setMentionsDismissed(false);
+            }}
           />
-          {suffix !== undefined && (
-            <div className="mw-tools">
-              {names
-                .filter((n) => n.toLowerCase().startsWith(suffix.toLowerCase()))
-                .slice(0, 6)
-                .map((n) => (
-                  <button
-                    type="button"
-                    key={n}
-                    disabled={busy}
-                    onClick={() => {
-                      set(draft.slice(0, draft.lastIndexOf('@')) + '@' + n + ' ');
-                      field.current?.focus();
-                    }}
-                  >
-                    {n}
-                  </button>
-                ))}
+          {suggestions.length > 0 && (
+            <div id={listboxId} role="listbox" aria-label={resolvedMentionsLabel} className="mw-tools">
+              {suggestions.map((n, idx) => (
+                <button
+                  type="button"
+                  role="option"
+                  id={`${listboxId}-opt-${idx}`}
+                  aria-selected={idx === boundedIdx}
+                  data-active={idx === boundedIdx ? 'true' : undefined}
+                  key={n}
+                  disabled={busy}
+                  onMouseEnter={() => setActiveMentionIdx(idx)}
+                  onClick={() => insertMention(n)}
+                >
+                  {n}
+                </button>
+              ))}
             </div>
           )}
           <div className="mw-tools">
             <span role="alert">{error}</span>
             <button className="mw-primary" disabled={busy || !draft.trim()}>
-              {busy ? 'Sending…' : submitLabel}
+              {busy ? resolvedSending : resolvedSubmit}
             </button>
           </div>
         </form>

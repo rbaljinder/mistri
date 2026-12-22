@@ -22,8 +22,7 @@ The first line of the help says it: *mistri — the App framework: a few lines o
 | `mistri build [--app <dir>]` | make an App ready for production (see below) |
 | `mistri new [<name>] [<dir>]` | a starter App with its own SQLite database: a task list in one app.ts, a schema and rows, for mistri dev |
 | `mistri new --brief <BRIEF.md> [<dir>] [--exact]` | an App drafted from an approved brief: its schema, database, roles, commands and look (the mistri skill's step 0) |
-| `mistri new --template approvals` | [<name>] [<dir>] a signed-in expense approval queue with a disposable test fixture |
-| `mistri new --template intake [<name>] [<dir>]` | a public multi-step intake: the stock form over one table, no page or CSS of its own |
+| `mistri new --template approvals|intake|suite|storefront|workstation|agent|embed [<name>] [<dir>]` | a domain starter App (approvals, intake, collaborative suite, storefront, 3-pane workstation, agent workbench, or embedded host) |
 | `mistri new --api <name> [<dir>]` | an App that is only an API: a resource, a command, its event, tokens and MCP; no pages |
 | `mistri suite <suite.json>` | serve a local suite with per-App configuration; its paths are relative to the suite file's folder |
 | `mistri virtual <service.ts>` | run a typed virtual HTTP service for tests |
@@ -39,9 +38,10 @@ The first line of the help says it: *mistri — the App framework: a few lines o
 | `mistri migrate <command>` | change the schema with versioned SQL files (see below) |
 | `mistri data copy` | copy rows from SQLite to PostgreSQL in FK-topological order (see below) |
 | `mistri perf [--app <dir>] [--mode tenant-writes|replica-lag] [<url>]` | check Server-Timing flights=N round-trip budgets or run tenant/replica benchmarks (see below) |
-| `mistri shard provision|status|rebalance-plan|move --url <postgres-url>` | PostgreSQL horizontal sharding directory and online tenant migration commands (see below) |
+| `mistri shard provision|status|rebalance-plan|move --url <postgres-url> [--mode fenced|online] [--verify-checksums] [--retire-source]` | PostgreSQL horizontal sharding directory and online tenant migration commands (see below) |
 | `mistri seed [--app <dir>]` | believable rows in an App's writable database (see below) |
 | `mistri dev [--app <dir>]` | serve an App with a dev secret and a sign-in per role (see below) |
+| `mistri studio [--app <dir>] [--target <url>] [--open]` | local loopback Dev Studio cockpit with traces and SQL index advisories (see below) |
 | `mistri test [run|init] [--app <dir>] [--evals [path]]` | run the App's test suite, run agent eval gates, or scaffold a starter suite (see below) |
 | `mistri flows start <resource>` | start a resource's flows on records already there (see below) |
 | `mistri jobs run <name>` | run one of an App's jobs at times now, once (see below) |
@@ -50,7 +50,7 @@ The first line of the help says it: *mistri — the App framework: a few lines o
 | `mistri decide eval <name>` | measure a decision on settled records, and pin its model (see below) |
 | `mistri tenant init|grant|brand` | a tenant App's first boot: its realms, tenants, first operators and branding (see below) |
 | `mistri tenant clone|import|clock` | a tenant App's sandboxes: clone, import plan, dev clock (see below) |
-| `mistri tenant export|verify-archive` | verifiable tenant data portability archives and offline verification (see below) |
+| `mistri tenant export|verify-archive|erase` | verifiable tenant portability archives, offline verification, and guarded erasure (see below) |
 | `mistri deploy [init <cloudflare|cloudrun|ecs|fly|k8s>|doctor|plan|status|verify|rollback|logs]` | an App on Cloudflare Containers, Google Cloud Run, AWS ECS Fargate, Fly.io or Kubernetes (see below) |
 | `mistri completion <bash|zsh|fish>` | emit shell completion script for bash, zsh, or fish |
 | `mistri add auth|approvals|notifications|workflow|api --dry-run` | preview an App change |
@@ -62,6 +62,7 @@ The first line of the help says it: *mistri — the App framework: a few lines o
 | `mistri acp [--app <dir>] [--config <file>] [--sessions-dir <dir>] [--session-store-url <postgres-url>]` | run Mistri as an Agent Client Protocol (ACP v1) agent over stdio |
 | `mistri mcp config|inspect` | emit safe MCP client config or inspect a Streamable HTTP MCP server |
 | `mistri upgrade [--app <dir>] [--check]` | rewrite an App's source to the names this mistri reads (see below) |
+| `mistri verify-upgrade [--app <dir>] [--previous <manifest>] [--json]` | run pre-upgrade readiness checks across upgrade, authority.lock, build manifest, and migrations (see below) |
 | `mistri compare-openapi <previous.json> <current.json>` | compare two exported App API documents; no server |
 | `mistri api client <spec.json> --out <client.ts> [--hooks <hooks.ts>]` | a typed fetch client (and optional TanStack Query hooks) from an exported App API document; no server |
 | `mistri api init --app <dir> [--config <file>] [--commands <file>] [--policy <file>] [--role <role>...] [--no-writes] [--public-spec] [--explorer]` | print an explicit expose(...) api declaration derived from an App and its schema; no server |
@@ -433,7 +434,7 @@ Versioned SQL files in Flyway's format, forward only.
 ```text
 mistri migrate new <name> [--repeatable | --number <n>]
 mistri migrate status | up | validate | baseline | repair
-mistri migrate diff <name> | check [--against <config>] [--dir <path>] [--against-dir <path>] | squash
+mistri migrate diff <name> [--from-db <url|path>] | check [--against <config>] [--dir <path>] [--against-dir <path>] | squash
                 [--app <dir>] [<db> | --db <target> | --config <path>]
                 [--connection <name>] [--schema <name>] [--migrations <dir>]
                 [--history-table <name>] [--dry-run] [--no-check] [--tool flyway]
@@ -791,21 +792,26 @@ not run.
 
 ## Verifiable tenant data portability archives
 
-GDPR/SOC2 export and offline verification.
+GDPR/SOC2 export, offline verification, and guarded erasure.
 
 ```text
-mistri tenant export <tenant> [--app <dir>] --policy <file> [--out <file>] [--sign-key-env <VAR>] [--json]
+mistri tenant export <tenant> [--app <dir>] --policy <file> [--out <file>] [--format json|dir] [--sign-key-env <VAR>] [--json]
                 [<db> | --db <target> | --config <path>]
 mistri tenant verify-archive <file> [--against <restored.json>] [--expect-app <id>] [--expect-tenant <id>] [--sign-key-env <VAR>] [--previous-sign-key-env <VAR>] [--json]
+mistri tenant erase <tenant> [--app <dir>] --policy <file> --confirm <tenant> [--dry-run] [--force] [--sign-key-env <VAR>] [--json]
+                [<db> | --db <target> | --config <path>]
 export collects every tenant-owned table for <tenant> in deterministic primary-key
 order, encoding each table as canonical NDJSON with per-table SHA-256 digests, a
-root manifest SHA-256, and an optional HMAC-SHA256 signature read from --sign-key-env.
+root manifest SHA-256, and an optional HMAC-SHA256 signature read from --sign-key-env
+(--format dir streams large tenants directly to a directory with identical digests).
 Platform-owned and global tables are never exported. verify-archive validates an
 exported archive JSON file offline against every table digest, byte length, row
 count, root hash, and optional HMAC signature (supporting dual-secret rotation via
 --previous-sign-key-env). Use --against to verify both archives and compare
-their App, tenant, tables, row counts and digests, ignoring export time.
-Exit codes: 0 verified or exported, 1 failed, tampered or different.
+their App, tenant, tables, row counts and digests, ignoring export time. erase
+deletes a suspended or archived tenant's rows in reverse FK order (requiring
+--confirm <tenant>, or --force for active tenants) and emits a signed SHA-256 receipt.
+Exit codes: 0 verified, exported or erased, 1 failed, tampered or different.
 ```
 
 ## Building an App for production
@@ -815,7 +821,7 @@ Optional; an App also runs from its source.
 ```text
 mistri build [--app <dir>] [--app-entry <file>] [--out <dir>]
                 [--config <path>] [--commands <file>] [--jobs <file>]
-                [--policy <file>] [--dockerfile <file>]
+                [--policy <file>] [--dockerfile <file>] [--profile] [--no-cache]
 
 Typechecks the App (its tsconfig.json, with the App's or mistri's
 TypeScript), validates it as a start does, bundles its definition and
@@ -1256,6 +1262,7 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--commands` | [Options](#options), [Commands](#commands), [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Looking at an App](#looking-at-an-app), [Grading an App](#grading-an-app), [Changing the schema](#changing-the-schema), [A tenant App's sandboxes](#a-tenant-apps-sandboxes), [Building an App for production](#building-an-app-for-production), [Deploying an App](#deploying-an-app), [Scaffolding an App API declaration from an existing App](#scaffolding-an-app-api-declaration-from-an-existing-app) |
 | `--compare` | [Looking at an App](#looking-at-an-app) |
 | `--config` | [Options](#options), [Commands](#commands), [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Looking at an App](#looking-at-an-app), [Rows to look at](#rows-to-look-at), [Grading an App](#grading-an-app), [Changing the schema](#changing-the-schema), [Starting flows on records already there](#starting-flows-on-records-already-there), [Reading the read audit](#reading-the-read-audit), [Checking database round-trip budgets (Server-Timing flights=N)](#checking-database-round-trip-budgets-server-timing-flightsn), [Rotating sealing keys](#rotating-sealing-keys), [Running a job now](#running-a-job-now), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies), [A tenant App's first boot](#a-tenant-apps-first-boot), [A tenant App's sandboxes](#a-tenant-apps-sandboxes), [Verifiable tenant data portability archives](#verifiable-tenant-data-portability-archives), [Building an App for production](#building-an-app-for-production), [Deploying an App](#deploying-an-app), [Scaffolding an App API declaration from an existing App](#scaffolding-an-app-api-declaration-from-an-existing-app), [Checking deployment and environment readiness](#checking-deployment-and-environment-readiness), [Explaining access policy offline](#explaining-access-policy-offline), [Running an App on this machine, and testing it](#running-an-app-on-this-machine-and-testing-it), [The project profile names an App and its modules once](#the-project-profile-names-an-app-and-its-modules-once) |
+| `--confirm` | [Verifiable tenant data portability archives](#verifiable-tenant-data-portability-archives) |
 | `--connection` | [Rows to look at](#rows-to-look-at), [Changing the schema](#changing-the-schema) |
 | `--connection-limit` | [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Deploying an App](#deploying-an-app) |
 | `--cpus` | [Checking an App while authoring it](#checking-an-app-while-authoring-it) |
@@ -1275,7 +1282,7 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--dir` | [Changing the schema](#changing-the-schema), [Deploying an App](#deploying-an-app), [Giving a coding agent the App skill](#giving-a-coding-agent-the-app-skill) |
 | `--dockerfile` | [Building an App for production](#building-an-app-for-production) |
 | `--drain-delay` | [Options](#options) |
-| `--dry-run` | [Commands](#commands), [Changing the schema](#changing-the-schema), [Starting flows on records already there](#starting-flows-on-records-already-there), [Rotating sealing keys](#rotating-sealing-keys), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies), [Deploying an App](#deploying-an-app), [Adding sign-in, approvals, notifications, workflows and API exposure](#adding-sign-in-approvals-notifications-workflows-and-api-exposure) |
+| `--dry-run` | [Commands](#commands), [Changing the schema](#changing-the-schema), [Starting flows on records already there](#starting-flows-on-records-already-there), [Rotating sealing keys](#rotating-sealing-keys), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies), [Verifiable tenant data portability archives](#verifiable-tenant-data-portability-archives), [Deploying an App](#deploying-an-app), [Adding sign-in, approvals, notifications, workflows and API exposure](#adding-sign-in-approvals-notifications-workflows-and-api-exposure) |
 | `--env` | [Deploying an App](#deploying-an-app) |
 | `--errors` | [Watching what a --dev server did](#watching-what-a---dev-server-did) |
 | `--evals` | [Commands](#commands) |
@@ -1290,8 +1297,10 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--filter` | [Running an App on this machine, and testing it](#running-an-app-on-this-machine-and-testing-it) |
 | `--fix` | [Checking an App while authoring it](#checking-an-app-while-authoring-it) |
 | `--flow` | [Starting flows on records already there](#starting-flows-on-records-already-there) |
-| `--force` | [Deploying an App](#deploying-an-app), [Giving a coding agent the App skill](#giving-a-coding-agent-the-app-skill), [Running an App on this machine, and testing it](#running-an-app-on-this-machine-and-testing-it) |
+| `--force` | [Verifiable tenant data portability archives](#verifiable-tenant-data-portability-archives), [Deploying an App](#deploying-an-app), [Giving a coding agent the App skill](#giving-a-coding-agent-the-app-skill), [Running an App on this machine, and testing it](#running-an-app-on-this-machine-and-testing-it) |
+| `--format` | [Verifiable tenant data portability archives](#verifiable-tenant-data-portability-archives) |
 | `--from` | [Copying data between SQLite and PostgreSQL](#copying-data-between-sqlite-and-postgresql), [A tenant App's first boot](#a-tenant-apps-first-boot) |
+| `--from-db` | [Changing the schema](#changing-the-schema) |
 | `--from-openapi` | [Options](#options) |
 | `--full` | [Looking at an App](#looking-at-an-app) |
 | `--header` | [Checking database round-trip budgets (Server-Timing flights=N)](#checking-database-round-trip-budgets-server-timing-flightsn) |
@@ -1304,7 +1313,7 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--init-env` | [Running an App on this machine, and testing it](#running-an-app-on-this-machine-and-testing-it) |
 | `--insecure-http-sign-in` | [Options](#options) |
 | `--jobs` | [Options](#options), [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Looking at an App](#looking-at-an-app), [Grading an App](#grading-an-app), [Changing the schema](#changing-the-schema), [Starting flows on records already there](#starting-flows-on-records-already-there), [Running a job now](#running-a-job-now), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies), [A tenant App's sandboxes](#a-tenant-apps-sandboxes), [Building an App for production](#building-an-app-for-production), [Deploying an App](#deploying-an-app) |
-| `--json` | [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Grading an App](#grading-an-app), [A theme as it is worn](#a-theme-as-it-is-worn), [Changing the schema](#changing-the-schema), [Copying data between SQLite and PostgreSQL](#copying-data-between-sqlite-and-postgresql), [Checking database round-trip budgets (Server-Timing flights=N)](#checking-database-round-trip-budgets-server-timing-flightsn), [Rotating sealing keys](#rotating-sealing-keys), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies), [Verifiable tenant data portability archives](#verifiable-tenant-data-portability-archives), [Deploying an App](#deploying-an-app), [Checking deployment and environment readiness](#checking-deployment-and-environment-readiness), [Explaining access policy offline](#explaining-access-policy-offline), [Comparing two App manifests](#comparing-two-app-manifests), [Adding sign-in, approvals, notifications, workflows and API exposure](#adding-sign-in-approvals-notifications-workflows-and-api-exposure), [Previewing customer email](#previewing-customer-email), [Simulating a workflow](#simulating-a-workflow), [Planning with built-in features](#planning-with-built-in-features), [Giving a coding agent the App skill](#giving-a-coding-agent-the-app-skill), [The project profile names an App and its modules once](#the-project-profile-names-an-app-and-its-modules-once), [Watching what a --dev server did](#watching-what-a---dev-server-did) |
+| `--json` | [Commands](#commands), [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Grading an App](#grading-an-app), [A theme as it is worn](#a-theme-as-it-is-worn), [Changing the schema](#changing-the-schema), [Copying data between SQLite and PostgreSQL](#copying-data-between-sqlite-and-postgresql), [Checking database round-trip budgets (Server-Timing flights=N)](#checking-database-round-trip-budgets-server-timing-flightsn), [Rotating sealing keys](#rotating-sealing-keys), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies), [Verifiable tenant data portability archives](#verifiable-tenant-data-portability-archives), [Deploying an App](#deploying-an-app), [Checking deployment and environment readiness](#checking-deployment-and-environment-readiness), [Explaining access policy offline](#explaining-access-policy-offline), [Comparing two App manifests](#comparing-two-app-manifests), [Adding sign-in, approvals, notifications, workflows and API exposure](#adding-sign-in-approvals-notifications-workflows-and-api-exposure), [Previewing customer email](#previewing-customer-email), [Simulating a workflow](#simulating-a-workflow), [Planning with built-in features](#planning-with-built-in-features), [Giving a coding agent the App skill](#giving-a-coding-agent-the-app-skill), [The project profile names an App and its modules once](#the-project-profile-names-an-app-and-its-modules-once), [Watching what a --dev server did](#watching-what-a---dev-server-did) |
 | `--light` | [Looking at an App](#looking-at-an-app) |
 | `--limit` | [Reading the read audit](#reading-the-read-audit), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies), [Previewing customer email](#previewing-customer-email) |
 | `--live` | [Looking at an App](#looking-at-an-app), [Checking deployment and environment readiness](#checking-deployment-and-environment-readiness) |
@@ -1321,6 +1330,7 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--mode` | [Commands](#commands) |
 | `--mount` | [Options](#options), [Checking an App while authoring it](#checking-an-app-while-authoring-it) |
 | `--name` | [Options](#options), [A tenant App's first boot](#a-tenant-apps-first-boot), [Adding sign-in, approvals, notifications, workflows and API exposure](#adding-sign-in-approvals-notifications-workflows-and-api-exposure) |
+| `--no-cache` | [Building an App for production](#building-an-app-for-production) |
 | `--no-check` | [Changing the schema](#changing-the-schema) |
 | `--no-config` | [Options](#options) |
 | `--no-index-check` | [Checking an App while authoring it](#checking-an-app-while-authoring-it) |
@@ -1328,7 +1338,7 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--no-query-check` | [Checking an App while authoring it](#checking-an-app-while-authoring-it) |
 | `--no-writes` | [Commands](#commands), [Scaffolding an App API declaration from an existing App](#scaffolding-an-app-api-declaration-from-an-existing-app) |
 | `--number` | [Changing the schema](#changing-the-schema) |
-| `--open` | [Options](#options) |
+| `--open` | [Options](#options), [Commands](#commands) |
 | `--openapi` | [Options](#options) |
 | `--operator` | [Rotating sealing keys](#rotating-sealing-keys), [A tenant App's first boot](#a-tenant-apps-first-boot), [A tenant App's sandboxes](#a-tenant-apps-sandboxes), [A tenant's addresses](#a-tenants-addresses) |
 | `--out` | [Commands](#commands), [Looking at an App](#looking-at-an-app), [Verifiable tenant data portability archives](#verifiable-tenant-data-portability-archives), [Building an App for production](#building-an-app-for-production), [Deploying an App](#deploying-an-app), [Writing a client from an exported App API document](#writing-a-client-from-an-exported-app-api-document) |
@@ -1343,8 +1353,10 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--port` | [Options](#options) |
 | `--preset` | [A tenant App's first boot](#a-tenant-apps-first-boot) |
 | `--press` | [Looking at an App](#looking-at-an-app) |
+| `--previous` | [Commands](#commands) |
 | `--previous-sign-key-env` | [Verifiable tenant data portability archives](#verifiable-tenant-data-portability-archives) |
 | `--primary` | [A tenant's addresses](#a-tenants-addresses) |
+| `--profile` | [Building an App for production](#building-an-app-for-production) |
 | `--provider` | [Rotating sealing keys](#rotating-sealing-keys), [Measuring a decision before it applies](#measuring-a-decision-before-it-applies) |
 | `--public-spec` | [Commands](#commands), [Scaffolding an App API declaration from an existing App](#scaffolding-an-app-api-declaration-from-an-existing-app) |
 | `--rate` | [A tenant App's sandboxes](#a-tenant-apps-sandboxes) |
@@ -1357,6 +1369,7 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--requester` | [Adding sign-in, approvals, notifications, workflows and API exposure](#adding-sign-in-approvals-notifications-workflows-and-api-exposure) |
 | `--resolve-actors` | [Reading the read audit](#reading-the-read-audit) |
 | `--resource` | [Reading the read audit](#reading-the-read-audit), [Adding sign-in, approvals, notifications, workflows and API exposure](#adding-sign-in-approvals-notifications-workflows-and-api-exposure) |
+| `--retire-source` | [Commands](#commands) |
 | `--role` | [Commands](#commands), [Scaffolding an App API declaration from an existing App](#scaffolding-an-app-api-declaration-from-an-existing-app), [Explaining access policy offline](#explaining-access-policy-offline), [Adding sign-in, approvals, notifications, workflows and API exposure](#adding-sign-in-approvals-notifications-workflows-and-api-exposure) |
 | `--roles` | [A tenant App's first boot](#a-tenant-apps-first-boot) |
 | `--roll` | [Deploying an App](#deploying-an-app) |
@@ -1385,7 +1398,7 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--subdomain` | [A tenant's addresses](#a-tenants-addresses) |
 | `--suite` | [Changing the schema](#changing-the-schema), [A tenant's addresses](#a-tenants-addresses) |
 | `--table` | [Explaining access policy offline](#explaining-access-policy-offline) |
-| `--target` | [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Deploying an App](#deploying-an-app) |
+| `--target` | [Commands](#commands), [Checking an App while authoring it](#checking-an-app-while-authoring-it), [Deploying an App](#deploying-an-app) |
 | `--template` | [Commands](#commands) |
 | `--tenant` | [Looking at an App](#looking-at-an-app), [Grading an App](#grading-an-app), [Starting flows on records already there](#starting-flows-on-records-already-there), [Reading the read audit](#reading-the-read-audit), [Running a job now](#running-a-job-now), [A tenant App's first boot](#a-tenant-apps-first-boot), [Previewing customer email](#previewing-customer-email) |
 | `--text` | [Looking at an App](#looking-at-an-app) |
@@ -1404,6 +1417,7 @@ Browsing a database with no App is the database browser's: npx tablewalk <db>.
 | `--upgrade` | [Giving a coding agent the App skill](#giving-a-coding-agent-the-app-skill) |
 | `--url` | [Commands](#commands), [Deploying an App](#deploying-an-app), [Watching what a --dev server did](#watching-what-a---dev-server-did) |
 | `--verbose` | [Deploying an App](#deploying-an-app) |
+| `--verify-checksums` | [Commands](#commands) |
 | `--version` | [Options](#options) |
 | `--wait` | [Running a job now](#running-a-job-now) |
 | `--wait-for` | [Looking at an App](#looking-at-an-app) |

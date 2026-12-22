@@ -112,6 +112,33 @@ const unsubscribe = registerReadAuditStreamSink(sink.listener);
 
 Listeners run only after the durable read-audit append commits and are error-isolated and non-blocking, so a slow or unreachable SIEM never delays requests or weakens the fail-closed audit record. Each `ReadAuditStreamEvent` (and each NDJSON line emitted by `createBatchedNdjsonAuditSink`) carries the monotonic store row `id` for synchronous writes. Persist the highest `id` your sink has delivered; after a restart, catch up missed rows in ascending order with `readReadAudit(where, { after: lastSeenId })` from `@mistriwork/mistri/maintenance` (or `mistri audit reads --after <id> --all`), then resume live streaming. `sink.stats()` reports `{ queued, delivered, dropped, errors }` and `sink.flush()` drains pending batches on demand.
 
+## Delayed-work & slow-query diagnosis runbook
+
+<figure class="tw-diagram">
+  <svg viewBox="0 0 680 116" role="img" aria-label="Observability triage loop from symptom to readiness, slow-query index advisories, and job redrive">
+    <rect x="8" y="22" width="148" height="72" rx="8" fill="none" stroke="var(--tw-line)" stroke-width="1.5" />
+    <text x="82" y="52" text-anchor="middle" fill="var(--sl-color-white)" font-size="12" font-weight="600">1. Probe Health</text>
+    <text x="82" y="72" text-anchor="middle" fill="var(--sl-color-gray-3)" font-size="11">/readyz · /support</text>
+    <line x1="156" y1="58" x2="184" y2="58" stroke="var(--sl-color-accent)" stroke-width="1.5" />
+    <rect x="184" y="22" width="148" height="72" rx="8" fill="none" stroke="var(--tw-line)" stroke-width="1.5" />
+    <text x="258" y="52" text-anchor="middle" fill="var(--sl-color-white)" font-size="12" font-weight="600">2. Inspect Lag</text>
+    <text x="258" y="72" text-anchor="middle" fill="var(--sl-color-gray-3)" font-size="11">mistri.job.lag · pools</text>
+    <line x1="332" y1="58" x2="360" y2="58" stroke="var(--sl-color-accent)" stroke-width="1.5" />
+    <rect x="360" y="22" width="148" height="72" rx="8" fill="none" stroke="var(--sl-color-accent)" stroke-width="1.5" />
+    <text x="434" y="52" text-anchor="middle" fill="var(--sl-color-white)" font-size="12" font-weight="600">3. Studio Advisories</text>
+    <text x="434" y="72" text-anchor="middle" fill="var(--sl-color-gray-3)" font-size="11">Index hints · traces</text>
+    <line x1="508" y1="58" x2="536" y2="58" stroke="var(--sl-color-accent)" stroke-width="1.5" />
+    <rect x="536" y="22" width="136" height="72" rx="8" fill="none" stroke="var(--tw-line)" stroke-width="1.5" />
+    <text x="604" y="52" text-anchor="middle" fill="var(--sl-color-white)" font-size="12" font-weight="600">4. Redrive / Fix</text>
+    <text x="604" y="72" text-anchor="middle" fill="var(--sl-color-gray-3)" font-size="11">CONCURRENTLY · retry</text>
+  </svg>
+  <figcaption>Operator triage flow for delayed background jobs, pool queuing, and slow SQL statements.</figcaption>
+</figure>
+
+1. **Confirm subsystem state:** Fetch `GET /api/operations/support` (or run `mistri doctor --live`) to check PostgreSQL connection headroom, pool `waiting`/`timedOut` counters, and store readiness.
+2. **Isolate slow SQL locally or against a loopback dev server:** Run `mistri studio --target http://127.0.0.1:4111 --open` to inspect live trace waterfalls and `/__studio/api/advisories`. Slow `SELECT` statements automatically surface dialect-aware `CREATE INDEX CONCURRENTLY IF NOT EXISTS …` hints—including `DESC` sort keys, `GROUP BY` keys, partial `WHERE deleted_at IS NULL` predicates, and PostgreSQL `USING GIN` JSONB indexes.
+3. **Separate backlog from failure:** Compare `mistri.job.lag` against `inspectJobs` / `inspectEventDeliveries`. Growing lag with healthy attempts means add worker capacity or tune pool size; repeated failed attempts point to downstream timeouts or poison payloads—fix the target and run `redriveJobs` / `redriveEventDeliveries`.
+
 ## Common mistakes
 
 - The observer address answers 404 → the server started without `--dev`; `npx @mistriwork/mistri observe` prints the address when it is on.

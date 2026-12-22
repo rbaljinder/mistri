@@ -7,4 +7,4 @@ export { mistriWorker, type MistriWorkerOptions } from './worker.js';
 export { forwardEmail, signMail, type ForwardEmailOptions, type InboundMessage, type ParsedMail } from './mail.js';
 export { isProbe, isRestart } from './restart.js';
 export { containerEnv } from './env.js';
-export { PROBE_PATH, RESTART_HEADER, type MistriContainerOptions } from './options.js';
+export { DRAINING_HEADER, PROBE_PATH, RESTART_HEADER, type MistriContainerOptions } from './options.js';

@@ -135,11 +135,11 @@
   }
 
   .pane-shell[data-resizable="true"] .pane-sidebar {
-    border-right: 0;
+    border-inline-end: 0;
   }
 
   .pane-shell[data-resizable="true"] .pane-context {
-    border-left: 0;
+    border-inline-start: 0;
   }
 
   /* Slim the outer rail-shell bar when hosting a multi-pane workspace so content starts higher */
@@ -155,7 +155,7 @@
     gap: var(--space-2);
     padding: var(--space-3) var(--space-2);
     background: var(--nav-ground, color-mix(in srgb, var(--ground) 65%, var(--raised)));
-    border-right: 1px solid var(--line);
+    border-inline-end: 1px solid var(--line);
     min-width: 0;
   }
 
@@ -164,7 +164,7 @@
     flex-direction: column;
     min-width: 0;
     background: var(--nav-ground, color-mix(in srgb, var(--ground) 65%, var(--raised)));
-    border-right: 1px solid var(--line);
+    border-inline-end: 1px solid var(--line);
     overflow: auto;
   }
 
@@ -196,7 +196,7 @@
     flex-wrap: nowrap;
     align-items: center;
     gap: var(--space-1);
-    margin-left: auto;
+    margin-inline-start: auto;
   }
 
   .pane-sidebar .applist-head-tools :is(button, a) {
@@ -384,7 +384,7 @@
     flex-direction: column;
     min-width: 0;
     background: var(--nav-ground, color-mix(in srgb, var(--ground) 65%, var(--raised)));
-    border-left: 1px solid var(--line);
+    border-inline-start: 1px solid var(--line);
   }
 
   .pane-context-head {
@@ -520,7 +520,7 @@
     }
     .pane-context {
       grid-column: 1 / -1;
-      border-left: 0;
+      border-inline-start: 0;
       border-top: 1px solid var(--line);
     }
   }
@@ -541,8 +541,23 @@
       display: none;
     }
     .pane-sidebar {
-      border-right: 0;
+      border-inline-end: 0;
       border-bottom: 1px solid var(--line);
+    }
+  }
+
+  @media (forced-colors: active) {
+    .pane-resize-handle::after {
+      background: CanvasText;
+    }
+    .pane-resize-handle:focus-visible::after,
+    .pane-resize-handle[data-dragging="true"]::after {
+      background: Highlight;
+    }
+    .pane-record-tab[data-active="true"],
+    .pane-context-tab[aria-selected="true"] {
+      border-color: Highlight;
+      outline: 1px solid Highlight;
     }
   }
 }

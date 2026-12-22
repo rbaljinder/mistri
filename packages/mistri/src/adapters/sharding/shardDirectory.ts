@@ -78,6 +78,7 @@ export interface DirectoryLookupEntry {
   readonly lookupKey: string;
   readonly shardId: string;
   readonly vbucket: number;
+  readonly tenantId?: string;
 }
 
 /**
@@ -117,9 +118,14 @@ export interface ShardDirectory {
     readonly status?: DirectoryTenantStatus;
     readonly displayName?: string | null;
   }): Promise<DirectoryTenantPlacement>;
-  setTenantStatus(tenantId: string, status: DirectoryTenantStatus): Promise<DirectoryTenantPlacement | undefined>;
-  /** Atomically flip `tenantId` to `targetShardId` and update its account-index and host rows. */
-  moveTenantPlacement(tenantId: string, targetShardId: string, status?: DirectoryTenantStatus): Promise<DirectoryTenantPlacement>;
+  setTenantStatus(tenantId: string, status: DirectoryTenantStatus, expectedVersion?: number): Promise<DirectoryTenantPlacement | undefined>;
+  /** Atomically flip `tenantId` to `targetShardId` and update its account-index, host, and tenant-tagged lookup rows. */
+  moveTenantPlacement(
+    tenantId: string,
+    targetShardId: string,
+    status?: DirectoryTenantStatus,
+    expectedVersion?: number,
+  ): Promise<DirectoryTenantPlacement>;
 
   indexAccountTenant(entry: DirectoryAccountTenant): Promise<void>;
   removeAccountTenant(accountId: string, tenantId: string): Promise<void>;
@@ -252,9 +258,20 @@ export class MemoryShardDirectory implements ShardDirectory {
     return placement;
   }
 
-  async setTenantStatus(tenantId: string, status: DirectoryTenantStatus): Promise<DirectoryTenantPlacement | undefined> {
+  async setTenantStatus(
+    tenantId: string,
+    status: DirectoryTenantStatus,
+    expectedVersion?: number,
+  ): Promise<DirectoryTenantPlacement | undefined> {
     const existing = this.tenants.get(tenantId);
     if (!existing) return undefined;
+    if (expectedVersion !== undefined && existing.version !== expectedVersion) {
+      const err = new Error(
+        `Shard placement version conflict for tenant "${tenantId}": expected v${expectedVersion}, found v${existing.version}.`,
+      ) as Error & { code: string };
+      err.code = 'version_conflict';
+      throw err;
+    }
     const next: DirectoryTenantPlacement = Object.freeze({
       ...existing,
       status,
@@ -270,10 +287,18 @@ export class MemoryShardDirectory implements ShardDirectory {
     tenantId: string,
     targetShardId: string,
     status: DirectoryTenantStatus = 'active',
+    expectedVersion?: number,
   ): Promise<DirectoryTenantPlacement> {
     if (!this.shards.has(targetShardId)) throw new Error(`Unknown target shard "${targetShardId}".`);
     const existing = this.tenants.get(tenantId);
     if (!existing) throw new Error(`Unknown tenant "${tenantId}".`);
+    if (expectedVersion !== undefined && existing.version !== expectedVersion) {
+      const err = new Error(
+        `Shard placement version conflict for tenant "${tenantId}": expected v${expectedVersion}, found v${existing.version}.`,
+      ) as Error & { code: string };
+      err.code = 'version_conflict';
+      throw err;
+    }
     const next: DirectoryTenantPlacement = Object.freeze({
       ...existing,
       shardId: targetShardId,
@@ -290,6 +315,11 @@ export class MemoryShardDirectory implements ShardDirectory {
     for (const [host, entry] of this.hosts) {
       if (entry.tenantId === tenantId) {
         this.hosts.set(host, Object.freeze({ ...entry, shardId: targetShardId }));
+      }
+    }
+    for (const [key, entry] of this.lookups) {
+      if (entry.tenantId === tenantId) {
+        this.lookups.set(key, Object.freeze({ ...entry, shardId: targetShardId }));
       }
     }
     this.notify();

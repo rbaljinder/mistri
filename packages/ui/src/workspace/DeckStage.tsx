@@ -1,6 +1,68 @@
 /** Controlled filmstrip, slide stage, present/presenter modes, and separate speaker notes surface for native deck authoring. */
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
+export interface DeckStageWords {
+  readonly filmstrip: string;
+  readonly slide: string;
+  readonly slides: string;
+  readonly addSlide: string;
+  readonly slideActions: string;
+  readonly slideOf: (index: number, total: number) => string;
+  readonly moveUp: string;
+  readonly moveUpLabel: string;
+  readonly moveDown: string;
+  readonly moveDownLabel: string;
+  readonly duplicate: string;
+  readonly deleteSlide: string;
+  readonly previous: string;
+  readonly next: string;
+  readonly resumeScreen: string;
+  readonly blackout: string;
+  readonly exitPresenter: string;
+  readonly presenterView: string;
+  readonly exitPresent: string;
+  readonly present: string;
+  readonly nextSlide: string;
+  readonly endOfDeck: string;
+  readonly presenterNotes: string;
+  readonly noSpeakerNotes: string;
+  readonly blackoutStatus: string;
+  readonly empty: string;
+  readonly speakerNotes: string;
+  readonly notesPlaceholder: string;
+}
+
+const defaultDeckStageWords: DeckStageWords = {
+  filmstrip: 'Slide filmstrip',
+  slide: 'slide',
+  slides: 'slides',
+  addSlide: 'Add slide',
+  slideActions: 'Slide actions',
+  slideOf: (index, total) => `Slide ${index} of ${total}`,
+  moveUp: 'Move up',
+  moveUpLabel: 'Move slide up',
+  moveDown: 'Move down',
+  moveDownLabel: 'Move slide down',
+  duplicate: 'Duplicate',
+  deleteSlide: 'Delete slide',
+  previous: 'Previous',
+  next: 'Next',
+  resumeScreen: 'Resume screen',
+  blackout: 'Blackout (B)',
+  exitPresenter: 'Exit presenter',
+  presenterView: 'Presenter view',
+  exitPresent: 'Exit present',
+  present: 'Present',
+  nextSlide: 'Next slide',
+  endOfDeck: 'End of deck',
+  presenterNotes: 'Presenter notes',
+  noSpeakerNotes: 'No speaker notes for this slide.',
+  blackoutStatus: 'Screen blacked out — press B or Escape to resume',
+  empty: 'No slides yet.',
+  speakerNotes: 'Speaker notes',
+  notesPlaceholder: 'Add presenter notes (not shown on the projected slide)',
+};
+
 export interface DeckStageProps<T> {
   /** Ordered slides in the deck. */
   slides: readonly T[];
@@ -52,6 +114,8 @@ export interface DeckStageProps<T> {
   onPresenterModeChange?: (presenter: boolean) => void;
   /** Projected canvas aspect ratio (default `'16/9'`). */
   aspectRatio?: '16/9' | '4/3' | 'auto';
+  /** Localized UI labels and copy. */
+  words?: Partial<DeckStageWords>;
 }
 
 function formatTimer(seconds: number): string {
@@ -90,7 +154,9 @@ export function DeckStage<T>({
   presenterMode: controlledPresenter,
   onPresenterModeChange,
   aspectRatio = '16/9',
+  words: wordOverrides,
 }: DeckStageProps<T>) {
+  const w: DeckStageWords = { ...defaultDeckStageWords, ...wordOverrides };
   const itemRefs = useRef(new Map<string, HTMLButtonElement>());
   const addButtonRef = useRef<HTMLButtonElement>(null);
   const pendingFocusRef = useRef<string | '__add__' | null>(null);
@@ -249,14 +315,14 @@ export function DeckStage<T>({
       data-aspect={aspectRatio}
     >
       {!presenting && !presenterMode && (
-        <aside className="mw-deck-rail" aria-label="Slide filmstrip">
+        <aside className="mw-deck-rail" aria-label={w.filmstrip}>
           <div className="mw-deck-rail-head">
             <span>
-              {slides.length} {slides.length === 1 ? 'slide' : 'slides'}
+              {slides.length} {slides.length === 1 ? w.slide : w.slides}
             </span>
             {onAdd && !readOnly && (
               <button ref={addButtonRef} type="button" className="mw-primary" onClick={onAdd}>
-                Add slide
+                {w.addSlide}
               </button>
             )}
           </div>
@@ -312,10 +378,8 @@ export function DeckStage<T>({
 
       <div className="mw-deck-workspace">
         {activeSlide && (
-          <div className="mw-deck-toolbar" role="toolbar" aria-label="Slide actions">
-            <span className="mw-deck-position">
-              Slide {activeIndex + 1} of {slides.length}
-            </span>
+          <div className="mw-deck-toolbar" role="toolbar" aria-label={w.slideActions}>
+            <span className="mw-deck-position">{w.slideOf(activeIndex + 1, slides.length)}</span>
             {toolbar}
             {!presenting && !presenterMode && !readOnly && onMove && (
               <>
@@ -323,41 +387,41 @@ export function DeckStage<T>({
                   type="button"
                   disabled={activeIndex <= 0}
                   onClick={() => onMove(resolvedActiveId!, 'up')}
-                  aria-label="Move slide up"
+                  aria-label={w.moveUpLabel}
                 >
-                  Move up
+                  {w.moveUp}
                 </button>
                 <button
                   type="button"
                   disabled={activeIndex >= slides.length - 1}
                   onClick={() => onMove(resolvedActiveId!, 'down')}
-                  aria-label="Move slide down"
+                  aria-label={w.moveDownLabel}
                 >
-                  Move down
+                  {w.moveDown}
                 </button>
               </>
             )}
             {!presenting && !presenterMode && !readOnly && onDuplicate && (
               <button type="button" onClick={() => onDuplicate(resolvedActiveId!)}>
-                Duplicate
+                {w.duplicate}
               </button>
             )}
             {!presenting && !presenterMode && !readOnly && onDelete && (
               <button type="button" onClick={() => handleDelete(resolvedActiveId!)}>
-                Delete slide
+                {w.deleteSlide}
               </button>
             )}
             {(presenting || presenterMode) && (
               <>
                 <button type="button" disabled={activeIndex <= 0} onClick={() => ids[activeIndex - 1] && onSelect(ids[activeIndex - 1]!)}>
-                  Previous
+                  {w.previous}
                 </button>
                 <button
                   type="button"
                   disabled={activeIndex >= slides.length - 1}
                   onClick={() => ids[activeIndex + 1] && onSelect(ids[activeIndex + 1]!)}
                 >
-                  Next
+                  {w.next}
                 </button>
               </>
             )}
@@ -368,7 +432,7 @@ export function DeckStage<T>({
             )}
             {presenting && (
               <button type="button" aria-pressed={blackout} onClick={() => setBlackout((on) => !on)}>
-                {blackout ? 'Resume screen' : 'Blackout (B)'}
+                {blackout ? w.resumeScreen : w.blackout}
               </button>
             )}
             {allowPresent && (
@@ -382,7 +446,7 @@ export function DeckStage<T>({
                     if (next && presenting) setPresenting(false);
                   }}
                 >
-                  {presenterMode ? 'Exit presenter' : 'Presenter view'}
+                  {presenterMode ? w.exitPresenter : w.presenterView}
                 </button>
                 <button
                   type="button"
@@ -394,7 +458,7 @@ export function DeckStage<T>({
                     if (next && presenterMode) setPresenterMode(false);
                   }}
                 >
-                  {presenting ? 'Exit present' : 'Present'}
+                  {presenting ? w.exitPresent : w.present}
                 </button>
               </>
             )}
@@ -402,21 +466,21 @@ export function DeckStage<T>({
         )}
 
         {presenterMode && activeSlide ? (
-          <div className="mw-deck-presenter" aria-label="Presenter view">
+          <div className="mw-deck-presenter" aria-label={w.presenterView}>
             <div className="mw-deck-canvas" data-stage="projected">
               {renderSlide(activeSlide, activeIndex)}
             </div>
             <div className="mw-deck-presenter-side">
               <div className="mw-deck-next">
-                <span className="mw-deck-next-label">Next slide</span>
+                <span className="mw-deck-next-label">{w.nextSlide}</span>
                 {nextSlide ? (
                   <div className="mw-deck-next-preview">{renderSlide(nextSlide, activeIndex + 1)}</div>
                 ) : (
-                  <p className="mw-deck-empty">End of deck</p>
+                  <p className="mw-deck-empty">{w.endOfDeck}</p>
                 )}
               </div>
-              <section className="mw-deck-notes mw-deck-notes-large" aria-label="Presenter notes">
-                {renderNotes ? renderNotes(activeSlide, activeIndex) : <p>{notes?.trim() ? notes : 'No speaker notes for this slide.'}</p>}
+              <section className="mw-deck-notes mw-deck-notes-large" aria-label={w.presenterNotes}>
+                {renderNotes ? renderNotes(activeSlide, activeIndex) : <p>{notes?.trim() ? notes : w.noSpeakerNotes}</p>}
               </section>
             </div>
           </div>
@@ -425,27 +489,27 @@ export function DeckStage<T>({
             <div className="mw-deck-canvas" data-stage="projected">
               {blackout ? (
                 <div className="mw-deck-blackout" role="status">
-                  Screen blacked out — press B or Escape to resume
+                  {w.blackoutStatus}
                 </div>
               ) : activeSlide ? (
                 renderSlide(activeSlide, activeIndex)
               ) : (
-                (empty ?? <p className="mw-deck-empty">No slides yet.</p>)
+                (empty ?? <p className="mw-deck-empty">{w.empty}</p>)
               )}
             </div>
 
             {!presenting && showNotes && activeSlide && (
-              <section className="mw-deck-notes" aria-label="Presenter notes">
+              <section className="mw-deck-notes" aria-label={w.presenterNotes}>
                 {renderNotes ? (
                   renderNotes(activeSlide, activeIndex)
                 ) : (
                   <>
-                    <label htmlFor={`mw-deck-notes-${resolvedActiveId}`}>Speaker notes</label>
+                    <label htmlFor={`mw-deck-notes-${resolvedActiveId}`}>{w.speakerNotes}</label>
                     <textarea
                       id={`mw-deck-notes-${resolvedActiveId}`}
                       value={notes ?? ''}
                       readOnly={readOnly || !onNotesChange}
-                      placeholder="Add presenter notes (not shown on the projected slide)"
+                      placeholder={w.notesPlaceholder}
                       onChange={(e) => onNotesChange?.(e.target.value, activeSlide)}
                     />
                   </>

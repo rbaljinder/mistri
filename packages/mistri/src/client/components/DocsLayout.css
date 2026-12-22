@@ -175,9 +175,11 @@
   .docs-tree-children {
     list-style: none;
     margin: 0;
-    padding: 0 0 0 var(--space-4);
-    border-left: 1px solid var(--line);
-    margin-left: var(--space-3);
+    padding-block: 0;
+    padding-inline-end: 0;
+    padding-inline-start: var(--space-4);
+    border-inline-start: 1px solid var(--line);
+    margin-inline-start: var(--space-3);
     display: flex;
     flex-direction: column;
     gap: var(--space-1);
@@ -186,8 +188,10 @@
   .docs-outline {
     list-style: none;
     margin: 0;
-    padding: var(--space-1) 0 var(--space-1) var(--space-3);
-    border-left: 1px solid var(--line);
+    padding-block: var(--space-1);
+    padding-inline-end: 0;
+    padding-inline-start: var(--space-3);
+    border-inline-start: 1px solid var(--line);
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
@@ -209,7 +213,7 @@
   .docs-outline-item[data-active="true"]::before {
     content: '';
     position: absolute;
-    left: calc(-1 * var(--space-3) - 1px);
+    inset-inline-start: calc(-1 * var(--space-3) - 1px);
     top: 2px;
     bottom: 2px;
     width: 2px;
@@ -226,7 +230,7 @@
     color: inherit;
     font: inherit;
     justify-content: flex-start;
-    text-align: left;
+    text-align: start;
   }
 
   @media (hover: hover) {
@@ -236,7 +240,7 @@
   }
 
   .docs-outline-item[data-level="3"] {
-    padding-left: var(--space-3);
+    padding-inline-start: var(--space-3);
     font-weight: 400;
   }
 
@@ -251,5 +255,15 @@
     border-color: color-mix(in srgb, var(--ai) 36%, var(--line));
     background: color-mix(in srgb, var(--ai) 10%, var(--surface));
     color: var(--ai);
+  }
+
+  @media (forced-colors: active) {
+    .docs-outline-item[data-active="true"]::before {
+      background: Highlight;
+    }
+    .docs-tree-btn[aria-current="page"],
+    .docs-outline-btn:focus-visible {
+      outline: 2px solid Highlight;
+    }
   }
 }

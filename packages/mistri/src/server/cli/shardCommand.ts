@@ -36,7 +36,7 @@ export const SHARD_USAGE = [
   'mistri shard provision --url <postgres-url> [--app-id <id>] [--source-id <id>] [--store-id <id>] [--strategy <directory|hash|range|list>] [--buckets <1..4096>] [--json]',
   'mistri shard status --url <postgres-url> [--json]',
   'mistri shard rebalance-plan --url <postgres-url> [--target-shard <id>] [--json]',
-  'mistri shard move --tenant <id> --to <shard> [--url <postgres-url>] [--config <file>] [--from-url <url>] [--to-url <url>] [--tenant-column <col>] [--batch-size <n>] [--dry-run] [--json]',
+  'mistri shard move --tenant <id> --to <shard> [--url <postgres-url>] [--config <file>] [--from-url <url>] [--to-url <url>] [--tenant-column <col>] [--batch-size <n>] [--mode fenced|online] [--verify-checksums] [--retire-source] [--dry-run] [--json]',
 ].join('\n');
 
 const HELP = `${SHARD_USAGE}
@@ -47,7 +47,7 @@ const HELP = `${SHARD_USAGE}
     provision       Idempotently provision shard_node, shard_route, and store_meta
     status          List registered shards, virtual-bucket counts, and tenant placements
     rebalance-plan  Compute a deterministic, non-destructive rebalance plan (no mutations)
-    move            Online tenant shard migration (write fence, FK-ordered copy, count verification, atomic cutover)
+    move            Online tenant shard migration (write fence, FK-ordered copy, count/checksum verification, atomic cutover)
 
   Options:
     --url <postgres-url>  PostgreSQL control-plane connection URL (postgres:// or postgresql://)
@@ -59,6 +59,9 @@ const HELP = `${SHARD_USAGE}
     --target-shard <id>   Focus proposed moves toward this active shard (rebalance-plan)
     --tenant <id>         Tenant id to migrate (move)
     --to <shard>          Active target shard id (move)
+    --mode <fenced|online> Migration cutover mode: fenced (default) or online delta catch-up (move)
+    --verify-checksums    Verify deterministic per-table SHA-256 row checksums before cutover (move)
+    --retire-source       Delete migrated tenant rows from source shard after verified cutover (move)
     --dry-run             Compute migration plan and row counts without mutating data (move)
     --batch-size <n>      Rows copied per batch, 1..5000 (move, default: 500)
     --config <file>       mistri.json containing shard node connection URLs (move)
@@ -568,13 +571,15 @@ export async function runShardCommand(
   const flags = new Map<string, string>();
   let json = false;
   let dryRun = false;
+  let verifyChecksums = false;
+  let retireSource = false;
   const valueFlags = new Set(
     subcommand === 'provision'
       ? ['--url', '--app-id', '--source-id', '--store-id', '--strategy', '--buckets']
       : subcommand === 'rebalance-plan'
         ? ['--url', '--target-shard']
         : subcommand === 'move'
-          ? ['--url', '--tenant', '--from', '--to', '--batch-size', '--config', '--from-url', '--to-url', '--tenant-column']
+          ? ['--url', '--tenant', '--from', '--to', '--batch-size', '--config', '--from-url', '--to-url', '--tenant-column', '--mode']
           : ['--url'],
   );
 
@@ -590,6 +595,14 @@ export async function runShardCommand(
     }
     if (arg === '--dry-run' && subcommand === 'move') {
       dryRun = true;
+      continue;
+    }
+    if (arg === '--verify-checksums' && subcommand === 'move') {
+      verifyChecksums = true;
+      continue;
+    }
+    if (arg === '--retire-source' && subcommand === 'move') {
+      retireSource = true;
       continue;
     }
     if (valueFlags.has(arg)) {
@@ -625,6 +638,11 @@ export async function runShardCommand(
     }
     if (fromShardId && fromShardId === targetShardId) {
       return fail(`--from and --to must name different shards (both were "${fromShardId}").`, 2);
+    }
+
+    const modeRaw = flags.get('--mode') ?? 'fenced';
+    if (modeRaw !== 'fenced' && modeRaw !== 'online') {
+      return fail(`--mode must be "fenced" or "online"; got "${modeRaw}".`, 2);
     }
 
     let batchSize = 500;
@@ -727,6 +745,9 @@ export async function runShardCommand(
         openShard,
         closeShard,
         dryRun,
+        mode: modeRaw,
+        verifyChecksums,
+        retireSource,
         batchSize,
         ...(tenantColumn ? { defaultTenantColumn: tenantColumn } : {}),
         ...(deps.app ? { app: deps.app } : {}),

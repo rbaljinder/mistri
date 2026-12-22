@@ -410,6 +410,16 @@
       "source": "packages/kit/src/client/editor.ts",
       "types": "packages/kit/src/client/editor.ts"
     },
+    "@mistriwork/kit/rich-text.js": {
+      "layer": "kit",
+      "source": "packages/kit/src/client/rich-text.ts",
+      "types": "packages/kit/src/client/rich-text.ts"
+    },
+    "@mistriwork/kit/collab.js": {
+      "layer": "kit",
+      "source": "packages/kit/src/client/collab.ts",
+      "types": "packages/kit/src/client/collab.ts"
+    },
     "@mistriwork/kit/vite": {
       "layer": "kit",
       "source": "packages/kit/src/vite.ts",
@@ -514,6 +524,8 @@
       ],
       "@mistriwork/kit": [
         "./editor.js",
+        "./rich-text.js",
+        "./collab.js",
         "./editor.css",
         "./client/editor.js",
         "./client/editor.css",
