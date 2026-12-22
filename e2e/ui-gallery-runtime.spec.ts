@@ -113,7 +113,7 @@ test.describe('UI gallery runtime contract', () => {
         button.textContent = 'Saving…';
         document.querySelector('.free-page-body')!.append(button);
         const ring = getComputedStyle(button, '::after');
-        return `${variant} words ${getComputedStyle(button).color}, ring ${ring.content === 'none' ? 'missing' : ring.borderRightColor}`;
+        return `${variant} words ${getComputedStyle(button).webkitTextFillColor}, ring ${ring.content === 'none' ? 'missing' : ring.borderRightColor}`;
       }),
     );
     for (const said of drawn) expect(said).toMatch(/words rgba\(0, 0, 0, 0\), ring (?!missing)/);
