@@ -57,6 +57,7 @@ import * as acpClient from '@mistriwork/acp/client';
 import * as agentUi from '@mistriwork/agent-ui';
 import * as agentUiActivity from '@mistriwork/agent-ui/activity';
 import * as agentUiAgentDag from '@mistriwork/agent-ui/agent-dag';
+import * as agentUiArtifacts from '@mistriwork/agent-ui/artifacts';
 import * as agentUiBudgetMeter from '@mistriwork/agent-ui/budget-meter';
 import * as agentUiComposer from '@mistriwork/agent-ui/composer';
 import * as agentUiContextPicker from '@mistriwork/agent-ui/context-picker';
@@ -132,6 +133,7 @@ export const entries = {
   '@mistriwork/agent-ui': some<keyof typeof agentUi>(true),
   '@mistriwork/agent-ui/activity': some<keyof typeof agentUiActivity>(true),
   '@mistriwork/agent-ui/agent-dag': some<keyof typeof agentUiAgentDag>(true),
+  '@mistriwork/agent-ui/artifacts': some<keyof typeof agentUiArtifacts>(true),
   '@mistriwork/agent-ui/budget-meter': some<keyof typeof agentUiBudgetMeter>(true),
   '@mistriwork/agent-ui/composer': some<keyof typeof agentUiComposer>(true),
   '@mistriwork/agent-ui/context-picker': some<keyof typeof agentUiContextPicker>(true),

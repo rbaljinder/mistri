@@ -17,6 +17,7 @@ import { Modal, type ModalHandle } from '@mistriwork/ui/Modal.js';
 import { Empty, Problem } from './Notes.js';
 import { formatBytes } from '../locale.js';
 import { served } from '../addressMount.js';
+import { addHostListener } from '../shellHost.js';
 import { fetchServer } from '../transport.js';
 import type { PreviewFile } from './filePreviewModel.js';
 import { say } from '../copy/record/components/FilePreview.js';
@@ -146,12 +147,42 @@ async function load(file: PreviewFile, signal: AbortSignal): Promise<Loaded> {
   return { state: 'text', text: new TextDecoder('utf-8').decode(bytes), cut: over };
 }
 
+function formatStructuredText(name: string, text: string): { formatted: string; csvRows?: string[][] } {
+  const lower = name.toLowerCase();
+  if (lower.endsWith('.json')) {
+    try {
+      return { formatted: JSON.stringify(JSON.parse(text), null, 2) };
+    } catch {
+      return { formatted: text };
+    }
+  }
+  if (lower.endsWith('.csv')) {
+    const lines = text
+      .split(/\r?\n/)
+      .filter((line) => line.trim().length > 0)
+      .slice(0, 200);
+    if (lines.length >= 2) {
+      return {
+        formatted: text,
+        csvRows: lines.map((line) => line.split(',').map((cell) => cell.trim().replace(/^"|"$/g, ''))),
+      };
+    }
+  }
+  return { formatted: text };
+}
+
 export function FilePreview({
   file,
+  files,
+  onSelectFile,
   onClose,
   finalFocus,
 }: {
   file: PreviewFile;
+  /** Optional sibling files enabling prev/next gallery stepping (`ArrowLeft` / `ArrowRight`). */
+  files?: readonly PreviewFile[];
+  /** Called when stepping to another file in `files`. */
+  onSelectFile?: (next: PreviewFile) => void;
   onClose: () => void;
   finalFocus?: RefObject<HTMLElement | null>;
 }) {
@@ -159,6 +190,53 @@ export function FilePreview({
   const closer = useRef<HTMLButtonElement>(null);
   const [loaded, setLoaded] = useState<Loaded>({ state: 'loading' });
   const [attempt, setAttempt] = useState(0);
+  const [zoom, setZoom] = useState(1);
+  const [rotation, setRotation] = useState(0);
+  const [copied, setCopied] = useState(false);
+
+  const gallery = files && files.length > 1 ? files : null;
+  const currentIndex = gallery ? gallery.findIndex((f) => f.href === file.href && f.name === file.name) : -1;
+  const canStep = Boolean(gallery && currentIndex >= 0 && onSelectFile);
+
+  const stepFile = (delta: -1 | 1) => {
+    if (!gallery || currentIndex < 0 || !onSelectFile) return;
+    const nextIdx = (currentIndex + delta + gallery.length) % gallery.length;
+    onSelectFile(gallery[nextIdx]!);
+  };
+
+  useEffect(() => {
+    setZoom(1);
+    setRotation(0);
+    setCopied(false);
+  }, [file.href, file.name]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (canStep && event.key === 'ArrowLeft') {
+        event.preventDefault();
+        stepFile(-1);
+      } else if (canStep && event.key === 'ArrowRight') {
+        event.preventDefault();
+        stepFile(1);
+      } else if (file.kind === 'image' && (event.key === '+' || event.key === '=')) {
+        event.preventDefault();
+        setZoom((z) => Math.min(4, Math.round((z + 0.25) * 100) / 100));
+      } else if (file.kind === 'image' && event.key === '-') {
+        event.preventDefault();
+        setZoom((z) => Math.max(0.5, Math.round((z - 0.25) * 100) / 100));
+      } else if (file.kind === 'image' && event.key === '0') {
+        event.preventDefault();
+        setZoom(1);
+        setRotation(0);
+      } else if (file.kind === 'image' && event.key.toLowerCase() === 'r') {
+        event.preventDefault();
+        setRotation((deg) => (deg + 90) % 360);
+      }
+    };
+    return addHostListener(window, 'keydown', onKey as unknown as EventListener);
+  }, [canStep, currentIndex, gallery, onSelectFile, file.kind]);
+
   useEffect(() => {
     if (file.kind === 'image') return;
     const abort = new AbortController();
@@ -184,10 +262,18 @@ export function FilePreview({
     };
   }, [file.href, file.kind, attempt]);
 
+  const structuredText = loaded.state === 'text' ? formatStructuredText(file.name, loaded.text) : null;
+
   const stage =
     file.kind === 'image' ? (
       <figure className="lightbox-figure">
-        <img className="lightbox-image" src={file.inline ?? file.href} alt={file.name} draggable={false} />
+        <img
+          className="lightbox-image"
+          src={file.inline ?? file.href}
+          alt={file.name}
+          draggable={false}
+          style={zoom !== 1 || rotation !== 0 ? { transform: `scale(${zoom}) rotate(${rotation}deg)` } : undefined}
+        />
       </figure>
     ) : loaded.state === 'loading' ? (
       <p className="file-preview-note" role="status">
@@ -203,9 +289,32 @@ export function FilePreview({
       )
     ) : loaded.state === 'text' ? (
       <div className="file-preview-text">
-        <pre tabIndex={0} aria-label={file.name}>
-          {loaded.text}
-        </pre>
+        {structuredText?.csvRows ? (
+          <div className="file-preview-csv-wrap" tabIndex={0} aria-label={file.name}>
+            <table className="file-preview-csv">
+              <thead>
+                <tr>
+                  {structuredText.csvRows[0]!.map((cell, ci) => (
+                    <th key={ci}>{cell}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {structuredText.csvRows.slice(1).map((row, ri) => (
+                  <tr key={ri}>
+                    {row.map((cell, ci) => (
+                      <td key={ci}>{cell}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <pre tabIndex={0} aria-label={file.name}>
+            {structuredText?.formatted ?? loaded.text}
+          </pre>
+        )}
         {loaded.cut && <p className="file-preview-note">{say('showingTheFirstDownload', { size: formatBytes(TEXT_PREVIEW_BYTES) })}</p>}
       </div>
     ) : (
@@ -225,8 +334,69 @@ export function FilePreview({
     >
       <div className="lightbox-body">
         <div className="lightbox-bar">
-          <span className="file-preview-name">{file.name}</span>
+          <span className="file-preview-name">
+            {file.name}
+            {canStep && gallery && (
+              <span className="file-preview-counter">
+                {' '}
+                ({currentIndex + 1}/{gallery.length})
+              </span>
+            )}
+          </span>
           <span className="file-preview-actions">
+            {canStep && (
+              <>
+                <button type="button" className="lightbox-close" aria-label={say('prevFile')} onClick={() => stepFile(-1)}>
+                  ←
+                </button>
+                <button type="button" className="lightbox-close" aria-label={say('nextFile')} onClick={() => stepFile(1)}>
+                  →
+                </button>
+              </>
+            )}
+            {file.kind === 'image' && (
+              <>
+                <button
+                  type="button"
+                  className="lightbox-close"
+                  aria-label={say('zoomOut')}
+                  onClick={() => setZoom((z) => Math.max(0.5, Math.round((z - 0.25) * 100) / 100))}
+                >
+                  −
+                </button>
+                <button
+                  type="button"
+                  className="lightbox-close"
+                  aria-label={say('zoomIn')}
+                  onClick={() => setZoom((z) => Math.min(4, Math.round((z + 0.25) * 100) / 100))}
+                >
+                  +
+                </button>
+                <button
+                  type="button"
+                  className="lightbox-close"
+                  aria-label={say('rotateImage')}
+                  onClick={() => setRotation((deg) => (deg + 90) % 360)}
+                >
+                  ↻
+                </button>
+              </>
+            )}
+            {loaded.state === 'text' && (
+              <button
+                type="button"
+                className="lightbox-close"
+                onClick={() => {
+                  const text = structuredText?.formatted ?? loaded.text;
+                  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+                    void navigator.clipboard.writeText(text).catch(() => {});
+                  }
+                  setCopied(true);
+                }}
+              >
+                {copied ? say('copied') : say('copy')}
+              </button>
+            )}
             <a className="lightbox-close file-preview-download" href={file.href} download={file.name}>
               {say('download')}
             </a>

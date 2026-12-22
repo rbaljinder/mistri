@@ -12,6 +12,7 @@ import type { Adapter } from '@mistriwork/engine/adapters/adapter.js';
 import { hasReplicas, primaryReads } from '@mistriwork/engine/adapters/replicas.js';
 import { denyTenant, TenantRequestFault, tenantIdentifier, tenantRecord } from '@mistriwork/engine/server/evidence.js';
 import { HttpError } from '@mistriwork/engine/server/http/reply.js';
+import { filtersPath, filtersSection, layoutsFor, writeLayout } from '@mistriwork/engine/server/layouts.js';
 import { resolveLocale } from '@mistriwork/engine/shared/appLocale.js';
 import { PAGE_LOAD_PATH } from '@mistriwork/engine/shared/pageRoutes.js';
 import { findTable } from '@mistriwork/engine/shared/schema.js';
@@ -419,6 +420,45 @@ export async function answerTenantMetadataRoute({
     if (platform || onSupport) return denyTenant();
     const done = await picks.choose(context.principal, schema, readAdapter(context), input);
     return done === true ? reply({ ok: true }) : done;
+  }
+  if (path === '/api/filters' || path === '/api/filters/save') {
+    if (platform || onSupport) {
+      if (path === '/api/filters') return reply({ store: 'none', filters: {} });
+      return denyTenant();
+    }
+    const principal = context.principal as { accountId?: unknown; tenantId?: unknown } | undefined;
+    const accountId = typeof principal?.accountId === 'string' ? principal.accountId : undefined;
+    const activeTenant = typeof principal?.tenantId === 'string' ? principal.tenantId : undefined;
+    if (!activeTenant) {
+      if (path === '/api/filters') return reply({ store: 'none', filters: {} });
+      return denyTenant();
+    }
+    const section = filtersSection(app.id, { signIn: true, account: accountId, tenant: activeTenant });
+    if (path === '/api/filters') {
+      return reply({
+        store: section ? 'account' : 'none',
+        filters: section ? await layoutsFor(section, filtersPath()) : {},
+      });
+    }
+    if (!section) return denyTenant();
+    const list = typeof input.list === 'string' ? input.list.trim() : '';
+    if (!list) return { status: 400, body: { error: 'Saved filters belong to a list.' } };
+    const filters = input.filters;
+    if (filters !== null && !Array.isArray(filters)) {
+      return { status: 400, body: { error: 'Filters must be a list, or null to remove them.' } };
+    }
+    if (Array.isArray(filters)) {
+      for (const f of filters) {
+        const shaped =
+          f &&
+          typeof f === 'object' &&
+          typeof (f as { name?: unknown }).name === 'string' &&
+          typeof (f as { query?: unknown }).query === 'string';
+        if (!shaped) return { status: 400, body: { error: 'Each saved filter must be { name, query }, both strings.' } };
+      }
+    }
+    await writeLayout(section, list, (filters as unknown as Parameters<typeof writeLayout>[2]) ?? null, filtersPath());
+    return reply({ ok: true });
   }
   if (path === '/api/tokens' || path === '/api/tokens/issue' || path === '/api/tokens/revoke') {
     /* A member's own API tokens, on their tenant's lease: the

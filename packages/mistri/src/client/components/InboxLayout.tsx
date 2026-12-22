@@ -244,6 +244,7 @@ export function InboxLayout({
     <PaneLayout
       className="inbox-host"
       shellClassName="inbox-shell"
+      storageKey="inbox"
       sidebar={list}
       main={mainContent}
       selected={selected}

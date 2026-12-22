@@ -36,18 +36,21 @@ interface Saved {
 }
 
 /** The cache of a connection's saved views: the key the list reads and the warm-up fills. */
-export const savedViewsKey = (): unknown[] => ['filters', state.activeConnection ?? ''];
+export const savedViewsKey = (): unknown[] => {
+  const tenantId = sessionIdentity().tenant?.tenantId;
+  return ['filters', state.activeConnection ?? '', ...(tenantId ? [tenantId] : [])];
+};
 
 const valid = (item: unknown): item is SavedView =>
   Boolean(item) && typeof (item as SavedView).name === 'string' && typeof (item as SavedView).query === 'string';
 
 /* Anything but the two stores the server names is no store: a reply that
    does not say whose list this is must not be offered a Save. A signed-out
-   visitor (`auth.public`) or a tenant App (`tenantRequired`, which refuses
-   `/api/filters` on the client transport) is asked nothing: there is no
-   saved-views store there, and asking only throws locally and stirs startup. */
+   visitor (`auth.public`) or an unentered tenant session without an active
+   tenant is asked nothing: there is no saved-views store there yet. */
 export async function fetchSavedViews(): Promise<Saved> {
-  if (shell().publicVisitor() || sessionIdentity().tenantRequired) return { filters: {}, store: 'none' };
+  const identity = sessionIdentity();
+  if (shell().publicVisitor() || (identity.tenantRequired && !identity.tenant?.tenantId)) return { filters: {}, store: 'none' };
   const data = (await api('/api/filters')) as { filters?: Record<string, SavedView[]>; store?: unknown };
   const store = data.store === 'shared' || data.store === 'account' ? data.store : 'none';
   return { filters: data.filters ?? {}, store };

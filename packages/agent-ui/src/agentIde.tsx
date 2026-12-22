@@ -36,6 +36,14 @@ export interface AgentThreadApproval extends PermissionDetails {
   readonly input?: Readonly<Record<string, unknown>>;
 }
 
+export interface AgentCitation {
+  readonly id?: string;
+  readonly label: string;
+  readonly href?: string;
+  readonly source?: string;
+  readonly excerpt?: string;
+}
+
 export interface AgentThreadMessage {
   readonly id: string;
   readonly role: 'user' | 'assistant' | 'system' | 'steer';
@@ -44,6 +52,8 @@ export interface AgentThreadMessage {
   readonly toolCalls?: readonly AgentThreadToolCall[];
   readonly approvals?: readonly AgentThreadApproval[];
   readonly diffs?: readonly DiffFile[];
+  /** Optional numbered source citations referenced inline via `[1]`, `[2]`, etc. */
+  readonly citations?: readonly AgentCitation[];
   readonly model?: string;
   readonly timestamp?: string;
   readonly streaming?: boolean;
@@ -73,6 +83,12 @@ export interface AgentThreadLabels {
   readonly stopped?: string;
   readonly copy?: string;
   readonly copied?: string;
+  readonly edit?: string;
+  readonly regenerate?: string;
+  readonly fork?: string;
+  readonly sources?: string;
+  readonly thumbsUp?: string;
+  readonly thumbsDown?: string;
   readonly stop?: string;
   readonly jumpToLatest?: string;
   readonly stepCount?: (count: number) => string;
@@ -113,6 +129,18 @@ export interface AgentThreadProps {
   readonly renderInlineCode?: (text: string) => ReactNode;
   /** Optional click handler for coding-agent file references like `` `server/worktree.ts:142` ``. */
   readonly onFileRefClick?: (path: string, line?: number) => void;
+  /** Optional click handler for inline `[n]` citation pills and source cards. */
+  readonly onCitationClick?: (citation: AgentCitation, index: number, message: AgentThreadMessage) => void;
+  /** Optional edit handler rendered on completed user turns. */
+  readonly onEditMessage?: (message: AgentThreadMessage) => void;
+  /** Optional regenerate handler rendered on completed assistant turns. */
+  readonly onRegenerate?: (message: AgentThreadMessage) => void;
+  /** Optional fork-branch handler rendered on completed assistant turns. */
+  readonly onForkTurn?: (message: AgentThreadMessage) => void;
+  /** Optional thumbs-up / thumbs-down feedback callback rendered on completed assistant turns. */
+  readonly onFeedback?: (messageId: string, rating: 'up' | 'down') => void;
+  /** Optional map of recorded feedback ratings keyed by message ID. */
+  readonly feedbackByMessage?: Readonly<Record<string, 'up' | 'down' | undefined>>;
   /** Optional inline stop callback rendered on active streaming turns. */
   readonly onStop?: () => void;
   /**
@@ -240,11 +268,13 @@ function isSafeMarkdownHref(rawHref: string): boolean {
 interface InlineFormatOptions {
   readonly renderInlineCode?: (text: string) => ReactNode;
   readonly onFileRefClick?: (path: string, line?: number) => void;
+  readonly citations?: readonly AgentCitation[];
+  readonly onCitationClick?: (citation: AgentCitation, index: number) => void;
 }
 
 function renderInlineFormatted(text: string, options?: InlineFormatOptions): ReactNode[] {
   const tokens: ReactNode[] = [];
-  const pattern = /(`[^`]+`|\[([^\]\n]+)\]\(([^)\s]+)\)|\*\*[^*\n]+\*\*|~~[^~\n]+~~|\*(?!\s)([^*\n]+?)(?<!\s)\*)/g;
+  const pattern = /(`[^`]+`|\[([^\]\n]+)\]\(([^)\s]+)\)|\[(\d+)\](?!\()|\*\*[^*\n]+\*\*|~~[^~\n]+~~|\*(?!\s)([^*\n]+?)(?<!\s)\*)/g;
   let last = 0;
   let key = 0;
   for (const match of text.matchAll(pattern)) {
@@ -277,6 +307,68 @@ function renderInlineFormatted(text: string, options?: InlineFormatOptions): Rea
           );
         }
       }
+    } else if (match[4] !== undefined) {
+      const citeNum = Number.parseInt(match[4], 10);
+      const citeIdx = citeNum - 1;
+      const citation = options?.citations?.[citeIdx];
+      if (citation) {
+        const pillStyle = {
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          fontSize: '0.72em',
+          lineHeight: 1.2,
+          padding: '0 4px',
+          marginInline: '1px',
+          borderRadius: '999px',
+          border: '1px solid var(--line)',
+          background: 'var(--raised)',
+          color: 'var(--accent)',
+          verticalAlign: 'super',
+          cursor: 'pointer',
+          textDecoration: 'none',
+        } as const;
+        if (options?.onCitationClick) {
+          const onCite = options.onCitationClick;
+          tokens.push(
+            <button
+              key={key++}
+              type="button"
+              className="aui-citation-pill"
+              title={citation.label}
+              aria-label={`Citation ${citeNum}: ${citation.label}`}
+              style={pillStyle}
+              onClick={() => onCite(citation, citeIdx)}
+            >
+              {citeNum}
+            </button>,
+          );
+        } else if (citation.href && isSafeMarkdownHref(citation.href)) {
+          const external = /^https?:/i.test(citation.href.trim());
+          tokens.push(
+            <a
+              key={key++}
+              className="aui-citation-pill"
+              href={citation.href.trim()}
+              title={citation.label}
+              aria-label={`Citation ${citeNum}: ${citation.label}`}
+              target={external ? '_blank' : undefined}
+              rel={external ? 'noopener noreferrer' : undefined}
+              style={pillStyle}
+            >
+              {citeNum}
+            </a>,
+          );
+        } else {
+          tokens.push(
+            <sup key={key++} className="aui-citation-pill" title={citation.label} style={pillStyle}>
+              {citeNum}
+            </sup>,
+          );
+        }
+      } else {
+        tokens.push(raw);
+      }
     } else if (raw.startsWith('[')) {
       const linkText = match[2] ?? '';
       const href = match[3] ?? '';
@@ -301,7 +393,7 @@ function renderInlineFormatted(text: string, options?: InlineFormatOptions): Rea
     } else if (raw.startsWith('~~')) {
       tokens.push(<del key={key++}>{raw.slice(2, -2)}</del>);
     } else {
-      tokens.push(<em key={key++}>{match[4] ?? raw.slice(1, -1)}</em>);
+      tokens.push(<em key={key++}>{match[5] ?? raw.slice(1, -1)}</em>);
     }
     last = idx + raw.length;
   }
@@ -691,6 +783,12 @@ interface AgentThreadMessageRowProps {
   readonly onRejectHunk?: (hunk: DiffHunkRef) => void;
   readonly renderCodeBlock?: (block: AgentThreadCodeBlock) => ReactNode;
   readonly inlineOptions?: InlineFormatOptions;
+  readonly onCitationClick?: (citation: AgentCitation, index: number, message: AgentThreadMessage) => void;
+  readonly onEditMessage?: (message: AgentThreadMessage) => void;
+  readonly onRegenerate?: (message: AgentThreadMessage) => void;
+  readonly onForkTurn?: (message: AgentThreadMessage) => void;
+  readonly onFeedback?: (messageId: string, rating: 'up' | 'down') => void;
+  readonly feedback?: 'up' | 'down';
   readonly onStop?: () => void;
   readonly traceStyle: AgentThreadTraceStyle;
   readonly compactHeader: boolean;
@@ -709,6 +807,12 @@ const AgentThreadMessageRow = memo(function AgentThreadMessageRow({
   onRejectHunk,
   renderCodeBlock,
   inlineOptions,
+  onCitationClick,
+  onEditMessage,
+  onRegenerate,
+  onForkTurn,
+  onFeedback,
+  feedback,
   onStop,
   traceStyle,
   compactHeader,
@@ -726,6 +830,14 @@ const AgentThreadMessageRow = memo(function AgentThreadMessageRow({
     () => (hasTrace && traceStyle === 'quiet' ? formatQuietTraceSummary(msg, labels) : null),
     [hasTrace, traceStyle, msg, labels],
   );
+  const rowInlineOptions = useMemo<InlineFormatOptions | undefined>(() => {
+    if (!msg.citations?.length) return inlineOptions;
+    return {
+      ...inlineOptions,
+      citations: msg.citations,
+      ...(onCitationClick ? { onCitationClick: (c: AgentCitation, idx: number) => onCitationClick(c, idx, msg) } : {}),
+    };
+  }, [inlineOptions, msg, onCitationClick]);
 
   const handleCopyMessage = useCallback(() => {
     const clipboard = typeof navigator !== 'undefined' ? navigator.clipboard : undefined;
@@ -743,6 +855,7 @@ const AgentThreadMessageRow = memo(function AgentThreadMessageRow({
   const showModel = Boolean(msg.model) && (!compactHeader || Boolean(msg.streaming));
   const showTimestamp = Boolean(msg.timestamp) && !compactHeader;
   const showCopy = !msg.streaming && msg.content.trim().length > 0;
+  const completedTurn = !msg.streaming && state !== 'pending_decision' && state !== 'paused';
 
   return (
     <article data-message-id={msg.id} className="kit-agent-msg" data-role={msg.role} data-streaming={msg.streaming ? 'true' : undefined}>
@@ -759,6 +872,43 @@ const AgentThreadMessageRow = memo(function AgentThreadMessageRow({
             <Button size="sm" variant="ghost" onClick={onStop}>
               {labels?.stop ?? 'Stop'}
             </Button>
+          ) : null}
+          {completedTurn && msg.role === 'user' && onEditMessage ? (
+            <Button size="sm" variant="ghost" onClick={() => onEditMessage(msg)}>
+              {labels?.edit ?? 'Edit'}
+            </Button>
+          ) : null}
+          {completedTurn && msg.role === 'assistant' && onRegenerate ? (
+            <Button size="sm" variant="ghost" onClick={() => onRegenerate(msg)}>
+              {labels?.regenerate ?? 'Regenerate'}
+            </Button>
+          ) : null}
+          {completedTurn && msg.role === 'assistant' && onForkTurn ? (
+            <Button size="sm" variant="ghost" onClick={() => onForkTurn(msg)}>
+              {labels?.fork ?? 'Fork'}
+            </Button>
+          ) : null}
+          {completedTurn && msg.role === 'assistant' && onFeedback ? (
+            <>
+              <Button
+                size="sm"
+                variant={feedback === 'up' ? 'secondary' : 'ghost'}
+                aria-pressed={feedback === 'up'}
+                aria-label={labels?.thumbsUp ?? 'Helpful'}
+                onClick={() => onFeedback(msg.id, 'up')}
+              >
+                👍
+              </Button>
+              <Button
+                size="sm"
+                variant={feedback === 'down' ? 'secondary' : 'ghost'}
+                aria-pressed={feedback === 'down'}
+                aria-label={labels?.thumbsDown ?? 'Not helpful'}
+                onClick={() => onFeedback(msg.id, 'down')}
+              >
+                👎
+              </Button>
+            </>
           ) : null}
           {showCopy ? (
             <Button
@@ -830,11 +980,71 @@ const AgentThreadMessageRow = memo(function AgentThreadMessageRow({
                 />
               )
             ) : (
-              <TextSegmentView key={i} text={seg.text} inlineOptions={inlineOptions} />
+              <TextSegmentView key={i} text={seg.text} inlineOptions={rowInlineOptions} />
             ),
           )}
           {msg.streaming ? <span className="aui-streaming-caret" aria-hidden="true" /> : null}
         </div>
+      ) : null}
+
+      {msg.citations && msg.citations.length > 0 ? (
+        <ol
+          className="aui-citations"
+          aria-label={labels?.sources ?? 'Sources'}
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: '6px',
+            listStyle: 'none',
+            padding: 0,
+            margin: '8px 0 0',
+          }}
+        >
+          {msg.citations.map((citation, idx) => {
+            const safeHref = citation.href && isSafeMarkdownHref(citation.href) ? citation.href.trim() : undefined;
+            const external = safeHref ? /^https?:/i.test(safeHref) : false;
+            const cardStyle = {
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '3px 8px',
+              borderRadius: '999px',
+              border: '1px solid var(--line)',
+              background: 'var(--raised)',
+              fontSize: 'var(--text-xs, 0.75rem)',
+              color: 'var(--ink-muted)',
+              textDecoration: 'none',
+            } as const;
+            return (
+              <li key={citation.id ?? `${citation.label}-${idx}`}>
+                {onCitationClick ? (
+                  <button type="button" style={{ ...cardStyle, cursor: 'pointer' }} onClick={() => onCitationClick(citation, idx, msg)}>
+                    <strong>{`[${idx + 1}]`}</strong>
+                    <span>{citation.label}</span>
+                    {citation.source ? <span>{`· ${citation.source}`}</span> : null}
+                  </button>
+                ) : safeHref ? (
+                  <a
+                    href={safeHref}
+                    target={external ? '_blank' : undefined}
+                    rel={external ? 'noopener noreferrer' : undefined}
+                    style={cardStyle}
+                  >
+                    <strong>{`[${idx + 1}]`}</strong>
+                    <span>{citation.label}</span>
+                    {citation.source ? <span>{`· ${citation.source}`}</span> : null}
+                  </a>
+                ) : (
+                  <span style={cardStyle}>
+                    <strong>{`[${idx + 1}]`}</strong>
+                    <span>{citation.label}</span>
+                    {citation.source ? <span>{`· ${citation.source}`}</span> : null}
+                  </span>
+                )}
+              </li>
+            );
+          })}
+        </ol>
       ) : null}
 
       {traceStyle === 'cards' && msg.toolCalls && msg.toolCalls.length > 0 ? (
@@ -913,6 +1123,12 @@ export function AgentThread({
   renderCodeBlock,
   renderInlineCode,
   onFileRefClick,
+  onCitationClick,
+  onEditMessage,
+  onRegenerate,
+  onForkTurn,
+  onFeedback,
+  feedbackByMessage,
   onStop,
   traceStyle = 'quiet',
   compactHeader = false,
@@ -1090,6 +1306,12 @@ export function AgentThread({
           onRejectHunk={onRejectHunk}
           renderCodeBlock={renderCodeBlock}
           inlineOptions={inlineOptions}
+          onCitationClick={onCitationClick}
+          onEditMessage={onEditMessage}
+          onRegenerate={onRegenerate}
+          onForkTurn={onForkTurn}
+          onFeedback={onFeedback}
+          feedback={feedbackByMessage?.[msg.id]}
           onStop={capabilities && !capabilities.cancel ? undefined : onStop}
           traceStyle={traceStyle}
           compactHeader={compactHeader}

@@ -8,6 +8,8 @@ export function rectangle({ anchor: a, focus: b }: GridRange) {
   return { top: Math.min(a.row, b.row), bottom: Math.max(a.row, b.row), left: Math.min(a.col, b.col), right: Math.max(a.col, b.col) };
 }
 
+export type GridColumnSummary<T> = 'sum' | 'avg' | 'count' | ((rows: readonly T[]) => string | number | null);
+
 export interface GridColumn<T> {
   id: string;
   label: string;
@@ -20,11 +22,28 @@ export interface GridColumn<T> {
   /** Omit to keep cells read-only. Throw a descriptive error for invalid input. */
   parse?: (value: string, row: T) => string | number | null;
   editable?: (row: T) => boolean;
+  /** Enable header sort toggle when `onSortChange` is provided. */
+  sortable?: boolean;
+  /** Enable inline header filter input when `onFilterChange` is provided. */
+  filterable?: boolean;
+  /** Optional footer summary computation for this column. */
+  summary?: GridColumnSummary<T>;
 }
 export interface GridEdit<T> {
   row: T;
   column: string;
   value: string | number | null;
+}
+
+/** Spreadsheet column letter label: 0 -> "A", 25 -> "Z", 26 -> "AA". */
+export function colLetter(index: number): string {
+  let n = Math.max(0, Math.floor(index));
+  let out = '';
+  do {
+    out = String.fromCharCode(65 + (n % 26)) + out;
+    n = Math.floor(n / 26) - 1;
+  } while (n >= 0);
+  return out;
 }
 
 export function cellDisplayValue<T>(column: GridColumn<T>, row: T): string | number | null {
@@ -117,6 +136,107 @@ export function prepareEdits<T>(
       if (value !== cellEditValue(col, row)) edits.push({ row, column: col.id, value });
     }
   return edits;
+}
+
+/**
+ * Compute fill-handle destination range and string matrix from `sourceRange` extended to `target`.
+ * Continues arithmetic numeric progressions when 2+ numeric seeds exist along the fill axis;
+ * repeats source values cyclically otherwise.
+ */
+export function computeRangeDragFill<T>(
+  rows: readonly T[],
+  columns: readonly GridColumn<T>[],
+  sourceRange: GridRange,
+  target: Coordinate,
+): { targetRange: GridRange; values: string[][] } | null {
+  const src = rectangle(sourceRange);
+  const rowDelta = target.row > src.bottom ? target.row - src.bottom : target.row < src.top ? target.row - src.top : 0;
+  const colDelta = target.col > src.right ? target.col - src.right : target.col < src.left ? target.col - src.left : 0;
+  if (rowDelta === 0 && colDelta === 0) return null;
+
+  const vertical = Math.abs(rowDelta) >= Math.abs(colDelta);
+  const dstTop = vertical ? (rowDelta > 0 ? src.bottom + 1 : target.row) : src.top;
+  const dstBottom = vertical ? (rowDelta > 0 ? target.row : src.top - 1) : src.bottom;
+  const dstLeft = vertical ? src.left : colDelta > 0 ? src.right + 1 : target.col;
+  const dstRight = vertical ? src.right : colDelta > 0 ? target.col : src.left - 1;
+  if (dstTop < 0 || dstLeft < 0 || dstBottom >= rows.length || dstRight >= columns.length || dstTop > dstBottom || dstLeft > dstRight) {
+    return null;
+  }
+
+  const nextValue = (seeds: string[], offset: number, forward: boolean): string => {
+    if (seeds.length >= 2) {
+      const nums = seeds.map((s) => (s.trim() !== '' ? Number(s) : Number.NaN));
+      if (nums.every((n) => Number.isFinite(n))) {
+        const step = nums[1] - nums[0];
+        const linear = nums.every((n, i) => i === 0 || Math.abs(n - nums[i - 1] - step) < 1e-9);
+        if (linear) {
+          const base = forward ? nums[nums.length - 1] : nums[0];
+          const val = base + (forward ? 1 : -1) * step * (offset + 1);
+          return String(Number(val.toFixed(10)));
+        }
+      }
+    }
+    const idx = forward ? offset % seeds.length : (((seeds.length - 1 - offset) % seeds.length) + seeds.length) % seeds.length;
+    return seeds[idx] ?? '';
+  };
+
+  const outHeight = dstBottom - dstTop + 1;
+  const outWidth = dstRight - dstLeft + 1;
+  const values: string[][] = Array.from({ length: outHeight }, () => Array<string>(outWidth).fill(''));
+
+  if (vertical) {
+    const forward = rowDelta > 0;
+    for (let x = 0; x < outWidth; x++) {
+      const col = columns[dstLeft + x];
+      const seeds: string[] = [];
+      for (let r = src.top; r <= src.bottom; r++) seeds.push(String(cellEditValue(col, rows[r]) ?? ''));
+      for (let y = 0; y < outHeight; y++) {
+        const stepIndex = forward ? y : outHeight - 1 - y;
+        values[y][x] = nextValue(seeds, stepIndex, forward);
+      }
+    }
+  } else {
+    const forward = colDelta > 0;
+    for (let y = 0; y < outHeight; y++) {
+      const row = rows[dstTop + y];
+      const seeds: string[] = [];
+      for (let c = src.left; c <= src.right; c++) seeds.push(String(cellEditValue(columns[c], row) ?? ''));
+      for (let x = 0; x < outWidth; x++) {
+        const stepIndex = forward ? x : outWidth - 1 - x;
+        values[y][x] = nextValue(seeds, stepIndex, forward);
+      }
+    }
+  }
+
+  return {
+    targetRange: { anchor: { row: dstTop, col: dstLeft }, focus: { row: dstBottom, col: dstRight } },
+    values,
+  };
+}
+
+/** Compute a column's summary value for a pinned summary footer row. */
+export function columnSummary<T>(column: GridColumn<T>, rows: readonly T[]): string | number | null {
+  if (!column.summary) return null;
+  if (typeof column.summary === 'function') return column.summary(rows);
+  if (column.summary === 'count') {
+    let count = 0;
+    for (const row of rows) {
+      const v = cellDisplayValue(column, row);
+      if (v !== null && v !== '') count++;
+    }
+    return count;
+  }
+  let sum = 0;
+  let count = 0;
+  for (const row of rows) {
+    const v = cellDisplayValue(column, row);
+    if (typeof v === 'number' && Number.isFinite(v)) {
+      sum += v;
+      count++;
+    }
+  }
+  if (!count) return null;
+  return column.summary === 'avg' ? Number((sum / count).toFixed(2)) : Number(sum.toFixed(2));
 }
 
 export function summarize<T>(rows: readonly T[], columns: readonly GridColumn<T>[], range: GridRange) {

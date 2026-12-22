@@ -70,6 +70,16 @@ export interface SplitViewPaneProps {
   onCloseDetail?: () => void;
   isCurrent?: () => boolean;
   listWidth?: 'balanced' | 'compact' | string;
+  /** Enable drag-and-keyboard resizable split panes on desktop viewports. */
+  resizable?: boolean;
+  /** Initial list pane size when `resizable` is true (default 38%). */
+  defaultListSize?: ResizableSize;
+  /** Minimum list pane size when `resizable` is true (default 22%). */
+  minListSize?: ResizableSize;
+  /** Maximum list pane size when `resizable` is true (default 60%). */
+  maxListSize?: ResizableSize;
+  /** Optional localStorage key for persisting resized pane proportions. */
+  autoSaveId?: string;
   listLabel?: string;
   listAriaLabel?: string;
   detailLabel?: string;
@@ -103,6 +113,11 @@ function StandalonePaneSplitView(props: SplitViewPaneProps) {
     onCloseDetail,
     isCurrent,
     listWidth = 'balanced',
+    resizable = false,
+    defaultListSize,
+    minListSize = 22,
+    maxListSize = 60,
+    autoSaveId,
     listLabel,
     listAriaLabel,
     detailLabel,
@@ -170,33 +185,65 @@ function StandalonePaneSplitView(props: SplitViewPaneProps) {
         ? 'minmax(18rem, 1fr) minmax(0, 1.25fr)'
         : `${listWidth} minmax(0, 1fr)`;
 
+  const resolvedDefaultSize: ResizableSize = defaultListSize ?? (listWidth === 'compact' ? 30 : 40);
+
+  const detailBody = isSelected ? (
+    detailHeader
+  ) : (
+    <div className="split-list-detail-empty nx-split-detail-empty" role="status">
+      {renderSplitEmpty(empty, 'Select a record to view its details.')}
+    </div>
+  );
+
   return (
     <div ref={setHostRef} className={cx('split-list-detail-host nx-split-view', className)} data-narrow={narrow ? '' : undefined}>
-      <div
-        className={cx('split-list-detail', listWidth === 'compact' && 'split-list-detail-compact')}
-        data-selected={isSelected ? 'true' : 'false'}
-        style={!narrow ? { display: 'grid', gridTemplateColumns: customGridCols, gap: 'var(--space-4, 1rem)' } : undefined}
-      >
-        <section className="split-list-detail-list" aria-label={resolvedListLabel}>
-          {list}
-        </section>
-        {!narrow && (
-          <aside className="split-list-detail-pane nx-split-pane" aria-label={resolvedDetailLabel}>
-            {isSelected ? (
-              detailHeader
-            ) : (
-              <div className="split-list-detail-empty nx-split-detail-empty" role="status">
-                {renderSplitEmpty(empty, 'Select a record to view its details.')}
-              </div>
-            )}
-          </aside>
-        )}
-        {narrow && isSelected && (
-          <Modal className="split-list-detail-modal" fullscreen="mobile" ariaLabel={resolvedDetailLabel} onClose={close}>
-            {detailHeader}
-          </Modal>
-        )}
-      </div>
+      {!narrow && resizable ? (
+        <div
+          className={cx('split-list-detail', listWidth === 'compact' && 'split-list-detail-compact')}
+          data-selected={isSelected ? 'true' : 'false'}
+          data-resizable="true"
+        >
+          <Resizable orientation="horizontal" autoSaveId={autoSaveId} className="nx-split-resizable">
+            <ResizablePanel
+              id="master"
+              defaultSize={resolvedDefaultSize}
+              minSize={minListSize}
+              maxSize={maxListSize}
+              className="nx-split-panel nx-split-panel-master"
+            >
+              <section className="split-list-detail-list" aria-label={resolvedListLabel}>
+                {list}
+              </section>
+            </ResizablePanel>
+            <ResizableHandle className="nx-split-handle" />
+            <ResizablePanel id="detail" className="nx-split-panel nx-split-panel-detail">
+              <aside className="split-list-detail-pane nx-split-pane" aria-label={resolvedDetailLabel}>
+                {detailBody}
+              </aside>
+            </ResizablePanel>
+          </Resizable>
+        </div>
+      ) : (
+        <div
+          className={cx('split-list-detail', listWidth === 'compact' && 'split-list-detail-compact')}
+          data-selected={isSelected ? 'true' : 'false'}
+          style={!narrow ? { display: 'grid', gridTemplateColumns: customGridCols, gap: 'var(--space-4, 1rem)' } : undefined}
+        >
+          <section className="split-list-detail-list" aria-label={resolvedListLabel}>
+            {list}
+          </section>
+          {!narrow && (
+            <aside className="split-list-detail-pane nx-split-pane" aria-label={resolvedDetailLabel}>
+              {detailBody}
+            </aside>
+          )}
+          {narrow && isSelected && (
+            <Modal className="split-list-detail-modal" fullscreen="mobile" ariaLabel={resolvedDetailLabel} onClose={close}>
+              {detailHeader}
+            </Modal>
+          )}
+        </div>
+      )}
     </div>
   );
 }

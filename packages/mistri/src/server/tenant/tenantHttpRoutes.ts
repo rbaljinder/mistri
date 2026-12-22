@@ -68,7 +68,13 @@ export const TENANT_COMMAND_ROUTES: ReadonlySet<string> = new Set([
   // A file held for a signed-in form's command (commands/stagedFiles.ts); its body is the file's, not an envelope.
   '/api/commands/files',
 ]);
-export const TENANT_METADATA_GETS: ReadonlySet<string> = new Set(['/api/runtime', '/api/app', '/api/pages', '/api/pages/suggested']);
+export const TENANT_METADATA_GETS: ReadonlySet<string> = new Set([
+  '/api/runtime',
+  '/api/app',
+  '/api/pages',
+  '/api/pages/suggested',
+  '/api/filters',
+]);
 export const TENANT_METADATA_POSTS: ReadonlySet<string> = new Set([
   '/api/pages/plan',
   '/api/pages/compose',
@@ -84,6 +90,7 @@ export const TENANT_METADATA_POSTS: ReadonlySet<string> = new Set([
   '/api/inbox/read',
   '/api/inbox/email',
   CHOOSE_PATH,
+  '/api/filters/save',
   '/api/tokens',
   '/api/tokens/issue',
   '/api/tokens/revoke',
@@ -123,6 +130,7 @@ export const TENANT_ROUTE_FIELDS: Readonly<Record<string, readonly string[]>> = 
   '/api/inbox/read': ['ids', 'all'],
   '/api/inbox/email': ['email'],
   [CHOOSE_PATH]: ['name', 'value'],
+  '/api/filters/save': ['list', 'filters'],
   '/api/tokens': [],
   '/api/tokens/issue': ['label', 'roles', 'operations', 'days', 'service'],
   '/api/tokens/revoke': ['id'],
