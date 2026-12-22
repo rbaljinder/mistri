@@ -53,7 +53,9 @@ for (const name of ['relay', 'thread'] as const) {
         );
         const grid = page.locator('.page-field-grid').first();
         // One field to a row on a phone, but a record's figures under its name two (docs/design.md); three at a desk.
-        await expect(grid).toHaveCSS('grid-template-columns', width <= 600 ? /^[\d.]+px( [\d.]+px)?$/ : /^[\d.]+px [\d.]+px [\d.]+px$/);
+        // Thread's figures stand beside a side column on a tablet, where three to a row broke a word: two there.
+        const three = width > 600 && !(name === 'thread' && width === 768);
+        await expect(grid).toHaveCSS('grid-template-columns', three ? /^[\d.]+px [\d.]+px [\d.]+px$/ : /^[\d.]+px( [\d.]+px)?$/);
         const original = String(scalar(sample.db, `SELECT name FROM ${table} WHERE id=1`));
         await page.getByRole('button', { name: /^Edit Name(?: |$)/ }).click();
         const input = page.getByRole('textbox', { name: 'Name', exact: true });
