@@ -243,12 +243,12 @@ function WorkflowDetail({
   const [said, setSaid] = useState<{ ok: boolean; text: string }>();
   const read = useLiveRead<{ steps: Step[] }>(request, `${base}/steps?id=${encodeURIComponent(instance.id)}`, again);
   const live = useRef(true);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    live.current = true;
+    return () => {
       live.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
   const steps = read?.data?.steps ?? [];
   const running = instance.state === 'running' || instance.state === 'waiting',
     retryable = instance.state === 'failed' || instance.state === 'diverged';
@@ -406,12 +406,12 @@ export function Schedules({
   const [busy, setBusy] = useState<string>();
   const [said, setSaid] = useState<{ ok: boolean; text: string }>();
   const live = useRef(true);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    live.current = true;
+    return () => {
       live.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
   const read = useLiveRead<{ schedules: ScheduleRow[] }>(request, base, tick * 1_000 + revision);
   const rows = read?.data?.schedules ?? [];
   const listed = rows.map((row) => row.name).join('\n');

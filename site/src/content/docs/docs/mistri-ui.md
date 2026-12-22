@@ -140,7 +140,7 @@ Keep the binary Yjs state and opaque version together. The store must atomically
 ### Saving and reconnecting
 
 - `onValueChange(html)` emits the initial HTML and subsequent local and remote changes. Publish through a separate command that checks permissions and sanitizes the HTML. Syncing a draft leaves application records untouched.
-- `onStatusChange` reports `connecting`, `saving`, `synced`, `offline`, `denied` or `rejected`. Keep the editor mounted while changes are pending. Offline edits live in the open tab and retry on reconnect. Losing access hides the editor. A rejected update leaves the draft available to copy.
+- `onStatusChange` reports `connecting`, `saving`, `synced`, `offline`, `denied` or `rejected`. Keep the editor mounted while changes are pending: one a hidden `<Activity>` keeps sends them when it is shown again. Offline edits live in the open tab and retry on reconnect. Losing access hides the editor. A rejected update leaves the draft available to copy.
 - The editor polls about once per second while idle. Changes send sooner. Presence expires after 12 seconds without contact and is local to each server process. Route a room to one worker for a complete participant list.
 - Each process tracks up to 1,024 active rooms and 50 sessions per room. Both the encoded document and each update have a 512 KiB limit. Shared drafts support rich text, lists and tables. Images and mentions remain available in ordinary fields.
 
