@@ -176,13 +176,13 @@ export function Crumbs({ onHome }: { onHome: () => void }) {
   useLayoutEffect(() => {
     const bar = start === null ? null : shellById('pane-bar');
     if (!bar) return;
-    const say = (step?: string) => {
+    const tell = (step?: string) => {
       if (step === undefined) delete bar.dataset.step;
       else bar.dataset.step = step;
       document.dispatchEvent(new Event('mistri:pane-step'));
     };
-    say(start!);
-    return () => say();
+    tell(start!);
+    return () => tell();
   }, [start]);
   const separator = pane ? '/' : '›';
   const nav = (

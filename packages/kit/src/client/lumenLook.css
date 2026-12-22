@@ -1527,7 +1527,7 @@
   }
   /* A popup is edged by the hairline and lifted by its shadow, as the references' are, not outlined in the strong rule. */
   :root[data-look-elevation='raised']
-    :is(.export-menu, .page-actions-popup, .peek, .pb-menu, .picker-list, .more-list, .th-menu,:is([data-slot='select-content'], [data-slot='menu-content']), .ac,[data-slot='popover-content'][data-kind='calendar']) {
+    :is(.export-menu, .page-actions-popup, .peek, .picker-list, .more-list, .th-menu,:is([data-slot='select-content'], [data-slot='menu-content']), .ac,[data-slot='popover-content'][data-kind='calendar']) {
     border-color: var(--line);
   }
   :root[data-look-elevation='raised'] .palette-item.active {

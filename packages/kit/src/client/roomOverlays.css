@@ -409,3 +409,88 @@ body.app-mode .confirm:is(.insert-dialog, .command-form, .set-field-dialog) > h2
 .delete-blocked { color: var(--status-info); }
 .delete-confirm { max-width: 34rem; }
 }
+
+/* The bar over the room: the trail's steps in the pane's own, and a record's name and verbs once its head has gone. */
+@layer structure {
+  /* The walk's own steps stand where the room's name stood (Crumbs.tsx), each a way back to its room. The group
+     before them keeps its width; a deep walk's steps are cut to their ellipsis. */
+  .pane-steps {
+    display: contents;
+  }
+  .pane-trail:has(+ .pane-steps > *) {
+    flex: none;
+    &:empty {
+      display: none;
+    }
+  }
+  .pane-crumbs > * {
+    min-width: 3ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .pane-crumbs > button {
+    min-height: 24px;
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
+    &:focus-visible {
+      outline-offset: -2px;
+    }
+  }
+  @media (hover: hover) {
+    .pane-crumbs > button:hover {
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+  }
+  /* The name and the verbs, once the head has scrolled away (PageHead.tsx). It takes no height of its own, so
+     nothing under it moves when it comes and goes. */
+  .page-head-pinned {
+    position: sticky;
+    top: 0;
+    z-index: var(--layer-sticky);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-5);
+    box-sizing: border-box;
+    min-height: 52px;
+    margin: 0 calc(-1 * var(--room-inset)) -52px; /* off-scale: its own height, given back */
+    padding: var(--space-2) var(--room-inset);
+    border-bottom: 1px solid var(--line);
+    background: var(--surface);
+    font: 600 var(--text-md) var(--sans);
+    > span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+  /* Two dates or more start a line of their own: run on after the plain facts, the last of them wrapped alone and the
+     pair it belonged to read as two things. */
+  body.app-mode .record-summary dl:has(> :not([data-captioned])):has(> [data-captioned] ~ [data-captioned]) {
+    &::after { content: ''; order: 1; flex-basis: 100%; margin-block-start: calc(-1 * var(--space-1)); }
+    > [data-captioned] { order: 2; }
+  }
+  @media (max-width: 600px) {
+    /* The way back is a row of its own height, with no rule under it (style.css): the name follows it. */
+    body.app-mode .page-head.has-record.has-trail { margin-top: var(--space-2); }
+    /* Captioned facts stand in two columns: wrapped as a line does, each row began its second fact where the first
+       happened to end. A fact that is a phrase of its own ("3 beds") still runs on. */
+    .page-head.has-record .page-head-facts:has(> .page-fact > .page-fact-caption) {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--space-4) var(--space-5);
+    }
+  }
+  /* On a phone the way back is one thumb's button that names the room it goes to, first in the row, as a phone's own
+     back is. The trail's steps beside it said the same room twice at the two ends of a bar. */
+  @media (max-width: 640px) {
+    body.app-mode .crumbs:has(> .crumb-back) {
+      padding-block: 0; border-bottom: 0; align-items: center;
+      > :is(button[data-crumb], .crumb-table-step, .sep) { display: none; }
+      > .crumb-back { order: -1; margin: 0 0 0 calc(-1 * var(--space-2)); padding-inline: 0 var(--space-3); font: 500 var(--text-md) var(--sans); }
+    }
+  }
+}

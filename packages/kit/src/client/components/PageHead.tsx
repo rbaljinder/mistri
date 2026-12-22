@@ -274,9 +274,7 @@ export function PageHead({
     <>
       {passed && toolbar && (
         <div className="page-head-pinned">
-          <span className="page-head-pinned-name" aria-hidden="true">
-            {label}
-          </span>
+          <span aria-hidden="true">{label}</span>
           {toolbar}
         </div>
       )}

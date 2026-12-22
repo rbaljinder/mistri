@@ -1441,12 +1441,6 @@ button.danger { background: var(--status-critical); color: var(--surface); borde
   /* A fact that does not say what it is (RecordSummaries.tsx: a date, a count, a disc of initials) keeps its caption,
      quiet before the value, and the two wrap as one: a lone disc never takes a line to itself. */
   body.app-mode .record-summary dl > div[data-captioned] { flex: none; max-inline-size: 100%; }
-  /* Two dates or more start a line of their own: run on after the plain facts, the last of them wrapped alone and the
-     pair it belonged to read as two things. */
-  body.app-mode .record-summary dl:has(> :not([data-captioned])):has(> [data-captioned] ~ [data-captioned]) {
-    &::after { content: ''; order: 1; flex-basis: 100%; margin-block-start: calc(-1 * var(--space-1)); }
-    > [data-captioned] { order: 2; }
-  }
   body.app-mode .record-summary dl > div[data-captioned] > dt {
     position: static; inline-size: auto; block-size: auto; margin: 0; overflow: visible; clip-path: none;
     font-size: var(--text-xs);
@@ -1543,7 +1537,7 @@ body.app-mode:has(.pending-dock.pending-uncertain) .toast { bottom: calc(35dvh +
    the item says where the keyboard is, so the popup draws no ring round
    itself — it drew the browser's blue one round the column menu, in an
    App and in the Workbench alike. */
-:is(.th-menu, .tn-pop, .export-menu, .page-actions-popup, .picker-popup, .pb-menu, .pb-send-menu,[data-slot='popover-content'][data-kind='calendar'], .account-menu-popup):focus-visible { outline: none; }
+:is(.th-menu, .tn-pop, .export-menu, .page-actions-popup, .picker-popup, .pb-send-menu,[data-slot='popover-content'][data-kind='calendar'], .account-menu-popup):focus-visible { outline: none; }
 /* A menu item's keyboard ring is drawn inside the item. The house ring sits 2px
    outside, which in a tight menu ran across the rule above and below and into
    the neighbouring rows; hover is the background alone and draws no ring. */
@@ -1714,15 +1708,6 @@ body.app-mode:has(.pending-dock.pending-uncertain) .toast { bottom: calc(35dvh +
 @media (min-width: 641px) {
   body.app-mode .crumbs .crumb-back { display: none; }
   body.app-mode .crumbs .crumb-back + .crumb-tools { margin-left: auto; }
-}
-/* On a phone the way back is one thumb's button that names the room it goes to, first in the row, as a phone's own
-   back is. The trail's steps beside it said the same room twice at the two ends of a bar. */
-@media (max-width: 640px) {
-  body.app-mode .crumbs:has(> .crumb-back) {
-    padding-block: 0; border-bottom: 0; align-items: center;
-    > :is(button[data-crumb], .crumb-table-step, .sep) { display: none; }
-    > .crumb-back { order: -1; margin: 0 0 0 calc(-1 * var(--space-2)); padding-inline: 0 var(--space-3); font: 500 var(--text-md) var(--sans); }
-  }
 }
 
 /* Room to breathe at the end. Content ending flush against the bottom edge

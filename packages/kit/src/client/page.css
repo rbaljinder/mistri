@@ -748,31 +748,6 @@
   body.app-sidebar-shell .page-head.is-room.has-trail {
     margin-top: var(--page-top);
   }
-  /* The name and the verbs, once the head has scrolled away (PageHead.tsx). It takes no height of its own, so
-     nothing under it moves when it comes and goes. */
-  .page-head-pinned {
-    position: sticky;
-    top: 0;
-    z-index: var(--layer-sticky);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-5);
-    box-sizing: border-box;
-    min-height: 52px;
-    margin: 0 calc(-1 * var(--room-inset)) -52px; /* off-scale: its own height, given back */
-    padding: var(--space-2) var(--room-inset);
-    border-bottom: 1px solid var(--line);
-    background: var(--surface);
-  }
-  .page-head-pinned-name {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font: 600 var(--text-md) var(--sans);
-    color: var(--ink);
-  }
   /* An inferred page's line under the name (PageHead.tsx): the name column's second line, as a list draws it under a
    name, in the muted ink and the facts' size, in the name's column. It wraps rather than cutting an address short. */
   .page-head.has-record > .page-head-subtitle {
@@ -1015,15 +990,6 @@
     }
     .page-head.has-record > :is(.page-head-top, .root-bar) {
       order: -2;
-    }
-    /* The way back is a row of its own height, with no rule under it (style.css): the name follows it. */
-    body.app-mode .page-head.has-record.has-trail { margin-top: var(--space-2); }
-    /* Captioned facts stand in two columns: wrapped as a line does, each row began its second fact where the first
-       happened to end. A fact that is a phrase of its own ("3 beds") still runs on. */
-    .page-head.has-record .page-head-facts:has(> .page-fact > .page-fact-caption) {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: var(--space-4) var(--space-5);
     }
   }
   /* On a phone a record room's verbs are a bar at the foot of the screen, where a thumb is: under a long page they

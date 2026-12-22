@@ -313,7 +313,7 @@
   border-color: var(--focus);
   box-shadow: none;
 }
-:root[data-visual-theme] :is([data-slot='select-trigger'], .record-picker-trigger):focus-visible {
+:root[data-visual-theme] :is([data-slot='select-trigger']):focus-visible {
   outline: var(--focus-width) solid var(--focus);
   outline-offset: var(--focus-offset, 2px);
   box-shadow: none;
@@ -321,7 +321,7 @@
 :root[data-visual-theme] .metric-number { font-family: var(--figures-face, var(--sans)); font-size: var(--text-xl); font-variant-numeric: tabular-nums; }
 /* A New form's switch is not a field box: the field's height and corners squashed its track into a rounded square. */
 :root[data-visual-theme] .insert-field
-  :is(input:not(.picker-input, [role=switch]), textarea, [data-slot='select-trigger'], .record-picker-trigger, .picker) { min-height: 36px; border-radius: var(--field-radius); }
+  :is(input:not(.picker-input, [role=switch]), textarea, [data-slot='select-trigger'], .picker) { min-height: 36px; border-radius: var(--field-radius); }
 :root[data-visual-theme] .insert-field label { color: var(--ink-muted); }
 /* The navigation's colors dress the menu, under every bar recipe: the side menu, the phone's drawer and (below, in
    the bar's own rules) a top bar's menu stand on nav.ground with their entries in nav.ink and their headings, counts
@@ -425,7 +425,6 @@ body.type-mono { --mono: var(--code); --data-face: var(--code); }
     select,
     [data-slot='select-trigger'],
     .picker,
-    .record-picker-trigger,
     [data-slot='field-box'],
     [data-slot='input-group'],
     [data-slot='date-field']
@@ -443,7 +442,6 @@ body.type-mono { --mono: var(--code); --data-face: var(--code); }
       input:not([type="checkbox"], [type="radio"], [type="range"], [type="hidden"], [type="color"], [type="file"], .picker-input),
       select,
       [data-slot='select-trigger'],
-      .record-picker-trigger,
       [data-slot='field-box'],
       [data-slot='input-group'],
       [data-slot='date-field']
@@ -454,7 +452,7 @@ body.type-mono { --mono: var(--code); --data-face: var(--code); }
    is 36px, so a text box, a date and a Select stand level in a row (a form
    page's text box was 36px and its date 41px). Composite field boxes keep their own internal padding. */
 :root[data-visual-theme] :is([data-slot='dialog-content'][data-kind='modal'], .form-page, .insert-form, .command-field, .insert-field, .signin-form, .front-search-form, .account-profile-field, .confirm,[data-slot='field'])
-  :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="hidden"], [type="color"], [type="file"], .picker-input), select, [data-slot='select-trigger'], .record-picker-trigger),
+  :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="hidden"], [type="color"], [type="file"], .picker-input), select, [data-slot='select-trigger']),
 :root[data-visual-theme] [data-slot='input']:not(textarea) { padding-block: calc(var(--space-3) - 1px); padding-left: var(--space-3h); line-height: 20px; }
 :root[data-visual-theme] :is([data-slot='dialog-content'][data-kind='modal'], .form-page, .insert-form, .command-field, .insert-field, .signin-form, .front-search-form, .account-profile-field, .confirm,[data-slot='field']) textarea { min-height: 72px; padding: var(--space-3) var(--space-3h); line-height: 1.45; }
 :root[data-visual-theme] .picker { padding-block: var(--space-1); padding-left: var(--space-3); font-family: var(--sans); }

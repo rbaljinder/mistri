@@ -9,8 +9,8 @@
    its rule keeps the corner it says (--radius-card is the look's card corner to read). */
 :root[data-control-radius] :is(button, input:not([role=switch], [type=checkbox], [type=radio], [type=range]), select, .tn-search,[data-slot='select-trigger']) { border-radius: var(--control-radius); }
 :root[data-custom-theme] :is(.applist-title, .root-current, .page-section-title) { font-family: var(--heading-font, var(--sans)); }
-:root[data-custom-theme] .page-field-edit :is(.cell-edit, .record-picker-trigger),
-:root[data-custom-theme] .insert-field :is(input:not([role=switch]), textarea,[data-slot='select-trigger'], .record-picker-trigger) { border-radius: var(--field-radius, 2px); }
+:root[data-custom-theme] .page-field-edit :is(.cell-edit),
+:root[data-custom-theme] .insert-field :is(input:not([role=switch]), textarea,[data-slot='select-trigger']) { border-radius: var(--field-radius, 2px); }
 
 .theme-lab {
   width: min(72rem, 94%); max-height: 90%; overflow: auto;

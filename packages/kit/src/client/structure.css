@@ -92,7 +92,6 @@
       input:not([type='checkbox'], [type='radio'], [type='range'], [role='switch']),
       textarea,
       select,[data-slot='select-trigger'],
-      .record-picker-trigger,
       .picker,
       .cell-edit
     ) {
@@ -821,7 +820,6 @@
       textarea,
       select,
       [data-slot='select-trigger'],
-      .record-picker-trigger,
       .cell-edit,
       [data-slot='input'],
       [data-slot='textarea']
@@ -846,7 +844,6 @@
       textarea,
       select,
       [data-slot='select-trigger'],
-      .record-picker-trigger,
       [data-slot='input'],
       [data-slot='textarea']
     ):is(:disabled, [aria-disabled='true']):not(.form-lines *),
@@ -877,7 +874,6 @@
       textarea,
       select,
       [data-slot='select-trigger'],
-      .record-picker-trigger,
       .cell-edit,
       [data-slot='input'],
       [data-slot='textarea']
@@ -1011,8 +1007,8 @@
     body.app-mode
       :is(
         .insert-field
-          :is(input:not(.picker-input, [role='switch'], [type='checkbox'], [type='radio']),[data-slot='select-trigger'], .record-picker-trigger, .picker),
-        .page-field-edit :is(.cell-edit:not(textarea),[data-slot='select-trigger'], .record-picker-trigger, .picker)
+          :is(input:not(.picker-input, [role='switch'], [type='checkbox'], [type='radio']),[data-slot='select-trigger'], .picker),
+        .page-field-edit :is(.cell-edit:not(textarea),[data-slot='select-trigger'], .picker)
       ) {
       min-height: 44px;
     }
@@ -1034,7 +1030,7 @@
     .command-choice {
       min-height: 44px;
     }
-    .command-choices:not(:is(.form-page, .command-form, .insert-form-app) :not(.form-lines) > .command-choices) {
+    .form-lines .command-choices {
       row-gap: 0;
     }
     /* A list's filter row the same way, a tablet's as a phone's: its search is a field, so it draws at 44px, and the
@@ -1647,7 +1643,7 @@
   }
   /* Where the reader is: the menu's group, then the room, said once more for the eye (the menu's current row and
      the room's heading say it to everyone else). The room's name gives way first. */
-  .pane-trail {
+  :is(.pane-trail, .pane-crumbs) {
     display: inline-flex;
     align-items: center;
     gap: var(--space-3);
@@ -1658,7 +1654,8 @@
     color: var(--ink-muted);
     white-space: nowrap;
   }
-  .pane-trail > i {
+  :is(.pane-trail > i, .pane-crumbs > .sep) {
+    min-width: 0;
     font-style: normal;
     color: var(--ink-subtle);
   }
@@ -1666,72 +1663,11 @@
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-    font-weight: 500;
-    color: var(--ink);
   }
-  /* The walk's own steps, where the room's name stood (Crumbs.tsx): the same words in the same place, each a way back
-     to its room. The group before them keeps its width, and a deep walk gives way from its middle, as the trail's own
-     bar does (style.css). */
-  .pane-steps {
-    display: contents;
-  }
-  .pane-trail:has(+ .pane-steps > *) {
-    flex: none;
-  }
-  .pane-trail:empty:has(+ .pane-steps > *) {
-    display: none;
-  }
-  .pane-crumbs {
-    display: flex;
-    flex: 1 1 auto;
-    align-items: center;
-    min-width: 0;
-    overflow: hidden;
-    font: var(--text-base) var(--sans);
-    color: var(--ink-muted);
-    white-space: nowrap;
-  }
-  .pane-crumbs > * {
-    flex: none;
-  }
-  .pane-crumbs > [data-crumb] {
-    flex: 0 1 auto;
-    min-width: 6ch;
-    max-width: 16rem;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .pane-crumbs > [data-crumb='middle'] {
-    flex-shrink: 100;
-    min-width: 3ch;
-  }
-  .pane-crumbs > button {
-    min-height: 24px;
-    padding: 0 var(--space-2);
-    margin-inline: calc(-1 * var(--space-2));
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: none;
+  :is(.pane-trail > b, .pane-crumbs > [data-crumb]) {
     font: inherit;
     font-weight: 500;
     color: var(--ink);
-    cursor: pointer;
-  }
-  .pane-crumbs > button:focus-visible {
-    outline-offset: -2px;
-  }
-  .pane-crumbs > .sep {
-    padding-inline: var(--space-3);
-    color: var(--ink-subtle);
-  }
-  .pane-crumbs > .current {
-    font-weight: 500;
-    color: var(--ink);
-  }
-  @media (hover: hover) {
-    .pane-crumbs > button:hover {
-      background: var(--raised);
-    }
   }
   /* The menu's rows are one size in every look (docs/design.md, the shell): a control's height, a 16px mark and two
      pixels between rooms, so forty rooms are still a list a pointer can walk. A look says how the current room is
