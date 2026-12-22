@@ -1,7 +1,7 @@
 /**
  * A tenant's archive (server/tenant/tenantArchive.ts) carries the receipts of its new records, so one whose answer was
  * lost before the export and is sent again after the restore is still saved once. On SQLite, and on PostgreSQL where
- * `TABLEWALK_TEST_PG` names a server; as one file and as a directory.
+ * `TABLEWALK_TEST_PG` names a server; as one file and as a directory. A tenant erased (tenantErase.ts) leaves none.
  */
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -18,6 +18,7 @@ import { runTenantCommand } from '../packages/mistri/src/server/cli/tenantComman
 import { runTenantExportCli } from '../packages/mistri/src/server/cli/tenantExportCli.js';
 import { buildTenantArchive, type TenantArchive } from '../packages/mistri/src/server/tenant/tenantArchive.js';
 import { collectTenantArchive, type TenantArchiveSource } from '../packages/mistri/src/server/tenant/tenantArchiveCollector.js';
+import { eraseTenantData } from '../packages/mistri/src/server/tenant/tenantErase.js';
 import '../packages/mistri/src/server/stores/writeCaptures.js';
 import { liveSkip } from './live.js';
 import { scratch } from './support/scratch.js';
@@ -222,5 +223,53 @@ for (const [name, open, skip] of [
       await assert.rejects(collect(from, { maxRows: 1 }), /receipts of new records.*--format dir/s);
       const manifest = JSON.parse(readFileSync(join(await exported('dir'), 'manifest.json'), 'utf8')) as TenantArchive['manifest'];
       assert.equal(manifest.tables.find((table) => table.name === RECEIPTS)?.rowCount, 2);
+    });
+
+    const erase = (more: object = {}) =>
+      eraseTenantData({
+        app: 'desk',
+        tenantId: 'acme',
+        ownership,
+        target: from.url,
+        confirm: 'acme',
+        erasedAt: '2026-06-01T00:00:00.000Z',
+        ...more,
+      });
+
+    test('an erased tenant leaves none behind, and a record its older archive does not have is saved when sent again', async () => {
+      await send(from, 'first', 'a1');
+      const before = await collect(from);
+      await send(from, 'later', 'a2');
+      await send(from, 'elsewhere', 'a3', { app: 'other' });
+      await send(from, 'theirs', 'g1', { tenant: 'globex' });
+      const preview = await erase({ dryRun: true });
+      assert.equal(preview.insertReceiptsDeleted, 3);
+      assert.equal((await from.run('SELECT key FROM SETTINGS')).length, 4);
+      const erased = await erase();
+      assert.equal(erased.insertReceiptsDeleted, 3);
+      const left = await from.run("SELECT tenant FROM SETTINGS WHERE namespace = 'insert-receipt'");
+      assert.deepEqual(
+        left.map((row) => row.tenant),
+        ['globex'],
+      );
+      assert.deepEqual(await ids(from), ['g1']);
+      // The count is under the signed digest, and an erasure that had none is digested as it was.
+      const none = await erase();
+      assert.ok(!('insertReceiptsDeleted' in none));
+      assert.notEqual(none.receiptSha256, erased.receiptSha256);
+
+      const file = join(dir, 'before.json');
+      writeFileSync(file, JSON.stringify(before));
+      assert.equal(await runTenantCommand(['import', '--file', file, '--target', from.url], () => {}), 0);
+      assert.deepEqual(await send(from, 'first', 'a9'), { repeated: { id: 'a1' } });
+      assert.ok('saved' in (await send(from, 'later', 'a2')));
+      assert.deepEqual(await ids(from), ['a1', 'a2', 'g1']);
+    });
+
+    test('an erasure that says it is done has erased, where the database keeps no receipts and no comments', async () => {
+      await to.run("INSERT INTO task VALUES ('a1', 'acme', 'Here')");
+      const erased = await erase({ target: to.url, includeComments: true });
+      assert.equal(erased.totalRowsDeleted, 1);
+      assert.deepEqual(await ids(to), []);
     });
   });

@@ -231,6 +231,10 @@ export async function runTenantCommand(
         write(
           `${receipt.dryRun ? '[DRY RUN] ' : ''}Tenant ${receipt.tenant} erasure (${receipt.tables.length} tables, ${receipt.totalRowsDeleted} rows deleted, receiptSha256=${receipt.receiptSha256})`,
         );
+        if (receipt.insertReceiptsDeleted)
+          write(
+            `${receipt.insertReceiptsDeleted} receipt${receipt.insertReceiptsDeleted === 1 ? '' : 's'} of a new record sent offline: ${receipt.dryRun ? 'would be erased' : 'erased'}`,
+          );
       }
       return 0;
     } catch (error) {

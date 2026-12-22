@@ -1,4 +1,4 @@
-/** Insert receipts (insertReceipt.ts) as rows, for what takes a tenant's to another database: a shard move, an archive. */
+/** Insert receipts (insertReceipt.ts) as rows, for what takes a tenant's to another database (a shard move, an archive) or erases them. */
 import type { DatabaseSync } from 'node:sqlite';
 import { POSTGRES_APP_SETTING_TABLE } from '@mistriwork/engine/adapters/appSetting.js';
 import type { PgQuery } from '@mistriwork/engine/adapters/postgresPool.js';
@@ -59,4 +59,22 @@ export async function writePostgresReceipts(
       SELECT $1, $2, ${STORED_COLUMNS} FROM ${POSTGRES_LISTED} ${CLASH[clash]}`,
     [INSERT_RECEIPT_NAMESPACE, tenant, JSON.stringify(receipts)],
   );
+}
+
+/**
+ * Erases a tenant's receipts, or counts them. Every App's: a receipt names a person, and one left behind would answer a
+ * record sent again as saved when its record is gone.
+ */
+export function eraseSqliteReceipts(db: DatabaseSync, tenant: string, dryRun: boolean): number {
+  if (!sqliteReceiptsHere(db)) return 0;
+  const whose = `FROM ${SQLITE_RECEIPTS} WHERE namespace = ? AND tenant = ?`;
+  if (dryRun) return Number(db.prepare(`SELECT COUNT(*) AS n ${whose}`).get(INSERT_RECEIPT_NAMESPACE, tenant)!.n);
+  return Number(db.prepare(`DELETE ${whose}`).run(INSERT_RECEIPT_NAMESPACE, tenant).changes);
+}
+export async function erasePostgresReceipts(client: PgQuery, tenant: string, dryRun: boolean): Promise<number> {
+  if (!(await postgresReceiptsHere(client))) return 0;
+  const whose = `FROM ${POSTGRES_RECEIPTS} WHERE namespace = $1 AND tenant = $2`;
+  const params = [INSERT_RECEIPT_NAMESPACE, tenant];
+  if (dryRun) return Number((await client.query(`SELECT COUNT(*) AS n ${whose}`, params)).rows[0]!.n);
+  return Number((await client.query(`DELETE ${whose}`, params)).rowCount ?? 0);
 }

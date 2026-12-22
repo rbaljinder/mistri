@@ -813,7 +813,8 @@ count, root hash, and optional HMAC signature (supporting dual-secret rotation v
 --previous-sign-key-env). Use --against to verify both archives and compare
 their App, tenant, tables, row counts and digests, ignoring export time. erase
 deletes a suspended or archived tenant's rows in reverse FK order (requiring
---confirm <tenant>, or --force for active tenants) and emits a signed SHA-256 receipt.
+--confirm <tenant>, or --force for active tenants), with the receipts of its new records
+sent offline, and emits a signed SHA-256 receipt.
 Exit codes: 0 verified, exported or erased, 1 failed, tampered or different.
 ```
 
