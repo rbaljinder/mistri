@@ -827,6 +827,16 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
     text-decoration-thickness: 1px;
     text-underline-offset: 3px;
   }
+  /* A list opens a row by its name, whose line is in the ink; what else the row refers to keeps a fainter one, in the
+     ink under the pointer. Every one in the ink made a column of rules beside the names (Mono's leases). */
+  :root[data-look-links='underline'] .app-mode .applist-room td.reflink:not(:first-child, .row-host + td, :focus-within) {
+    text-decoration-color: color-mix(in srgb, currentColor 32%, transparent);
+  }
+  @media (hover: hover) {
+    :root[data-look-links='underline'] .app-mode .applist-room td.reflink.reflink:not(:first-child, .row-host + td):hover {
+      text-decoration-color: currentColor;
+    }
+  }
   /* The type roles (`type.roles`, themeType.ts): each property a role says is a word in its `data-type-<role>`
      attribute and a `--type-<role>-<property>` token, so a role that says nothing turns no rule on. A title's size
      and weight, a heading's size and the display step's are the tokens every sheet reads already

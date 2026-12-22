@@ -1538,7 +1538,9 @@ every look, so the picture it keeps reads on whatever page shows it.
   pill is the Workbench's, where a bare key needs its table said beside it.
   Where the link ink is the text's (Mono), a reference — in a record's
   fields, a grid's reference column, a card's "View dealer" — is underlined,
-  1px and 2px under the letters, since the colour cannot say it. In a grid a
+  1px and 3px under the letters, since the colour cannot say it. A list's row is
+  opened by its name, so that line is in the ink and its other references' are
+  a third of it until hovered: two columns ruled alike read as noise. In a grid a
   reference is the row's ink until it is hovered or focused (a column of link
   colour out-shouted the row's own name); a record's reference keeps the link
   ink. A boolean in an App's grid says yes as a tick in the ink and no as an
