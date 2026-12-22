@@ -1,6 +1,6 @@
 ---
 title: Status & roadmap
-description: The 1.23.1 scope, stable and preview features, current limitations and planned work.
+description: The 1.26.0 scope, stable and preview features, current limitations and planned work.
 ---
 
 The scope of this release, stable and preview features, current limitations and planned work.
@@ -10,7 +10,7 @@ npx @mistriwork/mistri check --app .
 #   preview: This App uses Preview features (…). They work as documented and may change in any 1.x release.
 ```
 
-This site describes **mistri 1.23.1**. The App framework is split out of tablewalk, which stays the standalone database browser. A save is a fixed number of
+This site describes **mistri 1.26.0**. The App framework is split out of tablewalk, which stays the standalone database browser. A save is a fixed number of
 database round trips, the runtime forgets what it wrote about an App after the App's own retention windows, and on
 PostgreSQL the runtime lives in one schema named `mistri`. There is no upgrade from a tablewalk 0.9 App database.
 Each version's full list is in the changelog (`CHANGELOG.md`).
@@ -172,14 +172,15 @@ and `package.json` are files, not entry points.
 | `@mistriwork/mistri/views`, `/views/*`, `/charts`, `/primitives` | Bundled and granular per-view composite views (`kanban`, `data-table`, `calendar`, `gantt`, `tree`, `card-grid`, `split`, `review-queue`, `activity-timeline`, `ai-assistant`, `csv-import`), SVG charts and operational controls | Stable |
 | `@mistriwork/mistri/openfeature` | An OpenFeature provider over the App's flags | Stable |
 | `@mistriwork/ui` (the root, each component path, `style.css`, and `styles/surfaces/*.css`) | The [primitives](/docs/mistri-ui/) and modular surface stylesheets | Stable |
-| `@mistriwork/ui/workspace.js`, `@mistriwork/ui/workspace.css` | Opt-in collaborative workspace views (`RangeGrid`, `useDataViews`, `ViewSwitcher`, `Presence`, `Discussion`, `DraftWizard`, `PlanReview`, `WorkspaceSplit`, `createRangeGridCommitter`, `createPresenceTransport`, `createDiscussionTransport`) | Stable |
+| `@mistriwork/ui/workspace.js`, `@mistriwork/ui/workspace.css` | Opt-in collaborative workspace views (`RangeGrid`, `DeckStage`, `useDataViews`, `useWorkspacePreferences`, `ViewSwitcher`, `Presence`, `Discussion`, `DraftWizard`, `PlanReview`, `WorkspaceSplit`, `createRangeGridCommitter`, `createPresenceTransport`, `createDiscussionTransport`) | Stable |
+| `@mistriwork/kit/editor.js`, `@mistriwork/kit/editor.css` | Standalone browser-safe rich-text and collaborative Yjs editor entry point (`RichTextEditor`, `CollaborativeRichText`, `openDraft`, `useDraftSession`) | Stable |
 | `@mistriwork/search-sqlite`, `@mistriwork/search-postgres`, `@mistriwork/search-typesense` | SQLite FTS5, PostgreSQL `tsvector`, and Typesense search provider packs | Stable |
 | `@mistriwork/challenge-turnstile` | Cloudflare Turnstile human-check pack and local test stub | Stable |
-| `@mistriwork/cloudflare` | The target `mistri deploy` rolls on Cloudflare Containers | Preview |
+| `@mistriwork/cloudflare`, `@mistriwork/cloudflare/worker-storage` | Cloudflare Containers deploy target (`mistri deploy`) and plain Worker D1 + R2 revision/attachment storage helpers | Preview |
 | `@mistriwork/acp`, `@mistriwork/acp/client` | ACP v1 client/host runtime, standalone client subpath, agent presets, workspace/worktree sandboxes and stdio MCP client | Stable |
 | `@mistriwork/agent-ui`, `/agent-dag`, `/pierre`, `/style.css` | Standalone agent workbench React primitives, live DAG stream hooks, `@scope`-isolated stylesheet, and optional `@pierre/diffs` / `@pierre/trees` adapter | Stable |
 | `create-mistri` (a command, no import path) | The project scaffold | Stable |
-| `@mistriwork/engine/*`, `@mistriwork/kit/*` | What the Apps and the database browser share | Internal: no promise |
+| `@mistriwork/engine/*`, other `@mistriwork/kit/*` subpaths | What the Apps and the database browser share | Internal: no promise |
 
 Where a status here is not stated by a table above, it follows the rule in
 [compatibility](/docs/compatibility/): an export of `@mistriwork/mistri` is
@@ -197,7 +198,7 @@ entry points above:
   "version": "1.0.0",
   "type": "module",
   "exports": { ".": "./src/index.ts" },
-  "peerDependencies": { "@mistriwork/mistri": "^1.23.1" }
+  "peerDependencies": { "@mistriwork/mistri": "^1.26.0" }
 }
 ```
 

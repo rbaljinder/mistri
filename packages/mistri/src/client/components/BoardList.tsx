@@ -372,8 +372,8 @@ export function BoardList({ table, rows: page, spec, actions = [], interactive =
     };
   }, []);
   const connection = state.activeConnection ?? null;
-  const isCurrentFrom = (epoch: number) => () =>
-    mounted.current && epoch === sessionIdentity().epoch && connection === (state.activeConnection ?? null);
+  const isSessionOf = (epoch: number) => () => epoch === sessionIdentity().epoch && connection === (state.activeConnection ?? null);
+  const isCurrentFrom = (epoch: number) => () => mounted.current && isSessionOf(epoch)();
 
   // Every gate the ordinary update route applies, asked here so a card that
   // cannot move does not offer to.
@@ -973,7 +973,7 @@ export function BoardList({ table, rows: page, spec, actions = [], interactive =
   /* Once the last move is done: the counts, the list's window and any lane read further, and every card's `when`, read again, once. */
   const settle = async () => {
     // Nothing saved (refused, cancelled, or a session since retired): nothing to read again.
-    if (!dirty.current || !isCurrentFrom(identity.epoch)()) return;
+    if (!dirty.current || !isSessionOf(identity.epoch)()) return;
     dirty.current = false;
     void client.invalidateQueries({ queryKey: ['when', table.id] });
     void client.invalidateQueries({ queryKey: ['when-lanes', table.id] });
@@ -995,6 +995,8 @@ export function BoardList({ table, rows: page, spec, actions = [], interactive =
       isCurrent,
     );
     const outcome = result.outcomes[0];
+    // Written, whether or not the board is still there to be told: what it read is old.
+    if (outcome.kind === 'applied' && isSessionOf(identity.epoch)()) dirty.current = true;
     return outcome.kind === 'applied'
       ? null
       : { message: outcome.message, refused: outcome.kind === 'rejected' || outcome.kind === 'blocked' };
@@ -1046,12 +1048,15 @@ export function BoardList({ table, rows: page, spec, actions = [], interactive =
     if (!isCurrent()) return optimistic.undo(token);
     const { laneChange, rowChange, own, drawn, neighbors } = plan;
     let moved = false;
+    /* The board was left or hidden while a write was out: what was written stays drawn, for the read that settles it. */
+    const left = (written: boolean) => (written ? optimistic.saved(token) : optimistic.undo(token));
     if (laneChange && action?.command) {
       // The verb's own pipeline: a refusal is said in the server's words, and a command that asks more opens its form.
       // A verb told its lane hears the drop's: `moveDeal` with `{ stage: 'negotiation' }`.
       const told = asksLane(action as AppCommandAction) ? { [spec.by]: valueOf(end ?? to.lane, byColumn) } : {};
       const outcome = await recordCommand(action.command, action.label)?.(card.key as Record<string, string | number>, told);
-      if (!isCurrent()) return optimistic.undo(token);
+      if (outcome?.status === 'applied' && isSessionOf(identity.epoch)()) dirty.current = true;
+      if (!isCurrent()) return left(outcome?.status === 'applied');
       if (outcome?.status !== 'applied') {
         optimistic.undo(token);
         wentBack(card, outcome?.status === 'refused' ? outcome.message : undefined);
@@ -1063,7 +1068,7 @@ export function BoardList({ table, rows: page, spec, actions = [], interactive =
       moved = true;
     } else if (laneChange && action) {
       const failed = await write(card, values!, isCurrent);
-      if (!isCurrent()) return optimistic.undo(token);
+      if (!isCurrent()) return left(!failed);
       if (failed) {
         optimistic.undo(token);
         if (failed.refused) toast(failed.message, 'error');
@@ -1076,7 +1081,7 @@ export function BoardList({ table, rows: page, spec, actions = [], interactive =
     let unsaved: string | undefined;
     if (Object.keys(own).length) {
       const failed = await write(card, own, isCurrent);
-      if (!isCurrent()) return optimistic.undo(token);
+      if (!isCurrent()) return left(moved || !failed);
       if (failed) {
         // Nothing applied yet: the card goes back, said only when refused (an uncertain write stays on the card).
         if (!moved) {
@@ -1090,7 +1095,7 @@ export function BoardList({ table, rows: page, spec, actions = [], interactive =
     }
     if (unsaved === undefined) {
       const rest = await savePlaces(neighbors, (each, value) => write(each, { [spec.order!]: value }, isCurrent), isCurrent);
-      if (rest.stale) return optimistic.undo(token);
+      if (rest.stale) return left(moved || rest.applied > 0);
       if (rest.failed) unsaved = rest.failed.message;
     }
     if (!moved) return optimistic.undo(token);
@@ -1131,7 +1136,7 @@ export function BoardList({ table, rows: page, spec, actions = [], interactive =
     setFocus((current) => ({ id: card.id, seq: (current?.seq ?? 0) + 1 }));
     optimistic.enqueue(async () => {
       const saved = await savePlaces(writes, (each, value) => write(each, { [order]: value }, isCurrent), isCurrent);
-      if (saved.stale) return optimistic.undo(token);
+      if (saved.stale) return saved.applied ? optimistic.saved(token) : optimistic.undo(token);
       if (saved.failed?.refused) toast(saved.failed.message, 'error');
       if (!saved.applied) {
         optimistic.undo(token);

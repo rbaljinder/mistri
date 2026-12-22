@@ -119,6 +119,8 @@ export interface PostgresQueryable {
     text: string,
     values?: readonly unknown[],
   ): Promise<{ readonly rows: readonly Row[]; readonly rowCount?: number | null }>;
+  /** Optional pool checkout hook enabling explicit `BEGIN` / `COMMIT` / `ROLLBACK` transactions. */
+  connect?(): Promise<PostgresQueryable & { release(): void }>;
 }
 
 function summarizeReplay(session: PersistedAcpSession, turns: readonly PersistedAcpTurn[]): AcpSessionReplayBundle {
@@ -352,6 +354,7 @@ export function createSqliteAcpSessionStore(path = ':memory:'): AcpSessionStore 
       dbPromise = (async () => {
         const { DatabaseSync: DatabaseSyncCtor } = await import('node:sqlite');
         const db = new DatabaseSyncCtor(path);
+        db.exec('PRAGMA busy_timeout = 5000;');
         if (path !== ':memory:') {
           db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;');
         }
@@ -663,20 +666,90 @@ export async function createPostgresAcpSessionStore(
     )
   `);
 
-  const getSession = async (sessionId: string): Promise<PersistedAcpSession | null> => {
-    const res = await pg.query(`SELECT * FROM ${sessionsTable} WHERE id = $1`, [sessionId]);
+  await pg.query(`
+    CREATE INDEX IF NOT EXISTS "idx_mistri_acp_sessions_updated" ON ${sessionsTable} (updated_at DESC)
+  `);
+  await pg.query(`
+    CREATE INDEX IF NOT EXISTS "idx_mistri_acp_sessions_tenant" ON ${sessionsTable} (tenant_id, updated_at DESC)
+  `);
+  await pg.query(`
+    CREATE INDEX IF NOT EXISTS "idx_mistri_acp_turns_session" ON ${turnsTable} (session_id, turn_index ASC)
+  `);
+
+  async function withPgTx<T>(fn: (runner: PostgresQueryable, inTx: boolean) => Promise<T>): Promise<T> {
+    if (typeof pg.connect !== 'function') {
+      return fn(pg, false);
+    }
+    const client = await pg.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await fn(client, true);
+      await client.query('COMMIT');
+      return result;
+    } catch (error) {
+      try {
+        await client.query('ROLLBACK');
+      } catch {
+        /* ignore rollback failure */
+      }
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  const getSessionWith = async (runner: PostgresQueryable, sessionId: string, forUpdate = false): Promise<PersistedAcpSession | null> => {
+    const suffix = forUpdate ? ' FOR UPDATE' : '';
+    const res = await runner.query(`SELECT * FROM ${sessionsTable} WHERE id = $1${suffix}`, [sessionId]);
     return res.rows[0] ? hydrateSessionRow(res.rows[0]) : null;
   };
+  const getSession = (sessionId: string) => getSessionWith(pg, sessionId, false);
 
-  const getTurns = async (sessionId: string, upToTurnIndex?: number): Promise<readonly PersistedAcpTurn[]> => {
+  const getTurnsWith = async (
+    runner: PostgresQueryable,
+    sessionId: string,
+    upToTurnIndex?: number,
+  ): Promise<readonly PersistedAcpTurn[]> => {
     const res =
       upToTurnIndex === undefined
-        ? await pg.query(`SELECT * FROM ${turnsTable} WHERE session_id = $1 ORDER BY turn_index ASC`, [sessionId])
-        : await pg.query(`SELECT * FROM ${turnsTable} WHERE session_id = $1 AND turn_index <= $2 ORDER BY turn_index ASC`, [
+        ? await runner.query(`SELECT * FROM ${turnsTable} WHERE session_id = $1 ORDER BY turn_index ASC`, [sessionId])
+        : await runner.query(`SELECT * FROM ${turnsTable} WHERE session_id = $1 AND turn_index <= $2 ORDER BY turn_index ASC`, [
             sessionId,
             upToTurnIndex,
           ]);
     return Object.freeze(res.rows.map(hydrateTurnRow));
+  };
+  const getTurns = (sessionId: string, upToTurnIndex?: number) => getTurnsWith(pg, sessionId, upToTurnIndex);
+
+  const insertTurnWith = async (
+    runner: PostgresQueryable,
+    sessionId: string,
+    turnIndex: number,
+    input: AppendAcpTurnInput,
+    now: string,
+  ): Promise<PersistedAcpTurn> => {
+    const turnId = input.id?.trim() || `turn_${randomUUID()}`;
+    const res = await runner.query(
+      `INSERT INTO ${turnsTable}
+        (id, session_id, turn_index, prompt, assistant_text, stop_reason, tool_calls_json, diffs_json, usage_json, created_at, completed_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9::jsonb,$10,$11)
+       RETURNING *`,
+      [
+        turnId,
+        sessionId,
+        turnIndex,
+        input.prompt,
+        input.assistantText,
+        input.stopReason ?? null,
+        JSON.stringify(input.toolCalls ?? []),
+        JSON.stringify(input.diffs ?? []),
+        input.usage ? JSON.stringify(input.usage) : null,
+        input.createdAt ?? now,
+        input.completedAt ?? null,
+      ],
+    );
+    await runner.query(`UPDATE ${sessionsTable} SET updated_at = $1 WHERE id = $2`, [now, sessionId]);
+    return hydrateTurnRow(res.rows[0]!);
   };
 
   const store: AcpSessionStore = {
@@ -757,77 +830,86 @@ export async function createPostgresAcpSessionStore(
       return (res.rowCount ?? 0) > 0;
     },
     async appendTurn(sessionId, input) {
-      const session = await getSession(sessionId);
-      if (!session) throw new Error(`ACP session "${sessionId}" does not exist.`);
-      const nextRes = await pg.query<{ next_idx: number }>(
-        `SELECT COALESCE(MAX(turn_index), -1) + 1 AS next_idx FROM ${turnsTable} WHERE session_id = $1`,
-        [sessionId],
-      );
-      const turnIndex = Number(nextRes.rows[0]?.next_idx ?? 0);
-      const turnId = input.id?.trim() || `turn_${randomUUID()}`;
-      const now = new Date().toISOString();
-      const res = await pg.query(
-        `INSERT INTO ${turnsTable}
-          (id, session_id, turn_index, prompt, assistant_text, stop_reason, tool_calls_json, diffs_json, usage_json, created_at, completed_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9::jsonb,$10,$11)
-         RETURNING *`,
-        [
-          turnId,
-          sessionId,
-          turnIndex,
-          input.prompt,
-          input.assistantText,
-          input.stopReason ?? null,
-          JSON.stringify(input.toolCalls ?? []),
-          JSON.stringify(input.diffs ?? []),
-          input.usage ? JSON.stringify(input.usage) : null,
-          input.createdAt ?? now,
-          input.completedAt ?? null,
-        ],
-      );
-      await pg.query(`UPDATE ${sessionsTable} SET updated_at = $1 WHERE id = $2`, [now, sessionId]);
-      return hydrateTurnRow(res.rows[0]!);
+      const maxAttempts = 5;
+      for (let attempt = 0; attempt < maxAttempts; attempt++) {
+        try {
+          return await withPgTx(async (runner, inTx) => {
+            const session = await getSessionWith(runner, sessionId, inTx);
+            if (!session) throw new Error(`ACP session "${sessionId}" does not exist.`);
+            const nextRes = await runner.query<{ next_idx: number }>(
+              `SELECT COALESCE(MAX(turn_index), -1) + 1 AS next_idx FROM ${turnsTable} WHERE session_id = $1`,
+              [sessionId],
+            );
+            const turnIndex = Number(nextRes.rows[0]?.next_idx ?? 0);
+            return insertTurnWith(runner, sessionId, turnIndex, input, new Date().toISOString());
+          });
+        } catch (error) {
+          const code = (error as { code?: string })?.code;
+          if (code === '23505' && attempt + 1 < maxAttempts) continue;
+          throw error;
+        }
+      }
+      throw new Error(`Failed to append turn to ACP session "${sessionId}" after ${maxAttempts} concurrent attempts.`);
     },
     getTurns,
     async forkSession(sourceSessionId, options = {}) {
-      const source = await getSession(sourceSessionId);
-      if (!source) throw new Error(`Cannot fork unknown ACP session "${sourceSessionId}".`);
-      const sourceTurns = await getTurns(sourceSessionId);
-      const maxIndex = sourceTurns.length - 1;
-      const cutoff = options.upToTurnIndex === undefined ? maxIndex : options.upToTurnIndex;
-      if (cutoff < -1 || cutoff > maxIndex) {
-        throw new Error(`Invalid fork turn index ${cutoff} for session "${sourceSessionId}" (max ${maxIndex}).`);
-      }
-      const forked = await store.saveSession({
-        id: options.newSessionId,
-        title: options.title ?? `${source.title} (fork)`,
-        agentId: source.agentId,
-        model: source.model,
-        cwd: source.cwd,
-        branch: options.branch ?? source.branch,
-        status: 'active',
-        tenantId: source.tenantId,
-        actorId: source.actorId,
-        parentSessionId: source.id,
-        forkedFromTurnIndex: cutoff,
-        metadata: source.metadata,
+      return withPgTx(async (runner, inTx) => {
+        const source = await getSessionWith(runner, sourceSessionId, inTx);
+        if (!source) throw new Error(`Cannot fork unknown ACP session "${sourceSessionId}".`);
+        const sourceTurns = await getTurnsWith(runner, sourceSessionId);
+        const maxIndex = sourceTurns.length - 1;
+        const cutoff = options.upToTurnIndex === undefined ? maxIndex : options.upToTurnIndex;
+        if (cutoff < -1 || cutoff > maxIndex) {
+          throw new Error(`Invalid fork turn index ${cutoff} for session "${sourceSessionId}" (max ${maxIndex}).`);
+        }
+        const now = new Date().toISOString();
+        const newId = options.newSessionId?.trim() || `acp_${randomUUID()}`;
+        const forkRes = await runner.query(
+          `INSERT INTO ${sessionsTable}
+            (id, title, agent_id, model, cwd, branch, status, tenant_id, actor_id, parent_session_id, forked_from_turn_index, metadata_json, created_at, updated_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14)
+           RETURNING *`,
+          [
+            newId,
+            options.title ?? `${source.title} (fork)`,
+            source.agentId,
+            source.model ?? null,
+            source.cwd ?? null,
+            options.branch ?? source.branch ?? null,
+            'active',
+            source.tenantId ?? null,
+            source.actorId ?? null,
+            source.id,
+            cutoff,
+            source.metadata !== undefined ? JSON.stringify(source.metadata) : null,
+            now,
+            now,
+          ],
+        );
+        const forked = hydrateSessionRow(forkRes.rows[0]!);
+        const copied: PersistedAcpTurn[] = [];
+        for (const turn of sourceTurns) {
+          if (turn.turnIndex > cutoff) break;
+          const cloned = await insertTurnWith(
+            runner,
+            forked.id,
+            copied.length,
+            {
+              prompt: turn.prompt,
+              assistantText: turn.assistantText,
+              stopReason: turn.stopReason,
+              toolCalls: turn.toolCalls,
+              diffs: turn.diffs,
+              usage: turn.usage,
+              createdAt: turn.createdAt,
+              completedAt: turn.completedAt,
+            },
+            now,
+          );
+          copied.push(cloned);
+        }
+        return summarizeReplay(forked, copied);
       });
-      const copied: PersistedAcpTurn[] = [];
-      for (const turn of sourceTurns) {
-        if (turn.turnIndex > cutoff) break;
-        const cloned = await store.appendTurn(forked.id, {
-          prompt: turn.prompt,
-          assistantText: turn.assistantText,
-          stopReason: turn.stopReason,
-          toolCalls: turn.toolCalls,
-          diffs: turn.diffs,
-          usage: turn.usage,
-          createdAt: turn.createdAt,
-          completedAt: turn.completedAt,
-        });
-        copied.push(cloned);
-      }
-      return summarizeReplay(forked, copied);
     },
     async replaySession(sessionId, upToTurnIndex) {
       const session = await getSession(sessionId);

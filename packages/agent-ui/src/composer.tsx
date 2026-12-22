@@ -1,8 +1,9 @@
 /* The agent message composer, draft controls, attachments and slash command selection. */
-import { useState, useEffect, useMemo, useRef, type ReactNode, type KeyboardEvent } from 'react';
+import { useState, useMemo, useRef, type ReactNode, type KeyboardEvent } from 'react';
 import { Button } from '@mistriwork/ui/Button.js';
 import { TextArea } from '@mistriwork/ui/TextArea.js';
 import { Chip } from '@mistriwork/ui/primitives/actions.js';
+import { useShown } from '@mistriwork/ui/shown.js';
 import type { AgentSessionCapabilities } from './sessionControls.js';
 import type { ContextItem } from './contextPicker.js';
 import type { CommandPaletteItem } from './shell.js';
@@ -30,17 +31,21 @@ export interface ComposerSlashCommand {
 
 interface ActiveMentionQuery {
   readonly start: number;
+  readonly end: number;
   readonly query: string;
 }
 
-/** Extract a trailing `@query` mention token at the end of a draft string. */
-function detectTrailingMention(text: string): ActiveMentionQuery | null {
-  const match = /(?:^|\s)@([^\s@]*)$/.exec(text);
+/** Extract an active `@query` mention token immediately preceding `cursor` (or end of string). */
+function detectMentionAtCursor(text: string, cursor?: number): ActiveMentionQuery | null {
+  const caret = cursor === undefined ? text.length : Math.max(0, Math.min(text.length, cursor));
+  const before = text.slice(0, caret);
+  const match = /(?:^|\s)@([^\s@]*)$/.exec(before);
   if (!match) return null;
   const full = match[0];
   const atOffset = full.lastIndexOf('@');
   return {
     start: match.index + atOffset,
+    end: caret,
     query: match[1] ?? '',
   };
 }
@@ -84,6 +89,10 @@ export interface AgentComposerProps {
   readonly onRemoveAttachment?: (id: string) => void;
   /** Optional callback invoked when an inline `@mention` attaches a context item as a chip. */
   readonly onAddAttachment?: (attachment: ComposerAttachment) => void;
+  /** Invoked when the user pastes images, PDFs, or other files into the composer. */
+  readonly onPasteFiles?: (files: readonly File[]) => void;
+  /** Invoked when the user drops images, PDFs, or other files onto the composer. */
+  readonly onDropFiles?: (files: readonly File[]) => void;
   /** Optional `<ContextPicker>` items searchable inline by typing `@query`. */
   readonly contextItems?: readonly ContextItem[];
   readonly onSelectContextItem?: (item: ContextItem) => void;
@@ -126,6 +135,8 @@ export function AgentComposer({
   attachments,
   onRemoveAttachment,
   onAddAttachment,
+  onPasteFiles,
+  onDropFiles,
   contextItems,
   onSelectContextItem,
   slashCommands,
@@ -136,19 +147,15 @@ export function AgentComposer({
 }: AgentComposerProps) {
   const [slashIndex, setSlashIndex] = useState(0);
   const [mentionIndex, setMentionIndex] = useState(0);
+  const [caretPos, setCaretPos] = useState<number | undefined>(undefined);
+  const [dragOver, setDragOver] = useState(false);
   const [dismissedPopupForValue, setDismissedPopupForValue] = useState<string | null>(null);
   const readOnly = action === 'readOnly';
   const active = !action && (running ?? busy);
   const pending = useRef(false);
   const [submitting, setSubmitting] = useState(false);
   const revision = useRef(0);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+  const shownAgain = useShown();
   const attachmentSignatureOf = (items: readonly ComposerAttachment[] | undefined) =>
     items?.length ? JSON.stringify(items.map((item) => [item.id, item.label, item.path ?? '', item.range ?? '', item.text ?? ''])) : '';
   const attachmentSignature = attachmentSignatureOf(attachments);
@@ -260,8 +267,8 @@ export function AgentComposer({
   const activeMention = useMemo(() => {
     if (readOnly || popupDismissed || !contextItems || contextItems.length === 0) return null;
     if (matchingSlashEntries.length > 0) return null;
-    return detectTrailingMention(value);
-  }, [readOnly, popupDismissed, contextItems, matchingSlashEntries.length, value]);
+    return detectMentionAtCursor(value, caretPos);
+  }, [readOnly, popupDismissed, contextItems, matchingSlashEntries.length, value, caretPos]);
 
   const matchingMentions = useMemo(() => {
     if (!activeMention || !contextItems || contextItems.length === 0) return [];
@@ -292,8 +299,10 @@ export function AgentComposer({
   const applyMentionItem = (item: ContextItem) => {
     if (activeMention) {
       const before = value.slice(0, activeMention.start);
-      const nextText = onAddAttachment || onSelectContextItem ? before : `${before}@${item.label} `;
-      onValueChange(nextText);
+      const after = value.slice(activeMention.end);
+      const inserted = onAddAttachment || onSelectContextItem ? '' : `@${item.label} `;
+      onValueChange(`${before}${inserted}${after}`);
+      setCaretPos(before.length + inserted.length);
     }
     onSelectContextItem?.(item);
     onAddAttachment?.({
@@ -304,6 +313,13 @@ export function AgentComposer({
     });
     setMentionIndex(0);
     setDismissedPopupForValue(null);
+  };
+
+  const syncCaretFromEvent = (target: EventTarget | null) => {
+    if (target && typeof target === 'object' && 'selectionStart' in target) {
+      const pos = (target as { selectionStart?: unknown }).selectionStart;
+      if (typeof pos === 'number') setCaretPos(pos);
+    }
   };
 
   const triggerSubmit = async (steer = false) => {
@@ -324,7 +340,8 @@ export function AgentComposer({
           attachments: Object.freeze((attachments ?? []).map((item) => Object.freeze({ ...item }))),
         }),
       );
-      if (accepted && mounted.current && draft === revision.current) onValueChange('');
+      await shownAgain();
+      if (accepted && draft === revision.current) onValueChange('');
     } catch {
       // Hosts own error presentation. A rejected dispatch preserves the draft.
     } finally {
@@ -391,8 +408,38 @@ export function AgentComposer({
     <form
       part="composer"
       data-variant={variant}
+      data-drag-over={dragOver ? 'true' : undefined}
       aria-busy={busy || submitting}
       className={className ? `kit-agent-composer ${className}` : 'kit-agent-composer'}
+      onDragOver={
+        !readOnly && onDropFiles
+          ? (e) => {
+              if (e.dataTransfer?.types?.includes('Files') || (e.dataTransfer?.files?.length ?? 0) > 0) {
+                e.preventDefault();
+                setDragOver(true);
+              }
+            }
+          : undefined
+      }
+      onDragLeave={
+        !readOnly && onDropFiles
+          ? (e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragOver(false);
+            }
+          : undefined
+      }
+      onDrop={
+        !readOnly && onDropFiles
+          ? (e) => {
+              const files = Array.from(e.dataTransfer?.files ?? []);
+              setDragOver(false);
+              if (files.length > 0) {
+                e.preventDefault();
+                onDropFiles(files);
+              }
+            }
+          : undefined
+      }
       onSubmit={(e) => {
         e.preventDefault();
         void triggerSubmit();
@@ -452,7 +499,24 @@ export function AgentComposer({
           ))}
         </div>
       ) : null}
-      <div onKeyDown={handleKeyDown}>
+      <div
+        onKeyDown={handleKeyDown}
+        onKeyUpCapture={(e) => syncCaretFromEvent(e.target)}
+        onClickCapture={(e) => syncCaretFromEvent(e.target)}
+        onSelectCapture={(e) => syncCaretFromEvent(e.target)}
+        onChangeCapture={(e) => syncCaretFromEvent(e.target)}
+        onPasteCapture={
+          !readOnly && onPasteFiles
+            ? (e) => {
+                const files = Array.from(e.clipboardData?.files ?? []);
+                if (files.length > 0) {
+                  e.preventDefault();
+                  onPasteFiles(files);
+                }
+              }
+            : undefined
+        }
+      >
         <TextArea
           label={label}
           labelHidden

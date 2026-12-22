@@ -45,14 +45,14 @@ works on SQLite and PostgreSQL.
 The declaration is checked against the catalog and the App's grants and
 recorded in `authority.lock`. Features may add resources, views and commands.
 A composite key is one path segment of `column=value` pairs
-(`/part/order_id=1,line=2`). The operation names its base connection in `x-mistri-source`. For a reference to a second connection, set `stitch: true` on the API resource and expose the desired one-hop fields. Include the target's single primary key in both `fields` and `filters` to permit an exact lookup such as `?product_id.id=42`. The target must be readable under the caller's own grants and row policy. Each connection is read separately. There is no shared snapshot across databases. A missing or invisible target matches no rows. Lists of keys, ranges, other operators, standing filters and cross-source ordering remain unsupported.
+(`/part/order_id=1,line=2`). The operation names its base connection in `x-mistri-source`. For a reference to a second connection, set `stitch: true` on the API resource and expose the desired one-hop fields. Stitched resources support exact PK lookups, non-PK foreign-key lookups and standing query filters (bounded by a 500-key fan-out cap), and bounded stitched sorting with deterministic cursor pagination; multi-hop cross-source traversals remain unsupported. The target must be readable under the caller's own grants and row policy. Each connection is read separately. There is no shared snapshot across databases. A missing or invisible target matches no rows.
 Nothing is promised across requests.
 
 A row-policy App (`auth.rows: 'policy'`) is served under its `--policy`: each
 token reads and acts as its own account, through the same policy the App's
 pages use, so a row the policy hides is not found and a command on it is
 refused. Its token names the account by id, not by email. It writes through
-the commands it exposes; it has no event feed and no generic writes
+the commands it exposes; it has no generic writes, and its event feed is opt-in via `api.eventScope: 'policy'`
 ([what each kind of App can do](/docs/row-access/#what-each-kind-of-app-can-do)).
 
 ## Tokens

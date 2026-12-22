@@ -101,6 +101,33 @@ An App is trusted server code. Its `app.ts`, `commands.ts`, jobs and custom comp
 - **A tenant App isolates data by policy, not by process.** Every tenant's requests run in one process and one database, kept apart by the tenant store, the row policy and the checks on every read and write. A flaw in the App's own code, or a database role wider than the App needs, can cross that line, so the role is still the limit that holds ([tenant Apps](/docs/tenant-apps/)). A customer who needs process isolation needs a deployment of their own.
 - **Suite Apps share a server.** Apps mounted in one suite share its process; mount only Apps you trust equally.
 
+## Shared-responsibility matrix
+
+<figure class="tw-diagram">
+  <svg viewBox="0 0 680 120" role="img" aria-label="Request authorization boundary from edge proxy through Mistri policy enforcement to database role">
+    <rect x="8" y="24" width="144" height="72" rx="8" fill="none" stroke="var(--tw-line)" stroke-width="1.5" />
+    <text x="80" y="54" text-anchor="middle" fill="var(--sl-color-white)" font-size="13" font-weight="600">Edge / Proxy</text>
+    <text x="80" y="74" text-anchor="middle" fill="var(--sl-color-gray-3)" font-size="11">TLS, --trust-proxy</text>
+    <line x1="152" y1="60" x2="188" y2="60" stroke="var(--sl-color-accent)" stroke-width="1.5" />
+    <rect x="188" y="16" width="284" height="88" rx="8" fill="none" stroke="var(--sl-color-accent)" stroke-width="1.5" />
+    <text x="330" y="44" text-anchor="middle" fill="var(--sl-color-white)" font-size="13" font-weight="600">Mistri Server Boundary</text>
+    <text x="330" y="64" text-anchor="middle" fill="var(--sl-color-gray-2)" font-size="11">Role grants · Row policy · Tenant scope</text>
+    <text x="330" y="84" text-anchor="middle" fill="var(--sl-color-gray-3)" font-size="11">Bound SQL · authority.lock · CSP</text>
+    <line x1="472" y1="60" x2="508" y2="60" stroke="var(--sl-color-accent)" stroke-width="1.5" />
+    <rect x="508" y="24" width="164" height="72" rx="8" fill="none" stroke="var(--tw-line)" stroke-width="1.5" />
+    <text x="590" y="54" text-anchor="middle" fill="var(--sl-color-white)" font-size="13" font-weight="600">Database Role</text>
+    <text x="590" y="74" text-anchor="middle" fill="var(--sl-color-gray-3)" font-size="11">Least-privilege SQL</text>
+  </svg>
+  <figcaption>Defense-in-depth boundary: Mistri enforces declared grants, row policies, and bound queries; your database role enforces the hard SQL ceiling.</figcaption>
+</figure>
+
+| Security surface | Mistri enforces | Operator / App owner owns |
+| --- | --- | --- |
+| **Authentication & sessions** | Signed session cookies, CSRF origin checks, scoped Bearer API tokens, public form rate/body limits | TLS termination, `--trust-proxy` allowlist, SSO/IdP secret rotation, password policy |
+| **Data access & multi-tenancy** | Role table/field grants, hidden-column stripping, row-policy predicates, tenant scope on reads, writes, search, ISR, and exports | Least-privilege DB role, audited custom SQL/commands, process isolation when customers require dedicated compute |
+| **Supply chain & deploy** | `authority.lock` drift refusal, `mistri policy verify`, `mistri verify-upgrade` manifest SHA-256 verification, static dangerous-HTML lint | Reviewing App code & third-party npm packages, host filesystem permissions, secret injection via environment variables |
+| **Compliance & portability** | Canonical signed tenant archives (`tenant export`), offline digest/HMAC verification (`tenant verify-archive`), guarded erasure receipts (`tenant erase`) | Key custody & rotation schedule, legal retention windows, external backup purging |
+
 ## Report a vulnerability
 
 Report vulnerabilities privately rather than in a public issue:

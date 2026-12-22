@@ -147,15 +147,41 @@ npx @mistriwork/mistri shard move \
 
 ### How `mistri shard move` prevents split-brain & data loss
 
-1. **Pre-flight validation:** Verifies source and target shards differ and the target shard is `active` in the shard directory.
-2. **FK-topological discovery:** Discovers every tenant-scoped table and orders parent tables before child tables (and self-referencing rows parents-first).
-3. **Write fence:** Marks the tenant `migrating` in `ShardDirectory` and acquires the write fence so in-flight mutations never split across two shards.
-4. **Transactional batched copy & verification:** Copies all tenant rows into the target shard inside one transaction in batches (`--batch-size`, default `500`, max `5000`), then verifies exact per-table row counts between source and target.
-5. **Atomic lease flip & rollback safety:** Flips directory routing atomically to the target shard. If any copy, count check, or commit fails, Mistri deletes copied target rows in reverse FK order and restores the source placement cleanly.
+<figure class="tw-diagram">
+  <svg viewBox="0 0 680 112" role="img" aria-label="Online shard move lifecycle: backfill, short write fence, delta catch-up, SHA-256 checksum verification, atomic CAS flip">
+    <rect x="8" y="20" width="122" height="72" rx="8" fill="none" stroke="var(--tw-line)" stroke-width="1.5" />
+    <text x="69" y="50" text-anchor="middle" fill="var(--sl-color-white)" font-size="12" font-weight="600">1. Backfill</text>
+    <text x="69" y="70" text-anchor="middle" fill="var(--sl-color-gray-3)" font-size="10">FK-ordered copy</text>
+    <line x1="130" y1="56" x2="152" y2="56" stroke="var(--sl-color-accent)" stroke-width="1.5" />
+    <rect x="152" y="20" width="122" height="72" rx="8" fill="none" stroke="var(--tw-line)" stroke-width="1.5" />
+    <text x="213" y="50" text-anchor="middle" fill="var(--sl-color-white)" font-size="12" font-weight="600">2. Cutover Fence</text>
+    <text x="213" y="70" text-anchor="middle" fill="var(--sl-color-gray-3)" font-size="10">CAS migrating</text>
+    <line x1="274" y1="56" x2="296" y2="56" stroke="var(--sl-color-accent)" stroke-width="1.5" />
+    <rect x="296" y="20" width="122" height="72" rx="8" fill="none" stroke="var(--tw-line)" stroke-width="1.5" />
+    <text x="357" y="50" text-anchor="middle" fill="var(--sl-color-white)" font-size="12" font-weight="600">3. Delta + Hash</text>
+    <text x="357" y="70" text-anchor="middle" fill="var(--sl-color-gray-3)" font-size="10">SHA-256 parity</text>
+    <line x1="418" y1="56" x2="440" y2="56" stroke="var(--sl-color-accent)" stroke-width="1.5" />
+    <rect x="440" y="20" width="112" height="72" rx="8" fill="none" stroke="var(--sl-color-accent)" stroke-width="1.5" />
+    <text x="496" y="50" text-anchor="middle" fill="var(--sl-color-white)" font-size="12" font-weight="600">4. CAS Flip</text>
+    <text x="496" y="70" text-anchor="middle" fill="var(--sl-color-gray-3)" font-size="10">Target active</text>
+    <line x1="552" y1="56" x2="574" y2="56" stroke="var(--sl-color-accent)" stroke-width="1.5" />
+    <rect x="574" y="20" width="98" height="72" rx="8" fill="none" stroke="var(--tw-line)" stroke-width="1.5" />
+    <text x="623" y="50" text-anchor="middle" fill="var(--sl-color-white)" font-size="12" font-weight="600">5. Retire</text>
+    <text x="623" y="70" text-anchor="middle" fill="var(--sl-color-gray-3)" font-size="10">Source cleanup</text>
+  </svg>
+  <figcaption>Online tenant cutover with compare-and-swap directory versioning, per-table SHA-256 checksums, and automatic rollback on mismatch.</figcaption>
+</figure>
 
-## Verified tenant export, offline verification & restore
+1. **Pre-flight & CAS fence:** Verifies source and target shards differ and target is `active`. Directory placement transitions check the expected placement `version` (compare-and-swap) so concurrent moves never race.
+2. **Fenced or online backfill (`--mode fenced|online`):** Copies tenant rows in FK-topological order in batches (`--batch-size`, default `500`, max `5000`). In `--mode online`, initial backfill runs while the tenant remains writable, followed by a brief cutover fence and delta catch-up.
+3. **Deterministic checksum verification (`--verify-checksums`):** Compares exact per-table row counts and canonical SHA-256 digests between source and target before flipping traffic.
+4. **Atomic cutover, rollback & retirement (`--retire-source`):** Flips routing and directory lookups atomically to the target shard; if any check fails before the flip, Mistri cleans up target rows in reverse FK order and restores the source placement cleanly. After the flip the move stands: if retiring the source or releasing the fence then fails, the command says so and exits 1, and the tenant stays on the target.
 
-Export a tenant into a canonical, checksummed archive for customer data portability, regional migration, or compliance audits—and verify it offline before restoring:
+For an App that [queues writes offline](/docs/pwa/), the move also takes the tenant's receipts of new records, so a record saved before the move and sent again after it is still saved once. The target shard needs the `insert-receipts` store: a tenant that has receipts is refused before anything is copied until `mistri migrate stores up --db <shard-url>` has been run there.
+
+## Verified tenant export, restore & guarded erasure
+
+Export a tenant into a canonical, checksummed archive (single JSON file or streaming directory via `--format dir`) for customer data portability, regional migration, or compliance audits—and verify, restore, or erase with a signed receipt:
 
 ```sh title="Terminal"
 # Export every tenant-owned table in deterministic PK order with HMAC signature
@@ -166,18 +192,35 @@ npx @mistriwork/mistri tenant export acme \
   --out ./exports/acme.json \
   --sign-key-env ARCHIVE_HMAC_KEY
 
+# Stream large tenants directly to a manifest + per-table NDJSON directory
+npx @mistriwork/mistri tenant export acme \
+  --app . \
+  --policy policy.ts \
+  --format dir \
+  --out ./exports/acme-dir \
+  --sign-key-env ARCHIVE_HMAC_KEY
+
 # Verify every table SHA-256 digest, row count, root hash, and HMAC offline
 npx @mistriwork/mistri tenant verify-archive ./exports/acme.json \
   --expect-tenant acme \
   --sign-key-env ARCHIVE_HMAC_KEY
 
-# Restore a verified archive directory or file into a target database in FK order
+# Restore a verified archive into SQLite or PostgreSQL in FK order
 npx @mistriwork/mistri tenant import \
   --file ./exports/acme.json \
   --target "$TARGET_DB"
+
+# Preview and execute guarded GDPR/offboarding erasure with a signed SHA-256 receipt
+npx @mistriwork/mistri tenant erase acme \
+  --app . \
+  --policy policy.ts \
+  --confirm acme \
+  --dry-run
 ```
 
 - **Zero cross-tenant leakage:** `tenant export` exports only tenant-owned tables scoped to `<tenant>`; platform-owned and global tables are never included.
+- **Nothing saved twice after a restore:** for an App that [queues writes offline](/docs/pwa/), the archive also carries the tenant's receipts of new records (as `__mistri_insert_receipts`: the account that sent each, a hash of the request, and the record's key), so a record saved before the export and sent again after `tenant import` is still saved once. The target needs the `insert-receipts` store: an archive with receipts from the last thirty days is refused, with nothing written, until `mistri migrate stores up` has been run there. An export of only some tables carries none.
+- **Guarded erasure:** `tenant erase` refuses to run unless `--confirm <tenant>` matches and the tenant is already suspended/archived (unless `--force` is passed), deletes rows in reverse FK order and the receipts of its new records with them (every App's in that database), and emits a deterministic SHA-256 erasure receipt (optionally HMAC-signed via `--sign-key-env`).
 - **Key rotation support:** Pass `--previous-sign-key-env` to `tenant verify-archive` when verifying historical archives signed before a key rotation, or `--against <restored.json>` to compare pre- and post-restore archives ignoring timestamps.
 - **Safe sandboxes:** Clone a tenant into an isolated sandbox with `mistri tenant clone <source> <sandbox> --app . --policy policy.ts`, test schema or time-dependent flows with `mistri tenant clock`, and preview promotion diffs via `mistri tenant import <sandbox>`.
 

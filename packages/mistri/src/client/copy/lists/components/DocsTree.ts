@@ -5,4 +5,8 @@ export const say = defineMessages({
   list: 'Pages',
   toggleFolder: 'Toggle {title}',
   untitled: 'Untitled',
+  filterPages: 'Filter pages',
+  filterPlaceholder: 'Filter pages…',
+  newPage: 'New page',
+  newSubpageUnder: 'New subpage under {title}',
 });

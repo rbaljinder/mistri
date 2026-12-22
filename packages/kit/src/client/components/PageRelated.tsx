@@ -651,11 +651,16 @@ function RelatedList({ section, plan, base, recordKey, onEdit, collapsed, counte
           }
         : {}),
       done: async () => {
-        await queries.invalidateQueries({
-          predicate: (query) => ['page-list', 'page-timeline', 'page-metric', 'page-breakdown'].includes(String(query.queryKey[0])),
-        });
-        void shell().undo.refresh();
-        countsChanged();
+        try {
+          await queries.invalidateQueries(
+            { predicate: (query) => ['page-list', 'page-timeline', 'page-metric', 'page-breakdown'].includes(String(query.queryKey[0])) },
+            // A list that could not be read again keeps the moves it saved drawn (optimisticMoves.ts).
+            { throwOnError: true },
+          );
+        } finally {
+          void shell().undo.refresh();
+          countsChanged();
+        }
       },
     };
   })();

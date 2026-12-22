@@ -19,11 +19,9 @@ over your own database.
   mistri new --brief <BRIEF.md> [<dir>] [--exact]
                                   an App drafted from an approved brief: its schema, database, roles,
                                   commands and look (the mistri skill's step 0)
-  mistri new --template approvals [<name>] [<dir>]
-                                  a signed-in expense approval queue with a disposable test fixture
-  mistri new --template intake [<name>] [<dir>]
-                                  a public multi-step intake: the stock form over one table,
-                                  no page or CSS of its own
+  mistri new --template approvals|intake|suite|storefront|workstation|agent|embed [<name>] [<dir>]
+                                  a domain starter App (approvals, intake, collaborative suite,
+                                  storefront, 3-pane workstation, agent workbench, or embedded host)
   mistri new --api <name> [<dir>]
                                   an App that is only an API: a resource, a command,
                                   its event, tokens and MCP; no pages
@@ -49,10 +47,12 @@ over your own database.
   mistri data copy                copy rows from SQLite to PostgreSQL in FK-topological order (see below)
   mistri perf [--app <dir>] [--mode tenant-writes|replica-lag] [<url>]
                                   check Server-Timing flights=N round-trip budgets or run tenant/replica benchmarks (see below)
-  mistri shard provision|status|rebalance-plan|move --url <postgres-url>
+  mistri shard provision|status|rebalance-plan|move --url <postgres-url> [--mode fenced|online] [--verify-checksums] [--retire-source]
                                   PostgreSQL horizontal sharding directory and online tenant migration commands (see below)
   mistri seed [--app <dir>]       believable rows in an App's writable database (see below)
   mistri dev [--app <dir>]        serve an App with a dev secret and a sign-in per role (see below)
+  mistri studio [--app <dir>] [--target <url>] [--open]
+                                  local loopback Dev Studio cockpit with traces and SQL index advisories (see below)
   mistri test [run|init] [--app <dir>] [--evals [path]]
                                   run the App's test suite, run agent eval gates, or scaffold a starter suite (see below)
   mistri flows start <resource>
@@ -64,8 +64,8 @@ over your own database.
   mistri tenant init|grant|brand  a tenant App's first boot: its realms, tenants, first operators and branding (see below)
   mistri tenant clone|import|clock
                                   a tenant App's sandboxes: clone, import plan, dev clock (see below)
-  mistri tenant export|verify-archive
-                                  verifiable tenant data portability archives and offline verification (see below)
+  mistri tenant export|verify-archive|erase
+                                  verifiable tenant portability archives, offline verification, and guarded erasure (see below)
   mistri deploy [init <cloudflare|cloudrun|ecs|fly|k8s>|doctor|plan|status|verify|rollback|logs]
                                   an App on Cloudflare Containers, Google Cloud Run, AWS ECS Fargate, Fly.io or Kubernetes (see below)
   mistri completion <bash|zsh|fish>
@@ -82,6 +82,8 @@ over your own database.
   mistri mcp config|inspect       emit safe MCP client config or inspect a Streamable HTTP MCP server
   mistri upgrade [--app <dir>] [--check]
                                   rewrite an App's source to the names this mistri reads (see below)
+  mistri verify-upgrade [--app <dir>] [--previous <manifest>] [--json]
+                                  run pre-upgrade readiness checks across upgrade, authority.lock, build manifest, and migrations (see below)
   mistri compare-openapi <previous.json> <current.json>
                                   compare two exported App API documents; no server
   mistri api client <spec.json> --out <client.ts> [--hooks <hooks.ts>]
@@ -637,7 +639,7 @@ Changing the schema — versioned SQL files in Flyway's format, forward only:
 
   mistri migrate new <name> [--repeatable | --number <n>]
   mistri migrate status | up | validate | baseline | repair
-  mistri migrate diff <name> | check [--against <config>] [--dir <path>] [--against-dir <path>] | squash
+  mistri migrate diff <name> [--from-db <url|path>] | check [--against <config>] [--dir <path>] [--against-dir <path>] | squash
                   [--app <dir>] [<db> | --db <target> | --config <path>]
                   [--connection <name>] [--schema <name>] [--migrations <dir>]
                   [--history-table <name>] [--dry-run] [--no-check] [--tool flyway]
@@ -944,25 +946,34 @@ A tenant's addresses — custom domains and suite tenantDomain / customDomains:
   receipt; a running suite reads it within 30 seconds. Exit codes: 1 could
   not run.
 
-Verifiable tenant data portability archives — GDPR/SOC2 export and offline verification:
-  mistri tenant export <tenant> [--app <dir>] --policy <file> [--out <file>] [--sign-key-env <VAR>] [--json]
+Verifiable tenant data portability archives — GDPR/SOC2 export, offline verification, and guarded erasure:
+  mistri tenant export <tenant> [--app <dir>] --policy <file> [--out <file>] [--format json|dir] [--sign-key-env <VAR>] [--json]
                   [<db> | --db <target> | --config <path>]
   mistri tenant verify-archive <file> [--against <restored.json>] [--expect-app <id>] [--expect-tenant <id>] [--sign-key-env <VAR>] [--previous-sign-key-env <VAR>] [--json]
+  mistri tenant erase <tenant> [--app <dir>] --policy <file> --confirm <tenant> [--dry-run] [--force] [--sign-key-env <VAR>] [--json]
+                  [<db> | --db <target> | --config <path>]
   export collects every tenant-owned table for <tenant> in deterministic primary-key
   order, encoding each table as canonical NDJSON with per-table SHA-256 digests, a
-  root manifest SHA-256, and an optional HMAC-SHA256 signature read from --sign-key-env.
-  Platform-owned and global tables are never exported. verify-archive validates an
+  root manifest SHA-256, and an optional HMAC-SHA256 signature read from --sign-key-env
+  (--format dir streams large tenants directly to a directory with identical digests).
+  Platform-owned and global tables are never exported. The receipts of new records sent
+  offline go with the archive, so a record sent again after a restore is saved once;
+  tenant import refuses a target with no insert-receipts store to keep them in (mistri
+  migrate stores up). verify-archive validates an
   exported archive JSON file offline against every table digest, byte length, row
   count, root hash, and optional HMAC signature (supporting dual-secret rotation via
   --previous-sign-key-env). Use --against to verify both archives and compare
-  their App, tenant, tables, row counts and digests, ignoring export time.
-  Exit codes: 0 verified or exported, 1 failed, tampered or different.
+  their App, tenant, tables, row counts and digests, ignoring export time. erase
+  deletes a suspended or archived tenant's rows in reverse FK order (requiring
+  --confirm <tenant>, or --force for active tenants), with the receipts of its new records
+  sent offline, and emits a signed SHA-256 receipt.
+  Exit codes: 0 verified, exported or erased, 1 failed, tampered or different.
 
 Building an App for production — optional; an App also runs from its source:
 
   mistri build [--app <dir>] [--app-entry <file>] [--out <dir>]
                   [--config <path>] [--commands <file>] [--jobs <file>]
-                  [--policy <file>] [--dockerfile <file>]
+                  [--policy <file>] [--dockerfile <file>] [--profile] [--no-cache]
 
   Typechecks the App (its tsconfig.json, with the App's or mistri's
   TypeScript), validates it as a start does, bundles its definition and
@@ -1393,7 +1404,7 @@ over your own database.
   mistri explain <check-code|runtime-code>
                                   what a check code or runtime refusal code means, with a fix
   and: new, deploy, completion, suite, virtual, flags, experiments, analytics, theme, schema, messages,
-       flows, jobs, audit, secrets, decide, tenant, agent, acp, mcp, upgrade, observe, compare-openapi, api client, api-token, mail-dns,
+       flows, jobs, audit, secrets, decide, tenant, agent, acp, mcp, upgrade, verify-upgrade, observe, studio, compare-openapi, api client, api-token, mail-dns,
        doctor, policy, diff, data, perf, shard
 
 Common options:

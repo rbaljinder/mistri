@@ -1,13 +1,23 @@
 /** The Worker's `fetch` and `scheduled`: every request to one named, always-on instance. */
 import { instanceOf } from './instance.js';
-import { DEFAULT_RESTART_TOKEN_ENV, WORKER_VERSION_HEADER } from './options.js';
+import { DEFAULT_RESTART_TOKEN_ENV, DRAINING_HEADER, WORKER_VERSION_HEADER } from './options.js';
 import { isProbe } from './restart.js';
 
 export interface MistriWorkerOptions {
   /** The Durable Object binding in wrangler.jsonc (`durable_objects.bindings[].name`). */
   binding: string;
-  /** The instance's name. One instance: a second needs a shared cache and health-aware routing first. */
-  instance: string;
+  /** Single named instance (backwards-compatible default when `instances` is not set). */
+  instance?: string;
+  /** Multiple always-on HA instance names behind this Worker; enables affinity routing, failover, and rolling upgrades. */
+  instances?: readonly string[];
+  /** Optional header name used for deterministic instance affinity (for example `'x-mistri-tenant'` or `'cf-connecting-ip'`). */
+  affinityHeader?: string;
+  /** HTTP status codes that trigger failover to the next healthy instance (default `[502, 503, 504]`). */
+  failoverStatuses?: readonly number[];
+  /** Milliseconds an unhealthy or draining instance is cooled down before retrying it (default `15_000`). */
+  unhealthyCooldownMs?: number;
+  /** Probe instances sequentially in `scheduled()` so rolling upgrades drain one instance at a time (default `true` when multiple instances are configured). */
+  rollingUpgrade?: boolean;
   /** Where the instance runs, fixed the first time the name is used: `enam`, `wnam`, `weur`... Near the database. */
   location?: string;
   /** The secret holding the restart token, as the container's `restartTokenEnv`. Default MISTRI_RESTART_TOKEN. */
@@ -15,21 +25,29 @@ export interface MistriWorkerOptions {
 }
 
 /**
- * `fetch` and `scheduled` for a Worker in front of one always-on mistri container.
+ * `fetch` and `scheduled` for a Worker in front of one or more always-on mistri containers.
  *
- *   fetch      every request goes to the instance as it is; a WebSocket or a streamed response passes through
- *   scheduled  once a minute: starts the instance if a host restart or a rollout stopped it, asking for nothing but
- *              the process (/readyz answers before any App code)
- *
- * The status probe and the tick carry this Worker's version id (the `version_metadata` binding), so a Durable Object
- * still on the previous version learns a newer one is live and resets itself (MistriContainer) instead of waiting out
- * the platform's rollout, which took about five minutes. The probe is stamped only when it carries the restart token,
- * so no visitor can make the object reset; the tick is the Worker's own. Every other request has a client's copy of
- * the header removed, so a stamp the object reads was always put there here.
+ *   fetch      routes to the chosen instance (with affinity + health-aware failover across `instances`);
+ *              a WebSocket or a streamed response passes through
+ *   scheduled  once a minute: starts instances if a host restart or a rollout stopped them, asking for nothing but
+ *              the process (/readyz answers before any App code), sequentially when `rollingUpgrade` is enabled
  */
 interface EdgeCache {
   match(request: Request): Promise<Response | undefined>;
   put(request: Request, response: Response): Promise<void>;
+}
+
+const DEFAULT_FAILOVER_STATUSES: readonly number[] = [502, 503, 504];
+const DEFAULT_COOLDOWN_MS = 15_000;
+const IDEMPOTENT_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+function fnv1a(input: string): number {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return hash >>> 0;
 }
 
 function defaultEdgeCache(): EdgeCache | undefined {
@@ -45,15 +63,14 @@ function isCacheablePublicResponse(response: Response): boolean {
 }
 
 async function fetchWithEdgeCache(
-  stub: { fetch(request: Request): Promise<Response> },
+  send: () => Promise<Response>,
   cache: EdgeCache,
   request: Request,
-  forwarded: Request,
   ctx?: { waitUntil?: (promise: Promise<unknown>) => void },
 ): Promise<Response> {
   const hit = await cache.match(request).catch(() => undefined);
   if (hit) return hit;
-  const response = await stub.fetch(forwarded);
+  const response = await send();
   if (isCacheablePublicResponse(response)) {
     const stored = cache.put(request, response.clone()).catch(() => {});
     if (ctx?.waitUntil) ctx.waitUntil(stored);
@@ -62,25 +79,103 @@ async function fetchWithEdgeCache(
 }
 
 export function mistriWorker(options: MistriWorkerOptions) {
-  const instance = (env: Record<string, unknown>) => instanceOf(env, options.binding, options.instance, options.location);
+  const pool = options.instances?.length ? [...options.instances] : options.instance ? [options.instance] : [];
+  if (!pool.length) throw new Error('mistriWorker requires `instance` or a non-empty `instances` array.');
+  const failoverStatuses = new Set(options.failoverStatuses ?? DEFAULT_FAILOVER_STATUSES);
+  const cooldownMs = Math.max(0, options.unhealthyCooldownMs ?? DEFAULT_COOLDOWN_MS);
+  const rollingUpgrade = options.rollingUpgrade ?? pool.length > 1;
+  const unhealthyUntil = new Map<string, number>();
+  let rrCursor = 0;
+
+  const stubFor = (env: Record<string, unknown>, name: string) => instanceOf(env, options.binding, name, options.location);
+
+  const orderedCandidates = (request: Request): string[] => {
+    if (pool.length === 1) return pool;
+    const affinityKey = options.affinityHeader ? request.headers.get(options.affinityHeader) : null;
+    const start = affinityKey ? fnv1a(affinityKey) % pool.length : rrCursor++ % pool.length;
+    const rotated = [...pool.slice(start), ...pool.slice(0, start)];
+    const now = Date.now();
+    const healthy: string[] = [];
+    const cooling: string[] = [];
+    for (const name of rotated) {
+      const until = unhealthyUntil.get(name) ?? 0;
+      if (until > now) cooling.push(name);
+      else healthy.push(name);
+    }
+    return healthy.length ? [...healthy, ...cooling] : rotated;
+  };
+
+  const forwardWithFailover = async (
+    env: Record<string, unknown>,
+    request: Request,
+    forwarded: Request,
+    candidates: readonly string[],
+    firstStub: { fetch(request: Request): Promise<Response> },
+  ): Promise<Response> => {
+    if (candidates.length === 1) return firstStub.fetch(forwarded);
+    const canRetryMethod = IDEMPOTENT_METHODS.has(request.method.toUpperCase());
+    let lastResponse: Response | undefined;
+    let lastError: unknown;
+    for (let i = 0; i < candidates.length; i += 1) {
+      const name = candidates[i]!;
+      const hasMore = i + 1 < candidates.length;
+      const attemptReq = hasMore && canRetryMethod ? forwarded.clone() : forwarded;
+      const stub = i === 0 ? firstStub : stubFor(env, name);
+      try {
+        const res = await stub.fetch(attemptReq);
+        const draining = res.headers.get(DRAINING_HEADER) === '1';
+        if ((draining || failoverStatuses.has(res.status)) && hasMore && (draining || canRetryMethod)) {
+          if (cooldownMs > 0) unhealthyUntil.set(name, Date.now() + cooldownMs);
+          await res.body?.cancel().catch(() => {});
+          lastResponse = res;
+          continue;
+        }
+        unhealthyUntil.delete(name);
+        return res;
+      } catch (error) {
+        if (cooldownMs > 0) unhealthyUntil.set(name, Date.now() + cooldownMs);
+        lastError = error;
+        if (!hasMore || !canRetryMethod) throw error;
+      }
+    }
+    if (lastResponse) return lastResponse;
+    throw lastError;
+  };
+
   return {
     fetch(request: Request, env: Record<string, unknown>, ctx?: { waitUntil?: (promise: Promise<unknown>) => void }): Promise<Response> {
-      const stub = instance(env);
       const stamp = isProbe(request, env, options.restartTokenEnv ?? DEFAULT_RESTART_TOKEN_ENV);
       const forwarded = stamp || request.headers.has(WORKER_VERSION_HEADER) ? stamped(request, env, stamp) : request;
-      if (isEventStreamRequest(request)) return proxyEventStream(stub, forwarded, request.signal);
+      const candidates = orderedCandidates(request);
+      const firstStub = stubFor(env, candidates[0]!);
+      if (isEventStreamRequest(request)) {
+        return proxyEventStream(firstStub, forwarded, request.signal);
+      }
       const cache =
         !stamp && request.method === 'GET' && !request.headers.has('authorization') && !request.headers.has('cookie')
           ? defaultEdgeCache()
           : undefined;
-      if (!cache) return stub.fetch(forwarded);
-      return fetchWithEdgeCache(stub, cache, request, forwarded, ctx);
+      const send = () => forwardWithFailover(env, request, forwarded, candidates, firstStub);
+      if (!cache) return send();
+      return fetchWithEdgeCache(send, cache, request, ctx);
     },
     async scheduled(_controller: unknown, env: Record<string, unknown>): Promise<void> {
       const base = (env.MISTRI_PUBLIC_URL as string | undefined) ?? 'http://container';
-      const answer = await instance(env).fetch(stamped(new Request(new URL('/readyz', base)), env, true));
-      if (!answer.ok) console.warn(`/readyz answered ${answer.status}`);
-      await answer.body?.cancel().catch(() => {});
+      const probeOne = async (name: string) => {
+        const answer = await stubFor(env, name).fetch(stamped(new Request(new URL('/readyz', base)), env, true));
+        if (!answer.ok) {
+          console.warn(`/readyz on ${name} answered ${answer.status}`);
+          if (cooldownMs > 0) unhealthyUntil.set(name, Date.now() + cooldownMs);
+        } else {
+          unhealthyUntil.delete(name);
+        }
+        await answer.body?.cancel().catch(() => {});
+      };
+      if (rollingUpgrade) {
+        for (const name of pool) await probeOne(name);
+      } else {
+        await Promise.all(pool.map(probeOne));
+      }
     },
   };
 }

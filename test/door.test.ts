@@ -136,8 +136,8 @@ const SURFACES: Record<string, { rules: string[]; why: string }> = {
     why: 'Better Auth’s routes, answered inside an App’s session part: as a tenant’s native auth holds them (the rule auth.ts `authHoldsOwnProof` names for both).',
   },
   'packages/mistri/src/server/http/server.ts': {
-    rules: ["{ writing: writes(req), origin: 'none', json: false }"],
-    why: 'An inbound endpoint (a defineInbound, or an integration’s webhooks lowered onto one) and an unsubscribe link prove themselves (a signature, a signed token) before the gate: the Host only, as the tenant server holds them.',
+    rules: ['{ writing: false }', "{ writing: writes(req), origin: 'none', json: false }"],
+    why: 'Anonymous GET/HEAD static public custom routes and warm L1 ISR HTML cache hits hold the Host before the gate; inbound endpoints and unsubscribe links prove themselves (a signature, a signed token) before the gate: the Host only, as the tenant server holds them.',
   },
   'packages/mistri/src/server/tenant/tenantHttp.ts': { rules: ['{ writing: changesSomething(req) }'], why: 'A tenant App’s data server.' },
   'packages/mistri/src/server/tenant/tenantAuthenticatedHttp.ts': {
@@ -166,8 +166,16 @@ const SURFACES: Record<string, { rules: string[]; why: string }> = {
   },
   'packages/mistri/src/server/tenant/tenantPublicReadHttp.ts': { rules: ['{ writing: !get }'], why: 'A visitor’s reads.' },
   'packages/mistri/src/server/tenant/tenantPublicRouteDispatch.ts': {
-    rules: ['{ writing: false }'],
-    why: 'A tenant App’s read-only public custom route (GET/HEAD only, never writes).',
+    rules: ["{ writing, origin: writing ? 'writes' : 'none', json: false }"],
+    why: 'A tenant App’s public custom route: GET/HEAD checks Host, and mutating methods also enforce same-origin Origin without requiring JSON bodies.',
+  },
+  'packages/mistri/src/server/tenant/tenantCustomRouteDispatch.ts': {
+    rules: ["{ writing, origin: 'none', json: false }", "{ writing: true, origin: 'writes', sameSite: true, json: false }"],
+    why: 'A tenant App’s signed webhooks prove themselves via HMAC/custom signature (Host only), while authenticated custom routes enforce Host, Origin, and Sec-Fetch-Site on writes without forcing JSON bodies.',
+  },
+  'packages/mistri/src/server/comments/recordCommentsRoute.ts': {
+    rules: ["{ writing: method !== 'GET' }", "{ writing: method !== 'GET' }"],
+    why: 'Real-time record comments (/api/record-comments): GET reads check Host; POST/PATCH/DELETE mutations check Host, same-origin Origin, and JSON body on both core and tenant servers.',
   },
   'packages/mistri/src/server/tenant/tenantAssistant.ts': {
     rules: ["{ writing: req.method !== 'GET' }"],

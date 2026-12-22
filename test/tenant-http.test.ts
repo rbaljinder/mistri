@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict';
+import { provisionSqliteInsertReceipts } from '../packages/mistri/src/adapters/receipts/sqliteInsertReceipt.js';
+import { collectTenantArchive } from '../packages/mistri/src/server/tenant/tenantArchiveCollector.js';
+import { importTenantArchiveToSqlite } from '../packages/mistri/src/server/tenant/tenantArchiveImport.js';
+import { scratch } from './support/scratch.js';
 import { tenantHistoryStoreKey } from '../packages/mistri/src/server/tenant/tenantRecordHistoryStore.js';
 import { AppAccessDenied } from '../packages/mistri/src/server/app/appAccess.js';
 import type { TenantOwnershipSnapshot } from '../packages/mistri/src/server/tenant/tenantOwnership.js';
@@ -8,7 +12,7 @@ import { MemoryCacheStore } from '../packages/engine/src/adapters/cache/cacheSto
 import type { AppDef } from '../packages/mistri/src/shared/app.js';
 import { once } from 'node:events';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { request as httpRequest, type IncomingMessage } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -41,6 +45,7 @@ import { SUPPORT_LOG_PATH, SUPPORT_SESSIONS_PATH } from '../packages/mistri/src/
 import { APP_FLAG_VALUES_PATH, EXPERIMENT_EXPOSURES_PATH } from '../packages/mistri/src/shared/appFlagValues.js';
 import { LIVE_PATH } from '../packages/mistri/src/server/live/liveRoute.js';
 import { LIVE_PRESENCE_PATH } from '../packages/mistri/src/server/live/livePresenceRoute.js';
+import { RECORD_COMMENTS_PATH } from '../packages/mistri/src/server/comments/recordCommentsRoute.js';
 import { GLOBAL_SEARCH_PATH } from '../packages/mistri/src/server/http/globalSearchRoute.js';
 import { DECISION_PATHS } from '../packages/mistri/src/server/http/decisionRoutes.js';
 import { PAGE_LOAD_PATH } from '../packages/engine/src/shared/pageRoutes.js';
@@ -2587,8 +2592,6 @@ for (const path of [
   '/api/delete-graph',
   '/api/mcp',
   '/api/tenant/context/unknown',
-  '/api/filters',
-  '/api/filters/save',
 ]) {
   test(`${path} is unavailable rather than dispatched to an ordinary resource or management server`, async (t) => {
     const f = await fixture(t),
@@ -4236,6 +4239,8 @@ function fenceDoors(): Record<string, Door> {
         also: ['tenant-choose.test.ts', 'a tenant member’s pick is kept per tenant, and never read in another tenant or by another member'],
       },
     },
+    '/api/filters': { lease: {} },
+    '/api/filters/save': { lease: { body: { list: 'items', filters: null } } },
     '/api/tokens': { lease: { body: {} } },
     '/api/tokens/issue': { lease: { body: { label: 'Fence', roles: ['operator'], operations: [], days: 1 } } },
     '/api/tokens/revoke': { lease: { body: { id: 'fence-token' } } },
@@ -4344,6 +4349,12 @@ function fenceDoors(): Record<string, Door> {
         'handleTenantLivePresence strictly isolates tenants and enforces read grants and doorRefusal',
       ],
     },
+    [RECORD_COMMENTS_PATH]: {
+      elsewhere: [
+        'wave-4-v115-api-comments.test.ts',
+        'SQLite comments store enforces threading, author/admin auth, tenant isolation, soft-delete, and live/mention hooks',
+      ],
+    },
     [GLOBAL_SEARCH_PATH]: {
       elsewhere: [
         'wave-4-v112-palette-global-search.test.ts',
@@ -4392,6 +4403,7 @@ const fenceServed = () =>
     EXPERIMENT_EXPOSURES_PATH,
     LIVE_PATH,
     LIVE_PRESENCE_PATH,
+    RECORD_COMMENTS_PATH,
     GLOBAL_SEARCH_PATH,
     ...SUPPORT_HTTP_OPERATIONS.map((operation) => `${SUPPORT_HTTP_ROOT}/${operation}`),
   ]);
@@ -4405,6 +4417,7 @@ const fenceGets = () =>
     APP_FLAG_VALUES_PATH,
     LIVE_PATH,
     LIVE_PRESENCE_PATH,
+    RECORD_COMMENTS_PATH,
     GLOBAL_SEARCH_PATH,
   ]);
 
@@ -4418,6 +4431,7 @@ test('the tenant host serves exactly the routes its gate names, and each has a c
     'flagValues',
     'live',
     'livePresenceGet',
+    'recordCommentsGet',
     'globalSearch',
     "path === '/api/schema'",
     "path === '/api/tenant/bootstrap'",
@@ -4440,6 +4454,7 @@ test('the tenant host serves exactly the routes its gate names, and each has a c
     'flagExposures',
     'live',
     'livePresence',
+    'recordComments',
     'globalSearch',
   ]);
   for (const said of [
@@ -4449,6 +4464,7 @@ test('the tenant host serves exactly the routes its gate names, and each has a c
     'const flagExposures = path === EXPERIMENT_EXPOSURES_PATH &&',
     'const live = path === LIVE_PATH;',
     'const livePresence = path === LIVE_PRESENCE_PATH;',
+    'const recordComments = path === RECORD_COMMENTS_PATH || path.startsWith(`${RECORD_COMMENTS_PATH}/`);',
     'const globalSearch = path === GLOBAL_SEARCH_PATH;',
     'TENANT_COMMAND_ROUTES as commands',
     'TENANT_CONTROL_ROUTES as controls',
@@ -5290,4 +5306,44 @@ test("every read door a visitor may knock on is asked another tenant's key, as a
     assert.ok(lease?.probe ?? lease?.also, `${path} is a member door with no cross-tenant case`);
     assert.ok(asked.includes(`['${path}',`), `${path} is a public door the public suite never asks another tenant's key of`);
   }
+});
+
+test('a tenant insert sent again, its answer lost, is answered with the record it made, in that tenant alone', async (t) => {
+  const f = await fixture(t);
+  provisionSqliteInsertReceipts(f.db.location()!);
+  const north = await f.open();
+  const send = (at: Context, id?: string) =>
+    f.call(
+      f.select('/api/insert', at.tenantId),
+      { table: 'item', values: { ...(id ? { id } : {}), business_id: 'sent-twice', name: 'Sent twice' } },
+      { ...f.headers(at), 'idempotency-key': 'attempt-1' },
+    );
+  const first = await send(north);
+  owned(first, north);
+  const again = await send(north);
+  owned(again, north);
+  assert.deepEqual(again.body, { key: first.body.key, applied: {} });
+  const saved = () => f.db.prepare("SELECT tenant_id FROM db_item WHERE business_id = 'sent-twice' ORDER BY tenant_id").all();
+  assert.deepEqual(
+    saved().map((row) => row.tenant_id),
+    ['north'],
+  );
+  const south = await f.open('south');
+  owned(await send(south), south);
+  assert.deepEqual(
+    saved().map((row) => row.tenant_id),
+    ['north', 'south'],
+  );
+
+  // Its archive takes the receipt with it, under the App and the account this server keeps it by: restored, it still answers.
+  const path = f.db.location()!;
+  const ownership = { db_item: { kind: 'tenant', column: 'tenant_id' } } as const;
+  const archive = await collectTenantArchive({ app: appId, tenantId: 'north', ownership, source: { path } });
+  f.db.exec("DELETE FROM db_item WHERE tenant_id = 'north'; DELETE FROM __mistri_app_setting WHERE tenant = 'north'");
+  const file = join(scratch(t, 'mistri-restored-').directory, 'north.json');
+  writeFileSync(file, JSON.stringify(archive));
+  const restored = importTenantArchiveToSqlite({ archivePath: file, targetDbPath: path });
+  assert.deepEqual([restored.error, restored.insertReceipts], [undefined, 1]);
+  assert.deepEqual((await send(north)).body, { key: first.body.key, applied: {} });
+  assert.equal(saved().length, 2);
 });

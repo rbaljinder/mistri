@@ -108,7 +108,9 @@ const HELP = `${TENANT_USAGE}
           integrity-checked JSON archive (canonical NDJSON per table,
           per-table SHA-256 digests, root manifest SHA-256, and optional
           HMAC-SHA256 signature via --sign-key-env <VAR>). Never exports
-          platform or global tables.
+          platform or global tables. The receipts of new records sent
+          offline go with it, so one sent again after a restore is saved
+          once.
   verify-archive
           Verifies an exported tenant archive JSON file offline: every table
           digest, byte length, row count, file parity, root manifest SHA-256,
@@ -125,7 +127,7 @@ const TENANT = /^[a-z0-9][a-z0-9_-]{0,127}$/;
 /** The sign-in store grant reads could not be opened: said as one refusal naming the next step, not a stack. */
 class GrantStoreRefusal extends Error {}
 
-const COMMANDS = new Set(['init', 'grant', 'brand', 'clone', 'import', 'clock', 'host', 'domain', 'export', 'verify-archive']);
+const COMMANDS = new Set(['init', 'grant', 'brand', 'clone', 'import', 'clock', 'host', 'domain', 'export', 'verify-archive', 'erase']);
 const HOST_COMMANDS = new Set(['list', 'add', 'verify', 'remove', 'primary']);
 const DOMAIN_COMMANDS = new Set(['add', 'list', 'verify', 'remove']);
 const FLAGS = [
@@ -175,6 +177,75 @@ export async function runTenantCommand(
   }
   const command = argv[0];
   if (!COMMANDS.has(command)) return fail(`"${command}" is not a tenant command.\n${TENANT_USAGE}`);
+  if (command === 'erase') {
+    let tenantId: string | undefined;
+    let targetDb: string | undefined;
+    let policyPath: string | undefined;
+    let appName = 'app';
+    let confirm: string | undefined;
+    let dryRun = false;
+    let force = false;
+    let includeComments = false;
+    let attachmentsDir: string | undefined;
+    let signKeyEnv: string | undefined;
+    let jsonOut = false;
+    for (let i = 1; i < argv.length; i++) {
+      const a = argv[i]!;
+      if (a === '--dry-run') dryRun = true;
+      else if (a === '--force') force = true;
+      else if (a === '--include-comments') includeComments = true;
+      else if (a === '--json') jsonOut = true;
+      else if ((a === '--target' || a === '--db') && argv[i + 1]) targetDb = argv[++i];
+      else if (a === '--policy' && argv[i + 1]) policyPath = argv[++i];
+      else if (a === '--app' && argv[i + 1]) appName = argv[++i]!;
+      else if (a === '--confirm' && argv[i + 1]) confirm = argv[++i];
+      else if (a === '--attachments-dir' && argv[i + 1]) attachmentsDir = argv[++i];
+      else if (a === '--sign-key-env' && argv[i + 1]) signKeyEnv = argv[++i];
+      else if (!a.startsWith('-') && !tenantId) tenantId = a;
+      else return fail(`unknown or incomplete erase option "${a}".`);
+    }
+    if (!tenantId || !TENANT.test(tenantId)) return fail('mistri tenant erase <tenant> requires a valid tenant id.');
+    if (!targetDb) return fail('mistri tenant erase requires --target <sqlite-path|postgres-url> (or --db).');
+    if (!policyPath) return fail('mistri tenant erase requires --policy <file> to determine tenant-owned tables.');
+    const signingSecret = signKeyEnv ? process.env[signKeyEnv] : undefined;
+    if (signKeyEnv && !signingSecret) return fail(`Environment variable ${signKeyEnv} (--sign-key-env) is not set.`);
+    try {
+      const { loadAppTenantPolicy } = await import('../policy/appTenantPolicy.js');
+      const policy = await loadAppTenantPolicy(resolve(policyPath));
+      const { eraseTenantData } = await import('../tenant/tenantErase.js');
+      const receipt = await eraseTenantData({
+        app: appName,
+        tenantId,
+        ownership: policy.ownership,
+        target: targetDb,
+        dryRun,
+        ...(confirm ? { confirm } : {}),
+        force,
+        includeComments,
+        ...(attachmentsDir ? { attachmentsDir } : {}),
+        ...(signingSecret ? { signingSecret } : {}),
+      });
+      if (jsonOut) {
+        write(JSON.stringify(receipt, null, 2));
+      } else {
+        write(
+          `${receipt.dryRun ? '[DRY RUN] ' : ''}Tenant ${receipt.tenant} erasure (${receipt.tables.length} tables, ${receipt.totalRowsDeleted} rows deleted, receiptSha256=${receipt.receiptSha256})`,
+        );
+        if (receipt.insertReceiptsDeleted)
+          write(
+            `${receipt.insertReceiptsDeleted} receipt${receipt.insertReceiptsDeleted === 1 ? '' : 's'} of a new record sent offline: ${receipt.dryRun ? 'would be erased' : 'erased'}`,
+          );
+      }
+      return 0;
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      if (jsonOut) {
+        write(JSON.stringify({ ok: false, tenant: tenantId, error: msg }, null, 2));
+        return 1;
+      }
+      return fail(msg);
+    }
+  }
   if (command === 'import' && (argv.includes('--dir') || argv.includes('--target'))) {
     let archivePath: string | undefined;
     let targetDb: string | undefined;
@@ -194,25 +265,38 @@ export async function runTenantCommand(
       else if (a === '--expect-app' && argv[i + 1]) expectedApp = argv[++i];
       else return fail(`unknown or incomplete archive import option "${a}".`);
     }
-    if (!archivePath) return fail('mistri tenant import --dir <export-dir> --target <sqlite-path> requires --dir (or --file).');
-    if (!targetDb) return fail('mistri tenant import --dir <export-dir> --target <sqlite-path> requires --target.');
+    if (!archivePath)
+      return fail('mistri tenant import --dir <export-dir> --target <sqlite-path|postgres-url> requires --dir (or --file).');
+    if (!targetDb) return fail('mistri tenant import --dir <export-dir> --target <sqlite-path|postgres-url> requires --target.');
     const signingKey = signKeyEnv ? process.env[signKeyEnv] : undefined;
     const previousSigningKey = prevSignKeyEnv ? process.env[prevSignKeyEnv] : undefined;
     if (signKeyEnv && !signingKey) return fail(`Environment variable ${signKeyEnv} (--sign-key-env) is not set.`);
-    const { importTenantArchiveToSqlite } = await import('../tenant/tenantArchiveImport.js');
-    const result = importTenantArchiveToSqlite({
-      archivePath,
-      targetDbPath: targetDb,
-      ...(signingKey ? { signingKey } : {}),
-      ...(previousSigningKey ? { previousSigningKey } : {}),
-      ...(expectedTenant ? { expectedTenant } : {}),
-      ...(expectedApp ? { expectedApp } : {}),
-    });
+    const { importTenantArchiveToPostgres, importTenantArchiveToSqlite } = await import('../tenant/tenantArchiveImport.js');
+    const isPgTarget = /^postgres(?:ql)?:\/\//i.test(targetDb);
+    const result = isPgTarget
+      ? await importTenantArchiveToPostgres({
+          archivePath,
+          targetUrl: targetDb,
+          ...(signingKey ? { signingKey } : {}),
+          ...(previousSigningKey ? { previousSigningKey } : {}),
+          ...(expectedTenant ? { expectedTenant } : {}),
+          ...(expectedApp ? { expectedApp } : {}),
+        })
+      : importTenantArchiveToSqlite({
+          archivePath,
+          targetDbPath: targetDb,
+          ...(signingKey ? { signingKey } : {}),
+          ...(previousSigningKey ? { previousSigningKey } : {}),
+          ...(expectedTenant ? { expectedTenant } : {}),
+          ...(expectedApp ? { expectedApp } : {}),
+        });
     if (jsonOut) write(JSON.stringify(result, null, 2));
     else if (result.ok) {
       write(
         `Imported tenant ${result.tenant} (${result.tables.length} tables, ${result.totalImportedRows} rows) into ${targetDb}\nattestationSha256: ${result.attestationSha256}`,
       );
+      if (result.insertReceipts)
+        write(`${result.insertReceipts} receipt${result.insertReceipts === 1 ? '' : 's'} of a new record sent offline: restored`);
     } else {
       return fail(result.error ?? 'Tenant archive import failed.');
     }

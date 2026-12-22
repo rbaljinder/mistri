@@ -2,7 +2,7 @@
  * One `/api/live` stream: a reader's subscription to the databases an App
  * reads, written as server-sent events.
  *
- *   hello  {cursor}                      once, first; a replay follows it as one change or a reset
+ *   hello  {cursor?}                     once, first; a replay follows it as one change or a reset
  *   change {cursor, tables, self?, primary?}
  *   reset  {cursor}                      refetch everything once
  *   end    {reason}                      the server closed it; reconnect with the cursor
@@ -73,6 +73,29 @@ export function livePerTenantLimit(env: NodeJS.ProcessEnv = process.env): number
   return Math.min(liveStreamLimit(env), Math.max(1, parsed));
 }
 
+function parsePresenceKeyToLiveKey(recordKey: string, pkCols: readonly string[]): Record<string, string | number> | undefined {
+  if (!pkCols.length) return undefined;
+  const trimmed = recordKey.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+    try {
+      const parsed: unknown = JSON.parse(trimmed);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined;
+      const out: Record<string, string | number> = {};
+      for (const col of pkCols) {
+        const v = (parsed as Record<string, unknown>)[col];
+        if (typeof v !== 'string' && typeof v !== 'number') return undefined;
+        out[col] = v;
+      }
+      return out;
+    } catch {
+      return undefined;
+    }
+  }
+  if (pkCols.length === 1) return { [pkCols[0]!]: trimmed };
+  return undefined;
+}
+
 /** Scoped presence subscription attached to an authenticated `/api/live` stream. */
 export interface LiveStreamPresenceOptions {
   readonly registry: LivePresenceRegistry;
@@ -90,6 +113,8 @@ interface LiveStreamOptions {
   readonly hubs: readonly LiveHub[];
   /** The cursor the client asked to resume from, as `hello` gave it. */
   readonly cursor?: string;
+  /** With no cursor: the time from which it is told what changed (shared/liveAge.ts). */
+  readonly since?: number;
   /** The authority on each hub, in `hubs` order, resolved now. */
   readonly authority: readonly LiveAuthority[];
   /** Resolve the authority again, the session and every scope with it; a throw ends the stream. */
@@ -203,11 +228,13 @@ class LiveStream {
     if (this.ended || this.isDisconnected()) return this.end(undefined);
     res.on('drain', () => guard('stream', () => this.flush()));
     const cursors = this.cursorParts();
+    const resuming = this.options.cursor !== undefined;
     hubs.forEach((_hub, index) => {
       const tenant = this.authority[index]?.tenant;
       const tap: LiveTap = {
         ...(tenant === undefined ? {} : { tenant }),
         ...(cursors ? { cursor: cursors[index] } : {}),
+        ...(resuming || this.options.since === undefined ? {} : { since: this.options.since }),
         authority: async () => (await this.current())[index],
         receive: (delivery, position, replay, primary) => {
           this.positions[index] = position;
@@ -235,36 +262,59 @@ class LiveStream {
     }
     if (this.ended || this.isDisconnected()) return this.end(undefined);
     this.opened = true;
-    /* Before a replay, hello holds the cursor asked for: a client that drops before the replay's change asks for it again. */
-    const replaying = Boolean(this.pending || this.wantsReset) && this.cursorParts() !== undefined;
+    /* Before a replay, hello holds the cursor asked for, or none where none was: a client that drops before the replay's
+       change asks for it again. */
+    const replaying = Boolean(this.pending || this.wantsReset) && (resuming ? cursors !== undefined : this.options.since !== undefined);
     const off = this.options.off ?? [];
     const presence = this.options.presence;
     this.write('hello', {
-      cursor: replaying ? this.options.cursor! : this.cursor(),
+      cursor: replaying ? this.options.cursor : this.cursor(),
       ...(off.length ? { off } : {}),
       ...(presence ? { presence: true } : {}),
     });
     if (presence) {
-      this.unpresence = presence.registry.subscribe((event) => {
-        if (!this.opened || this.ended) return;
-        if (event.appId !== presence.appId || event.scopeKey !== presence.scopeKey) return;
-        if (!this.canReadPresenceTable(event.table)) return;
-        if (this.options.res.writableLength > this.limits.backlogBytes) return;
-        const viewers = presence.tabId
-          ? presence.registry.viewersFor({
-              appId: event.appId,
-              scopeKey: event.scopeKey,
+      this.unpresence = presence.registry.subscribe(
+        (event) => {
+          if (!this.opened || this.ended) return;
+          if (event.appId !== presence.appId || event.scopeKey !== presence.scopeKey) return;
+          const matched = this.findPresenceGrant(event.table);
+          if (!matched) return;
+          if (this.options.res.writableLength > this.limits.backlogBytes) return;
+          const deliver = () => {
+            if (!this.opened || this.ended) return;
+            if (this.options.res.writableLength > this.limits.backlogBytes) return;
+            const viewers = presence.tabId
+              ? presence.registry.viewersFor({
+                  appId: event.appId,
+                  scopeKey: event.scopeKey,
+                  table: event.table,
+                  recordKey: event.recordKey,
+                  excludeTabId: presence.tabId,
+                })
+              : event.viewers;
+            this.write('presence', {
               table: event.table,
-              recordKey: event.recordKey,
-              excludeTabId: presence.tabId,
+              key: event.recordKey,
+              viewers,
+            });
+          };
+          if (matched.grant.scope === true) {
+            deliver();
+            return;
+          }
+          const liveKey = parsePresenceKeyToLiveKey(event.recordKey, matched.grant.key);
+          if (!liveKey) return;
+          void matched.entry
+            .probe(matched.physical, [liveKey])
+            .then((admitted) => {
+              if (admitted.size > 0) deliver();
             })
-          : event.viewers;
-        this.write('presence', {
-          table: event.table,
-          key: event.recordKey,
-          viewers,
-        });
-      });
+            .catch(() => {
+              /* fail closed on probe failure */
+            });
+        },
+        { appId: presence.appId, scopeKey: presence.scopeKey },
+      );
     }
     const jitter = (ms: number, min = 0.8, span = 0.4) =>
       ms >= 5_000 ? Math.max(1_000, Math.round(ms * (min + Math.random() * span))) : ms;
@@ -424,13 +474,15 @@ class LiveStream {
     }
   }
 
-  private canReadPresenceTable(tableId: string): boolean {
-    return this.authority.some((entry) => {
-      for (const grant of entry.tables.values()) {
-        if (grant.id === tableId || grant.aliases?.includes(tableId)) return true;
+  private findPresenceGrant(tableId: string) {
+    for (const entry of this.authority) {
+      for (const [physical, grant] of entry.tables) {
+        if (grant.id === tableId || grant.aliases?.includes(tableId)) {
+          return { entry, physical, grant };
+        }
       }
-      return false;
-    });
+    }
+    return undefined;
   }
 
   private write(event: string, data: unknown): void {

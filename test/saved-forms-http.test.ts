@@ -723,6 +723,37 @@ test(
   },
 );
 
+test(
+  "a step's key answers the answers it saved: repeated it sets no cookie, and with others it is refused (what SavedFormSurface goes by)",
+  { timeout: 15_000 },
+  async () => {
+    await fixture(async (f) => {
+      const ada = new Applicant(f.base, 'ada');
+      const send = (input: unknown, submission: string) => ada.post('/api/forms/apply/steps/about-you', { input, submission });
+      assert.equal((await send(ABOUT, 'ada-first-try-0001')).status, 200);
+      const cookie = ada.cookie;
+      assert.ok(cookie);
+      // Changed since, under the key that saved the first answers: refused, and saved under one of its own.
+      const changed = { ...ABOUT, first_name: 'Augusta' };
+      const refused = await send(changed, 'ada-first-try-0001');
+      assert.deepEqual([refused.status, refused.body.code], [409, 'idempotency_conflict']);
+      assert.equal(root(f, 1).first_name, 'Ada');
+      assert.equal((await send(changed, 'ada-second-try-0001')).status, 200);
+      assert.equal(root(f, 1).first_name, 'Augusta');
+      assert.equal(count(f, 'application'), 1);
+      // The first answer never arrived: its repeat says saved, and names no application to go on with.
+      ada.cookie = undefined;
+      const repeated = await send(ABOUT, 'ada-first-try-0001');
+      assert.deepEqual([repeated.status, repeated.set], [200, undefined]);
+      assert.deepEqual((await ada.resume()).body.saved, []);
+      assert.equal((await ada.step('address', ADDRESS)).status, 404);
+      // Under a key of its own it is an application this browser holds.
+      assert.equal((await send(ABOUT, 'ada-third-try-0001')).status, 200);
+      assert.equal((await ada.step('address', ADDRESS)).status, 200);
+    });
+  },
+);
+
 test('staff lists over the root leave drafts out unless a tab asks for them', { timeout: 10_000 }, async () => {
   await fixture(
     async (f) => {

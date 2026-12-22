@@ -53,7 +53,7 @@ import { BUILD_MANIFEST, loadBuiltApp, type AppBuildInfo } from './appBuild.js';
 import { overlayPresentation, type AppPresentation } from './appPresentation.js';
 import { overlayAuthStore, type DeploymentAuth } from './deploymentAuth.js';
 import { iconGlyphsIn } from './iconPayload.js';
-import { isRowPolicyApp, isTenantApp } from '../../shared/appModel.js';
+import { isTenantApp } from '../../shared/appModel.js';
 import { appUsesCommands, appUsesCommandsOfItsOwn } from '../../shared/appCommandIds.js';
 import { appComponents } from '../../shared/appComponentPlaces.js';
 import { withMachineSteppers } from '../../shared/appMachine.js';
@@ -572,12 +572,6 @@ export async function loadApp(
   validateAppRoutes(routes, app, path, commands ? new Set(Object.keys(commands.registry)) : undefined);
   const middlewareFile = besideMiddleware(home);
   const middleware = await loadAppMiddleware(middlewareFile, importServerModule);
-  if (middleware && isTenantApp(app)) {
-    throw new Error(`[middleware-file] ${path}: custom middleware (middleware.ts) is not supported on tenant Apps.`);
-  }
-  if (middleware && isRowPolicyApp(app)) {
-    throw new Error(`[middleware-file] ${path}: custom middleware (middleware.ts) is not supported on row-policy Apps.`);
-  }
   const extraAuthorityFacts = [...routeAuthorityFacts(routes), ...(middleware ? [`middleware ${basename(middleware.file)}`] : [])];
   const authority = await readAuthority(app, origins, dir ?? dirname(path), options.env, extraAuthorityFacts);
   if (options.lock !== 'report') assertAuthorityLock(authority);

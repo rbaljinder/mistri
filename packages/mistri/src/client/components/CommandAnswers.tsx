@@ -15,7 +15,7 @@ import { Field } from '@mistriwork/ui/Field.js';
 import { say } from '../copy/forms/components/CommandFields.js';
 /* Types only: CommandFields loads this file on demand and hands its control in (`Control`), so neither reaches the
    other at run time. */
-import type { CommandFieldControl, CommandFieldsShared, CommandQuestions, CommandValues, ValueField } from './CommandFields.js';
+import type { CommandFieldControl, CommandFieldsShared, CommandQuestions, CommandValues, Lay, ValueField } from './CommandFields.js';
 
 type DefinedInput = Extract<AppCommandField, { type: 'defined' }>;
 type Entry = CommandValues[string];
@@ -110,7 +110,7 @@ export function DefinedAnswers({
   path: string;
   value: Entry;
   shared: CommandFieldsShared;
-  onChange: (value: Entry, path: string) => void;
+  onChange: (lay: Lay<Entry>, path: string) => void;
   Control: typeof CommandFieldControl;
 }) {
   const [boxes, setBoxes] = useState<Record<string, CommandValue | string[]>>({});
@@ -137,10 +137,12 @@ export function DefinedAnswers({
             const set = (next: CommandValue | string[]) => {
               setBoxes((previous) => ({ ...previous, [question.key]: next }));
               const typed = definedFromInput(question, next);
-              const following: Record<string, unknown> = { ...answers };
-              if (typed === undefined) delete following[question.key];
-              else following[question.key] = typed;
-              onChange(following as CommandValues, at);
+              onChange((now) => {
+                const following: Record<string, unknown> = { ...(isValues(now) ? now : {}) };
+                if (typed === undefined) delete following[question.key];
+                else following[question.key] = typed;
+                return following as CommandValues;
+              }, at);
             };
             const control = questionControl(question);
             const label = `${question.label}${question.required && question.type !== 'bool' ? ' (required)' : ''}`;

@@ -5,15 +5,58 @@
  * sticky 55px inspector header, collapsible right tabbed context drawer, Escape handling,
  * and mobile `<Modal>` collapse so every multi-pane shell shares one accessible core.
  */
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { addHostListener, shellBody } from '@mistriwork/kit/client/shellHost.js';
+import {
+  useCallback,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+} from 'react';
+import { addHostListener, removeHostListener, shellBody, shellRoot } from '@mistriwork/kit/client/shellHost.js';
 import { BesideDetail } from '@mistriwork/kit/client/components/besideDetail.js';
 import { Button } from '@mistriwork/ui/Button.js';
 import { Icon } from '@mistriwork/ui/Icon.js';
 import { Modal } from '@mistriwork/ui/Modal.js';
+import { say } from '../copy/lists/components/PaneLayout.js';
 import './PaneLayout.css';
 
 const MOBILE_QUERY = '(max-width: 720px)';
+const STORAGE_PREFIX = 'mistri.pane.';
+
+interface StoredPaneState {
+  sidebarWidth?: number;
+  contextWidth?: number;
+  contextOpen?: boolean;
+  activeTabId?: string;
+}
+
+function clampWidth(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, Math.round(value)));
+}
+
+function readPaneState(storageKey?: string): StoredPaneState | null {
+  if (!storageKey || typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(`${STORAGE_PREFIX}${storageKey}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === 'object' ? (parsed as StoredPaneState) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writePaneState(storageKey: string | undefined, state: StoredPaneState): void {
+  if (!storageKey || typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(`${STORAGE_PREFIX}${storageKey}`, JSON.stringify(state));
+  } catch {
+    // Blocked or full storage stays usable in memory.
+  }
+}
 
 function mobileSnapshot(): boolean {
   return typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia(MOBILE_QUERY).matches : false;
@@ -95,6 +138,22 @@ interface PaneLayoutProps {
   onClose?: () => void;
   /** Predicate gating Escape handling when nested in a view stack. */
   isCurrent?: () => boolean;
+  /** Optional persistence key for sidebar/context widths, drawer visibility, and active tab. */
+  storageKey?: string;
+  /** Enable interactive drag-and-keyboard resize handles on desktop (default true). */
+  resizable?: boolean;
+  /** Initial sidebar width in pixels (default 304). */
+  defaultSidebarWidth?: number;
+  /** Initial context drawer width in pixels (default 320). */
+  defaultContextWidth?: number;
+  /** Minimum sidebar width in pixels (default 220). */
+  minSidebarWidth?: number;
+  /** Maximum sidebar width in pixels (default 520). */
+  maxSidebarWidth?: number;
+  /** Minimum context drawer width in pixels (default 240). */
+  minContextWidth?: number;
+  /** Maximum context drawer width in pixels (default 520). */
+  maxContextWidth?: number;
 }
 
 export function PaneLayout({
@@ -120,17 +179,52 @@ export function PaneLayout({
   labels,
   onClose,
   isCurrent = () => true,
+  storageKey,
+  resizable = true,
+  defaultSidebarWidth = 304,
+  defaultContextWidth = 320,
+  minSidebarWidth = 220,
+  maxSidebarWidth = 520,
+  minContextWidth = 240,
+  maxContextWidth = 520,
 }: PaneLayoutProps) {
   const mobile = useSyncExternalStore(subscribeMobile, mobileSnapshot, () => false);
   const tabs = contextTabs ?? [];
   const hasContext = tabs.length > 0;
-  const [contextOpen, setContextOpen] = useState(hasContext);
-  const [activeTabId, setActiveTabId] = useState<string>(() => defaultContextTab ?? tabs[0]?.id ?? '');
+
+  const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
+    const saved = readPaneState(storageKey);
+    return typeof saved?.sidebarWidth === 'number' ? clampWidth(saved.sidebarWidth, minSidebarWidth, maxSidebarWidth) : defaultSidebarWidth;
+  });
+  const [contextWidth, setContextWidth] = useState<number>(() => {
+    const saved = readPaneState(storageKey);
+    return typeof saved?.contextWidth === 'number' ? clampWidth(saved.contextWidth, minContextWidth, maxContextWidth) : defaultContextWidth;
+  });
+  const [contextOpen, setContextOpen] = useState<boolean>(() => {
+    const saved = readPaneState(storageKey);
+    return typeof saved?.contextOpen === 'boolean' ? saved.contextOpen && hasContext : hasContext;
+  });
+  const [activeTabId, setActiveTabId] = useState<string>(() => {
+    const saved = readPaneState(storageKey);
+    if (saved?.activeTabId && tabs.some((tab) => tab.id === saved.activeTabId)) return saved.activeTabId;
+    return defaultContextTab ?? tabs[0]?.id ?? '';
+  });
+  const [draggingPane, setDraggingPane] = useState<'sidebar' | 'context' | null>(null);
 
   useEffect(() => {
     if (!tabs.length) return;
     if (!tabs.some((tab) => tab.id === activeTabId)) setActiveTabId(defaultContextTab ?? tabs[0]!.id);
   }, [activeTabId, defaultContextTab, tabs]);
+
+  useEffect(() => {
+    if (!storageKey) return;
+    writePaneState(storageKey, {
+      sidebarWidth,
+      contextWidth,
+      contextOpen,
+      activeTabId,
+    });
+  }, [storageKey, sidebarWidth, contextWidth, contextOpen, activeTabId]);
 
   useEffect(() => {
     if (!selected || mobile || !onClose) return;
@@ -145,15 +239,83 @@ export function PaneLayout({
       event.preventDefault();
       onClose();
     };
-    return addHostListener(window, 'keydown', onKey);
+    return addHostListener(window, 'keydown', onKey as unknown as EventListener);
   }, [selected, mobile, onClose, isCurrent]);
+
+  const startResize = useCallback(
+    (pane: 'sidebar' | 'context', e: PointerEvent<HTMLDivElement>) => {
+      if (!resizable || mobile) return;
+      e.preventDefault();
+      const startX = e.clientX;
+      const startW = pane === 'sidebar' ? sidebarWidth : contextWidth;
+      const rootEl = shellRoot();
+      const isRtl = Boolean(rootEl && getComputedStyle(rootEl).direction === 'rtl');
+      const dir = (pane === 'sidebar' ? 1 : -1) * (isRtl ? -1 : 1);
+      setDraggingPane(pane);
+      const onMove = (ev: Event) => {
+        const pe = ev as globalThis.PointerEvent;
+        const delta = (pe.clientX - startX) * dir;
+        if (pane === 'sidebar') {
+          setSidebarWidth(clampWidth(startW + delta, minSidebarWidth, maxSidebarWidth));
+        } else {
+          setContextWidth(clampWidth(startW + delta, minContextWidth, maxContextWidth));
+        }
+      };
+      const onUp = () => {
+        setDraggingPane(null);
+        removeHostListener(window, 'pointermove', onMove);
+        removeHostListener(window, 'pointerup', onUp);
+      };
+      addHostListener(window, 'pointermove', onMove);
+      addHostListener(window, 'pointerup', onUp);
+    },
+    [resizable, mobile, sidebarWidth, contextWidth, minSidebarWidth, maxSidebarWidth, minContextWidth, maxContextWidth],
+  );
+
+  const onResizeKey = useCallback(
+    (pane: 'sidebar' | 'context', e: KeyboardEvent<HTMLDivElement>) => {
+      const step = e.shiftKey ? 40 : 12;
+      const isSidebar = pane === 'sidebar';
+      const min = isSidebar ? minSidebarWidth : minContextWidth;
+      const max = isSidebar ? maxSidebarWidth : maxContextWidth;
+      const def = isSidebar ? defaultSidebarWidth : defaultContextWidth;
+      const set = isSidebar ? setSidebarWidth : setContextWidth;
+      const rootEl = shellRoot();
+      const isRtl = Boolean(rootEl && getComputedStyle(rootEl).direction === 'rtl');
+      const sign = (isSidebar ? 1 : -1) * (isRtl ? -1 : 1);
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        set((w) => clampWidth(w + step * sign, min, max));
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        set((w) => clampWidth(w - step * sign, min, max));
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        set(min);
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        set(max);
+      } else if (e.key === 'Backspace' || e.key === 'Delete') {
+        e.preventDefault();
+        set(def);
+      }
+    },
+    [minSidebarWidth, maxSidebarWidth, minContextWidth, maxContextWidth, defaultSidebarWidth, defaultContextWidth],
+  );
 
   // Avoid double icon-rail chrome when the App itself runs in a rail-first shell (`ui.shell.layout`).
   const appShellLayout = shellBody().dataset.shellLayout;
   const appOwnsRail = appShellLayout === 'rail' || appShellLayout === 'workstation' || appShellLayout === 'inbox';
   const showInnerRail = Boolean(rail && !appOwnsRail);
+  const showContext = hasContext && contextOpen && !mobile;
+  const showResize = resizable && !mobile;
 
   const resolvedTab = tabs.find((tab) => tab.id === activeTabId) ?? tabs[0];
+
+  const shellStyle = {
+    '--pane-sidebar-w': `${sidebarWidth}px`,
+    '--pane-context-w': `${contextWidth}px`,
+  } as CSSProperties;
 
   const mainContent = (
     <>
@@ -214,9 +376,12 @@ export function PaneLayout({
     >
       <div
         className={shellClassName ? `pane-shell ${shellClassName}` : 'pane-shell'}
+        style={shellStyle}
         data-rail={showInnerRail ? 'true' : 'false'}
-        data-context-open={hasContext && contextOpen && !mobile ? 'true' : 'false'}
+        data-context-open={showContext ? 'true' : 'false'}
         data-selected={selected ? 'true' : 'false'}
+        data-resizable={showResize ? 'true' : 'false'}
+        data-resizing={draggingPane ?? undefined}
       >
         {showInnerRail && (
           <nav className="pane-rail" aria-label={labels.railNav ?? sidebarLabel}>
@@ -227,6 +392,23 @@ export function PaneLayout({
         <section className="pane-sidebar" aria-label={sidebarLabel}>
           <BesideDetail.Provider value={selected && !mobile}>{sidebar}</BesideDetail.Provider>
         </section>
+
+        {showResize && (
+          <div
+            role="separator"
+            tabIndex={0}
+            aria-orientation="vertical"
+            aria-label={say('resizePane', { label: sidebarLabel })}
+            aria-valuenow={sidebarWidth}
+            aria-valuemin={minSidebarWidth}
+            aria-valuemax={maxSidebarWidth}
+            className="pane-resize-handle"
+            data-dragging={draggingPane === 'sidebar' ? 'true' : undefined}
+            onPointerDown={(e) => startResize('sidebar', e)}
+            onKeyDown={(e) => onResizeKey('sidebar', e)}
+            onDoubleClick={() => setSidebarWidth(defaultSidebarWidth)}
+          />
+        )}
 
         {!mobile && (
           <main className="pane-main" aria-label={mainLabel}>
@@ -240,7 +422,24 @@ export function PaneLayout({
           </main>
         )}
 
-        {!mobile && hasContext && contextOpen && resolvedTab && (
+        {showResize && showContext && resolvedTab && (
+          <div
+            role="separator"
+            tabIndex={0}
+            aria-orientation="vertical"
+            aria-label={say('resizePane', { label: contextLabel })}
+            aria-valuenow={contextWidth}
+            aria-valuemin={minContextWidth}
+            aria-valuemax={maxContextWidth}
+            className="pane-resize-handle pane-resize-handle-context"
+            data-dragging={draggingPane === 'context' ? 'true' : undefined}
+            onPointerDown={(e) => startResize('context', e)}
+            onKeyDown={(e) => onResizeKey('context', e)}
+            onDoubleClick={() => setContextWidth(defaultContextWidth)}
+          />
+        )}
+
+        {showContext && resolvedTab && (
           <aside className="pane-context" aria-label={contextLabel}>
             <div className="pane-context-head">
               <div className="pane-context-tabs" role="tablist" aria-label={labels.contextTabs}>

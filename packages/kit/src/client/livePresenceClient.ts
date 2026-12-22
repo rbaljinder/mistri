@@ -142,32 +142,53 @@ function createRecordPresenceSession(options: RecordPresenceSessionOptions): Rec
   let activeField: string | null | undefined = options.initialActiveField;
   let stopped = false;
   let leftSent = false;
-  const controller = new AbortController();
+  let telling: AbortController | null = null;
+  let tellAgain = false;
+  let frames = 0;
 
   const publish = (viewers: LivePresenceViewer[]) => {
     setRecordPresenceViewers(options.table, options.key, viewers);
     options.onViewers(viewers);
   };
 
-  const beat = async (overrideMode?: RecordPresenceMode) => {
+  /* One word at a time, and the last thing meant last: two on the way at once may arrive in either order, and a
+     "viewing" that landed after the "editing" sent behind it left the record saying nobody was editing it until the
+     next beat. */
+  const beat = async () => {
     if (stopped) return;
-    const activeMode = overrideMode ?? mode;
-    const viewers = await postRecordPresence({
-      table: options.table,
-      key: options.key,
-      mode: activeMode,
-      tabId,
-      activeField: activeMode === 'editing' ? activeField : null,
-      surface: options.surface,
-      connection: options.connection,
-      signal: controller.signal,
-    });
-    if (!stopped && viewers !== undefined) publish(viewers);
+    leftSent = false;
+    if (telling) {
+      tellAgain = true;
+      return;
+    }
+    do {
+      tellAgain = false;
+      const request = new AbortController();
+      telling = request;
+      // An answer that never comes must not hold what is said next.
+      const giveUp = setTimeout(() => request.abort(), heartbeatMs);
+      const asked = frames;
+      const viewers = await postRecordPresence({
+        table: options.table,
+        key: options.key,
+        mode,
+        tabId,
+        activeField: mode === 'editing' ? activeField : null,
+        surface: options.surface,
+        connection: options.connection,
+        signal: request.signal,
+      });
+      clearTimeout(giveUp);
+      // A frame that came meanwhile may be newer than this answer; if it was not, the next one or the next beat is.
+      if (!stopped && viewers !== undefined && frames === asked) publish(viewers);
+    } while (tellAgain && !stopped);
+    telling = null;
   };
 
   const leave = () => {
     if (leftSent) return;
     leftSent = true;
+    tellAgain = false;
     void postRecordPresence({
       table: options.table,
       key: options.key,
@@ -184,13 +205,13 @@ function createRecordPresenceSession(options: RecordPresenceSessionOptions): Rec
 
   const onVisibilityChange = () => {
     if (stopped || document.hidden) return;
-    leftSent = false;
     void beat();
   };
 
   const unframe = subscribePresenceFrames((frame) => {
     if (stopped) return;
     if (frame.table !== options.table || frame.key !== options.key) return;
+    frames++;
     publish(filterOwnTab(frame.viewers, tabId));
   });
 
@@ -207,21 +228,19 @@ function createRecordPresenceSession(options: RecordPresenceSessionOptions): Rec
     setMode(next: RecordPresenceMode) {
       if (stopped || next === mode) return;
       mode = next;
-      leftSent = false;
-      void beat(next);
+      void beat();
     },
     setActiveField(next: string | null | undefined) {
       const normalized = next ?? null;
       if (stopped || (activeField ?? null) === normalized) return;
       activeField = normalized;
-      leftSent = false;
       void beat();
     },
     stop() {
       if (stopped) return;
       stopped = true;
       clearInterval(timer);
-      controller.abort();
+      telling?.abort();
       unframe();
       removeHostListener(window, 'pagehide', onPageHide);
       removeHostListener(document, 'visibilitychange', onVisibilityChange);

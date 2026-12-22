@@ -76,7 +76,7 @@ its own nested in `base` so every rule here stands over a control's own dress), 
 (each look), `app` (the stylesheets an App's own components and control kit bring, after the kit's control recipes and the looks so a `<button>` card the App draws keeps the corner it gives it), `theme` (what an App's own theme says past the recipe menu: its
 parts' styles in `partsLook.css`, its patterns in `surfacesLook.css` and its
 own stylesheet as the server reads and scopes it, each fetched only when a worn
-theme says one), `structure` (`structure.css`: layout no look may move, such as
+theme says one), `structure` (`structure.css`, and `roomOverlays.css` for a signed-in shell's pane: layout no look may move, such as
 the list head in the crumb bar, a thumb's 44px menu rows and a dashboard layout's grid) and `print`. (A page
 drawn with @mistriwork/ui alone takes the same tokens and primitives from its `style.css`, in a `mistri-ui` layer of
 their own; the kit takes them into `base` instead, where a layer under base would let an element rule beat a
@@ -2707,8 +2707,9 @@ table travels with the module, so copy loaded on demand stays on demand;
 the build shortens its keys, so a key is always written as a string where
 it is said.
 `test/check-client-copy.mjs` fails on a text literal in JSX or a sentence in a
-client module outside the catalog. English is the fallback; Spanish covers
-navigation, Preferences, the list words and the filter words so far. Preferences selects a language
+client module outside the catalog. English is the fallback, and full framework
+catalogs ship for `es`, `fr`, `de`, `pt`, `ja`, and `ar` with key-parity checks.
+Preferences selects a language
 per App in the browser; subscribing controls update without remounting forms or
 changing drafts. Formatting remains governed by `ui.locale`, currency and timezone.
 Never translate identifiers, queries, permissions or stored values. An App's
@@ -2718,4 +2719,4 @@ the reader's language (their row's tag, their tenant's, the browser's on a
 public page, the App's) before the payload leaves it, so the browser draws
 plain strings and never holds another language's. Addresses stay in the App's
 own words: a tab's slug and a section's window key are the source's in every
-language. The rest of the framework's Spanish remains follow-up work.
+language.

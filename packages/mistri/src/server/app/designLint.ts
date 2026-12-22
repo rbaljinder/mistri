@@ -895,7 +895,20 @@ function railFindings(catalog: Catalog): DesignFinding[] {
   const shell = shellOf(catalog.app);
   for (const [key, raw] of Object.entries(catalog.app.views)) {
     const view = asList(raw);
-    if (!view || (view as { filterBar?: unknown }).filterBar !== 'rail' || view.presentation || !view.show?.length) continue;
+    if (!view || view.presentation || !view.show?.length) continue;
+    const isRail = (view as { filterBar?: unknown }).filterBar === 'rail';
+    if (!isRail) {
+      if (view.sizing !== 'scroll' && view.show.length > 7) {
+        found.push({
+          code: 'crowded-list-columns',
+          at: `view "${key}"`,
+          text:
+            `its ${view.show.length} columns crowd a desk list and force column headers to truncate → keep 4–7 columns in show ` +
+            `(leading with the name, status and key figures), move the rest to the record page, or set sizing: 'scroll'.`,
+        });
+      }
+      continue;
+    }
     const room = ROOM[shell].filters - ((view as { rowActions?: unknown }).rowActions ? ROW_MENU : 0);
     const tableId = catalog.table(view.table)?.id;
     const kept = keptColumns(catalog, tableId, view.show, room);
@@ -1000,9 +1013,8 @@ function shellFindings(app: AppDef): DesignFinding[] {
     missing.push(`a flat menu of ${flat} rooms`);
     fixes.push("navGroup('work', 'Work', [...]) around the rooms that belong together");
   }
-  const rooms = navViewKeys(app.nav)
-    .map((key) => app.views[key])
-    .filter(Boolean);
+  const navKeys = navViewKeys(app.nav);
+  const rooms = navKeys.map((key) => app.views[key]).filter(Boolean);
   const plain = rooms.filter((view) => !(view as { icon?: string }).icon || (view as { icon?: string }).icon === 'table').length;
   if (rooms.length >= 3 && plain > rooms.length / 2) {
     missing.push(`${plain} of ${rooms.length} rooms with the table icon`);
@@ -1015,6 +1027,34 @@ function shellFindings(app: AppDef): DesignFinding[] {
       at: 'the shell',
       text: `${missing.join(', ')}: the App will read as unstyled → ${fixes.join('; ')}.`,
     });
+  /* Count navigation entries that start visible (top-level items + children of unfolded groups). */
+  const visibleNavCount = app.nav.reduce((sum, node) => {
+    if (!('group' in node)) return sum + 1;
+    if ((node as { folded?: boolean }).folded) return sum;
+    return sum + ((node as { children?: readonly unknown[] }).children?.length ?? 0);
+  }, 0);
+  if (visibleNavCount > 18) {
+    found.push({
+      code: 'crowded-nav',
+      at: 'the shell',
+      text:
+        `the menu opens with ${visibleNavCount} visible entries, turning the sidebar into a scrolling wall → keep primary navigation to at most 16 entries ` +
+        `across 3–4 groups, mark secondary sections { folded: true }, and consolidate overlapping views.`,
+    });
+  }
+  const commandFormsInNav = navKeys.filter((key) => {
+    const view = app.views[key] as { command?: string; public?: boolean } | undefined;
+    return Boolean(view && typeof view.command === 'string' && !view.public);
+  });
+  if (commandFormsInNav.length >= 3) {
+    found.push({
+      code: 'command-form-in-nav',
+      at: 'the shell',
+      text:
+        `${commandFormsInNav.length} command forms (${commandFormsInNav.slice(0, 4).join(', ')}${commandFormsInNav.length > 4 ? ', …' : ''}) are mounted directly in the sidebar ` +
+        `→ launch create and action forms from list actions or the command palette, keeping navigation focused on destinations.`,
+    });
+  }
   /* `unbranded`: the App wears a built-in look as it ships, with no colour of its own. Two Apps on one look are then
      the same App to the eye. A theme of the App's own (ui.customThemes) is taken as its brand, whatever it says. */
   const worn = app.ui.theme as { preset?: string; accent?: unknown; palette?: unknown } | undefined;

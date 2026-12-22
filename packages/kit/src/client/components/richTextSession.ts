@@ -1,8 +1,10 @@
 /** A single editor lifetime. The provider exchanges Yjs updates and relative selections.
  * An acknowledgement covers only changes sent at the start of that exchange. */
+import type { ComponentProps } from 'react';
 import * as Y from 'yjs';
 import { addHostListener } from '../shellHost.js';
 import { Awareness } from 'y-protocols/awareness';
+import type { RichTextEditor } from './RichTextEditor.js';
 
 export type DraftStatus = 'connecting' | 'saving' | 'synced' | 'offline' | 'denied' | 'rejected';
 export interface DraftParticipant {
@@ -18,11 +20,19 @@ export interface DraftState {
 }
 export type DraftExchange = (endpoint: string, body: string, signal: AbortSignal) => Promise<Response>;
 
+/** What a session that closed had not sent, and the room it was for: a room that has changed since refuses it. */
+export interface DraftUnsent {
+  readonly state: Uint8Array;
+  readonly scope?: string;
+}
+
 export interface DraftSession {
   readonly doc: Y.Doc;
   readonly awareness: Awareness;
   readonly flush: () => Promise<void>;
   readonly readOnly: () => boolean;
+  /** The document, while it holds changes the server has not acknowledged: what `resume` takes up again. */
+  readonly unsent: () => DraftUnsent | undefined;
   readonly close: () => void;
 }
 
@@ -35,7 +45,23 @@ export interface DraftSessionHandle {
   readonly close: () => void;
 }
 
-export interface CollaborativeRichTextProps {
+type EditorPassthroughProps = Pick<
+  ComponentProps<typeof RichTextEditor>,
+  | 'mentions'
+  | 'pictures'
+  | 'onProblem'
+  | 'onKey'
+  | 'onPopupChange'
+  | 'review'
+  | 'onAnchorComment'
+  | 'bubbleMenu'
+  | 'slashCommands'
+  | 'showWordCount'
+  | 'allowExport'
+  | 'onExportMarkdown'
+>;
+
+export interface CollaborativeRichTextProps extends EditorPassthroughProps {
   endpoint?: string;
   /** Optional host-owned collaborative session from `useDraftSession`. When provided, this component shares its Y.Doc and never closes it on unmount. */
   session?: DraftSessionHandle;
@@ -73,19 +99,34 @@ export function openDraft(
   endpoint: string,
   exchange: DraftExchange = send,
   changed: (state: DraftState) => void = () => {},
-  options: { field?: string; readOnly?: boolean; doc?: Y.Doc; awareness?: Awareness } = {},
+  options: {
+    field?: string;
+    /** Asked each time when it is a function: a page's own lock, which it may lift again. */
+    readOnly?: boolean | (() => boolean);
+    doc?: Y.Doc;
+    awareness?: Awareness;
+    /** What an earlier session of the same document left unsent. */
+    resume?: DraftUnsent;
+  } = {},
 ): DraftSession {
   const ownsDoc = !options.doc;
   const doc = options.doc ?? new Y.Doc();
   doc.getXmlFragment(options.field ?? 'body');
+  if (options.resume) Y.applyUpdate(doc, options.resume.state);
   const awareness = options.awareness ?? new Awareness(doc);
   const pending: Uint8Array[] = [];
   const controller = new AbortController();
   const remote = Symbol('remote');
   let status: DraftStatus = 'connecting';
-  let version: string | undefined, scope: string | undefined, name: string | undefined;
+  let version: string | undefined,
+    scope = options.resume?.scope,
+    name: string | undefined;
   let peers: DraftParticipant[] = [];
+  // The server's word, or a caller's fixed one, stands; a page's lock is asked.
   let isReadOnly = options.readOnly === true;
+  const locked = () => isReadOnly || (typeof options.readOnly === 'function' && options.readOnly());
+  /* A document that arrives with something in it may hold what the server never had: its first answer says what. */
+  let unsure = Y.encodeStateVector(doc).length > 1;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let inFlight: Promise<void> | undefined;
   let busy = false,
@@ -124,7 +165,7 @@ export function openDraft(
     }, delay);
   }
   const onDocUpdate = (update: Uint8Array, origin: unknown) => {
-    if (stopped || origin === remote || isReadOnly) return;
+    if (stopped || origin === remote || locked()) return;
     pending.push(update);
     if (status !== 'saving' && status !== 'offline') {
       publish('saving');
@@ -146,12 +187,14 @@ export function openDraft(
     if (stopped || busy) return;
     busy = true;
     clearTimeout(timer);
-    const count = isReadOnly ? 0 : pending.length;
+    // Until the server has named a version there is none to add to: it refuses the change, and the draft with it.
+    const count = isReadOnly || !version ? 0 : pending.length;
     try {
       const payload = JSON.stringify({
         client: doc.clientID,
         scope,
         version,
+        sv: version ? encode(Y.encodeStateVector(doc)) : undefined,
         cursor: awareness.getLocalState()?.cursor,
         delta: count ? encode(Y.mergeUpdates(pending.slice(0, count))) : undefined,
       });
@@ -165,13 +208,19 @@ export function openDraft(
       if (scope && result.scope !== scope) return stop('denied');
       if (!result.scope || !result.version || (!version && !result.state) || !Array.isArray(result.peers)) return stop('rejected');
       if (result.readOnly === true || result.access === 'read') isReadOnly = true;
-      if (result.state)
+      const incoming = typeof result.diff === 'string' ? result.diff : result.state;
+      if (incoming)
         Y.applyUpdate(
           doc,
-          Uint8Array.from(atob(result.state), (c) => c.charCodeAt(0)),
+          Uint8Array.from(atob(incoming), (c) => c.charCodeAt(0)),
           remote,
         );
       if (count) pending.splice(0, count);
+      if (unsure && result.state) {
+        const held = Y.encodeStateVectorFromUpdate(Uint8Array.from(atob(result.state), (c) => c.charCodeAt(0)));
+        pending.push(Y.encodeStateAsUpdate(doc, held));
+      }
+      unsure = false;
       if (isReadOnly) pending.length = 0;
       scope = result.scope;
       version = result.version;
@@ -231,7 +280,8 @@ export function openDraft(
     doc,
     awareness,
     flush,
-    readOnly: () => isReadOnly || status === 'denied' || status === 'rejected',
+    readOnly: () => locked() || status === 'denied' || status === 'rejected',
+    unsent: () => (pending.length || unsure ? { state: Y.encodeStateAsUpdate(doc), scope } : undefined),
     close() {
       const wasStopped = stopped;
       stopped = true;

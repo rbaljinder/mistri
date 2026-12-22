@@ -564,3 +564,27 @@ site-search button[data-open-modal] { border-radius: 8px; border-color: var(--sl
 @media (min-width: 40rem) { .tw-trio.tw-quad { grid-template-columns: 1fr 1fr; } }
 @media (min-width: 64rem) { .tw-trio.tw-quad { grid-template-columns: repeat(4, 1fr); } }
 
+.tw-diagram {
+  margin: 1.5rem 0;
+  padding: 1.25rem;
+  border: 1px solid var(--tw-line);
+  border-radius: 12px;
+  background: var(--tw-surface);
+  overflow-x: auto;
+}
+.tw-diagram svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-width: 720px;
+  margin-inline: auto;
+  font-family: var(--sl-font);
+}
+.tw-diagram figcaption {
+  margin-top: 0.75rem;
+  font-size: var(--sl-text-xs);
+  color: var(--sl-color-gray-3);
+  text-align: center;
+}
+
+

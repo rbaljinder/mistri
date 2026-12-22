@@ -116,8 +116,10 @@ export function parseTenantAuthenticatedOptions(
   /* A page's loaders are code beside the commands, so they are not data to capture: they are handed to the
      data server as they are, which holds each one by its own check (tenantHttp.ts capturedLoaders). */
   const pageLoaders = metadata.loaders;
-  /* Read-only public custom routes (`routes/*.route.ts`, validated at load time) are code beside the loaders. */
-  const publicRoutes = metadata.routes as LoadedApp['routes'];
+  /* Custom routes/webhooks (`routes/*.route.ts`) and scoped `middleware.ts`, validated at load time. */
+  const appRoutes = metadata.routes as LoadedApp['routes'];
+  const publicRoutes = appRoutes?.filter((entry) => entry.route.kind === 'route' && entry.route.auth === 'public');
+  const appMiddleware = metadata.middleware as LoadedApp['middleware'];
   /* The App's human checks are code too: held apart, each one defineChallenges made, and the one `auth.challenge`
      names asked by every tenant's public doors (tenantPublicHttp.ts). One check for the App — its secret is the
      deployment's, in the verifier — never a tenant's, and never in anything a tenant or a visitor is sent. */
@@ -184,7 +186,9 @@ export function parseTenantAuthenticatedOptions(
     browser,
     sourceClient,
     pageLoaders,
+    appRoutes,
     publicRoutes,
+    appMiddleware,
     loaded,
     challenge,
     auth,

@@ -468,7 +468,11 @@ function tokenFindings(
     const near = nearestToken(name);
     warn(
       line,
-      `"${name}" is not a token the looks define, so it resolves to nothing${near ? `; did you mean var(${near})?` : '; the tokens are listed in @mistriwork/mistri/ui as `tokens`'}`,
+      `"${name}" is not a token the looks define, so it resolves to nothing${
+        near
+          ? `; did you mean var(${near})?`
+          : '; common tokens: --ground, --surface, --raised, --ink, --ink-muted, --line, --accent, --sans, --mono, --heading-font, --radius, --space-1..8, --status-good/warning/critical/info (full list in @mistriwork/mistri/ui as `tokens`)'
+      }`,
     );
   }
 }

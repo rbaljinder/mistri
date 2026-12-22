@@ -263,7 +263,7 @@ Surfaces are read only when the App is served from its directory (`--app <dir>`,
 [`examples/embed`](../examples/embed/README.md) is the same in a Next.js app: a route handler mounts the App under
 `/api/mistri`, and a page lists its rows and runs its command with plain elements.
 
-Not yet; these are planned for rc.26:
+Current headless Provider limits:
 
 - `useForm` and `useAction` refuse under the headless Provider; run a command with `useCommand`.
 - No live sync: a surface's reads are not refreshed by other people's changes.
@@ -291,7 +291,7 @@ kept equal to it by `test/prose.test.ts`; change both together.
 | Database triggers a command's write fires | Run as written | Validation-only ones run; any other refuses the write (`[command-trigger]`) unless [named](../site/src/content/docs/docs/row-access.md#triggers-the-app-names) | Validation-only ones run; any other refuses the write; none can be named yet |
 | Commands over the [App API](../site/src/content/docs/docs/app-api.md) and its MCP | Yes | Yes, each token as its own account | Yes, each token bound to one membership |
 | The App API's generic writes | Yes, where every role reads all rows | No | No |
-| The App API's event feed | Yes, where every role reads all rows | No (`[policy-events-feed]`) | No: webhooks instead (`[api-event-unsupported]`) |
+| The App API's event feed | Yes, where every role reads all rows | Opt-in via `api.eventScope: 'policy'` (otherwise refused, `[policy-events-feed]`) | No: webhooks instead (`[api-event-unsupported]`) |
 | `mistri check --pending`, `check --deploy`, `mistri build` | Every step | Every step, given `--policy` | The queries step is skipped; validation is judged up to the tenant stores |
 | Delete and restore | Yes | Only with `authorizeDeletedRecord` | Only with `authorizeDeletedRecord` (`[tenant-delete-unauthorized]`) |
 | List exports | Yes | Yes, the person's rows | Yes, the tenant's rows |

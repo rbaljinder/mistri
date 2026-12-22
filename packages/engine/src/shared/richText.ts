@@ -46,6 +46,7 @@ export const RICH_TEXT_MOST = 200_000;
 export const RICH_TEXT_ELEMENTS: Readonly<Record<string, readonly string[]>> = Object.freeze({
   p: [],
   br: [],
+  hr: [],
   strong: [],
   b: [],
   em: [],
@@ -59,7 +60,7 @@ export const RICH_TEXT_ELEMENTS: Readonly<Record<string, readonly string[]>> = O
   ul: ['data-type'],
   ol: ['start'],
   li: ['data-type', 'data-checked'],
-  blockquote: [],
+  blockquote: ['data-callout'],
   code: ['class'],
   pre: [],
   table: [],
@@ -174,6 +175,9 @@ export function richTextAttribute(element: string, name: string, value: string, 
   }
   if (name === 'data-checked') return value === 'true' || value === 'false' ? value : undefined;
   if (name === 'data-kind') return element === 'span' && value === 'group' ? value : undefined;
+  if (name === 'data-callout') {
+    return element === 'blockquote' && (value === 'info' || value === 'warning' || value === 'tip' || value === 'note') ? value : undefined;
+  }
   if (name === 'data-id') return MENTION_HANDLE.test(value) ? value : undefined;
   if (name === 'class') return element === 'code' && /^language-[A-Za-z0-9_+-]{1,32}$/.test(value) ? value : undefined;
   if (name === 'start' || name === 'colspan' || name === 'rowspan') return /^[1-9][0-9]{0,2}$/.test(value) ? value : undefined;
@@ -181,7 +185,7 @@ export function richTextAttribute(element: string, name: string, value: string, 
 }
 
 /** Elements that end a line of the plain text: blocks, list items, a table's cells and rows. */
-const BLOCK = /^(?:p|h[1-6]|li|blockquote|pre|tr|div|ul|ol|table|thead|tbody)$/i;
+const BLOCK = /^(?:p|h[1-6]|li|blockquote|pre|tr|div|ul|ol|table|thead|tbody|hr)$/i;
 
 const ENTITIES: Readonly<Record<string, string>> = Object.freeze({
   amp: '&',
@@ -235,7 +239,7 @@ export function richTextPlain(html: unknown): string {
       continue;
     }
     if (name === 'pre') pre = Math.max(0, pre + (closing ? -1 : 1));
-    if (name === 'br') text += '\n';
+    if (name === 'br' || name === 'hr') text += '\n';
     else if (!closing && name === 'li') {
       const checked = /\bdata-checked\s*=\s*["']?(true|false)/i.exec(attributes)?.[1];
       text += `\n${checked === 'true' ? '[x] ' : checked === 'false' ? '[ ] ' : '- '}`;
@@ -267,6 +271,85 @@ export function richTextExcerpt(html: unknown, most = RICH_TEXT_EXCERPT): string
   const cut = line.slice(0, most);
   const space = cut.lastIndexOf(' ');
   return `${(space > most * 0.6 ? cut.slice(0, space) : cut).replace(/[\s·.,;:]+$/, '')}…`;
+}
+
+/** Convert stored Mistri rich-text HTML into clean GFM Markdown without requiring a DOM parser. */
+export function richTextMarkdown(html: unknown): string {
+  if (typeof html !== 'string' || !html.trim()) return '';
+  let out = html.replace(/<!--[\s\S]*?-->/g, '');
+  out = out.replace(
+    /<pre\b[^>]*><code(?:\s+class="language-([^"]+)")?[^>]*>([\s\S]*?)<\/code><\/pre>/gi,
+    (_m, lang: string | undefined, code: string) => {
+      return `\n\n\`\`\`${lang ?? ''}\n${decode(code).trimEnd()}\n\`\`\`\n\n`;
+    },
+  );
+  out = out.replace(/<h([2-4])\b[^>]*>([\s\S]*?)<\/h\1>/gi, (_m, lvl: string, inner: string) => {
+    return `\n\n${'#'.repeat(Number(lvl))} ${richTextMarkdownInline(inner)}\n\n`;
+  });
+  out = out.replace(/<hr\b[^>]*\/?>/gi, '\n\n---\n\n');
+  out = out.replace(
+    /<blockquote(?:\s+data-callout="([^"]+)")?[^>]*>([\s\S]*?)<\/blockquote>/gi,
+    (_m, callout: string | undefined, inner: string) => {
+      const body = richTextMarkdown(inner)
+        .split('\n')
+        .map((line) => `> ${line}`)
+        .join('\n');
+      const prefix = callout ? `> [!${callout.toUpperCase()}]\n` : '';
+      return `\n\n${prefix}${body}\n\n`;
+    },
+  );
+  out = out.replace(/<table\b[^>]*>([\s\S]*?)<\/table>/gi, (_m, inner: string) => {
+    const rows = [...inner.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].map((rm) =>
+      [...rm[1]!.matchAll(/<(?:th|td)\b[^>]*>([\s\S]*?)<\/(?:th|td)>/gi)].map((cm) => richTextMarkdownInline(cm[1]!).replace(/\|/g, '\\|')),
+    );
+    if (!rows.length) return '';
+    const head = `| ${rows[0]!.join(' | ')} |`;
+    const sep = `| ${rows[0]!.map(() => '---').join(' | ')} |`;
+    const body = rows
+      .slice(1)
+      .map((r) => `| ${r.join(' | ')} |`)
+      .join('\n');
+    return `\n\n${head}\n${sep}${body ? `\n${body}` : ''}\n\n`;
+  });
+  out = out.replace(/<ol\b[^>]*>([\s\S]*?)<\/ol>/gi, (_m, inner: string) => {
+    let idx = 1;
+    const items = [...inner.matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/gi)].map((lm) => `${idx++}. ${richTextMarkdownInline(lm[1]!)}`);
+    return `\n\n${items.join('\n')}\n\n`;
+  });
+  out = out.replace(/<ul\b[^>]*>([\s\S]*?)<\/ul>/gi, (_m, inner: string) => {
+    const items = [...inner.matchAll(/<li\b([^>]*)>([\s\S]*?)<\/li>/gi)].map((lm) => {
+      const checked = /\bdata-checked\s*=\s*["']?(true|false)/i.exec(lm[1] ?? '')?.[1];
+      const prefix = checked === 'true' ? '- [x] ' : checked === 'false' ? '- [ ] ' : '- ';
+      return `${prefix}${richTextMarkdownInline(lm[2]!)}`;
+    });
+    return `\n\n${items.join('\n')}\n\n`;
+  });
+  out = out.replace(/<p\b[^>]*>([\s\S]*?)<\/p>/gi, (_m, inner: string) => {
+    const line = richTextMarkdownInline(inner);
+    return line ? `\n\n${line}\n\n` : '';
+  });
+  out = richTextMarkdownInline(out);
+  return out.replace(/\n{3,}/g, '\n\n').trim();
+}
+
+function richTextMarkdownInline(fragment: string): string {
+  return decode(
+    fragment
+      .replace(/<br\b[^>]*\/?>/gi, '\n')
+      .replace(/<img\b[^>]*\bsrc="([^"]*)"[^>]*\balt="([^"]*)"[^>]*\/?>/gi, '![$2]($1)')
+      .replace(/<img\b[^>]*\balt="([^"]*)"[^>]*\bsrc="([^"]*)"[^>]*\/?>/gi, '![$1]($2)')
+      .replace(
+        /<a\b[^>]*\bhref="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi,
+        (_m, href: string, text: string) => `[${richTextMarkdownInline(text)}](${href})`,
+      )
+      .replace(/<(?:strong|b)\b[^>]*>([\s\S]*?)<\/(?:strong|b)>/gi, '**$1**')
+      .replace(/<(?:em|i)\b[^>]*>([\s\S]*?)<\/(?:em|i)>/gi, '*$1*')
+      .replace(/<s\b[^>]*>([\s\S]*?)<\/s>/gi, '~~$1~~')
+      .replace(/<code\b[^>]*>([\s\S]*?)<\/code>/gi, '`$1`')
+      .replace(/<[^>]+>/g, ''),
+  )
+    .replace(/[ \t]+\n/g, '\n')
+    .trim();
 }
 
 /** How many people and groups one value may @-mention: past it, it is a broadcast. */

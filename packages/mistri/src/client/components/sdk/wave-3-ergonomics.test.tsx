@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-import { describe, expect, test, vi } from 'vitest';
-import { act, fireEvent, render, renderHook, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createElement, type ReactNode } from 'react';
 import {
@@ -20,6 +20,12 @@ import { interpolateConfirm } from '../../../shared/appMachine.js';
 import { dressFor } from '@mistriwork/kit/client/components/valueModel.js';
 import { checkShellNew, servedShellNew } from '../../../shared/appNewMenu.js';
 import { newMenuEntries } from '@mistriwork/engine/shared/servedApp.js';
+
+// A blocker left mounted by one test would answer the next one's Back.
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 function makeWrapper(hostOverrides: Partial<UiHost> = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -164,6 +170,90 @@ describe('Wave 3: client SDK hooks, confirm formatting, zero display & +New page
     expect(summary.queued).toBe(1);
     expect(summary.failed).toBe(1);
     expect(summary.cancelled).toBe(0);
+  });
+
+  test('useBulkCommand: a cancelled run stays cancelled when another starts, and only the newest is shown', async () => {
+    const sent: Array<{ id: unknown; land: () => void }> = [];
+    const { result } = renderHook(() => useBulkCommand<{ id: number }>('archive'), {
+      wrapper: makeWrapper({
+        command: () =>
+          ({
+            label: 'Archive',
+            granted: true,
+            available: async () => true,
+            run: (record: Record<string, unknown>) =>
+              new Promise((done) => sent.push({ id: record.id, land: () => done({ status: 'applied' }) })),
+            open: async () => ({ status: 'closed' }),
+          }) as never,
+      }),
+    });
+    const land = (id: number) => act(async () => sent.find((each) => each.id === id)!.land());
+    let first!: ReturnType<typeof result.current.run>;
+    let second!: ReturnType<typeof result.current.run>;
+    act(() => void (first = result.current.run([{ id: 1 }, { id: 2 }])));
+    act(() => result.current.cancel());
+    act(() => void (second = result.current.run([{ id: 8 }, { id: 9 }])));
+    await land(1);
+    expect((await first).cancelled).toBe(1);
+    expect(sent.map((each) => each.id)).toEqual([1, 8]);
+    expect(result.current).toMatchObject({ running: true, total: 2, completed: 0 });
+    await land(8);
+    await land(9);
+    expect((await second).succeeded).toBe(2);
+    expect(result.current).toMatchObject({ running: false, completed: 2 });
+  });
+
+  test('useBulkCommand sends every row to the command it was started with, whatever the page names meanwhile', async () => {
+    const sent: string[] = [];
+    let land!: () => void;
+    const wrapper = makeWrapper({
+      command: (ref: unknown) =>
+        ({
+          label: String(ref),
+          granted: true,
+          available: async () => true,
+          run: () => (sent.push(String(ref)), new Promise((done) => (land = () => done({ status: 'applied' })))),
+          open: async () => ({ status: 'closed' }),
+        }) as never,
+    });
+    const { result, rerender } = renderHook(({ name }) => useBulkCommand<{ id: number }>(name), {
+      wrapper,
+      initialProps: { name: 'archive' },
+    });
+    act(() => void result.current.run([{ id: 1 }, { id: 2 }]));
+    rerender({ name: 'delete' });
+    await act(async () => land());
+    expect(sent).toEqual(['archive', 'archive']);
+  });
+
+  test.each(['proceed', 'confirm'])('useBlocker lets the Back it was told to (%s) through, once', async (way) => {
+    const popped = () => act(async () => void window.dispatchEvent(new window.PopStateEvent('popstate')));
+    const back = vi.spyOn(window.history, 'back').mockImplementation(() => {});
+    const onBlocked = vi.fn();
+    const confirm = vi.fn(async () => true);
+    window.history.replaceState(null, '', '/draft');
+    const { result } = renderHook(() => useBlocker(true, way === 'confirm' ? { confirm } : { onBlocked }));
+    const asked = way === 'confirm' ? confirm : onBlocked;
+    const goBack = async () => {
+      window.history.replaceState(null, '', '/list');
+      await popped();
+    };
+    await goBack();
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(window.location.pathname).toBe('/draft');
+    if (way === 'proceed') act(() => result.current.proceed());
+    expect(back).toHaveBeenCalledTimes(1);
+    // The browser says it went back in a task of its own, after `back()` has returned.
+    await act(() => new Promise<void>((done) => setTimeout(done, 5)));
+    await goBack();
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(back).toHaveBeenCalledTimes(1);
+    expect(result.current.state).toBe('unblocked');
+    expect(window.location.pathname).toBe('/list');
+    // The next one is asked about again.
+    window.history.replaceState(null, '', '/elsewhere');
+    await popped();
+    expect(asked).toHaveBeenCalledTimes(2);
   });
 
   test('useFormat().dateTime supports seconds?: boolean defaulting to false', () => {

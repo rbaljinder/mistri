@@ -119,6 +119,16 @@ interface InvalidationNotice {
  * Resolve the effective cache plan for a public page request, or `undefined`
  * if the request is not eligible for public HTML caching.
  */
+/** Scoped cache namespace isolating one tenant's ISR entries and epochs under a multi-tenant App. */
+export function tenantCacheScopeId(appId: string, tenantId: string): string {
+  return `${appId}:t:${tenantId}`;
+}
+
+function baseAppIdOf(scopeId: string): string {
+  const idx = scopeId.indexOf(':t:');
+  return idx >= 0 ? scopeId.slice(0, idx) : scopeId;
+}
+
 export function resolvePublicCachePlan(input: {
   readonly req: IncomingMessage;
   readonly served: AppDef | undefined;
@@ -130,10 +140,14 @@ export function resolvePublicCachePlan(input: {
   readonly consenting: boolean;
   readonly viewKey?: string;
   readonly multiLocale: boolean;
+  /** Verified tenant identifier for multi-tenant public pages (required when `isTenantApp(served)`). */
+  readonly tenantId?: string;
 }): PublicCachePlan | undefined {
-  const { req, served, identityId, authProxyHeader, privateBranding, placedFormPage, framed, consenting, viewKey, multiLocale } = input;
+  const { req, served, identityId, authProxyHeader, privateBranding, placedFormPage, framed, consenting, viewKey, multiLocale, tenantId } =
+    input;
   if (req.method !== 'GET' && req.method !== 'HEAD') return undefined;
-  if (!served || !served.auth?.public || isTenantApp(served)) return undefined;
+  if (!served || !served.auth?.public) return undefined;
+  if (isTenantApp(served) && !tenantId) return undefined;
   if (identityId !== undefined) return undefined;
   if (hasSessionCookie(req.headers.cookie)) return undefined;
   if (multiLocale && hasLocaleCookie(req.headers.cookie, served.id)) return undefined;
@@ -161,10 +175,12 @@ export function resolvePublicCachePlan(input: {
   }
 
   const customTags = policy.tags ? [...policy.tags] : [];
+  const scopePrefix = tenantId ? `mistri:${served.id}:t:${tenantId}` : `mistri:${served.id}`;
   const tags = [
     `mistri:${served.id}`,
-    ...tables.map((table) => `mistri:${served.id}:${table}`),
-    ...customTags.map((tag) => `mistri:${served.id}:tag:${tag}`),
+    ...(tenantId ? [scopePrefix] : []),
+    ...tables.map((table) => `${scopePrefix}:${table}`),
+    ...customTags.map((tag) => `${scopePrefix}:tag:${tag}`),
   ];
 
   return { policy, tables, tags, customTags, varyLanguage: multiLocale };
@@ -172,7 +188,8 @@ export function resolvePublicCachePlan(input: {
 
 export interface PublicCacheInvalidationEvent {
   readonly appId: string;
-  readonly reason: 'tables' | 'tags' | 'app';
+  readonly tenantId?: string;
+  readonly reason: 'tables' | 'tags' | 'app' | 'tenant';
   /** Exact CDN `Cache-Tag` / `Surrogate-Key` values to purge (`mistri:<app>`, `mistri:<app>:<table>`, `mistri:<app>:tag:<tag>`). */
   readonly tags: readonly string[];
   readonly tables?: readonly string[];
@@ -192,9 +209,9 @@ interface PublicRouteMeta {
 }
 
 /**
- * Bounded LRU + optional Valkey L2 ISR cache with stampede coalescing,
- * background stale-while-revalidate, O(1) version-epoch invalidation, and
- * optional non-blocking CDN edge purge hooks.
+ * Bounded LRU + optional distributed `CacheStore` L2 ISR cache with stampede coalescing,
+ * background stale-while-revalidate, O(1) version-epoch invalidation (supporting both
+ * standalone and tenant-scoped public pages), and optional non-blocking CDN edge purge hooks.
  */
 export class PublicPageCache {
   private readonly entries = new Map<string, CacheEntry & { readonly bytes: number }>();
@@ -230,7 +247,7 @@ export class PublicPageCache {
     this.maxBytes = Math.max(1024, options.maxBytes ?? DEFAULT_MAX_BYTES);
     this.maxTagEpochs = Math.max(1, options.maxTagEpochs ?? DEFAULT_MAX_TAG_EPOCHS);
     this.now = options.now ?? Date.now;
-    this.l2 = options.l2?.kind === 'valkey' ? options.l2 : undefined;
+    this.l2 = options.l2 && options.l2.kind !== 'memory' ? options.l2 : undefined;
     if (options.onInvalidate) this.purgeHooks.add(options.onInvalidate);
     if (this.l2?.subscribe) {
       this.unsubscribe = this.l2.subscribe(
@@ -347,6 +364,54 @@ export class PublicPageCache {
       appId,
       reason: 'app',
       tags: [`mistri:${appId}`],
+    });
+  }
+
+  /** Bump version epochs for mutated tables within one tenant of a multi-tenant App. */
+  invalidateTenantTables(appId: string, tenantId: string, tables: readonly string[]): void {
+    if (!tables.length) return;
+    const unique = [...new Set(tables)];
+    const scopeId = tenantCacheScopeId(appId, tenantId);
+    this.bumpTables(scopeId, unique);
+    this.persistL2Epochs(unique.map((table) => this.l2TableEpochKey(scopeId, table)));
+    this.publish({ origin: this.instanceId, appId: scopeId, tables: unique });
+    this.notifyPurge({
+      appId,
+      tenantId,
+      reason: 'tables',
+      tables: unique,
+      tags: unique.map((table) => `mistri:${appId}:t:${tenantId}:${table}`),
+    });
+  }
+
+  /** Bump version epochs for logical custom tags within one tenant of a multi-tenant App. */
+  invalidateTenantTags(appId: string, tenantId: string, tags: readonly string[]): void {
+    if (!tags.length) return;
+    const unique = [...new Set(tags)];
+    const scopeId = tenantCacheScopeId(appId, tenantId);
+    this.bumpTags(scopeId, unique);
+    this.persistL2Epochs(unique.map((tag) => this.l2TagEpochKey(scopeId, tag)));
+    this.publish({ origin: this.instanceId, appId: scopeId, tags: unique });
+    this.notifyPurge({
+      appId,
+      tenantId,
+      reason: 'tags',
+      customTags: unique,
+      tags: unique.map((tag) => `mistri:${appId}:t:${tenantId}:tag:${tag}`),
+    });
+  }
+
+  /** Invalidate every cached public page for one tenant of a multi-tenant App (e.g., branding change). */
+  invalidateTenant(appId: string, tenantId: string): void {
+    const scopeId = tenantCacheScopeId(appId, tenantId);
+    this.bumpApp(scopeId);
+    this.persistL2Epochs([this.l2AppEpochKey(scopeId)]);
+    this.publish({ origin: this.instanceId, appId: scopeId, all: true });
+    this.notifyPurge({
+      appId,
+      tenantId,
+      reason: 'tenant',
+      tags: [`mistri:${appId}:t:${tenantId}`],
     });
   }
 
@@ -492,9 +557,10 @@ export class PublicPageCache {
     this.totalBytes = Math.max(0, this.totalBytes - existing.bytes);
   }
 
-  /** Current local invalidation epoch for an App (bumps on hot-reload or explicit invalidation). */
+  /** Current local invalidation epoch for an App or tenant scope (bumps on hot-reload or explicit invalidation). */
   appEpochOf(appId: string): number {
-    return this.appEpochs.get(appId) ?? 0;
+    const baseId = baseAppIdOf(appId);
+    return (this.appEpochs.get(appId) ?? 0) + (baseId !== appId ? (this.appEpochs.get(baseId) ?? 0) : 0);
   }
 
   private readValidL1(key: string, appId: string, now: number): CacheEntry | undefined {
@@ -526,7 +592,7 @@ export class PublicPageCache {
   }
 
   private snapshotEpochs(appId: string, plan: PublicCachePlan): LocalEpochSnapshot {
-    const appEpoch = this.appEpochs.get(appId) ?? 0;
+    const appEpoch = this.appEpochOf(appId);
     const tableEpochs: Record<string, number> = {};
     const tableEpochEntries: Array<readonly [string, number]> = [];
     for (const table of plan.tables) {
@@ -547,7 +613,7 @@ export class PublicPageCache {
   }
 
   private snapshotValid(appId: string, snapshot: LocalEpochSnapshot): boolean {
-    if ((this.appEpochs.get(appId) ?? 0) !== snapshot.appEpoch) return false;
+    if (this.appEpochOf(appId) !== snapshot.appEpoch) return false;
     const tableEntries = snapshot.tableEpochEntries;
     if (tableEntries) {
       for (let i = 0; i < tableEntries.length; i++) {
@@ -677,8 +743,16 @@ export class PublicPageCache {
     return keys.map((k, i) => this.pendingL2Epochs.get(k) ?? values[i]);
   }
 
+  private l2AppEpochValue(appId: string, epochByKey: ReadonlyMap<string, string>): string {
+    const baseId = baseAppIdOf(appId);
+    const scopeVal = epochByKey.get(this.l2AppEpochKey(appId)) ?? '';
+    if (baseId === appId) return scopeVal;
+    const baseVal = epochByKey.get(this.l2AppEpochKey(baseId)) ?? '';
+    return `${baseVal}|${scopeVal}`;
+  }
+
   private buildL2Snapshot(appId: string, plan: PublicCachePlan, epochByKey: ReadonlyMap<string, string>): L2EpochSnapshot {
-    const appEpoch = epochByKey.get(this.l2AppEpochKey(appId)) ?? '';
+    const appEpoch = this.l2AppEpochValue(appId, epochByKey);
     const tableEpochs: Record<string, string> = {};
     for (const table of plan.tables) tableEpochs[table] = epochByKey.get(this.l2TableEpochKey(appId, table)) ?? '';
     const tagEpochs: Record<string, string> = {};
@@ -687,23 +761,18 @@ export class PublicPageCache {
   }
 
   private async snapshotL2Epochs(appId: string, plan: PublicCachePlan): Promise<L2EpochSnapshot> {
+    const baseId = baseAppIdOf(appId);
     const keys = [
       this.l2AppEpochKey(appId),
+      ...(baseId !== appId ? [this.l2AppEpochKey(baseId)] : []),
       ...plan.tables.map((table) => this.l2TableEpochKey(appId, table)),
       ...plan.customTags.map((tag) => this.l2TagEpochKey(appId, tag)),
     ];
     try {
       const vals = await this.readL2Keys(keys);
-      const appEpoch = vals[0] ?? '';
-      const tableEpochs: Record<string, string> = {};
-      plan.tables.forEach((table, i) => {
-        tableEpochs[table] = vals[1 + i] ?? '';
-      });
-      const tagEpochs: Record<string, string> = {};
-      plan.customTags.forEach((tag, i) => {
-        tagEpochs[tag] = vals[1 + plan.tables.length + i] ?? '';
-      });
-      return { appEpoch, tableEpochs, tagEpochs };
+      const epochByKey = new Map<string, string>();
+      keys.forEach((k, i) => epochByKey.set(k, vals[i] ?? ''));
+      return this.buildL2Snapshot(appId, plan, epochByKey);
     } catch {
       return { appEpoch: '', tableEpochs: {}, tagEpochs: {} };
     }
@@ -718,8 +787,10 @@ export class PublicPageCache {
     if (!this.l2) return {};
     try {
       const localBefore = this.snapshotEpochs(appId, plan);
+      const baseId = baseAppIdOf(appId);
       const epochKeys = [
         this.l2AppEpochKey(appId),
+        ...(baseId !== appId ? [this.l2AppEpochKey(baseId)] : []),
         ...plan.tables.map((table) => this.l2TableEpochKey(appId, table)),
         ...plan.customTags.map((tag) => this.l2TagEpochKey(appId, tag)),
       ];
@@ -737,8 +808,8 @@ export class PublicPageCache {
       if (now >= parsed.staleUntil) return { snapshot };
       if (!this.snapshotValid(appId, localBefore)) return { snapshot };
 
-      /* Verify authoritative Valkey L2 invalidation epochs so restarted pods never resurrect stale HTML. */
-      if ((epochByKey.get(this.l2AppEpochKey(appId)) ?? '') !== (parsed.l2AppEpoch ?? '')) return { snapshot };
+      /* Verify authoritative L2 invalidation epochs so restarted pods never resurrect stale HTML. */
+      if (snapshot.appEpoch !== (parsed.l2AppEpoch ?? '')) return { snapshot };
 
       const parsedTables = Object.keys(parsed.tableEpochs ?? {});
       const parsedTags = Object.keys(parsed.tagEpochs ?? {});
@@ -809,7 +880,8 @@ export function publicPageCacheFor(registry: Registry): PublicPageCache {
 function cacheForInvalidation(registry: Registry): PublicPageCache | undefined {
   const existing = caches.get(registry);
   if (existing) return existing;
-  return registry.cache()?.kind === 'valkey' ? publicPageCacheFor(registry) : undefined;
+  const store = registry.cache();
+  return store && store.kind !== 'memory' ? publicPageCacheFor(registry) : undefined;
 }
 
 /** Notify the registry's public HTML cache that tables of an App were mutated. */
@@ -972,6 +1044,7 @@ export function createWebhookPurgeHook(options: WebhookPurgeOptions): PublicCach
       const timestamp = String(Math.floor(Date.now() / 1000));
       const body = JSON.stringify({
         appId: event.appId,
+        ...(event.tenantId ? { tenantId: event.tenantId } : {}),
         reason: event.reason,
         tags: batch,
         ...(event.tables ? { tables: event.tables } : {}),

@@ -3,6 +3,7 @@ import { shell } from '../shellMode.js';
 import { safeFieldErrors, type FieldError } from '../fieldErrors.js';
 import { say } from '../copy/forms/components/useRecordInsert.js';
 import { addHostListener, removeHostListener } from '../shellHost.js';
+import { useShown } from '@mistriwork/ui/shown.js';
 
 export interface InsertResult {
   key: Record<string, unknown>;
@@ -44,15 +45,24 @@ export function useRecordInsert(
   const [problem, setProblem] = useState('');
   const [fieldErrors, setFieldErrors] = useState<InsertFieldError[]>([]);
   const locked = useRef(false);
-  const alive = useRef(true);
+  /* Hidden by its host, the form keeps what it hears and says it when shown; what it tells its page waits till then. */
+  const shown = useShown();
+  /* The wait for an answer, and when it ends: stopped with the page, and taken up again if the page comes back. */
+  const wait = useRef<{ until: number; over: () => void } | null>(null);
   const timeout = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const watch = () => {
+    clearTimeout(timeout.current);
+    if (wait.current) timeout.current = setTimeout(() => wait.current?.over(), Math.max(0, wait.current.until - Date.now()));
+  };
   useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-      clearTimeout(timeout.current);
-    };
+    watch();
+    return () => clearTimeout(timeout.current);
   }, []);
+  const pending = (is: boolean) => {
+    const away = shown();
+    if (away) void away.then(() => onPendingChange?.(is));
+    else onPendingChange?.(is);
+  };
   useEffect(() => {
     if (phase !== 'pending' && phase !== 'uncertain') return;
     const warn = (event: BeforeUnloadEvent) => {
@@ -64,20 +74,22 @@ export function useRecordInsert(
   }, [phase]);
 
   const submit = async (values: Record<string, unknown>, extra?: InsertExtra) => {
-    if (locked.current || !alive.current) return;
+    if (locked.current) return;
     locked.current = true;
     setProblem('');
     setFieldErrors([]);
     setPhase('pending');
-    onPendingChange?.(true);
+    pending(true);
     const tracked = shell().mutations.start('insert');
-    timeout.current = setTimeout(() => {
+    const over = () => {
+      wait.current = null;
       shell().mutations.unknown(tracked);
-      if (!alive.current) return;
       setPhase('uncertain');
       setProblem(say('theRequestMayStill', { problem: UNCONFIRMED }));
-      onPendingChange?.(false);
-    }, 30_000);
+      pending(false);
+    };
+    wait.current = { until: Date.now() + 30_000, over };
+    watch();
 
     let result: InsertResponse;
     try {
@@ -94,15 +106,15 @@ export function useRecordInsert(
           (outcome === undefined && [400, 401, 403, 404, 409, 422, 501].includes(status ?? 0)));
       if (refused) shell().mutations.settle(tracked);
       else shell().mutations.unknown(tracked);
-      if (!alive.current) return;
       locked.current = !refused;
       setPhase(refused ? 'idle' : 'uncertain');
       const detail = error instanceof Error ? error.message : String(error);
       setProblem(refused ? detail : `${UNCONFIRMED} ${detail}`);
       return;
     } finally {
+      wait.current = null;
       clearTimeout(timeout.current);
-      if (alive.current) onPendingChange?.(false);
+      pending(false);
     }
     if (result && typeof result === 'object' && 'errors' in result) {
       const message =
@@ -113,7 +125,6 @@ export function useRecordInsert(
       const mapped = rejected ? safeFieldErrors(result.errors) : [];
       if (rejected) shell().mutations.settle(tracked);
       else shell().mutations.unknown(tracked);
-      if (!alive.current) return;
       locked.current = !rejected;
       setPhase(rejected ? 'idle' : 'uncertain');
       // Keep the server's safe envelope available to the form. The form may
@@ -124,7 +135,6 @@ export function useRecordInsert(
     }
     if (result && typeof result === 'object' && 'outcome' in result && result.outcome !== undefined && result.outcome !== 'applied') {
       shell().mutations.unknown(tracked);
-      if (!alive.current) return;
       setPhase('uncertain');
       setProblem(UNCONFIRMED);
       return;
@@ -138,20 +148,23 @@ export function useRecordInsert(
       Array.isArray(result.key)
     ) {
       shell().mutations.unknown(tracked);
-      if (!alive.current) return;
       setPhase('uncertain');
       setProblem(say('theServerDidNotReturn', { problem: UNCONFIRMED }));
       return;
     }
     shell().mutations.settle(tracked);
-    if (!alive.current) return;
     setPhase('succeeded');
     setProblem('');
-    try {
-      onAdded(result);
-    } catch {
-      setProblem(say('theRowWasAdded'));
-    }
+    const hand = () => {
+      try {
+        onAdded(result);
+      } catch {
+        setProblem(say('theRowWasAdded'));
+      }
+    };
+    const away = shown();
+    if (away) void away.then(hand);
+    else hand();
   };
   return {
     submit,

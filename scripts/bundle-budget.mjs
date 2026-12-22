@@ -147,11 +147,13 @@ const EMBED = join(ROOT, 'packages/mistri/dist/embed/react');
    Raised `public.script.raw` and `site.script.raw` for 1.22.2: added the 11th built-in `storefront` theme preset
    (with 14 light/dark palettes in `builtInThemesExtended.ts`, zero `parts`) and `ui.shell.layout: 'storefront'`.
    Measured: public script 870.1 KB raw (over 868.2 KB) / 240.3 KB br (held), site script 893.9 KB raw (over 893.6 KB)
-   / 249.3 KB br (held); set raw targets ~3% above (918,000 and 943,000). All brotli, style, app, and embed budgets held. */
+   Raised `public.script.br` and `site.script.br` by ~2% for 1.23.2 (247,000 → 252,000 and 256,000 → 261,000) to match
+   the ~2.7% raw headroom after `CommandBox`/`CommandPalette` UiKit slots (1.23.1) and `SplitRecordRoom` inbox reply wiring
+   left `site.script.br` at 250.1 KB vs 250.0 KB (0.0% room). */
 export const BUDGET = {
   mistri: {
-    public: { script: { raw: 918_000, br: 247_000 }, style: { raw: 441_000, br: 57_000 } },
-    site: { script: { raw: 943_000, br: 256_000 }, style: { raw: 446_000, br: 58_100 } },
+    public: { script: { raw: 918_000, br: 252_000 }, style: { raw: 441_000, br: 57_000 } },
+    site: { script: { raw: 943_000, br: 261_000 }, style: { raw: 446_000, br: 58_100 } },
     app: { script: { raw: 1_701_000, br: 468_000 }, style: { raw: 448_000, br: 58_900 } },
   },
 };

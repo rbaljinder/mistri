@@ -8,10 +8,12 @@
  * synthesis cards. Lazy-loaded from `SplitRecordRoom.tsx` so ordinary Apps pay
  * zero first-paint bytes.
  */
-import { useCallback, useId, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { AppWorkstationContextTab, AppWorkstationOptions } from '@mistriwork/engine/shared/listPresentations.js';
+import { shellRoot } from '@mistriwork/kit/client/shellHost.js';
 import { AiBadge } from '@mistriwork/ui/AiBadge.js';
 import { Button } from '@mistriwork/ui/Button.js';
+import { AreaChart } from '@mistriwork/ui/charts.js';
 import { Icon } from '@mistriwork/ui/Icon.js';
 import { assistantDoorOpen, openAssistantDoor, subscribeAssistantDoor } from './assistantDoor.js';
 import { PaneLayout, type PaneRecordTab } from './PaneLayout.js';
@@ -104,27 +106,29 @@ function monogramOf(title: string, fallback?: string): string {
   return `${words[0]![0] ?? ''}${words[1]![0] ?? ''}`.toUpperCase();
 }
 
-function formatHeroMetric(raw: unknown, fieldName?: string, compact = false): string {
+function formatHeroMetric(raw: unknown, fieldName?: string, compact = false, currency = 'USD'): string {
   if (raw === null || raw === undefined || raw === '') return '';
   if (typeof raw === 'number' && Number.isFinite(raw)) {
+    const locale = shellRoot()?.getAttribute('lang') || (typeof navigator !== 'undefined' && navigator.language) || undefined;
     const looksMoney = fieldName ? /price|amount|value|cost|revenue|arr|cap|balance/i.test(fieldName) : false;
+    const code = /^[A-Z]{3}$/i.test(currency) ? currency.toUpperCase() : 'USD';
     if (compact && Math.abs(raw) >= 1_000_000) {
-      return new Intl.NumberFormat('en-US', {
+      return new Intl.NumberFormat(locale, {
         style: looksMoney ? 'currency' : 'decimal',
-        currency: 'USD',
+        ...(looksMoney ? { currency: code } : {}),
         notation: 'compact',
         maximumFractionDigits: 1,
       }).format(raw);
     }
     if (looksMoney) {
-      return new Intl.NumberFormat('en-US', {
+      return new Intl.NumberFormat(locale, {
         style: 'currency',
-        currency: 'USD',
+        currency: code,
         minimumFractionDigits: Math.abs(raw) >= 1000 ? 0 : 2,
         maximumFractionDigits: 2,
       }).format(raw);
     }
-    return new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(raw);
+    return new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(raw);
   }
   return String(raw);
 }
@@ -147,73 +151,30 @@ function statusToneOf(raw: unknown): 'positive' | 'negative' | 'warn' | 'neutral
   return 'neutral';
 }
 
-/** Convert ordered XY points into a smooth Catmull-Rom cubic Bezier SVG path. */
-function smoothSplinePath(pts: readonly { x: number; y: number }[]): string {
-  if (pts.length === 0) return '';
-  if (pts.length === 1) return `M${pts[0]!.x.toFixed(1)},${pts[0]!.y.toFixed(1)}`;
-  const d: string[] = [`M${pts[0]!.x.toFixed(1)},${pts[0]!.y.toFixed(1)}`];
-  for (let i = 0; i < pts.length - 1; i++) {
-    const p0 = pts[Math.max(0, i - 1)]!;
-    const p1 = pts[i]!;
-    const p2 = pts[i + 1]!;
-    const p3 = pts[Math.min(pts.length - 1, i + 2)]!;
-    const cp1x = p1.x + (p2.x - p0.x) / 6;
-    const cp1y = p1.y + (p2.y - p0.y) / 6;
-    const cp2x = p2.x - (p3.x - p1.x) / 6;
-    const cp2y = p2.y - (p3.y - p1.y) / 6;
-    d.push(`C${cp1x.toFixed(1)},${cp1y.toFixed(1)} ${cp2x.toFixed(1)},${cp2y.toFixed(1)} ${p2.x.toFixed(1)},${p2.y.toFixed(1)}`);
-  }
-  return d.join(' ');
-}
-
 type RangeKey = '1w' | '1m' | '3m' | '1y';
 
 function TrendAreaChart({ series, fieldName }: { series: readonly number[]; fieldName?: string }) {
-  const gradId = useId();
   const [range, setRange] = useState<RangeKey>('1y');
-  const [hoverIndex, setHoverIndex] = useState<number | null>(null);
+  const [selectedValue, setSelectedValue] = useState<number | null>(null);
+  const sliced = useMemo(
+    () =>
+      range === '1w' && series.length >= 4
+        ? series.slice(-3)
+        : range === '1m' && series.length >= 5
+          ? series.slice(-4)
+          : range === '3m' && series.length >= 6
+            ? series.slice(-5)
+            : series,
+    [range, series],
+  );
+  const chartData = useMemo(() => sliced.map((val, idx) => ({ step: String(idx + 1), value: val })), [sliced]);
   if (series.length < 2) return null;
 
-  const sliced =
-    range === '1w' && series.length >= 4
-      ? series.slice(-3)
-      : range === '1m' && series.length >= 5
-        ? series.slice(-4)
-        : range === '3m' && series.length >= 6
-          ? series.slice(-5)
-          : series;
-
-  const min = Math.min(...sliced);
-  const max = Math.max(...sliced);
-  const mid = (min + max) / 2;
-  const span = max - min || 1;
   const first = sliced[0]!;
   const last = sliced[sliced.length - 1]!;
   const netPct = first !== 0 ? ((last - first) / Math.abs(first)) * 100 : 0;
   const tone = last > first ? 'positive' : last < first ? 'negative' : 'neutral';
-
-  const width = 620;
-  const height = 148;
-  const padLeft = 8;
-  const padRight = 64;
-  const padTop = 16;
-  const padBottom = 16;
-  const plotW = width - padLeft - padRight;
-  const plotH = height - padTop - padBottom;
-
-  const coords = sliced.map((val, idx) => {
-    const x = padLeft + (idx / (sliced.length - 1)) * plotW;
-    const y = padTop + plotH - ((val - min) / span) * plotH;
-    return { x, y, val };
-  });
-
-  const linePath = smoothSplinePath(coords);
-  const lastPt = coords[coords.length - 1]!;
-  const firstPt = coords[0]!;
-  const activeIdx = hoverIndex !== null && hoverIndex < coords.length ? hoverIndex : null;
-  const activePt = activeIdx !== null ? coords[activeIdx]! : lastPt;
-  const baseY = height - padBottom + 6;
-  const areaPath = `${linePath} L${lastPt.x.toFixed(1)},${baseY.toFixed(1)} L${firstPt.x.toFixed(1)},${baseY.toFixed(1)} Z`;
+  const strokeColor = tone === 'positive' ? 'var(--status-good)' : tone === 'negative' ? 'var(--status-critical)' : 'var(--accent)';
 
   const ranges: readonly { key: RangeKey; label: string }[] = [
     { key: '1w', label: say('range1w') },
@@ -221,14 +182,6 @@ function TrendAreaChart({ series, fieldName }: { series: readonly number[]; fiel
     { key: '3m', label: say('range3m') },
     { key: '1y', label: say('range1y') },
   ];
-
-  const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    if (!rect.width) return;
-    const svgX = ((e.clientX - rect.left) / rect.width) * width;
-    const ratio = Math.max(0, Math.min(1, (svgX - padLeft) / plotW));
-    setHoverIndex(Math.round(ratio * (coords.length - 1)));
-  };
 
   return (
     <section className="ws-chart-card" data-tone={tone}>
@@ -239,9 +192,9 @@ function TrendAreaChart({ series, fieldName }: { series: readonly number[]; fiel
             {netPct >= 0 ? '↗' : '↘'} {netPct >= 0 ? '+' : ''}
             {netPct.toFixed(1)}%
           </span>
-          {activeIdx !== null && (
+          {selectedValue !== null && (
             <span className="ws-chart-scrub-pill" aria-live="polite">
-              {formatHeroMetric(activePt.val, fieldName, false)}
+              {formatHeroMetric(selectedValue, fieldName, false)}
             </span>
           )}
         </div>
@@ -255,7 +208,7 @@ function TrendAreaChart({ series, fieldName }: { series: readonly number[]; fiel
               className="ws-range-btn"
               onClick={() => {
                 setRange(item.key);
-                setHoverIndex(null);
+                setSelectedValue(null);
               }}
             >
               {item.label}
@@ -263,39 +216,22 @@ function TrendAreaChart({ series, fieldName }: { series: readonly number[]; fiel
           ))}
         </div>
       </div>
-      <svg
+      <AreaChart
         className="ws-chart-svg"
-        viewBox={`0 0 ${width} ${height}`}
-        role="img"
-        aria-label={say('trendHeading')}
-        onPointerMove={handlePointerMove}
-        onPointerLeave={() => setHoverIndex(null)}
-      >
-        <defs>
-          <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="currentColor" stopOpacity="0.20" />
-            <stop offset="85%" stopColor="currentColor" stopOpacity="0.02" />
-            <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
-          </linearGradient>
-        </defs>
-        <line x1={padLeft} y1={padTop} x2={width - padRight} y2={padTop} className="ws-chart-grid" />
-        <line x1={padLeft} y1={height / 2} x2={width - padRight} y2={height / 2} className="ws-chart-grid" />
-        <line x1={padLeft} y1={height - padBottom} x2={width - padRight} y2={height - padBottom} className="ws-chart-grid" />
-        <text x={width - padRight + 8} y={padTop + 4} className="ws-chart-tick">
-          {formatHeroMetric(max, fieldName, true)}
-        </text>
-        <text x={width - padRight + 8} y={height / 2 + 4} className="ws-chart-tick">
-          {formatHeroMetric(mid, fieldName, true)}
-        </text>
-        <text x={width - padRight + 8} y={height - padBottom + 4} className="ws-chart-tick">
-          {formatHeroMetric(min, fieldName, true)}
-        </text>
-        <path d={areaPath} fill={`url(#${gradId})`} />
-        <path d={linePath} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-        {activeIdx !== null && <line x1={activePt.x} y1={padTop} x2={activePt.x} y2={height - padBottom} className="ws-chart-crosshair" />}
-        <circle cx={activePt.x} cy={activePt.y} r="7" fill="currentColor" opacity="0.18" />
-        <circle cx={activePt.x} cy={activePt.y} r="3.5" fill="currentColor" />
-      </svg>
+        data={chartData}
+        xKey="step"
+        series={[{ key: 'value', label: say('trendHeading'), color: strokeColor }]}
+        height={156}
+        curve="smooth"
+        showGrid
+        showLegend={false}
+        ariaLabel={say('trendHeading')}
+        formatValue={(v) => formatHeroMetric(v, fieldName, true)}
+        onPointClick={(datum) => {
+          const val = Number(datum.value);
+          if (Number.isFinite(val)) setSelectedValue(val);
+        }}
+      />
     </section>
   );
 }
@@ -495,6 +431,7 @@ export function WorkstationLayout({
       className="ws-host"
       shellClassName="ws-shell"
       density="workstation"
+      storageKey="workstation"
       sidebar={list}
       main={mainContent}
       selected={selected}

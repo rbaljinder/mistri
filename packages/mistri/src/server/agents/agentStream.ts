@@ -99,7 +99,10 @@ function getOrCreateBucket(sessionId: string, ownerId?: string): SessionBucket {
     bucket = {
       sessionId,
       ...(ownerId ? { ownerId } : {}),
-      seq: 0,
+      /* From the clock rather than from 0. A session is forgotten when it idles or the server restarts, and a page
+         still open asks for, and takes, only what follows the last event it saw: counting from 1 again, everything
+         new would come before that. */
+      seq: now,
       updatedAt: now,
       closed: false,
       buffer: [],

@@ -46,7 +46,12 @@ import { cacheWindowSeconds } from '../../shared/appPublicCache.js';
 import { personAddress } from './personAddress.js';
 import { matchedRedirect, rewrittenTo } from '../../shared/appRedirects.js';
 let customRouteDispatchMod: Promise<typeof import('./customRouteDispatch.js')> | undefined;
-const loadCustomRouteDispatch = () => (customRouteDispatchMod ??= import('./customRouteDispatch.js'));
+let settledCustomRouteDispatch: typeof import('./customRouteDispatch.js') | undefined;
+const loadCustomRouteDispatch = () =>
+  (customRouteDispatchMod ??= import('./customRouteDispatch.js').then((mod) => {
+    settledCustomRouteDispatch = mod;
+    return mod;
+  }));
 const SHARE_CARD_PATH = '/api/og';
 import { publicPane, publicPaneStream } from '../publicRender.js';
 import { requestOrigin } from '@mistriwork/engine/server/http/requestOrigin.js';
@@ -136,6 +141,7 @@ import { ensureAppLive } from '../live/liveBinding.js';
 import { LIVE_PATH, liveRoute } from '../live/liveRoute.js';
 import { LIVE_PRESENCE_PATH, livePresenceRoute } from '../live/livePresenceRoute.js';
 import { GLOBAL_SEARCH_PATH, globalSearchRoute } from './globalSearchRoute.js';
+import { RECORD_COMMENTS_PATH, recordCommentsRoute } from '../comments/recordCommentsRoute.js';
 import { ASSISTANT_KNOWLEDGE_BASE_PATH, handleKnowledgeRequest } from '../assistant/knowledgeHttp.js';
 import { knowledgeStoreFor } from '../assistant/assistantStores.js';
 import { agentStreamRoute } from './agentStreamRoute.js';
@@ -559,6 +565,8 @@ const ROUTES: readonly Route<RequestContext>[] = [
   (ctx) => ctx.path === LIVE_PRESENCE_PATH && livePresenceRoute(ctx),
   /* Live cross-resource record search (`GET /api/search?q=...`) for Cmd+K palette. */
   (ctx) => ctx.path === GLOBAL_SEARCH_PATH && globalSearchRoute(ctx),
+  /* Record-scoped threaded comments (`GET|POST|PATCH|DELETE /api/record-comments[/:id]`). */
+  (ctx) => (ctx.path === RECORD_COMMENTS_PATH || ctx.path.startsWith(`${RECORD_COMMENTS_PATH}/`)) && recordCommentsRoute(ctx),
   /* Self-serve assistant knowledge base (`GET/POST/DELETE /api/assistant/knowledge`) on plain Apps. */
   (ctx) => {
     if (ctx.path !== ASSISTANT_KNOWLEDGE_BASE_PATH && !ctx.path.startsWith(`${ASSISTANT_KNOWLEDGE_BASE_PATH}/`)) return false;
@@ -669,7 +677,7 @@ const ROUTES: readonly Route<RequestContext>[] = [
     const [, rawId] = activeCtx.path.split('/');
     const host = rawId ? (activeCtx.appHosts ?? []).find((h) => h.app.app.id === decodeSegment(rawId)) : undefined;
     if (host?.app.middleware) {
-      const { runAppMiddleware } = await loadCustomRouteDispatch();
+      const { runAppMiddleware } = settledCustomRouteDispatch ?? (await loadCustomRouteDispatch());
       const outcome = await runAppMiddleware(activeCtx, host);
       if (outcome.kind === 'handled') return true;
       if (outcome.kind === 'rewrite') activeCtx = { ...activeCtx, path: outcome.path };
@@ -682,7 +690,7 @@ const ROUTES: readonly Route<RequestContext>[] = [
     const rewritten = rewrittenAddress(activeCtx);
     if (rewritten) activeCtx = { ...activeCtx, path: rewritten };
     if (activeCtx.appHosts?.some((h) => h.app.routes?.length)) {
-      const { customRouteDispatch } = await loadCustomRouteDispatch();
+      const { customRouteDispatch } = settledCustomRouteDispatch ?? (await loadCustomRouteDispatch());
       if (await customRouteDispatch(activeCtx)) return true;
     }
     if (headlessScreen(activeCtx)) {

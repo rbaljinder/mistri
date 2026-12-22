@@ -4,12 +4,24 @@
  * row-policy grants, full-text search indexes, offline PWA queues, and inbound
  * webhook replays.
  */
+import { spawn } from 'node:child_process';
 import { resolve } from 'node:path';
 import { frontDoor } from '@mistriwork/engine/server/http/frontDoor.js';
 import { loadApp } from '../app/apps.js';
 import { createDevStudio } from '../http/devStudio.js';
 
-const USAGE = `mistri studio [--app <dir>] [--port <port>] [--target <http://127.0.0.1:PORT>]`;
+const USAGE = `mistri studio [--app <dir>] [--port <port>] [--target <http://127.0.0.1:PORT>] [--open]`;
+
+function openInBrowser(url: string): void {
+  try {
+    const cmd = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'cmd' : 'xdg-open';
+    const args = process.platform === 'win32' ? ['/c', 'start', '', url] : [url];
+    const child = spawn(cmd, args, { stdio: 'ignore', detached: true });
+    child.unref();
+  } catch {
+    /* ignore headless environment without browser opener */
+  }
+}
 
 export async function runStudioCommand(
   argv: string[],
@@ -25,6 +37,7 @@ export async function runStudioCommand(
   let port = 4321;
   let targetOrigin: string | undefined;
   let once = false;
+  let openBrowser = false;
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]!;
     if (arg === '--app' && argv[i + 1]) appDir = resolve(argv[++i]!);
@@ -39,6 +52,8 @@ export async function runStudioCommand(
       targetOrigin = argv[++i];
     } else if (arg === '--once') {
       once = true;
+    } else if (arg === '--open') {
+      openBrowser = true;
     }
   }
   let loadedApp: Awaited<ReturnType<typeof loadApp>> | undefined;
@@ -67,7 +82,9 @@ export async function runStudioCommand(
   });
   const addr = server.address();
   const actualPort = typeof addr === 'object' && addr ? addr.port : port;
-  write(`Mistri Studio v2 listening on http://127.0.0.1:${actualPort}/\n`);
+  const studioUrl = `http://127.0.0.1:${actualPort}/`;
+  write(`Mistri Studio v2 listening on ${studioUrl}\n`);
+  if (openBrowser && !once) openInBrowser(studioUrl);
   if (once) {
     await new Promise<void>((r) => server.close(() => r()));
     return 0;

@@ -97,7 +97,12 @@ export function builtTarget(target) {
    types rather than importing them in Node. */
 export const BUNDLER_ONLY = {
   '@mistriwork/kit': (subpath) =>
-    subpath === '.' || subpath === './editor.js' || subpath === './editor.css' || subpath.startsWith('./client/'),
+    subpath === '.' ||
+    subpath === './editor.js' ||
+    subpath === './rich-text.js' ||
+    subpath === './collab.js' ||
+    subpath === './editor.css' ||
+    subpath.startsWith('./client/'),
   '@mistriwork/ui': (subpath) =>
     subpath === './charts.js' ||
     subpath === './primitives.js' ||

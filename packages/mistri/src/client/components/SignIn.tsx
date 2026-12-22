@@ -15,7 +15,7 @@ import { onDemand } from '@mistriwork/kit/client/components/onDemand.js';
 import { Button } from '@mistriwork/ui/Button.js';
 import { Field } from '@mistriwork/ui/Field.js';
 import { AuthRefusal, post, reload } from './authRequest.js';
-import { applyBrandLogo, brandShape, headBrandingMark } from '../appBrand.js';
+import { applyBrandLogo, brandMarkShape, brandShape, headBrandingMark } from '../appBrand.js';
 import { say } from '../copy/public/components/SignIn.js';
 import { navReplace, navState } from '@mistriwork/kit/client/shellHost.js';
 
@@ -122,15 +122,12 @@ const METHOD_ICONS: Record<'passkey' | 'magic' | 'otp', ReactNode> = {
     </>
   ),
 };
-/** A picture this much wider than tall is a wordmark, and stays over the heading; a squarer one is a mark, and sits beside it. */
-const WORDMARK_RATIO = 1.25;
-
 /** How the mark stands beside the heading: `inline` (a tile, or a squarish picture), `wordmark` (a picture known to be
     wide), or `unknown` (a picture whose shape no one has said yet). */
 type MarkShape = 'inline' | 'wordmark' | 'unknown';
 
 /** A picture's shape from its width over its height. */
-const shapeOf = (aspect: number): MarkShape => (aspect < WORDMARK_RATIO ? 'inline' : 'wordmark');
+const shapeOf = (aspect: number): MarkShape => brandMarkShape(aspect);
 
 /** Where the mark stands, from what is known before anything loads: a tile is square, and a picture is as the server read
     it from the file (`aspect`). `unknown` for a picture whose shape no one said (a row saved before the server read it). */

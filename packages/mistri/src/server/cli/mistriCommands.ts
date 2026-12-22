@@ -123,6 +123,8 @@ export const MISTRI_COMMANDS: Subcommands = {
   mcp: { run: async (argv) => (await import('./mcpCommand.js')).runMcpCommand(argv) },
   /* An App's source brought to the names this mistri reads (upgrade.ts); touches no database. */
   upgrade: { run: async (argv) => (await import('./upgrade.js')).runUpgrade(argv) },
+  /* Pre-rollout upgrade verification gate (upgrade scan, authority.lock, build manifest, migration lint, breaking diff). */
+  'verify-upgrade': { run: async (argv) => (await import('./verifyUpgradeCommand.js')).runVerifyUpgradeCommand(argv) },
   /* Test suite runner (`mistri test` / `mistri test run`) and starter suite scaffolder (`mistri test init`). */
   test: { run: async (argv) => (await import('./testInit.js')).runTestCommand(argv) },
   /* Deterministic AI evaluation runner (`mistri eval run`). */
@@ -132,7 +134,7 @@ export const MISTRI_COMMANDS: Subcommands = {
   /* Schema changes as versioned SQL files, with an App's stores and files. */
   migrate: {
     async run(argv) {
-      if (argv[0] === 'diff' && (argv.includes('--from') || argv.includes('--to'))) {
+      if (argv[0] === 'diff' && (argv.includes('--from') || argv.includes('--from-db') || argv.includes('--to'))) {
         return (await import('./migrateDiffCommand.js')).runMigrateDiffCommand(argv.slice(1));
       }
       if (argv[0] === 'check' && (argv.includes('--against') || argv.includes('--against-dir'))) {

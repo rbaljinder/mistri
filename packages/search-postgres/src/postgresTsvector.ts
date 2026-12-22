@@ -180,11 +180,16 @@ const lexeme = (token: string): string => `'${token}'`;
  * phrase, the whole phrase beside each word, so a phrase hit and a word
  * hit are both asked. Empty when the phrase holds no token.
  */
-const tsqueryOf = (phrase: string): string | undefined => {
+const tsqueryOf = (phrase: string, prefix = false): string | undefined => {
   const tokens = tokensOf(phrase);
   if (!tokens.length) return undefined;
   const parts = tokens.map(lexeme);
   if (tokens.length > 1) parts.unshift(tokens.map(lexeme).join(' <-> '));
+  if (prefix) {
+    for (const token of tokens) {
+      if (token.length >= 2) parts.push(`'${token}':*`);
+    }
+  }
   return parts.join(' | ');
 };
 
@@ -271,6 +276,7 @@ export class PostgresTsvectorIndex implements SearchIndex {
   private readonly fields = new Map<string, string[]>();
   private readonly ensuredVectors = new Map<string, { dims: number; pgvector: boolean }>();
   private pgvectorAvailable: boolean | undefined;
+  private hnswIterativeScanSupported: boolean | undefined;
 
   constructor(
     private readonly connectionString: string,
@@ -375,10 +381,15 @@ export class PostgresTsvectorIndex implements SearchIndex {
     this.fields.clear();
     this.ensuredVectors.clear();
     this.pgvectorAvailable = undefined;
+    this.hnswIterativeScanSupported = undefined;
     if (pool) await pool.end();
   }
 
-  /** The collection exists and holds every field named; a field added later rebuilds the table to hold it. */
+  /**
+   * The collection exists and holds every field named; a field added later evolves
+   * online via `ALTER TABLE ADD COLUMN` + `CREATE INDEX CONCURRENTLY` under a
+   * session advisory lock (zero table copy and zero ACCESS EXCLUSIVE rewrite).
+   */
   async ensureCollection(name: string, fields: readonly string[]): Promise<void> {
     const table = collectionTable(name, this.collectionPrefix);
     const wanted = searchableFields(fields);
@@ -397,44 +408,48 @@ export class PostgresTsvectorIndex implements SearchIndex {
       if (!held) throw new Error(`A search collection "${table}" could not be created.`);
     }
     if (wanted.every((field) => held!.includes(field))) return;
-    const temp = `${table}__next`;
-    /* The whole rebuild on one client: BEGIN, the DDL and COMMIT through the pool would land on different
-       connections. The advisory lock, keyed by the table, makes a second process wait here and then find the
-       table already wide enough, so two processes never rebuild it at once. */
+    /* Serialize only the fast column DDL under a session advisory lock, then release
+       the lock BEFORE running CREATE INDEX CONCURRENTLY (holding an advisory lock while
+       another connection waits on it deadlocks with CREATE INDEX CONCURRENTLY's wait on
+       concurrent virtual transactions). */
     const client = await pool.connect();
     let failed = false;
+    let locked = false;
+    let addedFields: string[] = [];
     try {
-      await client.query('BEGIN');
-      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [table]);
+      await client.query('SELECT pg_advisory_lock(hashtext($1))', [table]);
+      locked = true;
       const current = (await this.catalogFields(client, table)) ?? held;
       const missing = wanted.filter((field) => !current.includes(field));
       const next = [...current, ...missing];
-      if (missing.length) {
-        await client.query(`DROP TABLE IF EXISTS "${temp}"`);
-        await client.query(createTableSql(temp, next, false, this.textConfig));
-        const columns = ['id', ...current, TENANT_FIELD];
-        await client.query(`INSERT INTO "${temp}"(${quoted(columns)}) SELECT ${quoted(columns)} FROM "${table}"`);
-        await client.query(`DROP TABLE "${table}"`);
-        await client.query(`ALTER TABLE "${temp}" RENAME TO "${table}"`);
-        await client.query(keyIndexSql(table));
-        await client.query(tenantIndexSql(table));
-        for (const field of next) {
-          await client.query(`CREATE INDEX IF NOT EXISTS "${indexName(table, field)}" ON "${table}" USING gin ("${vectorColumn(field)}")`);
-        }
+      for (const field of missing) {
+        await client.query(`ALTER TABLE "${table}" ADD COLUMN IF NOT EXISTS "${field}" text`);
+        await client.query(
+          `ALTER TABLE "${table}" ADD COLUMN IF NOT EXISTS "${vectorColumn(field)}" tsvector GENERATED ALWAYS AS (to_tsvector('${this.textConfig}', coalesce("${field}", ''))) STORED`,
+        );
       }
-      await client.query('COMMIT');
+      addedFields = missing;
       this.fields.set(table, next);
     } catch (error) {
       failed = true;
-      try {
-        await client.query('ROLLBACK');
-      } catch {
-        /* The rollback itself failed; the error below is the one that matters. */
-      }
       throw error;
     } finally {
-      // A client that failed mid-transaction is destroyed, not returned to the pool in an unknown state.
+      if (locked && !failed) {
+        await client.query('SELECT pg_advisory_unlock(hashtext($1))', [table]).catch(() => {
+          failed = true;
+        });
+      }
       client.release(failed);
+    }
+    for (const field of addedFields) {
+      try {
+        await pool.query(
+          `CREATE INDEX CONCURRENTLY IF NOT EXISTS "${indexName(table, field)}" ON "${table}" USING gin ("${vectorColumn(field)}")`,
+        );
+      } catch (error) {
+        const code = (error as { code?: string }).code;
+        if (code !== '42P07' && code !== '23505') throw error;
+      }
     }
   }
 
@@ -565,15 +580,22 @@ export class PostgresTsvectorIndex implements SearchIndex {
   }
 
   /** The keys of the best matches for `phrase` across `fields`, best first, at most `limit`; a collection never indexed matches nothing, and neither does a name the index cannot hold. */
-  async search(collection: string, phrase: string, fields: readonly string[], limit: number, scope?: SearchScope): Promise<string[]> {
+  async search(
+    collection: string,
+    phrase: string,
+    fields: readonly string[],
+    limit: number,
+    scope?: SearchScope,
+    options?: { readonly offset?: number; readonly prefix?: boolean },
+  ): Promise<string[]> {
     if (limit <= 0 || !isIdentifier(collection)) return [];
     if (this.hybrid && (this.hybrid.mode === 'hybrid' || this.hybrid.mode === 'vector') && this.hybrid.embedder) {
-      const page = await this.searchHybrid(collection, phrase, fields, limit, scope, this.hybrid);
+      const page = await this.searchHybrid(collection, phrase, fields, limit, scope, { ...this.hybrid, ...options });
       return page.hits.map((hit) => hit.id);
     }
     try {
       const table = collectionTable(collection, this.collectionPrefix);
-      return await this.afresh((fresh) => this.ask(table, phrase, fields, limit, scope, fresh));
+      return await this.afresh((fresh) => this.ask(table, phrase, fields, limit, scope, fresh, options));
     } catch (error) {
       throw new SearchUnavailable(`search "${collection}" could not be asked: ${(error as Error).message}`);
     }
@@ -586,6 +608,7 @@ export class PostgresTsvectorIndex implements SearchIndex {
     limit: number,
     scope: SearchScope | undefined,
     fresh: boolean,
+    options?: { readonly offset?: number; readonly prefix?: boolean },
   ): Promise<string[]> {
     let held = await this.readFields(table, fresh);
     if (!held) return [];
@@ -595,7 +618,7 @@ export class PostgresTsvectorIndex implements SearchIndex {
       held = (await this.readFields(table, true)) ?? held;
     const asked = fields.filter((field) => isIdentifier(field) && held.includes(field));
     if (!asked.length) return [];
-    const query = tsqueryOf(phrase);
+    const query = tsqueryOf(phrase, options?.prefix === true);
     if (!query) return [];
     const params: unknown[] = [query];
     let where = `(${asked.map((field) => `"${table}"."${vectorColumn(field)}" @@ q`).join(' OR ')})`;
@@ -610,9 +633,16 @@ export class PostgresTsvectorIndex implements SearchIndex {
        nothing, so it cannot lift a match. */
     const rank = asked.map((field, at) => `${asked.length - at} * ts_rank("${table}"."${vectorColumn(field)}", q)`).join(' + ');
     params.push(Math.floor(limit));
+    const limitParam = params.length;
+    const offset = Math.max(0, Math.floor(options?.offset ?? 0));
+    let offsetSql = '';
+    if (offset > 0) {
+      params.push(offset);
+      offsetSql = ` OFFSET $${params.length}`;
+    }
     const pool = await this.db();
     const { rows } = await pool.query(
-      `SELECT "${table}"."id" FROM "${table}" CROSS JOIN LATERAL to_tsquery('${this.textConfig}', $1) AS q WHERE ${where} ORDER BY (${rank}) DESC, "${table}"."id" ASC LIMIT $${params.length}`,
+      `SELECT "${table}"."id" FROM "${table}" CROSS JOIN LATERAL to_tsquery('${this.textConfig}', $1) AS q WHERE ${where} ORDER BY (${rank}) DESC, "${table}"."id" ASC LIMIT $${limitParam}${offsetSql}`,
       params,
     );
     return rows.map((row) => String(row.id));
@@ -625,6 +655,7 @@ export class PostgresTsvectorIndex implements SearchIndex {
     fields: readonly string[],
     limit: number,
     scope?: SearchScope,
+    options?: { readonly offset?: number; readonly prefix?: boolean },
   ): Promise<{
     readonly hits: readonly { readonly id: string; readonly score: number; readonly snippet?: string }[];
     readonly total: number;
@@ -639,7 +670,7 @@ export class PostgresTsvectorIndex implements SearchIndex {
           held = (await this.readFields(table, true)) ?? held;
         const asked = fields.filter((field) => isIdentifier(field) && held.includes(field));
         if (!asked.length) return { hits: [], total: 0 };
-        const query = tsqueryOf(phrase);
+        const query = tsqueryOf(phrase, options?.prefix === true);
         if (!query) return { hits: [], total: 0 };
         const params: unknown[] = [query];
         let where = `(${asked.map((field) => `"${table}"."${vectorColumn(field)}" @@ q`).join(' OR ')})`;
@@ -662,13 +693,20 @@ export class PostgresTsvectorIndex implements SearchIndex {
                   ' ',
                 )} ELSE ts_headline('${this.textConfig}', coalesce("${table}"."${asked[0]!}", ''), q, 'StartSel=<mark>, StopSel=</mark>, MaxFragments=1') END`;
         params.push(Math.floor(limit));
+        const limitParam = params.length;
+        const offset = Math.max(0, Math.floor(options?.offset ?? 0));
+        let offsetSql = '';
+        if (offset > 0) {
+          params.push(offset);
+          offsetSql = ` OFFSET $${params.length}`;
+        }
         const pool = await this.db();
         const { rows } = await pool.query(
           `SELECT "${table}"."id", (${rank}) AS score, ` +
             `${headlineExpr} AS snippet, ` +
             `COUNT(*) OVER() AS total ` +
             `FROM "${table}" CROSS JOIN LATERAL to_tsquery('${this.textConfig}', $1) AS q ` +
-            `WHERE ${where} ORDER BY (${rank}) DESC, "${table}"."id" ASC LIMIT $${params.length}`,
+            `WHERE ${where} ORDER BY (${rank}) DESC, "${table}"."id" ASC LIMIT $${limitParam}${offsetSql}`,
           params,
         );
         const total = rows.length ? Number(rows[0]!.total ?? rows.length) : 0;
@@ -693,19 +731,21 @@ export class PostgresTsvectorIndex implements SearchIndex {
     fields: readonly string[],
     limit: number,
     scope?: SearchScope,
-    options?: HybridSearchOptions,
+    options?: HybridSearchOptions & { readonly offset?: number; readonly prefix?: boolean },
   ): Promise<SearchResultPage> {
     if (limit <= 0 || !isIdentifier(collection)) return { hits: [], total: 0 };
     const effective = { ...this.hybrid, ...options };
     const mode = effective.mode ?? 'hybrid';
-    const candidateLimit = Math.max(Math.floor(limit) * 3, 20);
+    const offset = Math.max(0, Math.floor(options?.offset ?? 0));
+    const windowSize = Math.floor(limit) + offset;
+    const candidateLimit = Math.max(windowSize * 3, 20);
     const lexicalPage =
       mode === 'vector'
         ? { hits: [] as readonly SearchHit[], total: 0 }
-        : await this.searchRanked(collection, phrase, fields, candidateLimit, scope);
+        : await this.searchRanked(collection, phrase, fields, candidateLimit, scope, { prefix: options?.prefix });
 
     if (mode === 'lexical') {
-      return { hits: lexicalPage.hits.slice(0, Math.floor(limit)), total: lexicalPage.total };
+      return { hits: lexicalPage.hits.slice(offset, windowSize), total: lexicalPage.total };
     }
 
     let queryVector = effective.queryVector;
@@ -718,17 +758,17 @@ export class PostgresTsvectorIndex implements SearchIndex {
       : [];
 
     if (mode === 'vector') {
-      return { hits: vectorHits.slice(0, Math.floor(limit)), total: vectorHits.length };
+      return { hits: vectorHits.slice(offset, windowSize), total: vectorHits.length };
     }
 
     const fused = fuseReciprocalRank(lexicalPage.hits, vectorHits, {
       lexicalWeight: effective.lexicalWeight,
       vectorWeight: effective.vectorWeight,
       rrfK: effective.rrfK,
-      limit,
+      limit: windowSize,
     });
     const uniqueTotal = new Set([...lexicalPage.hits.map((h) => h.id), ...vectorHits.map((h) => h.id)]).size;
-    return { hits: fused, total: Math.max(uniqueTotal, lexicalPage.total) };
+    return { hits: fused.slice(offset, windowSize), total: Math.max(uniqueTotal, lexicalPage.total) };
   }
 
   private async searchVectors(
@@ -755,10 +795,42 @@ export class PostgresTsvectorIndex implements SearchIndex {
           where += ` AND "tenant" = $${params.length}`;
         }
         params.push(Math.max(1, Math.floor(limit)));
-        const { rows } = await pool.query(
-          `SELECT "id", (1 - ("vec" <=> $1::vector)) AS score FROM "${vecTable}" WHERE ${where} ORDER BY "vec" <=> $1::vector ASC, "id" ASC LIMIT $${params.length}`,
-          params,
-        );
+        const sql = `SELECT "id", (1 - ("vec" <=> $1::vector)) AS score FROM "${vecTable}" WHERE ${where} ORDER BY "vec" <=> $1::vector ASC, "id" ASC LIMIT $${params.length}`;
+
+        // Filtered pgvector HNSW scans can suffer post-filter recall starvation; enable
+        // `hnsw.iterative_scan = 'relaxed_order'` (pgvector >= 0.8.0) inside a transaction
+        // with graceful savepoint fallback on older pgvector versions.
+        let rows: Array<Record<string, unknown>>;
+        if (tenant !== undefined && this.hnswIterativeScanSupported !== false) {
+          const client = await pool.connect();
+          let failed = false;
+          try {
+            await client.query('BEGIN');
+            try {
+              await client.query('SAVEPOINT mistri_hnsw_scan');
+              await client.query("SET LOCAL hnsw.iterative_scan = 'relaxed_order'");
+              await client.query('RELEASE SAVEPOINT mistri_hnsw_scan');
+              this.hnswIterativeScanSupported = true;
+            } catch (err) {
+              await client.query('ROLLBACK TO SAVEPOINT mistri_hnsw_scan').catch(() => {});
+              if ((err as { code?: string }).code === '42704') {
+                this.hnswIterativeScanSupported = false;
+              }
+            }
+            const res = await client.query(sql, params);
+            rows = res.rows;
+            await client.query('COMMIT');
+          } catch (error) {
+            failed = true;
+            await client.query('ROLLBACK').catch(() => {});
+            throw error;
+          } finally {
+            client.release(failed);
+          }
+        } else {
+          const res = await pool.query(sql, params);
+          rows = res.rows;
+        }
         return rows
           .map((row) => ({ id: String(row.id), score: Number(Number(row.score ?? 0).toFixed(8)) }))
           .filter((hit) => hit.score > minSimilarity);

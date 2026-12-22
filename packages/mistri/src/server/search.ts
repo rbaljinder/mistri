@@ -12,9 +12,11 @@ export {
   type SearchHit,
   type SearchIndex,
   type SearchProvider,
+  type SearchQueryOptions,
   type SearchResultPage,
   type SearchScope,
 } from './app/searchProvider.js';
+export { SearchIndexOutbox, type SearchIndexOutboxOptions, type SearchOutboxEntry } from './app/searchOutbox.js';
 export { MEMORY_SEARCH_CONNECTION, memorySearchProvider } from './app/memorySearch.js';
 export {
   cosineSimilarity,

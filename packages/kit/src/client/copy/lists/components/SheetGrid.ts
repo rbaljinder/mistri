@@ -28,4 +28,5 @@ export const say = defineMessages({
   fxInputLabel: 'Edit {column} value',
   fxReadOnly: 'Read-only cell',
   fxSymbol: 'fx',
+  addRow: 'Row',
 });

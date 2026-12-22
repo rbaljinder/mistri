@@ -173,6 +173,11 @@
       "default": false,
       "description": "Whether the App's open pages follow other people's changes (live sync) and optional live record presence: true, false (the default), or { presence?: boolean }. The operator's --no-live wins. A resource leaves it with live: false."
     },
+    "comments": {
+      "type": "boolean",
+      "default": false,
+      "description": "Whether the App mounts /api/record-comments (off by default unless true or a view drawer includes 'comments'). Provision the record-comments store with `mistri migrate stores up` before serving."
+    },
     "uiKit": {
       "type": "string",
       "pattern": "^\\.{1,2}/.+\\.(tsx?|jsx?)$",
@@ -203,7 +208,7 @@
           "minItems": 1,
           "maxItems": 20,
           "items": { "anyOf": [{ "type": "string", "minLength": 1 }, { "$ref": "theme.schema.json" }] },
-          "description": "The themes a tenant starts from (defineTheme results or built-in names); the first is the default. Absent: the App's own look."
+          "description": "The themes a tenant starts from (defineTheme results, built-in names, or ids from ui.customThemes); the first is the default. Absent: the App's own look."
         }
       }
     },

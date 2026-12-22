@@ -133,6 +133,7 @@ export default defineMessages<typeof en>('es', {
 | `mistri.form.checkBox` | Check this box to continue. | |
 | `mistri.form.notAccepted` | This answer was not accepted. Check it and try again. | |
 | `mistri.form.remove` | Remove | |
+| `mistri.form.filesGoing` | A file is still being sent. Submit again once it is here. | |
 | `mistri.form.undo` | Undo | |
 | `mistri.form.typeInstead` | Type instead | |
 | `mistri.form.drawInstead` | Draw instead | |

@@ -41,6 +41,11 @@ test('every step of the space and text scales and every semantic size the base s
 test('a borrowed or misspelt name is steered to the real token', () => {
   assert.equal(nearestToken('--negative'), '--status-critical');
   assert.equal(nearestToken('--ink-mutd'), '--ink-muted');
+  assert.equal(nearestToken('--font-mono'), '--mono');
+  assert.equal(nearestToken('--font-sans'), '--sans');
+  assert.equal(nearestToken('--font-heading'), '--heading-font');
+  assert.equal(nearestToken('--bg-surface'), '--surface');
+  assert.equal(nearestToken('--radius-full'), '--pill-radius');
   assert.equal(nearestToken('--zzzzzzzzzz'), undefined);
   /* A word Object.prototype holds is not a borrowed name: no function's source as a token. */
   for (const word of ['--constructor', '--toString', '--valueOf', '--hasOwnProperty']) {

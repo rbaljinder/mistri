@@ -52,11 +52,30 @@ class MemorySearchIndex implements SearchIndex {
     if (!scope || docs?.get(id)?.[scope.field] === scope.value) docs?.delete(id);
   }
 
-  async search(collection: string, phrase: string, fields: readonly string[], limit: number, scope?: SearchScope): Promise<string[]> {
+  async search(
+    collection: string,
+    phrase: string,
+    fields: readonly string[],
+    limit: number,
+    scope?: SearchScope,
+    options?: { readonly offset?: number; readonly prefix?: boolean },
+  ): Promise<string[]> {
+    const page = await this.searchRanked(collection, phrase, fields, limit, scope, options);
+    return page.hits.map((entry) => entry.id);
+  }
+
+  async searchRanked(
+    collection: string,
+    phrase: string,
+    fields: readonly string[],
+    limit: number,
+    scope?: SearchScope,
+    options?: { readonly offset?: number; readonly prefix?: boolean },
+  ): Promise<{ readonly hits: readonly { readonly id: string; readonly score: number }[]; readonly total: number }> {
     const target = this.collections.get(collection);
-    if (!target) return [];
+    if (!target || limit <= 0) return { hits: [], total: 0 };
     const needle = phrase.trim().toLowerCase();
-    if (!needle) return [];
+    if (!needle) return { hits: [], total: 0 };
     const words = needle.split(/\s+/);
     const scored: Array<{ id: string; score: number }> = [];
     for (const document of target.docs.values()) {
@@ -73,7 +92,9 @@ class MemorySearchIndex implements SearchIndex {
       if (score > 0) scored.push({ id: document.id, score });
     }
     scored.sort((a, b) => b.score - a.score || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    return scored.slice(0, limit).map((entry) => entry.id);
+    const start = Math.max(0, Math.floor(options?.offset ?? 0));
+    const end = start + Math.max(0, Math.floor(limit));
+    return { hits: scored.slice(start, end), total: scored.length };
   }
 
   async pruneOrphans(collection: string, keepKeys: ReadonlySet<string>, scope?: SearchScope): Promise<number> {

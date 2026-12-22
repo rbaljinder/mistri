@@ -103,7 +103,9 @@ export function useListOrder({
   };
   const connection = state.activeConnection ?? null;
   /* A move is drawn before it is saved: its rows carry their new numbers, and stand in that order. */
-  const optimistic = useOptimisticMoves(rows, nameOf, () => client.invalidateQueries({ queryKey: ['run', connection] }));
+  const optimistic = useOptimisticMoves(rows, nameOf, () =>
+    client.invalidateQueries({ queryKey: ['run', connection] }, { throwOnError: true }),
+  );
   const drawnRows = useMemo(() => {
     if (!order || optimistic.rows === rows) return rows;
     const place = (row: Record<string, unknown>) => positionOf(row[order.column]) ?? Number.POSITIVE_INFINITY;
@@ -186,7 +188,8 @@ export function useListOrder({
     optimistic.enqueue(async () => {
       try {
         const saved = await savePlaces(writes, (each, value) => write(each, value, isCurrent), isCurrent);
-        if (saved.stale) return optimistic.undo(token);
+        // Left or hidden part-way: what was written is written, and the read that settles the move says how far it got.
+        if (saved.stale) return saved.applied ? optimistic.saved(token) : optimistic.undo(token);
         if (!saved.applied || saved.failed) {
           // A renumbered run part-written goes back to what the server says, read again when the queue is done.
           optimistic.undo(token);

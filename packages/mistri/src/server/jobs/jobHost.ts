@@ -89,7 +89,12 @@ import type { HttpAppPolicy } from '../policy/appPolicyHttp.js';
 import { createFlowTail, type FlowChangeReader } from '../workflows/flowTail.js';
 import { flowRunsAccess, provideFlowRuns } from '../workflows/flowRuns.js';
 import { onSharedInvalidation } from '../cache/sharedCache.js';
-import { advisoryLockKeyForNamespace, createPostgresAdvisoryLeaderElector, type PostgresAdvisoryLeaderElector } from './leaderElection.js';
+import {
+  advisoryLockKeyForNamespace,
+  createPostgresAdvisoryLeaderElector,
+  createPostgresLeaseLeaderElector,
+  type PostgresAdvisoryLeaderElector,
+} from './leaderElection.js';
 
 interface JobHostOptions {
   readonly module: CapturedJobModule;
@@ -734,6 +739,28 @@ export async function openJobHost(options: JobHostOptions): Promise<JobHost> {
     }
     return true;
   }
+  /* A job with no run yet, as a server waiting to lead first saw it: the moment, or 'ran' once the leader has run it.
+     Its first slot is the next one after that moment, so a leader lost around the slot leaves it to be caught up. */
+  const unrun = new Map<string, number | 'ran'>();
+  /** What a server that is not leading keeps of the schedule. */
+  async function watchFirstSlots(): Promise<void> {
+    const at = now();
+    for (const job of timed) {
+      const seen = unrun.get(job.id);
+      if (seen === 'ran') continue;
+      // Asked again only as a slot has passed: until then the leader has nothing to run. A zone's slot is not known here.
+      if (seen !== undefined && !job.every!.tenantZone && job.every!.column === undefined && at < (nextSlot(job.every!, seen) ?? Infinity))
+        continue;
+      const fresh = await freshJob(job);
+      if (fresh === false) unrun.set(job.id, 'ran');
+      else if (fresh && seen === undefined) unrun.set(job.id, at);
+    }
+  }
+  /** The moment a job with no run is counted from: when this server first saw it so, or now. */
+  const unrunSince = (job: TimedJob, at: number): number => {
+    const seen = unrun.get(job.id);
+    return typeof seen === 'number' ? Math.min(seen, at) : at;
+  };
   /** Whether the store holds no run of the job: undefined when it cannot say now. */
   async function freshJob(job: TimedJob): Promise<boolean | undefined> {
     try {
@@ -779,8 +806,8 @@ export async function openJobHost(options: JobHostOptions): Promise<JobHost> {
     for (const [group, { every, ids }] of groups) {
       const key = `${job.id}@${group}`;
       let next = slotDue.get(key);
-      if (next === undefined && (fresh || !first)) slotDue.set(key, (next = nextSlot(every, at)));
-      else if (next === undefined || at >= next) {
+      if (next === undefined && (fresh || !first)) slotDue.set(key, (next = nextSlot(every, fresh ? unrunSince(job, at) : at)));
+      if (next === undefined || at >= next) {
         const slot = latestSlot(every, at);
         if (slot !== undefined && (next === undefined || slot >= next)) {
           try {
@@ -798,18 +825,31 @@ export async function openJobHost(options: JobHostOptions): Promise<JobHost> {
     else slotDue.set(job.id, soonest);
     return enqueued;
   }
-  const leaderElector: PostgresAdvisoryLeaderElector | undefined =
-    module.leaderElection === 'postgres-advisory' && pg
-      ? createPostgresAdvisoryLeaderElector({
-          url:
-            wakeListenUrl((target as { postgres: string }).postgres, pg.pooler, options.listen) ??
-            (target as { postgres: string }).postgres,
-          lockKey: advisoryLockKeyForNamespace(deployment.appId, deployment.store.namespace),
-        })
-      : undefined;
+  const leaderElector: PostgresAdvisoryLeaderElector | undefined = (() => {
+    if (module.leaderElection !== 'postgres-advisory' || !pg) return undefined;
+    const lockKey = advisoryLockKeyForNamespace(deployment.appId, deployment.store.namespace);
+    const directUrl = wakeListenUrl((target as { postgres: string }).postgres, pg.pooler, options.listen);
+    if (directUrl) {
+      return createPostgresAdvisoryLeaderElector({
+        url: directUrl,
+        lockKey,
+        now,
+      });
+    }
+    return createPostgresLeaseLeaderElector({
+      queryable: {
+        query: (sql, params) => pg.withWriteClient((client) => client.query(sql, params ? [...params] : undefined)),
+      },
+      lockKey,
+      now,
+    });
+  })();
   let workflowsSwept = Number.NEGATIVE_INFINITY;
   async function enqueueSlots(): Promise<boolean> {
-    if (leaderElector && !(await leaderElector.ensureLeader())) return false;
+    if (leaderElector && !(await leaderElector.ensureLeader())) {
+      await watchFirstSlots();
+      return false;
+    }
     let enqueued = (await sweepTimers()).length > 0;
     if (enqueued) pending = true;
     // A sweep at once that found nothing new still has its second to come: the next cycle follows without a wait.
@@ -840,7 +880,7 @@ export async function openJobHost(options: JobHostOptions): Promise<JobHost> {
         enqueued = (await enqueueZoneSlots(job, at)) || enqueued;
         continue;
       }
-      const next = slotDue.get(job.id);
+      let next = slotDue.get(job.id);
       if (next !== undefined && at < next) continue;
       /* A store that holds no run of the job has missed nothing (OP9): its first slot is the next one, so a first
          start never runs a job by surprise. One that holds a run catches up the latest slot it missed. */
@@ -848,8 +888,8 @@ export async function openJobHost(options: JobHostOptions): Promise<JobHost> {
         const fresh = await freshJob(job);
         if (fresh === undefined) continue; // Unavailable now: the next cycle asks again.
         if (fresh) {
-          slotDue.set(job.id, nextSlot(job.every!, at));
-          continue;
+          slotDue.set(job.id, (next = nextSlot(job.every!, unrunSince(job, at))));
+          if (next === undefined || at < next) continue;
         }
       }
       const slot = latestSlot(job.every!, at);
@@ -876,8 +916,12 @@ export async function openJobHost(options: JobHostOptions): Promise<JobHost> {
     }
     return enqueued;
   }
+  /* The schedule is the leader's: a server waiting to lead has nothing of its own falling due, and a slot or a sweep it
+     cannot run would read as due now for as long as it waits, one cycle straight after another. */
+  const scheduling = (): boolean => !leaderElector || leaderElector.isLeader();
   /** How long until the next slot of a job at times, so an idle wait never sleeps past it. */
   const untilSlot = (): number => {
+    if (!scheduling()) return Number.POSITIVE_INFINITY;
     const next = Math.min(...[...slotDue.values()].filter((value): value is number => value !== undefined));
     return Number.isFinite(next) ? Math.max(0, next - Date.now()) : Number.POSITIVE_INFINITY;
   };
@@ -892,7 +936,8 @@ export async function openJobHost(options: JobHostOptions): Promise<JobHost> {
   let waited: number | undefined;
   let due = 0;
   /** How long until a machine timer's next sweep, so a quiet wait never sleeps past it. */
-  const untilSweep = (): number => (timers.length && !manual ? Math.max(0, swept + SWEEP_MS - now()) : Number.POSITIVE_INFINITY);
+  const untilSweep = (): number =>
+    timers.length && !manual && scheduling() ? Math.max(0, swept + SWEEP_MS - now()) : Number.POSITIVE_INFINITY;
   /** The wait after a cycle: none after work; for the next thing due while every write is heard; else a poll. */
   const idleWait = (worked: boolean): number => {
     if (worked) {

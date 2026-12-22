@@ -24,6 +24,7 @@ import { primaryKey, type DatabaseSchema } from '@mistriwork/engine/shared/schem
 import type { RowScope, RowScopeFilter } from '@mistriwork/engine/shared/rowScope.js';
 import { rollupReads } from '@mistriwork/engine/shared/rollups.js';
 import { isRowPolicyApp, resolveAppAccess, withRollups, type AppDef } from '../../shared/app.js';
+import { liveSince } from '../../shared/liveAge.js';
 import { sessionRoles } from '../../shared/appViewRoles.js';
 import type { RequestContext } from '@mistriwork/engine/server/http/context.js';
 import { HttpError, policyResponses, send } from '@mistriwork/engine/server/http/reply.js';
@@ -174,6 +175,7 @@ export async function liveRoute(ctx: RequestContext): Promise<boolean> {
     return true;
   }
   const cursor = ctx.url.searchParams.get('after') ?? undefined;
+  const since = liveSince(ctx.url.searchParams, Date.now());
   const policyContext = ctx.policyContext as AppPolicyContext | undefined;
   const policy = ctx.policy as HttpAppPolicy | undefined;
   const identity = { id: ctx.identity.id, role: ctx.identity.role ?? '' };
@@ -250,6 +252,7 @@ export async function liveRoute(ctx: RequestContext): Promise<boolean> {
       off: liveOffResources(app),
       ...(presence ? { presence } : {}),
       ...(cursor === undefined ? {} : { cursor }),
+      ...(since === undefined ? {} : { since }),
       authority: pick(first),
       resolve: async () => pick(await resolve()),
     }).catch((error: unknown) =>

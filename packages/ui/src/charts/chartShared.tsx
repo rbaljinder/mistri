@@ -10,6 +10,8 @@ export interface ChartSeries {
   key: string;
   label: string;
   color?: string;
+  /** Which vertical axis plots this series (`'left'` by default; `'right'` adds a secondary right-hand Y-axis in `ComposedChart` and `LineChart`). */
+  axis?: 'left' | 'right';
 }
 
 export const CHART_PALETTE = [
@@ -159,7 +161,7 @@ export function CartesianReadout({
   row?: Record<string, string | number>;
   title: string;
   series: readonly (ChartSeries & { color: string })[];
-  sayReading: (reading: ChartReading) => string;
+  sayReading: (reading: ChartReading, series?: ChartSeries) => string;
   totalLabel?: string;
   formatValue: (n: number) => string;
   focused: boolean;
@@ -170,7 +172,7 @@ export function CartesianReadout({
   const entries = row
     ? series.map((s) => {
         const reading = readChartValue(row[s.key]);
-        return { ...s, reading, text: sayReading(reading) };
+        return { ...s, reading, text: sayReading(reading, s) };
       })
     : [];
   // A partial or rounded sum would be misleading when a reading is absent or requires exact formatting.

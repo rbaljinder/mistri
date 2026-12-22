@@ -22,6 +22,15 @@ export function subscribeAppPresentation(listener: () => void): () => void {
     presentationListeners.delete(listener);
   };
 }
+/* When what the page shows began to be read: with the page itself, whose own answers the server wrote into it. A shell
+   drawn later in a host's page says when that was. Two clocks: one may be set back, the other stops while a machine sleeps. */
+let readsBegan = { at: Date.now() - performance.now(), after: 0 };
+export function beginPageReads(): void {
+  readsBegan = { at: Date.now(), after: performance.now() };
+}
+export const pageReadsAge = (): number =>
+  Math.max(0, Math.round(Math.max(Date.now() - readsBegan.at, performance.now() - readsBegan.after)));
+
 let generation = 0;
 let pending = false;
 

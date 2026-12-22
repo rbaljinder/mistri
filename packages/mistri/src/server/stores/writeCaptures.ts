@@ -3,7 +3,9 @@
  * (../writeCapture.ts): a bound table's record history and the notices a
  * write sends, each appended on the write's own writer by the store of that
  * dialect, and live sync's one change row per transaction around them both
- * (live/liveChange.ts), so it sees each write as it finally landed.
+ * (live/liveChange.ts), so it sees each write as it finally landed. Around
+ * them all, an insert that may be sent twice claims its receipt first
+ * (receipts/insertReceipt.ts): a repeat is told to nobody.
  *
  * Installed when this module loads, and the bindings are made through it:
  * whatever binds a table to a history or to notices has imported this file,
@@ -19,6 +21,9 @@ import { queuePostgresChannelNotice, queueSqliteChannelNotice } from '../../adap
 import { captureLiveChanges, capturesLiveChanges, type LiveChangeCapture, type LiveChangeSink } from '../../adapters/live/liveChange.js';
 import { appendPostgresLiveChange } from '../../adapters/live/postgresLiveChange.js';
 import { appendSqliteLiveChange } from '../../adapters/live/sqliteLiveChange.js';
+import { captureInsertReceipt, wantsInsertReceipt, type InsertReceiptSink } from '../../adapters/receipts/insertReceipt.js';
+import { postgresInsertReceipts } from '../../adapters/receipts/postgresInsertReceipt.js';
+import { sqliteInsertReceipts } from '../../adapters/receipts/sqliteInsertReceipt.js';
 
 export { bindRecordHistory } from '../../adapters/history/recordHistory.js';
 export { bindNotices } from '../../adapters/inbox/inbox.js';
@@ -89,7 +94,31 @@ function composed(history: HistoryCapture | undefined, live: LiveChangeCapture |
   };
 }
 
+const receiptSinkOf = ({ writer }: CaptureSource): InsertReceiptSink =>
+  writer.dialect === 'postgres' ? postgresInsertReceipts(writer.client) : sqliteInsertReceipts(writer.db);
+
+type Captured = ReturnType<typeof composed>;
+
+function once(claimed: ReturnType<typeof captureInsertReceipt>, captured: Captured): Captured {
+  if (!claimed) return captured;
+  if (!captured)
+    return {
+      insert: claimed,
+      update: (request, write) => write(request),
+      remove: (request, write) => write(request),
+      tell: async () => {},
+      triggered: async () => {},
+      finish: async () => {},
+      committed: () => {},
+    };
+  return { ...captured, insert: (request, write) => claimed(request, (inner) => captured.insert(inner, write)) };
+}
+
 installWriteCapture({
-  captures: (adapter, table) => capturesWrites(adapter, table) || capturesLiveChanges(adapter, table),
-  begin: (adapter, source) => composed(captureRecordHistory(adapter, sinkOf(source)), captureLiveChanges(adapter, liveSinkOf(source))),
+  captures: (adapter, table) => capturesWrites(adapter, table) || capturesLiveChanges(adapter, table) || wantsInsertReceipt(),
+  begin: (adapter, source) =>
+    once(
+      captureInsertReceipt(receiptSinkOf(source)),
+      composed(captureRecordHistory(adapter, sinkOf(source)), captureLiveChanges(adapter, liveSinkOf(source))),
+    ),
 });

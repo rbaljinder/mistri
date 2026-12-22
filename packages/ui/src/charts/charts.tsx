@@ -211,6 +211,15 @@ export function Sparkline(props: SparklineProps) {
 /* 2. AreaChart & LineChart                                                   */
 /* -------------------------------------------------------------------------- */
 
+/** Reference threshold or target line overlaid on a cartesian chart. */
+export interface ChartReferenceLine {
+  readonly value: number;
+  readonly label?: string;
+  readonly axis?: 'x' | 'y';
+  readonly color?: string;
+  readonly dashed?: boolean;
+}
+
 /** Base props shared across cartesian SVG charts (`AreaChart`, `LineChart`, `BarChart`, `StackedBarChart`). */
 export interface CartesianChartBaseProps {
   data: ReadonlyArray<Record<string, string | number>>;
@@ -226,7 +235,17 @@ export interface CartesianChartBaseProps {
   /** Said in the tooltip and the screen-reader table where a row has no reading for a series. Defaults to "No data". */
   missingLabel?: string;
   formatValue?: (v: number) => string;
+  /** Optional formatter for the secondary right-hand Y-axis (used when at least one series sets `axis: 'right'`). */
+  formatRightValue?: (v: number) => string;
+  /** Optional unit suffix for default right-hand Y-axis labels (e.g. `'ms'`, `'%'`) when `formatRightValue` is omitted. */
+  rightUnit?: string;
   formatX?: (v: string | number) => string;
+  /** Optional target or threshold reference lines drawn across the plot area. */
+  referenceLines?: ReadonlyArray<ChartReferenceLine>;
+  /** Invoked when a user clicks a data point or column on the chart. */
+  onPointClick?: (datum: Record<string, string | number>, index: number, seriesKey?: string) => void;
+  /** Invoked when a user drags a horizontal brush range across the plot area. */
+  onRangeSelect?: (startIndex: number, endIndex: number, rows: ReadonlyArray<Record<string, string | number>>) => void;
   className?: string;
   ref?: Ref<HTMLDivElement>;
 }
@@ -269,11 +288,27 @@ function CartesianLineOrArea({
   totalLabel = 'Total',
   missingLabel = 'No data',
   formatValue: explicitFormatValue,
+  formatRightValue: explicitFormatRightValue,
+  rightUnit,
   formatX = String,
+  referenceLines,
+  onPointClick,
+  onRangeSelect,
   className,
   ref: externalRef,
 }: AreaChartProps & { mode: 'area' | 'line' }) {
   const formatValue = useMemo(() => explicitFormatValue ?? ((v: number) => formatChartNumber(v, locale)), [explicitFormatValue, locale]);
+  const formatRightValue = useMemo(
+    () =>
+      explicitFormatRightValue ??
+      (rightUnit
+        ? (v: number) => {
+            const num = formatChartNumber(v, locale);
+            return rightUnit === '%' ? `${num}%` : `${num} ${rightUnit}`;
+          }
+        : formatValue),
+    [explicitFormatRightValue, rightUnit, locale, formatValue],
+  );
   const uid = safeSvgId(useId());
   const { ref, width } = useContainerWidth(560);
   const setHostRef = useCallback(
@@ -285,6 +320,7 @@ function CartesianLineOrArea({
     [externalRef, ref],
   );
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const [brushRange, setBrushRange] = useState<{ start: number; end: number } | null>(null);
   const [hiddenKeys, setHiddenKeys] = useState<Set<string>>(() => new Set());
 
   const toggleKey = (key: string) => {
@@ -300,6 +336,16 @@ function CartesianLineOrArea({
     () => series.map((s, idx) => ({ ...s, color: chartColorAt(idx, s.color) })).filter((s) => !hiddenKeys.has(s.key)),
     [series, hiddenKeys],
   );
+  const allowRightAxis = !(mode === 'area' && stacked);
+  const leftSeries = useMemo(
+    () => (allowRightAxis ? visibleSeries.filter((s) => (s.axis ?? 'left') === 'left') : visibleSeries),
+    [allowRightAxis, visibleSeries],
+  );
+  const rightSeries = useMemo(
+    () => (allowRightAxis ? visibleSeries.filter((s) => s.axis === 'right') : []),
+    [allowRightAxis, visibleSeries],
+  );
+  const hasRightAxis = rightSeries.length > 0;
 
   /* The value scale is worked out before the plot's box: the left gutter is as wide as the scale's own labels
      (chartShared.tsx), and the box is what is left. */
@@ -308,7 +354,8 @@ function CartesianLineOrArea({
 
     /* Stacked, the figures are each row's sums above and below the zero line; otherwise every reading. An absent
        reading is in neither. */
-    const readings = data.map((row) => visibleSeries.map((s) => readChartValue(row[s.key]).value));
+    const target = leftSeries.length > 0 ? leftSeries : visibleSeries;
+    const readings = data.map((row) => target.map((s) => readChartValue(row[s.key]).value));
     const figures =
       mode === 'area' && stacked
         ? stackExtent(readings)
@@ -317,16 +364,34 @@ function CartesianLineOrArea({
             0,
             0,
           );
-    const scale = valueScale(figures, { intervals: 4 });
+    const refVals = (referenceLines ?? []).filter((r) => (r.axis ?? 'y') === 'y' && Number.isFinite(r.value)).map((r) => r.value);
+    const scale = valueScale(figures, { intervals: 4, also: refVals });
     return { yTicks: scale.levels, yMin: scale.min, yMax: scale.max, ySpan: scale.span };
-  }, [data, visibleSeries, mode, stacked]);
+  }, [data, leftSeries, visibleSeries, mode, stacked, referenceLines]);
+
+  const rightYScale = useMemo(() => {
+    if (data.length === 0 || !hasRightAxis) return null;
+    const vals: number[] = [];
+    for (const row of data) {
+      for (const s of rightSeries) {
+        const v = readChartValue(row[s.key]).value;
+        if (v !== null) vals.push(v);
+      }
+    }
+    const scale = valueScale(extentOf(vals, 0, 0), { intervals: 4 });
+    return { yTicks: scale.levels, yMin: scale.min, yMax: scale.max, ySpan: scale.span };
+  }, [data, hasRightAxis, rightSeries]);
 
   const valueGutter = useMemo(
     () => pageValueGutter(yScale?.yTicks ?? [0, 5, 10], formatValue, width, locale),
     [yScale, formatValue, width, locale],
   );
+  const rightValueGutter = useMemo(
+    () => (rightYScale ? pageValueGutter(rightYScale.yTicks, formatRightValue, width, locale) : null),
+    [rightYScale, formatRightValue, width, locale],
+  );
   const padLeft = valueGutter.pad;
-  const padRight = 16;
+  const padRight = rightValueGutter ? rightValueGutter.pad : 16;
   const padTop = 14;
   const padBottom = 28;
   const plotW = Math.max(40, width - padLeft - padRight);
@@ -350,12 +415,17 @@ function CartesianLineOrArea({
     const xPositions = data.map((_, i) => pointAlong(i, data.length, padLeft, plotW));
 
     const yAt = (v: number) => padTop + plotH - ((v - yMin) / ySpan) * plotH;
+    const yRightAt = (v: number) => (rightYScale ? padTop + plotH - ((v - rightYScale.yMin) / rightYScale.ySpan) * plotH : yAt(v));
     const zeroY = yAt(0);
+    const rightZeroY = rightYScale ? yRightAt(0) : zeroY;
     const hasZeroTick = yTicks.some((t) => Math.abs(t) < 1e-9);
     const posRunning = Array.from({ length: data.length }, () => 0);
     const negRunning = Array.from({ length: data.length }, () => 0);
 
     const paths: SeriesPath[] = visibleSeries.map((s) => {
+      const useRight = allowRightAxis && s.axis === 'right' && rightYScale !== null;
+      const yOf = useRight ? yRightAt : yAt;
+      const baseZeroY = useRight ? rightZeroY : zeroY;
       /* A row with no reading for this series is a hole in it: the stroke stops at the point before and starts
          again at the point after. Plotted as 0 it drew a dive to the baseline that no one measured. In a stack the
          hole adds nothing to the running total, so the series above keep their own heights. */
@@ -374,8 +444,8 @@ function CartesianLineOrArea({
           base = running[idx]!;
           running[idx] = base + val;
         }
-        topPoints.push({ x: xPositions[idx]!, y: yAt(base + val) });
-        basePoints.push({ x: xPositions[idx]!, y: yAt(base) });
+        topPoints.push({ x: xPositions[idx]!, y: yOf(base + val) });
+        basePoints.push({ x: xPositions[idx]!, y: yOf(base) });
       });
 
       const lines: string[] = [];
@@ -402,7 +472,7 @@ function CartesianLineOrArea({
             } else {
               const first = runTop[0]!;
               const last = runTop[runTop.length - 1]!;
-              areas.push(areaUnder(line, first.x, last.x, zeroY));
+              areas.push(areaUnder(line, first.x, last.x, baseZeroY));
             }
           }
         }
@@ -413,16 +483,47 @@ function CartesianLineOrArea({
     });
 
     return { yMin, yMax, ySpan, yTicks, zeroY, hasZeroTick, paths, xPositions };
-  }, [data, visibleSeries, yScale, mode, stacked, padLeft, plotW, plotH, curve]);
+  }, [data, visibleSeries, yScale, rightYScale, allowRightAxis, mode, stacked, padLeft, plotW, plotH, curve]);
+
+  const indexForClientX = (svg: SVGSVGElement, clientX: number): number => {
+    if (data.length <= 1) return 0;
+    const rect = viewportBox(svg);
+    return nearestPoint(clientX / viewportScale() - rect.left, data.length, padLeft, plotW);
+  };
 
   const handlePointerMove = (e: ReactMouseEvent<SVGSVGElement>) => {
     if (data.length === 0) return;
-    if (data.length === 1) {
-      setHoverIdx(0);
-      return;
+    const idx = indexForClientX(e.currentTarget, e.clientX);
+    setHoverIdx(idx);
+    if (brushRange) {
+      setBrushRange((prev) => (prev ? { ...prev, end: idx } : null));
     }
-    const rect = viewportBox(e.currentTarget);
-    setHoverIdx(nearestPoint(e.clientX / viewportScale() - rect.left, data.length, padLeft, plotW));
+  };
+
+  const handlePointerDown = (e: ReactMouseEvent<SVGSVGElement>) => {
+    if (data.length === 0) return;
+    const idx = indexForClientX(e.currentTarget, e.clientX);
+    setHoverIdx(idx);
+    if (onRangeSelect) {
+      setBrushRange({ start: idx, end: idx });
+    }
+  };
+
+  const handlePointerUp = (e: ReactMouseEvent<SVGSVGElement>) => {
+    if (data.length === 0) return;
+    const idx = indexForClientX(e.currentTarget, e.clientX);
+    if (brushRange) {
+      const lo = Math.min(brushRange.start, idx);
+      const hi = Math.max(brushRange.start, idx);
+      setBrushRange(null);
+      if (hi > lo && onRangeSelect) {
+        onRangeSelect(lo, hi, data.slice(lo, hi + 1));
+        return;
+      }
+    }
+    if (onPointClick && data[idx]) {
+      onPointClick(data[idx]!, idx, visibleSeries[0]?.key);
+    }
   };
 
   const formattedXLabels = useMemo(() => data.map((row) => formatX(row[xKey] ?? '')), [data, formatX, xKey]);
@@ -432,15 +533,25 @@ function CartesianLineOrArea({
   );
 
   const { focused, stepProps } = useChartStepping(data.length, setHoverIdx);
-  const sayReading = (reading: ChartReading) =>
-    reading.value === null
-      ? missingLabel
-      : reading.exact !== undefined
-        ? formatExactNumeric(reading.exact, locale)
-        : formatValue(reading.value);
+  const sayReading = (reading: ChartReading, s?: ChartSeries) => {
+    const useRight = allowRightAxis && s?.axis === 'right' && hasRightAxis;
+    if (reading.value === null) return missingLabel;
+    if (useRight && (explicitFormatRightValue || rightUnit)) return formatRightValue(reading.value);
+    if (reading.exact !== undefined) return formatExactNumeric(reading.exact, locale);
+    return useRight ? formatRightValue(reading.value) : formatValue(reading.value);
+  };
 
   const hoverX = hoverIdx !== null ? geometry.xPositions[hoverIdx] : undefined;
   const hoverRow = hoverIdx !== null ? data[hoverIdx] : undefined;
+  const brushBounds = useMemo(() => {
+    if (!brushRange) return null;
+    const lo = Math.min(brushRange.start, brushRange.end);
+    const hi = Math.max(brushRange.start, brushRange.end);
+    const x1 = geometry.xPositions[lo];
+    const x2 = geometry.xPositions[hi];
+    if (x1 === undefined || x2 === undefined || x2 <= x1) return null;
+    return { x: x1, width: x2 - x1 };
+  }, [brushRange, geometry.xPositions]);
   return (
     <div ref={setHostRef} className={cx('nx-chart', className)}>
       {showLegend && series.length > 1 && (
@@ -455,9 +566,14 @@ function CartesianLineOrArea({
           role="img"
           aria-label={ariaLabel ?? series.map((s) => s.label).join(', ')}
           className="nx-chart-svg nx-focusable"
+          style={onPointClick || onRangeSelect ? { cursor: onRangeSelect ? 'crosshair' : 'pointer' } : undefined}
           onMouseMove={handlePointerMove}
-          onPointerDown={handlePointerMove}
-          onMouseLeave={() => setHoverIdx(null)}
+          onPointerDown={handlePointerDown}
+          onPointerUp={handlePointerUp}
+          onMouseLeave={() => {
+            setHoverIdx(null);
+            setBrushRange(null);
+          }}
           {...stepProps}
         >
           {mode === 'area' && (
@@ -486,9 +602,73 @@ function CartesianLineOrArea({
                     strokeDasharray={Math.abs(tick) < 1e-9 ? undefined : '3 3'}
                   />
                 )}
-                <text x={padLeft - 8} y={y + 3.5} textAnchor="end" className="nx-chart-axis-text">
-                  {valueGutter.say(tick)}
-                </text>
+                {leftSeries.length > 0 || !hasRightAxis ? (
+                  <text x={padLeft - 8} y={y + 3.5} textAnchor="end" className="nx-chart-axis-text" data-axis="left">
+                    {valueGutter.say(tick)}
+                  </text>
+                ) : null}
+              </g>
+            );
+          })}
+          {rightYScale && rightValueGutter
+            ? rightYScale.yTicks.map((tick) => {
+                const y = padTop + plotH - ((tick - rightYScale.yMin) / rightYScale.ySpan) * plotH;
+                return (
+                  <text
+                    key={`r-${tick}`}
+                    x={padLeft + plotW + 8}
+                    y={y + 3.5}
+                    textAnchor="start"
+                    className="nx-chart-axis-text"
+                    data-axis="right"
+                  >
+                    {rightValueGutter.say(tick)}
+                  </text>
+                );
+              })
+            : null}
+
+          {/* Reference Lines */}
+          {referenceLines?.map((line, i) => {
+            if ((line.axis ?? 'y') === 'x') {
+              const xPos = geometry.xPositions[Math.round(line.value)];
+              if (xPos === undefined) return null;
+              return (
+                <g key={`ref-x-${i}`} data-reference-line="true">
+                  <line
+                    x1={xPos}
+                    y1={padTop}
+                    x2={xPos}
+                    y2={padTop + plotH}
+                    stroke={line.color ?? 'var(--status-warning)'}
+                    strokeWidth={1.25}
+                    strokeDasharray={line.dashed === false ? undefined : '4 3'}
+                  />
+                  {line.label && (
+                    <text x={xPos + 4} y={padTop + 10} textAnchor="start" className="nx-chart-axis-text">
+                      {line.label}
+                    </text>
+                  )}
+                </g>
+              );
+            }
+            const y = padTop + plotH - ((line.value - geometry.yMin) / geometry.ySpan) * plotH;
+            return (
+              <g key={`ref-y-${i}`} data-reference-line="true">
+                <line
+                  x1={padLeft}
+                  y1={y}
+                  x2={padLeft + plotW}
+                  y2={y}
+                  stroke={line.color ?? 'var(--status-warning)'}
+                  strokeWidth={1.25}
+                  strokeDasharray={line.dashed === false ? undefined : '4 3'}
+                />
+                {line.label && (
+                  <text x={padLeft + plotW - 4} y={y - 4} textAnchor="end" className="nx-chart-axis-text">
+                    {line.label}
+                  </text>
+                )}
               </g>
             );
           })}
@@ -496,6 +676,22 @@ function CartesianLineOrArea({
           {/* Explicit Zero Baseline when domain spans negative & positive without a 0 tick */}
           {geometry.yMin < 0 && geometry.yMax > 0 && !geometry.hasZeroTick && (
             <line x1={padLeft} y1={geometry.zeroY} x2={padLeft + plotW} y2={geometry.zeroY} className="nx-chart-gridline" />
+          )}
+
+          {/* Brush Selection Band */}
+          {brushBounds && (
+            <rect
+              data-brush-selection="true"
+              x={brushBounds.x}
+              y={padTop}
+              width={brushBounds.width}
+              height={plotH}
+              fill="var(--accent)"
+              fillOpacity={0.14}
+              stroke="var(--accent)"
+              strokeOpacity={0.45}
+              strokeWidth={1}
+            />
           )}
 
           {/* X-Axis Labels */}
@@ -540,6 +736,14 @@ function CartesianLineOrArea({
                         fill="var(--surface)"
                         stroke={s.color}
                         strokeWidth={1.75}
+                        onClick={
+                          onPointClick && data[pIdx]
+                            ? (ev) => {
+                                ev.stopPropagation();
+                                onPointClick(data[pIdx]!, pIdx, s.key);
+                              }
+                            : undefined
+                        }
                       />
                     ) : null,
                   )
@@ -590,7 +794,7 @@ function CartesianLineOrArea({
       </div>
       <ChartAccessibleTable
         headers={[xKey, ...visibleSeries.map((s) => s.label)]}
-        rows={data.map((row) => [formatX(row[xKey] ?? ''), ...visibleSeries.map((s) => sayReading(readChartValue(row[s.key])))])}
+        rows={data.map((row) => [formatX(row[xKey] ?? ''), ...visibleSeries.map((s) => sayReading(readChartValue(row[s.key]), s))])}
       />
     </div>
   );

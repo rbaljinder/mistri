@@ -505,6 +505,31 @@ describe('Wave 5b: pwaRoute, pwaRegisterScript & pwaOfflineScript', () => {
 });
 
 describe('Wave 5b: createOfflineMutationQueue engine', () => {
+  test('two tabs over one stored queue: neither writes back over what the other did while its own was out', async () => {
+    const opts = { appId: 'crm', scopeKey: 'tenant-1:user-a', storage: createMemoryOfflineStorage() };
+    const here = createOfflineMutationQueue(opts);
+    const there = createOfflineMutationQueue(opts);
+    for (const requestKey of ['first', 'second']) await here.enqueue({ url: '/crm/api/update', requestKey });
+    const sent: string[] = [];
+    const result = await here.flush(async (_url, init) => {
+      const key = init.headers!['idempotency-key']!;
+      sent.push(key);
+      if (key === 'first') await there.enqueue({ url: '/crm/api/update', requestKey: 'third' });
+      return { status: key === 'third' ? 503 : 200 };
+    });
+    assert.deepEqual(sent, ['first', 'second', 'third']);
+    assert.deepEqual(
+      result.remaining.map((item) => [item.requestKey, item.attempts]),
+      [['third', 1]],
+    );
+    // Purged while it was out: refused, it is not brought back as a conflict.
+    await here.flush(async () => {
+      await there.purge();
+      return { status: 409 };
+    });
+    assert.deepEqual([await there.list(), await there.conflicts()], [[], []]);
+  });
+
   test('enqueues offline, persists across instances, replays FIFO with idempotency keys, and removes 2xx items', async () => {
     const storage: OfflineQueueStorage = createMemoryOfflineStorage();
     let clock = 10_000;

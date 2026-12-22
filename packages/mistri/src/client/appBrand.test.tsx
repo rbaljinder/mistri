@@ -211,3 +211,56 @@ test('an App mounted at the root, or under a base, draws its picture where the b
     }
   }
 });
+
+test('compact logo marks size inline beside the App name, while wide wordmarks mark the brand to avoid duplicate text', async () => {
+  const button = document.createElement('button');
+  button.className = 'brand';
+  const host = document.createElement('span');
+  host.className = 'brand-mark';
+  const name = document.createElement('span');
+  name.className = 'brand-name';
+  name.textContent = 'Acme';
+  button.append(host, name);
+  document.body.append(button);
+
+  // Compact icon (28x24 -> aspect ~1.167 < 1.25): inline mark, tight width, no data-wordmark.
+  await act(async () => {
+    applyBrandLogo(host, { href: '/acme/_brand/mark-0123456789ab.svg', aspect: 28 / 24 }, 'Acme');
+  });
+  expect(host).toHaveAttribute('data-mark', 'inline');
+  expect(button).toHaveAttribute('data-mark', 'inline');
+  expect(button).not.toHaveAttribute('data-wordmark');
+  expect(host.querySelector('img')).toHaveAttribute('width', '28');
+
+  // Wide wordmark (96x24 -> aspect 4 >= 1.25): sets data-wordmark on .brand.
+  await act(async () => {
+    applyBrandLogo(host, { href: '/acme/_brand/wordmark-0123456789ab.svg', aspect: 4 }, 'Acme');
+  });
+  expect(host).toHaveAttribute('data-mark', 'wordmark');
+  expect(button).toHaveAttribute('data-mark', 'wordmark');
+  expect(button).toHaveAttribute('data-wordmark', '');
+  expect(host.querySelector('img')).toHaveAttribute('width', '96');
+
+  // Switching to an icon clears data-mark and data-wordmark.
+  await act(async () => {
+    applyBrandLogo(host, 'car', 'Acme');
+  });
+  expect(host).not.toHaveAttribute('data-mark');
+  expect(button).not.toHaveAttribute('data-mark');
+  expect(button).not.toHaveAttribute('data-wordmark');
+
+  // Unknown-aspect image classifies on load using natural dimensions.
+  await act(async () => {
+    applyBrandLogo(host, { href: '/acme/_brand/legacy-0123456789ab.png' }, 'Acme');
+  });
+  expect(host).not.toHaveAttribute('data-mark');
+  const img = host.querySelector<HTMLImageElement>('img.brand-image')!;
+  Object.defineProperty(img, 'complete', { configurable: true, value: true });
+  Object.defineProperty(img, 'naturalWidth', { configurable: true, value: 32 });
+  Object.defineProperty(img, 'naturalHeight', { configurable: true, value: 32 });
+  await act(async () => {
+    img.dispatchEvent(new Event('load'));
+  });
+  expect(host).toHaveAttribute('data-mark', 'inline');
+  expect(button).not.toHaveAttribute('data-wordmark');
+});

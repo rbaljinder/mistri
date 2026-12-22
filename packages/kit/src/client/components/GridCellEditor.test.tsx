@@ -6,9 +6,10 @@
  * at once, and a refusal puts the stored one back and says why.
  */
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { Activity } from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import type { TableMeta } from '../../../../engine/src/shared/schema.js';
 
 const mocks = vi.hoisted(() => ({
@@ -236,5 +237,134 @@ test("a form's true/false control says the column's display words", async () => 
   } finally {
     mocks.choices = null;
     mocks.rules = {};
+  }
+});
+
+test('a save undone before the list was read again is drawn as undone', async () => {
+  mocks.api.mockResolvedValue({ affected: 1, applied: { title: 'Final plan' } });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  /* The list's own read: the first carries the row as it was, and so does the one after the undo. */
+  const open: Array<(rows: unknown) => void> = [];
+  const read = () => new Promise<unknown>((done) => void open.push(done));
+  function List() {
+    const answer = useQuery({ queryKey: ['run', 'desk'], queryFn: read });
+    const current = (answer.data as Array<Record<string, unknown>> | undefined)?.[0];
+    if (!current) return null;
+    return <GridCellEdit table={table} row={current} column={column('title')} recordKey={{ id: 7 }} draw={drawOf(current, 'title')} />;
+  }
+  render(
+    <QueryClientProvider client={client}>
+      <List />
+    </QueryClientProvider>,
+  );
+  await act(async () => open[0]([{ ...row }]));
+  await userEvent.click(await screen.findByRole('button', { name: /Edit Title/ }));
+  await userEvent.clear(screen.getByRole('textbox'));
+  await userEvent.type(screen.getByRole('textbox'), 'Final plan{Enter}');
+  await waitFor(() => expect(open).toHaveLength(2));
+  expect(screen.getByText('Final plan')).toBeTruthy();
+  // Undo: the write is taken back and the list asked again, before the read the save asked for was answered.
+  void client.invalidateQueries({ queryKey: ['run', 'desk'] });
+  await waitFor(() => expect(open).toHaveLength(3));
+  await act(async () => open[2]([{ ...row }]));
+  await waitFor(() => expect(screen.queryByText('Final plan')).toBeNull(), { timeout: 1_000 });
+  expect(screen.getByText('Draft plan')).toBeTruthy();
+});
+
+test('a read that comes while a second save is out, or fails after it, does not take what was saved off the cell', async () => {
+  const replies: Array<(value: unknown) => void> = [];
+  mocks.api.mockImplementation(() => new Promise((done) => void replies.push(done)));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const reads: Array<{ done: (rows: unknown) => void; fail: (error: Error) => void }> = [];
+  function List() {
+    const answer = useQuery({ queryKey: ['run', 'desk'], queryFn: () => new Promise((done, fail) => void reads.push({ done, fail })) });
+    const current = (answer.data as Array<Record<string, unknown>> | undefined)?.[0];
+    if (!current) return null;
+    return <GridCellEdit table={table} row={current} column={column('title')} recordKey={{ id: 7 }} draw={drawOf(current, 'title')} />;
+  }
+  render(
+    <QueryClientProvider client={client}>
+      <List />
+    </QueryClientProvider>,
+  );
+  const type = async (value: string) => {
+    await userEvent.click(await screen.findByRole('button', { name: /Edit Title/ }));
+    await userEvent.clear(screen.getByRole('textbox'));
+    await userEvent.type(screen.getByRole('textbox'), `${value}{Enter}`);
+  };
+  const drawnCell = () => document.querySelector('.drawn')?.textContent;
+  const later = () => act(async () => void (await new Promise((done) => setTimeout(done, 50))));
+  await act(async () => reads[0].done([{ ...row }]));
+  await type('Second plan');
+  await act(async () => replies[0]({ affected: 1, applied: { title: 'Second plan' } }));
+  await waitFor(() => expect(reads).toHaveLength(2));
+  await type('Third plan');
+  // The first save's read lands while the second save is still out.
+  await act(async () => reads[1].done([{ ...row, title: 'Second plan' }]));
+  await later();
+  expect(drawnCell()).toBe('Third plan');
+  await act(async () => replies[1]({ affected: 1, applied: { title: 'Third plan' } }));
+  await waitFor(() => expect(reads).toHaveLength(3));
+  await act(async () => reads[2].fail(new Error('No connection.')));
+  await later();
+  expect(drawnCell()).toBe('Third plan');
+  // The next read that answers is the truth, whatever it says: here, that someone put it back.
+  void client.invalidateQueries({ queryKey: ['run', 'desk'] });
+  await waitFor(() => expect(reads).toHaveLength(4));
+  await act(async () => reads[3].done([{ ...row, title: 'Second plan' }]));
+  await later();
+  expect(drawnCell()).toBe('Second plan');
+});
+
+test('a refusal that arrives while the list is hidden puts the stored value back', async () => {
+  let refuse!: (error: Error) => void;
+  mocks.api.mockImplementation(() => new Promise((_done, fail) => (refuse = fail)));
+  const client = new QueryClient();
+  const page = (mode: 'visible' | 'hidden') => (
+    <QueryClientProvider client={client}>
+      <Activity mode={mode}>
+        <GridCellEdit table={table} row={row} column={column('title')} recordKey={{ id: 7 }} draw={drawOf(row, 'title')} />
+      </Activity>
+    </QueryClientProvider>
+  );
+  const view = render(page('visible'));
+  await userEvent.click(screen.getByRole('button', { name: /Edit Title/ }));
+  await userEvent.clear(screen.getByRole('textbox'));
+  await userEvent.type(screen.getByRole('textbox'), 'Final plan{Enter}');
+  view.rerender(page('hidden'));
+  await act(async () => refuse(Object.assign(new Error('Not yours to change.'), { status: 403 })));
+  view.rerender(page('visible'));
+  expect(screen.queryByText('Final plan')).toBeNull();
+  expect(screen.getByText('Draft plan')).toBeTruthy();
+});
+
+test('a choice is sent once: Tab right after it moves on, Escape right after it takes it back', async () => {
+  mocks.choices = { yes: 'Final', no: 'Draft plan' };
+  mocks.api.mockReturnValue(new Promise(() => {}));
+  /* The frame after the choice is the test's to draw. */
+  const frames: FrameRequestCallback[] = [];
+  const raf = vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((run) => frames.push(run));
+  const paint = () => act(async () => frames.splice(0).forEach((run) => run(0)));
+  try {
+    for (const [key, sent] of [
+      ['Tab', 1],
+      ['Escape', 0],
+    ] as const) {
+      mocks.api.mockClear();
+      mocks.toast.mockClear();
+      updateAttempts.reset();
+      const view = draw();
+      fireEvent.click(screen.getByRole('button', { name: /Edit Title/ }));
+      fireEvent.click(screen.getByRole('button', { name: /^Title/ }));
+      await paint();
+      fireEvent.click(screen.getByRole('option', { name: 'Yes' }));
+      fireEvent.keyDown(screen.getByRole('button', { name: /^Title/ }), { key });
+      for (let at = 0; at < 4; at++) await paint();
+      expect([key, mocks.api.mock.calls.length, mocks.toast.mock.calls]).toEqual([key, sent, []]);
+      view.unmount();
+    }
+  } finally {
+    raf.mockRestore();
+    mocks.choices = null;
   }
 });

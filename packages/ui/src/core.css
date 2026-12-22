@@ -1,0 +1,7 @@
+/* Lightweight @mistriwork/ui core stylesheet: tokens, base controls, interactive behaviors, and reader accessibility
+   preferences without the full composite views/surfaces bundle. Layered under `mistri-ui` so host styles win cleanly. */
+@layer mistri-ui;
+@import './tokens.css' layer(mistri-ui);
+@import './controls.css' layer(mistri-ui);
+@import './behaviors.css' layer(mistri-ui);
+@import './preferences.css' layer(mistri-ui);

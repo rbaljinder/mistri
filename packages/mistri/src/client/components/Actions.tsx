@@ -227,6 +227,9 @@ export function ActionBar({
       return false;
     }
   };
+  /* The same person still in the same App, whether or not these buttons are still drawn: a row may be scrolled out of
+     its list, or the record left, while its action is out, and what it changed is old wherever it is shown next. */
+  const sameSession = () => identity === sessionIdentity() && owner.connection === (state.activeConnection ?? null);
   const client = useQueryClient();
   const revoking = useRevokeLinks(tableId, owner, label, revokesLinks && !menuOnly, () => isCurrent(owner));
   const tell = useContext(ActionOutcomes);
@@ -244,8 +247,12 @@ export function ActionBar({
       return { action, submitted, outcome, current, done };
     },
     onSuccess: (result) => {
-      if (!result || !result.current()) return;
+      if (!result) return;
       const { action, outcome, done } = result;
+      if (!result.current()) {
+        if (outcome.kind === 'applied' && sameSession()) refreshCommanded();
+        return;
+      }
       if (outcome.kind !== 'applied') {
         if (outcome.kind !== 'uncertain') {
           toast(outcome.message, 'error');
@@ -340,7 +347,7 @@ export function ActionBar({
         headless: true,
         current: () => isCurrent(surface),
         refresh: () => {
-          if (isCurrent(surface)) refreshCommanded();
+          if (sameSession()) refreshCommanded();
         },
       },
     );

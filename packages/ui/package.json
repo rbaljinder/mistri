@@ -1,6 +1,6 @@
 {
   "name": "@mistriwork/ui",
-  "version": "1.23.1",
+  "version": "1.26.0",
   "description": "The standalone React primitives both shells are drawn with: Modal, DropMenu, Dropdown, Typeahead, Button, Field, Icon and DateField over UI SDK, Switch, Tabs, Drawer, Popover, Avatar, Pagination, Carousel, Resizable, ScrollArea and Tooltip, the form controls built on them (text, masked, money and sensitive boxes, listboxes, choices, slider, progress and action bar), the landing hero's blocks (badge, photo tiles, icon rows), their tokens and stylesheet, and the zoom-aware ruler their popups are placed by.",
   "homepage": "https://mistriwork.dev",
   "bugs": {
@@ -168,6 +168,10 @@
       "mistri-built": "./dist/preferences.css",
       "default": "./src/preferences.css"
     },
+    "./core.css": {
+      "mistri-built": "./dist/core.css",
+      "default": "./src/core.css"
+    },
     "./style.css": {
       "mistri-built": "./dist/style.css",
       "default": "./src/style.css"
@@ -195,6 +199,10 @@
     "./charts/core.js": {
       "mistri-built": "./dist/charts/core.js",
       "default": "./src/charts/core.ts"
+    },
+    "./shown.js": {
+      "mistri-built": "./dist/shown.js",
+      "default": "./src/shown.ts"
     },
     "./NavigationGroup.js": {
       "mistri-built": "./dist/NavigationGroup.js",

@@ -43,6 +43,8 @@ import * as engine from '@mistriwork/engine';
 import * as engineHost from '@mistriwork/engine/host';
 import * as kit from '@mistriwork/kit';
 import * as kitEditor from '@mistriwork/kit/editor.js';
+import * as kitRichText from '@mistriwork/kit/rich-text.js';
+import * as kitCollab from '@mistriwork/kit/collab.js';
 import * as kitVite from '@mistriwork/kit/vite';
 import * as ui from '@mistriwork/ui';
 import * as cloudflare from '@mistriwork/cloudflare';
@@ -57,6 +59,7 @@ import * as acpClient from '@mistriwork/acp/client';
 import * as agentUi from '@mistriwork/agent-ui';
 import * as agentUiActivity from '@mistriwork/agent-ui/activity';
 import * as agentUiAgentDag from '@mistriwork/agent-ui/agent-dag';
+import * as agentUiArtifacts from '@mistriwork/agent-ui/artifacts';
 import * as agentUiBudgetMeter from '@mistriwork/agent-ui/budget-meter';
 import * as agentUiComposer from '@mistriwork/agent-ui/composer';
 import * as agentUiContextPicker from '@mistriwork/agent-ui/context-picker';
@@ -118,6 +121,8 @@ export const entries = {
   '@mistriwork/engine/host': some<keyof typeof engineHost>(true),
   '@mistriwork/kit': some<keyof typeof kit>(true),
   '@mistriwork/kit/editor.js': some<keyof typeof kitEditor>(true),
+  '@mistriwork/kit/rich-text.js': some<keyof typeof kitRichText>(true),
+  '@mistriwork/kit/collab.js': some<keyof typeof kitCollab>(true),
   '@mistriwork/kit/vite': some<keyof typeof kitVite>(true),
   '@mistriwork/ui': some<keyof typeof ui>(true),
   '@mistriwork/cloudflare': some<keyof typeof cloudflare>(true),
@@ -132,6 +137,7 @@ export const entries = {
   '@mistriwork/agent-ui': some<keyof typeof agentUi>(true),
   '@mistriwork/agent-ui/activity': some<keyof typeof agentUiActivity>(true),
   '@mistriwork/agent-ui/agent-dag': some<keyof typeof agentUiAgentDag>(true),
+  '@mistriwork/agent-ui/artifacts': some<keyof typeof agentUiArtifacts>(true),
   '@mistriwork/agent-ui/budget-meter': some<keyof typeof agentUiBudgetMeter>(true),
   '@mistriwork/agent-ui/composer': some<keyof typeof agentUiComposer>(true),
   '@mistriwork/agent-ui/context-picker': some<keyof typeof agentUiContextPicker>(true),

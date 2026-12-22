@@ -2428,6 +2428,16 @@ export interface SplitViewPaneProps {
     onCloseDetail?: () => void;
     isCurrent?: () => boolean;
     listWidth?: 'balanced' | 'compact' | string;
+    /** Enable drag-and-keyboard resizable split panes on desktop viewports. */
+    resizable?: boolean;
+    /** Initial list pane size when `resizable` is true (default 38%). */
+    defaultListSize?: ResizableSize;
+    /** Minimum list pane size when `resizable` is true (default 22%). */
+    minListSize?: ResizableSize;
+    /** Maximum list pane size when `resizable` is true (default 60%). */
+    maxListSize?: ResizableSize;
+    /** Optional localStorage key for persisting resized pane proportions. */
+    autoSaveId?: string;
     listLabel?: string;
     listAriaLabel?: string;
     detailLabel?: string;

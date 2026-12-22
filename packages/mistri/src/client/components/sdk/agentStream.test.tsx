@@ -347,6 +347,124 @@ describe('useAgentStreams', () => {
     });
     expect(screen.getByTestId('b-text').textContent).toBe('');
   });
+
+  test('an event read but not yet drawn is kept when another session joins', async () => {
+    const urls: string[] = [];
+    const bodies: ReadableStreamDefaultController<Uint8Array>[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      urls.push(String(input));
+      return new Response(new ReadableStream<Uint8Array>({ start: (body) => void bodies.push(body) }), {
+        headers: { 'content-type': 'text/event-stream' },
+      });
+    });
+    // No frame comes, so what is read waits to be drawn.
+    vi.spyOn(globalThis, 'requestAnimationFrame').mockReturnValue(1);
+    let heard = 0;
+    const Harness = ({ ids }: { ids: string[] }) => (
+      <span data-testid="a">{useAgentStreams(ids, { onEvent: () => void heard++ }).streams.a?.text ?? ''}</span>
+    );
+    const { rerender } = render(<Harness ids={['a']} />);
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    await act(async () =>
+      bodies[0]!.enqueue(
+        new TextEncoder().encode('event: agent\ndata: {"seq":1,"sessionId":"a","timestamp":1,"event":"text","data":{"delta":"Alpha"}}\n\n'),
+      ),
+    );
+    await waitFor(() => expect(heard).toBe(1));
+    rerender(<Harness ids={['a', 'b']} />);
+    await waitFor(() => expect(urls).toHaveLength(2));
+    // The server is told the event was seen, so it will not send it again.
+    expect(urls[1]).toContain('since=a%3A1');
+    expect(screen.getByTestId('a').textContent).toBe('Alpha');
+  });
+});
+
+/* A server that keeps what it published and answers `since`, as the route does (agents/agentStream.ts); each
+   connection is held open until the case ends it. */
+function streamServer() {
+  const kept: Array<{ seq: number; text: string }> = [];
+  const open: ReadableStreamDefaultController<Uint8Array>[] = [];
+  const urls: string[] = [];
+  const say = (chunk: string) => open.at(-1)!.enqueue(new TextEncoder().encode(chunk));
+  const frame = ({ seq, text }: { seq: number; text: string }) =>
+    `event: agent\ndata: ${JSON.stringify({ seq, sessionId: 'a', timestamp: 1, event: 'text', data: { delta: text } })}\n\n`;
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    urls.push(String(input));
+    const since = Number(/since=(?:a%3A)?(\d+)/.exec(String(input))?.[1] ?? 0);
+    const body = new ReadableStream<Uint8Array>({ start: (controller) => void open.push(controller) });
+    for (const each of kept) if (each.seq > since) say(frame(each));
+    return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+  });
+  return {
+    urls,
+    publish: (text: string) =>
+      act(async () => {
+        kept.push({ seq: kept.length + 1, text });
+        say(frame(kept.at(-1)!));
+        await new Promise((done) => setTimeout(done, 30));
+      }),
+    rollOver: async () => {
+      const before = urls.length;
+      say('event: end\ndata: {"reason":"lifetime"}\n\n');
+      open.at(-1)!.close();
+      await waitFor(() => expect(urls.length).toBe(before + 1));
+      await act(() => new Promise<void>((done) => setTimeout(done, 30)));
+    },
+  };
+}
+
+describe.each(['useAgentStream', 'useAgentStreams'])('%s, across its connections', (hook) => {
+  let stream!: { text: string; clear: () => void };
+  const Harness = ({ enabled = true }: { enabled?: boolean }) => {
+    /* eslint-disable react-hooks/rules-of-hooks -- one hook for the life of the case */
+    const now = hook === 'useAgentStream' ? useAgentStream('a', { enabled }) : useAgentStreams(['a'], { enabled }).streams.a!;
+    /* eslint-enable react-hooks/rules-of-hooks */
+    stream = now;
+    return null;
+  };
+
+  test('what was cleared does not come back with the next connection', async () => {
+    const server = streamServer();
+    render(<Harness />);
+    await waitFor(() => expect(server.urls).toHaveLength(1));
+    await server.publish('Old. ');
+    expect(stream.text).toBe('Old. ');
+    act(() => stream.clear());
+    expect(stream.text).toBe('');
+    await server.rollOver();
+    await server.publish('New.');
+    expect(stream.text).toBe('New.');
+  });
+
+  test('paused, it keeps what it has, and goes on from there', async () => {
+    const server = streamServer();
+    const { rerender } = render(<Harness />);
+    await waitFor(() => expect(server.urls).toHaveLength(1));
+    await server.publish('One. ');
+    rerender(<Harness enabled={false} />);
+    expect(stream.text).toBe('One. ');
+    rerender(<Harness />);
+    await waitFor(() => expect(server.urls).toHaveLength(2));
+    expect(server.urls[1]).toMatch(/since=/);
+    await server.publish('Two.');
+    expect(stream.text).toBe('One. Two.');
+  });
+
+  test('an event read before a clear is not drawn after it', async () => {
+    const server = streamServer();
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((draw) => frames.push(draw));
+    vi.spyOn(globalThis, 'cancelAnimationFrame').mockImplementation((id) => void (frames[id - 1] = () => {}));
+    render(<Harness />);
+    await waitFor(() => expect(server.urls).toHaveLength(1));
+    await server.publish('Old. ');
+    act(() => stream.clear());
+    act(() => frames.forEach((draw) => draw(0)));
+    expect(stream.text).toBe('');
+    await server.publish('New.');
+    act(() => frames.forEach((draw) => draw(0)));
+    expect(stream.text).toBe('New.');
+  });
 });
 
 describe('InlineCommandForm', () => {

@@ -34,6 +34,8 @@ const PINNED: Record<string, { file: string; keys: string[] }> = {
       'branding',
       // rc.80: App-wide picked rows (the current site), read as `chosen.<name>` (server/app/appChoices.ts).
       'choose',
+      // Explicit opt-in for `/api/record-comments` (off unless true or a view drawer includes 'comments').
+      'comments',
       'connection',
       // Declarative CTE-backed read-only resources (`defineQuery(...)`, shared/appDerived.ts).
       'derived',

@@ -132,10 +132,10 @@ describe('the editor', () => {
     render(<RichTextEditor id="body" label="Body" value="<p>Hello</p>" onChange={() => {}} />);
     await userEvent.click(await screen.findByRole('button', { name: 'Table' }));
     const items = await screen.findAllByRole('menuitem');
-    expect(items).toHaveLength(6);
+    expect(items).toHaveLength(11);
     for (const item of items) expect(item.className).toContain('page-actions-item');
     // Outside a table only Insert is on offer.
-    expect(items.filter((item) => item.hasAttribute('data-disabled') || item.getAttribute('aria-disabled') === 'true')).toHaveLength(5);
+    expect(items.filter((item) => item.hasAttribute('data-disabled') || item.getAttribute('aria-disabled') === 'true')).toHaveLength(10);
   });
 
   test('an @ lists the people its search offers, each said by its label, and keeps the handle', async () => {

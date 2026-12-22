@@ -357,10 +357,15 @@ export function useAgentStream(sessionId: string | null | undefined, options?: U
   const onEventRef = useRef(options?.onEvent);
   onEventRef.current = options?.onEvent;
   const [state, setState] = useState<InternalState>(EMPTY_STATE);
+  /* The session the state, the cursor and the events not yet drawn are of: a connection taken up again (`enabled`, a
+     page shown again) goes on from them, and only another session starts over. */
+  const heldRef = useRef('');
   const lastSeqRef = useRef(0);
+  const pendingRef = useRef<AgentStreamEvent[]>([]);
 
   const clear = useCallback(() => {
-    lastSeqRef.current = 0;
+    // The cursor stays: the next connection asks for what follows it, never for what was cleared.
+    pendingRef.current = [];
     setState((prev) => ({
       ...EMPTY_STATE,
       connectionStatus: prev.connectionStatus === 'open' || prev.connectionStatus === 'reconnecting' ? prev.connectionStatus : 'idle',
@@ -369,19 +374,28 @@ export function useAgentStream(sessionId: string | null | undefined, options?: U
 
   useEffect(() => {
     const trimmed = sessionId?.trim() ?? '';
-    lastSeqRef.current = 0;
-    if (!trimmed || !enabled) {
+    if (heldRef.current !== trimmed) {
+      heldRef.current = trimmed;
+      lastSeqRef.current = 0;
+      pendingRef.current = [];
       setState(EMPTY_STATE);
+    }
+    if (!trimmed || !enabled) {
+      setState((prev) => ({ ...prev, status: prev.status === 'connecting' ? 'idle' : prev.status, connectionStatus: 'idle' }));
       return;
     }
 
     const controller = new AbortController();
-    setState({ ...EMPTY_STATE, status: 'connecting', connectionStatus: 'connecting', turnStatus: 'idle' });
+    setState((prev) => ({
+      ...prev,
+      status: prev.status === 'idle' || prev.status === 'error' ? 'connecting' : prev.status,
+      connectionStatus: 'connecting',
+      error: null,
+    }));
 
     let active = true;
     let attempt = 0;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
-    let pending: AgentStreamEvent[] = [];
     let cancelFlush: (() => void) | undefined;
 
     const flushPending = () => {
@@ -389,17 +403,15 @@ export function useAgentStream(sessionId: string | null | undefined, options?: U
         cancelFlush();
         cancelFlush = undefined;
       }
-      if (!active || controller.signal.aborted || pending.length === 0) {
-        pending = [];
-        return;
-      }
-      const batch = pending;
-      pending = [];
+      // A connection that has closed leaves the events to the one after it.
+      if (!active || controller.signal.aborted || pendingRef.current.length === 0) return;
+      const batch = pendingRef.current;
+      pendingRef.current = [];
       setState((prev) => reduceEnvelopes(prev, batch, maxEventsRef.current));
     };
 
     const enqueueEnvelope = (envelope: AgentStreamEvent) => {
-      pending.push(envelope);
+      pendingRef.current.push(envelope);
       if (envelope.event === 'done' || envelope.event === 'error') {
         flushPending();
       } else if (!cancelFlush) {
@@ -507,8 +519,9 @@ export function useAgentStream(sessionId: string | null | undefined, options?: U
 
     void connect();
     return () => {
+      // Read and not yet drawn: drawn now, since the next connection asks for what follows it.
+      flushPending();
       active = false;
-      if (cancelFlush) cancelFlush();
       if (retryTimer) clearTimeout(retryTimer);
       controller.abort();
     };
@@ -583,10 +596,12 @@ export function useAgentStreams(
   const [error, setError] = useState<string | null>(null);
   const [bySession, setBySession] = useState<Record<string, InternalState>>({});
   const lastSeqBySessionRef = useRef<Map<string, number>>(new Map());
+  const pendingRef = useRef<Map<string, AgentStreamEvent[]>>(new Map());
 
   const clear = useCallback((targetId?: string) => {
+    // The cursors stay: the next connection asks for what follows them, never for what was cleared.
     if (targetId) {
-      lastSeqBySessionRef.current.delete(targetId);
+      pendingRef.current.delete(targetId);
       setBySession((prev) => {
         if (!Object.hasOwn(prev, targetId)) return prev;
         const cur = prev[targetId]!;
@@ -600,7 +615,7 @@ export function useAgentStreams(
       });
       return;
     }
-    lastSeqBySessionRef.current.clear();
+    pendingRef.current.clear();
     setBySession((prev) => {
       const next: Record<string, InternalState> = {};
       for (const [id, cur] of Object.entries(prev)) {
@@ -644,7 +659,6 @@ export function useAgentStreams(
     let active = true;
     let attempt = 0;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
-    let pendingBySession = new Map<string, AgentStreamEvent[]>();
     let cancelFlush: (() => void) | undefined;
 
     const flushPending = () => {
@@ -652,12 +666,10 @@ export function useAgentStreams(
         cancelFlush();
         cancelFlush = undefined;
       }
-      if (!active || controller.signal.aborted || pendingBySession.size === 0) {
-        pendingBySession.clear();
-        return;
-      }
-      const batches = pendingBySession;
-      pendingBySession = new Map();
+      // A connection that has closed leaves the events to the one after it.
+      if (!active || controller.signal.aborted || pendingRef.current.size === 0) return;
+      const batches = pendingRef.current;
+      pendingRef.current = new Map();
       const limit = maxEventsRef.current;
       setBySession((prev) => {
         const next: Record<string, InternalState> = { ...prev };
@@ -670,9 +682,9 @@ export function useAgentStreams(
     };
 
     const enqueueEnvelope = (targetSession: string, envelope: AgentStreamEvent) => {
-      const list = pendingBySession.get(targetSession);
+      const list = pendingRef.current.get(targetSession);
       if (list) list.push(envelope);
-      else pendingBySession.set(targetSession, [envelope]);
+      else pendingRef.current.set(targetSession, [envelope]);
       if (envelope.event === 'done' || envelope.event === 'error') {
         flushPending();
       } else if (!cancelFlush) {
@@ -811,8 +823,10 @@ export function useAgentStreams(
 
     void connect();
     return () => {
+      /* The next connection asks for what follows the last event read, so one read and not yet drawn is drawn now: the
+         server will not send it again. */
+      flushPending();
       active = false;
-      if (cancelFlush) cancelFlush();
       if (retryTimer) clearTimeout(retryTimer);
       controller.abort();
     };

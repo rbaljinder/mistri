@@ -153,11 +153,15 @@ function formatBreakdownItemValue(
 /** Props for the `BarChart` component. */
 export interface BarChartProps extends CartesianChartBaseProps {
   orientation?: 'vertical' | 'horizontal';
+  /** Invoked when a user clicks a bar or category group. */
+  onBarClick?: (datum: Record<string, string | number>, index: number, seriesKey: string) => void;
 }
 
 /** Props for the `StackedBarChart` component. */
 export interface StackedBarChartProps extends CartesianChartBaseProps {
   orientation?: 'vertical' | 'horizontal';
+  /** Invoked when a user clicks a stacked bar segment or category group. */
+  onBarClick?: (datum: Record<string, string | number>, index: number, seriesKey: string) => void;
 }
 
 function BarVisualization({
@@ -176,6 +180,9 @@ function BarVisualization({
   missingLabel = 'No data',
   formatValue: explicitFormatValue,
   formatX = String,
+  referenceLines,
+  onBarClick,
+  onPointClick,
   className,
   ref: externalRef,
 }: BarChartProps & { stacked: boolean }) {
@@ -219,7 +226,8 @@ function BarVisualization({
           0,
           0,
         );
-    const scale = valueScale(figures, { intervals: 4 });
+    const refVals = (referenceLines ?? []).filter((r) => Number.isFinite(r.value)).map((r) => r.value);
+    const scale = valueScale(figures, { intervals: 4, also: refVals });
     return {
       minBound: scale.min,
       maxBound: scale.max,
@@ -227,7 +235,7 @@ function BarVisualization({
       ticks: scale.levels,
       hasZeroTick: scale.levels.some((t) => Math.abs(t) < 1e-9),
     };
-  }, [data, visibleSeries, stacked]);
+  }, [data, visibleSeries, stacked, referenceLines]);
 
   /* Upright, the value axis is on the left and its gutter is as wide as its labels (chartShared.tsx). */
   const valueGutter = useMemo(() => pageValueGutter(ticks, formatValue, width, locale), [ticks, formatValue, width, locale]);
@@ -339,6 +347,36 @@ function BarVisualization({
               <line x1={padLeft} y1={zeroY} x2={padLeft + plotW} y2={zeroY} className="nx-chart-gridline" />
             ))}
 
+          {/* Reference Lines */}
+          {referenceLines?.map((line, i) => {
+            const color = line.color ?? 'var(--status-warning)';
+            const dash = line.dashed === false ? undefined : '4 3';
+            if (isHorizontal) {
+              const rx = xAt(line.value);
+              return (
+                <g key={`ref-${i}`} data-reference-line="true">
+                  <line x1={rx} y1={padTop} x2={rx} y2={padTop + plotH} stroke={color} strokeWidth={1.25} strokeDasharray={dash} />
+                  {line.label && (
+                    <text x={rx + 4} y={padTop + 10} textAnchor="start" className="nx-chart-axis-text">
+                      {line.label}
+                    </text>
+                  )}
+                </g>
+              );
+            }
+            const ry = yAt(line.value);
+            return (
+              <g key={`ref-${i}`} data-reference-line="true">
+                <line x1={padLeft} y1={ry} x2={padLeft + plotW} y2={ry} stroke={color} strokeWidth={1.25} strokeDasharray={dash} />
+                {line.label && (
+                  <text x={padLeft + plotW - 4} y={ry - 4} textAnchor="end" className="nx-chart-axis-text">
+                    {line.label}
+                  </text>
+                )}
+              </g>
+            );
+          })}
+
           {/* Bands & Bars */}
           {data.map((row, rIdx) => {
             const bandStart = (isHorizontal ? padTop : padLeft) + rIdx * bandSpan;
@@ -346,6 +384,12 @@ function BarVisualization({
             const catLabel = formattedCats[rIdx] ?? '';
             const maxHorizChars = Math.max(4, Math.floor((padLeft - 12) / 6.8));
             const vertLabel = vertLabels.get(rIdx);
+            const emitBarClick = (seriesKey: string) => {
+              onBarClick?.(row, rIdx, seriesKey);
+              onPointClick?.(row, rIdx, seriesKey);
+            };
+            const clickable = Boolean(onBarClick || onPointClick);
+            const barCursor = clickable ? { cursor: 'pointer' as const } : undefined;
 
             return (
               <g key={rIdx} onPointerDown={() => setHoverIdx(rIdx)} onMouseEnter={() => setHoverIdx(rIdx)} className="nx-chart-bar-group">
@@ -400,6 +444,8 @@ function BarVisualization({
                               d={roundedRightRectPath(x, y, w, bandInner, 4)}
                               fill={s.color}
                               opacity={hoverIdx === null || isHovered ? 1 : 0.72}
+                              style={barCursor}
+                              onClick={clickable ? () => emitBarClick(s.key) : undefined}
                             />
                           ) : (
                             <rect
@@ -410,6 +456,8 @@ function BarVisualization({
                               height={bandInner}
                               fill={s.color}
                               opacity={hoverIdx === null || isHovered ? 1 : 0.72}
+                              style={barCursor}
+                              onClick={clickable ? () => emitBarClick(s.key) : undefined}
                             />
                           );
                         }
@@ -423,6 +471,8 @@ function BarVisualization({
                             d={roundedTopRectPath(x, y, bandInner, barH, 4)}
                             fill={s.color}
                             opacity={hoverIdx === null || isHovered ? 1 : 0.72}
+                            style={barCursor}
+                            onClick={clickable ? () => emitBarClick(s.key) : undefined}
                           />
                         ) : (
                           <rect
@@ -433,6 +483,8 @@ function BarVisualization({
                             height={Math.max(0, barH - 0.5)}
                             fill={s.color}
                             opacity={hoverIdx === null || isHovered ? 1 : 0.72}
+                            style={barCursor}
+                            onClick={clickable ? () => emitBarClick(s.key) : undefined}
                           />
                         );
                       }
@@ -449,6 +501,8 @@ function BarVisualization({
                             d={roundedLeftRectPath(x, y, w, bandInner, 4)}
                             fill={s.color}
                             opacity={hoverIdx === null || isHovered ? 1 : 0.72}
+                            style={barCursor}
+                            onClick={clickable ? () => emitBarClick(s.key) : undefined}
                           />
                         ) : (
                           <rect
@@ -459,6 +513,8 @@ function BarVisualization({
                             height={bandInner}
                             fill={s.color}
                             opacity={hoverIdx === null || isHovered ? 1 : 0.72}
+                            style={barCursor}
+                            onClick={clickable ? () => emitBarClick(s.key) : undefined}
                           />
                         );
                       }
@@ -472,6 +528,8 @@ function BarVisualization({
                           d={roundedBottomRectPath(x, y, bandInner, barH, 4)}
                           fill={s.color}
                           opacity={hoverIdx === null || isHovered ? 1 : 0.72}
+                          style={barCursor}
+                          onClick={clickable ? () => emitBarClick(s.key) : undefined}
                         />
                       ) : (
                         <rect
@@ -482,6 +540,8 @@ function BarVisualization({
                           height={Math.max(0, barH - 0.5)}
                           fill={s.color}
                           opacity={hoverIdx === null || isHovered ? 1 : 0.72}
+                          style={barCursor}
+                          onClick={clickable ? () => emitBarClick(s.key) : undefined}
                         />
                       );
                     });
@@ -500,7 +560,16 @@ function BarVisualization({
                     const shape = isHorizontal
                       ? (val > 0 ? roundedRightRectPath : roundedLeftRectPath)(start, offset, length, singleSpan, 4)
                       : (val > 0 ? roundedTopRectPath : roundedBottomRectPath)(offset, start, singleSpan, length, 4);
-                    return <path key={s.key} d={shape} fill={s.color} opacity={hoverIdx === null || isHovered ? 1 : 0.72} />;
+                    return (
+                      <path
+                        key={s.key}
+                        d={shape}
+                        fill={s.color}
+                        opacity={hoverIdx === null || isHovered ? 1 : 0.72}
+                        style={barCursor}
+                        onClick={clickable ? () => emitBarClick(s.key) : undefined}
+                      />
+                    );
                   });
                 })()}
               </g>
@@ -722,6 +791,8 @@ export interface DonutChartProps {
   formatValue?: (v: number) => string;
   activeIndex?: number | null;
   onActiveIndexChange?: (index: number | null) => void;
+  /** Invoked when a user clicks a donut slice or its legend row. */
+  onSliceClick?: (segment: DonutSegment, index: number) => void;
   words?: DonutChartWords;
   className?: string;
   ref?: Ref<HTMLDivElement>;
@@ -745,6 +816,7 @@ export function DonutChart(props: DonutChartProps) {
     formatValue: explicitFormatValue,
     activeIndex: controlledActive,
     onActiveIndexChange,
+    onSliceClick,
     words,
     className,
     ref,
@@ -814,8 +886,8 @@ export function DonutChart(props: DonutChartProps) {
     Number.isFinite(arc.seg.value) && arc.seg.value < 0 ? '—' : `${(arc.frac * 100).toFixed(arc.frac > 0 && arc.frac < 0.01 ? 1 : 0)}%`;
   const sayValue = (arc: (typeof arcs)[number]) => formatValue(Number.isFinite(arc.seg.value) ? arc.seg.value : 0);
 
-  const innerHole = Math.max(28, Math.round(radius * 2 - thickness - 12));
-  const isCompact = size < 148;
+  const innerHole = Math.max(40, Math.round((radius - thickness / 2) * 2 - 8));
+  const isCompact = size < 168;
 
   return (
     <div ref={ref} className={cx('nx-donut-wrap', className)} data-empty={isEmpty ? '' : undefined}>
@@ -855,18 +927,20 @@ export function DonutChart(props: DonutChartProps) {
                   strokeDashoffset={arc.dashOffset}
                   opacity={isDimmed ? 0.42 : 1}
                   className="nx-donut-segment"
+                  style={onSliceClick ? { cursor: 'pointer' } : undefined}
                   onMouseEnter={() => setActive(arc.idx)}
+                  onClick={onSliceClick ? () => onSliceClick(arc.seg, arc.idx) : undefined}
                 />
               );
             })}
           </g>
         </svg>
 
-        <div className="nx-donut-center" style={{ maxWidth: innerHole, overflow: 'hidden' }}>
+        <div className="nx-donut-center" style={{ maxWidth: innerHole, maxHeight: innerHole, overflow: 'hidden' }}>
           <div
             className="nx-donut-value"
             style={{
-              ...(isCompact ? { fontSize: `${Math.max(11, Math.round(size * 0.11))}px` } : {}),
+              ...(isCompact ? { fontSize: `${Math.max(12, Math.round(size * 0.12))}px` } : {}),
               overflow: 'hidden',
               textOverflow: 'ellipsis',
               whiteSpace: 'nowrap',
@@ -875,15 +949,7 @@ export function DonutChart(props: DonutChartProps) {
             {displayValue}
           </div>
           {displayLabel && (
-            <div
-              className="nx-donut-label"
-              style={{
-                ...(isCompact ? { fontSize: `${Math.max(9, Math.round(size * 0.075))}px` } : {}),
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-              }}
-            >
+            <div className="nx-donut-label" style={isCompact ? { fontSize: `${Math.max(10, Math.round(size * 0.072))}px` } : undefined}>
               {displayLabel}
             </div>
           )}
@@ -901,7 +967,9 @@ export function DonutChart(props: DonutChartProps) {
               className="nx-donut-legend-row"
               data-active={activeArc?.idx === arc.idx ? '' : undefined}
               data-dimmed={activeArc !== undefined && activeArc.idx !== arc.idx ? '' : undefined}
+              style={onSliceClick ? { cursor: 'pointer' } : undefined}
               onMouseEnter={() => setActive(arc.idx)}
+              onClick={onSliceClick ? () => onSliceClick(arc.seg, arc.idx) : undefined}
             >
               <span className="nx-chart-swatch" style={{ background: arc.color }} />
               <span className="nx-donut-legend-name">{arc.seg.label}</span>

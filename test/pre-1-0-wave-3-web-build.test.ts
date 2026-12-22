@@ -135,14 +135,12 @@ describe('Pre-1.0 Wave 3 Track 3: Web Platform, Custom Routes, ISR Cache, Build 
       auth: 'public',
       handle: () => ({ ok: true }),
     });
-    assert.throws(
-      () =>
-        validateAppRoutes(
-          [{ pattern: '/hello', file: 'routes/hello.route.ts', segments: [{ kind: 'static', value: 'hello' }], route }],
-          rowApp,
-          'routes',
-        ),
-      /row-policy/i,
+    assert.doesNotThrow(() =>
+      validateAppRoutes(
+        [{ pattern: '/hello', file: 'routes/hello.route.ts', segments: [{ kind: 'static', value: 'hello' }], route }],
+        rowApp,
+        'routes',
+      ),
     );
 
     // Unscoped fallback in resolveSource must fail closed with 503 when policyContext is missing on a row-policy app.

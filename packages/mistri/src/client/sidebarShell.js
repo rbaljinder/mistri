@@ -126,7 +126,7 @@ export function dockBar(on) {
   const content = shellQuery('.layout > .content');
   if (on && content instanceof HTMLElement) {
     if (header.parentElement !== sidebar) sidebar.prepend(header);
-    /* The head: the mark, then New beside it (structure.css lays them out). */
+    /* The head: the mark, then New beside it (roomOverlays.css lays them out). */
     if (newHost && newHost.parentElement !== header) header.append(newHost);
     const bar = paneBar(content);
     /* The menu's toggle is the bar's first key (the kit's palette.js keeps it there once the bar stands). */

@@ -17,7 +17,7 @@
  * this module importing the page's: a section reaching back into the page
  * would join the page's import cycle, which is only allowed to shrink.
  */
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { historyBody } from '@mistriwork/engine/shared/recordReads.js';
 import { DEFAULT_HISTORY_LIMIT } from '@mistriwork/engine/shared/pageModel.js';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
@@ -33,6 +33,7 @@ import { say } from '../copy/record/components/PageHistory.js';
 import { AiBadge, aiWord } from './AiMark.js';
 import { pageBridge } from '../uiBridge.js';
 import type { ServedMachine } from '@mistriwork/engine/shared/servedApp.js';
+import { computeTextDiff, isDiffableTextChange } from './pageHistoryDiff.js';
 
 /* The machine of the record's resource, when it has one: its state's words, and its column leads a change. */
 const machineOf = (tableId: string): ServedMachine | undefined =>
@@ -78,6 +79,8 @@ interface HistoryProps {
   frame: (body: ReactNode, broken?: string) => ReactNode;
   /** What stands in the section while the first read is out. */
   loading: ReactNode;
+  /** Optional one-click restore handler receiving the entry and the pre-change field values to reinstate. */
+  onRestore?: (entry: HistoryEntry, values: Record<string, Scalar>) => Promise<void> | void;
 }
 
 /** Who made a write, as a person reads it: their name when they wrote, else the door it came through.
@@ -186,7 +189,7 @@ function useReferenceNames(api: HistoryApi, base: TableMeta, entries: readonly H
 }
 
 /** The record's own change history, newest first, with "Show earlier changes" while the store holds more. */
-export function RecordHistory({ section, base, recordKey, api, preview, frame, loading }: HistoryProps) {
+export function RecordHistory({ section, base, recordKey, api, preview, frame, loading, onRestore }: HistoryProps) {
   const limit = section.limit ?? DEFAULT_HISTORY_LIMIT;
   const history = useInfiniteQuery({
     queryKey: ['page-history', base.id, recordKey, limit],
@@ -211,7 +214,7 @@ export function RecordHistory({ section, base, recordKey, api, preview, frame, l
     <>
       <ol className="history">
         {entries.map((entry, i) => (
-          <HistoryItem key={`${entry.at}-${i}`} entry={entry} base={base} names={names} />
+          <HistoryItem key={`${entry.at}-${i}`} entry={entry} base={base} names={names} onRestore={onRestore} />
         ))}
       </ol>
       {history.hasNextPage && (
@@ -225,9 +228,33 @@ export function RecordHistory({ section, base, recordKey, api, preview, frame, l
   );
 }
 
-function HistoryItem({ entry, base, names }: { entry: HistoryEntry; base: TableMeta; names?: Map<string, Map<string, string>> }) {
+function restorableValues(entry: HistoryEntry): Record<string, Scalar> | null {
+  if (entry.kind !== 'update') return null;
+  const values: Record<string, Scalar> = {};
+  let count = 0;
+  for (const field of entry.fields) {
+    if (field.hidden || field.redacted || field.cut || !Object.hasOwn(field, 'before')) continue;
+    values[field.column] = field.before ?? null;
+    count++;
+  }
+  return count > 0 ? values : null;
+}
+
+function HistoryItem({
+  entry,
+  base,
+  names,
+  onRestore,
+}: {
+  entry: HistoryEntry;
+  base: TableMeta;
+  names?: Map<string, Map<string, string>>;
+  onRestore?: (entry: HistoryEntry, values: Record<string, Scalar>) => Promise<void> | void;
+}) {
+  const [restoring, setRestoring] = useState(false);
   const when = new Date(entry.at);
   const said = Number.isNaN(when.getTime()) ? entry.at : formatDateTime(when);
+  const restorePayload = onRestore ? restorableValues(entry) : null;
   return (
     <li className="history-entry">
       <div className="history-head">
@@ -243,6 +270,19 @@ function HistoryItem({ entry, base, names }: { entry: HistoryEntry; base: TableM
         <time className="history-when" dateTime={entry.at} title={entry.at}>
           {said}
         </time>
+        {restorePayload && onRestore && (
+          <button
+            type="button"
+            className="ghost history-restore"
+            disabled={restoring}
+            onClick={() => {
+              setRestoring(true);
+              Promise.resolve(onRestore(entry, restorePayload)).finally(() => setRestoring(false));
+            }}
+          >
+            {restoring ? say('restoring') : say('restore')}
+          </button>
+        )}
       </div>
       {entry.fields.length > 0 && (
         <dl className="history-fields">
@@ -269,6 +309,7 @@ function HistoryFieldRow({
   base: TableMeta;
   names?: Map<string, string>;
 }) {
+  const [showDiff, setShowDiff] = useState(false);
   const col = base.columns.find((c) => c.name === field.column) as ColumnMeta | undefined;
   const caption = (columnLabel(base.id, field.column) as string | null) ?? field.label ?? humanName(field.column);
   const machine = machineOf(base.id);
@@ -279,10 +320,35 @@ function HistoryFieldRow({
     if (state) return <span title={state.value}>{state.label}</span>;
     return <Value col={col} value={value ?? null} tableId={base.id} compact />;
   };
+  const canDiff =
+    !field.hidden &&
+    !field.redacted &&
+    kind !== 'insert' &&
+    Object.hasOwn(field, 'before') &&
+    isDiffableTextChange(field.before, field.after);
   let change: ReactNode;
   if (field.hidden || field.redacted) change = <span className="history-changed">{say('changed')}</span>;
   else if (kind === 'insert' || !Object.hasOwn(field, 'before')) change = <span className="history-after">{draw(field.after)}</span>;
-  else {
+  else if (canDiff && showDiff) {
+    const parts = computeTextDiff(String(field.before ?? ''), String(field.after ?? ''));
+    change = (
+      <span className="history-diff" data-diff="true">
+        {parts.map((part, idx) =>
+          part.kind === 'added' ? (
+            <ins key={idx} className="history-diff-add">
+              {part.text}
+            </ins>
+          ) : part.kind === 'removed' ? (
+            <del key={idx} className="history-diff-del">
+              {part.text}
+            </del>
+          ) : (
+            <span key={idx}>{part.text}</span>
+          ),
+        )}
+      </span>
+    );
+  } else {
     change = (
       <>
         <span className="history-before">{draw(field.before)}</span>
@@ -298,6 +364,11 @@ function HistoryFieldRow({
       <dt>{caption}</dt>
       <dd>
         {change}
+        {canDiff && (
+          <button type="button" className="ghost history-diff-toggle" aria-pressed={showDiff} onClick={() => setShowDiff((on) => !on)}>
+            {showDiff ? say('summary') : say('diff')}
+          </button>
+        )}
         {field.cut && (
           <span className="history-cut" title={say('keptShortenedInTheHistory')}>
             {' '}

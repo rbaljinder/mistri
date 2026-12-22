@@ -73,6 +73,7 @@ function drawn(node: Node, connection: string | null | undefined, key: string): 
     );
   }
   if (tag === 'br') return createElement('br', props);
+  if (tag === 'hr') return createElement('hr', props);
   return createElement(tag, props, ...children(element, connection, key));
 }
 

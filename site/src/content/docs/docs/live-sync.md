@@ -28,6 +28,27 @@ A table whose writes nobody needs to see as they happen (a log, a hot counter)
 stays out with `live: false` on its resource: its writes are not filed, and a
 page over it refreshes as before.
 
+<figure class="tw-diagram">
+  <svg viewBox="0 0 680 110" role="img" aria-label="Live sync dataflow from committed write to authorized SSE notice and scoped re-read">
+    <rect x="8" y="20" width="150" height="70" rx="8" fill="none" stroke="var(--tw-line)" stroke-width="1.5" />
+    <text x="83" y="49" text-anchor="middle" fill="var(--sl-color-white)" font-size="12" font-weight="600">Committed Write</text>
+    <text x="83" y="69" text-anchor="middle" fill="var(--sl-color-gray-3)" font-size="11">Save · Command · Job</text>
+    <line x1="158" y1="55" x2="188" y2="55" stroke="var(--sl-color-accent)" stroke-width="1.5" />
+    <rect x="188" y="20" width="164" height="70" rx="8" fill="none" stroke="var(--sl-color-accent)" stroke-width="1.5" />
+    <text x="270" y="49" text-anchor="middle" fill="var(--sl-color-white)" font-size="12" font-weight="600">Change Store / Bus</text>
+    <text x="270" y="69" text-anchor="middle" fill="var(--sl-color-gray-3)" font-size="11">PG LISTEN · Redis · Local</text>
+    <line x1="352" y1="55" x2="382" y2="55" stroke="var(--sl-color-accent)" stroke-width="1.5" />
+    <rect x="382" y="20" width="136" height="70" rx="8" fill="none" stroke="var(--tw-line)" stroke-width="1.5" />
+    <text x="450" y="49" text-anchor="middle" fill="var(--sl-color-white)" font-size="12" font-weight="600">SSE Notice</text>
+    <text x="450" y="69" text-anchor="middle" fill="var(--sl-color-gray-3)" font-size="11">IDs only · policy-checked</text>
+    <line x1="518" y1="55" x2="544" y2="55" stroke="var(--sl-color-accent)" stroke-width="1.5" />
+    <rect x="544" y="20" width="128" height="70" rx="8" fill="none" stroke="var(--tw-line)" stroke-width="1.5" />
+    <text x="608" y="49" text-anchor="middle" fill="var(--sl-color-white)" font-size="12" font-weight="600">Scoped Re-read</text>
+    <text x="608" y="69" text-anchor="middle" fill="var(--sl-color-gray-3)" font-size="11">Never clobbers edits</text>
+  </svg>
+  <figcaption>Live sync broadcasts policy-filtered change notices only—pages re-fetch through their normal authorized read path.</figcaption>
+</figure>
+
 ## What you'll see
 
 - **A list, a count, a dashboard tile** is read again where it stands. A
@@ -43,6 +64,8 @@ page over it refreshes as before.
   and shows them on click or two seconds after the person stops.
 - **A hidden tab** lets its stream go after 30 seconds and reads once when it
   is shown again.
+- **A page just opened** is told of what changed while it was opening, so a
+  save made between its first read and its stream is drawn too.
 - **A page under a stream of changes** lets the read already out finish and
   reads once more after it, never more, so a busy table cannot keep a page
   from drawing.

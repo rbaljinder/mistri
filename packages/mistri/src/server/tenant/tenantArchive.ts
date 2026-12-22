@@ -65,7 +65,53 @@ function canonicalValue(value: unknown): unknown {
   return value;
 }
 
-const canonicalJson = (value: unknown): string => JSON.stringify(canonicalValue(value));
+export const canonicalJson = (value: unknown): string => JSON.stringify(canonicalValue(value));
+
+function computeTenantArchiveRootSha256(parts: {
+  readonly version: 1;
+  readonly app: string;
+  readonly tenant: string;
+  readonly exportedAt: string;
+  readonly tableCount: number;
+  readonly totalRows: number;
+  readonly tables: readonly TenantArchiveTableManifest[];
+}): string {
+  return sha256Hex(canonicalJson(parts));
+}
+
+export function buildSignedTenantArchiveManifest(input: {
+  readonly app: string;
+  readonly tenant: string;
+  readonly exportedAt: string;
+  readonly tables: readonly TenantArchiveTableManifest[];
+  readonly signingSecret?: string;
+  readonly keyId?: string;
+}): TenantArchiveManifest {
+  const totalRows = input.tables.reduce((sum, t) => sum + t.rowCount, 0);
+  const unsigned = {
+    version: 1 as const,
+    app: input.app,
+    tenant: input.tenant,
+    exportedAt: input.exportedAt,
+    tableCount: input.tables.length,
+    totalRows,
+    tables: input.tables,
+  };
+  const rootSha256 = computeTenantArchiveRootSha256(unsigned);
+  const signature =
+    input.signingSecret !== undefined && input.signingSecret.length > 0
+      ? {
+          algorithm: 'hmac-sha256' as const,
+          ...(input.keyId ? { keyId: input.keyId } : {}),
+          value: createHmac('sha256', input.signingSecret).update(rootSha256, 'utf8').digest('hex'),
+        }
+      : undefined;
+  return {
+    ...unsigned,
+    rootSha256,
+    ...(signature ? { signature } : {}),
+  };
+}
 
 function computeRootSha256(parts: {
   readonly version: 1;
@@ -76,7 +122,7 @@ function computeRootSha256(parts: {
   readonly totalRows: number;
   readonly tables: readonly TenantArchiveTableManifest[];
 }): string {
-  return sha256Hex(canonicalJson(parts));
+  return computeTenantArchiveRootSha256(parts);
 }
 
 function validateTableName(name: string): void {

@@ -24,4 +24,8 @@ export const say = defineMessages({
   to: 'to',
   keptShortenedInTheHistory: 'Kept shortened in the history',
   shortened: '(shortened)',
+  restore: 'Restore',
+  restoring: 'Restoring…',
+  summary: 'Summary',
+  diff: 'Diff',
 });

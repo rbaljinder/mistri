@@ -47,9 +47,17 @@ export interface R2ObjectBodyLike {
 
 /** Minimal Cloudflare R2 list response shape. */
 export interface R2ObjectsLike {
-  objects: Array<{ key: string; size: number }>;
+  objects: Array<{ key: string; size: number; uploaded?: Date | string | number }>;
   truncated: boolean;
   cursor?: string;
+}
+
+/** Options for {@link createR2AttachmentStore}'s `reconcileOrphans` sweep. */
+export interface ReconcileOrphansOptions {
+  /** Optional scope prefix to restrict the sweep. */
+  scope?: string;
+  /** Minimum object age in milliseconds before deleting an unreferenced R2 key (default `60_000`). Pass `0` to disable the grace window. */
+  minAgeMs?: number;
 }
 
 /** Minimal Cloudflare R2 bucket binding contract. */
@@ -220,6 +228,11 @@ export function createD1RevisionStore(db: D1DatabaseLike, options: D1RevisionSto
     return row ? mapRevision(row) : null;
   }
 
+  function isConstraintConflict(error: unknown): boolean {
+    const msg = error instanceof Error ? error.message : String(error ?? '');
+    return /constraint|unique|not null|abort/i.test(msg);
+  }
+
   function statementFor(input: SaveRevisionInput, timestamp: string): D1PreparedStatementLike {
     if (!Number.isInteger(input.expectedRevision) || input.expectedRevision < 0) {
       throw new Error('expectedRevision must be a non-negative integer.');
@@ -228,8 +241,7 @@ export function createD1RevisionStore(db: D1DatabaseLike, options: D1RevisionSto
       return db
         .prepare(
           `INSERT INTO ${table} (scope, record_id, revision, payload, updated_by, updated_at)
-           VALUES (?, ?, 1, ?, ?, ?)
-           ON CONFLICT(scope, record_id) DO NOTHING`,
+           VALUES (?, ?, 1, ?, ?, ?)`,
         )
         .bind(input.scope, input.recordId, input.payload, input.updatedBy, timestamp);
     }
@@ -242,19 +254,52 @@ export function createD1RevisionStore(db: D1DatabaseLike, options: D1RevisionSto
       .bind(input.payload, input.updatedBy, timestamp, input.scope, input.recordId, input.expectedRevision);
   }
 
+  /**
+   * Returns atomic D1 statements for a conditional revision write.
+   * On conflict (duplicate create or 0-row update), raises a SQLite/D1 constraint error
+   * so `db.batch()` rolls back the entire transaction including sibling statements.
+   */
+  function statementsFor(input: SaveRevisionInput, timestamp: string): D1PreparedStatementLike[] {
+    const primary = statementFor(input, timestamp);
+    if (input.expectedRevision === 0) return [primary];
+    const guard = db
+      .prepare(
+        `INSERT INTO ${table} (scope, record_id, revision, payload, updated_by, updated_at)
+         SELECT ?, ?, NULL, '', '', '' WHERE changes() = 0`,
+      )
+      .bind(input.scope, input.recordId);
+    return [primary, guard];
+  }
+
   async function save(input: SaveRevisionInput, extraStatements: readonly D1PreparedStatementLike[] = []): Promise<RevisionRecord> {
     const timestamp = input.updatedAt ?? now();
-    const stmt = statementFor(input, timestamp);
-    const results = await db.batch([stmt, ...extraStatements]);
-    const changes = results[0]?.meta?.changes ?? 0;
-    if (changes !== 1) {
-      const current = await get(input.scope, input.recordId);
-      throw new RevisionConflictError({
-        scope: input.scope,
-        recordId: input.recordId,
-        expectedRevision: input.expectedRevision,
-        currentRevision: current?.revision ?? null,
-      });
+    const stmts = statementsFor(input, timestamp);
+    try {
+      const results = await db.batch([...stmts, ...extraStatements]);
+      const changes = results[0]?.meta?.changes ?? 0;
+      if (changes !== 1) {
+        const current = await get(input.scope, input.recordId);
+        throw new RevisionConflictError({
+          scope: input.scope,
+          recordId: input.recordId,
+          expectedRevision: input.expectedRevision,
+          currentRevision: current?.revision ?? null,
+        });
+      }
+    } catch (error) {
+      if (error instanceof RevisionConflictError) throw error;
+      if (isConstraintConflict(error)) {
+        const current = await get(input.scope, input.recordId);
+        if ((current?.revision ?? 0) !== input.expectedRevision) {
+          throw new RevisionConflictError({
+            scope: input.scope,
+            recordId: input.recordId,
+            expectedRevision: input.expectedRevision,
+            currentRevision: current?.revision ?? null,
+          });
+        }
+      }
+      throw error;
     }
     return {
       scope: input.scope,
@@ -267,8 +312,8 @@ export function createD1RevisionStore(db: D1DatabaseLike, options: D1RevisionSto
   }
 
   /**
-   * Commit multiple conditional revisions in a single D1 `batch()`.
-   * Pre-validates expected revisions before batching and verifies every conditional update applied exactly 1 row.
+   * Commit multiple conditional revisions atomically in a single D1 `batch()`.
+   * Every entry includes a SQL-level CAS guard so any concurrent conflict rolls back the entire batch.
    */
   async function saveBatch(entries: readonly SaveRevisionInput[]): Promise<RevisionRecord[]> {
     if (!entries.length) return [];
@@ -281,44 +326,45 @@ export function createD1RevisionStore(db: D1DatabaseLike, options: D1RevisionSto
       seen.add(key);
     }
 
-    // Verify every target's current revision before issuing the write batch so a stale entry never partially mutates siblings.
-    const checks = await db.batch<RawRevisionRow>(
-      entries.map((entry) =>
-        db
-          .prepare(`SELECT scope, record_id, revision, payload, updated_by, updated_at FROM ${table} WHERE scope = ? AND record_id = ?`)
-          .bind(entry.scope, entry.recordId),
-      ),
-    );
+    const timestamps = entries.map((entry) => entry.updatedAt ?? now());
+    const statements: D1PreparedStatementLike[] = [];
+    const primaryIndices: number[] = [];
     for (let i = 0; i < entries.length; i++) {
-      const entry = entries[i];
-      const current = checks[i]?.results?.[0];
-      const currentRevision = current ? Number(current.revision) : 0;
-      if (currentRevision !== entry.expectedRevision) {
-        throw new RevisionConflictError({
-          scope: entry.scope,
-          recordId: entry.recordId,
-          expectedRevision: entry.expectedRevision,
-          currentRevision: current ? Number(current.revision) : null,
-        });
-      }
+      primaryIndices.push(statements.length);
+      statements.push(...statementsFor(entries[i]!, timestamps[i]!));
     }
 
-    const timestamps = entries.map((entry) => entry.updatedAt ?? now());
-    const statements = entries.map((entry, idx) => statementFor(entry, timestamps[idx]));
-    const results = await db.batch(statements);
-
-    for (let i = 0; i < entries.length; i++) {
-      const changes = results[i]?.meta?.changes ?? 0;
-      if (changes !== 1) {
-        const entry = entries[i];
-        const current = await get(entry.scope, entry.recordId);
-        throw new RevisionConflictError({
-          scope: entry.scope,
-          recordId: entry.recordId,
-          expectedRevision: entry.expectedRevision,
-          currentRevision: current?.revision ?? null,
-        });
+    try {
+      const results = await db.batch(statements);
+      for (let i = 0; i < entries.length; i++) {
+        const changes = results[primaryIndices[i]!]?.meta?.changes ?? 0;
+        if (changes !== 1) {
+          const entry = entries[i]!;
+          const current = await get(entry.scope, entry.recordId);
+          throw new RevisionConflictError({
+            scope: entry.scope,
+            recordId: entry.recordId,
+            expectedRevision: entry.expectedRevision,
+            currentRevision: current?.revision ?? null,
+          });
+        }
       }
+    } catch (error) {
+      if (error instanceof RevisionConflictError) throw error;
+      if (isConstraintConflict(error)) {
+        for (const entry of entries) {
+          const current = await get(entry.scope, entry.recordId);
+          if ((current?.revision ?? 0) !== entry.expectedRevision) {
+            throw new RevisionConflictError({
+              scope: entry.scope,
+              recordId: entry.recordId,
+              expectedRevision: entry.expectedRevision,
+              currentRevision: current?.revision ?? null,
+            });
+          }
+        }
+      }
+      throw error;
     }
 
     return entries.map((entry, idx) => ({
@@ -327,11 +373,11 @@ export function createD1RevisionStore(db: D1DatabaseLike, options: D1RevisionSto
       revision: entry.expectedRevision + 1,
       payload: entry.payload,
       updatedBy: entry.updatedBy,
-      updatedAt: timestamps[idx],
+      updatedAt: timestamps[idx]!,
     }));
   }
 
-  return { ensureSchema, get, save, saveBatch, statementFor };
+  return { ensureSchema, get, save, saveBatch, statementFor, statementsFor };
 }
 
 export type AttachmentAction = 'upload' | 'read' | 'list' | 'delete';
@@ -599,25 +645,48 @@ export function createR2AttachmentStore(bucket: R2BucketLike, db: D1DatabaseLike
 
   /**
    * Sweep orphaned R2 objects under the store prefix that have no corresponding D1 metadata row.
-   * Useful for scheduled Cloudflare Worker cleanup triggers.
+   * Queries D1 in <=50-key chunks (staying well under D1's 100 bind-parameter limit) and skips
+   * objects newer than `minAgeMs` (default 60s) when `uploaded` metadata is present so in-flight
+   * uploads are never deleted before their D1 metadata commits.
    */
-  async function reconcileOrphans(scopeFilter?: string): Promise<string[]> {
+  async function reconcileOrphans(scopeFilterOrOptions?: string | ReconcileOrphansOptions): Promise<string[]> {
     if (!bucket.list) return [];
-    const scanPrefix = scopeFilter ? `${prefix}/${assertKeySegment(scopeFilter, 'scope')}/` : `${prefix}/`;
+    const opts: ReconcileOrphansOptions =
+      typeof scopeFilterOrOptions === 'string' ? { scope: scopeFilterOrOptions } : (scopeFilterOrOptions ?? {});
+    const scanPrefix = opts.scope ? `${prefix}/${assertKeySegment(opts.scope, 'scope')}/` : `${prefix}/`;
+    const minAgeMs = opts.minAgeMs ?? 60_000;
+    const cutoffMs = Date.parse(now()) - Math.max(0, minAgeMs);
+    const D1_IN_CHUNK_SIZE = 50;
     const deleted: string[] = [];
     let cursor: string | undefined;
 
     do {
       const page = await bucket.list({ prefix: scanPrefix, cursor });
-      const keys = page.objects.map((o) => o.key);
-      if (keys.length) {
-        const placeholders = keys.map(() => '?').join(', ');
-        const existing = await db
-          .prepare(`SELECT r2_key FROM ${table} WHERE r2_key IN (${placeholders})`)
-          .bind(...keys)
-          .all<{ r2_key: string }>();
-        const known = new Set((existing.results ?? []).map((r) => r.r2_key));
-        const orphans = keys.filter((k) => !known.has(k));
+      const candidates = page.objects
+        .filter((obj) => {
+          if (minAgeMs <= 0 || obj.uploaded === undefined) return true;
+          const uploadedMs =
+            obj.uploaded instanceof Date
+              ? obj.uploaded.getTime()
+              : typeof obj.uploaded === 'number'
+                ? obj.uploaded
+                : Date.parse(obj.uploaded);
+          return Number.isFinite(uploadedMs) ? uploadedMs <= cutoffMs : true;
+        })
+        .map((o) => o.key);
+
+      if (candidates.length) {
+        const known = new Set<string>();
+        for (let i = 0; i < candidates.length; i += D1_IN_CHUNK_SIZE) {
+          const chunk = candidates.slice(i, i + D1_IN_CHUNK_SIZE);
+          const placeholders = chunk.map(() => '?').join(', ');
+          const existing = await db
+            .prepare(`SELECT r2_key FROM ${table} WHERE r2_key IN (${placeholders})`)
+            .bind(...chunk)
+            .all<{ r2_key: string }>();
+          for (const row of existing.results ?? []) known.add(row.r2_key);
+        }
+        const orphans = candidates.filter((k) => !known.has(k));
         if (orphans.length) {
           await bucket.delete(orphans);
           deleted.push(...orphans);
@@ -631,3 +700,96 @@ export function createR2AttachmentStore(bucket: R2BucketLike, db: D1DatabaseLike
 
   return { ensureSchema, upload, get, list, remove, reconcileOrphans };
 }
+
+/** Compatible with `@mistriwork/mistri`'s `RichTextDraftStore` (`read` / `compareAndSet`) backed by Cloudflare D1. */
+export interface D1RichTextDraft {
+  version: string;
+  state: Uint8Array;
+}
+
+export interface D1RichTextDraftStore {
+  read(room: string): Promise<D1RichTextDraft | undefined>;
+  compareAndSet(room: string, expected: string | null, next: D1RichTextDraft): Promise<boolean>;
+}
+
+/**
+ * Create a Cloudflare D1-backed `RichTextDraftStore` (`read` + atomic CAS `compareAndSet`)
+ * powered by `createD1RevisionStore`, enabling collaborative rich-text sync directly inside
+ * a plain Cloudflare Worker with zero container dependencies.
+ */
+export function createD1RichTextDraftStore(
+  db: D1DatabaseLike,
+  options: Readonly<{ table?: string; scope?: string; now?: () => string }> = {},
+): D1RichTextDraftStore {
+  const revisions = createD1RevisionStore(db, {
+    ...(options.table ? { table: options.table } : {}),
+    ...(options.now ? { now: options.now } : {}),
+  });
+  const scope = options.scope ?? 'rich-text';
+
+  return {
+    async read(room: string): Promise<D1RichTextDraft | undefined> {
+      const record = await revisions.get(scope, room);
+      if (!record) return undefined;
+      try {
+        const parsed = JSON.parse(record.payload) as { version?: unknown; stateB64?: unknown };
+        if (typeof parsed.version !== 'string' || typeof parsed.stateB64 !== 'string') return undefined;
+        const binary = atob(parsed.stateB64);
+        const state = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i += 1) state[i] = binary.charCodeAt(i);
+        return { version: parsed.version, state };
+      } catch {
+        return undefined;
+      }
+    },
+
+    async compareAndSet(room: string, expected: string | null, next: D1RichTextDraft): Promise<boolean> {
+      const current = await revisions.get(scope, room);
+      if (expected === null) {
+        if (current) return false;
+      } else {
+        if (!current) return false;
+        let currentVersion: string | undefined;
+        try {
+          currentVersion = (JSON.parse(current.payload) as { version?: string }).version;
+        } catch {
+          return false;
+        }
+        if (currentVersion !== expected) return false;
+      }
+      let bin = '';
+      for (let i = 0; i < next.state.byteLength; i += 1) bin += String.fromCharCode(next.state[i]!);
+      const stateB64 = btoa(bin);
+      try {
+        await revisions.save({
+          scope,
+          recordId: room,
+          expectedRevision: current ? current.revision : 0,
+          payload: JSON.stringify({ version: next.version, stateB64 }),
+          updatedBy: 'rich-text',
+        });
+        return true;
+      } catch (error) {
+        if (error instanceof RevisionConflictError) return false;
+        throw error;
+      }
+    },
+  };
+}
+
+export {
+  createQueueJobBridge,
+  createDurableLeaseCoordinator,
+  createD1SessionStore,
+  D1_SESSION_STORAGE_SQL,
+  type QueueProducerLike,
+  type QueueMessageLike,
+  type QueueMessageBatchLike,
+  type QueuedJobEnvelope,
+  type QueueJobBridgeOptions,
+  type QueueBatchOutcome,
+  type DurableObjectStorageLike,
+  type DurableLeaseRecord,
+  type DurablePresenceRecord,
+  type D1SessionRecord,
+} from './workerPrimitives.js';

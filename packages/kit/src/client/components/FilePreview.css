@@ -19,4 +19,9 @@
 }
 .file-preview-note { margin: 0; font: 400 var(--text-base) var(--sans); color: var(--lightbox-ink); opacity: 0.86; text-align: center; }
 .file-preview-message { align-self: center; max-width: 36rem; padding: var(--space-5); border-radius: var(--radius); background: var(--surface); color: var(--ink); }
+.file-preview-counter { color: var(--lightbox-ink); opacity: 0.72; font-variant-numeric: tabular-nums; }
+.file-preview-csv-wrap { flex: 1; min-height: 0; overflow: auto; border-radius: var(--radius); background: var(--surface); color: var(--ink); }
+.file-preview-csv { width: 100%; border-collapse: collapse; font: var(--text-sm)/1.4 var(--sans); }
+.file-preview-csv :is(th, td) { padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--line); text-align: left; }
+.file-preview-csv th { position: sticky; top: 0; background: var(--raised); font-weight: 600; }
 }

@@ -85,6 +85,22 @@ may be the exception, and the changelog says so.
 - **Security advisories:** vulnerability reporting, triage timelines, and CVE
   disclosure follow [`SECURITY.md`](https://github.com/rbaljinder/mistri/blob/main/SECURITY.md).
 
+## Pre-upgrade readiness & zero-downtime rollouts
+
+Before rolling out a new release or schema change in CI or staging, run `mistri verify-upgrade` to verify every upgrade invariant in one pass:
+
+```sh title="Terminal"
+npx @mistriwork/mistri verify-upgrade --app . --previous ./last-release/mistri-build.json --json
+```
+
+| Check | What it proves | Zero-downtime guarantee |
+| --- | --- | --- |
+| **Version & runtime audit** | Installed Mistri packages and Node runtime satisfy the project's declared floor | Surfaces breaking prerequisites before build or boot |
+| **`authority.lock` parity** | Live App grants, resources, and commands match the committed lockfile | Prevents accidental privilege widening during upgrades |
+| **Build manifest integrity** | `mistri-build.json` file SHA-256 digests match the bundle on disk | Detects tampered or stale build artifacts before deploy |
+| **Migration safety lint** | `db/migrations` passes PostgreSQL lock-safety rules (`NOT VALID` check/FK steps, `CONCURRENTLY` indexes outside transactions) | Avoids table-locking DDL during rolling deploys; generate safe diffs via `mistri migrate diff --from-db` |
+| **Config & surface diff** | Compares current App structure against `--previous` when provided | Flags removed routes, fields, or commands before cutover |
+
 ## Related
 
 - [Status & roadmap](/docs/status/): which features are Stable and which are Preview.

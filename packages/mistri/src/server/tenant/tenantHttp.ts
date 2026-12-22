@@ -1,4 +1,5 @@
 import { appTime } from '@mistriwork/engine/server/http/clock.js';
+import { LIVE_AGE, liveSince } from '../../shared/liveAge.js';
 import { hasReplicas, lagTolerantReads } from '@mistriwork/engine/adapters/replicas.js';
 import { toleratesLag } from '@mistriwork/engine/server/http/readRouting.js';
 import type { TenantBrandingService } from './tenantBranding.js';
@@ -17,6 +18,7 @@ import { AsyncResource } from 'node:async_hooks';
 import { isDeepStrictEqual } from 'node:util';
 import { isProxy } from 'node:util/types';
 import { isTenantApp, tenantAppShape, zonedNow, type AppDef } from '../../shared/app.js';
+import { appUsesRecordComments } from '../../shared/appModel.js';
 import { appZone } from '../../shared/appUi.js';
 import { localeWeekStart } from '@mistriwork/engine/shared/weekStart.js';
 import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
@@ -98,6 +100,12 @@ import type { TenantTokenService } from './tenantTokenService.js';
 import { answerLiveOff, LIVE_PATH } from '../live/liveRoute.js';
 import { defaultLivePresenceRegistry, livePresenceEnabled, tenantScopeKey } from '../live/livePresence.js';
 import { handleTenantLivePresence, LIVE_PRESENCE_PATH } from '../live/livePresenceRoute.js';
+import {
+  handleTenantRecordComments,
+  openTenantRecordCommentsStore,
+  RECORD_COMMENTS_PATH,
+  recordProbeChecker,
+} from '../comments/recordCommentsRoute.js';
 import { GLOBAL_SEARCH_PATH } from '../http/globalSearchRoute.js';
 import { handleTenantGlobalSearch } from './tenantGlobalSearch.js';
 import { tenantSearchColumns } from './tenantSearch.js';
@@ -182,8 +190,17 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
     pages,
     clock: now,
     ownership,
+    source: tenantSource,
   } = captureTenantEnrollment(raw.enrollment as TenantEnrollment<IncomingMessage>);
+  const explicitComments = raw.recordComments as TenantHttpOptions['recordComments'];
+  let managedComments: Awaited<ReturnType<typeof openTenantRecordCommentsStore>>;
+  const resolveCommentsStore = async () => {
+    if (explicitComments) return explicitComments;
+    if (!managedComments) managedComments = await openTenantRecordCommentsStore(tenantSource);
+    return managedComments?.store;
+  };
   const app = captureTenantData(raw.app as AppDef);
+  const commentsEnabled = Boolean(explicitComments || appUsesRecordComments(app));
   // App logic's clock (http/clock.ts): a schema's, loader's or command's `now`; sessions, contexts and leases keep `now`.
   const appNow = (): Date => appTime(now());
   /* The history store as readRecordHistoryFor asks for one: reads by the store key, which the route derives. */
@@ -325,11 +342,14 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
       const live = path === LIVE_PATH;
       const livePresence = path === LIVE_PRESENCE_PATH;
       const livePresenceGet = livePresence && (req.method === 'GET' || req.method === 'HEAD');
+      const recordComments = path === RECORD_COMMENTS_PATH || path.startsWith(`${RECORD_COMMENTS_PATH}/`);
+      const recordCommentsGet = recordComments && (req.method === 'GET' || req.method === 'HEAD');
       const globalSearch = path === GLOBAL_SEARCH_PATH;
       const get =
         flagValues ||
         live ||
         livePresenceGet ||
+        recordCommentsGet ||
         globalSearch ||
         path === '/api/schema' ||
         path === '/api/tenant/bootstrap' ||
@@ -351,10 +371,18 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
         flagExposures ||
         live ||
         livePresence ||
+        recordComments ||
         globalSearch
       ))
         return invalid(403);
-      if (get ? req.method !== 'GET' && req.method !== 'HEAD' : req.method !== 'POST') return invalid(405);
+      if (
+        recordComments
+          ? req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'POST' && req.method !== 'PATCH' && req.method !== 'DELETE'
+          : get
+            ? req.method !== 'GET' && req.method !== 'HEAD'
+            : req.method !== 'POST'
+      )
+        return invalid(405);
       if (
         get &&
         (req.headers['transfer-encoding'] !== undefined ||
@@ -381,8 +409,9 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
               'app',
               ...(selected ? (platform ? ['realm'] : onSupport ? ['realm', 'tenant'] : ['tenant']) : []),
               ...(suggested ? ['table'] : []),
-              ...(live ? ['after'] : []),
+              ...(live ? ['after', LIVE_AGE.param] : []),
               ...(livePresenceGet ? ['table', 'key', 'tabId'] : []),
+              ...(recordCommentsGet ? ['resource', 'recordKey', 'cursor', 'limit'] : []),
               ...(globalSearch ? ['q', 'limit'] : []),
             ].includes(key),
         ) ||
@@ -396,7 +425,7 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
         // its realm on a context control path.
         (onSupport && (!support || control)) ||
         (suggested && url.searchParams.getAll('table').length !== 1) ||
-        (live && url.searchParams.getAll('after').length > 1)
+        (live && ['after', LIVE_AGE.param].some((key) => url.searchParams.getAll(key).length > 1))
       )
         return invalid();
       // Not offered on a support lease, where each card is its own ledgered
@@ -420,7 +449,7 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
       let assertion: TenantContextAssertion | undefined = control ? undefined : leaseAssertion(req);
       if (!control && !assertion) return invalid();
       let input =
-        get || flagExposures || livePresence
+        get || flagExposures || livePresence || recordComments
           ? {}
           : await body(
               req,
@@ -438,7 +467,7 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
                           ? BRANDING_SAVE_BODY
                           : 262144,
             );
-      if (!get && !flagExposures && !livePresence) tenantRouteBody(path, input);
+      if (!get && !flagExposures && !livePresence && !recordComments) tenantRouteBody(path, input);
       assertActive();
       if (req.aborted || res.destroyed) return denyTenant();
       if (path === '/api/tenant/bootstrap') {
@@ -556,26 +585,60 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
         if (platform || onSupport) return invalid(404);
         const session = await verified(req);
         if (!session) return denyTenant();
-        const admitted = await withRequestInstant(appNow(), () =>
-          contexts.withContext(req, selectors, expected, (context: TenantReadContext) =>
-            tenantLiveGrants(context, app, ownership, appNow().getTime()),
+        await withRequestInstant(appNow(), () =>
+          withBoundedReads(() =>
+            contexts.withContext(req, selectors, expected, async (context: TenantReadContext, lease: TenantContextReply) => {
+              const grants = tenantLiveGrants(context, app, ownership, appNow().getTime());
+              const grantById = new Map(grants.tables.map((t) => [t.id, t]));
+              const probe = recordProbeChecker(context.schema, (q) => context.data.query(q));
+              await handleTenantLivePresence({
+                req,
+                res,
+                url,
+                bound,
+                app,
+                tenantId: grants.tenantId,
+                accountId: grants.accountId,
+                displayName: session.identity.who || grants.accountId,
+                readableTables: new Set<string>(grantById.keys()),
+                canReadRecord: (tableId, recordKey) => {
+                  const grant = grantById.get(tableId);
+                  if (!grant) return false;
+                  return grant.scope === true ? true : probe(grant.id, recordKey);
+                },
+                headers: ownerHeaders(lease),
+              });
+            }),
           ),
         );
-        assertActive();
-        const readableTables = new Set<string>(admitted.value.tables.map((table) => table.id));
-        const displayName = session.identity.who || admitted.value.accountId;
-        await handleTenantLivePresence({
-          req,
-          res,
-          url,
-          bound,
-          app,
-          tenantId: admitted.value.tenantId,
-          accountId: admitted.value.accountId,
-          displayName,
-          readableTables,
-          headers: ownerHeaders(admitted.context),
-        });
+        return;
+      }
+      if (recordComments) {
+        if (platform || onSupport || !commentsEnabled) return invalid(404);
+        const session = await verified(req);
+        if (!session) return denyTenant();
+        await withRequestInstant(appNow(), () =>
+          withBoundedReads(() =>
+            contexts.withContext(req, selectors, expected, async (context: TenantReadContext, lease: TenantContextReply) => {
+              await handleTenantRecordComments({
+                req,
+                res,
+                url,
+                bound,
+                app,
+                tenantId: context.principal.tenantId,
+                actor: {
+                  id: context.principal.accountId,
+                  name: session.identity.who || context.principal.accountId,
+                  isAdmin: context.principal.roles.includes('admin'),
+                },
+                store: resolveCommentsStore,
+                canReadRecord: recordProbeChecker(context.schema, (q) => context.data.query(q)),
+                headers: ownerHeaders(lease),
+              });
+            }),
+          ),
+        );
         return;
       }
       if (globalSearch) {
@@ -594,6 +657,7 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
                 context,
                 pages,
                 tenantColumns: tenantSearchColumns(ownership.ownership),
+                ...(search?.provider ? { searchProvider: search.provider } : {}),
                 headers: ownerHeaders(lease),
               });
             }),
@@ -635,6 +699,7 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
               }),
             ).then((answer) => answer.value),
           );
+        const since = liveSince(url.searchParams, Date.now());
         const first = await resolve();
         assertActive();
         if (req.aborted || res.destroyed) return denyTenant();
@@ -648,6 +713,7 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
           hub,
           account: first.grants.accountId,
           ...(cursor === undefined ? {} : { cursor }),
+          ...(since === undefined ? {} : { since }),
           authority: tenantLiveAuthority(app.id, first.grants, actor, probe),
           resolve: async () => {
             const again = await resolve();
@@ -1179,6 +1245,7 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
                 ask('GET', '/api/app'),
                 ask('GET', '/api/pages'),
                 ask('GET', '/api/schema'),
+                ask('GET', '/api/filters'),
               ]);
               const staticBoot =
                 earlyPlanned &&
@@ -1410,7 +1477,8 @@ export function createTenantHttpServer(options: TenantHttpOptions) {
     retire(): Promise<void> {
       retired = true;
       closeRecordBranding(enrollment);
-      return retire();
+      const closeComments = managedComments?.close().catch(() => {}) ?? Promise.resolve();
+      return retire().finally(() => closeComments);
     },
   });
 }

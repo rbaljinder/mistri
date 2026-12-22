@@ -188,7 +188,7 @@ describe('v1.17.0 release verification (Waves 1–4)', () => {
     }
   });
 
-  test('Wave 4b: validateAppRoutes allows read-only public routes on Tenant Apps and rejects mutating/signed-in/webhook routes', () => {
+  test('Wave 4b: validateAppRoutes allows public, mutating, signed-in, and webhook routes on Tenant Apps while enforcing role grants', () => {
     const tenantApp = defineApp({
       id: 'status',
       name: 'Status',
@@ -233,7 +233,7 @@ describe('v1.17.0 release verification (Waves 1–4)', () => {
         handle: () => ({ ok: true }),
       }),
     };
-    assert.throws(() => validateAppRoutes([postRoute], tenantApp, 'status'), /read-only public routes/);
+    assert.doesNotThrow(() => validateAppRoutes([postRoute], tenantApp, 'status'));
 
     const signedInRoute: LoadedAppRoute = {
       file: 'routes/private.route.ts',
@@ -245,7 +245,7 @@ describe('v1.17.0 release verification (Waves 1–4)', () => {
         handle: () => ({ ok: true }),
       }),
     };
-    assert.throws(() => validateAppRoutes([signedInRoute], tenantApp, 'status'), /read-only public routes/);
+    assert.doesNotThrow(() => validateAppRoutes([signedInRoute], tenantApp, 'status'));
 
     const webhookRoute: LoadedAppRoute = {
       file: 'routes/hook.route.ts',
@@ -256,7 +256,19 @@ describe('v1.17.0 release verification (Waves 1–4)', () => {
         handle: () => ({ ok: true }),
       }),
     };
-    assert.throws(() => validateAppRoutes([webhookRoute], tenantApp, 'status'), /defineInbound/);
+    assert.doesNotThrow(() => validateAppRoutes([webhookRoute], tenantApp, 'status'));
+
+    const badRoleRoute: LoadedAppRoute = {
+      file: 'routes/bad.route.ts',
+      pattern: '/bad',
+      segments: [{ kind: 'static', value: 'bad' }],
+      route: defineRoute({
+        methods: ['GET'],
+        auth: { roles: ['nonexistent'] },
+        handle: () => ({ ok: true }),
+      }),
+    };
+    assert.throws(() => validateAppRoutes([badRoleRoute], tenantApp, 'status'), /unknown role/i);
   });
 
   test('Wave 4b: Tenant public custom route dispatches via pathPrefix, custom domain host, and ?via= with strict tenant fencing', async () => {

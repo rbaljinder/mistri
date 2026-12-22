@@ -6,7 +6,13 @@ import { yCursorPlugin } from '@tiptap/y-tiptap';
 import type * as Y from 'yjs';
 import type { Awareness } from 'y-protocols/awareness';
 import { RichTextEditor } from './RichTextEditor.js';
-import { openDraft, type CollaborativeRichTextProps, type DraftSessionHandle, type DraftState } from './richTextSession.js';
+import {
+  openDraft,
+  type CollaborativeRichTextProps,
+  type DraftSessionHandle,
+  type DraftState,
+  type DraftUnsent,
+} from './richTextSession.js';
 import { say } from '../copy/forms/components/CollaborativeRichText.js';
 import './CollaborativeRichText.css';
 
@@ -51,13 +57,15 @@ function buildExtensions(doc: Y.Doc, awareness: Awareness, field: string) {
   ];
 }
 
-function connect(props: CollaborativeRichTextProps, changed: (state: DraftState) => void) {
+function connect(
+  props: CollaborativeRichTextProps,
+  changed: (state: DraftState) => void,
+  readOnly: () => boolean,
+  resume: DraftUnsent | undefined,
+) {
   const field = props.field ?? 'body';
-  const session = openDraft(props.endpoint ?? '', props.exchange, changed, {
-    field,
-    readOnly: props.readOnly,
-  });
-  return { extensions: buildExtensions(session.doc, session.awareness, field), close: session.close };
+  const session = openDraft(props.endpoint ?? '', props.exchange, changed, { field, readOnly, resume });
+  return { extensions: buildExtensions(session.doc, session.awareness, field), unsent: session.unsent, close: session.close };
 }
 
 function DraftView(props: {
@@ -67,6 +75,18 @@ function DraftView(props: {
   describedBy?: string;
   className?: string;
   readOnly?: boolean;
+  mentions?: CollaborativeRichTextProps['mentions'];
+  pictures?: CollaborativeRichTextProps['pictures'];
+  onProblem?: CollaborativeRichTextProps['onProblem'];
+  onKey?: CollaborativeRichTextProps['onKey'];
+  onPopupChange?: CollaborativeRichTextProps['onPopupChange'];
+  review?: CollaborativeRichTextProps['review'];
+  onAnchorComment?: CollaborativeRichTextProps['onAnchorComment'];
+  bubbleMenu?: CollaborativeRichTextProps['bubbleMenu'];
+  slashCommands?: CollaborativeRichTextProps['slashCommands'];
+  showWordCount?: CollaborativeRichTextProps['showWordCount'];
+  allowExport?: CollaborativeRichTextProps['allowExport'];
+  onExportMarkdown?: CollaborativeRichTextProps['onExportMarkdown'];
   onValueChange?: (html: string) => void;
   state: DraftState;
   extensions?: ReturnType<typeof buildExtensions>;
@@ -83,7 +103,9 @@ function DraftView(props: {
     offline: say('draftOffline'),
     rejected: say('draftRejected'),
   }[status];
-  const disabled = status === 'rejected' || Boolean(props.readOnly || props.state.readOnly);
+  const locked = status === 'rejected' || Boolean(props.readOnly || props.state.readOnly);
+  const canSuggestLocked = locked && Boolean(props.review?.canSuggest);
+  const effectiveReview = props.review ? (locked ? { ...props.review, canEdit: false } : props.review) : undefined;
   return (
     <div className={`rich-field rich-shared ${props.className ?? ''}`}>
       <div className="rich-session">
@@ -109,7 +131,19 @@ function DraftView(props: {
           id={props.id}
           describedBy={props.describedBy}
           placeholder={props.placeholder}
-          disabled={disabled}
+          disabled={locked && !canSuggestLocked}
+          mentions={props.mentions}
+          pictures={props.pictures}
+          onProblem={props.onProblem}
+          onKey={props.onKey}
+          onPopupChange={props.onPopupChange}
+          review={effectiveReview}
+          onAnchorComment={props.onAnchorComment}
+          bubbleMenu={props.bubbleMenu}
+          slashCommands={props.slashCommands}
+          showWordCount={props.showWordCount}
+          allowExport={props.allowExport}
+          onExportMarkdown={props.onExportMarkdown}
           value=""
           onChange={(html) => latest.current?.(html)}
         />
@@ -122,12 +156,17 @@ function Draft(props: CollaborativeRichTextProps) {
   const latest = useRef(props);
   latest.current = props;
   const [session, setSession] = useState<ReturnType<typeof connect>>();
-  const [state, setState] = useState<DraftState>({ status: 'connecting', peers: [], readOnly: props.readOnly });
+  const [state, setState] = useState<DraftState>({ status: 'connecting', peers: [] });
+  const unsent = useRef<DraftUnsent | undefined>(undefined);
   useEffect(() => {
     // Keep the transport paired with its endpoint for the whole session, including leave.
-    const next = connect(props, setState);
+    const next = connect(props, setState, () => latest.current.readOnly === true, unsent.current);
     setSession(next);
-    return next.close;
+    return () => {
+      // A page its `<Activity>` hides comes back to a new session, which sends what this one had not.
+      unsent.current = next.unsent();
+      next.close();
+    };
   }, []);
   useEffect(() => {
     latest.current.onStatusChange?.(state.status);
@@ -140,6 +179,18 @@ function Draft(props: CollaborativeRichTextProps) {
       describedBy={props.describedBy}
       className={props.className}
       readOnly={props.readOnly}
+      mentions={props.mentions}
+      pictures={props.pictures}
+      onProblem={props.onProblem}
+      onKey={props.onKey}
+      onPopupChange={props.onPopupChange}
+      review={props.review}
+      onAnchorComment={props.onAnchorComment}
+      bubbleMenu={props.bubbleMenu}
+      slashCommands={props.slashCommands}
+      showWordCount={props.showWordCount}
+      allowExport={props.allowExport}
+      onExportMarkdown={props.onExportMarkdown}
       onValueChange={props.onValueChange}
       state={state}
       extensions={session?.extensions}
@@ -165,6 +216,18 @@ function SharedDraft(props: CollaborativeRichTextProps & { session: DraftSession
       describedBy={props.describedBy}
       className={props.className}
       readOnly={Boolean(props.readOnly || session.readOnly)}
+      mentions={props.mentions}
+      pictures={props.pictures}
+      onProblem={props.onProblem}
+      onKey={props.onKey}
+      onPopupChange={props.onPopupChange}
+      review={props.review}
+      onAnchorComment={props.onAnchorComment}
+      bubbleMenu={props.bubbleMenu}
+      slashCommands={props.slashCommands}
+      showWordCount={props.showWordCount}
+      allowExport={props.allowExport}
+      onExportMarkdown={props.onExportMarkdown}
       onValueChange={props.onValueChange}
       state={session.state}
       extensions={extensions}

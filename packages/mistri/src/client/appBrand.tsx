@@ -23,6 +23,38 @@ export function brandInitial(name: string): string {
   return (Array.from(name.trim())[0] ?? '').toLocaleUpperCase();
 }
 
+/** A picture this much wider than tall is a wordmark; a squarer one is a compact mark beside the App name. */
+const BRAND_WORDMARK_RATIO = 1.25;
+
+/** Classify a logo picture by its width/height aspect ratio. */
+export function brandMarkShape(aspect: number): 'inline' | 'wordmark' {
+  return aspect < BRAND_WORDMARK_RATIO ? 'inline' : 'wordmark';
+}
+
+function setBarMarkShape(host: HTMLElement, shape: 'inline' | 'wordmark' | undefined): void {
+  if (host.classList.contains('signin-logo')) return;
+  const brand = host.closest<HTMLElement>('.brand');
+  if (shape === 'inline') {
+    host.dataset.mark = 'inline';
+    if (brand) {
+      brand.dataset.mark = 'inline';
+      brand.removeAttribute('data-wordmark');
+    }
+  } else if (shape === 'wordmark') {
+    host.dataset.mark = 'wordmark';
+    if (brand) {
+      brand.dataset.mark = 'wordmark';
+      brand.setAttribute('data-wordmark', '');
+    }
+  } else {
+    delete host.dataset.mark;
+    if (brand) {
+      delete brand.dataset.mark;
+      brand.removeAttribute('data-wordmark');
+    }
+  }
+}
+
 /**
  * `icons` is the glyph a look before sign-in sends with its logo
  * (server/app/iconPayload.ts); an App's payload registers its own.
@@ -36,6 +68,7 @@ export function applyBrandLogo(host: Element | null, logo?: unknown, app?: strin
   host.classList.toggle('brand-mark--image', Boolean(image));
   host.classList.toggle('brand-mark--logo', Boolean(named));
   host.classList.toggle('brand-mark--initial', Boolean(initial));
+  setBarMarkShape(host, image && image.aspect !== undefined ? brandMarkShape(image.aspect) : undefined);
   host.setAttribute('aria-hidden', 'true');
   mount(host, createElement(BrandGlyph, { host, name: named, initial, image }));
 }
@@ -127,17 +160,30 @@ function BrandGlyph({ host, name, initial, image }: { host: HTMLElement; name?: 
   useLayoutEffect(() => {
     setFavicon(host, name ? host.querySelector('svg') : null, initial, tab);
   }, [host, name, initial, tab]);
-  /* A fixed box, the picture fitted inside it: a logo of any shape arrives without moving the bar. By night the dark
-     picture stands in its place (appBrand.css), both in the page from the start so a switch of mode moves nothing. */
-  if (image)
+  useLayoutEffect(() => {
+    if (!image || image.aspect !== undefined || host.classList.contains('signin-logo')) return;
+    const measure = () => {
+      const picture = host.querySelector<HTMLImageElement>('img.brand-image:not(.brand-image--dark)');
+      if (picture?.complete && picture.naturalWidth > 0 && picture.naturalHeight > 0)
+        setBarMarkShape(host, brandMarkShape(picture.naturalWidth / picture.naturalHeight));
+    };
+    host.addEventListener('load', measure, true);
+    measure();
+    return () => host.removeEventListener('load', measure, true);
+  }, [host, image]);
+  /* A picture's box follows the server-measured aspect when known so compact marks sit tightly beside the App name and
+     wide wordmarks keep their aspect with zero layout shift. By night the dark picture stands in its place (appBrand.css). */
+  if (image) {
+    const width = image.aspect !== undefined ? Math.min(96, Math.max(16, Math.round(24 * image.aspect))) : 96;
     return (
       <>
-        <img className="brand-image" src={image.src} alt="" width={96} height={24} decoding="async" />
+        <img className="brand-image" src={image.src} alt="" width={width} height={24} decoding="async" />
         {image.dark ? (
-          <img className="brand-image brand-image--dark" src={image.dark} alt="" width={96} height={24} decoding="async" />
+          <img className="brand-image brand-image--dark" src={image.dark} alt="" width={width} height={24} decoding="async" />
         ) : null}
       </>
     );
+  }
   if (name) return <Icon name={name} size="1em" weight="bold" className="brand-logo" />;
   return initial ? <span className="brand-initial">{initial}</span> : null;
 }

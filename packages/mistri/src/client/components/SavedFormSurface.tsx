@@ -25,6 +25,7 @@ import {
   commandProblems,
   prefilledCommandValues,
   type CommandValues,
+  type Lay,
 } from './CommandFields.js';
 import { PHONE_QUERY, useMediaQuery } from '@mistriwork/kit/client/components/useMediaQuery.js';
 import { MultiStepForm } from '@mistriwork/kit/client/components/MultiStepForm.js';
@@ -48,6 +49,7 @@ import {
   sendEmailProof,
   type SavedFormFailure,
 } from './savedFormApi.js';
+import type { CommandInputValue } from '../commandState.js';
 import { armLeaveGuard } from './formLeaveGuard.js';
 import type { DraftTransport } from './draftFormApi.js';
 import { Field } from '@mistriwork/ui/Field.js';
@@ -359,8 +361,8 @@ export function SavedFormSurface({
     }));
     return Object.keys(found).length === 0;
   };
-  const change = (next: CommandValues, path: string) => {
-    setValues(next);
+  const change = (lay: Lay<CommandValues>, path: string) => {
+    setValues(lay);
     setProblems((before) =>
       Object.fromEntries(
         Object.entries(before).filter(
@@ -396,6 +398,24 @@ export function SavedFormSurface({
     setRefusedAt((before) => before + 1);
   };
 
+  /* The first step's one answer carries the cookie that names the application, and a repeat of it never does again: so
+     once that answer is lost, whether the cookie came is asked before the step is sent again. Without it the step is
+     a new application, under a key of its own; the one nobody can reach lapses as an abandoned one does. */
+  const answerLost = useRef(false);
+  const send = async (step: string, input: CommandInputValue) => {
+    if (draft) return draft.step(step, keyFor(step), input);
+    if (answerLost.current && !saved?.length) {
+      if (!(await savedSteps(form.id)).length) keys.current.delete(step);
+      answerLost.current = false;
+    }
+    try {
+      await saveStep(form.id, step, keyFor(step), input, await token(), language?.());
+    } catch (error) {
+      const { status } = error as SavedFormFailure;
+      answerLost.current = status === undefined || status >= 500;
+      throw error;
+    }
+  };
   /** Next on a step: check it here, save it there, and hold what was sent for the review. */
   const leave = async (step: FormStep): Promise<boolean> => {
     if (step.id === REVIEW) return true;
@@ -412,8 +432,18 @@ export function SavedFormSurface({
       return false;
     }
     try {
-      if (draft) await draft.step(step.id, keyFor(step.id), input);
-      else await saveStep(form.id, step.id, keyFor(step.id), input, await token(), language?.());
+      try {
+        await send(step.id, input);
+      } catch (error) {
+        /* The key was used for other answers: an earlier try did save them, its answer was lost, and they have been
+           changed since. The same key was right to try first, for while the earlier try is still on its way it keeps
+           the older answers from landing on the newer; now that they have landed, this is a save of its own. */
+        if ((error as SavedFormFailure).code !== 'idempotency_conflict') throw error;
+        keys.current.delete(step.id);
+        draft?.clearKey(step.id);
+        guarded.current?.reset();
+        await send(step.id, input);
+      }
     } catch (error) {
       refused(error, fields);
       return false;
@@ -553,7 +583,7 @@ export function SavedFormSurface({
       disabled={false}
       identityEpoch={0}
       isCurrent={() => true}
-      onChange={change}
+      onChange={(_, path, lay) => change(lay, path)}
       inputs={form.inputs}
     />
   );

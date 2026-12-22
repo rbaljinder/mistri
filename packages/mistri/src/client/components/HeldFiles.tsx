@@ -11,7 +11,7 @@
  * Loaded the first time a form asks one, with its stylesheet: no first page
  * carries a drop area or a pad.
  */
-import { useRef, useState, type ClipboardEvent, type DragEvent } from 'react';
+import { useContext, useRef, useState, type ClipboardEvent, type DragEvent } from 'react';
 import { formatBytes } from '@mistriwork/kit/client/locale.js';
 import { served } from '@mistriwork/kit/client/addressMount.js';
 import { api, state } from '@mistriwork/kit/client/core.js';
@@ -23,7 +23,7 @@ import { Button } from '@mistriwork/ui/Button.js';
 import { ProgressBar } from '@mistriwork/ui/FormParts.js';
 import { COMMAND_ROUTES } from '../../shared/commandRoutes.js';
 import type { AppCommandField } from '../../shared/command.js';
-import { forgetHeldFile, heldFileInfo, rememberHeldFile, type HeldFileInfo } from '../heldFileNames.js';
+import { fileGoing, forgetHeldFile, heldFileInfo, rememberHeldFile, RowFilesContext, type HeldFileInfo } from '../heldFileNames.js';
 import { base64Of, SignaturePad } from './builtInInputs.js';
 import { say } from '../copy/forms/components/HeldFiles.js';
 import './HeldFiles.css';
@@ -206,6 +206,27 @@ interface FieldProps {
   /** The field the server holds the files for, by its path: `photos`, a repeating group's `attachments[].file`. */
   name: string;
   target: HeldTarget | undefined;
+  /** The form the files are for (its fields' `idPrefix`), which is not sent while one is on its way. */
+  form?: string;
+}
+
+type HoldFile = (field: string, file: File, progress: (fraction: number) => void) => ReturnType<typeof holdFile>;
+
+/** `holdFile` for this field, its form told while the file is on its way, and its row, which cancels it on leaving. */
+function useHolding(target: HeldTarget | undefined, form: string | undefined): HoldFile | undefined {
+  const rows = useContext(RowFilesContext);
+  if (!target) return undefined;
+  return (field, file, progress) => {
+    const out = holdFile(target, field, file, progress);
+    const arrived = form === undefined ? undefined : fileGoing(form);
+    for (const row of rows) row.add(out.abort);
+    const over = () => {
+      arrived?.();
+      for (const row of rows) row.delete(out.abort);
+    };
+    void out.done.then(over, over);
+    return out;
+  };
 }
 
 /* The extension, as a file manager shows it (AttachmentList's badge). */
@@ -240,42 +261,40 @@ export function HeldFilesInput({
   label,
   name,
   target,
+  form,
   value,
   max,
   accept,
   onChange,
-}: FieldProps & { value: readonly string[]; max: number; accept?: readonly string[]; onChange: (ids: string[]) => void }) {
+}: FieldProps & {
+  value: readonly string[];
+  max: number;
+  accept?: readonly string[];
+  /** What the change makes of the ids as they stand: a file is held long after the draw it was picked in. */
+  onChange: (lay: (now: string[]) => string[]) => void;
+}) {
   const [over, setOver] = useState(false);
   const [sending, setSending] = useState<Sending[]>([]);
   const [said, setSaid] = useState<string>();
   const [previewing, setPreviewing] = useState<PreviewFile>();
   const picker = useRef<HTMLInputElement>(null);
-  /* The ids as last changed: files sent one after another each add to what the one before left, before the form has
-     drawn again with it. */
-  const latest = useRef(value);
-  latest.current = value;
-  const change = (ids: string[]) => {
-    latest.current = ids;
-    onChange(ids);
-  };
+  const hold = useHolding(target, form);
   const room = max - value.length - sending.length;
   const off = disabled || !target;
 
   const take = async (files: File[]) => {
-    if (off || !files.length || !target) return;
+    if (off || !files.length || !hold) return;
     setSaid(undefined);
     const refused: string[] = [];
     if (files.length > room) refused.push(say('takesAtMost', { label, count: max }));
     for (const file of files.slice(0, Math.max(0, room))) {
       const key = ++sendings;
-      const out = holdFile(target, name, file, (fraction) =>
-        setSending((all) => all.map((each) => (each.key === key ? { ...each, fraction } : each))),
-      );
+      const out = hold(name, file, (fraction) => setSending((all) => all.map((each) => (each.key === key ? { ...each, fraction } : each))));
       setSending((all) => [...all, { key, name: file.name || 'file', fraction: 0, abort: out.abort }]);
       try {
         const held = await out.done;
         rememberHeldFile(held.id, held);
-        change([...latest.current, held.id]);
+        onChange((now) => [...now, held.id]);
       } catch (error) {
         if (error instanceof NotHeld) refused.push(say('notSent', { name: file.name || 'file', reason: error.message }));
       } finally {
@@ -382,7 +401,7 @@ export function HeldFilesInput({
                   ariaLabel={say('removeFile', { name: shown })}
                   onClick={() => {
                     forgetHeldFile(held);
-                    change(latest.current.filter((each) => each !== held));
+                    onChange((now) => now.filter((each) => each !== held));
                   }}
                 >
                   {say('remove')}
@@ -423,10 +442,12 @@ export function HeldSignatureInput({
   label,
   name,
   target,
+  form,
   value,
   onChange,
 }: FieldProps & { value: string | undefined; onChange: (id: string | null) => void }) {
-  if (!target) return <p className="held-files-hint">{say('noHolding')}</p>;
+  const hold = useHolding(target, form);
+  if (!hold) return <p className="held-files-hint">{say('noHolding')}</p>;
   return (
     <SignaturePad
       id={id}
@@ -442,7 +463,7 @@ export function HeldSignatureInput({
       keeper={{
         keep: async (png) => {
           try {
-            const held = await holdFile(target, name, new File([png], 'signature.png', { type: 'image/png' }), () => {}).done;
+            const held = await hold(name, new File([png], 'signature.png', { type: 'image/png' }), () => {}).done;
             rememberHeldFile(held.id, held);
             return held.id;
           } catch (error) {
@@ -467,7 +488,8 @@ export function HeldInput({
   /** Where the field sits in a group, its rows by `[]` (`attachments[].file`): what the files are held for. Absent, its name. */
   path?: string;
   value: unknown;
-  onChange: (value: string[] | string | undefined) => void;
+  /** What the change makes of the value as it stands. */
+  onChange: (lay: (now: unknown) => string[] | string | undefined) => void;
 }) {
   const named = { ...props, label: field.label, name: path ?? field.name };
   return field.type === 'files' ? (
@@ -476,9 +498,18 @@ export function HeldInput({
       value={Array.isArray(value) ? (value as string[]) : []}
       max={field.max}
       {...(field.accept ? { accept: field.accept } : {})}
-      onChange={(ids) => onChange(ids.length ? ids : undefined)}
+      onChange={(lay) =>
+        onChange((now) => {
+          const ids = lay(Array.isArray(now) ? (now as string[]) : []);
+          return ids.length ? ids : undefined;
+        })
+      }
     />
   ) : (
-    <HeldSignatureInput {...named} value={typeof value === 'string' ? value : undefined} onChange={(held) => onChange(held ?? undefined)} />
+    <HeldSignatureInput
+      {...named}
+      value={typeof value === 'string' ? value : undefined}
+      onChange={(held) => onChange(() => held ?? undefined)}
+    />
   );
 }

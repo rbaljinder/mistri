@@ -287,6 +287,8 @@ function Assistant({ app, record, mode, onClose, conversation: addressed, ask, h
         agent?: string;
       },
   });
+  /* Being read: words sent now would be drawn alone, and the answer, coming under a running turn, never. */
+  const reading = conversation !== null && conversation !== started && opened.isFetching;
   useEffect(() => {
     if (opened.data && Array.isArray(opened.data.items) && !busy) {
       setItems(opened.data.items);
@@ -311,7 +313,7 @@ function Assistant({ app, record, mode, onClose, conversation: addressed, ask, h
     if (room) go(assistantEntry(), 'replace');
     else setConversation(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [opened.isError, room]);
+  }, [opened.isError, conversation, room]);
   useEffect(() => () => stop.current?.abort(), []);
   /* A page's hand-off: words in the box, never sent, and the record asked of the server as this person. One they may
      not open is refused there and said here; the panel is not quietly about nothing. */
@@ -444,22 +446,42 @@ function Assistant({ app, record, mode, onClose, conversation: addressed, ask, h
     writePanelWidth(app, next);
   };
 
+  /* This room's place, while the person is still in it. */
+  const roomAt = (): { tab?: string } | undefined => {
+    const here = currentEntry() as { kind?: string; pageId?: string; tab?: string } | undefined;
+    return here?.kind === 'page' && here.pageId === ASSISTANT_PAGE ? here : undefined;
+  };
+
   /* A conversation this room's own turn started: the address says it from now on, without leaving the room. */
   const adopt = (id: string) => {
     setStarted(id);
     setConversation(id);
     if (!room) return;
-    const here = currentEntry() as { kind?: string; pageId?: string; tab?: string } | undefined;
-    if (here?.kind === 'page' && here.pageId === ASSISTANT_PAGE && here.tab !== id) {
+    const here = roomAt();
+    if (here && here.tab !== id) {
       here.tab = id;
       syncHash();
     }
   };
 
+  /* What was read of a conversation is old once more is said in it: read again when it is next opened, not under
+     the turn being drawn here. */
+  const saidIn = useCallback(
+    (id: unknown) => {
+      if (typeof id !== 'string') return;
+      void queryClient.invalidateQueries({ queryKey: ['assistant-conversation', app, owner, id], refetchType: 'none' });
+    },
+    [app, owner, queryClient],
+  );
+
   const run = useCallback(
     async (path: '/api/assistant/turn' | '/api/assistant/resolve', request: Record<string, unknown>) => {
       const controller = new AbortController();
       stop.current = controller;
+      /* A turn left for another conversation (`leaveTurn`) is over here at once: its last words, its "Stopped" and what
+         went wrong with it belong to the conversation it ran in, never to the one open now. */
+      const here = () => stop.current === controller;
+      let within: unknown = request.conversation;
       const turn = { path, request, kept: false };
       sent.current = turn;
       setBusy(true);
@@ -475,7 +497,7 @@ function Assistant({ app, record, mode, onClose, conversation: addressed, ask, h
           cancelAnimationFrame(flushFrame);
           flushFrame = 0;
         }
-        if (!pendingEvents.length) return;
+        if (!pendingEvents.length || !here()) return;
         const batch = pendingEvents.splice(0, pendingEvents.length);
         setItems((now) => {
           let next = now;
@@ -488,6 +510,8 @@ function Assistant({ app, record, mode, onClose, conversation: addressed, ask, h
           path,
           { app, ...request },
           (event: StreamEvent) => {
+            if (event.event === 'conversation' && typeof event.data.id === 'string') within = event.data.id;
+            if (!here()) return;
             if (event.event === 'conversation' && typeof event.data.id === 'string') adopt(event.data.id);
             if (event.event === 'conversation' && typeof event.data.person === 'number') turn.kept = true;
             if (event.event === 'running') setRunning(typeof event.data.label === 'string' ? event.data.label : say('working'));
@@ -519,16 +543,19 @@ function Assistant({ app, record, mode, onClose, conversation: addressed, ask, h
           );
       } finally {
         flushEvents();
-        if (controller.signal.aborted)
-          setItems((now) => [...applyEvent(now, { event: 'done', data: {} }), { type: 'note', text: say('stopped') }]);
-        stop.current = null;
-        setBusy(false);
-        setRunning(undefined);
+        if (here()) {
+          if (controller.signal.aborted)
+            setItems((now) => [...applyEvent(now, { event: 'done', data: {} }), { type: 'note', text: say('stopped') }]);
+          stop.current = null;
+          setBusy(false);
+          setRunning(undefined);
+        }
+        saidIn(within);
         void queryClient.invalidateQueries({ queryKey: [LIST_QUERY, app] });
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [app, queryClient, room],
+    [app, queryClient, room, saidIn],
   );
 
   const allowedMimeTypes = attachmentCfg?.accept ?? ASSISTANT_ATTACHMENT_MIME_TYPES;
@@ -577,7 +604,7 @@ function Assistant({ app, record, mode, onClose, conversation: addressed, ask, h
   };
 
   const say_ = (said: string, withAttachments: readonly AssistantAttachment[] = []) => {
-    if ((!said && !withAttachments.length) || busy) return;
+    if ((!said && !withAttachments.length) || busy || reading) return;
     let next = items;
     const request: Record<string, unknown> = { text: said, ...(conversation ? { conversation } : {}), ...askMode };
     if (editing !== null) {
@@ -623,11 +650,36 @@ function Assistant({ app, record, mode, onClose, conversation: addressed, ask, h
   };
   const resolve = (proposal: Proposal, outcome: ProposalOutcome) => {
     if (!conversation) return;
+    /* Confirmed, then left for another conversation while its write was out: the one it was made in is told, and
+       goes on there, to be read when it is next opened. */
+    if (!proposal.review && live.current !== conversation) {
+      void stream(
+        '/api/assistant/resolve',
+        {
+          app,
+          conversation,
+          proposal: proposal.id,
+          outcome: outcome.status,
+          ...(outcome.detail ? { detail: outcome.detail } : {}),
+        },
+        () => {},
+        new AbortController().signal,
+      )
+        .catch(() => {})
+        .then(() =>
+          queryClient.invalidateQueries({
+            queryKey: ['assistant-conversation', app, owner, conversation],
+            // Read at once if the person has come back to it meanwhile.
+            refetchType: 'active',
+          }),
+        );
+      return;
+    }
     setItems((now) => now.map((item) => (item.type === 'proposal' && item.id === proposal.id ? { ...item, outcome } : item)));
     /* One kept for review was never waited on: the turn went on. What the person did with it is told as any verb they
        ran here is, so the model reads it next turn. */
-    const app = activeApp() as AppPayloadApp | null;
-    const action = (app?.resources[proposal.resource]?.actions as AppAction[] | undefined)?.find((each) => each.id === proposal.action);
+    const served = activeApp() as AppPayloadApp | null;
+    const action = (served?.resources[proposal.resource]?.actions as AppAction[] | undefined)?.find((each) => each.id === proposal.action);
     if (proposal.review) {
       if (action && proposal.key && outcome.status !== 'declined')
         acted({
@@ -670,15 +722,28 @@ function Assistant({ app, record, mode, onClose, conversation: addressed, ask, h
             pinned.current = true;
             setItems((now) => [...now, answer.item!]);
           }
+          saidIn(id);
         } catch {
           /* The verb ran or did not on its own; only the conversation's note of it is missing. */
         }
       })();
     },
-    [app],
+    [app, saidIn],
   );
+  /** The turn on its way, given up for another conversation: over here now, not when its request has ended. */
+  const leaveTurn = () => {
+    const turn = stop.current;
+    stop.current = null;
+    turn?.abort();
+    setBusy(false);
+    setRunning(undefined);
+    setProblem(null);
+    // An edit is of words in the conversation left.
+    setEditing(null);
+  };
   const open = (id: string) => {
-    stop.current?.abort();
+    const same = id === conversation;
+    if (!same) leaveTurn();
     setListing(false);
     setMemoryOpen(false);
     setRunsOpen(false);
@@ -690,12 +755,15 @@ function Assistant({ app, record, mode, onClose, conversation: addressed, ask, h
       go(assistantEntry(id), 'push');
       return;
     }
+    // The one already open: a turn running in it runs on.
+    if (same && busy) return;
+    if (!same) setItems([]);
     setStarted(null);
     setConversation(id);
     void queryClient.invalidateQueries({ queryKey: ['assistant-conversation', app, owner, id] });
   };
   const startNew = () => {
-    stop.current?.abort();
+    leaveTurn();
     setListing(false);
     setMemoryOpen(false);
     setRunsOpen(false);
@@ -703,14 +771,12 @@ function Assistant({ app, record, mode, onClose, conversation: addressed, ask, h
     setCanvasEntry(null);
     setAttachments([]);
     setAttachmentError(null);
-    if (room) {
-      if (conversation) go(assistantEntry(), 'push');
+    if (room && conversation) {
+      go(assistantEntry(), 'push');
       return;
     }
     setConversation(null);
     setItems([]);
-    setEditing(null);
-    setProblem(null);
   };
   const launchInBackground = async () => {
     const body = text.trim();
@@ -722,7 +788,8 @@ function Assistant({ app, record, mode, onClose, conversation: addressed, ask, h
         ...(activeAgent && agents.length > 1 ? { agent: activeAgent.id } : {}),
         ...(assistantConfig.effortPicker ? { effort } : {}),
       })) as { run: { id: string } };
-      setText('');
+      // What was typed while it was being sent stays.
+      setText((now) => (now.trim() === body ? '' : now));
       setListing(false);
       setMemoryOpen(false);
       setInitialRunId(res.run.id);
@@ -734,10 +801,10 @@ function Assistant({ app, record, mode, onClose, conversation: addressed, ask, h
   };
   const remove = async (id: string) => {
     await assistantApi('/api/assistant/delete', { app, conversation: id });
-    if (id === conversation) {
-      if (room) go(assistantEntry(), 'replace');
-      else startNew();
-    }
+    // Asked again now: the person may have opened another while it was being deleted.
+    if (room) {
+      if (roomAt()?.tab === id) go(assistantEntry(), 'replace');
+    } else if (live.current === id) startNew();
     void queryClient.invalidateQueries({ queryKey: [LIST_QUERY, app] });
     void queryClient.invalidateQueries({ queryKey: ['assistant-search', app] });
   };
@@ -837,7 +904,7 @@ function Assistant({ app, record, mode, onClose, conversation: addressed, ask, h
   const titled = room && conversation ? conversations.data?.conversations.find((each) => each.id === conversation) : undefined;
   const heading = asking ? say('ask') : titled?.title || say('assistant');
   const starting = ready && items.length === 0 && !(conversation && opened.isPending);
-  const canSend = Boolean(text.trim() || attachments.length > 0) && ready && !waiting;
+  const canSend = Boolean(text.trim() || attachments.length > 0) && ready && !waiting && !reading;
   const surfaceWords = {
     sidebar: say('dockSidebar'),
     floating: say('floatingWindow'),

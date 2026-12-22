@@ -368,9 +368,9 @@ test('row-policy HTTP metadata is field-pruned, row-scoped and verified for ever
       path,
     );
   }
-  // Rows scoped by a policy: nothing to keep saved views in, and nothing offered.
+  // Signed-in row-policy principals get their own per-account saved views store.
   const saved = await read(call, '/api/filters');
-  assert.equal(saved.store, 'none');
+  assert.equal(saved.store, 'account');
   assert.deepEqual(saved.filters, {});
 });
 
@@ -743,7 +743,6 @@ test('row-policy HTTP without write grants refuses mutations and unsupported API
     '/api/agent',
     '/api/agent/call',
     '/api/filters',
-    '/api/filters/save',
     '/api/new-endpoint',
   ]) {
     const result = await call(path, {

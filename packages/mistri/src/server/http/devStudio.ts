@@ -13,6 +13,15 @@
 import { createHmac } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { AppDef } from '../../shared/app.js';
+import { analyzeSlowSqlForIndex, type AdvisoryDialect } from '../observe/indexAdvisory.js';
+
+interface StudioObserverLike {
+  readonly slowMs?: number;
+  listTraces?(limit?: number): readonly unknown[];
+  slowQueries?(
+    limit?: number,
+  ): readonly { readonly sql?: string; readonly durationMs?: number; readonly dialect?: AdvisoryDialect; readonly advisory?: string }[];
+}
 
 interface StudioSearchProvider {
   search(collection: string, query: string, options?: { readonly limit?: number }): Promise<readonly unknown[]> | readonly unknown[];
@@ -49,13 +58,17 @@ interface StudioInboundTarget {
 
 interface DevStudioOptions {
   readonly app?: Pick<AppDef, 'id' | 'name' | 'auth' | 'resources' | 'views'>;
+  /** Optional live ObserverStore attached to the running dev server for slow-query & index advisories. */
+  readonly observer?: StudioObserverLike;
+  /** Default SQL dialect for index advisory hints when statements omit dialect metadata. */
+  readonly dialect?: AdvisoryDialect;
   /** Optional live search provider for full-text index debugging. */
   readonly search?: StudioSearchProvider;
   /** Optional declared queueable commands (`offline !== 'reject'`) for PWA simulation. */
   readonly commands?: ReadonlyArray<{ readonly id: string; readonly target?: string; readonly offline?: 'queue' | 'reject' }>;
   /** Optional declared inbound webhook endpoints for signed local replay. */
   readonly inbound?: readonly StudioInboundTarget[];
-  /** Optional loopback target origin (e.g. `http://127.0.0.1:3000`) for live webhook replay. */
+  /** Optional loopback target origin (e.g. `http://127.0.0.1:3000`) for live webhook replay and trace proxy fallback. */
   readonly targetOrigin?: string;
   /** Maximum traces kept in the in-memory ring buffer (default 200). */
   readonly maxTraces?: number;
@@ -359,11 +372,75 @@ export function createDevStudio(options: DevStudioOptions & { readonly embedded?
         return true;
       }
 
+      if (path === '/__studio/api/advisories' && method === 'GET') {
+        const minMs = Number(url.searchParams.get('minMs') ?? options.observer?.slowMs ?? 50);
+        const dialect = options.dialect ?? 'postgres';
+        const advisories: Array<{
+          readonly sql: string;
+          readonly durationMs: number;
+          readonly dialect: AdvisoryDialect;
+          readonly ddl: string;
+          readonly table: string;
+          readonly method: 'btree' | 'gin';
+          readonly partialWhere?: string;
+        }> = [];
+        const seenDdl = new Set<string>();
+
+        const addCandidate = (sql: string, durationMs: number, stmtDialect: AdvisoryDialect = dialect) => {
+          if (durationMs < minMs) return;
+          const analyzed = analyzeSlowSqlForIndex(sql, { dialect: stmtDialect });
+          if (!analyzed || seenDdl.has(analyzed.ddl)) return;
+          seenDdl.add(analyzed.ddl);
+          advisories.push({
+            sql,
+            durationMs,
+            dialect: analyzed.dialect,
+            ddl: analyzed.ddl,
+            table: analyzed.table,
+            method: analyzed.method,
+            ...(analyzed.partialWhere ? { partialWhere: analyzed.partialWhere } : {}),
+          });
+        };
+
+        if (options.observer?.slowQueries) {
+          for (const q of options.observer.slowQueries(100)) {
+            if (typeof q.sql === 'string') addCandidate(q.sql, Number(q.durationMs ?? minMs), q.dialect ?? dialect);
+          }
+        }
+        for (const tr of traces) {
+          for (const st of tr.statements) {
+            addCandidate(st.sql, st.durationMs, dialect);
+          }
+        }
+        sendJson(res, 200, { count: advisories.length, thresholdMs: minMs, dialect, advisories });
+        return true;
+      }
+
       if (path === '/__studio/api/traces') {
         if (method === 'GET') {
           const limit = Math.min(maxTraces, Math.max(1, Number(url.searchParams.get('limit') ?? 50)));
           const minMs = Number(url.searchParams.get('minMs') ?? 0);
           const minWaves = Number(url.searchParams.get('minWaves') ?? 0);
+          if (!traces.length && options.targetOrigin && LOOPBACK_ORIGIN_RE.test(options.targetOrigin)) {
+            try {
+              const targetUrl = `${options.targetOrigin.replace(/\/$/, '')}/_mistri/observe/api/traces?limit=${limit}`;
+              const upstream = await fetcher(targetUrl, { headers: { accept: 'application/json' } });
+              if (upstream.ok) {
+                const body = (await upstream.json()) as { traces?: unknown[] } | unknown[];
+                const list = Array.isArray(body) ? body : Array.isArray(body?.traces) ? body.traces : [];
+                sendJson(res, 200, {
+                  count: list.length,
+                  totalStored: list.length,
+                  avgRoundTrips: 0,
+                  proxiedFrom: targetUrl,
+                  traces: list,
+                });
+                return true;
+              }
+            } catch {
+              /* fall back to local empty ring buffer when target is unreachable */
+            }
+          }
           const filtered = traces.filter(
             (t) =>
               (!Number.isFinite(minMs) || minMs <= 0 || t.totalMs >= minMs) &&

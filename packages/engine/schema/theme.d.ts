@@ -579,7 +579,12 @@ interface ThemeSpecCommon {
         pill's, a tag's and a chip's (0px to 12px, or `round`; omitted, round), and `panel`, a card's, a section's and
         a dialog's (0px to 20px; omitted, one and a half controls', at most 20px). Always the object; a single length
         is refused. */
-    radius?: { control?: string; field?: string; pill?: string; panel?: string };
+    radius?: {
+      control?: 'round' | `${number}px` | (string & {});
+      field?: `${number}px` | (string & {});
+      pill?: 'round' | `${number}px` | (string & {});
+      panel?: `${number}px` | (string & {});
+    };
     /** A preset (`flat`, `hairline`, `soft`, `raised`), or a lift for cards and one for what floats over the base's:
         `{ card: 'low', float: 'mid' }`, each `none`, `hairline`, `low`, `mid` or `high`. */
     elevation?: ThemeElevation | ThemeLifts;

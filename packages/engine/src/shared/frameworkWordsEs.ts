@@ -43,6 +43,7 @@ export const FRAMEWORK_WORDS_ES: Readonly<Record<FrameworkWordKey, string>> = Ob
   'mistri.form.checkBox': 'Marca esta casilla para continuar.',
   'mistri.form.notAccepted': 'Esta respuesta no se aceptó. Revísala e inténtalo de nuevo.',
   'mistri.form.remove': 'Quitar',
+  'mistri.form.filesGoing': 'Aún se está enviando un archivo. Envía de nuevo cuando haya llegado.',
   'mistri.form.undo': 'Deshacer',
   'mistri.form.typeInstead': 'Escribir en su lugar',
   'mistri.form.drawInstead': 'Dibujar en su lugar',

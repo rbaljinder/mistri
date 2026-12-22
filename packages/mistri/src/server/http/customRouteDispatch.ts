@@ -156,7 +156,7 @@ function isWebhookPath(routes: readonly LoadedAppRoute[] | undefined, inAppPath:
   return matched?.route.route.kind === 'webhook';
 }
 
-function resolveWebhookServiceRole(app: AppDef, route: AppRoute): string | undefined {
+export function resolveWebhookServiceRole(app: AppDef, route: AppRoute): string | undefined {
   const roles = app.auth?.roles ?? {};
   if (route.role !== undefined) {
     const grant = Object.hasOwn(roles, route.role) ? roles[route.role] : undefined;
@@ -195,7 +195,7 @@ export function readOnlyTable(handle: ReadTable<UntypedRow>): ReadTable<UntypedR
   });
 }
 
-function flatHeaders(req: IncomingMessage): Record<string, string> {
+export function flatHeaders(req: IncomingMessage): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(req.headers)) {
     if (v === undefined) continue;
@@ -204,7 +204,7 @@ function flatHeaders(req: IncomingMessage): Record<string, string> {
   return out;
 }
 
-function applySafeHeaders(res: ServerResponse, headers: Readonly<Record<string, string>> | undefined): void {
+export function applySafeHeaders(res: ServerResponse, headers: Readonly<Record<string, string>> | undefined): void {
   if (!headers) return;
   for (const [key, value] of Object.entries(headers)) {
     if (!isValidHttpHeader(key, value)) continue;
@@ -218,7 +218,7 @@ function applySafeHeaders(res: ServerResponse, headers: Readonly<Record<string, 
   }
 }
 
-function readRawBody(req: IncomingMessage, signal: AbortSignal): Promise<Buffer | undefined> {
+export function readRawBody(req: IncomingMessage, signal: AbortSignal): Promise<Buffer | undefined> {
   if (SAFE_METHOD.has((req.method ?? 'GET').toUpperCase())) return Promise.resolve(undefined);
   const declared = Number(req.headers['content-length']);
   if (Number.isFinite(declared) && declared > MAX_ROUTE_BODY_BYTES) {
@@ -291,26 +291,39 @@ function toWebRequest(ctx: RequestContext, body: Buffer | undefined, signal: Abo
   return new Request(url, init);
 }
 
-function normalizeInit(init: ResponseInit | number | undefined, contentType: string): ResponseInit {
+const BUFFERED_RESPONSES = new WeakMap<Response, Buffer>();
+const EMPTY_DB = Object.freeze({}) as Readonly<Record<string, ReadTable<UntypedRow>>>;
+const EMPTY_PARAMS = Object.freeze({}) as Readonly<Record<string, string>>;
+const ANONYMOUS_ACTOR: AppRouteActor = Object.freeze({ roles: Object.freeze([] as string[]), signedIn: false });
+
+function normalizeInit(init: ResponseInit | number | undefined, contentType: string, byteLength?: number): ResponseInit {
   const base: ResponseInit = typeof init === 'number' ? { status: init } : { ...(init ?? {}) };
   const headers = new Headers(base.headers);
   if (!headers.has('content-type')) headers.set('content-type', contentType);
+  if (byteLength !== undefined && !headers.has('content-length')) headers.set('content-length', String(byteLength));
   return { ...base, headers };
+}
+
+function makeBufferedResponse(body: string, contentType: string, init?: ResponseInit | number): Response {
+  const buf = Buffer.from(body, 'utf8');
+  const res = new Response(buf, normalizeInit(init, contentType, buf.byteLength));
+  BUFFERED_RESPONSES.set(res, buf);
+  return res;
 }
 
 export function createResponseHelpers(mount: AddressMount, rawId: string): RouteResponseHelpers {
   return {
     json(data, init) {
-      return new Response(JSON.stringify(data), normalizeInit(init, 'application/json; charset=utf-8'));
+      return makeBufferedResponse(JSON.stringify(data), 'application/json; charset=utf-8', init);
     },
     text(body, init) {
-      return new Response(body, normalizeInit(init, 'text/plain; charset=utf-8'));
+      return makeBufferedResponse(body, 'text/plain; charset=utf-8', init);
     },
     html(body, init) {
-      return new Response(body, normalizeInit(init, 'text/html; charset=utf-8'));
+      return makeBufferedResponse(body, 'text/html; charset=utf-8', init);
     },
     xml(body, init) {
-      return new Response(body, normalizeInit(init, 'application/xml; charset=utf-8'));
+      return makeBufferedResponse(body, 'application/xml; charset=utf-8', init);
     },
     sse(source, init) {
       const stream =
@@ -368,10 +381,7 @@ export function createResponseHelpers(mount: AddressMount, rawId: string): Route
       return new Response(null, { status, headers: { location, 'cache-control': 'no-store' } });
     },
     notFound(message = 'Not found.') {
-      return new Response(JSON.stringify({ error: message }), {
-        status: 404,
-        headers: { 'content-type': 'application/json; charset=utf-8' },
-      });
+      return makeBufferedResponse(JSON.stringify({ error: message }), 'application/json; charset=utf-8', 404);
     },
   };
 }
@@ -379,23 +389,62 @@ export function createResponseHelpers(mount: AddressMount, rawId: string): Route
 export function coerceRouteResponse(result: RouteReturn, helpers: RouteResponseHelpers): Response {
   if (result instanceof Response) return result;
   if (result === undefined) return new Response(null, { status: 204 });
+  if (typeof result === 'string') return helpers.text(result);
+  if (result instanceof Uint8Array) {
+    const buf = Buffer.isBuffer(result) ? result : Buffer.from(result.buffer, result.byteOffset, result.byteLength);
+    const res = new Response(buf as unknown as BodyInit, {
+      status: 200,
+      headers: { 'content-type': 'application/octet-stream', 'content-length': String(buf.byteLength) },
+    });
+    BUFFERED_RESPONSES.set(res, buf);
+    return res;
+  }
   return helpers.json(result);
 }
 
-/** Write a Web standard `Response` (including streaming `ReadableStream` bodies like SSE) to Node's `ServerResponse`. */
-export async function writeWebResponse(
-  res: ServerResponse,
-  webRes: Response,
-  head: boolean,
-  extraHeaders?: Readonly<Record<string, string>>,
-): Promise<void> {
-  // HEAD can invoke a GET handler that has already started a producer.
-  // A disconnected client can also leave a newly returned body unread.
-  if (head || res.destroyed || res.writableEnded) {
-    void webRes.body?.cancel().catch(() => {});
-    if (res.destroyed || res.writableEnded) return;
+interface DirectPayload {
+  readonly buf: Buffer;
+  readonly contentType: string;
+}
+
+function encodeDirectReturn(result: Exclude<RouteReturn, Response | void>): DirectPayload {
+  if (typeof result === 'string') {
+    return { buf: Buffer.from(result, 'utf8'), contentType: 'text/plain; charset=utf-8' };
   }
-  const status = webRes.status || 200;
+  if (result instanceof Uint8Array) {
+    const buf = Buffer.isBuffer(result) ? result : Buffer.from(result.buffer, result.byteOffset, result.byteLength);
+    return { buf, contentType: 'application/octet-stream' };
+  }
+  return { buf: Buffer.from(JSON.stringify(result), 'utf8'), contentType: 'application/json; charset=utf-8' };
+}
+
+interface PrecomputedRouteCacheHeaders {
+  readonly cacheControl: string;
+  readonly cacheTag?: string;
+  readonly surrogateKey?: string;
+}
+
+const ROUTE_CACHE_HEADERS = new WeakMap<AppRoute, PrecomputedRouteCacheHeaders>();
+function precomputedRouteCacheHeaders(appId: string, route: AppRoute): PrecomputedRouteCacheHeaders | undefined {
+  if (!route.cache) return undefined;
+  let cached = ROUTE_CACHE_HEADERS.get(route);
+  if (cached) return cached;
+  const window = cacheWindowSeconds(route.cache);
+  const swr = window.staleWhileRevalidate ? `, stale-while-revalidate=${window.staleWhileRevalidate}` : '';
+  const tags = [
+    `mistri:${appId}`,
+    ...route.reads.map((table) => `mistri:${appId}:${table}`),
+    ...(route.cache.tags ?? []).map((tag) => `mistri:${appId}:tag:${tag}`),
+  ];
+  cached = {
+    cacheControl: `public, max-age=0, s-maxage=${window.revalidate}${swr}`,
+    ...(tags.length ? { cacheTag: tags.join(','), surrogateKey: tags.join(' ') } : {}),
+  };
+  ROUTE_CACHE_HEADERS.set(route, cached);
+  return cached;
+}
+
+function buildWebResponseHeaders(webRes: Response, extraHeaders?: Readonly<Record<string, string>>): Record<string, string | string[]> {
   const setCookies: string[] = [];
   if (typeof (webRes.headers as unknown as { getSetCookie?: () => string[] }).getSetCookie === 'function') {
     setCookies.push(...(webRes.headers as unknown as { getSetCookie: () => string[] }).getSetCookie());
@@ -416,6 +465,36 @@ export async function writeWebResponse(
   if (setCookies.length) headers['set-cookie'] = setCookies;
   if (!headers['x-content-type-options']) headers['x-content-type-options'] = 'nosniff';
   if (!headers['cache-control']) headers['cache-control'] = 'private, no-store';
+  return headers;
+}
+
+/** Write a Web standard `Response` (including streaming `ReadableStream` bodies like SSE) to Node's `ServerResponse`. */
+export function writeWebResponse(
+  res: ServerResponse,
+  webRes: Response,
+  head: boolean,
+  extraHeaders?: Readonly<Record<string, string>>,
+): void | Promise<void> {
+  // Fast synchronous path for helper-created buffered responses (avoids WHATWG ReadableStream allocation).
+  const cachedBuf = !webRes.bodyUsed ? BUFFERED_RESPONSES.get(webRes) : undefined;
+  if (cachedBuf !== undefined) {
+    if (res.destroyed || res.writableEnded) return;
+    const status = webRes.status || 200;
+    const headers = buildWebResponseHeaders(webRes, extraHeaders);
+    headers['content-length'] = String(cachedBuf.byteLength);
+    res.writeHead(status, headers);
+    res.end(head ? undefined : cachedBuf);
+    return;
+  }
+
+  // HEAD can invoke a GET handler that has already started a producer.
+  // A disconnected client can also leave a newly returned body unread.
+  if (head || res.destroyed || res.writableEnded) {
+    void webRes.body?.cancel().catch(() => {});
+    if (res.destroyed || res.writableEnded) return;
+  }
+  const status = webRes.status || 200;
+  const headers = buildWebResponseHeaders(webRes, extraHeaders);
 
   if (head || !webRes.body) {
     res.writeHead(status, headers);
@@ -425,45 +504,59 @@ export async function writeWebResponse(
 
   const contentType = String(headers['content-type'] ?? '').toLowerCase();
   const isStream = contentType.includes('text/event-stream') || !webRes.headers.has('content-length');
-  if (isStream) {
-    delete headers['content-length'];
+  if (!isStream) {
+    return webRes
+      .arrayBuffer()
+      .then((ab) => {
+        if (res.destroyed || res.writableEnded) return;
+        const buf = Buffer.from(ab);
+        headers['content-length'] = String(buf.byteLength);
+        res.writeHead(status, headers);
+        res.end(buf);
+      })
+      .catch(() => {
+        if (!res.destroyed && !res.writableEnded) res.end();
+      });
   }
+  delete headers['content-length'];
   res.writeHead(status, headers);
-  const reader = webRes.body.getReader();
-  const onClose = () => {
-    void reader.cancel().catch(() => {});
-  };
-  res.once('close', onClose);
-  try {
-    while (true) {
-      if (res.destroyed || res.writableEnded) {
-        await reader.cancel().catch(() => {});
-        break;
-      }
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (value?.byteLength) {
-        const ok = res.write(value);
-        if (!ok) {
-          await new Promise<void>((resolve) => {
-            const doneWait = () => {
-              res.off('drain', doneWait);
-              res.off('close', doneWait);
-              resolve();
-            };
-            res.once('drain', doneWait);
-            res.once('close', doneWait);
-          });
+  return (async () => {
+    const reader = webRes.body!.getReader();
+    const onClose = () => {
+      void reader.cancel().catch(() => {});
+    };
+    res.once('close', onClose);
+    try {
+      while (true) {
+        if (res.destroyed || res.writableEnded) {
+          await reader.cancel().catch(() => {});
+          break;
+        }
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value?.byteLength) {
+          const ok = res.write(value);
+          if (!ok) {
+            await new Promise<void>((resolve) => {
+              const doneWait = () => {
+                res.off('drain', doneWait);
+                res.off('close', doneWait);
+                resolve();
+              };
+              res.once('drain', doneWait);
+              res.once('close', doneWait);
+            });
+          }
         }
       }
+      if (!res.destroyed && !res.writableEnded) res.end();
+    } catch {
+      await reader.cancel().catch(() => {});
+      if (!res.destroyed && !res.writableEnded) res.end();
+    } finally {
+      res.off('close', onClose);
     }
-    if (!res.destroyed && !res.writableEnded) res.end();
-  } catch {
-    await reader.cancel().catch(() => {});
-    if (!res.destroyed && !res.writableEnded) res.end();
-  } finally {
-    res.off('close', onClose);
-  }
+  })();
 }
 
 async function openRouteDb(
@@ -548,7 +641,7 @@ async function openRouteDb(
   return Object.freeze(Object.fromEntries(Object.entries(handles).map(([name, handle]) => [name, readOnlyTable(handle)])));
 }
 
-async function verifyWebhookRequest(
+export async function verifyWebhookRequest(
   verify: WebhookVerify,
   req: Request,
   rawBytes: Uint8Array,
@@ -577,7 +670,7 @@ async function verifyWebhookRequest(
 }
 
 /** Run a sequence of `AppMiddleware` handlers, returning short-circuit status or collected safe headers. */
-async function runMiddlewareChain(
+export async function runMiddlewareChain(
   ctx: RequestContext,
   rawId: string,
   inAppPath: string,
@@ -701,7 +794,7 @@ export async function customRouteDispatch(ctx: RequestContext): Promise<boolean>
   if (!rawId || !rawRest.length) return false;
   const appId = decodeSegment(rawId);
   const host = (ctx.appHosts ?? []).find((h) => h.app.app.id === appId);
-  if (!host?.app.routes?.length || isTenantApp(host.app.app) || isRowPolicyApp(host.app.app)) return false;
+  if (!host?.app.routes?.length || isTenantApp(host.app.app)) return false;
   const segments = rawRest.filter(Boolean).map(decodeSegment);
   const matched = matchAppRoute(host.app.routes, segments);
   if (!matched) return false;
@@ -759,25 +852,35 @@ export async function customRouteDispatch(ctx: RequestContext): Promise<boolean>
   }
 
   let open = true;
-  const controller = new AbortController();
-  const onClose = () => {
-    open = false;
-    controller.abort();
+  let controller: AbortController | undefined;
+  let onClose: (() => void) | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const ensureAbort = (): AbortController => {
+    if (controller) return controller;
+    controller = new AbortController();
+    onClose = () => {
+      open = false;
+      controller!.abort();
+    };
+    ctx.res.once('close', onClose);
+    timer = setTimeout(() => {
+      open = false;
+      controller!.abort();
+    }, route.timeout);
+    timer.unref();
+    return controller;
   };
-  ctx.res.once('close', onClose);
-  const timer = setTimeout(() => {
-    open = false;
-    controller.abort();
-  }, route.timeout);
-  timer.unref();
   const dbReleases: Array<() => void> = [];
 
   try {
-    const rawBodyBuf = await readRawBody(ctx.req, controller.signal);
-    const webReq = toWebRequest(ctx, rawBodyBuf, controller.signal);
-    const headersIn = flatHeaders(ctx.req);
+    const isSafeMethod = SAFE_METHOD.has(method);
+    const rawBodyBuf = isSafeMethod ? undefined : await readRawBody(ctx.req, ensureAbort().signal);
+    let cachedWebReq: Request | undefined;
+    const getWebReq = () => (cachedWebReq ??= toWebRequest(ctx, rawBodyBuf, ensureAbort().signal));
 
     if (route.kind === 'webhook') {
+      const webReq = getWebReq();
+      const headersIn = flatHeaders(ctx.req);
       const rawBytes = rawBodyBuf ? new Uint8Array(rawBodyBuf) : new Uint8Array(0);
       const rawBody = rawBodyBuf ? rawBodyBuf.toString('utf8') : '';
       const verified = route.verify ? await verifyWebhookRequest(route.verify, webReq, rawBytes, rawBody, headersIn) : false;
@@ -787,187 +890,245 @@ export async function customRouteDispatch(ctx: RequestContext): Promise<boolean>
       }
     }
 
-    const db = await openRouteDb(ctx, host, appId, route, () => open && !controller.signal.aborted, dbReleases);
     const helpers = createResponseHelpers(ctx.mount, rawId);
-
     const authRuntime = host.auth ?? ctx.signedIn?.auth;
     const userToken = async (provider?: string): Promise<string | undefined> => {
       if (ctx.identity.id === undefined || !authRuntime?.userAccessToken) return undefined;
       return authRuntime.userAccessToken(String(ctx.identity.id), provider !== undefined ? { provider } : undefined);
     };
 
-    const run = async (
-      commandName: string,
-      input?: Record<string, unknown>,
-      options?: {
-        readonly key?: Readonly<Record<string, string | number>>;
-        readonly expectedVersion?: number;
-        readonly idempotencyKey?: string;
-      },
-    ) => {
-      if (!open || controller.signal.aborted) {
+    let result: RouteReturn;
+    if (isRowPolicyApp(host.app.app)) {
+      const { executeRowPolicyCustomRoute } = await import('./rowPolicyCustomRoute.js');
+      result = await executeRowPolicyCustomRoute({
+        ctx,
+        host,
+        appId,
+        matched,
+        actor,
+        rawBodyBuf,
+        getWebReq,
+        ensureAbort,
+        isOpen: () => open,
+        helpers,
+        userToken,
+        readOnlyTable,
+        resolveWebhookServiceRole,
+      });
+    } else {
+      const db =
+        route.reads.length === 0
+          ? EMPTY_DB
+          : await openRouteDb(ctx, host, appId, route, () => open && !ensureAbort().signal.aborted, dbReleases);
+
+      const run = async (
+        commandName: string,
+        input?: Record<string, unknown>,
+        options?: {
+          readonly key?: Readonly<Record<string, string | number>>;
+          readonly expectedVersion?: number;
+          readonly idempotencyKey?: string;
+        },
+      ) => {
+        const ctrl = ensureAbort();
+        if (!open || ctrl.signal.aborted) {
+          throw Object.assign(new Error('Custom route timed out.'), { status: 504 });
+        }
+        if (!route.commands.includes(commandName)) {
+          throw Object.assign(new Error(`Command "${commandName}" is not declared in this route's commands list.`), { status: 403 });
+        }
+        const registry = host.app.commands?.registry ?? (ctx.commands?.appId === appId ? ctx.commands.registry : undefined);
+        if (!registry) {
+          throw Object.assign(new Error('App has no command registry loaded.'), { status: 500 });
+        }
+        const commandDef = Object.hasOwn(registry, commandName) ? registry[commandName] : undefined;
+        if (!commandDef) {
+          throw Object.assign(new Error(`Unknown command "${commandName}".`), { status: 404 });
+        }
+        let cmdActor: BusinessCommandActor;
+        if (route.kind === 'webhook') {
+          const serviceRole = resolveWebhookServiceRole(host.app.app, route);
+          if (serviceRole) {
+            const slug =
+              matched.route.pattern
+                .replace(/[^a-z0-9_-]+/gi, '-')
+                .replace(/^-+|-+$/g, '')
+                .toLowerCase()
+                .slice(0, 54) || 'route';
+            cmdActor = { id: `service:webhook-${slug}`, appId, roles: [serviceRole], kind: 'service' };
+          } else if (commandDef.public) {
+            cmdActor = { id: `webhook:${matched.route.pattern}`, appId, roles: [], kind: 'public' };
+          } else {
+            throw Object.assign(
+              new Error(`Webhook command "${commandName}" requires a service role (service: true) or a public command.`),
+              { status: 403 },
+            );
+          }
+        } else if (ctx.identity.id !== undefined) {
+          cmdActor = sessionCommandActor(ctx.identity, String(ctx.identity.id), appId);
+        } else if (commandDef.public) {
+          cmdActor = { id: publicActorId(matched.route.pattern), appId, roles: [], kind: 'public' };
+        } else {
+          throw Object.assign(new Error('Sign in required to run this command.'), { status: 401 });
+        }
+        const connection = appEntrypoint(host, ctx.registry);
+        if (!connection) {
+          throw Object.assign(new Error('App has no database connection available.'), { status: 500 });
+        }
+        const releases: Array<() => void> = [];
+        try {
+          const resources = await loadAppRuntimeResources(ctx.registry, host.app.app, connection, (owner) =>
+            releases.push(ctx.registry.lease(owner)),
+          );
+          const { binding } = bindHttpBusinessCommands(
+            host.app.app,
+            registry,
+            resources,
+            (owner) => ctx.registry.configOf(owner)?.writable === true,
+            ctx.commands?.appId === appId ? ctx.commands.events : undefined,
+          );
+          const envelope = {
+            command: commandName,
+            commandVersion: commandDef.version,
+            key: options?.key ?? {},
+            expectedVersion: options?.expectedVersion ?? 0,
+            input: input ?? {},
+            idempotencyKey: options?.idempotencyKey ?? randomUUID(),
+          };
+          const out = await hearingWrites(async (heard) => {
+            const answer = await executeBusinessCommand(binding, cmdActor, envelope, {
+              signal: ctrl.signal,
+              ...(route.kind === 'route' && ctx.identity.id !== undefined ? { userToken } : {}),
+            });
+            const tables = [...new Set([...heard.values()].flat())];
+            if (tables.length) invalidatePublicTables(ctx.registry, appId, tables);
+            else if (answer.status === 'applied') invalidatePublicApp(ctx.registry, appId);
+            return answer;
+          });
+          return out.result;
+        } finally {
+          for (const release of releases.reverse()) release();
+        }
+      };
+
+      const invalidateTags = async (tags: readonly string[]) => {
+        if (!tags.length) return;
+        publicPageCacheFor(ctx.registry).invalidateTags(appId, tags);
+      };
+
+      const paramsObj = Object.keys(matched.params).length === 0 ? EMPTY_PARAMS : Object.freeze({ ...matched.params });
+      const handlerCtx =
+        route.kind === 'webhook'
+          ? (() => {
+              const rawBytes = rawBodyBuf ? new Uint8Array(rawBodyBuf) : new Uint8Array(0);
+              const rawBody = rawBodyBuf ? rawBodyBuf.toString('utf8') : '';
+              return {
+                req: getWebReq(),
+                rawBody,
+                rawBytes,
+                bodyJson: <T = unknown>() => JSON.parse(rawBody) as T,
+                params: paramsObj,
+                query: ctx.url.searchParams,
+                db,
+                run,
+                invalidateTags,
+                signal: ensureAbort().signal,
+                json: helpers.json,
+                text: helpers.text,
+              };
+            })()
+          : {
+              ...helpers,
+              get req() {
+                return getWebReq();
+              },
+              params: paramsObj,
+              query: ctx.url.searchParams,
+              db,
+              actor,
+              run,
+              invalidateTags,
+              userToken,
+              get signal() {
+                return ensureAbort().signal;
+              },
+            };
+
+      if (controller?.signal.aborted) {
         throw Object.assign(new Error('Custom route timed out.'), { status: 504 });
       }
-      if (!route.commands.includes(commandName)) {
-        throw Object.assign(new Error(`Command "${commandName}" is not declared in this route's commands list.`), { status: 403 });
-      }
-      const registry = host.app.commands?.registry ?? (ctx.commands?.appId === appId ? ctx.commands.registry : undefined);
-      if (!registry) {
-        throw Object.assign(new Error('App has no command registry loaded.'), { status: 500 });
-      }
-      const commandDef = Object.hasOwn(registry, commandName) ? registry[commandName] : undefined;
-      if (!commandDef) {
-        throw Object.assign(new Error(`Unknown command "${commandName}".`), { status: 404 });
-      }
-      let cmdActor: BusinessCommandActor;
-      if (route.kind === 'webhook') {
-        const serviceRole = resolveWebhookServiceRole(host.app.app, route);
-        if (serviceRole) {
-          const slug =
-            matched.route.pattern
-              .replace(/[^a-z0-9_-]+/gi, '-')
-              .replace(/^-+|-+$/g, '')
-              .toLowerCase()
-              .slice(0, 54) || 'route';
-          cmdActor = { id: `service:webhook-${slug}`, appId, roles: [serviceRole], kind: 'service' };
-        } else if (commandDef.public) {
-          cmdActor = { id: `webhook:${matched.route.pattern}`, appId, roles: [], kind: 'public' };
-        } else {
-          throw Object.assign(new Error(`Webhook command "${commandName}" requires a service role (service: true) or a public command.`), {
-            status: 403,
-          });
-        }
-      } else if (ctx.identity.id !== undefined) {
-        cmdActor = sessionCommandActor(ctx.identity, String(ctx.identity.id), appId);
-      } else if (commandDef.public) {
-        cmdActor = { id: publicActorId(matched.route.pattern), appId, roles: [], kind: 'public' };
+      const rawResult = route.handle(handlerCtx as never);
+      if (
+        rawResult !== null &&
+        (typeof rawResult === 'object' || typeof rawResult === 'function') &&
+        typeof (rawResult as PromiseLike<RouteReturn>).then === 'function'
+      ) {
+        const sig = ensureAbort().signal;
+        result = await Promise.race([
+          rawResult as PromiseLike<RouteReturn>,
+          new Promise<never>((_, reject) => {
+            sig.addEventListener('abort', () => reject(Object.assign(new Error('Custom route timed out.'), { status: 504 })), {
+              once: true,
+            });
+          }),
+        ]);
       } else {
-        throw Object.assign(new Error('Sign in required to run this command.'), { status: 401 });
+        result = rawResult as RouteReturn;
       }
-      const connection = appEntrypoint(host, ctx.registry);
-      if (!connection) {
-        throw Object.assign(new Error('App has no database connection available.'), { status: 500 });
-      }
-      const releases: Array<() => void> = [];
-      try {
-        const resources = await loadAppRuntimeResources(ctx.registry, host.app.app, connection, (owner) =>
-          releases.push(ctx.registry.lease(owner)),
-        );
-        const { binding } = bindHttpBusinessCommands(
-          host.app.app,
-          registry,
-          resources,
-          (owner) => ctx.registry.configOf(owner)?.writable === true,
-          ctx.commands?.appId === appId ? ctx.commands.events : undefined,
-        );
-        const envelope = {
-          command: commandName,
-          commandVersion: commandDef.version,
-          key: options?.key ?? {},
-          expectedVersion: options?.expectedVersion ?? 0,
-          input: input ?? {},
-          idempotencyKey: options?.idempotencyKey ?? randomUUID(),
-        };
-        const out = await hearingWrites(async (heard) => {
-          const answer = await executeBusinessCommand(binding, cmdActor, envelope, {
-            signal: controller.signal,
-            ...(route.kind === 'route' && ctx.identity.id !== undefined ? { userToken } : {}),
-          });
-          const tables = [...new Set([...heard.values()].flat())];
-          if (tables.length) invalidatePublicTables(ctx.registry, appId, tables);
-          else if (answer.status === 'applied') invalidatePublicApp(ctx.registry, appId);
-          return answer;
-        });
-        return out.result;
-      } finally {
-        for (const release of releases.reverse()) release();
-      }
-    };
-
-    const invalidateTags = async (tags: readonly string[]) => {
-      if (!tags.length) return;
-      publicPageCacheFor(ctx.registry).invalidateTags(appId, tags);
-    };
-
-    const rawBytes = rawBodyBuf ? new Uint8Array(rawBodyBuf) : new Uint8Array(0);
-    const rawBody = rawBodyBuf ? rawBodyBuf.toString('utf8') : '';
-    const handlerCtx =
-      route.kind === 'webhook'
-        ? {
-            req: webReq,
-            rawBody,
-            rawBytes,
-            bodyJson: <T = unknown>() => JSON.parse(rawBody) as T,
-            params: Object.freeze({ ...matched.params }),
-            query: ctx.url.searchParams,
-            db,
-            run,
-            invalidateTags,
-            signal: controller.signal,
-            json: helpers.json,
-            text: helpers.text,
-          }
-        : {
-            ...helpers,
-            req: webReq,
-            params: Object.freeze({ ...matched.params }),
-            query: ctx.url.searchParams,
-            db,
-            actor,
-            run,
-            invalidateTags,
-            userToken,
-            signal: controller.signal,
-          };
-
-    if (controller.signal.aborted) {
-      throw Object.assign(new Error('Custom route timed out.'), { status: 504 });
     }
-    const result = await Promise.race([
-      Promise.resolve(route.handle(handlerCtx as never)),
-      new Promise<never>((_, reject) => {
-        controller.signal.addEventListener('abort', () => reject(Object.assign(new Error('Custom route timed out.'), { status: 504 })), {
-          once: true,
-        });
-      }),
-    ]);
 
-    const webRes = coerceRouteResponse(result, helpers);
-    /* Apply declarative public route cache headers only on anonymous, cookie-free, auth-header-free GET/HEAD 200 responses. */
     const cacheableMethod = method === 'GET' || method === 'HEAD';
-    const hasSetCookie =
-      webRes.headers.has('set-cookie') ||
-      (typeof (webRes.headers as unknown as { getSetCookie?: () => string[] }).getSetCookie === 'function' &&
-        (webRes.headers as unknown as { getSetCookie: () => string[] }).getSetCookie().length > 0);
     const hasCookieSession = hasSessionCookie(ctx.req.headers.cookie) || Boolean(ctx.req.headers.cookie?.includes('session_token='));
     const hasAuthHeader =
       Boolean(ctx.req.headers.authorization) ||
       Boolean(ctx.bound?.identityHeader && ctx.req.headers[ctx.bound.identityHeader.toLowerCase()]);
-    if (
-      route.cache &&
-      route.auth === 'public' &&
-      !signedIn &&
-      cacheableMethod &&
-      !hasSetCookie &&
-      !hasCookieSession &&
-      !hasAuthHeader &&
-      webRes.status === 200 &&
-      !webRes.headers.has('cache-control')
-    ) {
-      const window = cacheWindowSeconds(route.cache);
-      const swr = window.staleWhileRevalidate ? `, stale-while-revalidate=${window.staleWhileRevalidate}` : '';
-      webRes.headers.set('cache-control', `public, max-age=0, s-maxage=${window.revalidate}${swr}`);
-      const tags = [
-        `mistri:${appId}`,
-        ...route.reads.map((table) => `mistri:${appId}:${table}`),
-        ...(route.cache.tags ?? []).map((tag) => `mistri:${appId}:tag:${tag}`),
-      ];
-      if (tags.length) {
-        webRes.headers.set('cache-tag', tags.join(','));
-        webRes.headers.set('surrogate-key', tags.join(' '));
+    const canAttachPublicCache = Boolean(
+      route.cache && route.auth === 'public' && !signedIn && cacheableMethod && !hasCookieSession && !hasAuthHeader,
+    );
+
+    // Direct synchronous buffer fast path for string, Uint8Array/Buffer, and plain-object returns (avoids constructing a Web Response).
+    if (result !== undefined && !(result instanceof Response)) {
+      if (ctx.res.destroyed || ctx.res.writableEnded) return true;
+      const { buf, contentType } = encodeDirectReturn(result);
+      const headers: Record<string, string | string[]> = {};
+      for (const [k, v] of Object.entries(routeMwHeaders)) {
+        if (!isValidHttpHeader(k, v)) continue;
+        if (!FORBIDDEN_MIDDLEWARE_HEADERS.has(k.toLowerCase())) headers[k.toLowerCase()] = v;
+      }
+      headers['content-type'] = contentType;
+      headers['content-length'] = String(buf.byteLength);
+      if (!headers['x-content-type-options']) headers['x-content-type-options'] = 'nosniff';
+      const cacheHeaders = canAttachPublicCache ? precomputedRouteCacheHeaders(appId, route) : undefined;
+      if (cacheHeaders && !headers['cache-control']) {
+        headers['cache-control'] = cacheHeaders.cacheControl;
+        if (cacheHeaders.cacheTag) headers['cache-tag'] = cacheHeaders.cacheTag;
+        if (cacheHeaders.surrogateKey) headers['surrogate-key'] = cacheHeaders.surrogateKey;
+      } else if (!headers['cache-control']) {
+        headers['cache-control'] = 'private, no-store';
+      }
+      ctx.res.writeHead(200, headers);
+      ctx.res.end(head ? undefined : buf);
+      return true;
+    }
+
+    const webRes = coerceRouteResponse(result, helpers);
+    /* Apply declarative public route cache headers only on anonymous, cookie-free, auth-header-free GET/HEAD 200 responses. */
+    if (canAttachPublicCache && route.cache && webRes.status === 200 && !webRes.headers.has('cache-control')) {
+      const hasSetCookie =
+        webRes.headers.has('set-cookie') ||
+        (typeof (webRes.headers as unknown as { getSetCookie?: () => string[] }).getSetCookie === 'function' &&
+          (webRes.headers as unknown as { getSetCookie: () => string[] }).getSetCookie().length > 0);
+      if (!hasSetCookie) {
+        const cacheHeaders = precomputedRouteCacheHeaders(appId, route);
+        if (cacheHeaders) {
+          webRes.headers.set('cache-control', cacheHeaders.cacheControl);
+          if (cacheHeaders.cacheTag) webRes.headers.set('cache-tag', cacheHeaders.cacheTag);
+          if (cacheHeaders.surrogateKey) webRes.headers.set('surrogate-key', cacheHeaders.surrogateKey);
+        }
       }
     }
-    await writeWebResponse(ctx.res, webRes, head, routeMwHeaders);
+    const writePending = writeWebResponse(ctx.res, webRes, head, routeMwHeaders);
+    if (writePending) await writePending;
     return true;
   } catch (error) {
     if (error instanceof AppAccessDenied) {
@@ -994,9 +1155,302 @@ export async function customRouteDispatch(ctx: RequestContext): Promise<boolean>
     return true;
   } finally {
     open = false;
-    clearTimeout(timer);
-    ctx.res.off('close', onClose);
+    if (timer) clearTimeout(timer);
+    if (onClose) ctx.res.off('close', onClose);
     for (const release of dbReleases.reverse()) release();
+  }
+}
+
+const STATIC_PUBLIC_ROUTE_INDEX = new WeakMap<readonly LoadedAppRoute[], Map<string, LoadedAppRoute>>();
+
+function staticPublicRouteMap(routes: readonly LoadedAppRoute[]): Map<string, LoadedAppRoute> {
+  let map = STATIC_PUBLIC_ROUTE_INDEX.get(routes);
+  if (map) return map;
+  map = new Map();
+  for (const entry of routes) {
+    const { route } = entry;
+    if (
+      route.kind === 'route' &&
+      route.auth === 'public' &&
+      route.reads.length === 0 &&
+      route.commands.length === 0 &&
+      !route.middleware?.length &&
+      route.methods.includes('GET') &&
+      entry.segments.length > 0 &&
+      entry.segments.every((seg) => seg.kind === 'static')
+    ) {
+      map.set(entry.pattern, entry);
+    }
+  }
+  STATIC_PUBLIC_ROUTE_INDEX.set(routes, map);
+  return map;
+}
+
+const REFUSE_UNDECLARED_COMMAND = async (commandName: string) => {
+  throw Object.assign(new Error(`Command "${commandName}" is not declared in this route's commands list.`), { status: 403 });
+};
+const NO_USER_TOKEN = async () => undefined;
+
+function applyStaticCacheHeaders(webRes: Response, appId: string, route: AppRoute): void {
+  if (!route.cache || webRes.status !== 200 || webRes.headers.has('cache-control')) return;
+  const hasSetCookie =
+    webRes.headers.has('set-cookie') ||
+    (typeof (webRes.headers as unknown as { getSetCookie?: () => string[] }).getSetCookie === 'function' &&
+      (webRes.headers as unknown as { getSetCookie: () => string[] }).getSetCookie().length > 0);
+  if (hasSetCookie) return;
+  const cacheHeaders = precomputedRouteCacheHeaders(appId, route);
+  if (!cacheHeaders) return;
+  webRes.headers.set('cache-control', cacheHeaders.cacheControl);
+  if (cacheHeaders.cacheTag) webRes.headers.set('cache-tag', cacheHeaders.cacheTag);
+  if (cacheHeaders.surrogateKey) webRes.headers.set('surrogate-key', cacheHeaders.surrogateKey);
+}
+
+function writeCustomRouteError(res: ServerResponse, error: unknown): void {
+  if (res.destroyed || res.writableEnded) return;
+  if (error instanceof AppAccessDenied) {
+    send(res, 403, { error: 'Forbidden.' });
+    return;
+  }
+  if (error instanceof HttpError) {
+    send(res, error.status, { error: error.message });
+    return;
+  }
+  const status = typeof (error as { status?: unknown })?.status === 'number' ? (error as { status: number }).status : 500;
+  const message =
+    status === 504
+      ? 'Custom route timed out.'
+      : status === 413 || status === 403 || status === 401 || status === 404
+        ? (error as Error).message
+        : 'Custom route failed.';
+  send(res, status, { error: message });
+}
+
+const CACHED_ROUTE_HELPERS = new WeakMap<AddressMount, Map<string, RouteResponseHelpers>>();
+function cachedResponseHelpers(mount: AddressMount, appId: string): RouteResponseHelpers {
+  let byApp = CACHED_ROUTE_HELPERS.get(mount);
+  if (!byApp) {
+    byApp = new Map();
+    CACHED_ROUTE_HELPERS.set(mount, byApp);
+  }
+  let helpers = byApp.get(appId);
+  if (!helpers) {
+    helpers = createResponseHelpers(mount, appId);
+    byApp.set(appId, helpers);
+  }
+  return helpers;
+}
+
+function writeDirectStaticReturn(
+  res: ServerResponse,
+  head: boolean,
+  appId: string,
+  route: AppRoute,
+  result: Exclude<RouteReturn, Response | void>,
+): void {
+  if (res.destroyed || res.writableEnded) return;
+  const { buf, contentType } = encodeDirectReturn(result);
+  const cacheHeaders = precomputedRouteCacheHeaders(appId, route);
+  const headers: Record<string, string | number> = {
+    'content-type': contentType,
+    'content-length': buf.byteLength,
+    'x-content-type-options': 'nosniff',
+    'cache-control': cacheHeaders ? cacheHeaders.cacheControl : 'private, no-store',
+  };
+  if (cacheHeaders?.cacheTag) headers['cache-tag'] = cacheHeaders.cacheTag;
+  if (cacheHeaders?.surrogateKey) headers['surrogate-key'] = cacheHeaders.surrogateKey;
+  res.writeHead(200, headers);
+  res.end(head ? undefined : buf);
+}
+
+/**
+ * O(1) fast path for anonymous `GET`/`HEAD` static-path public `defineRoute`s
+ * with zero declared `reads`, zero `commands`, and zero middleware.
+ * Returns `true` when synchronously answered, a `Promise<void>` for drain tracking
+ * when async/streaming, or `false` to fall through to the full dispatcher.
+ */
+export function tryFastStaticPublicRoute(input: {
+  readonly req: IncomingMessage;
+  readonly res: ServerResponse;
+  readonly pathname: string;
+  readonly url?: URL;
+  readonly mount: AddressMount;
+  readonly bound: RequestContext['bound'];
+  readonly registry: RequestContext['registry'];
+  readonly appId: string;
+  readonly routes: readonly LoadedAppRoute[];
+}): boolean | Promise<void> {
+  const { req, res, pathname, mount, bound, registry, appId, routes } = input;
+  const method = req.method;
+  if (method !== 'GET' && method !== 'HEAD') return false;
+  const prefix = `/${appId}/`;
+  if (!pathname.startsWith(prefix)) return false;
+  const inAppPath = pathname.slice(appId.length + 1);
+  const entry = staticPublicRouteMap(routes).get(inAppPath);
+  if (!entry) return false;
+
+  const { route } = entry;
+  const head = method === 'HEAD';
+
+  if (route.handle.length === 0) {
+    try {
+      const rawResult = (route.handle as () => RouteReturn | Promise<RouteReturn>)();
+      if (
+        rawResult !== undefined &&
+        !(rawResult instanceof Response) &&
+        !(
+          rawResult !== null &&
+          (typeof rawResult === 'object' || typeof rawResult === 'function') &&
+          typeof (rawResult as PromiseLike<RouteReturn>).then === 'function'
+        )
+      ) {
+        writeDirectStaticReturn(res, head, appId, route, rawResult as Exclude<RouteReturn, Response | void>);
+        return true;
+      }
+      if (rawResult instanceof Response) {
+        applyStaticCacheHeaders(rawResult, appId, route);
+        const pending = writeWebResponse(res, rawResult, head);
+        return pending ? pending.catch((error) => writeCustomRouteError(res, error)) : true;
+      }
+      if (rawResult === undefined) {
+        res.writeHead(204, { 'x-content-type-options': 'nosniff', 'cache-control': 'private, no-store' }).end();
+        return true;
+      }
+      const ctrl = new AbortController();
+      const onClose = () => ctrl.abort();
+      res.once('close', onClose);
+      const timer = setTimeout(() => ctrl.abort(), route.timeout);
+      timer.unref();
+      const helpers = cachedResponseHelpers(mount, appId);
+      return Promise.race([
+        rawResult as PromiseLike<RouteReturn>,
+        new Promise<never>((_, reject) => {
+          ctrl.signal.addEventListener('abort', () => reject(Object.assign(new Error('Custom route timed out.'), { status: 504 })), {
+            once: true,
+          });
+        }),
+      ])
+        .then((resolved) => {
+          if (resolved !== undefined && !(resolved instanceof Response)) {
+            writeDirectStaticReturn(res, head, appId, route, resolved);
+            return;
+          }
+          const webRes = coerceRouteResponse(resolved, helpers);
+          applyStaticCacheHeaders(webRes, appId, route);
+          return writeWebResponse(res, webRes, head);
+        })
+        .catch((error) => writeCustomRouteError(res, error))
+        .finally(() => {
+          clearTimeout(timer);
+          res.off('close', onClose);
+        });
+    } catch (error) {
+      writeCustomRouteError(res, error);
+      return true;
+    }
+  }
+
+  const helpers = cachedResponseHelpers(mount, appId);
+  let resolvedUrl = input.url;
+  const getUrl = (): URL => {
+    if (resolvedUrl) return resolvedUrl;
+    resolvedUrl = new URL(req.url ?? '/', 'http://localhost');
+    resolvedUrl.pathname = pathname;
+    return resolvedUrl;
+  };
+
+  let controller: AbortController | undefined;
+  let onClose: (() => void) | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const ensureAbort = (): AbortController => {
+    if (controller) return controller;
+    controller = new AbortController();
+    onClose = () => controller!.abort();
+    res.once('close', onClose);
+    timer = setTimeout(() => controller!.abort(), route.timeout);
+    timer.unref();
+    return controller;
+  };
+  const cleanup = () => {
+    if (timer) clearTimeout(timer);
+    if (onClose) res.off('close', onClose);
+  };
+
+  let cachedWebReq: Request | undefined;
+  let emptyQuery: URLSearchParams | undefined;
+  const handlerCtx = {
+    json: helpers.json,
+    text: helpers.text,
+    html: helpers.html,
+    xml: helpers.xml,
+    sse: helpers.sse,
+    redirect: helpers.redirect,
+    notFound: helpers.notFound,
+    get req() {
+      const u = getUrl();
+      return (cachedWebReq ??= toWebRequest(
+        { req, res, url: u, path: pathname, bound, mount, registry } as unknown as RequestContext,
+        undefined,
+        ensureAbort().signal,
+      ));
+    },
+    params: EMPTY_PARAMS,
+    get query() {
+      return resolvedUrl ? resolvedUrl.searchParams : (emptyQuery ??= new URLSearchParams());
+    },
+    db: EMPTY_DB,
+    actor: ANONYMOUS_ACTOR,
+    run: REFUSE_UNDECLARED_COMMAND,
+    invalidateTags: async (tags: readonly string[]) => {
+      if (!tags.length) return;
+      publicPageCacheFor(registry).invalidateTags(appId, tags);
+    },
+    userToken: NO_USER_TOKEN,
+    get signal() {
+      return ensureAbort().signal;
+    },
+  };
+
+  const finishResult = (result: RouteReturn): void | Promise<void> => {
+    if (res.destroyed || res.writableEnded) return;
+    if (result !== undefined && !(result instanceof Response)) {
+      writeDirectStaticReturn(res, head, appId, route, result);
+      return;
+    }
+    const webRes = coerceRouteResponse(result, helpers);
+    applyStaticCacheHeaders(webRes, appId, route);
+    return writeWebResponse(res, webRes, head);
+  };
+
+  try {
+    const rawResult = route.handle(handlerCtx as never);
+    if (
+      rawResult !== null &&
+      (typeof rawResult === 'object' || typeof rawResult === 'function') &&
+      typeof (rawResult as PromiseLike<RouteReturn>).then === 'function'
+    ) {
+      const sig = ensureAbort().signal;
+      return Promise.race([
+        rawResult as PromiseLike<RouteReturn>,
+        new Promise<never>((_, reject) => {
+          sig.addEventListener('abort', () => reject(Object.assign(new Error('Custom route timed out.'), { status: 504 })), {
+            once: true,
+          });
+        }),
+      ])
+        .then((resolved) => finishResult(resolved))
+        .catch((error) => writeCustomRouteError(res, error))
+        .finally(cleanup);
+    }
+    const pending = finishResult(rawResult as RouteReturn);
+    if (pending) {
+      return pending.catch((error) => writeCustomRouteError(res, error)).finally(cleanup);
+    }
+    cleanup();
+    return true;
+  } catch (error) {
+    writeCustomRouteError(res, error);
+    cleanup();
+    return true;
   }
 }
 
@@ -1021,12 +1475,7 @@ export async function runAppMiddleware(
   const appId = decodeSegment(rawId);
   const resolvedHost = host ?? (ctx.appHosts ?? []).find((h) => h.app.app.id === appId);
   const middleware = resolvedHost?.app.middleware?.middleware;
-  if (
-    !middleware ||
-    resolvedHost?.unavailable ||
-    ctx.hostingError ||
-    (resolvedHost?.app.app && (isTenantApp(resolvedHost.app.app) || isRowPolicyApp(resolvedHost.app.app)))
-  ) {
+  if (!middleware || resolvedHost?.unavailable || ctx.hostingError || (resolvedHost?.app.app && isTenantApp(resolvedHost.app.app))) {
     return { kind: 'continue' };
   }
 

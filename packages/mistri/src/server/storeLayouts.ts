@@ -242,6 +242,26 @@ export const STORES: readonly StoreDef[] = Object.freeze<StoreDef[]>([
     },
   },
   {
+    id: 'record-comments',
+    title: 'record comments and threaded replies',
+    tables: { prefix: '__mistri_record_comments' },
+    current: both(1),
+    read: async (db) => {
+      const recorded = await readStoreMetaVersionFromDb(db, 'record-comments');
+      if (recorded !== null) return recorded;
+      return (await tableExists(db, { table: '__mistri_record_comments' })) ? 1 : null;
+    },
+    upgrades: {},
+    provision: {
+      sqlite: async (path) => (await import('./comments/recordComments.js')).provisionSqliteRecordComments(path),
+      postgres: async (url) => (await import('./comments/recordComments.js')).provisionPostgresRecordComments(url),
+    },
+    attest: {
+      sqlite: async (db) => (await import('./comments/recordComments.js')).sqliteRecordCommentsReady(db),
+      postgres: async (client) => (await import('./comments/recordComments.js')).postgresRecordCommentsReady(client),
+    },
+  },
+  {
     id: 'undo-journal',
     title: "the Workbench's write journal (Undo, revert), kept across restarts: fifty writes a connection, for a week",
     tables: { prefix: '__mistri_undo_' },
@@ -335,6 +355,22 @@ export const STORES: readonly StoreDef[] = Object.freeze<StoreDef[]>([
     attest: {
       sqlite: async (db) => (await import('../adapters/preferences/sqlitePreferences.js')).sqlitePreferencesReady(db),
       postgres: async (client) => (await import('../adapters/preferences/postgresPreferences.js')).postgresPreferencesReady(client),
+    },
+  },
+  {
+    id: 'insert-receipts',
+    title: 'receipts of new records, so that one a browser sends twice is saved once',
+    tables: { prefix: '__mistri_app_setting' },
+    current: both(1),
+    read: metaRow('insert-receipts'),
+    upgrades: {},
+    provision: {
+      sqlite: async (path) => (await import('../adapters/receipts/sqliteInsertReceipt.js')).provisionSqliteInsertReceipts(path),
+      postgres: async (url) => (await import('../adapters/receipts/postgresInsertReceipt.js')).provisionPostgresInsertReceipts(url),
+    },
+    attest: {
+      sqlite: async (db) => (await import('../adapters/receipts/sqliteInsertReceipt.js')).sqliteInsertReceiptsReady(db),
+      postgres: async (client) => (await import('../adapters/receipts/postgresInsertReceipt.js')).postgresInsertReceiptsReady(client),
     },
   },
   {

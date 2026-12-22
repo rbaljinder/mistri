@@ -669,6 +669,118 @@ export async function diagnoseDeployment(input: DoctorInput = {}): Promise<Docto
     }
   }
 
+  // 9. Optional live PostgreSQL `SHOW max_connections` probe
+  if (input.live && parsedConfig?.postgres.length) {
+    const primaryPg = parsedConfig.postgres[0]!;
+    try {
+      const { sharedPgConnections } = await import('@mistriwork/engine/adapters/postgresPool.js');
+      const { SMALL_STORE_POOL } = await import('@mistriwork/engine/adapters/connectionBudget.js');
+      const manager = sharedPgConnections(primaryPg.url, SMALL_STORE_POOL);
+      try {
+        const liveMax = await manager.withReadClient(async (client) => {
+          const res = await client.query('SHOW max_connections');
+          const row = res.rows[0] as { max_connections?: string } | undefined;
+          return Number(row?.max_connections ?? 0);
+        });
+        if (liveMax > 0) {
+          const perWorker = parsedConfig.postgres.reduce((sum, c) => sum + c.readPool + c.writePool, 0);
+          const totalNeeded = perWorker * workers;
+          findings.push(
+            totalNeeded > liveMax
+              ? {
+                  id: 'postgres.liveMaxConnections',
+                  status: 'fail',
+                  summary: `Live PostgreSQL max_connections=${liveMax}, but ${workers} worker(s) require ${totalNeeded} connections.`,
+                  fix: 'Lower per-worker pool sizes, add PgBouncer in transaction mode, or raise PostgreSQL max_connections.',
+                }
+              : {
+                  id: 'postgres.liveMaxConnections',
+                  status: 'ok',
+                  summary: `Live PostgreSQL max_connections=${liveMax} accommodates ${totalNeeded} planned connections across ${workers} worker(s).`,
+                },
+          );
+        }
+      } finally {
+        await manager.close();
+      }
+    } catch (error) {
+      findings.push({
+        id: 'postgres.liveMaxConnections',
+        status: 'warn',
+        summary: `Could not probe live PostgreSQL max_connections: ${error instanceof Error ? error.message : String(error)}`,
+      });
+    }
+  }
+
+  // 10. SQLite multi-worker concurrency advisory
+  const sqliteConns = parsedConfig?.all.filter((c) => c.dialect === 'sqlite') ?? [];
+  if (sqliteConns.length > 0 && workers > 1) {
+    findings.push({
+      id: 'sqlite.multiWorker',
+      status: 'warn',
+      summary: `SQLite connection(s) configured with --workers ${workers}; concurrent multi-process SQLite writes serialize on WAL locks.`,
+      fix: 'Use a single writer process with WAL mode for SQLite, or move to PostgreSQL for multi-worker deployments.',
+    });
+  }
+
+  // 11. authority.lock parity check (when present in workspace)
+  const lockPath = resolve(cwd, 'authority.lock');
+  if (existsSync(lockPath)) {
+    try {
+      const [{ loadApp }, { checkAuthorityLock }] = await Promise.all([import('../app/apps.js'), import('../app/authorityLock.js')]);
+      const loaded = await loadApp(cwd, { lock: 'report' });
+      const lockResult = await checkAuthorityLock(loaded.authority, false);
+      findings.push(
+        lockResult.problem
+          ? {
+              id: 'app.authorityLock',
+              status: 'fail',
+              summary: `authority.lock mismatch: ${lockResult.problem}`,
+              fix: 'Review authority changes and update authority.lock with `mistri check --update-lock`.',
+            }
+          : {
+              id: 'app.authorityLock',
+              status: 'ok',
+              summary: 'authority.lock matches current App authority.',
+            },
+      );
+    } catch {
+      /* ignore directories without a loadable App beside authority.lock */
+    }
+  }
+
+  // 12. Migration safety lint check (when db/migrations exists)
+  const migrationsDir = resolve(cwd, 'db', 'migrations');
+  if (existsSync(migrationsDir)) {
+    try {
+      const { inferMigrationDialect, lintMigrationsDirectory } = await import('./migrationLint.js');
+      const dialect = inferMigrationDialect(cwd) ?? (parsedConfig?.postgres.length ? 'postgres' : 'sqlite');
+      const lint = lintMigrationsDirectory(migrationsDir, { dialect });
+      findings.push(
+        lint.errors > 0
+          ? {
+              id: 'migrations.lint',
+              status: 'fail',
+              summary: `Migration safety lint reported ${lint.errors} error(s) and ${lint.warnings} warning(s) across ${lint.filesChecked} file(s).`,
+              fix: 'Run `mistri check --migrations` to inspect and resolve hazardous DDL before deploying.',
+            }
+          : lint.warnings > 0
+            ? {
+                id: 'migrations.lint',
+                status: 'warn',
+                summary: `Migration safety lint reported ${lint.warnings} warning(s) across ${lint.filesChecked} file(s).`,
+              }
+            : {
+                id: 'migrations.lint',
+                status: 'ok',
+                summary: `Migration safety lint passed across ${lint.filesChecked} file(s) (${lint.dialect}).`,
+              },
+      );
+    } catch {
+      /* ignore unreadable migrations directory */
+    }
+  }
+
   const summary = {
     ok: findings.filter((f) => f.status === 'ok').length,
     warn: findings.filter((f) => f.status === 'warn').length,

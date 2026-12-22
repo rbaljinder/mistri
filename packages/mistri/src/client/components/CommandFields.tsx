@@ -14,7 +14,7 @@
  * per question, as prepare read them. A record's lines (`field.lines`) are the
  * lines grid (CommandLines.tsx), each cell read as its column's kind.
  */
-import { Fragment, useRef, useState, type ReactElement } from 'react';
+import { Fragment, useContext, useRef, useState, type ReactElement } from 'react';
 import type { AppCommandField } from '../../shared/command.js';
 import type { DraftRule } from '../../shared/commandDraft.js';
 import {
@@ -43,7 +43,7 @@ import { MemberPicker } from './MemberPicker.js';
 import { useChoiceFill, useListFills, type ChoiceFill } from './choiceFill.js';
 import type { DefinedField } from '@mistriwork/engine/shared/definedFields.js';
 import type { HeldTarget } from './HeldFiles.js';
-import { forgetHeldFile } from '../heldFileNames.js';
+import { filesGoing, forgetHeldFile, RowFilesContext, type RowFiles } from '../heldFileNames.js';
 
 /** A form's values while it is filled in: one per field, an object per group, rows per repeating group, a grid's lines. */
 export type CommandValues = { [name: string]: CommandValue | CommandValues | CommandValues[] | LineDraft[] | undefined };
@@ -952,6 +952,17 @@ export interface CommandFieldsShared {
 
 type Entry = CommandValues[string];
 
+/**
+ * What a change makes of the value it finds. An input may answer long after it was asked (a file once it is held, an
+ * App's own input once its lookup is back), from the draw it was asked in; handing on the whole of the answers as that
+ * draw had them undid whatever was typed since. So each change is laid over the answers as they stand when it lands.
+ */
+export type Lay<T> = (now: T) => T;
+
+/** What a form says instead of being sent while a file of it is still on its way; nothing when none is. */
+export const filesStillGoing = (idPrefix: string): string => (filesGoing(idPrefix) ? goingWords() : '');
+export const goingWords = (): string => appWord('mistri.form.filesGoing', say('filesGoing'));
+
 /** The fields of one list — a command's, or a group's — each changing its own value in `values`. */
 export function CommandFields({
   fields,
@@ -964,11 +975,13 @@ export function CommandFields({
   values: CommandValues;
   /** The whole form, where these are one step's fields: their conditions read every answer so far. */
   whole?: CommandDraft;
-  /** The whole next values, and the path of the field that changed: a host clears that field's problem. */
-  onChange: (values: CommandValues, path: string) => void;
+  /** The whole next values, the path of the field that changed (a host clears that field's problem), and the change by
+      itself: a host that keeps the values lays it over them, so one that lands late undoes nothing. */
+  onChange: (values: CommandValues, path: string, lay: Lay<CommandValues>) => void;
 }) {
+  const change = (lay: Lay<CommandValues>, path: string) => onChange(lay(values), path, lay);
   const logic = useArrived(draftLogic, asksDraftLogic(whole?.fields ?? fields));
-  const fills = useListFills(fields, values, onChange, (name) => name);
+  const fills = useListFills(fields, values, change, (name) => name);
   const hidden = draftHidden(fields, values, whole);
   if (!logic && asksDraftLogic(whole?.fields ?? fields)) return null;
   return (
@@ -985,9 +998,9 @@ export function CommandFields({
               answers={whole?.values ?? values}
               shared={shared}
               fill={fills.forField(field)}
-              onChange={(next, path) => {
+              onChange={(lay, path) => {
                 fills.edited(field.name);
-                onChange({ ...values, [field.name]: next }, path);
+                change((now) => ({ ...now, [field.name]: lay(now[field.name]) }), path);
               }}
             />
           );
@@ -1026,8 +1039,9 @@ function FieldEntry({
   /** The whole form's answers, where this is one of its own fields (a choice inside a group reads no `where`). */
   answers?: CommandValues;
   shared: CommandFieldsShared;
-  onChange: (value: Entry, path: string) => void;
+  onChange: (lay: Lay<Entry>, path: string) => void;
 }) {
+  const answered = (next: Entry) => onChange(() => next, path);
   // Under its own `-field-` namespace: the page names its heading, its done
   // and review sections as `${idPrefix}-title` and the like, so an input
   // called `title` must never land on one of those ids (it left the region
@@ -1049,7 +1063,7 @@ function FieldEntry({
           rows={isLines(value) ? value : []}
           problems={shared.problems}
           disabled={shared.disabled}
-          onChange={(rows: LineDraft[], changed: string) => onChange(rows, changed)}
+          onChange={(rows: LineDraft[], changed: string) => onChange(() => rows, changed)}
         />
         {shared.problems && (
           <span className="insert-missing" aria-live="polite" hidden={!problem}>
@@ -1171,7 +1185,8 @@ function FieldEntry({
             disabled={shared.disabled === true}
             target={shared.held}
             value={value}
-            onChange={(next: CommandValue | undefined) => onChange(next, path)}
+            onChange={(lay: Lay<unknown>) => onChange(lay as Lay<Entry>, path)}
+            form={shared.idPrefix}
           />
         ) : field.type === 'reference' ? (
           (shared.connection !== undefined || shared.visitor) && (
@@ -1185,7 +1200,7 @@ function FieldEntry({
               disabled={shared.disabled === true || bound === null}
               value={scalar}
               isCurrent={shared.isCurrent}
-              onChange={(next) => onChange(next, path)}
+              onChange={answered}
             />
           )
         ) : (
@@ -1202,7 +1217,7 @@ function FieldEntry({
                   : {})}
                 value={scalar}
                 disabled={shared.disabled}
-                onChange={(next) => onChange(next, path)}
+                onChange={answered}
                 {...(shared.connection === undefined ? {} : { connection: shared.connection })}
                 {...(shared.visitor ? { visitor: shared.visitor } : {})}
                 {...(shared.record ? { record: shared.record } : {})}
@@ -1216,7 +1231,7 @@ function FieldEntry({
                 component={custom.id}
                 fallback={platform}
                 value={Array.isArray(scalar) ? null : ((scalar as string | number | boolean | undefined) ?? null)}
-                onChange={(next) => onChange(next as CommandValue, path)}
+                onChange={(next) => answered(next as CommandValue)}
                 id={id}
                 describedBy={control['aria-describedby']}
                 invalid={Boolean(problem)}
@@ -1248,11 +1263,12 @@ function GroupFields({
   path: string;
   values: CommandValues;
   shared: CommandFieldsShared;
-  onChange: (value: Entry, path: string) => void;
+  onChange: (lay: Lay<Entry>, path: string) => void;
 }) {
+  const change = (lay: Lay<CommandValues>, changed: string) => onChange((now) => lay(isValues(now) ? now : {}), changed);
   const hidden = draftHidden(field.fields, values);
   // A group's choice fills the group's inputs, and a line's its own line's: the values here are that row's.
-  const fills = useListFills(field.fields, values, onChange, (name) => `${path}.${name}`);
+  const fills = useListFills(field.fields, values, change, (name) => `${path}.${name}`);
   return (
     <div className="command-fields">
       {field.fields
@@ -1265,9 +1281,9 @@ function GroupFields({
             value={values[member.name]}
             shared={shared}
             fill={fills.forField(member)}
-            onChange={(next, changed) => {
+            onChange={(lay, changed) => {
               fills.edited(member.name);
-              onChange({ ...values, [member.name]: next }, changed);
+              change((now) => ({ ...now, [member.name]: lay(now[member.name]) }), changed);
             }}
           />
         ))}
@@ -1288,6 +1304,15 @@ function heldIds(fields: readonly AppCommandField[], value: unknown): string[] {
   });
 }
 
+/* Which row a row is, kept as it is edited: a file sent for the second row lands in that row, though the first has been
+   taken away since, and nowhere once the row itself has. */
+const rowIds = new WeakMap<CommandValues, object>();
+const rowId = (row: CommandValues): object => {
+  let id = rowIds.get(row);
+  if (!id) rowIds.set(row, (id = {}));
+  return id;
+};
+
 /** A repeating group's rows, from its minimum to its maximum; each row is the group's fields again. */
 function RepeatRows({
   field,
@@ -1300,13 +1325,23 @@ function RepeatRows({
   path: string;
   rows: CommandValues[];
   shared: CommandFieldsShared;
-  onChange: (value: Entry, path: string) => void;
+  onChange: (lay: Lay<Entry>, path: string) => void;
 }) {
   // Rows are keyed by when they were added, not where they sit: removing one keeps the others' pickers and focus.
   const keys = useRef<number[]>([]);
   const next = useRef(0);
   while (keys.current.length < rows.length) keys.current.push(next.current++);
   if (keys.current.length > rows.length) keys.current.length = rows.length;
+  const change = (lay: Lay<CommandValues[]>, changed: string) =>
+    onChange((now) => lay(Array.isArray(now) ? (now as CommandValues[]) : []), changed);
+  /* The files still going for each row, by its key, and the rows this one stands in. */
+  const files = useRef(new Map<number, readonly RowFiles[]>());
+  const within = useContext(RowFilesContext);
+  const filesOf = (key: number): readonly RowFiles[] => {
+    let all = files.current.get(key);
+    if (!all) files.current.set(key, (all = [...within, new Set()]));
+    return all;
+  };
   const min = field.repeat?.min ?? 0,
     max = field.repeat?.max ?? 0;
   return (
@@ -1328,30 +1363,39 @@ function RepeatRows({
               disabled={shared.disabled || rows.length <= min}
               ariaLabel={say('removeRow', { index: index + 1, label: field.label })}
               onClick={() => {
-                keys.current.splice(index, 1);
+                const [key] = keys.current.splice(index, 1);
+                const id = rowId(row);
+                for (const cancel of filesOf(key!).at(-1)!) cancel();
+                files.current.delete(key!);
                 // The row's held files leave with it: their ids are no longer in the input, and their previews are let go.
-                for (const id of heldIds(field.fields, row)) forgetHeldFile(id);
-                onChange(
-                  rows.filter((_, other) => other !== index),
-                  path,
-                );
+                for (const held of heldIds(field.fields, row)) forgetHeldFile(held);
+                change((now) => now.filter((each) => rowId(each) !== id), path);
               }}
             >
               {appWord('mistri.form.remove', say('common.remove'))}
             </Button>
           </div>
-          <GroupFields
-            field={field}
-            path={`${path}[${index}]`}
-            values={row}
-            shared={shared}
-            onChange={(value, changed) =>
-              onChange(
-                rows.map((item, other) => (other === index ? (value as CommandValues) : item)),
-                changed,
-              )
-            }
-          />
+          <RowFilesContext.Provider value={filesOf(keys.current[index]!)}>
+            <GroupFields
+              field={field}
+              path={`${path}[${index}]`}
+              values={row}
+              shared={shared}
+              onChange={(lay, changed) => {
+                const id = rowId(row);
+                change(
+                  (now) =>
+                    now.map((item) => {
+                      if (rowId(item) !== id) return item;
+                      const next = lay(item) as CommandValues;
+                      rowIds.set(next, id);
+                      return next;
+                    }),
+                  changed,
+                );
+              }}
+            />
+          </RowFilesContext.Provider>
         </div>
       ))}
       <div className="command-repeat-actions">
@@ -1359,7 +1403,10 @@ function RepeatRows({
           variant="secondary"
           disabled={shared.disabled || rows.length >= max}
           aria-label={say('addRowTo', { label: field.label })}
-          onClick={() => onChange([...rows, blankCommandValues(field.fields)], path)}
+          onClick={() => {
+            const row = blankCommandValues(field.fields);
+            change((now) => [...now, row], path);
+          }}
         >
           {appWord('mistri.form.addRow', say('addRow'))}
         </Button>

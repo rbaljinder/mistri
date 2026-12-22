@@ -69,6 +69,14 @@ export interface HeatmapMatrixProps {
   intensityLabel?: string;
   lowLabel?: string;
   peakLabel?: string;
+  /** Invoked when a user activates a heatmap cell by click or keyboard. */
+  onCellClick?: (cell: {
+    readonly rowIndex: number;
+    readonly colIndex: number;
+    readonly rowLabel: string;
+    readonly colLabel: string;
+    readonly value: number;
+  }) => void;
   className?: string;
   ref?: Ref<HTMLDivElement>;
 }
@@ -91,6 +99,7 @@ export function HeatmapMatrix({
   intensityLabel = 'Intensity',
   lowLabel = 'Low',
   peakLabel = 'Peak',
+  onCellClick,
   className,
   ref,
 }: HeatmapMatrixProps) {
@@ -255,6 +264,9 @@ export function HeatmapMatrix({
                     }}
                     onBlur={() => setActiveCell(null)}
                     onKeyDown={(e) => handleCellKeyDown(e, rIdx, cIdx)}
+                    onClick={
+                      onCellClick ? () => onCellClick({ rowIndex: rIdx, colIndex: cIdx, rowLabel, colLabel, value: val }) : undefined
+                    }
                     className="nx-heatmap-cell nx-focusable"
                   >
                     {showValues && <span className="nx-heatmap-cell-val">{formatValue(val, rIdx, cIdx)}</span>}

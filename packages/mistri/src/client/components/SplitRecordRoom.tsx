@@ -149,6 +149,8 @@ export function SplitRecordRoom({ entry, spec }: { entry: RowEntry & { view?: st
           detailTitle={entry.label || headingOf(newRecordNoun(spec, tableName))}
           detailActions={<SplitDetailActions entry={entry} />}
           detail={<SplitDetailPane entry={entry} show={detail} onClose={close} onRecord={setActiveRecord} recordColumns={inboxColumns} />}
+          replyColumn={detail?.[0]}
+          onRecordUpdated={setActiveRecord}
           contextBody={
             inbox.contextFields?.length ? <SplitDetailPane entry={entry} show={inbox.contextFields} onClose={close} /> : undefined
           }

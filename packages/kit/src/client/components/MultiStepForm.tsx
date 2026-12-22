@@ -10,6 +10,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent
 import type { FormStep, FormStyle } from '@mistriwork/engine/shared/formValues.js';
 import { Button } from '@mistriwork/ui/Button.js';
 import { ActionBar, ProgressBar, StepHeader } from '@mistriwork/ui/FormParts.js';
+import { useShown } from '@mistriwork/ui/shown.js';
 /* The progress bar, the step header and the action bar wear @mistriwork/ui's form rules, which arrive with this chunk. */
 import { say } from '../copy/forms/components/MultiStepForm.js';
 import { appWord } from '../messages.js';
@@ -123,13 +124,7 @@ export function MultiStepForm<Field extends string = string>({
   const current = safeIndex(controlled ? step : ownedStep, boundedSteps.length);
   const [problem, setProblem] = useState('');
   const [pending, setPending] = useState(false);
-  const mounted = useRef(true);
-  useEffect(
-    () => () => {
-      mounted.current = false;
-    },
-    [],
-  );
+  const shownAgain = useShown();
   /* A step that will not go on sends the focus to what needs fixing — the
      first field that says it is invalid, else the step's problem — once the
      owner has drawn its problems. */
@@ -172,20 +167,21 @@ export function MultiStepForm<Field extends string = string>({
     try {
       // Going back only changes presentation. The owning form keeps its draft;
       // validation is required when leaving a step toward completion.
-      if (direction === 'next' && validateStep && !(await validateStep(active, direction))) {
-        if (mounted.current) {
+      if (direction === 'next' && validateStep) {
+        if (!(await validateStep(active, direction))) {
           setProblem(say('reviewThisStepBefore'));
           setRefused((n) => n + 1);
+          return;
         }
-        return;
+        // A form that is gone moves no one's step; one its page hid moves when it is shown again.
+        await shownAgain();
       }
-      if (!mounted.current) return;
       if (!controlled) setOwnedStep(target);
       onStepChange?.(target, boundedSteps[target]);
     } catch {
-      if (mounted.current) setProblem(say('thisStepCouldNotBeValidated'));
+      setProblem(say('thisStepCouldNotBeValidated'));
     } finally {
-      if (mounted.current) setPending(false);
+      setPending(false);
     }
   };
 
@@ -195,17 +191,15 @@ export function MultiStepForm<Field extends string = string>({
     setProblem('');
     try {
       if (validateStep && !(await validateStep(active, 'next'))) {
-        if (mounted.current) {
-          setProblem(say('reviewThisStepBefore'));
-          setRefused((n) => n + 1);
-        }
+        setProblem(say('reviewThisStepBefore'));
+        setRefused((n) => n + 1);
         return;
       }
       await onComplete?.();
     } catch {
-      if (mounted.current) setProblem(say('thisFormCouldNotBeCompleted'));
+      setProblem(say('thisFormCouldNotBeCompleted'));
     } finally {
-      if (mounted.current) setPending(false);
+      setPending(false);
     }
   };
 

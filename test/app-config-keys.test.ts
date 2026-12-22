@@ -32,6 +32,7 @@ const KEYS: Record<string, string> = {
   api: 'What the App API and MCP expose to scoped tokens',
   track: 'What every command keeps unless one says otherwise',
   live: 'Whether open pages follow other people changes, App-wide',
+  comments: 'Whether record comments are mounted and provisioned for the whole App',
   branding: 'What each tenant may change about how the App looks; a tenant App only',
   views: 'Everything a visitor can open, keyed by address',
   pages: 'Record pages, and free-form pages, keyed by id',

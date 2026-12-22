@@ -58,6 +58,7 @@ When: always; it is first in the menu and it is what a person sees after signing
   figures alone sends people looking for their work; `check --design` says `home-without-work`.
 - Charts last, in time order, only where a trend changes what someone does.
 - More than eight figures is `crowded-dashboard`: move them to the list they total, as its `summary`.
+- **Signature cockpit / branded home:** when the product has a focal live visual (a fleet heartbeat, telemetry strip, or curated hero), make a `definePage` custom page the `home` view on `signal`, `graphite`, `porcelain`, or `storefront` with the brand's `accent` + `ui.logo`. Pair a crisp focal hero with a balanced 4- or 5-column `StatCard` strip, a high-signal status table (with inline `Sparkline` / status tones), and paired `AreaChart` / `BreakdownList` panels — keeping standard CRUD tables on built-in `list` views.
 
 ## A board
 

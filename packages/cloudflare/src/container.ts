@@ -5,6 +5,7 @@ import {
   DEFAULT_RESTART_TOKEN_ENV,
   DEFAULT_STARTUP_MS,
   DEFAULT_PORT,
+  DRAINING_HEADER,
   WORKER_VERSION_HEADER,
   type MistriContainerOptions,
 } from './options.js';
@@ -100,9 +101,12 @@ export class MistriContainer extends Container<Record<string, unknown>> {
   private readonly object: State;
   private recorded: Started | null | undefined;
   private replacing = false;
+  private draining = false;
   private versionMatched = false;
   private lastReplace = Number.NEGATIVE_INFINITY;
   private activeRequests = 0;
+  private activeStreams = 0;
+  private readonly activeStreamControllers = new Set<AbortController>();
 
   constructor(ctx: State, env: Record<string, unknown>) {
     super(ctx as never, env);
@@ -190,18 +194,28 @@ export class MistriContainer extends Container<Record<string, unknown>> {
         return;
       }
       if ((await this.getState()).status !== 'healthy') return;
+      this.draining = true;
       const drainMs = this.settings.upgradeDrainMs ?? 0;
       if (drainMs > 0) await this.waitForDrain(drainMs);
+      for (const controller of [...this.activeStreamControllers]) {
+        try {
+          controller.abort();
+        } catch {
+          /* ignore already-aborted stream controller */
+        }
+      }
+      this.activeStreamControllers.clear();
       this.lastReplace = Date.now();
       this.versionMatched = false;
       console.log(`mistri container replaced: started with ${had?.deployId ?? 'unrecorded'}, wanted ${want.deployId ?? want.image}`);
       await this.destroy();
     } finally {
+      this.draining = false;
       this.replacing = false;
     }
   }
 
-  private async report(): Promise<Response> {
+  private async report(request?: Request): Promise<Response> {
     const running = this.runtime?.running === true;
     let image: string | null = null;
     try {
@@ -212,11 +226,30 @@ export class MistriContainer extends Container<Record<string, unknown>> {
     const had = await this.startedWith();
     const { image: wantImage, deployId } = this.desired();
     const version = (this.workerEnv.CF_VERSION_METADATA as { id?: string } | undefined)?.id;
-    return Response.json({
+    const includeDetail =
+      this.draining ||
+      this.activeRequests > 0 ||
+      this.activeStreams > 0 ||
+      (request ? new URL(request.url).searchParams.get('detail') === '1' : false);
+    const body = {
       workerVersion: version ?? null,
       desired: { image: wantImage, deployId },
       startedWith: had ? { image: had.image, deployId: had.deployId, at: had.at } : null,
       container: { running, image },
+      ...(includeDetail
+        ? {
+            activeRequests: this.activeRequests,
+            activeStreams: this.activeStreams,
+            draining: this.draining,
+          }
+        : {}),
+    };
+    return Response.json(body, {
+      headers: {
+        'x-mistri-active-requests': String(this.activeRequests),
+        'x-mistri-active-streams': String(this.activeStreams),
+        ...(this.draining ? { [DRAINING_HEADER]: '1' } : {}),
+      },
     });
   }
 
@@ -247,12 +280,25 @@ export class MistriContainer extends Container<Record<string, unknown>> {
       return new Response('stopped; the next request starts it again\n');
     }
     const probe = isProbe(request, this.workerEnv, tokenEnv);
+    if (this.draining && !probe) {
+      return new Response('container draining; retry on another instance\n', {
+        status: 503,
+        headers: { [DRAINING_HEADER]: '1', 'retry-after': '1' },
+      });
+    }
     try {
       await this.upgrade();
     } catch (error) {
       console.error('mistri container upgrade failed', error);
     }
-    if (probe) return this.report();
+    if (probe) return this.report(request);
+    const maxActive = this.settings.maxActiveRequests;
+    if (maxActive !== undefined && maxActive > 0 && this.activeRequests >= maxActive) {
+      return new Response('container busy; retry later\n', {
+        status: 503,
+        headers: { 'retry-after': '1' },
+      });
+    }
     if (isEventStreamRequest(request) && typeof this.runtime?.getTcpPort === 'function') {
       return this.proxyEventStreamToContainer(request);
     }
@@ -283,6 +329,15 @@ export class MistriContainer extends Container<Record<string, unknown>> {
       upstream.abort();
       return new Response(null, { status: 499 });
     }
+    this.activeStreams += 1;
+    this.activeStreamControllers.add(upstream);
+    let released = false;
+    const releaseStream = () => {
+      if (released) return;
+      released = true;
+      this.activeStreamControllers.delete(upstream);
+      this.activeStreams = Math.max(0, this.activeStreams - 1);
+    };
     signal?.addEventListener('abort', onAbort, { once: true });
     const headers = new Headers(request.headers);
     headers.set('connection', 'close');
@@ -295,11 +350,13 @@ export class MistriContainer extends Container<Record<string, unknown>> {
       res = await tcpPort.fetch(containerUrl, new Request(request, { headers, signal: upstream.signal }));
     } catch (error) {
       signal?.removeEventListener('abort', onAbort);
+      releaseStream();
       if (upstream.signal.aborted) return new Response(null, { status: 499 });
       throw error;
     }
     if (!res.body) {
       signal?.removeEventListener('abort', onAbort);
+      releaseStream();
       return res;
     }
     const reader = res.body.getReader();
@@ -309,6 +366,7 @@ export class MistriContainer extends Container<Record<string, unknown>> {
       closed = true;
       signal?.removeEventListener('abort', onAbort);
       signal?.removeEventListener('abort', close);
+      releaseStream();
       upstream.abort();
       void reader.cancel().catch(() => {});
     };

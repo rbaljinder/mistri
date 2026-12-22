@@ -86,7 +86,7 @@ variant folder, `messages/<kind>/<locale>.ts`, by a shared profile column. See
 
 | Key | Type | Status | What it does |
 | --- | --- | --- | --- |
-| `branding.themes` | array | Stable | The themes a tenant starts from (defineTheme results or built-in names); the first is the default. Absent: the App's own look. |
+| `branding.themes` | array | Stable | The themes a tenant starts from (defineTheme results, built-in names, or ids from ui.customThemes); the first is the default. Absent: the App's own look. |
 
 ## `branding.themes[][kind=theme].brand`
 

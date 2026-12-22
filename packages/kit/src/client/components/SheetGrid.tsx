@@ -40,7 +40,7 @@ import { api, columnLabel, keyOf, render, toast } from '../core.js';
 import { recordKey as wireKey } from '../resourceRequests.js';
 import { formatNumber } from '../locale.js';
 import { liveKeyText, useRecordPresenceViewers, type LivePresenceViewer } from '../liveState.js';
-import { addHostListener, removeHostListener } from '../shellHost.js';
+import { addHostListener, removeHostListener, shellRoot } from '../shellHost.js';
 import { say } from '../copy/lists/components/SheetGrid.js';
 import './SheetGrid.css';
 
@@ -61,6 +61,16 @@ interface SheetGridProps {
   readonly onCommitBatch?: (plan: GridBatchPlan) => Promise<void> | void;
   /** Optional explicit viewport height in px (defaults to 520). */
   readonly height?: number;
+  /** Number of leading columns pinned horizontally while scrolling (defaults to 1). */
+  readonly frozenColumns?: number;
+  /** Optional per-column summary totals rendered as a sticky footer row inside the sheet viewport. */
+  readonly totals?: Readonly<Record<string, unknown>>;
+  /** Optional active sort state reflected via `aria-sort` on column headers. */
+  readonly sort?: { readonly column: string; readonly direction: 'asc' | 'desc' } | null;
+  /** Optional column sort handler wired to clickable column headers. */
+  readonly onSort?: (column: string) => void;
+  /** Optional quick add-row callback surfaced in the sheet footer bar. */
+  readonly onAddRow?: () => void;
 }
 
 function mapColumnSpec(colName: string, meta: ColumnMeta | undefined, editable: boolean): GridColumnSpec {
@@ -89,22 +99,44 @@ function cellKey(rowIndex: number, colIndex: number): string {
   return `${rowIndex}:${colIndex}`;
 }
 
-function formatCellValue(value: unknown, colName?: string): string {
+function activeLocale(): string | undefined {
+  const rootLang = shellRoot()?.getAttribute('lang');
+  if (rootLang) return rootLang;
+  if (typeof navigator !== 'undefined' && navigator.language) return navigator.language;
+  return undefined;
+}
+
+function formatCellValue(value: unknown, colName?: string, meta?: ColumnMeta, row?: Record<string, unknown>): string {
   if (value === null || value === undefined) return '';
   if (typeof value === 'boolean') return value ? 'true' : 'false';
   if (typeof value === 'number' && Number.isFinite(value) && colName) {
-    const looksMoney = /price|cap|arr|mrr|budget|actual|forecast|amount|revenue|cost|salary|balance/i.test(colName);
-    if (looksMoney) {
+    const display = (meta as { display?: { format?: string; currency?: string | { column?: string }; whole?: boolean } } | undefined)
+      ?.display;
+    const locale = activeLocale();
+    if (display?.format === 'percent') {
+      return new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 }).format(
+        value > 1 || value < -1 ? value / 100 : value,
+      );
+    }
+    const explicitCurrency =
+      typeof display?.currency === 'string'
+        ? display.currency
+        : display?.currency?.column && row && typeof row[display.currency.column] === 'string'
+          ? String(row[display.currency.column])
+          : undefined;
+    const isMoney =
+      display?.format === 'money' ||
+      (!display?.format && /price|cap|arr|mrr|budget|actual|forecast|amount|revenue|cost|salary|balance/i.test(colName));
+    if (isMoney) {
+      const currency = explicitCurrency && /^[A-Z]{3}$/i.test(explicitCurrency) ? explicitCurrency.toUpperCase() : 'USD';
       if (Math.abs(value) >= 1_000_000) {
-        return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 1 }).format(
-          value,
-        );
+        return new Intl.NumberFormat(locale, { style: 'currency', currency, notation: 'compact', maximumFractionDigits: 1 }).format(value);
       }
-      return new Intl.NumberFormat('en-US', {
+      return new Intl.NumberFormat(locale, {
         style: 'currency',
-        currency: 'USD',
-        minimumFractionDigits: Math.abs(value) >= 1000 ? 0 : 2,
-        maximumFractionDigits: 2,
+        currency,
+        minimumFractionDigits: display?.whole || Math.abs(value) >= 1000 ? 0 : 2,
+        maximumFractionDigits: display?.whole ? 0 : 2,
       }).format(value);
     }
   }
@@ -152,6 +184,8 @@ interface SheetRowProps {
   readonly columns: readonly GridColumnSpec[];
   readonly visibleColIndices: readonly number[];
   readonly colWidths: readonly number[];
+  readonly frozenCount: number;
+  readonly frozenOffsets: readonly number[];
   readonly topOffset: number;
   readonly selection: { readonly top: number; readonly bottom: number; readonly left: number; readonly right: number } | null;
   readonly fillBounds: { readonly top: number; readonly bottom: number; readonly left: number; readonly right: number } | null;
@@ -186,6 +220,8 @@ function sameRowProps(prev: SheetRowProps, next: SheetRowProps): boolean {
     prev.pendingRow === next.pendingRow &&
     prev.rowErrors === next.rowErrors &&
     prev.colWidths === next.colWidths &&
+    prev.frozenCount === next.frozenCount &&
+    prev.frozenOffsets === next.frozenOffsets &&
     prev.visibleColIndices === next.visibleColIndices &&
     prev.active?.col === next.active?.col &&
     prev.active?.row === next.active?.row &&
@@ -205,6 +241,8 @@ const SheetRow = memo(function SheetRow({
   columns,
   visibleColIndices,
   colWidths,
+  frozenCount,
+  frozenOffsets,
   topOffset,
   selection,
   fillBounds,
@@ -238,7 +276,8 @@ const SheetRow = memo(function SheetRow({
       </div>
       {visibleColIndices.map((colIndex) => {
         const col = columns[colIndex]!;
-        const isFrozen = colIndex === 0;
+        const isFrozen = colIndex < frozenCount;
+        const isFrozenEdge = isFrozen && colIndex === frozenCount - 1;
         const inSelection =
           selection !== null &&
           rowIndex >= selection.top &&
@@ -263,6 +302,7 @@ const SheetRow = memo(function SheetRow({
         const cls = [
           'sheet-grid-cell',
           isFrozen ? 'is-frozen' : '',
+          isFrozenEdge ? 'is-frozen-edge' : '',
           isNumeric ? 'is-numeric' : '',
           !col.writable ? 'is-readonly' : '',
           inSelection ? 'is-selected' : '',
@@ -288,7 +328,10 @@ const SheetRow = memo(function SheetRow({
             data-sheet-col={colIndex}
             data-field-lock={fieldLock ? 'active' : undefined}
             className={cls}
-            style={{ width: `${colWidths[colIndex] ?? DEFAULT_COL_WIDTH}px` }}
+            style={{
+              width: `${colWidths[colIndex] ?? DEFAULT_COL_WIDTH}px`,
+              ...(isFrozen ? { left: `${frozenOffsets[colIndex] ?? ROW_GUTTER_WIDTH}px` } : {}),
+            }}
             onPointerDown={(e) => {
               if (isEditing) return;
               onCellPointerDown(rowIndex, colIndex, e.shiftKey);
@@ -381,7 +424,20 @@ const SheetRow = memo(function SheetRow({
   );
 }, sameRowProps);
 
-export function SheetGrid({ table, rows, columns, editableColumns, labels, onCommitBatch, height = 520 }: SheetGridProps) {
+export function SheetGrid({
+  table,
+  rows,
+  columns,
+  editableColumns,
+  labels,
+  onCommitBatch,
+  height = 520,
+  frozenColumns = 1,
+  totals,
+  sort,
+  onSort,
+  onAddRow,
+}: SheetGridProps) {
   const pkCols = useMemo(() => primaryKey(table), [table]);
   const keyCol = pkCols[0] ?? 'id';
 
@@ -398,6 +454,16 @@ export function SheetGrid({ table, rows, columns, editableColumns, labels, onCom
       ),
     [colSpecs, colWidthOverrides],
   );
+  const frozenCount = Math.max(0, Math.min(frozenColumns, colSpecs.length));
+  const frozenOffsets = useMemo<readonly number[]>(() => {
+    const out: number[] = [];
+    let left = ROW_GUTTER_WIDTH;
+    for (let i = 0; i < frozenCount; i++) {
+      out.push(left);
+      left += colWidths[i] ?? DEFAULT_COL_WIDTH;
+    }
+    return out;
+  }, [frozenCount, colWidths]);
 
   const gridRows = useMemo<readonly GridRowRecord[]>(
     () =>
@@ -446,9 +512,12 @@ export function SheetGrid({ table, rows, columns, editableColumns, labels, onCom
   const visibleColIndices = useMemo<readonly number[]>(() => {
     if (colSpecs.length <= WIDE_COL_THRESHOLD) return colSpecs.map((_, idx) => idx);
     const virtual = colVirtualizer.getVirtualItems().map((v) => v.index);
-    if (!virtual.includes(0)) return [0, ...virtual];
-    return virtual;
-  }, [colSpecs, colVirtualizer]);
+    const pinned: number[] = [];
+    for (let i = 0; i < frozenCount; i++) {
+      if (!virtual.includes(i)) pinned.push(i);
+    }
+    return pinned.length ? [...pinned, ...virtual] : virtual;
+  }, [colSpecs, colVirtualizer, frozenCount]);
 
   const effectiveRows = useMemo<readonly GridRowRecord[]>(() => {
     if (!pendingByRow.size) return gridRows;
@@ -674,6 +743,20 @@ export function SheetGrid({ table, rows, columns, editableColumns, labels, onCom
     [editingCoord, normRange, applyMatrixAt],
   );
 
+  const resetColumnWidth = useCallback((colName: string) => {
+    setColWidthOverrides((prev) => {
+      if (!(colName in prev)) return prev;
+      const next = { ...prev };
+      delete next[colName];
+      return next;
+    });
+  }, []);
+
+  const nudgeColumnWidth = useCallback((colName: string, currentWidth: number, delta: number) => {
+    const nextWidth = Math.max(MIN_COL_WIDTH, Math.min(MAX_COL_WIDTH, Math.round(currentWidth + delta)));
+    setColWidthOverrides((prev) => (prev[colName] === nextWidth ? prev : { ...prev, [colName]: nextWidth }));
+  }, []);
+
   const handleKeyDown = useCallback(
     (e: KeyboardEvent<HTMLDivElement>) => {
       if (editingCoord || !gridRows.length || !colSpecs.length) return;
@@ -689,31 +772,56 @@ export function SheetGrid({ table, rows, columns, editableColumns, labels, onCom
         );
         rowVirtualizer.scrollToIndex(nextRow, { align: 'auto' });
       };
+      const jumpTo = (nextRow: number, nextCol: number) => {
+        e.preventDefault();
+        const r = Math.max(0, Math.min(gridRows.length - 1, nextRow));
+        const c = Math.max(0, Math.min(colSpecs.length - 1, nextCol));
+        setRange((prev) =>
+          e.shiftKey ? { anchor: prev.anchor, focus: { row: r, col: c } } : { anchor: { row: r, col: c }, focus: { row: r, col: c } },
+        );
+        rowVirtualizer.scrollToIndex(r, { align: 'auto' });
+      };
+      const clearSelection = () => {
+        if (!normRange) return;
+        const emptyMatrix = Array.from({ length: normRange.bottom - normRange.top + 1 }, () =>
+          Array.from({ length: normRange.right - normRange.left + 1 }, () => ''),
+        );
+        applyMatrixAt({ row: normRange.top, col: normRange.left }, emptyMatrix);
+      };
+      const mod = e.metaKey || e.ctrlKey;
       if (e.key === 'ArrowDown') move(1, 0);
       else if (e.key === 'ArrowUp') move(-1, 0);
       else if (e.key === 'ArrowRight') move(0, 1);
       else if (e.key === 'ArrowLeft') move(0, -1);
+      else if (e.key === 'PageDown') move(10, 0);
+      else if (e.key === 'PageUp') move(-10, 0);
+      else if (e.key === 'Home') jumpTo(mod ? 0 : focus.row, 0);
+      else if (e.key === 'End') jumpTo(mod ? gridRows.length - 1 : focus.row, colSpecs.length - 1);
       else if (e.key === 'Tab') move(0, e.shiftKey ? -1 : 1);
       else if (e.key === 'Enter' || e.key === 'F2') {
         e.preventDefault();
         beginEdit(focus.row, focus.col);
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && normRange) {
         e.preventDefault();
-        const emptyMatrix = Array.from({ length: normRange.bottom - normRange.top + 1 }, () =>
-          Array.from({ length: normRange.right - normRange.left + 1 }, () => ''),
-        );
-        applyMatrixAt({ row: normRange.top, col: normRange.left }, emptyMatrix);
-      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'c') {
+        clearSelection();
+      } else if (mod && e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        setRange({ anchor: { row: 0, col: 0 }, focus: { row: gridRows.length - 1, col: colSpecs.length - 1 } });
+      } else if (mod && e.key.toLowerCase() === 'c') {
         e.preventDefault();
         handleCopy();
-      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+      } else if (mod && e.key.toLowerCase() === 'x' && normRange) {
+        e.preventDefault();
+        handleCopy();
+        clearSelection();
+      } else if (mod && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         if (e.shiftKey) redoPending();
         else undoPending();
-      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'y') {
+      } else if (mod && e.key.toLowerCase() === 'y') {
         e.preventDefault();
         redoPending();
-      } else if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key.length === 1) {
+      } else if (!mod && !e.altKey && e.key.length === 1) {
         const col = colSpecs[focus.col];
         if (col?.writable) {
           e.preventDefault();
@@ -764,27 +872,44 @@ export function SheetGrid({ table, rows, columns, editableColumns, labels, onCom
       if (onCommitBatch) {
         await onCommitBatch(plan);
       } else {
-        for (const [rowIndex, patch] of [...pendingByRow.entries()].sort((a, b) => a[0] - b[0])) {
-          const rawRow = rows[rowIndex]!;
-          const key = keyOf(table, rawRow) as Record<string, unknown> | null;
-          if (!key) continue;
-          const expected: Record<string, unknown> = {};
-          for (const colName of Object.keys(patch)) expected[colName] = rawRow[colName];
-          const toHttpValues = (record: Record<string, unknown>): HttpValues => {
-            const out: HttpValues = {};
-            for (const [k, v] of Object.entries(record)) {
-              if (v === null || v === undefined) out[k] = null;
-              else if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') out[k] = v;
-              else out[k] = String(v);
-            }
-            return out;
-          };
-          await api('/api/update', {
-            table: table.id,
-            key: wireKey(key),
-            values: toHttpValues(patch),
-            expected: toHttpValues(expected),
-          });
+        const committedRows: number[] = [];
+        try {
+          for (const [rowIndex, patch] of [...pendingByRow.entries()].sort((a, b) => a[0] - b[0])) {
+            const rawRow = rows[rowIndex]!;
+            const key = keyOf(table, rawRow) as Record<string, unknown> | null;
+            if (!key) continue;
+            const expected: Record<string, unknown> = {};
+            for (const colName of Object.keys(patch)) expected[colName] = rawRow[colName];
+            const toHttpValues = (record: Record<string, unknown>): HttpValues => {
+              const out: HttpValues = {};
+              for (const [k, v] of Object.entries(record)) {
+                if (v === null || v === undefined) out[k] = null;
+                else if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') out[k] = v;
+                else out[k] = String(v);
+              }
+              return out;
+            };
+            await api('/api/update', {
+              table: table.id,
+              key: wireKey(key),
+              values: toHttpValues(patch),
+              expected: toHttpValues(expected),
+            });
+            committedRows.push(rowIndex);
+          }
+        } catch (batchErr) {
+          if (committedRows.length > 0) {
+            const committedSet = new Set(committedRows);
+            setPendingByRow((prev) => {
+              const remaining = new Map<number, Record<string, unknown>>();
+              for (const [idx, patch] of prev.entries()) {
+                if (!committedSet.has(idx)) remaining.set(idx, patch);
+              }
+              return remaining;
+            });
+            render();
+          }
+          throw batchErr;
         }
         render();
       }
@@ -965,22 +1090,46 @@ export function SheetGrid({ table, rows, columns, editableColumns, labels, onCom
               const width = colWidths[colIndex] ?? DEFAULT_COL_WIDTH;
               const isNumeric = col.type === 'number' || col.type === 'integer';
               const isActiveCol = range.focus.col === colIndex;
+              const isFrozen = colIndex < frozenCount;
+              const isFrozenEdge = isFrozen && colIndex === frozenCount - 1;
+              const colSortDir = sort?.column === col.name ? sort.direction : null;
+              const headerInner = (
+                <>
+                  <span className="sheet-grid-th-letter" aria-hidden="true">
+                    {colLetter(colIndex)}
+                  </span>
+                  <Icon name={columnHeaderIcon(col, isFrozen)} size={13} />
+                  <span>{label}</span>
+                  {colSortDir && <span aria-hidden="true">{colSortDir === 'asc' ? '↑' : '↓'}</span>}
+                </>
+              );
               return (
                 <div
                   key={col.name}
                   role="columnheader"
                   aria-colindex={colIndex + 1}
-                  className={`sheet-grid-th${colIndex === 0 ? ' is-frozen' : ''}${isNumeric ? ' is-numeric' : ''}${!col.writable ? ' is-readonly' : ''}${isActiveCol ? ' is-active-col' : ''}`}
-                  style={{ width: `${width}px` }}
+                  aria-sort={colSortDir ? (colSortDir === 'asc' ? 'ascending' : 'descending') : undefined}
+                  className={`sheet-grid-th${isFrozen ? ' is-frozen' : ''}${isFrozenEdge ? ' is-frozen-edge' : ''}${isNumeric ? ' is-numeric' : ''}${!col.writable ? ' is-readonly' : ''}${isActiveCol ? ' is-active-col' : ''}`}
+                  style={{
+                    width: `${width}px`,
+                    ...(isFrozen ? { left: `${frozenOffsets[colIndex] ?? ROW_GUTTER_WIDTH}px` } : {}),
+                  }}
                   title={!col.writable ? say('readOnlyColumn') : undefined}
                 >
-                  <span className="sheet-grid-th-label">
-                    <span className="sheet-grid-th-letter" aria-hidden="true">
-                      {colLetter(colIndex)}
-                    </span>
-                    <Icon name={columnHeaderIcon(col, colIndex === 0)} size={13} />
-                    <span>{label}</span>
-                  </span>
+                  {onSort ? (
+                    <button
+                      type="button"
+                      className="sheet-grid-th-label sheet-grid-th-sort"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onSort(col.name);
+                      }}
+                    >
+                      {headerInner}
+                    </button>
+                  ) : (
+                    <span className="sheet-grid-th-label">{headerInner}</span>
+                  )}
                   {!col.writable && (
                     <span className="sheet-grid-th-lock" aria-hidden="true">
                       <Icon name="lock" size={11} />
@@ -988,9 +1137,43 @@ export function SheetGrid({ table, rows, columns, editableColumns, labels, onCom
                   )}
                   <span
                     className="sheet-grid-col-resizer"
-                    role="presentation"
+                    role="separator"
+                    tabIndex={0}
+                    aria-orientation="vertical"
+                    aria-label={say('resizeColumn', { column: label })}
+                    aria-valuenow={width}
+                    aria-valuemin={MIN_COL_WIDTH}
+                    aria-valuemax={MAX_COL_WIDTH}
                     title={say('resizeColumn', { column: label })}
                     onPointerDown={(e) => startColumnResize(col.name, width, e)}
+                    onDoubleClick={(e) => {
+                      e.stopPropagation();
+                      resetColumnWidth(col.name);
+                    }}
+                    onKeyDown={(e) => {
+                      const step = e.shiftKey ? 30 : 10;
+                      if (e.key === 'ArrowRight') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        nudgeColumnWidth(col.name, width, step);
+                      } else if (e.key === 'ArrowLeft') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        nudgeColumnWidth(col.name, width, -step);
+                      } else if (e.key === 'Home') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        nudgeColumnWidth(col.name, MIN_COL_WIDTH, 0);
+                      } else if (e.key === 'End') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        nudgeColumnWidth(col.name, MAX_COL_WIDTH, 0);
+                      } else if (e.key === 'Backspace' || e.key === 'Delete') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        resetColumnWidth(col.name);
+                      }
+                    }}
                   />
                 </div>
               );
@@ -1026,6 +1209,8 @@ export function SheetGrid({ table, rows, columns, editableColumns, labels, onCom
                   columns={colSpecs}
                   visibleColIndices={visibleColIndices}
                   colWidths={colWidths}
+                  frozenCount={frozenCount}
+                  frozenOffsets={frozenOffsets}
                   topOffset={vRow.start}
                   selection={rowInSel}
                   fillBounds={rowInFill}
@@ -1045,6 +1230,38 @@ export function SheetGrid({ table, rows, columns, editableColumns, labels, onCom
               );
             })}
           </div>
+
+          {totals && visibleColIndices.some((idx) => totals[colSpecs[idx]!.name] !== undefined && totals[colSpecs[idx]!.name] !== null) && (
+            <div className="sheet-grid-summary-row" role="row" aria-rowindex={gridRows.length + 2} style={{ width: `${totalWidth}px` }}>
+              <div className="sheet-grid-gutter" aria-hidden="true">
+                Σ
+              </div>
+              {visibleColIndices.map((colIndex) => {
+                const col = colSpecs[colIndex]!;
+                const width = colWidths[colIndex] ?? DEFAULT_COL_WIDTH;
+                const isFrozen = colIndex < frozenCount;
+                const isFrozenEdge = isFrozen && colIndex === frozenCount - 1;
+                const isNumeric = col.type === 'number' || col.type === 'integer';
+                const totalVal = totals[col.name];
+                return (
+                  <div
+                    key={col.name}
+                    role="gridcell"
+                    aria-colindex={colIndex + 1}
+                    className={`sheet-grid-cell sheet-grid-summary-cell${isFrozen ? ' is-frozen' : ''}${isFrozenEdge ? ' is-frozen-edge' : ''}${isNumeric ? ' is-numeric' : ''}`}
+                    style={{
+                      width: `${width}px`,
+                      ...(isFrozen ? { left: `${frozenOffsets[colIndex] ?? ROW_GUTTER_WIDTH}px` } : {}),
+                    }}
+                  >
+                    <span className="sheet-grid-cell-text">
+                      {totalVal !== undefined && totalVal !== null ? formatCellValue(totalVal, col.name) : ''}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         <div className="sheet-grid-footer" role="status" aria-live="polite">
@@ -1064,6 +1281,17 @@ export function SheetGrid({ table, rows, columns, editableColumns, labels, onCom
             )}
           </span>
           <span className="sheet-grid-footer-actions">
+            {onAddRow && (
+              <>
+                <Button variant="ghost" size="sm" className="sheet-grid-footer-btn" onClick={onAddRow}>
+                  <Icon name="plus" size={12} />
+                  <span>{say('addRow')}</span>
+                </Button>
+                <span className="sheet-grid-sep" aria-hidden="true">
+                  ·
+                </span>
+              </>
+            )}
             <Button variant="ghost" size="sm" className="sheet-grid-footer-btn" onClick={() => handleCopy()}>
               {say('copyHint')}
             </Button>

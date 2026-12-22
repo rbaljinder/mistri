@@ -1,3 +1,4 @@
+import { Activity } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
@@ -712,6 +713,28 @@ test('a late reply from a retired session cannot refresh its successor', async (
   await new Promise((r) => setTimeout(r, 0));
   expect(invalidate).not.toHaveBeenCalled();
   expect(mocks.toast).not.toHaveBeenCalled();
+});
+
+test('a move answered while the board is hidden has the board read again', async () => {
+  let resolve!: (value: unknown) => void;
+  mocks.api.mockImplementation((path: string) =>
+    path === '/api/run' ? Promise.resolve(keyRows(bigId)) : new Promise((r) => void (resolve = r)),
+  );
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const invalidate = vi.spyOn(client, 'invalidateQueries');
+  const page = (mode: 'visible' | 'hidden') => (
+    <QueryClientProvider client={client}>
+      <Activity mode={mode}>
+        <BoardList table={table} rows={rows} spec={spec} actions={[start]} />
+      </Activity>
+    </QueryClientProvider>
+  );
+  const view = render(page('visible'));
+  await choose('Broken login', 'In progress');
+  await waitFor(() => expect(resolve).toBeDefined());
+  view.rerender(page('hidden'));
+  await act(async () => resolve({ affected: 1, applied: { status: 'in_progress' } }));
+  await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ['when', 'ticket'] }));
 });
 
 test('a board requires the lane, primary and line columns and complete primary keys', () => {

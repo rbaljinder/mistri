@@ -19,6 +19,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { RequestContext } from '@mistriwork/engine/server/http/context.js';
 import { HttpError, readJson, send } from '@mistriwork/engine/server/http/reply.js';
 import { doorRefusal, type Bound } from '@mistriwork/engine/server/http/trust.js';
+import { findTable, primaryKey } from '@mistriwork/engine/shared/schema.js';
 import { isRowPolicyApp, resolveAppAccess, type AppDef } from '../../shared/app.js';
 import { sessionRoles } from '../../shared/appViewRoles.js';
 import type { AppHost } from '../app/apps.js';
@@ -26,6 +27,7 @@ import { AppAccessDenied, authorizeResources } from '../app/appAccess.js';
 import { appEntrypoint } from '../app/appEntrypoint.js';
 import { loadAppRuntimeResources } from '../app/appRuntimeResources.js';
 import { policyLiveScopeOf, type AppPolicyContext } from '../policy/appPolicyContext.js';
+import { httpPolicyReads } from '../policy/appPolicyHttpHelpers.js';
 import {
   appScopeKey,
   canonicalPresenceKey,
@@ -35,6 +37,7 @@ import {
   tenantScopeKey,
   type LivePresenceRegistry,
 } from './livePresence.js';
+import { probedKeys } from './liveRoute.js';
 
 export const LIVE_PRESENCE_PATH = '/api/live/presence';
 
@@ -146,6 +149,29 @@ async function readableTablesForApp(ctx: RequestContext, host: AppHost): Promise
   }
 }
 
+function parsePresenceRecordKey(recordKey: string, pkCols: readonly string[]): Record<string, string | number> | undefined {
+  if (!pkCols.length) return undefined;
+  const trimmed = recordKey.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+    try {
+      const parsed: unknown = JSON.parse(trimmed);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined;
+      const out: Record<string, string | number> = {};
+      for (const col of pkCols) {
+        const v = (parsed as Record<string, unknown>)[col];
+        if (typeof v !== 'string' && typeof v !== 'number') return undefined;
+        out[col] = v;
+      }
+      return out;
+    } catch {
+      return undefined;
+    }
+  }
+  if (pkCols.length === 1) return { [pkCols[0]!]: trimmed };
+  return undefined;
+}
+
 interface ScopedPresenceRequest {
   readonly req: IncomingMessage;
   readonly res: ServerResponse;
@@ -156,12 +182,13 @@ interface ScopedPresenceRequest {
   readonly accountId: string | undefined;
   readonly displayName: string;
   readonly canReadTable: (table: string) => Promise<boolean> | boolean;
+  readonly canReadRecord?: (table: string, recordKey: string) => Promise<boolean> | boolean;
   readonly registry: LivePresenceRegistry;
   readonly headers?: Readonly<Record<string, string>>;
 }
 
 async function handleScopedPresence(input: ScopedPresenceRequest): Promise<void> {
-  const { req, res, url, bound, app, scopeKey, accountId, displayName, canReadTable, registry, headers } = input;
+  const { req, res, url, bound, app, scopeKey, accountId, displayName, canReadTable, canReadRecord, registry, headers } = input;
   const method = req.method ?? 'GET';
   if (method !== 'GET' && method !== 'POST') {
     if (!res.headersSent) res.setHeader('allow', 'GET, POST');
@@ -187,7 +214,7 @@ async function handleScopedPresence(input: ScopedPresenceRequest): Promise<void>
     const recordKey = parseRecordKey(url.searchParams.get('key'));
     const rawTabId = url.searchParams.get('tabId');
     const tabId = rawTabId !== null && rawTabId !== '' ? parseToken(rawTabId, 'tabId') : undefined;
-    if (!(await canReadTable(table))) {
+    if (!(await canReadTable(table)) || (canReadRecord && !(await canReadRecord(table, recordKey)))) {
       writePresenceJson(res, 403, { error: 'You do not have permission to view this resource.' }, headers);
       return;
     }
@@ -216,7 +243,7 @@ async function handleScopedPresence(input: ScopedPresenceRequest): Promise<void>
   const documentId = req.headers['x-mistri-document'];
   const document = documentId ? { documentId: parseToken(documentId, 'documentId') } : {};
   const tabId = parseToken(body.tabId, 'tabId');
-  if (!(await canReadTable(table))) {
+  if (!(await canReadTable(table)) || (mode !== 'leave' && canReadRecord && !(await canReadRecord(table, recordKey)))) {
     writePresenceJson(res, 403, { error: 'You do not have permission to view this resource.' }, headers);
     return;
   }
@@ -283,6 +310,25 @@ export async function livePresenceRoute(
     accountId,
     displayName,
     canReadTable: async (table) => (await readableTablesForApp(ctx, host)).has(table),
+    ...(isRowPolicyApp(app)
+      ? {
+          canReadRecord: async (tableId: string, recordKey: string) => {
+            const policyContext = ctx.policyContext as AppPolicyContext | undefined;
+            if (!policyContext) return false;
+            const scope = policyLiveScopeOf(policyContext);
+            if (!scope) return false;
+            const rule = scope.rows[tableId];
+            if (rule === undefined || rule === false) return false;
+            if (rule === true) return true;
+            const table = findTable(policyContext.schema, tableId);
+            if (!table) return false;
+            const keyObj = parsePresenceRecordKey(recordKey, primaryKey(table));
+            if (!keyObj) return false;
+            const admitted = await probedKeys((req) => httpPolicyReads(policyContext).adapter.query(req), table.id, [keyObj]);
+            return admitted.size > 0;
+          },
+        }
+      : {}),
     registry,
   });
   return true;
@@ -299,14 +345,16 @@ interface TenantLivePresenceOptions {
   readonly accountId: string;
   readonly displayName: string;
   readonly readableTables: ReadonlySet<string>;
+  readonly canReadRecord?: (table: string, recordKey: string) => Promise<boolean> | boolean;
   readonly registry?: LivePresenceRegistry;
   readonly headers?: Readonly<Record<string, string>>;
 }
 
 /**
  * Clean helper for mounting `/api/live/presence` on tenant-authenticated HTTP servers.
- * Enforces `doorRefusal`, authenticated tenant identity, table read grant, and strict
- * `tenant:<tenantId>` isolation. Returns `false` when the path is not `/api/live/presence`.
+ * Enforces `doorRefusal`, authenticated tenant identity, table read grant, optional row-policy
+ * record probing, and strict `tenant:<tenantId>` isolation. Returns `false` when the path is
+ * not `/api/live/presence`.
  */
 export async function handleTenantLivePresence(options: TenantLivePresenceOptions): Promise<boolean> {
   if (options.url.pathname !== LIVE_PRESENCE_PATH) return false;
@@ -320,6 +368,7 @@ export async function handleTenantLivePresence(options: TenantLivePresenceOption
     accountId: options.accountId,
     displayName: options.displayName.trim() || 'Member',
     canReadTable: (table) => options.readableTables.has(table),
+    ...(options.canReadRecord ? { canReadRecord: options.canReadRecord } : {}),
     registry: options.registry ?? defaultLivePresenceRegistry(),
     headers: options.headers,
   });

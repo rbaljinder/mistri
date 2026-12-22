@@ -1970,6 +1970,8 @@ export interface ReviewQueueWords {
 export declare function ReviewQueueView<T = unknown>({ items, queues, activeQueue, defaultQueue, onQueueChange, value: controlledHandled, defaultValue, onValueChange, onApprove, onRequestChanges, onDiscard, discardReasons, discardLabel, onDecision, onReset, title, allowNotes, notePlaceholder, enableShortcuts, approveLabel, requestChangesLabel, skipLabel, resetLabel, empty, ariaLabel, locale, words, renderItemDetail, framed, className, }: ReviewQueueViewProps<T>): import("react").JSX.Element;
 /** Cascading check propagation mode for `TreeView`. */
 export type TreeCheckStrategy = 'leaf' | 'trunk' | 'branch' | 'independent';
+/** Drop placement when moving a node via drag-and-drop or keyboard reorder in `TreeView`. */
+export type TreeDropPosition = 'before' | 'inside' | 'after';
 /** Hierarchical tree node item rendered in `TreeView`. */
 export interface TreeNode {
     id: string;
@@ -1979,6 +1981,8 @@ export interface TreeNode {
     tone?: Tone;
     disabled?: boolean;
     href?: string;
+    /** Marks a branch whose children are loaded lazily via `onLoadChildren`. */
+    hasChildren?: boolean;
     children?: ReadonlyArray<TreeNode>;
     data?: unknown;
 }
@@ -1990,18 +1994,27 @@ export interface TreeViewProps {
     defaultSearch?: string;
     onSearchChange?: (query: string) => void;
     searchPlaceholder?: string;
+    selectionMode?: 'single' | 'multiple';
     selectedId?: string | null;
     defaultSelectedId?: string | null;
     onSelectNode?: (node: TreeNode | null, id: string | null) => void;
+    selectedIds?: ReadonlyArray<string>;
+    defaultSelectedIds?: ReadonlyArray<string>;
+    onSelectedIdsChange?: (selectedIds: string[]) => void;
     expandedIds?: ReadonlyArray<string>;
     defaultExpandedIds?: ReadonlyArray<string>;
     onExpandedIdsChange?: (expandedIds: string[]) => void;
     expandOnPress?: boolean;
+    /** Called lazily when expanding a branch with `hasChildren: true` and no loaded children yet. */
+    onLoadChildren?: (node: TreeNode) => Promise<void> | void;
     checkable?: boolean;
     checkStrategy?: TreeCheckStrategy;
     checkedIds?: ReadonlyArray<string>;
     defaultCheckedIds?: ReadonlyArray<string>;
     onCheckedIdsChange?: (checkedIds: string[]) => void;
+    onMoveNode?: (sourceId: string, targetId: string, position: TreeDropPosition) => void;
+    onRenameNode?: (nodeId: string, nextLabel: string) => void;
+    renderNodeActions?: (node: TreeNode) => ReactNode;
     defaultIcons?: boolean;
     headerActions?: ReactNode;
     empty?: EmptyStateSpec | ReactNode;
@@ -2009,5 +2022,5 @@ export interface TreeViewProps {
     className?: string;
     ref?: Ref<HTMLDivElement>;
 }
-/** Expandable hierarchical tree view with live search filtering, single selection, and checkable multi-selection. */
+/** Expandable hierarchical tree view with live search filtering, single/multi selection, DnD reparenting, inline rename, lazy loading, and checkable multi-selection. */
 export declare function TreeView(props: TreeViewProps): import("react").JSX.Element;

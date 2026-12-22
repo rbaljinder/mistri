@@ -29,7 +29,7 @@ App build to run on the supported Node 24 runtime; TypeScript examples also
 have an explicit typecheck (TypeScript 7 or later, the native compiler), and `mistri build` is the optional production
 step that runs it, validates the App and bundles it — see
 [Build and deploy an App](https://mistriwork.dev/docs/build-and-deploy/).
-These App features ship in mistri 1.23.1; the
+These App features ship in mistri 1.26.0; the
 [status page](https://mistriwork.dev/docs/status/) says what is stable
 and what comes next. Start with the sample catalog (`examples/apps/README.md`),
 written for people and coding agents, then the [App DSL reference](https://mistriwork.dev/docs/app-dsl/) (the same pages read offline with `npx @mistriwork/mistri docs`).
@@ -189,11 +189,9 @@ mistri new [<name>] [<dir>]   a starter App with its own SQLite database: a task
 mistri new --brief <BRIEF.md> [<dir>] [--exact]
                               an App drafted from an approved brief: its schema, database, roles,
                               commands and look (the mistri skill's step 0)
-mistri new --template approvals [<name>] [<dir>]
-                              a signed-in expense approval queue with a disposable test fixture
-mistri new --template intake [<name>] [<dir>]
-                              a public multi-step intake: the stock form over one table,
-                              no page or CSS of its own
+mistri new --template approvals|intake|suite|storefront|workstation|agent|embed [<name>] [<dir>]
+                              a domain starter App (approvals, intake, collaborative suite,
+                              storefront, 3-pane workstation, agent workbench, or embedded host)
 mistri new --api <name> [<dir>]
                               an App that is only an API: a resource, a command,
                               its event, tokens and MCP; no pages
@@ -218,10 +216,12 @@ mistri migrate <command>      change the schema with versioned SQL files (below)
 mistri data copy              copy rows from SQLite to PostgreSQL in FK-topological order (below)
 mistri perf [--app <dir>] [--mode tenant-writes|replica-lag] [<url>]
                               check Server-Timing flights=N round-trip budgets or run tenant/replica benchmarks (below)
-mistri shard provision|status|rebalance-plan --url <postgres-url>
-                              PostgreSQL horizontal sharding directory operator commands (below)
+mistri shard provision|status|rebalance-plan|move --url <postgres-url> [--mode fenced|online] [--verify-checksums] [--retire-source]
+                              PostgreSQL horizontal sharding directory and online tenant migration commands (below)
 mistri seed [--app <dir>]     believable rows in an App's writable database (below)
 mistri dev [--app <dir>]      serve an App with a dev secret and a sign-in per role (below)
+mistri studio [--app <dir>] [--target <url>] [--open]
+                              local loopback Dev Studio cockpit with traces and SQL index advisories (below)
 mistri test [run|init] [--app <dir>] [--evals [path]]
                               run the App's test suite, run agent eval gates, or scaffold a starter suite (below)
 mistri flows start <resource>
@@ -233,6 +233,8 @@ mistri tenant init|grant|brand
                               a tenant App's first boot: its realms, tenants, first operators and branding (below)
 mistri tenant clone|import|clock
                               a tenant App's sandboxes: clone, import plan, dev clock (below)
+mistri tenant export|verify-archive|erase
+                              verifiable tenant portability archives, offline verification, and guarded erasure (below)
 mistri completion <bash|zsh|fish>
                               emit shell completion script for bash, zsh, or fish
 mistri add approvals --resource <table> --role <name> [--requester <emailColumn>] [--to <column>] --dry-run
@@ -255,6 +257,8 @@ mistri acp [--app <dir>] [--config <file>] [--sessions-dir <dir>] [--session-sto
 mistri mcp config|inspect     emit safe MCP client config or inspect a Streamable HTTP MCP server
 mistri upgrade [--app <dir>] [--check]
                               rewrite an App's source to the names this mistri reads (below)
+mistri verify-upgrade [--app <dir>] [--previous <manifest>] [--json]
+                              run pre-upgrade readiness checks across upgrade, authority.lock, build manifest, and migrations (below)
 mistri compare-openapi <previous.json> <current.json>
                               compare two exported App API documents (below)
 mistri api client <spec.json> --out <client.ts> [--hooks <hooks.ts>]
@@ -622,7 +626,7 @@ mistri explain <check-code>
 
 mistri migrate new <name> [--repeatable | --number <n>]
 mistri migrate status | up | validate | baseline | repair
-mistri migrate diff <name> | check [--against <config>] [--dir <path>] [--against-dir <path>] | squash
+mistri migrate diff <name> [--from-db <url|path>] | check [--against <config>] [--dir <path>] [--against-dir <path>] | squash
                 [--app <dir>] [<db> | --db <target> | --config <path>]
                 [--connection <name>] [--schema <name>] [--migrations <dir>]
                 [--history-table <name>] [--dry-run] [--no-check] [--tool flyway]
@@ -843,11 +847,14 @@ and --rate times as fast, which its machine timers fall due on; a live tenant
 has none. --operator names who ran it on the receipt (default: your login).
 Exit codes: 1 could not run.
 
-mistri tenant export <tenant> --app <dir> --policy <file> --config <file> [--out <file>] [--sign-key-env <VAR>] [--json]
+mistri tenant export <tenant> --app <dir> --policy <file> --config <file> [--out <file>] [--format json|dir] [--sign-key-env <VAR>] [--json]
 mistri tenant verify-archive <file> [--against <restored.json>] [--expect-app <id>] [--expect-tenant <id>] [--sign-key-env <VAR>] [--previous-sign-key-env <VAR>] [--json]
+mistri tenant erase <tenant> --app <dir> --policy <file> --confirm <tenant> [--dry-run] [--force] [--sign-key-env <VAR>] [--json]
 Verifiable GDPR and data-portability export for a single tenant. export collects
 every tenant-owned table into canonical NDJSON with per-table and root SHA-256
-digests (and optional HMAC-SHA256 signing from --sign-key-env). verify-archive
+digests (and optional HMAC-SHA256 signing from --sign-key-env). The receipts of
+new records sent offline go with it, so a record sent again after tenant import
+is saved once; a target without the insert-receipts store is refused. verify-archive
 checks every table digest, the manifest root hash, and the HMAC signature
 offline (supporting dual-secret rotation via --previous-sign-key-env).
 Use --against to verify both archives and compare table counts and digests
@@ -1035,7 +1042,7 @@ mistri theme show <look|theme-id|.> [--app <dir>] [--diff <look>] [--json]
 
 mistri build [--app <dir>] [--app-entry <file>] [--out <dir>]
                 [--config <path>] [--commands <file>] [--jobs <file>]
-                [--policy <file>] [--dockerfile <file>]
+                [--policy <file>] [--dockerfile <file>] [--profile] [--no-cache]
                               typecheck, validate and bundle an App for
                               production (optional; an App also runs from its
                               source). With --config reaching the database,

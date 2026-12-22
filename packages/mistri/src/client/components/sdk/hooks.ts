@@ -47,6 +47,7 @@ import {
   type UiCommandOutcome,
   type UiCommandRef,
   type UiCommandReview,
+  type UiFormHandle,
   type UiFormOutcome,
   type UiFormState,
   type UiLook,
@@ -533,30 +534,23 @@ interface UiForm extends UiReadState {
 export function useForm(view: string): UiForm {
   const host = useUiHost();
   const handle = useMemo(() => host.form(view), [host, view]);
-  const [outcome, setOutcome] = useState<UiFormOutcome | null>(null);
-  const mounted = useRef(true);
+  // Kept with the form it is of, so no draw shows one form's ending as another's.
+  const [ended, setEnded] = useState<{ by: UiFormHandle; outcome: UiFormOutcome } | null>(null);
   const currentHandle = useRef(handle);
   useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-  useEffect(() => {
-    if (currentHandle.current === handle) return;
     currentHandle.current = handle;
-    setOutcome(null);
   }, [handle]);
   const read = withReadState(useQuery({ queryKey: ['mistri-ui', 'form', ...host.scope, view], queryFn: () => handle.state() }));
   const { refetch } = read;
   const opened = useCallback(
     async (input?: Readonly<Record<string, unknown>>, at?: string) => {
-      const ended = await handle.open(input, at === undefined ? {} : { at });
-      if (mounted.current && currentHandle.current === handle) {
-        setOutcome(ended);
+      const outcome = await handle.open(input, at === undefined ? {} : { at });
+      // Whether or not the page is hidden: it is shown again with the state it has, and nothing tells it to read again.
+      if (currentHandle.current === handle) {
+        setEnded({ by: handle, outcome });
         void refetch();
       }
-      return ended;
+      return outcome;
     },
     [handle, refetch],
   );
@@ -571,7 +565,7 @@ export function useForm(view: string): UiForm {
     dirty: (state?.draft?.saved.length ?? 0) > 0,
     expiresAt: state?.draft?.expiresAt ?? null,
     isSubmitting: state?.pending ?? false,
-    outcome,
+    outcome: ended?.by === handle ? ended.outcome : null,
     isPending: read.isPending,
     error: read.error,
     isFetching: read.isFetching,
@@ -581,7 +575,7 @@ export function useForm(view: string): UiForm {
     goTo: (step) => opened(undefined, step),
     startOver: async () => {
       const gone = await handle.startOver();
-      if (mounted.current && currentHandle.current === handle) void refetch();
+      if (currentHandle.current === handle) void refetch();
       return gone;
     },
   };
@@ -927,33 +921,34 @@ export function useAction(ref: UiCommandRef): UiCommand {
 
 /** What `useCommand` and `useAction` share: a handle held as a component holds it, its availability asked of the server once per record. */
 function useHandle(handle: UiCommandHandle, viewer: UiViewer): UiCommand {
-  const [answers, setAnswers] = useState<ReadonlyMap<string, boolean>>(new Map());
+  /* Answers carry the handle that gave them, so the draw that changes hands never shows the last reader's. */
+  const [answers, setAnswers] = useState<{ by: UiCommandHandle; said: ReadonlyMap<string, boolean> }>(() => ({
+    by: handle,
+    said: new Map(),
+  }));
   const [running, setRunning] = useState<ReadonlyMap<string, number>>(new Map());
   const asked = useRef(new Map<string, Readonly<Record<string, unknown>>>());
   const wanted = useRef(new Map<string, Readonly<Record<string, unknown>>>());
   const [round, setRound] = useState(0);
   /* The handle whose answers are wanted: one for another reader or command asks everything again. */
   const current = useRef(handle);
-  const inFlight = useRef(new Set<string>());
-  const mounted = useRef(true);
+  /* The records each handle has a run out on. Kept by handle, not emptied when it changes: one that comes back
+     (the embed's are kept by name) still holds the runs it sent. */
+  const inFlight = useRef(new WeakMap<UiCommandHandle, Set<string>>());
+  const committed = useRef(false);
   const generation = useRef(0);
   useEffect(() => {
     if (current.current === handle) return;
     current.current = handle;
-    inFlight.current.clear();
     generation.current += 1;
     asked.current.clear();
-    setAnswers(new Map());
+    setAnswers({ by: handle, said: new Map() });
   }, [handle]);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-      generation.current += 1;
-    };
-  }, []);
-  /* The records a draw asked about, asked of the server after it (one batch, commandAvailability.ts). */
-  useEffect(() => {
+  /* The records a draw asked about, asked of the server after it (one batch, commandAvailability.ts). Nothing here
+     watches for an unmount: effects are also taken down and put back with the state kept (StrictMode's rehearsal, a
+     hidden Activity), and an answer or a settled run dropped in between is never asked for again. */
+  const askWanted = useCallback(() => {
+    if (current.current !== handle) return;
     const ask = [...wanted.current].filter(([text]) => !asked.current.has(text));
     wanted.current.clear();
     if (!ask.length) return;
@@ -970,14 +965,18 @@ function useHandle(handle: UiCommandHandle, viewer: UiViewer): UiCommand {
         }
       }),
     ).then((results) => {
-      if (!mounted.current || current.current !== by || generation.current !== gen) return;
+      if (current.current !== by || generation.current !== gen) return;
       const succeeded: Array<[string, boolean]> = [];
       for (const entry of results) {
         if (entry.ok) succeeded.push([entry.text, entry.value]);
         else asked.current.delete(entry.text);
       }
-      if (succeeded.length) setAnswers((before) => new Map([...before, ...succeeded]));
+      if (succeeded.length) setAnswers((before) => ({ by, said: new Map([...before.said, ...succeeded]) }));
     });
+  }, [handle]);
+  useEffect(() => {
+    committed.current = true;
+    askWanted();
   });
   /* Asked again after a run, keeping the last answers until the new ones arrive: a chip does not blink. */
   const again = useCallback(() => {
@@ -989,12 +988,12 @@ function useHandle(handle: UiCommandHandle, viewer: UiViewer): UiCommand {
     (record: Readonly<Record<string, unknown>>, start: () => Promise<UiCommandOutcome>) => {
       const keyed = Object.keys(record).length > 0;
       const text = keyText(record);
-      if (keyed && inFlight.current.has(text)) return Promise.resolve({ status: 'closed' as const });
-      const by = handle;
-      if (keyed) inFlight.current.add(text);
+      const out = inFlight.current.get(handle) ?? new Set<string>();
+      inFlight.current.set(handle, out);
+      if (keyed && out.has(text)) return Promise.resolve({ status: 'closed' as const });
+      if (keyed) out.add(text);
       const dec = () => {
-        if (keyed && current.current === by) inFlight.current.delete(text);
-        if (!mounted.current) return;
+        out.delete(text);
         setRunning((before) => {
           const next = new Map(before);
           const count = (next.get(text) ?? 0) - 1;
@@ -1018,7 +1017,7 @@ function useHandle(handle: UiCommandHandle, viewer: UiViewer): UiCommand {
       return work.finally(() => {
         dec();
         /* What a command changed may change what is available: asked again after it settles. */
-        if (mounted.current) again();
+        again();
       });
     },
     [handle, again],
@@ -1034,10 +1033,14 @@ function useHandle(handle: UiCommandHandle, viewer: UiViewer): UiCommand {
   const available = useCallback(
     (record: Readonly<Record<string, unknown>>) => {
       const text = keyText(record);
-      if (!asked.current.has(text)) wanted.current.set(text, record);
-      return answers.get(text);
+      if (!asked.current.has(text)) {
+        wanted.current.set(text, record);
+        /* A child handed the command may draw on its own, and then no effect of this component follows the draw. */
+        if (committed.current) queueMicrotask(askWanted);
+      }
+      return answers.by === handle ? answers.said.get(text) : undefined;
     },
-    [answers],
+    [answers, handle, askWanted],
   );
   const reason = useCallback(
     (record: Readonly<Record<string, unknown>>): CommandUnavailable | undefined => {
@@ -1051,9 +1054,9 @@ function useHandle(handle: UiCommandHandle, viewer: UiViewer): UiCommand {
   const isPending = useCallback(
     (record: Readonly<Record<string, unknown>>) => {
       const text = keyText(record);
-      return inFlight.current.has(text) || (running.get(text) ?? 0) > 0;
+      return Boolean(inFlight.current.get(handle)?.has(text)) || (running.get(text) ?? 0) > 0;
     },
-    [running],
+    [running, handle],
   );
   const run = useCallback(
     (record: Readonly<Record<string, unknown>>, input?: Readonly<Record<string, unknown>>, options?: UiCommandOptions) =>

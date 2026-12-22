@@ -21,7 +21,7 @@ import { appFiles } from './appFiles.js';
 import { join } from 'node:path';
 import { parseDuration } from '@mistriwork/engine/shared/duration.js';
 import { RESERVED_PATHS } from '../../shared/appAddress.js';
-import { isRowPolicyApp, isTenantApp, type AppDef } from '../../shared/appModel.js';
+import type { AppDef } from '../../shared/appModel.js';
 import { parsePublicCache, type AppPublicCache, type AppPublicCacheInput } from '../../shared/appPublicCache.js';
 import type { RedirectStatus } from '../../shared/appRedirects.js';
 import type { CommandTables, SourceTables } from '../commands/commandDb.js';
@@ -139,7 +139,7 @@ export interface AppWebhookContext<Src = string, R extends string = string> {
   text(body: string, init?: ResponseInit | number): Response;
 }
 
-export type RouteReturn = Response | Record<string, unknown> | readonly unknown[] | void;
+export type RouteReturn = Response | string | Uint8Array | Record<string, unknown> | readonly unknown[] | void;
 
 export interface AppRoute {
   readonly kind: 'route' | 'webhook';
@@ -472,20 +472,6 @@ export async function loadAppRoutes(
 /** Validate loaded routes against the App's views, resources, roles, commands, and `auth.public` grants. */
 export function validateAppRoutes(routes: readonly LoadedAppRoute[], app: AppDef, where: string, commandNames?: ReadonlySet<string>): void {
   if (!routes.length) return;
-  if (isTenantApp(app)) {
-    for (const entry of routes) {
-      const r = entry.route;
-      const safeOnly = r.methods.every((method) => method === 'GET' || method === 'HEAD');
-      if (r.kind !== 'route' || r.auth !== 'public' || !safeOnly || r.commands.length > 0 || (r.middleware?.length ?? 0) > 0) {
-        throw new Error(
-          `[route-file] ${where}: ${entry.file}: tenant Apps only support read-only public routes (auth: "public", GET/HEAD, no commands or middleware) in routes/*.route.ts; use defineInbound in jobs.ts for signed webhooks.`,
-        );
-      }
-    }
-  }
-  if (isRowPolicyApp(app)) {
-    throw new Error(`[route-file] ${where}: custom routes and webhooks (routes/*.route.ts) are not supported on row-policy Apps.`);
-  }
   const viewKeys = new Set(Object.keys(app.views));
   const resources = new Set(Object.keys(app.resources ?? {}));
   const publicReads = new Set(app.auth?.public?.read ?? []);

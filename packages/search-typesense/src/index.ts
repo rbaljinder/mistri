@@ -14,7 +14,7 @@
 import { expandEnvReferences } from '@mistriwork/engine/server/auth/credentials.js';
 import { egressPolicyOf } from '@mistriwork/engine/server/cacheService.js';
 import { SHARED_SERVICE_KEYS, checkServiceKeys } from '@mistriwork/engine/server/configSections.js';
-import type { SearchProvider } from '@mistriwork/mistri/search';
+import type { HybridSearchOptions, SearchProvider } from '@mistriwork/mistri/search';
 import { TypesenseClient } from './typesenseClient.js';
 
 export { TypesenseClient } from './typesenseClient.js';
@@ -27,6 +27,8 @@ export interface TypesenseConnectionConfig {
   collectionPrefix?: string;
   insecure?: boolean;
   allowLinkLocal?: boolean;
+  /** Optional hybrid / vector search configuration (embedding provider, RRF weights, mode). */
+  hybrid?: HybridSearchOptions;
 }
 
 const KEYS = [...SHARED_SERVICE_KEYS, 'collectionPrefix'];
@@ -90,6 +92,7 @@ function openTypesense(connection: TypesenseConnectionConfig): TypesenseClient {
     policy: egressPolicyOf(connection),
     ...(connection.auth ? { apiKey: expandEnvReferences(connection.auth.apiKey) } : {}),
     ...(connection.collectionPrefix ? { collectionPrefix: connection.collectionPrefix } : {}),
+    ...(connection.hybrid ? { hybrid: connection.hybrid } : {}),
   });
 }
 

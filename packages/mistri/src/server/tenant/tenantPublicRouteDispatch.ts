@@ -12,27 +12,40 @@
  * `auth.public` grant-fenced), so custom SVG badges, RSS/Atom feeds, or status JSON endpoints
  * can never read another tenant's rows, read hidden columns, or mutate state.
  */
+import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { RequestContext } from '@mistriwork/engine/server/http/context.js';
 import { appTime } from '@mistriwork/engine/server/http/clock.js';
 import { requestOrigin } from '@mistriwork/engine/server/http/requestOrigin.js';
 import { doorRefusal, type Bound } from '@mistriwork/engine/server/http/trust.js';
 import type { AddressMount } from '@mistriwork/engine/shared/mount.js';
 import { databaseFault, TenantRequestFault } from '@mistriwork/engine/server/evidence.js';
 import { reportRefusal } from '@mistriwork/engine/server/http/refusalReport.js';
-import type { AppDef } from '../../shared/appModel.js';
+import { isPublicForm, type AppDef } from '../../shared/appModel.js';
 import { cacheWindowSeconds } from '../../shared/appPublicCache.js';
 import { TENANT_HTTP_HEADERS as headers } from '../../shared/tenantContext.js';
 import { matchAppRoute, type AppRouteContext, type AppRouteMethod, type LoadedAppRoute } from '../app/appRoutes.js';
 import { commandCatalog, createCommandDb, type ReadTable, type UntypedRow } from '../commands/commandDb.js';
-import { coerceRouteResponse, createResponseHelpers, readOnlyTable, writeWebResponse } from '../http/customRouteDispatch.js';
+import {
+  coerceRouteResponse,
+  createResponseHelpers,
+  readOnlyTable,
+  readRawBody,
+  runMiddlewareChain,
+  writeWebResponse,
+} from '../http/customRouteDispatch.js';
+import type { PublicPageCache } from '../http/publicPageCache.js';
 import type { TenantHostIntent } from '../http/tenantHosts.js';
 import type { AppTenantPolicy } from '../policy/appTenantPolicy.js';
 import { tenantHttpHeader } from './tenantHttp.js';
+import type { TenantIntakeSubmission } from './tenantIntake.js';
 import { publicAddress } from './tenantPublicRead.js';
 import { resolvePublicPathPlacement } from './tenantPublicReadHttp.js';
 import { TenantPublicNotFound, type PublicPlacement, type PublicReadContext } from './tenantPublicReadRuntime.js';
 import { readAdapter } from './tenantReadAdapter.js';
 import { tenantServedSchema, withRequestInstant } from './tenantServedSchema.js';
+
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 function decodeSegment(segment: string): string {
   try {
@@ -95,8 +108,12 @@ export function createTenantPublicRouteDispatch(options: {
   readonly bound: Bound;
   readonly now: () => number;
   readonly assertActive: () => void;
+  readonly publicCache?: PublicPageCache;
+  readonly submitIntake?: (request: TenantIntakeSubmission, options: { signal: AbortSignal }) => Promise<{ result?: unknown }>;
+  readonly hostAddress?: (tenant: string) => Promise<string | undefined>;
 }): TenantPublicRouteDispatch {
-  const { app, routes, policy, mount, withPublicContext, mappedHost, bound, now, assertActive } = options;
+  const { app, routes, policy, mount, withPublicContext, mappedHost, bound, now, assertActive, publicCache, submitIntake, hostAddress } =
+    options;
 
   const matchInAppPath = (inAppPath: string) => {
     if (inAppPath === '/api' || inAppPath.startsWith('/api/')) return undefined;
@@ -180,21 +197,39 @@ export function createTenantPublicRouteDispatch(options: {
       return true;
     }
 
-    if (doorRefusal(req, bound, { writing: false })) {
+    const writing = !SAFE_METHODS.has(method);
+    if (doorRefusal(req, bound, { writing, origin: writing ? 'writes' : 'none', json: false })) {
       sendJson(res, 403, { error: 'Forbidden.', code: 'forbidden' });
       return true;
     }
 
+    const route = matched.route.route;
+    let routeMwHeaders: Readonly<Record<string, string>> = {};
+    if (route.middleware?.length) {
+      const mwCtx = {
+        req,
+        res,
+        url,
+        path,
+        mount,
+        bound,
+        identity: {},
+      } as unknown as RequestContext;
+      const mwOutcome = await runMiddlewareChain(mwCtx, app.id, inAppPath, route.middleware, { allowRewrite: false });
+      if (mwOutcome.handled) return true;
+      routeMwHeaders = mwOutcome.headers;
+    }
+
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(new Error('Custom route timed out.')), matched.route.route.timeout);
+    const timer = setTimeout(() => controller.abort(new Error('Custom route timed out.')), route.timeout);
     timer.unref?.();
     const onAbort = () => controller.abort();
     req.once('close', onAbort);
 
     try {
       assertActive();
-      const route = matched.route.route;
       const helpers = createResponseHelpers(mount, app.id);
+      const rawBodyBuf = writing ? await readRawBody(req, controller.signal) : undefined;
 
       // Strip Cookie and Authorization so public tenant routes remain strictly anonymous.
       const webHeaders = new Headers();
@@ -213,11 +248,19 @@ export function createTenantPublicRouteDispatch(options: {
       const webReq = new Request(reqUrl.toString(), {
         method,
         headers: webHeaders,
+        ...(rawBodyBuf !== undefined ? { body: new Uint8Array(rawBodyBuf) } : {}),
         signal: controller.signal,
       });
 
+      const publicFormByCommand = new Map<string, string>();
+      for (const [viewKey, view] of Object.entries(app.views)) {
+        if (isPublicForm(view)) publicFormByCommand.set(view.command.id, viewKey);
+      }
+
+      let resolvedTenantId = '';
       const webRes = await withPublicContext(placement, (context) =>
         withRequestInstant(appTime(now()), async () => {
+          resolvedTenantId = context.principal.tenantId;
           const schema = tenantServedSchema(context, app, appTime(now()));
           const adapter = readAdapter({ ...context, schema });
           const idOf = (name: string) => schema.tables.find((t) => t.name === name || t.id === name)?.id;
@@ -264,10 +307,36 @@ export function createTenantPublicRouteDispatch(options: {
             db: db as unknown as AppRouteContext['db'],
             actor: Object.freeze({ roles: Object.freeze([]), signedIn: false }),
             tenantId: context.principal.tenantId,
-            run: async () => {
-              throw new Error('Public tenant routes are read-only and cannot execute commands.');
+            run: async (commandName, cmdInput, opts) => {
+              if (!route.commands.includes(commandName)) {
+                throw Object.assign(new Error(`Command "${commandName}" is not declared in this route's commands list.`), { status: 403 });
+              }
+              const formKey = publicFormByCommand.get(commandName);
+              if (!formKey || !submitIntake || !hostAddress) {
+                throw Object.assign(new Error(`Command "${commandName}" is not exposed as a public intake command on this tenant App.`), {
+                  status: 403,
+                });
+              }
+              const intakeAddress = await hostAddress(context.principal.tenantId);
+              if (!intakeAddress) {
+                throw Object.assign(new Error('Tenant public intake address is unavailable.'), { status: 403 });
+              }
+              const answer = await submitIntake(
+                {
+                  form: formKey,
+                  address: intakeAddress,
+                  input: cmdInput ?? {},
+                  submission: opts?.idempotencyKey ?? randomUUID(),
+                },
+                { signal: controller.signal },
+              );
+              return answer.result;
             },
-            invalidateTags: async () => {},
+            invalidateTags: async (tags) => {
+              if (publicCache && Array.isArray(tags) && tags.length) {
+                publicCache.invalidateTenantTags(app.id, context.principal.tenantId, tags);
+              }
+            },
             userToken: async () => undefined,
             signal: controller.signal,
           };
@@ -279,9 +348,20 @@ export function createTenantPublicRouteDispatch(options: {
       assertActive();
       if (req.aborted || res.destroyed || res.writableEnded) return true;
       let finalRes = webRes;
-      if (!webRes.headers.has('cache-control')) {
+      if (!writing && (!webRes.headers.has('cache-control') || (route.cache && resolvedTenantId && webRes.status < 400))) {
         const nextHeaders = new Headers(webRes.headers);
-        nextHeaders.set('cache-control', publicCacheControl(route));
+        if (!nextHeaders.has('cache-control')) nextHeaders.set('cache-control', publicCacheControl(route));
+        if (route.cache && resolvedTenantId && webRes.status < 400) {
+          const scopePrefix = `mistri:${app.id}:t:${resolvedTenantId}`;
+          const tags = [
+            `mistri:${app.id}`,
+            scopePrefix,
+            ...route.reads.map((t) => `${scopePrefix}:${t}`),
+            ...(route.cache.tags ?? []).map((t) => `${scopePrefix}:tag:${t}`),
+          ];
+          if (!nextHeaders.has('cache-tag')) nextHeaders.set('cache-tag', tags.join(', '));
+          if (!nextHeaders.has('surrogate-key')) nextHeaders.set('surrogate-key', tags.join(' '));
+        }
         finalRes = new Response(webRes.body, {
           status: webRes.status,
           statusText: webRes.statusText,
@@ -289,6 +369,7 @@ export function createTenantPublicRouteDispatch(options: {
         });
       }
       await writeWebResponse(res, finalRes, method === 'HEAD', {
+        ...routeMwHeaders,
         'referrer-policy': 'no-referrer',
       });
       return true;

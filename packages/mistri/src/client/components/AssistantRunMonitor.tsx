@@ -310,6 +310,17 @@ function TraceWords({
   );
 }
 
+type Watch = { readonly run: string };
+
+const FOLLOW_AGAIN_MS = 1_000;
+const FOLLOW_AGAIN_MAX_MS = 30_000;
+/** A wait that ends early when `signal` does. */
+const pause = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((done) => {
+    const timer = setTimeout(done, ms);
+    signal.addEventListener('abort', () => (clearTimeout(timer), done()), { once: true });
+  });
+
 export function AssistantRunMonitor({
   app,
   config,
@@ -350,6 +361,9 @@ export function AssistantRunMonitor({
   const [resolvingId, setResolvingId] = useState<string | null>(null);
   const [highlightedCitation, setHighlightedCitation] = useState<number | null>(null);
   const streamAbortRef = useRef<AbortController | null>(null);
+  /* The run on screen, one object per time it is opened: a read, a stream or an action answers for the one it was
+     asked in, and what is drawn is what Cancel and Resume act on, so an answer for a run since left draws nothing. */
+  const watching = useRef<Watch | null>(null);
 
   useEffect(() => {
     if (initialRunId) setSelectedId(initialRunId);
@@ -400,10 +414,11 @@ export function AssistantRunMonitor({
   }, [queryClient, listKey, usageKey, automationsKey, automationCount, onRunsChanged]);
 
   const loadDetail = useCallback(
-    async (runId: string) => {
+    async (watch: Watch) => {
       const detail = (await assistantApi(
-        `/api/assistant/runs/detail?app=${encodeURIComponent(app)}&id=${encodeURIComponent(runId)}`,
+        `/api/assistant/runs/detail?app=${encodeURIComponent(app)}&id=${encodeURIComponent(watch.run)}`,
       )) as RunDetailPayload;
+      if (watching.current !== watch) return undefined;
       setLiveRun(detail.run);
       setTraceItems(detail.items);
       return detail;
@@ -412,30 +427,44 @@ export function AssistantRunMonitor({
   );
 
   const attachStream = useCallback(
-    async (runId: string) => {
+    async (watch: Watch) => {
       streamAbortRef.current?.abort();
       const ctrl = new AbortController();
       streamAbortRef.current = ctrl;
       setStreaming(true);
       try {
-        await streamRun(
-          `/api/assistant/runs/stream?app=${encodeURIComponent(app)}&id=${encodeURIComponent(runId)}`,
-          (event) => {
-            if (event.event === 'run_status' && event.data.run && typeof event.data.run === 'object') {
-              setLiveRun(event.data.run as BackgroundRunRecord);
-              return;
-            }
-            if (event.event === 'done') return;
-            setTraceItems((prev) => applyEvent(prev, event));
-          },
-          ctrl.signal,
-        );
-        if (!ctrl.signal.aborted) {
-          await loadDetail(runId);
-          await refreshRuns();
+        /* Followed until the run says it is over. A stream that drops leaves the run as it was last drawn, "Running"
+           for good, so it is read again, and followed again while it goes on, a little later each time. */
+        for (let tries = 0; ; tries++) {
+          let over = false;
+          await streamRun(
+            `/api/assistant/runs/stream?app=${encodeURIComponent(app)}&id=${encodeURIComponent(watch.run)}`,
+            (event) => {
+              if (ctrl.signal.aborted) return;
+              if (event.event === 'run_status' && event.data.run && typeof event.data.run === 'object') {
+                setLiveRun(event.data.run as BackgroundRunRecord);
+                return;
+              }
+              if (event.event === 'done') {
+                over = true;
+                return;
+              }
+              setTraceItems((prev) => applyEvent(prev, event));
+            },
+            ctrl.signal,
+          ).catch(() => {});
+          if (ctrl.signal.aborted) return;
+          let gone = false;
+          const detail = await loadDetail(watch).catch((err: { status?: number } | null) => {
+            gone = typeof err?.status === 'number' && err.status < 500;
+            return undefined;
+          });
+          if (ctrl.signal.aborted) return;
+          if (over || gone || (detail && !detail.run.live)) break;
+          await pause(Math.min(FOLLOW_AGAIN_MAX_MS, FOLLOW_AGAIN_MS * 2 ** tries), ctrl.signal);
+          if (ctrl.signal.aborted) return;
         }
-      } catch {
-        /* Aborted or connection closed: refresh durable state when still mounted. */
+        await refreshRuns();
       } finally {
         if (streamAbortRef.current === ctrl) {
           setStreaming(false);
@@ -445,32 +474,47 @@ export function AssistantRunMonitor({
     [app, loadDetail, refreshRuns],
   );
 
-  useEffect(() => {
-    if (!selectedId) {
-      streamAbortRef.current?.abort();
-      setLiveRun(null);
-      setTraceItems([]);
-      setStreaming(false);
-      return;
-    }
-    let cancelled = false;
-    setActionError(null);
-    void (async () => {
+  /** The run read, then followed while it goes on. */
+  const follow = useCallback(
+    async (watch: Watch) => {
       try {
-        const detail = await loadDetail(selectedId);
-        if (cancelled) return;
-        if (detail.run.live || detail.run.status === 'running' || detail.run.status === 'queued') {
-          void attachStream(selectedId);
+        const detail = await loadDetail(watch);
+        if (detail && (detail.run.live || detail.run.status === 'running' || detail.run.status === 'queued')) {
+          void attachStream(watch);
         }
       } catch (err) {
-        if (!cancelled) setActionError(err instanceof Error ? err.message : String(err));
+        if (watching.current === watch) setActionError(err instanceof Error ? err.message : String(err));
       }
-    })();
+    },
+    [loadDetail, attachStream],
+  );
+
+  useEffect(() => {
+    setLiveRun(null);
+    setTraceItems([]);
+    setStreaming(false);
+    if (!selectedId) return;
+    const watch: Watch = { run: selectedId };
+    watching.current = watch;
+    setActionError(null);
+    void follow(watch);
     return () => {
-      cancelled = true;
+      watching.current = null;
       streamAbortRef.current?.abort();
     };
-  }, [selectedId, loadDetail, attachStream]);
+  }, [selectedId, follow]);
+
+  /** An action's answer on a run: drawn, and the run read and followed anew, if it is still the one open; a read asked
+      before the action cannot then draw over what it did. The list says it either way. */
+  const acted = (run: BackgroundRunRecord) => {
+    if (watching.current?.run !== run.id) return;
+    streamAbortRef.current?.abort();
+    setStreaming(false);
+    setLiveRun(run);
+    const watch: Watch = { run: run.id };
+    watching.current = watch;
+    void follow(watch);
+  };
 
   const startRun = async (payload: { prompt?: string; preset?: string }) => {
     setSubmitting(true);
@@ -481,9 +525,10 @@ export function AssistantRunMonitor({
         ...payload,
         ...(!payload.preset && agentId && agents.length > 1 ? { agent: agentId } : {}),
       })) as { run: BackgroundRunRecord };
-      if (!payload.preset) setPrompt('');
+      if (!payload.preset) setPrompt((now) => (now.trim() === payload.prompt ? '' : now));
       await refreshRuns();
-      setSelectedId(result.run.id);
+      // Opened unless the person has opened another meanwhile; it is in the list either way.
+      if (!watching.current) setSelectedId(result.run.id);
     } catch (err) {
       setActionError(say('runsActionError', { message: err instanceof Error ? err.message : String(err) }));
     } finally {
@@ -495,11 +540,7 @@ export function AssistantRunMonitor({
     setActionError(null);
     try {
       const result = (await assistantApi('/api/assistant/runs/cancel', { app, id: runId })) as { run: BackgroundRunRecord };
-      if (selectedId === runId) {
-        streamAbortRef.current?.abort();
-        setLiveRun(result.run);
-        setStreaming(false);
-      }
+      acted(result.run);
       await refreshRuns();
     } catch (err) {
       setActionError(say('runsActionError', { message: err instanceof Error ? err.message : String(err) }));
@@ -510,9 +551,8 @@ export function AssistantRunMonitor({
     setActionError(null);
     try {
       const result = (await assistantApi('/api/assistant/runs/resume', { app, id: runId })) as { run: BackgroundRunRecord };
-      setLiveRun(result.run);
+      acted(result.run);
       await refreshRuns();
-      void attachStream(runId);
     } catch (err) {
       setActionError(say('runsActionError', { message: err instanceof Error ? err.message : String(err) }));
     }
@@ -522,7 +562,7 @@ export function AssistantRunMonitor({
     setActionError(null);
     try {
       await assistantApi('/api/assistant/runs/delete', { app, id: runId });
-      if (selectedId === runId) setSelectedId(null);
+      if (watching.current?.run === runId) setSelectedId(null);
       await refreshRuns();
     } catch (err) {
       setActionError(say('runsActionError', { message: err instanceof Error ? err.message : String(err) }));
@@ -558,13 +598,12 @@ export function AssistantRunMonitor({
         outcome,
         ...(detail ? { detail } : {}),
       })) as { run: BackgroundRunRecord };
-      setLiveRun(result.run);
+      acted(result.run);
       await refreshRuns();
-      void attachStream(runId);
     } catch (err) {
       setActionError(say('runsActionError', { message: err instanceof Error ? err.message : String(err) }));
     } finally {
-      setResolvingId(null);
+      setResolvingId((now) => (now === proposal.id ? null : now));
     }
   };
 
@@ -590,6 +629,7 @@ export function AssistantRunMonitor({
         run: BackgroundRunRecord;
       };
       await refreshRuns();
+      if (watching.current) return;
       setActiveTab('runs');
       setSelectedId(result.run.id);
     } catch (err) {

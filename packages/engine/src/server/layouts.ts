@@ -76,10 +76,15 @@ export function filtersPath(): string {
  * account id carries. Null where nothing may be kept: no verified account,
  * or rows scoped by a policy, whose principals write only through it.
  */
-export function filtersSection(connection: string, reader: { signIn: boolean; account?: string; rowPolicy: boolean }): string | null {
+export function filtersSection(
+  connection: string,
+  reader: { signIn: boolean; account?: string; rowPolicy?: boolean; tenant?: string },
+): string | null {
   if (!reader.signIn) return connection;
   const account = reader.account?.trim();
-  return account && !reader.rowPolicy ? `${connection}\u0000${account}` : null;
+  if (!account) return null;
+  const tenant = reader.tenant?.trim();
+  return tenant ? `${connection}\u0000${tenant}\u0000${account}` : `${connection}\u0000${account}`;
 }
 
 /**

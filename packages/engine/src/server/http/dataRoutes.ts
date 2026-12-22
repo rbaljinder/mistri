@@ -147,6 +147,7 @@ export async function postData(ctx: RequestContext, hooks: DataHooks): Promise<v
         res: reply,
         path: asked,
         body: given,
+        ...(typeof ctx.req.headers['idempotency-key'] === 'string' ? { requestKey: ctx.req.headers['idempotency-key'] } : {}),
         adapter: reads,
         schema,
         registry,

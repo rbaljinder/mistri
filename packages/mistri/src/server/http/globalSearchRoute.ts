@@ -45,7 +45,7 @@ import { isRowPolicyApp, type AppDef } from '../../shared/app.js';
 import { appAddressBook, recordSegments, type AddressBook } from '../../shared/appAddress.js';
 import { viewOrder } from '../../shared/appModel.js';
 type AppResource = NonNullable<AppDef['resources']>[string];
-import { searchCollection, searchDocField } from '../../shared/appSearch.js';
+import { decodeSearchKey, encodeSearchKey, searchCollection, searchDocField } from '../../shared/appSearch.js';
 import { AppAccessDenied, type ResourceAccess } from '../app/appAccess.js';
 import type { AppHost } from '../app/apps.js';
 import { MEMORY_SEARCH_CONNECTION, memorySearchProvider } from '../app/memorySearch.js';
@@ -601,7 +601,7 @@ async function searchSingleResource(
 
   // 1. Prefer the App's configured search index when declared for this resource and at least one indexed field is readable.
   const searchDecl = candidate.resourceDef?.search;
-  if (searchDecl && candidate.pk.length === 1) {
+  if (searchDecl && candidate.pk.length >= 1) {
     const index = resolveSearchIndex(scope, searchDecl.connection);
     const readableDeclaredFields = searchDecl.fields.filter((field: string) => isFieldReadable(scope.schema, candidate, field, scope.app));
     if (index && readableDeclaredFields.length > 0) {
@@ -620,43 +620,93 @@ async function searchSingleResource(
       const isTenantOwned =
         scope.tenantId !== undefined && (scope.tenantColumns === undefined || Object.hasOwn(scope.tenantColumns, candidate.resourceName));
       const searchScope: SearchScope | undefined = isTenantOwned ? { field: TENANT_FIELD, value: scope.tenantId! } : undefined;
-      const indexLimit = Math.min(Math.max(perResource * 4, 20), 100);
+      const batchSize = Math.min(Math.max(perResource * 4, 25), 100);
+      const maxBatches = 5;
       try {
-        let hits: readonly SearchHit[];
-        if (typeof index.searchRanked === 'function') {
-          const page = await index.searchRanked(collection, query, docFields, indexLimit, searchScope);
-          hits = page.hits;
-          if (page.total > perResource) truncated = true;
-        } else {
-          const ids = await index.search(collection, query, docFields, indexLimit, searchScope);
-          hits = ids.map((id, idx) => ({ id, score: ids.length - idx }));
-        }
-        if (hits.length === 0) {
-          rows = [];
-        } else {
-          const pkCol = candidate.pk[0]!;
-          const rankOrder = new Map<string, number>();
-          const snippets = new Map<string, string>();
-          const coercedIds: Array<string | number> = [];
+        const rankOrder = new Map<string, number>();
+        const snippets = new Map<string, string>();
+        const seenRowKeys = new Set<string>();
+        const collectedRows: Record<string, unknown>[] = [];
+        let offset = 0;
+
+        for (let batch = 0; batch < maxBatches; batch += 1) {
+          let hits: readonly SearchHit[];
+          let totalHits: number | undefined;
+          const queryOpts = { offset, prefix: true } as const;
+          if (typeof index.searchRanked === 'function') {
+            const page = await index.searchRanked(collection, query, docFields, batchSize, searchScope, queryOpts);
+            hits = page.hits;
+            totalHits = page.total;
+          } else {
+            const ids = await index.search(collection, query, docFields, batchSize, searchScope, queryOpts);
+            hits = ids.map((id, idx) => ({ id, score: ids.length - idx }));
+          }
+          if (hits.length === 0) break;
+
+          const batchNewIds: string[] = [];
           for (const hit of hits) {
             const idKey = String(hit.id);
             if (rankOrder.has(idKey)) continue;
             rankOrder.set(idKey, rankOrder.size);
             if (hit.snippet) snippets.set(idKey, hit.snippet);
-            coercedIds.push(coerceKeyValue(candidate.table, pkCol, idKey));
+            batchNewIds.push(idKey);
           }
-          const result = await scope.adapter.query({
-            table: candidate.table.id,
-            columns: selectCols,
-            filter: { groups: [[{ column: pkCol, op: 'in', value: coercedIds }]] },
-            limit: perResource + 1,
-            offset: 0,
-          });
-          const fetched = [...result.rows] as Record<string, unknown>[];
-          fetched.sort((a, b) => (rankOrder.get(String(a[pkCol])) ?? 1e9) - (rankOrder.get(String(b[pkCol])) ?? 1e9));
-          rows = fetched;
-          snippetByKey = snippets;
+
+          if (batchNewIds.length > 0) {
+            const remaining = perResource + 1 - collectedRows.length;
+            let filter: { groups: Array<Array<{ column: string; op: 'in' | '='; value: unknown }>> };
+            if (candidate.pk.length === 1) {
+              const pkCol = candidate.pk[0]!;
+              filter = {
+                groups: [[{ column: pkCol, op: 'in', value: batchNewIds.map((idKey) => coerceKeyValue(candidate.table, pkCol, idKey)) }]],
+              };
+            } else {
+              const groups: Array<Array<{ column: string; op: '='; value: unknown }>> = [];
+              for (const idKey of batchNewIds) {
+                const decoded = decodeSearchKey(candidate.pk, idKey);
+                if (!decoded) continue;
+                groups.push(
+                  candidate.pk.map((col) => ({
+                    column: col,
+                    op: '=' as const,
+                    value: coerceKeyValue(candidate.table, col, decoded[col]!) as string | number | boolean,
+                  })),
+                );
+              }
+              if (!groups.length) break;
+              filter = { groups };
+            }
+            const result = await scope.adapter.query({
+              table: candidate.table.id,
+              columns: selectCols,
+              filter: filter as Parameters<typeof scope.adapter.query>[0]['filter'],
+              limit: remaining,
+              offset: 0,
+            });
+            for (const row of result.rows as Record<string, unknown>[]) {
+              const encodedKey = encodeSearchKey(candidate.pk, row);
+              if (!encodedKey || seenRowKeys.has(encodedKey)) continue;
+              seenRowKeys.add(encodedKey);
+              collectedRows.push(row);
+            }
+          }
+
+          offset += hits.length;
+          if (collectedRows.length >= perResource + 1) {
+            truncated = true;
+            break;
+          }
+          if (hits.length < batchSize) break;
+          if (totalHits !== undefined && offset >= totalHits) break;
         }
+
+        collectedRows.sort(
+          (a, b) =>
+            (rankOrder.get(encodeSearchKey(candidate.pk, a) ?? '') ?? 1e9) - (rankOrder.get(encodeSearchKey(candidate.pk, b) ?? '') ?? 1e9),
+        );
+        if (collectedRows.length > perResource) truncated = true;
+        rows = collectedRows;
+        snippetByKey = snippets;
       } catch (error) {
         if (!(error instanceof SearchUnavailable) && !(error instanceof Refusal) && !(error instanceof AppAccessDenied)) {
           // Treat transient search engine failures as unavailable and fall back to database substring matching.
