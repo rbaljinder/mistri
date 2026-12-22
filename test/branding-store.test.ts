@@ -17,6 +17,7 @@ import {
   BRANDING_LIMITS,
   BRANDING_TABLES,
   BRANDING_VERSION,
+  BrandingChanged,
   BrandingUnavailable,
   type BrandingWrite,
 } from '../packages/mistri/src/adapters/branding/branding.js';
@@ -151,6 +152,26 @@ async function exercise(engine: Engine) {
   assert.equal(await engine.write(withLogo('acme', second)), 7);
   assert.equal(await engine.logo('crm', hashOf(dark)), null, 'collected once no value names it');
   assert.equal(await engine.rows('logo'), 1);
+
+  // Two saves made from one revision, sent at once: one is written, the other refused with nothing of it kept.
+  const race = (tenant: string, expected: number) =>
+    Promise.allSettled([png(60), png(70)].map((bytes) => engine.write(withLogo(tenant, bytes, { expected }))));
+  for (const [tenant, expected] of [
+    ['acme', 7],
+    ['initech', 0],
+  ] as const) {
+    const answers = await race(tenant, expected);
+    assert.deepEqual(
+      answers.flatMap((answer) => (answer.status === 'fulfilled' ? [answer.value] : [])),
+      [expected + 1],
+    );
+    const [lost] = answers.flatMap((answer) => (answer.status === 'rejected' ? [answer.reason as unknown] : []));
+    assert.ok(lost instanceof BrandingChanged);
+    assert.equal((await engine.read('crm', tenant))?.revision, expected + 1);
+  }
+  await assert.rejects(engine.write(save('hooli', { expected: 3 })), BrandingChanged);
+  assert.equal(await engine.read('crm', 'hooli'), null, 'a revision of a value since removed makes no new one');
+  await assert.rejects(engine.write(save('acme', { expected: -1 })), /revision is not valid/);
 
   await engine.foreign();
 }

@@ -54,7 +54,7 @@ test('an editor sees the draft in the preview, an unreadable accent holds the sa
   await vi.waitFor(() => expect(api).toHaveBeenCalledTimes(2));
   const [address, body] = api.mock.calls[1]!;
   expect(address).toBe('/api/branding/save');
-  expect(body).toEqual({ branding: { name: 'North Co', accent: expect.objectContaining({ light: '#1d4ed8' }) } });
+  expect(body).toEqual({ branding: { name: 'North Co', accent: expect.objectContaining({ light: '#1d4ed8' }) }, revision: 0 });
   expect(await screen.findByText('Saved. Your people see it on their next page.')).toBeInTheDocument();
 });
 
@@ -88,7 +88,7 @@ test('the dark logo is offered only beside a logo, and removing it sends null fo
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   await vi.waitFor(() => expect(api).toHaveBeenCalledTimes(3));
   const [, body] = api.mock.calls[2]!;
-  expect(body).toEqual({ branding: {}, darkLogo: null });
+  expect(body).toEqual({ branding: {}, revision: 0, darkLogo: null });
 });
 
 test("the preview's record is called by the App's own name, not a stock company", async () => {
@@ -111,7 +111,7 @@ test('a font is offered where the App allows it, from the closed set, and a save
   api.mockResolvedValueOnce({ ...state(true, { font: 'Inter' }), allow: ['font'], revision: 1 });
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   await vi.waitFor(() => expect(api).toHaveBeenCalledTimes(2));
-  expect(api.mock.calls[1]![1]).toEqual({ branding: { font: 'Inter' } });
+  expect(api.mock.calls[1]![1]).toEqual({ branding: { font: 'Inter' }, revision: 0 });
 });
 
 test('a form whose App does not allow a font shows none', async () => {
@@ -202,4 +202,41 @@ test('the logo chosen last is the one kept, however long an earlier one takes to
   } finally {
     vi.restoreAllMocks();
   }
+});
+
+test("a save somebody else's beat keeps this person's changes over theirs, and goes on from what is stored", async () => {
+  const accent = (light: string) => ({ light, dark: '#9db8f2' });
+  const changed = Object.assign(new Error('Someone else changed this branding.'), { status: 409, code: 'branding_changed' });
+  api.mockResolvedValueOnce({ ...state(true, { name: 'North', accent: accent('#1d4ed8') }), revision: 4 });
+  render(<BrandingForm />);
+  const name = await screen.findByRole('textbox', { name: /Name/ });
+  fireEvent.change(name, { target: { value: 'North & Co' } });
+
+  api.mockRejectedValueOnce(changed);
+  api.mockResolvedValueOnce({ ...state(true, { name: 'Northern', accent: accent('#6d28d9'), density: 'compact' }), revision: 5 });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  expect(await screen.findByText(/Someone else saved this branding first/)).toBeInTheDocument();
+  expect(name).toHaveValue('North & Co');
+
+  api.mockResolvedValueOnce({ ...state(true, { name: 'North & Co' }), revision: 6 });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await vi.waitFor(() => expect(api).toHaveBeenCalledTimes(4));
+  expect(api.mock.calls[1]).toEqual(['/api/branding/save', expect.objectContaining({ revision: 4 })]);
+  expect(api.mock.calls[3]).toEqual([
+    '/api/branding/save',
+    { branding: { name: 'North & Co', accent: accent('#6d28d9'), density: 'compact' }, revision: 5 },
+  ]);
+});
+
+test('a refused save whose newer branding cannot be read says why, with the draft kept', async () => {
+  api.mockResolvedValueOnce(state(true, { name: 'North' }));
+  render(<BrandingForm />);
+  const name = await screen.findByRole('textbox', { name: /Name/ });
+  fireEvent.change(name, { target: { value: 'North & Co' } });
+  api.mockRejectedValueOnce(Object.assign(new Error('Someone else changed this branding.'), { code: 'branding_changed' }));
+  api.mockRejectedValueOnce(new Error('Offline.'));
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  expect(await screen.findByText('Someone else changed this branding.')).toBeInTheDocument();
+  expect(name).toHaveValue('North & Co');
+  expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
 });

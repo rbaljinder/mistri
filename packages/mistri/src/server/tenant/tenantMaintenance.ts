@@ -768,7 +768,10 @@ export async function saveTenantBranding(
       },
       cache: input.cache ?? new MemoryCacheStore(),
     });
-    const base = input.value !== undefined ? input.value : (await service.state(tenantId)).value;
+    /* A name or a look alone is laid over what is saved, so it is refused where that has changed since it was read; a
+       whole value replaces it, whatever it is. */
+    const saved = input.value === undefined ? await service.state(tenantId) : undefined;
+    const base = saved ? saved.value : input.value;
     const value =
       base && typeof base === 'object' && !Array.isArray(base)
         ? {
@@ -777,7 +780,7 @@ export async function saveTenantBranding(
             ...(input.preset !== undefined ? { preset: input.preset } : {}),
           }
         : base;
-    return Object.freeze(await service.save(tenantId, { value }, `maintenance:${operator}`));
+    return Object.freeze(await service.save(tenantId, { value, revision: saved?.revision }, `maintenance:${operator}`));
   } finally {
     await writer.close().catch(() => {});
   }

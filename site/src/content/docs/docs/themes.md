@@ -72,6 +72,8 @@ A tenant that may change `logo` may also add a second picture for a dark bar and
 
 The same tenant may add a tab icon: a PNG, an ICO or an SVG up to 64 KB, set in the Branding form under **Tab icon** or sent as `favicon` with the save. It is checked by its bytes as the logo is (an SVG is rebuilt from an allowlist), stored beside the logo, and written into that tenant's pages as their `<link rel="icon">` from the first byte, on its sign-in page and public forms too. The App's own icon stands where a tenant sets none, then the platform's. Like the dark logo it is never a key of its own in `allow`: `logo` allows it, and it needs no logo beside it. One tenant's icon is never written into another tenant's page.
 
+Two admins may have the form open at once. A save made from branding the other has changed since is refused with nothing written; the form then shows their changes with this person's kept over them, to check and save again.
+
 ## Sub-brands
 
 A tenant is the one level of brand mistri holds: its name, logo, tab icon, accent, palette, corners and density. A program or sub-brand below a tenant (a division, a campaign, a franchise location) is not part of 1.0; there is no `branding` beneath a tenant to declare. What an App can do today is draw the difference itself, in a [custom component](/docs/custom-components/), from what the page already wears:

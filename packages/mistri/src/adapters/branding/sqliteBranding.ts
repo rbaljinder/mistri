@@ -19,6 +19,7 @@ import {
   BRANDING_NAMESPACE,
   BRANDING_STORE_ID,
   BRANDING_VERSION,
+  BrandingChanged,
   BrandingUnavailable,
   assertBrandingLogoQuery,
   assertBrandingQuery,
@@ -167,6 +168,9 @@ export function writeSqliteBranding(db: DatabaseSync, write: BrandingWrite, atte
        RETURNING revision`,
     )
     .get(BRANDING_NAMESPACE, write.app, write.tenant, KEY, payload, write.at) as { revision: number };
+  /* The next revision after the one expected, or somebody saved in between (or the row is gone): thrown inside the
+     caller's transaction, which takes the write back. Judged here, under the row's lock, so two saves cannot both pass. */
+  if (write.expected !== undefined && Number(saved.revision) !== write.expected + 1) throw new BrandingChanged();
 
   db.prepare(
     `DELETE FROM ${BLOB}

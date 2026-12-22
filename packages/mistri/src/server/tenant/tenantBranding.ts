@@ -14,12 +14,14 @@
  */
 import type { CacheStore } from '@mistriwork/engine/adapters/cache/cacheStore.js';
 import { metrics } from '@mistriwork/engine/adapters/telemetry/metrics.js';
-import type {
-  BrandingLogoQuery,
-  BrandingQuery,
-  BrandingWrite,
-  StoredBranding,
-  StoredBrandingLogo,
+import {
+  BrandingChanged,
+  isBrandingRevision,
+  type BrandingLogoQuery,
+  type BrandingQuery,
+  type BrandingWrite,
+  type StoredBranding,
+  type StoredBrandingLogo,
 } from '../../adapters/branding/branding.js';
 import type { AppDef } from '../../shared/app.js';
 import { tenantBrandingPresentation } from '../../shared/branding.js';
@@ -76,10 +78,13 @@ export interface TenantBrandingService {
   ): Promise<BrandingPresentation | undefined>;
   /** The saved value and its revision (0: never saved), for the Branding block. */
   state(tenant: string): Promise<TenantBrandingState>;
-  /** Check everything, then write. Throws BrandingRefused or LogoRefused with the sentence to show. */
+  /**
+   * Check everything, then write. Throws BrandingRefused or LogoRefused with the sentence to show, and BrandingChanged
+   * where somebody saved after `revision`, the one the value was made from. A save that names none replaces what is there.
+   */
   save(
     tenant: string,
-    input: { value: unknown; logo?: unknown; darkLogo?: unknown; favicon?: unknown },
+    input: { value: unknown; revision?: unknown; logo?: unknown; darkLogo?: unknown; favicon?: unknown },
     by: string,
   ): Promise<TenantBrandingState>;
   logo(hash: string): Promise<StoredBrandingLogo | null>;
@@ -109,12 +114,15 @@ export function createTenantBrandingService(options: {
   const parsedByTenant = new Map<string, { readonly raw: string; readonly state: TenantBrandingState }>();
   const PRESENTATION_MAX = 256;
 
+  /* A read under way goes with the copies: what it answers is from before, and is kept by nobody (`load`). */
   const dropLocal = (tenant: string) => {
+    inFlight.delete(tenant);
     if (localStates.delete(tenant)) metrics.cacheOps.record(1, { layer: 'branding_l1', result: 'evict' });
     parsedByTenant.delete(tenant);
     for (const memoKey of presentations.keys()) if (memoKey.startsWith(`${tenant}\0`)) presentations.delete(memoKey);
   };
   const clearLocal = () => {
+    inFlight.clear();
     if (localStates.size > 0) metrics.cacheOps.record(localStates.size, { layer: 'branding_l1', result: 'evict' });
     localStates.clear();
     parsedByTenant.clear();
@@ -156,6 +164,19 @@ export function createTenantBrandingService(options: {
     return state;
   };
 
+  /** What the store holds now, past every copy of it. */
+  const stored = async (tenant: string): Promise<{ readonly raw: string; readonly state: TenantBrandingState }> => {
+    const row = await store.read({ app: app.id, tenant });
+    const raw = JSON.stringify(row ? { value: row.value, revision: row.revision } : { value: '{}', revision: 0 });
+    return { raw, state: parseStored(tenant, raw) ?? { value: {}, revision: row?.revision ?? 0 } };
+  };
+  /** Every instance reads the store on its next page: the copies are gone. */
+  const evict = async (tenant: string) => {
+    dropLocal(tenant);
+    await cache.delete(key(tenant)).catch(() => {});
+    if (useRemoteL1) void cache.publish!(evictChannel, tenant).catch(() => {});
+  };
+
   /** The stored value, parsed against today's declaration; a value it no longer admits is none. */
   const load = (tenant: string): Promise<TenantBrandingState> => {
     if (useRemoteL1) {
@@ -169,7 +190,7 @@ export function createTenantBrandingService(options: {
     }
     const running = inFlight.get(tenant);
     if (running) return running;
-    const work = (async (): Promise<TenantBrandingState> => {
+    const read = async (): Promise<TenantBrandingState> => {
       try {
         const cached = await cache.get(key(tenant));
         if (cached !== undefined) {
@@ -185,14 +206,14 @@ export function createTenantBrandingService(options: {
         metrics.cacheOps.record(1, { layer: 'branding_l2', result: 'miss' });
         /* cache read failure degrades to store lookup */
       }
-      const row = await store.read({ app: app.id, tenant });
-      const stored = row ? { value: row.value, revision: row.revision } : { value: '{}', revision: 0 };
-      const raw = JSON.stringify(stored);
+      const { raw, state } = await stored(tenant);
+      // Read before a save that has landed since: right for whoever asked then, and never the copy the next ones share.
+      if (inFlight.get(tenant) !== work) return state;
       void cache.set(key(tenant), raw, TTL_MS).catch(() => {});
-      const state = parseStored(tenant, raw) ?? { value: {}, revision: stored.revision };
       keepLocal(tenant, state);
       return state;
-    })().finally(() => {
+    };
+    const work: Promise<TenantBrandingState> = read().finally(() => {
       if (inFlight.get(tenant) === work) inFlight.delete(tenant);
     });
     inFlight.set(tenant, work);
@@ -244,7 +265,11 @@ export function createTenantBrandingService(options: {
       }
     },
     state: load,
-    async save(tenant: string, input: { value: unknown; logo?: unknown; darkLogo?: unknown; favicon?: unknown }, by: string) {
+    async save(
+      tenant: string,
+      input: { value: unknown; revision?: unknown; logo?: unknown; darkLogo?: unknown; favicon?: unknown },
+      by: string,
+    ) {
       /* The dark logo is admitted as the light one is; `null` removes it, absent keeps the stored one. */
       const admit = (upload: unknown, admitting: (bytes: Buffer) => AdmittedLogo = admitLogo): AdmittedLogo | undefined => {
         if (typeof upload === 'string') {
@@ -258,6 +283,16 @@ export function createTenantBrandingService(options: {
       const admitted = admit(input.logo);
       const admittedDark = admit(input.darkLogo);
       const admittedIcon = admit(input.favicon, admitFavicon);
+      if (input.revision !== undefined && !isBrandingRevision(input.revision))
+        throw new BrandingRefused([{ field: 'name', message: 'This branding could not be read.' }]);
+      /* From the store, not a copy: the pictures this save does not name are kept from it, and the write expects its
+         revision, so a save landing between here and there is never undone. */
+      const { state: current } = await stored(tenant);
+      if (input.revision !== undefined && input.revision !== current.revision) {
+        // The copy it was read from may be the old one: the next read must not hand it out again.
+        await evict(tenant);
+        throw new BrandingChanged();
+      }
       const raw =
         input.value && typeof input.value === 'object' && !Array.isArray(input.value) ? { ...(input.value as object) } : input.value;
       if (raw && typeof raw === 'object') {
@@ -266,19 +301,18 @@ export function createTenantBrandingService(options: {
         delete fields.logo;
         delete fields.logoDark;
         delete fields.favicon;
-        const current = input.logo === null && input.darkLogo === null && input.favicon === null ? undefined : (await load(tenant)).value;
         if (admitted) {
           const aspect = imageAspect(admitted.bytes);
           fields.logo = { hash: admitted.hash, type: admitted.type, ...(aspect ? { aspect } : {}) };
-        } else if (input.logo !== null && current?.logo) fields.logo = current.logo;
+        } else if (input.logo !== null && current.value.logo) fields.logo = current.value.logo;
         // A dark logo belongs to a logo: with none, there is nothing for it to stand in for.
         if (fields.logo) {
           if (admittedDark) fields.logoDark = { hash: admittedDark.hash, type: admittedDark.type };
-          else if (input.darkLogo !== null && current?.logoDark) fields.logoDark = current.logoDark;
+          else if (input.darkLogo !== null && current.value.logoDark) fields.logoDark = current.value.logoDark;
         }
         // The tab icon stands alone: a tenant may set one without a logo. `null` removes it, absent keeps the stored one.
         if (admittedIcon) fields.favicon = { hash: admittedIcon.hash, type: admittedIcon.type };
-        else if (input.favicon !== null && current?.favicon) fields.favicon = current.favicon;
+        else if (input.favicon !== null && current.value.favicon) fields.favicon = current.value.favicon;
       }
       let value: TenantBrandingValue;
       try {
@@ -287,9 +321,10 @@ export function createTenantBrandingService(options: {
         if (error instanceof BrandingRefused) throw error;
         throw new BrandingRefused([{ field: 'name', message: 'This branding could not be read.' }]);
       }
-      const revision = await store.write({
+      const write: BrandingWrite = {
         app: app.id,
         tenant,
+        expected: current.revision,
         value: JSON.stringify(value),
         logoHash: value.logo?.hash ?? null,
         ...(admitted ? { logo: { hash: admitted.hash, type: admitted.type, bytes: admitted.bytes } } : {}),
@@ -301,11 +336,15 @@ export function createTenantBrandingService(options: {
           : {}),
         by,
         at: new Date(now()).toISOString(),
-      });
-      // Every instance reads the new value on its next page: the copy they share is gone.
-      dropLocal(tenant);
-      await cache.delete(key(tenant)).catch(() => {});
-      if (useRemoteL1) void cache.publish!(evictChannel, tenant).catch(() => {});
+      };
+      let revision: number;
+      try {
+        revision = await store.write(write);
+      } catch (error) {
+        if (error instanceof BrandingChanged) await evict(tenant);
+        throw error;
+      }
+      await evict(tenant);
       return { value, revision };
     },
     logo: (hash: string) => store.logo({ app: app.id, hash }),

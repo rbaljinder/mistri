@@ -92,6 +92,17 @@ function usePreviewUrl(upload: Upload | null | undefined, set: Dispatch<SetState
   }, [upload, set]);
 }
 
+/**
+ * What this person changed since `base`, laid over what somebody else saved meanwhile. A palette is its theme's, so the
+ * two go together: one of theirs beside one of this person's could name a palette the theme does not have.
+ */
+function overLatest(base: TenantBrandingValue, draft: Draft, latest: TenantBrandingValue): Draft {
+  const changed = new Set((Object.keys({ ...base, ...draft }) as (keyof Draft)[]).filter((key) => !same(base[key], draft[key])));
+  if (changed.has('preset') || changed.has('palette')) changed.add('preset').add('palette');
+  return { ...latest, ...Object.fromEntries([...changed].map((key) => [key, draft[key]])) };
+}
+const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
+
 export function BrandingForm() {
   const [reply, setReply] = useState<BrandingReply | null>(null);
   const [failed, setFailed] = useState('');
@@ -224,6 +235,19 @@ export function BrandingForm() {
     setMessage('');
     setRefused([]);
   };
+  /* Somebody else saved first: theirs is read, this person's changes stay over it, and the next save is made from it. */
+  const takeLatest = async (): Promise<boolean> => {
+    try {
+      const got = (await api('/api/branding', {})) as BrandingReply;
+      if (got.error) return false;
+      setReply(got);
+      setDraft((current) => overLatest(reply.branding, current, got.branding));
+      setRefused([]);
+      return true;
+    } catch {
+      return false;
+    }
+  };
   const save = async () => {
     if (phase === 'saving' || !editor || problems.length) return;
     setPhase('saving');
@@ -233,6 +257,7 @@ export function BrandingForm() {
       const got = (await api('/api/branding/save', {
         branding:
           value.accent && !(HEX.test(value.accent.light) && HEX.test(value.accent.dark)) ? { ...value, accent: value.accent.light } : value,
+        revision: reply.revision,
         ...(upload === undefined ? {} : { logo: upload === null ? null : upload.base64 }),
         ...(darkUpload === undefined ? {} : { darkLogo: darkUpload === null ? null : darkUpload.base64 }),
         ...(iconUpload === undefined ? {} : { favicon: iconUpload === null ? null : iconUpload.base64 }),
@@ -249,7 +274,8 @@ export function BrandingForm() {
         setMessage(say('saved'));
       }
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : say('couldNotSave'));
+      if ((error as { code?: unknown } | null)?.code === 'branding_changed' && (await takeLatest())) setMessage(say('changedMeanwhile'));
+      else setMessage(error instanceof Error ? error.message : say('couldNotSave'));
     } finally {
       setPhase('idle');
     }

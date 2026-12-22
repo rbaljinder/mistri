@@ -35,6 +35,7 @@ export const say = defineMessages({
   saving: 'Saving…',
   reset: 'Undo changes',
   saved: 'Saved. Your people see it on their next page.',
+  changedMeanwhile: 'Someone else saved this branding first. Their changes are shown here with yours kept. Check them, then save again.',
   couldNotSave: 'The branding could not be saved.',
   preview: 'Preview',
   previewShell: 'The bar',
