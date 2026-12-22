@@ -126,3 +126,16 @@ export function jsonText(value: unknown, depth = 4): string {
   }
   return `{${out}}`;
 }
+
+/** `value` as its JSON says it, detached, frozen and with its text kept beside it, and the bytes that holds; none for what JSON cannot say. */
+export function fixedJson(value: unknown): { value: object; weight: number } | undefined {
+  const text = JSON.stringify(value);
+  if (text === undefined) return undefined;
+  const plain = JSON.parse(text) as unknown;
+  if (plain === null || typeof plain !== 'object') return undefined;
+  freezeDeep(plain);
+  kept.set(plain, { met: true, plain });
+  texts.set(plain, { text });
+  // The text and, roughly, the objects it was read into.
+  return { value: plain, weight: text.length * 4 };
+}

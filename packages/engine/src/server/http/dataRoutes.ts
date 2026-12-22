@@ -22,6 +22,7 @@
  */
 import type { ServerResponse } from 'node:http';
 import type { Adapter } from '../../adapters/adapter.js';
+import { sayUnkept } from '../../adapters/readWitness.js';
 import { hasReplicas, lagTolerantReads, primaryReads } from '../../adapters/replicas.js';
 import { AppAccessDenied } from '../columnGrants.js';
 import { dispatchResourceReadHttp, type AppReads } from '../resourceReadHttp.js';
@@ -30,6 +31,7 @@ import { clockNow } from './clock.js';
 import { sourceSelector } from './connectionSource.js';
 import type { PostContext, RequestContext, ResolvedSource } from './context.js';
 import { exportRoute, type ExportHooks } from './exportRoute.js';
+import { keptAnswer, type AnswerScope } from './keptAnswers.js';
 import { pageRoutes, type PageHooks } from './pageRoutes.js';
 import { readRoutes, type ReadHooks } from './readRoutes.js';
 import { toleratesLag } from './readRouting.js';
@@ -48,6 +50,9 @@ const READ_POST_PATHS = new Set([
   '/api/batch',
   '/api/export',
 ]);
+
+/* The resource reads (resourceReadHttp.ts), whose answer may be kept until what it was read from changes. */
+const KEPT_PATHS = new Set(['/api/query', '/api/run', '/api/count', '/api/counts', '/api/view/run', '/api/breakdown', '/api/breakdowns']);
 
 /** What a POST is given beside its body and source, by the product. */
 type PostExtras = Partial<Pick<PostContext, 'appNow' | 'zone' | 'appHost' | 'recipient' | 'me'>>;
@@ -86,6 +91,8 @@ export interface DataHooks {
   readonly appReads?: AppReads;
   /** The ISO weekday the reads' weeks start on, where the product says. */
   weekStart?(post: PostContext): number;
+  /** The headers a read sets on its reply beside its answer. */
+  readonly readHeaders?: readonly string[];
   readonly exports: ExportHooks;
   readonly pages: PageHooks;
   readonly compose: ComposeHooks;
@@ -167,6 +174,7 @@ export async function postData(ctx: RequestContext, hooks: DataHooks): Promise<v
         ...hooks.extras?.(ctx, source, reads),
       },
       hooks,
+      source.answers,
     );
   };
   /* A record page, pinned to the primary whole: its related lists are
@@ -182,7 +190,7 @@ export async function postData(ctx: RequestContext, hooks: DataHooks): Promise<v
 }
 
 /** Everything that takes a body, on its source. */
-async function handlePost(post: PostContext, hooks: DataHooks): Promise<void> {
+async function handlePost(post: PostContext, hooks: DataHooks, answers?: AnswerScope): Promise<void> {
   const { res, path, body, adapter: reads, schema, appConfigured, appNow, me } = post;
 
   if (await hooks.routes(post)) return;
@@ -198,14 +206,24 @@ async function handlePost(post: PostContext, hooks: DataHooks): Promise<void> {
 
   const readReply = await httpRead(() =>
     reading(() =>
-      dispatchResourceReadHttp(path, body, reads, schema, {
-        app: appConfigured ? hooks.appReads : undefined,
-        now: appNow,
-        ...(me ? { me } : {}),
-        ...(weekStart === undefined ? {} : { weekStart }),
-        // A table this person may not export is read a screen's worth at a time, never a file's.
-        rowsMost: (table: string) => (exportable(table) ? undefined : UNEXPORTED_MOST),
-      }),
+      keptAnswer(KEPT_PATHS.has(path) ? answers : undefined, { path, body, now: appNow, res, headers: hooks.readHeaders ?? [] }, () =>
+        dispatchResourceReadHttp(path, body, reads, schema, {
+          app: appConfigured ? hooks.appReads : undefined,
+          now: appNow,
+          /* Who is asking is theirs alone: an answer that asked is kept for nobody (keptAnswers.ts). */
+          ...(me
+            ? {
+                me: (texts?: readonly unknown[]) => {
+                  sayUnkept();
+                  return me(texts);
+                },
+              }
+            : {}),
+          ...(weekStart === undefined ? {} : { weekStart }),
+          // A table this person may not export is read a screen's worth at a time, never a file's.
+          rowsMost: (table: string) => (exportable(table) ? undefined : UNEXPORTED_MOST),
+        }),
+      ),
     ),
   );
   if (readReply) return send(res, readReply.status, readReply.body);

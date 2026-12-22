@@ -19,7 +19,8 @@ import {
   type AppDef,
 } from '../../shared/app.js';
 import { localizedApp, type AppHost } from '../app/apps.js';
-import { loadAppRuntimeResources, type RuntimeResources } from '../app/appRuntimeResources.js';
+import { databaseOf, loadAppRuntimeResources, type RuntimeResources } from '../app/appRuntimeResources.js';
+import { hasSearchFor } from '../app/appSearchRuntime.js';
 import { readZone } from '../app/readerZone.js';
 import { readLocale, requestLocale } from '../app/readerLocale.js';
 import { readTenantMessages } from '../app/recordMessages.js';
@@ -39,6 +40,7 @@ import { appEntrypoint } from '../app/appEntrypoint.js';
 import type { DatabaseSchema } from '@mistriwork/engine/shared/schema.js';
 import { HttpError } from '@mistriwork/engine/server/http/reply.js';
 import type { RequestContext, ResolvedSource } from '@mistriwork/engine/server/http/context.js';
+import type { AnswerScope } from '@mistriwork/engine/server/http/keptAnswers.js';
 import { consoleSourceOwners } from './appContext.js';
 import { resolveConnectionSource } from '@mistriwork/engine/server/http/connectionSource.js';
 import { pagesForRoles, sessionRoles } from '../../shared/appViewRoles.js';
@@ -315,6 +317,8 @@ export async function resolveSource(ctx: RequestContext, id: string | null | und
     | undefined;
   let access: ResourceAccess | undefined;
   let wholeRowWrites: ReadonlySet<string> | undefined;
+  /** The grant this reader's reads are made under, where they are made of nothing of the person's (keptAnswers.ts). */
+  let sharedGrant: object | undefined;
   let selectedHost: AppHost | undefined;
   let connectionId: string;
   /** The reader's zone, where `ui.timezone` reads one (readerZone.ts). */
@@ -507,6 +511,17 @@ export async function resolveSource(ctx: RequestContext, id: string | null | und
           readAudit: plainReadAudit(registry, app.id, visitor ? 'public' : identity.id!, visitor ? undefined : verifiedRoles),
         };
       wholeRowWrites = wholeWrites;
+      /* Reads under this grant are the same for everyone it is resolved for (servedFor, by role set, an
+         App whose rows are a person's having its policy above): no audit row owed, no record let through by its key,
+         no engine asked that keeps its own clock, and every database able to say when it changed. What the grant is dressed with above moves writes alone. */
+      const opened = resources;
+      if (
+        !grant.audited &&
+        !grant.byKey?.size &&
+        !hasSearchFor(registry, app) &&
+        opened.connections.every((owner) => databaseOf(opened, owner)?.saysItsReads === true)
+      )
+        sharedGrant = grant;
       if (access === grant && !grant.audited && !grant.byKey?.size) {
         let byGrant = authorizedResourcesCache.get(resources);
         if (!byGrant) authorizedResourcesCache.set(resources, (byGrant = new WeakMap()));
@@ -574,6 +589,15 @@ export async function resolveSource(ctx: RequestContext, id: string | null | und
     }
   }
 
+  /* A person's own token reads what it may: never another's answer. */
+  const answers: AnswerScope | undefined =
+    sharedGrant && !appForwardByLabel.size
+      ? {
+          owners: [sharedGrant, schema],
+          said: [identity.id === undefined ? 'visitor' : 'member', String(identity.role ?? ''), zone ?? '', locale ?? ''],
+        }
+      : undefined;
+
   /* Every answer says which database gave it.
 
      Set here rather than added to a dozen `send` calls: this is the one
@@ -621,6 +645,7 @@ export async function resolveSource(ctx: RequestContext, id: string | null | und
     ...(whole ? { appReader: whole.catalog } : {}),
     ...(zone === undefined ? {} : { zone }),
     ...(locale === undefined ? {} : { locale }),
+    ...(answers ? { answers } : {}),
     ...(words?.words.size ? { messages: { stamp: words.stamp, words: words.words } } : {}),
   };
 }

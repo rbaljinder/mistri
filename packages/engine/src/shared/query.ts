@@ -1065,6 +1065,11 @@ interface Reads {
   reader: boolean;
 }
 let watching: Reads | undefined;
+/* A server's watch over work that waits (server readWitness.ts): told whatever `watching` is. */
+let told: ((clock: 0 | 1 | 2, reader: boolean) => void) | undefined;
+export function onRead(tell: (clock: 0 | 1 | 2, reader: boolean) => void): void {
+  told = tell;
+}
 /** `work`'s value, and how finely it read the clock (0 not, 1 by day, 2 the instant) and whether it read the reader. */
 export function readsOf<T>(work: () => T): { value: T } & Readonly<Reads> {
   const outer = watching;
@@ -1078,6 +1083,7 @@ export function readsOf<T>(work: () => T): { value: T } & Readonly<Reads> {
 }
 /** A read of the clock (1 the day, 2 the instant) or of the reader, told to whatever work is watching (readsOf). */
 export function noteRead(clock: 0 | 1 | 2, reader = false): void {
+  if (told && (clock || reader)) told(clock, reader);
   if (!watching) return;
   if (clock > watching.clock) watching.clock = clock;
   if (reader) watching.reader = true;

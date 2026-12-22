@@ -772,6 +772,10 @@ export class PostgresAdapter implements Adapter {
   async runView(view: ViewDef, offset = 0): Promise<ViewResult> {
     return this.views.runView(await this.conn(), await this.schema(), view, offset);
   }
+  get saysItsReads(): boolean {
+    return this.connections.saysItsReads;
+  }
+
   readPoolSaturated(): boolean {
     return this.connections.readPoolSaturated();
   }

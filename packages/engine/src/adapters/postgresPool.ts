@@ -67,6 +67,7 @@ import { delayFlights } from './dbLatency.js';
 import type * as ServerTiming from './telemetry/serverTiming.js';
 import { configureServerSettings, serverSettings } from './serverSettings.js';
 import { PostgresKeptReads } from './postgresKeptReads.js';
+import { sayUnkept } from './readWitness.js';
 import { hasReplicas, MAX_REPLICAS, noteWrite, primaryReads, ReplicaSet } from './replicas.js';
 
 export interface PgResult<Row> {
@@ -618,16 +619,23 @@ export class PgConnectionManager {
     return this.reads;
   }
 
+  /** Whether a read through any handle here is told to a witness (readWitness.ts): kept, or said not to be. */
+  get saysItsReads(): boolean {
+    return this.keptReads !== undefined;
+  }
+
   /** Native snapshot owners opt into callback drain after cancellation. A
    * callback must settle after its driver operations are destroyed; arbitrary
    * never-settling application work cannot offer a bounded drain guarantee. */
   async withReadClient<T>(run: (client: PgQuery) => Promise<T>, destroyAfter = false, drainCancelled = false): Promise<T> {
+    sayUnkept();
     return this.withClient(false, run, destroyAfter, drainCancelled);
   }
 
   /** Private native snapshot seam: guard observes this exact checkout, not
    * instantaneous remote-server health. Ordinary read/write behavior is unchanged. */
   async withObservedReadClient<T>(run: (client: PgQuery, current: () => void) => Promise<T>): Promise<T> {
+    sayUnkept();
     return this.withClient(
       false,
       (client, current) => {
@@ -642,6 +650,7 @@ export class PgConnectionManager {
 
   /** A writer for one transaction: from the writer pool, or inside background work (asBackgroundWork) the background writer. */
   async withWriteClient<T>(run: (client: PgQuery) => Promise<T>, destroyAfter = false): Promise<T> {
+    sayUnkept();
     return this.withClient(true, run, destroyAfter);
   }
 

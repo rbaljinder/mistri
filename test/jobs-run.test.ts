@@ -7,8 +7,7 @@
  * both engines by job-store-contract.test.ts.
  */
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, test, type TestContext } from 'node:test';
@@ -16,7 +15,7 @@ import { pathToFileURL } from 'node:url';
 import { runtimeTable } from '../packages/engine/src/shared/runtimeTables.js';
 import { JOB_TABLES } from '../packages/mistri/src/adapters/jobs/jobStoreSchema.js';
 import { COMMAND_JOURNAL_TABLES } from '../packages/mistri/src/adapters/commands/commandJournal.js';
-import { ROOT, childEnv, freePort, runCli, serveCli } from './appApiCli.js';
+import { ROOT, childEnv, freePort, runCli, servedDirectory, serveCli } from './appApiCli.js';
 import { LIVE_PG, ownedPostgresDatabase, pgControl } from './support/jobStoreEngines.js';
 
 const src = (path: string) => JSON.stringify(pathToFileURL(join(ROOT, path)).href);
@@ -116,8 +115,7 @@ async function history(engine: Engine, url: string) {
 
 /** The App: one command that writes a tick, and two jobs at times whose latest slot is long past. */
 async function desk(t: TestContext, engine: Engine, interruptible = false) {
-  const directory = mkdtempSync(join(tmpdir(), 'tw-jobs-run-'));
-  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const directory = servedDirectory(t, 'tw-jobs-run-');
   const url = await engine.database(directory);
   const app = join(directory, 'desk');
   mkdirSync(app);

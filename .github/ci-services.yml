@@ -1,7 +1,7 @@
-# Disposable service groups for the two live CI jobs. Keep ports local to the runner.
+# Disposable service groups for the three live CI jobs. Keep ports local to the runner.
 services:
   postgres:
-    profiles: [node]
+    profiles: [node, e2e]
     image: postgres:16
     environment:
       POSTGRES_PASSWORD: tablewalk

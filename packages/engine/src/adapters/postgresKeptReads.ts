@@ -34,6 +34,7 @@
  *   transaction-mode pooler it would not hear, and nothing is kept.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { sayRead, sayUnkept, type ReadOwner } from './readWitness.js';
 import { cancellation, onCancel, StatementStopped } from './statementControl.js';
 
 const SNAPSHOT = `CASE WHEN pg_is_in_recovery() THEN NULL ELSE pg_current_snapshot()::text || ' ' || pg_postmaster_start_time()::text END AS snapshot`;
@@ -161,8 +162,10 @@ function weightOf(value: unknown): number {
 /* The look is nobody's: one reader hanging up must not take the others' away, nor one trace claim it. */
 const forNobody = AsyncLocalStorage.snapshot();
 
-export class PostgresKeptReads {
+export class PostgresKeptReads implements ReadOwner {
   private snapshot: string | undefined;
+  /** What a witness is told a read saw: one object for as long as the snapshot stands. */
+  private state: object = {};
   /** The names no kept statement may say, true of `snapshot`. */
   private unseen: ReadonlySet<string> | undefined;
   private readonly kept = new Map<string, { result: Result; weight: number }>();
@@ -179,27 +182,53 @@ export class PostgresKeptReads {
 
   /** The result `read` answers, or the one it answered before if nothing has been committed since. */
   async through<R>(text: unknown, params: unknown, read: () => Promise<R>): Promise<R> {
-    if (this.off || performance.now() < this.restUntil) return read();
+    if (this.off || performance.now() < this.restUntil) {
+      sayUnkept();
+      return read();
+    }
     const asked = askedOf(text, params);
     const key = asked && this.readsAlone(asked.text) ? keyOf(asked) : undefined;
-    if (key === undefined) return read();
+    if (key === undefined) {
+      sayUnkept();
+      return read();
+    }
     // The first read of all waits for a look too, or there would be none to file anything under.
     if (this.kept.has(key) || this.snapshot === undefined) {
       const snapshot = await unlessCancelled(this.current());
       // Another look may have answered since: what is kept is kept under that one.
       const found = snapshot !== undefined && snapshot === this.snapshot ? this.kept.get(key) : undefined;
       if (found && this.allowed(asked!.text)) {
-        this.fruitless = 0;
-        this.rest = REST_MS;
+        this.answered();
         this.kept.delete(key);
         this.kept.set(key, found);
+        sayRead(this, this.state);
         return handed(found.result) as R;
       }
     }
     const before = this.snapshot;
     const result = (await read()) as R & Result;
-    if (before !== undefined && before === this.snapshot && Array.isArray(result?.rows)) this.keep(key, asked!.text, result);
+    if (before !== undefined && before === this.snapshot && Array.isArray(result?.rows)) {
+      this.keep(key, asked!.text, result);
+      // Filed as the row is: under the last look, so a commit since is found by the next.
+      if (this.allowed(asked!.text)) sayRead(this, this.state);
+      else sayUnkept();
+    } else sayUnkept();
     return result;
+  }
+
+  /** Whether nothing has been committed since a read said `state`, by a look sent after this was asked. */
+  async stillStands(state: object): Promise<boolean> {
+    if (state !== this.state || this.off || this.snapshot === undefined || performance.now() < this.restUntil) return false;
+    const snapshot = await unlessCancelled(this.current());
+    if (snapshot === undefined || snapshot !== this.snapshot || state !== this.state) return false;
+    this.answered();
+    return true;
+  }
+
+  /** A look found something kept: it was worth its round trip. */
+  private answered(): void {
+    this.fruitless = 0;
+    this.rest = REST_MS;
   }
 
   /** Forget everything: a session failed, and what the snapshot counted may be counted again. */
@@ -208,6 +237,7 @@ export class PostgresKeptReads {
     this.weight = 0;
     this.unseen = undefined;
     this.snapshot = undefined;
+    this.state = {};
   }
 
   private readsAlone(text: string): boolean {

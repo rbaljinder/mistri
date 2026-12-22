@@ -17,6 +17,7 @@ import type { DatabaseSchema } from '../../shared/schema.js';
 import type { QueryPerson } from '../../shared/query.js';
 import type { ColumnGrant } from '../columnGrants.js';
 import type { RequestDiagnostics } from '../operations/diagnostics.js';
+import type { AnswerScope } from './keptAnswers.js';
 import type { Bound, ProxyRange } from './trust.js';
 
 /**
@@ -151,6 +152,8 @@ export interface ResolvedSource {
   readonly locale?: string;
   /** Their tenant's own words over the App's (recordMessages.ts), stamped by tenant and content: `localizedApp`'s key. */
   readonly messages?: { readonly stamp: string; readonly words: Registered<'messages', unknown> };
+  /** What this source's reader is made of, where it is made of nothing of the person's: absent, no answer read through it is kept (keptAnswers.ts). */
+  readonly answers?: AnswerScope;
 }
 
 /**
@@ -188,7 +191,7 @@ export interface PostContext {
   /** The App the request names, where it names one. */
   readonly appHost?: HostedApp;
   /** Who `me` is in an App's conditions, read through this request's reader (server/app/appMe.ts). */
-  readonly me?: () => Promise<QueryPerson>;
+  readonly me?: (texts?: readonly unknown[]) => Promise<QueryPerson>;
   /** `--trust-proxy` ranges, for keying anonymous exports by forwarded client address. */
   readonly trustedProxies?: readonly ProxyRange[];
 }
