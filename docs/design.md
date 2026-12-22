@@ -166,7 +166,7 @@ these tokens under `data-host-look`, never over a kit look. A reader's built-in 
 the next App they open; custom choices belong to the stable App ID that offers
 them, so matching theme names in unrelated Apps do not share preferences.
 Every look draws its content on a white or
-near-white ground (Atelier's paper and Parlor's stone are the warm
+near-white ground (Atelier's paper and Parlor's peach are the warm
 pages) and keeps its colour
 for the top bar, the accent and the current item; its captions take an
 ink darker than its hairlines and still quieter than its text.
@@ -237,8 +237,8 @@ ink darker than its hairlines and still quieter than its text.
   whose data face reaches figures (`type.data.reach: 'figures'`) names its own and wins. Atelier and
   Graphite name no figures face, so theirs follow their text face, digits a column wide: a printed table is set in its text, and Graphite's monospace is for its labels alone, so its figures and a row of its table are read in one face.
   A look's sans is the system's own, and its identity comes from scale,
-  weight and tracking — except Workshop's and Lumen's. Workshop is set in
-  Barlow, its labels in the semibold, and its titles, a stat's figures and the
+  weight and tracking — except the looks that ship a face. Workshop is set in
+  Barlow, its labels in the semibold, and its titles, sections, a stat's figures and the
   App's name in Barlow Semi Condensed's bold (the name in capitals, the only
   capitals it sets): the regular, the semibold and the condensed bold ship with
   a sheet of its own (`barlowFace.css`, about 65 KB together, SIL Open Font
@@ -253,13 +253,13 @@ ink darker than its hairlines and still quieter than its text.
   every machine. Until it arrives Lumen draws Arial cut to Inter's measure
   (`size-adjust` and the ascent, descent and line-gap overrides), so the swap
   neither rewraps a line nor moves a baseline. `manropeFace.css` (Manrope's
-  variable Latin subset, 25 KB) still ships in `@mistriwork/kit/client/fonts/`
-  with its own metric-matched Arial fallback, fetched and preloaded only by an
-  App whose own theme (`defineTheme`) names it. No other face is fetched or
+  variable Latin subset, 25 KB) is Porcelain's one face, with its own
+  metric-matched Arial fallback, fetched and preloaded only by a page wearing it
+  or a theme that names it. No other face is fetched or
   bundled.
 - **Type**: three steps of heading — `--type-list-title` (20px, a list
   naming itself), `--type-record-title` (26px, a record or a dashboard;
-  Mono takes 30px) and `--type-display` (32 to 44px with the
+  Mono and Atelier take 36px) and `--type-display` (32 to 44px with the
   window, the landing's headline) — each in the look's `--heading-font`
   at its `--heading-weight` (the title role's weight), which each look sets in themeLooks.ts and
   none takes past 700 (a heavier ask resolved Iowan Old Style to its Black
@@ -305,7 +305,7 @@ ink darker than its hairlines and still quieter than its text.
 
   | Token | What wears it | Database browser | Every look |
   | --- | --- | --- | --- |
-  | `--radius` | a control: an input, a button, a chip that is not a pill, a day in the calendar | 6px | the look's control radius (Mono and Signal 0, Workshop, Ledger and Storefront 2, Atelier 4, Lumen, Graphite and Porcelain 6, Parlor 12, Gallery a pill; an App theme's own, 0 to 8), or the App's |
+  | `--radius` | a control: an input, a button, a chip that is not a pill, a day in the calendar | 6px | the look's control radius (Mono and Signal 0, Workshop, Ledger and Storefront 2, Atelier 4, Lumen and Graphite 6, Porcelain 8, Parlor 12, Gallery a pill; an App theme's own, 0 to 8), or the App's |
   | `--radius-item` | a row inside a popup (a menu item, an option), a small button in a bar | 5px | `min(--radius, 5px)` |
   | `--radius-pop` | a menu, a listbox, a typeahead's list, a popover, a hover card, the date picker | 8px | `--radius` |
   | `--radius-panel` | a box on the page: a card, a code or result panel | 8px | `--radius-lg`; a board's card keeps `--radius` unless the theme names its panel corner (`shape.radius.panel`, worn as `--panel-radius`) |
@@ -660,9 +660,10 @@ list's title, tabs and filters, a record's trail, name and facts), so a
 room reads as a sheet clipped to a board; the ground under the work is
 near-white and rows, fields and cards are white. A faint grain behind the
 menu (the `grain` pattern, the one built-in pattern). And a condensed bold
-for titles, in sentence case, for a stat's figures, with tabular digits,
+for titles, in sentence case, a page's sections, a stat's figures, with tabular digits,
 and for the App's name, the one word it sets in capitals (the brand's
-stamp, over the menu it heads). Sections, tabs, column heads and labels are Barlow
+stamp, over the menu it heads). It is the look's voice, so it is large where it
+speaks: a title at 34px, a figure at 40px, a section at 19px. Tabs, column heads and labels are Barlow
 in sentence case, the labels a step under the base in the semibold and the
 muted ink, so a value is the darkest word in a table or a record. It stands
 on hairlines and one divided strip of figures (`rules: 'hairline'`,
@@ -691,11 +692,25 @@ tool, and the maintainer moved the paper to the frame and the capitals to
 the brand, 2026-11-06.)
 
 **How the looks lay a page out.** Beyond their dress, the looks differ in how a page is held: Workshop is one ruled strip on
-an open page, Lumen one open sheet where only what is picked or moved is boxed, Mono frames, Ledger a tight open sheet whose
-rows are banded and whose figures close with a double rule, Atelier open with no boxes, Graphite tight white cards on a grey
-pane, Gallery linen mounts on a white wall, Parlor soft panels, Signal hairline cards on a dotted pane, Porcelain one off-white
-page to the window's edge, Storefront square cards on a hairline. A look's
+an open page, Lumen one open sheet where only what is picked or moved is boxed, Mono a poster of one face under ink rules, Ledger a tight open sheet whose
+rows are banded and whose figures close with a double rule, Atelier one sheet of paper with no boxes, Graphite tight white cards on a grey
+pane, Gallery linen mounts on a white wall, Parlor white tiles on a peach page, its menu one of them, Signal hairline cards on a dotted pane, Porcelain a white
+plate on a cobalt glaze, Storefront square cards on a hairline. A look's
 `rhythm` and its `blocks` say it; `test/theme-spec.test.ts` holds each look to its own.
+
+**A printed page** (`fields: 'rail'` with `rules: 'ink'`, `themeFamilies.css`; Mono and Atelier). These two said they
+drew no boxes and then boxed whatever the shared structure did: a board's lanes and cards, a New form, a phone's list,
+the reader's settings, Mono's workflow. The rule is now one block of one sheet: what would be a box is a run of entries
+under a rule in the ink, parted by hairlines, at every width. A control keeps its edge (WCAG 1.4.11), and a card that is
+dragged is still outlined where it lands. The two differ in what is printed: Mono is one sans, bold and tight, in black;
+Atelier a book serif on warm paper with one second ink.
+
+**Parlor's and Porcelain's exceptions.** Parlor is a page of tiles: the ground is peach and each thing on it is white,
+so a tile takes the panel's surface where a tile elsewhere is a well in the tint (`pane: 'edge'`, `--tile-ground`), the
+hue's wash at the head of the page is left off (blue over peach is grey), and its menu stands off the window's edge as a
+tile does. Porcelain takes its colour in the frame and the ink, where the list asks for neutrals: a deep cobalt menu
+round a white plate, and one blue for words, hairlines and washes in place of grey. Its menu is darker by night, so that
+it is never the brightest thing on the screen, and a palette leaves both alone.
 
 **Blocks as panels** (`section: 'panel'`, `sageLook.css`, which keeps the name of the retired look it was drawn for). A
 record's editing group is one panel when it has its row to itself: sections sharing a row are dressed alike. Summaries,
@@ -747,15 +762,14 @@ square boxes on a hairline, tracked capitals, a monochrome primary.
 
 **Atelier's and Graphite's exceptions.** Two looks that differ in
 what things are, not only in colour, each the menu's values and nothing else.
-Atelier is a printed page: warm paper (a ground the list refuses), the machine's book serif for a page's name, its headings and a
+Atelier is a printed page: warm paper (a ground the list refuses), the machine's book serif for a page's name, its sections, its headings and a
 figure (no face is shipped: the serif is the reader's own, and a title in
-Georgia is still that page), a section named in small tracked capitals over a
-rule in the ink, a column's heads and a figure's label quiet in sentence case
-(capital heads over capital labels read as a form, not a page), a table's head
+Georgia is still that page), a column's heads and a figure's label quiet in sentence case
+(capitals over capitals read as a form, not a page), a table's head
 row over the one rule in the ink, a list's row opened by its underlined name
 while what it refers to reads as text (`links: 'name'`), the menu's current
 entry shaded in the ink (`nav.current`, a colour it names), the pane's bar on a hairline, a page's name large on the paper with no band
-behind it (`header: 'plain'`, a list's name at its `heading` role's 26px), and
+behind it (`header: 'plain'`, a list's name at its `heading` role's 28px), and
 nothing boxed. Its one primary button is the ink wherever it stands; a
 dashboard's figures and a record's are the serif, open with no box and no rule
 (`stat: 'plain'`: four ink rules over four figures were the heaviest thing on a
@@ -1596,7 +1610,7 @@ every look, so the picture it keeps reads on whatever page shows it.
   words, 64px, and over the eyebrow on a phone (56px); its room is kept
   wherever the resource gives its records an avatar, before the name it is
   drawn from arrives, and a record without one, and a list, draw the band.
-  Workshop wears `band`, Parlor `hero` and the rest `plain`; the head's geometry is the
+  Workshop wears `band` and the rest `plain` (`hero` is an App's own to pick); the head's geometry is the
   head's, apart from the page body under it, so a page's own arrangement
   reuses it.
 - A current card (`current()`) is the one related row that matters now, drawn
@@ -1719,8 +1733,7 @@ every look, so the picture it keeps reads on whatever page shows it.
   track (Graphite) or a pill (Parlor); an App's own theme may pick a tint of the accent.
 - Mono says "current" one way everywhere: the bar's current group or item,
   the sidebar's current room (the phone's menu too) and the selected tab are
-  all inverted blocks, and every one of them is set as a label, in capitals
-  in the monospace. A sidebar's group headings are one style, a nested
+  all inverted blocks, in the text face. A sidebar's group headings are one style, a nested
   group's fold included, and a nested room is indented inside its row, so
   every current fill starts on the list's one edge.
 - The top bar's items are blocks of their own height, centred in the bar, and

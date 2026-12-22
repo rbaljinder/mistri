@@ -195,7 +195,10 @@
     color: var(--ink-muted);
   }
   :root[data-look-stat='plain'] .page-field-summary .page-field:not(.page-field-prose) > dd {
-    font-size: var(--type-figure-size, var(--text-xl));
+    /* Three to a row beside a record's side, two on a phone: the figure gives way with the window, since an amount too
+       wide for its column broke before its last digit. */
+    font-size: clamp(calc(26px * var(--type-k, 1)), 2.75vw, var(--type-figure-size, var(--text-xl)));
+    white-space: nowrap;
   }
   /* A figure with a tone is a word in a colour, on the line its neighbours stand on: as a centred inline box it sat
      a pixel and a half under an untoned figure beside it. */

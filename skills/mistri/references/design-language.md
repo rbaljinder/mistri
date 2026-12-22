@@ -14,14 +14,14 @@ Write `ui.theme` with the look and a palette, an accent or a theme with `brand`:
 | --- | --- | --- |
 | Operations, field work, a desk, anything run from a dashboard home | `preset: 'workshop'` (the default) | `mistri docs looks` |
 | A polished workspace product: sales, a client-facing desk | `preset: 'lumen'` | [lintel/app.ts:178](../../../examples/apps/lintel/app.ts#L178) |
-| Dense back office: ledgers, admin tables, read in rows all day | `preset: 'mono'` | `mistri docs looks` |
+| A plain, high-contrast tool that keeps out of the work's way: one bold sans in black and white, ink rules in place of boxes | `preset: 'mono'` | `mistri docs looks` |
 | Books and figures kept in ruled columns | `preset: 'ledger'` | `mistri docs looks` |
 | Read more than worked: a client's portal, a report, a catalogue | `preset: 'atelier'` | `mistri docs looks` |
 | A dense console people are in all day: operations, support, finance | `preset: 'graphite'` | `mistri docs looks` |
 | Editorial public site, curated catalog, gallery or storefront: warm linen ground, lifted white tiles, book-serif display headlines, accent primary buttons | `preset: 'gallery'` | [foundry/app.ts](../../../examples/apps/foundry/app.ts) |
-| Warm hospitality, memberships, booking or editorial workspace: warm stone ground, peach sidebar, navy ink, Gabarito headings and generous rounded cards | `preset: 'parlor'` | `mistri docs looks` |
+| Warm hospitality, memberships, booking, clinics: a peach page of white rounded tiles, the menu one of them, navy ink, Gabarito headings | `preset: 'parlor'` | `mistri docs looks` |
 | Technical telemetry, observability or Swiss-precision console: dot-matrix field, Geist Mono headings and figures over Inter, inverted-ink primary buttons | `preset: 'signal'` | `mistri docs looks` |
-| Quiet neo-minimalist workspace (light Porcelain / dark Obsidian): alabaster sidebar, mineral-indigo cobalt accent, unboxed divided KPI strips, hairline tables | `preset: 'porcelain'` | `mistri docs looks` |
+| A clear, composed product with one strong color in its frame: a deep cobalt menu round a white page drawn in one blue, set in Manrope | `preset: 'porcelain'` | `mistri docs looks` |
 | Architectural editorial commerce (SRP catalogs & PDP detail pages): white & warm alabaster surfaces, crisp 2px hairlines, Newsreader serif titles & prices over optical Inter, monochrome obsidian CTA | `preset: 'storefront'` | `mistri docs looks` |
 | A brand or a reading product with its own grounds and inks | a `defineTheme` in `theme.ts`, `extends` a built-in | `mistri docs themes` |
 | A tenant App whose tenants want their own logo and accent | `branding` plus a `brandingForm()` section | `mistri docs themes` |

@@ -21,6 +21,9 @@ export const INTER = `Inter, "Inter Fallback", ${SYSTEM_SANS}`;
     Arial cut to its measure while it arrives. */
 export const BARLOW = `Barlow, "Barlow Fallback", "Helvetica Neue", Arial, sans-serif`;
 
+/** Porcelain's face, shipped as a sheet of its own (manropeFace.css), with Arial cut to its measure while it arrives. */
+export const MANROPE = `Manrope, "Manrope Fallback", ${SYSTEM_SANS}`;
+
 /** A stack's families, unquoted. */
 export function families(stack: string): string[] {
   return stack

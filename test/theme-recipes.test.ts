@@ -215,21 +215,28 @@ test('every type role property is answered by a rule in an always-loaded sheet',
 test('a face the kit ships is a sheet of its own: a theme set in it brings the face, not the look it was made for', () => {
   const set = (id: string, preset: string, ui: string) =>
     compileAppTheme({ kind: 'theme', id, label: id, extends: preset, type: { font: { ui } } }, 'theme');
-  // Mono's recipes, set in Inter: Inter's sheet, and neither Lumen's nor Workshop's.
-  const mono = recipeAttributes(set('probe', 'mono', 'Inter, sans-serif')).sheets;
-  assert.ok(mono.includes('inter'));
-  assert.ok(!mono.includes('lumen') && !mono.includes('workshop'), mono.join());
-  const barlow = recipeAttributes(set('probe', 'mono', '"Barlow", sans-serif')).sheets;
-  assert.ok(barlow.includes('barlow'));
-  assert.ok(!barlow.includes('lumen') && !barlow.includes('workshop'), barlow.join());
-  assert.ok(!recipeAttributes(set('probe', 'mono', 'Georgia, serif')).sheets.some((sheet) => sheet === 'inter' || sheet === 'barlow'));
-  const manrope = recipeAttributes(set('probe', 'mono', 'Manrope, sans-serif')).sheets;
-  assert.ok(manrope.includes('manrope'));
-  // Workshop, Lumen and Parlor are set in the faces made for them and bring theirs; Manrope stays an on-demand sheet for a theme that asks for it.
+  // Mono's recipes, set in a shipped face: that face's sheet and the ones the recipes already brought, no look's more.
+  const recipes = recipeAttributes(set('probe', 'mono', 'Georgia, serif')).sheets;
+  assert.ok(!recipes.some((sheet) => ['inter', 'barlow', 'manrope', 'workshop'].includes(sheet)), recipes.join());
+  for (const [face, stack] of [
+    ['inter', 'Inter, sans-serif'],
+    ['barlow', '"Barlow", sans-serif'],
+    ['manrope', 'Manrope, sans-serif'],
+  ] as const) {
+    const { sheets } = recipeAttributes(set('probe', 'mono', stack));
+    assert.ok(sheets.includes(face), `${face}: ${sheets.join()}`);
+    assert.deepEqual(
+      sheets.filter((sheet) => sheet !== face),
+      recipes,
+      face,
+    );
+  }
+  // Workshop, Lumen, Parlor and Porcelain are set in the faces made for them and bring theirs.
   assert.ok(recipeAttributes(themePreset('lumen')!).sheets.includes('inter'));
   assert.ok(recipeAttributes(themePreset('workshop')!).sheets.includes('barlow'));
   assert.ok(recipeAttributes(themePreset('parlor')!).sheets.includes('onest'));
   assert.ok(recipeAttributes(themePreset('parlor')!).sheets.includes('gabarito'));
+  assert.ok(recipeAttributes(themePreset('porcelain')!).sheets.includes('manrope'));
   assert.ok(recipeAttributes(themePreset('signal')!).sheets.includes('inter'));
   assert.ok(recipeAttributes(themePreset('signal')!).sheets.includes('geistmono'));
   assert.ok(recipeAttributes(themePreset('atelier')!).sheets.includes('newsreader'));

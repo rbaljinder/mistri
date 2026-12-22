@@ -695,6 +695,12 @@
     /* A theme's round controls make the window a pill around pills (customThemes.css). */
     border-radius: var(--control-radius, var(--radius));
   }
+  /* Four windows stand on one line of a phone: a tray in two rows read as two controls. */
+  @media (max-width: 420px) {
+    :root[data-look-windows='lifted'] .dash-window {
+      padding-inline: var(--space-2h);
+    }
+  }
   :root[data-look-windows='lifted'] .dash-window[aria-pressed='true'] {
     background: var(--surface);
     color: var(--ink);

@@ -147,25 +147,25 @@ const CORE_THEME_PRESETS: readonly ThemeDefinition[] = [
       "roles": {
         "title": {
           "face": "heading",
-          "size": "28px",
+          "size": "34px",
           "weight": 700,
           "case": "none",
-          "tracking": "0em",
-          "leading": 1.15
+          "tracking": "-0.005em",
+          "leading": 1.1
         },
         "heading": {
           "face": "heading",
-          "size": "23px",
+          "size": "28px",
           "weight": 700,
           "case": "none",
           "tracking": "0em"
         },
         "section": {
-          "face": "ui",
-          "size": "15px",
-          "weight": 600,
+          "face": "heading",
+          "size": "19px",
+          "weight": 700,
           "case": "none",
-          "tracking": "0em"
+          "tracking": "0.005em"
         },
         "label": {
           "face": "ui",
@@ -181,7 +181,7 @@ const CORE_THEME_PRESETS: readonly ThemeDefinition[] = [
         },
         "figure": {
           "face": "heading",
-          "size": "38px",
+          "size": "40px",
           "weight": 700,
           "features": [
             "tnum"
@@ -389,8 +389,8 @@ const CORE_THEME_PRESETS: readonly ThemeDefinition[] = [
   {
     "id": "mono",
     "label": "Mono",
-    "light": p("#ffffff #ffffff #f2f2f2 #d4d4d4 #000000 #000000 #000000 #333333 #555555 #000000 #ebebeb #000000 #000000 2 #0a6b3a #7a5200 #b3261e #0a4fc2 #ffffff #000000 #333333 #000000 #000000 2 #000000 #6b6b6b #333333 #8e8e8e #505050 #a8a8a8 #1c1c1c #c8c8c8"),
-    "dark": p("#000000 #0a0a0a #161616 #3a3a3a #ffffff #ffffff #ffffff #d0d0d0 #a8a8a8 #ffffff #262626 #ffffff #ffffff 2 #6fdc9c #f2c94c #ff8a80 #8fb8ff #000000 #ffffff #bdbdbd #ffffff #ffffff 2 #ffffff #8a8a8a #cccccc #6a6a6a #a8a8a8 #4a4a4a #e6e6e6 #333333"),
+    "light": p("#ffffff #ffffff #f2f2f2 #d4d4d4 #000000 #000000 #000000 #333333 #555555 #000000 #ebebeb #000000 #000000 2 #0a6b3a #7a5200 #b3261e #0a4fc2 #ffffff #000000 #333333 #000000 #000000 2 #000000 #6b6b6b #333333 #8e8e8e #505050 #a8a8a8 #1c1c1c #c8c8c8 2 2px"),
+    "dark": p("#000000 #0a0a0a #161616 #3a3a3a #ffffff #ffffff #ffffff #d0d0d0 #a8a8a8 #ffffff #262626 #ffffff #ffffff 2 #6fdc9c #f2c94c #ff8a80 #8fb8ff #000000 #ffffff #bdbdbd #ffffff #ffffff 2 #ffffff #8a8a8a #cccccc #6a6a6a #a8a8a8 #4a4a4a #e6e6e6 #333333 2 2px"),
     "palettes": [
       {
         "id": "crimson",
@@ -482,7 +482,7 @@ const CORE_THEME_PRESETS: readonly ThemeDefinition[] = [
       "ui": "\"Helvetica Neue\", Helvetica, Arial, ui-sans-serif, sans-serif",
       "data": "\"Helvetica Neue\", Helvetica, Arial, ui-sans-serif, sans-serif",
       "heading": "\"Helvetica Neue\", Helvetica, Arial, ui-sans-serif, sans-serif",
-      "figures": "'IBM Plex Mono', 'IBM Plex Mono Fallback', ui-monospace, Menlo, monospace"
+      "figures": "\"Helvetica Neue\", Helvetica, Arial, ui-sans-serif, sans-serif"
     },
     "radius": {
       "control": "0px",
@@ -494,9 +494,9 @@ const CORE_THEME_PRESETS: readonly ThemeDefinition[] = [
       "bar": "ruled",
       "tabs": "inverted",
       "windows": "segmented",
-      "stat": "framed",
+      "stat": "ruled",
       "section": "open",
-      "fields": "open",
+      "fields": "rail",
       "table": "open",
       "status": "dot",
       "cards": "framed",
@@ -507,12 +507,12 @@ const CORE_THEME_PRESETS: readonly ThemeDefinition[] = [
       "rules": "ink",
       "avatar": "plain",
       "workflow": "markers",
-      "banner": "tint",
-      "steps": "flat",
-      "lanes": "tint",
+      "banner": "plain",
+      "steps": "strip",
+      "lanes": "plain",
       "header": "plain",
       "pane": "edge",
-      "filters": "solid",
+      "filters": "quiet",
       "required": "star",
       "formStep": "plain",
       "actionBar": "plain",
@@ -522,20 +522,43 @@ const CORE_THEME_PRESETS: readonly ThemeDefinition[] = [
     "type": {
       "roles": {
         "title": {
-          "size": "30px",
-          "weight": 700
+          "size": "36px",
+          "weight": 700,
+          "tracking": "-0.03em",
+          "leading": 1.05
+        },
+        "heading": {
+          "size": "28px",
+          "weight": 700,
+          "tracking": "-0.03em"
+        },
+        "section": {
+          "size": "18px",
+          "weight": 700,
+          "tracking": "-0.015em"
         },
         "label": {
-          "face": "code",
-          "case": "upper"
+          "size": "12px",
+          "weight": 600,
+          "case": "none",
+          "tracking": "0em"
+        },
+        "data": {
+          "features": [
+            "tnum"
+          ]
         },
         "figure": {
-          "face": "code",
-          "weight": 700
+          "face": "heading",
+          "size": "40px",
+          "weight": 700,
+          "tracking": "-0.03em",
+          "features": [
+            "tnum"
+          ]
         },
         "nav": {
-          "face": "code",
-          "case": "upper"
+          "weight": 500
         }
       }
     },
@@ -734,13 +757,13 @@ const CORE_THEME_PRESETS: readonly ThemeDefinition[] = [
   {
     "id": "atelier",
     "label": "Atelier",
-    "light": p("#f6f3ee #fffdf8 #f0ece4 #e4dfd4 #aba391 #8a8372 #1d1a16 #57514a #6a6359 #b33d0b #f6e6dc #b33d0b #d4612a 2 #2c6a46 #855600 #b3261e #2b5fa8 #f6f3ee #1d1a16 #57514a #e4dfd4 #b33d0b #e9e4da #1d1a16 #e8691f #2b5fa8 #2c6a46 #7b4a8c #8a6d1f #2f7f86 #a3510b #8a8578 4 #1d1a16 #fffdf8"),
+    "light": p("#fbf8f1 #fffdf9 #f0ece4 #e4dfd4 #aba391 #8a8372 #1d1a16 #57514a #6a6359 #b33d0b #f6e6dc #b33d0b #d4612a 2 #2c6a46 #855600 #b3261e #2b5fa8 #fbf8f1 #1d1a16 #57514a #e4dfd4 #b33d0b #e9e4da #1d1a16 #e8691f #2b5fa8 #2c6a46 #7b4a8c #8a6d1f #2f7f86 #a3510b #8a8578 4 #1d1a16 #fffdf8"),
     "dark": p("#141210 #1b1815 #25211d #2e2a25 #5a544b #7f786d #f1ece4 #b8b0a4 #9a9286 #ff9d66 #36281f #ffb88f #d8743a 2 #6fc08f #e0b055 #f08a80 #86b4f0 #141210 #f1ece4 #b8b0a4 #2e2a25 #ffb88f #25211d #f1ece4 #f07a32 #86b4f0 #6fc08f #c79ad6 #d8b65c #6fc7cf #d99a5b #8c887f 4 #f1ece4 #141210"),
     "palettes": [
       {
         "id": "crimson",
         "label": "Crimson",
-        "light": p("9 #b42318 #f6e3dd #b42318 #d9534a 10 #b42318 2 #d63a32"),
+        "light": p("9 #b42318 #f6e3de #b42318 #d9534a 10 #b42318 2 #d63a32"),
         "dark": p("9 #ff8f85 #362622 #ffaca5 #e06158 10 #ffaca5 2 #e5534b")
       },
       {
@@ -752,73 +775,73 @@ const CORE_THEME_PRESETS: readonly ThemeDefinition[] = [
       {
         "id": "amber",
         "label": "Amber",
-        "light": p("9 #875a00 #f1e9da #875a00 #b57a33 10 #875a00 2 #d97706"),
+        "light": p("9 #875a00 #f1e9db #875a00 #b57a33 10 #875a00 2 #d97706"),
         "dark": p("9 #f4b24a #352a1b #fbcf86 #b07d2d 10 #fbcf86 2 #c88317 1 #e2896b 1 #6fc08f #8c887f #d8b65c #6fc7cf")
       },
       {
         "id": "moss",
         "label": "Moss",
-        "light": p("9 #436e10 #e8ecdc #436e10 #638f2a 10 #436e10 2 #6b9e1f #b4472a #2b5fa8 #2c6a46 #7b4a8c #8a8578 1 #2f7f86"),
+        "light": p("9 #436e10 #e8ecdd #436e10 #638f2a 10 #436e10 2 #6b9e1f #b4472a #2b5fa8 #2c6a46 #7b4a8c #8a8578 1 #2f7f86"),
         "dark": p("9 #a6d468 #2c2f1f #bfe28f #7aa743 10 #bfe28f 2 #8cbf45 1 #e2896b")
       },
       {
         "id": "fern",
         "label": "Fern",
-        "light": p("9 #445941 #e9e9e2 #445941 #6e8a6a 10 #445941 2 #5b7457 1 #b4472a"),
+        "light": p("9 #445941 #e9e9e3 #445941 #6e8a6a 10 #445941 2 #5b7457 1 #b4472a"),
         "dark": p("9 #aec5ab #2d2d27 #cadfc6 #90aa8d 10 #cadfc6 2 #7fa17c #d8b65c #86b4f0 #e2896b #6fc7cf #d99a5b #c79ad6 #6fc08f")
       },
       {
         "id": "emerald",
         "label": "Emerald",
-        "light": p("9 #08734f #e1ece4 #08734f #36966f 10 #08734f 2 #0e9a6c #b4472a #2b5fa8 #2c6a46 #7b4a8c #8a6d1f #8a8578 #a3510b"),
+        "light": p("9 #08734f #e1ece5 #08734f #36966f 10 #08734f 2 #0e9a6c #b4472a #2b5fa8 #2c6a46 #7b4a8c #8a6d1f #8a8578 #a3510b"),
         "dark": p("9 #4ad6a0 #212f26 #7ee6bd #279771 10 #7ee6bd 2 #12a678 1 #e2896b")
       },
       {
         "id": "teal",
         "label": "Teal",
-        "light": p("9 #0b6f86 #e2ecea #00687e #3c90a4 5 #674ea1 4 #00687e 2 #0e8fb0 #b4472a #2b5fa8 #2c6a46 #7b4a8c #8a6d1f #8a8578 #a3510b"),
+        "light": p("9 #0b6f86 #e2eceb #00687e #3c90a4 5 #674ea1 4 #00687e 2 #0e8fb0 #b4472a #2b5fa8 #2c6a46 #7b4a8c #8a6d1f #8a8578 #a3510b"),
         "dark": p("9 #4cc6db #212d2d #79d6e6 #2a8a9c 5 #b5a5ea 4 #79d6e6 2 #0c8ab0 #e2896b #86b4f0 #6fc08f #c79ad6 #d8b65c #6fc7cf #d99a5b")
       },
       {
         "id": "sky",
         "label": "Sky",
-        "light": p("9 #286492 #e5ebec #286492 #3f84ba 5 #674ea1 4 #286492 2 #4c93c9 #b4472a #2b5fa8 #2c6a46 #7b4a8c #8a6d1f #8a8578 #a3510b"),
+        "light": p("9 #286492 #e5ebed #286492 #3f84ba 5 #674ea1 4 #286492 2 #4c93c9 #b4472a #2b5fa8 #2c6a46 #7b4a8c #8a6d1f #8a8578 #a3510b"),
         "dark": p("9 #8ec4f1 #292d2f #b5ddff #6ba8d9 5 #b5a5ea 4 #b5ddff 2 #6ba8d9 #e2896b #c79ad6 #6fc08f #8c887f #d8b65c #6fc7cf #d99a5b")
       },
       {
         "id": "cobalt",
         "label": "Cobalt",
-        "light": p("9 #2d4fd6 #e6e8f4 #2d4fd6 #6880e0 5 #1b6b7c 4 #2d4fd6 2 #2557e0 #b4472a #7b4a8c #2c6a46 #2f7f86 #8a6d1f #8a8578 #a3510b"),
+        "light": p("9 #2d4fd6 #e6e8f5 #2d4fd6 #6880e0 5 #1b6b7c 4 #2d4fd6 2 #2557e0 #b4472a #7b4a8c #2c6a46 #2f7f86 #8a6d1f #8a8578 #a3510b"),
         "dark": p("9 #8aa1ff #282831 #91a8ff #5a73d6 5 #5bc1d9 4 #91a8ff 2 #4369f0 #e2896b #c79ad6 #6fc08f #8c887f #d8b65c #6fc7cf #d99a5b")
       },
       {
         "id": "violet",
         "label": "Violet",
-        "light": p("9 #6534d8 #ede5f4 #6534d8 #8a6ee6 5 #00708d 4 #6534d8 2 #9a6cf7 #b4472a #2b5fa8 #2c6a46 #2f7f86 #8a6d1f #8a8578 #a3510b"),
+        "light": p("9 #6534d8 #ede5f5 #6534d8 #8a6ee6 5 #00708d 4 #6534d8 2 #9a6cf7 #b4472a #2b5fa8 #2c6a46 #2f7f86 #8a6d1f #8a8578 #a3510b"),
         "dark": p("9 #ad91ff #2d2731 #bea8ff #7c63cf 5 #5bc1d9 4 #bea8ff 2 #9a78ec #e2896b #86b4f0 #6fc08f #8c887f #d8b65c #6fc7cf #d99a5b")
       },
       {
         "id": "plum",
         "label": "Plum",
-        "light": p("9 #8a1f8f #f1e2eb #8a1f8f #b65bbb 10 #8a1f8f 2 #b847c0 #b4472a #2b5fa8 #2c6a46 #2f7f86 #8a6d1f #8a8578 #a3510b"),
+        "light": p("9 #8a1f8f #f1e2ec #8a1f8f #b65bbb 10 #8a1f8f 2 #b847c0 #b4472a #2b5fa8 #2c6a46 #2f7f86 #8a6d1f #8a8578 #a3510b"),
         "dark": p("9 #e28cea #33262f #edaef2 #b366bb 10 #edaef2 2 #d062d8 #e2896b #86b4f0 #6fc08f #8c887f #d8b65c #6fc7cf #d99a5b")
       },
       {
         "id": "rose",
         "label": "Rose",
-        "light": p("9 #b4185a #f6e2e5 #b4185a #d0608f 10 #b4185a 2 #e0428a #2c6a46 #2b5fa8 #8a6d1f #7b4a8c #8a8578 1 #2f7f86"),
+        "light": p("9 #b4185a #f6e2e6 #b4185a #d0608f 10 #b4185a 2 #e0428a #2c6a46 #2b5fa8 #8a6d1f #7b4a8c #8a8578 1 #2f7f86"),
         "dark": p("9 #f57ab9 #352429 #f9a6cf #bd5a8f 10 #f9a6cf 2 #e0559b")
       },
       {
         "id": "slate",
         "label": "Slate",
-        "light": p("9 #3f5670 #e8e9e8 #3f5670 #6e8399 5 #00766a 4 #3f5670 2 #5f7690 #b4472a #2b5fa8 #2c6a46 #7b4a8c #8a6d1f #8a8578 #a3510b"),
+        "light": p("9 #3f5670 #e8e9e9 #3f5670 #6e8399 5 #00766a 4 #3f5670 2 #5f7690 #b4472a #2b5fa8 #2c6a46 #7b4a8c #8a6d1f #8a8578 #a3510b"),
         "dark": p("9 #a8bbd2 #2c2c2c #c2d0e1 #6f86a3 5 #5cc6b9 4 #c2d0e1 2 #8a9fba #e2896b #c79ad6 #6fc08f #8c887f #d8b65c #6fc7cf #d99a5b")
       },
       {
         "id": "ink",
         "label": "Ink",
-        "light": p("9 #1c1a17 #e4e2dd #1c1a17 #726c64 10 #1c1a17 2 #2b2620 #b4472a #2b5fa8 #8a6d1f #7b4a8c #8a8578 1 #2f7f86"),
+        "light": p("9 #1c1a17 #e4e2de #1c1a17 #726c64 10 #1c1a17 2 #2b2620 #b4472a #2b5fa8 #8a6d1f #7b4a8c #8a8578 1 #2f7f86"),
         "dark": p("9 #eeece8 #34312e #eeece8 #9f9a92 10 #eeece8 2 #d9d0c0 #e2896b #86b4f0 #6fc08f #c79ad6 #d99a5b #6fc7cf")
       }
     ],
@@ -857,7 +880,7 @@ const CORE_THEME_PRESETS: readonly ThemeDefinition[] = [
       "steps": "strip",
       "lanes": "plain",
       "header": "plain",
-      "pane": "inset",
+      "pane": "edge",
       "filters": "quiet",
       "required": "optional-word",
       "formStep": "ruled",
@@ -869,28 +892,29 @@ const CORE_THEME_PRESETS: readonly ThemeDefinition[] = [
       "roles": {
         "title": {
           "face": "heading",
-          "size": "30px",
+          "size": "36px",
           "weight": 400,
-          "tracking": "-0.01em"
+          "tracking": "-0.015em",
+          "leading": 1.1
         },
         "heading": {
           "face": "heading",
-          "size": "26px",
+          "size": "28px",
           "weight": 400,
           "tracking": "-0.01em"
         },
         "section": {
-          "face": "ui",
-          "size": "12px",
-          "weight": 600,
-          "case": "upper",
-          "tracking": "0.09em"
+          "face": "heading",
+          "size": "20px",
+          "weight": 400,
+          "case": "none",
+          "tracking": "-0.005em"
         },
         "figure": {
           "face": "heading",
-          "size": "34px",
+          "size": "40px",
           "weight": 400,
-          "tracking": "-0.01em",
+          "tracking": "-0.015em",
           "features": [
             "lnum"
           ]
@@ -899,6 +923,11 @@ const CORE_THEME_PRESETS: readonly ThemeDefinition[] = [
     },
     "density": "compact",
     "rhythm": "airy",
+    "parts": {
+      "ground": {
+        "ground": "ground"
+      }
+    },
     "base": "atelier"
   },
   {

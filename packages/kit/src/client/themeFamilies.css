@@ -671,8 +671,8 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
     box-shadow: none;
     background: var(--surface);
   }
-  /* Where a figure and a section stand on the page itself (Atelier), a record's steps do too: they were its one box. */
-  :root[data-look-stat='plain'][data-look-section='open'] .app-mode .page-main .workflow-status {
+  /* Where a figure and a section stand on the page itself (Atelier, Mono), a record's steps do too: they were its one box. */
+  :root:is([data-look-stat='plain'], [data-look-stat='ruled'])[data-look-section='open'] .app-mode .page-main .workflow-status {
     padding: 0;
     border: 0;
     background: none;
@@ -1228,7 +1228,7 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
     border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
     color: var(--ink);
   }
-  /* Hairline workflow markers (Porcelain / Obsidian): solid accent current marker and accent passed connector. */
+  /* Hairline workflow markers: solid accent current marker and accent passed connector. */
   :root[data-look-workflow='markers'][data-look-elevation='hairline'] .workflow-steps[data-ordered] li[data-passed] .workflow-marker::after {
     background: var(--accent);
   }
@@ -1236,31 +1236,6 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
     border-color: var(--accent);
     background: var(--accent);
     color: var(--on-accent);
-  }
-  /* Porcelain open divided KPI strip: separated tonal bento cards on bright light canvas and Obsidian dark. */
-  :root[data-look-stat='divided'][data-look-section='open'][data-look-pane='edge'] .dash-strip .home-cards {
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-  }
-  :root[data-look-stat='divided'][data-look-section='open'][data-look-pane='edge'] .dash-strip .home-card:first-child {
-    padding-inline-start: var(--field-gap);
-  }
-  :root[data-look-stat='divided'][data-look-section='open'][data-look-pane='edge'] .dash-strip .home-card-label {
-    font-size: var(--text-sm);
-    text-transform: none;
-    letter-spacing: 0;
-  }
-  /* Underlined tabs on edge-pane looks (Porcelain) stay calm sentence-case words while table/record labels keep tracked capitals. */
-  :root[data-look-tabs='underline'][data-look-pane='edge'] :is(.tab, :where(body.app-mode) .page-tab) {
-    font-size: var(--text-md);
-    text-transform: none;
-    letter-spacing: 0;
-  }
-  /* Quiet neutral active window pill on edge-pane tint looks (Porcelain). */
-  :root[data-look-windows='tint'][data-look-pane='edge'] .dash-window[aria-pressed='true'] {
-    background: var(--raised);
-    color: var(--ink);
   }
   /* Workshop keyed workflow markers: Safety Orange filled current marker and passed connector matching primary verbs. */
   :root[data-look-workflow='markers'][data-look-buttons='keyed'] .workflow-steps[data-ordered] li[data-passed] .workflow-marker::after {
@@ -1279,82 +1254,107 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
   :root[data-look-buttons='keyed'][data-theme='dark'] :is(.app-mode .page-field-card, .app-mode .page-side-card, .dash-strip .home-cards) {
     box-shadow: var(--shadow-edge);
   }
-  /* Parlor hero card tables: lighter warm-cream header band so white rounded cards feel airy and modern. */
-  :root[data-look-table='card'][data-look-header='hero'] {
-    --table-head-ground: color-mix(in srgb, var(--raised) 45%, var(--surface));
-  }
-  /* Porcelain active sidebar slot: crisp 2px accent bar + delicate hairline frame (accent-tinted in Obsidian dark). */
-  :root[data-look-nav='slot'][data-look-pane='edge'][data-look-filters='quiet'] :is(#table-list, .mobile-nav-list) button[aria-current='true'] {
-    --nav-current-mark: inset 2px 0 0 var(--nav-accent);
-    box-shadow: var(--nav-current-mark);
-  }
-  :root[data-look-nav='slot'][data-look-pane='edge'][data-look-filters='quiet']
-    :is(#table-list, .mobile-nav-list)
-    button[aria-current='true']:not(:focus-visible) {
-    outline: 1px solid var(--nav-line);
-    outline-offset: -1px;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root[data-look-nav='slot'][data-look-pane='edge'][data-look-filters='quiet']:not([data-theme='light'])
-      :is(#table-list, .mobile-nav-list)
-      button[aria-current='true']:not(:focus-visible) {
-      outline-color: color-mix(in srgb, var(--nav-accent) 32%, var(--nav-line));
+  /* A printed page (`fields: 'rail'` + `rules: 'ink'`, worn by Atelier and Mono) has no boxes on it. A workflow's
+     numbered circles are rules above its steps — ink for those walked and the one it is at, a hairline ahead, a quiet
+     check before a completed name — a board is columns under such a rule with a card an entry in one, and a form, a
+     phone's list and the reader's settings lie open between hairlines. */
+  :root[data-look-fields='rail'][data-look-rules='ink'] {
+    &[data-look-workflow='markers'] .workflow-steps[data-ordered] {
+      gap: var(--space-3h) var(--space-4);
+      & li {
+        flex: 1 1 0;
+        padding-inline-end: 0;
+        gap: var(--space-2h);
+        font-weight: 400;
+      }
+      & .workflow-marker {
+        display: block;
+        width: 100%;
+        height: 1px;
+        background: var(--line-strong);
+      }
+      & .workflow-marker::before,
+      & .workflow-marker::after {
+        content: none;
+      }
+      & li:is([data-passed], [aria-current='step']) .workflow-marker {
+        height: 2px;
+        background: var(--ink);
+      }
+      & li[data-passed] {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        align-items: baseline;
+        column-gap: var(--space-1h);
+      }
+      & li[data-passed] .workflow-marker {
+        grid-column: 1 / -1;
+      }
+      & li[data-passed]::before {
+        content: '\2713';
+        font-size: var(--text-xs);
+        color: var(--ink-muted);
+      }
+      & li[aria-current='step'] {
+        color: var(--ink);
+        font-weight: 600;
+      }
     }
-  }
-  :root[data-look-nav='slot'][data-look-pane='edge'][data-look-filters='quiet'][data-theme='dark']
-    :is(#table-list, .mobile-nav-list)
-    button[aria-current='true']:not(:focus-visible) {
-    outline-color: color-mix(in srgb, var(--nav-accent) 32%, var(--nav-line));
-  }
-  /* Printed-page workflow (`fields: 'rail'` + `rules: 'ink'`, worn by Atelier): replace numbered circles with crisp
-     horizontal rules above each step — 2px solid ink for passed and current steps, 1px hairline ahead — with a quiet
-     check before completed step names. */
-  :root[data-look-workflow='markers'][data-look-fields='rail'][data-look-rules='ink'] .workflow-steps[data-ordered] {
-    gap: var(--space-3h) var(--space-4);
-  }
-  :root[data-look-workflow='markers'][data-look-fields='rail'][data-look-rules='ink'] .workflow-steps[data-ordered] li {
-    flex: 1 1 0;
-    padding-inline-end: 0;
-    gap: var(--space-2h);
-    font-weight: 400;
-  }
-  :root[data-look-workflow='markers'][data-look-fields='rail'][data-look-rules='ink'] .workflow-steps[data-ordered] .workflow-marker {
-    display: block;
-    width: 100%;
-    height: 1px;
-    background: var(--line-strong);
-  }
-  :root[data-look-workflow='markers'][data-look-fields='rail'][data-look-rules='ink'] .workflow-steps[data-ordered] .workflow-marker::before,
-  :root[data-look-workflow='markers'][data-look-fields='rail'][data-look-rules='ink'] .workflow-steps[data-ordered] .workflow-marker::after {
-    content: none;
-  }
-  :root[data-look-workflow='markers'][data-look-fields='rail'][data-look-rules='ink']
-    .workflow-steps[data-ordered]
-    li:is([data-passed], [aria-current='step'])
-    .workflow-marker {
-    height: 2px;
-    background: var(--ink);
-  }
-  :root[data-look-workflow='markers'][data-look-fields='rail'][data-look-rules='ink'] .workflow-steps[data-ordered] li[data-passed] {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: baseline;
-    column-gap: var(--space-1h);
-  }
-  :root[data-look-workflow='markers'][data-look-fields='rail'][data-look-rules='ink']
-    .workflow-steps[data-ordered]
-    li[data-passed]
-    .workflow-marker {
-    grid-column: 1 / -1;
-  }
-  :root[data-look-workflow='markers'][data-look-fields='rail'][data-look-rules='ink'] .workflow-steps[data-ordered] li[data-passed]::before {
-    content: '\2713';
-    font-size: var(--text-xs);
-    color: var(--ink-muted);
-  }
-  :root[data-look-workflow='markers'][data-look-fields='rail'][data-look-rules='ink'] .workflow-steps[data-ordered] li[aria-current='step'] {
-    color: var(--ink);
-    font-weight: 600;
+    & .app-mode .board-list .triage-board {
+      column-gap: var(--space-6);
+      &:not(.has-rows) > .triage-lane:not(.is-folded) {
+        padding: 0;
+        border-width: var(--rules-weight, 2px) 0 0;
+        border-color: var(--ink);
+        border-radius: 0;
+        background: none;
+      }
+      & .triage-lane-head {
+        margin: 0;
+        padding: var(--space-3) 0;
+      }
+      & .triage-lane-cards {
+        gap: 0;
+      }
+      & .triage-card {
+        /* The foot is drawn back under the menu's column by the card's side room (TriageBoard.css): this card has none. */
+        --card-pad: var(--space-7);
+        padding: var(--space-4) 0;
+        border-width: 0 0 1px;
+        border-radius: 0;
+        background: none;
+        box-shadow: none;
+      }
+      & .triage-card-foot {
+        padding-top: 0;
+        border-top: 0;
+      }
+    }
+    & .newrecord-page:not([data-presentation='dialog']) > form,
+    & .settings-section {
+      padding-inline: 0;
+      border-width: 0;
+      border-radius: 0;
+      background: none;
+      box-shadow: none;
+    }
+    & .settings-section {
+      margin-block-end: 0;
+      border-top-width: 1px;
+    }
+    & .settings-about h2::before {
+      content: none;
+    }
+    @media (max-width: 760px) {
+      & .app-mode .applist-room .record-summaries > .record-summary.is-navigable {
+        margin: 0;
+        padding-inline: 0;
+        border-width: 1px 0 0;
+        border-radius: 0;
+        background: none;
+        box-shadow: none;
+      }
+    }
   }
   @media (forced-colors: active) {
     :root[data-look-workflow='markers'] .workflow-steps[data-ordered] li[data-passed] .workflow-marker::before {
@@ -1620,17 +1620,24 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
      frames it. The one line left is between the menu and the room; the bar keeps its rule over the room. A raised
      look's lift (lumenLook.css) belongs to a pane that stands on something, so it goes with the inset. In the
      structure layer, over the pane it undoes (structure.css), and said here, where the menu's test looks for it. */
+  /* With no sheet laid on the ground a tile in the ground's own tint is one nobody sees (tilesLook.css): it takes the
+     panel's surface, the lightest thing on the page, and the hue's wash goes: blue over peach is grey. */
+  :root[data-look-pane='edge'] {
+    --tile-ground: var(--surface);
+    --tile-shadow: var(--tile-lift);
+    --tile-bloom: transparent;
+  }
   :root[data-look-pane='edge'] body.app-sidebar-shell .layout > .pane-bar {
     margin: 0;
     border: 0;
-    border-left: 1px solid var(--part-ground-edge, var(--line));
+    border-left: 1px solid var(--pane-side, var(--part-ground-edge, var(--line)));
     border-radius: 0;
   }
   /* A theme's ground part still wins here (structure.css, the pane): its edge, corner and lift through its tokens. */
   :root[data-look-pane='edge'] body.app-sidebar-shell .layout > .content {
     margin: 0;
     border: 0;
-    border-left: 1px solid var(--part-ground-edge, var(--line));
+    border-left: 1px solid var(--pane-side, var(--part-ground-edge, var(--line)));
     border-top: var(--pane-rule, 1px solid var(--part-ground-edge, var(--line)));
     border-radius: var(--part-ground-radius, 0);
     box-shadow: var(--part-ground-lift, none);
@@ -1679,8 +1686,9 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
     height: 28px;
   }
   /* Narrow cards (e.g. a 4-up strip with a currency figure or a phone half-row) drop the sparkline below the figure
-     at full width so bars never squash to a sliver. */
-  @container (max-width: 16rem) {
+     at full width so bars never squash to a sliver. 20rem holds seven digits at the largest figure a theme may ask
+     for (40px), the gap and the least trend. */
+  @container (max-width: 20rem) {
     :root[data-theme-style]:not([data-look-stat='icon']) .dash-strip .home-card > .spark-host {
       grid-row: 3;
       grid-column: 1 / -1;

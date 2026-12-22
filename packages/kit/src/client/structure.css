@@ -1655,7 +1655,7 @@
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
-    background: var(--nav-ground, var(--surface));
+    background: var(--menu-surround, var(--nav-ground, var(--surface)));
   }
   body.app-sidebar-shell .layout > .sidebar {
     grid-row: 1 / -1;

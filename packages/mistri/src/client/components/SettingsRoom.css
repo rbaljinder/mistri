@@ -24,8 +24,9 @@
 .settings-rows { min-width: 0; }
 /* The rows start at the section's own top edge, as its title does. */
 .settings-rows > .prefs-row:first-child { padding-top: 0; }
-/* On a phone the two sides are one column: what it is about, then its rows. */
+/* On a phone the two sides are one column: what it is about, then its rows, held in by the title's
+   gutter: at none a section's edge stood outside the words over it. */
 @media (max-width: 760px) {
-  .settings-section { grid-template-columns: minmax(0, 1fr); gap: var(--space-5); padding: var(--space-4); margin-inline: 0; }
+  .settings-section { grid-template-columns: minmax(0, 1fr); gap: var(--space-5); padding: var(--space-4); margin-inline: var(--space-4); }
 }
 }

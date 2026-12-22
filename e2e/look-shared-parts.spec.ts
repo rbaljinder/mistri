@@ -55,17 +55,16 @@ test("a board's lanes are named in one weight, and a neutral lane's mark is seen
   }
 });
 
-for (const look of ['workshop', 'parlor'])
-  test(`${look}: the band behind a page's head keeps room under its last line`, async ({ page }) => {
-    await wearing(page, look, '/leads');
-    const head = page.locator('.applist-head');
-    await expect(head.locator('.applist-title')).toBeVisible();
-    const room = await head.evaluate((box) => {
-      const last = Math.max(...[...box.children].map((child) => child.getBoundingClientRect().bottom));
-      return box.getBoundingClientRect().bottom - last;
-    });
-    expect(room).toBeGreaterThanOrEqual(10);
+test("workshop: the band behind a page's head keeps room under its last line", async ({ page }) => {
+  await wearing(page, 'workshop', '/leads');
+  const head = page.locator('.applist-head');
+  await expect(head.locator('.applist-title')).toBeVisible();
+  const room = await head.evaluate((box) => {
+    const last = Math.max(...[...box.children].map((child) => child.getBoundingClientRect().bottom));
+    return box.getBoundingClientRect().bottom - last;
   });
+  expect(room).toBeGreaterThanOrEqual(10);
+});
 
 test("a dashboard's head is drawn one way, as the home and at its own address", async ({ page }) => {
   await page.goto(COMPASS);

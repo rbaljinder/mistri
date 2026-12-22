@@ -95,9 +95,8 @@ for (const theme of THEME_PRESETS)
         };
       });
       expect(bar).toEqual({ inside: true, underline: false });
-      /* A record's tabs are in sentence case, the look's own; Mono and Ledger set them as a label. Ledger's label
-       role is monospace capitals (its `label` type role, themeLooks.ts), as a ruled book heads its columns; Workshop's
-       label is in sentence case since rc.18, its capitals kept for the App's name. */
+      /* A record's tabs are in sentence case in every look, whatever its `label` role says (themeLooks.ts): a tab is a
+       word to choose between, not a column's head. */
       const recordTab = await page.evaluate(() => {
         const tab = document.createElement('button');
         tab.className = 'page-tab';
@@ -109,8 +108,6 @@ for (const theme of THEME_PRESETS)
       });
       // Graphite's labels are tracked capitals too, and its tabs are not among them: a key in its track says what it
       // opens in sentence case (docs/design.md, its exceptions; tilesLook.css).
-      /* Mono's and Ledger's tabs are words to choose between, the text face in sentence case, where the label role
-         would set them in capitals (themeFamilies.css, ledgerLook.css). */
       expect(recordTab).toBe('none');
 
       // Room at every width, on the room with the most in it.
@@ -351,9 +348,9 @@ for (const id of [...THEME_PRESETS.map((theme) => theme.id), 'meridian'])
         expect(shape.boxedNeutral).toEqual([]);
         expect(shape.boxedTones.length).toBe(shape.meaningfulTones);
       } else if (id === 'parlor') {
-        /* Parlor's: soft card table (`table: 'card'`, `elevation: 'soft'`) with a hairline head rule and meaningful
-       tinted status pills. */
-        expect(shape.box!.border).toBe('1px');
+        /* Parlor's: the list is a white tile on the peach page (`table: 'rows'`, `elevation: 'soft'`), held by its fall
+       and a ring in it and not by a border, with a hairline head rule and meaningful tinted status pills. */
+        expect(shape.box!.border).toBe('0px');
         expect(shape.box!.fill).not.toBe('rgba(0, 0, 0, 0)');
         expect(shape.box!.shadow).not.toBe('none');
         expect(shape.rule).toBeGreaterThan(0.5);
@@ -370,7 +367,7 @@ for (const id of [...THEME_PRESETS.map((theme) => theme.id), 'meridian'])
         expect(shape.boxedNeutral).toEqual([]);
         expect(shape.boxedTones).toEqual([]);
       } else if (id === 'porcelain') {
-        /* Porcelain's: open hairline table (`table: 'hairline'`) directly on porcelain/obsidian with a hairline head
+        /* Porcelain's: open hairline table (`table: 'hairline'`) directly on the plate with a hairline head
        rule and quiet unboxed dot statuses. */
         expect(shape.box).toEqual({ border: '0px', shadow: 'none', fill: 'rgba(0, 0, 0, 0)' });
         expect(shape.rule).toBeGreaterThan(0.5);

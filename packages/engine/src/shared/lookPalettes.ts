@@ -190,6 +190,7 @@ export const LOOK_PALETTES: readonly LookPalette[] = [
       workshop: { light: { link: '#00687e' } },
       atelier: { light: { link: '#00687e' } },
       lumen: { light: { link: '#00687e' } },
+      gallery: { light: { link: '#096a80' } },
       parlor: { light: { link: '#00687e' } },
     },
   },
@@ -622,19 +623,21 @@ export function paletteColors(look: ThemeBase, palette: LookPalette, mode: 'ligh
         nav: { accent: tone.navAccent ?? link },
         chart: ledSeries(series, tone.chart),
       };
-    case 'porcelain':
-      /* Quiet neo-minimalist by day, atmospheric obsidian studio by night: the palette colors the accent, soft wash,
-         light-mode primary CTA, links, focus ring, sidebar tick and lead chart series while dark mode keeps crisp
-         monochrome white primary actions over neutral obsidian surfaces. */
+    case 'porcelain': {
+      /* The glaze is deep cobalt by day too, so the menu's mark is the hue at its night depth, which reads on it. The
+         ink is the china's own under every palette: the hue is the button, links, the ring and the first series. */
+      const night: PaletteMode = { ...palette.dark, ...palette.looks?.[look]?.dark };
       return {
         accent: tone.accent,
-        ...(mode === 'light' ? { primary: tone.accent, ...(tone.onPrimary ? { onPrimary: tone.onPrimary } : {}) } : {}),
+        primary: tone.accent,
+        ...(tone.onPrimary ? { onPrimary: tone.onPrimary } : {}),
         accentSoft: tone.soft,
         link,
         focus: tone.focus,
-        nav: { accent: tone.navAccent ?? link },
+        nav: { accent: night.link ?? night.accent },
         chart: ledSeries(series, tone.chart),
       };
+    }
     case 'storefront':
       /* Architectural editorial commerce: monochrome obsidian / chalk primary actions over pure white and warm
          alabaster surfaces, while the palette colors the accent, soft wash, links, focus ring, nav accent and

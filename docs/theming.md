@@ -20,22 +20,23 @@ this file is the contract.
 
 | Preset | Character |
 | --- | --- |
-| Workshop | The default. The desk as a workbench, ported from a field report's theme, the paper on the frame: a grained paper bar and menu and one paper band behind a page's head (a list's title, tabs and filters, a record's trail, name and facts), the work on white, ink-black type and one hue — Safety orange unless a palette says another — kept to the few marks a reader takes for the brand color: the primary verb's fill (the ink's words on it, edged in the ink, as a hazard tag prints them), links and the current tab's rule, a 3px marker beside the menu's current entry, the focus ring, a checked box and a chart's first series. The current entry is a soft tint of the menu's ink, by day and by night. Titles in Barlow Semi Condensed's bold, in sentence case, with a stat's figures and the App's name (in capitals) in it too; sections, tabs, column heads and labels in Barlow, the labels in the semibold and the muted ink, shipped with the look; hairlines; one divided strip of figures; filters not yet asked for on a solid edge; 2px corners; nothing floats. |
+| Workshop | The default. The desk as a workbench, ported from a field report's theme, the paper on the frame: a grained paper bar and menu and one paper band behind a page's head (a list's title, tabs and filters, a record's trail, name and facts), the work on white, ink-black type and one hue — Safety orange unless a palette says another — kept to the few marks a reader takes for the brand color: the primary verb's fill (the ink's words on it, edged in the ink, as a hazard tag prints them), links and the current tab's rule, a 3px marker beside the menu's current entry, the focus ring, a checked box and a chart's first series. The current entry is a soft tint of the menu's ink, by day and by night. Titles (34px), sections and a stat's figures (40px) in Barlow Semi Condensed's bold, in sentence case, with the App's name (in capitals) in it too; tabs, column heads and labels in Barlow, the labels in the semibold and the muted ink, shipped with the look; hairlines; one divided strip of figures; filters not yet asked for on a solid edge; 2px corners; nothing floats. |
 | Lumen | Calm and crisp: one white sheet beside a cool, faintly tinted menu, one confident accent for the primary action, the current room, selection, focus, the main chart series and the current step, and lift only on what floats (menus, dialogs, drawers); a menu whose current room is a soft pill, its groups parted by space, with quiet counts on its lists of work; lists, records and forms open on the page under hairlines, with a box only round what is picked or moved: a dashboard's figures, a record's row of them, a board's cards; record facts in a property rail; the record's name as the row's anchor and a head that sticks; statuses as a dot and a word, the word in its tone only when it asks for something; a workflow as numbered marks on a line; charts as a 1.5px line; on a phone, a list as rows from edge to edge; Inter across interface, headings and figures, shipped with the look. Its blue is the **Cobalt** palette; every other palette changes only the accent's family. |
-| Mono | Black and white: square corners, rules in the ink over grey hairlines, monospace figures and labels, the current tab inverted; colour only for status. |
+| Mono | Black and white, set like a Swiss poster: one face (Helvetica, or what the machine has nearest it), ranked by size and weight alone — a page's name at 36px, a figure at 40px, both bold and tight — with no monospace, no capitals and no box. A 2px rule in the ink closes a bar, a table's heads and the top of a figure and a board's lane; hairlines part the rest; what is current is an inverted block, a link is underlined, corners are square and colour is only for status. |
 | Ledger | A bookkeeper's desk, ported from a field report's theme: green-tinted paper, amounts, dates and ids in a monospace (IBM Plex Mono) with everything read in Inter, a dark green cover for the menu and the bar with a gilt mark for the current entry, rows on a faint band, a table's heads and a dashboard's figures closed with a double rule (`rules: 'double'`), sections open on the page with no box, square corners, and one deep ledger green for the accent. Light and dark. |
-| Atelier | A printed page: warm paper, the machine's book serif for a page's name, its headings and a figure, a section named in small tracked capitals over a rule in the ink, a column's heads and a figure's label quiet in sentence case, a table's head row over the one rule in the ink, a list's row opened by its underlined name (`links: 'name'`), and white space where another look would draw a box: nothing is a card, nothing floats and no band stands behind a page's name. One second colour, rust unless a palette says another, for links, the current tab's rule, the ring and the first series; the one primary button is the ink wherever it stands (a list's New, a record's leading action, a form's); a dashboard's figures and a record's stand open with no box and no rule (`stat: 'plain'`), in the serif; the menu's current entry is shaded in the ink, not coloured, and the pane's bar stands on a hairline. A date, a telephone number and an amount in a table are the text's own face, their digits a column wide: no monospace. No face is shipped: the serif is the reader's own. |
+| Atelier | A printed page: warm paper, the machine's book serif for a page's name, its headings and a figure, a section's name in the same serif, a column's heads and a figure's label quiet in sentence case, a table's head row over the one rule in the ink, a list's row opened by its underlined name (`links: 'name'`), and white space where another look would draw a box: nothing is a card, nothing floats and no band stands behind a page's name; the menu is the same sheet of paper, parted from the page by a hairline, a board is columns of entries under a rule, and a form, a phone's list and the reader's settings lie open too. One second colour, rust unless a palette says another, for links, the current tab's rule, the ring and the first series; the one primary button is the ink wherever it stands (a list's New, a record's leading action, a form's); a dashboard's figures and a record's stand open with no box and no rule (`stat: 'plain'`), in the serif; the menu's current entry is shaded in the ink, not coloured, and the pane's bar stands on a hairline. A date, a telephone number and an amount in a table are the text's own face, their digits a column wide: no monospace. No face is shipped: the serif is the reader's own. |
 | Graphite | An instrument: white cards on a cool grey page, a near-black menu by day and by night with the bar in its ground, tabs and a dashboard's windows as keys in a sunken track (`tabs: 'lifted'`), a status as a dot and its word, and sections, field groups and lists as hairline cards: a list's heads on a band, its rows tinting under the pointer, a strip of figures and a record's leading figures each one card ruled into cells. Everything is its sans but the engraved labels, a column's head and a figure's name, in monospace capitals. One primary, the ink, and one signal colour, teal unless a palette says another, at its night depth on the menu: links, the current entry, the current step, the focus ring and the first series, and nothing else is lit. Tight and compact. |
 | Gallery | A gallery wall. The page is white and a picture hangs on it with no box, its words under it (`cards: 'open'`); what is written down (a section, a record's facts, a board's lane, the menu) is a warm linen mount with no edge (`shape.border.panel: '0px'`), and nothing is lifted. Titles, sections and figures are in the book serif, in sentence case, with no capitals anywhere; controls are round; Safety orange, unless a palette says another, is kept for the one primary button, links and the current tab. |
-| Parlor | Warm and friendly front-of-house workspace: warm stone (`#f8f4ef`) ground, a peach wash on the menu (`#fdeee2`), deep navy ink (`#1b2444`), and confident raspberry (`#c2255c`) for what to do next (deep plum-eggplant `#171320` with soft rose `#ff8fb3` in dark mode). Gabarito sets names, titles and figures; Onest carries the rest (both shipped with the look). Generous corners (`12px` controls, `20px` panels), soft elevation, pill nav and tabs, hero record heads, quiet filters, raised action bar, and Rose at Parlor's raspberry depth by default. |
-| Signal | A Swiss dot-matrix data journal and telemetry workspace: edge-to-edge blueprint pane (`pane: 'edge'`) dotted with crisp drafting dots (`surface.ground: dots`, deep obsidian `#0b0d11` in dark mode), hairline 1px white panels with razor `0px` controls and `2px` panels, deep carbon ink (`#12151c`) and inverted-ink primary actions. Calm regular-weight (400) oversized Geist Mono (shipped with the look) sets titles, headings and KPI figures beside tracked uppercase micro-labels and recessed-slot nav over Inter tables and prose; segmented switches and workflow bar, divided metric strips, dot statuses, electric Violet default accent and high-chroma telemetry charts. |
-| Porcelain | Quiet neo-minimalist workspace by day and atmospheric Obsidian dark studio by night: alabaster sidebar (`#f7f7f5`) with a floating white active slot beside an edge-to-edge off-white page (`#f8f8f6`) that white cards stand on, mineral-indigo Cobalt default accent, optical Inter typography, borderless inline ghost filters, open divided KPI strips, hairline tables and quiet dot statuses. |
+| Parlor | A warm front of house. The page is peach (`#fdf2e9`), and everything on it is a white tile with generous corners (`12px` controls, `20px` panels) and a soft lift: the menu itself, a card standing off the window's edge (`nav: 'float'`), a dashboard's figures and a record's (`stat: 'bento'`), a list, each row of a record's own list (`table: 'rows'`). Deep navy ink (`#1b2444`) and raspberry (`#c2255c`) for what to do next, on plum-black `#0e0b15` with soft rose `#ff8fb3` in dark mode. Gabarito sets names, titles, sections and figures; Onest carries the rest (both shipped with the look). Pill tabs and statuses, quiet filters, a raised action bar, and Rose at Parlor's raspberry depth by default. |
+| Signal | A Swiss dot-matrix data journal and telemetry workspace: edge-to-edge blueprint pane (`pane: 'edge'`) dotted with crisp drafting dots (`surface.ground: dots`, deep obsidian `#0b0d11` in dark mode), hairline 1px white panels with razor `0px` controls and `2px` panels, deep carbon ink (`#12151c`) and inverted-ink primary actions. Calm regular-weight (400) oversized Geist Mono (shipped with the look) sets titles, headings and KPI figures (40px, each on a panel under a 3px rule in the hue, `stat: 'topline'`) beside tracked uppercase micro-labels and recessed-slot nav over Inter tables and prose; segmented switches and workflow bar, dot statuses, electric Violet default accent and high-chroma telemetry charts. |
+| Porcelain | Blue-and-white china. The page is a white plate, and one cobalt pigment draws everything on it, from strong to washed: names and words (`#15234d`), captions, hairlines, the wash under a table's heads. Round it is the glaze, a deep cobalt menu (`#172b66`, darker by night) whose current entry is a white tile, the plate inset on it. Manrope, open and round, sets all of it (shipped with the look): a page's name at 32px, a figure at 36px. Panels round to 14px and lie flat; lanes are faint trays; statuses are a dot and a word. A palette moves the button, links, the ring and the first series; the ink and the glaze stay the china's own. By night the plate is the darkest of the same blue and the ink its palest. |
 | Storefront | Architectural editorial commerce aesthetic: pure white cards and warm alabaster/sand surface alternation (`#faf9f7` / `#ffffff` / `#f2f0ec`), crisp `2px` architectural corners (`4px` panels), flat hairline borders instead of heavy shadows, Newsreader editorial serif headings and large figures over optical Inter body/UI with tracked uppercase micro-labels, monochrome obsidian primary CTA (`#111110` light / `#f5f3ef` dark), airy rhythm, and muted botanical Fern default palette. Pairs cleanly with `ui.shell.layout: 'storefront'`. |
 
-Mono stands on the shared structure: rules instead of boxes (a table unboxed
-under a 2px rule in the ink, board lanes under the same rule), a status said as
-its word, and three steps of heading in the look's own face and weight; so does
-a theme that extends no look.
+Mono and Atelier are printed pages (`fields: 'rail'` with `rules: 'ink'`): rules instead
+of boxes. A table lies unboxed under a 2px rule in the ink, a board's lanes under the
+same rule with each card an entry closed by a hairline, a workflow is rules over its
+steps, and a form, a phone's list and the settings lie open. A theme that extends no look
+keeps the shared structure, boxed where it was.
 Lumen keeps the headings and type scale on one white sheet: sections, tables,
 fields and forms lie open under 1px hairlines, and only what is picked or moved is
 boxed (a dashboard's figures, a record's row of them, a board's cards). Tabs are
@@ -45,12 +46,11 @@ joined by a rule, and board lanes are faint trays with no edge (recorded in
 Ledger is Lumen's flat structure drawn square and ruled: rows stand on a faint
 band, a table's heads and a page's figures close with a double rule, and what is
 counted is set in a monospace (Ledger's exceptions, in design.md).
-Atelier is the shared structure as a printed page: nothing boxed, sections under
-a rule in the ink, titles and large figures in a serif, a table's figures in its sans (no monospace). Graphite is Lumen's cards drawn
+In Atelier titles, sections and large figures are in a serif and a table's figures in its sans (no monospace). Graphite is Lumen's cards drawn
 tight on cool grey, with a dark menu and bar, tabs in a track, a list's heads on a band and its figures as cells of one card, every figure in its sans (its monospace is for labels).
 Gallery, Parlor, Signal, Porcelain and Storefront are described above. Four treatments draw a thing as a tile of its
 own (`nav: 'float'`, `tabs: 'lifted'`, `stat: 'bento'`, `table: 'rows'`); they share one sheet, fetched where a theme
-picks one of them (tilesLook.css). Graphite wears the second and no built-in the others.
+picks one of them (tilesLook.css). Graphite wears the second and Parlor the others.
 
 Each includes light and dark colors. Selecting one never rewrites the App's
 manifest. An author picks the App's default with
@@ -83,7 +83,7 @@ recipes and decides which roles the hue reaches:
 | Graphite | The same as Lumen, and the dark menu's marker in the hue's night depth by day as by night. |
 | Gallery, Parlor | The same as Lumen, and the primary button's fill. |
 | Signal | The same as Lumen (accent, soft tint, links, focus ring, menu slot marker, and first telemetry series), while the primary button stays inverted carbon ink / chalk under every palette. |
-| Porcelain | Accent, soft tint, light-mode primary CTA, links, focus ring, sidebar tick and lead chart series; dark mode keeps monochrome white primary actions. |
+| Porcelain | Accent, soft tint, the primary button, links, focus ring, the current tab's rule and the lead chart series. The ink, the hairlines and the cobalt menu are the china's own under every palette. |
 | Storefront | Accent, soft tint, links, focus ring, nav accent and lead chart series, while the primary CTA stays monochrome obsidian / chalk under every palette. |
 
 A palette's first series takes the place of the look's series nearest its
@@ -111,8 +111,8 @@ It is the accent, links, the focus ring, the menu's mark and the first chart ser
 by night lit until it reads on a dark panel. Over Lumen, Gallery and Parlor, the looks that wear a tint, the shell's
 neutrals take its hue as well — the raised ground, the menu's ground, hairlines and the muted inks — each as light
 as the look drew it, so a pair that read before still reads and `mistri check` measures the result as it measures
-any theme. The working surface and the ink stay the look's. Workshop, Mono, Graphite, Ledger, Atelier and Signal keep their
-own neutrals (the paper, the greys, the book and the drafting sheet are those looks) and take the signal colour alone. What a colour
+any theme. The working surface and the ink stay the look's. Workshop, Mono, Graphite, Ledger, Atelier, Signal and Porcelain keep their
+own neutrals (the paper, the greys, the book, the drafting sheet and the glaze are those looks) and take the signal colour alone. What a colour
 means (`status`) is never turned; a brand near a status hue keeps both, and the check says where two read alike. A
 colour named under `colors` wins over the one worked out, and a grey brand tints nothing. It needs `extends`: a
 theme that extends nothing names its accent among the colours it must (packages/mistri/src/shared/themeBrand.ts).
@@ -177,7 +177,7 @@ recipes: { blocks: 'panel', current: 'pill', table: 'open' },
   and `windows`: `tint`, `inverted`, `underline`, `pill` or `lifted`.
 
 Each family's values are pairings a built-in look wears, so they are known to
-draw well together (`open` is Workshop's blocks, `ruled` Atelier's and Ledger's, `card`
+draw well together (`open` is Workshop's blocks, `ruled` Mono's, Atelier's and Ledger's, `card`
 Graphite's, `panel` Gallery's and Parlor's); `tile` is an App's own to pick. A part the theme says itself wins
 over its family; a family the theme says wins over the parts of the look it
 extends; a part no family covers is the look's. A compiled theme carries the
@@ -222,29 +222,29 @@ CSS. `test/prose.test.ts` holds the table to the code.
 
 | Part | Values |
 | --- | --- |
-| `nav` | `tint` (own), `inverted` (Mono), `wash` (Ledger), `underline` (own), `pill` (Lumen, Parlor), `quiet` (Atelier, Gallery, Storefront), `slot` (Workshop, Graphite, Signal, Porcelain), `float` (own) |
-| `bar` | `plain` (Atelier, Gallery, Porcelain), `ruled` (Workshop, Mono, Signal), `dark` (Ledger, Graphite), `airy` (Lumen, Storefront), `soft` (Parlor) |
+| `nav` | `tint` (own), `inverted` (Mono), `wash` (Ledger), `underline` (own), `pill` (Lumen, Porcelain), `quiet` (Atelier, Gallery, Storefront), `slot` (Workshop, Graphite, Signal), `float` (Parlor) |
+| `bar` | `plain` (Atelier, Gallery, Parlor, Porcelain), `ruled` (Workshop, Mono, Signal), `dark` (Ledger, Graphite), `airy` (Lumen, Storefront), `soft` (own) |
 | `tabs` | `pill` (Parlor), `inverted` (Mono), `underline` (Lumen, Porcelain, Storefront), `rule` (Workshop, Ledger, Atelier, Gallery, Signal), `tint` (own), `lifted` (Graphite) |
 | `windows` | `segmented` (Workshop, Mono, Ledger, Signal), `lifted` (Lumen, Graphite, Gallery, Parlor), `tint` (Atelier, Porcelain, Storefront) |
-| `stat` | `plain` (Atelier, Gallery), `framed` (Mono), `topline` (own), `ruled` (own), `icon` (own), `panel` (Graphite, Parlor), `divided` (the rest), `bento` (own) |
+| `stat` | `plain` (Atelier, Gallery), `framed` (own), `topline` (Signal), `ruled` (Mono), `icon` (own), `panel` (Graphite), `divided` (Workshop, Lumen, Ledger, Porcelain, Storefront), `bento` (Parlor) |
 | `section` | `open` (the rest), `card` (Graphite, Signal, Storefront), `panel` (Gallery, Parlor) |
-| `fields` | `open` (Workshop, Mono), `panel` (Gallery), `card` (Graphite, Parlor, Signal, Porcelain, Storefront), `rail` (Lumen, Ledger, Atelier) |
-| `table` | `open` (Workshop, Mono, Atelier), `tinted` (own), `hairline` (Gallery, Porcelain, Storefront), `card` (Graphite, Parlor, Signal), `quiet` (Lumen), `banded` (Ledger), `rows` (own) |
+| `fields` | `open` (Workshop), `panel` (Gallery), `card` (Graphite, Parlor, Signal, Porcelain, Storefront), `rail` (Lumen, Mono, Ledger, Atelier) |
+| `table` | `open` (Workshop, Mono, Atelier), `tinted` (own), `hairline` (Gallery, Porcelain, Storefront), `card` (Graphite, Signal), `quiet` (Lumen), `banded` (Ledger), `rows` (Parlor) |
 | `status` | `dot` (Workshop, Mono, Graphite, Signal), `pill` (Gallery, Parlor, Storefront), `pill-dot` (own), `quiet` (Lumen, Ledger, Atelier, Porcelain) |
 | `cards` | `framed` (the rest), `open` (Gallery) |
-| `board` | `ruled` (the rest), `soft` (Parlor), `strip` (Porcelain, Storefront), `plain` (Lumen, Graphite) |
+| `board` | `ruled` (the rest), `soft` (Parlor), `strip` (Storefront), `plain` (Lumen, Graphite, Porcelain) |
 | `chart` | `plain` (Workshop, Mono, Ledger), `wash` (Parlor), `gradient` (own), `line` (the rest) |
 | `buttons` | `accent` (the rest), `raised` (Lumen, Storefront), `keyed` (Workshop) |
 | `links` | `plain` (the rest), `underline` (Mono), `name` (Atelier) |
 | `rules` | `ink` (Mono, Atelier), `hairline` (the rest), `double` (Ledger) |
 | `avatar` | `plain` (the rest), `large` (own), `round` (Lumen, Parlor, Porcelain, Storefront) |
 | `workflow` | `markers` (the rest), `pills` (Parlor), `segments` (Signal), `none` (own) |
-| `banner` | `tint` (Mono, Parlor), `gradient` (own), `plain` (the rest) |
-| `steps` | `flat` (Mono), `tinted` (Parlor), `strip` (the rest) |
-| `lanes` | `tint` (Lumen, Mono, Parlor), `tag` (Workshop, Signal), `plain` (the rest) |
-| `header` | `plain` (the rest), `band` (Workshop), `hero` (Parlor) |
-| `pane` | `inset` (the rest), `edge` (Mono, Signal, Porcelain) |
-| `filters` | `solid` (Mono, Ledger, Graphite, Signal), `dashed` (own), `quiet` (the rest) |
+| `banner` | `tint` (Parlor), `gradient` (own), `plain` (the rest) |
+| `steps` | `flat` (own), `tinted` (Parlor), `strip` (the rest) |
+| `lanes` | `tint` (Lumen, Parlor), `tag` (Workshop, Signal), `plain` (the rest) |
+| `header` | `plain` (the rest), `band` (Workshop), `hero` (own) |
+| `pane` | `inset` (the rest), `edge` (Mono, Atelier, Parlor, Signal) |
+| `filters` | `solid` (Ledger, Graphite, Signal), `dashed` (own), `quiet` (the rest) |
 | `required` | `star` (the rest), `optional-word` (Atelier, Gallery, Parlor, Porcelain, Storefront) |
 | `formStep` | `plain` (Workshop, Lumen, Mono, Ledger, Signal), `ruled` (the rest) |
 | `actionBar` | `plain` (the rest), `raised` (Parlor) |
@@ -325,8 +325,7 @@ list's heading takes it unless its own says otherwise. A role is worn as
 what it says, and a role that says nothing turns no rule on, so a theme
 without roles draws as its look does. The looks are roles too: Lumen's
 titles 26px at 600, tight, and its sections 15px; Mono's
-titles 30px at 700, its labels and menu entries in monospace capitals and its
-figures in a bold monospace (its tabs are words in the text face, since the chosen one is an inverted block);
+titles 36px at 700, sections 18px and figures 40px, all one face, bold and tight;
 Gallery's titles 34px at 500 in a book serif; Signal's 34px at 400 in a monospace. The `label` role reaches every small
 label a page draws, the platform's own included (a menu's group, a caption, an eyebrow, a settings legend): sentence case
 unless it says capitals. The nav role dresses the menu wherever it
@@ -657,8 +656,7 @@ Fonts expose `ui`, `data`, `heading`, and `code` stacks. These reference install
 or separately app-hosted fonts; definitions do not fetch assets or inject
 `@font-face`. Mistri ships Barlow and Barlow Semi Condensed (Workshop's interface and
 its titles), Inter (Lumen's interface, headings and figures), IBM Plex Mono
-(Mono's and Ledger's data and figures) and Manrope (no built-in look's, for a
-theme that names it), each in a sheet of its own, so a theme that names any of
+(Ledger's data and figures) and Manrope (Porcelain's one face), each in a sheet of its own, so a theme that names any of
 those stacks fetches only the sheet it wears. The heading role covers page and section titles; a base style may
 also use it for its wordmark. Density and structural layout are not font settings.
 
@@ -667,7 +665,7 @@ The four stacks are also tokens a component reads (`--sans`, `--mono`, `--headin
 `shape.radius` is `{ control, field, pill, panel }`; one bare length is refused. `control` is a button's, an
 input's and a select's corner, `0px` through `16px` or `'round'`; `field` a record's and a form's field,
 `0px` through `12px`; `panel` a card's, a section's and a dialog's, `0px` through `20px` (omitted, one and a
-half controls', at most 20px). Each look has its own radii: Workshop 2px throughout, Lumen, Graphite and Porcelain 6px controls and fields (8px panels), Ledger 2px (its fields square), Atelier 4px (6px panels), Gallery round controls (16px panels), Parlor 12px (20px panels), Signal square (2px panels), Storefront 2px (4px panels), Mono
+half controls', at most 20px). Each look has its own radii: Workshop 2px throughout, Lumen and Graphite 6px controls and fields (8px panels), Porcelain 8px (14px panels), Ledger 2px (its fields square), Atelier 4px (6px panels), Gallery round controls (16px panels), Parlor 12px (20px panels), Signal square (2px panels), Storefront 2px (4px panels), Mono
 square, and a theme that extends none 4px. A custom theme inherits its base's radii, and an explicit custom
 radius wins. A round control is a pill (`--control-radius`); every other box that follows the control's
 corner — a menu, a card, a row — takes 8px, because a card is not a pill, and a popup never passes 12px. A card, tile or row an App draws reads `--radius-card`, which is the `panel` corner (the look's box corner when none is said) and never a control's, so it stays square-cornered under a round control; set it from `panel`, or override the token in the App's own stylesheet.

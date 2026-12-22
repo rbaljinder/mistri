@@ -28,12 +28,12 @@ const refuse = (extra: Record<string, unknown>, pattern: RegExp) => assert.throw
    the field report's, and its ink menu reads as a printed sheet only with it; Signal's dot-matrix drafting field is the
    one ground pattern; Workshop, Parlor, Signal, Porcelain and Graphite declare ground/nav.group parts; Gallery says which of its parts
    are the white wall and which a linen mount; Ledger says its band. Nothing else reaches the parts or the surfaces. */
-test("the built-in looks say none of it: no icon weight, no band but Ledger's, no part but Workshop/Parlor/Signal/Porcelain/Graphite ground and nav.group and Gallery's mounts, and no pattern but Workshop grain and Signal dots", () => {
+test("the built-in looks say none of it: no icon weight, no band but Ledger's, no part but Workshop/Parlor/Signal/Porcelain/Graphite/Atelier ground and nav.group and Gallery's mounts, and no pattern but Workshop grain and Signal dots", () => {
   for (const look of THEME_PRESETS) {
     const { attributes, sheets } = recipeAttributes(look);
     const grained = look.id === 'workshop';
     const banded = look.id === 'ledger';
-    const pane = look.id === 'graphite';
+    const pane = look.id === 'graphite' || look.id === 'atelier';
     const dotted = look.id === 'signal';
     const parlor = look.id === 'parlor';
     const porcelain = look.id === 'porcelain';

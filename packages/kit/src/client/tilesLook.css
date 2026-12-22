@@ -24,13 +24,17 @@
      neither has an edge to stand off. */
   @media (min-width: 721px) {
     :root[data-look-nav='float'] body.app-mode:not(.app-topnav, .sidebar-hidden) .layout {
-      background: var(--ground);
+      --menu-surround: var(--ground);
+      /* Off every edge, the page's included: a page on the same ground (`pane: 'edge'`) has no side rule of its own, a
+         gap away from a card that has one. */
+      --pane-side: transparent;
     }
     :root[data-look-nav='float'] body.app-mode:not(.app-topnav, .sidebar-hidden) .sidebar {
-      margin: var(--nav-float-inset) 0 var(--nav-float-inset) var(--nav-float-inset);
+      margin: var(--nav-float-inset);
       border: 1px solid var(--nav-line);
       border-radius: var(--radius-lg);
       box-shadow: var(--shadow-card);
+      --part-nav-edge: var(--nav-line);
       /* The bar that heads the menu (sidebarShell.js) and the foot under it are cut to the card's corners. */
       overflow: hidden;
     }
@@ -205,7 +209,7 @@
   :root[data-look-stat='bento'] body.app-mode .content {
     background-image: radial-gradient(
       ellipse 70rem 22rem at 18% -6rem,
-      color-mix(in srgb, var(--accent) 13%, transparent),
+      color-mix(in srgb, var(--tile-bloom, var(--accent)) 13%, transparent),
       transparent 72%
     );
     background-repeat: no-repeat;
@@ -293,8 +297,8 @@
     padding: var(--space-5) var(--space-5h, 20px);
     border: 0;
     border-radius: var(--radius-lg);
-    background: var(--raised);
-    box-shadow: none;
+    background: var(--tile-ground, var(--raised));
+    box-shadow: var(--tile-shadow, none);
   }
   @media (hover: hover) {
     :root[data-look-stat='bento'] .dash-strip a.home-card:nth-child(n):hover {
@@ -453,10 +457,15 @@
   :root[data-look-table='rows'] .app-mode .applist-room .record-summaries > .record-summary:first-child {
     border-top-color: transparent;
   }
-  /* On a phone the summaries reach the pane's edges (style.css); a tile stands in from them by the page's gutter. */
+  /* On a phone each record is a card of its own (themeFamilies.css), so the tile round them all goes: a card in a
+     card, and a gutter lost to each. */
   @media (max-width: 760px) {
     :root[data-look-table='rows'] .app-mode .applist-room .record-summaries {
-      margin-inline: var(--space-4);
+      margin-inline: var(--space-4h);
+      padding: 0;
+      overflow: visible;
+      background: none;
+      box-shadow: none;
     }
   }
   :root[data-look-table='rows'] .app-mode .applist-room .queue-list > .queue-row:last-child {
@@ -474,7 +483,17 @@
     padding: var(--space-4h) var(--space-5);
     border-radius: var(--radius-lg);
     /* A well in the tint, as a dashboard's figure is (above). */
-    background: var(--raised);
+    background: var(--tile-ground, var(--raised));
+    box-shadow: var(--tile-shadow, none);
+  }
+  /* The tiles stand apart, so the one box a look of cards draws round them (lumenLook.css) goes. */
+  :root[data-look-stat='bento'] body.app-mode:not(.public-visitor) .page-field-grid.page-field-summary:not(.pane-shell *) {
+    gap: var(--space-4);
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    overflow: visible;
   }
   /* A record's own lists (a related tab, a section's table) are few rows, and each is a tile of its own under plain
      head words: the room's list is one tile ruled apart because fifty edged rows were heavy, and five are not. */
