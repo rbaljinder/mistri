@@ -135,4 +135,12 @@
     gap: var(--space-1h);
     flex: none;
   }
+
+  /* Beside a long name on a phone the pill goes to a line of its own. The name took what the pill left it, a third of
+     the row, and broke inside a word ("Montenegr / o"). */
+  @media (max-width: 600px) {
+    .page-head.has-record .root-bar:has(> .record-presence) > .root-current {
+      flex-basis: 60%;
+    }
+  }
 }

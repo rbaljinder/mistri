@@ -788,7 +788,7 @@
 .mw-deck[data-presenter='true'] {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  z-index: var(--layer-panel);
   grid-template-columns: minmax(0, 1fr);
   padding: var(--space-4);
   background: var(--ground);

@@ -52,6 +52,18 @@
   :root[data-look-rules='double'] .app-mode .dash-strip .home-card:first-child {
     padding-inline-start: 0;
   }
+  /* So does the first of a strip's second row, where the strip is set in two (structure.css: five as 3 + 2 on a
+     standard desk, seven as 4 + 3). */
+  @media (min-width: 761px) and (max-width: 1359px) {
+    :root[data-look-rules='double'] .app-mode .dash-strip .home-card:nth-child(4):nth-last-child(2) {
+      padding-inline-start: 0;
+    }
+  }
+  @media (min-width: 761px) {
+    :root[data-look-rules='double'] .app-mode .dash-strip .home-card:nth-child(5):nth-last-child(3) {
+      padding-inline-start: 0;
+    }
+  }
   @media (max-width: 760px) {
     :root[data-look-rules='double'] .app-mode .dash-strip .home-cards:has(> :last-child:nth-child(even)) > .home-card:nth-child(odd),
     :root[data-look-rules='double'] .app-mode .dash-strip .home-cards:has(> :last-child:nth-child(odd)) > .home-card:nth-child(even) {

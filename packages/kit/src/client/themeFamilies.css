@@ -1721,9 +1721,10 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
   }
 }
 @layer look {
-  /* Figures with no box round them (plain, ruled, topline) have only the gap to part them: at a box's gap one tile's
-     mark stood against the next tile's label. */
-  :root[data-visual-theme]:is([data-look-stat='plain'], [data-look-stat='ruled'], [data-look-stat='topline']) .dash-strip .home-cards {
+  /* Figures with no box round them (plain, ruled) have only the gap to part them: at a box's gap one tile's mark
+     stood against the next tile's label. A topline figure is a card and keeps a card's gap both ways, so a strip set
+     in two rows is parted evenly. */
+  :root[data-visual-theme]:is([data-look-stat='plain'], [data-look-stat='ruled']) .dash-strip .home-cards {
     gap: var(--space-4) var(--space-6);
   }
   /* `filters: 'dashed'`, where a theme asks for it by name: the edge alone (the rest is ListFilterBar.css). */
