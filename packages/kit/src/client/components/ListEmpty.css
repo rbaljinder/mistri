@@ -5,7 +5,7 @@
 .list-empty.empty-note, .list-problem > .problem { padding: var(--field-gap) var(--space-4h); }
 .applist-room .list-empty.empty-note {
   margin-block: var(--space-6); padding-block: var(--space-7);
-  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg);
+  background: var(--surface); border: var(--panel-border-width, 1px) solid var(--line); border-radius: var(--radius-lg);
 }
 .applist-room .list-empty .empty-note-mark {
   box-sizing: content-box; padding: var(--space-3); border-radius: var(--radius); color: var(--accent-ink);

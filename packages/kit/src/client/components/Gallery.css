@@ -139,7 +139,6 @@
     overflow: hidden;
     cursor: pointer;
     border: 1px solid var(--line);
-    border-radius: calc(var(--radius) - 2px);
     background: var(--raised);
     opacity: 0.78;
     transition:
@@ -175,5 +174,12 @@
     .gallery-thumb {
       transition: none;
     }
+  }
+}
+/* A picture's corner, never a control's: every button takes the look's control corner, and under round controls a
+   photo became an oval. */
+@layer look {
+  .gallery-thumb {
+    border-radius: min(var(--radius), 8px);
   }
 }

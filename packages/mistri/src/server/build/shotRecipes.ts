@@ -57,10 +57,17 @@ export const RECIPE_REGIONS: Readonly<Record<RecipePart, readonly string[]>> = {
   tabs: ['.page-tabstrip', '.tabs'],
   windows: ['.dash-windows', '.activity-periods'],
   stat: ['.dash-strip'],
-  section: ['.dash-body .page-section:not(.dash-strip)', '.page-section'],
-  fields: ['.page-section:has(.page-field)', '.page-properties'],
+  /* A banner is dressed by its own part, whatever a section wears. */
+  section: ['.dash-body .page-section:not(.dash-strip, .dash-banner)', '.page-section'],
+  /* A record's named fields, not the workflow and the figures it opens with. */
+  fields: [
+    '.page-section:not(:has(.workflow-steps, .page-field-summary)):has(.page-field)',
+    '.page-section:has(.page-field)',
+    '.page-properties',
+  ],
   table: ['.table-wrap'],
   status: ['.table-wrap:has(.tone)', '.page-head:has(.tone)'],
+  cards: ['.cards-grid', ':has(> .nx-media-card)'],
   board: ['.board-list'],
   chart: ['.page-section:has(.chart-area)', '.page-section:has(.chart-grid)'],
   buttons: ['.page-head', '.applist-head'],

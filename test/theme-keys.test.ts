@@ -117,6 +117,7 @@ const FULL = {
     fields: 'card',
     table: 'banded',
     status: 'pill',
+    cards: 'open',
     board: 'strip',
     chart: 'gradient',
     buttons: 'raised',

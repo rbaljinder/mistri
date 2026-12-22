@@ -1088,12 +1088,13 @@ export function ItemRow({
  * 7. Editorial & Public-Site Display: Eyebrow, Figure, MediaCard
  * ========================================================================== */
 
-/** Props for the `Eyebrow` tracked uppercase kicker primitive. */
+/** Props for the `Eyebrow` kicker primitive. */
 export interface EyebrowProps extends CleanElementProps<'p'> {
   as?: 'p' | 'span' | 'div';
 }
 
-/** Quiet tracked uppercase kicker in the look's accent ink for section heads, cards, and product/article eyebrows. */
+/** A small label over a heading, in the look's accent ink: section heads, cards, product and article eyebrows. In
+    tracked capitals on its own; in an App as the theme sets its labels (`type.roles.label`). */
 export function Eyebrow({ as = 'p', ariaLabel, className, children, ...props }: EyebrowProps) {
   const Tag = as as 'p';
   return (

@@ -114,7 +114,7 @@
 .help-section:last-child { border-bottom: none; }
 .help-section-title {
   margin: 0 0 var(--space-2);
-  font: 600 var(--text-xs) var(--sans); text-transform: uppercase; letter-spacing: 0.07em;
+  font: 600 var(--label-size) var(--sans); text-transform: var(--label-case); letter-spacing: var(--label-track);
   color: var(--ink-muted);
 }
 .help-note { margin: 0 0 var(--space-3h); font-size: var(--text-sm); color: var(--ink); max-width: 60ch; }
@@ -154,6 +154,6 @@
    once there was only one panel. */
 .shape-body .landing-examples { margin: var(--space-4) 0 0; padding-top: var(--space-4); border-top: 1px solid var(--line); }
 .shape-body .landing-examples-head { margin-bottom: var(--space-3); }
-.shape-body .landing-heading { font: var(--text-xs) var(--mono); text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-subtle); }
+.shape-body .landing-heading { font: var(--label-size) var(--label-face, var(--mono)); text-transform: var(--label-case); letter-spacing: var(--label-track); color: var(--ink-subtle); }
 .shape-body .help-example { padding: var(--space-3) var(--space-3h); }
 }

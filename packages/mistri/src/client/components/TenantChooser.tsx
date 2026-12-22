@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react';
 import { Modal } from '@mistriwork/ui/Modal.js';
 import { PLATFORM_TENANT_ID } from '../../shared/tenantContext.js';
+import { Icon } from '@mistriwork/kit/client/components/Icon.js';
 import { say } from '../copy/tenancy/components/TenantChooser.js';
 import { tenancyNoun } from '../tenancyNoun.js';
 import { setTenantContextEntry } from '../tenantContextEntry.js';
@@ -242,7 +243,7 @@ export function TenantControl({
             />
           )}
         </span>
-        <span aria-hidden="true">▾</span>
+        <Icon name="caret-down" size={12} />
       </button>
       {open && (
         <Modal

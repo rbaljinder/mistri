@@ -62,8 +62,9 @@ test('the app’s rooms all render', async ({ page }) => {
   // A record through the app's page, on the same edge.
   await page.locator('tbody tr').first().click();
   await expect(page.locator('.page-body .page-section').first()).toBeVisible();
-  // A record is a step deeper: the trail stands over it, starting at the list.
-  expect(await edge('.page-head')).toBe(await edge('.crumbs > :first-child'));
+  // A record is a step deeper: beside a side menu its way back stands in the pane's bar, with no second bar under it.
+  await expect(page.locator('#pane-bar').getByRole('navigation', { name: 'Trail' })).toBeVisible();
+  await expect(page.locator('.crumbs')).toHaveCount(0);
   expect(await edge('.page-head')).toBe(crumb);
 
   // Preferences: the dialog and its dropdowns construct.

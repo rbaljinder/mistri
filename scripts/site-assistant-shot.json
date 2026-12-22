@@ -44,6 +44,26 @@
       ]
     },
     {
+      "when": "working this lead",
+      "steps": [
+        {
+          "tools": [
+            {
+              "name": "run",
+              "input": {
+                "action": "lead.startWorking",
+                "id": 4,
+                "why": "You asked to start working this lead."
+              }
+            }
+          ]
+        },
+        {
+          "text": "Done: Felix is being worked."
+        }
+      ]
+    },
+    {
       "when": "new this week",
       "steps": [
         {
@@ -55,12 +75,7 @@
                 "title": "New leads",
                 "resource": "lead",
                 "query": "status = new",
-                "show": [
-                  "name",
-                  "company",
-                  "source",
-                  "created_on"
-                ],
+                "show": ["name", "company", "source", "created_on"],
                 "sort": "created_on desc",
                 "limit": 5
               }
@@ -85,12 +100,7 @@
                 "title": "Stale deals",
                 "resource": "opportunity",
                 "query": "stage != closed_won and stage != closed_lost and close_date < today",
-                "show": [
-                  "name",
-                  "stage",
-                  "amount",
-                  "close_date"
-                ],
+                "show": ["name", "stage", "amount", "close_date"],
                 "sort": "close_date",
                 "limit": 8
               }

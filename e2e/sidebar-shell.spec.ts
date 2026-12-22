@@ -331,3 +331,44 @@ test('docked, the controls are named by what they show (WCAG 2.5.3, label in nam
   await expect(page.locator('#pane-bar').getByRole('button', { name: 'Expand menu', exact: true })).toBeVisible();
   expect(await audit()).toEqual([]);
 });
+
+test("the bar's words are read on its own ground, whatever ground a look gives the page", async ({ page }) => {
+  for (const look of [
+    'lumen',
+    'mono',
+    'ledger',
+    'atelier',
+    'graphite',
+    'workshop',
+    'gallery',
+    'parlor',
+    'signal',
+    'porcelain',
+    'storefront',
+  ]) {
+    await page.addInitScript((worn) => localStorage.setItem('mistri.visual-theme', worn), look);
+    await page.goto(`${origin}/parts/1`);
+    await expect(page.locator('html')).toHaveAttribute('data-visual-theme', look);
+    await expect(page.locator('#pane-bar > .pane-trail')).toBeVisible();
+    const ratios = await page.evaluate(() => {
+      const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
+      const light = (color: string) => {
+        context.fillStyle = color;
+        context.fillRect(0, 0, 1, 1);
+        const [r, g, b] = [...context.getImageData(0, 0, 1, 1).data].map((v) =>
+          v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4,
+        );
+        return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+      };
+      const ground = light(getComputedStyle(document.querySelector('#pane-bar')!).backgroundColor);
+      return [...document.querySelectorAll('#pane-bar > .pane-trail, #pane-bar > .pane-trail *')]
+        .filter((word) => [...word.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.nodeValue!.trim()))
+        .map((word) => {
+          const ink = light(getComputedStyle(word).color);
+          return (Math.max(ink, ground) + 0.05) / (Math.min(ink, ground) + 0.05);
+        });
+    });
+    expect(ratios.length, `${look}: the trail has words`).toBeGreaterThan(0);
+    expect(Math.min(...ratios), look).toBeGreaterThanOrEqual(4.5);
+  }
+});

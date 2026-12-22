@@ -151,7 +151,6 @@ export default defineApp({
       { label: 'Atelier Store — Architectural Essentials' },
     ),
     products: listView('Products', 'product', {
-      icon: 'storefront',
       presentation: productCard,
       filterBar: 'rail',
       filters: ['category', 'availability', 'color', 'price'],

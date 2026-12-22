@@ -636,7 +636,7 @@
     position: absolute;
     top: 0.5rem;
     left: 0.5rem;
-    z-index: 60;
+    z-index: var(--layer-panel);
     padding: var(--space-3) var(--space-4);
     border-radius: var(--radius);
     background: var(--surface);

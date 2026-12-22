@@ -40,7 +40,8 @@
   border: 1px solid var(--line-control); border-radius: var(--pill-radius, 999px);
   box-shadow: var(--shadow-control);
 }
-.applist-add-mark { min-width: 20px; text-align: center; color: var(--ink-subtle); font-size: var(--text-xs); line-height: 1; }
+/* Drawn, as every select's and menu's is: a typed ▾ is a solid triangle in whatever face the look sets. */
+.applist-add-mark { flex: none; margin-inline: var(--space-2); color: var(--ink-subtle); }
 /* How many of the filters behind More are set: said on the button, so none narrows the rows unseen. */
 .applist-add-count {
   margin-left: var(--space-2); padding: 0 var(--space-2); border-radius: 999px;

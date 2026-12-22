@@ -65,6 +65,7 @@ import { Grid, type GridData, type Row } from './Grid.js';
 import { useWalk } from './walk.js';
 import { FOCUS_ALWAYS } from './mount.js';
 import { RecordTrailNav } from './RecordTrailNav.js';
+import { Icon } from './Icon.js';
 import { say } from '../copy/record/components/Record.js';
 
 export interface RowEntry {
@@ -348,9 +349,7 @@ function FieldGroup({ title, count, children }: { title: string; count: number; 
   return (
     <section className={`field-group${collapsed ? ' collapsed' : ''}`}>
       <button className="field-group-head" type="button" aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}>
-        <span className="field-group-caret" aria-hidden="true">
-          ▾
-        </span>
+        <Icon name="caret-down" size={12} className="field-group-caret" />
         <span>{title}</span>
         <span className="field-group-count">{count}</span>
       </button>

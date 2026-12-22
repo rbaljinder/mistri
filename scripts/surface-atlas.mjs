@@ -2,14 +2,14 @@
 /**
  * The surface atlas: one capture of every kind of surface an App draws, side by side on one page, in one look.
  *
- * The visual matrix shows each page in every look, so it answers "does this page hold in Sage by night?". It does not
+ * The visual matrix shows each page in every look, so it answers "does this page hold in Mono by night?". It does not
  * answer "does a dialog's field look like a New form's field?", because those two are pages apart in it. Before 1.0
  * the rule is to guard consistency rather than invent more design, and drift between kinds — a label style, a button
  * order, a heading step, an empty sentence — is only seen when the kinds stand next to each other. This page is that.
  *
  *   node scripts/surface-atlas.mjs                                  Lumen, light, at a desk (1280)
- *   node scripts/surface-atlas.mjs --look mono                      another look (lumen, mono, sage, ledger, or default: the App's own)
- *   node scripts/surface-atlas.mjs --look lumen,mono,sage           the looks as columns, kind by kind
+ *   node scripts/surface-atlas.mjs --look mono                      another look (lumen, mono, ledger, any other built-in, or default: the App's own)
+ *   node scripts/surface-atlas.mjs --look lumen,mono,parlor         the looks as columns, kind by kind
  *   node scripts/surface-atlas.mjs --mode dark --device phone       dark, on a phone (390)
  *   node scripts/surface-atlas.mjs --width 1920                     a desk of another width (the wide-view pass)
  *   node scripts/surface-atlas.mjs --fresh                          capture every kind again, ignoring what is on disk

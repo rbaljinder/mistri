@@ -545,9 +545,7 @@ function Entry({
       tabIndex={active ? 0 : -1}
     >
       <div className={folds ? 'json-row is-fold' : 'json-row'}>
-        <span className="json-caret" aria-hidden="true" onClick={toggle}>
-          {folds ? (open ? '▾' : '▸') : null}
-        </span>
+        <span className="json-caret" aria-hidden="true" onClick={toggle} />
         <span className={indexed ? 'json-key json-index' : 'json-key'} onClick={toggle}>
           {!indexed && tree.found?.keys.has(path) ? <Marked text={key} query={tree.found.query} /> : key}
         </span>
@@ -601,9 +599,7 @@ function Fold({
       tabIndex={active ? 0 : -1}
     >
       <div className="json-fold-row">
-        <span className="json-caret" aria-hidden="true" onClick={toggle}>
-          {open ? '▾' : '▸'}
-        </span>
+        <span className="json-caret" aria-hidden="true" onClick={toggle} />
         <Summary value={value} onClick={toggle} />
         <Actions value={value} path={copyPath ? id : null} name={name} active={active} />
       </div>

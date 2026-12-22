@@ -112,7 +112,7 @@
   }
 
   .nx-alert-dialog-content[data-tone="warning"] .nx-alert-dialog-icon {
-    background: color-mix(in srgb, var(--status-warning) 14%, var(--surface));
+    background: color-mix(in srgb, var(--status-warning) 12%, var(--surface));
     border-color: color-mix(in srgb, var(--status-warning) 32%, transparent);
     color: var(--status-warning);
   }
@@ -199,10 +199,10 @@
   .nx-menu-group-label,
   .nx-command-group-label {
     padding: var(--space-2h) var(--space-3) var(--space-2);
-    font-size: var(--text-xs);
+    font-size: var(--label-size);
     font-weight: 600;
-    letter-spacing: var(--track-caps);
-    text-transform: uppercase;
+    letter-spacing: var(--label-track);
+    text-transform: var(--label-case);
     color: var(--ink-subtle);
     user-select: none;
   }
@@ -971,10 +971,10 @@
 
   .nx-separator-label {
     flex-shrink: 0;
-    font-size: var(--text-xs);
+    font-size: var(--label-size);
     font-weight: 600;
-    letter-spacing: var(--track-caps);
-    text-transform: uppercase;
+    letter-spacing: var(--label-track);
+    text-transform: var(--label-case);
     color: var(--ink-muted);
   }
 

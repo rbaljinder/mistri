@@ -10,7 +10,7 @@
     flex-direction: column;
     gap: var(--space-3);
     padding: var(--space-3h);
-    border: 1px solid var(--line);
+    border: var(--panel-border-width, 1px) solid var(--line);
     border-radius: var(--radius-card);
     background: var(--surface);
     box-shadow: var(--shadow-control);
@@ -643,7 +643,7 @@
     width: 100%;
     min-height: 24rem;
     max-height: 36rem;
-    border: 1px solid var(--line);
+    border: var(--panel-border-width, 1px) solid var(--line);
     border-radius: var(--radius-card);
     background: var(--surface);
     box-shadow: var(--shadow-control);

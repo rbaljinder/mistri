@@ -61,6 +61,8 @@
     box-shadow: none;
     font: inherit;
     font-variant-numeric: tabular-nums;
+    /* On its row's line with the figures beside it, not centred as a pill is. */
+    vertical-align: baseline;
   }
   .tone.tone-figure::before {
     content: none;
@@ -90,7 +92,6 @@
       input:not([type='checkbox'], [type='radio'], [type='range'], [role='switch']),
       textarea,
       select,[data-slot='select-trigger'],
-      .record-picker-trigger,
       .picker,
       .cell-edit
     ) {
@@ -120,7 +121,7 @@
    menu, the brand, search, New, the bell and the account it was a letter wide ("E ▾"), and at 320px it was pushed past
    the edge. The header's New is its plus and the account its avatar, each a bare square the bell's size, as the
    search is its magnifier: a bordered "+ New" was the one box among marks. */
-  @media (max-width: 700px) {
+  @media (max-width: 760px) {
     body.app-mode .topbar .tenant-control-host {
       display: none;
     }
@@ -170,7 +171,14 @@
      while keeping the bar's background and hairline full-bleed, and collapse to a two-row phone
      layout: brand and actions on row 1, full-width left-aligned scrollable nav rail on row 2. */
   body.app-site .topbar:not([data-header-width='full'], [data-width]) {
-    padding-inline: max(var(--space-5), calc((100% - var(--site-max-width, 1220px)) / 2));
+    padding-inline: max(var(--space-5), calc((100% - var(--site-max-width, 1220px)) / 2 + var(--space-4h)));
+  }
+  /* The footer and the App's own rooms on that column too: they ran the window's width under a page 1220px wide. */
+  body.app-site:not(:has(.front)) .app-footer {
+    padding-inline: max(var(--space-4h), calc((100% - var(--site-max-width, 1220px)) / 2 + var(--space-4h)));
+  }
+  body.app-site .content:has(> :is(.applist-host, .panel-pad)) {
+    padding-inline: max(var(--space-2), calc((100% - var(--site-max-width, 1220px)) / 2));
   }
   /* Public landing pages (`.front`) align the topbar's brand and actions with the hero/content
      column edges while keeping the bar's background and hairline full-bleed. */
@@ -183,6 +191,40 @@
   @media (max-width: 600px) {
     body.app-mode:has(.front) .topbar:not([data-header-width='full'], [data-width]) {
       padding-inline: var(--space-5);
+    }
+  }
+  /* The storefront shell: one left edge and one right, the bar's, the room's and the footer's. Its rooms bring no inset
+     of their own, and here, since every look's sheet writes a gutter over the shell's. A picture, and a run of cards,
+     stand on the page: each is a box already. */
+  [data-shell-layout='storefront'] {
+    --room-inset: 0px;
+    --storefront-edge: var(--space-6);
+    &.app-mode.app-mode .topbar:not([data-header-width='full'], [data-width]) {
+      padding-inline: max(var(--storefront-edge), calc((100% - 1320px) / 2));
+    }
+    & #content {
+      padding-inline: var(--storefront-edge);
+    }
+    & :is(.panel-pad, .applist-controls, .app-footer) {
+      padding-inline: 0;
+    }
+    /* The trail's words on that edge; the target round them hangs outside it. */
+    & .crumbs {
+      margin-inline-start: calc(-1 * var(--space-2h));
+    }
+    & .page-section:is(.page-gallery, :has(> .gallery, .cards-grid)) {
+      padding: 0;
+      border: 0;
+      background: none;
+      box-shadow: none;
+    }
+    & .applist-count {
+      padding: 0;
+      background: none;
+      color: var(--ink-subtle);
+    }
+    @media (max-width: 600px) {
+      --storefront-edge: var(--space-5);
     }
   }
   @media (max-width: 720px) {
@@ -819,7 +861,6 @@
       textarea,
       select,
       [data-slot='select-trigger'],
-      .record-picker-trigger,
       .cell-edit,
       [data-slot='input'],
       [data-slot='textarea']
@@ -844,7 +885,6 @@
       textarea,
       select,
       [data-slot='select-trigger'],
-      .record-picker-trigger,
       [data-slot='input'],
       [data-slot='textarea']
     ):is(:disabled, [aria-disabled='true']):not(.form-lines *),
@@ -875,7 +915,6 @@
       textarea,
       select,
       [data-slot='select-trigger'],
-      .record-picker-trigger,
       .cell-edit,
       [data-slot='input'],
       [data-slot='textarea']
@@ -1009,8 +1048,8 @@
     body.app-mode
       :is(
         .insert-field
-          :is(input:not(.picker-input, [role='switch'], [type='checkbox'], [type='radio']),[data-slot='select-trigger'], .record-picker-trigger, .picker),
-        .page-field-edit :is(.cell-edit:not(textarea),[data-slot='select-trigger'], .record-picker-trigger, .picker)
+          :is(input:not(.picker-input, [role='switch'], [type='checkbox'], [type='radio']),[data-slot='select-trigger'], .picker),
+        .page-field-edit :is(.cell-edit:not(textarea),[data-slot='select-trigger'], .picker)
       ) {
       min-height: 44px;
     }
@@ -1032,7 +1071,7 @@
     .command-choice {
       min-height: 44px;
     }
-    .command-choices {
+    .form-lines .command-choices {
       row-gap: 0;
     }
     /* A list's filter row the same way, a tablet's as a phone's: its search is a field, so it draws at 44px, and the
@@ -1313,24 +1352,25 @@
     }
   }
   /* A record's figures (`presentation: 'summary'`) follow the same rule on a phone, and in a room as narrow as one (a
-   peek, a split's detail): two to a row, a lone last one taking the row. Every look stacks a record's fields one to a
+   peek, a split's detail): two to a row, an odd run's first taking the row as its lead. Every look stacks a record's fields one to a
    row there (visualThemes.css), right for a form's fields and wrong for four short figures — Amount, Probability,
-   Weighted, Closes stood a column a screen tall over the record. */
+   Weighted, Closes stood a column a screen tall over the record. Cells ruled off one another (`--summary-gap`) meet
+   here too: a rule drawn across a gap is a broken one. */
   @media (max-width: 760px) {
     body.app-mode .page-field-grid.page-field-summary {
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: var(--space-4) var(--field-gap);
+      gap: var(--summary-gap, var(--space-4) var(--field-gap));
     }
-    body.app-mode .page-field-summary > .page-field:last-child:nth-child(odd) {
+    body.app-mode .page-field-summary > .page-field:first-child:nth-last-child(odd) {
       grid-column: 1 / -1;
     }
   }
   @container record-host (max-width: 600px) {
     .page-field-grid.page-field-summary {
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: var(--space-4) var(--space-5);
+      gap: var(--summary-gap, var(--space-4) var(--space-5));
     }
-    .page-field-summary > .page-field:last-child:nth-child(odd) {
+    .page-field-summary > .page-field:first-child:nth-last-child(odd) {
       grid-column: 1 / -1;
     }
   }
@@ -1406,6 +1446,11 @@
   }
   .dash-area > .page-section:not(:has(~ .page-section:not([hidden]))) {
     flex: 1 1 auto;
+  }
+  /* A section with nothing to list is as tall as saying so. It took the height of the full one beside it, and half a
+     dashboard was an empty box. */
+  .dash-area > .page-section:has(.empty-note:not(.is-room, .is-refused)) {
+    flex-grow: 0;
   }
   /* A strip of figures that shares a row with a taller one (a figure with its trend drawn under it) is as tall as the
      row, and its tiles with it. The strip took the row's height and its tiles did not, so two blocks of figures side
@@ -1593,322 +1638,39 @@
        it painted below it and the strip took the click. */
     position: relative;
     z-index: 1;
+    /* The pull is one distance and a look's tabs are of many heights: the button hung on an underlined strip's rule
+       and stood over a ruled one's words. useTabFold.ts measures the chosen tab's words and brings the button to
+       their line; a translate, so nothing in the flow moves. */
+    translate: 0 var(--tab-bar-nudge, 0);
   }
-  .page-tabs:has(> .page-tabpanel:not([hidden]) > .page-section > .page-section-bar) > .page-tabstrip {
-    padding-inline-end: max(11rem, var(--tab-bar-reserve, 0px));
+  .page-tabs:has(> .page-tabpanels > .page-tabpanel:not([hidden]) > .page-section > .page-section-bar) > .page-tabstrip {
+    padding-inline-end: var(--tabstrip-end, max(11rem, var(--tab-bar-reserve, 0px)));
   }
 }
 
-/* The bar in the sidebar (`ui.shell.header: 'sidebar'`, the default; docs/design.md, the shell): a side-placed App
-   draws no band across the window. The sidebar runs the window's height — its head the App's mark and name with New
-   beside them; its foot the workspace — the room is a pane beside it under a bar of its own (the menu's toggle, where
-   the reader is, the search, the bell, the settings and the account), and each room's own head row is the pane's
-   first line. The header element itself stands in the sidebar
-   (packages/mistri/src/client/sidebarShell.js), still `.topbar`, so a theme's bar recipe dresses the head. Only at a
-   desk and signed in: a phone's drawer, the top placement and public pages keep the bar, and the class is not set
-   there. */
-  body.app-sidebar-shell:not(.sidebar-hidden) .layout > .sidebar,
-  body.app-sidebar-shell:not(.sidebar-hidden) .layout > .sidebar[data-density] {
-    width: 240px;
+/* Narrower, they stand on that line where they fit beside every tab (useTabFold.ts `seatBar`), and otherwise keep the
+   row under it. The bar takes no height and its button is brought up to the tabs' words by the same nudge. */
+@media (max-width: 959.98px) {
+  /* Room over the tabs for a button taller than they are: it stood on the strip's own rule. */
+  .page-tabstrip[data-bar-fits] {
+    padding-block-start: var(--tabstrip-head, var(--space-4h));
   }
-  /* The room is a pane standing on the menu's ground (docs/design.md, the shell): inset from the window's edge on the
-     three sides the menu is not, a hairline round it and corners a step rounder than a control's. The menu and the
-     room then read as two things, and the room as the one that changes. The menu's own edge would be a second
-     line beside the pane's, unless a theme draws it (`nav` part's edge).
-     A theme's part rules are in `@layer theme`, under this one: what a part may set on an element is said here
-     through the part's own token (`--part-ground-ground` and the rest, appTheme.js), so a declared part wins and
-     every other App draws as before (test/theme-parts-structure.test.ts). The pane's bar is the pane's head, so it
-     wears the page's ground, edge and corner too. */
-  body.app-sidebar-shell .layout {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
-    background: var(--nav-ground, var(--surface));
+  .page-tabstrip[data-bar-fits] ~ .page-tabpanels > .page-tabpanel > .page-section > .page-section-bar {
+    height: 0;
+    width: fit-content;
+    margin-inline-start: auto;
+    position: relative;
+    z-index: 1;
+    translate: 0 var(--tab-bar-nudge, 0);
   }
-  body.app-sidebar-shell .layout > .sidebar {
-    grid-row: 1 / -1;
-    border-right-color: var(--part-nav-edge, transparent);
-  }
-  /* The pane's bar (sidebarShell.js): where the reader is, then what is the same in every room — the search, the
-     bell, the account — at its far end, over a rule. It is the pane's head: its corners are the pane's, the room
-     scrolls under it and nothing in it moves between rooms. A look that rules its bar in ink says so
-     (`--pane-rule`). */
-  body.app-sidebar-shell .layout > .pane-bar {
-    grid-column: 2;
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    box-sizing: border-box;
-    min-width: 0;
-    height: 52px;
-    margin: var(--space-3) var(--space-3) 0 0;
-    padding-inline: calc(var(--space-5) + var(--room-inset)) var(--space-4);
-    border: 1px solid var(--part-ground-edge, var(--line));
-    border-bottom: 0;
-    border-radius: var(--part-ground-radius, calc(var(--radius) + 4px)) var(--part-ground-radius, calc(var(--radius) + 4px)) 0 0;
-    background: var(--part-ground-ground, var(--surface));
-  }
-  body.app-sidebar-shell .layout > .content {
-    grid-column: 2;
-    margin: 0 var(--space-3) var(--space-3) 0;
-    border: 1px solid var(--part-ground-edge, var(--line));
-    /* A look that rules its bar in ink keeps that rule: it is the bar's foot, not the pane's edge. */
-    border-top: var(--pane-rule, 1px solid var(--part-ground-edge, var(--line)));
-    border-radius: 0 0 var(--part-ground-radius, calc(var(--radius) + 4px)) var(--part-ground-radius, calc(var(--radius) + 4px));
-    /* `background-color`, not the `background` shorthand: `@layer structure` sits above `@layer theme`, so a shorthand
-       here would reset `surfacesLook.css`'s `background-image` patterns (`grid`, `dots`, `paper`, etc.) to `none`. */
-    background-color: var(--part-ground-ground, var(--surface));
-  }
-  /* The pane's own edge is a margin already: the room keeps a step less of its gutter inside it, so what stands
-     in it starts where it would under a bar. An App's own gutter and a bare page keep theirs (features.css). */
-  body.app-sidebar-shell:not(.app-custom-gutter, .page-bare) .layout > .content {
-    padding-inline: var(--space-5);
-  }
-  /* A bare page owns the window (features.css): no bar over it, and no pane round it. */
-  body.app-sidebar-shell.page-bare .layout > .pane-bar {
-    display: none;
-  }
-  body.app-sidebar-shell.page-bare .layout > .content {
-    margin: 0;
-    border: 0;
-    border-radius: var(--part-ground-radius, 0);
-  }
-  /* Where the reader is: the menu's group, then the room, said once more for the eye (the menu's current row and
-     the room's heading say it to everyone else). The room's name gives way first. */
-  .pane-trail {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-3);
-    flex: 1 1 auto;
-    min-width: 0;
-    overflow: hidden;
-    font: var(--text-base) var(--sans);
-    color: var(--ink-muted);
-    white-space: nowrap;
-  }
-  .pane-trail > i {
-    font-style: normal;
-    color: var(--ink-subtle);
-  }
-  .pane-trail > b {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    font-weight: 500;
-    color: var(--ink);
-  }
-  /* The menu's rows are one size in every look (docs/design.md, the shell): a control's height, a 16px mark and two
-     pixels between rooms, so forty rooms are still a list a pointer can walk. A look says how the current room is
-     marked and nothing about how tall a room is; the roomier menu an App may ask for keeps its own (features.css). */
-  body.app-mode .sidebar:not([data-density='comfortable']) #table-list button:not(.nav-group-fold) {
-    align-items: center;
-    min-height: 32px;
-  }
-  body.app-mode .sidebar:not([data-density='comfortable']) #table-list li:not(.nav-group) {
-    margin-bottom: var(--space-1);
-  }
-  body.app-mode:not(.sidebar-hidden) .sidebar:not([data-density='comfortable']) #table-list .nav-icon {
-    width: 16px;
-    height: 16px;
-  }
-  /* A room with no mark among rooms with one keeps the mark's place empty, so its words start where theirs do. Set
-     at the row's edge it read as a heading among the rooms (a first-time reader took "Post rent" for one). A menu
-     in which no room has a mark is untouched: nothing is held where nothing is drawn. The list says it has marks
-     (Sidebar.tsx `data-marks`) rather than this asking with :has(), which put every button on the page under it. */
-  body.app-mode:not(.sidebar-hidden) #table-list[data-marks] button:not(.nav-group-fold):not(:has(> :is(.nav-icon, .nav-dot)))::before {
-    content: '';
-    flex: none;
-    width: 16px;
-  }
-  /* Its words take the row after the held place, as they do after a mark (style.css): the button spreads its
-     children to its two edges for a count at the end, and with the held place first the words were the last child,
-     set against the right edge. */
-  body.app-mode:not(.sidebar-hidden) #table-list[data-marks] button:not(.nav-group-fold):not(:has(> :is(.nav-icon, .nav-dot))) > .nav-label {
-    flex: 1;
-    min-width: 0;
-  }
-  /* The menu's toggle, the bar's first key: its mark starts on the room's own left edge, so the square it is
-     pressed in hangs a step outside it. */
-  .pane-bar > .sidebar-collapse {
-    width: 32px;
-    height: 32px;
-    margin-inline: calc(-1 * var(--space-3)) 0;
-  }
-  /* Under a thumb (a tablet folds the menu to the rail) every mark in the rail is a 44px target — a row 44px tall,
-   a reach the rail's width rather than a wider mark — and the menu's toggle takes a 44px reach round its square.
-   `::before` on a room, since a highlighted one's `::after` is its Enter hint. */
-  @media (pointer: coarse) {
-    body.app-nav-rail.sidebar-hidden .sidebar:not(.mobile-nav-sidebar) #table-list :is(button:not(.nav-group-fold), button.nav-group-rail, a.app-nav-target) {
-      position: relative;
-      min-height: 44px;
-    }
-    body.app-nav-rail.sidebar-hidden .sidebar:not(.mobile-nav-sidebar) #table-list :is(button:not(.nav-group-fold), button.nav-group-rail, a.app-nav-target)::before {
-      content: '';
-      position: absolute;
-      inset: 0 auto 0 50%;
-      width: max(100%, 44px);
-      transform: translateX(-50%);
-    }
-    .pane-bar > .sidebar-collapse {
-      position: relative;
-    }
-    .pane-bar > .sidebar-collapse::after {
-      content: '';
-      position: absolute;
-      left: 50%;
-      top: 50%;
-      width: max(100%, 44px);
-      height: max(100%, 44px);
-      transform: translate(-50%, -50%);
-    }
-  }
-  body.app-sidebar-shell .pane-bar > #search-button {
-    flex: 0 1 20rem;
-    min-width: 8rem;
-    height: 32px;
-    min-height: 0;
-    box-sizing: border-box;
-    margin: 0 var(--space-2) 0 0;
-  }
-  body.app-sidebar-shell .pane-bar > .topbar-actions {
-    display: flex;
-    flex: none;
-    align-items: center;
-    gap: var(--space-2);
-    margin: 0;
-  }
-  body.app-sidebar-shell .pane-bar .account-with-inbox {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-  }
-  /* The account is its disc here, a key the bell's size; who it is, is said in its name for a reader and at the
-     head of its menu. */
-  .pane-bar .account-name {
-    display: none;
-  }
-  body.app-sidebar-shell .pane-bar button.account {
-    width: 32px;
-    min-height: 32px;
-    height: 32px;
-    padding: 0;
-    justify-content: center;
-    border-radius: 50%;
-  }
-  .pane-bar .account-avatar {
-    width: 28px;
-    height: 28px;
-  }
-  body.app-sidebar-shell .sidebar > .topbar {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-rows: 52px;
-    grid-template-areas: 'brand new';
-    align-items: center;
-    gap: 0 var(--space-2);
-    /* As tall as the pane's bar and from the same top, so the mark and the trail stand on one line. */
-    padding: var(--space-3) var(--space-3) 0;
-    flex: none;
-    /* The bar's own height and inset (style.css, a look's) were a band's. */
-    min-height: 0;
-    height: auto;
-  }
-  body.app-sidebar-shell .sidebar > .topbar > .brand {
-    grid-area: brand;
-    min-width: 0;
-    margin: 0;
-    padding: var(--space-2);
-    justify-self: start;
-    max-width: 100%;
-  }
-  body.app-sidebar-shell .sidebar > .topbar .brand-name {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  body.app-sidebar-shell .sidebar > .topbar > #new-menu-host {
-    grid-area: new;
-    display: flex;
-  }
-  /* New is the head's quiet plus, a 28px square: a bordered "+ New" was the one box among marks (as on a phone). */
-  body.app-sidebar-shell .sidebar > .topbar .new-menu-trigger {
-    width: 28px;
-    min-width: 28px;
-    height: 28px;
-    min-height: 28px;
-    padding: 0;
-    justify-content: center;
-    border-color: transparent;
-    background: transparent;
-    box-shadow: none;
-  }
-  
-  body.app-sidebar-shell .sidebar > .topbar .new-menu-words {
-    display: none;
-  }
-  body.app-sidebar-shell .sidebar > .topbar .new-menu-mark {
-    display: inline;
-    font: 300 calc(22px * var(--type-k)) / 1 var(--sans); /* off-scale: a glyph sized as a mark in its 28px square, not text */
-    color: var(--nav-muted, var(--ink-muted));
-  }
-  /* Folded to the rail: the head is one column of marks, the App's mark and New. */
-  body.app-sidebar-shell.sidebar-hidden .sidebar > .topbar {
-    grid-template-columns: 1fr;
-    grid-template-rows: 52px auto;
-    grid-template-areas: 'brand' 'new';
-    justify-items: center;
-    row-gap: var(--space-2);
-    padding-inline: var(--space-2);
-  }
-  body.app-sidebar-shell.sidebar-hidden .sidebar > .topbar > .brand {
-    justify-self: center;
-  }
-  body.app-sidebar-shell.sidebar-hidden .sidebar > .topbar .brand-name {
-    display: none;
-  }
-  /* Each room's head row is the content's first line: the trail's bar, a list's or a dashboard's title and verbs —
-     52px at least, on a hairline, where the band stood over them. */
-  body.app-sidebar-shell #content > .crumbs-host:first-child > .crumbs,
-  body.app-sidebar-shell #content > .applist-host:first-child > .applist-head,
-  body.app-sidebar-shell #content > .applist-head:first-child {
-    min-height: 52px;
-    box-sizing: border-box;
-    /* The content pane is a column that scrolls: a floor in place of `auto` let a tall room shrink its head to it. */
-    flex-shrink: 0;
-  }
-  body.app-sidebar-shell #content > .applist-host:first-child > .applist-head,
-  body.app-sidebar-shell #content > .applist-head:first-child {
-    margin-top: 0;
-    /* A step of air under the pane's bar: at the row's own 10px a list's title stood against the bar's rule. */
-    padding-block: var(--page-top) var(--space-3h);
-    border-bottom: 1px solid var(--line);
-  }
-  /* The trail's bar stands on the pane it is in: on the window's ground it was a grey band across a white pane in
-     every look whose ground is not its surface. A look that lays a band under the head says so (themeFamilies.css). */
-  body.app-sidebar-shell #content > .crumbs-host:first-child > .crumbs {
-    background: var(--surface);
-  }
-  body.app-sidebar-shell #content > .applist-host:first-child > .applist-head + .applist-controls {
-    padding-top: var(--page-head-gap);
-  }
-  /* Over a list's controls the head row draws no rule: the tabs stand on one, a line under, and two rules a row
-     apart boxed the title in. */
-  body.app-sidebar-shell #content > .applist-host:first-child > .applist-head:has(~ .applist-controls) {
-    border-bottom-color: transparent;
-  }
-  body.app-sidebar-shell #content > .applist-head:first-child + * {
-    padding-top: var(--space-4);
-  }
+}
+
 @media (hover: hover) {
   .app-mode .calendar-grid tbody tr:hover > td.calendar-day {
       background: none;
     }
   .app-mode .calendar-grid tbody tr:hover > td.calendar-day.is-outside {
       background: var(--calendar-outside, color-mix(in srgb, var(--ink) 3%, transparent));
-    }
-  body.app-sidebar-shell .sidebar > .topbar .new-menu-trigger:hover {
-      background: var(--raised);
     }
 }
 }

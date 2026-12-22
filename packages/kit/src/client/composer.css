@@ -15,7 +15,7 @@
   left: 0;
   right: 0;
   bottom: 0;
-  z-index: 40;
+  z-index: var(--layer-float);
   display: flex;
   flex-direction: column;
   background: var(--ground);
@@ -39,9 +39,9 @@ body.composing { overflow: hidden; }
 }
 
 .composer-eyebrow {
-  font-size: var(--text-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
+  font-size: var(--label-size);
+  text-transform: var(--label-case);
+  letter-spacing: var(--label-track);
   color: var(--ink-subtle);
   flex: none;
 }
@@ -124,9 +124,9 @@ body.composing { overflow: hidden; }
 
 .composer-rel-head {
   padding: var(--space-3) var(--space-3h) var(--space-1h);
-  font: 600 var(--text-xs) var(--sans);
-  text-transform: uppercase;
-  letter-spacing: 0.07em;
+  font: 600 var(--label-size) var(--sans);
+  text-transform: var(--label-case);
+  letter-spacing: var(--label-track);
   color: var(--ink-subtle);
 }
 
@@ -266,9 +266,9 @@ body.composing { overflow: hidden; }
   align-self: center;
   flex: none;
   margin-right: var(--space-3);
-  font-size: var(--text-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+  font-size: var(--label-size);
+  text-transform: var(--label-case);
+  letter-spacing: var(--label-track);
   color: var(--ink-muted);
   background: var(--raised);
   border-radius: min(3px, var(--radius));
@@ -303,9 +303,9 @@ body.composing { overflow: hidden; }
 .composer-group.fresh { background: var(--accent-soft); }
 .composer-group-new {
   margin-left: auto;
-  font-size: var(--text-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+  font-size: var(--label-size);
+  text-transform: var(--label-case);
+  letter-spacing: var(--label-track);
   color: var(--accent-ink);
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -359,10 +359,10 @@ body.composing { overflow: hidden; }
 .composer-filter-row { display: flex; align-items: center; gap: var(--space-3); }
 
 .composer-filter-label {
-  font: var(--text-xs) var(--mono);
+  font: var(--label-size) var(--label-face, var(--mono));
   color: var(--ink-subtle);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+  text-transform: var(--label-case);
+  letter-spacing: var(--label-track);
   flex: none;
 }
 

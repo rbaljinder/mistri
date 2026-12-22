@@ -242,11 +242,7 @@ function ContentBody({ onHome }: { onHome: () => void }) {
     <>
       {/* Decided here, from the walk, in the render that draws the room: a list painted without the bar has its
           heading row from the first frame (crumbSlot.ts), and one painted with it never draws that row at all. */}
-      {crumbBarShown(walked) && (
-        <div className="crumbs-host">
-          <Crumbs onHome={onHome} />
-        </div>
-      )}
+      {crumbBarShown(walked) && <Crumbs onHome={onHome} />}
       <LoadErrorNote error={loadError} />
       {said}
       {/* A room that throws says so under the trail, which still leads out of it. */}

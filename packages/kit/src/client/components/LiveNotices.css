@@ -7,7 +7,7 @@
    reader stops working in the list. */
 .live-pill-host {
   position: fixed; top: calc(var(--space-8) + var(--space-4)); left: 50%; transform: translateX(-50%);
-  z-index: 55; pointer-events: none;
+  z-index: var(--layer-dock); pointer-events: none;
 }
 .live-pill {
   pointer-events: auto; min-height: 28px; padding: var(--space-1) var(--space-4);
@@ -44,7 +44,7 @@
    notice's own height and a gap under it, one line at a desk, a sentence over two answers on a phone. */
 .page-pending.has-live-draft { min-height: calc(var(--live-notice-h, 34px) + 2 * var(--space-3)); }
 .live-notice.is-anchored {
-  position: absolute; z-index: 30; top: var(--space-3); inset-inline-start: 0;
+  position: absolute; z-index: var(--layer-float); top: var(--space-3); inset-inline-start: 0;
   width: max-content; max-width: 100%; box-sizing: border-box;
   flex-wrap: nowrap; gap: var(--space-2);
   padding: var(--space-1h) var(--space-1h) var(--space-1h) var(--space-4);

@@ -896,8 +896,11 @@ describe('the spark', () => {
     expect(container.querySelector('.spark-dot')).toBeNull();
     expect(container.querySelector('.spark')).toHaveClass('spark-sparse');
     expect(container.querySelectorAll('.spark-bar')).toHaveLength(2);
+    // A bar on either end stands in from it: drawn round its middle on the edge, half of it was cut off.
+    const { container: ends } = render(<Sparkline rows={[1, 0, 0, 2].map((value, at) => ({ key: `e${at}`, value }))} />);
+    expect([...ends.querySelectorAll('.spark-bar')].map((bar) => bar.getAttribute('d')!.split(',')[0])).toEqual(['M4.0', 'M96.0']);
     expect(container.querySelector('.spark-base')).not.toBeNull();
-    expect(screen.getByRole('img')).toHaveAttribute('aria-label', 'trend: $0, $4, $0, $0, $2, $0');
+    expect(container.querySelector('.spark')).toHaveAttribute('aria-label', 'trend: $0, $4, $0, $0, $2, $0');
     cleanup();
     const { container: none } = render(<Sparkline rows={sparse.map((row) => ({ ...row, value: 0 }))} />);
     expect(none.innerHTML).toBe('');

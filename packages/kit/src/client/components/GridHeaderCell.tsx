@@ -9,6 +9,7 @@ import { openFilterMenu, sortBy } from '../thmenu.js';
 import { AppColumnMenuButton, type useAppColumnMenu } from './AppColumnMenu.js';
 import type { ColumnMeta, TableMeta } from '@mistriwork/engine/shared/schema.js';
 import { clampColumnWidth, columnResizeStep, MIN_COLUMN_WIDTH } from './gridArrange.js';
+import { Icon } from './Icon.js';
 import { say } from '../copy/lists/components/GridHeaderCell.js';
 import type { Plan, Row } from './GridCell.js';
 
@@ -179,7 +180,7 @@ export function GridHeaderCell({
           <span className="th-label">{headLabel}</span>
           {meta?.primaryKey && <span className="pk">{say('common.key')}</span>}
           {meta?.references && !inApp && <span className="fk">{REFERENCE_MARK}</span>}
-          {sorted && <span className="th-arrow">{sorted === 'desc' ? '↓' : '↑'}</span>}
+          {sorted && <Icon name="arrow-up" size={12} className={sorted === 'desc' ? 'th-arrow is-desc' : 'th-arrow'} />}
         </button>
         {interactive && (
           <span className="th-moves">

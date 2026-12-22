@@ -111,6 +111,9 @@ test.describe('one tenant command on a record page', () => {
     await expect(form.getByRole('status')).toHaveAttribute('data-phase', 'success');
     await form.getByRole('button', { name: 'Done', exact: true }).click();
     await expect(form).toHaveCount(0);
+    /* The command used its button up, so the record's name has the focus: on the page's first link, which a dialog
+       falls back to, it opened that link's card and read a record nobody asked for. */
+    await expect(page.getByRole('heading', { name: 'Northstar application', exact: true })).toBeFocused();
     const history = page.locator('.page-section').filter({ has: page.getByRole('heading', { name: 'Assignments', exact: true }) });
     await expect(history.getByText('Reviewer assigned', { exact: true }).filter({ visible: true })).toHaveCount(1);
     await settled(page, asked);

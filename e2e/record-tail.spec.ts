@@ -41,8 +41,9 @@ test.describe('the ends of a page', () => {
         sideBottom: side ? Math.round(side.bottom) : null,
         shellBottom: Math.round(box.bottom),
         /* Where the room is a pane beside the menu (structure.css, `app-sidebar-shell`), the pane stands 8px in
-           from the window's edge and the menu runs to it. */
-        paneInset: document.body.classList.contains('app-sidebar-shell') ? 8 : 0,
+           from the window's edge and the menu runs to it; a look whose page is the window's own ground (Parlor's,
+           which Payday extends) has the pane at that edge too. */
+        paneInset: document.body.classList.contains('app-sidebar-shell') && document.documentElement.dataset.lookPane !== 'edge' ? 8 : 0,
       };
     });
 

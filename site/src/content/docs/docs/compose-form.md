@@ -9,7 +9,7 @@ A form reads as designed when it says what it is for, asks in groups, fills
 in what it can and explains what is not obvious. Tick's New task and
 Lintel's Report a problem are the worked examples.
 
-![Lintel's Report a problem, as a resident: a sentence of purpose, what's wrong with its help, the kind of problem, more detail, two checkboxes and Send report.](../../../assets/guide/form.webp)
+![Lintel's Report a problem, as a resident: the number to call for a flood, step 1 of 4, what's wrong with its help, the kind of problem as five choices, Continue, and the four steps beside them.](../../../assets/guide/form.webp)
 
 - **Always**, give the form a `description`: one sentence of what a new
   record is for — `examples/apps/lintel/views.ts:39`.

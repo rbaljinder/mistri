@@ -140,10 +140,9 @@ test('appearance: Gallery is selectable, responsive, and reversible back to the 
   await page.reload();
   await expect(page.locator('.chart-donut')).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-visual-theme', 'gallery');
-  // Compass's menu is drawn in the bar, so the bar is the menu and wears Gallery's nav.ground: crisp white
-  // panel on the warm linen page.
+  // Gallery's page is a white wall its pictures hang on, and its bar is plain: the same wall over them.
   await expect(header).toHaveCSS('background-color', 'rgb(255, 255, 255)');
-  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(250, 248, 245)');
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
   for (const mode of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: mode });
     for (const width of [1440, 390, 320]) {

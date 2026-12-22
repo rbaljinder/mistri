@@ -107,6 +107,8 @@
   /* A popup stops at 12px: a theme's control may be 16px, and a menu that round loses its first row's corner. */
   --radius-pop: min(var(--radius), 12px);
   --radius-panel: var(--radius-lg);
+  /* On the root (tokens.css) it read the root's own 4px, so a look or a theme with no `panel` corner had round cards. */
+  --radius-card: var(--radius-lg);
   --radius-dialog: var(--radius-lg);
 }
 :root[data-visual-theme] .topbar { min-height: 50px; padding-block: var(--space-2); gap: var(--space-6); }
@@ -226,7 +228,7 @@
    opens. The pill stays the Workbench's, where a bare key needs its table
    said beside it; a bare key here keeps that small table word. */
 :root[data-visual-theme] :is(:is(.page-field, .page-sheet-row, .page-properties, .page-card-fact) dd, .page-fact) button.ref-jump {
-  padding: 0; border: 0; border-radius: 0; background: none;
+  padding: var(--space-2) 0; margin-block: calc(-1 * var(--space-2)); border: 0; border-radius: 0; background: none;
   font: inherit; color: var(--link); text-align: left;
 }
 
@@ -313,7 +315,7 @@
   border-color: var(--focus);
   box-shadow: none;
 }
-:root[data-visual-theme] :is([data-slot='select-trigger'], .record-picker-trigger):focus-visible {
+:root[data-visual-theme] :is([data-slot='select-trigger']):focus-visible {
   outline: var(--focus-width) solid var(--focus);
   outline-offset: var(--focus-offset, 2px);
   box-shadow: none;
@@ -321,7 +323,7 @@
 :root[data-visual-theme] .metric-number { font-family: var(--figures-face, var(--sans)); font-size: var(--text-xl); font-variant-numeric: tabular-nums; }
 /* A New form's switch is not a field box: the field's height and corners squashed its track into a rounded square. */
 :root[data-visual-theme] .insert-field
-  :is(input:not(.picker-input, [role=switch]), textarea, [data-slot='select-trigger'], .record-picker-trigger, .picker) { min-height: 36px; border-radius: var(--field-radius); }
+  :is(input:not(.picker-input, [role=switch]), textarea, [data-slot='select-trigger'], .picker) { min-height: 36px; border-radius: var(--field-radius); }
 :root[data-visual-theme] .insert-field label { color: var(--ink-muted); }
 /* The navigation's colors dress the menu, under every bar recipe: the side menu, the phone's drawer and (below, in
    the bar's own rules) a top bar's menu stand on nav.ground with their entries in nav.ink and their headings, counts
@@ -359,7 +361,7 @@
 }
 :root[data-visual-theme] .sidebar .nav-group { font-family: var(--sans); }
 
-@media (max-width: 700px) {
+@media (max-width: 760px) {
   /* One phone gutter for every App, whichever menu it wears: beside the
      room's own inset, a side-menu App's 22px left Thread 40px short of each
      edge where Compass lost 20. A bare page keeps none: it owns the window (features.css). */
@@ -425,7 +427,6 @@ body.type-mono { --mono: var(--code); --data-face: var(--code); }
     select,
     [data-slot='select-trigger'],
     .picker,
-    .record-picker-trigger,
     [data-slot='field-box'],
     [data-slot='input-group'],
     [data-slot='date-field']
@@ -443,7 +444,6 @@ body.type-mono { --mono: var(--code); --data-face: var(--code); }
       input:not([type="checkbox"], [type="radio"], [type="range"], [type="hidden"], [type="color"], [type="file"], .picker-input),
       select,
       [data-slot='select-trigger'],
-      .record-picker-trigger,
       [data-slot='field-box'],
       [data-slot='input-group'],
       [data-slot='date-field']
@@ -454,7 +454,7 @@ body.type-mono { --mono: var(--code); --data-face: var(--code); }
    is 36px, so a text box, a date and a Select stand level in a row (a form
    page's text box was 36px and its date 41px). Composite field boxes keep their own internal padding. */
 :root[data-visual-theme] :is([data-slot='dialog-content'][data-kind='modal'], .form-page, .insert-form, .command-field, .insert-field, .signin-form, .front-search-form, .account-profile-field, .confirm,[data-slot='field'])
-  :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="hidden"], [type="color"], [type="file"], .picker-input), select, [data-slot='select-trigger'], .record-picker-trigger),
+  :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="hidden"], [type="color"], [type="file"], .picker-input), select, [data-slot='select-trigger']),
 :root[data-visual-theme] [data-slot='input']:not(textarea) { padding-block: calc(var(--space-3) - 1px); padding-left: var(--space-3h); line-height: 20px; }
 :root[data-visual-theme] :is([data-slot='dialog-content'][data-kind='modal'], .form-page, .insert-form, .command-field, .insert-field, .signin-form, .front-search-form, .account-profile-field, .confirm,[data-slot='field']) textarea { min-height: 72px; padding: var(--space-3) var(--space-3h); line-height: 1.45; }
 :root[data-visual-theme] .picker { padding-block: var(--space-1); padding-left: var(--space-3); font-family: var(--sans); }

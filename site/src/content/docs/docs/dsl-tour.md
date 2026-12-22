@@ -225,13 +225,13 @@ lease, so it is a command rather than a plain `set` action like Tick's:
 
 ## 6. A look
 
-Lintel wears a look of its own, Lumen with one recipe changed; an App that names none wears Workshop. To try another, change its `ui` and save:
+Lintel wears a look of its own, Lumen in its own blue; an App that names none wears Workshop. To try another, change its `ui` and save:
 
 ```ts
   ui: { theme: { preset: 'atelier' } },
 ```
 
-[Looks](/docs/looks/) shows all ten, and the fourteen palettes each offers.
+[Looks](/docs/looks/) shows all eleven, and the fourteen palettes each offers.
 
 ## Common first refusals
 

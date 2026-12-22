@@ -105,7 +105,7 @@ const FIELD_EDGE_CEILING = 4.5;
 /**
  * A command form's field edge at rest (formDress.css, `--field-edge`): a clean outline at 3:1 on what the field
  * stands on (WCAG 1.4.11). Where the look's control edge (`lineControl`) already reads at up to 4.5:1 on its surface
- * and its page, it is that edge, so a form's field and a record's inline edit wear one line (Lumen, Sage). A stronger
+ * and its page, it is that edge, so a form's field and a record's inline edit wear one line (Lumen). A stronger
  * one — Mono's ink, a theme's near-black — is mixed toward the surface to the lightest that still clears FIELD_EDGE on
  * both: a box of solid ink round every answer read as a form shouting. Undefined keeps the look's own edge (the sheet
  * falls back to `--line-control`), and so does a color this cannot measure.

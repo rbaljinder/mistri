@@ -18,6 +18,8 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { flagsIn } from '../scripts/public-surface.mjs';
+import { THEME_PRESETS } from '../packages/engine/src/shared/builtInThemes.js';
+import { RECIPE_MENU } from '../packages/engine/src/shared/themeRecipes.js';
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 /* The binary this repository ships, with its own USAGE and its own README, held to each other. */
@@ -296,5 +298,38 @@ describe('the repository', () => {
       if (bytes.toString('utf8').toLowerCase().includes(NAME)) found.push(file);
     }
     assert.deepEqual(found, []);
+  });
+});
+
+describe('the looks, as docs/theming.md tells them', () => {
+  /* The table was kept by hand: it named two looks that had gone and missed four that had come. */
+  const LOOKS = 5;
+  const named = (part: string, value: string): string => {
+    const worn = (look: (typeof THEME_PRESETS)[number]) => (look.recipes as Record<string, string>)[part] === value;
+    const wear = THEME_PRESETS.filter(worn).map((look) => look.label);
+    if (wear.length === 0) return `\`${value}\` (own)`;
+    if (wear.length === THEME_PRESETS.length) return `\`${value}\` (every look)`;
+    /* The one most looks wear is said as the rest of them, or a row is a list of the eleven. */
+    const most = Object.keys(RECIPE_MENU[part as keyof typeof RECIPE_MENU]).every(
+      (other) => THEME_PRESETS.filter((look) => (look.recipes as Record<string, string>)[part] === other).length <= wear.length,
+    );
+    return `\`${value}\` (${most && wear.length > LOOKS ? 'the rest' : wear.join(', ')})`;
+  };
+  test('the recipe table names each value and the looks that wear it', () => {
+    const doc = readFileSync(new URL('../docs/theming.md', import.meta.url), 'utf8');
+    const rows = Object.entries(RECIPE_MENU).map(
+      ([part, values]) =>
+        `| \`${part}\` | ${Object.keys(values)
+          .map((value) => named(part, value))
+          .join(', ')} |`,
+    );
+    const missing = rows.filter((row) => !doc.includes(`${row}\n`));
+    assert.deepEqual(missing, [], 'paste these rows into the recipe table of docs/theming.md');
+  });
+  test('every look has its row, and no look that is gone is named', () => {
+    const doc = readFileSync(new URL('../docs/theming.md', import.meta.url), 'utf8');
+    for (const { label } of THEME_PRESETS) assert.match(doc, new RegExp(`^\\| ${label} +\\|`, 'm'), label);
+    for (const file of ['theming.md', 'design.md'])
+      assert.doesNotMatch(readFileSync(new URL(`../docs/${file}`, import.meta.url), 'utf8'), /\b(Sage|Bloom)\b/, file);
   });
 });

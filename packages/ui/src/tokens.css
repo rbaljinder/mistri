@@ -156,6 +156,12 @@
   --track-display: -0.022em;
   --track-title: -0.012em;
   --track-caps: 0.05em;
+  /* How a small label is set: a group's heading in a menu, a caption over a value, an eyebrow, a tag. Tracked capitals
+     until something says otherwise. An App's theme does, by its `label` role (themeFamilies.css), so a rule that draws
+     a label names these and never capitals of its own. A label's face is --label-face, which only a theme sets. */
+  --label-size: var(--text-xs);
+  --label-case: uppercase;
+  --label-track: var(--track-caps);
   /* Three steps of heading: a list names itself, a record is named, a
      landing announces. Each is set in the look's heading face at its heading
      weight, which no look takes past 700 (themePresets.ts). */
@@ -167,6 +173,21 @@
   --type-record-title: calc(26px * var(--type-k));
   --type-display: calc(clamp(32px, 1.25vw + 26px, 44px) * var(--type-k));
   --heading-weight: 700;
+
+  /* What stands over what, for the few things placed in the page itself: a menu, a listbox and a dialog are in the
+     browser's top layer and need none of this. In order: a bar that sticks while rows scroll under it, what floats over
+     the room, what docks to an edge of it, a panel over it, a drawer over that, the command dialog, a word from the
+     system, and what covers everything (the lightbox, a dragged row). Two parts of one thing are a level and a step
+     past it (`calc(var(--layer-panel) + 1)`). Below 20 a number is a part's own order inside its box, and stays a
+     number (test/stylesheet-scales.test.ts). */
+  --layer-sticky: 20;
+  --layer-float: 40;
+  --layer-dock: 50;
+  --layer-panel: 60;
+  --layer-drawer: 80;
+  --layer-dialog: 100;
+  --layer-toast: 260;
+  --layer-top: 400;
 
   /* Motion.
 

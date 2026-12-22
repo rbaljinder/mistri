@@ -17,19 +17,19 @@
 
   .nx-calendar .nx-calendar-weekday {
     padding: var(--space-2h) var(--space-3h);
-    font-size: var(--text-xs);
+    font-size: var(--label-size);
     font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: var(--track-caps);
+    text-transform: var(--label-case);
+    letter-spacing: var(--label-track);
     color: var(--ink-muted);
   }
 
   .nx-menu-group-label {
     padding: var(--space-2) var(--space-3);
-    font-size: var(--text-2xs);
+    font-size: var(--label-size);
     font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: var(--track-caps);
+    text-transform: var(--label-case);
+    letter-spacing: var(--label-track);
     color: var(--ink-subtle);
   }
 

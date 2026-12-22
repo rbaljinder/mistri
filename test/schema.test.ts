@@ -886,7 +886,8 @@ describe('the schemas repeat the parser, and the tests keep them honest', () => 
     // 1.22.2: compact numeric/money display rules (`display.*.compact`: 1 entry, 0 new names): 2186/683.
     // 1.22.3: compare-at strikethrough figure on cards (`cards.was`: 1 entry, 0 new names): 2187/683.
     // Unreleased: explicit opt-in for record comments (`comments`: 1 entry, 1 new name): 2188/684.
-    assert.deepEqual({ entries, names: names.size }, { entries: 2188, names: 684 });
+    // Unreleased: a theme's `recipes.cards`, a picture card framed or open (1 entry, 1 new name): 2189/685.
+    assert.deepEqual({ entries, names: names.size }, { entries: 2189, names: 685 });
   });
 
   test('every enumeration in the app schema is the parser constant', () => {

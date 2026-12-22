@@ -53,3 +53,10 @@
 .page-head-facts .decision-slot:empty {
   display: none;
 }
+/* A phone's captioned facts stand two to a row (roomOverlays.css): in half of one the suggestion broke to a letter or
+   two a line, and grew the head as it came. Its fact has the row. */
+@media (max-width: 600px) {
+  .page-head-facts > :has(.decision-slot) {
+    grid-column: 1 / -1;
+  }
+}

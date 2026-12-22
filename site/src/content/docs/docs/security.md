@@ -57,11 +57,13 @@ does: connect as one that can do no more than the App needs.
 - **Every grant is written down.** `authority.lock` lists each grant, ceiling
   and binding the App holds, one line each, so a change to who may do what
   shows in review ([the authority lock](/docs/dsl-features/#the-authority-lock)).
-- **Automated policy verification in CI.** `mistri policy verify --app . --db <path|url> --fail-on-warn`
-  introspects your live database catalog (or falls back to the App's declared
-  fields offline), synthesizes a deterministic adversarial probe matrix across
-  roles, tenants, hidden columns, and write/delete grants, and checks
-  `authority.lock` integrity before deploy.
+- **The row policy is run before a deploy.** `mistri policy verify --app . --db <path|url> --fail-on-warn`
+  loads your policy as a start does and reads the database as each role under
+  it. It fails when a role reads a row the policy does not give, another
+  tenant's row, a table it is not granted or a hidden column, and when the
+  policy gives anything but what the committed `policy.lock` holds ([checking
+  what a policy gives](/docs/row-access/#checking-what-a-policy-gives)). It
+  reads only: writes and commands are not tried.
 
 ## What it leaves to you
 

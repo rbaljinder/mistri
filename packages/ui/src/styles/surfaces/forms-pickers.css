@@ -96,10 +96,10 @@
 
   .nx-popup-group-label {
     padding: var(--space-2h) var(--space-3) var(--space-2);
-    font-size: var(--text-xs);
+    font-size: var(--label-size);
     font-weight: 600;
-    letter-spacing: var(--track-caps);
-    text-transform: uppercase;
+    letter-spacing: var(--label-track);
+    text-transform: var(--label-case);
     color: var(--ink-subtle);
   }
 
@@ -378,10 +378,10 @@
   }
 
   [data-slot="calendar-weekday"].nx-calendar-weekday {
-    font-size: var(--text-xs);
+    font-size: var(--label-size);
     font-weight: 600;
     color: var(--ink-subtle);
-    text-transform: uppercase;
+    text-transform: var(--label-case);
   }
 
   [data-slot="calendar-day"].nx-calendar-day {

@@ -73,7 +73,7 @@ test.describe('Ignition workflow strips', () => {
     await expect(actions(page)).toHaveText(['Qualify lead', 'Disqualify']);
 
     // L-2003 is `qualified`: the step before it is drawn as passed.
-    await page.locator('.crumbs button', { hasText: 'Leads' }).click();
+    await page.getByRole('navigation', { name: 'Trail' }).getByRole('button', { name: 'Leads' }).click();
     await openRow(page, 'L-2003', true);
     await expect
       .poll(() => strip(page))
@@ -113,7 +113,7 @@ test.describe('Ignition workflow strips', () => {
     await expect(page.locator('#content')).toContainText('APPLICANT-0001');
 
     // AL-1003 is `in_review`: two steps behind it, three ahead.
-    await page.locator('.crumbs button', { hasText: 'Applications' }).click();
+    await page.getByRole('navigation', { name: 'Trail' }).getByRole('button', { name: 'Applications' }).click();
     await openRow(page, 'AL-1003', true);
     await expect
       .poll(() => strip(page))
@@ -128,7 +128,7 @@ test.describe('Ignition workflow strips', () => {
        gone because its `when` no longer holds. The strip never decided that —
        the action's own condition did. It is on the `Decided` tab, since the room
        opens on what is still in flight; the tab's name carries its count. */
-    await page.locator('.crumbs button', { hasText: 'Applications' }).click();
+    await page.getByRole('navigation', { name: 'Trail' }).getByRole('button', { name: 'Applications' }).click();
     await page.getByRole('tab', { name: /^Decided/ }).click();
     await openRow(page, 'AL-1006', true);
     await expect

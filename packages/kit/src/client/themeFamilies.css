@@ -42,20 +42,12 @@
   border-color: var(--ink);
   box-shadow: var(--shadow-control);
 }
-:root[data-look-rules='double'] .cards-profile .cards-facts {
-  border-block-start: var(--space-1h) double var(--line-strong);
-  font-family: var(--figures, var(--mono));
-}
 :root[data-look-fields='rail'] .cards-profile {
   border-inline-start: var(--space-1h) solid var(--line-strong);
   border-block-color: transparent;
 }
 :root[data-look-stat='icon'] .cards-profile .cards-avatar {
   box-shadow: 0 0 0 4px var(--accent-soft);
-}
-:root[data-look-bar='dark'][data-look-section='card'] .cards-profile {
-  background: linear-gradient(120deg, var(--raised), var(--surface) 65%);
-  border-color: var(--line-strong);
 }
 :root[data-look-section='panel'][data-look-bar='plain'] .cards-profile:not(:has(.cards-foot)),
 :root[data-look-header='hero'] .cards-profile:not(:has(.cards-foot)) {
@@ -119,7 +111,7 @@
 
 /* Some looks already frame the whole page. Keep the inputs aligned with its title
    and leave the outer frame in charge of the available width. */
-:root:is([data-look-fields='card'], [data-look-fields='panel']) .form-page[data-presentation='page'] > form {
+:root:is([data-look-fields='card'], [data-look-fields='panel']) :is(.form-page[data-presentation='page'], .newrecord-page) > form {
   padding: 0;
   border: 0;
   box-shadow: none;
@@ -145,6 +137,17 @@
 :root[data-theme-style] {
   --chart-secondary: var(--chart-2);
   --chart-tertiary: var(--chart-3);
+  /* Every small label an App draws, set as the theme's `label` role sets a column's head: in sentence case unless the
+     role says capitals, and then a size up, because 11px carries capitals and not words. */
+  --label-face: var(--type-label-font, var(--sans));
+  --label-size: var(--type-label-size, var(--text-sm));
+  --label-case: none;
+  --label-track: var(--type-label-tracking, 0em);
+}
+:root:is([data-type-label~='upper'], [data-type-label~='small-caps']) {
+  --label-size: var(--type-label-size, var(--text-xs));
+  --label-case: uppercase;
+  --label-track: var(--type-label-tracking, var(--track-caps));
 }
 :root[data-theme-style] :is(.brand-name, .applist-title, .root-current) { font-family: var(--heading-font); overflow-wrap: anywhere; }
 :root[data-theme-style] .app-mode .topbar .tn-group.active > .tn-group-button::after { display: none; }
@@ -167,7 +170,7 @@
 :root[data-theme-style] .page-section-title { font-family: var(--heading-font, var(--sans)); }
 /* Over a record's name, its kind is a label, not a second heading: at 14px
    in bold capitals "ISSUE" weighed as much as the sections under it. */
-:root[data-theme-style] .page-head.has-record :is(.page-title, .page-title-pick [data-slot='select-value']) { font: 600 var(--text-xs) var(--sans); text-transform: uppercase; letter-spacing: var(--track-caps); color: var(--ink-muted); }
+:root[data-theme-style] .page-head.has-record :is(.page-title, .page-title-pick [data-slot='select-value']) { font: 600 var(--label-size) var(--sans); text-transform: var(--label-case); letter-spacing: var(--label-track); color: var(--ink-muted); }
 
 /* A section's note ("Nothing to count yet.") starts on the section's own
    edge, under its heading, at a size a sentence can be read in: the
@@ -188,9 +191,19 @@
   }
   /* An open table's head stands on what the table stands on, and in the pane that is the surface: on the window's
      ground it was a band behind the head row in every look whose ground is not its surface. Opaque still, since
-     the rows scroll under it. */
+     the rows scroll under it. A look that tints its pane does so by the ground part (structure.css), Workshop's. A
+     hairline table on a record stands there too (in a room of its own its head keeps the look's band). */
+  :root[data-look-table='hairline'] body.app-sidebar-shell .content .page-list th:where(:not([data-slot], .nx-table *, .nx-csv-table *)),
   :root[data-look-table='open'] body.app-sidebar-shell .content th:where(:not([data-slot], .nx-table *, .nx-csv-table *)) {
-    background: var(--surface);
+    background: var(--part-ground-ground, var(--surface));
+  }
+  /* A row on a band stands in from the band's ends, as it does in a list's room: flush (page.css), the first word
+     touched the edge of its own stripe. */
+  :root[data-look-table='banded'] .page-list .table-wrap :is(th, td):where(:not([data-slot])):first-child {
+    padding-inline-start: var(--space-4h);
+  }
+  :root[data-look-table='banded'] .page-list .table-wrap :is(th, td):where(:not([data-slot])):last-child {
+    padding-inline-end: var(--space-4h);
   }
   /* `rules: 'hairline'`: a record's sections keep their rules, softened from the ink to the hairline. `double` keeps
      that and adds its own (ledgerLook.css). */
@@ -284,7 +297,7 @@
 :root[data-theme-style] #table-list .rows.is-overdue { color: var(--status-critical); }
 :root[data-theme-style] :is(td, th, .home-card-value, .dash-delta, .chart-tick, .chart-legend, .chart-tip-card, .pbd-count, .page-field > dd, .page-fact, .matrix-cell) { font-variant-numeric: tabular-nums; }
 
-@media (max-width: 700px) {
+@media (max-width: 760px) {
   :root[data-theme-style] :is(.root-current, .dash-head .applist-title) { font-size: calc(var(--text-xl) * 1.1); }
 }
 
@@ -438,7 +451,7 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
 @media (hover: hover) { :root[data-theme-style] .app-mode button.ghost.applist-new:hover:not(:disabled) { background: color-mix(in srgb, var(--primary, var(--accent)) 86%, var(--ink)); border-color: transparent; } }
 /* A field's edge is the look's control border (3:1, docs/design.md Access), not its hairline, which was 1.3:1. A
    form's picker is the quiet form's well instead (formDress.css): the id in this list outranks any class there. */
-:root[data-theme-style] :is(.applist-quick-text, .applist-field [data-slot='select-trigger'], .picker:not(:is(.form-page, .command-form, .insert-form-app) .picker:not(.form-lines .picker)), .page-field-edit .cell-edit, .root-current .cell-edit, .page-field-edit .record-picker-trigger, #table-filter) {
+:root[data-theme-style] :is(.applist-quick-text, .applist-field [data-slot='select-trigger'], .picker:not(:is(.form-page, .command-form, .insert-form-app) .picker:not(.form-lines .picker)), .page-field-edit .cell-edit, .root-current .cell-edit, .page-field-edit #table-filter) {
   background: var(--surface); border-color: var(--line-control); border-radius: var(--field-radius); box-shadow: var(--shadow-control);
 }
 /* The search is a field on the page's surface whatever the bar's ground, so it reads in the page's ink: in the
@@ -658,6 +671,12 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
     box-shadow: none;
     background: var(--surface);
   }
+  /* Where a figure and a section stand on the page itself (Atelier, Mono), a record's steps do too: they were its one box. */
+  :root:is([data-look-stat='plain'], [data-look-stat='ruled'])[data-look-section='open'] .app-mode .page-main .workflow-status {
+    padding: 0;
+    border: 0;
+    background: none;
+  }
   /* A record's summary in an App wears the frame its dashboard's figures do, a figure to a box: loose on the page
      under the workflow they were three small values, read as fields and not as what the record is worth. */
   :root[data-look-stat='framed'] body.app-mode:not(.public-visitor) .page-field-grid.page-field-summary {
@@ -682,10 +701,12 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
   /* type.roles.figure: a stat's figure. Its tabular figures stay (themeType.ts adds tnum to what a theme says). Over
      the stat recipes' own figure (lumenLook.css's divided and icon, later in `look` and as specific): a role is said,
      a recipe's figure is the look's default. */
-  html:root[data-type-figure~='face'] .home-card .home-card-value {
+  /* A step's count is a figure too, at its own size: in the figure's face and weight, so a breakdown under a strip
+     of figures is set in one hand (a serif 46 over a bold sans 3 read as two pages). */
+  html:root[data-type-figure~='face'] :is(.home-card .home-card-value, .dash-step-figure) {
     font-family: var(--type-figure-font);
   }
-  html:root[data-type-figure~='weight'] .home-card .home-card-value {
+  html:root[data-type-figure~='weight'] :is(.home-card .home-card-value, .dash-step-figure) {
     font-weight: var(--type-figure-weight);
   }
   html:root[data-type-figure~='size'] .home-card .home-card-value {
@@ -700,24 +721,14 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
   html:root[data-type-figure~='features'] .home-card .home-card-value {
     font-feature-settings: var(--type-figure-features);
   }
-  /* A step's count is a figure too, at its own size: in the figure's face and weight, so a breakdown under a strip
-     of figures is set in one hand (a serif 46 over a bold sans 3 read as two pages). */
-  html:root[data-type-figure~='face'] .dash-step-figure {
-    font-family: var(--type-figure-font);
-  }
-  html:root[data-type-figure~='weight'] .dash-step-figure {
-    font-weight: var(--type-figure-weight);
-  }
   /* By night the ink is white, and three white frames on black outweighed
    everything under them: the frame steps back to a poised hairline there. */
   @media (prefers-color-scheme: dark) {
-    :root[data-look-stat='framed']:not([data-theme='light']) .dash-strip .home-card:nth-child(n),
-    :root[data-look-stat='framed']:not([data-theme='light']) body.app-mode:not(.public-visitor) .page-field-summary > .page-field {
+    :root[data-look-stat='framed']:not([data-theme='light']) :is(.dash-strip .home-card:nth-child(n), body.app-mode:not(.public-visitor) .page-field-summary > .page-field) {
       border-color: color-mix(in srgb, var(--ink) 32%, var(--surface));
     }
   }
-  :root[data-look-stat='framed'][data-theme='dark'] .dash-strip .home-card:nth-child(n),
-  :root[data-look-stat='framed'][data-theme='dark'] body.app-mode:not(.public-visitor) .page-field-summary > .page-field {
+  :root[data-look-stat='framed'][data-theme='dark'] :is(.dash-strip .home-card:nth-child(n), body.app-mode:not(.public-visitor) .page-field-summary > .page-field) {
     border-color: color-mix(in srgb, var(--ink) 32%, var(--surface));
   }
   /* The sidebar's current room is inverted too, as the bar's is: Mono marks
@@ -816,17 +827,31 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
     text-decoration-thickness: 1px;
     text-underline-offset: 3px;
   }
+  /* A list opens a row by its name, whose line is in the ink; what else the row refers to keeps a fainter one, in the
+     ink under the pointer. Every one in the ink made a column of rules beside the names (Mono's leases). */
+  :root[data-look-links='underline'] .app-mode .applist-room td.reflink:not(:first-child, .row-host + td, :focus-within) {
+    text-decoration-color: color-mix(in srgb, currentColor 32%, transparent);
+  }
+  @media (hover: hover) {
+    :root[data-look-links='underline'] .app-mode .applist-room td.reflink.reflink:not(:first-child, .row-host + td):hover {
+      text-decoration-color: currentColor;
+    }
+  }
   /* The type roles (`type.roles`, themeType.ts): each property a role says is a word in its `data-type-<role>`
      attribute and a `--type-<role>-<property>` token, so a role that says nothing turns no rule on. A title's size
      and weight, a heading's size and the display step's are the tokens every sheet reads already
      (--type-record-title, --heading-weight, --type-display). Capitals take the caps tracking unless the role says a
      tracking of its own. */
   /* label: the short names things are filed under. `.table-wrap thead th`, not `th`: the shared layer sets an App's
-     heads in the sans at that weight, and a row's own head in the body is a value, not a label. */
-  :root[data-type-label~='face'] :is(.home-card-label, .table-wrap thead th, .tab, :where(body.app-mode) .page-tab) {
+     heads in the sans at that weight, and a row's own head in the body is a value, not a label. A record's summary
+     names its figures as a stat names its own, so the role reaches those names too: sentence case over a framed
+     figure, under a strip in capitals on the list before it, read as two kinds of box. */
+  :root[data-type-label~='face'] :is(.home-card-label, .table-wrap thead th, .tab, :where(body.app-mode) .page-tab),
+  :root[data-type-label~='face'] :where(body.app-mode) .page-field-summary .page-field > dt {
     font-family: var(--type-label-font);
   }
-  :root[data-type-label~='upper'] :is(.home-card-label, .table-wrap thead th, .tab, :where(body.app-mode) .page-tab) {
+  :root[data-type-label~='upper'] :is(.home-card-label, .table-wrap thead th, .tab, :where(body.app-mode) .page-tab),
+  :root[data-type-label~='upper'] :where(body.app-mode) .page-field-summary .page-field > dt {
     text-transform: uppercase;
     letter-spacing: var(--type-label-tracking, var(--track-caps));
     font-size: var(--text-xs);
@@ -848,34 +873,23 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
   :root:is([data-type-label~='upper'], [data-look-table='open']) .app-mode .applist-room :is(td, th):where(:not([data-slot], :first-child, :last-child)) {
     padding-inline-start: var(--space-3);
   }
-  /* A look that is both (a ledger: capitals over cells in the figures' face) or sets its words a size up over an
-     open table keeps one step less again: its ten columns were still a few pixels short of a name. */
-  :root:is([data-look-table='open'], [data-look-rules='double'][data-type-label~='upper']) .app-mode .applist-room :is(td, th):where(:not([data-slot], :first-child, :last-child)) {
+  /* A look that sets its words a size up over an open table keeps one step less again: its ten columns were still a
+     few pixels short of a name. */
+  :root[data-look-table='open'] .app-mode .applist-room :is(td, th):where(:not([data-slot], :first-child, :last-child)) {
     padding-inline-start: var(--space-2h);
   }
-  /* A record's summary names its figures as a stat names its own, so the role reaches those names too: sentence
-     case over a framed figure, under a strip in capitals on the list before it, read as two kinds of box. */
-  :root[data-type-label~='face'] :where(body.app-mode) .page-field-summary .page-field > dt {
-    font-family: var(--type-label-font);
-  }
-  :root[data-type-label~='upper'] :where(body.app-mode) .page-field-summary .page-field > dt {
-    text-transform: uppercase;
-    letter-spacing: var(--type-label-tracking, var(--track-caps));
-    font-size: var(--text-xs);
+  /* The cell keeps that step now, so a head's sort inside it gives up its own: with both, every head but the first
+     stood 10px in from the values under it. */
+  :root:is([data-type-label~='upper'], [data-look-table='open']) .app-mode .applist-room th:not(:first-child, :last-child, .align-right) .th-sort {
+    padding-inline-start: 0;
   }
   /* Small capitals on a stat's label and a column's heads: tracked capitals at label size, which reads as small
      capitals in any face, shipped or not. Asked of the face itself (`all-small-caps`), a face with none drew some
      letters as shrunk capitals and left others as they were, a label at two heights. */
-  :root[data-type-label~='small-caps'] .home-card-label {
-    font-size: var(--text-xs);
-    font-weight: 600;
+  :root[data-type-label~='small-caps'] :is(.home-card-label, thead th:where(:not([data-slot], .nx-table *, .nx-csv-table *))) {
+    font: 600 var(--text-xs) var(--label-face);
     text-transform: uppercase;
-    letter-spacing: var(--type-label-tracking, var(--track-caps));
-  }
-  :root[data-type-label~='small-caps'] thead th:where(:not([data-slot], .nx-table *, .nx-csv-table *)) {
-    font: 600 var(--text-xs) var(--type-label-font, var(--sans));
-    text-transform: uppercase;
-    letter-spacing: var(--type-label-tracking, var(--track-caps));
+    letter-spacing: var(--label-track);
   }
   /* Small capitals reach a figure's label and a column's heads, never a tab, so their tracking stays with them: a
      tab in sentence case set at a capital's spacing read as letters drifting apart. */
@@ -1045,7 +1059,7 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
   /* data's reach. `reach: 'figures'` keeps the face to figures, keys and dates — a table's and a field's — and a
      name, a status or a sentence is read in the interface face (columns.js identifierLike says which text is a
      key). One element more than the looks' own table and field rules, as both stand in `look`. */
-  html:root[data-type-data~='figures'] .app-mode :is(table, .page-field > dd, .ref-jump) {
+  html:root[data-type-data~='figures'] .app-mode :is(table, .page-field > dd, .ref-jump, .dash-target, .dash-count, .chart-unit) {
     font-family: var(--sans);
   }
 
@@ -1061,9 +1075,11 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
   }
   /* A record's summary figures are the strip's figures a size down: in the stat's hand (`type.roles.figure`, else the
      interface face a stat is set in), not the column's data face, and a toned one in the same hand as its neighbours:
-     "$1,502.50" owed in one face beside "$8,477.50" charged in another read as two kinds of value. */
-  html:root:root[data-theme-style] .app-mode .page-field-summary .page-field > dd:has(> .num-value, > .tone-figure),
-  html:root:root[data-theme-style] .app-mode .page-field-summary .page-field > dd > :is(.num-value, .tone-figure) {
+     "$1,502.50" owed in one face beside "$8,477.50" charged in another read as two kinds of value, and so did the
+     date a resident moved in. A value the reader may edit is inside its edit control, so it is asked for at any depth;
+     the note under a figure is a sentence. */
+  html:root:root[data-theme-style] .app-mode .page-field-summary .page-field > dd:has(:is(.num-value, .date-value, .tone-figure):not(.page-field-note *)),
+  html:root:root[data-theme-style] .app-mode .page-field-summary .page-field > dd :is(.num-value, .date-value, .tone-figure):not(.page-field-note *) {
     font-family: var(--type-figure-font, var(--sans));
     font-weight: var(--type-figure-weight, 600);
   }
@@ -1088,6 +1104,13 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
     font-variant-numeric: tabular-nums;
   }
 
+  /* Over a board's lane the value is the lane's name, so every lane's is one weight. A toned value took the status's
+     and a neutral one the head's, which set "Triaged" bolder than the lanes either side of it. A solid tag says its
+     own (brandLook.css). */
+  html:root[data-visual-theme]:not([data-look-lanes='tag']) :is(.triage-lane-head, .board-lane-head, .triage-lane-unfold) .tone:not(.record-tag) {
+    font-weight: 600;
+  }
+
   /* ---------- Meaning (recipes.status = dot) ---------- */
   /* A status in a cell or a field is a dot and its word, the word in the ink at the cell's weight: only the dot
      carries the tone, so "Collected" and "Waiting on parts" weigh the same down a column until one needs a hand.
@@ -1102,8 +1125,16 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
        (lumenLook.css). */
     overflow: visible;
     border-radius: 0;
+    /* A word in a row of words sits on their line: centred as a pill is, it stood a pixel under them. The word sets
+       that line, and the dot is centred on it: first in the box, an empty dot lent the box its own foot. */
+    vertical-align: baseline;
+    align-items: baseline;
+  }
+  :root[data-look-status='dot'] :is(td, dd) .tone:not(.record-tag, .tone-neutral) > svg {
+    align-self: center;
   }
   :root[data-look-status='dot'] :is(td, dd) .tone:not(.record-tag, .tone-neutral)::before {
+    align-self: center;
     background: var(--tone-dot, currentColor);
   }
   :root[data-look-status='dot'] :is(td, dd) .tone-good {
@@ -1209,7 +1240,7 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
     border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
     color: var(--ink);
   }
-  /* Hairline workflow markers (Porcelain / Obsidian): solid accent current marker and accent passed connector. */
+  /* Hairline workflow markers: solid accent current marker and accent passed connector. */
   :root[data-look-workflow='markers'][data-look-elevation='hairline'] .workflow-steps[data-ordered] li[data-passed] .workflow-marker::after {
     background: var(--accent);
   }
@@ -1217,59 +1248,6 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
     border-color: var(--accent);
     background: var(--accent);
     color: var(--on-accent);
-  }
-  /* Porcelain open divided KPI strip: separated tonal bento cards on bright light canvas and Obsidian dark. */
-  :root[data-look-stat='divided'][data-look-section='open'][data-look-pane='edge'] .dash-strip .home-cards {
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-  }
-  :root[data-look-stat='divided'][data-look-section='open'][data-look-pane='edge'] .dash-strip .home-card:first-child {
-    padding-inline-start: var(--field-gap);
-  }
-  :root[data-look-stat='divided'][data-look-section='open'][data-look-pane='edge'] .dash-strip .home-card-label {
-    font-size: var(--text-sm);
-    text-transform: none;
-    letter-spacing: 0;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root[data-look-stat='divided'][data-look-section='open'][data-look-pane='edge']:not([data-theme='light']) .dash-strip .home-cards {
-      border: 0;
-      border-radius: 0;
-      background: transparent;
-    }
-    :root[data-look-stat='divided'][data-look-section='open'][data-look-pane='edge']:not([data-theme='light']) .dash-strip .home-card:first-child {
-      padding-inline-start: var(--field-gap);
-    }
-    :root[data-look-stat='divided'][data-look-section='open'][data-look-pane='edge']:not([data-theme='light']) .dash-strip .home-card-label {
-      font-size: var(--type-label-size, var(--text-xs));
-      text-transform: uppercase;
-      letter-spacing: var(--type-label-tracking, var(--track-caps));
-    }
-  }
-  :root[data-look-stat='divided'][data-look-section='open'][data-look-pane='edge'][data-theme='dark'] .dash-strip .home-cards {
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-  }
-  :root[data-look-stat='divided'][data-look-section='open'][data-look-pane='edge'][data-theme='dark'] .dash-strip .home-card:first-child {
-    padding-inline-start: var(--field-gap);
-  }
-  :root[data-look-stat='divided'][data-look-section='open'][data-look-pane='edge'][data-theme='dark'] .dash-strip .home-card-label {
-    font-size: var(--type-label-size, var(--text-xs));
-    text-transform: uppercase;
-    letter-spacing: var(--type-label-tracking, var(--track-caps));
-  }
-  /* Underlined tabs on edge-pane looks (Porcelain) stay calm sentence-case words while table/record labels keep tracked capitals. */
-  :root[data-look-tabs='underline'][data-look-pane='edge'] :is(.tab, :where(body.app-mode) .page-tab) {
-    font-size: var(--text-md);
-    text-transform: none;
-    letter-spacing: 0;
-  }
-  /* Quiet neutral active window pill on edge-pane tint looks (Porcelain). */
-  :root[data-look-windows='tint'][data-look-pane='edge'] .dash-window[aria-pressed='true'] {
-    background: var(--raised);
-    color: var(--ink);
   }
   /* Workshop keyed workflow markers: Safety Orange filled current marker and passed connector matching primary verbs. */
   :root[data-look-workflow='markers'][data-look-buttons='keyed'] .workflow-steps[data-ordered] li[data-passed] .workflow-marker::after {
@@ -1288,82 +1266,107 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
   :root[data-look-buttons='keyed'][data-theme='dark'] :is(.app-mode .page-field-card, .app-mode .page-side-card, .dash-strip .home-cards) {
     box-shadow: var(--shadow-edge);
   }
-  /* Parlor hero card tables: lighter warm-cream header band so white rounded cards feel airy and modern. */
-  :root[data-look-table='card'][data-look-header='hero'] {
-    --table-head-ground: color-mix(in srgb, var(--raised) 45%, var(--surface));
-  }
-  /* Porcelain active sidebar slot: crisp 2px accent bar + delicate hairline frame (accent-tinted in Obsidian dark). */
-  :root[data-look-nav='slot'][data-look-pane='edge'][data-look-filters='quiet'] :is(#table-list, .mobile-nav-list) button[aria-current='true'] {
-    --nav-current-mark: inset 2px 0 0 var(--nav-accent);
-    box-shadow: var(--nav-current-mark);
-  }
-  :root[data-look-nav='slot'][data-look-pane='edge'][data-look-filters='quiet']
-    :is(#table-list, .mobile-nav-list)
-    button[aria-current='true']:not(:focus-visible) {
-    outline: 1px solid var(--nav-line);
-    outline-offset: -1px;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root[data-look-nav='slot'][data-look-pane='edge'][data-look-filters='quiet']:not([data-theme='light'])
-      :is(#table-list, .mobile-nav-list)
-      button[aria-current='true']:not(:focus-visible) {
-      outline-color: color-mix(in srgb, var(--nav-accent) 32%, var(--nav-line));
+  /* A printed page (`fields: 'rail'` + `rules: 'ink'`, worn by Atelier and Mono) has no boxes on it. A workflow's
+     numbered circles are rules above its steps — ink for those walked and the one it is at, a hairline ahead, a quiet
+     check before a completed name — a board is columns under such a rule with a card an entry in one, and a form, a
+     phone's list and the reader's settings lie open between hairlines. */
+  :root[data-look-fields='rail'][data-look-rules='ink'] {
+    &[data-look-workflow='markers'] .workflow-steps[data-ordered] {
+      gap: var(--space-3h) var(--space-4);
+      & li {
+        flex: 1 1 0;
+        padding-inline-end: 0;
+        gap: var(--space-2h);
+        font-weight: 400;
+      }
+      & .workflow-marker {
+        display: block;
+        width: 100%;
+        height: 1px;
+        background: var(--line-strong);
+      }
+      & .workflow-marker::before,
+      & .workflow-marker::after {
+        content: none;
+      }
+      & li:is([data-passed], [aria-current='step']) .workflow-marker {
+        height: 2px;
+        background: var(--ink);
+      }
+      & li[data-passed] {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        align-items: baseline;
+        column-gap: var(--space-1h);
+      }
+      & li[data-passed] .workflow-marker {
+        grid-column: 1 / -1;
+      }
+      & li[data-passed]::before {
+        content: '\2713';
+        font-size: var(--text-xs);
+        color: var(--ink-muted);
+      }
+      & li[aria-current='step'] {
+        color: var(--ink);
+        font-weight: 600;
+      }
     }
-  }
-  :root[data-look-nav='slot'][data-look-pane='edge'][data-look-filters='quiet'][data-theme='dark']
-    :is(#table-list, .mobile-nav-list)
-    button[aria-current='true']:not(:focus-visible) {
-    outline-color: color-mix(in srgb, var(--nav-accent) 32%, var(--nav-line));
-  }
-  /* Printed-page workflow (`fields: 'rail'` + `rules: 'ink'`, worn by Atelier): replace numbered circles with crisp
-     horizontal rules above each step — 2px solid ink for passed and current steps, 1px hairline ahead — with a quiet
-     check before completed step names. */
-  :root[data-look-workflow='markers'][data-look-fields='rail'][data-look-rules='ink'] .workflow-steps[data-ordered] {
-    gap: var(--space-3h) var(--space-4);
-  }
-  :root[data-look-workflow='markers'][data-look-fields='rail'][data-look-rules='ink'] .workflow-steps[data-ordered] li {
-    flex: 1 1 0;
-    padding-inline-end: 0;
-    gap: var(--space-2h);
-    font-weight: 400;
-  }
-  :root[data-look-workflow='markers'][data-look-fields='rail'][data-look-rules='ink'] .workflow-steps[data-ordered] .workflow-marker {
-    display: block;
-    width: 100%;
-    height: 1px;
-    background: var(--line-strong);
-  }
-  :root[data-look-workflow='markers'][data-look-fields='rail'][data-look-rules='ink'] .workflow-steps[data-ordered] .workflow-marker::before,
-  :root[data-look-workflow='markers'][data-look-fields='rail'][data-look-rules='ink'] .workflow-steps[data-ordered] .workflow-marker::after {
-    content: none;
-  }
-  :root[data-look-workflow='markers'][data-look-fields='rail'][data-look-rules='ink']
-    .workflow-steps[data-ordered]
-    li:is([data-passed], [aria-current='step'])
-    .workflow-marker {
-    height: 2px;
-    background: var(--ink);
-  }
-  :root[data-look-workflow='markers'][data-look-fields='rail'][data-look-rules='ink'] .workflow-steps[data-ordered] li[data-passed] {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: baseline;
-    column-gap: var(--space-1h);
-  }
-  :root[data-look-workflow='markers'][data-look-fields='rail'][data-look-rules='ink']
-    .workflow-steps[data-ordered]
-    li[data-passed]
-    .workflow-marker {
-    grid-column: 1 / -1;
-  }
-  :root[data-look-workflow='markers'][data-look-fields='rail'][data-look-rules='ink'] .workflow-steps[data-ordered] li[data-passed]::before {
-    content: '\2713';
-    font-size: var(--text-xs);
-    color: var(--ink-muted);
-  }
-  :root[data-look-workflow='markers'][data-look-fields='rail'][data-look-rules='ink'] .workflow-steps[data-ordered] li[aria-current='step'] {
-    color: var(--ink);
-    font-weight: 600;
+    & .app-mode .board-list .triage-board {
+      column-gap: var(--space-6);
+      &:not(.has-rows) > .triage-lane:not(.is-folded) {
+        padding: 0;
+        border-width: var(--rules-weight, 2px) 0 0;
+        border-color: var(--ink);
+        border-radius: 0;
+        background: none;
+      }
+      & .triage-lane-head {
+        margin: 0;
+        padding: var(--space-3) 0;
+      }
+      & .triage-lane-cards {
+        gap: 0;
+      }
+      & .triage-card {
+        /* The foot is drawn back under the menu's column by the card's side room (TriageBoard.css): this card has none. */
+        --card-pad: var(--space-7);
+        padding: var(--space-4) 0;
+        border-width: 0 0 1px;
+        border-radius: 0;
+        background: none;
+        box-shadow: none;
+      }
+      & .triage-card-foot {
+        padding-top: 0;
+        border-top: 0;
+      }
+    }
+    & .newrecord-page:not([data-presentation='dialog']) > form,
+    & .settings-section {
+      padding-inline: 0;
+      border-width: 0;
+      border-radius: 0;
+      background: none;
+      box-shadow: none;
+    }
+    & .settings-section {
+      margin-block-end: 0;
+      border-top-width: 1px;
+    }
+    & .settings-about h2::before {
+      content: none;
+    }
+    @media (max-width: 760px) {
+      & .app-mode .applist-room .record-summaries > .record-summary.is-navigable {
+        margin: 0;
+        padding-inline: 0;
+        border-width: 1px 0 0;
+        border-radius: 0;
+        background: none;
+        box-shadow: none;
+      }
+    }
   }
   @media (forced-colors: active) {
     :root[data-look-workflow='markers'] .workflow-steps[data-ordered] li[data-passed] .workflow-marker::before {
@@ -1452,6 +1455,16 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
        closes it. */
     :root:is([data-look-header='band'], [data-look-header='hero']) .app-mode .content > :is(.applist-host, .landing-host) > .applist-head:not(.in-crumbs) {
       border-image: linear-gradient(to top, var(--head-band-edge) 1px, var(--head-band) 1px) fill 0 / 0 / 0 100vmax;
+    }
+    /* The band keeps a record's room under its last line, in every shell (structure.css reads it): a list's title and
+       verb stood low, 24px over them and 10px under. A room that states no title has no band to pad. */
+    :root:is([data-look-header='band'], [data-look-header='hero'])
+      .app-mode
+      .content:not(.app-content-no-title, .app-content-no-title *)
+      > :is(.applist-host, .landing-host)
+      > .applist-head:not(.in-crumbs) {
+      --head-foot: var(--field-gap);
+      padding-bottom: var(--head-foot);
     }
     /* `hero` is the band with the record's avatar large beside its name, the head's words a column to its right; on a
      phone it stands over the eyebrow. The room is kept from the first paint wherever the resource says its records
@@ -1563,37 +1576,36 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
    a phone, a lone first one a row of its own), and the focus ring stands inside the cell for the same edge. A cell
    has no mark and its label the whole width: beside a mark, a label in tracked capitals ("Vacant or turning over")
    wrapped where its neighbours' did not and set its figure a line under theirs. A figure is never broken
-   (docs/design.md, Truncation), a monospace one is a step smaller on a phone (structure.css), and a note stands at
-   the cell's foot, where its neighbour's trend is. */
-:root[data-look-section='card'][data-look-stat='panel'] .dash-strip {
-  --stat-mark-room: 0px;
-  --stat-figure-phone: var(--text-xl);
-}
-:root[data-look-section='card'][data-look-stat='panel'] .dash-strip .home-cards {
-  gap: 0;
-  overflow: hidden;
-  background: var(--surface);
-  border: var(--panel-border-width, 1px) solid var(--line);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-card);
-}
-:root[data-look-section='card'][data-look-stat='panel'] .dash-strip .home-card:nth-child(n) {
-  background: none;
-  border: 0;
-  border-radius: 0;
-  box-shadow:
-    -1px 0 0 var(--line),
-    0 -1px 0 var(--line);
-  outline-offset: -2px;
-}
-:root[data-look-section='card'][data-look-stat='panel'] .dash-strip .home-card-label .dash-section-icon {
-  display: none;
-}
-:root[data-look-section='card'][data-look-stat='panel'] .dash-strip .home-card-value {
-  white-space: nowrap;
-}
-:root[data-look-section='card'][data-look-stat='panel'] .dash-strip .home-card > .dash-fixed {
-  margin-top: auto;
+   (docs/design.md, Truncation), and a note stands at the cell's foot, where its neighbour's trend is. */
+:root[data-look-section='card'][data-look-stat='panel'] {
+  /* The figures a record leads with are the same card and the same cells. */
+  & :is(.dash-strip .home-cards, .app-mode:not(.public-visitor) .page-field-grid.page-field-summary:not(.pane-shell *)) {
+    --stat-mark-room: 0px;
+    --summary-gap: 0px;
+    gap: 0;
+    padding: 0;
+    overflow: hidden;
+    background: var(--surface);
+    border: var(--panel-border-width, 1px) solid var(--line);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-card);
+    > :is(.home-card:nth-child(n), .page-field) {
+      background: none;
+      border: 0;
+      border-radius: 0;
+      box-shadow: -1px -1px 0 0 var(--line);
+      outline-offset: -2px;
+    }
+  }
+  & .dash-strip .home-card-label .dash-section-icon {
+    display: none;
+  }
+  & .dash-strip .home-card-value {
+    white-space: nowrap;
+  }
+  & .dash-strip .home-card > .dash-fixed {
+    margin-top: auto;
+  }
 }
 
 /* Tinted steps in a section panel (Bloom's): the panel's sheet draws steps as cells parted by hairlines, which is
@@ -1620,17 +1632,24 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
      frames it. The one line left is between the menu and the room; the bar keeps its rule over the room. A raised
      look's lift (lumenLook.css) belongs to a pane that stands on something, so it goes with the inset. In the
      structure layer, over the pane it undoes (structure.css), and said here, where the menu's test looks for it. */
+  /* With no sheet laid on the ground a tile in the ground's own tint is one nobody sees (tilesLook.css): it takes the
+     panel's surface, the lightest thing on the page, and the hue's wash goes: blue over peach is grey. */
+  :root[data-look-pane='edge'] {
+    --tile-ground: var(--surface);
+    --tile-shadow: var(--tile-lift);
+    --tile-bloom: transparent;
+  }
   :root[data-look-pane='edge'] body.app-sidebar-shell .layout > .pane-bar {
     margin: 0;
     border: 0;
-    border-left: 1px solid var(--part-ground-edge, var(--line));
+    border-left: 1px solid var(--pane-side, var(--part-ground-edge, var(--line)));
     border-radius: 0;
   }
   /* A theme's ground part still wins here (structure.css, the pane): its edge, corner and lift through its tokens. */
   :root[data-look-pane='edge'] body.app-sidebar-shell .layout > .content {
     margin: 0;
     border: 0;
-    border-left: 1px solid var(--part-ground-edge, var(--line));
+    border-left: 1px solid var(--pane-side, var(--part-ground-edge, var(--line)));
     border-top: var(--pane-rule, 1px solid var(--part-ground-edge, var(--line)));
     border-radius: var(--part-ground-radius, 0);
     box-shadow: var(--part-ground-lift, none);
@@ -1679,29 +1698,19 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
     height: 28px;
   }
   /* Narrow cards (e.g. a 4-up strip with a currency figure or a phone half-row) drop the sparkline below the figure
-     at full width so bars never squash to a sliver. */
-  @container (max-width: 16rem) {
+     at full width so bars never squash to a sliver. 20rem holds seven digits at the largest figure a theme may ask
+     for (40px), the gap and the least trend. */
+  @container (max-width: 20rem) {
     :root[data-theme-style]:not([data-look-stat='icon']) .dash-strip .home-card > .spark-host {
       grid-row: 3;
       grid-column: 1 / -1;
-      min-width: 0;
       max-width: none;
       justify-self: stretch;
-      height: 20px;
-      margin-top: var(--space-1);
+      height: 24px;
+      margin-top: var(--space-3);
     }
-    :root[data-theme-style]:not([data-look-stat='icon']) .dash-strip .home-card > .spark-host .spark {
-      height: 20px;
-    }
-  }
-  @media (max-width: 700px) {
-    :root[data-theme-style]:not([data-look-stat='icon']) .dash-strip .home-card > .spark-host {
-      grid-row: 3;
-      grid-column: 1 / -1;
-      min-width: 0;
-      max-width: none;
-      justify-self: stretch;
-      height: 20px;
+    :root[data-theme-style]:not([data-look-stat='icon']) .dash-strip .home-card:has(> .spark-host:not(:empty)) > .dash-delta:not(:empty) {
+      margin-top: var(--space-2h);
     }
     :root[data-theme-style]:not([data-look-stat='icon']) .dash-strip .home-card > .spark-host .spark {
       height: 20px;
@@ -1714,9 +1723,10 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
   }
 }
 @layer look {
-  /* Figures with no box round them (plain, ruled, topline) have only the gap to part them: at a box's gap one tile's
-     mark stood against the next tile's label. */
-  :root[data-visual-theme]:is([data-look-stat='plain'], [data-look-stat='ruled'], [data-look-stat='topline']) .dash-strip .home-cards {
+  /* Figures with no box round them (plain, ruled) have only the gap to part them: at a box's gap one tile's mark
+     stood against the next tile's label. A topline figure is a card and keeps a card's gap both ways, so a strip set
+     in two rows is parted evenly. */
+  :root[data-visual-theme]:is([data-look-stat='plain'], [data-look-stat='ruled']) .dash-strip .home-cards {
     gap: var(--space-4) var(--space-6);
   }
   /* `filters: 'dashed'`, where a theme asks for it by name: the edge alone (the rest is ListFilterBar.css). */
@@ -1730,7 +1740,7 @@ html:root[data-theme-style] .record-presentation { margin-inline-start: auto; }
     /* Card tables already supply one frame and gutter around the whole list. */
     :root:not([data-look-table='card']) .app-mode .applist-room .record-summaries > .record-summary.is-navigable {
       padding: var(--space-4);
-      border: 1px solid var(--line);
+      border: var(--panel-border-width, 1px) solid var(--line);
       border-radius: var(--radius-lg);
       background: var(--surface);
       box-shadow: var(--shadow-control);

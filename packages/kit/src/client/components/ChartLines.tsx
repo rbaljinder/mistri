@@ -634,7 +634,11 @@ export function Sparkline({ rows, say = String }: { rows: ChartRow[]; say?: Say 
     0,
   );
   const span = max - min || 1;
-  const x = (i: number) => pointAlong(i, points.length, 1, W - 2);
+  /* A line runs from edge to edge; a bar is drawn round its own middle, so the first and the last stand in by half
+     their stroke or the drawing's edge cuts them. */
+  const filled = points.filter((p) => p.value !== 0).length;
+  const inset = points.length > 1 && filled < SPARK_LEAST ? 4 : 1;
+  const x = (i: number) => pointAlong(i, points.length, inset, W - 2 * inset);
   const said = points.map((p) => sayMeasure(say, p));
   const y = (v: number) => 3 + (1 - (v - min) / span) * (H - 6);
   if (points.length === 1) {
@@ -648,7 +652,6 @@ export function Sparkline({ rows, say = String }: { rows: ChartRow[]; say?: Say 
       </svg>
     );
   }
-  const filled = points.filter((p) => p.value !== 0).length;
   if (filled === 0) return null;
   if (filled < SPARK_LEAST) {
     const base = y(0);

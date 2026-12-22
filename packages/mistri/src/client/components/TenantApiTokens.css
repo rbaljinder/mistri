@@ -56,7 +56,7 @@
   .api-tokens-scroll {
     overflow-x: auto;
     margin-top: var(--space-4h);
-    border: 1px solid var(--line);
+    border: var(--panel-border-width, 1px) solid var(--line);
     border-radius: var(--radius-card, var(--radius));
     background: var(--surface);
     min-width: 0;

@@ -43,27 +43,27 @@
   :root[data-field-fill] :is(.form-page, .command-form, .insert-form-app) {
     --form-well: var(--field-fill); --form-well-hover: var(--field-fill); --form-well-in: var(--field-fill); --form-edge: var(--line-control);
   }
-  :is(.form-page, .command-form, .insert-form-app) :is(:is([data-slot='input'], [data-slot='textarea']),[data-slot='select-trigger'],:is([data-slot='date-field'] > [data-slot='input']), .picker, .record-picker-trigger, .insert-input):not(.form-lines *) {
+  :is(.form-page, .command-form, .insert-form-app) :is(:is([data-slot='input'], [data-slot='textarea']),[data-slot='select-trigger'],:is([data-slot='date-field'] > [data-slot='input']), .picker, .insert-input):not(.form-lines *) {
     background-color: var(--form-well); border-color: var(--form-edge); box-shadow: none; font-variant-numeric: tabular-nums;
   }
   @media (hover: hover) {
-    :is(.form-page, .command-form, .insert-form-app) :is(:is([data-slot='input'], [data-slot='textarea']),[data-slot='select-trigger'],:is([data-slot='date-field'] > [data-slot='input']), .picker, .record-picker-trigger, .insert-input):not(.form-lines *, :disabled, [aria-invalid='true']):hover {
+    :is(.form-page, .command-form, .insert-form-app) :is(:is([data-slot='input'], [data-slot='textarea']),[data-slot='select-trigger'],:is([data-slot='date-field'] > [data-slot='input']), .picker, .insert-input):not(.form-lines *, :disabled, [aria-invalid='true']):hover {
       background-color: var(--form-well-hover); border-color: var(--form-edge-hover);
     }
   }
   /* In it, the house ring is its one edge, the border clear under it: a 1px border inside a 2px ring of one ink drew
      two lines with a seam between them. Wrong, the danger edge (structure.css) over a faint wash of it. */
-  :is(.form-page, .command-form, .insert-form-app) :is(:is([data-slot='input'], [data-slot='textarea']),[data-slot='select-trigger'],:is([data-slot='date-field'] > [data-slot='input']), .record-picker-trigger, .insert-input):not(.form-lines *):focus-visible,
+  :is(.form-page, .command-form, .insert-form-app) :is(:is([data-slot='input'], [data-slot='textarea']),[data-slot='select-trigger'],:is([data-slot='date-field'] > [data-slot='input']), .insert-input):not(.form-lines *):focus-visible,
   :is(.form-page, .command-form, .insert-form-app) .picker:not(.form-lines *):focus-within {
     border-color: transparent; background-color: var(--form-well-in);
   }
-  :is(.form-page, .command-form, .insert-form-app) :is(:is(:is([data-slot='input'], [data-slot='textarea']),[data-slot='select-trigger'],:is([data-slot='date-field'] > [data-slot='input']), .record-picker-trigger, .insert-input)[aria-invalid='true'], .picker:has(> [aria-invalid='true']),[data-invalid] .picker) {
+  :is(.form-page, .command-form, .insert-form-app) :is(:is(:is([data-slot='input'], [data-slot='textarea']),[data-slot='select-trigger'],:is([data-slot='date-field'] > [data-slot='input']), .insert-input)[aria-invalid='true'], .picker:has(> [aria-invalid='true']),[data-invalid] .picker) {
     background-color: color-mix(in oklab, var(--status-critical) 6%, transparent);
   }
   /* A wrong answer being corrected keeps its resting dress, the danger edge and the soft fill, and focus adds only
      the ring, in the danger tone: after a failed submit the field the cursor lands in read as a different kind of
      error from the ones under it. */
-  :is(.form-page, .command-form, .insert-form-app) :is(:is([data-slot='input'], [data-slot='textarea']),[data-slot='select-trigger'], .record-picker-trigger, .insert-input)[aria-invalid='true']:not(.form-lines *):focus-visible {
+  :is(.form-page, .command-form, .insert-form-app) :is(:is([data-slot='input'], [data-slot='textarea']),[data-slot='select-trigger'], .insert-input)[aria-invalid='true']:not(.form-lines *):focus-visible {
     border-color: var(--status-critical); outline-color: var(--status-critical);
     background-color: color-mix(in oklab, var(--status-critical) 6%, transparent);
   }
@@ -80,7 +80,7 @@
   :is(.form-page, .command-form, .insert-form-app) .command-choices:not(.form-lines *) {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
-    gap: var(--space-2);
+    gap: var(--space-3);
   }
   :is(.form-page, .command-form, .insert-form-app) .command-choices > .command-choice:not(.form-lines *) {
     box-sizing: border-box;
@@ -100,6 +100,8 @@
       outline-offset: 2px;
     }
     &:has(input:disabled) { cursor: default; }
+    /* The mark is the size of its circle: given a field's height, it made the card 54px and sat below its word. */
+    & > input { inline-size: 1rem; block-size: 1rem; min-height: 0; }
   }
   /* An accept box the browser draws (CommandFields' yes-or-no, IntakeControls' consent) wears the kit's Checkbox's
      measure: its square, the App's accent, level with its words' first line. Undressed it took a field's width and

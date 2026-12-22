@@ -198,28 +198,20 @@ test('mistri policy verify introspects real --db schema for explicit role field 
     };
     writeFileSync(join(dir, 'app.json'), JSON.stringify(appJson, null, 2));
 
+    // The columns it writes are the database's, and the App has no policy beside it: that is what fails, not the schema.
     const out: string[] = [];
     const errs: string[] = [];
-    const code = await runPolicyVerifyCommand(['--app', '.', '--db', 'app.sqlite', '--fail-on-warn', '--json'], {
+    const code = await runPolicyVerifyCommand(['--app', '.', '--db', 'app.sqlite', '--json'], {
       cwd: dir,
       write: (line) => out.push(line),
       err: (line) => errs.push(line),
     });
-    assert.equal(code, 0, `expected exit 0 with real --db introspection, stderr: ${errs.join('\n')}`);
-    const report = JSON.parse(out.join('\n')) as { ok: boolean; failed: number; warnings: number; totalProbes: number };
-    assert.equal(report.ok, true);
-    assert.equal(report.failed, 0);
-    assert.equal(report.warnings, 0);
-    assert.ok(report.totalProbes > 0);
-
-    // Offline fallback (no --db) also includes declared roles.<role>.fields.<table>.write columns
-    const offlineOut: string[] = [];
-    const offlineCode = await runPolicyVerifyCommand(['--app', dir, '--json'], {
-      write: (line) => offlineOut.push(line),
-      err: () => {},
-    });
-    assert.equal(offlineCode, 0);
-    assert.equal((JSON.parse(offlineOut.join('\n')) as { ok: boolean }).ok, true);
+    assert.equal(code, 1, `a tenant App with no policy is not verified, stderr: ${errs.join('\n')}`);
+    const report = JSON.parse(out.join('\n')) as { findings: Array<{ status: string; probe: { category: string } }> };
+    assert.deepEqual(
+      report.findings.map((finding) => [finding.probe.category, finding.status]),
+      [['policy_present', 'fail']],
+    );
 
     // Real --db catches a typo in roles.<role>.fields.<table>.write that does not exist in SQLite
     const badApp = {

@@ -40,7 +40,9 @@ export const RECIPE_MENU = {
   fields: { open: null, panel: 'sage', card: 'lumen', rail: 'lumen' },
   table: { open: null, tinted: 'brand', hairline: 'sage', card: 'lumen', quiet: 'lumen', banded: 'brand', rows: 'tiles' },
   status: { dot: null, pill: 'sage', 'pill-dot': 'lumen', quiet: 'lumen' },
-  board: { ruled: null, soft: 'sage', strip: 'lumen' },
+  /* A card led by a picture (CardsList, MediaCard): in its frame, or the picture alone with its caption under it. */
+  cards: { framed: null, open: 'brand' },
+  board: { ruled: null, soft: 'sage', strip: 'lumen', plain: 'lumen' },
   chart: { plain: null, wash: 'sage', gradient: 'lumen', line: 'lumen' },
   buttons: { accent: null, raised: 'lumen', keyed: 'workshop' },
   links: { plain: null, underline: null, name: null },
@@ -54,7 +56,7 @@ export const RECIPE_MENU = {
   lanes: { tint: null, tag: 'brand', plain: 'brand' },
   header: { plain: null, band: null, hero: null },
   /* A side-placed App's room: a pane inset on the menu's ground, or running to the window's right and bottom edges.
-     Both are structure.css's, beside the pane they dress. */
+     Both are roomOverlays.css's, beside the pane they dress. */
   pane: { inset: null, edge: null },
   /* A list's filter not yet asked for: its own part, so a theme may keep its keyed or raised buttons and still pick the
      adders' edge (Workshop keys them solid; Lumen's are quiet, as its raised buttons were). */
@@ -174,7 +176,7 @@ export function recipeAttributes(theme: ThemeDefinition): { attributes: Record<s
   const parts = partAttribute(theme.parts);
   if (parts) {
     attributes['data-parts'] = parts;
-    sheets.add('parts');
+    if (THEME_PARTS.some((part) => theme.parts?.[part] && !FIRST_PARTS.has(part))) sheets.add('parts');
   }
   for (const place of ['ground', 'nav'] as const) {
     const pattern = theme.surface?.[place];
@@ -294,6 +296,12 @@ export const THEME_PARTS = [
   'chart',
   'kicker',
 ] as const satisfies readonly ThemePart[];
+
+/**
+ * The parts whose rules are in the first stylesheet (partsFirst.css): the two the built-in looks say on every page. A
+ * look that says only these fetches no sheet of parts, which was 4.9 KB of a sign-in screen for the page's ground.
+ */
+export const FIRST_PARTS: ReadonlySet<ThemePart> = new Set<ThemePart>(['ground', 'nav.group']);
 
 /** What a part style may say, in the order its words are written. */
 export const PART_PROPERTIES = ['ground', 'ink', 'edge', 'radius', 'lift', 'face', 'weight', 'case'] as const;

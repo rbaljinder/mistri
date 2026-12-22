@@ -33,7 +33,7 @@
  *   node scripts/visual-matrix.mjs                  capture and compare
  *   node scripts/visual-matrix.mjs --baseline       capture and keep as the baseline
  *   node scripts/visual-matrix.mjs --only stories   (or apps)
- *   node scripts/visual-matrix.mjs --looks mono,sage --filter record
+ *   node scripts/visual-matrix.mjs --looks mono,parlor --filter record
  *   node scripts/visual-matrix.mjs --only apps --variants tablet,desk   (a variant's key holds one of the parts)
  *   node scripts/visual-matrix.mjs --styles --filter lintel/,tick/   (a filter is one or more substrings, by commas)
  *   node scripts/visual-matrix.mjs --smoke --only apps

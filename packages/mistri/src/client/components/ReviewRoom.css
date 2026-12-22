@@ -27,7 +27,7 @@
   .review-row {
     display: flex; align-items: flex-start; flex-wrap: wrap; gap: var(--space-3) var(--space-4);
     padding: var(--space-3h) var(--space-4);
-    border: 1px solid var(--line);
+    border: var(--panel-border-width, 1px) solid var(--line);
     border-radius: var(--radius-card, var(--radius));
     background: var(--surface);
     box-shadow: var(--shadow-control);

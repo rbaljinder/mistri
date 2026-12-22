@@ -222,7 +222,7 @@
     gap: var(--space-3h);
     margin-top: var(--space-5);
     padding: var(--space-5);
-    border: 1px solid var(--line);
+    border: var(--panel-border-width, 1px) solid var(--line);
     border-radius: var(--radius-card, var(--radius));
     background: var(--surface);
     min-width: 0;
@@ -251,10 +251,10 @@
 
   .administration-form legend {
     margin-bottom: var(--space-3);
-    font-size: var(--text-xs);
+    font-size: var(--label-size);
     font-weight: 600;
-    letter-spacing: var(--track-caps);
-    text-transform: uppercase;
+    letter-spacing: var(--label-track);
+    text-transform: var(--label-case);
     color: var(--ink-muted);
   }
 
@@ -356,7 +356,7 @@
     width: 100%;
     min-width: 0;
     overflow-x: auto;
-    border: 1px solid var(--line);
+    border: var(--panel-border-width, 1px) solid var(--line);
     border-radius: var(--radius-card, var(--radius));
     background: var(--surface);
   }

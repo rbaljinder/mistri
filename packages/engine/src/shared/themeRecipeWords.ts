@@ -81,11 +81,16 @@ export const RECIPE_WORDS = {
     'pill-dot': 'A status word on a pill tinted with its tone, with a small dot inside it.',
     quiet: 'A status word in the ink with a dot in its tone: the color is only the dot.',
   },
+  cards: {
+    framed: 'A card led by a picture is one box: the picture at its top, the words on the surface under it, a hairline round both.',
+    open: 'A card led by a picture is the picture itself, its corners rounded, with the words under it on the page and no box round them; a card with no picture keeps its box.',
+  },
   board: {
     ruled: 'A board’s lanes are outlined by a hairline; its cards lie flat on them.',
     soft: 'Each lane is a quiet tray that holds its head and its cards, each card a sheet on it under the look’s card shadow.',
     strip:
       'Each lane is headed by a strip tinted with its tone, its cards white under it; a card with a category wears its color as a stripe.',
+    plain: 'Each lane is a faint tray with no edge, headed by its mark, its name and its count; a card’s category is a dot and its word.',
   },
   chart: {
     plain: 'A chart is its lines or bars on a light grid.',
@@ -135,7 +140,7 @@ export const RECIPE_WORDS = {
   },
   lanes: {
     tint: 'A board lane’s value in its head is on its tone’s tint.',
-    tag: 'A board lane’s value is a solid tag in its tone, in white capitals.',
+    tag: 'A board lane’s value is a solid tag in its tone, in white.',
     plain: 'A board lane’s value is its name in plain ink.',
   },
   header: {

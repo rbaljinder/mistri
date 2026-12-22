@@ -47,11 +47,36 @@ import { formatSpan } from '../locale.js';
 import { recordNotFound } from './RecordGone.js';
 import { drawnLayout } from '@mistriwork/engine/shared/pageLayouts.js';
 import { useCrumbSlots } from './crumbSlot.js';
+import { useTrailPane } from './Crumbs.js';
+import { shellQuery } from '../shellHost.js';
 import { onDemand } from './onDemand.js';
 import { liveKeyText, useActiveEditorField, useHasOpenEditor, useLiveActive, useLivePresence, useRecentChange } from '../liveState.js';
 
 /* "Updated by Ana just now", once another person's change to this record has been told (liveState.ts). */
 const LiveUpdatedLine = onDemand(() => import('./LiveNotices.js'), 'LiveUpdatedLine', { quiet: true });
+
+/**
+ * Whether the head's first lines have scrolled off the top of the pane. The verbs move only while nobody holds them:
+ * a focused one, or one whose menu is open, stays where it is until it is let go.
+ */
+function useHeadPassed(watched: boolean): [(head: HTMLElement | null) => void, boolean] {
+  const [head, setHead] = useState<HTMLElement | null>(null);
+  const [passed, setPassed] = useState(false);
+  useEffect(() => {
+    if (!watched || !head || typeof IntersectionObserver === 'undefined') return;
+    const seen = new IntersectionObserver(([at]) => {
+      const held = shellQuery('.page-head-actions')?.contains(document.activeElement);
+      const over = !at.isIntersecting && at.boundingClientRect.top < (at.rootBounds?.bottom ?? 0) / 2;
+      if (!held || !over) setPassed(over);
+    });
+    seen.observe(head.querySelector('.root-bar') ?? head);
+    return () => {
+      seen.disconnect();
+      setPassed(false);
+    };
+  }, [watched, head]);
+  return [setHead, watched && passed];
+}
 
 export function PageHead({
   entry,
@@ -113,10 +138,16 @@ export function PageHead({
      and a phone keep them in the head; a phone holds them at the foot of the
      screen (page.css). */
   const { tools: crumbTools } = useCrumbSlots();
+  /* Under a sidebar shell the trail is in the pane's bar (Crumbs.tsx) and the verbs are on the title's line, level
+     with the name they act on. Scrolled past, they come back on a bar of their own at the top of the pane, with the
+     name: the next step stays in reach there too, for the rows that need it rather than for every one. */
+  const trailPane = useTrailPane();
+  const inPane = Boolean(trailPane && key && !host && !phone);
+  const [headRef, passed] = useHeadPassed(inPane);
   const actionsInBar = Boolean(crumbTools && !host && !phone && shell().inApp());
   /* A record room of an App under the trail: the bar is drawn in the render that draws the room (crumbSlot.ts), so
      this is known before the first paint and the head never changes height after it. */
-  const trailed = Boolean(key && crumbTools && !host && shell().inApp());
+  const trailed = Boolean(key && (crumbTools || trailPane) && !host && shell().inApp());
   const said = useRecordHeader({
     page,
     base,
@@ -240,127 +271,136 @@ export function PageHead({
       </div>
     ) : null;
   return (
-    <div
-      className={`page-head${key ? ' has-record' : ''}${!host && shell().inApp() ? ' is-room' : ''}${avatarDeclared ? ' has-avatar' : ''}${trailed ? ' has-trail' : ''}`}
-      data-layout={drawnLayout(page)}
-    >
-      <div className="page-head-top">
-        {authoring && items.length ? (
-          <div className="page-title-pick">
-            <Dropdown
-              ariaLabel={say('common.page')}
-              value={page.id}
-              items={[
-                { value: page.id, label: sayPage(page), detail: sourceOf(page) },
-                ...items.map((p) => ({ value: p.id, label: sayPage(p), detail: sourceOf(p) })),
-              ]}
-              onValueChange={(id) => {
-                if (id !== page.id) go({ ...entry, pageId: id }, 'replace');
-              }}
-              valueClassName="page-title"
-            />
-          </div>
-        ) : key ? (
-          /* Over a record's name its kind is a label for someone who works
+    <>
+      {passed && toolbar && (
+        <div className="page-head-pinned">
+          <span aria-hidden="true">{label}</span>
+          {toolbar}
+        </div>
+      )}
+      <div
+        ref={headRef}
+        className={`page-head${key ? ' has-record' : ''}${!host && shell().inApp() ? ' is-room' : ''}${avatarDeclared ? ' has-avatar' : ''}${trailed ? ' has-trail' : ''}`}
+        data-layout={drawnLayout(page)}
+      >
+        <div className="page-head-top">
+          {authoring && items.length ? (
+            <div className="page-title-pick">
+              <Dropdown
+                ariaLabel={say('common.page')}
+                value={page.id}
+                items={[
+                  { value: page.id, label: sayPage(page), detail: sourceOf(page) },
+                  ...items.map((p) => ({ value: p.id, label: sayPage(p), detail: sourceOf(p) })),
+                ]}
+                onValueChange={(id) => {
+                  if (id !== page.id) go({ ...entry, pageId: id }, 'replace');
+                }}
+                valueClassName="page-title"
+              />
+            </div>
+          ) : key ? (
+            /* Over a record's name its kind is a label for someone who works
              across tables; a public reader came for the car, not "VEHICLE".
              Under an App's trail it is heard and not seen: the trail already
              says "Bookings › Ava Thompson", and a third "BOOKING" over the
              name was the same place said again (docs/design.md, the record head). */
-          shell().publicVisitor() ? null : (
-            <span className={trailed ? 'page-title visually-hidden' : 'page-title'}>{sayPage(page)}</span>
-          )
-        ) : (
-          <h1 className="page-title">{sayPage(page)}</h1>
+            shell().publicVisitor() ? null : (
+              <span className={trailed ? 'page-title visually-hidden' : 'page-title'}>{sayPage(page)}</span>
+            )
+          ) : (
+            <h1 className="page-title">{sayPage(page)}</h1>
+          )}
+          {!shell().inApp() && (
+            <button
+              type="button"
+              className={`ghost page-pin${pinned ? ' is-pinned' : ''}`}
+              aria-pressed={pinned}
+              title={pinned ? say('isPinnedToTheHome', { name: page.name }) : say('pinToTheHome', { name: page.name })}
+              aria-label={pinned ? say('isPinnedToTheHome', { name: page.name }) : say('pinToTheHome', { name: page.name })}
+              onClick={() => setPinned(togglePinned(page) as boolean)}
+            >
+              {pinned ? '★' : '☆'}
+            </button>
+          )}
+          {key && changedElsewhere && !gone && <LiveUpdatedLine table={base} recordKey={key} />}
+          {authoring && (
+            <Button
+              size="sm"
+              className="page-edit"
+              title={page.source === 'saved' ? say('addRemoveAndReorder') : say('thisPageBelongsToTheFile')}
+              onClick={onLayout}
+            >
+              {page.source === 'saved' ? say('layout') : say('copyLayout')}
+            </Button>
+          )}
+        </div>
+        {key && (
+          <div className="root-bar">
+            {recordAvatar &&
+              (photo && photo !== brokenPhoto ? (
+                <img
+                  className={`page-record-avatar avatar avatar-photo avatar-c${hueOf(label)}`}
+                  src={photo}
+                  alt=""
+                  decoding="async"
+                  onError={() => setBrokenPhoto(photo)}
+                />
+              ) : (
+                <span className={`page-record-avatar avatar avatar-c${hueOf(label)}`} aria-hidden="true">
+                  {initialsOf(label)}
+                </span>
+              ))}
+            {title ? (
+              // Named by the record, not by the Edit button inside it.
+              <div className="root-current" role="heading" aria-level={1} aria-label={label}>
+                {title()}
+              </div>
+            ) : (
+              <h1 className="root-current">
+                {/* Keep the full name available even when a long heading is clamped. */}
+                <span title={label}>{label}</span>
+              </h1>
+            )}
+            {starred && <FavoriteStar favorite={starred} name={label} />}
+            {said.status}
+            {/* "3 of 20" and the arrows, where the record was opened from a list. */}
+            <RecordTrailNav entry={entry} />
+            {!gone && !preview && presenceOn && RecordPresence && (
+              <RecordPresence
+                table={base.id}
+                recordKey={key}
+                mode={isEditingRecord ? 'editing' : 'viewing'}
+                activeField={activeEditorField ?? null}
+                surface="record"
+                connection={host?.owner.connection ?? state.activeConnection ?? null}
+              />
+            )}
+          </div>
         )}
-        {!shell().inApp() && (
-          <button
-            type="button"
-            className={`ghost page-pin${pinned ? ' is-pinned' : ''}`}
-            aria-pressed={pinned}
-            title={pinned ? say('isPinnedToTheHome', { name: page.name }) : say('pinToTheHome', { name: page.name })}
-            aria-label={pinned ? say('isPinnedToTheHome', { name: page.name }) : say('pinToTheHome', { name: page.name })}
-            onClick={() => setPinned(togglePinned(page) as boolean)}
-          >
-            {pinned ? '★' : '☆'}
-          </button>
+        {key && said.subtitle}
+        {/* The head's second column (page.css), unless the crumb bar holds the verbs. */}
+        {toolbar && actionsInBar ? createPortal(toolbar, crumbTools!, 'record-actions') : !passed && toolbar}
+        {/* A header's facts: under the name, in its column (page.css). */}
+        {key && said.facts}
+        {key && tagRule && <RecordTags rule={tagRule} recordKey={key} isCurrent={isCurrent} />}
+        {deleting.dialog}
+        {key && !gone && !preview && presenceOn && isEditingRecord && RecordSoftLockBanner && (
+          <RecordSoftLockBanner table={base.id} recordKey={key} />
         )}
-        {key && changedElsewhere && !gone && <LiveUpdatedLine table={base} recordKey={key} />}
-        {authoring && (
-          <Button
-            size="sm"
-            className="page-edit"
-            title={page.source === 'saved' ? say('addRemoveAndReorder') : say('thisPageBelongsToTheFile')}
-            onClick={onLayout}
-          >
-            {page.source === 'saved' ? say('layout') : say('copyLayout')}
-          </Button>
+        {key && (
+          <div className={`page-pending${liveDraft ? ' has-live-draft' : ''}`}>
+            <PendingBar
+              table={base}
+              recordKey={key}
+              placement={host?.pendingBar}
+              isCurrent={isCurrent}
+              onDone={(done) => onPending(host ? done : (done ?? { inPlace: true }))}
+            />
+          </div>
         )}
       </div>
-      {key && (
-        <div className="root-bar">
-          {recordAvatar &&
-            (photo && photo !== brokenPhoto ? (
-              <img
-                className={`page-record-avatar avatar avatar-photo avatar-c${hueOf(label)}`}
-                src={photo}
-                alt=""
-                decoding="async"
-                onError={() => setBrokenPhoto(photo)}
-              />
-            ) : (
-              <span className={`page-record-avatar avatar avatar-c${hueOf(label)}`} aria-hidden="true">
-                {initialsOf(label)}
-              </span>
-            ))}
-          {title ? (
-            // Named by the record, not by the Edit button inside it.
-            <div className="root-current" role="heading" aria-level={1} aria-label={label}>
-              {title()}
-            </div>
-          ) : (
-            <h1 className="root-current">
-              {/* Keep the full name available even when a long heading is clamped. */}
-              <span title={label}>{label}</span>
-            </h1>
-          )}
-          {starred && <FavoriteStar favorite={starred} name={label} />}
-          {said.status}
-          {/* "3 of 20" and the arrows, where the record was opened from a list. */}
-          <RecordTrailNav entry={entry} />
-          {!gone && !preview && presenceOn && RecordPresence && (
-            <RecordPresence
-              table={base.id}
-              recordKey={key}
-              mode={isEditingRecord ? 'editing' : 'viewing'}
-              activeField={activeEditorField ?? null}
-              surface="record"
-              connection={host?.owner.connection ?? state.activeConnection ?? null}
-            />
-          )}
-        </div>
-      )}
-      {key && said.subtitle}
-      {/* The head's second column (page.css), unless the crumb bar holds the verbs. */}
-      {toolbar && actionsInBar ? createPortal(toolbar, crumbTools!, 'record-actions') : toolbar}
-      {/* A header's facts: under the name, in its column (page.css). */}
-      {key && said.facts}
-      {key && tagRule && <RecordTags rule={tagRule} recordKey={key} isCurrent={isCurrent} />}
-      {deleting.dialog}
-      {key && !gone && !preview && presenceOn && isEditingRecord && RecordSoftLockBanner && (
-        <RecordSoftLockBanner table={base.id} recordKey={key} />
-      )}
-      {key && (
-        <div className={`page-pending${liveDraft ? ' has-live-draft' : ''}`}>
-          <PendingBar
-            table={base}
-            recordKey={key}
-            placement={host?.pendingBar}
-            isCurrent={isCurrent}
-            onDone={(done) => onPending(host ? done : (done ?? { inPlace: true }))}
-          />
-        </div>
-      )}
-    </div>
+    </>
   );
 }
 

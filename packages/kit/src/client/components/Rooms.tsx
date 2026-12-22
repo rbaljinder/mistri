@@ -178,8 +178,10 @@ function DashboardBody({ entry, dashboard }: { entry: PageEntry; dashboard: Dash
     (state as unknown as { navMode: string }).navMode = 'replace';
     syncHash();
   };
+  /* In the host an App's home dashboard stands in (AppHome.tsx), so a dashboard is one page wherever it is opened: bare
+     in the pane its head was dressed as another room's, with a rule and a step more under it and no band. */
   return (
-    <>
+    <div className="landing-host">
       <DashHead dashboard={dashboard} />
       <div>
         {Dashboard && (
@@ -203,7 +205,7 @@ function DashboardBody({ entry, dashboard }: { entry: PageEntry; dashboard: Dash
           />
         )}
       </div>
-    </>
+    </div>
   );
 }
 

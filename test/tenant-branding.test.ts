@@ -692,9 +692,11 @@ test("a tenant's font sets the interface face only, with the face's files and th
   assert.equal(inter.fonts!.data, base.fonts!.data);
   // A kit face is a sheet of its own, not its look's: a theme set in Inter brings the face and not the whole of Lumen's
   // sheet (the rules of it that are not scoped to a recipe would draw on a theme that never asked for Lumen).
-  assert.ok(recipeAttributes(inter).sheets.includes('inter'));
-  assert.ok(!recipeAttributes(inter).sheets.includes('lumen'));
-  assert.ok(!recipeAttributes(base).sheets.includes('inter'));
+  const own = new Set(recipeAttributes(base).sheets);
+  assert.deepEqual(
+    recipeAttributes(inter).sheets.filter((sheet) => !own.has(sheet)),
+    ['inter'],
+  );
   assert.ok(lookSheetsFor({}, undefined, inter).includes('inter'));
   assert.ok(lookFacesFor({}, undefined, inter).includes('inter'));
   const barlow = tenantTheme(declaration, { font: 'Barlow' });

@@ -122,9 +122,9 @@
   }
   .kit-agent-msg-h3,
   .kit-agent-msg-h4 {
-    font-size: var(--text-xs);
-    text-transform: uppercase;
-    letter-spacing: 0.03em;
+    font-size: var(--label-size);
+    text-transform: var(--label-case);
+    letter-spacing: var(--label-track);
     color: var(--ink-muted);
   }
   .kit-agent-msg-quote {

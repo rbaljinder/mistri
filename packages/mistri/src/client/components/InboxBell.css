@@ -1,5 +1,6 @@
 /* The bell's own rules, brought with it: after the base, before any look (style.css names the order).
-   A header icon like the settings gear — 32px square, the UI icon role — with
+   A header icon like the settings gear — the same square, no box until it is reached for (style.css, .icon-button),
+   since one of two neighbours boxed read as a different kind of control — with
    its unread count as a badge on the mark's corner, in the accent with the ground's
    ink on it (a word on the accent never takes a fixed white): beside the mark it made
    the bell a different width with and without news, and moved its neighbours. Kept to the
@@ -11,12 +12,11 @@
   position: relative; justify-content: center; min-width: 34px; min-height: 34px; padding: 0;
   border-radius: var(--radius);
 }
-.inbox-trigger { border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
 :is(.inbox-trigger, .settings-trigger) .mistri-icon { width: 18px; height: 18px; }
 .inbox-indicator {
   position: absolute; top: var(--space-2); inset-inline-end: var(--space-2);
   width: 8px; height: 8px; border-radius: 50%;
-  background: var(--accent); box-shadow: 0 0 0 2px var(--surface);
+  background: var(--accent); box-shadow: 0 0 0 2px var(--nav-ground, var(--surface));
 }
 .inbox-count {
   position: absolute; top: 0; inset-inline-end: 0; translate: 25% -25%; min-width: 16px; box-sizing: border-box;
@@ -28,7 +28,7 @@
   .inbox-trigger { transition: background-color var(--t-hover) var(--ease-out), border-color var(--t-hover) var(--ease-out); }
 }
 @media (hover: hover) {
-  .inbox-trigger:hover { background: var(--raised); border-color: var(--line-strong); }
+  .inbox-trigger:hover { background: var(--raised); }
 }
 @media (pointer: coarse) { .inbox-trigger, .settings-trigger { min-width: 44px; min-height: 44px; } }
 }

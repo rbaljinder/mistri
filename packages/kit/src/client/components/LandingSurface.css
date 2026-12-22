@@ -9,7 +9,7 @@
    is its floor, so a laptop and a phone draw exactly what they did. */
 .front { box-sizing: border-box; width: min(var(--front-width, clamp(68rem, 40vw + 32rem, 80rem)), 100%); margin: 0 auto; padding: calc(var(--space-8) + var(--space-6)) var(--space-7) var(--space-8); overflow-wrap: anywhere; }
 .front p { margin: 0; max-width: 65ch; line-height: 1.6; }
-.front .eyebrow { font: 600 var(--text-xs) var(--mono); letter-spacing: var(--track-caps); text-transform: uppercase; color: var(--ink-muted); }
+.front .eyebrow { font: 600 var(--label-size) var(--label-face, var(--mono)); letter-spacing: var(--label-track); text-transform: var(--label-case); color: var(--ink-muted); }
 /* The headline is the display step of the type scale (style.css), in the
    look's heading face at its heading weight. */
 .front h1 {
@@ -108,6 +108,7 @@
   min-width: 0; border: 1px solid var(--line); border-radius: var(--radius-card, var(--radius));
   background: var(--surface); box-shadow: var(--shadow-control);
 }
+:is(.front-items > li, .front-questions, .front-callToAction) { border-width: var(--panel-border-width, 1px); }
 .front-items > li { display: grid; align-content: start; gap: var(--space-2); padding: var(--space-6); }
 .front-items p { color: var(--ink-muted); }
 .front-steps .front-items { counter-reset: front-step; }
@@ -197,7 +198,7 @@ body.landing-mode .brand { min-width: 0; max-width: 100%; pointer-events: none; 
 [data-shell-layout='storefront'] .front { width: min(var(--storefront-max, 1320px), 100%); padding: var(--space-8) 0; }
 [data-shell-layout='storefront'] .front :is(h1, h2) { font-family: var(--type-title-font, var(--heading-font, var(--sans))); font-weight: 400; letter-spacing: -0.025em; }
 [data-shell-layout='storefront'] .front h2 { font-size: calc(var(--text-xl) * 1.35); }
-[data-shell-layout='storefront'] :is(.front-action, [data-slot='badge'][data-kind='hero']) { border-radius: var(--radius); font: 600 var(--text-xs)/1 var(--sans); letter-spacing: 0.08em; text-transform: uppercase; }
+[data-shell-layout='storefront'] :is(.front-action, [data-slot='badge'][data-kind='hero']) { border-radius: var(--radius); font: 600 var(--label-size)/1 var(--sans); letter-spacing: var(--label-track); text-transform: var(--label-case); }
 [data-shell-layout='storefront'] .front-action { min-height: 46px; padding: 0 var(--space-6); box-shadow: none; }
 [data-shell-layout='storefront'] [data-slot='badge'][data-kind='hero'] { border: 1px solid var(--line); background: var(--raised); color: var(--ink); }
 [data-shell-layout='storefront'] :is(.front-items > li, .front-questions, .front-callToAction, .front-search-form, .front-hero-media) { border-radius: var(--radius); box-shadow: none; }

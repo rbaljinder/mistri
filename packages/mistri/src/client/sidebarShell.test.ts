@@ -44,7 +44,7 @@ test("docked, the header heads the sidebar with the mark and New, and the search
   // The pane's bar stands over the room: where the reader is, the search, then the bar's keys, the same elements.
   expect(order(document.querySelector('.layout')!)).toEqual(['sidebar', 'pane-bar', 'content']);
   const bar = document.getElementById('pane-bar')!;
-  expect(order(bar)).toEqual(['pane-trail', 'search-button', 'topbar-actions']);
+  expect(order(bar)).toEqual(['pane-trail', 'pane-steps', 'search-button', 'topbar-actions']);
   expect(order(bar.lastElementChild!)).toEqual(['app-issues-host', 'assistant-host', 'more-host', 'account-host']);
   expect(bar.contains(account)).toBe(true);
   // Docking again moves nothing.
@@ -112,6 +112,28 @@ test("the pane's bar says where the reader is: the menu's group, then the room i
   list.querySelector('[aria-current="true"]')!.setAttribute('aria-current', 'false');
   dockBar(true);
   expect(trail.children).toHaveLength(0);
+});
+
+test("the trail's first step takes the room's place after its group, and a walk from another room is in no group", () => {
+  page();
+  const list = document.getElementById('table-list')!;
+  list.innerHTML = `
+    <li class="nav-group"><span role="heading"><button class="nav-group-fold"><span>Leasing</span></button></span></li>
+    <li data-nested><button aria-current="true"><span class="nav-label">Leases</span></button></li>`;
+  dockBar(true);
+  const bar = document.getElementById('pane-bar')!;
+  const said = () => [...bar.querySelector('.pane-trail')!.children].map((part) => part.textContent);
+  const step = (name?: string) => {
+    if (name === undefined) delete bar.dataset.step;
+    else bar.dataset.step = name;
+    document.dispatchEvent(new Event('mistri:pane-step'));
+  };
+  step('Leases');
+  expect(said()).toEqual(['Leasing', '/']);
+  step('Today');
+  expect(said()).toEqual([]);
+  step();
+  expect(said()).toEqual(['Leasing', '/', 'Leases']);
 });
 
 test('the sidebar holds the bar unless the App says the bar, or folds its sidebar away whole', () => {
