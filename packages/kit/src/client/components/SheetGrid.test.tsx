@@ -1,9 +1,18 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render as draw, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ReactElement, ReactNode } from 'react';
 import type { TableMeta } from '@mistriwork/engine/shared/schema.js';
 import type { GridBatchPlan } from '../../shared/gridBulkEdit.js';
 import { liveKeyText, resetLiveState, setRecordPresenceViewers } from '../liveState.js';
 import { SheetGrid } from './SheetGrid.js';
+
+const { api, toast } = vi.hoisted(() => ({ api: vi.fn(), toast: vi.fn() }));
+vi.mock(import('../core.js'), async (original) => ({ ...(await original()), api: api as never, toast: toast as never }));
+
+const client = new QueryClient();
+const render = (ui: ReactElement) =>
+  draw(ui, { wrapper: ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
 
 const dealsTable: TableMeta = {
   id: 'deals',
@@ -148,5 +157,99 @@ describe('SheetGrid', () => {
     expect(mountedRows).toBeGreaterThan(0);
     expect(mountedRows).toBeLessThan(60);
     expect(elapsedMs).toBeLessThan(2000);
+  });
+
+  /* Rows move under a person who is typing: a colleague adds one, the list is sorted again, a page is turned. */
+  describe('when the rows move', () => {
+    const props = {
+      table: dealsTable,
+      columns: ['id', 'title', 'stage', 'amount'],
+      editableColumns: new Set(['title', 'stage', 'amount']),
+    };
+    const newer = { id: 'd0', title: 'Brand New', stage: 'Qualified', amount: 1, _etag: '"v0"' };
+    const write = (row: number, title: string) => {
+      const cell = screen.getAllByRole('row')[row]!.querySelectorAll('[role=gridcell]')[1]!;
+      fireEvent.doubleClick(cell);
+      const input = cell.querySelector('input')!;
+      fireEvent.change(input, { target: { value: title } });
+      return input;
+    };
+    const saves = () => api.mockImplementation(async (_path, body) => ({ affected: 1, applied: body.values }));
+    const sent = () => api.mock.calls.map(([, body]) => [body.key, body.values, body.expected]);
+    afterEach(() => {
+      api.mockReset();
+    });
+
+    test('an unsaved change stays with its record, and is saved to it', async () => {
+      saves();
+      const view = render(<SheetGrid {...props} rows={sampleRows} />);
+      fireEvent.keyDown(write(1, 'Acme Renamed'), { key: 'Enter' });
+      view.rerender(<SheetGrid {...props} rows={[newer, ...sampleRows]} />);
+      expect(screen.getByText('Brand New')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Save 1 row' }));
+      await vi.waitFor(() => expect(api).toHaveBeenCalled());
+      expect(sent()).toEqual([[{ id: 'd1' }, { title: 'Acme Renamed' }, { title: 'Acme Expansion' }]]);
+    });
+
+    test('a page turned saves the change to the record it was made on, not to the one in its place', async () => {
+      saves();
+      const view = render(<SheetGrid {...props} rows={sampleRows} />);
+      fireEvent.keyDown(write(1, 'Acme Renamed'), { key: 'Enter' });
+      view.rerender(<SheetGrid {...props} rows={[newer]} />);
+      expect(screen.getByText('Brand New')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Save 1 row' }));
+      await vi.waitFor(() => expect(sent()).toEqual([[{ id: 'd1' }, { title: 'Acme Renamed' }, { title: 'Acme Expansion' }]]));
+    });
+
+    test('a cell being typed in stays with its record', () => {
+      const view = render(<SheetGrid {...props} rows={sampleRows} />);
+      write(1, 'Acme Renamed');
+      view.rerender(<SheetGrid {...props} rows={[newer, ...sampleRows]} />);
+      fireEvent.keyDown(document.querySelector('.sheet-grid-cell input')!, { key: 'Enter' });
+      expect(screen.getByText('Brand New')).toBeInTheDocument();
+      expect(screen.queryByText('Acme Expansion')).toBeNull();
+      expect(screen.getByText('Acme Renamed')).toBeInTheDocument();
+    });
+
+    test('a colleague’s newer value is not written over unseen: what was there when it was changed is what is expected', async () => {
+      api.mockRejectedValueOnce(Object.assign(new Error('It changed'), { status: 409 }));
+      saves();
+      const view = render(<SheetGrid {...props} rows={sampleRows} />);
+      fireEvent.keyDown(write(1, 'Acme Renamed'), { key: 'Enter' });
+      view.rerender(<SheetGrid {...props} rows={[{ ...sampleRows[0]!, title: 'Theirs' }, ...sampleRows.slice(1)]} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Save 1 row' }));
+      await vi.waitFor(() => expect(sent()).toEqual([[{ id: 'd1' }, { title: 'Acme Renamed' }, { title: 'Acme Expansion' }]]));
+      // Told so, a second save is on what the list holds now.
+      fireEvent.click(await screen.findByRole('button', { name: 'Save 1 row' }));
+      await vi.waitFor(() => expect(sent()[1]).toEqual([{ id: 'd1' }, { title: 'Acme Renamed' }, { title: 'Theirs' }]));
+    });
+
+    test('a change made while others are being saved is kept', async () => {
+      let answer!: (value: unknown) => void;
+      api.mockReturnValueOnce(new Promise((done) => (answer = done)));
+      render(<SheetGrid {...props} rows={sampleRows} />);
+      fireEvent.keyDown(write(1, 'Acme Renamed'), { key: 'Enter' });
+      fireEvent.click(screen.getByRole('button', { name: 'Save 1 row' }));
+      fireEvent.keyDown(write(1, 'Acme Again'), { key: 'Enter' });
+      fireEvent.keyDown(write(2, 'Stripe Renamed'), { key: 'Enter' });
+      await act(async () => answer({ affected: 1, applied: { title: 'Acme Renamed' } }));
+      saves();
+      fireEvent.click(await screen.findByRole('button', { name: 'Save 2 rows' }));
+      await vi.waitFor(() =>
+        expect(sent().slice(1)).toEqual([
+          [{ id: 'd1' }, { title: 'Acme Again' }, { title: 'Acme Renamed' }],
+          [{ id: 'd2' }, { title: 'Stripe Renamed' }, { title: 'Stripe Tier' }],
+        ]),
+      );
+    });
+
+    test('a row a rule refuses is said to be refused, and its change kept', async () => {
+      api.mockResolvedValue({ outcome: 'rejected', errors: [{ message: 'A title must say who it is for' }] });
+      render(<SheetGrid {...props} rows={sampleRows} />);
+      fireEvent.keyDown(write(1, 'Acme Renamed'), { key: 'Enter' });
+      fireEvent.click(screen.getByRole('button', { name: 'Save 1 row' }));
+      await vi.waitFor(() => expect(toast).toHaveBeenLastCalledWith('Could not save changes: A title must say who it is for'));
+      expect(await screen.findByRole('button', { name: 'Save 1 row' })).toBeInTheDocument();
+    });
   });
 });

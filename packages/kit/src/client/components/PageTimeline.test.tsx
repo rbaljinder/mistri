@@ -4,12 +4,13 @@
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { bridgeShell } from '../../../../../test/shellBridge.js';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createContext, createElement, type ReactNode } from 'react';
 
 const runs: Array<{ ref: string; key: unknown; input: unknown }> = [];
+let sending: Promise<void> | undefined;
 let granted = new Set(['reply', 'note']);
 /* What the stream answers; a test may give its own rows. */
 let streamRows: Array<Record<string, unknown>> = [];
@@ -74,6 +75,7 @@ vi.mock('../../../../mistri/src/client/components/sdk/commands.js', () => ({
     granted: granted.has(ref),
     run: async (key: unknown, input: unknown) => {
       runs.push({ ref, key, input });
+      await sending;
       return { status: 'applied' };
     },
   }),
@@ -145,6 +147,7 @@ beforeEach(() => {
   otherRows = [];
   sideRows = [];
   runs.length = 0;
+  sending = undefined;
   granted = new Set(['reply', 'note']);
 });
 afterEach(() => {
@@ -325,6 +328,26 @@ describe('a conversation timeline', () => {
     await user.type(screen.getByPlaceholderText(/internal note/i), 'Ask billing');
     await user.keyboard('{Control>}{Enter}{/Control}');
     await waitFor(() => expect(runs.at(-1)).toEqual({ ref: 'note', key: { id: 7 }, input: { body: 'Ask billing' } }));
+  });
+
+  test('words put in the box while a message is being sent are kept, and the caret is in it again after', async () => {
+    draw();
+    await screen.findByText('Oldest');
+    let sent!: () => void;
+    sending = new Promise((done) => (sent = done));
+    const box = screen.getByRole('textbox', { name: 'Reply' });
+    fireEvent.change(box, { target: { value: 'On it' } });
+    fireEvent.submit(box.closest('form')!);
+    act(() => void fillComposer('Thanks for waiting'));
+    await act(async () => sent());
+    expect(box).toHaveValue('Thanks for waiting');
+    // Every focus asked for while the box is disabled is one a browser ignores.
+    expect(box).toBeEnabled();
+    await waitFor(() => expect(box).toHaveFocus());
+    box.blur();
+    fireEvent.submit(box.closest('form')!);
+    await waitFor(() => expect(box).toHaveValue(''));
+    await waitFor(() => expect(box).toHaveFocus());
   });
 
   test('the words, and Send at their foot, share one box with no edge of their own', async () => {

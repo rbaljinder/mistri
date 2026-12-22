@@ -6,7 +6,7 @@
  * from `/api/assistant/memories`, letting the person filter, add, edit, or
  * delete memories at any time while respecting `sharedRoles` on workspace notes.
  */
-import { useCallback, useEffect, useMemo, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Button } from '@mistriwork/ui/Button.js';
 import { Select } from '@mistriwork/ui/Select.js';
 import { assistantApi } from './assistantRequest.js';
@@ -53,21 +53,23 @@ export function AssistantMemoryDrawer({ app, onClose }: { app: string; onClose: 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState('');
 
+  /* Each save reads the list again: only the last reading is drawn. */
+  const loads = useRef(0);
   const load = useCallback(async () => {
+    const mine = ++loads.current;
     setLoading(true);
     setError(null);
     try {
       const res = (await assistantApi(`/api/assistant/memories?app=${encodeURIComponent(app)}`)) as MemoriesPayload;
+      if (mine !== loads.current) return;
       setData(res);
-      if (res.scopes.length && !res.scopes.includes(draftScope)) {
-        setDraftScope(res.scopes[0]!);
-      }
+      setDraftScope((now) => (res.scopes.length && !res.scopes.includes(now) ? res.scopes[0]! : now));
     } catch (err) {
-      setError(say('memoryLoadError', { message: err instanceof Error ? err.message : String(err) }));
+      if (mine === loads.current) setError(say('memoryLoadError', { message: err instanceof Error ? err.message : String(err) }));
     } finally {
-      setLoading(false);
+      if (mine === loads.current) setLoading(false);
     }
-  }, [app, draftScope]);
+  }, [app]);
 
   useEffect(() => {
     void load();
@@ -85,7 +87,8 @@ export function AssistantMemoryDrawer({ app, onClose }: { app: string; onClose: 
     setError(null);
     try {
       await assistantApi('/api/assistant/memories', { app, content, scope });
-      setDraft('');
+      // Neither box is locked while a save is out: only the words that were saved are cleared.
+      setDraft((now) => (now.trim() === content ? '' : now));
       await load();
     } catch (err) {
       setError(say('memorySaveError', { message: err instanceof Error ? err.message : String(err) }));
@@ -106,6 +109,8 @@ export function AssistantMemoryDrawer({ app, onClose }: { app: string; onClose: 
     }
   };
 
+  const editing = useRef({ id: editingId, text: editingText });
+  editing.current = { id: editingId, text: editingText };
   const handleEditSave = async (row: StoredMemoryRow) => {
     const content = editingText.trim();
     if (!content || saving) return;
@@ -113,8 +118,10 @@ export function AssistantMemoryDrawer({ app, onClose }: { app: string; onClose: 
     setError(null);
     try {
       await assistantApi('/api/assistant/memories', { app, id: row.id, scope: row.scope, content });
-      setEditingId(null);
-      setEditingText('');
+      if (editing.current.id === row.id && editing.current.text.trim() === content) {
+        setEditingId(null);
+        setEditingText('');
+      }
       await load();
     } catch (err) {
       setError(say('memorySaveError', { message: err instanceof Error ? err.message : String(err) }));

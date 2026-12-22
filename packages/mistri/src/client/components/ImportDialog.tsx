@@ -14,7 +14,7 @@
  * to fix and import again, each cell written so no spreadsheet reads it as
  * a formula.
  */
-import { useState, type DragEvent } from 'react';
+import { useRef, useState, type DragEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api, columnLabel, state } from '@mistriwork/kit/client/core.js';
 import { activeApp } from '../appState.js';
@@ -143,15 +143,21 @@ export function ImportDialog({
   const [dragging, setDragging] = useState(false);
   const title = say('import', { many: noun.many });
 
+  /* Another file may be chosen while one is read, and the first can be the longer to read: only the last chosen is
+     mapped, so what is imported is what was checked. */
+  const picks = useRef(0);
   const choose = async (chosen: File | undefined) => {
     setProblem('');
     if (!chosen) return;
+    const mine = ++picks.current;
+    const passed = () => mine !== picks.current;
     // Measured before it is read: a file past the limit is never held.
     if (chosen.size > IMPORT_LIMITS.bytes) {
       setProblem(say('isLargerThanMb', { name: chosen.name, bytes: IMPORT_LIMITS.bytes / 1024 / 1024 }));
       return;
     }
     const xlsx = await isXlsxFile(chosen);
+    if (passed()) return;
     if (xlsx) {
       try {
         const [{ parseXlsxWorkbook, XlsxImportError }, bytes] = await Promise.all([
@@ -165,6 +171,7 @@ export function ImportDialog({
             maxColumns: IMPORT_LIMITS.columns,
             maxCellChars: IMPORT_LIMITS.field,
           });
+          if (passed()) return;
           const initialIdx = Math.max(
             0,
             workbook.sheets.findIndex((sheet) => sheet.headers.length > 0 && sheet.rows.length > 0),
@@ -191,15 +198,18 @@ export function ImportDialog({
           setMapping(suggestMapping(header, fields));
           setStep('columns');
         } catch (error) {
+          if (passed()) return;
           setProblem(error instanceof XlsxImportError ? error.message : say('couldNotReadWorkbook', { name: chosen.name }));
         }
       } catch {
+        if (passed()) return;
         setProblem(say('couldNotReadWorkbook', { name: chosen.name }));
       }
       return;
     }
     try {
       const text = await chosen.text();
+      if (passed()) return;
       const parsed = parseCsv(text, { maxRows: IMPORT_LIMITS.rows, maxColumns: IMPORT_LIMITS.columns, maxField: IMPORT_LIMITS.field });
       if (!parsed.rows.length) {
         setProblem(say('hasAHeaderAndNoRows', { name: chosen.name }));
@@ -212,6 +222,7 @@ export function ImportDialog({
       setMapping(suggestMapping(parsed.header, fields));
       setStep('columns');
     } catch (error) {
+      if (passed()) return;
       setProblem(
         error instanceof CsvError
           ? say('lineProblem', { line: error.line, message: error.message })

@@ -8,7 +8,7 @@
  * Reuses `IntegrationsForm.css` and `@mistriwork/ui` primitives so zero new CSS
  * bytes are added to the client bundle.
  */
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { formatDateTime } from '@mistriwork/kit/client/locale.js';
 import { captureSessionIdentity, captureTenantLease } from '@mistriwork/kit/client/sessionIdentity.js';
 import { fetchServer } from '@mistriwork/kit/client/transport.js';
@@ -210,13 +210,17 @@ export function TenantSso({
     }
   }, []);
 
+  /* The saved provider fills the form once. Shown again after being hidden the page reads the rest anew, and what is
+     being typed stays. */
+  const filled = useRef<string | null>(null);
   const load = useCallback(
     async (isRetry = false) => {
       if (isRetry) setRetrying(true);
       try {
         const next = await ssoRequest<SsoSnapshot>(ssoRoot, 'GET');
         setSnapshot(next);
-        hydrateForm(next.provider);
+        if (filled.current !== ssoRoot) hydrateForm(next.provider);
+        filled.current = ssoRoot;
         setLoadError('');
         setForbidden(false);
       } catch (error) {

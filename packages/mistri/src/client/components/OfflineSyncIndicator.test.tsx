@@ -6,7 +6,14 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { establishSessionIdentity } from '@mistriwork/kit/client/sessionIdentity.js';
 import { createMemoryOfflineStorage, createOfflineMutationQueue, type OfflineMutationResponse } from '../../shared/pwaOffline.js';
-import { refreshOfflineSyncState, resetPwaOfflineBridge, startPwaOfflineBridge, type BrowserOfflineQueue } from '../pwaOfflineBridge.js';
+import {
+  flushOfflineQueue,
+  offlineSyncSnapshot,
+  refreshOfflineSyncState,
+  resetPwaOfflineBridge,
+  startPwaOfflineBridge,
+  type BrowserOfflineQueue,
+} from '../pwaOfflineBridge.js';
 import { OfflineSyncIndicator } from './OfflineSyncIndicator.js';
 
 type HostGlobals = typeof globalThis & {
@@ -154,4 +161,51 @@ test('stays hidden while online and synced, shows offline/pending pill, and reso
   await waitFor(() => {
     expect(screen.getByText('All changes are synced.')).toBeInTheDocument();
   });
+});
+
+test("someone who signs in while the last person's writes are still being cleared can queue their own", async () => {
+  const queue = makeQueue(async () => ({ status: 200 }) as OfflineMutationResponse);
+  const purge = queue.purge.bind(queue);
+  let cleared!: () => void;
+  const clearing = new Promise<void>((done) => (cleared = done));
+  queue.purge = async (scope) => {
+    // The queue takes its turns: a purge waits for the send already out.
+    const whose = scope ?? queue.getScope!() ?? undefined;
+    await clearing;
+    await purge(whose);
+  };
+  (globalThis as HostGlobals).__mistriOfflineQueue = queue;
+  stopBridge = startPwaOfflineBridge();
+  await refreshOfflineSyncState();
+  establishSessionIdentity({ signedIn: false, accountId: null, appId: 'desk' });
+  establishSessionIdentity({ signedIn: true, accountId: 'acct-next', appId: 'desk' });
+  cleared();
+  await waitFor(() => expect(offlineSyncSnapshot().scope).toBe('account:acct-next'));
+  await new Promise((done) => setTimeout(done, 0));
+  expect(queue.getScope!()).toBe('account:acct-next');
+  await queue.enqueue({ url: '/api/update', body: {} });
+  await waitFor(() => expect(offlineSyncSnapshot().pending).toHaveLength(1));
+});
+
+test("writes asked to be sent while another person's are still going are sent after them", async () => {
+  const sent: string[] = [];
+  let release!: () => void;
+  const held = new Promise<void>((done) => (release = done));
+  const queue = makeQueue(async () => {
+    sent.push(queue.getScope!()!);
+    if (sent.length === 1) await held;
+    return { status: 200 } as OfflineMutationResponse;
+  });
+  (globalThis as HostGlobals).__mistriOfflineQueue = queue;
+  stopBridge = startPwaOfflineBridge();
+  await queue.enqueue({ url: '/api/update', body: {} });
+  const first = flushOfflineQueue();
+  await waitFor(() => expect(sent).toHaveLength(1));
+  establishSessionIdentity({ signedIn: true, accountId: 'acct-next', appId: 'desk' });
+  await waitFor(() => expect(queue.getScope!()).toBe('account:acct-next'));
+  await queue.enqueue({ url: '/api/update', body: {} });
+  const second = flushOfflineQueue();
+  release();
+  await Promise.all([first, second]);
+  expect(sent).toEqual(['account:acct-ui', 'account:acct-next']);
 });

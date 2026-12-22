@@ -1,5 +1,6 @@
+import { Activity } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { AccountAdministration } from './AccountAdministration.js';
 import { AccountControl } from './AccountControl.js';
@@ -232,4 +233,38 @@ test('an empty history says so, a long one pages, and a refusal is said', async 
   fetcher.mockResolvedValueOnce(json({ error: 'Only an administrator manages accounts.', outcome: 'not_applied' }, 403));
   await user.click(within(pager).getByRole('button', { name: 'Newer' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Only an administrator manages accounts.');
+});
+
+test('a search answered late does not replace the one asked after it', async () => {
+  render(<AccountAdministration onClose={() => {}} />);
+  await screen.findByText('Pat Lee');
+  let first!: (response: Response) => void;
+  fetcher.mockImplementationOnce(() => new Promise((done) => (first = done)));
+  const box = screen.getByRole('searchbox');
+  fireEvent.change(box, { target: { value: 'ada' } });
+  fireEvent.submit(box.closest('form')!);
+  fetcher.mockResolvedValueOnce(json(page([pat])));
+  fireEvent.change(box, { target: { value: 'pat' } });
+  fireEvent.submit(box.closest('form')!);
+  await vi.waitFor(() => expect(screen.queryByText('ada@example.test')).toBeNull());
+  await act(async () => first(json(page([ada]))));
+  expect(screen.getByText('Pat Lee')).toBeInTheDocument();
+  expect(screen.queryByText('ada@example.test')).toBeNull();
+});
+
+test('a change answered while the dialog is hidden leaves the account open, and its keys free', async () => {
+  const hideable = (mode: 'visible' | 'hidden') => (
+    <Activity mode={mode}>
+      <AccountAdministration onClose={() => {}} />
+    </Activity>
+  );
+  const { rerender } = render(hideable('visible'));
+  fireEvent.click(await screen.findByRole('button', { name: /^Pat Lee/ }));
+  let answer!: (response: Response) => void;
+  fetcher.mockImplementationOnce(() => new Promise((done) => (answer = done)));
+  fireEvent.click(await screen.findByRole('button', { name: 'Deactivate account' }));
+  await act(async () => rerender(hideable('hidden')));
+  await act(async () => answer(json({ account: { ...pat, active: false }, outcome: 'applied' })));
+  await act(async () => rerender(hideable('visible')));
+  expect(await screen.findByRole('button', { name: 'Reactivate account' })).toBeEnabled();
 });

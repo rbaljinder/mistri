@@ -5,8 +5,9 @@
  * table/row counts, signed badge, one-line CLI verification command + copy),
  * and 403 / load / refusal error states.
  */
+import { Activity } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 
 const { fetchServer } = vi.hoisted(() => ({ fetchServer: vi.fn() }));
@@ -198,4 +199,31 @@ test('shows retryable error state when initial load fails', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('Export service temporarily unavailable.');
   await user.click(screen.getByRole('button', { name: 'Retry' }));
   expect(await screen.findByText('No exportable tables')).toBeInTheDocument();
+});
+
+test('the tables left out stay left out when the page is hidden and shown again', async () => {
+  fetchServer.mockImplementation(async () =>
+    jsonResponse({
+      app: 'crm',
+      tenantId: 'north',
+      tables: [
+        { name: 'contacts', tenantColumn: 'tenant_id', rowCount: 12 },
+        { name: 'invoices', tenantColumn: 'tenant_id', rowCount: 5 },
+      ],
+      totalRows: 17,
+      signed: false,
+    }),
+  );
+  const page = (mode: 'visible' | 'hidden') => (
+    <Activity mode={mode}>
+      <TenantDataExport />
+    </Activity>
+  );
+  const { rerender } = render(page('visible'));
+  const box = await screen.findByRole('checkbox', { name: /invoices/ });
+  await userEvent.click(box);
+  expect(box).not.toBeChecked();
+  await act(async () => rerender(page('hidden')));
+  await act(async () => rerender(page('visible')));
+  expect(screen.getByRole('checkbox', { name: /invoices/ })).not.toBeChecked();
 });

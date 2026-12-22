@@ -6,7 +6,7 @@
  * load error retry, and custom basePath (`/api/assistant/knowledge`).
  */
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 
 const { fetchServer } = vi.hoisted(() => ({ fetchServer: vi.fn() }));
@@ -240,4 +240,20 @@ test('shows admin-only refusal on 403, server 422 errors, retry on load failure,
   await user.type(screen.getByLabelText('Markdown or plain text content'), 'placeholder');
   await user.click(screen.getByRole('button', { name: 'Add document' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('No readable text could be extracted from this PDF.');
+});
+
+test('the file chosen last is the one staged, however long an earlier one takes to read', async () => {
+  fetchServer.mockResolvedValue(jsonResponse({ appId: 'helpdesk', tenantId: 'north', documents: [], quota: makeQuota([]) }));
+  const { container } = render(<TenantKnowledge />);
+  await screen.findByText(/0 of 100 documents/);
+  const input = container.querySelector('input[type="file"]')!;
+  const slow = new File(['# Slow'], 'slow.md', { type: 'text/markdown' });
+  let read!: (bytes: ArrayBuffer) => void;
+  slow.arrayBuffer = () => new Promise((done) => (read = done));
+  fireEvent.change(input, { target: { files: [slow] } });
+  fireEvent.change(input, { target: { files: [new File(['# Quick'], 'quick.md', { type: 'text/markdown' })] } });
+  expect(await screen.findByText(/quick\.md/)).toBeInTheDocument();
+  await act(async () => read(new TextEncoder().encode('# Slow').buffer as ArrayBuffer));
+  expect(screen.getByText(/quick\.md/)).toBeInTheDocument();
+  expect(screen.queryByText(/slow\.md/)).toBeNull();
 });

@@ -10,7 +10,7 @@
  * that already matched `#rrggbb`; a logo is drawn from its own object URL
  * while unsaved, and from the App's logo address once saved.
  */
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ChangeEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ChangeEvent, type Dispatch, type SetStateAction } from 'react';
 import type { ThemeDefinition, ThemeDensity } from '@mistriwork/engine/schema/theme.js';
 import {
   accentFor,
@@ -72,16 +72,36 @@ function slugFor(label: string): string {
   return slug || 'workspace';
 }
 
+/** An upload not yet saved: its bytes for the save, its object URL for the preview, the file that URL is made of. */
+type Upload = { base64: string; url: string; file: File };
+
+/** Lets a preview's object URL go with the preview. A page only hidden comes back with its state, so the URL let go as
+    it was hidden is made again as it is shown. */
+function usePreviewUrl(upload: Upload | null | undefined, set: Dispatch<SetStateAction<Upload | null | undefined>>): void {
+  const gone = useRef<string | null>(null);
+  useEffect(() => {
+    if (!upload) return;
+    if (gone.current === upload.url) {
+      set({ ...upload, url: URL.createObjectURL(upload.file) });
+      return;
+    }
+    return () => {
+      gone.current = upload.url;
+      URL.revokeObjectURL(upload.url);
+    };
+  }, [upload, set]);
+}
+
 export function BrandingForm() {
   const [reply, setReply] = useState<BrandingReply | null>(null);
   const [failed, setFailed] = useState('');
   const [draft, setDraft] = useState<Draft>({});
-  /* An upload not yet saved: its bytes for the save, its object URL for the preview; null removes the saved logo. */
-  const [upload, setUpload] = useState<{ base64: string; url: string } | null | undefined>(undefined);
+  /* An upload not yet saved; null removes the saved logo. */
+  const [upload, setUpload] = useState<Upload | null | undefined>(undefined);
   /* The same for the dark logo, which belongs to a logo: removing the logo takes it too. */
-  const [darkUpload, setDarkUpload] = useState<{ base64: string; url: string } | null | undefined>(undefined);
+  const [darkUpload, setDarkUpload] = useState<Upload | null | undefined>(undefined);
   /* The tab icon, the same way; unlike the dark logo it stands without a logo. */
-  const [iconUpload, setIconUpload] = useState<{ base64: string; url: string } | null | undefined>(undefined);
+  const [iconUpload, setIconUpload] = useState<Upload | null | undefined>(undefined);
   const [phase, setPhase] = useState<'idle' | 'saving'>('idle');
   const [message, setMessage] = useState('');
   const [refused, setRefused] = useState<BrandingRefusal[]>([]);
@@ -91,6 +111,8 @@ export function BrandingForm() {
   const iconFile = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    // Shown again after being hidden, the form keeps its draft: the saved branding fills it once.
+    if (reply) return;
     let alive = true;
     void (async () => {
       try {
@@ -109,9 +131,11 @@ export function BrandingForm() {
       alive = false;
     };
   }, []);
-  useEffect(() => () => (upload ? URL.revokeObjectURL(upload.url) : undefined), [upload]);
-  useEffect(() => () => (darkUpload ? URL.revokeObjectURL(darkUpload.url) : undefined), [darkUpload]);
-  useEffect(() => () => (iconUpload ? URL.revokeObjectURL(iconUpload.url) : undefined), [iconUpload]);
+  usePreviewUrl(upload, setUpload);
+  usePreviewUrl(darkUpload, setDarkUpload);
+  usePreviewUrl(iconUpload, setIconUpload);
+  /* Another picture may be chosen while one is read: the last choice for each is the one kept. */
+  const picks = useRef(new Map<unknown, number>());
 
   const declaration = useMemo(() => (reply ? { themes: reply.themes, allow: reply.allow, editors: [] } : undefined), [reply]);
   /* What the save would judge: the draft without the color a reader is still typing. */
@@ -184,10 +208,19 @@ export function BrandingForm() {
     const chosenFile = event.target.files?.[0];
     event.target.value = '';
     if (!chosenFile) return;
-    const bytes = new Uint8Array(await chosenFile.arrayBuffer());
+    const mine = (picks.current.get(into) ?? 0) + 1;
+    picks.current.set(into, mine);
+    let bytes: Uint8Array;
+    try {
+      bytes = new Uint8Array(await chosenFile.arrayBuffer());
+    } catch (error) {
+      if (mine === picks.current.get(into)) setMessage(error instanceof Error ? error.message : say('couldNotLoad'));
+      return;
+    }
+    if (mine !== picks.current.get(into)) return;
     let binary = '';
     for (let index = 0; index < bytes.length; index += 0x8000) binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
-    into({ base64: btoa(binary), url: URL.createObjectURL(chosenFile) });
+    into({ base64: btoa(binary), url: URL.createObjectURL(chosenFile), file: chosenFile });
     setMessage('');
     setRefused([]);
   };

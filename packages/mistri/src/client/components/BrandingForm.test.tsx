@@ -1,5 +1,6 @@
+import { Activity } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { THEME_PRESETS, themePreset } from '../../../../engine/src/shared/themePresets.js';
 
@@ -147,4 +148,58 @@ test('the live mini-preview toggles between Desktop and Sign-in modes and reflec
   await user.click(secondBtn);
   expect(secondBtn).toHaveAttribute('aria-pressed', 'true');
   expect(within(preview).getByText(new RegExp(`Theme: ${secondTheme!.label}`))).toBeInTheDocument();
+});
+
+test('a draft and its unsaved logo are kept when the page is hidden and shown again', async () => {
+  const live = new Set<string>();
+  let made = 0;
+  vi.spyOn(URL, 'createObjectURL').mockImplementation(() => {
+    const url = `blob:logo-${++made}`;
+    live.add(url);
+    return url;
+  });
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation((url) => void live.delete(url));
+  try {
+    api.mockImplementation(async () => state(true, { name: 'North Co' }));
+    const page = (mode: 'visible' | 'hidden') => (
+      <Activity mode={mode}>
+        <BrandingForm />
+      </Activity>
+    );
+    const { container, rerender, unmount } = render(page('visible'));
+    fireEvent.change(await screen.findByRole('textbox', { name: /Name/ }), { target: { value: 'North & Co' } });
+    fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [new File(['logo'], 'a.png')] } });
+    const drawn = () => container.querySelector<HTMLImageElement>('.branding-form-logo-box img')?.getAttribute('src') ?? '';
+    await vi.waitFor(() => expect(live.has(drawn())).toBe(true));
+    await act(async () => rerender(page('hidden')));
+    await act(async () => rerender(page('visible')));
+    expect(screen.getByRole('textbox', { name: /Name/ })).toHaveValue('North & Co');
+    expect(live.has(drawn())).toBe(true);
+    unmount();
+    expect(live.size).toBe(0);
+  } finally {
+    vi.restoreAllMocks();
+  }
+});
+
+test('the logo chosen last is the one kept, however long an earlier one takes to read', async () => {
+  vi.spyOn(URL, 'createObjectURL').mockImplementation((file) => `blob:${(file as File).name}`);
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+  try {
+    api.mockResolvedValueOnce(state(true));
+    const { container } = render(<BrandingForm />);
+    await screen.findByRole('textbox', { name: /Name/ });
+    const input = container.querySelector('input[type="file"]')!;
+    const slow = new File(['slow'], 'slow.png');
+    let read!: (bytes: ArrayBuffer) => void;
+    slow.arrayBuffer = () => new Promise((done) => (read = done));
+    fireEvent.change(input, { target: { files: [slow] } });
+    fireEvent.change(input, { target: { files: [new File(['quick'], 'quick.png')] } });
+    const drawn = () => container.querySelector('.branding-form-logo-box img')?.getAttribute('src');
+    await vi.waitFor(() => expect(drawn()).toBe('blob:quick.png'));
+    await act(async () => read(new TextEncoder().encode('slow').buffer as ArrayBuffer));
+    expect(drawn()).toBe('blob:quick.png');
+  } finally {
+    vi.restoreAllMocks();
+  }
 });

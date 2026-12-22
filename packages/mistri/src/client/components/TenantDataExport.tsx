@@ -9,7 +9,7 @@
  * Reuses `IntegrationsForm.css` and `@mistriwork/ui` primitives so zero new CSS
  * bytes are added to the client bundle, and triggers downloads via `shellHost.ts`.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { formatNumber } from '@mistriwork/kit/client/locale.js';
 import { captureSessionIdentity, captureTenantLease } from '@mistriwork/kit/client/sessionIdentity.js';
 import { portalRoot } from '@mistriwork/kit/client/shellHost.js';
@@ -86,6 +86,8 @@ export function TenantDataExport({ basePath = '/api/tenant/export' }: { basePath
   const [receipt, setReceipt] = useState<ExportReceipt | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
+  /* Shown again after being hidden, the page keeps what the person has ticked: it is read once, not on every showing. */
+  const loaded = useRef<string | null>(null);
   const load = useCallback(
     async (isRetry = false) => {
       if (isRetry) setRetrying(true);
@@ -114,7 +116,8 @@ export function TenantDataExport({ basePath = '/api/tenant/export' }: { basePath
         const next = parsed as unknown as ExportInventory;
         const tables = Array.isArray(next.tables) ? next.tables : [];
         setInventory({ ...next, tables });
-        setSelected(new Set(tables.map((table) => table.name)));
+        if (loaded.current !== root) setSelected(new Set(tables.map((table) => table.name)));
+        loaded.current = root;
         setForbidden(false);
         setLoadError('');
       } catch (err) {

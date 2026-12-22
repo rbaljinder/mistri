@@ -80,7 +80,14 @@ export function useSavedViews(list: string): { views: SavedView[]; store: ViewSt
  * list: a fresh read, the change, the whole list back. The cache is trusted
  * only after the server agreed; a failure is thrown, to be said out loud.
  */
-export async function writeSavedViews(client: QueryClient, list: string, change: (views: SavedView[]) => SavedView[]): Promise<void> {
+export function writeSavedViews(client: QueryClient, list: string, change: (views: SavedView[]) => SavedView[]): Promise<void> {
+  const mine = writing.then(() => writeOne(client, list, change));
+  writing = mine.catch(() => undefined);
+  return mine;
+}
+/* One at a time: a second change that read the list before the first was saved put back what the first took away. */
+let writing: Promise<void> = Promise.resolve();
+async function writeOne(client: QueryClient, list: string, change: (views: SavedView[]) => SavedView[]): Promise<void> {
   let saved: Saved;
   try {
     saved = await fetchSavedViews();

@@ -3,9 +3,10 @@
  * question, records on their days, a record opened like a board card, and a
  * phone's agenda.
  */
+import { Activity } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { bridgeShell } from '../../../../../test/shellBridge.js';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { primaryKey, type TableMeta } from '../../../../engine/src/shared/schema.js';
@@ -236,6 +237,30 @@ test('Alt and an arrow key move a record a day or a week, through the ordinary u
   await vi.waitFor(() =>
     expect(mocks.apply).toHaveBeenLastCalledWith(expect.anything(), { due_on: `${month()}-11` }, expect.anything(), expect.anything()),
   );
+});
+
+test('a move saved while the calendar is hidden is not drawn as put back', async () => {
+  let answer!: (value: unknown) => void;
+  mocks.apply.mockImplementation(async () => new Promise((done) => (answer = done)));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const page = (mode: 'visible' | 'hidden') => (
+    <Activity mode={mode}>
+      <QueryClientProvider client={client}>
+        <CalendarList table={table} spec={spec} entry={{ kind: 'table', table: 'task', query: '' }} interactive label="Task calendar" />
+      </QueryClientProvider>
+    </Activity>
+  );
+  const view = render(page('visible'));
+  const user = userEvent.setup();
+  (await screen.findByRole('button', { name: /Quarterly review/ })).focus();
+  // Not read again here: what is drawn is what the calendar says of the move.
+  mocks.api.mockImplementation(() => new Promise(() => {}));
+  await user.keyboard('{Alt>}{ArrowRight}{/Alt}');
+  await vi.waitFor(() => expect(mocks.apply).toHaveBeenCalled());
+  view.rerender(page('hidden'));
+  await act(async () => answer({ outcomes: [{ kind: 'applied', message: '' }] }));
+  view.rerender(page('visible'));
+  expect(screen.getByRole('button', { name: /Quarterly review/ }).closest('td')).toHaveAttribute('data-date', `${month()}-19`);
 });
 
 test('a record dropped on another day is due that day', async () => {

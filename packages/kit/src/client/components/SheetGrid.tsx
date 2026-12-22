@@ -17,6 +17,7 @@ import {
   type KeyboardEvent,
   type PointerEvent,
 } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { Button } from '@mistriwork/ui/Button.js';
 import { Icon } from '@mistriwork/ui/Icon.js';
@@ -36,8 +37,10 @@ import {
   type GridRowRecord,
   type GridSelectionRange,
 } from '../../shared/gridBulkEdit.js';
-import { api, columnLabel, keyOf, render, toast } from '../core.js';
+import { api, columnLabel, keyOf, state, toast } from '../core.js';
+import { ownedBy } from '../requestIdentity.js';
 import { recordKey as wireKey } from '../resourceRequests.js';
+import { updateAttempts } from '../updateAttempts.js';
 import { formatNumber } from '../locale.js';
 import { liveKeyText, useRecordPresenceViewers, type LivePresenceViewer } from '../liveState.js';
 import { addHostListener, removeHostListener, shellRoot } from '../shellHost.js';
@@ -201,6 +204,39 @@ interface SheetRowProps {
   readonly onCellPointerEnter: (row: number, col: number) => void;
   readonly onCellDoubleClick: (row: number, col: number) => void;
   readonly onFillHandleDown: (e: PointerEvent<HTMLSpanElement>) => void;
+}
+
+/** A record's unsaved cells. Kept by record, never by place: rows move (one is added, a page is turned) while a
+    person types, and a change kept by place was saved to whatever record had come to stand there. */
+interface PendingRow {
+  readonly row: GridRowRecord;
+  /** What each cell held when it was changed: what the save expects to find, so a colleague's newer value is not written over unseen. */
+  readonly was: Readonly<Record<string, unknown>>;
+  readonly input: Readonly<Record<string, unknown>>;
+}
+type Pending = ReadonlyMap<string, PendingRow>;
+
+const toHttpValues = (record: Readonly<Record<string, unknown>>): HttpValues => {
+  const out: HttpValues = {};
+  for (const [k, v] of Object.entries(record)) {
+    if (v === null || v === undefined) out[k] = null;
+    else if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') out[k] = v;
+    else out[k] = String(v);
+  }
+  return out;
+};
+
+/** What is left unsaved once `saved` is: a cell changed again meanwhile, now against the value that was saved. */
+function without(pending: Pending, saved: Pending): Pending {
+  const left = new Map(pending);
+  for (const [id, done] of saved) {
+    const now = left.get(id);
+    if (!now) continue;
+    const input = Object.fromEntries(Object.entries(now.input).filter(([name, value]) => !Object.is(done.input[name], value)));
+    if (Object.keys(input).length) left.set(id, { row: now.row, was: { ...now.was, ...done.input }, input });
+    else left.delete(id);
+  }
+  return left;
 }
 
 function sameBounds(
@@ -438,6 +474,7 @@ export function SheetGrid({
   onSort,
   onAddRow,
 }: SheetGridProps) {
+  const client = useQueryClient();
   const pkCols = useMemo(() => primaryKey(table), [table]);
   const keyCol = pkCols[0] ?? 'id';
 
@@ -475,18 +512,31 @@ export function SheetGrid({
       }),
     [rows, table, keyCol],
   );
+  const recordIds = useMemo<readonly string[]>(
+    () =>
+      rows.map((row, idx) => {
+        const key = keyOf(table, row) as Record<string, unknown> | null;
+        return key ? liveKeyText(key) : `#${idx}`;
+      }),
+    [rows, table],
+  );
 
   const [range, setRange] = useState<GridSelectionRange>({ anchor: { row: 0, col: 0 }, focus: { row: 0, col: 0 } });
   const [dragging, setDragging] = useState<'select' | 'fill' | null>(null);
   const [fillEnd, setFillEnd] = useState<GridCellCoord | null>(null);
-  const [editingCoord, setEditingCoord] = useState<GridCellCoord | null>(null);
+  const [editing, setEditing] = useState<{ readonly id: string; readonly col: number } | null>(null);
   const [editDraft, setEditDraft] = useState('');
-  const [pendingByRow, setPendingByRow] = useState<ReadonlyMap<number, Record<string, unknown>>>(() => new Map());
-  const [undoStack, setUndoStack] = useState<ReadonlyArray<ReadonlyMap<number, Record<string, unknown>>>>(() => []);
-  const [redoStack, setRedoStack] = useState<ReadonlyArray<ReadonlyMap<number, Record<string, unknown>>>>(() => []);
+  const [pending, setPending] = useState<Pending>(() => new Map());
+  const [undoStack, setUndoStack] = useState<readonly Pending[]>(() => []);
+  const [redoStack, setRedoStack] = useState<readonly Pending[]>(() => []);
   const [errors, setErrors] = useState<readonly GridCellValidationError[]>([]);
   const [skippedReadOnly, setSkippedReadOnly] = useState(0);
   const [saving, setSaving] = useState(false);
+
+  const editingCoord = useMemo<GridCellCoord | null>(() => {
+    const row = editing ? recordIds.indexOf(editing.id) : -1;
+    return editing && row >= 0 ? { row, col: editing.col } : null;
+  }, [editing, recordIds]);
 
   const rootRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -520,12 +570,12 @@ export function SheetGrid({
   }, [colSpecs, colVirtualizer, frozenCount]);
 
   const effectiveRows = useMemo<readonly GridRowRecord[]>(() => {
-    if (!pendingByRow.size) return gridRows;
+    if (!pending.size) return gridRows;
     return gridRows.map((row, idx) => {
-      const patch = pendingByRow.get(idx);
+      const patch = pending.get(recordIds[idx]!)?.input;
       return patch ? { ...row, values: { ...row.values, ...patch } } : row;
     });
-  }, [gridRows, pendingByRow]);
+  }, [gridRows, recordIds, pending]);
 
   const normRange = useMemo(
     () => (gridRows.length && colSpecs.length ? normalizeGridRange(range, gridRows.length, colSpecs.length) : null),
@@ -562,9 +612,9 @@ export function SheetGrid({
 
   const pendingCellCount = useMemo(() => {
     let n = 0;
-    for (const patch of pendingByRow.values()) n += Object.keys(patch).length;
+    for (const { input } of pending.values()) n += Object.keys(input).length;
     return n;
-  }, [pendingByRow]);
+  }, [pending]);
 
   const applyMatrixAt = useCallback(
     (anchor: GridCellCoord, matrix: readonly (readonly string[])[]) => {
@@ -584,49 +634,52 @@ export function SheetGrid({
       }
       setErrors([]);
       if (!plan.operations.length) return;
-      setUndoStack((hist) => [...hist.slice(-39), pendingByRow]);
+      setUndoStack((hist) => [...hist.slice(-39), pending]);
       setRedoStack([]);
-      setPendingByRow((prev) => {
+      setPending((prev) => {
         const next = new Map(prev);
         for (const op of plan.operations) {
           const rowIdx = Number(op.id.split('-')[1]);
           if (!Number.isInteger(rowIdx)) continue;
-          const existing = next.get(rowIdx) ?? {};
-          next.set(rowIdx, { ...existing, ...op.input });
+          const id = recordIds[rowIdx]!;
+          const row = gridRows[rowIdx]!;
+          const before = next.get(id);
+          const was = Object.fromEntries(Object.keys(op.input).map((name) => [name, row.values[name]]));
+          next.set(id, { row: before?.row ?? row, was: { ...was, ...before?.was }, input: { ...before?.input, ...op.input } });
         }
         return next;
       });
     },
-    [table.id, keyCol, effectiveRows, colSpecs, pendingByRow],
+    [table.id, keyCol, gridRows, recordIds, effectiveRows, colSpecs, pending],
   );
 
   const undoPending = useCallback(() => {
     if (!undoStack.length) return;
     const prevSnapshot = undoStack[undoStack.length - 1]!;
     setUndoStack((hist) => hist.slice(0, -1));
-    setRedoStack((hist) => [...hist.slice(-39), pendingByRow]);
-    setPendingByRow(prevSnapshot);
+    setRedoStack((hist) => [...hist.slice(-39), pending]);
+    setPending(prevSnapshot);
     setErrors([]);
-  }, [undoStack, pendingByRow]);
+  }, [undoStack, pending]);
 
   const redoPending = useCallback(() => {
     if (!redoStack.length) return;
     const nextSnapshot = redoStack[redoStack.length - 1]!;
     setRedoStack((hist) => hist.slice(0, -1));
-    setUndoStack((hist) => [...hist.slice(-39), pendingByRow]);
-    setPendingByRow(nextSnapshot);
+    setUndoStack((hist) => [...hist.slice(-39), pending]);
+    setPending(nextSnapshot);
     setErrors([]);
-  }, [redoStack, pendingByRow]);
+  }, [redoStack, pending]);
 
   const beginEdit = useCallback(
     (rowIdx: number, colIdx: number, initialValue?: string) => {
       const col = colSpecs[colIdx];
       const row = effectiveRows[rowIdx];
       if (!col || !row || !col.writable) return;
-      setEditingCoord({ row: rowIdx, col: colIdx });
+      setEditing({ id: recordIds[rowIdx]!, col: colIdx });
       setEditDraft(initialValue !== undefined ? initialValue : formatCellValue(row.values[col.name]));
     },
-    [colSpecs, effectiveRows],
+    [colSpecs, recordIds, effectiveRows],
   );
 
   const [fxDraft, setFxDraft] = useState<string | null>(null);
@@ -636,7 +689,7 @@ export function SheetGrid({
       if (!editingCoord) return;
       const { row, col } = editingCoord;
       applyMatrixAt({ row, col }, [[explicitValue !== undefined ? explicitValue : editDraft]]);
-      setEditingCoord(null);
+      setEditing(null);
       if (moveDir === 'down') {
         const nextRow = Math.min(gridRows.length - 1, row + 1);
         setRange({ anchor: { row: nextRow, col }, focus: { row: nextRow, col } });
@@ -670,7 +723,7 @@ export function SheetGrid({
   }, []);
 
   const onCellPointerDown = useCallback((row: number, col: number, shift: boolean) => {
-    setEditingCoord(null);
+    setEditing(null);
     setDragging('select');
     setRange((prev) => (shift ? { anchor: prev.anchor, focus: { row, col } } : { anchor: { row, col }, focus: { row, col } }));
   }, []);
@@ -845,88 +898,87 @@ export function SheetGrid({
   );
 
   const commitPending = useCallback(async () => {
-    if (!pendingByRow.size || errors.length > 0 || saving) return;
+    if (!pending.size || errors.length > 0 || saving) return;
     setSaving(true);
+    /* In the order they stand; a record on another page is saved with the rest, after them. */
+    const place = (id: string) => (recordIds.includes(id) ? recordIds.indexOf(id) : recordIds.length);
+    const asked = [...pending].sort(([a], [b]) => place(a) - place(b));
+    const saved = new Map<string, PendingRow>();
+    const connection = state.activeConnection ?? null;
     try {
-      const operations = [...pendingByRow.entries()]
-        .sort((a, b) => a[0] - b[0])
-        .map(([rowIndex, patch]) => {
-          const row = gridRows[rowIndex]!;
-          return Object.freeze({
-            id: `row-${rowIndex}-${row.id}`,
-            op: 'update' as const,
-            resource: table.id,
-            target: Object.freeze({ [keyCol]: row.id }),
-            input: Object.freeze({ ...patch }),
-            ...(row.etag ? { ifMatch: row.etag } : {}),
-          });
-        });
-      const plan: GridBatchPlan = Object.freeze({
-        ok: true,
-        operations: Object.freeze(operations),
-        errors: Object.freeze([]),
-        skippedReadOnlyCells: skippedReadOnly,
-        changedCellCount: pendingCellCount,
-      });
-
       if (onCommitBatch) {
-        await onCommitBatch(plan);
+        await onCommitBatch(
+          Object.freeze({
+            ok: true,
+            operations: Object.freeze(
+              asked.map(([id, { row, input }]) =>
+                Object.freeze({
+                  id: `row-${place(id)}-${row.id}`,
+                  op: 'update' as const,
+                  resource: table.id,
+                  target: Object.freeze({ [keyCol]: row.id }),
+                  input: Object.freeze({ ...input }),
+                  ...(row.etag ? { ifMatch: row.etag } : {}),
+                }),
+              ),
+            ),
+            errors: Object.freeze([]),
+            skippedReadOnlyCells: skippedReadOnly,
+            changedCellCount: pendingCellCount,
+          }),
+        );
+        for (const [id, each] of asked) saved.set(id, each);
       } else {
-        const committedRows: number[] = [];
-        try {
-          for (const [rowIndex, patch] of [...pendingByRow.entries()].sort((a, b) => a[0] - b[0])) {
-            const rawRow = rows[rowIndex]!;
-            const key = keyOf(table, rawRow) as Record<string, unknown> | null;
-            if (!key) continue;
-            const expected: Record<string, unknown> = {};
-            for (const colName of Object.keys(patch)) expected[colName] = rawRow[colName];
-            const toHttpValues = (record: Record<string, unknown>): HttpValues => {
-              const out: HttpValues = {};
-              for (const [k, v] of Object.entries(record)) {
-                if (v === null || v === undefined) out[k] = null;
-                else if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') out[k] = v;
-                else out[k] = String(v);
-              }
-              return out;
-            };
-            await api('/api/update', {
+        for (const [id, each] of asked) {
+          const key = keyOf(table, each.row.values) as Record<string, unknown> | null;
+          if (!key) continue;
+          const values = toHttpValues(each.input);
+          const listed = gridRows[recordIds.indexOf(id)] ?? each.row;
+          const expected = Object.fromEntries(
+            Object.keys(each.input).map((name) => [name, Object.hasOwn(each.was, name) ? each.was[name] : listed.values[name]]),
+          );
+          let conflicted = false;
+          const outcome = await updateAttempts.run({ connection, table: table.id, key }, values, () =>
+            api('/api/update', {
+              ...ownedBy(connection),
               table: table.id,
               key: wireKey(key),
-              values: toHttpValues(patch),
+              values,
               expected: toHttpValues(expected),
-            });
-            committedRows.push(rowIndex);
+            }).catch((error: { status?: number }) => {
+              conflicted = error.status === 409;
+              throw error;
+            }),
+          );
+          if (outcome.kind !== 'applied') {
+            /* Told that the record is not what it was, a person who saves again means it for what the list holds now. */
+            if (conflicted) setPending((now) => (now.has(id) ? new Map(now).set(id, { ...now.get(id)!, was: {} }) : now));
+            throw new Error(outcome.message);
           }
-        } catch (batchErr) {
-          if (committedRows.length > 0) {
-            const committedSet = new Set(committedRows);
-            setPendingByRow((prev) => {
-              const remaining = new Map<number, Record<string, unknown>>();
-              for (const [idx, patch] of prev.entries()) {
-                if (!committedSet.has(idx)) remaining.set(idx, patch);
-              }
-              return remaining;
-            });
-            render();
-          }
-          throw batchErr;
+          saved.set(id, each);
         }
-        render();
       }
-      setPendingByRow(new Map());
-      setUndoStack([]);
-      setRedoStack([]);
-      setSkippedReadOnly(0);
-      toast(say('savedRows', { count: operations.length }));
+      toast(say('savedRows', { count: saved.size }));
     } catch (error) {
       toast(say('saveFailed', { reason: error instanceof Error ? error.message : String(error) }));
     } finally {
+      /* The rows alone are read again: the room drawn afresh would put the sheet away, and what is still unsaved with
+         it. What was saved stays drawn until they have come. */
+      const read = onCommitBatch ? undefined : client.invalidateQueries({ queryKey: ['run', connection] });
+      if (saved.size) {
+        void client.invalidateQueries({ queryKey: ['count', connection] });
+        await read;
+        setPending((now) => without(now, saved));
+        setUndoStack([]);
+        setRedoStack([]);
+        setSkippedReadOnly(0);
+      }
       setSaving(false);
     }
-  }, [pendingByRow, errors.length, saving, gridRows, table, keyCol, skippedReadOnly, pendingCellCount, onCommitBatch, rows]);
+  }, [client, pending, errors.length, saving, gridRows, recordIds, table, keyCol, skippedReadOnly, pendingCellCount, onCommitBatch]);
 
   const discardPending = useCallback(() => {
-    setPendingByRow(new Map());
+    setPending(new Map());
     setUndoStack([]);
     setRedoStack([]);
     setErrors([]);
@@ -978,14 +1030,14 @@ export function SheetGrid({
                 {say('redo')}
               </Button>
             )}
-            {(pendingByRow.size > 0 || errors.length > 0) && (
+            {(pending.size > 0 || errors.length > 0) && (
               <Button variant="ghost" size="sm" onClick={discardPending} disabled={saving}>
                 {say('discard')}
               </Button>
             )}
-            {pendingByRow.size > 0 && (
+            {pending.size > 0 && (
               <Button variant="primary" size="sm" onClick={() => void commitPending()} disabled={saving || errors.length > 0}>
-                {saving ? say('saving') : say('saveChanges', { count: pendingByRow.size })}
+                {saving ? say('saving') : say('saveChanges', { count: pending.size })}
               </Button>
             )}
           </div>
@@ -1193,19 +1245,18 @@ export function SheetGrid({
             ).map((vRow) => {
               const rowIndex = vRow.index;
               const row = effectiveRows[rowIndex]!;
-              const rawKey = keyOf(table, rows[rowIndex]!) as Record<string, unknown> | null;
-              const recKeyText = rawKey ? liveKeyText(rawKey) : row.id;
+              const recordId = recordIds[rowIndex]!;
               const rowInSel = normRange && rowIndex >= normRange.top && rowIndex <= normRange.bottom ? normRange : null;
               const rowInFill = fillBounds && rowIndex >= fillBounds.top && rowIndex <= fillBounds.bottom ? fillBounds : null;
               const rowActive = range.focus.row === rowIndex ? range.focus : null;
               const rowEditing = editingCoord?.row === rowIndex ? editingCoord : null;
               return (
                 <SheetRow
-                  key={row.id}
+                  key={recordId}
                   rowIndex={rowIndex}
                   row={row}
                   tableId={table.id}
-                  recordKeyText={recKeyText}
+                  recordKeyText={recordId}
                   columns={colSpecs}
                   visibleColIndices={visibleColIndices}
                   colWidths={colWidths}
@@ -1217,11 +1268,11 @@ export function SheetGrid({
                   active={rowActive}
                   editingCoord={rowEditing}
                   editDraft={rowEditing ? editDraft : ''}
-                  pendingRow={pendingByRow.get(rowIndex)}
+                  pendingRow={pending.get(recordId)?.input}
                   rowErrors={errorsByRow.get(rowIndex)}
                   onEditDraftChange={setEditDraft}
                   onCommitEdit={commitInlineEdit}
-                  onCancelEdit={() => setEditingCoord(null)}
+                  onCancelEdit={() => setEditing(null)}
                   onCellPointerDown={onCellPointerDown}
                   onCellPointerEnter={onCellPointerEnter}
                   onCellDoubleClick={beginEdit}
