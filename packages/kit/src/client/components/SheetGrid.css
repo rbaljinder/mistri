@@ -528,9 +528,60 @@
     color: var(--ink);
   }
 
+  .sheet-grid-th-sort {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1h);
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+    text-align: inherit;
+  }
+
+  .sheet-grid-th-sort:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: var(--radius);
+  }
+
+  .sheet-grid-col-resizer:focus-visible {
+    outline: none;
+    background: var(--accent);
+  }
+
+  .sheet-grid-th.is-frozen-edge,
+  .sheet-grid-cell.is-frozen-edge {
+    border-inline-end: 2px solid var(--line-strong, var(--line));
+  }
+
+  .sheet-grid-summary-row {
+    position: sticky;
+    bottom: 0;
+    z-index: 3;
+    display: flex;
+    min-width: 100%;
+    height: 36px;
+    border-top: 1px solid var(--line-strong, var(--line));
+    background: var(--nav-ground, var(--ground));
+  }
+
+  .sheet-grid-summary-cell {
+    height: 36px;
+    font-weight: 600;
+    background: var(--nav-ground, var(--ground));
+    cursor: default;
+  }
+
   @media (hover: hover) {
     .sheet-grid-cell:not(.is-readonly):hover {
       background: color-mix(in srgb, var(--accent) 5%, var(--surface));
+    }
+    .sheet-grid-col-resizer:hover {
+      background: color-mix(in srgb, var(--accent) 45%, transparent);
     }
   }
 }

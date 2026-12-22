@@ -4,6 +4,7 @@
  */
 export { AgentThread } from './agentIde.js';
 export type {
+  AgentCitation,
   AgentThreadApproval,
   AgentThreadCodeBlock,
   AgentThreadLabels,
@@ -12,6 +13,15 @@ export type {
   AgentThreadToolCall,
   AgentThreadTraceStyle,
 } from './agentIde.js';
+export { ArtifactViewer } from './artifactViewer.js';
+export type {
+  AgentArtifact,
+  AgentArtifactChartData,
+  AgentArtifactKind,
+  AgentArtifactTableData,
+  AgentArtifactVersion,
+  ArtifactViewerProps,
+} from './artifactViewer.js';
 export { DiffView } from './agentDiffView.js';
 export type { DiffHunkRef, DiffHunkStatus, DiffViewLabels, DiffViewProps, DiffViewRoot } from './agentDiffView.js';
 export { diffTextsToFile, parseUnifiedDiff } from './diffParser.js';

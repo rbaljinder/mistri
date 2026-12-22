@@ -2588,8 +2588,6 @@ for (const path of [
   '/api/delete-graph',
   '/api/mcp',
   '/api/tenant/context/unknown',
-  '/api/filters',
-  '/api/filters/save',
 ]) {
   test(`${path} is unavailable rather than dispatched to an ordinary resource or management server`, async (t) => {
     const f = await fixture(t),
@@ -4237,6 +4235,8 @@ function fenceDoors(): Record<string, Door> {
         also: ['tenant-choose.test.ts', 'a tenant member’s pick is kept per tenant, and never read in another tenant or by another member'],
       },
     },
+    '/api/filters': { lease: { body: {} } },
+    '/api/filters/save': { lease: { body: { list: 'items', filters: null } } },
     '/api/tokens': { lease: { body: {} } },
     '/api/tokens/issue': { lease: { body: { label: 'Fence', roles: ['operator'], operations: [], days: 1 } } },
     '/api/tokens/revoke': { lease: { body: { id: 'fence-token' } } },

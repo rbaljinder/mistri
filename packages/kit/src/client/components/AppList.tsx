@@ -43,7 +43,7 @@ import { canonicalize, conditionTail, deriveFilterNames, mentionsColumn, ownedTa
 import { exportOffered } from '@mistriwork/engine/shared/listPresentations.js';
 import { pluralOf, recordNoun } from '@mistriwork/engine/shared/appNoun.js';
 import type { ResourceHttpSuccess } from '@mistriwork/engine/shared/resourceHttp.js';
-import { primaryKey, type TableMeta } from '@mistriwork/engine/shared/schema.js';
+import { columnKind, primaryKey, type TableMeta } from '@mistriwork/engine/shared/schema.js';
 import { findTable } from '../core.js';
 import { sameReads } from '../liveReads.js';
 import {
@@ -71,6 +71,7 @@ import { ListColumns, useListColumns } from './ListColumns.js';
 import { personFacing } from '../audience.js';
 
 const DefinedBoxes = onDemand(() => import('./DefinedFields.js'), 'DefinedBoxes', { quiet: true });
+const NestedFilterBuilder = onDemand(() => import('./NestedFilterBuilder.js'), 'NestedFilterBuilder', { quiet: true });
 
 /* A list's single `per` value (`category_id = 3`), which picks the fields a row-defined column's boxes are. */
 function oneValue(tail: string): string | undefined {
@@ -1273,6 +1274,35 @@ export function AppList({ entry, spec, navigate, embedded = false, newButton, in
                   }
                 }}
               />
+              {showAdvanced && table && (
+                <NestedFilterBuilder
+                  columns={table.columns.map((c) => ({
+                    name: c.name,
+                    label: captionOf(c.name),
+                    type:
+                      columnKind(c.type) === 'number'
+                        ? 'number'
+                        : columnKind(c.type) === 'date'
+                          ? 'date'
+                          : columnKind(c.type) === 'boolean'
+                            ? 'boolean'
+                            : 'text',
+                    ...(c.allowed?.length ? { allowed: c.allowed.map(String) } : {}),
+                  }))}
+                  savedViewQuery={yourLit >= 0 ? yours[yourLit]?.query : undefined}
+                  onApply={(compiled) => apply(compiled)}
+                  onClose={() => setAdvanced(false)}
+                  onRepairSavedView={
+                    savable && yourLit >= 0 && yours[yourLit]
+                      ? (repaired) => {
+                          const target = yours[yourLit]!;
+                          writeViews.mutate((views) => withView(views, target.name, repaired));
+                          apply(repaired);
+                        }
+                      : undefined
+                  }
+                />
+              )}
             </div>
           </form>
         )}

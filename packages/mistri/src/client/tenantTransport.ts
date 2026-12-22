@@ -96,6 +96,9 @@ const reads = new Set([
   '/api/inbox/email',
   // One App-wide pick kept for the lease's member in its tenant (server tenantPreferences.ts): the lease names both.
   '/api/choose',
+  // Per-member, per-tenant saved list views (server tenantHttpMetadata.ts): the lease names both tenant and account.
+  '/api/filters',
+  '/api/filters/save',
   // The lease's tenant's branding, and its admins' save of it (server tenantBranding.ts): the lease names the tenant.
   '/api/branding',
   '/api/branding/save',

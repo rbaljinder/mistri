@@ -806,7 +806,14 @@ export function TableView({
         )}
         <div className="result-table" aria-busy={busy || undefined}>
           {activeGridMode === 'sheet' && table ? (
-            <SheetGrid table={table} rows={data.rows} columns={shownColumns} editableColumns={editableColumnSet} labels={labels} />
+            <SheetGrid
+              table={table}
+              rows={data.rows}
+              columns={shownColumns}
+              editableColumns={editableColumnSet}
+              labels={labels}
+              {...(totals ? { totals } : {})}
+            />
           ) : (
             <AnswerGrid data={data} busy={busy}>
               {tableGrid}

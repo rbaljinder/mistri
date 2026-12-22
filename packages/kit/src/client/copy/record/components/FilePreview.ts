@@ -13,4 +13,11 @@ export const say = defineMessages({
   showingTheFirstDownload: 'Showing the first {size}. Download the file for the rest.',
   previewOf: 'Preview of {name}',
   download: 'Download',
+  prevFile: 'Previous file',
+  nextFile: 'Next file',
+  zoomOut: 'Zoom out',
+  zoomIn: 'Zoom in',
+  rotateImage: 'Rotate image',
+  copy: 'Copy',
+  copied: 'Copied',
 });

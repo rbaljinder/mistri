@@ -163,6 +163,7 @@ export function DocsLayout({
     <PaneLayout
       className="docs-host"
       shellClassName="docs-shell"
+      storageKey="docs"
       sidebar={list}
       main={
         <div className="docs-canvas">

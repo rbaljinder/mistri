@@ -8,7 +8,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { AppDeckList } from '@mistriwork/engine/shared/listPresentations.js';
 import type { TableMeta } from '@mistriwork/engine/shared/schema.js';
-import { keyOf, openRecord } from '@mistriwork/kit/client/core.js';
+import { api, keyOf, openRecord, render, toast } from '@mistriwork/kit/client/core.js';
+import { recordKey as wireKey } from '@mistriwork/kit/client/resourceRequests.js';
 import { addHostListener, shellRoot } from '@mistriwork/kit/client/shellHost.js';
 import type { TrailList } from '@mistriwork/kit/client/recordTrail.js';
 import { listColumn, namedCell } from '@mistriwork/kit/client/components/listColumn.js';
@@ -25,6 +26,8 @@ interface DeckViewProps {
   referenceLabels?: Record<string, string>;
   label?: string;
   list?: TrailList;
+  /** Optional update seam for tests or custom hosts (defaults to Mistri's `/api/update`). */
+  onUpdateSlide?: (key: Record<string, unknown>, patch: Record<string, string | number | boolean | null>) => Promise<void> | void;
 }
 
 const UPPER_ACRONYMS = new Set(['arr', 'mrr', 'nrr', 'roi', 'sla', 'kpi', 'nps', 'cac', 'ltv', 'ebitda', 'eps', 'pe', 'yoy', 'qoq']);
@@ -39,7 +42,11 @@ function humanizeColumn(name: string): string {
     .join(' ');
 }
 
-export function DeckView({ table, rows, spec, referenceLabels, label, list }: DeckViewProps) {
+function formatElapsed(seconds: number): string {
+  return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+export function DeckView({ table, rows, spec, referenceLabels, label, list, onUpdateSlide }: DeckViewProps) {
   const orderedRows = useMemo(() => {
     if (!spec.order) return rows;
     const col = spec.order;
@@ -48,8 +55,41 @@ export function DeckView({ table, rows, spec, referenceLabels, label, list }: De
 
   const [index, setIndex] = useState(0);
   const [presenting, setPresenting] = useState(false);
+  const [presenterMode, setPresenterMode] = useState(false);
+  const [blackout, setBlackout] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
+  const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [draftTitle, setDraftTitle] = useState('');
+  const [draftSubtitle, setDraftSubtitle] = useState('');
+  const [draftBody, setDraftBody] = useState('');
+  const [draftNotes, setDraftNotes] = useState('');
+  const [printing, setPrinting] = useState(false);
+
+  useEffect(() => {
+    const onBefore = () => setPrinting(true);
+    const onAfter = () => setPrinting(false);
+    const offBefore = addHostListener(window, 'beforeprint', onBefore);
+    const offAfter = addHostListener(window, 'afterprint', onAfter);
+    return () => {
+      offBefore();
+      offAfter();
+    };
+  }, []);
+
   const safeIndex = Math.min(index, Math.max(0, orderedRows.length - 1));
   const current = orderedRows[safeIndex];
+  const nextSlide = safeIndex + 1 < orderedRows.length ? orderedRows[safeIndex + 1] : undefined;
+
+  const isWritableCol = (colName?: string): boolean => {
+    if (!colName || colName.includes('.')) return false;
+    const meta = table.columns.find((c) => c.name === colName);
+    return Boolean(meta && meta.writable !== false && meta.changesBy !== 'actions' && !meta.primaryKey);
+  };
+  const canEditSlide = Boolean(
+    isWritableCol(spec.title) || isWritableCol(spec.subtitle) || isWritableCol(spec.body) || isWritableCol(spec.notes),
+  );
+  const canReorder = Boolean(spec.order && isWritableCol(spec.order) && orderedRows.length > 1);
 
   const titleOf = (row: Record<string, unknown>) => String(namedCell(table, spec.title, row, referenceLabels).value ?? '');
 
@@ -63,23 +103,42 @@ export function DeckView({ table, rows, spec, referenceLabels, label, list }: De
   );
 
   useEffect(() => {
+    if (!presenterMode) return;
+    const timer = window.setInterval(() => setElapsed((s) => s + 1), 1000);
+    return () => window.clearInterval(timer);
+  }, [presenterMode]);
+
+  useEffect(() => {
     if (!orderedRows.length) return;
     return addHostListener(window, 'keydown', (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
       const target = event.target;
       if (target instanceof Element && target.closest('input, textarea, select, [contenteditable="true"]')) return;
-      if (event.key === 'ArrowRight' || event.key === 'PageDown') {
+      if (event.key === 'ArrowRight' || event.key === 'PageDown' || (event.key === ' ' && (presenting || presenterMode))) {
         event.preventDefault();
         setIndex((i) => Math.min(orderedRows.length - 1, i + 1));
       } else if (event.key === 'ArrowLeft' || event.key === 'PageUp') {
         event.preventDefault();
         setIndex((i) => Math.max(0, i - 1));
-      } else if (event.key === 'Escape' && presenting) {
+      } else if (event.key === 'Home') {
         event.preventDefault();
-        setPresenting(false);
+        setIndex(0);
+      } else if (event.key === 'End') {
+        event.preventDefault();
+        setIndex(orderedRows.length - 1);
+      } else if (event.key.toLowerCase() === 'b' && presenting) {
+        event.preventDefault();
+        setBlackout((on) => !on);
+      } else if (event.key === 'Escape' && (presenting || presenterMode || blackout)) {
+        event.preventDefault();
+        if (blackout) setBlackout(false);
+        else {
+          setPresenting(false);
+          setPresenterMode(false);
+        }
       }
     });
-  }, [orderedRows.length, presenting]);
+  }, [orderedRows.length, presenting, presenterMode, blackout]);
 
   if (!current) {
     return <p className="deck-empty">{say('emptyDeck')}</p>;
@@ -96,8 +155,148 @@ export function DeckView({ table, rows, spec, referenceLabels, label, list }: De
     .map((line) => line.trim())
     .filter(Boolean);
 
+  const persistPatch = async (key: Record<string, unknown>, patch: Record<string, string | number | boolean | null>) => {
+    if (onUpdateSlide) {
+      await onUpdateSlide(key, patch);
+    } else {
+      await api('/api/update', { table: table.id, key: wireKey(key), values: patch });
+      render();
+    }
+  };
+
+  const startEditing = () => {
+    setDraftTitle(slideTitle);
+    setDraftSubtitle(subtitle != null ? String(subtitle) : '');
+    setDraftBody(body);
+    setDraftNotes(notes);
+    setEditing(true);
+  };
+
+  const saveEdit = async () => {
+    if (!slideKey || saving) return;
+    const patch: Record<string, string | number | boolean | null> = {};
+    if (isWritableCol(spec.title) && draftTitle !== slideTitle) patch[spec.title] = draftTitle;
+    if (spec.subtitle && isWritableCol(spec.subtitle) && draftSubtitle !== String(subtitle ?? '')) patch[spec.subtitle] = draftSubtitle;
+    if (spec.body && isWritableCol(spec.body) && draftBody !== body) patch[spec.body] = draftBody;
+    if (spec.notes && isWritableCol(spec.notes) && draftNotes !== notes) patch[spec.notes] = draftNotes;
+    if (!Object.keys(patch).length) {
+      setEditing(false);
+      return;
+    }
+    setSaving(true);
+    try {
+      await persistPatch(slideKey, patch);
+      setEditing(false);
+    } catch (error) {
+      toast(error instanceof Error ? error.message : String(error));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const moveSlide = async (delta: -1 | 1) => {
+    if (!spec.order || !canReorder || saving) return;
+    const targetIndex = safeIndex + delta;
+    if (targetIndex < 0 || targetIndex >= orderedRows.length) return;
+    const other = orderedRows[targetIndex]!;
+    const otherKey = keyOf(table, other) as Record<string, unknown> | null;
+    if (!slideKey || !otherKey) return;
+    const curOrder = Number(current[spec.order] ?? safeIndex + 1);
+    const otherOrder = Number(other[spec.order] ?? targetIndex + 1);
+    const nextCur = otherOrder === curOrder ? targetIndex + 1 : otherOrder;
+    const nextOther = otherOrder === curOrder ? safeIndex + 1 : curOrder;
+    setSaving(true);
+    try {
+      await persistPatch(slideKey, { [spec.order]: nextCur });
+      await persistPatch(otherKey, { [spec.order]: nextOther });
+      setIndex(targetIndex);
+    } catch (error) {
+      toast(error instanceof Error ? error.message : String(error));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const renderSlideCard = (row: Record<string, unknown>, slideIndex: number) => {
+    const rTitle = titleOf(row);
+    const rSubtitle = spec.subtitle ? namedCell(table, spec.subtitle, row, referenceLabels).value : undefined;
+    const rBody = spec.body ? String(row[spec.body] ?? '') : '';
+    const rLayout = spec.layout ? String(row[spec.layout] ?? 'standard') : 'standard';
+    const rParagraphs = rBody
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+    return (
+      <article className="deck-slide" data-layout={rLayout}>
+        <header>
+          {rSubtitle != null && rSubtitle !== '' && <p className="deck-slide-subtitle">{String(rSubtitle)}</p>}
+          <h1 className="deck-slide-heading">{rTitle}</h1>
+        </header>
+
+        {spec.metrics && spec.metrics.length > 0 && (
+          <div className="deck-kpis">
+            {spec.metrics.map((colName) => {
+              const col = listColumn(table, colName);
+              const val = namedCell(table, colName, row, referenceLabels).value;
+              if (val == null || val === '') return null;
+              const display = (col as { display?: { format?: string; currency?: string | { column?: string } } } | undefined)?.display;
+              const locale = shellRoot()?.getAttribute('lang') || (typeof navigator !== 'undefined' && navigator.language) || undefined;
+              const rawCurrency =
+                typeof display?.currency === 'string'
+                  ? display.currency
+                  : display?.currency?.column && typeof row[display.currency.column] === 'string'
+                    ? String(row[display.currency.column])
+                    : 'USD';
+              const isMoney =
+                display?.format === 'money' || (!display?.format && /arr|mrr|rev|price|cost|budget|cap|amount|value|sales/i.test(colName));
+              const compactMoney =
+                typeof val === 'number' && Number.isFinite(val) && Math.abs(val) >= 1_000_000
+                  ? new Intl.NumberFormat(locale, {
+                      style: isMoney ? 'currency' : 'decimal',
+                      ...(isMoney ? { currency: /^[A-Z]{3}$/i.test(rawCurrency) ? rawCurrency.toUpperCase() : 'USD' } : {}),
+                      notation: 'compact',
+                      maximumFractionDigits: 1,
+                    }).format(val)
+                  : null;
+              return (
+                <div key={colName} className="deck-kpi-card" title={compactMoney ? String(val) : undefined}>
+                  <span className="deck-kpi-label">{humanizeColumn(colName)}</span>
+                  <span className="deck-kpi-value">
+                    {compactMoney ?? (col ? <Value tableId={table.id} col={col} value={val} compact /> : String(val))}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {rParagraphs.length > 0 && (
+          <div className="deck-body">
+            {rParagraphs.map((line, i) => (
+              <p key={i} className="deck-body-p">
+                {line}
+              </p>
+            ))}
+          </div>
+        )}
+
+        <footer className="deck-slide-footer">
+          <span>{label || table.id}</span>
+          <span className="deck-slide-page">
+            {String(slideIndex + 1).padStart(2, '0')} / {String(orderedRows.length).padStart(2, '0')}
+          </span>
+        </footer>
+      </article>
+    );
+  };
+
   return (
-    <div className="deck-host" data-present={presenting ? 'true' : 'false'} aria-label={label ?? table.name}>
+    <div
+      className="deck-host"
+      data-present={presenting ? 'true' : 'false'}
+      data-presenter={presenterMode ? 'true' : 'false'}
+      aria-label={label ?? table.name}
+    >
       <div className="deck-toolbar">
         <div className="deck-toolbar-left">
           <h2 className="deck-title">{label ?? table.name}</h2>
@@ -105,6 +304,11 @@ export function DeckView({ table, rows, spec, referenceLabels, label, list }: De
             <span className="deck-live-dot" aria-hidden="true" />
             <span>{say('liveSynced')}</span>
           </span>
+          {presenterMode && (
+            <span className="deck-counter" role="timer" aria-live="off">
+              {formatElapsed(elapsed)}
+            </span>
+          )}
         </div>
         <div className="deck-toolbar-right">
           <span className="deck-counter">{say('slideCounter', { current: safeIndex + 1, total: orderedRows.length })}</span>
@@ -113,7 +317,10 @@ export function DeckView({ table, rows, spec, referenceLabels, label, list }: De
             variant="ghost"
             ariaLabel={say('prevSlide')}
             disabled={safeIndex === 0}
-            onClick={() => setIndex((i) => Math.max(0, i - 1))}
+            onClick={() => {
+              setEditing(false);
+              setIndex((i) => Math.max(0, i - 1));
+            }}
           >
             <Icon name="arrow-left" size={14} />
           </Button>
@@ -122,11 +329,51 @@ export function DeckView({ table, rows, spec, referenceLabels, label, list }: De
             variant="ghost"
             ariaLabel={say('nextSlide')}
             disabled={safeIndex >= orderedRows.length - 1}
-            onClick={() => setIndex((i) => Math.min(orderedRows.length - 1, i + 1))}
+            onClick={() => {
+              setEditing(false);
+              setIndex((i) => Math.min(orderedRows.length - 1, i + 1));
+            }}
           >
             <Icon name="arrow-right" size={14} />
           </Button>
-          {slideKey && !presenting && (
+          {canReorder && !presenting && !presenterMode && (
+            <>
+              <Button
+                size="sm"
+                variant="ghost"
+                ariaLabel={say('moveUp')}
+                disabled={safeIndex === 0 || saving}
+                onClick={() => void moveSlide(-1)}
+              >
+                <Icon name="arrow-up" size={13} />
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                ariaLabel={say('moveDown')}
+                disabled={safeIndex >= orderedRows.length - 1 || saving}
+                onClick={() => void moveSlide(1)}
+              >
+                <Icon name="arrow-down" size={13} />
+              </Button>
+            </>
+          )}
+          {canEditSlide && slideKey && !presenting && !presenterMode && (
+            <Button
+              size="sm"
+              variant={editing ? 'primary' : 'secondary'}
+              disabled={saving}
+              onClick={() => (editing ? void saveEdit() : startEditing())}
+            >
+              {editing ? (saving ? say('saving') : say('saveSlide')) : say('openSlide')}
+            </Button>
+          )}
+          {editing && (
+            <Button size="sm" variant="ghost" disabled={saving} onClick={() => setEditing(false)}>
+              {say('cancel')}
+            </Button>
+          )}
+          {slideKey && !presenting && !presenterMode && (
             <Button
               size="sm"
               variant="secondary"
@@ -136,16 +383,46 @@ export function DeckView({ table, rows, spec, referenceLabels, label, list }: De
             </Button>
           )}
           {spec.present !== false && (
-            <Button size="sm" variant="primary" onClick={() => setPresenting((on) => !on)}>
-              <Icon name={presenting ? 'x' : 'arrows-out-simple'} size={13} />
-              <span>{presenting ? say('exitPresent') : say('present')}</span>
-            </Button>
+            <>
+              <Button
+                size="sm"
+                variant="secondary"
+                aria-pressed={presenterMode}
+                onClick={() => {
+                  const next = !presenterMode;
+                  setPresenterMode(next);
+                  if (next) {
+                    setPresenting(false);
+                    setEditing(false);
+                    setElapsed(0);
+                  }
+                }}
+              >
+                {presenterMode ? say('exitPresenter') : say('presenter')}
+              </Button>
+              <Button
+                size="sm"
+                variant="primary"
+                onClick={() => {
+                  const next = !presenting;
+                  setPresenting(next);
+                  setBlackout(false);
+                  if (next) {
+                    setPresenterMode(false);
+                    setEditing(false);
+                  }
+                }}
+              >
+                <Icon name={presenting ? 'x' : 'arrows-out-simple'} size={13} />
+                <span>{presenting ? say('exitPresent') : say('present')}</span>
+              </Button>
+            </>
           )}
         </div>
       </div>
 
       <div className="deck-workspace">
-        {!presenting && (
+        {!presenting && !presenterMode && (
           <ol className="deck-filmstrip" aria-label={say('filmstrip')}>
             {orderedRows.map((row, idx) => (
               <li key={`slide-${idx}`}>
@@ -154,7 +431,10 @@ export function DeckView({ table, rows, spec, referenceLabels, label, list }: De
                   variant="ghost"
                   className="deck-thumb-btn"
                   aria-current={idx === safeIndex ? 'true' : undefined}
-                  onClick={() => setIndex(idx)}
+                  onClick={() => {
+                    setEditing(false);
+                    setIndex(idx);
+                  }}
                 >
                   <span className="deck-thumb-num">{String(idx + 1).padStart(2, '0')}</span>
                   <span className="deck-thumb-title">{titleOf(row) || say('slideNumber', { number: String(idx + 1) })}</span>
@@ -165,80 +445,106 @@ export function DeckView({ table, rows, spec, referenceLabels, label, list }: De
         )}
 
         <div className="deck-stage-col">
-          <div className="deck-stage-wrap">
-            <article className="deck-slide" data-layout={layoutKind}>
-              <header>
-                {subtitle != null && subtitle !== '' && <p className="deck-slide-subtitle">{String(subtitle)}</p>}
-                <h1 className="deck-slide-heading">{slideTitle}</h1>
-              </header>
-
-              {spec.metrics && spec.metrics.length > 0 && (
-                <div className="deck-kpis">
-                  {spec.metrics.map((colName) => {
-                    const col = listColumn(table, colName);
-                    const val = namedCell(table, colName, current, referenceLabels).value;
-                    if (val == null || val === '') return null;
-                    const display = (col as { display?: { format?: string; currency?: string | { column?: string } } } | undefined)
-                      ?.display;
-                    const locale =
-                      shellRoot()?.getAttribute('lang') || (typeof navigator !== 'undefined' && navigator.language) || undefined;
-                    const rawCurrency =
-                      typeof display?.currency === 'string'
-                        ? display.currency
-                        : display?.currency?.column && typeof current[display.currency.column] === 'string'
-                          ? String(current[display.currency.column])
-                          : 'USD';
-                    const isMoney =
-                      display?.format === 'money' ||
-                      (!display?.format && /arr|mrr|rev|price|cost|budget|cap|amount|value|sales/i.test(colName));
-                    const compactMoney =
-                      typeof val === 'number' && Number.isFinite(val) && Math.abs(val) >= 1_000_000
-                        ? new Intl.NumberFormat(locale, {
-                            style: isMoney ? 'currency' : 'decimal',
-                            ...(isMoney ? { currency: /^[A-Z]{3}$/i.test(rawCurrency) ? rawCurrency.toUpperCase() : 'USD' } : {}),
-                            notation: 'compact',
-                            maximumFractionDigits: 1,
-                          }).format(val)
-                        : null;
-                    return (
-                      <div key={colName} className="deck-kpi-card" title={compactMoney ? String(val) : undefined}>
-                        <span className="deck-kpi-label">{humanizeColumn(colName)}</span>
-                        <span className="deck-kpi-value">
-                          {compactMoney ?? (col ? <Value tableId={table.id} col={col} value={val} compact /> : String(val))}
-                        </span>
-                      </div>
-                    );
-                  })}
+          {presenterMode ? (
+            <div className="deck-presenter-grid">
+              <div className="deck-stage-wrap">{renderSlideCard(current, safeIndex)}</div>
+              <aside className="deck-presenter-rail" aria-label={say('speakerNotes')}>
+                <div className="deck-next-card">
+                  <span className="deck-notes-label">{say('nextSlide')}</span>
+                  {nextSlide ? (
+                    <div className="deck-next-preview">{renderSlideCard(nextSlide, safeIndex + 1)}</div>
+                  ) : (
+                    <p className="deck-notes-text">{say('endOfDeck')}</p>
+                  )}
                 </div>
-              )}
-
-              {paragraphs.length > 0 && (
-                <div className="deck-body">
-                  {paragraphs.map((line, i) => (
-                    <p key={i} className="deck-body-p">
-                      {line}
-                    </p>
-                  ))}
+                <div className="deck-notes deck-notes-presenter">
+                  <span className="deck-notes-label">{say('speakerNotes')}</span>
+                  <p className="deck-notes-text">{notes || say('noNotes')}</p>
                 </div>
-              )}
-
-              <footer className="deck-slide-footer">
-                <span>{label || table.id}</span>
-                <span className="deck-slide-page">
-                  {String(safeIndex + 1).padStart(2, '0')} / {String(orderedRows.length).padStart(2, '0')}
-                </span>
-              </footer>
-            </article>
-          </div>
-
-          {!presenting && spec.notes && (
-            <div className="deck-notes">
-              <span className="deck-notes-label">{say('speakerNotes')}</span>
-              <p className="deck-notes-text">{notes || say('noNotes')}</p>
+              </aside>
             </div>
+          ) : (
+            <>
+              <div className="deck-stage-wrap">
+                {blackout ? (
+                  <div className="deck-blackout" role="status">
+                    {say('blackoutNote')}
+                  </div>
+                ) : editing ? (
+                  <article className="deck-slide deck-slide-editing" data-layout={layoutKind}>
+                    {spec.subtitle && isWritableCol(spec.subtitle) && (
+                      <input
+                        className="deck-edit-subtitle"
+                        aria-label={say('slideSubtitle')}
+                        value={draftSubtitle}
+                        onChange={(e) => setDraftSubtitle(e.target.value)}
+                      />
+                    )}
+                    {isWritableCol(spec.title) ? (
+                      <input
+                        className="deck-edit-title"
+                        aria-label={say('slideTitle')}
+                        value={draftTitle}
+                        onChange={(e) => setDraftTitle(e.target.value)}
+                      />
+                    ) : (
+                      <h1 className="deck-slide-heading">{slideTitle}</h1>
+                    )}
+                    {spec.body && isWritableCol(spec.body) ? (
+                      <textarea
+                        className="deck-edit-body"
+                        aria-label={say('slideBody')}
+                        rows={5}
+                        value={draftBody}
+                        onChange={(e) => setDraftBody(e.target.value)}
+                      />
+                    ) : (
+                      paragraphs.length > 0 && (
+                        <div className="deck-body">
+                          {paragraphs.map((line, i) => (
+                            <p key={i} className="deck-body-p">
+                              {line}
+                            </p>
+                          ))}
+                        </div>
+                      )
+                    )}
+                  </article>
+                ) : (
+                  renderSlideCard(current, safeIndex)
+                )}
+              </div>
+
+              {!presenting && spec.notes && (
+                <div className="deck-notes">
+                  <span className="deck-notes-label">{say('speakerNotes')}</span>
+                  {editing && isWritableCol(spec.notes) ? (
+                    <textarea
+                      className="deck-edit-notes"
+                      aria-label={say('speakerNotes')}
+                      rows={3}
+                      value={draftNotes}
+                      onChange={(e) => setDraftNotes(e.target.value)}
+                    />
+                  ) : (
+                    <p className="deck-notes-text">{notes || say('noNotes')}</p>
+                  )}
+                </div>
+              )}
+            </>
           )}
         </div>
       </div>
+
+      {printing && (
+        <div className="deck-print-pages" aria-hidden="true">
+          {orderedRows.map((row, idx) => (
+            <div key={`print-${idx}`} className="deck-print-page">
+              {renderSlideCard(row, idx)}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

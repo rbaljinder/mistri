@@ -315,6 +315,11 @@
       "source": "packages/agent-ui/src/agentDag.tsx",
       "types": "packages/agent-ui/src/agentDag.tsx"
     },
+    "@mistriwork/agent-ui/artifacts": {
+      "layer": "agent-ui",
+      "source": "packages/agent-ui/src/artifactViewer.tsx",
+      "types": "packages/agent-ui/src/artifactViewer.tsx"
+    },
     "@mistriwork/agent-ui/budget-meter": {
       "layer": "agent-ui",
       "source": "packages/agent-ui/src/budgetMeter.tsx",

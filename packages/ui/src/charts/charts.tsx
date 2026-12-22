@@ -211,6 +211,15 @@ export function Sparkline(props: SparklineProps) {
 /* 2. AreaChart & LineChart                                                   */
 /* -------------------------------------------------------------------------- */
 
+/** Reference threshold or target line overlaid on a cartesian chart. */
+export interface ChartReferenceLine {
+  readonly value: number;
+  readonly label?: string;
+  readonly axis?: 'x' | 'y';
+  readonly color?: string;
+  readonly dashed?: boolean;
+}
+
 /** Base props shared across cartesian SVG charts (`AreaChart`, `LineChart`, `BarChart`, `StackedBarChart`). */
 export interface CartesianChartBaseProps {
   data: ReadonlyArray<Record<string, string | number>>;
@@ -227,6 +236,12 @@ export interface CartesianChartBaseProps {
   missingLabel?: string;
   formatValue?: (v: number) => string;
   formatX?: (v: string | number) => string;
+  /** Optional target or threshold reference lines drawn across the plot area. */
+  referenceLines?: ReadonlyArray<ChartReferenceLine>;
+  /** Invoked when a user clicks a data point or column on the chart. */
+  onPointClick?: (datum: Record<string, string | number>, index: number, seriesKey?: string) => void;
+  /** Invoked when a user drags a horizontal brush range across the plot area. */
+  onRangeSelect?: (startIndex: number, endIndex: number, rows: ReadonlyArray<Record<string, string | number>>) => void;
   className?: string;
   ref?: Ref<HTMLDivElement>;
 }
@@ -270,6 +285,9 @@ function CartesianLineOrArea({
   missingLabel = 'No data',
   formatValue: explicitFormatValue,
   formatX = String,
+  referenceLines,
+  onPointClick,
+  onRangeSelect,
   className,
   ref: externalRef,
 }: AreaChartProps & { mode: 'area' | 'line' }) {
@@ -285,6 +303,7 @@ function CartesianLineOrArea({
     [externalRef, ref],
   );
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const [brushRange, setBrushRange] = useState<{ start: number; end: number } | null>(null);
   const [hiddenKeys, setHiddenKeys] = useState<Set<string>>(() => new Set());
 
   const toggleKey = (key: string) => {
@@ -317,9 +336,10 @@ function CartesianLineOrArea({
             0,
             0,
           );
-    const scale = valueScale(figures, { intervals: 4 });
+    const refVals = (referenceLines ?? []).filter((r) => (r.axis ?? 'y') === 'y' && Number.isFinite(r.value)).map((r) => r.value);
+    const scale = valueScale(figures, { intervals: 4, also: refVals });
     return { yTicks: scale.levels, yMin: scale.min, yMax: scale.max, ySpan: scale.span };
-  }, [data, visibleSeries, mode, stacked]);
+  }, [data, visibleSeries, mode, stacked, referenceLines]);
 
   const valueGutter = useMemo(
     () => pageValueGutter(yScale?.yTicks ?? [0, 5, 10], formatValue, width, locale),
@@ -415,14 +435,45 @@ function CartesianLineOrArea({
     return { yMin, yMax, ySpan, yTicks, zeroY, hasZeroTick, paths, xPositions };
   }, [data, visibleSeries, yScale, mode, stacked, padLeft, plotW, plotH, curve]);
 
+  const indexForClientX = (svg: SVGSVGElement, clientX: number): number => {
+    if (data.length <= 1) return 0;
+    const rect = viewportBox(svg);
+    return nearestPoint(clientX / viewportScale() - rect.left, data.length, padLeft, plotW);
+  };
+
   const handlePointerMove = (e: ReactMouseEvent<SVGSVGElement>) => {
     if (data.length === 0) return;
-    if (data.length === 1) {
-      setHoverIdx(0);
-      return;
+    const idx = indexForClientX(e.currentTarget, e.clientX);
+    setHoverIdx(idx);
+    if (brushRange) {
+      setBrushRange((prev) => (prev ? { ...prev, end: idx } : null));
     }
-    const rect = viewportBox(e.currentTarget);
-    setHoverIdx(nearestPoint(e.clientX / viewportScale() - rect.left, data.length, padLeft, plotW));
+  };
+
+  const handlePointerDown = (e: ReactMouseEvent<SVGSVGElement>) => {
+    if (data.length === 0) return;
+    const idx = indexForClientX(e.currentTarget, e.clientX);
+    setHoverIdx(idx);
+    if (onRangeSelect) {
+      setBrushRange({ start: idx, end: idx });
+    }
+  };
+
+  const handlePointerUp = (e: ReactMouseEvent<SVGSVGElement>) => {
+    if (data.length === 0) return;
+    const idx = indexForClientX(e.currentTarget, e.clientX);
+    if (brushRange) {
+      const lo = Math.min(brushRange.start, idx);
+      const hi = Math.max(brushRange.start, idx);
+      setBrushRange(null);
+      if (hi > lo && onRangeSelect) {
+        onRangeSelect(lo, hi, data.slice(lo, hi + 1));
+        return;
+      }
+    }
+    if (onPointClick && data[idx]) {
+      onPointClick(data[idx]!, idx, visibleSeries[0]?.key);
+    }
   };
 
   const formattedXLabels = useMemo(() => data.map((row) => formatX(row[xKey] ?? '')), [data, formatX, xKey]);
@@ -441,6 +492,15 @@ function CartesianLineOrArea({
 
   const hoverX = hoverIdx !== null ? geometry.xPositions[hoverIdx] : undefined;
   const hoverRow = hoverIdx !== null ? data[hoverIdx] : undefined;
+  const brushBounds = useMemo(() => {
+    if (!brushRange) return null;
+    const lo = Math.min(brushRange.start, brushRange.end);
+    const hi = Math.max(brushRange.start, brushRange.end);
+    const x1 = geometry.xPositions[lo];
+    const x2 = geometry.xPositions[hi];
+    if (x1 === undefined || x2 === undefined || x2 <= x1) return null;
+    return { x: x1, width: x2 - x1 };
+  }, [brushRange, geometry.xPositions]);
   return (
     <div ref={setHostRef} className={cx('nx-chart', className)}>
       {showLegend && series.length > 1 && (
@@ -455,9 +515,14 @@ function CartesianLineOrArea({
           role="img"
           aria-label={ariaLabel ?? series.map((s) => s.label).join(', ')}
           className="nx-chart-svg nx-focusable"
+          style={onPointClick || onRangeSelect ? { cursor: onRangeSelect ? 'crosshair' : 'pointer' } : undefined}
           onMouseMove={handlePointerMove}
-          onPointerDown={handlePointerMove}
-          onMouseLeave={() => setHoverIdx(null)}
+          onPointerDown={handlePointerDown}
+          onPointerUp={handlePointerUp}
+          onMouseLeave={() => {
+            setHoverIdx(null);
+            setBrushRange(null);
+          }}
           {...stepProps}
         >
           {mode === 'area' && (
@@ -493,9 +558,70 @@ function CartesianLineOrArea({
             );
           })}
 
+          {/* Reference Lines */}
+          {referenceLines?.map((line, i) => {
+            if ((line.axis ?? 'y') === 'x') {
+              const xPos = geometry.xPositions[Math.round(line.value)];
+              if (xPos === undefined) return null;
+              return (
+                <g key={`ref-x-${i}`} data-reference-line="true">
+                  <line
+                    x1={xPos}
+                    y1={padTop}
+                    x2={xPos}
+                    y2={padTop + plotH}
+                    stroke={line.color ?? 'var(--status-warning)'}
+                    strokeWidth={1.25}
+                    strokeDasharray={line.dashed === false ? undefined : '4 3'}
+                  />
+                  {line.label && (
+                    <text x={xPos + 4} y={padTop + 10} textAnchor="start" className="nx-chart-axis-text">
+                      {line.label}
+                    </text>
+                  )}
+                </g>
+              );
+            }
+            const y = padTop + plotH - ((line.value - geometry.yMin) / geometry.ySpan) * plotH;
+            return (
+              <g key={`ref-y-${i}`} data-reference-line="true">
+                <line
+                  x1={padLeft}
+                  y1={y}
+                  x2={padLeft + plotW}
+                  y2={y}
+                  stroke={line.color ?? 'var(--status-warning)'}
+                  strokeWidth={1.25}
+                  strokeDasharray={line.dashed === false ? undefined : '4 3'}
+                />
+                {line.label && (
+                  <text x={padLeft + plotW - 4} y={y - 4} textAnchor="end" className="nx-chart-axis-text">
+                    {line.label}
+                  </text>
+                )}
+              </g>
+            );
+          })}
+
           {/* Explicit Zero Baseline when domain spans negative & positive without a 0 tick */}
           {geometry.yMin < 0 && geometry.yMax > 0 && !geometry.hasZeroTick && (
             <line x1={padLeft} y1={geometry.zeroY} x2={padLeft + plotW} y2={geometry.zeroY} className="nx-chart-gridline" />
+          )}
+
+          {/* Brush Selection Band */}
+          {brushBounds && (
+            <rect
+              data-brush-selection="true"
+              x={brushBounds.x}
+              y={padTop}
+              width={brushBounds.width}
+              height={plotH}
+              fill="var(--accent)"
+              fillOpacity={0.14}
+              stroke="var(--accent)"
+              strokeOpacity={0.45}
+              strokeWidth={1}
+            />
           )}
 
           {/* X-Axis Labels */}
@@ -540,6 +666,14 @@ function CartesianLineOrArea({
                         fill="var(--surface)"
                         stroke={s.color}
                         strokeWidth={1.75}
+                        onClick={
+                          onPointClick && data[pIdx]
+                            ? (ev) => {
+                                ev.stopPropagation();
+                                onPointClick(data[pIdx]!, pIdx, s.key);
+                              }
+                            : undefined
+                        }
                       />
                     ) : null,
                   )

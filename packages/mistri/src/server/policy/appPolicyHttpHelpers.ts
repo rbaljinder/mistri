@@ -120,7 +120,9 @@ export function httpRowPolicyAllows(method: string | undefined, path: string, co
   }
   return method === 'POST'
     ? readPosts.has(path) ||
-        ['/api/update', '/api/insert', '/api/file/upload', '/api/delete', '/api/revert', '/api/import'].includes(path) ||
+        ['/api/update', '/api/insert', '/api/file/upload', '/api/delete', '/api/revert', '/api/import', '/api/filters/save'].includes(
+          path,
+        ) ||
         (commands &&
           [
             '/api/commands/prepare',

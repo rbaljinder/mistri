@@ -344,6 +344,101 @@
     line-height: 1.45;
   }
 
+  .deck-host[data-presenter="true"] {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    border: 0;
+    border-radius: 0;
+    background: var(--ground);
+  }
+
+  .deck-host[data-presenter="true"] .deck-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .deck-presenter-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.55fr) minmax(18rem, 1fr);
+    min-height: 0;
+    flex: 1 1 auto;
+  }
+
+  .deck-presenter-rail {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    padding: var(--space-4);
+    border-left: 1px solid var(--line);
+    background: var(--surface);
+    overflow: auto;
+  }
+
+  .deck-next-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .deck-next-preview {
+    pointer-events: none;
+    transform-origin: top left;
+    opacity: 0.88;
+  }
+
+  .deck-notes-presenter {
+    border-top: 1px solid var(--line);
+    padding: var(--space-4) 0 0;
+  }
+
+  .deck-blackout {
+    display: grid;
+    place-items: center;
+    width: min(100%, 58rem);
+    aspect-ratio: 16 / 9;
+    border-radius: var(--radius-card);
+    background: var(--ink);
+    color: var(--surface);
+    font-size: var(--text-sm);
+  }
+
+  .deck-edit-subtitle,
+  .deck-edit-title,
+  .deck-edit-body,
+  .deck-edit-notes {
+    width: 100%;
+    box-sizing: border-box;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: var(--space-2) var(--space-3);
+    background: var(--ground);
+    color: var(--ink);
+    font: inherit;
+  }
+
+  .deck-edit-title {
+    font-size: var(--text-xl);
+    font-weight: 700;
+  }
+
+  .deck-print-pages {
+    display: none;
+  }
+
+  @media print {
+    .deck-toolbar,
+    .deck-workspace {
+      display: none;
+    }
+    .deck-print-pages {
+      display: block;
+    }
+    .deck-print-page {
+      break-after: page;
+      page-break-after: always;
+    }
+  }
+
   .deck-empty {
     margin: 0;
     padding: var(--space-6);
@@ -352,7 +447,8 @@
   }
 
   @media (max-width: 760px) {
-    .deck-workspace {
+    .deck-workspace,
+    .deck-presenter-grid {
       grid-template-columns: minmax(0, 1fr);
     }
     .deck-filmstrip {

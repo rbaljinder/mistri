@@ -1,5 +1,5 @@
 /** Local, account-scoped preferences. Avoid storing record contents, queries or authorization decisions. */
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import type { DataTableDensity } from '../views/DataTable.js';
 
 export type WorkspaceDensity = DataTableDensity;
@@ -178,25 +178,83 @@ export function WorkspaceSplit({
   width,
   onResize,
   label,
+  minWidth = 300,
+  maxWidth = 620,
+  defaultWidth = 370,
 }: {
   children: ReactNode;
   inspector?: ReactNode;
   width: number;
   onResize: (width: number) => void;
   label: string;
+  minWidth?: number;
+  maxWidth?: number;
+  defaultWidth?: number;
 }) {
+  const clampWidth = (next: number) => Math.max(minWidth, Math.min(maxWidth, Math.round(next)));
+  const startDrag = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const target = e.currentTarget;
+    target.setPointerCapture?.(e.pointerId);
+    const startX = e.clientX;
+    const startWidth = width;
+    const rtl = typeof getComputedStyle === 'function' && getComputedStyle(target).direction === 'rtl';
+    const onMove = (ev: PointerEvent) => {
+      const delta = rtl ? ev.clientX - startX : startX - ev.clientX;
+      onResize(clampWidth(startWidth + delta));
+    };
+    const stop = () => {
+      target.removeEventListener('pointermove', onMove);
+      target.removeEventListener('pointerup', stop);
+      target.removeEventListener('pointercancel', stop);
+    };
+    target.addEventListener('pointermove', onMove);
+    target.addEventListener('pointerup', stop);
+    target.addEventListener('pointercancel', stop);
+  };
+
   return (
     <div className="mw-host">
       <div className="mw-split">
         <div className="mw-main">{children}</div>
         {inspector && (
-          <aside aria-label={label} style={{ width }}>
-            {inspector}
-            <label className="mw-resize">
-              Panel width
-              <input type="range" min={300} max={620} step={10} value={width} onChange={(e) => onResize(Number(e.target.value))} />
-            </label>
-          </aside>
+          <>
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label={`Resize ${label}`}
+              aria-valuemin={minWidth}
+              aria-valuemax={maxWidth}
+              aria-valuenow={width}
+              tabIndex={0}
+              className="mw-split-handle"
+              onPointerDown={startDrag}
+              onDoubleClick={() => onResize(clampWidth(defaultWidth))}
+              onKeyDown={(e) => {
+                const step = e.shiftKey ? 40 : 10;
+                if (e.key === 'ArrowLeft') {
+                  e.preventDefault();
+                  onResize(clampWidth(width + step));
+                } else if (e.key === 'ArrowRight') {
+                  e.preventDefault();
+                  onResize(clampWidth(width - step));
+                } else if (e.key === 'Home') {
+                  e.preventDefault();
+                  onResize(minWidth);
+                } else if (e.key === 'End') {
+                  e.preventDefault();
+                  onResize(maxWidth);
+                } else if (e.key === 'Backspace' || e.key === 'Delete') {
+                  e.preventDefault();
+                  onResize(clampWidth(defaultWidth));
+                }
+              }}
+            />
+            <aside aria-label={label} style={{ width }}>
+              {inspector}
+            </aside>
+          </>
         )}
       </div>
     </div>
