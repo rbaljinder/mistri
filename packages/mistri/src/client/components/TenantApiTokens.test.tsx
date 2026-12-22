@@ -29,7 +29,10 @@ const token = (over: Record<string, unknown> = {}) => ({
 });
 const choices = { roles: ['dealer_staff'], operations: [], maxDays: 365 };
 
-beforeEach(() => api.mockReset());
+// In braces: a mock handed back would be called as the hook's own teardown, and here may never answer.
+beforeEach(() => {
+  api.mockReset();
+});
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -127,4 +130,36 @@ test('a member who is not the administrator is offered no service token, and one
   await userEvent.type(screen.getByRole('textbox', { name: /Label/ }), 'Sync');
   await userEvent.click(screen.getByRole('button', { name: 'Make token' }));
   expect(api).toHaveBeenCalledWith('/api/tokens/issue', { label: 'Sync', service: 'ledger_sync', days: 90 });
+});
+
+test('a revoke the route refused says so, and the list read again does not take the words away', async () => {
+  api.mockImplementation(async (path: string) =>
+    path === '/api/tokens/revoke' ? { error: 'Only its owner may revoke it.' } : { tokens: [token()], choices },
+  );
+  render(<TenantApiTokens onClose={() => {}} />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Revoke' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Only its owner may revoke it.');
+  await vi.waitFor(() => expect(api.mock.calls.filter(([path]) => path === '/api/tokens')).toHaveLength(2));
+  await new Promise((resolve) => setTimeout(resolve));
+  expect(screen.getByRole('alert')).toHaveTextContent('Only its owner may revoke it.');
+});
+
+test('a label typed while a token is made is kept, and a refused clipboard is said', async () => {
+  let made: (answer: unknown) => void = () => {};
+  api.mockImplementation(async (path: string) =>
+    path === '/api/tokens/issue' ? new Promise((resolve) => (made = resolve)) : { tokens: [], choices },
+  );
+  render(<TenantApiTokens onClose={() => {}} />);
+  const user = userEvent.setup();
+  const label = await screen.findByLabelText(/^Label/);
+  await user.type(label, 'Reporting');
+  await user.click(screen.getByRole('button', { name: 'Make token' }));
+  await user.clear(label);
+  await user.type(label, 'Backups');
+  made({ token: 'twk_secret_value', id: 't9' });
+  expect(await screen.findByDisplayValue('twk_secret_value')).toBeInTheDocument();
+  expect(label).toHaveValue('Backups');
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+  await user.click(screen.getByRole('button', { name: 'Copy' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('nothing was copied');
 });

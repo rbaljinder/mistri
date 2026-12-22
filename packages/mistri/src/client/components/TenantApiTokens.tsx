@@ -10,7 +10,7 @@
  * for the tenant under a service role no person holds, so it is made with that
  * role alone, and outlives the member who made it.
  */
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { api } from '@mistriwork/kit/client/core.js';
 import { formatDateTime } from '@mistriwork/kit/client/locale.js';
 import { roleName } from '../tenantNames.js';
@@ -66,15 +66,22 @@ export function TenantApiTokens({ onClose }: { onClose: () => void }) {
     const timer = setTimeout(() => setCopied(false), 1500);
     return () => clearTimeout(timer);
   }, [copied]);
-  const load = useCallback(async () => {
+  /* Only the latest read is drawn: the first, answered after a token was made, would take it off the list again.
+     `refusal` is what the press before it was refused with, which the fresh list does not answer. */
+  const reads = useRef(0);
+  const load = useCallback(async (refusal?: string) => {
+    const read = ++reads.current;
+    let failed: string | undefined;
+    let got: Reply | undefined;
     try {
-      const got = (await api('/api/tokens', {})) as Reply;
-      if (got.error) return setError(got.error);
-      setListing(got as unknown as Listing);
-      setError(undefined);
+      got = (await api('/api/tokens', {})) as Reply;
+      failed = got.error;
     } catch {
-      setError(say('failed'));
+      failed = say('failed');
     }
+    if (read !== reads.current) return;
+    if (got && !failed) setListing(got as unknown as Listing);
+    setError(refusal ?? failed);
   }, []);
   useEffect(() => {
     void load();
@@ -100,7 +107,8 @@ export function TenantApiTokens({ onClose }: { onClose: () => void }) {
       else {
         setSecret(String(got.token));
         setCopied(false);
-        setLabel('');
+        // A label typed for the next one while this was made is kept.
+        setLabel((now) => (now === label ? '' : now));
         await load();
       }
     } catch {
@@ -114,8 +122,7 @@ export function TenantApiTokens({ onClose }: { onClose: () => void }) {
     setBusy(id);
     try {
       const got = (await api('/api/tokens/revoke', { id })) as Reply;
-      if (got.error) setError(got.error);
-      await load();
+      await load(got.error);
     } catch {
       setError(say('failed'));
     } finally {
@@ -141,7 +148,12 @@ export function TenantApiTokens({ onClose }: { onClose: () => void }) {
             <Button
               size="sm"
               onClick={() => {
-                void navigator.clipboard?.writeText(secret).then(() => setCopied(true));
+                Promise.resolve()
+                  .then(() => navigator.clipboard.writeText(secret))
+                  .then(
+                    () => setCopied(true),
+                    () => setError(say('common.theBrowserRefusedClipboard')),
+                  );
               }}
             >
               {copied ? say('copied') : say('copy')}

@@ -102,6 +102,38 @@ describe('SheetGrid', () => {
     expect(onCommit).not.toHaveBeenCalled();
   });
 
+  test('a cut clears its cells only once the clipboard has them', async () => {
+    const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const write = vi.fn(async (_text: string) => {});
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: write } });
+    try {
+      toast.mockClear();
+      const clearable = { ...dealsTable, columns: dealsTable.columns.map((c) => (c.name === 'title' ? { ...c, nullable: true } : c)) };
+      render(
+        <SheetGrid
+          table={clearable}
+          rows={sampleRows}
+          columns={['title', 'stage', 'amount']}
+          editableColumns={new Set(['title', 'stage', 'amount'])}
+          onCommitBatch={vi.fn()}
+        />,
+      );
+      const grid = screen.getByRole('grid', { name: 'deals spreadsheet' });
+      // A browser refuses the clipboard on an address without https.
+      write.mockRejectedValueOnce(new Error('denied'));
+      fireEvent.keyDown(grid, { key: 'x', ctrlKey: true });
+      await vi.waitFor(() => expect(toast).toHaveBeenCalled());
+      expect(toast.mock.calls).toEqual([['The browser refused clipboard access, so nothing was copied.', 'error']]);
+      expect(screen.getByText('Acme Expansion')).toBeInTheDocument();
+      fireEvent.keyDown(grid, { key: 'x', ctrlKey: true });
+      await vi.waitFor(() => expect(screen.queryByText('Acme Expansion')).toBeNull());
+      expect(write).toHaveBeenLastCalledWith('Acme Expansion');
+    } finally {
+      if (original) Object.defineProperty(navigator, 'clipboard', original);
+      else delete (navigator as { clipboard?: unknown }).clipboard;
+    }
+  });
+
   test('displays live teammate field-lock pill on the matching row and column', () => {
     const { container } = render(
       <SheetGrid

@@ -4,7 +4,8 @@
  * a refusal is said in the route's own words.
  */
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { StrictMode } from 'react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 
 const { api } = vi.hoisted(() => ({ api: vi.fn() }));
@@ -43,7 +44,10 @@ const custom = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-beforeEach(() => api.mockReset());
+// In braces: a mock handed back would be called as the hook's own teardown, and here may never answer.
+beforeEach(() => {
+  api.mockReset();
+});
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -130,4 +134,30 @@ test('removing asks first, then asks the route by host', async () => {
   await userEvent.click(confirm.querySelector('button')!);
   expect(api).toHaveBeenCalledWith('/api/domains/remove', { host: 'shop.example.com' });
   await vi.waitFor(() => expect(screen.queryByText('shop.example.com', { selector: 'bdi' })).toBeNull());
+});
+
+test('the first read, answered after a change, does not put the older list back, and an address typed meanwhile is kept', async () => {
+  const listing = (domains: unknown[]) => ({ domains, limit: 5, editor: true });
+  const reads: Array<(answer: unknown) => void> = [];
+  let added: (answer: unknown) => void = () => {};
+  api.mockImplementation((path: string) => new Promise((resolve) => (path === '/api/domains' ? reads.push(resolve) : (added = resolve))));
+  render(
+    <StrictMode>
+      <TenantDomains />
+    </StrictMode>,
+  );
+  // Drawn twice, as a page shown again is: the later read answers first.
+  expect(reads).toHaveLength(2);
+  reads[1]!(listing([subdomain]));
+  const box = await screen.findByRole('textbox', { name: /Domain/ });
+  const user = userEvent.setup();
+  await user.type(box, 'shop.example.com');
+  await user.click(screen.getByRole('button', { name: 'Add domain' }));
+  await user.clear(box);
+  await user.type(box, 'next.example.com');
+  added(listing([subdomain, custom()]));
+  await screen.findByText('shop.example.com', { selector: 'bdi' });
+  expect(box).toHaveValue('next.example.com');
+  await act(async () => reads[0]!(listing([subdomain])));
+  expect(screen.getByText('shop.example.com', { selector: 'bdi' })).toBeInTheDocument();
 });

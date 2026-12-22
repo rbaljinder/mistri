@@ -15,6 +15,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import './FilePreview.css';
 import { Modal, type ModalHandle } from '@mistriwork/ui/Modal.js';
 import { Empty, Problem } from './Notes.js';
+import { toast } from '../core.js';
 import { formatBytes } from '../locale.js';
 import { served } from '../addressMount.js';
 import { addHostListener } from '../shellHost.js';
@@ -388,10 +389,12 @@ export function FilePreview({
                 className="lightbox-close"
                 onClick={() => {
                   const text = structuredText?.formatted ?? loaded.text;
-                  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-                    void navigator.clipboard.writeText(text).catch(() => {});
-                  }
-                  setCopied(true);
+                  Promise.resolve()
+                    .then(() => navigator.clipboard.writeText(text))
+                    .then(
+                      () => setCopied(true),
+                      () => toast(say('common.theBrowserRefusedClipboard'), 'error'),
+                    );
                 }}
               >
                 {copied ? say('copied') : say('copy')}

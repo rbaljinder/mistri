@@ -3,6 +3,7 @@
 
 import { type MouseEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { Icon } from '../Icon.js';
+import { copyText } from './copyText.js';
 import { cx } from './cx.js';
 
 export function CopyIconButton({
@@ -28,12 +29,12 @@ export function CopyIconButton({
   const handleCopy = useCallback(
     (e: MouseEvent<HTMLButtonElement>) => {
       e.stopPropagation();
-      if (typeof navigator !== 'undefined' && navigator.clipboard) {
-        void navigator.clipboard.writeText(text);
-      }
-      setCopied(true);
-      if (timerRef.current !== null) clearTimeout(timerRef.current);
-      timerRef.current = setTimeout(() => setCopied(false), 1500);
+      void copyText(text).then((took) => {
+        if (!took) return;
+        setCopied(true);
+        if (timerRef.current !== null) clearTimeout(timerRef.current);
+        timerRef.current = setTimeout(() => setCopied(false), 1500);
+      });
     },
     [text],
   );

@@ -94,7 +94,7 @@ export function AccountSecurityPanel({ twoFactor = false, twoFactorEnabled = fal
 
   const copyValue = async (which: 'uri' | 'secret' | 'codes', value: string) => {
     try {
-      await navigator.clipboard?.writeText(value);
+      await navigator.clipboard.writeText(value);
       setCopiedKey(which);
     } catch {
       setMfaFeedback({ text: say('common.theBrowserRefusedClipboard'), alert: true });

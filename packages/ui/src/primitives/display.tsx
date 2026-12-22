@@ -25,6 +25,7 @@ import { Icon } from '../Icon.js';
 import { Popover } from '../Popover.js';
 import { Sparkline } from '../charts/charts.js';
 import { CopyIconButton } from '../internal/CopyIconButton.js';
+import { copyText } from '../internal/copyText.js';
 import { cx, isEmptyStateSpec, toDataTone, toKitTone, type ControlSize, type EmptyStateSpec, type Tone } from '../internal/cx.js';
 import { safeHref } from '../internal/safeHref.js';
 import { useInCard, useSurfaceSeam } from '../internal/surfaceSeam.js';
@@ -1252,7 +1253,7 @@ export interface CopyFieldProps extends Omit<CleanElementProps<'div'>, 'children
   label?: string;
   /** Trigger label before copy (`'Copy'` default). */
   copyLabel?: string;
-  /** Trigger label shown briefly after copying (`'Copied'` default). */
+  /** Trigger label shown briefly once the clipboard has taken the value (`'Copied'` default). */
   copiedLabel?: string;
   /** Render the displayed value in the monospace code face (`true` default). */
   monospace?: boolean;
@@ -1284,13 +1285,13 @@ function DefaultCopyField({
   }, []);
 
   const handleCopy = useCallback(() => {
-    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      void Promise.resolve(navigator.clipboard.writeText(value)).catch(() => {});
-    }
+    void copyText(value).then((took) => {
+      if (!took) return;
+      setCopied(true);
+      if (timerRef.current !== null) clearTimeout(timerRef.current);
+      timerRef.current = setTimeout(() => setCopied(false), 1800);
+    });
     onCopy?.(value);
-    setCopied(true);
-    if (timerRef.current !== null) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => setCopied(false), 1800);
   }, [value, onCopy]);
 
   const field = (

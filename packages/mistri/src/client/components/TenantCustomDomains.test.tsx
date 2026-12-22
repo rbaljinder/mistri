@@ -148,3 +148,19 @@ test('shows admin-only notice when server returns 403', async () => {
   render(<TenantCustomDomains />);
   expect(await screen.findByText("Only this organization's admins can manage custom domains.")).toBeInTheDocument();
 });
+
+test('a domain added stays on the page when the list cannot be read again', async () => {
+  const user = userEvent.setup();
+  let reads = 0;
+  fetchServer.mockImplementation(async (_path: string, init?: { method?: string }) => {
+    if (init?.method === 'POST') return jsonResponse({}, 201);
+    reads += 1;
+    return reads === 1 ? jsonResponse({ domains: [] }) : jsonResponse({ error: 'The server is busy.' }, 503);
+  });
+  render(<TenantCustomDomains />);
+  await user.type(await screen.findByPlaceholderText('portal.acme.com'), 'portal.north.example');
+  await user.click(screen.getByRole('button', { name: 'Add domain' }));
+  expect(await screen.findByText('The server is busy.')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Add domain' })).toBeInTheDocument();
+  expect(screen.getByRole('status')).toHaveTextContent('Custom domain registered.');
+});

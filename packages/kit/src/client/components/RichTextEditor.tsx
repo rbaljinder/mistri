@@ -957,13 +957,19 @@ export function RichTextEditor({
                   className="rich-tool rich-tool-wide"
                   onClick={() => {
                     const md = exportRichTextMarkdown(stored(editor));
+                    const done = () => {
+                      setExported(true);
+                      setTimeout(() => setExported(false), 1800);
+                    };
                     if (onExportMarkdown) {
                       onExportMarkdown(md);
-                    } else if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-                      void navigator.clipboard.writeText(md).catch(() => {});
+                      done();
+                      return;
                     }
-                    setExported(true);
-                    setTimeout(() => setExported(false), 1800);
+                    // Said only once the clipboard has it: a browser can refuse.
+                    Promise.resolve()
+                      .then(() => navigator.clipboard.writeText(md))
+                      .then(done, () => {});
                   }}
                 >
                   {exported ? say('copiedMarkdown') : say('exportMarkdown')}

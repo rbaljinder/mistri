@@ -10,18 +10,28 @@ import { createElement, type ReactElement } from 'react';
 
 const calls: Array<{ path: string; body: Record<string, unknown> }> = [];
 let notices: Array<Record<string, unknown>> = [];
+const toasts: unknown[][] = [];
+/** The email choice as the server holds it, where the App emails notices; `answers` holds the room's reads back. */
+let email: boolean | undefined;
+let refuse: string | undefined;
+let held: Promise<void> | undefined;
 
 vi.mock('../../../../kit/src/client/core.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../../kit/src/client/core.js')>()),
   go: vi.fn(),
+  toast: (...said: unknown[]) => void toasts.push(said),
   api: async (path: string, body: Record<string, unknown>) => {
     calls.push({ path, body });
     if (path === '/api/inbox') {
+      await held;
       return {
+        ...(email === undefined ? {} : { email }),
         notices: notices.slice(0, Number(body.limit)),
         unread: notices.filter((notice) => !notice.read).length,
       };
     }
+    if (refuse) throw new Error(refuse);
+    if (path === '/api/inbox/email') return void (email = body.email as boolean);
     if (path === '/api/inbox/read') {
       for (const notice of notices) if (body.all || (body.ids as number[]).includes(notice.id as number)) notice.read = true;
       return { unread: notices.filter((notice) => !notice.read).length };
@@ -31,12 +41,15 @@ vi.mock('../../../../kit/src/client/core.js', async (importOriginal) => ({
 }));
 
 const { InboxBell } = await import('./InboxBell.js');
+const { InboxRoom } = await import('./InboxList.js');
 
 const draw = (element: ReactElement) =>
   render(createElement(QueryClientProvider, { client: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }, element));
 
 beforeEach(() => {
   calls.length = 0;
+  toasts.length = 0;
+  email = refuse = held = undefined;
   const now = new Date();
   const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
   notices = [
@@ -80,4 +93,29 @@ test('renders unread indicator dot, groups Today and Earlier notices, and marks 
   await userEvent.click(markAll);
   await waitFor(() => expect(calls.some((call) => call.path === '/api/inbox/read' && call.body.all === true)).toBe(true));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Notifications' }).querySelector('.inbox-indicator')).toBeNull());
+});
+
+test('a mark the server refuses is said, from one notice and from all of them', async () => {
+  refuse = 'The server is busy.';
+  draw(createElement(InboxRoom));
+  await userEvent.click(await screen.findByRole('button', { name: /^Mark read/ }));
+  await waitFor(() => expect(toasts).toEqual([['The server is busy.', 'error']]));
+  await userEvent.click(screen.getByRole('button', { name: 'Mark all read' }));
+  await waitFor(() => expect(toasts).toHaveLength(2));
+  expect(screen.getByRole('button', { name: 'Mark all read' })).toBeEnabled();
+});
+
+test('the email choice is given back once the new one is read, not still saying the old', async () => {
+  email = true;
+  draw(createElement(InboxRoom));
+  const box = await screen.findByRole('checkbox');
+  let release: () => void = () => {};
+  held = new Promise((resolve) => (release = resolve));
+  await userEvent.click(box);
+  await waitFor(() => expect(calls.filter(({ path }) => path === '/api/inbox').length).toBe(2));
+  // The write is done and the read is out: the old choice is still drawn, so the box is not the person's yet.
+  expect(box).toBeDisabled();
+  release();
+  await waitFor(() => expect(box).toBeEnabled());
+  expect(box).not.toBeChecked();
 });

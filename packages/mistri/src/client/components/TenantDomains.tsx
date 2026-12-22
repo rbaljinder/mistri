@@ -6,7 +6,7 @@
  * what it is given. A domain goes live by itself once DNS and its certificate are in order: the panel never says
  * a domain is live before the server does.
  */
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { api } from '@mistriwork/kit/client/core.js';
 import { formatDateTime } from '@mistriwork/kit/client/locale.js';
 import { Button } from '@mistriwork/ui/Button.js';
@@ -51,7 +51,13 @@ function Copyable({ value, label }: { value: string; label: string }) {
         size="sm"
         ariaLabel={label}
         onClick={() => {
-          void navigator.clipboard?.writeText(value).then(() => setCopied(true));
+          // Refused, the button keeps its word; the value is beside it to select.
+          Promise.resolve()
+            .then(() => navigator.clipboard.writeText(value))
+            .then(
+              () => setCopied(true),
+              () => {},
+            );
         }}
       >
         {copied ? say('copied') : say('copy')}
@@ -98,14 +104,18 @@ export function TenantDomains() {
   const [host, setHost] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
+  /* Numbered with the changes below: the first read, answered after one, would put the older list back. */
+  const asked = useRef(0);
   const load = useCallback(async () => {
+    const mine = ++asked.current;
     try {
       const got = (await api('/api/domains', {})) as Reply;
+      if (mine !== asked.current) return;
       if (got.error) return setError(got.error);
       setListing(got as unknown as Listing);
       setError(undefined);
     } catch {
-      setError(say('failed'));
+      if (mine === asked.current) setError(say('failed'));
     }
   }, []);
   useEffect(() => {
@@ -121,6 +131,7 @@ export function TenantDomains() {
     setBusy(key);
     setNotice(undefined);
     try {
+      asked.current += 1;
       const got = (await api(path, { host: target })) as Reply;
       if (got.error) {
         setError(got.error);
@@ -139,7 +150,8 @@ export function TenantDomains() {
   const add = async (event: FormEvent) => {
     event.preventDefault();
     if (!host.trim()) return;
-    if (await ask('/api/domains/add', host.trim(), 'add')) setHost('');
+    // An address typed while this one was added is kept.
+    if (await ask('/api/domains/add', host.trim(), 'add')) setHost((now) => (now === host ? '' : now));
   };
   const check = async (target: string) => {
     const got = await ask('/api/domains/check', target, `check:${target}`);

@@ -64,9 +64,10 @@ function IntegrationCard({ integration, editor, saved }: { integration: Integrat
   const heading = integration.label ?? readableName(integration.name);
   const changed = Object.keys(draft).filter((name) => draft[name] === null || !!draft[name]?.trim());
   const save = async () => {
-    if (busy || !changed.length) return;
+    if (busy || testing || !changed.length) return;
     setBusy(true);
     setMessage('');
+    setTested(undefined);
     try {
       const got = (await api('/api/integrations/save', {
         integration: integration.name,
@@ -85,9 +86,11 @@ function IntegrationCard({ integration, editor, saved }: { integration: Integrat
     }
   };
   const test = async () => {
-    if (testing) return;
+    if (testing || busy) return;
     setTesting(true);
     setTested(undefined);
+    // The last save's word gives way to the test's.
+    setMessage('');
     try {
       const got = (await api('/api/integrations/check', { integration: integration.name })) as {
         ok?: boolean;
@@ -190,7 +193,14 @@ function IntegrationCard({ integration, editor, saved }: { integration: Integrat
               {say('remove')}
             </Button>
           ) : null}
-          <Button variant="primary" size="sm" type="submit" loading={busy} loadingLabel={say('saving')} disabled={!changed.length}>
+          <Button
+            variant="primary"
+            size="sm"
+            type="submit"
+            loading={busy}
+            loadingLabel={say('saving')}
+            disabled={testing || !changed.length}
+          >
             {say('save')}
           </Button>
         </footer>
@@ -203,6 +213,19 @@ function IntegrationCard({ integration, editor, saved }: { integration: Integrat
 export function IntegrationsForm({ only }: { only?: readonly string[] } = {}) {
   const [reply, setReply] = useState<Reply | undefined>();
   const [failed, setFailed] = useState('');
+  /* A save answers every integration as it found them. Two cards saved together can be answered in either order, so
+     each takes its own from the answer and leaves the other's. */
+  const saved = (name: string, got: Reply) =>
+    setReply((now) =>
+      now
+        ? {
+            ...now,
+            integrations: now.integrations.map((each) =>
+              each.name === name ? (got.integrations.find((fresh) => fresh.name === name) ?? each) : each,
+            ),
+          }
+        : got,
+    );
   useEffect(() => {
     let alive = true;
     void (async () => {
@@ -219,7 +242,8 @@ export function IntegrationsForm({ only }: { only?: readonly string[] } = {}) {
       alive = false;
     };
   }, []);
-  if (failed)
+  // A list already here stays, with what is typed in it, when reading it again fails.
+  if (failed && !reply)
     return (
       <p className="integrations-form-note" role="alert">
         {failed}
@@ -240,7 +264,12 @@ export function IntegrationsForm({ only }: { only?: readonly string[] } = {}) {
     <div className="integrations-form">
       {!reply.editor && <p className="integrations-form-note">{say('readOnly')}</p>}
       {shown.map((integration) => (
-        <IntegrationCard key={integration.name} integration={integration} editor={reply.editor} saved={setReply} />
+        <IntegrationCard
+          key={integration.name}
+          integration={integration}
+          editor={reply.editor}
+          saved={(got) => saved(integration.name, got)}
+        />
       ))}
     </div>
   );

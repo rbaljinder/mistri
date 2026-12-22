@@ -1296,6 +1296,31 @@ describe('modern auth sign-in flows', () => {
     });
   });
 
+  test('an answer that lands after the person went to another form is not said there', async () => {
+    let land: (value: unknown) => void = () => {};
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise((resolve) => (land = resolve))),
+    );
+    draw(createElement(SignIn, { info: { ...info, providers: ['email'], magicLink: true, reset: 'link' } as SignInInfo }));
+    const leaveAsked = async () => {
+      fireEvent.click(screen.getByRole('button', { name: /magic link/i }));
+      await userEvent.type(screen.getByLabelText('Email'), 'ana@example.com');
+      fireEvent.click(screen.getByRole('button', { name: /send/i }));
+      fireEvent.click(screen.getByRole('button', { name: 'Back to sign in' }));
+      fireEvent.click(screen.getByRole('button', { name: /forgot/i }));
+    };
+    await leaveAsked();
+    // The magic link went; no reset link did, and the reset form does not say one was.
+    await act(async () => land({ ok: true, status: 200, json: async () => ({}) }));
+    expect(screen.queryByText(/ana@example.com/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Send reset link' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to sign in' }));
+    await leaveAsked();
+    await act(async () => land({ ok: false, status: 429, json: async () => ({ message: 'Too many links.' }) }));
+    expect(screen.queryByText('Too many links.')).toBeNull();
+  });
+
   test('email OTP mode sends verification code and submits 6-digit code to /api/auth/sign-in/email-otp', async () => {
     const user = userEvent.setup();
     draw(<SignIn info={{ ...info, emailOtp: true }} />);
