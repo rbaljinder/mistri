@@ -993,6 +993,12 @@ export interface AppDef {
    */
   live?: true | { presence?: boolean };
   /**
+   * Whether the App enables record-scoped threaded comments at `/api/record-comments`
+   * (provisioned via `mistri migrate stores up`). Off by default; also enabled when a
+   * view's `drawer` includes `'comments'`.
+   */
+  comments?: boolean;
+  /**
    * The module that draws the App's controls (Preview): a path inside the App directory whose default export is
    * `defineUiKit({ … })`. Compiled with its components and put in place before the first render.
    */
@@ -1046,6 +1052,17 @@ export interface AppDef {
   landing?: { view: string; content: AppLanding };
   /** What each tenant may change about how the App looks to its people, and who may change it (tenantBranding.ts). */
   branding?: import('./tenantBranding.js').BrandingDeclaration;
+}
+
+/** True when the App enables record comments (`comments: true`) or any view drawer includes `'comments'`. */
+export function appUsesRecordComments(app: Pick<AppDef, 'comments' | 'views'>): boolean {
+  if (app.comments === true) return true;
+  for (const view of Object.values(app.views ?? {})) {
+    if (view && typeof view === 'object' && 'drawer' in view && Array.isArray(view.drawer) && view.drawer.includes('comments')) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** One home rule: `signedOut` matches a visitor with no session, `roles` a

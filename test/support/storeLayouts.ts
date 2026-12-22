@@ -149,6 +149,14 @@ export const PROVISION: Readonly<Record<string, Provisioners>> = {
       await (await import('../../packages/mistri/src/adapters/live/postgresLiveChange.js')).provisionPostgresLiveChange(url);
     },
   },
+  'record-comments': {
+    sqlite: async (path) => {
+      (await import('../../packages/mistri/src/server/comments/recordComments.js')).provisionSqliteRecordComments(path);
+    },
+    postgres: async (url) => {
+      await (await import('../../packages/mistri/src/server/comments/recordComments.js')).provisionPostgresRecordComments(url);
+    },
+  },
   'undo-journal': {
     sqlite: async (path) => {
       (await import('../../packages/engine/src/server/journalStore.js')).provisionSqliteWriteJournal(path);

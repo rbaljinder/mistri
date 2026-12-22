@@ -43,6 +43,7 @@ import {
   createPostgresRecordCommentsStore,
   createSqliteRecordCommentsStore,
   encodeCommentCursor,
+  provisionSqliteRecordComments,
 } from '../packages/mistri/src/server/comments/recordComments.js';
 import {
   commitDirectUpload,
@@ -844,6 +845,7 @@ test('v1.24 Slice 4: Row-Policy Apps execute middleware.ts, defineRoute (row-fen
   `);
   sqlite.close();
   migrateSqliteCommandJournal(dbPath);
+  provisionSqliteRecordComments(dbPath);
 
   const owner = 'v124rproutes';
   clearJournal(owner);
@@ -860,6 +862,7 @@ test('v1.24 Slice 4: Row-Policy Apps execute middleware.ts, defineRoute (row-fen
     `export default {
   id: 'notes',
   name: 'Notes',
+  comments: true,
   sources: { main: { connection: '${owner}', default: true } },
   resources: { note: { access: 'write' } },
   views: { notes: { kind: 'list', from: 'note', label: 'Notes', show: ['title'] } },
