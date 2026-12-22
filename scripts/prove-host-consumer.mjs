@@ -196,6 +196,28 @@ export function HostSuite() {
   );
 
   writeFileSync(
+    join(project, 'src', 'rich-only.tsx'),
+    `import '@mistriwork/ui/core.css';
+import { RichTextEditor, cleanPastedHtml } from '@mistriwork/kit/rich-text.js';
+
+export function RichOnly() {
+  return <RichTextEditor label="Notes" value={cleanPastedHtml('<p>Hello</p>')} onChange={() => {}} />;
+}
+`,
+  );
+
+  writeFileSync(
+    join(project, 'src', 'collab-only.tsx'),
+    `import { CollaborativeRichText, useDraftSession } from '@mistriwork/kit/collab.js';
+
+export function CollabOnly() {
+  const session = useDraftSession({ endpoint: '/api/draft/2' });
+  return <CollaborativeRichText session={session} label="Collab" />;
+}
+`,
+  );
+
+  writeFileSync(
     join(project, 'src', 'worker.ts'),
     `import {
   D1_WORKER_STORAGE_SQL,
@@ -246,6 +268,31 @@ export function wireWorker(db: D1DatabaseLike, bucket: R2BucketLike) {
     throw new Error('host consumer esbuild bundle did not produce host.js and host.css');
   }
 
+  // 2b. Clean lightweight esbuild bundle for @mistriwork/ui/core.css + @mistriwork/kit/rich-text.js with ZERO Yjs.
+  const richOut = join(outDir, 'rich');
+  const richBundle = spawnSync(
+    ESBUILD,
+    [
+      join(project, 'src', 'rich-only.tsx'),
+      '--bundle',
+      '--format=esm',
+      '--jsx=automatic',
+      `--outdir=${richOut}`,
+      `--metafile=${join(richOut, 'meta.json')}`,
+      '--loader:.woff2=file',
+      '--loader:.svg=file',
+    ],
+    { cwd: project, env, encoding: 'utf8', timeout: 120_000 },
+  );
+  if (richBundle.status !== 0) {
+    throw new Error(`rich-only esbuild bundle failed:\n${richBundle.stdout}\n${richBundle.stderr}`);
+  }
+  const richMeta = JSON.parse(execFileSync('cat', [join(richOut, 'meta.json')], { encoding: 'utf8' }));
+  const yjsInputs = Object.keys(richMeta.inputs ?? {}).filter((p) => /(?:^|\/)(?:yjs|y-protocols|y-prosemirror|lib0)\//.test(p));
+  if (yjsInputs.length > 0) {
+    throw new Error(`@mistriwork/kit/rich-text.js unexpectedly pulled Yjs modules:\n  ${yjsInputs.join('\n  ')}`);
+  }
+
   // 3. Clean esbuild Worker bundle for @mistriwork/cloudflare/worker-storage (zero Containers dependency).
   const workerBundle = spawnSync(
     ESBUILD,
@@ -256,7 +303,9 @@ export function wireWorker(db: D1DatabaseLike, bucket: R2BucketLike) {
     throw new Error(`worker storage esbuild bundle failed:\n${workerBundle.stdout}\n${workerBundle.stderr}`);
   }
 
-  console.log('prove-host-consumer: strict TypeScript + esbuild browser & Worker bundles passed from published tarballs.');
+  console.log(
+    'prove-host-consumer: strict TypeScript + esbuild browser, Yjs-free rich-text & Worker bundles passed from published tarballs.',
+  );
 } finally {
   rmSync(scratch, { recursive: true, force: true });
 }

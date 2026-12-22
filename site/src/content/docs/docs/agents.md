@@ -14,6 +14,23 @@ Mistri ships three composable packages for programmatic agent engineering—each
 
 > `@mistriwork/mistri/agents` is strictly server-only. Never import it into browser bundles or client components.
 
+<figure class="tw-diagram">
+  <svg viewBox="0 0 680 110" role="img" aria-label="Composable agent stack from server harness and permission broker through SSE stream to Agent UI workbench">
+    <rect x="8" y="20" width="184" height="70" rx="8" fill="none" stroke="var(--tw-line)" stroke-width="1.5" />
+    <text x="100" y="49" text-anchor="middle" fill="var(--sl-color-white)" font-size="12" font-weight="600">@mistriwork/mistri/agents</text>
+    <text x="100" y="69" text-anchor="middle" fill="var(--sl-color-gray-3)" font-size="11">DAG · Tools · Approvals · Cost Guard</text>
+    <line x1="192" y1="55" x2="232" y2="55" stroke="var(--sl-color-accent)" stroke-width="1.5" />
+    <rect x="232" y="20" width="176" height="70" rx="8" fill="none" stroke="var(--sl-color-accent)" stroke-width="1.5" />
+    <text x="320" y="49" text-anchor="middle" fill="var(--sl-color-white)" font-size="12" font-weight="600">@mistriwork/acp + SSE</text>
+    <text x="320" y="69" text-anchor="middle" fill="var(--sl-color-gray-3)" font-size="11">Typed Events · Worktrees · MCP</text>
+    <line x1="408" y1="55" x2="448" y2="55" stroke="var(--sl-color-accent)" stroke-width="1.5" />
+    <rect x="448" y="20" width="224" height="70" rx="8" fill="none" stroke="var(--tw-line)" stroke-width="1.5" />
+    <text x="560" y="49" text-anchor="middle" fill="var(--sl-color-white)" font-size="12" font-weight="600">@mistriwork/agent-ui</text>
+    <text x="560" y="69" text-anchor="middle" fill="var(--sl-color-gray-3)" font-size="11">Thread · DAG · Diffs · Budget Meter</text>
+  </svg>
+  <figcaption>Server-only orchestration streams typed events into @mistriwork/agent-ui without exposing secrets or database clients to the browser.</figcaption>
+</figure>
+
 ## Authority-aware tools, permission broker & guardrails
 
 Every tool declares an explicit `authority` (`'read'`, `'write'`, or `'external'`) and typed input schema. Combine `createPermissionBroker` for human-in-the-loop approvals, `createZeroPiiRouter` to keep sensitive prompts on private endpoints, and `verifyFactsSubset` / `verifyVerbatimQuotes` to verify grounded responses before they leave the server:

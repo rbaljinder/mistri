@@ -280,7 +280,9 @@ export function PaneLayout({
       const max = isSidebar ? maxSidebarWidth : maxContextWidth;
       const def = isSidebar ? defaultSidebarWidth : defaultContextWidth;
       const set = isSidebar ? setSidebarWidth : setContextWidth;
-      const sign = isSidebar ? 1 : -1;
+      const rootEl = shellRoot();
+      const isRtl = Boolean(rootEl && getComputedStyle(rootEl).direction === 'rtl');
+      const sign = (isSidebar ? 1 : -1) * (isRtl ? -1 : 1);
       if (e.key === 'ArrowRight') {
         e.preventDefault();
         set((w) => clampWidth(w + step * sign, min, max));

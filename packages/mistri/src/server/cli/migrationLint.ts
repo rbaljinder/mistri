@@ -296,8 +296,12 @@ export function lintMigrationSql(
       return;
     }
 
-    // 1. ALTER TABLE ... ADD [COLUMN] ... NOT NULL without DEFAULT
-    if (/\bALTER\s+TABLE\b[\s\S]*\bADD\s+(?:COLUMN\s+)?/i.test(clean) && /\bNOT\s+NULL\b/i.test(clean) && !/\bDEFAULT\b/i.test(clean)) {
+    // 1. ALTER TABLE ... ADD [COLUMN] ... NOT NULL without DEFAULT (excluding ADD CONSTRAINT ... CHECK (x IS NOT NULL))
+    if (
+      /\bALTER\s+TABLE\b[\s\S]*\bADD\s+(?:COLUMN\s+)?(?!CONSTRAINT\b)/i.test(clean) &&
+      /(?<!\bIS\s)\bNOT\s+NULL\b/i.test(clean) &&
+      !/\bDEFAULT\b/i.test(clean)
+    ) {
       push(
         stmtStartLine,
         'not-null-without-default',

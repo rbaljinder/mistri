@@ -380,7 +380,7 @@ export async function runNewApp(args: readonly string[]): Promise<number> {
   const usage = 'Usage: mistri new [<name>] [<dir>]';
   if (args.length === 1 && (args[0] === '--help' || args[0] === '-h')) {
     console.log(
-      `${usage}. An App that is only an API is mistri new --api <name>; a public form or expense review queue, mistri new --template intake or approvals; one from a database you have, mistri --scaffold-app; one from an approved brief, mistri new --brief <BRIEF.md> [--exact].`,
+      `${usage}. An App that is only an API is mistri new --api <name>; starter templates: mistri new --template <intake|approvals|suite|storefront|workstation|agent|embed>; one from a database you have, mistri --scaffold-app; one from an approved brief, mistri new --brief <BRIEF.md> [--exact].`,
     );
     return 0;
   }
@@ -389,13 +389,21 @@ export async function runNewApp(args: readonly string[]): Promise<number> {
   if (templateIdx >= 0) {
     const templateName = args[templateIdx + 1];
     const rest = [...args.slice(0, templateIdx), ...args.slice(templateIdx + 2)];
-    if ((templateName !== 'intake' && templateName !== 'approvals') || rest.length > 2 || rest.some((arg) => arg.startsWith('-'))) {
-      console.error(
-        'mistri: Usage: mistri new --template intake [<name>] [<dir>]. Choose intake for a public form or approvals for an expense queue.',
-      );
+    const validExtended = new Set(['suite', 'storefront', 'workstation', 'agent', 'embed']);
+    if (
+      !templateName ||
+      (templateName !== 'intake' && templateName !== 'approvals' && !validExtended.has(templateName)) ||
+      rest.length > 2 ||
+      rest.some((arg) => arg.startsWith('-'))
+    ) {
+      console.error('mistri: Usage: mistri new --template <intake|approvals|suite|storefront|workstation|agent|embed> [<name>] [<dir>].');
       return 1;
     }
     if (templateName === 'intake') return (await import('./newIntake.js')).runNewIntake(rest);
+    if (validExtended.has(templateName)) {
+      const { runNewStarterTemplate } = await import('./newTemplates.js');
+      return runNewStarterTemplate(templateName as 'suite' | 'storefront' | 'workstation' | 'agent' | 'embed', rest);
+    }
     approvals = true;
     args = rest;
   }

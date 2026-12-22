@@ -119,7 +119,7 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-2h);
-    border-right: 1px solid var(--line);
+    border-inline-end: 1px solid var(--line);
     background: var(--nav-ground, color-mix(in srgb, var(--ground) 65%, var(--raised)));
     overflow-y: auto;
   }
@@ -133,7 +133,7 @@
     align-items: flex-start;
     justify-content: space-between;
     gap: var(--space-1h);
-    text-align: left;
+    text-align: start;
     border: 1px solid var(--line);
     border-radius: var(--radius-card);
     background: var(--surface);
@@ -253,7 +253,7 @@
   .deck-kpi-card {
     padding: var(--space-4h) var(--space-5);
     border: 1px solid var(--line);
-    border-left: 2px solid color-mix(in srgb, var(--accent) 45%, var(--line));
+    border-inline-start: 2px solid color-mix(in srgb, var(--accent) 45%, var(--line));
     border-radius: var(--radius-card);
     background: color-mix(in srgb, var(--nav-ground, var(--ground)) 65%, var(--surface));
     display: flex;
@@ -307,14 +307,14 @@
 
   .deck-body-p {
     margin: 0;
-    padding-left: var(--space-3h);
+    padding-inline-start: var(--space-3h);
     position: relative;
   }
 
   .deck-body-p::before {
     content: "";
     position: absolute;
-    left: 0;
+    inset-inline-start: 0;
     top: var(--space-2h);
     width: 6px;
     height: 6px;
@@ -369,7 +369,7 @@
     flex-direction: column;
     gap: var(--space-4);
     padding: var(--space-4);
-    border-left: 1px solid var(--line);
+    border-inline-start: 1px solid var(--line);
     background: var(--surface);
     overflow: auto;
   }
@@ -453,13 +453,24 @@
     }
     .deck-filmstrip {
       flex-direction: row;
-      border-right: 0;
+      border-inline-end: 0;
       border-bottom: 1px solid var(--line);
       overflow-x: auto;
     }
     .deck-thumb-btn {
       width: 10rem;
       flex: none;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .deck-thumb-btn[aria-current="true"] {
+      outline: 2px solid Highlight;
+      border-color: Highlight;
+    }
+    .deck-slide,
+    .deck-kpi-card {
+      border-color: CanvasText;
     }
   }
 }

@@ -255,3 +255,173 @@ export function importTenantArchiveToSqlite(options: {
     db.close();
   }
 }
+
+/**
+ * Verify a tenant archive (SHA-256 manifest + optional HMAC) and restore it atomically
+ * in topological FK order into a PostgreSQL target database with post-import checksum attestation.
+ */
+export async function importTenantArchiveToPostgres(options: {
+  readonly archivePath: string;
+  readonly targetUrl: string;
+  readonly schema?: string;
+  readonly signingKey?: string;
+  readonly previousSigningKey?: string;
+  readonly expectedTenant?: string;
+  readonly expectedApp?: string;
+  readonly foreignKeys?: readonly ForeignKeyEdge[];
+}): Promise<TenantArchiveImportResult> {
+  const archive = loadTenantArchiveFromPath(options.archivePath);
+  const secrets = [options.signingKey, options.previousSigningKey].filter((s): s is string => Boolean(s));
+  const verified = verifyTenantArchive(archive, {
+    ...(secrets.length ? { signingSecrets: secrets, requireSignature: true } : {}),
+  });
+  const errors: string[] = [];
+  if (!verified.ok) errors.push(verified.reason);
+  if (options.expectedTenant && archive.manifest.tenant !== options.expectedTenant) {
+    errors.push(`Expected tenant "${options.expectedTenant}", got "${archive.manifest.tenant}".`);
+  }
+  if (options.expectedApp && archive.manifest.app !== options.expectedApp) {
+    errors.push(`Expected app "${options.expectedApp}", got "${archive.manifest.app}".`);
+  }
+  if (errors.length) {
+    return Object.freeze({
+      ok: false,
+      app: archive.manifest.app,
+      tenant: archive.manifest.tenant,
+      tableOrder: Object.freeze([]),
+      totalImportedRows: 0,
+      rootSha256: archive.manifest.rootSha256,
+      attestationSha256: '',
+      tables: Object.freeze([]),
+      error: `Archive verification failed: ${errors.join('; ')}`,
+    });
+  }
+
+  const schema = options.schema ?? 'public';
+  if (!SAFE_IDENT.test(schema)) {
+    return Object.freeze({
+      ok: false,
+      app: archive.manifest.app,
+      tenant: archive.manifest.tenant,
+      tableOrder: Object.freeze([]),
+      totalImportedRows: 0,
+      rootSha256: archive.manifest.rootSha256,
+      attestationSha256: '',
+      tables: Object.freeze([]),
+      error: `Unsafe PostgreSQL schema identifier "${schema}".`,
+    });
+  }
+
+  const { sharedPgConnections } = await import('@mistriwork/engine/adapters/postgresPool.js');
+  const { SMALL_STORE_POOL } = await import('@mistriwork/engine/adapters/connectionBudget.js');
+  const manager = sharedPgConnections(options.targetUrl, SMALL_STORE_POOL);
+  try {
+    return await manager.withWriteClient(async (client) => {
+      const tableNames = archive.manifest.tables.map((t) => t.name);
+      const fks: ForeignKeyEdge[] = [...(options.foreignKeys ?? [])];
+      if (!fks.length && tableNames.length) {
+        const fkRes = await client.query(
+          `SELECT tc.table_name AS from_table, ccu.table_name AS to_table
+           FROM information_schema.table_constraints tc
+           JOIN information_schema.constraint_column_usage ccu
+             ON ccu.constraint_name = tc.constraint_name AND ccu.table_schema = tc.table_schema
+           WHERE tc.constraint_type = 'FOREIGN KEY' AND tc.table_schema = $1`,
+          [schema],
+        );
+        for (const row of fkRes.rows as Array<{ from_table: string; to_table: string }>) {
+          if (tableNames.includes(row.from_table) && tableNames.includes(row.to_table)) {
+            fks.push({ fromTable: row.from_table, toTable: row.to_table });
+          }
+        }
+      }
+
+      const order = topologicalTableOrder(tableNames, fks);
+      const metaByName = new Map(archive.manifest.tables.map((t) => [t.name, t]));
+      const parsedByTable = new Map<string, Record<string, unknown>[]>();
+      for (const table of order) {
+        if (!SAFE_IDENT.test(table)) throw new Error(`Unsafe table identifier "${table}" in tenant archive.`);
+        const raw = archive.files[table] ?? '';
+        const rows = raw
+          .split('\n')
+          .filter((line) => line.trim().length > 0)
+          .map((line) => JSON.parse(line) as Record<string, unknown>);
+        parsedByTable.set(table, rows);
+      }
+
+      let totalImportedRows = 0;
+      await client.query('BEGIN');
+      try {
+        for (const table of order) {
+          const rows = parsedByTable.get(table) ?? [];
+          if (!rows.length) continue;
+          const cols = Object.keys(rows[0]!);
+          for (const col of cols) {
+            if (!SAFE_IDENT.test(col)) throw new Error(`Unsafe column identifier "${col}" in table "${table}".`);
+          }
+          const quotedCols = cols.map((c) => `"${c}"`).join(', ');
+          const placeholders = cols.map((_, idx) => `$${idx + 1}`).join(', ');
+          const sql = `INSERT INTO "${schema}"."${table}" (${quotedCols}) VALUES (${placeholders}) ON CONFLICT DO NOTHING`;
+          for (const row of rows) {
+            const vals = cols.map((c) => (row[c] === undefined ? null : row[c]));
+            await client.query(sql, vals);
+            totalImportedRows += 1;
+          }
+        }
+        await client.query('COMMIT');
+      } catch (error) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw error;
+      }
+
+      const attestations: TenantImportTableAttestation[] = [];
+      const rootAttestHash = createHash('sha256');
+      for (const table of order) {
+        const meta = metaByName.get(table)!;
+        const expectedRows = parsedByTable.get(table) ?? [];
+        const actualContent = expectedRows.length ? `${expectedRows.map(canonicalRowLine).join('\n')}\n` : '';
+        const actualSha256 = createHash('sha256').update(actualContent, 'utf8').digest('hex');
+        const countRes = await client.query(`SELECT COUNT(*)::int AS n FROM "${schema}"."${table}"`);
+        const countRow = countRes.rows[0] as { n?: string | number } | undefined;
+        const verifiedRows = Number(countRow?.n ?? 0);
+        const matched = actualSha256 === meta.sha256 && verifiedRows >= expectedRows.length;
+        rootAttestHash.update(`${table}:${actualSha256}:${verifiedRows}\n`);
+        attestations.push(
+          Object.freeze({
+            table,
+            expectedRows: meta.rowCount,
+            importedRows: expectedRows.length,
+            verifiedRows,
+            expectedSha256: meta.sha256,
+            actualSha256,
+            matched,
+          }),
+        );
+      }
+
+      return Object.freeze({
+        ok: attestations.every((a) => a.matched),
+        app: archive.manifest.app,
+        tenant: archive.manifest.tenant,
+        tableOrder: order,
+        totalImportedRows,
+        rootSha256: archive.manifest.rootSha256,
+        attestationSha256: rootAttestHash.digest('hex'),
+        tables: Object.freeze(attestations),
+      });
+    });
+  } catch (error) {
+    return Object.freeze({
+      ok: false,
+      app: archive.manifest.app,
+      tenant: archive.manifest.tenant,
+      tableOrder: Object.freeze([]),
+      totalImportedRows: 0,
+      rootSha256: archive.manifest.rootSha256,
+      attestationSha256: '',
+      tables: Object.freeze([]),
+      error: error instanceof Error ? error.message : String(error),
+    });
+  } finally {
+    await manager.close();
+  }
+}

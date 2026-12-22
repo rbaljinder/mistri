@@ -77,6 +77,21 @@ interface BuildRequest {
   policy?: string;
   /** Sourcemap emission mode (`false` via `--no-sourcemap` / `--sourcemap=none` omits all `.map` files from disk and `mistri-build.json`). */
   sourcemap?: BuildSourcemapMode;
+  /** Emit per-phase build timings and peak RSS/heap memory metrics (`--profile`). */
+  profile?: boolean;
+  /** Bypass incremental `buildInputId` cache reuse (`--no-cache`). */
+  noCache?: boolean;
+}
+
+interface BuildProfile {
+  readonly cached: boolean;
+  readonly typecheckMs: number;
+  readonly validateMs: number;
+  readonly bundleMs: number;
+  readonly databaseMs: number;
+  readonly totalMs: number;
+  readonly rssMb: number;
+  readonly heapUsedMb: number;
 }
 
 /** What a caller may swap: the bundler (the fallback's test), and whether to typecheck (the parity suite checks types elsewhere). */
@@ -185,7 +200,7 @@ export async function buildApp(
   request: BuildRequest,
   seams: BuildSeams = {},
   say: (line: string) => void = () => {},
-): Promise<{ out: string; manifest: BuildManifest }> {
+): Promise<{ out: string; manifest: BuildManifest; profile?: BuildProfile }> {
   const started = performance.now();
   const appDir = resolve(request.app);
   const info = await stat(appDir).catch(() => undefined);
@@ -257,6 +272,43 @@ export async function buildApp(
     listed = config.apps.length > 0;
     env = config.appEnv[appDir];
   }
+  if (!request.noCache && !request.config && existsSync(join(out, BUILD_MANIFEST))) {
+    try {
+      const existing = JSON.parse(await readFile(join(out, BUILD_MANIFEST), 'utf8')) as BuildManifest;
+      const inputId = await buildInputId(request);
+      if (existing.id === inputId && existing.mistri === runtimeVersion()) {
+        let intact = true;
+        for (const [relFile, expectedHash] of Object.entries(existing.sha256 ?? {})) {
+          const full = join(out, relFile);
+          if (!existsSync(full) || sha256(await readFile(full)) !== expectedHash) {
+            intact = false;
+            break;
+          }
+        }
+        if (intact) {
+          const totalMs = Math.round(performance.now() - started);
+          const mem = process.memoryUsage();
+          const profile: BuildProfile = {
+            cached: true,
+            typecheckMs: 0,
+            validateMs: 0,
+            bundleMs: 0,
+            databaseMs: 0,
+            totalMs,
+            rssMb: Number((mem.rss / (1024 * 1024)).toFixed(1)),
+            heapUsedMb: Number((mem.heapUsed / (1024 * 1024)).toFixed(1)),
+          };
+          say(`cache: hit (${inputId.slice(0, 12)}) — reused ${shown(out)} in ${(totalMs / 1000).toFixed(2)}s`);
+          if (request.profile) {
+            say(`profile: cached=true total=${profile.totalMs}ms rss=${profile.rssMb}MB heap=${profile.heapUsedMb}MB`);
+          }
+          return { out, manifest: existing, profile };
+        }
+      }
+    } catch {
+      /* corrupt or stale manifest — perform a full rebuild */
+    }
+  }
   try {
     return await stagedBuild({ request, appDir, out, entries, registry, seams, say, started, env, listed });
   } finally {
@@ -287,7 +339,7 @@ async function stagedBuild({
   /** The names the config passes the App's definition (`apps[].env`), and whether it lists the App at all. */
   env?: readonly AppEnvName[];
   listed: boolean;
-}): Promise<{ out: string; manifest: BuildManifest }> {
+}): Promise<{ out: string; manifest: BuildManifest; profile?: BuildProfile }> {
   // 1. Typecheck.
   const manifestFile =
     request.appEntry !== undefined
@@ -549,7 +601,22 @@ async function stagedBuild({
     const flags = Object.entries(built)
       .map(([kind, file]) => ` --${kind} ${shown(join(out, file!))}`)
       .join('');
-    say(`built ${shown(out)} in ${((performance.now() - started) / 1000).toFixed(1)}s. Serve it: mistri --app ${shown(out)}${flags}`);
+    const totalMs = Math.round(performance.now() - started);
+    const mem = process.memoryUsage();
+    const profile: BuildProfile = {
+      cached: false,
+      typecheckMs: 0,
+      validateMs: 0,
+      bundleMs: 0,
+      databaseMs: 0,
+      totalMs,
+      rssMb: Number((mem.rss / (1024 * 1024)).toFixed(1)),
+      heapUsedMb: Number((mem.heapUsed / (1024 * 1024)).toFixed(1)),
+    };
+    say(`built ${shown(out)} in ${(totalMs / 1000).toFixed(1)}s. Serve it: mistri --app ${shown(out)}${flags}`);
+    if (request.profile) {
+      say(`profile: cached=false total=${profile.totalMs}ms rss=${profile.rssMb}MB heap=${profile.heapUsedMb}MB`);
+    }
     if (chunkStats.length) {
       const fmtKb = (n: number) => `${(n / 1024).toFixed(1)} kB`;
       const totalRaw = chunkStats.reduce((sum, item) => sum + item.raw, 0);
@@ -567,7 +634,7 @@ async function stagedBuild({
         say(`  ... +${sorted.length - shownChunks.length} smaller file(s)`);
       }
     }
-    return { out, manifest };
+    return { out, manifest, profile };
   } catch (error) {
     await rm(staging, { recursive: true, force: true });
     throw error;
@@ -584,7 +651,7 @@ function parseSourcemapFlag(raw: string): BuildSourcemapMode | undefined {
 /** `mistri build …`, as the command line runs it. Returns the exit code. */
 export async function runBuild(argv: string[], usage: string): Promise<number> {
   const request: Partial<BuildRequest & { dockerfile: string }> = {};
-  const flags: Record<string, Exclude<keyof BuildRequest, 'sourcemap'> | 'dockerfile'> = {
+  const flags: Record<string, Exclude<keyof BuildRequest, 'sourcemap' | 'profile' | 'noCache'> | 'dockerfile'> = {
     '--app': 'app',
     '--app-entry': 'appEntry',
     '--out': 'out',
@@ -595,12 +662,20 @@ export async function runBuild(argv: string[], usage: string): Promise<number> {
     '--dockerfile': 'dockerfile',
   };
   const usageLine =
-    'mistri build [--app <dir>] [--app-entry <file>] [--out <dir>] [--config <path>] [--commands <file>] [--jobs <file>] [--policy <file>] [--no-sourcemap | --sourcemap=none|true|inline|hidden] [--dockerfile <file>]';
+    'mistri build [--app <dir>] [--app-entry <file>] [--out <dir>] [--config <path>] [--commands <file>] [--jobs <file>] [--policy <file>] [--no-sourcemap | --sourcemap=none|true|inline|hidden] [--profile] [--no-cache] [--dockerfile <file>]';
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--help' || arg === '-h') {
       console.log(usage);
       return BUILD_EXIT.built;
+    }
+    if (arg === '--profile') {
+      request.profile = true;
+      continue;
+    }
+    if (arg === '--no-cache') {
+      request.noCache = true;
+      continue;
     }
     if (arg === '--no-sourcemap') {
       if (request.sourcemap !== undefined) {

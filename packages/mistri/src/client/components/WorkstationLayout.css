@@ -403,7 +403,7 @@
     gap: var(--space-1h);
     padding: var(--space-3h) var(--space-4);
     border: 1px solid var(--line);
-    border-left: 2px solid color-mix(in srgb, var(--ai) 52%, var(--line));
+    border-inline-start: 2px solid color-mix(in srgb, var(--ai) 52%, var(--line));
     border-radius: var(--radius-card);
     background: var(--surface);
   }
@@ -511,5 +511,15 @@
     color: var(--ink-muted);
     font-size: var(--text-sm);
     line-height: 1.5;
+  }
+
+  @media (forced-colors: active) {
+    .ws-host .pane-sidebar tbody tr[aria-current="true"] td {
+      outline: 2px solid Highlight;
+    }
+    .ws-ai-card,
+    .ws-hero-status {
+      border: 1px solid CanvasText;
+    }
   }
 }

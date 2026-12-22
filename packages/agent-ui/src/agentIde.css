@@ -581,7 +581,7 @@
     min-width: 2.75ch;
     white-space: nowrap;
     padding: 0 var(--space-2);
-    text-align: right;
+    text-align: end;
     color: var(--ink-subtle);
     font-size: var(--text-2xs);
     font-variant-numeric: tabular-nums;
@@ -653,4 +653,16 @@
   box-shadow: none;
   outline: none;
   background: transparent;
+}
+
+@media (forced-colors: active) {
+  .kit-agent-msg,
+  .kit-agent-composer,
+  .kit-diff-line {
+    border-color: CanvasText;
+  }
+  .kit-diff-line:focus-visible,
+  .kit-agent-composer:focus-within {
+    outline: 2px solid Highlight;
+  }
 }

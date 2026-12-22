@@ -43,6 +43,8 @@ import * as engine from '@mistriwork/engine';
 import * as engineHost from '@mistriwork/engine/host';
 import * as kit from '@mistriwork/kit';
 import * as kitEditor from '@mistriwork/kit/editor.js';
+import * as kitRichText from '@mistriwork/kit/rich-text.js';
+import * as kitCollab from '@mistriwork/kit/collab.js';
 import * as kitVite from '@mistriwork/kit/vite';
 import * as ui from '@mistriwork/ui';
 import * as cloudflare from '@mistriwork/cloudflare';
@@ -119,6 +121,8 @@ export const entries = {
   '@mistriwork/engine/host': some<keyof typeof engineHost>(true),
   '@mistriwork/kit': some<keyof typeof kit>(true),
   '@mistriwork/kit/editor.js': some<keyof typeof kitEditor>(true),
+  '@mistriwork/kit/rich-text.js': some<keyof typeof kitRichText>(true),
+  '@mistriwork/kit/collab.js': some<keyof typeof kitCollab>(true),
   '@mistriwork/kit/vite': some<keyof typeof kitVite>(true),
   '@mistriwork/ui': some<keyof typeof ui>(true),
   '@mistriwork/cloudflare': some<keyof typeof cloudflare>(true),

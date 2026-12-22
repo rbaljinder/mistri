@@ -1259,7 +1259,7 @@
     flex-direction: column;
     gap: var(--space-1);
     width: 100%;
-    text-align: left;
+    text-align: start;
     padding: var(--space-2) var(--space-2h);
     border: 1px solid var(--line);
     border-radius: var(--radius);
@@ -1419,5 +1419,17 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  @media (forced-colors: active) {
+    .aui-context-option[aria-selected='true'],
+    .aui-context-option[data-active='true'] {
+      border-color: Highlight;
+      outline: 2px solid Highlight;
+    }
+    .aui-dag,
+    .aui-patch-review {
+      border-color: CanvasText;
+    }
   }
 }
